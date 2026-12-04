@@ -18,7 +18,9 @@ publish = false
 workspace = true
 
 [dependencies]
-vtium-font.workspace = true
+# GNU Unifont, which the tools read from vtium-font's data/unifont.hex at
+# run time; vtium compiles no copy of it (ADR-1204 D1)
+vtium-font = { workspace = true, features = ["test-unifont"] }
 # the PNG strikes of the TrueType writer's color bitmaps; vtium-font and
 # vtium-config already build this version
 miniz_oxide = "0.8.9"

@@ -183,6 +183,21 @@ pub static NOTES: [Note; KEYS.len()] = [
         "[the smooth scrolling issue](https://github.com/vtium/vtium/issues/427)",
     ),
     note(
+        SMOOTH_SCROLL_CATCH_UP,
+        "vtium",
+        "[the smooth scrolling issue](https://github.com/vtium/vtium/issues/427)",
+    ),
+    note(
+        SMOOTH_SCROLL_MIN_SPEED,
+        "vtium",
+        "[the smooth scrolling issue](https://github.com/vtium/vtium/issues/427)",
+    ),
+    note(
+        SMOOTH_SCROLL_MAX_DELAY,
+        "vtium",
+        "[the smooth scrolling issue](https://github.com/vtium/vtium/issues/427)",
+    ),
+    note(
         PARTIAL_ROW,
         "vtium",
         "[the smooth scrolling issue](https://github.com/vtium/vtium/issues/427)",
@@ -385,6 +400,11 @@ pub static NOTES: [Note; KEYS.len()] = [
         "[the configuration flow issue](https://github.com/vtium/vtium/issues/299)",
     ),
     note(
+        MIN_CELL,
+        "vtium",
+        "[the built-in looks issue](https://github.com/vtium/vtium/issues/485)",
+    ),
+    note(
         ALLOW_FONT_OPS,
         "vtium",
         "[the issue that loads the configured font set](https://github.com/vtium/vtium/issues/126)",
@@ -471,6 +491,16 @@ pub static NOTES: [Note; KEYS.len()] = [
     ),
     note(
         VTLOOK,
+        "vtium",
+        "[the frame filters issue](https://github.com/vtium/vtium/issues/219)",
+    ),
+    note(
+        LOOK_CLOCK,
+        "vtium",
+        "[the frame filters issue](https://github.com/vtium/vtium/issues/219)",
+    ),
+    note(
+        LOOK_MIN_FPS,
         "vtium",
         "[the frame filters issue](https://github.com/vtium/vtium/issues/219)",
     ),

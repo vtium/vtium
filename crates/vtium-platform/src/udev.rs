@@ -11,8 +11,10 @@
 //! ([`crate::display::Drm2d::poll`]). A device whose `ID_SEAT` changes is
 //! removed and added again. While a udev daemon runs, the scan leaves a
 //! device that udev has not set up yet to its `add` event, which carries
-//! the card's `ID_PATH`. Another device's `add` at a known node replaces
-//! the old device.
+//! the card's `ID_PATH`. A card udev gave no `ID_PATH`, as every card
+//! where no udev daemon runs, takes the path udev's `path_id` would give
+//! it, read from sysfs ([`crate::path_id`]). Another device's `add` at a
+//! known node replaces the old device.
 //!
 //! The kernel sends a card's `add` event before an open of the card can
 //! succeed: `drm_minor_register` sends it from `device_add`, and only then
@@ -37,6 +39,7 @@ mod split;
 #[cfg(test)]
 mod tests;
 
+use crate::words;
 #[cfg(feature = "split")]
 use split::Sysfs;
 #[cfg(feature = "split")]
@@ -86,7 +89,9 @@ pub struct Device {
     pub kind: DeviceKind,
     pub node: PathBuf,
     pub flags: DeviceFlags,
-    /// udev's `ID_PATH` for a card, which `mode=` lines may name.
+    /// A card's path, which `mode=` lines and the head file's `card:` and
+    /// `connector:` name: udev's `ID_PATH`, else the one udev's `path_id`
+    /// would give it, read from sysfs ([`crate::path_id::card`]).
     pub id_path: Option<String>,
     /// An event node's identity, boxed: a card's event is the common one.
     pub input: Option<Box<InputIdentity>>,
@@ -186,6 +191,8 @@ pub(crate) struct Uevent {
     pub(crate) initialized: bool,
     /// `ID_SEAT`; for an input device, its parent input device's.
     pub(crate) seat: Option<String>,
+    /// `ID_PATH`; for a card where udev gave none, the path read from
+    /// sysfs.
     pub(crate) id_path: Option<String>,
     /// `HOTPLUG=1`.
     pub(crate) hotplug: bool,
@@ -235,7 +242,7 @@ pub(crate) fn attributes(read: impl Fn(&str) -> Option<String>) -> BTreeMap<Stri
         .filter_map(|name| {
             let value = read(name)?;
             if value.len() > UDEV_PROPERTY_MAX {
-                log::warn!(target: "monitor", "left out the sysfs {name} past the bound");
+                words::left_out_sysfs_name_past_bound(name, crate::log_to::warn("monitor"));
                 return None;
             }
             Some((name.to_owned(), value))
@@ -291,7 +298,7 @@ pub(crate) fn properties(
         kept.insert(name, value);
     }
     if dropped > 0 {
-        log::warn!(target: "monitor", "left out {dropped} udev properties past the bounds");
+        words::left_out_dropped_udev_properties_past(dropped, crate::log_to::warn("monitor"));
     }
     kept
 }
@@ -308,6 +315,10 @@ pub(crate) trait Probe {
 /// The socket a udev daemon listens on. While it is present, udev sets up
 /// each device and then announces it.
 const UDEV_CONTROL: &str = "/run/udev/control";
+
+/// Where the kernel shows sysfs, under which a card's path is read where
+/// udev gave the card none.
+const SYSFS: &str = "/sys";
 
 /// A device the monitor found, and the sysfs path of the device the
 /// kernel had at its node then.
@@ -533,7 +544,7 @@ fn drm_flags(dev: &Uevent, node: &Path, probe: &mut dyn Probe) -> Option<DeviceF
         }
         Err(e) if e.raw_os_error() == Some(Errno::NODEV.raw_os_error()) => return None,
         Err(e) => {
-            log::warn!(target: "monitor", "cannot get the driver of {}: {e}", node.display());
+            words::cannot_get_driver_e(node.display(), &e, crate::log_to::warn("monitor"));
             false
         }
     };
@@ -550,7 +561,7 @@ fn fb_flags(node: &Path, probe: &mut dyn Probe) -> DeviceFlags {
     match probe.fb_id(node) {
         Ok(id) => fb_id_flags(Some(&id)),
         Err(e) => {
-            log::warn!(target: "monitor", "cannot read the id of {}: {e}", node.display());
+            words::cannot_read_id_e(node.display(), &e, crate::log_to::warn("monitor"));
             fb_id_flags(None)
         }
     }
@@ -568,7 +579,7 @@ pub(crate) fn fb_id_flags(id: Option<&str>) -> DeviceFlags {
             flags.drm_backed = false;
         }
         flags.aux = id == "udlfb";
-        flags.primary = id == "VESA VGA";
+        flags.primary = id == words::VESA_VGA;
     }
     flags
 }
@@ -717,7 +728,7 @@ impl Udev {
                         return Ok(PostAction::Remove);
                     };
                     if readiness.error {
-                        log::warn!(target: "monitor", "the udev monitor closed");
+                        log::warn!(target: "monitor", "{}", words::UDEV_MONITOR_CLOSED);
                         return Ok(PostAction::Remove);
                     }
                     udev.receive();
@@ -744,6 +755,14 @@ fn uevent(dev: &udev::Device) -> Uevent {
     let pci = parent("pci");
     let event_node = dev.subsystem() == Some(OsStr::new("input"))
         && dev.sysname().to_string_lossy().starts_with("event");
+    let card = dev.subsystem() == Some(OsStr::new("drm"))
+        && numbered(&dev.sysname().to_string_lossy(), "card");
+    let id_path = text(dev.property_value("ID_PATH"));
+    let id_path = if card {
+        crate::path_id::card(id_path, Path::new(SYSFS), dev.syspath())
+    } else {
+        id_path
+    };
     let (properties, attributes) = match (&input_parent, event_node) {
         (Some(p), true) => (
             properties(
@@ -766,7 +785,7 @@ fn uevent(dev: &udev::Device) -> Uevent {
         devnode: dev.devnode().map(Path::to_owned),
         initialized: dev.is_initialized(),
         seat,
-        id_path: text(dev.property_value("ID_PATH")),
+        id_path,
         hotplug: dev.property_value("HOTPLUG") == Some(OsStr::new("1")),
         pci_boot_vga: pci
             .as_ref()

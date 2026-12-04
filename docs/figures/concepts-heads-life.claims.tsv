@@ -25,7 +25,7 @@ transition hangup: the head's sessions hang up	crates/vtium/src/head/session.rs	
 transition hangup: no quick exit counted, and under oneshot the console ends	crates/vtium/src/respawn.rs	Respawn::hung_up
 transition oneshot: a console's program exits and the console ends	crates/vtium/src/respawn.rs	Next::Oneshot
 ended: every console's program has ended	crates/vtium/src/head.rs	Head::ended
-ended: each console shows Session ended. It will not start again.	crates/vtium/src/notice.rs	session_ended
+ended: each console shows Session ended. It will not start again.	crates/vtium/src/notice/words.rs	session_ended
 ended: once every head that started has ended, vtium exits	crates/vtium/src/head/session.rs	exit_due
 ended: with status 0	crates/vtium/src/app.rs	Exit::status
 transition on any head, a console's program exits within 2 s of its start	crates/vtium/src/respawn.rs	QUICK

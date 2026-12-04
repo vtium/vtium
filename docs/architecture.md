@@ -5,6 +5,8 @@ vtium is a Cargo workspace. Each crate owns one responsibility. The dependencies
 ```text
 vtium (binary)
 ├── vtium-broker-protocol   the messages between the broker and the drawer, and their socket (std and rustix only)
+├── vtium-session-protocol   (feature `session-processes`): the messages between the compositor and a session process, and the socket and memory files that carry them (std and rustix only)
+├── vtium-sandbox    (feature `session-processes`): the landlock domain each session process enters
 ├── vtium-platform   displays (KMS/DRM, fbdev), VT, seat, input, pty, event loop
 ├── vtium-settings   the key table, vtium.conf's line syntax and editor, and vtium.conf's sections: their reader, parser, rules, guards, complete-route check and one writer
 │   ├── vtium-font   the cell's largest side, for font-size's bound (constants only)
@@ -13,13 +15,17 @@ vtium (binary)
 ├── vtium-devices    each device present described as the rules match it
 │   ├── vtium-platform
 │   └── vtium-settings
+├── vtium-gpu        (feature `gpu`): vtium-render's `Gl` trait over vtium-platform's GL context, and a vtlook's spatial filters as each display's chain
+│   ├── vtium-render     (feature `gpu`)
+│   ├── vtium-platform   (feature `gpu`)
+│   └── vtium-settings   (feature `filters`): the vtlook reader's types
 ├── vtium-render     frames to pixels: CPU compositor; GPU path behind a feature
 │   ├── vtium-term   screen, cells, lines, scrollback, modes, SGR, replies
 │   │   ├── vtium-parse   bytes to actions: the bounded escape-sequence parser
 │   │   └── vtium-image   the image store, its rules, the handler trait, the decode types (feature `images`)
 │   │       └── vtium-parse
 │   ├── vtium-image  (feature `images`): the placements of the pictures it draws
-│   └── vtium-font   glyphs: the built-in Unifont and Unscii-8, the glyph chunk format, sprites
+│   └── vtium-font   glyphs: the built-in font, the glyph chunk format, sprites
 └── vtium-image      (feature `images`): the image helper's requests and replies, the `auto` budget, animation
 
 vtium-config (binary)   the configuration tool and the glyph helper: the drafts, the Flow view, and `serve`, which runs the font helper
@@ -27,6 +33,7 @@ vtium-config (binary)   the configuration tool and the glyph helper: the drafts,
 │   ├── vtium-font
 │   ├── vtium-platform
 │   ├── vtium-render     the pointer's bounds (constants only)
+│   ├── vtium-sandbox    the kernel probes and the landlock domain the helpers share (rustix and landlock only)
 │   ├── vtium-settings
 │   └── vtium-term       the terminal's cluster width rule
 ├── vtium-config-widgets   the TUI's toolkit: its Backend, its rows of styled text, its colors, the shared list and the decoder of keys and replies
@@ -37,6 +44,7 @@ vtium-config (binary)   the configuration tool and the glyph helper: the drafts,
 │   ├── vtium-config-widgets
 │   ├── vtium-devices
 │   ├── vtium-font
+│   ├── vtium-gpu        the console's GPU pipeline, which the Effects tab's picture of a vtlook's spatial filters draws through
 │   ├── vtium-platform
 │   ├── vtium-render     (feature `filters`) the frame filters' color tables for a look's specimen
 │   ├── vtium-settings
@@ -48,10 +56,12 @@ vtium-config (binary)   the configuration tool and the glyph helper: the drafts,
 └── vtium-term       the terminal's cluster width rule and its palettes
 
 vtium-image-helper (binary, `vtium-image`)   the sandboxed program that reads and decodes pictures (feature `images`)
-└── vtium-image
+├── vtium-image
+└── vtium-sandbox
 
 vtium-clipboard (binary, `vticlip`)   copies text to the console's clipboard from the command line
 └── vtium-term       the clipboard's size bound
+
 ```
 
 The tree shows the workspace as it is built today. vtium-term takes vtium-image as an optional dependency, behind vtium-term's `images` feature. vtium-image depends on vtium-parse alone. It names a line of the screen by an opaque key, so it never needs vtium-term (ADR-1100 D1, D10). vtium-render, vtium-platform and the binary also take vtium-image, each behind its own `images` feature. vtium-render reads from it the placements of the images a frame draws. The binary uses it to send the image helper its requests and to check the helper's replies. It also uses it to work out the `auto` budget for image storage, and to pick the frame each animated image shows. The minspec build, the default and smallest build, links none of the image code.
@@ -60,15 +70,14 @@ vtium-config, the configuration tool, is a binary of its own. A user runs it as 
 
 The console's tests take vtium-font-helper and vtium-config-core as dev-dependencies. They run the font helper in a process of their own, and check that the console and vtium-config agree on font files and on the problems that `vtium check-config` reports. vtium-config's TUI stays in vtium-config, so the console's tests build without it.
 
-Three crates use `unsafe`:
+Two crates use `unsafe`:
 
 - `vtium-platform`, for ioctls and FFI;
-- `vtium-image-helper`, in its one module `src/fork.rs`, which forks the helper's worker (ADR-1101 D1);
-- the console binary, in the broker module that a build with the `split` feature compiles into it (ADR-1400 D4).
+- `vtium-image-helper`, in its one module `src/fork.rs`, which forks the helper's worker (ADR-1101 D1).
 
-The broker has 10 `unsafe` sites, in two files. `src/broker/start.rs` starts the drawing process. It looks up that process's account with `getpwnam_r` and `getgrouplist`, and sets the pre-exec hook that runs in the forked child. The hook moves descriptors with `dup2` and marks the rest close-on-exec with `close_range`. It drops the capability bounding set with `prctl`, and reads back the ids with `getresuid` and `getresgid`. `src/broker/descriptors.rs` calls `setsockopt` to turn off `SO_PASSRIGHTS` on a socket.
+The console binary's broker is the root process of the privilege split, which a build with the `split` feature compiles into the binary (ADR-1400 D4). It makes its calls that need `unsafe` through vtium-platform. vtium-platform's `src/drawer.rs` starts the drawing process. Its pre-exec hook runs in the forked child, moves descriptors with `dup2`, drops the capability bounding set with `prctl`, and reads back the ids with `getresuid` and `getresgid`. Its `src/account.rs` looks up the drawing process's account with `getpwnam_r` and `getgrouplist`, as it does for the image helper's. Its `src/fds.rs` calls `setsockopt` to turn off `SO_PASSRIGHTS` on the broker's end of its socket with the drawing process.
 
-vtium-platform and vtium-image-helper carry `#![deny(unsafe_code)]`. The console binary's `main.rs` sets no level for `unsafe_code`, so Rust's default, which allows it, applies to `main.rs` and the broker. The console's library, `crates/vtium/src/lib.rs`, carries `#![forbid(unsafe_code)]`, as every other crate's library does. In all three crates, each site that uses `unsafe` carries an `#[expect(unsafe_code, reason = "...")]` and a SAFETY comment. The `main.rs` files of `vtium-config`, `vtium-clipboard` and `vtium-image-helper` also set no level, and they use no `unsafe`. A few integration tests under a crate's `tests/` use `unsafe` too, for example the counting allocators that measure memory.
+vtium-platform and vtium-image-helper carry `#![deny(unsafe_code)]`. Every other crate's library carries `#![forbid(unsafe_code)]`, the console's library `crates/vtium/src/lib.rs` among them. The console binary's `main.rs` carries `#![forbid(unsafe_code)]` too, so the broker, which is a module of that binary, cannot use `unsafe`. In both crates that use it, each site carries an `#[expect(unsafe_code, reason = "...")]` and a SAFETY comment. The `main.rs` files of `vtium-config`, `vtium-clipboard` and `vtium-image-helper` set no level, and they use no `unsafe`. A few integration tests under a crate's `tests/` use `unsafe` too, for example the counting allocators that measure memory.
 
 `vtium-settings` holds two things that the console and vtium-config share:
 
@@ -89,14 +98,16 @@ From vtium-font and vtium-term, vtium-settings takes only constants: the bounds 
 
 `vtium-platform` makes its syscalls through rustix (vtium/vtium#6). There is one kind of exception: vtium calls libc where rustix has no call. These files do this:
 
-- `src/fds.rs` calls `close_range` and `fcntl`, to mark descriptors close-on-exec.
+- `src/fds.rs` calls `close_range` and `fcntl`, to mark descriptors close-on-exec, and with `split` calls `setsockopt` to turn off `SO_PASSRIGHTS`.
 - `src/pty.rs` calls `close` in the pre-exec hook of the pty child.
 - `src/vt/kernel.rs` takes a pending SIGUSR2 with `sigtimedwait`, so that the loop's signalfd does not report a VT release twice.
 - `src/gpu.rs` ends the process with `_exit`, which runs no exit handler, while a render thread may still be inside the GPU driver.
 - `src/rt_signal.rs` calls the signalfd, the signal set and mask, `pidfd_send_signal` and `pthread_kill`, because rustix has no safe call for real-time signals.
 - `src/power.rs` calls the `kill` that signals PID 1.
 - `src/image_helper/start.rs` calls `dup2` onto descriptor 3, reads the ids, calls `prctl` to drop capabilities, calls `close_range`, and sends a pidfd signal to the helper's process group.
-- `src/image_helper/identity.rs` looks up the password and group databases, and reads the process's real, effective and saved ids.
+- `src/account.rs` looks up the password and group databases, for the image helper's account and the drawing process's.
+- `src/image_helper/identity.rs` reads the process's real, effective and saved group ids.
+- `src/drawer.rs` calls `dup2` onto the drawing process's standard input and descriptor 3, calls `prctl` to empty its capability bounding set, and reads the ids back.
 - `src/logind/localed.rs` and `src/image_helper/login.rs` call `free` on the strings that libsystemd's functions return.
 
 Other files take only error numbers and types from libc.
@@ -116,7 +127,8 @@ The crate's `unsafe` sites are these:
 
 - the ioctls that rustix does not wrap, in `src/ioctl.rs`, with a test that each request number equals the kernel header's; and the console font's ioctls, in `src/vt/font.rs`;
 - the mmap of a framebuffer, in `src/mmap.rs`;
-- the close-on-exec marking, in `src/fds.rs`;
+- the close-on-exec marking, and `SO_PASSRIGHTS`, in `src/fds.rs`;
+- the drawing process's start, in `src/drawer.rs`, and the account lookups, in `src/account.rs`;
 - the real-time signals' set, mask, signalfd and `pidfd_send_signal`, in `src/rt_signal.rs`;
 - power-off's kill, in `src/power.rs`;
 - the pre-exec hooks of the pty child and of the suspend shell. These hooks make only raw syscalls. Both reset every signal's disposition and clear the signal mask. The pty child's hook also makes the child a session leader, with the pty as its controlling terminal;
@@ -131,9 +143,11 @@ The list above leaves out the calls into libsystemd and libseat, the signal call
 
 The console starts two kinds of child process: the session on the pty, and the suspend shell that the power keys start. It starts them from its main thread, which runs the event loop. Just before each start, that thread marks every descriptor that the child would inherit as close-on-exec (vtium/vtium#133). The console has other threads too: a render thread for each head, and three threads for each running font helper. A descriptor that another thread opens between the marking and the fork would slip past it. So a new thread that opens descriptors must revisit that call. When a session's child must wait for its systemd scope, the fork itself runs on a short-lived thread named `vtium-spawn`. The main thread starts that thread after the marking.
 
-A console built with the cargo feature `split`, as the packages build it, runs as two processes. [ADR-1400](architecture/platform/ADR-1400-the-privilege-and-sandbox-model.md) D4 decides how vtium splits the console in two, and [its figure of the split](architecture/platform/figures/ADR-1400-split.svg) shows the design. A small broker keeps root and does only the jobs that need it. It holds the VT and DRM master, opens the input devices, and makes each pty and starts `login` on it. The drawer reads every byte the sessions print, keeps their terminals and draws them. It runs as the account `vtium` with no capabilities, and asks the broker over one socket for each device it needs.
+A console built with the cargo feature `split` runs as two processes. [ADR-1400](architecture/platform/ADR-1400-the-privilege-and-sandbox-model.md) D4 decides how vtium splits the console, and [its figure of the split](architecture/platform/figures/ADR-1400-split.svg) shows the design. A small broker keeps root and does only the jobs that need it. It holds the VT and DRM master, opens the input devices, and makes each pty and starts `login` on it. The drawer reads every byte the sessions print, keeps their terminals and draws them. It runs as the account `vtium` with no capabilities, and asks the broker over one socket for each device it needs.
 
-Where no seat manager runs, the broker opens and hands out the devices itself, which is the split's first part, the one built so far. Under logind or seatd, the seat manager is to hand them out while the broker still starts `login` and the helpers and runs the power keys. Until that second part is built, a vtium whose seat a seat manager serves runs as one process, as root. A vtium started without root, the minspec build, and a machine without the account `vtium` also run as one process. In the split's final shape, each session's output is read by a process of its own.
+Where no seat manager runs, the broker opens and hands out the devices itself. Under seatd, the drawer takes its seat from seatd and the broker refuses to open devices, while it still starts `login` and the helpers and runs the power keys. Under logind, on the split's seat unit `vtium-seat-split@.service`, the broker has a worker open a greeter session of the drawer's account, and the drawer takes its seat from that session. On `vtium-seat@.service`, whose PAM session systemd opens, vtium runs as one process, as root. A vtium started without root, the minspec build, and a machine without the account `vtium` also run as one process.
+
+The packages build the feature `session-processes`, which builds `split` too and splits the drawer in two. The broker starts one session process for each console, as the account `vtium-session`, and passes it the console's pty master. The session process parses the console's output, keeps its terminal, and sends each frame to the drawer, now called the compositor, through a memory file and the messages of vtium-session-protocol. Each session process is not dumpable, and confines itself in a landlock domain of its own and a seccomp filter. The compositor reads no session's output, and checks every message a session process sends before it draws from it. A build with this feature splits only on a kernel whose landlock reports ABI 6 or later, as from Linux 6.12, and only when the account `vtium-session` exists. Otherwise it runs as one process and logs why.
 
 A graphical program, such as a video player or a kiosk application, can take the display from a console without a VT switch. A program in the console sends setBackground, kmscon's private OSC string, and later setForeground to give the display back. This is the supported way to run a graphical program from one of vtium's consoles. vtium reads both strings behind the key `allow-display-ops` (ADR-1000, "Replies and policy"). On the kernel's VT, vtium puts to sleep every card that drives a display of the sending head. So vtium drops DRM master there, and the program opens the card and takes it. The shown console of each head that can no longer draw on any display gets a focus-out, and a focus-in when the hand-over ends. Under a seat manager, vtium ignores setBackground, and a graphical program runs in a session of its own on another VT. The binary's `src/app/hand_over.rs` holds these rules (ADR-1401 D16).
 
@@ -184,7 +198,8 @@ The screen, the scrollback, the modes, the cursor, the image store, and the repl
 | **Bounds.** Every resource has a bound. The parser's bounds are in `vtium-parse`'s bounds table. The bounds of the image store, the scrollback and the replies are rows of their own crates' bounds tables, added with those crates. Input past a bound gives the state that its row describes. | A flood past each row of a bounds table gives that row's state. |
 | **A lazy rewrap matches an eager one inside the scrollback's byte budget.** When the width changes, the oldest scrollback rows wait to be rewrapped. Inside `sb-memory`, they rewrap to the same result that rewrapping at once gives. Past it, which rows are dropped depends on what each row costs: as held, as waiting, or as rewrapped. So a lazy rewrap and an eager one may keep different oldest lines. The byte count is exact either way (ADR-1003's note of vtium/vtium#131). | `reflow_is_the_same_chunked_and_lazy_or_eager` and `the_byte_budget_holds_through_resizes_and_its_count_is_exact` (`crates/vtium-term/tests/reflow.rs`). |
 | **Eviction follows the bytes.** The image store evicts images by rank first. Within a rank, it evicts by a per-store use clock that only stream events advance: a transmission, a placement, or a command that names an existing image, such as a kitty put or query by id (ADR-1100 D5). It evicts placed kitty images oldest transmission first. A reservation that cannot fit is refused before anything is evicted. A sixel placed on the screen's own lines is never evicted, so a store full of such sixels refuses. | The flood test, fed whole and fed chunked, ends in the same store, with frames drawn at different points. |
-| **Time enters in named places only.** A decode that the helper does not finish in 2 seconds gets the `FAILED` reply. The timer is the binary's, `REPLY_TIMEOUT` in `crates/vtium/src/head/images.rs`. The helper is then stopped, and the next request starts a new one. Input stays paused until either outcome, so no input reorders around the decode. Mode 2026's timeout, held in the binary's `src/sync.rs`, changes when a frame shows, never the state behind it. The conformance runner's fixture host answers synchronously, so no case depends on time, and the chunking test runs against it. The binary's respawn limit is 5 quick restarts within 2 seconds. The binary gives it each exit's time from the monotonic clock, which the event loop reads. The limit decides only whether the session's command starts again, never the terminal's state. The binary's animation clock (`crates/vtium/src/animation.rs`, ADR-1102) gets the monotonic time at each turn of the event loop, and picks the frame that each animated image shows. It changes what a display draws, never the image store. The store records only the commands a program sent, so a replay prints the same store however long its stream took to arrive. | `clippy::disallowed_methods` denies `Instant::now`, `SystemTime::now` and `thread::sleep`. The list lives in the workspace `clippy.toml`. No crate allows the lint as a whole. Each function that reads the clock or sleeps allows it on its own, with an `#[expect]` that gives the reason. Outside tests, these functions are in seven crates. `vtium`, the console, reads the clock for its event loop, its timers and its animation clock. `vtium-platform` and `vtium-render` hold the timers. `vtium-config`, `vtium-config-core` and `vtium-config-tui` bound their waits for the console's replies, and date drafts and reports. `vtium-clipboard` gives up a write or a read of the terminal after a bound. `vtium-parse`, `vtium-term`, `vtium-image` and `vtium-font`, the crates that interpret a program's output, never read the clock outside their tests. The eviction test guards the render timer's effect on state. The respawn policy (`crates/vtium/src/respawn.rs`) and the animation clock take the time as an argument, and their tests pass the times in. |
+| **Time enters in named places only.** A decode that the helper does not finish in 2 seconds gets the `FAILED` reply. The timer is the binary's, `REPLY_TIMEOUT` in `crates/vtium/src/head/images.rs`. The helper is then stopped, and the next request starts a new one. Input stays paused until either outcome, so no input reorders around the decode. Mode 2026's timeout, held in the binary's `src/sync.rs`, changes when a frame shows, never the state behind it. The conformance runner's fixture host answers synchronously, so no case depends on time, and the chunking test runs against it. The binary's respawn limit is 5 quick restarts within 2 seconds. The binary gives it each exit's time from the monotonic clock, which the event loop reads. The limit decides only whether the session's command starts again, never the terminal's state. The binary's animation clock (`crates/vtium/src/animation.rs`, ADR-1102) gets the monotonic time at each turn of the event loop, and picks the frame that each animated image shows. It changes what a display draws, never the image store. The store records only the commands a program sent, so a replay prints the same store however long its stream took to arrive. The binary's frame clock (`crates/vtium/src/frame_clock.rs`, ADR-1305) also gets the monotonic time at each turn. It decides when a display on the GPU path draws a frame for a shader that reads the time or its previous frame, such as `roll` or `afterglow`. It also gives that frame its tick: the seconds and the frame count since the head's clock started. The tick reaches only the GPU's last pass and the history the afterglow reads, never the terminal's state, because vtium-term and vtium-image do not depend on vtium-render. A test, the frame-rate floor's run and tier 2's pictures give such a shader fixed ticks from time 0, never the clock's. | `clippy::disallowed_methods` denies `Instant::now`, `SystemTime::now` and `thread::sleep`. The list lives in the workspace `clippy.toml`. No crate allows the lint as a whole. Each function that reads the clock or sleeps allows it on its own, with an `#[expect]` that gives the reason. Outside tests, these functions are in seven crates. `vtium`, the console, reads the clock for its event loop, its timers and its animation clock. `vtium-platform` and `vtium-render` hold the timers. `vtium-config`, `vtium-config-core` and `vtium-config-tui` bound their waits for the console's replies, and date drafts and reports. `vtium-clipboard` gives up a write or a read of the terminal after a bound. `vtium-parse`, `vtium-term`, `vtium-image` and `vtium-font`, the crates that interpret a program's output, never read the clock outside their tests. The eviction test guards the render timer's effect on state. The respawn policy (`crates/vtium/src/respawn.rs`), the animation clock and the frame clock take the time as an argument, and their tests pass the times in. `two_time_schedules_give_the_same_text_scrollback_modes_and_replies` (`crates/vtium/src/app/clock_tests.rs`) feeds one stream to a head whose vtlook reads the time and its previous frame, on two schedules of times. The screen, the scrollback, the modes and the replies come out the same. The shader files' tests (`crates/vtium/src/gpu/shader_file_tests.rs`) draw `roll` and `afterglow` at given ticks. |
+| **Smooth scrolling's pacing takes given times** (ADR-1310 D3). While the text slides, each frame moves the picture by a step that depends on the time since the display's previous frame. The catch-up time, the minimum speed and the maximum delay set the step. The slide, `crates/vtium/src/slide.rs`, reads no clock. Each frame takes the time of the loop's turn that draws it, the time the frame clock takes. The time decides only how far a display's picture lags the text, never the terminal's state. | The slide's tests, in `crates/vtium/src/slide/tests.rs`, pass the times in and count frames, never wall time. `one_new_line_slides_over_three_frames_also_after_a_pause` is one of them. `clippy::disallowed_methods` keeps `Instant::now` out of the slide, as out of the frame clock. |
 | **Placement follows each device** (ADR-1401 D11). A display or an input goes to a head, to roaming, to ignore, or to off. Where it goes depends only on its own identity and the rules of vtium.conf. It never depends on the order in which devices are reported, or on when one is plugged in. The guards read the set of devices present, never their order. | `each_device_lands_the_same_in_every_report_order` (`crates/vtium-settings/tests/determinism.rs`) walks seeded, generated devices through generated rulesets, in every report order and at every hotplug point. It compares where each device lands. A failure prints its seed. |
 | **No order from a hash.** std's `HashMap` iterates in a randomised order. So no code whose result reaches the screen, a reply, or eviction iterates over one. | `clippy::disallowed_types` denies `HashMap` and `HashSet`, listed in the workspace `clippy.toml`. No code allows the lint, and no code in the workspace uses either type. |
 | **No input-reachable panic.** Arithmetic, casts and indexing on program-controlled values are checked, saturating or explicitly wrapping, and nothing unwraps. | `arithmetic_side_effects`, `cast_possible_truncation`, `cast_possible_wrap`, `cast_sign_loss`, `indexing_slicing`, `unwrap_used`, `expect_used`, `panic`, `unreachable` and `todo` are denied in the `lib.rs` of `vtium-parse`, `vtium-term`, `vtium-image` and `vtium-render`. CI runs clippy with warnings denied. An allowed site carries `#[expect(..., reason = "...")]`. Tests and fuzzing build with overflow checks. |

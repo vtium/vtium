@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "tools/conformance", "tools/cover-tables", "tools/man", "tools/site", "tools/specimens", "tools/strings", "tools/unused", "tools/tier1-shots", "tools/tier2", "tools/tier3/probes", "tools/tui-review"]
+members = ["crates/*", "tools/conformance", "tools/cover-tables", "tools/man", "tools/picture-sheet", "tools/site", "tools/specimens", "tools/strings", "tools/unused", "tools/tier1-shots", "tools/tier2", "tools/tier3/probes", "tools/tui-review"]
 
 [workspace.package]
-version = "0.1.0-alpha.13"
+version = "0.1.0-alpha.14"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
@@ -18,6 +18,7 @@ vtium-font = { path = "crates/vtium-font" }
 vtium-script-samples = { path = "crates/vtium-script-samples" }
 vtium-render = { path = "crates/vtium-render" }
 vtium-platform = { path = "crates/vtium-platform" }
+vtium-gpu = { path = "crates/vtium-gpu" }
 vtium-settings = { path = "crates/vtium-settings" }
 vtium-devices = { path = "crates/vtium-devices" }
 vtium-broker-protocol = { path = "crates/vtium-broker-protocol" }

@@ -1,7 +1,8 @@
 #!/bin/bash
 # The acceptance pass (ADR-1501): the operator walks every page in sections/, in file
-# name order, in one pass, and answers each with one key. Below each page a
-# footer gives the page's guidance, held in its file: what a correct screen
+# name order, in one pass, and answers each with one key. Above each page a
+# title card names the page, the terminal and what the pass runs on
+# (title_card). Below each page a footer gives the page's guidance, held in its file: what a correct screen
 # looks like (its "# look-for:" lines) and what a defect looks like
 # ("# wrong-looks-like:"). Then one key answers it:
 #
@@ -10,18 +11,23 @@
 #   r draws the page again   b goes back one page   q quits; the pass resumes later
 #
 # A page that exits 77 says on screen why this build cannot show it, and is
-# recorded as skip. A page whose "# frits:" line names font sets (frits, in
+# recorded as skip. A page that exits 78 says on screen why it cannot show
+# although a review run should show it, and is recorded as no, a
+# regression, with a comment that starts "regression: " and gives the
+# reason (common.inc's cannot_show and regression). A page whose "# frits:" line names font sets (frits, in
 # sections/frits) is walked once in each: the walk switches the console to
 # the frit with OSC 50 before the page, checks with OSC 50's query that it
 # did, and switches back to the console's own font after. A page whose
 # "# font-switch:" line names a frit switches the console to it itself, part
 # way through the page, and the walk switches back after it. A frit whose
-# font files are missing, or that vtium does not switch to, makes the page a
-# skip that says why. The walk checks the switch back with OSC 50's query
-# too: when vtium does not return to the font it started in, the next page
-# that needs that font is a skip that says why, so no page is judged in the
-# wrong font. A page that exits 77 through common.inc's cannot_show gives its
-# reason to the record as well. Every answer rewrites the pass's record, a
+# font files are missing makes the page a skip that says why; a frit that
+# vtium does not switch to makes it a regression in a review run, which
+# stages the frits, and a skip in any other terminal. The walk checks the
+# switch back with OSC 50's query too: when vtium does not return to the font
+# it started in, the next page that needs that font is not judged in the
+# wrong font, and is recorded the same way. A page that exits 77 or 78
+# through common.inc gives its reason to the record as well. The record's
+# list counts the no answers, the regressions among them, and the skips. Every answer rewrites the pass's record, a
 # markdown file named after the pass in the passes directory: ACCEPT_DIR, else
 # $XDG_STATE_HOME/vtium/acceptance (~/.local/state/vtium/acceptance). The record
 # holds the build, the terminal, and each page's answer and comment; a pass
@@ -53,11 +59,31 @@
 # sets it to "vtium dev build <git describe>". ACCEPT_VT, ACCEPT_BINARY and
 # ACCEPT_FEATURES, when set, name the VT, the binary and its features in the
 # record, and ACCEPT_RENDER_PATH, gpu or cpu, the render path vtium was run
-# on, with --hwaccel or --no-hwaccel. ACCEPT_NOPROMPT=1 shows the guidance, asks nothing and records
+# on, with --hwaccel or --no-hwaccel. ACCEPT_LOOK, when set, names the vtlook
+# the pass runs with, which run-vt.sh writes into the pass's vtium.conf: the
+# title page and the record name it, and the pages get it, as the vtlook page
+# does. A pass with a vtlook and one without, or with another, never resume
+# each other. ACCEPT_NOPROMPT=1 shows the guidance, asks nothing and records
 # nothing: any key goes to the next page and q quits. ACCEPT_NOPAGE=1 also waits
 # for no key and leaves the last page on the screen, for checking the pages
 # outside a VT. ACCEPT_PAGES names another directory of pages, for the
 # tests.
+#
+# ACCEPT_ANSWER_WAIT sets how many seconds the walk waits for each answer
+# the terminal owes it, such as the cursor's place or the font OSC 50's
+# query names: a whole or decimal number above 0, 1 when unset. A slow
+# machine, such as the browser demo's emulated one, can take longer than a
+# second to switch to a font set it has not loaded yet, and its review sets
+# a longer wait.
+#
+# ACCEPT_SHOTS names a directory holding the FIFOs request and reply of a
+# capture server, shot.sh --serve, which make vt-accept SHOTS=1 starts. With
+# it, the walk asks for a PNG of each page's screen once the page, its
+# guidance and the prompt are drawn, and waits up to 60 seconds for the
+# answer before it reads a key. The PNG goes beside the pass's record, in a
+# directory named after the pass, as PAGE.png, and a redraw takes it again.
+# The record's shots line names the directory and each screen not saved,
+# with the reason, and the prompt says "no shot" when one is not saved.
 set -u
 shopt -u patsub_replacement 2>/dev/null || true
 
@@ -70,6 +96,15 @@ nopage=${ACCEPT_NOPAGE:-}
 noprompt=${ACCEPT_NOPROMPT:-$nopage}
 passes=${ACCEPT_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/vtium/acceptance}
 label=${ACCEPT_LABEL:-unlabelled}
+# A review run (run-vt.sh) names the vtium.conf it staged in
+# ACCEPT_VTIUM_CONF. There vtium should switch to each frit the run staged,
+# so a refused switch is a regression (status 78); in any other terminal it
+# is a skip (77).
+refused_status=77
+[ -z "${ACCEPT_VTIUM_CONF:-}" ] || refused_status=78
+# The start of the comment that marks a no as a regression: a page a review
+# run should show, and that could not show.
+regression_mark='regression: '
 check=
 case ${1:-} in --check | --frits) check=$1; shift ;; esac
 # The render path the pass judges, as the record names it (ADR-1501 D3).
@@ -78,6 +113,14 @@ gpu) render_path='gpu, vtium run with --hwaccel' ;;
 cpu) render_path='cpu, vtium run with --no-hwaccel' ;;
 *) render_path='not given' ;;
 esac
+# The vtlook the pass runs with, a name as vtium takes it (ADR-1304 D4).
+look=${ACCEPT_LOOK:-}
+[[ -z $look || $look =~ ^[A-Za-z0-9._+-]{1,64}$ ]] ||
+	{ printf 'accept: ACCEPT_LOOK names a vtlook: 1 to 64 letters, digits and ._+-\n' >&2; exit 2; }
+# How many seconds the walk waits for each of the terminal's answers.
+answer_wait=${ACCEPT_ANSWER_WAIT:-1}
+[[ $answer_wait =~ ^[0-9]+(\.[0-9]+)?$ && $answer_wait =~ [1-9] ]] ||
+	{ printf 'accept: ACCEPT_ANSWER_WAIT is how many seconds to wait for the terminal: a number above 0, such as 1 or 2.5\n' >&2; exit 2; }
 pass=
 record=
 rows=25
@@ -106,12 +149,120 @@ read_size() {
 	[[ $rows =~ ^[1-9][0-9]*$ && $cols =~ ^[1-9][0-9]*$ ]] || { rows=25; cols=80; }
 }
 
-# A mark for a page's header when the terminal is smaller than the 80x25 the
-# pages are made for: a font switch changes the grid, so the size is read
+# A mark for the title card's bar when the terminal is smaller than the 80x25
+# the pages are made for: a font switch changes the grid, so the size is read
 # before each page.
 small_mark() {
 	[ "$rows" -lt 25 ] || [ "$cols" -lt 80 ] || return 0
-	printf '  \033[31m(%sx%s, smaller than 80x25)\033[0m' "$cols" "$rows"
+	printf '(%sx%s, smaller than 80x25)' "$cols" "$rows"
+}
+
+# The title card each screen of the walk opens with, in the form of the
+# specimens' test card (tools/specimens/src/card.rs): on row 1 a bar in bold
+# reverse video across the terminal's width, TITLE on its left and on its
+# right what the pass runs on, the render path, the vtlook and the grid; on
+# row 2, when FACTS is set, a row of facts, each label plain and each value
+# bold: the terminal, the font set FONT, else the one the terminal names,
+# and the cell and the text area in pixels when the terminal gives them;
+# then a rule of ─ across the width. The screen below the card starts on
+# row card_top, where the cursor is left.
+card_top=3
+title_card() {
+	local mark row=2
+	mark=$(small_mark)
+	# the terminal is asked first, so its answers come before the card
+	[ -z "${2:-}" ] || winops
+	bar "$1" "$mark"
+	if [ -n "${2:-}" ]; then
+		printf '\033[2;1H'
+		facts_row "${3:-}"
+		row=3
+	fi
+	printf '\033[%d;1H' "$row"
+	rule
+	card_top=$((row + 1))
+	printf '\033[%d;1H' "$card_top"
+}
+
+# The bar of the title card: TITLE on the left, and on the right the render
+# path, the vtlook and the grid, or MARK in its place, in red. What does not
+# fit the width goes, from the words "render path" on, and last TITLE's end.
+bar() {
+	local left=" $1" mark=$2 right path=${render_path%%,*} grid pad
+	grid=${mark:-${cols}x$rows}
+	for right in "render path $path${look:+, vtlook $look}  $grid " \
+		"$path${look:+, vtlook $look}  $grid " "$grid " ''; do
+		[ $((${#left} + ${#right} + 1)) -gt "$cols" ] || break
+	done
+	[ ${#left} -le $((cols - ${#right})) ] || left=${left:0:$((cols - ${#right}))}
+	printf -v pad '%*s' $((cols - ${#left} - ${#right})) ''
+	[ -z "$mark" ] || right=${right/"$mark"/$'\033[31m'"$mark"$'\033[39m'}
+	printf '\033[1;7m%s%s%s\033[0m' "$left" "$pad" "$right"
+}
+
+# A rule of ─ across the terminal's width.
+rule() {
+	local r
+	printf -v r '%*s' "$cols" ''
+	printf '%s' "${r// /─}"
+}
+
+# The title card's facts: the terminal, the font set FONT or the one the
+# terminal names now, and the cell and the text area in pixels, from what
+# winops last read, as one row that fits the width. The terminal's name is
+# cut short first, in its middle so that its start and its end, such as a
+# build's commit, stay, to no less than 12 characters; then the facts at the
+# end go.
+facts_row() {
+	local names=(terminal) values=("$(one_line "$label")") font=$1 i n len out=
+	values[0]=${values[0]//[[:cntrl:]]/ }
+	font=${font:-$now_font}
+	[ -z "$font" ] || { names+=(set) values+=("$font"); }
+	[ -z "$cell_px" ] || { names+=(cell) values+=("$cell_px"); }
+	[ -z "$area_px" ] || { names+=(area) values+=("$area_px"); }
+	while :; do
+		len=$((1 + 2 * (${#names[@]} - 1)))
+		for i in "${!names[@]}"; do len=$((len + ${#names[i]} + 1 + ${#values[i]})); done
+		[ "$len" -gt "$cols" ] || break
+		n=$((${#values[0]} - (len - cols) - 3))
+		if [ "$n" -ge 12 ]; then
+			values[0]=${values[0]:0:$((n / 2))}...${values[0]: -$((n - n / 2))}
+		elif [ ${#names[@]} -gt 1 ]; then
+			unset 'names[-1]' 'values[-1]'
+		else
+			values[0]=${values[0]:0:$((cols - 11 > 0 ? cols - 11 : 0))}
+			break
+		fi
+	done
+	for i in "${!names[@]}"; do
+		out+="${out:+  }${names[i]} "$'\033[1m'"${values[i]}"$'\033[0m'
+	done
+	printf ' %s' "$out"
+}
+
+# What the terminal says of its cell and its text area in pixels (XTWINOPS
+# 16 and 14) and of its font (OSC 50's query), into cell_px, area_px and
+# now_font, each empty when it says nothing.
+cell_px=
+area_px=
+now_font=
+winops() {
+	local r
+	cell_px='' area_px='' now_font=''
+	r=$(ask_closed $'\033[16t\033[14t\033]50;?\a') || return 0
+	[[ $r =~ $'\033'\[6\;([0-9]+)\;([0-9]+)t ]] && cell_px=${BASH_REMATCH[2]}x${BASH_REMATCH[1]}
+	[[ $r =~ $'\033'\[4\;([0-9]+)\;([0-9]+)t ]] && area_px=${BASH_REMATCH[2]}x${BASH_REMATCH[1]}
+	[[ $r =~ \]50\;([[:alnum:]._+-]{1,64})($'\a'|$'\033') ]] && now_font=${BASH_REMATCH[1]}
+	return 0
+}
+
+# Whether a page H rows high, with a footer of F rows, gets the title card's
+# facts row: it does, unless that row alone keeps the page and its footer,
+# or the page itself, from fitting the screen.
+facts_fit() {
+	local h=$1 f=$2
+	! { [ $((4 + h + f)) -gt "$rows" ] && [ $((3 + h + f)) -le "$rows" ]; } &&
+		! { [ $((4 + h)) -gt "$rows" ] && [ $((3 + h)) -le "$rows" ]; }
 }
 
 # Reads one key into $key. An escape sequence (an arrow key, a late reply from
@@ -240,10 +391,38 @@ footer_lines() {
 	)
 }
 
-# Draws page I; status is the page's exit status, 77 when this build cannot
-# show it.
+# The font set page I is drawn in, for its title card: the frit the walk
+# switches to for it, or the one the page switches to itself; nothing when
+# it names none, and the card names the one the terminal names.
+# ACCEPT_NOPROMPT draws a frit's page in the font the terminal has.
+page_font() {
+	local frit=${frits[$1]}
+	[ -z "$noprompt" ] || frit=
+	printf '%s' "${switches[$1]:-$frit}"
+}
+
+# The rows each page took, by entry and grid, as "I:COLSxROWS", when it was
+# last drawn there; drawn_at names the last page drawn and its grid.
+declare -A heights=()
+drawn_at=
+
+# Page I is drawn and the cursor is on ROW: keeps the rows the page took, for
+# the next time it is drawn at this grid, and succeeds when the page should
+# be drawn again without the title card's facts row (facts_fit). A page that
+# switched the font set changed the grid, and keeps its card as it is.
+refit() {
+	local h=$(($2 - card_top))
+	[ -z "${switches[$1]}" ] || return 1
+	heights[$drawn_at]=$h
+	[ "$card_top" -eq 4 ] && ! facts_fit "$h" ${#foot[@]}
+}
+
+# Draws page I under its title card; status is the page's exit status, 77
+# when this build cannot show it, 78 when a review run should show it and it
+# cannot (a regression).
 status=0
 unshown_why=
+unshown_status=
 why_file=
 draw_page() {
 	local frit=${frits[$1]} switch=${switches[$1]}
@@ -251,48 +430,102 @@ draw_page() {
 	unshown_why=
 	# ACCEPT_NOPROMPT draws a frit's page in the font the terminal has.
 	if [ -n "$frit" ] && [ -z "$noprompt" ]; then
-		switch_font "$frit" || unshown_why=$why
+		switch_font "$frit" || unshown_why=$why unshown_status=$why_status
 	else
-		restore_font || unshown_why=$why
+		restore_font || unshown_why=$why unshown_status=$why_status
 	fi
 	if [ -n "$switch" ] && [ -n "${missing[$switch]:-}" ]; then
 		unshown_why="the font set $switch needs files this machine lacks: ${missing[$switch]}"
+		unshown_status=77
 	fi
 	read_size
+	# The facts row goes when the page, drawn at this grid before, had no
+	# room for it.
+	footer_lines "$1"
+	drawn_at=$1:${cols}x$rows
+	local facts=1
+	[ -z "${heights[$drawn_at]:-}" ] || facts_fit "${heights[$drawn_at]}" ${#foot[@]} || facts=
 	clear_screen
-	printf '\033[1m[%d/%d] %s\033[0m%s\n\n' $(($1 + 1)) ${#pages[@]} "$(entry_name "$1")" "$(small_mark)"
+	# a page that cannot show names the font set the terminal names
+	local font=
+	[ -n "$unshown_why" ] || font=$(page_font "$1")
+	title_card "[$(($1 + 1))/${#pages[@]}] $(entry_name "$1")" "$facts" "$font"
 	status=0
 	if [ -n "$unshown_why" ]; then
-		printf '  This build cannot show this page.\n  %s\n' "$unshown_why"
-		printf '  The page is recorded as skip, not as no.\n'
-		status=77
+		status=$unshown_status
+		if [ "$status" -eq 78 ]; then
+			printf '  A review run should show this page, and it cannot.\n  %s\n' "$unshown_why"
+			printf '  The page is recorded as no: a regression, not a skip.\n'
+		else
+			printf '  This build cannot show this page.\n  %s\n' "$unshown_why"
+			printf '  The page is recorded as skip, not as no.\n'
+		fi
 		return
 	fi
 	[ -z "$why_file" ] || : >"$why_file"
-	ACCEPT_TOP=3 ACCEPT_FRIT=$frit ACCEPT_WHY=$why_file bash "${pages[$1]}" || status=$?
+	ACCEPT_TOP=$card_top ACCEPT_FRIT=$frit ACCEPT_WHY=$why_file bash "${pages[$1]}" || status=$?
 	# A page that cannot show itself says why in the file ACCEPT_WHY names
-	# (common.inc's cannot_show), and the record keeps that reason.
-	if [ "$status" -eq 77 ] && [ -s "$why_file" ]; then
+	# (common.inc's cannot_show and regression), and the record keeps that
+	# reason.
+	if { [ "$status" -eq 77 ] || [ "$status" -eq 78 ]; } && [ -s "$why_file" ]; then
 		unshown_why=$(<"$why_file")
 	fi
 	# The page switched the font set itself: the next page, or a redraw,
 	# gets the console's own font back first.
 	[ -z "$switch" ] || current=$switch
-	[ "$status" -eq 0 ] || [ "$status" -eq 77 ] ||
+	[ "$status" -eq 0 ] || [ "$status" -eq 77 ] || [ "$status" -eq 78 ] ||
 		printf '\n\033[31m(the page exited with status %d)\033[0m\n' "$status"
 }
 
 # The terminal's answer to QUERY, up to the byte FINAL, which is dropped;
-# empty when none comes within a second.
+# empty when none comes within ACCEPT_ANSWER_WAIT seconds.
 ask_terminal() {
-	local reply=
+	local reply='' mode
+	mode=$(quiet) || return 0
 	printf '%s' "$1" >/dev/tty
-	IFS= read -rsd "$2" -t 1 reply </dev/tty || reply=
+	IFS= read -rsd "$2" -t "$answer_wait" reply </dev/tty || reply=
+	unquiet "$mode"
 	printf '%s' "$reply"
 }
 
+# The terminal's answers to QUERY, read up to its answer to DA1 sent after
+# it. A terminal answers in the order it is asked, and every terminal
+# answers DA1, so a query in QUERY that the terminal does not answer costs
+# no wait. Fails when the DA1 answer does not come within
+# ACCEPT_ANSWER_WAIT seconds.
+ask_closed() {
+	local reply='' more mode
+	mode=$(quiet) || return 1
+	printf '%s\033[c' "$1" >/dev/tty
+	while IFS= read -rsd c -t "$answer_wait" more </dev/tty; do
+		reply+=$more
+		if [[ $reply =~ $'\033'\[\?[0-9\;]*$ ]]; then
+			unquiet "$mode"
+			printf '%s' "${reply%$'\033[?'*}"
+			return 0
+		fi
+		reply+=c
+	done
+	unquiet "$mode"
+	return 1
+}
+
+# Turns the terminal's echo off for a question to it, so that its answer is
+# not printed on the page, and prints what unquiet puts back: nothing when
+# the walk keeps echo off itself. Fails when there is no terminal to ask.
+quiet() {
+	{ : >/dev/tty; } 2>/dev/null || return 1
+	[ -n "$nopage" ] || return 0
+	stty -g </dev/tty 2>/dev/null && stty -echo </dev/tty 2>/dev/null
+	return 0
+}
+
+unquiet() {
+	[ -z "$1" ] || stty "$1" </dev/tty 2>/dev/null
+}
+
 # The cursor's row, asked of the terminal (DSR 6); fails when the terminal
-# does not answer within a second.
+# does not answer within ACCEPT_ANSWER_WAIT seconds.
 cursor_row() {
 	local reply
 	reply=$(ask_terminal $'\033[6n' R)
@@ -311,27 +544,57 @@ query_font() {
 	printf '%s' "${r##*]50;}"
 }
 
-# The font files frit NAME names, a path a line: outline:, file: and bdf:
-# sources as they are, a kbd: source as the first file of its name in the
-# kbd console font directories, or kbd:NAME when there is none. font: and
-# builtin: sources name no file the walk can check.
+# The font files frit NAME names, a path a line: outline:, file:, bdf: and
+# hex: sources as they are, a kbd: source as the first file of its name in the
+# console font folders, in the order the font helper searches them: kbd's
+# own folder, Debian's console-setup folder and the Red Hat family's folder
+# (CONSOLE_FONT_FOLDERS in crates/vtium/src/check/frits.rs). A kbd: source
+# with no file is kbd:NAME. font: and builtin: sources name no file the walk can
+# check. ACCEPT_FONT_ROOT stands in for / in the kbd: lookup, for the tests.
 frit_files() {
 	local line value d s found
 	while IFS= read -r line || [ -n "$line" ]; do
-		[[ $line =~ ^source=(outline|file|bdf|kbd):(.+)$ ]] || continue
+		[[ $line =~ ^source=(outline|file|bdf|hex|kbd):(.+)$ ]] || continue
 		value=${BASH_REMATCH[2]}
 		if [ "${BASH_REMATCH[1]}" != kbd ]; then
 			printf '%s\n' "$value"
 			continue
 		fi
 		found=
-		for d in /usr/share/kbd/consolefonts /usr/lib/kbd/consolefonts; do
+		for d in /usr/share/kbd/consolefonts /usr/share/consolefonts /usr/lib/kbd/consolefonts; do
+			d=${ACCEPT_FONT_ROOT:-}$d
 			for s in '' .psf .psfu .psf.gz .psfu.gz; do
 				[ -n "$found" ] || [ ! -f "$d/$value$s" ] || found=$d/$value$s
 			done
 		done
 		printf '%s\n' "${found:-kbd:$value}"
 	done <"$frit_dir/$1.vtfrit"
+}
+
+# The package that owns the font file PATH, with its version: as pacman
+# names it, or where pacman is absent, as dpkg-query names it on Debian.
+# Nothing when neither tool is installed or no package owns the file. dpkg
+# lists a file that two packages share as "a, b: PATH", so each owner gets
+# its version; a "diversion by" line names no owner.
+font_package() {
+	local line owners owner version out=
+	if command -v pacman >/dev/null; then
+		pacman -Qo "$1" 2>/dev/null | sed -n 's/.* is owned by //p'
+		return
+	fi
+	command -v dpkg-query >/dev/null || return 0
+	while IFS= read -r line; do
+		[[ $line != "diversion by "* && $line == *": $1" ]] || continue
+		owners=${line%": $1"}
+	done < <(dpkg-query -S "$1" 2>/dev/null)
+	[ -n "${owners:-}" ] || return 0
+	IFS=, read -ra owners <<<"$owners"
+	for owner in "${owners[@]}"; do
+		owner=${owner# }
+		version=$(dpkg-query -W -f='${Version}' "$owner" 2>/dev/null) || version=
+		out+="${out:+, }$owner${version:+ $version}"
+	done
+	printf '%s\n' "$out"
 }
 
 # The lines the record gives the frits this walk uses: each frit file's
@@ -357,10 +620,7 @@ font_sums() {
 				continue
 			fi
 			sum=$(sha256sum <"$path") sum=${sum%% *}
-			pkg=
-			if command -v pacman >/dev/null; then
-				pkg=$(pacman -Qo "$path" 2>/dev/null | sed -n 's/.* is owned by //p')
-			fi
+			pkg=$(font_package "$path")
 			font_lines+=("- font: $name $path sha256 $sum${pkg:+ package $pkg}")
 		done < <(frit_files "$name")
 	done
@@ -368,12 +628,15 @@ font_sums() {
 }
 
 # Switches the console to frit NAME and checks that it did; fails with why
-# set when its files are missing or vtium does not take it.
+# set when its files are missing or vtium does not take it, and why_status
+# set to the page status that failure gives (unshown_status).
 why=
+why_status=
 current=
 switch_font() {
 	if [ -n "${missing[$1]:-}" ]; then
 		why="the font set $1 needs files this machine lacks: ${missing[$1]}"
+		why_status=77
 		return 1
 	fi
 	[ "$current" = "$1" ] && return 0
@@ -384,6 +647,7 @@ switch_font() {
 	now=$(query_font)
 	if [ "$now" != "$1" ]; then
 		why="vtium did not switch to the font set $1: OSC 50 named '${now:-nothing}'"
+		why_status=$refused_status
 		return 1
 	fi
 	current=$1
@@ -391,9 +655,9 @@ switch_font() {
 
 # Switches the console back to the font it had when the walk started, and
 # checks with OSC 50's query that it did. When vtium refuses the switch, it
-# fails with why set, and current names the font the console stays in, so
-# the next page is a skip that says why and is never judged in the wrong
-# font.
+# fails with why and why_status set, and current names the font the console
+# stays in, so the next page says why it is not shown and is never judged in
+# the wrong font.
 restore_font() {
 	[ -n "$current" ] || return 0
 	if [ -n "$font_start" ]; then
@@ -404,6 +668,7 @@ restore_font() {
 		now=$(query_font)
 		if [ "$now" != "$font_start" ]; then
 			why="vtium did not switch back to the font it started in, $font_start: OSC 50 named '${now:-nothing}'"
+			why_status=$refused_status
 			current=${now:-$current}
 			return 1
 		fi
@@ -597,6 +862,7 @@ write_record() {
 		printf -- '- binary: %s\n' "$(one_line "${ACCEPT_BINARY:-not given}")"
 		printf -- '- features: %s\n' "$(one_line "${ACCEPT_FEATURES:-not given}")"
 		printf -- '- render-path: %s\n' "$render_path"
+		[ -z "$look" ] || printf -- '- vtlook: %s, which the pass'"'"'s vtium.conf names: vtlook = %s\n' "$look" "$look"
 		printf -- '- terminal: TERM=%s, %s rows by %s columns at the start\n' "$(one_line "${TERM:-unset}")" "$start_rows" "$start_cols"
 		printf -- '- da1: %s\n' "${da1:-no answer}"
 		printf '%s\n' "${hardware_lines[@]}"
@@ -608,7 +874,11 @@ write_record() {
 		printf -- '- started: %s\n' "$started"
 		printf -- '- updated: %s\n' "$(date -Iseconds)"
 		[ -z "$only" ] || printf -- '- pages: %s\n' "$only"
-		printf -- '- answered: %d of %d\n\n' "$n" ${#pages[@]}
+		[ -z "$shots" ] || printf -- '- shots: %s\n' "$(one_line "$(shots_line)")"
+		printf -- '- answered: %d of %d\n' "$n" ${#pages[@]}
+		tally
+		printf -- '- no: %d, %d of them regressions: pages a review run should show and that could not show\n' "$no" "$regressions"
+		printf -- '- skip: %d\n\n' "$skips"
 		printf '| page | answer | comment |\n|---|---|---|\n'
 		for i in "${!pages[@]}"; do
 			printf '| %s | %s | %s |\n' "$(entry_id "$i")" "${answers[$i]:--}" "$(cell "${notes[$i]:-}")"
@@ -624,6 +894,24 @@ write_record() {
 	}
 }
 
+# Counts the pass's answers: no, the regressions among them, and skips.
+no=0
+regressions=0
+skips=0
+tally() {
+	local i
+	no=0 regressions=0 skips=0
+	for i in "${!pages[@]}"; do
+		case ${answers[$i]:-} in
+		no)
+			no=$((no + 1))
+			[[ ${notes[$i]:-} != "$regression_mark"* ]] || regressions=$((regressions + 1))
+			;;
+		skip) skips=$((skips + 1)) ;;
+		esac
+	done
+}
+
 # Records ANSWER for page I with the comment typed for it.
 rate() {
 	answers[$1]=$2
@@ -637,7 +925,7 @@ rate() {
 # finds the pass and reads its record; a comment comes back with its
 # backslashes doubled and its line breaks as \n, which printf %b undoes.
 resumable() {
-	local newest k v comment i found limit=
+	local newest k v comment i found limit='' seen_look=''
 	newest=$("$here/feedback.sh" --dir "$passes" --newest "$label" --pages "$only" 2>/dev/null) || return 1
 	[ -n "$newest" ] || return 1
 	answers=() notes=() extra=()
@@ -649,6 +937,7 @@ resumable() {
 		'#hardware') [ "${v%%;*}" = "$hardware" ] || return 1 ;;
 		'#render-path') [ "$v" = "$render_path" ] || return 1 ;;
 		'#pages') limit=$v ;;
+		'#vtlook') seen_look=${v%%,*} ;;
 		'#'*) ;;
 		*)
 			found=
@@ -665,6 +954,9 @@ resumable() {
 	[[ $pass =~ ^[0-9T]+-[0-9]+$ ]] || return 1
 	# A full pass and a pass of only some pages never resume each other.
 	[ "$limit" = "$only" ] || return 1
+	# Nor do passes with different vtlooks, or a pass with one and one
+	# without.
+	[ "$seen_look" = "$look" ] || return 1
 	record=$passes/$pass.md
 	for i in "${!pages[@]}"; do
 		[ -n "${answers[$i]:-}" ] || return 0
@@ -712,6 +1004,57 @@ read_comment() {
 
 ask_keys='y yes  n no  u unsure  s skip  c comment  r redraw  b back  q quit'
 
+# The capture server's FIFOs, open read-write so that neither open waits for
+# the other end, and the screens it did not save, by entry id.
+shots=
+shot_req=
+shot_rep=
+declare -A shot_failed=()
+open_shots() {
+	local d=${ACCEPT_SHOTS:-}
+	[ -n "$d" ] && [ -n "$recording" ] || return 0
+	if [ -p "$d/request" ] && [ -p "$d/reply" ] &&
+		exec {shot_req}<>"$d/request" {shot_rep}<>"$d/reply"; then
+		shots=$passes/$pass
+	else
+		printf 'accept: ACCEPT_SHOTS names no directory holding the FIFOs request and reply; the pass takes no shots\n' >&2
+	fi
+}
+
+# The record's shots line.
+shots_line() {
+	local k line="$shots, a PNG of each page's screen as the walk drew it (tools/vt/shot.sh)"
+	for k in "${!shot_failed[@]}"; do
+		line+="; $k not saved: ${shot_failed[$k]}"
+	done
+	printf '%s' "$line"
+}
+
+# Asks the capture server for a PNG of page I's screen as it is now, and
+# waits for its answer; sets shot_note to " (no shot)" when none was saved.
+shot_note=
+take_shot() {
+	local id reply
+	shot_note=
+	[ -n "$shots" ] || return 0
+	id=$(entry_id "$1")
+	id=${id//[^A-Za-z0-9._@+-]/_}
+	[ -d "$shots" ] || mkdir -m 0700 -- "$shots" 2>/dev/null
+	# A late answer to an earlier request is dropped.
+	while read -r -t 0 -u "$shot_rep" && read -r -u "$shot_rep" reply; do :; done
+	printf '%s\n' "$shots/$id.png" >&"$shot_req"
+	if ! read -r -t 60 -u "$shot_rep" reply; then
+		reply='failed: the capture server gave no answer in 60 seconds'
+	fi
+	if [[ $reply == ok\ * ]]; then
+		unset 'shot_failed[$id]'
+	else
+		shot_failed[$id]=${reply#*: }
+		shot_note=' (no shot)'
+	fi
+	write_record
+}
+
 # Shows page I with its footer and reads keys until one answers the page, goes
 # back or quits; go says which. When the footer does not fit below the page,
 # it gets a screen of its own.
@@ -721,24 +1064,28 @@ ask() {
 	while :; do
 		read_size
 		draw_page "$i"
-		if [ "$status" -eq 77 ]; then
+		if [ "$status" -eq 77 ] || [ "$status" -eq 78 ]; then
 			unshown "$i"
 			return
 		fi
 		# a page that switched the font set changed the grid
 		[ -z "${switches[$i]}" ] || read_size
 		footer_lines "$i"
-		if ! row=$(cursor_row) || [ $((row + ${#foot[@]})) -gt "$rows" ]; then
+		row=$(cursor_row) || row=
+		# drawn again without the facts row, which left it no room
+		[ -z "$row" ] || ! refit "$i" "$row" || continue
+		if [ -z "$row" ] || [ $((row + ${#foot[@]})) -gt "$rows" ]; then
 			drain
 			printf '\n\033[7m %s \033[0m' 'press a key for the questions on this page'
 			read_key
 			clear_screen
-			printf '\033[1m[%d/%d] %s: questions\033[0m\n' $((i + 1)) ${#pages[@]} \
-				"$(entry_name "$i")"
+			title_card "[$((i + 1))/${#pages[@]}] $(entry_name "$i"): questions" ''
 		fi
 		printf '%s\n' "${foot[@]}"
 		drain
 		prompt "$ask_keys"
+		take_shot "$i"
+		[ -z "$shot_note" ] || prompt "$ask_keys$shot_note"
 		while :; do
 			read_key
 			case $key in
@@ -767,14 +1114,25 @@ ask() {
 	done
 }
 
-# Page I said this build cannot show it: it is recorded as skip at once, with
-# that note, and any key goes on.
+# Page I said it cannot show: it is recorded at once, with its reason as the
+# note, and any key goes on. Status 77, a page this build or this terminal
+# cannot show, records skip; status 78, a page a review run should show,
+# records no, a regression, whose note starts with regression_mark.
 unshown() {
+	local answer=skip
 	note=${unshown_why:-this build cannot show this page}
-	rate "$1" skip
+	if [ "$status" -eq 78 ]; then
+		answer=no
+		note=$regression_mark${unshown_why:-a review run should show this page}
+	fi
+	rate "$1" "$answer"
 	printf '\n'
 	drain
-	prompt 'recorded as skip  any key: next page  b back  q quit'
+	if [ "$answer" = no ]; then
+		prompt 'recorded as no, a regression  any key: next page  b back  q quit'
+	else
+		prompt 'recorded as skip  any key: next page  b back  q quit'
+	fi
 	read_any_key
 	case $key in
 	b | B) [ "$1" -eq 0 ] && go=next || go=back ;;
@@ -804,7 +1162,8 @@ summary() {
 	local i id nt left=0
 	reset_terminal
 	clear_screen
-	printf '\033[1mvtium acceptance pass %s\033[0m\n\n' "$pass"
+	read_size
+	title_card "vtium acceptance pass $pass" 1
 	for i in "${!pages[@]}"; do
 		id=$(entry_id "$i")
 		nt=${notes[$i]:-}
@@ -813,6 +1172,9 @@ summary() {
 		[ -n "${answers[$i]:-}" ] || left=$((left + 1))
 	done
 	echo
+	tally
+	printf '  no: %d, %d of them regressions (pages a review run should show and that could not show)\n' "$no" "$regressions"
+	printf '  skip: %d\n\n' "$skips"
 	if [ -n "$recording" ]; then
 		[ "$left" -eq 0 ] || printf '  %d pages still to answer: the next run offers to resume this pass.\n' "$left"
 		printf '  recorded in %s\n' "$record"
@@ -936,9 +1298,13 @@ fi
 if [ -n "$noprompt" ]; then
 	for i in "${!pages[@]}"; do
 		draw_page "$i"
-		[ "$status" -eq 77 ] || {
+		[ "$status" -eq 77 ] || [ "$status" -eq 78 ] || {
 			footer_lines "$i"
-			printf '%s\n' "${foot[@]}"
+			if row=$(cursor_row) && refit "$i" "$row"; then
+				draw_page "$i"
+				footer_lines "$i"
+			fi
+			[ "$status" -eq 77 ] || [ "$status" -eq 78 ] || printf '%s\n' "${foot[@]}"
 		}
 		if [ "$i" -lt $((${#pages[@]} - 1)) ]; then
 			page_end 'press a key for next, q to quit'
@@ -972,17 +1338,15 @@ if [ -n "$recording" ] && resumable; then
 	done
 fi
 
+# The title page: its card names the terminal and what the pass runs on.
 clear_screen
-printf '\033[1mvtium acceptance pass\033[0m\n\n'
-printf '  running   %s, render path %s\n' "$label" "${render_path%%,*}"
-printf '  terminal  TERM=%s, %s rows by %s columns\n' "${TERM:-unset}" "$rows" "$cols"
+title_card 'vtium acceptance pass' 1
 if [ -n "$(small_mark)" ]; then
 	printf '  \033[31mThe terminal is smaller than 80x25: a page may be cut, and its\n'
 	printf '  questions moved to a screen of their own.\033[0m\n'
 fi
 [ -z "$only" ] ||
 	printf '  \033[31mpages     only %d of the %d pages: this is not a full pass\033[0m\n' ${#chosen[@]} ${#all[@]}
-echo
 printf '  Each page says below it what right and wrong look like. Answer each with\n'
 printf '  one key: y looks right, n looks wrong, u unsure, s skip; c types a comment\n'
 printf '  first, b goes back a page, q quits, and the pass resumes later.\n'
@@ -991,7 +1355,8 @@ if [ -n "$recording" ]; then
 else
 	printf '  \033[31mThe pass is not recorded: %s.\033[0m\n' "$why_not"
 fi
-echo
+# The pages' names, in four columns: with the card above, a full pass's
+# title page fits 80x25.
 names=()
 for f in "${files[@]}"; do names+=("$(name_of "$f")"); done
 n=${#pages[@]} per=$(((${#names[@]} + 3) / 4))
@@ -1030,6 +1395,7 @@ else
 	case $key in q | Q) clear_screen; exit 0 ;; esac
 fi
 [ -n "$resume" ] || new_pass
+open_shots
 write_record
 
 i=$start

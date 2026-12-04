@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use common::with_section;
 use vtium_font::set::{PixelFormat, Set, SetBuilder, SetError, SetFace, StrikeBuilder};
+use vtium_font::words;
 use vtium_font::{
     Cell, Decorations, Face, Font, Format, RangeCoverage, Style, Width, sprite::Range,
 };
@@ -179,7 +180,7 @@ fn two_strikes_of_one_style_cell_and_format_are_refused() {
     let repeated = with_section(&set, b"STRK", |s| s[8 + 24 + 1] = 0);
     assert!(matches!(
         Set::from_bytes(repeated),
-        Err(SetError::Malformed("strikes out of order or repeated"))
+        Err(SetError::Malformed(words::STRIKES_OUT_ORDER_REPEATED))
     ));
 }
 
@@ -208,7 +209,7 @@ fn two_strikes_at_a_cell_that_map_one_codepoint_are_refused() {
     assert!(matches!(
         Set::from_bytes(overlapping),
         Err(SetError::Malformed(
-            "two strikes at a cell map one codepoint"
+            words::TWO_STRIKES_CELL_MAP_ONE_CODEPOINT
         ))
     ));
 }

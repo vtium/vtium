@@ -357,16 +357,20 @@ impl Face for Smiley {
 // On a gray display a color glyph is unifont's bitmap of the same
 // character, the operator's decision on vtium/vtium#135, on a line of
 // double size as on a line of the normal size: the color glyph the
-// face holds at the double size is not drawn, and each piece is
-// unifont's bitmap with each pixel doubled.
+// face holds at the double size is not drawn, and each piece is the
+// built-in font's bitmap with each pixel doubled.
 // covers: text.line-size
 #[test]
-fn a_color_glyph_on_a_line_of_double_size_takes_unifonts_bitmap_off_color() {
+fn a_color_glyph_on_a_line_of_double_size_takes_the_builtin_fonts_bitmap_off_color() {
     use crate::mono::{Depth, Fallback};
     use vtium_term::LineSize;
     let f = Font::new(Smiley);
     let smiley = ['\u{263a}'];
-    let unifont = Font::new(vtium_font::Unifont::new(16));
+    let cell = vtium_font::Cell {
+        width: 8,
+        height: 16,
+    };
+    let builtin = Font::new(vtium_font::set::own::face(cell).unwrap());
     let mut want = GlyphCache::new(Budgets::glyphs(16), Storage::default(), Orientation::Normal);
     for depth in [Depth::Gray(4), Depth::One] {
         let mut c = GlyphCache::new(Budgets::glyphs(16), Storage::default(), Orientation::Normal)
@@ -380,7 +384,7 @@ fn a_color_glyph_on_a_line_of_double_size_takes_unifonts_bitmap_off_color() {
                 let piece = Piece::of(size, column);
                 assert_eq!(
                     piece_pixels(&mut c, &f, &smiley, piece),
-                    piece_pixels(&mut want, &unifont, &smiley, piece),
+                    piece_pixels(&mut want, &builtin, &smiley, piece),
                     "{depth:?} {size:?} {column}"
                 );
             }

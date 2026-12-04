@@ -75,74 +75,74 @@ impl Error {
     /// Writes the reply's message, the code and the text after it.
     pub(super) fn write_to(self, out: &mut String) {
         let _ = match self {
-            Self::NotFound => write!(out, "ENOENT:image not found"),
+            Self::NotFound => write!(out, "ENOENT:image not found"), // not on screen: kitty's own reply to the program, in kitty's words
             Self::PutNotFound { id, number } => write!(
                 out,
-                "ENOENT:Put command refers to non-existent image with id: {id} and number: {number}"
+                "ENOENT:Put command refers to non-existent image with id: {id} and number: {number}" // not on screen: kitty's own reply to the program, in kitty's words
             ),
             Self::AnimNotFound { id, number } => write!(
                 out,
-                "ENOENT:Animation command refers to non-existent image with id: {id} and number: {number}"
+                "ENOENT:Animation command refers to non-existent image with id: {id} and number: {number}" // not on screen: kitty's own reply to the program, in kitty's words
             ),
             // kitty ends this text with a line feed, and vtium does not: the
             // specification says a reply holds only printable characters
             // and spaces
             Self::NoDestFrame { frame, id } => write!(
                 out,
-                "ENOENT:No destination frame number {frame} exists in image id: {id}"
+                "ENOENT:No destination frame number {frame} exists in image id: {id}" // not on screen: kitty's own reply to the program, in kitty's words
             ),
             Self::NoBaseFrame { frame } => {
-                write!(out, "EINVAL:No frame with number: {frame} found")
+                write!(out, "EINVAL:No frame with number: {frame} found") // not on screen: kitty's own reply to the program, in kitty's words
             }
-            Self::BadFile => write!(out, "EBADF:Failed to read image file"),
-            Self::NoSpace => write!(out, "ENOSPC:image storage is full"),
+            Self::BadFile => write!(out, "EBADF:Failed to read image file"), // not on screen: kitty's own reply to the program, in kitty's words
+            Self::NoSpace => write!(out, "ENOSPC:image storage is full"), // not on screen: kitty's own reply to the program, in kitty's words
             Self::NoParentImage { parent } => write!(
                 out,
-                "ENOPARENT:Put command refers to a parent image with id: {parent} that does not exist"
+                "ENOPARENT:Put command refers to a parent image with id: {parent} that does not exist" // not on screen: kitty's own reply to the program, in kitty's words
             ),
             Self::NoParentPlacement { parent, placement } => write!(
                 out,
-                "ENOPARENT:Put command refers to a parent image placement with id: {parent} and placement id: {placement} that does not exist"
+                "ENOPARENT:Put command refers to a parent image placement with id: {parent} and placement id: {placement} that does not exist" // not on screen: kitty's own reply to the program, in kitty's words
             ),
-            Self::Cycle => write!(out, "ECYCLE:relative placement would make a cycle"),
-            Self::TooDeep => write!(out, "ETOODEEP:Too many levels of parent references"),
+            Self::Cycle => write!(out, "ECYCLE:relative placement would make a cycle"), // not on screen: kitty's own reply to the program, in kitty's words
+            Self::TooDeep => write!(out, "ETOODEEP:Too many levels of parent references"), // not on screen: kitty's own reply to the program, in kitty's words
             Self::VirtualParent => write!(
                 out,
-                "EINVAL:Put command creating a virtual placement cannot refer to a parent"
+                "EINVAL:Put command creating a virtual placement cannot refer to a parent" // not on screen: kitty's own reply to the program, in kitty's words
             ),
             Self::BothIds => write!(
                 out,
-                "EINVAL:Must not specify both image id and image number"
+                "EINVAL:Must not specify both image id and image number" // not on screen: kitty's own reply to the program, in kitty's words
             ),
-            Self::UnknownFormat { format } => write!(out, "EINVAL:Unknown image format: {format}"),
+            Self::UnknownFormat { format } => write!(out, "EINVAL:Unknown image format: {format}"), // not on screen: kitty's own reply to the program, in kitty's words
             Self::TooLarge { max } => write!(
                 out,
-                "EINVAL:Image too large, width or height greater than {max}"
+                "EINVAL:Image too large, width or height greater than {max}" // not on screen: kitty's own reply to the program, in kitty's words
             ),
             Self::NoData { got, want } => {
-                write!(out, "ENODATA:Insufficient image data: {got} < {want}")
+                write!(out, "ENODATA:Insufficient image data: {got} < {want}") // not on screen: kitty's own reply to the program, in kitty's words
             }
-            Self::ZeroSize => write!(out, "EINVAL:Zero width/height not allowed"),
+            Self::ZeroSize => write!(out, "EINVAL:Zero width/height not allowed"), // not on screen: kitty's own reply to the program, in kitty's words
             Self::IndexedFrame => write!(
                 out,
-                "EINVAL:Animation is not supported for indexed color images"
+                "EINVAL:Animation is not supported for indexed color images" // not on screen: kitty's own reply to the program, in kitty's words
             ),
             Self::IndexedComposition => write!(
                 out,
-                "EINVAL:Composition is not supported for indexed color images"
+                "EINVAL:Composition is not supported for indexed color images" // not on screen: kitty's own reply to the program, in kitty's words
             ),
             Self::InflateSize => write!(
                 out,
-                "EINVAL:Image data size post inflation does not match expected size"
+                "EINVAL:Image data size post inflation does not match expected size" // not on screen: kitty's own reply to the program, in kitty's words
             ),
             Self::ComposeOverlap => write!(
                 out,
-                "EINVAL:The source and destination rectangles overlap and the src and destination frames are the same"
+                "EINVAL:The source and destination rectangles overlap and the src and destination frames are the same" // not on screen: kitty's own reply to the program, in kitty's words
             ),
             Self::ComposeDestOut => {
-                write!(out, "EINVAL:The destination rectangle is out of bounds")
+                write!(out, "EINVAL:The destination rectangle is out of bounds") // not on screen: kitty's own reply to the program, in kitty's words
             }
-            Self::Invalid => write!(out, "EINVAL:invalid argument"),
+            Self::Invalid => write!(out, "EINVAL:invalid argument"), // not on screen: kitty's own reply to the program, in kitty's words
         };
     }
 }
@@ -494,12 +494,12 @@ impl Command {
     pub(super) fn bound(&self, ctx: &dyn Context) -> Option<&'static str> {
         let (max_w, max_h) = graphic(ctx);
         if self.transmits() && self.format != 100 && (self.width > max_w || self.height > max_h) {
-            return Some("a kitty picture past max-graphic-size");
+            return Some("a kitty picture past max-graphic-size"); // not on screen: a picture's note, which only info and debug log lines show
         }
         if matches!(self.action, b'T' | b'p')
             && (u64::from(self.cols) > BOX_CELLS_MAX || u64::from(self.rows) > BOX_CELLS_MAX)
         {
-            return Some("a kitty picture's box passes BOX_CELLS_MAX");
+            return Some("a kitty picture's box passes BOX_CELLS_MAX"); // not on screen: a picture's note, which only info and debug log lines show
         }
         None
     }
@@ -576,7 +576,7 @@ fn frame_named(store: &Store, cmd: &Command, key: ImageKey, answer: Answer) -> O
 pub(super) fn reply(ctx: &mut dyn Context, cmd: &Command, id: u32, answer: Answer) {
     // noted whether or not the program hears it
     if answer == Err(Error::NoSpace) {
-        ctx.note(Cause::Console, "the budget refuses a kitty picture");
+        ctx.note(Cause::Console, "the budget refuses a kitty picture"); // not on screen: a picture's note, which only info and debug log lines show
     }
     if (cmd.id == 0 && cmd.number == 0) || cmd.dropped() {
         return;

@@ -25,6 +25,7 @@ basis:
   - precedent: ADR-1303
   - precedent: ADR-1102
   - precedent: ADR-1401
+  - evidence: 'vtium-render as built on integration at 7dec36d2, read 2026-12-01: the GL interface''s input kinds, which hold `UVec4` and `Vec2` and no scalar `uint` (`InputKind`, crates/vtium-render/src/gpu/gl.rs); the time''s part of the prelude, which declares `vtClockTime` and `vtClockFrame` (crates/vtium-render/src/gpu/glsl/spatial_time.frag); and the chain''s join, which defines `vtTime`, `vtTimeDelta` and `vtFrame` before each piece that holds the time line and undefines them after it (`TIME_NAMES`, crates/vtium-render/src/gpu/spatial.rs)'
 agent:
   name: Claude
   model: claude-opus-5-5
@@ -75,6 +76,26 @@ considered:
     said: "The header lines are #pragma vtium time and #pragma vtium feedback; the shader format is decided in ADR-1304 as #pragma vtium lines."
     via: the maintainer in the steering session, 2026-11-03, relayed by the team lead; the wording is the team lead's, not the maintainer's, answering open question 5
     paraphrase: true
+  - operator: aaronsb
+    said: "`crt` stays a still look. A new preset, `crt-afterglow`, is `crt` with the afterglow after scanlines. `roll` ships as a shader file with no preset. A person opts into the redraw at every refresh by choosing the preset by name."
+    via: the maintainer, 2026-12-01, answering the frame clock gap-check's question 1, which presets animate; relayed by the steering session in the brief for this record's notes; the wording is the steering session's, not the maintainer's; the answer matches the gap-check's lean
+    paraphrase: true
+  - operator: aaronsb
+    said: "vtium-config's Effects tab draws an animated look's picture at time 0 and marks the look as animated; the console shows the motion. D8's live preview waits for ADR-1304 D11's preview sequence."
+    via: the maintainer, 2026-12-01, answering the frame clock gap-check's question 2, what the afterglow's live preview is in this release; relayed by the steering session in the brief for this record's notes; the wording is the steering session's, not the maintainer's; the answer matches the gap-check's lean
+    paraphrase: true
+  - operator: aaronsb
+    said: "The clock's cost is measured in tier 3's `gl-1280x800` guest, the one that runs the GPU path, and once more at 1 vCPU if the harness lets a run set the count. This replaces D4's \"1-vCPU guest\", which runs the CPU path."
+    via: the maintainer, 2026-12-01, answering the frame clock gap-check's question 3, where the clock's cost is measured; relayed by the steering session in the brief for this record's notes; the wording is the steering session's, not the maintainer's; the answer matches the gap-check's lean
+    paraphrase: true
+  - operator: aaronsb
+    said: "D8's check of a shader at large times waits for `shader-check`, which ADR-1304's note of 2026-11-30 leaves for a later release."
+    via: the maintainer, 2026-12-01, answering the frame clock gap-check's question 4, whether vtium-config's check at given times waits; relayed by the steering session in the brief for this record's notes; the wording is the steering session's, not the maintainer's; the answer matches the gap-check's lean
+    paraphrase: true
+  - operator: aaronsb
+    said: "Under `refresh`, a display whose last clock frame saw no flip for one refresh interval asks for the next frame anyway, at its own refresh interval, only while a flip is overdue. The card that builds the clock first checks whether the case happens, and drops the fallback if it does not. This amends D4's \"arms no timer\"."
+    via: the maintainer, 2026-12-01, answering the frame clock gap-check's question 5, what happens on a display that reports no flips; relayed by the steering session in the brief for this record's notes; the wording is the steering session's, not the maintainer's; the answer matches the gap-check's lean
+    paraphrase: true
 observable:
   - "With `render-timer=log` and a look whose spatial filter declares that it reads the time, the render timer's line for an idle display reports about as many flips a second as the display's refresh rate; after `dpms-timeout` blanks the displays, or after a switch to another VT, it reports none."
   - "With `look-clock=off`, the same idle display reports no flips, and two screenshots taken a second apart are identical."
@@ -99,6 +120,8 @@ related: []
 - **Inversion:** Between "no time in any shader", which ADR-1304 holds today, and "an animation system": every look with a shader redrawn continuously, as Ghostty does with any custom shader, any number of past frames read anywhere, a rate for each shader, and blink and picture animation folded into one clock. The answer is the time, a frame count and a shader's own previous output at its own pixel, each only for the shaders that declare them, drawn at the refresh rate and paced by the display's flips, with one key to cap or stop it.
 
 > Note 2026-11-17: the maintainer decided on 2026-11-16 that shaders written for Ghostty run with Ghostty's names, among them `iTimeDelta` (`basis`, ADR-1304 D20). D1 therefore gains a third value, `vtTimeDelta`, the seconds since the display's previous clock frame, which a shader gets under the same time line. ADR-1304 D19 adds a third header line, `#pragma vtium cursor`, under D2's rule that a shader declares what it reads, and the cursor's change time counts on the head's clock.
+
+> Note 2026-12-01: the maintainer answered five questions on this date from the gap-check that read this record against the code (`considered`). `crt` stays a still look, and a new preset, `crt-afterglow`, adds the afterglow (D9). vtium-config's Effects tab draws an animated look as a still picture, and the live preview and the check at given times wait (D8). The clock's cost is measured in tier 3's guest that draws on the GPU path (D4). Under `refresh`, a display whose flip is overdue asks for its next clock frame on a timer (D4).
 
 ## Context
 
@@ -166,6 +189,8 @@ The first says the shader reads the time; the second says it reads its own previ
 > Note 2026-11-25: ADR-1304 D20, which the maintainer accepted on this date, changes how Ghostty's dialect meets this rule. In that dialect the linked program declares what the shader reads, and no header line does. vtium declares every name Ghostty gives before the author's code, then reads the linked program's active uniforms. The display draws on the clock only when `iTime`, `iTimeDelta`, `iFrame` or `iTimeCursorChange` is active, and the cursor's damage rule applies only when one of the cursor's names is active. This holds for a `.glsl` file and for a tuned `.vtshader` in Ghostty's dialect. In that dialect, a `#pragma vtium time` or `#pragma vtium cursor` line is a header error that names the line. So the last sentence of the note above no longer holds: Ghostty's names always exist, and the active uniforms take the place of the time line.
 
 **What each line gives.** vtium declares `vtTime` and `vtFrame` in present's shader only when a filter of the chain holds the time line, and defines the macro `SPATIAL_PREV()` only for the filter that holds the feedback line. It lists the uniforms and the history among the program's inputs then, so the check every `Gl` implementation makes, that a program declares each of its inputs, covers them. A shader that uses any of these names without its line does not compile, because nothing defines the name. That is a compile error, which ADR-1304 D6 answers as it answers every failure: the head draws the built-in default look, and the error names the shader. A shader that declares a line and does not use what it gives compiles and works, and costs a redraw every refresh for nothing; vtium-config's check says so (D8).
+
+> Note 2026-12-01: the frame clock's first card carries the time in two vector uniforms, because vtium's GL interface has no scalar `uint` input. A draw of the spatial filters, present's or a pass before present (ADR-1304 D3), declares them only when one of its filters holds the time line: `uniform highp vec2 vtClockTime`, which holds the time and the delta, and `uniform highp uvec4 vtClockFrame`, which holds the frame count in `x`. The program lists these two among its inputs, where the paragraph above and Verification's "The declarations" say `vtTime` and `vtFrame`. Before the piece of each filter that holds the time line, vtium defines `vtTime`, `vtTimeDelta` and `vtFrame` as macros for `vtClockTime.x`, `vtClockTime.y` and `vtClockFrame.x`, and it undefines them after that piece. So a shader reads the three names with D1's types, and a shader that uses them without the line does not compile, even beside a filter that holds it. The names are macros, not uniforms, so a shader does not declare them itself. `vtClockTime` and `vtClockFrame` are vtium's own names, and a shader reads the time only through the three names D1 gives.
 
 The declarations also let vtium say which looks animate without a GPU: `vtium check-config`, `looks` and `look-show` mark a look that holds a shader with either line as animated, and name a look with an afterglow.
 
@@ -240,6 +265,8 @@ stateDiagram-v2
 
 Under `refresh` the flip's completion wakes the loop, so the clock arms no timer of its own. Under a number, the next due time joins the loop's wake times (`App::next_wake`), as the blink timers' do. Under a cap, a feedback shader's afterglow fades over the same number of frames and so over more time, since it counts frames.
 
+> Note 2026-12-01: the maintainer decided on this date that a display keeps animating when a flip does not come (`considered`). Under `refresh`, a display whose last clock frame has seen no flip for one refresh interval asks for its next clock frame anyway. It goes on asking at its own refresh interval only while a flip is overdue, and returns to pacing by flips once one completes. So under `refresh` the clock arms a timer while a flip is overdue, where the paragraph above says it arms none. It is not yet known whether this case happens: on DRM with `display-buffers = 1`, nobody has checked that every frame raises a flip event. The card that builds the clock first checks whether the case happens, and drops the fallback if it does not.
+
 **A display that slides.** ADR-1310, the record of smooth scrolling, moves the text by pixels over a few frames. A display that slides is paced by its flips, as a display on the clock is under `refresh`: it draws the slide's next frame as soon as its last frame's flip completes. A frame of a slide is not a clock frame, so a slide does not start the head's clock. A shader that reads the time gets the clock's ticks only while D3's five conditions hold.
 
 > Note 2026-11-24: the paragraph above is new on this date. ADR-1310, the record of smooth scrolling, brings it with its acceptance on this date, in its section "What the other records change to fit".
@@ -247,6 +274,8 @@ Under `refresh` the flip's completion wakes the loop, so the clock arms no timer
 **The GPU's cost.** Every clock frame is a whole present: the spatial chain runs on every pixel of the display, every refresh. At 1920x1080 a chain that reads one texel for each pixel, such as scanlines and a rolling bar, reads 2.1 million texels a frame, 124 million a second at 60 Hz. With sharpen's 5 reads a pixel it is 10.4 million a frame and 622 million a second, and at 3840x2160 it is 41.5 million a frame and 2.49 billion a second. A feedback shader adds one draw for each tile, one read and one write a pixel, and its history's memory (D2). A clock frame on an idle screen composes nothing (D6), so the composition adds no cost.
 
 **The CPU's and the power's cost.** Each clock frame also wakes the loop and the head's render thread once a refresh, for every display that draws on the clock. The GPU and the display controller never rest while such a look shows, and a laptop's panel stays out of its self-refresh mode. None of this is measured yet. The slice that builds the clock measures a clock frame's CPU time on an idle screen in tier 3's 1-vCPU guest with the render timer, and the maintainer's review on a VT observes the power. The controls are the screen blank, `dpms-timeout`, which stops the clock (D3), `look-clock`, and a look without a time-reading or feedback shader.
+
+> Note 2026-12-01: the maintainer decided on this date where the clock's cost is measured (`considered`). Tier 3's 1-vCPU guests draw on the CPU path, where the clock never runs (D7). The slice therefore measures a clock frame's CPU time in tier 3's `gl-1280x800` guest, which draws on the GPU path under virgl with 4 vCPUs. It measures once more at 1 vCPU if the harness lets a run set the count of vCPUs. This replaces the paragraph's "1-vCPU guest".
 
 **The frame-rate floor and the watch.** ADR-1304 D16 applies as it stands. Its measured run, when a look loads or a display changes, gives the shaders the ticks that drawing at the display's refresh from time 0 would give, or time 0 and frame 0 under `look-clock=off`. For a feedback look the run makes a history, starts it empty and draws its 8 frames in sequence, so the measured cost includes the history's read and write, and it frees the history if the display misses its floor. The watch while running times each present where the driver has timer queries; while the clock runs every present is a clock frame, so the watch sees one every refresh, and a shader that slows down at some times and not others is caught by the watch's run of 30 slow frames. The floor judges what the GPU can draw, one frame's GPU time against one second divided by the floor, never the rate `look-clock` sets, so a cap below the floor does not put a display on the default look.
 
@@ -287,7 +316,11 @@ Under `look-clock=off` the tick never changes and there is no history, so presen
 
 **The live preview.** vtium-config's preview applies a look to the live head (ADR-1304 D11), so the frame clock runs on it as on a configured look, under the head's `look-clock`, with its history where the look holds a feedback shader, and the user sees the animation as it will run.
 
+> Note 2026-12-01: the maintainer decided on this date what vtium-config shows of an animated look until ADR-1304 D11's preview sequence exists (`considered`). vtium-config's Effects tab draws its picture of an animated look at time 0, the picture the console draws under `look-clock=off`, and marks the look as animated. The console shows the motion. The live preview above waits for ADR-1304 D11's preview sequence.
+
 **The check.** vtium-config's check of a shader as the invoking user, before root installs it (ADR-1304 D15), draws its run of frames at given ticks for a shader with either header line: 8 frames from time 0 at a 60 Hz spacing, frames 0 to 7, and 8 frames ending just before the time's wrap, with the frame count ending just before its own. For a feedback shader each run of 8 starts from an empty history and draws in sequence. It times them as the frame-rate floor's measurement does, so a shader that is slow or hangs only at large values is caught before it is installed. It says when a shader declares a line and its linked program has no place for what that line gives, which means the shader reads none of it and would redraw every refresh for nothing. The report names the ticks each slow frame took.
+
+> Note 2026-12-01: the maintainer decided on this date that this check waits for vtium-config's `shader-check` command (`considered`), which ADR-1304's note of 2026-11-30 under its D13 leaves for a later release. Until then, the frame-rate floor's run catches a shader that is slow from time 0 (ADR-1304 D16), and no check runs a shader at large times.
 
 ### D9: the work
 
@@ -297,6 +330,10 @@ One slice builds the clock, in two parts. It follows ADR-1304's slice for the sp
 2. **The previous frame.** The `#pragma vtium feedback` line, `SPATIAL_PREV()`, the one-a-look check, the history's two textures a tile with their life, swap and clearing, the draw that writes them before present and present's reading of them, the history's row of the bounds table, the floor's measured run with a history, and one shader as the second worked example, `glow`, an afterglow in which a lit pixel fades over a few frames once its cell changes.
 
 The parameters of `roll` and `glow` follow ADR-1304 D1's kinds, and the slice sets them.
+
+> Note 2026-11-30: ADR-1304 D8 gives the name `glow` to a bloom, a spatial filter that the maintainer decided on this date to ship before this record's slice. The afterglow shader of part 2 therefore ships as `afterglow`, and each mention of the shader `glow` in this record means `afterglow`. The slice still follows ADR-1304's slice for the spatial layer, and comes after the bloom.
+
+> Note 2026-12-01: the maintainer decided on this date how the worked examples ship (`considered`). `roll` ships as a shader file that no preset names. Part 2 adds a preset vtlook, `crt-afterglow`, which is `crt` with `afterglow` placed after scanlines. `crt` stays a still look, so a person opts into a redraw at every refresh by choosing `crt-afterglow` by name. Part 1's check at given ticks waits for `shader-check` (D8's note), and so does the case of it in Verification.
 
 ## What the other records change to fit
 
@@ -368,6 +405,8 @@ No open question remains. The maintainer answered the first draft's seven questi
 - The history is tiled as the upright frame and read only at the pixel being written, so tiled displays draw an afterglow with no seams.
 - One key caps the rate or stops the clock, for power, and its `off` also frees every history and makes tier 3's screenshots of these looks repeatable.
 - vtium-config's check catches a shader that is slow or hangs only at large times, before root installs it.
+
+> Note 2026-12-01: under the default, the clock arms a timer while a flip is overdue (D4's note), and vtium-config's check at large times waits for `shader-check` (D8's note).
 
 ### Negative
 

@@ -3,12 +3,13 @@
 
 use std::path::{Path, PathBuf};
 
+use vtium_settings::looks::BuiltinLook;
 use vtium_settings::{Parsed, Trust, at};
 
+use super::words;
 use crate::config::{Config, keys};
 use crate::font;
 use crate::helper;
-use crate::notice::check_config;
 
 use super::conf::{HeadCheck, Settings, Squeeze};
 use super::resources::{font_files, font_needs};
@@ -136,6 +137,19 @@ impl DraftFrits {
         }
         font::frit(frits, name).map(|file| Found { file, draft: false })
     }
+
+    /// The name of a frit, with the draft's changes, that differs from
+    /// `name` only in ASCII case: a frit the draft adds, else one in
+    /// `frits` the draft keeps ([`font::frit_in_other_case`]).
+    pub(super) fn in_other_case(&self, frits: &Path, name: &str) -> Option<String> {
+        self.with
+            .iter()
+            .map(|(n, _)| n)
+            .find(|n| *n != name && n.eq_ignore_ascii_case(name))
+            .cloned()
+            .or_else(|| font::frit_in_other_case(frits, name))
+            .filter(|n| !self.without.contains(n))
+    }
 }
 
 /// The frit name of the font set file `path` that [`WITH_FRIT`] names:
@@ -189,22 +203,32 @@ fn kbd_font(name: &str, folder: &Path) -> bool {
 
 /// The warning on a `font-name` whose value, `name`, gives no font that
 /// vtium loads ([`font_found`]), as `set` says where it is set, with the
-/// places the check looked in and what to do: install the package that
+/// places the check looked in and what to do: correct the name to the
+/// font set whose name differs from `name` only in case, with the
+/// draft's changes, where there is one; else install the package that
 /// ships the font set when `name` is one of vtium's catalog, and
 /// otherwise correct the name or install the font set.
 pub(super) fn font_not_found(
-    set: check_config::FontNameSet<'_>,
+    set: words::FontNameSet<'_>,
     name: &str,
     settings: &Settings,
 ) -> String {
     let package = if CONSOLE_PACKAGE_SETS.contains(&name) {
-        check_config::SetPackage::Console
+        words::SetPackage::Console
     } else if FONTS_PACKAGE_SETS.contains(&name) {
-        check_config::SetPackage::Fonts
+        words::SetPackage::Fonts
     } else {
-        check_config::SetPackage::None
+        words::SetPackage::None
     };
-    check_config::font_not_found(set, name, settings.frits, &settings.console_fonts, package)
+    let other_case = settings.draft.in_other_case(settings.frits, name);
+    words::font_not_found(
+        set,
+        name,
+        settings.frits,
+        &settings.console_fonts,
+        package,
+        other_case.as_deref(),
+    )
 }
 
 /// The warning on the top level's `font-name` in `config` when it names
@@ -213,14 +237,14 @@ pub(super) fn font_not_found(
 /// font family under `font-engine=freetype` or `pango`, which the font
 /// helper looks up among the installed fonts.
 pub(super) fn font_name_not_found(config: &Config, settings: &Settings) -> Option<String> {
-    let wanted = font::wanted(config, "", "").filter(|w| w.came == font::Came::Config)?;
+    let wanted = font::wanted(config).filter(|w| w.came == font::Came::Config)?;
     if font_found(&wanted.name, settings) {
         return None;
     }
     let origin = config.origin(&keys::FONT_NAME)?;
     let set = match origin {
-        crate::config::Origin::CommandLine { .. } => check_config::FontNameSet::CommandLine,
-        _ => check_config::FontNameSet::TopLevel,
+        crate::config::Origin::CommandLine { .. } => words::FontNameSet::CommandLine,
+        _ => words::FontNameSet::TopLevel,
     };
     Some(format!(
         "{origin}: {}",
@@ -251,7 +275,7 @@ pub(super) fn named_frit(
     frits: &Path,
     draft: &DraftFrits,
 ) -> Option<(String, Found)> {
-    let wanted = font::wanted(config, "", "").filter(|w| w.came == font::Came::Config)?;
+    let wanted = font::wanted(config).filter(|w| w.came == font::Came::Config)?;
     let found = draft.find(frits, &wanted.name)?;
     Some((wanted.name, found))
 }
@@ -319,12 +343,47 @@ pub(super) fn font_name_frit(
     let file = &found.file;
     match judge(&found, trust) {
         Judged::Read => (None, None),
-        Judged::Refused(why) => (Some(check_config::frit_unreadable(&name, file, &why)), None),
-        Judged::RootRefuses(why) => (
-            None,
-            Some(check_config::frit_refused_as_root(&name, file, &why)),
-        ),
+        Judged::Refused(why) => (Some(words::frit_unreadable(&name, file, &why)), None),
+        Judged::RootRefuses(why) => (None, Some(words::frit_refused_as_root(&name, file, &why))),
     }
+}
+
+/// The layers the frit text `text` names, in its order: the value of
+/// each `layer=` line, read as a set's lines are read, where `#` begins a
+/// comment and the key and the value are trimmed.
+fn named_layers(text: &str) -> Vec<&str> {
+    text.lines()
+        .filter_map(|line| {
+            let body = line.split('#').next().unwrap_or_default();
+            let (key, value) = body.split_once('=')?;
+            (key.trim() == "layer").then(|| value.trim())
+        })
+        .collect()
+}
+
+/// The note on the frit `name` at `file`, of `of`, read under `trust`,
+/// whose stack is partial: a CJK layer with no `unifont` layer after it
+/// among the frit's own layers and then `behind`, the layers a built-in
+/// look keeps behind the font its section names. `None` where the stack
+/// is complete, and where the frit cannot be read, which [`judge`]
+/// reports.
+///
+/// References:
+/// - ADR-1204 D16, "Complete layer stacks" and "Looks people write".
+pub(super) fn partial_note(
+    of: words::StackOf<'_>,
+    name: &str,
+    file: &Path,
+    behind: &[&str],
+    trust: &Trust,
+) -> Option<String> {
+    let text = font::frit_text(file, trust).ok()?;
+    let stack: Vec<&str> = named_layers(&text)
+        .into_iter()
+        .chain(behind.iter().copied())
+        .collect();
+    let partial = vtium_settings::looks::partial_stack(&stack);
+    (!partial.is_empty()).then(|| words::partial_stack(of, name, &partial))
 }
 
 /// Each look's frit in `settings`' directory as check-config judges it
@@ -336,7 +395,9 @@ pub(super) fn font_name_frit(
 /// ([`font_found`]) counts against the file with [`font_not_found`]'s
 /// warning, which takes the place of `vtium_settings::warnings`' warning
 /// on a look's missing frit; a built-in font or a kbd console font is no
-/// frit, so nothing more is judged of it.
+/// frit, so nothing more is judged of it. A frit the account reads whose
+/// stack is partial is a note ([`partial_note`]), with the layers a
+/// built-in look's section keeps behind it.
 pub(super) fn look_frits(out: &mut HeadCheck, path: &Path, parsed: &Parsed, settings: &Settings) {
     for look in &parsed.config.looks {
         let Some(named) = look
@@ -348,7 +409,7 @@ pub(super) fn look_frits(out: &mut HeadCheck, path: &Path, parsed: &Parsed, sett
         };
         let line = Some(named.line);
         if !font_found(&named.value, settings) {
-            let set = check_config::FontNameSet::Look(&look.name);
+            let set = words::FontNameSet::Look(&look.name);
             let said = font_not_found(set, &named.value, settings);
             out.counted.push(at(path, line, said).to_string());
             continue;
@@ -386,17 +447,24 @@ pub(super) fn look_frits(out: &mut HeadCheck, path: &Path, parsed: &Parsed, sett
             for said in needs.notes {
                 out.notes.push(at(path, line, said).to_string());
             }
+            // a built-in look's section keeps the look's layers behind its
+            // font set
+            let behind = BuiltinLook::named(&look.name)
+                .map(BuiltinLook::layers)
+                .unwrap_or_default();
+            let of = words::StackOf::Look(&look.name);
+            let said = partial_note(of, &named.value, &file, &behind, &settings.trust);
+            out.notes
+                .extend(said.map(|said| at(path, line, said).to_string()));
         }
         match judged {
             Judged::Read => {}
             Judged::Refused(why) => {
-                let said =
-                    check_config::look_frit_unreadable(&look.name, &named.value, &file, &why);
+                let said = words::look_frit_unreadable(&look.name, &named.value, &file, &why);
                 out.counted.push(at(path, line, said).to_string());
             }
             Judged::RootRefuses(why) => {
-                let said =
-                    check_config::look_frit_refused_as_root(&look.name, &named.value, &file, &why);
+                let said = words::look_frit_refused_as_root(&look.name, &named.value, &file, &why);
                 out.notes.push(at(path, line, said).to_string());
             }
         }
@@ -405,14 +473,18 @@ pub(super) fn look_frits(out: &mut HeadCheck, path: &Path, parsed: &Parsed, sett
 
 /// The note on a look, `look`, whose font set `name` at `file` leaves
 /// everyday letters of the system locale's language, CLDR's main exemplar
-/// characters, to the squeeze (ADR-1401 D7, ADR-1302 D14): the letters the
-/// built-in fonts draw squeezed in the font set's cell, of those the font
-/// set does not cover, as the glyph helper answers. The note names the
-/// script they are written in, and an installed font that covers them
+/// characters, to the built-in font, which lacks them and draws each as a
+/// hollow box: the letters outside the built-in font's list, of those the
+/// font set does not cover, as the glyph helper answers. The note names
+/// the script they are written in, and an installed font that covers them
 /// where the helper finds one. `None` when the locale's language is not in
-/// the table, when the built-in fonts squeeze none of its letters, when
-/// the font set covers every such letter, or when the helper cannot
-/// answer.
+/// the table, when the built-in font holds all of its letters, when the
+/// font set covers every such letter, or when the helper cannot answer.
+///
+/// References:
+/// - ADR-1204 D1: the built-in font's list, and the hollow box for every
+///   other character.
+/// - ADR-1401 D7: the note on a look's font set.
 fn squeeze_note(
     look: &str,
     name: &str,
@@ -423,23 +495,15 @@ fn squeeze_note(
     let script = vtium_font::letters::script_of(sq.locale)?;
     // the layers' sentences are frit_layers' to report, so none is logged
     let (frit, _) = helper::FritText::read_noting(file, settings.frits, &settings.trust).ok()?;
-    let cell = font::frit_cell(&frit.text)
-        .ok()
-        .flatten()
-        .unwrap_or(vtium_font::Cell {
-            width: 8,
-            height: 16,
-        });
-    let squeezed: Vec<u32> = vtium_font::letters::of_locale(sq.locale)
+    let boxed: Vec<u32> = vtium_font::letters::of_locale(sq.locale)
         .into_iter()
-        .filter(|&c| font::builtin_squeezes(c, cell, sq.locale))
+        .filter(|&c| !vtium_font::set::own::holds(c))
         .map(u32::from)
         .collect();
-    if squeezed.is_empty() {
+    if boxed.is_empty() {
         return None;
     }
-    let (covered, installed) = (sq.ask)(&frit, &squeezed).ok()?;
-    let left = squeezed.iter().filter(|c| !covered.contains(c)).count();
-    (left > 0)
-        .then(|| check_config::squeezed_script(look, name, (script, left), installed.as_deref()))
+    let (covered, installed) = (sq.ask)(&frit, &boxed).ok()?;
+    let left = boxed.iter().filter(|c| !covered.contains(c)).count();
+    (left > 0).then(|| words::squeezed_script(look, name, (script, left), installed.as_deref()))
 }

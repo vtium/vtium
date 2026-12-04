@@ -412,9 +412,8 @@ impl Cells {
     }
 }
 
-/// What a ring of drawn rows needs of the history: the buffer being
-/// drawn, the rows it draws whole, and the lines' history moved by a
-/// scroll.
+/// What a ring of drawn rows needs of the history besides its moves: the
+/// buffer being drawn and the rows it draws whole.
 ///
 /// References:
 /// - ADR-1310 D6: the ring, the pan and the copy that use this history.
@@ -461,59 +460,123 @@ impl Cells {
     pub(crate) fn damage(&self) -> &[Rect] {
         &self.damage
     }
+}
 
+/// The history's moves: the cells' history moves with the grid's lines when
+/// a ring of drawn rows moves their pixels, for a scroll of the whole grid
+/// and for a move of a range of rows. Nothing here reads what only the
+/// ring's other code keeps, so the GPU path's move pass can build this
+/// block too once it moves composed rows.
+///
+/// References:
+/// - ADR-1310 D6, "The copy applies moves": the copy moves a range of rows inside its ring, and the record of drawn cells moves with them.
+/// - ADR-1310 D5, "The move pass": the GPU path moves the rows it already composed.
+#[cfg(any(feature = "scroll-pan", feature = "gpu"))]
+impl Cells {
     /// The grid's lines moved `n` rows up, or down when `n` is negative,
-    /// as a ring shows them without drawing them again. Each cell's
-    /// history moves with its line: its stamp, its cursor, its reach and
-    /// its blink phase. The rows that come in hold nothing yet, so they
-    /// change on this frame. Before the lines move, the cells that the ink
-    /// of a leaving row reached change, so each is drawn again without
-    /// that ink. The border's areas are left as they are:
-    /// [`Cells::move_border_areas`] moves them.
+    /// as a ring shows them without drawing them again: the move of the
+    /// grid's every row that [`Cells::move_rows`] makes.
+    #[cfg(feature = "scroll-pan")]
     pub(crate) fn rotate(&mut self, n: i64) {
+        self.move_rows((0, self.rows.saturating_sub(1)), n);
+    }
+
+    /// The grid's rows from `top` to `bottom` moved `n` rows up, or down
+    /// when `n` is negative, with their pixels, while the rows outside
+    /// them kept theirs. Each cell's history moves with its line: its
+    /// stamp, its cursor, its reach, its blink phase and its piece of a
+    /// joined syllable. The rows that come in at the range's other edge
+    /// hold nothing yet, so they change on this frame. The border's areas
+    /// are left as they are: [`Cells::move_border_areas`] moves them.
+    ///
+    /// A glyph's ink reaches into the rows next to its own, so each row's
+    /// pixels hold some of its neighbours' ink. A move keeps every pair of
+    /// neighbours inside the range together, and changes three pairs: the
+    /// lines on both sides of each edge of the range, and the last carried
+    /// line with the first row that came in. The rows that come in are
+    /// drawn whole with their neighbours' ink. So before the lines move,
+    /// the cells that the ink of a leaving row reached change, and so do
+    /// those that the ink across the edge where rows come in reached. Once
+    /// the lines moved, the cells that the ink across the other edge
+    /// reaches change. Each is drawn again with the ink of its new
+    /// neighbours and without that of its old ones. An edge at the grid's
+    /// own edge has no neighbour, so a move of every row changes only the
+    /// cells a leaving row's ink reached.
+    pub(crate) fn move_rows(&mut self, (top, bottom): (usize, usize), n: i64) {
         let (cols, rows) = (self.cols, self.rows);
+        let bottom = bottom.min(rows.saturating_sub(1));
+        if top > bottom || rows == 0 {
+            return;
+        }
+        let height = bottom.saturating_sub(top).saturating_add(1);
         let shift = usize::try_from(n.unsigned_abs())
             .unwrap_or(usize::MAX)
-            .min(rows);
+            .min(height);
         if shift == 0 {
             return;
         }
-        let leaving = if n > 0 {
-            0..shift
-        } else {
-            rows.saturating_sub(shift)..rows
+        // the rows on each side of the edge where rows come in, and of the
+        // edge the carried lines move toward; `None` where the edge is the
+        // grid's own
+        let above = top.checked_sub(1).map(|r| (r, top));
+        let below = (bottom.saturating_add(1) < rows).then(|| (bottom, bottom.saturating_add(1)));
+        let (leaving, incoming, toward) = match n > 0 {
+            true => (top..top.saturating_add(shift), below, above),
+            false => (
+                bottom.saturating_add(1).saturating_sub(shift)..bottom.saturating_add(1),
+                above,
+                below,
+            ),
         };
         for row in leaving {
-            for col in 0..cols {
-                let Some(s) = self.get(col, row) else {
-                    continue;
-                };
-                if s.reach.is_none() {
-                    continue;
-                }
-                let span = if s.flag(REACH_WIDE) { 2 } else { 1 };
-                let b = s.reach.block(col, row, span);
-                self.stamp_block((b.c0, b.r0), (b.c1, b.r1));
-            }
+            self.stamp_reach_of(row);
+        }
+        for row in incoming.into_iter().flat_map(|(a, b)| [a, b]) {
+            self.stamp_reach_of(row);
         }
         let fresh = CellState {
             stamp: self.serial,
             ..CellState::default()
         };
-        let cells = shift.saturating_mul(cols);
         let serial = self.serial;
-        if n > 0 {
-            refill_tail(&mut self.states, cells, fresh);
-            refill_tail(&mut self.row_stamps, shift, serial);
-            refill_tail(&mut self.row_reaching, shift, 0);
-            #[cfg(feature = "bidi")]
-            refill_tail(&mut self.pieces, cells, None);
-        } else {
-            refill_head(&mut self.states, cells, fresh);
-            refill_head(&mut self.row_stamps, shift, serial);
-            refill_head(&mut self.row_reaching, shift, 0);
-            #[cfg(feature = "bidi")]
-            refill_head(&mut self.pieces, cells, None);
+        let range = top..bottom.saturating_add(1);
+        let cells = top.saturating_mul(cols)..bottom.saturating_add(1).saturating_mul(cols);
+        let k = shift.saturating_mul(cols);
+        let up = n > 0;
+        if let Some(v) = self.states.get_mut(cells.clone()) {
+            refill(v, k, fresh, up);
+        }
+        if let Some(v) = self.row_stamps.get_mut(range.clone()) {
+            refill(v, shift, serial, up);
+        }
+        if let Some(v) = self.row_reaching.get_mut(range) {
+            refill(v, shift, 0, up);
+        }
+        #[cfg(feature = "bidi")]
+        if let Some(v) = self.pieces.get_mut(cells) {
+            refill(v, k, None, up);
+        }
+        for row in toward.into_iter().flat_map(|(a, b)| [a, b]) {
+            self.stamp_reach_of(row);
+        }
+    }
+
+    /// The cells that the ink of `row`'s glyphs reaches change on this
+    /// frame.
+    fn stamp_reach_of(&mut self, row: usize) {
+        if !self.rows_reach(row, row) {
+            return;
+        }
+        for col in 0..self.cols {
+            let Some(s) = self.get(col, row) else {
+                continue;
+            };
+            if s.reach.is_none() {
+                continue;
+            }
+            let span = if s.flag(REACH_WIDE) { 2 } else { 1 };
+            let b = s.reach.block(col, row, span);
+            self.stamp_block((b.c0, b.r0), (b.c1, b.r1));
         }
     }
 }
@@ -550,26 +613,24 @@ impl Cells {
     }
 }
 
-/// Moves `v` forward by `n` items, dropping its first `n`, and fills the
-/// `n` items at its end with `fill`.
-#[cfg(feature = "scroll-pan")]
-fn refill_tail<T: Clone>(v: &mut [T], n: usize, fill: T) {
+/// Moves `v` by `n` items, forward when `up` and back otherwise, dropping
+/// the `n` items it moves past its end, and fills the `n` items it leaves
+/// at its other end with `fill`.
+#[cfg(any(feature = "scroll-pan", feature = "gpu"))]
+fn refill<T: Clone>(v: &mut [T], n: usize, fill: T, up: bool) {
     let n = n.min(v.len());
-    v.rotate_left(n);
-    let start = v.len().saturating_sub(n);
-    if let Some(tail) = v.get_mut(start..) {
-        tail.fill(fill);
-    }
-}
-
-/// Moves `v` back by `n` items, dropping its last `n`, and fills the `n`
-/// items at its start with `fill`.
-#[cfg(feature = "scroll-pan")]
-fn refill_head<T: Clone>(v: &mut [T], n: usize, fill: T) {
-    let n = n.min(v.len());
-    v.rotate_right(n);
-    if let Some(head) = v.get_mut(..n) {
-        head.fill(fill);
+    let fresh = match up {
+        true => {
+            v.rotate_left(n);
+            v.len().saturating_sub(n)..v.len()
+        }
+        false => {
+            v.rotate_right(n);
+            0..n
+        }
+    };
+    if let Some(part) = v.get_mut(fresh) {
+        part.fill(fill);
     }
 }
 

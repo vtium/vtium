@@ -12,7 +12,7 @@
 # sixel above the text, so the words show where the frame has no pixels.
 # shellcheck source=tools/vt/sections/common.inc
 . "$(dirname "$(readlink -f "$0")")/common.inc"
-pictures_shown || cannot_show "vtium was built without pictures: its DA1 answer has no 4."
+pictures_shown || no_pictures "its DA1 answer has no 4."
 top_row
 cell_size
 note=

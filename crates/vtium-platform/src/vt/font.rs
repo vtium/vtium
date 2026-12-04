@@ -13,6 +13,7 @@ use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::Path;
 
+use crate::vt::words;
 use rustix::fs::{Mode, OFlags};
 use rustix::ioctl::{Getter, Opcode, Updater, ioctl};
 
@@ -131,14 +132,15 @@ pub enum FontError {
 impl fmt::Display for FontError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            FontError::Graphics => f.write_str(
-                "the VT is in graphics mode, and the kernel gives a font only for a VT in text mode",
-            ),
-            FontError::Shape(s) => write!(
+            FontError::Graphics => f.write_str(words::VT_GRAPHICS_MODE_KERNEL_GIVES_FONT),
+            FontError::Shape(s) => words::kernel_font_x_glyphs_past_font(
                 f,
-                "the kernel's font is {}x{} with {} glyphs, past {FONT_WIDTH_MAX} pixels wide, \
-                 {FONT_PITCH_TALL} high or {FONT_GLYPHS_MAX} glyphs",
-                s.width, s.height, s.charcount
+                s.width,
+                s.height,
+                s.charcount,
+                FONT_WIDTH_MAX,
+                FONT_PITCH_TALL,
+                FONT_GLYPHS_MAX,
             ),
             FontError::Io(call, e) => write!(f, "{call}: {e}"),
         }

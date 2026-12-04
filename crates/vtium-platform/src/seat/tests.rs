@@ -1054,6 +1054,48 @@ fn a_keyboard_the_seat_manager_is_not_ready_for_is_retried_from_the_loop() {
     );
 }
 
+/// A wake-up whose keyboard the seat manager is not ready for logs its
+/// line only once the retry timer opened the keyboard, so tier 3, which
+/// types after the line, never types into a keyboard that is not open yet.
+// covers: platform.libseat
+#[test]
+fn the_wake_ups_line_waits_for_a_keyboard_the_seat_manager_is_not_ready_for() {
+    let server = StandIn::new();
+    server
+        .0
+        .borrow_mut()
+        .device_answers
+        .insert(PathBuf::from(KEYBOARD), [Errno::BUSY].into());
+    let (mut lp, mut data) = start(&server, None, tries(50, 20));
+    run_until(&mut lp, &mut data, |d, _| vt(d).is_active());
+    let (mut input, _node) = keyboard_input(&mut data, true);
+    input.insert(&lp.handle(), |d: &mut Data| d.input.as_mut());
+    let id = input
+        .add(Path::new(KEYBOARD))
+        .unwrap_or_else(|| panic!("the keyboard is kept asleep"));
+    let opened = || {
+        logs::at_least(log::Level::Info)
+            .into_iter()
+            .filter(|l| l.starts_with(crate::input::OPEN_LINE))
+            .collect::<Vec<_>>()
+    };
+    logs::capture();
+    input.wake_up();
+    assert!(input.waiting(id));
+    assert_eq!(opened(), Vec::<String>::new(), "the keyboard waits");
+    data.input = Some(input);
+    run_until(&mut lp, &mut data, |d, _| {
+        d.input.as_ref().is_some_and(|i| !i.waiting(id))
+    });
+    assert_eq!(
+        opened(),
+        [format!(
+            "{} (keyboards: 1, devices: 1)",
+            crate::input::OPEN_LINE
+        )]
+    );
+}
+
 /// A keyboard the seat manager keeps refusing is dropped after its tries,
 /// as one that cannot be opened directly is.
 #[test]
@@ -1536,9 +1578,164 @@ fn a_seat_manager_serves_where_libseat_would_reach_one_that_runs() {
         managers_from(None, false, false, true),
         Managers {
             serve: false,
+            seatd: false,
             seatd_only: true
         }
     );
     assert!(!managers_from(seatd, false, false, false).seatd_only);
     assert!(!managers_from(None, true, false, false).seatd_only);
+}
+
+/// seatd serves vtium's seat where libseat would open it through seatd:
+/// seatd listens, and libseat tries seatd, which it does before logind
+/// whenever `LIBSEAT_BACKEND` names no backend. Where only logind would
+/// serve, seatd does not.
+#[test]
+fn seatd_serves_where_libseat_would_open_the_seat_through_it() {
+    use super::managers_from;
+    let seatd = Some(OsStr::new("seatd"));
+    let logind = Some(OsStr::new("logind"));
+    let through_seatd = |named, own, seatd_listens, logind_runs| {
+        managers_from(named, own, seatd_listens, logind_runs).seatd
+    };
+    // direct mode and seat mode alike: seatd first
+    assert!(through_seatd(None, false, true, true));
+    assert!(through_seatd(None, true, true, true));
+    assert!(through_seatd(seatd, true, true, true));
+    assert!(
+        !through_seatd(None, false, false, true),
+        "seatd does not listen"
+    );
+    assert!(
+        !through_seatd(logind, true, true, true),
+        "the backend named is logind"
+    );
+    assert!(!through_seatd(Some(OsStr::new("noop")), false, true, false));
+    // logind alone serves, and seatd does not
+    let m = managers_from(None, true, false, true);
+    assert!(m.serve && !m.seatd, "{m:?}");
+}
+
+/// The drawing process's seat under the privilege split, on VT 3 through
+/// the broker at the other end of a socket: what the seat asks of the VT
+/// goes to the broker or to nobody, since the drawing process holds no
+/// tty.
+#[cfg(feature = "split")]
+mod through_broker {
+    use std::rc::Rc;
+
+    use vtium_broker_protocol::{Courier, Got, Link, Request};
+
+    use super::{Mods, StandIn, Tries, key, keysyms, ok, untimed};
+    use crate::event_loop::Loop;
+    use crate::seat::{Chosen, LibseatVt};
+    use crate::vt::{BrokerTty, Switch, Vt, VtEvent};
+
+    type Seated = LibseatVt<StandIn, BrokerTty>;
+
+    fn access(vt: &mut Option<Seated>) -> Option<&mut Seated> {
+        vt.as_mut()
+    }
+
+    /// Every request the broker's end of the socket holds.
+    fn requests(broker: &Link) -> Vec<Request> {
+        let mut seen = Vec::new();
+        loop {
+            match ok(broker.next_request(), "read") {
+                Got::Message(Ok(request)) => seen.push(request),
+                Got::Message(Err(refused)) => panic!("{refused:?}"),
+                Got::Nothing | Got::Closed => return seen,
+            }
+        }
+    }
+
+    fn start(
+        server: &StandIn,
+        shown: u16,
+        tries: Tries,
+    ) -> (Loop<Option<Seated>>, Option<Seated>, Link) {
+        let (broker, theirs) = ok(Link::pair(), "pair");
+        let courier = Rc::new(Courier::new(ok(Link::passed(theirs), "passed")));
+        let tty = BrokerTty::with(courier, Rc::new(move || Ok(shown)));
+        let mut lp = ok(Loop::new(), "loop");
+        let chosen = ok(
+            LibseatVt::start_for_drawer(&mut lp, server.clone(), tty, 3, tries, access),
+            "start",
+        );
+        let Chosen::Seat(vt) = chosen else {
+            panic!("no seat chosen");
+        };
+        (lp, Some(vt), broker)
+    }
+
+    /// Asked to show its VT while VT 1 is shown, the seat asks the broker
+    /// for VT 3, and nothing else crosses the socket: the seat manager's
+    /// enable, the bell, the release and the drop send the broker nothing,
+    /// since the seat manager sets the VT's modes.
+    #[test]
+    fn the_seat_asks_the_broker_for_its_vt_and_for_nothing_else() {
+        let server = StandIn::default();
+        let (mut lp, mut data, broker) = start(&server, 1, untimed(1, 1));
+        let vt = data.as_mut().unwrap_or_else(|| panic!("no VT"));
+        assert_eq!(ok(vt.activate(), "activate"), Switch::Pending);
+        assert_eq!(requests(&broker), [Request::SwitchVt { vt: 3 }]);
+        server.enable();
+        ok(
+            lp.dispatch(Some(std::time::Duration::from_millis(50)), &mut data),
+            "dispatch",
+        );
+        let vt = data.as_mut().unwrap_or_else(|| panic!("no VT"));
+        assert_eq!(vt.events().collect::<Vec<_>>(), [VtEvent::Acquired]);
+        // The seat manager sets and drops master on the card's open file,
+        // so the card asks the kernel for neither, which would refuse a
+        // process without root.
+        let keeper = vt
+            .master_keeper(std::path::Path::new("/dev/dri/card0"))
+            .unwrap_or_else(|| panic!("no keeper of master"));
+        ok(keeper.take(), "take");
+        ok(keeper.let_go(), "let go");
+        vt.bell();
+        assert!(ok(vt.restore().map(|()| true), "restore"));
+        server.disable();
+        ok(
+            lp.dispatch(Some(std::time::Duration::from_millis(50)), &mut data),
+            "dispatch",
+        );
+        let vt = data.as_mut().unwrap_or_else(|| panic!("no VT"));
+        assert_eq!(vt.events().collect::<Vec<_>>(), [VtEvent::Release]);
+        ok(vt.acknowledge_release(), "acknowledge");
+        drop(data.take());
+        assert_eq!(requests(&broker), []);
+    }
+
+    /// A switch key asks the broker to show that VT, and asks the seat
+    /// manager for no session, since logind refuses a switch to a session
+    /// of an account without root.
+    #[test]
+    fn a_switch_key_asks_the_broker_and_not_the_seat_manager() {
+        let server = StandIn::default();
+        let (mut lp, mut data, broker) = start(&server, 3, untimed(1, 1));
+        server.enable();
+        ok(
+            lp.dispatch(Some(std::time::Duration::from_millis(50)), &mut data),
+            "dispatch",
+        );
+        let vt = data.as_mut().unwrap_or_else(|| panic!("no VT"));
+        let _ = requests(&broker);
+        let ctrl_alt = Mods::CTRL.union(Mods::ALT);
+        assert!(vt.key(&key(ctrl_alt, keysyms::KEY_F2)));
+        assert!(vt.key(&key(ctrl_alt, keysyms::KEY_F3)), "its own key");
+        assert_eq!(requests(&broker), [Request::SwitchVt { vt: 2 }]);
+        assert_eq!(server.0.borrow().switches, []);
+    }
+}
+
+/// vtium in one process takes and drops DRM master on its cards itself,
+/// as root, so its seat names no keeper of master.
+#[cfg(feature = "split")]
+#[test]
+fn in_one_process_the_seat_keeps_no_master() {
+    let server = StandIn::new();
+    let (_lp, mut data) = start(&server, None, untimed(1, 1));
+    assert!(vt(&mut data).master_keeper(Path::new(CARD)).is_none());
 }

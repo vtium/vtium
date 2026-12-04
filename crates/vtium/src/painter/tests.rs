@@ -13,9 +13,13 @@ use vtium_term::Terminal;
 use super::*;
 use crate::blink::Blink;
 use crate::head::DrawHook;
+use crate::head::view::{Prepared, View};
 use crate::sync::Sync;
-use crate::term::{Prepared, Term, View};
+use crate::term::Term;
 use crate::video::Video;
+
+#[cfg(feature = "gpu")]
+mod straight;
 
 /// A display in memory, of the size it holds, which lends its one
 /// buffer as that many frames old.
@@ -98,7 +102,6 @@ fn jobs_at(n: u32, size: (u32, u32), hook: &DrawHook) -> Vec<Job> {
     );
     let bytes = usize::try_from(size.0.saturating_mul(size.1).saturating_mul(4)).unwrap();
     let mut video = Small(Arc::new(Mutex::new(vec![0; bytes])), size, 0);
-    let mut snapshot = None;
     (0..n)
         .map(|i| {
             let face: crate::font::DisplayFace = Box::new(Unifont::new(16));
@@ -115,8 +118,7 @@ fn jobs_at(n: u32, size: (u32, u32), hook: &DrawHook) -> Vec<Job> {
             let state = DrawState::default();
             match view.prepare(
                 &key,
-                &mut term,
-                &mut snapshot,
+                &mut term.present(),
                 &mut video,
                 &state,
                 Some(hook),
@@ -176,8 +178,7 @@ impl Shown {
         let hook: DrawHook = Arc::new(|| {});
         match self.view.prepare(
             &self.key,
-            &mut self.term,
-            &mut None,
+            &mut self.term.present(),
             &mut self.video,
             &DrawState::default(),
             Some(&hook),
@@ -192,7 +193,7 @@ impl Shown {
     fn back(&mut self, composed: Composed) {
         self.view.present(
             composed,
-            &mut self.term,
+            &mut self.term.present(),
             &mut self.video,
             true,
             &Instant::now,

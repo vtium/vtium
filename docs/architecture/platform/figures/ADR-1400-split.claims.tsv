@@ -34,4 +34,4 @@ each helper's socket: the broker starts the helper and passes the socket	docs/ar
 the session, as the user who logged in, joined by its pty	docs/architecture/platform/ADR-1400-the-privilege-and-sandbox-model.md	A session is what runs on one console
 the third slice's compositor, as vtium	docs/architecture/platform/ADR-1400-the-privilege-and-sandbox-model.md	The *compositor* is one process that shows the heads on the displays.
 the third slice's session processes, as vtium-session	docs/architecture/platform/ADR-1400-the-privilege-and-sandbox-model.md	share the system account `vtium-session`
-screens one way, keys the other	crates/vtium/src/term.rs	Snapshot
+screens one way, keys the other	crates/vtium/src/term/snapshot.rs	Snapshot

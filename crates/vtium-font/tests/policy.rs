@@ -6,6 +6,7 @@
 use std::cell::Cell as Count;
 
 use vtium_font::sprite::{self, Range};
+use vtium_font::words;
 use vtium_font::{Cell, Coverage, Face, Font, Glyph, Missing, RangeCoverage, Source, SpritePolicy};
 use vtium_font::{Drawn, Style, Width};
 
@@ -160,12 +161,12 @@ fn the_ranges_are_exactly_the_sprites() {
     assert_eq!(
         Range::ALL.map(|r| r.to_string()),
         [
-            "box drawing",
-            "block elements",
+            words::BOX_DRAWING,
+            words::BLOCK_ELEMENTS,
             "Braille",
             "sextants",
             "octants",
-            "Legacy Computing",
+            words::LEGACY_COMPUTING,
         ]
     );
 }
@@ -233,7 +234,7 @@ fn a_partly_covered_range_is_reported() {
     );
 }
 
-#[cfg(feature = "unifont")]
+#[cfg(feature = "test-unifont")]
 #[test]
 fn unifont_covers_every_range() {
     let coverage = Font::new(vtium_font::Unifont::new(16)).coverage();
@@ -453,7 +454,7 @@ fn a_named_font_draws_only_the_ranges_it_covers_whole() {
 }
 
 // the built-in unifont draws the sprites, though it covers every range
-#[cfg(feature = "unifont")]
+#[cfg(feature = "test-unifont")]
 #[test]
 fn unifont_draws_the_sprites_by_default() {
     let unifont = || vtium_font::Unifont::new(16);

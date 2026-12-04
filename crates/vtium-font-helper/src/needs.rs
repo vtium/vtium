@@ -19,6 +19,7 @@
 
 use crate::frit::{Cover, Source, Version};
 use crate::sources::Input;
+use crate::words;
 
 /// How a font the helper found differs from what its source needs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,6 +96,63 @@ impl Differs {
     }
 }
 
+/// A `font:` source whose family several outline font files hold in the
+/// style the source draws, so the name could as well have meant another
+/// of them, as a sources query answers it ([`crate::sources::shared_family`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shared {
+    /// The source's line in the frit's own text, as [`Differs`] names it.
+    pub line: usize,
+    /// The source's value as the frit spells it, such as `font:Atascii`.
+    pub spelling: String,
+    /// The file the source draws from.
+    pub took: std::path::PathBuf,
+    /// The other files that hold the family in that style, in the
+    /// search's order.
+    pub others: Vec<std::path::PathBuf>,
+}
+
+impl Shared {
+    /// The line a sources query answers for it: `shares`, a tab, the
+    /// source's line, a tab, its spelling, a tab, the file it draws from,
+    /// and a tab before each other file. A tab or a line break in a path
+    /// becomes a blank. A reader of the answer that knows only the other
+    /// kinds of line skips it.
+    pub fn line_text(&self) -> String {
+        let clean = |t: &str| t.replace(['\t', '\n'], " ");
+        let mut text = format!(
+            "shares\t{}\t{}\t{}",
+            self.line,
+            clean(&self.spelling),
+            clean(&self.took.to_string_lossy())
+        );
+        for other in &self.others {
+            text.push('\t');
+            text.push_str(&clean(&other.to_string_lossy()));
+        }
+        text
+    }
+
+    /// The source a sources query's line `text` names, `None` for a line
+    /// that is not one.
+    pub fn parse(text: &str) -> Option<Shared> {
+        let mut f = text.split('\t');
+        if f.next()? != "shares" {
+            return None;
+        }
+        let line = f.next()?.parse().ok()?;
+        let spelling = f.next()?.to_owned();
+        let took = f.next()?.into();
+        let others: Vec<std::path::PathBuf> = f.map(Into::into).collect();
+        (!others.is_empty()).then_some(Shared {
+            line,
+            spelling,
+            took,
+            others,
+        })
+    }
+}
+
 /// The first character of `check` that a font does not hold, where
 /// `count(a, b)` counts the characters from `a` to `b` that the font
 /// holds; `None` when it holds them all.
@@ -163,21 +221,17 @@ pub fn differences(
 pub fn missing_line(set: &str, source: &Source, lacks: Option<u32>) -> Option<String> {
     let font = source.font_name()?;
     let font = match &source.needs.version {
-        Some(version) => format!("{font} {} or later", version.spelling),
+        Some(version) => words::font_later(&font, &version.spelling),
         None => font,
     };
     let from = source
         .layer
         .as_ref()
-        .map(|layer| format!(" from the layer {layer}"))
+        .map(words::layer_layer)
         .unwrap_or_default();
     Some(match lacks {
-        None => format!(
-            "{set} needs the font {font}{from}, which is not on this machine, so vtium draws its characters from the next font that has them"
-        ),
-        Some(c) => format!(
-            "{set} needs the font {font}{from}, and the font of that name on this machine lacks U+{c:04X}, so vtium counts it as missing and draws its characters from the next font that has them"
-        ),
+        None => words::set_needs_font_font_which_mac(set, &font, &from),
+        Some(c) => words::set_needs_font_font_font_nam(set, &font, &from, c),
     })
 }
 
@@ -195,10 +249,10 @@ pub fn missing_strike_line(set: &str, strike: &Source, source: &Source) -> Optio
     let from = source
         .layer
         .as_ref()
-        .map(|layer| format!(" from the layer {layer}"))
+        .map(words::layer_layer)
         .unwrap_or_default();
-    Some(format!(
-        "{set} needs the font {font}{from}, which is not on this machine. That font is {of} at one size, so vtium draws {of} at that size without it"
+    Some(words::set_needs_font_font_which_mac_2(
+        set, &font, &from, &of,
     ))
 }
 
@@ -245,6 +299,36 @@ mod tests {
         }
         assert_eq!(Differs::parse("missing\t1\tfont:A\twhy"), None);
         assert_eq!(Differs::parse("lacks\t1\tfont:A\tE0B0"), None);
+    }
+
+    // A family several files hold reads back from its line, its files in
+    // their order, and the readers of the other kinds of line skip it.
+    #[test]
+    fn a_shared_family_reads_back_from_its_line() {
+        let shared = Shared {
+            line: 3,
+            spelling: "font:Atascii".into(),
+            took: "/f/Atascii-Basic.ttf".into(),
+            others: vec!["/f/Atascii-Mono.ttf".into(), "/g/a\tb.ttf".into()],
+        };
+        let text = shared.line_text();
+        assert_eq!(
+            text,
+            "shares\t3\tfont:Atascii\t/f/Atascii-Basic.ttf\t/f/Atascii-Mono.ttf\t/g/a b.ttf"
+        );
+        let back = Shared::parse(&text).expect("reads");
+        assert_eq!(
+            back,
+            Shared {
+                others: vec!["/f/Atascii-Mono.ttf".into(), "/g/a b.ttf".into()],
+                ..shared
+            }
+        );
+        assert_eq!(Differs::parse(&text), None);
+        assert_eq!(crate::serve::LeftOut::parse(&text), None);
+        // a line that names no other file is no shared family
+        assert_eq!(Shared::parse("shares\t3\tfont:A\t/f/a.ttf"), None);
+        assert_eq!(Shared::parse("older\t3\tfont:A\t1.0"), None);
     }
 
     // A font lacks a character of check= when any range of it is short,

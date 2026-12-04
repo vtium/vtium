@@ -15,6 +15,7 @@ use rustix::fs::FileType;
 use rustix::process::Pid;
 
 use crate::bounds::SOCKET_FD;
+use crate::words;
 
 /// Which side of a fork returned.
 #[derive(Debug, PartialEq, Eq)]
@@ -92,6 +93,6 @@ pub fn fork(close_in_child: &[RawFd]) -> std::io::Result<Forked> {
         }
         n => Pid::from_raw(n)
             .map(Forked::Parent)
-            .ok_or_else(|| std::io::Error::other("fork returned a pid below 1")),
+            .ok_or_else(|| std::io::Error::other(words::FORK_NO_PID)),
     }
 }

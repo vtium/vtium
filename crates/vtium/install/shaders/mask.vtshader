@@ -1,0 +1,48 @@
+// mask.vtshader: the pattern of a CRT's phosphors, tiled on the panel's
+// own pixels.
+//
+// Part of vtium, under the MIT license. The four patterns are the ones
+// hunterk's subpixel masks (public domain) and Timothy Lottes's CRTS
+// (Unlicense) draw: an aperture grille, a lighter grille, a slot mask and
+// a shadow mask.
+//
+// SPATIAL_PANEL(at) gives the panel's own pixel for a place in the
+// picture. vtium filters the picture upright and then turns it onto the
+// display, so a pattern tiled on the picture would cross a rotated panel's
+// red, green and blue columns. Tiled on the panel's pixels, the stripes
+// stay on those columns whichever way the display is turned.
+//
+// It asks for a display of 16 bits a pixel or more, since on a gray or
+// 1-bit panel a color pattern could only darken the picture.
+#pragma vtium shader 1
+#pragma vtium help "Multiplies the picture by a CRT phosphor pattern."
+#pragma vtium license MIT
+#pragma vtium reach 0
+#pragma vtium reads 1
+#pragma vtium requires min-depth 16
+#pragma vtium param kind choice grille,grille-lite,slot,shadow grille "The phosphor layout."
+#pragma vtium param strength number 0 1 0.3 "How dark the gaps between phosphors are."
+#pragma vtium param size integer 1 4 1 "Display pixels for each phosphor stripe."
+
+vec4 apply(vec2 at) {
+    vec4 c = SPATIAL_IN(at);
+    ivec2 p = ivec2(SPATIAL_PANEL(at)) / size;
+    // A choice reads as its word's place in the list: grille is 0,
+    // grille-lite 1, slot 2 and shadow 3.
+    vec3 m = vec3(1.0 - strength);
+    int column = p.x % 3;
+    if (kind == 0 || kind == 1) {
+        // grille and grille-lite: red, green and blue stripes.
+        m[column] = 1.0;
+        if (kind == 1) m = mix(m, vec3(1.0), 0.5);
+    } else if (kind == 2) {
+        // slot: the stripes broken every fourth row, offset in each
+        // second triad.
+        int shift = ((p.x / 3) % 2) * 2;
+        if ((p.y + shift) % 4 != 0) m[column] = 1.0;
+    } else {
+        // shadow: triads staggered from row to row.
+        m[(p.x + p.y * 2) % 3] = 1.0;
+    }
+    return vec4(c.rgb * m, c.a);
+}

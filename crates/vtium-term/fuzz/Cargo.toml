@@ -1,5 +1,6 @@
-# The screen's fuzz target, run with cargo-fuzz on nightly:
+# The screen's and the parts' fuzz targets, run with cargo-fuzz on nightly:
 #   cargo +nightly fuzz run screen
+#   cargo +nightly fuzz run parts
 # Its own workspace, so the main workspace and CI do not build it.
 [package]
 name = "vtium-term-fuzz"
@@ -13,8 +14,9 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 # With the bidi feature, so the target reaches the paragraph state and
-# the modes that set it (ADR-1004 D14).
-vtium-term = { path = "..", features = ["bidi"] }
+# the modes that set it (ADR-1004 D14), and with smooth-scroll, so it
+# reaches DECSCLM's state and its resets (ADR-1310 D8).
+vtium-term = { path = "..", features = ["bidi", "smooth-scroll"] }
 
 [[bin]]
 name = "screen"
@@ -25,3 +27,10 @@ bench = false
 
 [workspace]
 members = ["."]
+
+[[bin]]
+name = "parts"
+path = "fuzz_targets/parts.rs"
+test = false
+doc = false
+bench = false

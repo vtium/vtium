@@ -7,7 +7,13 @@
 //!
 //! - `session --check N --service S --user U --vt V [--env NAME=VALUE]... -- CMD...`:
 //!   as root, shows VT V, opens a session of U through the PAM service S on
-//!   it, and runs CMD in the session as U, with VT V's tty on descriptor 3.
+//!   it with vtium's own PAM opener (vtium-platform's `pam`), and runs CMD
+//!   in the session as U, with VT V's tty on descriptor 3.
+//! - `lands --check N --service S --user U --login L --vt V -- CMD...`: as
+//!   root, in a unit without `PAMName=`, logs L in on a pty three times and
+//!   answers where each login lands: before a greeter session of U on VT V
+//!   opens, after it opens, and after it opens in a scope of the login's
+//!   own. Between, it runs CMD in the greeter session as `session` does.
 //! - `as --check N --user U [--vt V] -- CMD...`: as root, runs CMD as U,
 //!   with VT V's tty on descriptor 3 when V is given.
 //! - `control --check N [--device PATH]... [--then release|exit]`: inside
@@ -33,6 +39,13 @@
 //!   and sets master on its own copy. It answers check 10 too: the
 //!   process running as U calls SET_MASTER and DROP_MASTER on its copy
 //!   while the copy holds master.
+//! - `session-reach --check N --target PID --other PID`: as root, makes
+//!   the session process PID call `kill` on the session process `other`
+//!   and connect to an abstract socket outside its domain, through ptrace
+//!   (`sessions.rs`).
+//! - `session-restart --check N --broker PID --other PID --kills K`: as
+//!   root, kills the session process of vtium's root process PID, and each
+//!   one that replaces it, up to K times (`sessions.rs`).
 //! - `take-master --check N --card PATH`: as root, plays the graphical
 //!   program of a display hand-over (ADR-1401 D16). It opens the card and
 //!   tries to become its master for at most 10 s, as a program does after a
@@ -42,8 +55,9 @@
 mod bus;
 mod drm;
 mod isolate;
-mod pam;
+mod lands;
 mod seat;
+mod sessions;
 mod sys;
 mod vt;
 
@@ -51,6 +65,7 @@ use std::ffi::c_int;
 use std::os::unix::process::CommandExt;
 
 use sys::{answer, drop_to, fork_run, result, wait};
+use vtium_platform::pam;
 
 /// The command line: the command, its `--name value` options and what
 /// follows `--`.
@@ -119,10 +134,13 @@ fn main() {
         "drm" => draw(&args),
         "vt-state" => vt_state(&args),
         "pty-run" => pty_run(&args),
+        "lands" => lands::run(&args),
         "take-master" => take_master(&args),
+        "session-reach" => sessions::reach(&args),
+        "session-restart" => sessions::restart(&args),
         _ => {
             eprintln!(
-                "usage: t3-probe session|as|control|seat-client|builtin|kmsg|isolate|drm|vt-state|pty-run|take-master --check N ..."
+                "usage: t3-probe session|as|control|seat-client|builtin|kmsg|isolate|drm|vt-state|pty-run|lands|take-master|session-reach|session-restart --check N ..."
             );
             2
         }
@@ -189,55 +207,13 @@ fn session(args: &Args) -> i32 {
     };
     answer(&check, "VT before the session", vt::state(tty));
     let envs = args.all("env");
-    let opened = pam::open(&service, &user, n, &envs);
-    for (step, said) in &opened.steps {
-        answer(&check, step, said);
-    }
-    let Some(session) = opened.session else {
+    let pairs: Vec<(&str, &str)> = envs.iter().filter_map(|e| e.split_once('=')).collect();
+    let Some(session) = greeter(&check, &service, &user, n, &pairs) else {
         return 1;
     };
-    let env = session.env();
-    let id = env
-        .iter()
-        .find_map(|e| e.strip_prefix("XDG_SESSION_ID="))
-        .unwrap_or("")
-        .to_string();
-    answer(&check, "PAM environment", env.join(" "));
-    answer(
-        &check,
-        "logind's session",
-        sys::run(&[
-            "loginctl",
-            "show-session",
-            &id,
-            "-p",
-            "Name",
-            "-p",
-            "Class",
-            "-p",
-            "Type",
-            "-p",
-            "Seat",
-            "-p",
-            "VTNr",
-            "-p",
-            "Active",
-            "-p",
-            "State",
-            "-p",
-            "Leader",
-        ]),
-    );
+    let env = env_lines(&session);
     answer(&check, "VT after the session opened", vt::state(tty));
-    let rest = args.rest.clone();
-    let child = fork_run(|| {
-        tty_on_3(tty);
-        drop_and_exec(&check, &user, &rest, &env)
-    });
-    match child {
-        Ok(pid) => answer(&check, "the command ended", wait(pid)),
-        Err(e) => answer(&check, "fork", e),
-    }
+    run_in_session(&check, &user, tty, &args.rest, &env);
     // logind learns of a controller's exit when its bus connection closes,
     // after the process has ended, so the VT is read until it changes, for
     // at most 50 turns of 100 ms.
@@ -259,9 +235,100 @@ fn session(args: &Args) -> i32 {
             now,
         );
     }
-    answer(&check, "pam_close_session", session.close());
+    answer(
+        &check,
+        "pam_close_session",
+        session
+            .close()
+            .map_or_else(|e| e.to_string(), |()| "ok".into()),
+    );
     answer(&check, "VT after the session closed", vt::state(tty));
     0
+}
+
+/// Opens a session of `user` on VT `n` through vtium's PAM opener and the
+/// PAM service `service`, and answers what the opener and logind say of
+/// it.
+fn greeter(
+    check: &str,
+    service: &str,
+    user: &str,
+    n: u32,
+    env: &[(&str, &str)],
+) -> Option<pam::Session> {
+    match pam::open(service, user, n, env) {
+        Ok(session) => {
+            answer(check, "vtium's PAM opener", "ok");
+            answer(check, "PAM environment", env_lines(&session).join(" "));
+            answer(
+                check,
+                "logind's session",
+                logind_session(session.id().unwrap_or("")),
+            );
+            Some(session)
+        }
+        Err(e) => {
+            answer(check, "vtium's PAM opener", e);
+            None
+        }
+    }
+}
+
+/// A session's PAM environment as `NAME=VALUE` lines.
+fn env_lines(session: &pam::Session) -> Vec<String> {
+    session
+        .env()
+        .iter()
+        .map(|(n, v)| format!("{}={}", n.to_string_lossy(), v.to_string_lossy()))
+        .collect()
+}
+
+/// What logind says of the session `id`: where it sits and who leads it.
+fn logind_session(id: &str) -> String {
+    if id.is_empty() {
+        return "no XDG_SESSION_ID".into();
+    }
+    sys::run(&[
+        "loginctl",
+        "show-session",
+        id,
+        "-p",
+        "Id",
+        "-p",
+        "Name",
+        "-p",
+        "Class",
+        "-p",
+        "Type",
+        "-p",
+        "Seat",
+        "-p",
+        "VTNr",
+        "-p",
+        "TTY",
+        "-p",
+        "Scope",
+        "-p",
+        "Leader",
+        "-p",
+        "Active",
+        "-p",
+        "State",
+    ])
+}
+
+/// Runs `rest` as `user` in the session the probe opened, with the VT's
+/// tty on descriptor 3 and the session's environment, and answers how it
+/// ended.
+fn run_in_session(check: &str, user: &str, tty: c_int, rest: &[String], env: &[String]) {
+    let child = fork_run(|| {
+        tty_on_3(tty);
+        drop_and_exec(check, user, rest, env)
+    });
+    match child {
+        Ok(pid) => answer(check, "the command ended", wait(pid)),
+        Err(e) => answer(check, "fork", e),
+    }
 }
 
 fn vt_state(args: &Args) -> i32 {

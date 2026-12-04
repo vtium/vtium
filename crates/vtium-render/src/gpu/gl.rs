@@ -25,6 +25,7 @@
 
 use std::fmt;
 
+use crate::gpu::words;
 use crate::target::Rect;
 
 /// A width and a height in pixels.
@@ -197,29 +198,40 @@ pub enum InputKind {
     Volume,
     Float,
     Vec2,
+    Vec3,
     Vec4,
+    Int,
+    Bool,
     IVec4,
     UVec4,
 }
 
 /// A named input of a program, which its source declares as a uniform.
+/// The renderer's own inputs have names fixed in its source; a spatial
+/// filter's parameters have names made from the filter's and the
+/// parameter's, so a name is borrowed for as long as the source is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Input {
-    pub name: &'static str,
+pub struct Input<'a> {
+    pub name: &'a str,
     pub kind: InputKind,
 }
 
-/// A program's source: the vertex and fragment shaders, each the renderer's
-/// own pieces of GLSL joined in order, and the inputs the program takes.
+/// A program's source: the vertex and fragment shaders, each pieces of GLSL
+/// joined in order, and the inputs the program takes.
 ///
-/// The pieces are `'static`, so every program is built from source compiled
-/// into vtium-render. Joining pieces is how the present pass folds in the
-/// color and spatial steps that are switched on (ADR-1303 D6).
+/// Joining pieces is how the present pass folds in the color and spatial
+/// steps that are switched on. Every piece is vtium-render's own GLSL but
+/// a spatial filter's, which comes from its shader file, and which the
+/// pipeline wraps in a prelude of its own.
+///
+/// References:
+/// - ADR-1303 D6: present folds the color and spatial steps into its pass.
+/// - ADR-1304 D3: a spatial filter's piece joins present after a prelude.
 #[derive(Clone, Copy, Debug)]
 pub struct Source<'a> {
-    pub vertex: &'a [&'static str],
-    pub fragment: &'a [&'static str],
-    pub inputs: &'a [Input],
+    pub vertex: &'a [&'a str],
+    pub fragment: &'a [&'a str],
+    pub inputs: &'a [Input<'a>],
 }
 
 impl Source<'_> {
@@ -249,7 +261,10 @@ pub enum Value<'a> {
     Volume(&'a Texture, Filter),
     Float(f32),
     Vec2([f32; 2]),
+    Vec3([f32; 3]),
     Vec4([f32; 4]),
+    Int(i32),
+    Bool(bool),
     IVec4([i32; 4]),
     UVec4([u32; 4]),
 }
@@ -262,7 +277,10 @@ impl Value<'_> {
             Value::Volume(..) => InputKind::Volume,
             Value::Float(_) => InputKind::Float,
             Value::Vec2(_) => InputKind::Vec2,
+            Value::Vec3(_) => InputKind::Vec3,
             Value::Vec4(_) => InputKind::Vec4,
+            Value::Int(_) => InputKind::Int,
+            Value::Bool(_) => InputKind::Bool,
             Value::IVec4(_) => InputKind::IVec4,
             Value::UVec4(_) => InputKind::UVec4,
         }
@@ -303,7 +321,7 @@ pub struct Draw<'a> {
     pub target: &'a DrawTarget,
     pub program: &'a Program,
     /// A value for each of the program's inputs, each named once.
-    pub inputs: &'a [(&'static str, Value<'a>)],
+    pub inputs: &'a [(&'a str, Value<'a>)],
     pub quads: &'a [Quad],
     pub blend: Blend,
     /// The rectangle the draw is cut to, in the target's pixels.
@@ -370,7 +388,7 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.batch {
-            Some(b) => write!(f, "{:?} after {:?}: {}", self.kind, b, self.detail),
+            Some(b) => words::gl_error_after(f, self.kind, b, &self.detail),
             None => write!(f, "{:?}: {}", self.kind, self.detail),
         }
     }
@@ -450,6 +468,28 @@ pub trait Gl {
     /// Draws a batch of quads.
     fn draw(&mut self, draw: &Draw<'_>) -> Result<(), Error>;
 
+    /// Copies `src`, a rectangle of the upright frame `from`, into the
+    /// upright frame `to`, its top left pixel at `at`, pixel for pixel.
+    /// Both are targets that [`Gl::create_frame`] made, and the copied
+    /// rectangle lies wholly inside each.
+    ///
+    /// `from` and `to` are two frames. GL leaves undefined a pass that
+    /// reads the texture it draws into, so a move of pixels inside one
+    /// frame goes through a scratch frame in two copies: out of the frame
+    /// into the scratch, and back into the frame at its new place. Each
+    /// copy reads what lay in its source before it, since GL runs one
+    /// context's commands in order.
+    ///
+    /// References:
+    /// - ADR-1310 D5, "The move pass": one draw shifts the rows the upright frame already holds, through a scratch strip.
+    fn copy_rect(
+        &mut self,
+        from: &DrawTarget,
+        src: Rect,
+        to: &DrawTarget,
+        at: (u32, u32),
+    ) -> Result<(), Error>;
+
     /// Ends the frame drawn into `target`: sends its queued commands to the
     /// GPU and gives a fence after them, which [`Gl::wait`] waits on before
     /// the display shows the buffer.
@@ -460,6 +500,24 @@ pub trait Gl {
     /// the buffer back to the display, which then flips to a finished
     /// frame.
     fn wait(&mut self, fence: Fence) -> Result<(), Error>;
+
+    /// Waits until the GPU has done every command sent before it, as
+    /// `glFinish` does. The frame-rate floor's run times each of its frames
+    /// on the CPU's clock between a finish before the frame and a finish
+    /// after it, on every driver, and never through GL's timer queries,
+    /// which a driver can report short.
+    ///
+    /// A context that cannot finish refuses the call, and the default does
+    /// so, so a GL that does not implement it never times a frame short.
+    ///
+    /// References:
+    /// - ADR-1304 D16: the run of 8 frames is timed with `glFinish` around each frame on every driver, because llvmpipe's timer query reported 8.7 ms for a frame that `glFinish` timed at 57.5 ms.
+    fn finish(&mut self) -> Result<(), Error> {
+        Err(Error::new(
+            ErrorKind::Misuse,
+            words::GL_CANNOT_WAIT_GPU_FINISH_COMMANDS,
+        ))
+    }
 
     /// Reads GL's errors since the last check, for the batch that just
     /// ended. The error names the batch.

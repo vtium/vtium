@@ -1,9 +1,13 @@
 //! `vtium console`: gives one VT, or every VT, to the packaged vtium, and
 //! takes them back (ADR-1500 D7). vtium runs on a VT in one of two modes
 //! (ADR-1400 D3): direct mode through `vtium@.service`, and seat mode
-//! through `vtium-seat@.service`. `enable` takes the mode as `--direct` or
-//! `--seat`, and moves a VT that has the other mode to the one asked for.
-//! Without a mode it changes nothing and gives advice (`advice`).
+//! through one of two units. Where this vtium can split into a root
+//! process and a drawing process, seat mode's unit is the split's,
+//! `vtium-seat-split@.service`; elsewhere it is `vtium-seat@.service`, on
+//! which vtium runs as one process. `enable` takes the mode as `--direct`
+//! or `--seat`, and moves a VT that has another of vtium's units to the
+//! one asked for. Without a mode it changes nothing and gives advice
+//! (`advice`).
 //!
 //! systemd starts the units `getty.target` wants at boot, and logind starts
 //! `autovt@ttyN.service` on a VT that nothing holds when the user switches
@@ -49,8 +53,8 @@ mod held;
 mod process;
 mod state;
 mod systemd;
-mod text;
 mod verbs;
+mod words;
 
 pub use state::{Enabled, enabled_vts, running_vts};
 pub use systemd::{Host, Reply, RunningSystemd, Systemd};
@@ -69,10 +73,20 @@ const LOGIND_VTS: u16 = 6;
 /// The packaged vtium's unit in direct mode, `vtium@.service`, by its
 /// template's prefix.
 const VTIUM: &str = "vtium";
-/// The packaged vtium's unit in seat mode, `vtium-seat@.service`.
+/// The packaged vtium's unit in seat mode for a vtium that runs as one
+/// process, `vtium-seat@.service`, on which systemd opens vtium's logind
+/// session through `PAMName=`.
 const SEAT: &str = "vtium-seat";
-/// The packaged vtium's units, one for each mode.
-const VTIUMS: [&str; 2] = [VTIUM, SEAT];
+/// The packaged vtium's second unit in seat mode, `vtium-seat-split@.service`,
+/// on which vtium runs as a root process and a drawing process. `enable
+/// --seat` turns it on where this vtium can split ([`Host::split`]).
+///
+/// References:
+/// - ADR-1400 D4, "Seat mode under the split": the two seat units, and
+///   `vtium console enable --seat` choosing between them.
+const SEAT_SPLIT: &str = "vtium-seat-split";
+/// The packaged vtium's units: direct mode's, and seat mode's two.
+const VTIUMS: [&str; 3] = [VTIUM, SEAT, SEAT_SPLIT];
 /// The development install's unit (ADR-1500 D4).
 const DEV: &str = "vtium-dev";
 /// systemd's getty.
@@ -80,7 +94,7 @@ const GETTY: &str = "getty";
 /// kmscon's console, the released `kmscon`'s unit `kmsconvt@.service`.
 const KMSCON: &str = "kmsconvt";
 /// The consoles `vtium console` knows by name, each with rules of its own.
-const CONSOLES: [&str; 5] = [VTIUM, SEAT, DEV, GETTY, KMSCON];
+const CONSOLES: [&str; 6] = [VTIUM, SEAT, SEAT_SPLIT, DEV, GETTY, KMSCON];
 
 /// systemd's system unit directories that the administrator, the running
 /// system or a package installs into, in the order systemd's unit search
@@ -126,16 +140,18 @@ pub enum Mode {
     /// `vtium@.service`.
     Direct,
     /// vtium takes the seat from logind through a session of its own,
-    /// through `vtium-seat@.service`.
+    /// through `vtium-seat-split@.service` where it can split, else through
+    /// `vtium-seat@.service`.
     Seat,
 }
 
 impl Mode {
-    /// The prefix of the mode's unit.
-    fn prefix(self) -> &'static str {
-        match self {
-            Mode::Direct => VTIUM,
-            Mode::Seat => SEAT,
+    /// The mode of the unit of vtium's whose prefix is `prefix`.
+    fn of(prefix: &str) -> Mode {
+        if prefix == VTIUM {
+            Mode::Direct
+        } else {
+            Mode::Seat
         }
     }
 
@@ -148,9 +164,9 @@ impl Mode {
     }
 }
 
-/// The prefix of the other mode's unit.
-fn other_vtium(prefix: &str) -> &'static str {
-    if prefix == SEAT { VTIUM } else { SEAT }
+/// The prefixes of vtium's units other than `prefix`.
+fn other_vtiums(prefix: &str) -> impl Iterator<Item = &'static str> + '_ {
+    VTIUMS.into_iter().filter(move |p| *p != prefix)
 }
 
 /// Which VTs a verb acts on.
@@ -178,12 +194,12 @@ impl Verb {
     /// The verb and its argument, as the user types them.
     fn words(self) -> String {
         match self {
-            Verb::Enable(w, m) => format!("enable {} {}", m.flag(), which_word(w)),
-            Verb::Advise(Some(w)) => format!("enable {}", which_word(w)),
+            Verb::Enable(w, m) => words::enable(m.flag(), which_word(w)),
+            Verb::Advise(Some(w)) => words::enable_2(which_word(w)),
             Verb::Advise(None) => "enable".to_owned(),
-            Verb::Disable(w) => format!("disable {}", which_word(w)),
+            Verb::Disable(w) => words::disable(which_word(w)),
             Verb::Status => "status".to_owned(),
-            Verb::Fallback(n) => format!("fallback {n}"),
+            Verb::Fallback(n) => words::fallback_n(n),
         }
     }
 }
@@ -214,26 +230,26 @@ pub fn parse(args: &[OsString]) -> Option<Result<Parsed, String>> {
 fn parse_words(args: &[OsString]) -> Result<Parsed, String> {
     let words = args
         .iter()
-        .map(|w| w.to_str().ok_or_else(|| text::not_utf8(w)))
+        .map(|w| w.to_str().ok_or_else(|| words::not_utf8(w)))
         .collect::<Result<Vec<_>, _>>()?;
     if words.iter().any(|w| *w == "--help" || *w == "-h") {
         return Ok(Parsed::Help);
     }
     let Some((verb, rest)) = words.split_first() else {
-        return Err(text::NO_VERB.to_owned());
+        return Err(words::NO_VERB.to_owned());
     };
     match *verb {
         "status" => match rest.first() {
-            Some(extra) => Err(text::extra_word(extra)),
+            Some(extra) => Err(words::extra_word(extra)),
             None => Ok(Parsed::Run(Verb::Status)),
         },
         "fallback" => match rest {
-            [] => Err(text::needs_which(verb)),
+            [] => Err(words::needs_which(verb)),
             [word] => match which(word)? {
                 Which::Vt(n) => Ok(Parsed::Run(Verb::Fallback(n))),
-                Which::All => Err(text::fallback_one_vt()),
+                Which::All => Err(words::fallback_one_vt()),
             },
-            [_, extra, ..] => Err(text::extra_word(extra)),
+            [_, extra, ..] => Err(words::extra_word(extra)),
         },
         "enable" => {
             let mut mode: Option<Mode> = None;
@@ -246,14 +262,14 @@ fn parse_words(args: &[OsString]) -> Result<Parsed, String> {
                 };
                 if let Some(flag) = flag {
                     if mode.is_some_and(|m| m != flag) {
-                        return Err(text::TWO_MODES.to_owned());
+                        return Err(words::TWO_MODES.to_owned());
                     }
                     if mode.is_some() {
-                        return Err(text::extra_word(word));
+                        return Err(words::extra_word(word));
                     }
                     mode = Some(flag);
                 } else if vts.is_some() {
-                    return Err(text::extra_word(word));
+                    return Err(words::extra_word(word));
                 } else {
                     vts = Some(which(word)?);
                 }
@@ -261,23 +277,23 @@ fn parse_words(args: &[OsString]) -> Result<Parsed, String> {
             Ok(Parsed::Run(match mode {
                 Some(mode) => match vts {
                     Some(vts) => Verb::Enable(vts, mode),
-                    None => return Err(text::needs_which(&format!("enable {}", mode.flag()))),
+                    None => return Err(words::needs_which(&words::enable_3(mode.flag()))),
                 },
                 None => Verb::Advise(vts),
             }))
         }
         "disable" => {
             let which = match rest {
-                [] => return Err(text::needs_which(verb)),
+                [] => return Err(words::needs_which(verb)),
                 [word] if *word == "--direct" || *word == "--seat" => {
-                    return Err(text::disable_no_mode(word));
+                    return Err(words::disable_no_mode(word));
                 }
                 [word] => which(word)?,
-                [_, extra, ..] => return Err(text::extra_word(extra)),
+                [_, extra, ..] => return Err(words::extra_word(extra)),
             };
             Ok(Parsed::Run(Verb::Disable(which)))
         }
-        other => Err(text::unknown_verb(other)),
+        other => Err(words::unknown_verb(other)),
     }
 }
 
@@ -286,11 +302,11 @@ fn which(word: &str) -> Result<Which, String> {
         return Ok(Which::All);
     }
     if word.starts_with('-') {
-        return Err(text::unknown_option(word));
+        return Err(words::unknown_option(word));
     }
     vt_number(word)
         .map(Which::Vt)
-        .ok_or_else(|| text::not_a_vt(word))
+        .ok_or_else(|| words::not_a_vt(word))
 }
 
 /// `N` or `ttyN`, for N from 1 to [`LAST_VT`].
@@ -315,7 +331,7 @@ pub fn run(verb: Verb, host: &mut Host<'_>, out: &mut dyn Write, err: &mut dyn W
     match run.verb(verb) {
         Ok(status) => status,
         Err(Stop(why)) => {
-            let _ = writeln!(err, "vtium console {}: {why}", verb.words());
+            let _ = words::stopped(verb.words(), &why, |line| writeln!(err, "{line}"));
             1
         }
     }
@@ -323,13 +339,16 @@ pub fn run(verb: Verb, host: &mut Host<'_>, out: &mut dyn Write, err: &mut dyn W
 
 /// `vtium console`'s usage.
 pub fn usage() -> &'static str {
-    text::USAGE
+    const USAGE: &str = crate::joined!(words::USAGE);
+    USAGE
 }
 
 /// The subcommand `args` names, run against the running system: `None`
 /// when it names none, so the console starts. Its exit status otherwise,
-/// 2 for words it cannot take.
-pub fn subcommand(args: &[OsString]) -> Option<i32> {
+/// 2 for words it cannot take. `splits` says whether this vtium can split
+/// into a root process and a drawing process on this machine
+/// ([`Host::split`]), and is asked only when the subcommand runs.
+pub fn subcommand(args: &[OsString], splits: fn() -> bool) -> Option<i32> {
     Some(match parse(args)? {
         Ok(Parsed::Run(verb)) => {
             let mut systemd = RunningSystemd;
@@ -337,6 +356,7 @@ pub fn subcommand(args: &[OsString]) -> Option<i32> {
                 root: PathBuf::from("/"),
                 root_user: rustix::process::geteuid().is_root(),
                 seat_build: cfg!(all(feature = "libseat", feature = "logind")),
+                split: splits(),
                 systemd: &mut systemd,
             };
             run(verb, &mut host, &mut io::stdout(), &mut io::stderr())
@@ -346,7 +366,8 @@ pub fn subcommand(args: &[OsString]) -> Option<i32> {
             0
         }
         Err(e) => {
-            eprint!("vtium console: {e}\n{}", usage());
+            eprintln!("{}", words::refused(&e));
+            eprint!("{}", usage());
             2
         }
     })

@@ -12,12 +12,32 @@ use vtium_font::set::scope::{self, CurrentSource, Describes};
 use vtium_settings::{Trust, at};
 
 use super::Settings;
+use super::words;
 use crate::font;
 use crate::helper;
-use crate::notice::check_config;
 
-/// The heads that a vtlook named at the top level are for.
-pub(super) const TOP_HEADS: &str = "the heads whose look names no vtlook of its own";
+/// Where check-config looks for the shader files of a vtlook's spatial
+/// filters, and whether the heads draw on the GPU path.
+#[cfg(feature = "filters")]
+pub(super) struct Shading<'a> {
+    /// The shader folders, in the order a start looks in them: the
+    /// administrator's, then the package's.
+    pub(super) folders: &'a [&'a Path],
+    /// The heads draw on the GPU path: the build has `gpu` and `hwaccel`
+    /// is on. Otherwise they draw on the CPU path, which skips every
+    /// spatial filter but the package's scanlines and mask.
+    pub(super) gpu: bool,
+    /// Gives the note on a vtlook's frame rate measured on the machine's
+    /// GPU, where check-config may reach one: `None` checks the file
+    /// alone.
+    #[cfg(feature = "gpu")]
+    pub(super) floors: Option<&'a FloorNote<'a>>,
+}
+
+/// What gives the note on a vtlook's frame rate measured on the machine's
+/// GPU, or nothing.
+#[cfg(all(feature = "filters", feature = "gpu"))]
+pub(super) type FloorNote<'a> = dyn Fn(&vtium_settings::vtlook::Vtlook) -> Option<String> + 'a;
 
 /// What check-config says of the vtlooks a start would read: `top`, the
 /// one vtium.conf's top level or the command line names, with where it is
@@ -41,11 +61,18 @@ pub(super) const TOP_HEADS: &str = "the heads whose look names no vtlook of its 
 /// rule and mount table, as the start does. For each vtlook that fails,
 /// it lists the vtlook's errors, each starting with the file and line at
 /// fault, the vtlook's or a `.cube` file's, and then each place in
-/// vtium.conf that names the vtlook. It also reports a file named
-/// `default.vtlook` in any of `folders`, which vtium never reads. These
-/// are the first list, which counts against the file. The second list is
-/// notes: for each vtlook that reads, one note for each planned filter it
-/// names, which vtium reads and does nothing with yet.
+/// vtium.conf that names the vtlook. Each spatial filter's shader file is
+/// looked up in `shading`'s folders through `gate`, as the start looks it
+/// up, so a missing or faulty shader file is an error of the vtlook. It
+/// also reports a file named `default.vtlook` in any of `folders`, which
+/// vtium never reads. These are the first list, which counts against the
+/// file. The second list is notes: for each vtlook that reads, one note
+/// for each planned filter it names, which vtium reads and does nothing
+/// with yet, and, when the heads draw on the CPU path, one note for each
+/// spatial filter that path does not draw. On the GPU path, one note
+/// for each animated vtlook, whose shaders read the time or their
+/// previous frame. Where `shading` reaches the machine's GPU, one more
+/// note for each vtlook gives its frame rate measured there.
 ///
 /// References:
 /// - ADR-1304 D4: vtium refuses a file named default.vtlook, and its note of 2026-11-19 gives the two folders and the administrator's file winning on a name.
@@ -54,12 +81,16 @@ pub(super) const TOP_HEADS: &str = "the heads whose look names no vtlook of its 
 /// - ADR-1304 D9: a `.cube` file sits beside the administrator's vtlooks.
 /// - ADR-1205 D4: a `.cube` file counts as missing unless the batch lists it and it passes the trust rule.
 /// - ADR-1304 D3, its note of 2026-11-28: a planned filter reads, so check-config notes it and never counts it as an error.
+/// - ADR-1304 D3: check-config warns of the spatial filters a head on the CPU path skips, when `hwaccel` is off or the build has no `gpu`; the skip is the path's design and not an error.
+/// - ADR-1304 D15: the shader folders, the administrator's first, under the trust rule and the batch.
+/// - ADR-1305 D2: check-config marks a vtlook whose shaders read the time or their previous frame as animated, and names its afterglow.
 #[cfg(feature = "filters")]
 pub(super) fn vtlook_findings(
     top: Option<(&str, String)>,
     conf: &Path,
     looks: &[(String, String, usize)],
     folders: &[&Path],
+    shading: &Shading<'_>,
     trust: &Trust,
     gate: &vtium_settings::cullet::Gate,
 ) -> (Vec<String>, Vec<String>) {
@@ -67,6 +98,10 @@ pub(super) fn vtlook_findings(
     // a `.cube` file sits in the administrator's folder, the first one
     let cubes = vtlook::Cubes {
         dir: folders.first().copied().unwrap_or(Path::new(vtlook::LOOKS)),
+        gate,
+    };
+    let shaders = vtlook::Shaders {
+        folders: shading.folders,
         gate,
     };
     let mut names: Vec<&str> = top.iter().map(|(name, _)| *name).collect();
@@ -77,11 +112,18 @@ pub(super) fn vtlook_findings(
     }
     let (mut out, mut notes) = (Vec::new(), Vec::new());
     for name in names {
-        let failure = match vtlook::find(name, folders, trust) {
+        let failure = match vtlook::find_with(name, folders, trust, &shaders) {
             Err(failure) => failure,
             Ok(look) => match vtlook::table_with(&look, &cubes) {
                 Ok(_) => {
                     notes.extend(vtlook::planned_notes(&look));
+                    if shading.gpu {
+                        notes.extend(animated(&look));
+                    } else {
+                        notes.extend(cpu_skips(&look, shading.folders.last().copied()));
+                    }
+                    #[cfg(feature = "gpu")]
+                    notes.extend(shading.floors.and_then(|floors| floors(&look)));
                     continue;
                 }
                 Err(failure) => failure,
@@ -93,23 +135,21 @@ pub(super) fn vtlook_findings(
             out.push(format!(
                 "{}: {}",
                 file.unwrap_or_default().display(),
-                crate::notice::more_errors(failure.more)
+                crate::notice::words::more_errors(failure.more)
             ));
         }
-        let fails = |heads: &str| {
-            format!("The vtlook {name} has errors, so {heads} draw the built-in vtlook instead.")
-        };
+        let fails = |heads: &str| words::vtlook_fails(name, heads);
         out.extend(
             top.iter()
                 .filter(|(top, _)| *top == name)
-                .map(|(_, at)| format!("{at}: {}", fails(TOP_HEADS))),
+                .map(|(_, at)| format!("{at}: {}", fails(words::TOP_HEADS))),
         );
         out.extend(
             looks
                 .iter()
                 .filter(|(_, named, _)| named == name)
                 .map(|(look, _, line)| {
-                    let heads = format!("the heads that use look {look}");
+                    let heads = words::heads_of_look(look);
                     at(conf, Some(*line), fails(&heads)).to_string()
                 }),
         );
@@ -135,6 +175,64 @@ pub(super) fn vtlook_findings(
     (out, notes)
 }
 
+/// The note check-config gives for `look` when the heads draw on the GPU
+/// path and one of its shaders reads the time or its previous frame: the
+/// vtlook is animated, so each display that shows it redraws at every
+/// refresh. The note names each such filter and what it reads, an
+/// afterglow for a filter that reads its previous frame. `None` for a
+/// still vtlook. The CPU path draws no such shader, so it gets no note.
+///
+/// References:
+/// - ADR-1305 D2: a shader declares that it reads the time or its previous frame, and check-config marks a vtlook that holds one as animated and names its afterglow.
+/// - ADR-1305 D3 and D4: a display draws on the clock only on the GPU path, at its refresh rate, and `look-clock` and the screen blank stop it.
+#[cfg(feature = "filters")]
+fn animated(look: &vtium_settings::vtlook::Vtlook) -> Option<String> {
+    use super::words;
+    let mut reads: Vec<String> = Vec::new();
+    for filter in &look.spatial {
+        let Some(shader) = &filter.shader else {
+            continue;
+        };
+        if shader.time {
+            reads.push(words::reads_time(filter.declaration.name));
+        }
+        if shader.feedback {
+            reads.push(words::reads_frame_before(filter.declaration.name));
+        }
+    }
+    let last = reads.pop()?;
+    let reads = if reads.is_empty() {
+        last
+    } else {
+        format!("{}, and {last}", reads.join(", ")) // not on screen: joins the words' clauses
+    };
+    Some(words::animated(&look.name, &reads))
+}
+
+/// The notes check-config gives for `look` when the heads draw on the CPU
+/// path: one for each spatial filter that path does not draw, at its
+/// line. The CPU path draws scanlines and mask from `package`, the
+/// package's shader folder, and no other spatial filter.
+#[cfg(feature = "filters")]
+fn cpu_skips(look: &vtium_settings::vtlook::Vtlook, package: Option<&Path>) -> Vec<String> {
+    let drawn = package
+        .map(|p| crate::head::look::drawn_on_cpu(look, p))
+        .unwrap_or_default();
+    let why = if cfg!(feature = "gpu") {
+        words::HWACCEL_OFF
+    } else {
+        words::NO_GPU_BUILD
+    };
+    look.spatial
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !drawn.contains(i))
+        .map(|(_, f)| {
+            words::spatial_needs_gpu(look.file.display(), f.line, f.declaration.name, why)
+        })
+        .collect()
+}
+
 /// [`vtlook_findings`] in a build without frame filters, which reads no
 /// vtlook: for each place that names one, it says that the heads that
 /// place chooses for draw the built-in vtlook. It has no notes.
@@ -150,14 +248,10 @@ pub(super) fn vtlook_findings(
     _trust: &Trust,
     _gate: &vtium_settings::cullet::Gate,
 ) -> (Vec<String>, Vec<String>) {
-    let none = |heads: &str, name: &str| {
-        format!(
-            "This build of vtium has no frame filters, so {heads} draw the built-in vtlook instead of vtlook {name}."
-        )
-    };
-    let top = top.map(|(name, at)| format!("{at}: {}", none(TOP_HEADS, name)));
+    let none = |heads: &str, name: &str| words::no_filters_build(heads, name);
+    let top = top.map(|(name, at)| format!("{at}: {}", none(words::TOP_HEADS, name)));
     let looks = looks.iter().map(|(look, name, line)| {
-        let heads = format!("the heads that use look {look}");
+        let heads = words::heads_of_look(look);
         at(conf, Some(*line), none(&heads, name)).to_string()
     });
     (top.into_iter().chain(looks).collect(), Vec::new())
@@ -232,11 +326,9 @@ fn pointer_file_findings(
     match locate(path) {
         Located::Unusable(_) => vec![named(crate::pointer_file::unusable_line(path))],
         Located::Svg(_) => match gate.open(path) {
-            Err(r) if r.check != Check::Missing => vec![format!(
-                "{}: vtium treats this pointer file as missing, because {} So vtium draws its own pointer pictures.",
-                path.display(),
-                r.check
-            )],
+            Err(r) if r.check != Check::Missing => {
+                vec![words::pointer_file_refused(path.display(), r.check)]
+            }
             _ => Vec::new(),
         },
         Located::Theme(_) => {
@@ -253,11 +345,10 @@ fn pointer_file_findings(
                         Err(r) if r.check == Check::Missing => {}
                         Err(r) => {
                             if !seen.contains(&file) {
-                                out.push(format!(
-                                    "{}: vtium treats this file of the pointer theme {} as missing, because {} vtium tries the shape's next file, or draws its own picture of the shape.",
+                                out.push(words::pointer_theme_file_refused(
                                     file.display(),
                                     path.display(),
-                                    r.check
+                                    r.check,
                                 ));
                                 seen.push(file);
                             }
@@ -301,14 +392,6 @@ pub(super) fn batch_findings(read: &vtium_settings::batch::Read) -> (Vec<String>
     (counted, notes)
 }
 
-/// The heads that a color scheme named at the top level are for.
-pub(super) const TOP_SCHEME_HEADS: &str = "the heads whose look names no color scheme of its own";
-
-/// What the heads draw in place of a color scheme the top level names
-/// that fails, and of one a look names.
-pub(super) const TOP_INSTEAD: &str = "draw the color scheme legacy instead";
-pub(super) const LOOK_INSTEAD: &str = "draw the color scheme that vtium.conf's top level names instead, or legacy when that one fails too";
-
 /// What check-config says of the palette files, the color schemes, that a
 /// start would read: `top`, the one vtium.conf's top level or the command
 /// line names, with where it is named, and those its looks name in
@@ -349,17 +432,19 @@ pub(super) fn palette_findings(
         // a line for each place that names the scheme, saying `said` of
         // the heads that place is for and what they draw instead
         let places = |said: &dyn Fn(&str, &str) -> String| {
-            let top = top
-                .iter()
-                .filter(|(top, _)| *top == name)
-                .map(|(_, at)| format!("{at}: {}", said(TOP_SCHEME_HEADS, TOP_INSTEAD)));
+            let top = top.iter().filter(|(top, _)| *top == name).map(|(_, at)| {
+                format!(
+                    "{at}: {}",
+                    said(words::TOP_SCHEME_HEADS, words::TOP_INSTEAD)
+                )
+            });
             let looks =
                 looks
                     .iter()
                     .filter(|(_, named, _)| named == name)
                     .map(|(look, _, line)| {
-                        let heads = format!("the heads that use look {look}");
-                        at(conf, Some(*line), said(&heads, LOOK_INSTEAD)).to_string()
+                        let heads = words::heads_of_look(look);
+                        at(conf, Some(*line), said(&heads, words::LOOK_INSTEAD)).to_string()
                     });
             top.chain(looks).collect::<Vec<_>>()
         };
@@ -368,39 +453,33 @@ pub(super) fn palette_findings(
                 notes.extend(scheme.ignored.iter().map(|i| {
                     let follows = matches!(i.key.as_str(), "config-file" | "theme");
                     let why = if follows {
-                        "vtium never follows it, so a color scheme sets colors and nothing else"
+                        words::SCHEME_KEY_FOLLOWS
                     } else {
-                        "it is not a color vtium reads"
+                        words::SCHEME_KEY_NOT_COLOR
                     };
-                    format!(
-                        "{}:{}: The color scheme {name} sets {}, which vtium ignores: {why}.",
-                        scheme.file.display(),
-                        i.line,
-                        i.quoted()
-                    )
+                    words::scheme_key_ignored(scheme.file.display(), i.line, name, i.quoted(), why)
                 }));
                 // the reader lists the first keys it ignores and counts the
                 // rest, so one note stands for all of those
                 let keys = match scheme.more_ignored {
                     0 => None,
-                    1 => Some("1 more key".to_owned()),
-                    n => Some(format!("{n} more keys")),
+                    1 => Some(words::ONE_MORE_KEY.to_owned()),
+                    n => Some(words::more_keys(n)),
                 };
-                notes.extend(keys.map(|keys| {
-                    format!(
-                        "{}: The color scheme {name} sets {keys} that vtium ignores.",
-                        scheme.file.display()
-                    )
-                }));
+                notes.extend(
+                    keys.map(|keys| words::scheme_keys_ignored(scheme.file.display(), name, keys)),
+                );
             }
             Ok(None) => {
                 let folders: Vec<String> =
                     folders.iter().map(|f| f.display().to_string()).collect();
                 counted.extend(places(&|heads, instead| {
-                    format!(
-                        "The color scheme {name} does not exist. No built-in color scheme has that name, and there is no file {name}{} in {}. So {heads} {instead}.",
+                    words::scheme_missing(
+                        name,
                         palette::SUFFIX,
-                        folders.join(" or ")
+                        folders.join(" or "),
+                        heads,
+                        instead,
                     )
                 }));
             }
@@ -413,22 +492,18 @@ pub(super) fn palette_findings(
                 if failure.more > 0 {
                     counted.push(format!(
                         "{file}: {}",
-                        crate::notice::more_errors(failure.more)
+                        crate::notice::words::more_errors(failure.more)
                     ));
                 }
                 // a file the gate refuses has no errors of its own, so the
                 // places that name it say what vtium does with it
                 let said = match failure.faults.first().map(|f| &f.reason) {
-                    Some(palette::Reason::Inactive) => {
-                        format!("The color scheme {name} is not active")
-                    }
-                    Some(palette::Reason::Refused(_)) => {
-                        format!("vtium treats the color scheme {name} as missing")
-                    }
-                    _ => format!("The color scheme {name} has errors"),
+                    Some(palette::Reason::Inactive) => words::scheme_inactive(name),
+                    Some(palette::Reason::Refused(_)) => words::scheme_refused(name),
+                    _ => words::scheme_has_errors(name),
                 };
                 counted.extend(places(&|heads, instead| {
-                    format!("{said}, so {heads} {instead}.")
+                    words::scheme_fails(&said, heads, instead)
                 }));
             }
         }
@@ -501,16 +576,10 @@ pub(super) fn font_files(file: &Path, settings: &Settings) -> Vec<String> {
         let at = format!("{}:{}", file.display(), n.saturating_add(1));
         match gate.open(font) {
             Err(r) if r.check == vtium_settings::cullet::Check::Missing => {}
-            Err(r) if r.check == vtium_settings::cullet::Check::Inactive => out.push(format!(
-                "{at}: The font {} is not active, so vtium treats it as missing and draws its characters from the next font in the set. A font is active while {b} lists the file's path. To activate it, press Space on it in vtium-config's Fonts tab, or run vtium-config activate with the file's path, then install the change.",
-                font.display(),
-                b = vtium_settings::batch::BATCH_FILE
-            )),
-            Err(r) => out.push(format!(
-                "{at}: vtium treats the font {} as missing, because {} vtium draws its characters from the next font in the set.",
-                font.display(),
-                r.check
-            )),
+            Err(r) if r.check == vtium_settings::cullet::Check::Inactive => out.push(
+                words::font_file_inactive(at, font.display(), vtium_settings::batch::BATCH_FILE),
+            ),
+            Err(r) => out.push(words::font_file_refused(at, font.display(), r.check)),
             Ok(_) => {}
         }
     }
@@ -536,7 +605,10 @@ pub(super) struct Needs {
 /// names the font set, the font and the version the set asks for, then the
 /// font's page where the set gives `url=`, then the help page on
 /// installing fonts. A font this machine has and the helper refused to
-/// read is a note that says why. A source that names the system's font
+/// read is a note that says why. A family that several font files hold
+/// in the style vtium draws is a note that names the file vtium draws and
+/// the others, because the name could mean any of them and vtium still
+/// draws one. A source that names the system's font
 /// rather than a font of its own gets no line. When the
 /// helper gives no answer, as when it cannot start, stalls or cannot read
 /// the font set, one note says so and why, so the check never passes in
@@ -547,7 +619,7 @@ pub(super) struct Needs {
 /// - ADR-1204 D7: `vtium check-config` names each missing font with its
 ///   version and page, as `vtium config fonts` does.
 pub(super) fn font_needs(name: &str, file: &Path, settings: &Settings) -> Needs {
-    use check_config::font_needs;
+    use vtium_settings::fonts_report;
     let Some(ask) = settings.sources else {
         return Needs::default();
     };
@@ -560,7 +632,7 @@ pub(super) fn font_needs(name: &str, file: &Path, settings: &Settings) -> Needs 
         Err(why) => {
             return Needs {
                 warnings: Vec::new(),
-                notes: vec![font_needs::not_checked(name, &why)],
+                notes: vec![fonts_report::not_checked(name, &why)],
             };
         }
     };
@@ -579,10 +651,22 @@ pub(super) fn font_needs(name: &str, file: &Path, settings: &Settings) -> Needs 
         let Some((font, named)) = font_of(spelling) else {
             continue;
         };
+        // a family that several font files hold: the file vtium draws
+        // comes first, then the others, a tab apart
+        if kind == "shares" {
+            let mut files = value.split('\t');
+            let took = files.next().unwrap_or_default();
+            let others: Vec<&str> = files.collect();
+            if !others.is_empty() {
+                out.notes
+                    .push(words::family_shared(name, font, took, &others));
+            }
+            continue;
+        }
         // a font this machine has and cannot read is no font to install:
         // a note that says why, with no page
         if kind == "refused" {
-            out.notes.push(font_needs::refused(name, font, value));
+            out.notes.push(fonts_report::refused(name, font, value));
             continue;
         }
         // a font this machine has and the font helper refuses, because the
@@ -591,9 +675,10 @@ pub(super) fn font_needs(name: &str, file: &Path, settings: &Settings) -> Needs 
         // would not help; a font named by its path is the font file line's
         // to report, with the font set's file and line
         if kind == "missing"
-            && let Some((path, because)) = value.split_once(vtium_settings::batch::MISSING_BECAUSE)
+            && let Some((path, because)) =
+                value.split_once(vtium_settings::batch::words::MISSING_BECAUSE)
         {
-            if named == check_config::font_needs::Named::ByName {
+            if named == vtium_settings::fonts_report::Named::ByName {
                 out.warnings.push(refused_font(name, font, path, because));
             }
             continue;
@@ -606,23 +691,23 @@ pub(super) fn font_needs(name: &str, file: &Path, settings: &Settings) -> Needs 
                     (k == "lacks" && l.parse() == Ok(line) && s == spelling).then_some(v)
                 });
                 let said = match (version, lacks) {
-                    (None, None) => font_needs::missing(name, font, named),
-                    (Some(v), None) => font_needs::missing_version(name, font, v, named),
-                    (None, Some(c)) => font_needs::lacks(name, font, c, named),
-                    (Some(v), Some(c)) => font_needs::lacks_version(name, font, v, c, named),
+                    (None, None) => fonts_report::missing(name, font, named),
+                    (Some(v), None) => fonts_report::missing_version(name, font, v, named),
+                    (None, Some(c)) => fonts_report::lacks(name, font, c, named),
+                    (Some(v), Some(c)) => fonts_report::lacks_version(name, font, v, c, named),
                 };
                 (said, true)
             }
             "older" => match version {
-                Some(v) => (font_needs::older(name, font, v, value), false),
+                Some(v) => (fonts_report::older(name, font, v, value), false),
                 None => continue,
             },
-            "sha256" => (font_needs::other_file(name, font), false),
+            "sha256" => (fonts_report::other_file(name, font), false),
             _ => continue,
         };
-        let page = url.as_deref().map(font_needs::page);
+        let page = url.as_deref().map(fonts_report::page);
         let mut note = said;
-        for more in page.into_iter().chain([font_needs::how_to_install()]) {
+        for more in page.into_iter().chain([fonts_report::how_to_install()]) {
             note.push(' ');
             note.push_str(&more);
         }
@@ -644,15 +729,10 @@ pub(super) fn font_needs(name: &str, file: &Path, settings: &Settings) -> Needs 
 /// References:
 /// - ADR-1205 D4: a font draws only while the batch lists it and it passes the trust rule.
 pub(super) fn refused_font(set: &str, font: &str, path: &str, because: &str) -> String {
-    if because == vtium_settings::batch::NOT_ACTIVE {
-        format!(
-            "Font set {set} needs the font {font}, and its file {path} is not active, so vtium treats the font as missing and draws its characters from the next font in the set. A font is active while {b} lists the file's path. To activate it, press Space on it in vtium-config's Fonts tab, or run vtium-config activate with the file's path, then install the change.",
-            b = vtium_settings::batch::BATCH_FILE
-        )
+    if because == vtium_settings::batch::words::NOT_ACTIVE {
+        words::needed_font_inactive(set, font, path, vtium_settings::batch::BATCH_FILE)
     } else {
-        format!(
-            "Font set {set} needs the font {font}, and vtium treats its file {path} as missing, because {because} vtium draws the font's characters from the next font in the set."
-        )
+        words::needed_font_refused(set, font, path, because)
     }
 }
 
@@ -660,11 +740,13 @@ pub(super) fn refused_font(set: &str, font: &str, path: &str, because: &str) -> 
 /// it: a family's or a kbd font's name, or a file's path, and which of the
 /// two it is. `None` for `vconsole`, `console:` and `builtin:`, which name
 /// no font a person installs.
-pub(super) fn font_of(spelling: &str) -> Option<(&str, check_config::font_needs::Named)> {
+pub(super) fn font_of(spelling: &str) -> Option<(&str, vtium_settings::fonts_report::Named)> {
     let (kind, rest) = spelling.split_once(':')?;
     match kind {
-        "font" | "kbd" => Some((rest, check_config::font_needs::Named::ByName)),
-        "file" | "bdf" | "hex" | "outline" => Some((rest, check_config::font_needs::Named::ByPath)),
+        "font" | "kbd" => Some((rest, vtium_settings::fonts_report::Named::ByName)),
+        "file" | "bdf" | "hex" | "outline" => {
+            Some((rest, vtium_settings::fonts_report::Named::ByPath))
+        }
         _ => None,
     }
 }
@@ -776,7 +858,7 @@ mod tests {
             .filter_map(|said| {
                 let (n, rest) = said.strip_prefix(&prefix)?.split_once(": The font ")?;
                 assert!(
-                    rest.contains("is not active"),
+                    rest.contains("is not active, so vtium treats it as missing"),
                     "a warning other than an inactive font: {said}"
                 );
                 let path = rest.split(' ').next()?;

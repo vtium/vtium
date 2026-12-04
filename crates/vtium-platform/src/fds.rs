@@ -2,8 +2,15 @@
 //! close-on-exec, so a program started afterwards holds only what its
 //! spawn hands it. Rust opens its own descriptors close-on-exec; the ones
 //! the process inherited may lack the flag.
+//!
+//! With `split`, it also keeps descriptors from vtium's root process:
+//! [`refuse_descriptors`] has the kernel refuse every descriptor sent to
+//! the root process's end of its socket with the drawing process.
 
+use crate::words;
 use std::io;
+#[cfg(feature = "split")]
+use std::os::fd::{AsRawFd, BorrowedFd};
 use std::os::fd::{FromRawFd, OwnedFd, RawFd};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -13,7 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// Linux 5.11) or a filter that refuses the call, through each descriptor
 /// `/proc/self/fd` lists. The descriptors stay open and usable here.
 pub fn cloexec_above_stdio() -> io::Result<()> {
-    cloexec_after(close_range_cloexec)
+    cloexec_after(|| close_range_cloexec(3))
 }
 
 /// The first descriptor a service manager passes, `SD_LISTEN_FDS_START`
@@ -34,7 +41,7 @@ pub fn take_passed(count: usize) -> io::Result<Vec<OwnedFd>> {
     if TAKEN.swap(true, Ordering::SeqCst) {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
-            "the passed descriptors were already taken",
+            words::PASSED_DESCRIPTORS_WERE_ALREADY_TAKEN,
         ));
     }
     #[expect(
@@ -97,7 +104,7 @@ pub(crate) fn cloexec_before_spawn() -> io::Result<()> {
 fn named(e: io::Error) -> io::Error {
     io::Error::new(
         e.kind(),
-        format!("cannot mark the inherited descriptors close-on-exec: {e}"),
+        words::cannot_mark_inherited_descriptors_close_exec(&e),
     )
 }
 
@@ -106,8 +113,11 @@ fn cloexec_after(first: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
     first().or_else(|_| cloexec_listed())
 }
 
-fn close_range_cloexec() -> io::Result<()> {
-    let (first, last): (libc::c_uint, libc::c_uint) = (3, libc::c_uint::MAX);
+/// Marks every descriptor from `first` up close-on-exec through
+/// `close_range(2)` with `CLOSE_RANGE_CLOEXEC`. A kernel before Linux 5.11
+/// refuses the flag. It makes one raw system call and allocates nothing,
+/// so it may run between fork and exec.
+pub(crate) fn close_range_cloexec(first: libc::c_uint) -> io::Result<()> {
     #[expect(unsafe_code, reason = "close_range(2), which rustix does not wrap")]
     // SAFETY: with CLOSE_RANGE_CLOEXEC, close_range closes nothing and
     // reads or writes no memory of the process: it sets the close-on-exec
@@ -117,7 +127,7 @@ fn close_range_cloexec() -> io::Result<()> {
         libc::syscall(
             libc::SYS_close_range,
             first,
-            last,
+            libc::c_uint::MAX,
             libc::CLOSE_RANGE_CLOEXEC,
         )
     };
@@ -152,6 +162,81 @@ fn cloexec_listed() -> io::Result<()> {
                 return Err(error);
             }
         }
+    }
+    Ok(())
+}
+
+/// `SO_PASSRIGHTS`, which neither rustix nor the libc crate names yet. Its
+/// number is the kernel's generic one, apart from SPARC's. Other
+/// architectures whose number differs go without it, as an older kernel
+/// does.
+#[cfg(all(feature = "split", any(target_arch = "sparc", target_arch = "sparc64")))]
+const SO_PASSRIGHTS: Option<libc::c_int> = Some(0x5c);
+#[cfg(all(
+    feature = "split",
+    any(
+        target_arch = "x86",
+        target_arch = "x86_64",
+        target_arch = "arm",
+        target_arch = "aarch64",
+        target_arch = "riscv32",
+        target_arch = "riscv64",
+        target_arch = "loongarch64",
+        target_arch = "powerpc",
+        target_arch = "powerpc64",
+        target_arch = "s390x"
+    )
+))]
+const SO_PASSRIGHTS: Option<libc::c_int> = Some(83);
+#[cfg(all(
+    feature = "split",
+    not(any(
+        target_arch = "sparc",
+        target_arch = "sparc64",
+        target_arch = "x86",
+        target_arch = "x86_64",
+        target_arch = "arm",
+        target_arch = "aarch64",
+        target_arch = "riscv32",
+        target_arch = "riscv64",
+        target_arch = "loongarch64",
+        target_arch = "powerpc",
+        target_arch = "powerpc64",
+        target_arch = "s390x"
+    ))
+))]
+const SO_PASSRIGHTS: Option<libc::c_int> = None;
+
+/// Turns off `SO_PASSRIGHTS` on the Unix socket `socket`, so that the
+/// kernel refuses any message that carries descriptors to it: the sender's
+/// `sendmsg` fails with `EPERM`, and nothing reaches `socket`. A kernel
+/// older than Linux 6.16 answers `ENOPROTOOPT`.
+///
+/// References:
+/// - ADR-1400 D4, "The device protocol": only the broker sends
+///   descriptors, and the broker refuses a request that comes with one.
+#[cfg(feature = "split")]
+pub fn refuse_descriptors(socket: BorrowedFd<'_>) -> io::Result<()> {
+    let name = SO_PASSRIGHTS.ok_or_else(|| io::Error::from_raw_os_error(libc::ENOPROTOOPT))?;
+    let off: libc::c_int = 0;
+    let len = libc::socklen_t::try_from(size_of_val(&off)).map_err(io::Error::other)?;
+    #[expect(
+        unsafe_code,
+        reason = "setsockopt(2) with SO_PASSRIGHTS, which rustix does not wrap"
+    )]
+    // SAFETY: setsockopt reads `len` bytes from `off`, a live local of
+    // exactly that size, and touches no other memory of this process.
+    let set = unsafe {
+        libc::setsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            name,
+            (&raw const off).cast(),
+            len,
+        )
+    };
+    if set != 0 {
+        return Err(io::Error::last_os_error());
     }
     Ok(())
 }
@@ -203,7 +288,7 @@ mod tests {
         let _one = one_at_a_time();
         let fd = inherited();
         let before = stdio();
-        if let Err(e) = close_range_cloexec() {
+        if let Err(e) = close_range_cloexec(3) {
             // a kernel before 5.11 refuses the flag, one before 5.9 the
             // call, and a seccomp filter may refuse either
             let refused = [libc::EINVAL, libc::ENOSYS, libc::EPERM].map(Some);

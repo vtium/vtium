@@ -48,6 +48,8 @@
 //! - [`listing`]: the seat's input devices, cards and connected displays
 //!   as a head file's rules see them, read from sysfs and udev's database
 //!   without opening a device ([`listing::list`]).
+//! - [`path_id`]: a card's path as udev's `path_id` builtin names it, read
+//!   from sysfs where udev gave the card none ([`path_id::card`]).
 //! - [`input`]: every keyboard and pointer through evdev, keys through
 //!   libxkbcommon with compose and a repeat timer ([`input::Input`]).
 //! - [`power`]: the reboot, power-off and suspend requests the power keys
@@ -65,13 +67,31 @@
 //!   which starts `vtium-image` as the session's user, sends it one
 //!   request at a time, checks each reply and bounds its time and crashes
 //!   (ADR-1101).
+//! - `drawer`, with the `split` feature: the start of the drawing process
+//!   under the privilege split, which forks, drops root in the child
+//!   between the fork and the exec, and runs the command vtium's root
+//!   process gives it.
+//! - `account`, with `images` or `split`: an account's passwd entry and
+//!   groups through the name service, for the image helper's account and
+//!   the drawing process's.
+//! - `landlock`, with the `split` feature: the landlock ABI the running
+//!   kernel supports, which decides whether it meets vtium's floor for the
+//!   privilege split.
+//! - `pam`, with the `pam` feature: a PAM session that vtium's root
+//!   process opens on a VT for another account, through libpam opened at
+//!   run time, as the privilege split's greeter session for the drawing
+//!   process under logind.
 //!
 //! Each bound is defined once in `src/bounds.rs` and tabulated in the
 //! crate's README.
 
+#[cfg(any(feature = "images", feature = "split"))]
+pub mod account;
 mod bounds;
 mod channel;
 pub mod display;
+#[cfg(feature = "split")]
+pub mod drawer;
 pub mod event_loop;
 mod fds;
 #[cfg(feature = "gpu")]
@@ -80,10 +100,16 @@ pub mod gpu;
 pub mod image_helper;
 pub mod input;
 mod ioctl;
+#[cfg(feature = "split")]
+pub mod landlock;
 pub mod listing;
+mod log_to;
 #[cfg(feature = "logind")]
 pub mod logind;
 mod mmap;
+#[cfg(feature = "pam")]
+pub mod pam;
+pub mod path_id;
 pub mod power;
 pub mod pty;
 mod queue;
@@ -95,6 +121,7 @@ pub mod seat;
 pub mod udev;
 pub mod vt;
 pub mod watch;
+mod words;
 
 pub use bounds::RELEASE_BOUND_MS;
 pub use bounds::{
@@ -103,4 +130,6 @@ pub use bounds::{
     REPLY_LOW, REPLY_MAX, RETAKE_QUIET_MS, WAKE_RETRIES, WAKE_RETRY_MS, WAKE_RETRY_SLOW_MS,
 };
 pub use calloop;
+#[cfg(feature = "split")]
+pub use fds::refuse_descriptors;
 pub use fds::{cloexec_above_stdio, take_passed};

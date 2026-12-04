@@ -3,10 +3,10 @@ use super::engine::{Handed, outline_coverage, own_regular, ranges};
 use super::sandbox::{fall_back, lock_out, refuse_root, refuse_sockets, sandbox, status_ids};
 use super::*;
 use crate::frit::{Cover, Hinting};
-use crate::outline::{OutlineRequest, rasterise};
+use crate::outline::{OutlineRequest, mark_fixed_pitch, rasterise};
 use crate::scratch::Scratch;
+use crate::serve::words;
 use crate::sources::{Host, SourceError};
-use landlock::LandlockStatus;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
@@ -71,6 +71,16 @@ fn frit(text: &str) -> FritText {
         name: "t".to_owned(),
         text: text.to_owned(),
     }
+}
+
+/// A source line for GNU Unifont, read from the tree's `unifont.hex`: the
+/// font of wide coverage the fill's tests draw, which vtium compiles no
+/// copy of.
+fn tree_unifont() -> String {
+    format!(
+        "source=hex:{}/../vtium-font/data/unifont.hex\n",
+        env!("CARGO_MANIFEST_DIR")
+    )
 }
 
 const CELL: Cell = Cell {
@@ -204,6 +214,87 @@ fn a_text_font_the_console_left_out_gives_no_cell_and_says_why() {
     );
 }
 
+// ADR-1200 D15, its note of 2026-12-02: once the console asks, the
+// helper says as it begins each source it reads, in the frit's order,
+// and when the read is over, before the frit's warnings and the answer,
+// so the console sees a slow first read as work under way. A source left
+// out gives no frame, and a frit read once gives none again. Without the
+// request, as vtium-config sends none, no such frame comes.
+#[test]
+fn the_helper_says_as_it_reads_each_source_once_the_console_asks() {
+    let text =
+        "source=builtin:unifont\nsource=kbd:no-such-font-anywhere\nsource=builtin:unscii-8\n";
+    let query = query_at(frit(text), 16).encode();
+    let answer = |reading: bool, leave: u32| {
+        let mut bytes = if reading {
+            reading_request()
+        } else {
+            Vec::new()
+        };
+        bytes.extend(leave_out_request(leave));
+        bytes.extend_from_slice(&query);
+        bytes.extend_from_slice(&query);
+        let mut out = Vec::new();
+        let status = serve(
+            std::io::Cursor::new(bytes),
+            &mut out,
+            &Paths::default(),
+            Duration::from_secs(5),
+        );
+        assert_eq!(status, 0);
+        frames(&out)
+    };
+    let kinds = |frames: &[(u32, Vec<u8>)]| frames.iter().map(|f| f.0).collect::<Vec<_>>();
+    let all = answer(true, 0);
+    assert_eq!(
+        kinds(&all),
+        [
+            FRAME_READING,
+            FRAME_READING,
+            FRAME_READING,
+            FRAME_READ,
+            FRAME_WARNING,
+            FRAME_OWN_CELL,
+            FRAME_OWN_CELL
+        ],
+        "{all:?}"
+    );
+    let places: Vec<u32> = all
+        .iter()
+        .filter(|f| f.0 == FRAME_READING)
+        .map(|f| u32::from_le_bytes(f.1[..].try_into().unwrap()))
+        .collect();
+    assert_eq!(places, [0, 1, 2]);
+    // the missing font is the second source: left out, it gives no frame
+    let two = answer(true, 0b010);
+    let places: Vec<u32> = two
+        .iter()
+        .filter(|f| f.0 == FRAME_READING)
+        .map(|f| u32::from_le_bytes(f.1[..].try_into().unwrap()))
+        .collect();
+    assert_eq!(places, [0, 2], "{two:?}");
+    assert_eq!(
+        kinds(&two),
+        [
+            FRAME_READING,
+            FRAME_READING,
+            FRAME_READ,
+            FRAME_OWN_CELL,
+            FRAME_OWN_CELL
+        ]
+    );
+    let quiet = answer(false, 0);
+    assert_eq!(
+        kinds(&quiet),
+        [FRAME_WARNING, FRAME_OWN_CELL, FRAME_OWN_CELL],
+        "{quiet:?}"
+    );
+    assert_eq!(
+        read_request(&mut &reading_request()[..]),
+        Ok(Some(Request::Reading))
+    );
+}
+
 // a leave-out request reads back, and one with a bit past the sixteen
 // sources a frit holds is refused before anything else is read
 #[test]
@@ -217,7 +308,7 @@ fn a_leave_out_request_reads_back_and_names_no_source_past_sixteen() {
     for mask in [0x1_0000, 0x8000_0000] {
         assert_eq!(
             read_request(&mut &leave_out_request(mask)[..]),
-            Err("sources left out past the 16 a frit holds".to_owned())
+            Err(words::sources_left_out_past_max(16))
         );
     }
     let mut cut = leave_out_request(1);
@@ -323,7 +414,7 @@ fn the_old_magic_and_a_style_off_an_ask_are_refused() {
     other[..8].copy_from_slice(b"GARBAGE!");
     assert_eq!(
         ServeRequest::read(&mut &other[..]),
-        Err("not a serve request".to_owned())
+        Err(words::SERVE_REQUEST.to_owned())
     );
     for kind in [FILL, STOP, OWN_CELL, SOURCES] {
         let query = matches!(kind, OWN_CELL | SOURCES);
@@ -764,6 +855,58 @@ fn a_font_that_fails_its_check_is_missing_and_the_next_source_draws() {
     assert_eq!(
         lines[1],
         format!("lacks\t1\tbdf:{}\tU+0042", file.display())
+    );
+}
+
+// A sources query names each font: source whose family several font
+// files hold in the style it draws, with the file it draws from first,
+// the one the source loaded. A set whose family one file holds gets no
+// such line. Two copies of the fixture font, whose face is DejaVu Sans
+// Mono's Book and no Regular, stand for Atascii-Basic.ttf and
+// Atascii-Mono.ttf.
+//
+// References:
+// - ADR-1500 D8: how a font: source finds its file among the installed
+//   outline fonts.
+#[test]
+fn a_sources_query_names_a_family_that_several_files_hold() {
+    let dir = scratch("shared-family");
+    let font = std::fs::read(fixture_font()).unwrap();
+    let paths = Paths {
+        kbd_dirs: Vec::new(),
+        font_dirs: vec![dir.to_path_buf()],
+        ..Paths::default()
+    };
+    let answer = |text: &str| {
+        let mut out = Vec::new();
+        let bytes = sources_query(frit(text)).encode();
+        assert_eq!(
+            serve(
+                std::io::Cursor::new(bytes),
+                &mut out,
+                &paths,
+                Duration::from_secs(5)
+            ),
+            0
+        );
+        frames(&out)
+            .into_iter()
+            .find(|(k, _)| *k == FRAME_SOURCES)
+            .map(|(_, p)| String::from_utf8(p).unwrap())
+            .unwrap()
+    };
+    let text = "source=builtin:unscii-8\nsource=font:DejaVu Sans Mono\n";
+    std::fs::write(dir.join("b.ttf"), &font).unwrap();
+    assert_eq!(answer(text), "");
+    std::fs::write(dir.join("a.ttf"), &font).unwrap();
+    let real = std::fs::canonicalize(&*dir).unwrap();
+    assert_eq!(
+        answer(text),
+        format!(
+            "shares\t2\tfont:DejaVu Sans Mono\t{}\t{}",
+            real.join("a.ttf").display(),
+            real.join("b.ttf").display()
+        )
     );
 }
 
@@ -1459,7 +1602,10 @@ fn outline_frit(
         match font {
             Ok(font) => {
                 let path = dir.join(format!("{i}.ttf"));
-                std::fs::write(&path, font.build()).unwrap();
+                // each font stands for a monospace one, so the W rule
+                // sizes its cell (ADR-1311 D1 gives a proportional face
+                // the zero's)
+                std::fs::write(&path, mark_fixed_pitch(font.build())).unwrap();
                 text.push_str(&format!("source=outline:{}\n", path.display()));
             }
             Err(spelling) => text.push_str(&format!("source={spelling}\n")),
@@ -1610,10 +1756,7 @@ fn a_missing_text_font_leaves_the_cell_to_the_configuration() {
         "{}",
         why(0)
     );
-    assert_eq!(
-        why(3),
-        "the font set has no font of its own, only layers, so the built-in font draws the text, and the cell comes from the configuration"
-    );
+    assert_eq!(why(3), words::FONT_SET_NO_FONT_OWN_ONLY);
 }
 
 // A text font that fails as it draws leaves the cell to the frit's next
@@ -1642,6 +1785,28 @@ fn a_layers_source_never_sets_the_cell() {
     assert!(why.contains("no source of its own left"), "{why}");
 }
 
+// A layer's bitmap font whose cell is larger than the text font's, such
+// as the `unifont` layer's 8x16 behind an 8x8 console font, leaves the
+// text font's own cell as it is. The layer's font draws nothing in that
+// cell, as a bitmap font draws nothing in any cell it does not fit, and
+// the frit keeps the cell its text font gives.
+//
+// References:
+// - ADR-1204 D5: a layer's font never sets the cell.
+// - ADR-1204 D2: a font set vtium makes on the fly ends in the `unifont`
+//   layer, behind a console font of any size.
+#[test]
+fn a_layers_larger_bitmap_font_leaves_the_text_fonts_cell() {
+    let (own, _dir) = psf_frit("own-layer-larger", &[Ok((8, 8))]);
+    let set = layered(
+        &format!("{}layer=unifont\n", own.text),
+        "unifont",
+        &format!("role=fallback\n{}", tree_unifont()),
+    );
+    let frames = run(&[query(set)]);
+    assert_eq!(frames, [(FRAME_OWN_CELL, cell_bytes(8, 8))]);
+}
+
 // With the text font missing, the built-in font draws the text in the
 // text font's place. The helper leaves each character the built-in
 // font holds to the console, which draws it from the built-in font, and
@@ -1658,16 +1823,13 @@ fn the_built_in_font_draws_the_text_in_place_of_a_missing_text_font() {
     let ttf = dir.join("mono.ttf");
     std::fs::write(&ttf, super::ttf::test_mono().build()).unwrap();
     let symbols = format!("role=symbols\nsource=outline:{}\n", ttf.display());
-    // an 8-pixel cell draws the built-in Unscii-8, which holds no Han
+    // an 8-pixel cell draws the built-in font's 8x8 strike, which holds
+    // no Han
     let cell = Cell {
         width: 8,
         height: 8,
     };
-    let built_in = SetFace::new(
-        vtium_font::set::builtin(vtium_font::set::builtin_name(cell.height, "")).unwrap(),
-        cell.height,
-    )
-    .unwrap();
+    let built_in = vtium_font::set::own::face(cell).unwrap();
     let chars = ['A', 'W', '\u{4e00}'];
     assert_eq!(chars.map(|c| built_in.has_glyph(c)), [true, true, false]);
     let missing = layered("source=font:Nonesuch Mono\nlayer=sym\n", "sym", &symbols);
@@ -1751,14 +1913,14 @@ fn a_layers_regular_source_never_sets_the_baseline() {
 fn a_layers_bold_source_never_widens_the_cell() {
     let dir = scratch("layer-bold-width");
     let mono = dir.join("mono.ttf");
-    std::fs::write(&mono, super::ttf::test_mono().build()).unwrap();
+    std::fs::write(&mono, mark_fixed_pitch(super::ttf::test_mono().build())).unwrap();
     let mut wide = super::ttf::test_mono();
     wide.family = "Test Wide".to_owned();
     for glyph in &mut wide.glyphs {
         glyph.advance = 900;
     }
     let wide_path = dir.join("wide.ttf");
-    std::fs::write(&wide_path, wide.build()).unwrap();
+    std::fs::write(&wide_path, mark_fixed_pitch(wide.build())).unwrap();
     let own_cell = |text: &FritText| {
         Engine::load(text, &Paths::default(), None)
             .unwrap()
@@ -1862,18 +2024,16 @@ fn a_missing_text_font_leaves_a_to_the_built_in_font_in_any_order() {
     }
 }
 
-// In a zh, ja or ko locale the console draws Unifont as its built-in
-// font at every height, so a set whose text font is missing leaves Han
-// to the console even in an 8-pixel cell, where Unscii-8, which holds
-// no Han, would otherwise be the built-in font. The helper picks the
-// built-in font from the locale the console passes it.
+// The built-in font is the same in every locale, and it holds no Han, so
+// a set whose text font is missing draws Han from its own layer in an
+// 8-pixel cell in every locale, a zh, ja or ko one among them.
 //
 // References:
-// - ADR-1200 D7: the built-in font for a cell height and locale.
+// - ADR-1204 D1: the built-in font, the same in every locale.
 // - ADR-1204 D5: the built-in font draws the text when the set's text
 //   font is missing.
 #[test]
-fn the_built_in_font_follows_the_consoles_locale() {
+fn the_built_in_font_is_the_same_in_every_locale() {
     let dir = scratch("built-in-locale");
     let ttf = dir.join("mono.ttf");
     std::fs::write(&ttf, super::ttf::test_mono().build()).unwrap();
@@ -1901,10 +2061,14 @@ fn the_built_in_font_follows_the_consoles_locale() {
             .filter(|&c| face.has_glyph(c))
             .collect::<Vec<char>>()
     };
-    assert_eq!(drawn("C"), ['\u{4e00}']);
-    assert_eq!(drawn("en_US.UTF-8"), ['\u{4e00}']);
-    for cjk in ["ja_JP.UTF-8", "zh_CN.UTF-8", "ko_KR.UTF-8"] {
-        assert!(drawn(cjk).is_empty(), "{cjk}");
+    for locale in [
+        "C",
+        "en_US.UTF-8",
+        "ja_JP.UTF-8",
+        "zh_CN.UTF-8",
+        "ko_KR.UTF-8",
+    ] {
+        assert_eq!(drawn(locale), ['\u{4e00}'], "{locale}");
     }
 }
 
@@ -2799,6 +2963,42 @@ fn a_bitmap_source_draws_its_strike_for_each_cell_centred() {
     assert!(drawn_chars(&struck, cell(8, 8), &['A']).is_empty());
 }
 
+// `builtin:vtium-builtin`, the spelling a user writes for the built-in
+// font, draws the strike that fits the frit's cell, as the console's
+// built-in font does: the 8×8 strike in an 8×8 cell, the 8×16 strike in
+// an 8×16 cell and the 16×32 strike in a 16×32 cell.
+//
+// References:
+// - ADR-1204 D1: the built-in font's 8×8, 8×16 and 16×32 strikes.
+// - ADR-1204 D2: each cell draws the tallest strike that fits it.
+#[test]
+fn the_built_in_source_draws_the_strike_that_fits_the_cell() {
+    for (width, height) in [(8, 8), (8, 16), (16, 32)] {
+        let at = Cell { width, height };
+        let set = frit(&format!(
+            "cell={width}x{height}\nsource=builtin:vtium-builtin\n"
+        ));
+        let (rows, _) = spaced_rows(&set, at, Band::NONE, &['A']);
+        let face = vtium_font::set::own::face(at).unwrap();
+        assert_eq!(face.cell(), at, "the strike's own cell");
+        let own = face.draw(&['A'], Style::default()).unwrap();
+        let want: Vec<Vec<u8>> = (0..height)
+            .map(|y| {
+                (0..width)
+                    .map(|x| {
+                        let lit = own
+                            .pixel(x, y)
+                            .and_then(|p| p.first())
+                            .is_some_and(|&a| a >= 0x80);
+                        if lit { 255 } else { 0 }
+                    })
+                    .collect()
+            })
+            .collect();
+        assert_eq!(rows[0], want, "A in {at:?}");
+    }
+}
+
 // A strike whose file has another SHA-256 than the sha256= line after
 // it gives still draws, and the helper reports it under the strike's
 // own line and spelling. A strike whose hash matches is not reported.
@@ -3251,7 +3451,7 @@ fn a_frit_name_outside_d1s_set_is_refused() {
     };
     for name in ["a/b", "../a", ".a", "a b", "é", "a\u{7f}"] {
         let e = ServeRequest::read(&mut &named(name)[..]).unwrap_err();
-        assert!(e.contains("a frit's name"), "{name:?}: {e}");
+        assert!(e.contains(words::FONT_SET_NAME), "{name:?}: {e}");
     }
     let fine = "Ter-v16n_1.2+x";
     let read = ServeRequest::read(&mut &named(fine)[..]).unwrap().unwrap();
@@ -3279,7 +3479,7 @@ fn an_ask_is_answered_whole_with_only_what_it_names() {
 
 #[test]
 fn a_fill_draws_the_screen_then_latin_and_box_then_the_rest_once() {
-    let frit = frit("source=builtin:unscii-8\n");
+    let frit = frit(&tree_unifont());
     let fill = ServeRequest {
         cluster_width: Default::default(),
         held: vec![(0x42, 0x42)],
@@ -3296,13 +3496,13 @@ fn a_fill_draws_the_screen_then_latin_and_box_then_the_rest_once() {
     assert!(faces.iter().all(|f| f.0 == FRAME_FILL));
     let first = &faces[0].1;
     // the screen's α, then Latin and box drawing, then the rest in
-    // codepoint order: Unscii-8's last, U+1FBF9, comes later
+    // codepoint order: Unifont's 中 comes later
     for c in ['α', 'A', 'é', '─', '█'] {
         assert!(first.has_glyph(c), "{c}");
     }
-    assert!(!first.has_glyph('\u{1fbf9}'));
+    assert!(!first.has_glyph('中'));
     // every glyph once, and none the console holds
-    for c in ['A', 'α', 'β', '─', '\u{1fbf9}'] {
+    for c in ['A', 'α', 'β', '─', '中'] {
         assert_eq!(faces.iter().filter(|f| f.1.has_glyph(c)).count(), 1, "{c}");
     }
     assert!(faces.iter().all(|f| !f.1.has_glyph('B')));
@@ -3317,7 +3517,7 @@ fn a_fill_draws_the_screen_then_latin_and_box_then_the_rest_once() {
 //   tier gains.
 #[test]
 fn a_fills_first_batch_holds_punctuation_arrows_and_geometric_shapes() {
-    let frit = frit("source=builtin:unscii-8\n");
+    let frit = frit(&tree_unifont());
     let frames = run(&[request(FILL, frit, &[])]);
     assert_eq!(frames.last().map(|f| f.0), Some(FRAME_FILLED));
     let faces = faces(&frames);
@@ -3335,7 +3535,7 @@ fn a_fills_first_batch_holds_punctuation_arrows_and_geometric_shapes() {
         .filter_map(char::from_u32)
         .filter(|&c| faces.iter().any(|f| f.1.has_glyph(c)))
         .collect();
-    // Unscii-8 draws many characters of each range
+    // Unifont draws many characters of each range
     for c in ['—', '…', '‰', '←', '■', '▶', '●'] {
         assert!(covered.contains(&c), "{c}");
     }
@@ -3352,7 +3552,7 @@ fn a_fills_first_batch_holds_punctuation_arrows_and_geometric_shapes() {
 fn an_ask_waits_at_most_one_batch_of_a_fill() {
     // unifont's coverage is some sixty batches; an ask sent behind the
     // fill is answered after at most one of them
-    let frit = frit("source=builtin:unifont\n");
+    let frit = frit(&tree_unifont());
     let frames = run(&[
         request(FILL, frit.clone(), &[]),
         request(ASK, frit, &['中']),
@@ -3384,6 +3584,7 @@ fn a_stop_ends_its_cells_fill_and_a_fill_replaces_it() {
         gate: Gate::Open,
         engines: BTreeMap::new(),
         left_out: 0,
+        tells_reading: false,
         console: None,
         asks: VecDeque::new(),
         fills: VecDeque::new(),
@@ -3448,10 +3649,10 @@ fn a_stop_is_answered_between_the_fill_it_ends_and_the_next() {
 fn a_frit_whose_text_changes_is_read_again() {
     let frames = run(&[
         request(ASK, frit("source=builtin:unscii-8\n"), &['中']),
-        request(ASK, frit("source=builtin:unifont\n"), &['中']),
+        request(ASK, frit(&tree_unifont()), &['中']),
     ]);
     let kinds: Vec<u32> = frames.iter().map(|f| f.0).collect();
-    // Unscii-8 lacks 中 and unifont has it
+    // the built-in font lacks 中 and unifont has it
     assert_eq!(kinds, [FRAME_DONE, FRAME_GLYPHS, FRAME_DONE]);
 }
 
@@ -3919,7 +4120,7 @@ fn a_left_out_text_font_s_cell_reason_says_why_the_helper_left_it_out() {
         })
     };
     let system = Paths::default();
-    let tail = "The built-in font draws the text in its place, and the character cell comes from the configuration";
+    let tail = words::BUILT_FONT_DRAWS_TEXT_PLACE_CHAR;
     let font = fixture_font();
     let inactive = no_cell_reason(
         &system,
@@ -4207,24 +4408,29 @@ fn the_sandbox_off_installs_no_filter_and_enters_no_domain() {
     assert!(!created, "a file created inside the sandbox");
 }
 
-// Why the landlock domain is not in force, from the landlock query's
-// answer and the kernel's release: ENOSYS before 5.13 is a kernel
-// older than landlock, and from 5.13 one built without it; EOPNOTSUPP
-// is landlock left off at boot.
+// Each reason on the kernel's side that vtium-sandbox finds, for a
+// missing landlock domain or a missing seccomp filter, keeps its own
+// number in the sandbox frame, and the report carries both reasons.
+// vtium-sandbox's own tests read each reason from the kernel's answers.
 //
 // References:
 // - ADR-1200 D15, "Nothing on screen, and the log says why": the
-//   landlock reasons.
+//   reasons and their numbers.
 #[test]
-fn the_missing_domain_reads_as_its_kernels_reason() {
-    let not_built = LandlockStatus::NotImplemented;
-    assert_eq!(no_domain(not_built, Some((5, 12))), NoDomain::TooOld);
-    assert_eq!(no_domain(not_built, Some((4, 19))), NoDomain::TooOld);
-    assert_eq!(no_domain(not_built, Some((5, 13))), NoDomain::NotBuilt);
-    assert_eq!(no_domain(not_built, Some((6, 7))), NoDomain::NotBuilt);
-    let off = LandlockStatus::NotEnabled;
-    assert_eq!(no_domain(off, Some((6, 7))), NoDomain::NotEnabled);
-    assert_eq!(no_domain(off, None), NoDomain::NotEnabled);
+fn the_kernels_reasons_keep_their_numbers_in_the_report() {
+    use vtium_sandbox::{MissingFilters, MissingLandlock};
+    assert_eq!(NoDomain::from(MissingLandlock::TooOld), NoDomain::TooOld);
+    assert_eq!(
+        NoDomain::from(MissingLandlock::NotBuilt),
+        NoDomain::NotBuilt
+    );
+    assert_eq!(
+        NoDomain::from(MissingLandlock::NotEnabled),
+        NoDomain::NotEnabled
+    );
+    assert_eq!(Missing::from(MissingFilters::NotBuilt), Missing::NoSeccomp);
+    assert_eq!(Missing::from(MissingFilters::NoFilters), Missing::NoFilters);
+    assert_eq!(Missing::from(MissingFilters::TooOld), Missing::TooOld);
     // the report carries both reasons above the parts
     let report = Sandboxed {
         parts: SANDBOX_SOCKETS | SANDBOX_FALLBACK,
@@ -4584,7 +4790,7 @@ fn a_double_ask_reads_back_and_its_bounds_are_checked() {
     past[at..at + 4].copy_from_slice(&3u32.to_le_bytes());
     assert_eq!(
         ServeRequest::read(&mut &past[..]),
-        Err("an unknown line size".to_owned())
+        Err(words::UNKNOWN_LINE_SIZE.to_owned())
     );
     let tall = Cell {
         width: 9,

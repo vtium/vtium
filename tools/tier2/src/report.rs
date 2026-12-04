@@ -12,7 +12,9 @@
 //! tolerance), `pending` (a screen tier 2 owes and does not draw yet,
 //! with the issue that owes it), `provisional` (a golden of vtium's the
 //! operator has not reviewed: compared, its difference noted, never
-//! failing), `fail`, `missing` (no golden, or a golden
+//! failing), `not-run` (a screen only the GPU path draws, on a run with
+//! no GL to draw it on, with the reason: never a pass, and counted apart
+//! from the judged cases), `fail`, `missing` (no golden, or a golden
 //! no screen draws) and `error` (a case that could not be compared). The
 //! run fails on `fail`, `missing` and `error`.
 
@@ -27,6 +29,7 @@ pub enum Status {
     Near,
     Pending,
     Provisional,
+    NotRun,
     Fail,
     Missing,
     Error,
@@ -39,17 +42,21 @@ impl Status {
             Status::Near => "near",
             Status::Pending => "pending",
             Status::Provisional => "provisional",
+            Status::NotRun => "not-run",
             Status::Fail => "fail",
             Status::Missing => "missing",
             Status::Error => "error",
         }
     }
 
-    /// Whether the run passes with a case of this status.
+    /// Whether the run passes with a case of this status. A case not run
+    /// leaves the run's verdict to the others: a build without the GPU
+    /// path draws none of the GPU's screens, and a run whose GL could not
+    /// be set up fails on that error of its own.
     pub fn passes(self) -> bool {
         matches!(
             self,
-            Status::Pass | Status::Near | Status::Pending | Status::Provisional
+            Status::Pass | Status::Near | Status::Pending | Status::Provisional | Status::NotRun
         )
     }
 }

@@ -6,11 +6,13 @@
 //! labels, how each key press reads while hints are on, and what the
 //! letters typed so far pick. The head keeps a [`Hints`] while hints are
 //! on, hands it each key press with the labels the screen holds, and acts
-//! on the [`Step`] it returns. The terminal's screen keeps the labels:
-//! it lists the view's links in the order they get labels, places each
-//! label where its link first appears, drops the label of a link that
-//! leaves the view, and renames the labelled links when a sweep of the
-//! link store renumbers the links it keeps.
+//! on the [`Step`] it returns. The session's terminal screen keeps the
+//! labels: the session gives the view's links their [`labels`] when hints
+//! start, and hides each label that [`shows`] rules out as letters are
+//! typed. The screen lists the view's links in the order they get labels,
+//! places each label where its link first appears, drops the label of a
+//! link that leaves the view, and renames the labelled links when a sweep
+//! of the link store renumbers the links it keeps.
 //!
 //! Labels are made from the 26 lowercase letters, the home row first.
 //! Every label has the same number of letters, the fewest that give each
@@ -118,6 +120,12 @@ pub fn hint_key(keysyms: &[u32], command: bool) -> HintKey {
     }
 }
 
+/// Whether `label` shows once `typed` has been typed: it begins with
+/// those letters. The session's screen hides the other labels.
+pub fn shows(label: &str, typed: &str) -> bool {
+    label.starts_with(typed)
+}
+
 /// What a key press did while hints are on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step<L> {
@@ -149,7 +157,7 @@ impl Hints {
 
     /// Whether `label` shows: it begins with the letters kept.
     pub fn shows(&self, label: &str) -> bool {
-        label.starts_with(&self.typed)
+        shows(label, &self.typed)
     }
 
     /// Reads `key`, a key press made while hints are on, against

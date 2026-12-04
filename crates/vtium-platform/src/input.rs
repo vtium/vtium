@@ -34,6 +34,7 @@ pub(crate) mod system;
 pub(crate) mod fake;
 #[cfg(test)]
 mod tests;
+mod words;
 
 pub use class::{Class, Classes};
 pub use evdev::Evdev;
@@ -62,6 +63,10 @@ use pointer::Pointer;
 
 use crate::ioctl::{EV_ABS, EV_KEY, EV_REL, EV_SYN, SYN_DROPPED, SYN_REPORT};
 use crate::vt::Vt;
+
+/// The start of the line the input logs once a wake-up has opened its
+/// devices ([`Input::wake_up`]), after vtium's VT is shown again.
+pub(crate) const OPEN_LINE: &str = words::INPUT_AWAKE_DEVICES_OPEN;
 
 /// The pointer hides after this long without a frame, unless the
 /// configuration says otherwise.
@@ -271,6 +276,9 @@ pub struct Input<O: Open = Direct> {
     config: InputConfig,
     /// Wake-ups minus sleeps: the devices are open while it is above 0.
     awake: u32,
+    /// The wake-up's line is owed: the input woke, and a device still
+    /// waits for the retry timer, so the line waits for it ([`OPEN_LINE`]).
+    open_owed: bool,
     devices: Vec<Device<O::Device>>,
     next_id: u64,
     pointer_max: (i32, i32),
@@ -301,6 +309,7 @@ impl<O: Open + 'static> Input<O> {
             keymap,
             config,
             awake: 0,
+            open_owed: false,
             devices: Vec::new(),
             next_id: 0,
             pointer_max: (0, 0),
@@ -453,6 +462,40 @@ impl<O: Open + 'static> Input<O> {
         for id in ids {
             self.wake_device(id);
         }
+        self.open_owed = true;
+        self.report_open();
+    }
+
+    /// Logs [`OPEN_LINE`] once the wake-up has opened every device it
+    /// could: at the wake-up itself, or at the retry that opens the last
+    /// device the seat manager was not ready for. A device that waits for
+    /// the next wake-up does not hold the line back, since no retry opens
+    /// it.
+    ///
+    /// The line marks the moment from which a key typed on vtium's VT
+    /// reaches vtium again after a switch back. A key typed before it is
+    /// lost, because no process reads the keyboard while the seat manager
+    /// has not yet handed it back, and tier 3 waits for the line before it
+    /// types.
+    ///
+    /// References:
+    /// - ADR-1400 D4, the note of 2026-12-01 on the switch-back window.
+    fn report_open(&mut self) {
+        let waits = self
+            .devices
+            .iter()
+            .any(|d| d.waiting == Some(Waiting::Timer));
+        if !self.open_owed || self.awake == 0 || waits {
+            return;
+        }
+        self.open_owed = false;
+        let open = self.devices.iter().filter(|d| d.open.is_some());
+        let keyboards = open
+            .clone()
+            .filter(|d| !d.rescue())
+            .filter(|d| d.probed.as_ref().is_some_and(|p| p.keyboard.is_some()))
+            .count();
+        log::info!(target: "input", "{OPEN_LINE} (keyboards: {keyboards}, devices: {})", open.count());
     }
 
     /// Closes every device and stops the repeat.
@@ -464,6 +507,7 @@ impl<O: Open + 'static> Input<O> {
         if self.awake != 0 {
             return;
         }
+        self.open_owed = false;
         log::debug!(target: "input", "going to sleep");
         let ids: Vec<DeviceId> = self.devices.iter().map(|d| d.id).collect();
         for id in ids {
@@ -474,6 +518,31 @@ impl<O: Open + 'static> Input<O> {
     /// The seat's keymap.
     pub fn keymap(&self) -> &Keymap {
         &self.keymap
+    }
+
+    /// Sets the key repeat: `delay` before a held key first repeats, and
+    /// `rate`, the time between two repeats, as [`InputConfig`] holds them.
+    /// A key that repeats now keeps the timing it started with until it is
+    /// released, and the next key held takes the new one.
+    pub fn set_repeat(&mut self, delay: Duration, rate: Duration) {
+        self.config.repeat_delay = delay;
+        self.config.repeat_rate = rate;
+    }
+
+    /// Sets how long the pointer shows after its last frame, `None` for
+    /// always. The pointer counts down from its next frame with the new
+    /// time. Set to `None`, the pointer that shows now stays.
+    pub fn set_pointer_hide(&mut self, hide: Option<Duration>) {
+        self.config.pointer_hide = hide;
+        if hide.is_none() {
+            self.hide_at = None;
+        }
+    }
+
+    /// The repeat, `mouse` and the pointer's hide that the input runs with.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn config(&self) -> InputConfig {
+        self.config
     }
 
     /// Replaces the seat's keymap with `keymap`, for a new keyboard layout.
@@ -576,7 +645,7 @@ impl<O: Open + 'static> Input<O> {
                 return true;
             }
             Err(e) => {
-                log::warn!(target: "input", "cannot open {}: {e}", device.node.display());
+                words::cannot_open_e(device.node.display(), &e, crate::log_to::warn("input"));
                 return false;
             }
         };
@@ -624,7 +693,7 @@ impl<O: Open + 'static> Input<O> {
         device.watch = match (&self.link, dev.watch()) {
             (Some(link), Some(Ok(fd))) => link.watch(device.id, fd),
             (Some(_), Some(Err(e))) => {
-                log::warn!(target: "input", "cannot watch {}: {e}", device.node.display());
+                words::cannot_watch_e(device.node.display(), &e, crate::log_to::warn("input"));
                 None
             }
             _ => None,
@@ -690,6 +759,7 @@ impl<O: Open + 'static> Input<O> {
                 self.wake_device(id);
             }
         }
+        self.report_open();
         let again = self.awake > 0
             && self
                 .devices
@@ -732,7 +802,7 @@ impl<O: Open + 'static> Input<O> {
                     return;
                 }
                 Err(e) => {
-                    log::warn!(target: "input", "cannot read {}: {e}", device.node.display());
+                    words::cannot_read_e(device.node.display(), &e, crate::log_to::warn("input"));
                     self.close(id);
                     return;
                 }
@@ -881,7 +951,11 @@ impl<O: Open + 'static> Input<O> {
         let down = match device.open.as_ref().map(EventDevice::keys_down) {
             Some(Ok(down)) => down,
             Some(Err(e)) => {
-                log::warn!(target: "input", "cannot read which keys are down on {}: {e}", device.node.display());
+                words::cannot_read_which_keys_down_e(
+                    device.node.display(),
+                    &e,
+                    crate::log_to::warn("input"),
+                );
                 Vec::new()
             }
             None => return,
@@ -1081,14 +1155,11 @@ fn probe<E: EventDevice>(
     let caps = match dev.bits() {
         Ok(bits) => Capabilities::from_bits(&bits),
         Err(e) if rustix::io::Errno::from_io_error(&e) == Some(rustix::io::Errno::NODEV) => {
-            log::warn!(
-                target: "input",
-                "cannot probe {label}: {e}. vtium skips the device and probes it again the next time it opens the input devices."
-            );
+            words::cannot_probe_label_e_vtium_skips(&label, &e, crate::log_to::warn("input"));
             return Probe::Later;
         }
         Err(e) => {
-            log::warn!(target: "input", "cannot probe {label}: {e}. vtium does not use the device.");
+            words::cannot_probe_label_e_vtium_does(&label, &e, crate::log_to::warn("input"));
             return Probe::Dropped;
         }
     };
@@ -1108,8 +1179,8 @@ fn probe<E: EventDevice>(
     } else {
         let what = match (keys, kind.name()) {
             (true, "") => "keyboard".to_owned(),
-            (true, pointer) => format!("keyboard and {pointer}"),
-            (false, "") => "a device with no keys and no pointer".to_owned(),
+            (true, pointer) => words::keyboard_pointer(pointer),
+            (false, "") => words::DEVICE_NO_KEYS_NO_POINTER.to_owned(),
             (false, pointer) => pointer.to_owned(),
         };
         log::info!(target: "input", "using {label}{id} as {what}");
@@ -1131,7 +1202,7 @@ fn pixel(width: u32, height: u32) -> (i32, i32) {
 
 fn write_leds<E: EventDevice>(dev: &mut E, node: &Path, leds: Leds) {
     if let Err(e) = dev.write_leds(&leds.codes()) {
-        log::warn!(target: "input", "cannot set the LEDs of {}: {e}", node.display());
+        words::cannot_set_leds_e(node.display(), &e, crate::log_to::warn("input"));
     }
 }
 

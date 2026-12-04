@@ -30,13 +30,14 @@ use std::time::Duration;
 use vtium_platform::display::DisplayId;
 use vtium_render::Depth;
 
+use super::words;
 use crate::app::Exit;
 use crate::config::Config;
 use crate::head::Head;
 use crate::head::chord::HeadChord;
 use crate::head::console::{self, Console};
 use crate::respawn::{Next, QUICK, QUICK_RESTARTS, Respawn};
-use crate::term::{Clock, Term};
+use crate::term::{Clock, Recolor, Term};
 
 /// The console caps (ADR-1401 D10): `head-consoles-max` and
 /// `consoles-max`.
@@ -44,6 +45,24 @@ use crate::term::{Clock, Term};
 pub(crate) struct Caps {
     pub(crate) head: usize,
     pub(crate) total: usize,
+}
+
+impl Caps {
+    /// The caps `config` sets, or their defaults.
+    pub(crate) fn of(config: &Config) -> Caps {
+        use crate::config::keys;
+        let to_usize = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
+        Caps {
+            head: config.number(&keys::HEAD_CONSOLES_MAX).map_or(
+                to_usize(vtium_settings::HEAD_CONSOLES_DEFAULT.into()),
+                to_usize,
+            ),
+            total: config.number(&keys::CONSOLES_MAX).map_or(
+                to_usize(vtium_settings::CONSOLES_TOTAL_DEFAULT.into()),
+                to_usize,
+            ),
+        }
+    }
 }
 
 /// The consoles each head of `rules` opens at its start: its `consoles`,
@@ -59,20 +78,21 @@ pub(crate) fn console_shares(rules: &vtium_settings::Config, caps: Caps) -> Vec<
         .map(|h| {
             let asked = usize::try_from(h.consoles).unwrap_or(usize::MAX).max(1);
             if asked > caps.head {
-                log::warn!(
-                    "head {}: consoles = {asked} is more than head-consoles-max, so it opens {}",
-                    h.name,
-                    caps.head
+                words::head_consoles_more_than(
+                    &h.name,
+                    asked,
+                    caps.head,
+                    crate::log_to::warn(module_path!()),
                 );
             }
             let more = asked.min(caps.head).saturating_sub(1);
             let given = more.min(spare);
             if given < more {
-                log::warn!(
-                    "head {}: consoles-max ({}) leaves it {} consoles",
-                    h.name,
+                words::head_consoles_max_leaves(
+                    &h.name,
                     caps.total,
-                    given.saturating_add(1)
+                    given.saturating_add(1),
+                    crate::log_to::warn(module_path!()),
                 );
             }
             spare = spare.saturating_sub(given);
@@ -147,19 +167,47 @@ fn made(
             crate::head::look::with_look_vtlook(&mut settings, rules.look(h));
             let (own, reports) = config.for_head(&crate::config::path(config), &settings);
             for r in reports {
-                log::warn!("head {}: {r}; the top level's value stands", h.name);
+                words::head_top_levels_value(&h.name, &r, crate::log_to::warn(module_path!()));
             }
             let term = crate::head::terminal(config, lines, bytes, Rc::clone(clock));
-            let mut head = Head::new(&h.name, &own, settings, term);
+            let scrollback = crate::head::scrollback(config, lines, bytes);
+            let mut head = Head::with_scrollback(&h.name, &own, settings, term, scrollback);
             if vtlooks {
                 head.vtlook = crate::head::look::choose(&h.name, &own);
             }
+            head.drawing = crate::font::Drawing::of(rules.drawn(h));
             head.wanted = wanted;
             head.when_display_lost = h.when_display_lost;
             head.login = h.login.is_some().then_some(own);
             head
         })
         .collect()
+}
+
+impl Head {
+    /// Starts the head again in place from `fresh`, the head of the same
+    /// name that [`heads`] made from a reloaded configuration: the head
+    /// takes its sections' keys, the consoles it opens at a start, its own
+    /// `login`, `when-display-lost`, how its displays draw a scroll and
+    /// where its grid sits. It keeps its consoles with their ids, terminals
+    /// and sessions, so each console stays the console of the same id in
+    /// the head of the same name, and it opens no console for a raised
+    /// `consoles`, as a head with kept sessions opens none. The caller
+    /// lays it out again on the displays the rules give it, and brings its
+    /// other keys up to the reload.
+    ///
+    /// References:
+    /// - ADR-1406 D3: a head rebuilt keeps its consoles, screens and scrollback.
+    /// - ADR-1401 D13, item 6: each console goes to the head of the same name and the console of the same id, and no fresh console opens.
+    pub(crate) fn rebuilt_from(&mut self, fresh: Head) {
+        self.settings = fresh.settings;
+        self.drawing = fresh.drawing;
+        self.wanted = fresh.wanted;
+        self.login = fresh.login;
+        self.when_display_lost = fresh.when_display_lost;
+        self.scroll_draw = fresh.scroll_draw;
+        self.placement = fresh.placement;
+    }
 }
 
 /// What a console's exit did.
@@ -206,9 +254,14 @@ pub(crate) struct Kept {
 
 /// Whether vtium ends once its heads stand as `heads` do: once a head
 /// ended under `oneshot` and no head that started still runs. Under the
-/// respawn policy no head ends.
+/// respawn policy no head ends, and a head that a reload kept for its
+/// sessions ends none.
 pub(crate) fn exit_due(heads: &[Head]) -> Option<Exit> {
-    let ended = heads.iter().any(Head::ended);
+    // A head kept for its sessions ends them as a reload decided, not as
+    // `oneshot` asks.
+    let ended = heads
+        .iter()
+        .any(|head| head.ended() && !head.kept_for_sessions);
     let running = heads.iter().any(|head| head.started() && !head.ended());
     (ended && !running).then_some(Exit::Oneshot)
 }
@@ -319,10 +372,7 @@ impl Head {
             }
         }
         if news {
-            log::warn!(
-                "Display {name} shows only black and white, but the programs already running on head {} were told they have 24-bit color. They keep that until they start again.",
-                self.name()
-            );
+            words::display_shows_only_black(name, self.name(), crate::log_to::warn(module_path!()));
         }
         news
     }
@@ -456,7 +506,7 @@ impl Head {
         let mut closed = self.swap_shown(next, visible, true);
         self.at = to;
         log::info!("head {}: console {} closes", self.name(), closed.id);
-        closed.pty = None;
+        closed.session.set_pty(None);
         self.compose_notices();
         Some(closed)
     }
@@ -473,19 +523,16 @@ impl Head {
         if self.ended() || !self.started() {
             return Vec::new();
         }
-        log::warn!(
-            "head {}: its last display is gone: when-display-lost hangs its sessions up",
-            self.name()
-        );
+        words::head_last_display_gone(self.name(), crate::log_to::warn(module_path!()));
         let running: Vec<u64> = self.consoles().filter(|c| !c.ended).map(|c| c.id).collect();
         let mut ended = Vec::new();
         for id in running {
             let Some(console) = self.console_mut(id) else {
                 continue;
             };
-            console.pty = None;
+            console.session.set_pty(None);
             // An exit read before the hang-up is the hung-up session's.
-            console.term.exited = None;
+            let _ = console.session.take_exit();
             let next = console
                 .respawn
                 .as_mut()
@@ -581,6 +628,41 @@ impl Head {
         }
     }
 
+    /// Takes the keys of `config`, the head's configuration, that a reload
+    /// applies at once and that the head reads once: the notices' words
+    /// and colors, the look's cell and the ligatures. The settings record
+    /// the head gives its consoles is read again, with the scrollback and
+    /// the palette it held, which a reload changes apart from this, and
+    /// each console takes it. A console takes the terminal permissions and the
+    /// largest picture and the color registers at once. It takes the blink
+    /// phases or the hold of mode 2026 again only where their keys
+    /// changed, so a reload that leaves them restarts no blink and ends no
+    /// hold. The image budget and switches reach every console at the
+    /// head's next image turn. Every display draws again with the
+    /// decoration colors, the glyph sources and the rest that the head's
+    /// renderer reads.
+    ///
+    /// References:
+    /// - ADR-1406 D3: these keys apply at once, on every console.
+    pub(crate) fn take_live(&mut self, config: &Config) {
+        let bindings = crate::grab::Bindings::of(config);
+        self.ended_notice = crate::notice::words::session_ended(&bindings);
+        self.ended_notice_console = crate::notice::words::session_ended_console(&bindings);
+        self.silent = crate::osd::silent(config);
+        self.overlay_colors = crate::head::view::OverlayColors::configured(config);
+        self.look_cell = crate::head::look_cell(config);
+        self.ligatures = config.font_ligatures();
+        #[cfg(feature = "images")]
+        {
+            self.image_settings = crate::head::images::Settings::read(config);
+        }
+        let own = &self.term_settings;
+        self.term_settings =
+            crate::head::terminal_settings(config, own.scrollback, own.palette.clone());
+        self.resettle(Recolor::Now);
+        self.refont = true;
+    }
+
     /// Console `id` draws at the configured size from now on, filling the
     /// displays: the shown console at the next relayout, and a hidden one
     /// in `hidden`, its grid and cell at that size.
@@ -605,7 +687,7 @@ impl Head {
     pub(crate) fn exited(&mut self, id: u64, since: Duration, oneshot: bool) -> Option<AfterExit> {
         let console = self.console_mut(id)?;
         // The pty closes with what is queued for the child.
-        console.pty = None;
+        console.session.set_pty(None);
         let next = console
             .respawn
             .as_mut()
@@ -625,7 +707,7 @@ impl Head {
         oneshot: bool,
     ) -> Option<AfterExit> {
         let console = self.console_mut(id)?;
-        console.pty = None;
+        console.session.set_pty(None);
         let next = console
             .respawn
             .as_mut()
@@ -640,10 +722,12 @@ impl Head {
             Next::Oneshot => AfterExit::Ended,
             // The run ends in this turn, so the head draws no notice.
             Next::TooQuick => {
-                log::error!(
-                    "head {}: the session of console {id} ended within {} s of starting, more than {QUICK_RESTARTS} times in a row",
+                words::head_session_console_ended(
                     self.name(),
-                    QUICK.as_secs()
+                    id,
+                    QUICK.as_secs(),
+                    QUICK_RESTARTS,
+                    crate::log_to::error(module_path!()),
                 );
                 return AfterExit::GaveUp;
             }
@@ -651,33 +735,16 @@ impl Head {
         let Some(console) = self.console_mut(id) else {
             return after;
         };
-        // A text area request whose search waits for the font helper goes
-        // with the session that asked for it, so the next session's output
-        // is not held and the request is never carried out for it.
-        console.term.sizing = None;
         // The session's request to the image helper goes with it, so the
         // reset below finds the terminal taking input.
         #[cfg(feature = "images")]
-        console.pictures.end_session(&mut console.term);
-        // So do an OSC 50 request and an XTWINOPS 8 request a hidden
-        // console still holds: each would change the font or the grid for
-        // the next session once it is shown, and hold that session's output
-        // meanwhile (ADR-1201 D11).
-        console.term.terminal.take_font_request();
-        console.term.terminal.take_grid_request();
-        if after == AfterExit::Restart {
-            // A new session starts from a hard reset (RIS), with nothing of
-            // the last session's output left.
-            let term = &mut console.term;
-            term.terminal.input(b"\x1bc");
-            term.terminal.take_replies();
-            term.unparsed = false;
-        } else {
+        console.pictures.end_session(&mut console.session);
+        // So do the session's requests for a text area, a font and a grid,
+        // and a new session starts from a hard reset.
+        console.session.end_session(after == AfterExit::Restart);
+        if after != AfterExit::Restart {
             console.ended = true;
-            log::warn!(
-                "head {}: console {id}: its program ended under oneshot, and it does not start again",
-                self.name()
-            );
+            words::head_console_program_ended(self.name(), id, crate::log_to::warn(module_path!()));
         }
         // Link hints end with the shown console's session.
         //
@@ -711,7 +778,7 @@ mod tests {
 
     use super::*;
     use crate::font::DisplayFace;
-    use crate::term::View;
+    use crate::head::view::View;
 
     /// A head named main, with one console and no display.
     fn head() -> Head {
@@ -757,7 +824,7 @@ mod tests {
             cell_height: 16,
         };
         let pty = Pty::spawn(sh, size, Erase::Delete).unwrap();
-        head.console_mut(id).unwrap().pty = Some(pty);
+        head.console_mut(id).unwrap().session.set_pty(Some(pty));
         head.told_truecolor(id, truecolor);
     }
 
@@ -835,7 +902,7 @@ mod tests {
         let mut head = self::head();
         set_up(&mut head, 1, Depth::Color);
         start(&mut head, 1, true);
-        head.console_mut(1).unwrap().pty = None;
+        head.console_mut(1).unwrap().session.set_pty(None);
         set_up(&mut head, 2, Depth::One);
         assert!(!head.black_and_white_joins(&key(2), "DP-2"), "ended");
     }

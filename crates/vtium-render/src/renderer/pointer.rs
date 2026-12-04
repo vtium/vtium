@@ -23,6 +23,16 @@ pub(super) struct Pointer {
     shape: vtium_term::PointerShape,
 }
 
+impl Pointer {
+    /// Whether the arrow covers a cell of the grid's rows from `top` to
+    /// `bottom`.
+    #[cfg(feature = "scroll-pan")]
+    pub(super) fn meets_rows(&self, (top, bottom): (usize, usize)) -> bool {
+        let (_, r0, _, r1) = self.cells;
+        r0 <= bottom && top < r1
+    }
+}
+
 impl<F: Face> Renderer<F> {
     /// The grid's pixel the pointer's tip at `x`, `y` names, kept inside
     /// the grid; for a glyph pointer, the corner of the cell it is in.

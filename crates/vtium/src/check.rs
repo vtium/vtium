@@ -1,7 +1,9 @@
 //! `vtium check-config`: the configuration read as vtium would read it at
-//! start, with every warning, and nothing applied. It opens nothing
-//! under `/dev` and writes nothing, so it runs unprivileged: the devices
-//! present it reads from sysfs and udev's database (ADR-1401 D7).
+//! start, with every warning, and nothing applied. It writes nothing, and
+//! the only device it opens is a GPU's render node, which any user may
+//! open, to measure each vtlook's frame rate, so it runs unprivileged:
+//! the devices present it reads from sysfs and udev's database (ADR-1401
+//! D7).
 //!
 //! It checks one vtium.conf, the installed one or a candidate given as
 //! FILE, both its parts in one run with one exit status (ADR-1403 D3).
@@ -14,6 +16,8 @@
 //! is a choice rather than a fault, is noted on standard output outside
 //! the status, so a file can be checked away from its machine, and the
 //! notes end on what a start does with the file and the policy it states.
+//! A candidate's notes then name each key whose value it changes from the
+//! installed vtium.conf, with when a reload applies the change.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -26,15 +30,19 @@ use vtium_platform::listing::{self, Roots};
 use crate::config::{Config, Loaded, Origin, keys};
 use crate::font;
 use crate::helper;
-use crate::notice::check_config;
 
 mod conf;
 #[cfg(feature = "split")]
 mod drawer;
+#[cfg(all(feature = "gpu", feature = "filters"))]
+mod floors;
 mod frits;
 mod notes;
 mod palettes;
 mod resources;
+pub mod words;
+#[cfg(feature = "filters")]
+use resources::Shading;
 use resources::{
     batch_findings, font_files, font_needs, palette_findings, pointer_findings, vtlook_findings,
 };
@@ -46,8 +54,8 @@ use conf::{Helpers, same_file};
 #[cfg(feature = "split")]
 pub use drawer::Reader;
 pub use frits::{CONSOLE_FONT_FOLDERS, DraftFrits, with_frit_name};
-use frits::{font_name_frit, font_name_not_found, frit_layers, named_frit};
-use notes::{counts, warnings_of};
+use frits::{font_name_frit, font_name_not_found, frit_layers, named_frit, partial_note};
+use notes::{changed_notes, counts, warnings_of};
 pub use notes::{notes, semantics, warnings};
 pub use palettes::{DraftPalettes, with_palette_name};
 
@@ -75,14 +83,23 @@ pub const WITH_PALETTE: &str = "--with-palette";
 /// removed from the administrator's palette folder.
 pub const WITHOUT_PALETTE: &str = "--without-palette";
 
-/// The subcommand's help.
-pub const HELP: &str = check_config::HELP;
+/// The subcommand's option that counts the resource at the path it names
+/// as active, as the install of the draft that activates it will make it.
+///
+/// References:
+/// - ADR-1205 D4, "An upgrade activates what the package newly ships": the check of a draft that activates a shader.
+pub const WITH_ACTIVE: &str = "--with-active";
+
+/// The subcommand's help, which `vtium check-config --help` and `vtium
+/// --help` show: the lines of [`words::HELP`], joined at compile time, so
+/// the binary holds one string and no table of the lines.
+pub const HELP: &str = crate::joined!(words::HELP);
 
 /// The subcommand on the configuration `loaded`, which the command line
 /// named it in: the lines to print and the exit status.
 pub fn run(loaded: &Loaded) -> (Vec<String>, i32) {
     if loaded.config.switch(&keys::HELP) {
-        return (vec![HELP.trim_end().to_owned()], 0);
+        return (vec![HELP.to_owned()], 0);
     }
     let lines = warnings_of(loaded, counts);
     let status = i32::from(!lines.is_empty());
@@ -114,6 +131,65 @@ pub struct Host {
     /// in the configuration directory that `--configdir` names where it is
     /// not `/etc/vtium`, or a scratch file in a test.
     pub batch: PathBuf,
+    /// check-config may open the machine's GPU to measure each vtlook's
+    /// frame rate: the machine's own, and not a test's, whose checks read
+    /// no wall clock.
+    pub gpu: bool,
+    /// Whether a start on this machine runs a session process for each
+    /// console, which keeps one station's sessions apart from another's.
+    pub sessions: Sessions,
+}
+
+/// Whether vtium runs a separate session process for each console, and
+/// why not. Only a build with the feature `session-processes` runs them,
+/// and it runs them only on a kernel at vtium's floor and with both of
+/// the accounts that the split runs its parts as. Without them, one
+/// process holds every console's terminal, the one vtium process or the
+/// drawing process, so a file that sets up stations warns
+/// ([`words::stations_share`]).
+///
+/// References:
+/// - ADR-1400 D4, "Stations": which vtium runs no session processes, and
+///   that check-config warns of stations there.
+/// - ADR-1400 D4, "The kernel floor": the split with session processes
+///   needs a kernel at the floor and both accounts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sessions {
+    /// A start runs a session process for each console.
+    Run,
+    /// The build leaves session processes out.
+    NotBuilt,
+    /// This account does not exist, so vtium runs as one process.
+    NoAccount(&'static str),
+    /// The kernel is below vtium's floor, so vtium runs as one process.
+    BelowFloor,
+}
+
+impl Sessions {
+    /// What a start of this build runs on a machine whose kernel is at
+    /// vtium's floor, `at_floor`, and that lacks `missing`, the first of
+    /// the split's accounts that does not exist, if any. The kernel is
+    /// judged first, then the accounts, as the start judges them. A
+    /// build without `session-processes` runs none on any machine.
+    pub fn of(at_floor: bool, missing: Option<&'static str>) -> Sessions {
+        match (at_floor, missing) {
+            _ if !cfg!(feature = "session-processes") => Sessions::NotBuilt,
+            (false, _) => Sessions::BelowFloor,
+            (true, Some(account)) => Sessions::NoAccount(account),
+            (true, None) => Sessions::Run,
+        }
+    }
+
+    /// Why a start runs no session process for each console, as the
+    /// stations warning says it; `None` when it runs them.
+    fn why_not(self) -> Option<String> {
+        match self {
+            Sessions::Run => None,
+            Sessions::NotBuilt => Some(words::SESSIONS_NOT_BUILT.to_owned()),
+            Sessions::NoAccount(account) => Some(words::sessions_no_account(account)),
+            Sessions::BelowFloor => Some(words::SESSIONS_BELOW_FLOOR.to_owned()),
+        }
+    }
 }
 
 impl Host {
@@ -132,6 +208,8 @@ impl Host {
                 || PathBuf::from(vtium_settings::batch::BATCH_FILE),
                 |dir| dir.join("batch.conf"),
             ),
+            gpu: true,
+            sessions: Sessions::of(true, None),
         }
     }
 }
@@ -165,6 +243,9 @@ pub struct Machine<'a> {
     /// The VTs vtium is enabled on, which a head's `vt` is checked against
     /// (ADR-1401 D3, "Enter on a head's own keyboard").
     pub vts: VtsEnabled<'a>,
+    /// Whether a start runs a session process for each console, which a
+    /// file that sets up stations is checked against.
+    pub sessions: Sessions,
 }
 
 /// What the check knows of the VTs vtium is enabled on.
@@ -262,13 +343,18 @@ fn outcome_with(
         udev_daemon: udev_daemon_runs(&host.udev_control),
         devices: (!loaded.no_devices).then_some(devices.as_slice()),
         vts,
+        sessions: host.sessions,
     };
     // the batch a start reads, and the gate each resource file passes
     let places = vtium_settings::batch::Places {
         file: host.batch.clone(),
         ..vtium_settings::batch::Places::system()
     };
-    let batch = vtium_settings::batch::Batch::system(&places, &host.frit_trust);
+    let mut batch = vtium_settings::batch::Batch::system(&places, &host.frit_trust);
+    // the resources the draft activates count as its install makes them
+    for path in &loaded.draft_active {
+        batch.batch.activate(path);
+    }
     let (batch_counted, batch_notes) = batch_findings(&batch);
     let gate = vtium_settings::cullet::Gate::new(
         vtium_settings::cullet::Rule::new(host.frit_trust.clone()),
@@ -288,6 +374,11 @@ fn outcome_with(
     let path = loaded.candidate.as_deref().unwrap_or(&host.conf_file);
     let candidate = loaded.candidate.is_some() && !same_file(path, &host.conf_file);
     let heads = conf_file(path, candidate, &Trust::ROOT, &machine, &settings);
+    let changed = if candidate {
+        changed_notes(&host.conf_file, path)
+    } else {
+        Vec::new()
+    };
     // a start reads none of an installed file it does not trust, so the
     // file's own top-level reports are no start's
     let from_file = |r: &crate::config::Report| matches!(r.origin, Origin::File { .. });
@@ -323,6 +414,17 @@ fn outcome_with(
         .as_ref()
         .map(|(name, found)| frit_layers(name, &found.file, settings.frits, &settings.trust))
         .unwrap_or_default();
+    // the font-name frit's stack where it is partial, a note on the line
+    // that names it, which a start reads as it reads the font-name
+    let partial = font_name
+        .as_ref()
+        .and_then(|(name, found)| {
+            let of = words::StackOf::TopLevel;
+            partial_note(of, name, &found.file, &[], &settings.trust)
+        })
+        .zip(loaded.config.origin(&keys::FONT_NAME))
+        .filter(|(_, origin)| !(heads.refused && matches!(origin, Origin::File { .. })))
+        .map(|(said, origin)| format!("{origin}: {said}"));
     // the fonts the font-name frit needs and this machine lacks: a missing
     // font is a warning, and an older one a note
     let mut needs = font_name
@@ -348,6 +450,38 @@ fn outcome_with(
         .zip(loaded.config.origin(&keys::VTLOOK))
         .filter(|(_, origin)| !(heads.refused && matches!(origin, Origin::File { .. })))
         .map(|(name, origin)| (name, origin.to_string()));
+    // the machine's GPU, where it reaches one, measures each vtlook
+    // against the frame-rate floor of a display at 60 Hz
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    let gpu = RefCell::new(floors::Gpu::first_render_node());
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    let machine = loaded.config.look_min_fps();
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    let floor_note = |look: &vtium_settings::vtlook::Vtlook| {
+        gpu.borrow_mut().note(
+            look,
+            machine,
+            &mut vtium_render::gpu::measure::Monotonic::new(),
+        )
+    };
+    // a head on the CPU path skips the spatial filters it cannot draw
+    #[cfg(feature = "filters")]
+    let (vtlooks, vtlook_notes) = vtlook_findings(
+        top_vtlook,
+        path,
+        &heads.vtlooks,
+        &vtium_settings::vtlook::folders(),
+        &Shading {
+            folders: &crate::head::look::shader_folders(),
+            gpu: cfg!(feature = "gpu") && loaded.config.switch(&keys::HWACCEL),
+            #[cfg(feature = "gpu")]
+            floors: (host.gpu && !loaded.no_devices && loaded.config.switch(&keys::HWACCEL))
+                .then_some(&floor_note),
+        },
+        &settings.trust,
+        &gate,
+    );
+    #[cfg(not(feature = "filters"))]
     let (vtlooks, vtlook_notes) = vtlook_findings(
         top_vtlook,
         path,
@@ -405,10 +539,12 @@ fn outcome_with(
             .chain(renamed)
             .chain(notes(&loaded.config))
             .chain(root_refuses)
+            .chain(partial)
             .chain(needs.notes)
             .chain(heads.notes)
             .chain(scheme_notes)
             .chain(vtlook_notes)
+            .chain(changed)
             .collect(),
         status,
     }
@@ -446,14 +582,17 @@ pub fn warn_unreadable(out: &mut Outcome, loaded: &Loaded, host: &Host, drawer: 
 /// The subcommand as the binary runs it on the machine's own files: it
 /// prints [`outcome`] and returns the exit status. It asks the glyph
 /// helper which of the locale's everyday letters each look's font set
-/// covers, and which fonts each font set lacks, waiting by `clock`. In a
-/// build with `split`, it also warns when `drawer`, the account of vtium's
-/// drawing process, cannot read vtium.conf (`unreadable`); `drawer` is
-/// `None` on a machine without the account, where vtium runs as one
-/// process.
+/// covers, and which fonts each font set lacks, waiting by `clock`.
+/// `sessions` says whether a start on this machine runs a session process
+/// for each console, which the binary finds from the kernel and the
+/// accounts. In a build with `split`, it also warns when `drawer`, the
+/// account of vtium's drawing process, cannot read vtium.conf
+/// (`unreadable`); `drawer` is `None` on a machine without the account,
+/// where vtium runs as one process.
 pub fn main(
     loaded: &Loaded,
     clock: &dyn Fn() -> std::time::Instant,
+    sessions: Sessions,
     #[cfg(feature = "split")] drawer: Option<Reader>,
 ) -> u8 {
     let env: Vec<_> = std::env::vars_os().collect();
@@ -473,16 +612,14 @@ pub fn main(
     let ask_sources =
         |frit: &helper::FritText| helpers.ask(frit, |helper, wait| helper.sources(wait, clock));
     let sources = FontSources { ask: &ask_sources };
+    let host = Host {
+        sessions,
+        ..Host::system(&loaded.config)
+    };
     #[cfg(not(feature = "split"))]
-    let out = outcome_with(
-        loaded,
-        &Host::system(&loaded.config),
-        Some(squeeze),
-        Some(sources),
-    );
+    let out = outcome_with(loaded, &host, Some(squeeze), Some(sources));
     #[cfg(feature = "split")]
     let out = {
-        let host = Host::system(&loaded.config);
         let mut out = outcome_with(loaded, &host, Some(squeeze), Some(sources));
         warn_unreadable(&mut out, loaded, &host, drawer.as_ref());
         out
@@ -500,5 +637,7 @@ pub fn main(
 mod lists_tests;
 #[cfg(test)]
 mod palettes_tests;
+#[cfg(test)]
+mod stack_tests;
 #[cfg(test)]
 mod tests;

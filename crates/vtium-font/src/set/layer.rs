@@ -31,6 +31,7 @@
 use std::fmt;
 
 use super::scope::CurrentSource;
+use crate::words;
 
 /// The folder of the frits' directory that holds the layers.
 pub const DIR: &str = "layers";
@@ -129,7 +130,7 @@ impl fmt::Display for LayerError {
         if self.line == 0 {
             f.write_str(&self.why)
         } else {
-            write!(f, "line {}: {}", self.line, self.why)
+            words::layer_line(f, self.line, &self.why)
         }
     }
 }
@@ -179,13 +180,9 @@ fn set_key(key: &str) -> bool {
 /// layer refuses on its own terms.
 pub fn not_in_layer(key: &str) -> Option<String> {
     if key != "layer" && set_key(key) {
-        Some(format!(
-            "{key}= is a font set's key, which applies to every source, so a layer cannot set it."
-        ))
+        Some(words::set_key_in_layer(key))
     } else if FRIT_ONLY_SOURCE_KEYS.contains(&key) {
-        Some(format!(
-            "{key}= describes a font set's own source, and a layer's source does not take it."
-        ))
+        Some(words::source_key_in_layer(key))
     } else {
         None
     }
@@ -223,23 +220,13 @@ pub fn parse(text: &str) -> Result<Layer, LayerError> {
             continue;
         };
         if key.is_empty() {
-            return Err(err(n, "the line is not key=value".to_owned()));
+            return Err(err(n, words::NOT_KEY_VALUE.to_owned()));
         }
         if role.is_none() {
             if key != "role" {
-                return Err(err(
-                    n,
-                    format!(
-                        "a layer starts with role=, and this line is {key}=. role= takes script, symbols, emoji or fallback"
-                    ),
-                ));
+                return Err(err(n, words::role_first(key)));
             }
-            role = Some(Role::parse(value).ok_or_else(|| {
-                err(
-                    n,
-                    format!("role={value} is not a role: use script, symbols, emoji or fallback"),
-                )
-            })?);
+            role = Some(Role::parse(value).ok_or_else(|| err(n, words::not_a_role(value)))?);
             body.push_str(&piece[line.len()..]);
             continue;
         }
@@ -247,20 +234,16 @@ pub fn parse(text: &str) -> Result<Layer, LayerError> {
         // why the layer cannot hold the line; vtium ignores such a line
         // whatever its value, as it ignores a key it does not know
         let cannot: Option<String> = match key {
-            "role" => return Err(err(n, "role= appears twice".to_owned())),
+            "role" => return Err(err(n, words::ROLE_TWICE.to_owned())),
             "layer" => {
-                return Err(err(
-                    n,
-                    "a layer cannot add another layer: only a font set holds layer= lines"
-                        .to_owned(),
-                ));
+                return Err(err(n, words::LAYER_IN_LAYER.to_owned()));
             }
             "source" => {
                 sources = sources.saturating_add(1);
                 None
             }
             k if SOURCE_KEYS.contains(&k) => describes.why_nothing(k),
-            k => Some(not_in_layer(k).unwrap_or_else(|| format!("{k}= is not a key vtium knows."))),
+            k => Some(not_in_layer(k).unwrap_or_else(|| words::unknown_key(k))),
         };
         // The frit reader refuses a line that is too long or holds a NUL
         // byte as malformed, before it reads the key. Such a line stays in
@@ -274,9 +257,9 @@ pub fn parse(text: &str) -> Result<Layer, LayerError> {
             _ => body.push_str(piece),
         }
     }
-    let role = role.ok_or_else(|| err(0, "the layer has no role= line".to_owned()))?;
+    let role = role.ok_or_else(|| err(0, words::NO_ROLE.to_owned()))?;
     if sources == 0 {
-        return Err(err(0, "the layer has no source= line".to_owned()));
+        return Err(err(0, words::NO_SOURCE.to_owned()));
     }
     Ok(Layer {
         role,
@@ -298,7 +281,7 @@ pub fn valid_name(name: &str) -> bool {
 }
 
 /// How the name rule reads in a message: what a layer's name may hold.
-pub const NAME_RULE: &str = "A layer's name has 1 to 64 characters: letters, digits, '.', '_', '+' and '-', and it does not start with a dot.";
+pub const NAME_RULE: &str = words::LAYER_NAME_RULE;
 
 /// The most sources a font set holds, its layers' sources included.
 pub const SET_SOURCES_MAX: usize = 16;
@@ -721,7 +704,7 @@ mod tests {
                     8,
                     Problem::Invalid(LayerError {
                         line: 0,
-                        why: "the layer has no source= line".to_owned()
+                        why: words::NO_SOURCE.to_owned()
                     })
                 ),
             ]
@@ -797,7 +780,7 @@ mod tests {
         let cases: [(&str, usize, &str); 5] = [
             ("source=font:A\n", 1, "a layer starts with role="),
             ("role=icons\nsource=font:A\n", 1, "role=icons is not a role"),
-            ("role=emoji\nrole=emoji\n", 2, "role= appears twice"),
+            ("role=emoji\nrole=emoji\n", 2, words::ROLE_TWICE),
             (
                 "role=emoji\nsource=font:A\nlayer=b\n",
                 3,
@@ -806,7 +789,7 @@ mod tests {
             (
                 "role=emoji\nsource=font:A\nsource\n",
                 3,
-                "the line is not key=value",
+                words::NOT_KEY_VALUE,
             ),
         ];
         for (text, line, why) in cases {
@@ -820,15 +803,12 @@ mod tests {
             let layer = parse(&format!("role=symbols\nsource=font:A\n{key}=x\n")).unwrap();
             assert!(layer.ignored.is_empty(), "{key}");
         }
-        assert_eq!(refused("# nothing\n").why, "the layer has no role= line");
-        assert_eq!(
-            refused("role=fallback\n").why,
-            "the layer has no source= line"
-        );
+        assert_eq!(refused("# nothing\n").why, words::NO_ROLE);
+        assert_eq!(refused("role=fallback\n").why, words::NO_SOURCE);
         // a layer whose only lines are ignored still has no source
         assert_eq!(
             refused("role=fallback\ncell=8x16\nfit=natural\n").why,
-            "the layer has no source= line"
+            words::NO_SOURCE
         );
     }
 

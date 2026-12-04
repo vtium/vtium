@@ -1,403 +1,28 @@
-//! The GPU path's adapter, with the `gpu` feature (ADR-1303 D7):
-//! vtium-render's `Gl` trait over vtium-platform's safe GL type.
+//! The GPU path, with the `gpu` feature: each head's frames on the GPU
+//! ([`head`]), drawn through [`PlatformGl`], vtium-render's `Gl` trait over
+//! vtium-platform's GL context.
 //!
 //! vtium-render draws through its `Gl` trait and vtium-platform holds the
-//! GL context, and neither crate depends on the other, so the binary joins
-//! them here. [`PlatformGl`] routes every call through a [`Ledger`], the
-//! same checks vtium-render's stand-in GL makes, before the call reaches
-//! the context, so a handle that was freed or that another context made,
-//! a size past the GPU's limits or an input the program lacks is refused
-//! here as it is in the renderer's tests. vtium-platform's context checks
-//! on its own what keeps its unsafe calls sound.
+//! GL context, and neither crate depends on the other. The adapter that
+//! joins them lives in vtium-gpu, which vtium-config's picture of a
+//! vtlook's spatial filters draws through too.
 //!
-//! The adapter also keeps each program's uniforms where the driver put
-//! them, so a draw sets its inputs without asking the driver each time. A
-//! uniform the driver dropped, because nothing reads it, has no place, and
-//! a draw sets it as a no-op.
-//!
-//! Every error the context reports passes through one place,
-//! `PlatformGl::fail`. A lost context and an out-of-memory error both mark
-//! the ledger's context lost there, so every later call is refused before
-//! it reaches GL (ADR-1303 D9).
+//! References:
+//! - ADR-1303 D7: the safe `Gl` trait, and the adapter over vtium-platform's GL type.
 
+#[cfg(all(test, feature = "filters"))]
+mod arrow_tests;
 mod flap;
 pub mod head;
+#[cfg(all(test, feature = "filters"))]
+mod shader_file_tests;
+#[cfg(all(test, feature = "filters"))]
+mod spatial_tests;
+mod words;
 
-use std::collections::BTreeMap;
-
-use vtium_platform::display::{DmaBuf, Rect as PlatformRect};
+pub use vtium_gpu::PlatformGl;
+#[cfg(test)]
 use vtium_platform::gpu as platform;
-use vtium_render::Rect;
-use vtium_render::gpu::{
-    Batch, Blend, Draw, DrawTarget, Error, ErrorKind, Fence, Filter, Format, Gl, Ledger, Limits,
-    Program, Resolved, Size, Source, Texture,
-};
-
-/// vtium-render's `Gl` over a vtium-platform context.
-#[derive(Debug)]
-pub struct PlatformGl {
-    gl: platform::Context,
-    ledger: Ledger,
-    /// Each program's inputs, by the program's GL name, with the place the
-    /// driver gave each.
-    uniforms: BTreeMap<u32, Vec<(&'static str, Option<platform::Location>)>>,
-}
-
-/// The kind of a platform error, as vtium-render sorts it.
-fn kind(k: platform::ErrorKind) -> ErrorKind {
-    match k {
-        platform::ErrorKind::OutOfMemory => ErrorKind::OutOfMemory,
-        platform::ErrorKind::ContextLost => ErrorKind::ContextLost,
-        platform::ErrorKind::Gl(_) => ErrorKind::Gl,
-        platform::ErrorKind::Compile => ErrorKind::Compile,
-        platform::ErrorKind::Import => ErrorKind::Import,
-        platform::ErrorKind::Misuse => ErrorKind::Misuse,
-    }
-}
-
-/// A platform error met inside one of the ledger's calls. The ledger is
-/// borrowed while its closure runs, so the closure keeps the error here and
-/// gives the ledger a copy, and the adapter passes the kept error to
-/// [`PlatformGl::fail`] once the ledger's call has returned.
-#[derive(Default)]
-struct Met(Option<platform::Error>);
-
-impl Met {
-    fn keep(&mut self, e: platform::Error) -> Error {
-        let copy = Error::new(kind(e.kind), e.detail.clone());
-        self.0 = Some(e);
-        copy
-    }
-}
-
-fn rect(r: Rect) -> PlatformRect {
-    PlatformRect {
-        x: r.x,
-        y: r.y,
-        width: r.width,
-        height: r.height,
-    }
-}
-
-/// vtium-platform's 2D format of `f`; `None` for RGBA16F, which only a 3D
-/// texture holds, and which the ledger refuses before a 2D texture is made.
-fn format(f: Format) -> Option<platform::TextureFormat> {
-    match f {
-        Format::R8 => Some(platform::TextureFormat::R8),
-        Format::Rgba8 => Some(platform::TextureFormat::Rgba8),
-        Format::Rgba16f => None,
-    }
-}
-
-fn filter(f: Filter) -> platform::Filter {
-    match f {
-        Filter::Nearest => platform::Filter::Nearest,
-        Filter::Linear => platform::Filter::Linear,
-    }
-}
-
-impl PlatformGl {
-    /// The adapter over `gl`, with a new ledger of its limits.
-    pub fn new(gl: platform::Context) -> PlatformGl {
-        PlatformGl::with_largest_texture(gl, u32::MAX)
-    }
-
-    /// The adapter over `gl`, its largest texture held to `side` pixels
-    /// where the context's own is larger: for the tests of a display wider
-    /// than the GPU's largest texture, which no GPU at hand reports. The
-    /// ledger then refuses a larger texture before it reaches GL, as the
-    /// context's own limit is refused (ADR-1303 D3, D9).
-    ///
-    /// The limit holds every texture, not only the upright frame's tiles:
-    /// the glyph pools, the decoration sprites and the ink textures too. At
-    /// a small `side` a frame can differ from the CPU path, or fail, because
-    /// one of those no longer fits, and the tiling is not the cause. A
-    /// review saw a frame differ at 90 pixels on an 84x50 display, and the
-    /// decoration sprites of an 8x16 cell need 64 pixels. OpenGL ES 3.0
-    /// guarantees a largest texture of at least 2048 pixels, so no
-    /// conformant GPU reaches these sizes. A test that holds the limit
-    /// small enough to tile a small display checks that the frame it draws
-    /// still matches the CPU path, as this module's test of a display past
-    /// the largest texture does at 64.
-    pub(crate) fn with_largest_texture(gl: platform::Context, side: u32) -> PlatformGl {
-        let l = gl.limits();
-        let limits = Limits {
-            texture: l.texture.min(side),
-            renderbuffer: l.renderbuffer,
-            viewport: Size::new(l.viewport.0, l.viewport.1),
-            fragment_highp: l.fragment_highp,
-        };
-        PlatformGl {
-            gl,
-            ledger: Ledger::new(limits),
-            uniforms: BTreeMap::new(),
-        }
-    }
-
-    /// Makes the context fail its next call with `kind`, as a driver would:
-    /// for the tests of what a head does with each kind of failure.
-    pub(crate) fn raise(&mut self, kind: platform::ErrorKind) {
-        self.gl.raise(kind);
-    }
-
-    /// How many textures, targets and programs the context holds, for the
-    /// tests of what a head gives back at a VT release.
-    pub(crate) fn live(&self) -> (usize, usize, usize) {
-        self.ledger.live()
-    }
-
-    /// The context, for its renderer's name.
-    pub fn context(&self) -> &platform::Context {
-        &self.gl
-    }
-
-    /// Every error the context reports passes here, to become vtium-render's.
-    /// A lost context and an out-of-memory error mark the ledger's context
-    /// lost, so every later call fails with [`ErrorKind::ContextLost`] and
-    /// reaches no GL: after `GL_OUT_OF_MEMORY` GL's state is undefined, and
-    /// the head leaves the GPU path for either (ADR-1303 D9).
-    fn fail(&mut self, e: platform::Error) -> Error {
-        let error = Error::new(kind(e.kind), e.detail);
-        if matches!(error.kind, ErrorKind::ContextLost | ErrorKind::OutOfMemory) {
-            self.ledger.lose();
-        }
-        error
-    }
-
-    /// The result of one of the ledger's calls, whose closure kept in `met`
-    /// any error the context reported.
-    fn settle<T>(&mut self, result: Result<T, Error>, met: Met) -> Result<T, Error> {
-        match met.0 {
-            Some(e) => Err(self.fail(e)),
-            None => result,
-        }
-    }
-}
-
-impl Gl for PlatformGl {
-    type Buffer = DmaBuf;
-
-    fn limits(&self) -> Limits {
-        self.ledger.limits()
-    }
-
-    fn create_texture(&mut self, f: Format, size: Size) -> Result<Texture, Error> {
-        let (gl, mut met) = (&mut self.gl, Met::default());
-        let made = self.ledger.create_texture(f, size, || {
-            let f = format(f).ok_or_else(|| {
-                Error::new(ErrorKind::Misuse, "an RGBA16F texture is a 3D texture")
-            })?;
-            gl.create_texture(f, size.width, size.height)
-                .map_err(|e| met.keep(e))
-        });
-        self.settle(made, met)
-    }
-
-    fn create_volume(&mut self, side: u32, texels: &[u8]) -> Result<Texture, Error> {
-        let (gl, mut met) = (&mut self.gl, Met::default());
-        let made = self.ledger.create_volume(side, texels.len(), || {
-            gl.create_volume(side, texels).map_err(|e| met.keep(e))
-        });
-        self.settle(made, met)
-    }
-
-    fn fill_texture(
-        &mut self,
-        texture: &Texture,
-        r: Rect,
-        pixels: &[u8],
-        stride: usize,
-    ) -> Result<(), Error> {
-        let (gl, mut met) = (&mut self.gl, Met::default());
-        let filled = self
-            .ledger
-            .fill_texture(texture, r, pixels.len(), stride, |info| {
-                gl.fill_texture(info.name, rect(r), pixels, stride)
-                    .map_err(|e| met.keep(e))
-            });
-        self.settle(filled, met)
-    }
-
-    fn free_texture(&mut self, texture: Texture) -> Result<(), Error> {
-        let (gl, mut met) = (&mut self.gl, Met::default());
-        let freed = self.ledger.free_texture(texture, |info| {
-            gl.free_texture(info.name).map_err(|e| met.keep(e))
-        });
-        self.settle(freed, met)
-    }
-
-    fn create_frame(&mut self, size: Size) -> Result<DrawTarget, Error> {
-        let (gl, mut met) = (&mut self.gl, Met::default());
-        let made = self.ledger.create_frame(size, || {
-            gl.create_frame(size.width, size.height)
-                .map_err(|e| met.keep(e))
-        });
-        self.settle(made, met)
-    }
-
-    fn import_buffer(&mut self, buffer: &DmaBuf) -> Result<DrawTarget, Error> {
-        let (width, height) = buffer.size();
-        let (gl, mut met) = (&mut self.gl, Met::default());
-        let made = self.ledger.buffer(Size::new(width, height), || {
-            gl.import(buffer).map_err(|e| met.keep(e))
-        });
-        self.settle(made, met)
-    }
-
-    /// An RGBA8 renderbuffer in the context's memory, with its framebuffer
-    /// (vtium-platform's `Context::create_buffer`).
-    fn create_buffer(&mut self, size: Size) -> Result<DrawTarget, Error> {
-        let (gl, mut met) = (&mut self.gl, Met::default());
-        let made = self.ledger.buffer(size, || {
-            gl.create_buffer(size.width, size.height)
-                .map_err(|e| met.keep(e))
-        });
-        self.settle(made, met)
-    }
-
-    fn free_target(&mut self, target: DrawTarget) -> Result<(), Error> {
-        let (gl, mut met) = (&mut self.gl, Met::default());
-        let freed = self.ledger.free_target(target, |info, texture| {
-            match texture {
-                Some(t) => gl.free_frame(info.name, t.name),
-                None => gl.free_buffer(info.name),
-            }
-            .map_err(|e| met.keep(e))
-        });
-        self.settle(freed, met)
-    }
-
-    fn compile(&mut self, source: &Source<'_>) -> Result<Program, Error> {
-        let (gl, mut met) = (&mut self.gl, Met::default());
-        let uniforms = &mut self.uniforms;
-        let made = self.ledger.compile(source, || {
-            let program = gl
-                .compile(&source.vertex_text(), &source.fragment_text())
-                .map_err(|e| met.keep(e))?;
-            let mut places = Vec::with_capacity(source.inputs.len());
-            for input in source.inputs {
-                match gl.uniform_location(program, input.name) {
-                    Ok(at) => places.push((input.name, at)),
-                    Err(e) => {
-                        let _ = gl.free_program(program);
-                        return Err(met.keep(e));
-                    }
-                }
-            }
-            uniforms.insert(program, places);
-            Ok(program)
-        });
-        self.settle(made, met)
-    }
-
-    fn free_program(&mut self, program: Program) -> Result<(), Error> {
-        let (gl, mut met) = (&mut self.gl, Met::default());
-        let uniforms = &mut self.uniforms;
-        let freed = self.ledger.free_program(program, |name| {
-            gl.free_program(name).map_err(|e| met.keep(e))?;
-            uniforms.remove(&name);
-            Ok(())
-        });
-        self.settle(freed, met)
-    }
-
-    fn clear(&mut self, target: &DrawTarget, r: Rect, color: u32) -> Result<(), Error> {
-        let info = self.ledger.target(target)?;
-        self.gl
-            .clear(
-                info.name,
-                (info.size.width, info.size.height),
-                rect(r),
-                color,
-            )
-            .map_err(|e| self.fail(e))
-    }
-
-    fn draw(&mut self, draw: &Draw<'_>) -> Result<(), Error> {
-        let checked = self.ledger.draw(draw)?;
-        let places = self.uniforms.get(&checked.program);
-        let place = |name: &str| {
-            places
-                .and_then(|p| p.iter().find(|(n, _)| *n == name))
-                .and_then(|(_, at)| *at)
-        };
-        let uniforms: Vec<(Option<platform::Location>, platform::Uniform)> = checked
-            .inputs
-            .iter()
-            .map(|&(name, value)| {
-                let value = match value {
-                    Resolved::Texture(t, f) => platform::Uniform::Texture(t, filter(f)),
-                    Resolved::Volume(t, f) => platform::Uniform::Volume(t, filter(f)),
-                    Resolved::Float(v) => platform::Uniform::Float(v),
-                    Resolved::Vec2(v) => platform::Uniform::Vec2(v),
-                    Resolved::Vec4(v) => platform::Uniform::Vec4(v),
-                    Resolved::IVec4(v) => platform::Uniform::IVec4(v),
-                    Resolved::UVec4(v) => platform::Uniform::UVec4(v),
-                };
-                (place(name), value)
-            })
-            .collect();
-        let instances: Vec<platform::Instance> = draw
-            .quads
-            .iter()
-            .map(|q| platform::Instance {
-                dst: q.dst,
-                src: q.src,
-                params: q.params,
-            })
-            .collect();
-        let size = checked.target.size;
-        self.gl
-            .draw(&platform::DrawCall {
-                framebuffer: checked.target.name,
-                size: (size.width, size.height),
-                program: checked.program,
-                uniforms: &uniforms,
-                instances: &instances,
-                blend: match draw.blend {
-                    Blend::Replace => platform::Blend::Replace,
-                    Blend::Over => platform::Blend::Over,
-                },
-                scissor: draw.scissor.map(rect),
-            })
-            .map_err(|e| self.fail(e))
-    }
-
-    /// An EGL fence sync after the frame's commands, or `glFinish` where
-    /// the context makes none (vtium-platform's `Context::submit`).
-    fn submit(&mut self, target: &DrawTarget) -> Result<Fence, Error> {
-        let (gl, mut met) = (&mut self.gl, Met::default());
-        let made = self
-            .ledger
-            .submit(target, |_| gl.submit().map_err(|e| met.keep(e)));
-        self.settle(made, met)
-    }
-
-    /// `eglClientWaitSync` on the frame's fence, before the render thread
-    /// gives the buffer back to the display.
-    fn wait(&mut self, fence: Fence) -> Result<(), Error> {
-        let (gl, mut met) = (&mut self.gl, Met::default());
-        let waited = self
-            .ledger
-            .wait(fence, |name| gl.wait(name).map_err(|e| met.keep(e)));
-        self.settle(waited, met)
-    }
-
-    fn check(&mut self, batch: Batch) -> Result<(), Error> {
-        self.ledger.alive()?;
-        self.gl.check().map_err(|e| Error {
-            batch: Some(batch),
-            ..self.fail(e)
-        })
-    }
-
-    fn read(&mut self, target: &DrawTarget, r: Rect, out: &mut [u8]) -> Result<(), Error> {
-        let info = self.ledger.read(target, r, out.len())?;
-        self.gl
-            .read(info.name, rect(r), out)
-            .map_err(|e| self.fail(e))
-    }
-}
 
 #[cfg(test)]
 #[expect(
@@ -407,13 +32,11 @@ impl Gl for PlatformGl {
     reason = "a test fails by panicking"
 )]
 mod tests {
-    //! The adapter on Mesa's llvmpipe, through EGL's software device. Where
-    //! llvmpipe or Mesa's EGL is missing, each test fails and names the
-    //! packages; none passes without having drawn.
+    //! The GPU path on Mesa's llvmpipe, through EGL's software device and
+    //! the adapter. Where llvmpipe or Mesa's EGL is missing, each test fails
+    //! and names the packages; none passes without having drawn.
 
-    use vtium_render::gpu::{
-        Color, Config, Input, InputKind, Pipeline, Quad, Spatial, Value, Work,
-    };
+    use vtium_render::gpu::{Batch, Color, Config, ErrorKind, Gl, Pipeline, Size, Spatial, Work};
 
     use super::*;
 
@@ -434,32 +57,34 @@ mod tests {
         }
     }
 
-    fn rect(x: u32, y: u32, width: u32, height: u32) -> Rect {
-        Rect {
-            x,
-            y,
-            width,
-            height,
-        }
-    }
-
     /// Each configuration of the pipeline's slots, so that every program
     /// vtium-render builds is compiled: present's, with each color and
     /// spatial step joined in. A step added to `Color` or `Spatial` is
-    /// added here.
+    /// added here. The spatial step is joined with a chain of one piece
+    /// that takes a parameter of each kind, with a chain of two pieces in
+    /// one pass, and with a chain of three passes.
     fn configs() -> Vec<Config> {
         let colors = [
             Color::None,
             #[cfg(feature = "filters")]
             Color::Table,
         ];
-        let spatials = [Spatial::None];
+        let spatials = [
+            Spatial::None,
+            #[cfg(feature = "filters")]
+            Spatial::Chain(spatial_tests::every_kind()),
+            #[cfg(feature = "filters")]
+            Spatial::Chain(spatial_tests::two_pieces()),
+            #[cfg(feature = "filters")]
+            Spatial::Chain(spatial_tests::three_passes()),
+        ];
         colors
             .iter()
             .flat_map(|&color| {
-                spatials
-                    .iter()
-                    .map(move |&spatial| Config { color, spatial })
+                spatials.iter().map(move |spatial| Config {
+                    color,
+                    spatial: spatial.clone(),
+                })
             })
             .collect()
     }
@@ -468,11 +93,13 @@ mod tests {
     fn every_program_vtium_render_builds_compiles_and_links_on_llvmpipe() {
         let mut gl = software();
         for config in configs() {
-            let pipeline = Pipeline::new(&mut gl, Size::new(64, 40), config)
+            let pipeline = Pipeline::new(&mut gl, Size::new(64, 40), config.clone())
                 .unwrap_or_else(|e| panic!("{config:?}: {e}"));
+            // a chain the driver refused would leave the slot empty
+            assert_eq!(pipeline.spatial(), &config.spatial);
             pipeline.free(&mut gl).unwrap();
         }
-        assert_eq!(gl.ledger.live(), (0, 0, 0));
+        assert_eq!(gl.ledger().live(), (0, 0, 0));
         gl.check(Batch::Uploads).unwrap();
     }
 
@@ -500,129 +127,16 @@ mod tests {
         }
         // each frame waited on its fence before it returned, through the
         // context
-        assert_eq!((gl.ledger.fences(), gl.gl.pending_fences()), (0, 0));
+        assert_eq!(
+            (gl.ledger().fences(), gl.context().pending_fences()),
+            (0, 0)
+        );
         // nothing composed into a buffer that lacks nothing: no draw
         let work = Work::new(0xC0_FFEE, &[], &[]);
         assert_eq!(pipeline.frame(&mut gl, &work, &target, 1).unwrap(), []);
         gl.free_target(target).unwrap();
         pipeline.free(&mut gl).unwrap();
         gl.check(Batch::Frame).unwrap();
-    }
-
-    /// Two textures of one draw, each read through the uniform the draw
-    /// names, with a uniform the driver drops set as a no-op, and quads at
-    /// the contract's attribute locations, in rows from the first in
-    /// memory.
-    #[test]
-    fn a_draws_inputs_and_quads_reach_the_program_through_the_adapter() {
-        const VERT: &str = "#version 300 es
-precision highp float;
-precision highp int;
-layout(location = 0) in ivec4 quad_dst;
-layout(location = 1) in uvec4 quad_src;
-layout(location = 2) in uvec4 quad_params;
-uniform vec2 target_size;
-out vec2 src_at;
-flat out uvec4 params;
-void main() {
-    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
-    vec2 at = vec2(quad_dst.xy) + corner * vec2(quad_dst.zw);
-    gl_Position = vec4(at / target_size * 2.0 - 1.0, 0.0, 1.0);
-    src_at = vec2(quad_src.xy) + corner * vec2(quad_src.zw);
-    params = quad_params;
-}
-";
-        const FRAG: &str = "#version 300 es
-precision highp float;
-precision highp int;
-uniform highp sampler2D reds;
-uniform highp sampler2D greens;
-uniform float dropped;
-in vec2 src_at;
-flat in uvec4 params;
-out vec4 color;
-void main() {
-    ivec2 at = ivec2(src_at);
-    float blue = float(params.x) / 255.0;
-    color = vec4(texelFetch(reds, at, 0).r, texelFetch(greens, at, 0).r, blue, 1.0);
-}
-";
-        let mut gl = software();
-        let inputs = [
-            Input {
-                name: "target_size",
-                kind: InputKind::Vec2,
-            },
-            Input {
-                name: "reds",
-                kind: InputKind::Texture,
-            },
-            Input {
-                name: "greens",
-                kind: InputKind::Texture,
-            },
-            Input {
-                name: "dropped",
-                kind: InputKind::Float,
-            },
-        ];
-        let program = gl
-            .compile(&Source {
-                vertex: &[VERT],
-                fragment: &[FRAG],
-                inputs: &inputs,
-            })
-            .unwrap();
-        let reds = gl.create_texture(Format::R8, Size::new(2, 2)).unwrap();
-        gl.fill_texture(&reds, rect(0, 0, 2, 2), &[10, 20, 30, 40], 2)
-            .unwrap();
-        let greens = gl.create_texture(Format::R8, Size::new(2, 2)).unwrap();
-        gl.fill_texture(&greens, rect(0, 0, 2, 2), &[50, 60, 70, 80], 2)
-            .unwrap();
-        let target = gl.create_frame(Size::new(2, 2)).unwrap();
-        // the top row from one quad, the bottom from another, each with its
-        // own blue
-        let quads = [
-            Quad {
-                dst: [0, 0, 2, 1],
-                src: [0, 0, 2, 1],
-                params: [100, 0, 0, 0],
-            },
-            Quad {
-                dst: [0, 1, 2, 1],
-                src: [0, 1, 2, 1],
-                params: [200, 0, 0, 0],
-            },
-        ];
-        gl.draw(&Draw {
-            target: &target,
-            program: &program,
-            inputs: &[
-                ("greens", Value::Texture(&greens, Filter::Nearest)),
-                ("target_size", Value::Vec2([2.0, 2.0])),
-                ("reds", Value::Texture(&reds, Filter::Nearest)),
-                ("dropped", Value::Float(1.0)),
-            ],
-            quads: &quads,
-            blend: Blend::Replace,
-            scissor: None,
-        })
-        .unwrap();
-        gl.check(Batch::Draws).unwrap();
-        let mut out = [0u8; 16];
-        gl.read(&target, rect(0, 0, 2, 2), &mut out).unwrap();
-        assert_eq!(
-            out,
-            [
-                10, 50, 100, 255, 20, 60, 100, 255, 30, 70, 200, 255, 40, 80, 200, 255
-            ]
-        );
-        gl.free_target(target).unwrap();
-        gl.free_texture(reds).unwrap();
-        gl.free_texture(greens).unwrap();
-        gl.free_program(program).unwrap();
-        assert!(gl.uniforms.is_empty());
-        gl.check(Batch::Uploads).unwrap();
     }
 
     /// The pointer's arrow on llvmpipe is the CPU path's, byte for byte,
@@ -676,7 +190,11 @@ void main() {
             gpu.draw_gpu(&mut gl, &mut pipeline, &frame, &target, age, &state, &[])
                 .unwrap();
             since = term.screen_mut().checkpoint();
-            assert_eq!(gl.gl.pending_fences(), 0, "a frame's fence left unwaited");
+            assert_eq!(
+                gl.context().pending_fences(),
+                0,
+                "a frame's fence left unwaited"
+            );
             gl.read(&target, size.rect(), &mut out).unwrap();
             let differ: Vec<(u32, u32)> = (0..size.height)
                 .flat_map(|y| (0..size.width).map(move |x| (x, y)))
@@ -702,12 +220,14 @@ void main() {
     /// A vtlook's color table on llvmpipe: present's color step lands each
     /// channel within one level of the CPU path's lookup, over cells of
     /// many colors, the border and the pointer, for an amber tint with
-    /// contrast and for simulated deuteranopia. The share of pixels off by
+    /// contrast, for simulated deuteranopia, and for the night and dim
+    /// presets' levels, dim's with its gamma. The share of pixels off by
     /// one level is printed for the report. Taking the table away draws as
     /// a renderer that never had one, byte for byte.
     ///
     /// References:
     /// - ADR-1304 D2: the GPU path's tolerance of one level against the CPU path.
+    /// - ADR-1304 D4, its note of 2026-11-30: the night and dim presets' settings.
     #[cfg(feature = "filters")]
     #[test]
     fn a_color_table_on_llvmpipe_lands_within_one_level_of_the_cpu_path() {
@@ -744,6 +264,17 @@ void main() {
                 Given::Number(Fixed::of(1, 0)),
             ],
         )]);
+        let night = table(&[(
+            "levels",
+            &[Given::Color([0, 0, 0]), Given::Color([255, 180, 110])],
+        )]);
+        let dim = table(&[
+            (
+                "levels",
+                &[Given::Color([0, 0, 0]), Given::Color([160, 160, 160])],
+            ),
+            ("gamma", &[Given::Number(Fixed::of(1, 2000))]),
+        ]);
         // 16 by 4 cells of 8x16 inside a border, each cell its own color
         let size = Size::new(132, 67);
         let mut term = Terminal::new(16, 4, 0);
@@ -766,7 +297,12 @@ void main() {
             pointer: Some((13, 7)),
             ..DrawState::default()
         };
-        for (name, table) in [("amber", &amber), ("deuteranopia", &deuteranopia)] {
+        for (name, table) in [
+            ("amber", &amber),
+            ("deuteranopia", &deuteranopia),
+            ("night", &night),
+            ("dim", &dim),
+        ] {
             let mut cpu = Renderer::new(font(), size.width, size.height, RenderConfig::default());
             let mut gpu = Renderer::new(font(), size.width, size.height, RenderConfig::default());
             cpu.set_color_table(Some(table)).unwrap();
@@ -852,7 +388,7 @@ void main() {
         let mut canvas = Canvas::new(size.width, size.height, 0);
         let mut pipeline = Pipeline::new(&mut gl, size, Config::default()).unwrap();
         let target = gl.create_buffer(size).unwrap();
-        let (textures, _, _) = gl.ledger.live();
+        let (textures, _, _) = gl.ledger().live();
         assert!(textures >= 6, "six tiles: {textures} textures");
         let mut out = vec![0u8; (size.width * size.height * 4) as usize];
         let mut since = Age::NEVER;
@@ -897,86 +433,8 @@ void main() {
         }
         gl.free_target(target).unwrap();
         pipeline.free(&mut gl).unwrap();
-        assert_eq!(gl.ledger.live(), (0, 0, 0));
+        assert_eq!(gl.ledger().live(), (0, 0, 0));
         gl.check(Batch::Frame).unwrap();
-    }
-
-    #[test]
-    fn a_shader_the_driver_refuses_is_a_compile_error_with_its_log() {
-        let mut gl = software();
-        let e = gl
-            .compile(&Source {
-                vertex: &["#version 300 es\nvoid main() { gl_Position = vec4(0.0); }\n"],
-                fragment: &["#version 300 es\nvoid main() { nonsense; }\n"],
-                inputs: &[],
-            })
-            .unwrap_err();
-        assert_eq!(e.kind, ErrorKind::Compile);
-        assert!(e.detail.contains("nonsense"), "{e}");
-        assert_eq!(gl.ledger.live(), (0, 0, 0));
-    }
-
-    /// A lost context or out of memory that the context reports inside one
-    /// of the ledger's calls leaves every later call refused, as one from a
-    /// check does.
-    #[test]
-    fn a_lost_context_or_out_of_memory_inside_a_call_fails_every_later_call() {
-        for raised in [
-            platform::ErrorKind::ContextLost,
-            platform::ErrorKind::OutOfMemory,
-        ] {
-            let mut gl = software();
-            gl.gl.raise(raised);
-            let e = gl.create_texture(Format::R8, Size::new(1, 1)).unwrap_err();
-            assert_eq!(e.kind, kind(raised), "{e}");
-            let e = gl.create_frame(Size::new(1, 1)).unwrap_err();
-            assert_eq!(e.kind, ErrorKind::ContextLost, "after {raised:?}");
-        }
-    }
-
-    #[test]
-    fn a_gl_error_a_check_finds_names_its_batch() {
-        let mut gl = software();
-        // past the largest texture, made on the context beside the ledger:
-        // GL_INVALID_VALUE, which only a check reads
-        let past = gl.limits().texture + 1;
-        gl.gl
-            .create_texture(platform::TextureFormat::R8, past, 1)
-            .unwrap();
-        let e = gl.check(Batch::Uploads).unwrap_err();
-        assert_eq!(
-            (e.kind, e.batch),
-            (ErrorKind::Gl, Some(Batch::Uploads)),
-            "{e}"
-        );
-        gl.check(Batch::Frame).unwrap();
-    }
-
-    /// A lost context and an out-of-memory error from the context's check
-    /// both leave every later call refused, reaching no GL; any other GL
-    /// error does not.
-    #[test]
-    fn a_lost_context_or_out_of_memory_from_check_fails_every_later_call() {
-        for raised in [
-            platform::ErrorKind::ContextLost,
-            platform::ErrorKind::OutOfMemory,
-        ] {
-            let mut gl = software();
-            gl.gl.raise(raised);
-            let e = gl.check(Batch::Frame).unwrap_err();
-            assert_eq!((e.kind, e.batch), (kind(raised), Some(Batch::Frame)), "{e}");
-            let e = gl.create_texture(Format::R8, Size::new(1, 1)).unwrap_err();
-            assert_eq!(e.kind, ErrorKind::ContextLost, "after {raised:?}");
-            assert_eq!(
-                gl.check(Batch::Frame).unwrap_err().kind,
-                ErrorKind::ContextLost
-            );
-        }
-        let mut gl = software();
-        gl.gl.raise(platform::ErrorKind::Gl(0x0501));
-        assert_eq!(gl.check(Batch::Draws).unwrap_err().kind, ErrorKind::Gl);
-        gl.create_texture(Format::R8, Size::new(1, 1)).unwrap();
-        gl.check(Batch::Uploads).unwrap();
     }
 
     /// Glyph ink that reaches past its cell (ADR-1306), drawn by the cell
@@ -1324,7 +782,7 @@ void main() {
             let bytes =
                 format!("{HIDE}\x1b[1;1H\x1b[48;2;32;64;160mxxxx\x1b[0m\x1b[2;1H\x1b[7mAQA\x1b[0m");
             for o in TURNS {
-                run("reverse video", (4, 3), o, 1, &[step(&bytes)]);
+                run("in reverse video", (4, 3), o, 1, &[step(&bytes)]);
             }
         }
 

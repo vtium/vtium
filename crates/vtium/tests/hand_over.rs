@@ -273,7 +273,7 @@ impl Video for Card {
     }
     fn set_dpms(&mut self, id: DisplayId, dpms: Dpms) -> io::Result<()> {
         if !self.awake {
-            return Err(io::Error::other("the display is not online"));
+            return Err(io::Error::other("the stand-in display is not online"));
         }
         if !self.ours() {
             self.refused += 1;
@@ -509,8 +509,6 @@ fn no_fonts() -> Sources {
         frits: PathBuf::from("/nonexistent/vtium-test-frits"),
         trust: vtium::font::trust(),
         helper: None,
-        vconsole_conf: PathBuf::from("/dev/null"),
-        kernel_cmdline: PathBuf::from("/dev/null"),
     }
 }
 

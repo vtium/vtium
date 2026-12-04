@@ -613,7 +613,7 @@ fn input_after_the_unblank_retries_ran_out_unblanks() {
     assert_eq!(v.dev().blanks.borrow().len(), blanks + 1);
 }
 
-// The frame contract, rules 3 and 4: no damage, no swap; no cursor plane.
+// The frame contract, rule 3: no damage, no swap.
 #[test]
 fn a_swap_with_no_damage_does_nothing() {
     let mut fb = FakeFb::new(16);
@@ -626,7 +626,6 @@ fn a_swap_with_no_damage_does_nothing() {
     );
     assert!(!v.is_flipping(DISPLAY));
     assert!(map(&mut v).iter().all(|&b| b == 0), "nothing converted");
-    assert!(!v.hardware_cursor(DISPLAY));
 }
 
 // The frame contract, rule 3: a token given back unused presents nothing,

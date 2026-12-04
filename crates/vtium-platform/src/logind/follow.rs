@@ -36,6 +36,7 @@ use super::{
 };
 use crate::input::system::{self, Origin};
 use crate::input::{Compiled, Direct, Input, Keymap, KeymapConfig, Open, RuleNames};
+use crate::logind::words;
 
 /// The interface whose signal announces changed properties.
 const PROPERTIES: &CStr = c"org.freedesktop.DBus.Properties";
@@ -178,7 +179,10 @@ impl<S: Signals> LayoutFollow<S> {
         let found = match system::find(root, Some(localed)) {
             Ok(found) => found,
             Err(e) => {
-                log::warn!(target: "input", "The keyboard layout stays as it is. localed announced a new layout, but vtium cannot read it: {e}.");
+                words::keyboard_layout_stays_localed_announced_new(
+                    &e,
+                    crate::log_to::warn("input"),
+                );
                 return Ok(false);
             }
         };
@@ -206,24 +210,24 @@ impl<S: Signals> LayoutFollow<S> {
 /// What a keymap was compiled from, in the words of the log line.
 fn compiled(compiled: &Compiled) -> String {
     match compiled {
-        Compiled::File(path) => format!("the keymap file {}", path.display()),
-        Compiled::Names(names) => format!(
-            "layout {:?}, model {:?}, variant {:?} and options {:?}",
-            names.layout, names.model, names.variant, names.options
+        Compiled::File(path) => words::keymap_file(path.display()),
+        Compiled::Names(names) => words::layout_model_variant_options(
+            &names.layout,
+            &names.model,
+            &names.variant,
+            &names.options,
         ),
-        Compiled::BuiltIn => "its built-in keymap".to_owned(),
+        Compiled::BuiltIn => words::BUILT_KEYMAP.to_owned(),
     }
 }
 
 /// Where a layout came from, in the words of the log line.
 fn origin(origin: &Origin) -> String {
     match origin {
-        Origin::ConsoleKeymap(keymap) => {
-            format!("the console keymap {keymap} in /etc/vconsole.conf")
-        }
+        Origin::ConsoleKeymap(keymap) => words::console_keymap_keymap_etc_vconsole_conf(keymap),
         Origin::KeyboardFile => "/etc/default/keyboard".to_owned(),
         Origin::Localed => "localed".to_owned(),
-        Origin::Default => "xkb's default, because the system sets none".to_owned(),
+        Origin::Default => words::XKB_DEFAULT_BECAUSE_SYSTEM_SETS_NONE.to_owned(),
     }
 }
 
@@ -285,7 +289,7 @@ impl SystemSignals {
         // SAFETY: `signals.bus` is the connection just opened.
         let timed = unsafe { sd_bus_set_method_call_timeout(signals.bus, CALL_TIMEOUT_US) };
         if timed < 0 {
-            log::warn!(target: "input", "cannot bound the bus's answer: {}", errno(timed));
+            words::cannot_bound_bus_answer(errno(timed), crate::log_to::warn("input"));
         }
         Ok(signals)
     }

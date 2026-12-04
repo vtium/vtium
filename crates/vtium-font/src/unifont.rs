@@ -1,22 +1,28 @@
-//! [`Unifont`]: the built-in GNU Unifont, 8x16 and 16x16 glyphs for every
-//! codepoint it covers, the font vtium draws with when no font file is set.
+//! [`Unifont`]: GNU Unifont, 8x16 and 16x16 glyphs for every codepoint it
+//! covers, for the tests and the tools, with the `test-unifont` feature.
+//! vtium itself compiles no Unifont in: the console draws its built-in
+//! font ([`crate::set::own`]) and the installed `unifont` layer.
 //!
 //! The glyphs come from `data/unifont.hex` (GNU Unifont 17.0.03, the
 //! unifont-all build, under the SIL Open Font License 1.1 in
-//! `data/OFL-1.1.txt`). `build.rs` packs them into a vitrified set, the
-//! built-in set ADR-1200 D7 names `unifont`: one 1-bit strike of 8x16
-//! cells, its glyph chunks of at most 16 KiB each deflated. A chunk is
-//! inflated the first time a glyph is drawn from it and kept 1-bit for the
-//! life of the process, each glyph expanded as it is drawn, so the binary
-//! carries the compressed font and memory holds only the chunks in use,
-//! not the whole font's 3.7 MB. The set is trusted by construction, so its
-//! chunks are not hashed again.
+//! `data/OFL-1.1.txt`), read from vtium-font's source folder the first
+//! time a glyph is asked for and packed in memory into a vitrified set,
+//! named `unifont`: one 1-bit strike of 8x16 cells, its chunks stored raw.
+//! The file is trusted, checked into the repository, so a malformed line
+//! leaves the set out, and every glyph with it, which the tests hold
+//! against.
 //!
 //! The drawing was ported from kmscon's `font_unifont.c`, whose notice,
 //! under the MIT licence whose text is in COPYING, is:
 //!
 //! Copyright (c) 2012 Ted Kotz <ted@kotz.us>
 //! Copyright (c) 2012-2013 David Herrmann <dh.herrmann@googlemail.com>
+//!
+//! References:
+//! - ADR-1204 D1: GNU Unifont leaves the binary, and the file stays in
+//!   the tree only for the tests and the tools that read it.
+
+use std::sync::OnceLock;
 
 use crate::bounds::CELL_SIDE_MAX;
 use crate::face::{Cell, Decorations, Face, Style, Width};
@@ -24,20 +30,91 @@ use crate::glyph::Glyph;
 use crate::policy::{RangeCoverage, SpritePolicy};
 use crate::script::Origin;
 use crate::set::Set;
+use crate::set::format::{FORMAT_BITS, MAJOR, MINOR, SOURCE_SPRITES};
+use crate::set::write::{RawSet, RawStrike, encode};
 use crate::sprite::Range;
 
-/// The built-in set's one cell.
+/// The set's one cell.
 const CELL: Cell = Cell {
     width: 8,
     height: 16,
 };
 
-/// The built-in unifont set.
+/// Where GNU Unifont's hex file is: in vtium-font's source folder.
+const HEX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/data/unifont.hex");
+
+/// The unifont set, read and packed the first time it is asked for.
 fn set() -> Option<&'static Set> {
-    crate::set::unifont().map(|s| &**s)
+    static SET: OnceLock<Option<Set>> = OnceLock::new();
+    SET.get_or_init(|| pack(&std::fs::read(HEX).ok()?)).as_ref()
 }
 
-/// The built-in unifont, drawn at a whole multiple of 8x16.
+/// The set the hex file `hex` holds, in the `codepoint:bits` form
+/// unifont's tools write; `None` for a malformed line.
+fn pack(hex: &[u8]) -> Option<Set> {
+    let sha = crate::sha256::hex(&crate::sha256::Sha256::digest(hex));
+    let text = std::str::from_utf8(hex).ok()?;
+    // a narrow glyph's hex digits: two a byte, a byte for each of its 16
+    // rows, and a wide glyph's twice as many
+    let narrow = 32;
+    let mut glyphs = Vec::new();
+    let mut map = Vec::new();
+    for line in text.lines() {
+        let (cp, bits) = line.split_once(':')?;
+        let cp = u32::from_str_radix(cp, 16).ok()?;
+        let wide = match bits.len() {
+            len if len == narrow => false,
+            64 => true,
+            _ => return None,
+        };
+        let glyph = (0..bits.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(bits.get(i..i.checked_add(2)?)?, 16).ok())
+            .collect::<Option<Vec<u8>>>()?;
+        map.push((cp, u32::try_from(glyphs.len()).ok()?));
+        glyphs.push((wide, glyph));
+    }
+    // the lines vtium-font gives a 16-pixel face with no metrics of its
+    // own (Decorations::for_height); Unifont's glyphs stand on row 14
+    let strike = RawStrike {
+        style: 0,
+        format: FORMAT_BITS,
+        script: 0,
+        cell_width: 8,
+        cell_height: 16,
+        baseline: 14,
+        underline: 15,
+        underline_thickness: 1,
+        strike: 8,
+        strike_thickness: 1,
+        overline: 0,
+        compress: false,
+        glyphs,
+        map,
+        clusters: Vec::new(),
+        inks: Vec::new(),
+    };
+    let meta = [
+        ("name", "unifont".to_owned()),
+        ("format", format!("{MAJOR}.{MINOR}")),
+        ("tool", format!("vtium-font {}", env!("CARGO_PKG_VERSION"))), // not on screen: the tool field of the built-in font set's META
+        ("source", "GNU Unifont 17.0.03, unifont-all".to_owned()), // not on screen: the source field of the built-in font set's META
+        ("source-sha256", sha),
+        ("source-format", "unifont-hex".to_owned()),
+        ("license", "OFL-1.1".to_owned()),
+    ];
+    let set = RawSet {
+        meta: meta.map(|(k, v)| (k.to_owned(), v)).into(),
+        // the sprites for every range, though unifont covers all six: the
+        // sprites line up exactly at every cell size, and the goldens show
+        // that look
+        policy: [SOURCE_SPRITES; 6],
+        strikes: vec![strike],
+    };
+    Set::from_bytes(encode(&set).ok()?).ok()
+}
+
+/// GNU Unifont, drawn at a whole multiple of 8x16.
 #[derive(Clone, Copy, Debug)]
 pub struct Unifont {
     scale: u32,
@@ -105,8 +182,8 @@ impl Face for Unifont {
     }
 
     /// The sprites, though unifont covers every range: they line up exactly
-    /// at every cell size, and the goldens show that look. The built-in set
-    /// carries this policy.
+    /// at every cell size, and the goldens show that look. The set carries
+    /// this policy.
     fn sprite_policy(&self) -> SpritePolicy {
         set().map_or(SpritePolicy::SPRITES, Set::policy)
     }
@@ -117,8 +194,8 @@ impl Face for Unifont {
         Decorations::for_height(self.cell().height)
     }
 
-    /// The cells the built-in set's map marks the glyph with: two for a
-    /// glyph GNU Unifont draws 16 pixels wide.
+    /// The cells the set's map marks the glyph with: two for a glyph GNU
+    /// Unifont draws 16 pixels wide.
     fn advance(&self, c: char) -> Option<Width> {
         set()?.advance(CELL, c)
     }
@@ -135,7 +212,7 @@ impl Face for Unifont {
         self.render_at(*cluster.first()?, style, 1)
     }
 
-    /// The built-in set's one 8x16 strike, at the font's scale.
+    /// The set's one 8x16 strike, at the font's scale.
     fn strike(&self) -> Option<(Cell, u32)> {
         Some((CELL, self.scale))
     }
@@ -163,11 +240,12 @@ mod tests {
     use super::*;
     use crate::face::Width;
 
-    // the built-in set reads back through the set reader, whole: its
-    // provenance, one strike, its policy and every chunk
+    // the set packed from the hex file reads back through the set
+    // reader, whole: its provenance, one strike, its policy and every
+    // chunk
     #[test]
-    fn the_builtin_set_reads() {
-        let set = set().expect("the built-in unifont set");
+    fn the_unifont_set_reads() {
+        let set = set().expect("the unifont set");
         assert_eq!(set.name(), "unifont");
         assert_eq!(set.meta_values("license").collect::<Vec<_>>(), ["OFL-1.1"]);
         let strikes: Vec<_> = set.strikes().collect();

@@ -1,14 +1,18 @@
-//! drm2d: a DRM card's displays, drawn on the CPU into dumb buffers.
+//! drm2d: a DRM card's displays, drawn on the CPU into dumb buffers, or,
+//! in a build with `gpu`, by the head's GL context into buffers the GPU
+//! draws into.
 //!
-//! Each display has one, two or three dumb buffers in XRGB8888, which its
-//! buffer source makes ([`buffers`]), as many as [`Buffers`] says. The
+//! Each display has one, two or three buffers in XRGB8888, which its
+//! buffer source makes ([`buffers`]), as many as [`Buffers`] says: dumb
+//! buffers, or, where its owner asks (`Drm2d::set_gpu_buffers`), buffer
+//! objects that libgbm makes on the card, lent as dma-bufs. The
 //! display lends the back one in a [`Token`], the head's render thread
 //! draws into it, and [`Drm2d::swap`] takes the token back and flips to the
 //! buffer with a non-blocking commit that asks for a completion event; the
 //! display is busy until that event arrives. A
 //! device with atomic modesetting commits through atomic requests,
 //! carrying the frame's damage as `FB_DAMAGE_CLIPS` where the primary plane
-//! takes them and the hardware cursor on the cursor plane; any other
+//! takes them, with the display's cursor plane kept off; any other
 //! device, a device with universal planes and no atomic commits among
 //! them, uses the legacy calls and presents whole frames.
 //!
@@ -23,7 +27,6 @@
 mod atomic;
 mod back;
 mod buffers;
-mod cursor;
 mod dark;
 mod events;
 mod frames;
@@ -33,12 +36,12 @@ mod matching;
 mod modeset;
 mod output;
 
-pub use output::CURSOR_MAX;
 mod power;
 mod scan;
 mod source;
 mod staging;
 mod wake;
+mod words;
 
 use std::cell::RefCell;
 use std::io;
@@ -73,7 +76,7 @@ fn errno(e: &io::Error) -> Option<Errno> {
 fn released() -> io::Error {
     io::Error::new(
         io::ErrorKind::Interrupted,
-        "the kernel asked for the VT, so the display work stopped",
+        words::KERNEL_ASKED_VT_SO_DISPLAY_WORK,
     )
 }
 
@@ -221,13 +224,16 @@ pub struct Drm2d<K: Kms, S: Source<K> = Dumbs> {
     levels: Option<u8>,
     /// No universal planes or no atomic commits: the legacy calls.
     legacy: bool,
-    hotspot: bool,
     master: Master,
     /// The seat gave the card its displays: woken and not put to sleep
     /// since, though waking may have failed.
     foreground: bool,
     awake: bool,
     policy: ModePolicy,
+    /// The owner gave a new mode policy or a new count of buffers: the
+    /// next scan chooses each display's mode again and sets every display
+    /// up again, so each one takes them.
+    repick: bool,
     /// udev's `ID_PATH` of the card, for each display's identity.
     card_path: Option<String>,
     dark_policy: Option<Box<DarkPolicy>>,
@@ -321,17 +327,24 @@ impl<K: Kms> Drm2d<K> {
         if legacy {
             log::info!("the card has no universal planes or no atomic commits: legacy modesetting");
         }
-        let hotspot = card
-            .set_client_cap(DRM_CLIENT_CAP_CURSOR_PLANE_HOTSPOT, true)
-            .is_ok();
+        // A virtual card's driver shows its cursor planes only to a client
+        // that takes this capability, so vtium takes it to see those planes
+        // and keep them off, as it keeps every cursor plane off. vtium never
+        // shows anything on a cursor plane.
+        let _ = card.set_client_cap(DRM_CLIENT_CAP_CURSOR_PLANE_HOTSPOT, true);
         let dumb = card
             .cap(DRM_CAP_DUMB_BUFFER)
-            .inspect_err(|e| log::warn!("cannot read the card's dumb buffer capability: {e}"))
+            .inspect_err(|e| {
+                words::cannot_read_card_dumb_buffer_capability(
+                    e,
+                    crate::log_to::warn(module_path!()),
+                )
+            })
             .unwrap_or(0);
         if dumb == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                "the driver has no dumb buffers",
+                words::DRIVER_NO_DUMB_BUFFERS,
             ));
         }
         let levels = card.levels();
@@ -348,11 +361,11 @@ impl<K: Kms> Drm2d<K> {
             retired: RefCell::new(Vec::new()),
             levels,
             legacy,
-            hotspot,
             master,
             foreground: false,
             awake: false,
             policy,
+            repick: false,
             card_path: None,
             dark_policy: None,
             scanned: false,
@@ -424,6 +437,19 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         self.dark_policy = Some(dark);
     }
 
+    /// Takes a new mode policy and a new count of buffers for each display,
+    /// as when the owner reads its configuration again while the card runs.
+    /// The next scan, which [`Drm2d::poll`] runs, chooses each
+    /// display's mode again from the modes its monitor lists and sets every
+    /// display up again, under the DRM master the card holds. A display
+    /// whose mode changed reports [`Event::Redraw`] at its new size. A card
+    /// asleep takes them at its next wake-up.
+    pub fn set_modes(&mut self, policy: ModePolicy, buffers: Buffers) {
+        self.policy = policy;
+        self.buffers = buffers;
+        self.repick = true;
+    }
+
     /// The identity of a display online.
     pub fn identity(&self, id: DisplayId) -> Option<&Identity> {
         self.output(id)?;
@@ -449,7 +475,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     }
 
     /// Parks the display `id`: drm2d sets its connector off and turns off
-    /// the CRTC it leaves, frees its buffers, its cursor and its mode, and
+    /// the CRTC it leaves, frees its buffers and its mode, and
     /// reports it removed. The display then stays dark, as one the policy
     /// left dark at a scan: [`Self::dark`] lists it, a scan keeps it dark,
     /// and [`Self::release_dark`] lets the next scan ask the policy of it
@@ -458,17 +484,17 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     /// sends no signal and holds no memory. The card must be awake.
     pub fn park(&mut self, id: DisplayId) -> io::Result<()> {
         if !self.awake {
-            return Err(invalid("the card is asleep"));
+            return Err(invalid(words::CARD_ASLEEP));
         }
         let Some(at) = self.outputs.iter().position(|o| o.id == id && o.announced) else {
-            return Err(invalid("the display is not online"));
+            return Err(invalid(words::DISPLAY_ONLINE));
         };
         let Some(identity) = self
             .identities
             .iter()
             .find_map(|(i, identity)| (*i == id).then(|| identity.clone()))
         else {
-            return Err(invalid("the display has no identity"));
+            return Err(invalid(words::DISPLAY_NO_IDENTITY));
         };
         let o = self.outputs.remove(at);
         log::info!("display {} is parked: set off, its buffers freed", o.name);
@@ -571,10 +597,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         o.pan.refused = false;
         o.pan.proven = None;
         if tall.is_some() && o.planes.is_none() {
-            Self::refuse_pan(
-                o,
-                "the card has only the legacy calls, which cannot move the window without a modeset",
-            );
+            Self::refuse_pan(o, words::CARD_ONLY_LEGACY_CALLS_WHICH_CANNOT);
         }
         let stale = o.online && o.buffers.first().is_some_and(|b| b.size != o.buffer_size());
         if !(stale && awake) {
@@ -595,29 +618,71 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         self.output(id).is_some_and(Output::holds_tall)
     }
 
+    /// Asks display `id` for buffers the GPU draws into, or, with `false`,
+    /// for dumb buffers again, which the CPU path draws into. The owner
+    /// asks for them while the display's head draws on the GPU path, so
+    /// that the head draws each frame straight into the buffer shown, and
+    /// for dumb buffers when the head goes to the CPU path.
+    ///
+    /// Where the buffers it holds differ from those asked for, a modeset
+    /// makes new ones, and [`Event::Redraw`] follows; while the displays
+    /// are blanked, the input that ends the blank runs that modeset. Each
+    /// buffer is a buffer object the card makes through libgbm, with the
+    /// framebuffer over it, and each token the display lends then carries
+    /// it as a dma-buf ([`Token::dma_buf`]) and no memory. Where the card
+    /// cannot make them, the display keeps dumb buffers, logged once, until
+    /// the owner asks again. A display that makes buffers taller than its
+    /// screen keeps dumb buffers, since only the CPU path pans.
+    ///
+    /// References:
+    /// - ADR-1401 D2, "The GPU path keeps no shadow either": the display's
+    ///   GBM buffer, imported and drawn into by the render thread.
+    /// - ADR-1303 D9: a head on the CPU path has its displays take dumb
+    ///   buffers through a modeset.
+    #[cfg(feature = "gpu")]
+    pub fn set_gpu_buffers(&mut self, id: DisplayId, on: bool) -> io::Result<()> {
+        let awake = self.awake;
+        let Some(o) = self.outputs.iter_mut().find(|o| o.id == id) else {
+            return Ok(());
+        };
+        if o.gpu.asked == on {
+            return Ok(());
+        }
+        o.gpu.asked = on;
+        o.gpu.refused = false;
+        let stale = o.online && !o.holds_kind();
+        if !(stale && awake) {
+            return Ok(());
+        }
+        if self.blanked {
+            self.owed = true;
+            return Ok(());
+        }
+        self.request_modeset(false)
+    }
+
+    /// Whether display `id` holds buffers the GPU draws into, so that each
+    /// token it lends carries a dma-buf.
+    #[cfg(feature = "gpu")]
+    pub fn gpu_buffers(&self, id: DisplayId) -> bool {
+        self.output(id)
+            .and_then(|o| o.buffers.first())
+            .is_some_and(Buffer::gpu)
+    }
+
     /// Whether a frame swapped is still waiting to reach the screen, or a
     /// frame the card refused as busy waits for the display's next vblank.
     pub fn is_flipping(&self, id: DisplayId) -> bool {
         self.output(id).is_some_and(|o| o.flipping)
     }
 
-    /// Whether a swap with no new damage has something to send: a moved
-    /// cursor, or a frame whose swap failed.
+    /// Whether a swap with no new damage has something to send: a frame
+    /// whose swap failed.
     pub fn need_commit(&self, id: DisplayId) -> bool {
         self.awake
-            && self.output(id).is_some_and(|o| {
-                o.online
-                    && o.dpms_on()
-                    && ((o.fresh && !o.lent()) || (!self.legacy && o.cursor_changed()))
-            })
-    }
-
-    /// Whether the pointer is on the display's cursor plane, set up by
-    /// [`Drm2d::setup_cursor`], so the compositor draws none. False on a
-    /// display without a cursor plane, as with the legacy calls, or whose
-    /// plane refused the image.
-    pub fn hardware_cursor(&self, id: DisplayId) -> bool {
-        self.output(id).is_some_and(|o| o.cursor.is_some())
+            && self
+                .output(id)
+                .is_some_and(|o| o.online && o.dpms_on() && o.fresh && !o.lent())
     }
 
     /// The levels of the display, 2 for a 1-bit panel and 4 or 16 for a
@@ -628,7 +693,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     }
 
     /// The bits a pixel of the display's buffers holds: 32, since every
-    /// dumb buffer vtium makes is XRGB8888. `None` for a display that is
+    /// buffer vtium makes for a display is XRGB8888. `None` for a display that is
     /// not online.
     pub fn buffer_bits(&self, id: DisplayId) -> Option<u8> {
         self.output(id).map(|_| 32)
@@ -691,23 +756,6 @@ fn same_monitor(was: &Identity, now: &Identity) -> bool {
     }
 }
 
-/// Takes display `o`'s pointer image off the card: its framebuffer, whose
-/// removal takes the cursor plane off its CRTC in the kernel
-/// (`atomic_remove_fb`), and its dumb buffer. The cursor plane is recorded
-/// hidden, and the owner draws the pointer itself
-/// ([`Drm2d::hardware_cursor`]).
-fn drop_cursor<K: Kms, M>(card: &K, o: &mut Output<M>) {
-    if let Some(c) = o.cursor.take()
-        && !card.removed()
-    {
-        for (dumb, fb) in std::iter::once((c.dumb, c.fb)).chain(c.spare) {
-            let _ = card.rm_fb(fb);
-            let _ = card.destroy_dumb(dumb.handle);
-        }
-    }
-    o.cursor_set = None;
-}
-
 /// How a modeset failed: the card refused it, as an atomic modeset's
 /// test-only commit or a legacy CRTC set failing with `EINVAL`, or
 /// anything else.
@@ -761,6 +809,8 @@ impl<K: Kms, S: Source<K>> Drop for Drm2d<K, S> {
         }
     }
 }
+#[cfg(all(test, feature = "gpu"))]
+mod gpu_tests;
 #[cfg(all(test, feature = "split"))]
 mod keeper_tests;
 #[cfg(test)]

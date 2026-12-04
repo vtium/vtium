@@ -4,7 +4,8 @@
 # picks the development VT, or a free VT where there is none, runs run-vt.sh
 # there through sudo, and when the run ends prints a health check of vtium's
 # log and the run's answers. Before the acceptance pass, it refuses to start
-# while a font that the pass's font sets use is not active (check_fonts).
+# while a font that the pass's font sets use is not active (check_fonts), or
+# while vtium cannot draw the vtlook LOOK names (check_look).
 #
 #   vt.sh [N] [-- VTIUM-OPTION...]
 #
@@ -12,6 +13,9 @@
 #   VTIUM_VT_BIN      the vtium binary, which run-vt.sh runs as root
 #   VTIUM_VT_HELPER   the glyph helper built with it, which run-vt.sh copies
 #                     into /run/vtium-vt/ and names with --font-helper
+#   VTIUM_VT_CONFIG_TOOL  vtium-config built with it, which run-vt.sh copies
+#                     beside the glyph helper for the acceptance pass's
+#                     pages that walk vtium-config's TUI
 #   VTIUM_VT_IMAGE    with a binary that has pictures, the image helper built
 #                     with it, which run-vt.sh copies beside the glyph helper
 #                     and names with --image-helper
@@ -33,6 +37,10 @@
 #   VTIUM_VT_RENDER_PATH  for the acceptance pass: gpu or cpu (RENDER_PATH=),
 #                     which run-vt.sh gives vtium as --hwaccel or
 #                     --no-hwaccel and the pass's record names
+#   VTIUM_VT_LOOK     for the acceptance pass: a vtlook (LOOK=crt), checked
+#                     here with vtium check-config before sudo and handed to
+#                     run-vt.sh as --look, which writes vtlook = NAME into
+#                     the pass's vtium.conf
 #   VTIUM_VT_PAGES    for the acceptance pass: only these pages (PAGES='51
 #                     56'), by number or file name, checked here with
 #                     accept.sh --check before sudo and handed to run-vt.sh
@@ -46,6 +54,14 @@
 #                     the review's (run-vt.sh --config)
 #   VTIUM_VT_DRY_RUN  1: pick the VT and print the run-vt.sh command, and run
 #                     run-vt.sh --dry-run without sudo
+#   VTIUM_VT_SHOTS    for the acceptance pass: 1 (SHOTS=1) saves a PNG of
+#                     each page's screen beside the pass's record. This
+#                     script makes two FIFOs in a directory of its own beside
+#                     the log and serves them with shot.sh --serve, as the
+#                     user, while the run lasts; shot.sh runs ffmpeg through
+#                     sudo -n on the credentials the run's sudo -v caches,
+#                     and its lines go to the log. run-vt.sh hands the
+#                     directory to the pass (run-vt.sh --shots).
 #   VTIUM_VT_DEBUG    1: vtium logs its debug messages too, and the kernel's
 #                     DRM state is copied into a directory beside the log
 #                     each time a display comes or goes and at the end
@@ -110,6 +126,13 @@ if [ "$mode" = guide ]; then
 elif [ -n "${VTIUM_VT_GUIDE:-}${VTIUM_VT_STEPS:-}" ]; then
 	die "GUIDE and GUIDE_STEPS go with make vt-check"
 fi
+# The vtlook the acceptance pass runs with, a name as vtium takes it.
+look=${VTIUM_VT_LOOK:-}
+if [ -n "$look" ]; then
+	[ "$mode" = accept ] || die "LOOK goes with make vt-accept"
+	[[ $look =~ ^[A-Za-z0-9._+-]{1,64}$ ]] ||
+		die "LOOK=$look: a vtlook's name is 1 to 64 letters, digits and ._+-, such as LOOK=crt"
+fi
 # The run's own vtium.conf, by its absolute path, as sudo's run-vt.sh reads it.
 # The path is made absolute and not resolved, so run-vt.sh sees a symlink and
 # refuses it.
@@ -155,6 +178,12 @@ if [ -n "$helper" ]; then
 	helper=$(readlink -m -- "$helper")
 	[ -f "$helper" ] && [ -x "$helper" ] || die "no glyph helper at $helper: build it first (make config-release)"
 	helper_arg=(--helper="$helper")
+fi
+config_tool=${VTIUM_VT_CONFIG_TOOL:-}
+if [ -n "$config_tool" ]; then
+	config_tool=$(readlink -m -- "$config_tool")
+	[ -f "$config_tool" ] && [ -x "$config_tool" ] || die "no vtium-config at $config_tool: build it first (make config-release)"
+	helper_arg+=(--config-tool="$config_tool")
 fi
 image=${VTIUM_VT_IMAGE:-}
 if [ -n "$image" ]; then
@@ -225,10 +254,67 @@ check_fonts() {
 }
 [ "$mode" != accept ] || check_fonts
 
+# The acceptance pass with a vtlook judges that look, so vtium must be able to
+# draw it. vtium reads a vtlook from its folders, /etc/vtium/looks and the
+# package's, and a shader or a .cube file the vtlook names only while the
+# batch file lists it; with any of them missing, every head draws the
+# built-in vtlook, and the pass would judge no look. So before vtium starts,
+# vt.sh asks vtium check-config, with the binary the run starts and on the
+# path the pass runs on, about a vtium.conf that names the vtlook. When the
+# check says the vtlook has errors, or that the build has no frame filters,
+# vt.sh refuses the run and prints what the check says of the vtlook. The
+# check's notes, such as a filter the CPU path skips, are printed, and the
+# run goes on.
+look_failed_re=": (The vtlook .+ has errors|This build of vtium has no frame filters), so "
+check_look() {
+	local dir out status line path_opt=() lines=() failed=
+	[ -n "$look" ] || return 0
+	case ${VTIUM_VT_RENDER_PATH:-} in
+	gpu) path_opt=(--hwaccel) ;;
+	cpu) path_opt=(--no-hwaccel) ;;
+	esac
+	dir=$(mktemp -d "${TMPDIR:-/tmp}/vt-look.XXXXXX") || die "cannot create a directory for the vtlook check"
+	printf 'vtlook = %s\n' "$look" >"$dir/vtium.conf"
+	status=0
+	out=$("$bin" "${path_opt[@]}" check-config --no-devices "$dir/vtium.conf" 2>&1 >/dev/null) || status=$?
+	case $status in
+	0 | 1 | 6) ;;
+	*)
+		rm -rf -- "$dir"
+		die "vtium check-config failed with status $status on the vtlook $look, so vt.sh cannot tell whether vtium draws it:"$'\n'"$out" ;;
+	esac
+	while IFS= read -r line; do
+		if [[ $line =~ $look_failed_re ]]; then
+			failed=1
+			lines+=("  ${line#"$dir/vtium.conf:1: "}")
+		elif [[ $line == *"/$look.vtlook"* || $line == *.vtshader* || $line == *.cube* || $line == *"vtlook $look "* ]]; then
+			lines+=("  $line")
+		fi
+	done <<<"$out"
+	rm -rf -- "$dir"
+	if [ -n "$failed" ]; then
+		{
+			echo "vt: vtium cannot draw the vtlook $look, which LOOK names."
+			echo "Every head would draw the built-in vtlook instead, and the pass would judge no look, so vt.sh does not start the pass. vtium check-config says:"
+			printf '%s\n' "${lines[@]}"
+			echo "Put the vtlook and the shaders it names where vtium reads them, and list the shaders in the batch file, then start the pass again. docs/vt-review.md, \"A pass with a vtlook\", says how."
+		} >&2
+		exit 1
+	fi
+	[ ${#lines[@]} -eq 0 ] || {
+		echo "vt: vtium check-config says of the vtlook $look:"
+		printf '%s\n' "${lines[@]}"
+	}
+}
+[ "$mode" != accept ] || check_look
+
 dry=${VTIUM_VT_DRY_RUN:-}
 case $dry in '' | 1) ;; *) die "VTIUM_VT_DRY_RUN=$dry: 1 or nothing" ;; esac
 debug=${VTIUM_VT_DEBUG:-}
 case $debug in '' | 1) ;; *) die "VTIUM_VT_DEBUG=$debug: 1 or nothing" ;; esac
+want_shots=${VTIUM_VT_SHOTS:-}
+case $want_shots in '' | 1) ;; *) die "VTIUM_VT_SHOTS=$want_shots: 1 or nothing" ;; esac
+[ -z "$want_shots" ] || [ "$mode" = accept ] || die "SHOTS goes with make vt-accept"
 active_file=/sys/class/tty/tty0/active
 sudo=sudo
 if [ -n "$standins" ]; then
@@ -310,13 +396,16 @@ label=$(git -C "$here" describe --always --dirty 2>/dev/null | tr -cd '[:alnum:]
 log=$vt_dir/vt-$(date +%Y%m%dT%H%M%S)-tty$vt-XXXXXX.log
 transcript=
 drm=
+shots=
 
 # The command, once the log's name, and with it the transcript's, is final.
 build_cmd() {
 	local record=() state=() render=()
 	[ -z "${VTIUM_VT_RENDER_PATH:-}" ] || render=(--render-path="$VTIUM_VT_RENDER_PATH")
+	[ -z "$look" ] || render+=(--look="$look")
 	[ -z "$transcript" ] || record=(--transcript="$transcript")
 	[ -z "$drm" ] || state=(--debug="$drm")
+	[ -z "$shots" ] || state+=(--shots="$shots")
 	cmd=("$here/run-vt.sh" --bin="$bin" "${helper_arg[@]}" --label="dev build ${label:-unknown}"
 		--features="${VTIUM_VT_FEATURES:-}" --passes="$passes" "${render[@]}" "${pages_arg[@]}" "${state[@]}" "${session[@]}"
 		"${conf_arg[@]}" "${record[@]}" "$vt" -- "${extra[@]}")
@@ -332,6 +421,7 @@ banner() {
 if [ -n "$dry" ]; then
 	[ "$mode" != shell ] || transcript=${log%.log}.transcript
 	[ -z "$debug" ] || drm=${log%.log}.drm
+	[ -z "$want_shots" ] || shots=${log%.log}.shots
 	build_cmd
 	banner
 	show=("$sudo" "${cmd[@]}")
@@ -346,6 +436,8 @@ if [ -n "$dry" ]; then
 		echo "  (vtium's log would go to $log; the answers are read from $answers)"
 	fi
 	[ -z "$drm" ] || echo "  (the DRM state would be copied into $drm)"
+	[ -z "$shots" ] || printf '  (each page'"'"'s screen would be saved beside the pass'"'"'s record, served by:\n   %s)\n' \
+		"$here/shot.sh --serve=$shots --under=$passes"
 	echo "  run-vt.sh --dry-run, without sudo:"
 	"${cmd[0]}" --dry-run "${cmd[@]:1}"
 	exit
@@ -366,10 +458,24 @@ if [ -n "$debug" ]; then
 	drm=${log%.log}.drm
 	mkdir -m 0700 -- "$drm" || die "cannot create the directory $drm for the DRM state"
 fi
+# So is the directory of the capture server's FIFOs, which only the user's
+# processes can open.
+if [ -n "$want_shots" ]; then
+	shots=${log%.log}.shots
+	mkdir -m 0700 -- "$shots" && mkfifo -m 0600 -- "$shots/request" "$shots/reply" ||
+		die "cannot create the capture server's FIFOs in $shots"
+fi
 build_cmd
 # Ask for the password, if sudo wants one, here, before the operator leaves
 # for the VT.
 "$sudo" -v || die "sudo failed"
+# The capture server, which ends with this script.
+server=
+if [ -n "$shots" ]; then
+	"$here/shot.sh" --serve="$shots" --under="$passes" >>"$log" 2>&1 </dev/null &
+	server=$!
+	trap 'kill "$server" 2>/dev/null; wait "$server" 2>/dev/null; rm -rf -- "$shots"' EXIT
+fi
 
 # A pass written from here on belongs to this run.
 started=$(date +%s)

@@ -189,11 +189,13 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    /// The sources a test draws with: no desktop set and no tiny5 set, each
-    /// failed with no other job named, so the profiles drawn from them are
-    /// skipped while provisional and fail once accepted.
+    /// The sources a test draws with: no default set, no desktop set and no
+    /// tiny5 set, each failed with no other job named, so the profiles
+    /// drawn from them are skipped while provisional and fail once
+    /// accepted.
     fn sources() -> Sources {
         Sources {
+            default: Err(Absent::Failed("not built in this test".to_owned())),
             desktop: Err(Absent::Failed("not built in this test".to_owned())),
             tiny5: Err(Absent::Failed("not built in this test".to_owned())),
         }
@@ -201,7 +203,26 @@ mod tests {
 
     /// The profiles drawn from fetched fonts as provisional, so a test that
     /// does not draw them may skip them.
-    const OUTLINE: &str = "320x240-tiny5\tnew\n1920x1080\tnew\n2560x1440\tnew\n";
+    const OUTLINE: &str = concat!(
+        "320x240-tiny5\tnew\n640x480-gray16\tnew\n640x480\tnew\n800x480\tnew\n",
+        "1366x768\tnew\n1920x1080\tnew\n2560x1440\tnew\n"
+    );
+
+    /// The profiles drawn from fetched fonts, as `check` names them when it
+    /// skips them, each with `why`.
+    fn outline_skipped(why: &str) -> Vec<String> {
+        [
+            "320x240-tiny5",
+            "640x480-gray16",
+            "640x480",
+            "800x480",
+            "1366x768",
+            "1920x1080",
+            "2560x1440",
+        ]
+        .map(|p| format!("{p}: {why}"))
+        .to_vec()
+    }
 
     /// A directory of a test's own, removed when the test ends, whether
     /// it passes or fails.
@@ -266,17 +287,17 @@ mod tests {
     // provisional one, which fails nothing (the operator, 2026-10-28).
     #[test]
     fn a_provisional_profile_drifts_and_an_accepted_one_fails() {
-        let dir = drawn("drift", &format!("{OUTLINE}640x480\tunder review\n"));
-        plant(&dir.join("640x480/screen-1.png"));
-        plant(&dir.join("800x480/screen-1.png"));
+        let dir = drawn("drift", &format!("{OUTLINE}320x240\tunder review\n"));
+        plant(&dir.join("320x240/screen-1.png"));
+        plant(&dir.join("480x320/screen-1.png"));
         let faults = check(&dir, &sources()).unwrap();
         assert_eq!(
             faults.drift,
-            ["640x480/screen-1.png: 1 pixels differ from the drawing"]
+            ["320x240/screen-1.png: 1 pixels differ from the drawing"]
         );
         assert_eq!(
             faults.goldens,
-            ["800x480/screen-1.png: 1 pixels differ from the drawing"]
+            ["480x320/screen-1.png: 1 pixels differ from the drawing"]
         );
         assert!(faults.failed());
     }
@@ -292,14 +313,7 @@ mod tests {
         std::fs::write(dir.join("1920x1080/extra.png"), b"anything").unwrap();
         std::fs::write(dir.join("1920x1080/screen-4.png"), b"anything").unwrap();
         let faults = check(&dir, &sources()).unwrap();
-        assert_eq!(
-            faults.skipped,
-            [
-                "320x240-tiny5: not built in this test",
-                "1920x1080: not built in this test",
-                "2560x1440: not built in this test"
-            ]
-        );
+        assert_eq!(faults.skipped, outline_skipped("not built in this test"));
         assert_eq!(
             faults.drift,
             [
@@ -324,15 +338,12 @@ mod tests {
     // accepted profile's regression.
     #[test]
     fn an_accepted_profile_not_drawn_here_fails() {
-        let dir = drawn("skip-accepted", "320x240-tiny5\tnew\n2560x1440\tnew\n");
+        let provisional = OUTLINE.replace("1920x1080\tnew\n", "");
+        let dir = drawn("skip-accepted", &provisional);
         let faults = check(&dir, &sources()).unwrap();
-        assert_eq!(
-            faults.skipped,
-            [
-                "320x240-tiny5: not built in this test",
-                "2560x1440: not built in this test"
-            ]
-        );
+        let mut skipped = outline_skipped("not built in this test");
+        skipped.retain(|s| !s.starts_with("1920x1080"));
+        assert_eq!(faults.skipped, skipped);
         assert_eq!(
             faults.goldens,
             ["1920x1080: accepted, and not drawn here: not built in this test"]
@@ -348,28 +359,26 @@ mod tests {
     fn an_accepted_profile_another_job_judges_is_skipped() {
         let dir = drawn("judged-elsewhere", "");
         let sources = Sources {
+            default: Err(Absent::JudgedBy("the other job")),
             desktop: Err(Absent::JudgedBy("the other job")),
             tiny5: Err(Absent::Failed("not built in this test".to_owned())),
         };
         let faults = check(&dir, &sources).unwrap();
-        assert_eq!(
-            faults.skipped,
-            [
-                "1920x1080: accepted, and drawn and judged by the other job",
-                "2560x1440: accepted, and drawn and judged by the other job"
-            ]
-        );
+        let mut skipped = outline_skipped("accepted, and drawn and judged by the other job");
+        skipped.retain(|s| !s.starts_with("320x240-tiny5"));
+        assert_eq!(faults.skipped, skipped);
         assert_eq!(
             faults.goldens,
             ["320x240-tiny5: accepted, and not drawn here: not built in this test"]
         );
         let sources = Sources {
+            default: Err(Absent::JudgedBy("the other job")),
             desktop: Err(Absent::JudgedBy("the other job")),
             tiny5: Err(Absent::JudgedBy("the other job")),
         };
         let faults = check(&dir, &sources).unwrap();
         assert!(!faults.failed(), "{faults:?}");
-        assert_eq!(faults.skipped.len(), 3, "{:?}", faults.skipped);
+        assert_eq!(faults.skipped.len(), 7, "{:?}", faults.skipped);
         std::fs::write(dir.join("1920x1080/vtium.conf"), b"").unwrap();
         let faults = check(&dir, &sources).unwrap();
         assert_eq!(

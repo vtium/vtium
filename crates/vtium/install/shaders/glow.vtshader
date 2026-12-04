@@ -1,0 +1,70 @@
+// glow.vtshader: light spread from bright pixels onto their neighbours, as
+// a CRT's phosphor glowed past each lit stroke.
+//
+// Part of vtium, under the MIT license.
+//
+// It reads 25 places in a 5 by 5 grid that spans `radius` pixels on each
+// side of the pixel it writes. From each it keeps the light above
+// `threshold`, weighs it by its distance, and adds `strength` times the
+// weighted mean. A shader may make at most 25 reads for each pixel, and
+// the glow uses them all.
+//
+// Light adds up in linear light, not in the encoded values the picture
+// holds, which are much darker in their middle range. vtToLinear() turns a
+// picture's color into linear light, and vtToEncoded() turns it back.
+//
+// vtToLinear() raises each channel to a power, which costs a GPU far more
+// than a multiplication, and 24 reads times 3 channels made that about
+// half of the glow's time. So the glow turns each of the 24 places around
+// the pixel into linear light with a polynomial instead, five
+// multiply-adds a channel, which stays within 0.0003 of vtToLinear() for
+// every color. The glow scales that light by `strength` and spreads it
+// over the 25 places, so the polynomial moves a pixel's color by at most
+// one level of 255. The pixel's own color still goes through
+// vtToLinear(), so a pixel that no light reaches comes back as it was.
+//
+// The weights depend only on a place's step in the grid, not on the
+// radius: the spread grows with the radius as the places do. So they are
+// the same 25 numbers at every radius, which the GPU's compiler works out
+// once instead of at each pixel.
+//
+// Every function a shader defines lands in one GPU program with the other
+// shaders of the look, and vtium renames only apply(), so the glow keeps
+// its work inside apply() rather than in a helper whose name another
+// shader might also use.
+//
+// The reads go through SPATIAL_SMOOTH, so a place between pixel centers
+// reads the GPU's blend of the pixels around it. See curvature.vtshader
+// for what that costs and gives.
+#pragma vtium shader 1
+#pragma vtium help "Spreads light from bright pixels onto their neighbours, as a CRT's phosphor glowed."
+#pragma vtium license MIT
+#pragma vtium reach radius + 1
+#pragma vtium reads 25
+#pragma vtium param strength number 0 1 0.3 "How much light the glow adds."
+#pragma vtium param radius integer 1 16 4 "How far the light spreads, in pixels."
+#pragma vtium param threshold number 0 1 0.5 "How bright a pixel must be to glow, in linear light."
+
+vec4 apply(vec2 at) {
+    vec4 own = SPATIAL_SMOOTH(at);
+    vec3 ownLight = vtToLinear(own.rgb);
+    vec3 light = max(ownLight - threshold, 0.0);
+    float total = 1.0;
+    for (int y = -2; y <= 2; y++) {
+        for (int x = -2; x <= 2; x++) {
+            if (x == 0 && y == 0) continue;
+            // A Gaussian weight whose spread is half the radius, so a
+            // place at the radius weighs about a seventh of the middle.
+            float weight = exp(-0.5 * float(x * x + y * y));
+            vec2 offset = vec2(float(x), float(y)) * (float(radius) / 2.0);
+            vec3 c = SPATIAL_SMOOTH(at + offset).rgb;
+            // The polynomial in place of vtToLinear(c), its threshold
+            // taken off.
+            vec3 above = c * (0.05576557 + c * (0.37200692 + c * (1.0338731 + c * (-0.6959281 + c * 0.2345757)))) - threshold;
+            light += weight * max(above, 0.0);
+            total += weight;
+        }
+    }
+    vec3 lit = ownLight + strength * light / total;
+    return vec4(vtToEncoded(min(lit, 1.0)), own.a);
+}

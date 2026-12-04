@@ -14,6 +14,11 @@
 //! fires first, the binary calls [`ImageHost::stop`], which kills the
 //! helper and counts no crash.
 //!
+//! Who starts the helpers is the host's [`Launch`]: this process, or under
+//! the privilege split vtium's root process. A session process starts none
+//! and asks for none itself; its host takes each helper's socket as the
+//! compositor passes it on, through `Passed` (passed.rs).
+//!
 //! - **Whose account.** `identity` finds the session's user again
 //!   before each request, and a running helper whose account differs is
 //!   stopped.
@@ -47,9 +52,12 @@
 mod identity;
 #[cfg(feature = "logind")]
 mod login;
+#[cfg(feature = "split")]
+mod passed;
 mod start;
 #[cfg(test)]
 mod tests;
+mod words;
 
 use std::io::IoSliceMut;
 use std::mem::MaybeUninit;
@@ -78,6 +86,10 @@ pub use start::{PROGRAM, Program, memory_cap, open_program};
 // split.
 #[cfg(feature = "split")]
 pub use start::{Started, start};
+// A session process's helpers, whose sockets reach it from the compositor
+// under the privilege split.
+#[cfg(feature = "split")]
+pub use passed::Passed;
 
 use crate::bounds::IMAGE_CRASHES_MAX;
 
@@ -108,6 +120,13 @@ pub trait Launch {
     ) -> (Result<Account, Refusal>, Option<(u32, u32)>);
     /// Whether a helper can start at all, such as when a program is open.
     fn can_start(&self) -> bool;
+    /// Whether a helper this starts serves every request for as long as it
+    /// runs, as one whose account and caps another process chose does: the
+    /// host then never stops it to start another for a different account
+    /// or a larger request.
+    fn fixed(&self) -> bool {
+        false
+    }
     /// Starts a helper as `account` for a request of file media (`file`)
     /// or inline bytes, its memory cap set for `max_bytes` and its largest
     /// file at `largest_file`.
@@ -145,6 +164,11 @@ pub enum Finish {
     /// Not known yet: the process that reaps the helper has not reported
     /// its end. The host asks again before its next request.
     Unknown(Box<dyn Process>),
+    /// Never known here: the process that reaps the helper reports its end
+    /// to no one this host hears from, as for a helper whose socket was
+    /// passed in. The host counts a crash when the helper ended with a
+    /// request out, which an honest helper does not do.
+    Unreported,
 }
 
 /// This process as the starter of a host's helpers: from `program`, with
@@ -179,7 +203,7 @@ impl Launch for Here {
         let program = self
             .program
             .as_ref()
-            .ok_or_else(|| "no image helper to start".to_owned())?;
+            .ok_or_else(|| words::NO_IMAGE_HELPER_START.to_owned())?;
         let started = start::start(
             program,
             account,
@@ -365,7 +389,7 @@ impl ImageHost {
         }
         self.settle_ending();
         if self.running.as_ref().is_some_and(|r| r.process.exited()) {
-            self.retire();
+            self.retire(false);
         }
         if !self.available() {
             return Err(without_helper(request));
@@ -379,11 +403,11 @@ impl ImageHost {
         let (account, disagree) = self.launch.account(session, file);
         if let Some(pair) = disagree.filter(|&p| self.disagreement != Some(p)) {
             self.disagreement = Some(pair);
-            log::warn!(
-                "the pty belongs to uid {}, but logind's session is uid {}'s; the image helper runs as {}",
+            words::pty_belongs_uid_but_logind_session(
                 pair.0,
                 pair.1,
-                pair.1
+                pair.1,
+                crate::log_to::warn(module_path!()),
             );
         }
         let account = account.map_err(|why| {
@@ -400,12 +424,15 @@ impl ImageHost {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1).max(1);
         let packet = wire::encode_request(id, request).map_err(|why| {
-            log::warn!("an image request vtium would not send: {why}");
+            words::image_request_vtium_would_send_why(why, crate::log_to::warn(module_path!()));
             Reply::Failed
         })?;
         let inline = match &request.medium {
             Medium::Direct(bytes) => Some(inline_file(bytes).map_err(|e| {
-                log::warn!("cannot hand inline bytes to the image helper: {e}");
+                words::cannot_hand_inline_bytes_image_helper(
+                    &e,
+                    crate::log_to::warn(module_path!()),
+                );
                 Reply::Unreadable
             })?),
             _ => None,
@@ -419,8 +446,8 @@ impl ImageHost {
         // schedules the two processes, so a failed send fails the request,
         // as a socket found closed while a request is out does.
         if let Err(e) = send_packet(running.process.socket(), &packet, inline.as_ref()) {
-            log::warn!("cannot send image request {id}: {e}");
-            self.retire();
+            words::cannot_send_image_request_id_e(id, &e, crate::log_to::warn(module_path!()));
+            self.retire(true);
             return Err(Reply::Failed);
         }
         let mut kept = request.clone();
@@ -445,9 +472,10 @@ impl ImageHost {
         largest_file: u64,
     ) -> Result<(), Reply> {
         let (mut max_bytes, mut largest_file) = (max_bytes, largest_file);
-        let stale = self.running.as_ref().is_some_and(|r| {
-            r.account != *account || max_bytes > r.max_bytes || largest_file > r.largest_file
-        });
+        let stale = !self.launch.fixed()
+            && self.running.as_ref().is_some_and(|r| {
+                r.account != *account || max_bytes > r.max_bytes || largest_file > r.largest_file
+            });
         if stale {
             if let Some(r) = self.running.as_ref().filter(|r| r.account == *account) {
                 max_bytes = max_bytes.max(r.max_bytes);
@@ -468,11 +496,15 @@ impl ImageHost {
                 log::warn!("{why}");
                 Reply::Unreadable
             })?;
-        log::debug!(
-            "image helper {:?} started as uid {}",
-            process.pid(),
-            account.uid
-        );
+        if self.launch.fixed() {
+            log::debug!("an image helper whose socket was passed in serves this console");
+        } else {
+            log::debug!(
+                "image helper {:?} started as uid {}",
+                process.pid(),
+                account.uid
+            );
+        }
         self.running = Some(Running {
             process,
             account: account.clone(),
@@ -493,7 +525,7 @@ impl ImageHost {
     /// The request out fails with `why`: the helper is stopped and the
     /// crash counted.
     fn crash(&mut self, why: &str) -> Reply {
-        log::warn!("image helper: {why}; stopping it");
+        words::image_helper_why_stopping(why, crate::log_to::warn(module_path!()));
         self.kill();
         self.out = None;
         self.count_crash();
@@ -501,25 +533,36 @@ impl ImageHost {
     }
 
     /// A helper that has exited or closed its socket is reaped, and a
-    /// crash counted unless it exited with status 0.
-    fn retire(&mut self) {
+    /// crash counted unless it exited with status 0, or, when its status
+    /// is never reported here, unless it ended with no request `out`.
+    fn retire(&mut self, out: bool) {
         let Some(r) = self.running.take() else {
             return;
         };
-        self.finished(r.process);
+        self.finished(r.process, out);
     }
 
-    /// Counts a crash for `process`, which ended, unless it exited with
-    /// status 0. While its end is not known it waits in `ending`.
-    fn finished(&mut self, process: Box<dyn Process>) {
+    /// Counts a crash for `process`, which ended with a request `out` or
+    /// none, unless it exited with status 0, or, when its status is never
+    /// reported here, unless no request was out. While its end is not
+    /// known it waits in `ending`.
+    fn finished(&mut self, process: Box<dyn Process>, out: bool) {
         let pid = process.pid();
         match process.finish() {
             Finish::Clean => {}
             Finish::Failed => {
-                log::warn!("image helper {pid:?} ended with another status than 0");
+                words::image_helper_pid_ended_another_status(
+                    pid,
+                    crate::log_to::warn(module_path!()),
+                );
                 self.count_crash();
             }
             Finish::Unknown(process) => self.ending.push(process),
+            Finish::Unreported if out => {
+                log::debug!("an image helper closed its socket with a request out");
+                self.count_crash();
+            }
+            Finish::Unreported => {}
         }
     }
 
@@ -527,15 +570,16 @@ impl ImageHost {
     /// and was not status 0.
     fn settle_ending(&mut self) {
         for process in std::mem::take(&mut self.ending) {
-            self.finished(process);
+            self.finished(process, false);
         }
     }
 
     fn count_crash(&mut self) {
         self.crashes = self.crashes.saturating_add(1);
         if self.crashes == IMAGE_CRASHES_MAX {
-            log::warn!(
-                "the image helper crashed {IMAGE_CRASHES_MAX} times on this console; it starts no more until the console's session ends"
+            words::image_helper_crashed_image_crashes_max(
+                IMAGE_CRASHES_MAX,
+                crate::log_to::warn(module_path!()),
             );
         }
     }
@@ -545,10 +589,7 @@ impl ImageHost {
     /// helper.
     pub fn stop(&mut self) {
         if let Some(out) = self.out.take() {
-            log::warn!(
-                "image request {} had no reply in time; stopping the helper",
-                out.id
-            );
+            words::image_request_had_no_reply_time(out.id, crate::log_to::warn(module_path!()));
         }
         self.kill();
     }
@@ -575,7 +616,7 @@ impl ImageHost {
                     // a helper that idled out, perhaps just as the request
                     // went out, or one that failed: its status says which
                     let out = self.out.take();
-                    self.retire();
+                    self.retire(out.is_some());
                     return out.map(|out| {
                         log::debug!("image request {} went out as the helper ended", out.id);
                         Reply::Failed
@@ -594,11 +635,10 @@ impl ImageHost {
                     }
                     _ => {
                         let why = match wire::hello_version(&packet.bytes) {
-                            Some(v) if v != wire::VERSION => format!(
-                                "its hello speaks wire version {v}, and vtium speaks version {}",
-                                wire::VERSION
-                            ),
-                            _ => "its first packet is no hello".to_owned(),
+                            Some(v) if v != wire::VERSION => {
+                                words::hello_speaks_wire_version_v_vtium(v, wire::VERSION)
+                            }
+                            _ => words::FIRST_PACKET_NO_HELLO.to_owned(),
                         };
                         return Some(self.crash(&why));
                     }
@@ -617,7 +657,7 @@ impl ImageHost {
     /// One reply packet checked against the request out, before any byte
     /// of a picture is read; its picture stays in its file, unread.
     fn check(&mut self, mut packet: Packet) -> Result<Reply, &'static str> {
-        let out = self.out.as_ref().ok_or("a reply with no request out")?;
+        let out = self.out.as_ref().ok_or(words::REPLY_NO_REQUEST_OUT)?;
         let header = wire::decode_reply(&packet.bytes).map_err(|m| m.0)?;
         let request = &out.request;
         if header.ignored != 0
@@ -625,17 +665,17 @@ impl ImageHost {
                 || request.discard
                 || (request.max != 0 && u64::from(header.ignored) > request.max))
         {
-            return Err("a reply whose ignored count is out of bounds");
+            return Err(words::REPLY_WHOSE_IGNORED_COUNT_OUT_BOUNDS);
         }
         if header.id != out.id {
-            return Err("a reply to another request");
+            return Err(words::REPLY_ANOTHER_REQUEST);
         }
         let picture = header.status == Status::Ok && !request.discard;
         if packet.fds.len() != usize::from(picture) {
             return Err(if picture {
-                "a reply without exactly one descriptor"
+                words::REPLY_WITHOUT_EXACTLY_ONE_DESCRIPTOR
             } else {
-                "a reply with a descriptor it should not carry"
+                words::REPLY_DESCRIPTOR_SHOULD_CARRY
             });
         }
         // a picture counts one frame or more, any other reply none; more
@@ -652,7 +692,7 @@ impl ImageHost {
             count == 0 && header.loops.is_none()
         };
         if !frames_ok {
-            return Err("a reply whose frame count does not fit its request");
+            return Err(words::REPLY_WHOSE_FRAME_COUNT_DOES_FIT);
         }
         log_reason(out.id, &header);
         if let Some(failure) = header.status.failure() {
@@ -664,7 +704,7 @@ impl ImageHost {
         let fd = packet
             .fds
             .pop()
-            .ok_or("a reply without exactly one descriptor")?;
+            .ok_or(words::REPLY_WITHOUT_EXACTLY_ONE_DESCRIPTOR)?;
         let file = checked_file(fd, &header, request)?;
         if header.ignored != 0 {
             log::debug!(
@@ -729,44 +769,34 @@ fn note(hello: &Hello) {
 fn sandbox_line(hello: &Hello) -> Option<String> {
     use vtium_image::decode::wire::{NoLandlock, NoSeccomp};
     if hello.no_seccomp == Some(NoSeccomp::Off) && hello.no_landlock == Some(NoLandlock::Off) {
-        return Some(
-            "The image helper runs without its seccomp filter, and its workers without their landlock domains, because the setting helper-sandbox=off turns them off. An image that took over the image helper could open network connections and change any file that the image helper's account may change.".to_owned(),
-        );
+        return Some(words::IMAGE_HELPER_RUNS_WITHOUT_SECCOMP_FILTER.to_owned());
     }
     // the decoder refuses a hello whose filter is missing without a
     // reason, or whose landlock version is 0 without one, so each reason
     // here is the one the helper gave
     let seccomp = hello.no_seccomp.map(|why| {
         let why = match why {
-            NoSeccomp::Off => "the setting helper-sandbox=off turns it off",
-            NoSeccomp::NoTable => "vtium has no seccomp filter for this machine's architecture",
-            NoSeccomp::NotBuilt => {
-                "this kernel is new enough to offer seccomp but was built without it"
-            }
-            NoSeccomp::NoFilters => {
-                "this kernel was built with seccomp but without seccomp filters"
-            }
-            NoSeccomp::TooOld => {
-                "this kernel is older than Linux 3.8, too old for vtium's seccomp filters"
-            }
+            NoSeccomp::Off => words::SETTING_HELPER_SANDBOX_OFF_TURNS_OFF,
+            NoSeccomp::NoTable => words::VTIUM_NO_SECCOMP_FILTER_MACHINE_ARCHITECTURE,
+            NoSeccomp::NotBuilt => words::KERNEL_NEW_ENOUGH_OFFER_SECCOMP_BUT,
+            NoSeccomp::NoFilters => words::KERNEL_BUILT_SECCOMP_BUT_WITHOUT_SECCOMP,
+            NoSeccomp::TooOld => words::KERNEL_OLDER_THAN_LINUX_3_8,
         };
-        format!("The image helper runs without its seccomp filter, because {why}.")
+        words::image_helper_runs_without_seccomp_filter_2(why)
     });
     let landlock = hello.no_landlock.map(|why| {
         let why = match why {
-            NoLandlock::Off => "the setting helper-sandbox=off turns them off",
-            NoLandlock::TooOld => "this kernel is older than Linux 5.13, which added landlock",
-            NoLandlock::NotEnabled => {
-                "this kernel did not turn landlock on at boot, as when the boot's lsm= list leaves it out"
-            }
-            NoLandlock::NotBuilt => "this kernel was built without landlock",
+            NoLandlock::Off => words::SETTING_HELPER_SANDBOX_OFF_TURNS_THEM,
+            NoLandlock::TooOld => words::KERNEL_OLDER_THAN_LINUX_5_13,
+            NoLandlock::NotEnabled => words::KERNEL_DID_TURN_LANDLOCK_BOOT_WHEN,
+            NoLandlock::NotBuilt => words::KERNEL_BUILT_WITHOUT_LANDLOCK,
         };
         let stands_in = if hello.seccomp {
-            "A third seccomp filter in each worker refuses opening and removing files in their place."
+            words::THIRD_SECCOMP_FILTER_EACH_WORKER_REFUSES
         } else {
-            "No filter takes their place."
+            words::NO_FILTER_TAKES_THEIR_PLACE
         };
-        format!("The image helper's workers run without their landlock domains, because {why}. {stands_in}")
+        words::image_helper_workers_run_without_their(why, stands_in)
     });
     let lines: Vec<String> = seccomp.into_iter().chain(landlock).collect();
     (!lines.is_empty()).then(|| lines.join(" "))
@@ -804,7 +834,7 @@ fn inline_file(bytes: &[u8]) -> std::io::Result<OwnedFd> {
     let mut done = 0usize;
     while done < bytes.len() {
         match rustix::io::write(&fd, bytes.get(done..).unwrap_or_default()) {
-            Ok(0) => return Err(std::io::Error::other("no space for the inline bytes")),
+            Ok(0) => return Err(std::io::Error::other(words::NO_SPACE_INLINE_BYTES)),
             Ok(n) => done = done.saturating_add(n),
             Err(rustix::io::Errno::INTR) => {}
             Err(e) => return Err(e.into()),
@@ -822,7 +852,7 @@ fn send_packet(socket: impl AsFd, packet: &[u8], fd: Option<&OwnedFd>) -> std::i
     let mut control = SendAncillaryBuffer::new(&mut space);
     let fds: Vec<BorrowedFd<'_>> = fd.iter().map(|f| f.as_fd()).collect();
     if !fds.is_empty() && !control.push(SendAncillaryMessage::ScmRights(&fds)) {
-        return Err(std::io::Error::other("no room for the descriptor"));
+        return Err(std::io::Error::other(words::NO_ROOM_DESCRIPTOR));
     }
     let sent = rustix::net::sendmsg(
         socket,
@@ -831,7 +861,7 @@ fn send_packet(socket: impl AsFd, packet: &[u8], fd: Option<&OwnedFd>) -> std::i
         SendFlags::NOSIGNAL | SendFlags::DONTWAIT,
     )?;
     if sent != packet.len() {
-        return Err(std::io::Error::other("the request was sent in part"));
+        return Err(std::io::Error::other(words::REQUEST_SENT_PART));
     }
     Ok(())
 }
@@ -855,10 +885,10 @@ enum Broken {
 impl Broken {
     fn text(&self) -> &'static str {
         match self {
-            Self::Closed => "it closed its socket",
-            Self::Failed => "its socket failed",
-            Self::Truncated => "a truncated reply",
-            Self::Foreign => "a reply with a control message other than descriptors",
+            Self::Closed => words::CLOSED_SOCKET,
+            Self::Failed => words::SOCKET_FAILED,
+            Self::Truncated => words::TRUNCATED_REPLY,
+            Self::Foreign => words::REPLY_CONTROL_MESSAGE_OTHER_THAN_DESCRIPTORS,
         }
     }
 }
@@ -929,49 +959,49 @@ fn checked_file(
 ) -> Result<ReplyFile, &'static str> {
     let (w, h) = (header.width, header.height);
     if w == 0 || h == 0 || w > request.largest.0 || h > request.largest.1 {
-        return Err("a reply's size is outside max-graphic-size");
+        return Err(words::REPLY_SIZE_OUTSIDE_MAX_GRAPHIC_SIZE);
     }
     if request
         .pixels
         .is_some_and(|d| (d.width, d.height) != (w, h))
     {
-        return Err("a reply of another size than the pixels the request described");
+        return Err(words::REPLY_ANOTHER_SIZE_THAN_PIXELS_REQUEST);
     }
     if !(request.png || request.any_image || request.pixels.is_some()) {
-        return Err("a picture the request did not ask for");
+        return Err(words::PICTURE_REQUEST_DID_ASK);
     }
     let frame = u64::from(w)
         .checked_mul(u64::from(h))
         .and_then(|n| n.checked_mul(4))
         .filter(|&n| n <= request.largest_bytes)
-        .ok_or("a reply larger than the budget")?;
+        .ok_or(words::REPLY_LARGER_THAN_BUDGET)?;
     let count = u64::try_from(header.delays.len().max(1)).unwrap_or(u64::MAX);
     let past = frame
         .checked_mul(count.saturating_sub(1))
-        .ok_or("frames larger than the frame allowance")?;
+        .ok_or(words::FRAMES_LARGER_THAN_FRAME_ALLOWANCE)?;
     if past > request.frames.map_or(0, |l| l.max_frame_bytes) {
-        return Err("frames larger than the frame allowance");
+        return Err(words::FRAMES_LARGER_THAN_FRAME_ALLOWANCE);
     }
     let bytes = frame
         .checked_mul(count)
-        .ok_or("frames larger than the frame allowance")?;
-    let len = usize::try_from(bytes).map_err(|_| "a reply larger than the budget")?;
-    let st = rustix::fs::fstat(&fd).map_err(|_| "a reply's descriptor cannot be read")?;
+        .ok_or(words::FRAMES_LARGER_THAN_FRAME_ALLOWANCE)?;
+    let len = usize::try_from(bytes).map_err(|_| words::REPLY_LARGER_THAN_BUDGET)?;
+    let st = rustix::fs::fstat(&fd).map_err(|_| words::REPLY_DESCRIPTOR_CANNOT_READ)?;
     if FileType::from_raw_mode(st.st_mode) != FileType::RegularFile {
-        return Err("a reply's descriptor is not a regular file");
+        return Err(words::REPLY_DESCRIPTOR_REGULAR_FILE);
     }
-    let seals = rustix::fs::fcntl_get_seals(&fd).map_err(|_| "a reply's file is no memory file")?;
+    let seals = rustix::fs::fcntl_get_seals(&fd).map_err(|_| words::REPLY_FILE_NO_MEMORY_FILE)?;
     let mut need = SealFlags::SHRINK | SealFlags::GROW;
     if !header.pooled {
         // F_SEAL_FUTURE_WRITE does not stand in for F_SEAL_WRITE
         need |= SealFlags::WRITE;
     }
     if !seals.contains(need) {
-        return Err("a reply's memory file is not sealed");
+        return Err(words::REPLY_MEMORY_FILE_SEALED);
     }
-    let st = rustix::fs::fstat(&fd).map_err(|_| "a reply's descriptor cannot be read")?;
+    let st = rustix::fs::fstat(&fd).map_err(|_| words::REPLY_DESCRIPTOR_CANNOT_READ)?;
     if u64::try_from(st.st_size).ok() != Some(bytes) {
-        return Err("a reply's memory file is not exactly the size asked for");
+        return Err(words::REPLY_MEMORY_FILE_EXACTLY_SIZE_ASKED);
     }
     Ok(ReplyFile::new(MemoryFile {
         fd,
@@ -1025,7 +1055,7 @@ fn read_runs(fd: &OwnedFd, len: usize, sink: &mut dyn FnMut(&[u8])) -> std::io::
             let at = u64::try_from(done.saturating_add(filled)).unwrap_or(u64::MAX);
             let into = run.get_mut(filled..want).unwrap_or_default();
             match rustix::io::pread(fd, into, at) {
-                Ok(0) => return Err(std::io::Error::other("a short read")),
+                Ok(0) => return Err(std::io::Error::other(words::SHORT_READ)),
                 Ok(n) => filled = filled.saturating_add(n),
                 Err(rustix::io::Errno::INTR) => {}
                 Err(e) => return Err(e.into()),

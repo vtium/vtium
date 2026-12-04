@@ -25,6 +25,13 @@ directory to every user with chmod 0777, runs apply again, and gives the
 directory its mode back. Last it stops vtium's unit on tty2 and starts it
 again, so the new vtium reads the new vtium.conf.
 
+apply tries an install that writes vtium.conf on the running vtium first,
+and writes /etc/vtium only once a person presses k on the trial's VT
+(ADR-1401 D12). The agent plays that person: before the first apply it
+makes a keyboard of its own through uinput, and once apply says the trial
+shows, it presses k there, again if apply does not say within 3 s that the
+trial is kept. The check needs apply to say that the trial was kept.
+
 The check passes when the first apply exits 0 and wrote both files, the set
 is root's with mode 644, and vtium.conf names it. Its check must have read
 one copy of the set, in a folder /run/vtium-config-apply-* that is root's
@@ -41,9 +48,25 @@ log no warning about the frit and no failure of the font helper, which
 would leave it drawing its built-in font. Last it must draw a screen that
 is not blank. The capture is that screen, judged by no golden.
 
+The variant's first case, apply-revert, comes before apply-root and runs
+the trial no key answers. The agent's request `apply-revert` runs apply on
+a bundle that writes the font set t3-revert and a vtium.conf that names it,
+and presses no key, so the trial's count runs out. apply must exit with a
+failure, say that the trial on VT 2 went back and that nothing was
+installed, and leave /etc/vtium as it was, file for file, with nothing left
+in /run. vtium must be the same process before and after, and log that
+apply asked it to revert and that it went back to the configuration it
+ran before the trial. It must not log that the trial's time ran out, since
+vtium goes back by itself at that limit of 30 s whatever apply did. Then
+the login prompt must still answer: a letter typed on the console shows,
+and BackSpace takes it away again, so the keys reach the session once
+more. The capture is the login prompt once the letter is gone, judged by
+no golden.
+
 References:
 - ADR-1403 D8, "What `install` does": apply's check reads root's copies of the bundle's font sets from a private folder under /run, and apply checks the frits' directory with the console's walk before it writes there.
 - ADR-1401 D10: the ownership check that every installed font set and the folders above it pass.
+- ADR-1401 D12: apply tries vtium.conf on the running vtium, writes /etc/vtium once k is pressed, and goes back when no key or another key answers the trial.
 """
 
 import os
@@ -52,13 +75,21 @@ import re
 from t3_qemu import not_blank, wait_stable
 
 CASE = "apply-root"
+REVERT_CASE = "apply-revert"
 
 CHECKS = {
     CASE: "As root, vtium-config apply installs a bundle that writes the font set t3-apply and "
           "a vtium.conf naming it: the set is root's with mode 644, no private folder of "
           "apply's is left in /run, and vtium started again draws with the set. A second "
           "bundle into the frits' directory at mode 0777 is refused, writes nothing and "
-          "leaves nothing in /run (ADR-1403 D8)",
+          "leaves nothing in /run (ADR-1403 D8). The agent presses k on the trial, so the "
+          "install is kept (ADR-1401 D12)",
+    REVERT_CASE: "As root, vtium-config apply tries a vtium.conf that names a new font set, and "
+                 "no key answers the trial: apply says the trial went back and nothing was "
+                 "installed, /etc/vtium holds what it held before, the same vtium logs that "
+                 "apply asked it to revert, not that the trial's time ran out, and goes back to "
+                 "its configuration, and the login prompt still answers the keys "
+                 "(ADR-1401 D12)",
 }
 
 # How long the agent may take for both installs, each of which runs the
@@ -85,19 +116,44 @@ ESCAPES = re.compile(r"\x1b\[[0-9;?!]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b
 OPEN_REFUSAL = "so the install writes none there: other users can change"
 # The frits' directory in the guest.
 FRITS = "/etc/vtium/fonts"
+# How long the agent may take for the trial no key answers: apply's check,
+# the trial's count of 10 s and its going back.
+REVERT_TIMEOUT = 120
+# The line vtium logs when a trial goes back (crates/vtium/src/app/words.rs,
+# WENT_BACK), and the start of apply's lines that say the trial was kept or
+# went back (crates/vtium-config-core/src/apply/trial.rs).
+WENT_BACK = "vtium went back to the configuration it ran before the trial."
+# Why a trial went back, as vtium logs it before it goes back: apply asked
+# it to revert, the connection that asked for the trial closed, or the
+# trial's own time limit ran out (crates/vtium/src/app/words.rs, and for
+# the first two under the privilege split the root process's
+# crates/vtium/src/broker/words.rs: REVERT_ASKED, TRIAL_CLOSED and
+# TRIAL_TIMED_OUT).
+REVERT_ASKED = "vtium was asked to revert the new configuration it is trying."
+TRIAL_CLOSED = ("The connection that asked for the trial of a new configuration closed before "
+                "the configuration was installed, so vtium goes back.")
+TRIAL_TIMED_OUT = "The trial of a new configuration was not ended in time, so vtium goes back."
+# How long vtium may take to log why a trial went back once apply ended.
+LOG_TIMEOUT = 10
+TRIAL_KEPT = "trial kept "
+TRIAL_REVERTED = "trial reverted "
+# The letter typed on the login prompt after the trial went back.
+TYPED = "t"
 
 
 def parse_apply(lines):
     """The agent's answer to `apply-root` as a dict: for each of the two
     runs, "apply" and "open", a dict of "said" (apply's output lines),
     "checked" (each copy apply's check read, as "PATH OWNER MODE"),
+    "keyboard" (what the agent's keyboard said: "made", then "pressed k"
+    for each press),
     "console" ("kept" when the console is back as it was), "status",
     "frit" ("OWNER MODE" or "none"), "left" and "conf" (counts),
     each None when the answer lacks it; then "was" and "mode" (the frits'
     directory's mode before and once restored), "before", "started", "state" and
     "after", as t3_builtin.parse_bare reads them."""
-    runs = {k: {"said": [], "checked": [], "console": None, "status": None, "frit": None,
-                "left": None, "conf": None}
+    runs = {k: {"said": [], "checked": [], "keyboard": [], "console": None, "status": None,
+                "frit": None, "left": None, "conf": None}
             for k in ("apply", "open")}
     out = {"apply": runs["apply"], "open": runs["open"], "was": None, "mode": None, "before": None,
            "started": False, "state": None, "after": None}
@@ -108,8 +164,8 @@ def parse_apply(lines):
             rest = rest[0] if rest else ""
             if key == "said":
                 run["said"].append(rest)
-            elif key == "checked":
-                run["checked"].append(rest)
+            elif key in ("checked", "keyboard"):
+                run[key].append(rest)
             elif key in ("status", "left", "conf") and rest.isdigit():
                 run[key] = int(rest)
             elif key in ("frit", "console"):
@@ -133,8 +189,12 @@ def apply_verdict(answer):
     did not happen, or no new vtium, or None."""
     ok, bad = answer["apply"], answer["open"]
     said = "; ".join(ok["said"]) or "nothing"
+    pressed = ok["keyboard"].count("pressed k")
     if ok["status"] != 0:
-        return "apply as root exited %s: %s" % (ok["status"], said)
+        return "apply as root exited %s, the agent having pressed k %d times (its keyboard " \
+            "said %s): %s" % (ok["status"], pressed, "; ".join(ok["keyboard"]) or "nothing", said)
+    if not any(line.startswith(TRIAL_KEPT) for line in ok["said"]):
+        return "apply as root did not say that the trial was kept: %s" % said
     lines = [" ".join(line.split()) for line in ok["said"]]
     for path in (FRITS + "/t3-apply.vtfrit", "/etc/vtium/vtium.conf"):
         if "wrote %s" % path not in lines:
@@ -231,4 +291,123 @@ def check_apply_root(v, vm, work, caps, errors, log):
     caps[CASE] = path
 
 
-CHECK_RUNS = {CASE: check_apply_root}
+def parse_revert(lines):
+    """The agent's answer to `apply-revert` as a dict: "said", "status",
+    "frit", "left" and "conf" as parse_apply reads them for one run;
+    "etc", "same" when /etc/vtium holds what it held before, else the list
+    of lines that differ; and "before" and "after", vtium's PID before and
+    after apply, each None when the answer lacks it."""
+    out = {"said": [], "status": None, "frit": None, "left": None, "conf": None, "etc": None,
+           "before": None, "after": None}
+    changed = []
+    for line in lines:
+        words = line.split(None, 2)
+        if len(words) < 2 or words[0] != "revert":
+            continue
+        key, rest = words[1], words[2] if len(words) > 2 else ""
+        if key == "said":
+            out["said"].append(rest)
+        elif key in ("status", "left", "conf") and rest.isdigit():
+            out[key] = int(rest)
+        elif key in ("before", "after") and rest.isdigit():
+            out[key] = int(rest) or None
+        elif key == "frit":
+            out["frit"] = rest
+        elif key == "etc" and rest == "same":
+            out["etc"] = "same"
+        elif key == "etc" and rest.startswith("changed "):
+            changed.append(rest[len("changed "):])
+    if changed:
+        out["etc"] = changed
+    return out
+
+
+def revert_verdict(answer):
+    """Why the agent's parsed answer to `apply-revert` (parse_revert) shows
+    a trial no key answered that installed something, did not say it went
+    back, changed /etc/vtium or left vtium another process, or None."""
+    said = "; ".join(answer["said"]) or "nothing"
+    if answer["status"] in (None, 0):
+        return "apply installed with no key pressed on the trial (exit %s): %s" % (
+            answer["status"], said)
+    if not any(line.startswith(TRIAL_REVERTED) for line in answer["said"]):
+        return "apply did not say that the trial no key answered went back: %s" % said
+    if "Nothing was installed." not in answer["said"]:
+        return "the trial that went back does not say that nothing was installed: %s" % said
+    if answer["etc"] != "same":
+        return "the trial that went back changed /etc/vtium: %s" % (
+            "; ".join(answer["etc"] or []) or "no answer")
+    if answer["frit"] != "none":
+        return "the trial that went back left the font set t3-revert, %s" % answer["frit"]
+    if answer["conf"] != 0:
+        return "the trial that went back left vtium.conf naming t3-revert"
+    if answer["left"] != 0:
+        return "the trial that went back left %s private folders in /run" % answer["left"]
+    if answer["before"] is None:
+        return "vtium's unit ran no process before the trial"
+    if answer["after"] != answer["before"]:
+        return "vtium's PID was %d before the trial and is %s after, so vtium did not go " \
+            "back in the same process" % (answer["before"], answer["after"])
+    return None
+
+
+def timed_out(vm, since):
+    """Why the console log from byte `since` on shows a trial that vtium
+    ended by its own time limit, whatever the way back the check drove, or
+    None."""
+    with open(vm.serial, "rb") as f:
+        f.seek(since)
+        if TRIAL_TIMED_OUT in f.read().decode(errors="replace"):
+            return ("vtium logged that the trial's time ran out, so it went back by its own "
+                    "limit: %s" % TRIAL_TIMED_OUT)
+    return None
+
+
+def check_apply_revert(v, vm, work, caps, errors, log):
+    """The apply-revert check (CHECKS): the agent's `apply-revert`, judged
+    by revert_verdict; then vtium's lines that it went back and that apply
+    asked it to, from the PID that ran before the trial, and no line that
+    the trial's time ran out; then a letter typed on the login prompt,
+    which must show, and BackSpace, which must take the screen back to
+    what it was."""
+    path = os.path.join(work, REVERT_CASE + ".ppm")
+    try:
+        with open(vm.serial, "rb") as f:
+            since = len(f.read())
+        answer = vm.ask(REVERT_CASE, timeout=REVERT_TIMEOUT)
+        for line in answer:
+            log("%s: %s" % (REVERT_CASE, line))
+        parsed = parse_revert(answer)
+        why = revert_verdict(parsed)
+        if why:
+            errors[REVERT_CASE] = why
+            return
+        vm.wait_serial("vtium[%d]: %s" % (parsed["before"], WENT_BACK), timeout=30, since=since)
+        try:
+            vm.wait_serial("vtium[%d]: %s" % (parsed["before"], REVERT_ASKED),
+                           timeout=LOG_TIMEOUT, since=since)
+        except RuntimeError as e:
+            raise RuntimeError("vtium did not log that apply asked it to revert: %s" % e) from None
+        why = timed_out(vm, since)
+        if why:
+            raise RuntimeError(why)
+        prompt = wait_stable(vm, path, settle=2.0, timeout=60, want=not_blank)
+        vm.type(TYPED)
+        try:
+            wait_stable(vm, path, want=lambda img: img.data != prompt.data)
+        except RuntimeError as e:
+            raise RuntimeError("the login prompt did not show %r typed after the trial went "
+                               "back: %s" % (TYPED, e)) from None
+        vm.keys("backspace")
+        try:
+            wait_stable(vm, path, want=lambda img: img.data == prompt.data)
+        except RuntimeError as e:
+            raise RuntimeError("BackSpace did not take the login prompt back to what it was "
+                               "after the trial went back: %s" % e) from None
+    except (RuntimeError, OSError) as e:
+        errors[REVERT_CASE] = str(e)
+        return
+    caps[REVERT_CASE] = path
+
+
+CHECK_RUNS = {CASE: check_apply_root, REVERT_CASE: check_apply_revert}

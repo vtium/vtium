@@ -16,9 +16,15 @@
 //! [`pointers`] makes the pointer pictures of the pointer file screens,
 //! from vtium's own `pointers.svg` and from a pinned cursor file.
 //! With the `gpu` feature, `gpu` draws the screens on the GPU path and
-//! judges them against the CPU path's drawing.
+//! judges them against the CPU path's drawing. [`reference`] holds tier
+//! 2's own Rust versions of the shaders only the GPU path draws,
+//! [`clock`] what the screens drawn on the frame clock should show, and
+//! [`slide`] what the screens drawn while the grid slides should show.
+//! With the `wire` feature, `wire` takes each frame through the screen's
+//! codec before it draws, when a run asks for the wire option.
 
 pub mod bands;
+pub mod clock;
 pub mod colorset;
 pub mod compare;
 pub mod draw;
@@ -31,7 +37,11 @@ pub mod notices;
 pub mod pictures;
 pub mod pointers;
 pub mod ppm;
+pub mod reference;
 pub mod report;
 pub mod runner;
 pub mod screens;
+pub mod slide;
 pub mod tol;
+#[cfg(feature = "wire")]
+pub mod wire;

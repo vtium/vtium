@@ -177,6 +177,23 @@ pub const NOTICE_COPIES: [(&str, &str, &str); 9] = [
     ),
 ];
 
+/// The base of the image that runs FontForge, `Containerfile`'s `FROM`:
+/// Arch Linux's image, pinned by digest.
+pub const IMAGE_BASE: &str = "docker.io/library/archlinux@sha256:345a872f6c95e082d4b8c050af637eebb57402c6e2177b411c3acf7df84eb33b";
+
+/// The day of the Arch Linux Archive whose repositories the image installs
+/// from, as the archive's URLs write it. That day's FontForge is 20251009-5
+/// with woff2 1.0.2-7, which made the faces that `pins.tsv` pins.
+pub const IMAGE_ARCHIVE_DATE: &str = "2026/11/20";
+
+/// The FontForge package the image holds, as `pacman -Q` names its version.
+pub const IMAGE_FONTFORGE: &str = "20251009-5";
+
+/// The tag the build gives the image it builds from `Containerfile`. It
+/// names the archive's day and the FontForge package, so an image built
+/// from other pins gets another tag and is built again.
+pub const IMAGE_TAG: &str = "localhost/vtium-cullet-mono:arch-2026.11.20-fontforge-20251009-5";
+
 #[cfg(test)]
 mod tests {
     use super::*;

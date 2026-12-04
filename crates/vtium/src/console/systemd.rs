@@ -59,6 +59,17 @@ pub struct Host<'a> {
     /// Whether this vtium is built with `libseat` and `logind`, which seat
     /// mode needs.
     pub seat_build: bool,
+    /// Whether this vtium can split into a root process and a drawing
+    /// process here: it is built with `split`, the kernel meets vtium's
+    /// floor, and the account `vtium` exists. `enable --seat` then turns on
+    /// the split's seat unit, `vtium-seat-split@.service`, where it is
+    /// installed and not masked.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "Seat mode under the split": the two seat units.
+    /// - ADR-1400 D4, "The kernel floor": landlock ABI 6, tested at run
+    ///   time.
+    pub split: bool,
     pub systemd: &'a mut dyn Systemd,
 }
 

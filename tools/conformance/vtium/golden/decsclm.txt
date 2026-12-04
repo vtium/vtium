@@ -1,0 +1,14 @@
+checkpoint 43
+size 8x2
+cursor 0,0
+flags AUTO_WRAP
+reply 1b5b3f343b3224791b5b3f343b3124791b5b3f343b3224791b5b3f343b312479
+row 0 ||
+row 1 ||
+checkpoint 58
+size 8x2
+cursor 2,0
+flags AUTO_WRAP
+reply 1b5b3f343b322479
+row 0 |ab|
+row 1 ||

@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use super::Mode;
 use crate::bounds::{BLOB_MAX, ENCODERS_MAX, MODES_MAX, OBJECT_PROPERTIES_MAX, PLANES_MAX};
+use crate::display::words;
 
 /// The card's CRTCs and connectors, in the kernel's order.
 #[derive(Clone, Debug, Default)]
@@ -89,6 +90,20 @@ pub(crate) struct Dumb {
     pub(crate) handle: u32,
     pub(crate) pitch: u32,
     pub(crate) size: u64,
+}
+
+/// A buffer the GPU draws into and the card shows, with the card's handle
+/// on it and the buffer as a dma-buf, which a display lends the head's
+/// render thread to draw into.
+#[cfg(feature = "gpu")]
+pub(crate) struct Scanout {
+    /// The card's handle on the buffer, which a framebuffer is made over.
+    pub(crate) handle: u32,
+    /// The buffer as a dma-buf: its planes, format and modifier.
+    pub(crate) dma_buf: super::DmaBuf,
+    /// What keeps the buffer allocated, as a GBM buffer object: dropping
+    /// it frees the buffer and the card's handle on it.
+    pub(crate) object: Box<dyn std::any::Any>,
 }
 
 /// An atomic request: property values for objects, in the order set.
@@ -304,6 +319,15 @@ pub(crate) trait Kms {
         height: u32,
         format: u32,
     ) -> io::Result<u32>;
+    /// A `width` by `height` buffer in `format`, a fourcc, that the GPU
+    /// draws into and the card shows, its layout the driver's choice.
+    /// Fails where the card cannot make one, as where libgbm is missing.
+    #[cfg(feature = "gpu")]
+    fn create_scanout(&self, width: u32, height: u32, format: u32) -> io::Result<Scanout>;
+    /// A framebuffer over `scanout`, in `format`, with each of its planes
+    /// and its layout's modifier.
+    #[cfg(feature = "gpu")]
+    fn add_scanout_fb(&self, scanout: &Scanout, format: u32) -> io::Result<u32>;
     fn rm_fb(&self, id: u32) -> io::Result<()>;
     fn create_blob(&self, data: &[u8]) -> io::Result<u32>;
     fn destroy_blob(&self, id: u32) -> io::Result<()>;
@@ -321,16 +345,16 @@ pub(crate) trait Kms {
     fn blob(&self, id: u32) -> io::Result<Vec<u8>> {
         let len = self.read_blob(id, &mut [])?;
         if len > BLOB_MAX {
-            return Err(io::Error::other(format!(
-                "the blob is {len} bytes, past the {BLOB_MAX} vtium reads"
+            return Err(io::Error::other(words::blob_len_bytes_past_blob_max(
+                len, BLOB_MAX,
             )));
         }
         let mut data = vec![0; len];
         let again = self.read_blob(id, &mut data)?;
         if again != len {
-            return Err(io::Error::other(format!(
-                "the blob changed from {len} to {again} bytes between two reads"
-            )));
+            return Err(io::Error::other(
+                words::blob_changed_len_again_bytes_between(len, again),
+            ));
         }
         Ok(data)
     }
@@ -393,8 +417,8 @@ pub(crate) trait Kms {
 /// `count` of a list, refused where it passes `max`, the most vtium reads.
 fn within(count: usize, max: usize, what: &str) -> io::Result<usize> {
     if count > max {
-        return Err(io::Error::other(format!(
-            "it has {count} {what}, past the {max} vtium reads"
+        return Err(io::Error::other(words::count_what_past_max_vtium(
+            count, what, max,
         )));
     }
     Ok(count)
@@ -404,9 +428,9 @@ fn within(count: usize, max: usize, what: &str) -> io::Result<usize> {
 /// from `sized`, the count at the read that sized its buffer.
 fn unchanged(what: &str, sized: usize, filled: usize) -> io::Result<()> {
     if filled != sized {
-        return Err(io::Error::other(format!(
-            "its {what} changed from {sized} to {filled} between two reads"
-        )));
+        return Err(io::Error::other(
+            words::what_changed_sized_filled_between_two(what, sized, filled),
+        ));
     }
     Ok(())
 }

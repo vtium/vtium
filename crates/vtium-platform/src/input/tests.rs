@@ -398,6 +398,49 @@ fn the_repeat_settings_default_to_250_and_50_ms_and_stay_below_a_second() {
     assert_eq!(c.repeat_rate, Duration::from_millis(30));
 }
 
+/// A link that keeps the timing each repeat starts with, and arms no
+/// timer: the test calls [`Input::repeat`] itself.
+#[derive(Default)]
+struct Repeats(Rc<RefCell<Vec<(Duration, Duration)>>>);
+
+impl super::link::Link for Repeats {
+    fn watch(
+        &self,
+        _: super::DeviceId,
+        _: std::os::fd::OwnedFd,
+    ) -> Option<calloop::RegistrationToken> {
+        None
+    }
+    fn unwatch(&self, _: calloop::RegistrationToken) {}
+    fn repeat(&self, _: super::DeviceId, _: u64, delay: Duration, rate: Duration) {
+        self.0.borrow_mut().push((delay, rate));
+    }
+    fn hide(&self, _: Duration) {}
+    fn retry(&self, _: Duration) -> bool {
+        false
+    }
+}
+
+// A new repeat setting reaches the next key held, and a key that already
+// repeats keeps the timing it started with until it is released.
+#[test]
+fn a_new_repeat_setting_takes_effect_at_the_next_key_held() {
+    let (mut input, node, id) = with_keyboard();
+    let started = Rc::default();
+    input.link = Some(Box::new(Repeats(Rc::clone(&started))));
+    feed(&mut input, &node, id, &[press(KEY_A)]);
+    let (delay, rate) = (Duration::from_millis(400), Duration::from_millis(30));
+    input.set_repeat(delay, rate);
+    assert!(input.repeating(id), "the held key goes on repeating");
+    feed(&mut input, &node, id, &[release(KEY_A), press(KEY_S)]);
+    keys(&mut input);
+    let defaults = InputConfig::default();
+    assert_eq!(
+        *started.borrow(),
+        [(defaults.repeat_delay, defaults.repeat_rate), (delay, rate)]
+    );
+}
+
 #[test]
 fn keyboards_keep_their_own_modifiers() {
     let nodes = Nodes::default();
@@ -719,6 +762,41 @@ fn devices_added_asleep_open_at_the_wake_up() {
     input.wake_up();
     assert!(node.borrow().open);
     assert_eq!(input.find(Path::new("/dev/input/event0")), id);
+}
+
+/// A wake-up logs one line once it has opened the devices, which tier 3
+/// waits for after a switch back before it types: the line counts the
+/// keyboards and the devices open, and a second wake-up logs it again.
+#[test]
+fn a_wake_up_logs_its_devices_open_once() {
+    let nodes = Nodes::default();
+    let keyboard = nodes.add("/dev/input/event0", fake::keyboard());
+    nodes.add("/dev/input/event4", fake::mouse());
+    let mut input = Input::new(nodes, keymap(), InputConfig::default());
+    assert!(input.add(Path::new("/dev/input/event0")).is_some());
+    assert!(input.add(Path::new("/dev/input/event4")).is_some());
+    let opened = || {
+        crate::display::fake::logs::at_least(log::Level::Info)
+            .into_iter()
+            .filter(|l| l.starts_with(super::OPEN_LINE))
+            .collect::<Vec<_>>()
+    };
+    crate::display::fake::logs::capture();
+    input.wake_up();
+    assert!(keyboard.borrow().open);
+    assert_eq!(
+        opened(),
+        [format!("{} (keyboards: 1, devices: 2)", super::OPEN_LINE)]
+    );
+    // A wake-up that only adds to the count opens nothing, and says nothing.
+    input.wake_up();
+    input.sleep();
+    assert_eq!(opened().len(), 1);
+    input.sleep();
+    assert!(!keyboard.borrow().open);
+    assert_eq!(opened().len(), 1, "a sleep says nothing");
+    input.wake_up();
+    assert_eq!(opened().len(), 2);
 }
 
 #[test]
@@ -1173,6 +1251,29 @@ fn the_pointers_hide_timeout_is_configured_and_0_never_hides() {
         InputConfig::default().pointer_hide,
         Some(super::POINTER_HIDE)
     );
+}
+
+// A new hide time counts from the pointer's next frame, and none keeps the
+// pointer that shows now from hiding.
+#[test]
+fn a_new_hide_time_counts_from_the_next_frame_and_none_keeps_the_pointer() {
+    let (mut input, node, id) = with_device(fake::mouse());
+    let start = Instant::now();
+    node.borrow_mut().queue.push_back(ev(EV_SYN, 0, 0));
+    input.dispatch(id, start);
+    pointers(&mut input);
+    input.set_pointer_hide(None);
+    assert_eq!(input.hide(start + super::POINTER_HIDE), None);
+    assert!(pointers(&mut input).is_empty(), "the pointer stays");
+    let five = Duration::from_secs(5);
+    input.set_pointer_hide(Some(five));
+    let later = start + super::POINTER_HIDE * 2;
+    node.borrow_mut().queue.push_back(ev(EV_SYN, 0, 0));
+    input.dispatch(id, later);
+    pointers(&mut input);
+    assert_eq!(input.hide(later + five / 2), Some(five / 2));
+    assert_eq!(input.hide(later + five), None);
+    assert_eq!(pointers(&mut input), [PointerEvent::Hide]);
 }
 
 #[test]

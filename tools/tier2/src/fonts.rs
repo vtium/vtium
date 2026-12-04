@@ -27,6 +27,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
+use crate::draw::Emoji;
 use vtium::deferred::{Shown, lock};
 use vtium::font::{Chosen, DisplayFace};
 use vtium::helper::{FritText, OwnCell};
@@ -441,6 +442,20 @@ pub const SHIPPED_FONTS: [Pinned; 18] = [
 /// at: the text's height, which each set's line spacing then makes taller.
 pub const SHIPPED_HEIGHT: u32 = 32;
 
+/// Noto Sans CJK SC 2.004, which draws Chinese, Japanese and Korean in
+/// the test frit, and whose Latin letters, digits and punctuation are
+/// proportional: the proportional frit's one font.
+const NOTO_SANS_CJK_SC: Pinned = Pinned {
+    file: "NotoSansCJKsc-Regular.otf",
+    sha256: "2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b",
+    origin: Origin::Url(
+        "https://github.com/notofonts/noto-cjk/raw/Sans2.004/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf",
+    ),
+    style: FritStyle::Regular,
+    cover: &[],
+    color: false,
+};
+
 /// The test frit's fonts, in its order: DejaVu Sans Mono 2.37's four faces,
 /// Noto Sans Hebrew and Noto Sans Arabic from the Noto project's release of
 /// September 2024, Noto Sans CJK SC 2.004, which holds the Chinese,
@@ -488,16 +503,7 @@ pub const FONTS: [Pinned; 8] = [
     },
     NOTO_SANS_HEBREW,
     NOTO_SANS_ARABIC,
-    Pinned {
-        file: "NotoSansCJKsc-Regular.otf",
-        sha256: "2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b",
-        origin: Origin::Url(
-            "https://github.com/notofonts/noto-cjk/raw/Sans2.004/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf",
-        ),
-        style: FritStyle::Regular,
-        cover: &[],
-        color: false,
-    },
+    NOTO_SANS_CJK_SC,
     Pinned {
         file: "NotoColorEmoji.ttf",
         sha256: "72a635cb3d2f3524c51620cdde406b217204e8a6a06c6a096ff8ed4b5fd6e27b",
@@ -713,8 +719,34 @@ pub fn frit_text(dir: &Path, color: bool, spacing: u32) -> String {
     text
 }
 
+/// The proportional frit's text, its one source Noto Sans CJK SC in `dir`,
+/// a pinned face of the test frit that does not mark itself fixed-pitch
+/// and whose printable ASCII advances by many widths. As the first source
+/// it sets the cell, as wide as its digit zero.
+///
+/// References:
+/// - ADR-1311 D1: a proportional text font draws in a cell as wide as its
+///   zero.
+pub fn proportional_frit_text(dir: &Path) -> String {
+    format!(
+        "source=outline:{}\n",
+        dir.join(NOTO_SANS_CJK_SC.file).display()
+    )
+}
+
+/// Why the proportional frit's font in `dir` cannot be drawn from, as
+/// [`check`] says it for the test frit's.
+pub fn check_proportional(dir: &Path) -> Result<(), String> {
+    match fault(dir, NOTO_SANS_CJK_SC.file, NOTO_SANS_CJK_SC.sha256) {
+        Some(why) => Err(format!(
+            "{why}; `make tier2-fonts` fetches the pinned fonts"
+        )),
+        None => Ok(()),
+    }
+}
+
 /// The bitmap-first frit's text, its outline sources the fonts in `dir`.
-/// The built-in GNU Unifont comes first, limited to ASCII by its `cover=`
+/// GNU Unifont, read from the tree's unifont.hex, comes first, limited to ASCII by its `cover=`
 /// line, so it is a bitmap first source that sets the 8x16 cell. Each
 /// regular font of the test frit follows with its `cover=` lines, the
 /// color emoji font included, and with a `render=smooth` line under it
@@ -725,7 +757,12 @@ pub fn frit_text(dir: &Path, color: bool, spacing: u32) -> String {
 /// - ADR-1200 D1, the `render=` row: the default behind a bitmap first
 ///   source and its override.
 pub fn bitmap_frit_text(dir: &Path, smooth: bool) -> String {
-    let mut text = String::from("source=builtin:unifont\ncover=ascii\n");
+    // GNU Unifont, which vtium compiles no copy of, from the tree's
+    // unifont.hex
+    let mut text = format!(
+        "source=hex:{}/../../crates/vtium-font/data/unifont.hex\ncover=ascii\n",
+        env!("CARGO_MANIFEST_DIR")
+    );
     for font in FONTS.iter().filter(|f| f.style.line().is_none()) {
         text.push_str(&format!(
             "source=outline:{}\n",
@@ -741,14 +778,37 @@ pub fn bitmap_frit_text(dir: &Path, smooth: bool) -> String {
     text
 }
 
-/// The test frit's name: `tier2-outline`, or `tier2-outline-mono` without
-/// the color emoji font.
-fn frit_name(color: bool) -> &'static str {
-    if color {
-        "tier2-outline"
-    } else {
-        "tier2-outline-mono"
+/// The test frit's name: `tier2-outline`, `tier2-outline-unifont` with
+/// Unifont in place of the color emoji font, or `tier2-outline-mono`
+/// without either.
+fn frit_name(emoji: Emoji) -> &'static str {
+    match emoji {
+        Emoji::Color => "tier2-outline",
+        Emoji::Unifont => "tier2-outline-unifont",
+        Emoji::Nothing => "tier2-outline-mono",
     }
+}
+
+/// GNU Unifont's file in vtium's tree, the file every build installs as
+/// `/usr/share/vtium/fonts/unifont_all-17.0.03.hex`.
+const UNIFONT_HEX: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../crates/vtium-font/data/unifont.hex"
+);
+
+/// The layer `unifont` as vtium-config ships it, the fallback that ends
+/// every catalog set, its one source pointed at the tree's copy of the
+/// file every build installs: the lines a set gains where it names
+/// `layer=unifont`.
+///
+/// References:
+/// - ADR-1204 D2: every build installs Unifont's file.
+/// - ADR-1204 D5: the fallback layer, its file and its two cover= lines.
+pub fn unifont_layer() -> String {
+    include_str!("../../../crates/vtium-config/frits/layers/unifont.vtlayer").replace(
+        "/usr/share/vtium/fonts/unifont_all-17.0.03.hex",
+        UNIFONT_HEX,
+    )
 }
 
 /// `(first, count)` runs of `chars`, which are sorted and each once.
@@ -763,8 +823,8 @@ fn runs(chars: &[char]) -> Vec<(u32, u32)> {
     runs
 }
 
-/// The test frit, in the fonts in `dir`, less the color emoji font unless
-/// `color`, its rows made taller by `spacing` per cent of line spacing
+/// The test frit, in the fonts in `dir`, its emoji drawn as `emoji` says,
+/// its rows made taller by `spacing` per cent of line spacing
 /// (ADR-1302 D13), as the console holds it at [`HEIGHT`] once the helper
 /// has answered for what the screen shows in each style, which `shown`
 /// reads in the frit's whole cell: the cell the frit's first source gives
@@ -776,12 +836,22 @@ fn runs(chars: &[char]) -> Vec<(u32, u32)> {
 /// font what no source holds.
 pub fn chosen(
     dir: &Path,
-    (color, spacing): (bool, u32),
+    (emoji, spacing): (Emoji, u32),
     shown: impl FnOnce(Cell) -> Result<Vec<Shown>, String>,
 ) -> Result<Chosen, String> {
     check(dir)?;
-    let text = frit_text(dir, color, spacing);
-    chosen_frit((frit_name(color), text), dir, HEIGHT, shown)
+    let text = match emoji {
+        Emoji::Color => frit_text(dir, true, spacing),
+        Emoji::Nothing => frit_text(dir, false, spacing),
+        Emoji::Unifont => {
+            let spaced = frit_text(dir, false, spacing);
+            let plain = frit_text(dir, false, 0);
+            // Unifont's lines go after the sources and before the frit's
+            // line-spacing= line
+            format!("{plain}{}{}", unifont_layer(), &spaced[plain.len()..])
+        }
+    };
+    chosen_frit((frit_name(emoji), text), dir, HEIGHT, shown)
 }
 
 /// The frit `name` of `text`, whose fonts are in `dir`, as the console

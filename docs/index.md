@@ -2,11 +2,17 @@
 
 **vtium is a terminal that runs on the Linux console.**
 
+!!! tip "Try vtium in your browser"
+
+    A small Linux system boots straight into vtium, inside your browser tab, with nothing to install.
+
+    [Try it in your browser](try-in-browser.md){ .md-button .md-button--primary } [Open the demo](https://vtium.github.io/vtium-demo/){ .md-button }
+
 vtium runs on a Linux virtual terminal (VT), one of the text screens you reach with Ctrl+Alt and a function key. It takes the place of getty, the program that normally shows the login prompt there. The console your machine boots into becomes a full terminal, with 24-bit color, color emoji, images, mouse reporting, and text in the scripts your fonts cover. Rendering goes through [KMS/DRM](https://en.wikipedia.org/wiki/Direct_Rendering_Manager), the modern graphics interface, on the CPU or the GPU.
 
 That helps wherever you work at the machine's own screen: a server without a desktop, a kiosk, a small board, or the console before a desktop starts. Editors, file managers and tmux get the color, mouse and image support they expect there.
 
-This is alpha software, at version 0.1.0-alpha.13. Installing the package gives vtium every free VT from that VT's next start. On a machine with no display manager, that includes VT 1, the screen where the boot messages appear. To try one VT only, follow [Try vtium on one VT](tutorial-try-vtium.md) instead.
+This is alpha software, at version 0.1.0-alpha.14. Installing the package gives vtium every free VT from that VT's next start. On a machine with no display manager, that includes VT 1, the screen where the boot messages appear. To try one VT only, follow [Try vtium on one VT](tutorial-try-vtium.md) instead.
 
 ![A shell session on a Linux console in a smooth monospaced font: a colored prompt, a directory listing, a git log with a branch graph, a row of six images with their file names, greetings in several languages and scripts with emoji, and a line of underline and text styles.](showcase/hero.png)
 

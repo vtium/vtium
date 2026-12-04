@@ -56,6 +56,8 @@ use std::path::{Path, PathBuf};
 use vtium_term::DisplayRequest;
 
 use super::App;
+use super::words;
+use crate::term::requests::{Kind, Request};
 
 /// What ended a hand-over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,7 +139,10 @@ impl App {
         };
         let requests: Vec<(u64, DisplayRequest)> = head
             .consoles_mut()
-            .filter_map(|c| c.term.terminal.take_display_request().map(|r| (c.id, r)))
+            .filter_map(|c| match c.session.request(Kind::Display, true) {
+                Some(Request::Display(r)) => Some((c.id, r)),
+                _ => None,
+            })
             .collect();
         for (id, request) in requests {
             match request {
@@ -234,9 +239,9 @@ impl App {
         let over = self.hand_overs.0.remove(i);
         let name = self.head_name(over.head);
         let why_text = match why {
-            End::Foreground => "console {id} sent setForeground",
-            End::SessionEnded => "the session of console {id} ended",
-            End::VtShown => "this VT is shown again",
+            End::Foreground => words::CONSOLE_SENT_SETFOREGROUND,
+            End::SessionEnded => words::SESSION_CONSOLE_ENDED,
+            End::VtShown => words::VT_SHOWN_AGAIN,
         }
         .replace("{id}", &over.console.to_string());
         let (wake, held): (Vec<PathBuf>, Vec<PathBuf>) = over
@@ -246,11 +251,8 @@ impl App {
         let shown = why == End::VtShown || self.vt.is_active();
         let back = match (wake.is_empty(), shown) {
             (true, _) => String::new(),
-            (false, true) => format!(" vtium takes back the graphics cards {}.", list(&wake)),
-            (false, false) => format!(
-                " vtium takes back the graphics cards {} when this VT is shown again.",
-                list(&wake)
-            ),
+            (false, true) => words::takes_back_graphics_cards(list(&wake)),
+            (false, false) => words::takes_back_graphics_cards_2(list(&wake)),
         };
         log::info!("head {name}: {why_text}, so the hand-over of the display ends.{back}");
         for o in &self.hand_overs.0 {
@@ -269,7 +271,7 @@ impl App {
         if why != End::VtShown && self.vt.is_active() {
             // The program may have changed the VT's modes while it drew.
             if let Err(e) = self.vt.restore() {
-                log::warn!("cannot put the VT's modes back after the hand-over: {e}");
+                words::cannot_put_vts_modes(&e, crate::log_to::warn(module_path!()));
             }
             for node in &wake {
                 if let Some(video) = self.videos.get_mut(node)
@@ -319,7 +321,7 @@ impl App {
 fn list<'a>(nodes: impl IntoIterator<Item = &'a PathBuf>) -> String {
     let names: Vec<String> = nodes.into_iter().map(|n| n.display().to_string()).collect();
     if names.is_empty() {
-        "no card".to_owned()
+        words::NO_CARD.to_owned()
     } else {
         names.join(", ")
     }

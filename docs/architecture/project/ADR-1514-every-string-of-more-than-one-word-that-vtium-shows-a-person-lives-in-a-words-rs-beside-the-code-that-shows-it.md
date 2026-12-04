@@ -94,6 +94,9 @@ considered:
     said: "I think we can set that up as an issue for alpha 14. … but in this work, vtium-config, we'll establish the words pattern now"
     via: in conversation, 2026-11-28 evening
     covers: [the order]
+  - operator: aaronsb
+    said: "land it [the ADR-1514 note: the words check's list may name part of a crate]"
+    via: the maintainer's answer to decision list item in conversation, 2026-12-02 morning
 status: accepted
 date: 2026-11-28
 deciders:
@@ -202,6 +205,8 @@ The convention covers every vtium crate that puts words on a screen or in a mess
 
 > Edited 2026-11-28: the maintainer said of the report "I'm not even sure we need it this way, because I'd want it to be able to round trip back into the code" (`considered`). D4 was headed "the report, `make strings`". It said that `make strings` writes `target/strings/strings.txt`, a report for reading through that is not committed. The report listed every words.rs by crate and folder, and each item with its `path:line`, its name, its doc comment, its text and each place code outside tests uses it. After them came the text columns of both key tables and every literal marked `// not on screen`. The bullets on how the tool reads the source and on its dependencies stand.
 
+> Note 2026-11-30: decision 187 adds `make strings-review`, from the maintainer's "the review page could be invoked the same way we might review all the capabilities of vtium". It writes a page under target/strings-review/ that is not committed and is made again from the code each time. The page is a way to find a string, not a copy to edit: each item shows its words.rs file and line, its id to search for, and where it is shown, so a person edits the words.rs itself (decision 189: no AI in the loop). The page holds what the bullets below say a person finds by searching, and it keeps the round trip in the code that D4's edit asked for. docs/contributing/find-a-string.md says how to use it.
+
 - **No report.** vtium makes no list of its strings for reading. The words.rs files are the code, and they are where a person reads and edits the words. A copy of them in a report could not be edited back into the code, so it would only be one more file to read. A person finds a string by its words.rs and its folder, or by searching the words.rs files for a few words of its text, and finds where code uses it by searching for `words::NAME`. A tool that exports the words for editing elsewhere and imports the edits back into the words.rs files can come later, if the maintainer asks for one.
 - **How it finds the uses.** The check of D5 needs to know which words items code uses and which literals sit in tests, so the tool reads the source itself. rustdoc's JSON would give the items and their docs but not where they are used, and it needs a nightly toolchain, while the gates build on stable (`basis`). rustc has no stable output of where an item is used, and an index built by rust-analyzer would add a tool. So the tool lexes each `.rs` file under `crates/` and `tools/` with a lexer of its own for Rust's tokens: comments, string literals of every kind, character literals and lifetimes, identifiers and paths. It finds each path that ends in `words::NAME` and resolves which words.rs it means from the file's own position and its `use` lines: `crate::words`, `super::words`, a crate's name, or a module path. A use inside a test, as D5 defines it, does not count as a use.
 - **No dependency.** The tool is a Rust crate under `tools/strings/`, a member of the workspace, with no dependency, as vtium's own tools are Rust. syn would parse more fully, but it would make the tool depend on it, and the tool needs only tokens. The tool reads the source without building any crate, so it runs in a second or two.
@@ -224,6 +229,7 @@ Where a test is: a file under a crate's `tests/`, `benches/`, `examples/` or `fu
 
 - **The crates it covers.** `tools/strings/crates.tsv` lists the crates whose words have moved, one a line. The check covers only those, so it passes from the pilot on, and each card of D8 adds its crate in the same change as the move.
   > Edited 2026-11-28: the maintainer dropped the report (D4). The bullet ended "The report lists every words.rs, whether its crate is listed or not."
+  > Note 2026-12-02: a crate whose words move in more than one card, as crates/vtium's do, may be listed in part. A line of `crates.tsv` may name a part of a crate, such as `vtium/src/check`, and the check then covers only that part until the crate's words have all moved, when the line names the crate again. A line that starts with `!` names a part of a listed crate that the check passes over: vtium-settings' key table, which keeps its text in its rows (D3), and its table of bounds, whose text only the crate's README shows.
 - **A gate of its own.** `make strings-check` joins AGENTS.md's gate line after `docs/scripts/coverage`, and `make gates` runs it. A change to any crate reaches it in a narrow run, because the check reads every crate and no crate's tests run it. The tool's own tests, with a planted defect of each kind above, run with the workspace's tests.
 
 ### D6: what the console pays

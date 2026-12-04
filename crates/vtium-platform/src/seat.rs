@@ -83,6 +83,7 @@ use crate::event_loop::Loop;
 use crate::input::{Evdev, EventDevice, KeyEvent, Open, Opening};
 use crate::vt::switch_target;
 use crate::vt::{Console, DisplayMode, KbMode, Switch, Tty, Vt, VtEvent};
+use crate::words;
 
 /// What the seat manager tells vtium through libseat's listener.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,7 +146,7 @@ pub(crate) trait Manager {
 /// What vtium logs for an error that libseat, the library vtium opens the
 /// seat through, reports in its own words, `text`.
 pub(crate) fn libseat_error(text: &str) -> String {
-    format!("libseat, the seat library, reports an error: {text}")
+    words::libseat_seat_library_reports_error_text(text)
 }
 
 /// Logs the errors libseat reported while vtium opened the seat, `said`.
@@ -169,11 +170,11 @@ fn report(said: Vec<String>, expected: bool) {
 /// What vtium logs when it leaves libseat's logind backend alone because
 /// vtium is in no logind session of its own and `LIBSEAT_BACKEND` names
 /// logind or no backend (ADR-1400 D3).
-pub const NO_SESSION: &str = "vtium is in no logind session of its own, so it does not take the seat from logind, and it uses the kernel's VT";
+pub const NO_SESSION: &str = words::VTIUM_NO_LOGIND_SESSION_OWN_SO;
 
 /// What vtium logs when [`keep_from_logind`] pins libseat to seatd, as in
 /// direct mode (ADR-1400 D3).
-pub const SEATD_ONLY: &str = "vtium is in no logind session of its own, so it takes the seat from seatd alone, and never from logind";
+pub const SEATD_ONLY: &str = words::VTIUM_NO_LOGIND_SESSION_OWN_SO_2;
 
 /// Whether vtium sets `LIBSEAT_BACKEND=seatd` itself: when it is in no
 /// logind session of its own and `named`, the backend `LIBSEAT_BACKEND`
@@ -192,6 +193,10 @@ pub struct Managers {
     /// socket and libseat may try seatd, or vtium is in a logind session of
     /// its own, logind runs, and libseat may try logind.
     pub serve: bool,
+    /// seatd serves vtium's seat: it listens on its socket, and libseat
+    /// tries it, as libseat does before logind whenever `LIBSEAT_BACKEND`
+    /// names no backend.
+    pub seatd: bool,
     /// vtium is in no logind session of its own and `LIBSEAT_BACKEND`
     /// names no backend, so vtium looks for seatd alone, as
     /// [`keep_from_logind`] pins libseat to it.
@@ -213,8 +218,16 @@ pub(crate) fn managers_from(
     let tries_logind = own_session && named.is_none_or(|n| n == "logind");
     Managers {
         serve: (tries_seatd && seatd) || (tries_logind && logind_runs),
+        seatd: tries_seatd && seatd,
         seatd_only: pin_needed(named, own_session),
     }
+}
+
+/// The socket seatd listens on, as libseat finds it: the path
+/// `SEATD_SOCK` names, or `/run/seatd.sock`.
+pub fn seatd_socket() -> PathBuf {
+    std::env::var_os("SEATD_SOCK")
+        .map_or_else(|| PathBuf::from(binding::SEATD_SOCKET), PathBuf::from)
 }
 
 /// What vtium finds about the seat managers on this machine now. It
@@ -357,7 +370,11 @@ impl<S: Seat> Shared<S> {
             if let Some(seat) = self.seat.as_mut()
                 && let Err(e) = seat.close_device(device)
             {
-                log::warn!(target: "seat", "cannot close {} through the seat manager: {e}", path.display());
+                words::cannot_close_through_seat_manager_e(
+                    path.display(),
+                    &e,
+                    crate::log_to::warn("seat"),
+                );
             }
         }
         self.active = false;
@@ -460,6 +477,17 @@ pub struct LibseatVt<M: Manager = Libseat, C: Console = Tty> {
     /// tty0's `active` in the loop, while the seat waits for the VT to be
     /// shown.
     shown_watched: Option<RegistrationToken>,
+    /// The seat manager sets and drops DRM master on each card for this
+    /// process, which runs without root and may make neither call itself:
+    /// vtium's drawing process under the privilege split.
+    #[cfg(feature = "split")]
+    seat_keeps_master: bool,
+    /// A switch key asks the VT's console, which asks vtium's root process,
+    /// to show the other VT, in place of asking the seat manager for its
+    /// session: logind refuses that to a session of an account without
+    /// root. vtium's drawing process under the privilege split.
+    #[cfg(feature = "split")]
+    switch_through_console: bool,
 }
 
 impl<M: Manager, C: Console> std::fmt::Debug for LibseatVt<M, C> {
@@ -488,6 +516,105 @@ impl LibseatVt<Libseat, Tty> {
         A: Fn(&mut D) -> Option<&mut LibseatVt<Libseat, Tty>> + Clone + 'static,
     {
         LibseatVt::start_with(lp, Libseat::default(), tty, Tries::bounds(), access)
+    }
+}
+
+/// The seat of vtium's drawing process in seat mode under the privilege
+/// split: libseat on the VT that the drawing process reaches through
+/// vtium's root process.
+#[cfg(feature = "split")]
+pub type DrawerSeat = LibseatVt<Libseat, crate::vt::BrokerTty>;
+
+#[cfg(feature = "split")]
+impl LibseatVt<Libseat, crate::vt::BrokerTty> {
+    /// Opens the seat through libseat in the loop for vtium's drawing
+    /// process, on VT `num`, which vtium's root process at the other end of
+    /// `courier` holds. The drawing process opens no tty: it reads the VT
+    /// shown from tty0's `active`, asks the root process to switch VTs,
+    /// and leaves the VT's modes to the seat manager
+    /// ([`crate::vt::BrokerTty`]). Store the VT where `access` finds it
+    /// before the loop dispatches again. Returns the VT handed back when no
+    /// seat manager answers.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "Seat mode under the split": the drawer takes its
+    ///   devices from libseat and asks the broker for VT switches.
+    pub fn start_through_broker<D, A>(
+        lp: &mut Loop<D>,
+        courier: Rc<vtium_broker_protocol::Courier>,
+        num: u16,
+        access: A,
+    ) -> io::Result<Chosen<DrawerSeat, crate::vt::BrokerTty>>
+    where
+        D: 'static,
+        A: Fn(&mut D) -> Option<&mut DrawerSeat> + Clone + 'static,
+    {
+        LibseatVt::start_for_drawer(
+            lp,
+            Libseat::default(),
+            crate::vt::BrokerTty::new(courier),
+            num,
+            Tries::bounds(),
+            access,
+        )
+    }
+}
+
+#[cfg(feature = "split")]
+#[expect(private_bounds, reason = "the manager is Libseat outside the crate")]
+impl<M: Manager + 'static> LibseatVt<M, crate::vt::BrokerTty> {
+    /// [`LibseatVt::start_through_broker`] with any manager and tries, on
+    /// VT `num` through `tty`: the seat whose cards keep master through
+    /// the seat manager.
+    pub(crate) fn start_for_drawer<D, A>(
+        lp: &mut Loop<D>,
+        manager: M,
+        tty: crate::vt::BrokerTty,
+        num: u16,
+        tries: Tries,
+        access: A,
+    ) -> io::Result<Chosen<LibseatVt<M, crate::vt::BrokerTty>, crate::vt::BrokerTty>>
+    where
+        D: 'static,
+        A: Fn(&mut D) -> Option<&mut LibseatVt<M, crate::vt::BrokerTty>> + Clone + 'static,
+    {
+        let chosen = LibseatVt::start_with(lp, manager, Some((tty, num)), tries, access)?;
+        Ok(match chosen {
+            Chosen::Seat(mut vt) => {
+                vt.seat_keeps_master = true;
+                vt.switch_through_console = true;
+                Chosen::Seat(vt)
+            }
+            kernel @ Chosen::Kernel(_) => kernel,
+        })
+    }
+}
+
+/// DRM master on a card that the seat manager gave vtium's drawing
+/// process. The seat manager sets master on the card's open file before it
+/// enables the seat, and drops it before it disables the seat. The drawing
+/// process runs without root, and the kernel checks the caller's
+/// permission before it looks at the file's master, so the drawing
+/// process's own call fails even on a file that holds master. So taking
+/// master asks nothing of the kernel and lets the wake-up go on, and
+/// letting it go does nothing.
+///
+/// References:
+/// - ADR-1400 D4, "What the broker does": check 10, the kernel's refusal of
+///   the drawer's own call.
+/// - ADR-1400 D4, "The checks the build makes first", check 2: seatd hands
+///   the client the card with master.
+#[cfg(feature = "split")]
+struct SeatMaster;
+
+#[cfg(feature = "split")]
+impl crate::vt::MasterKeeper for SeatMaster {
+    fn take(&self) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn let_go(&self) -> io::Result<()> {
+        Ok(())
     }
 }
 
@@ -678,6 +805,10 @@ impl<M: Manager + 'static, C: Console + 'static> LibseatVt<M, C> {
             armed: false,
             watched: None,
             shown_watched: None,
+            #[cfg(feature = "split")]
+            seat_keeps_master: false,
+            #[cfg(feature = "split")]
+            switch_through_console: false,
         };
         match vt.conn {
             Conn::Open => vt.opened(),
@@ -720,7 +851,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
         match console.active() {
             Ok(active) => active == *num,
             Err(e) => {
-                log::warn!(target: "seat", "cannot read the VT shown: {e}");
+                words::cannot_read_vt_shown_e(&e, crate::log_to::warn("seat"));
                 false
             }
         }
@@ -750,7 +881,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
         match fd.and_then(|fd| (self.hooks.watch_shown)(fd)) {
             Ok(token) => self.shown_watched = Some(token),
             Err(e) => {
-                log::error!(target: "seat", "vtium cannot watch which VT is shown, so it cannot tell when seatd can give it the seat: {e}");
+                words::vtium_cannot_watch_which_vt_shown(&e, crate::log_to::error("seat"));
                 self.gone();
             }
         }
@@ -769,7 +900,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
             Ok(shown) if shown == num => {}
             Ok(_) => return true,
             Err(e) => {
-                log::warn!(target: "seat", "cannot read the VT shown: {e}");
+                words::cannot_read_vt_shown_e(&e, crate::log_to::warn("seat"));
                 return true;
             }
         }
@@ -805,7 +936,11 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
             }
             Err(e) => {
                 report(said, false);
-                log::error!(target: "seat", "cannot open the seat after {} tries: {e}", tried.saturating_add(1));
+                words::cannot_open_seat_after_tries_e(
+                    tried.saturating_add(1),
+                    &e,
+                    crate::log_to::error("seat"),
+                );
                 self.gone();
             }
         }
@@ -828,7 +963,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
         match watched {
             Ok(token) => self.watched = Some(token),
             Err(e) => {
-                log::error!(target: "seat", "cannot watch the seat: {e}");
+                words::cannot_watch_seat_e(&e, crate::log_to::error("seat"));
                 self.gone();
                 return;
             }
@@ -844,7 +979,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
             None => return false,
         };
         if let Err(e) = dispatched {
-            log::error!(target: "seat", "the seat manager's connection failed: {e}");
+            words::seat_manager_connection_failed_e(&e, crate::log_to::error("seat"));
             self.gone();
             return false;
         }
@@ -898,7 +1033,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
     fn let_go(&mut self) {
         let disabled = self.shared.borrow_mut().seat.as_mut().map(Seat::disable);
         if let Some(Err(e)) = disabled {
-            log::warn!(target: "seat", "cannot let the seat go: {e}");
+            words::cannot_let_seat_go_e(&e, crate::log_to::warn("seat"));
         }
         self.tty_text();
         self.set_state(State::Inactive);
@@ -958,7 +1093,12 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
                 Err(e) if refused_while_disabling(&e) => *p = Pending::Seat,
                 Err(e) if retryable(&e) && tried < self.tries.device => *p = Pending::Tries(tried),
                 Err(e) => {
-                    log::warn!(target: "seat", "cannot open {} through the seat manager after {tried} tries: {e}", path.display());
+                    words::cannot_open_through_seat_manager_after(
+                        path.display(),
+                        tried,
+                        &e,
+                        crate::log_to::warn("seat"),
+                    );
                     *p = Pending::Failed(e);
                     self.settled.push(path.clone());
                 }
@@ -979,7 +1119,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
         match (self.hooks.arm)(self.tries.every) {
             Ok(()) => self.armed = true,
             Err(e) => {
-                log::error!(target: "seat", "cannot set the seat's timer: {e}");
+                words::cannot_set_seat_timer_e(&e, crate::log_to::error("seat"));
                 self.gone();
             }
         }
@@ -992,10 +1132,10 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
             return;
         };
         if let Err(e) = console.set_display_mode(DisplayMode::Graphics) {
-            log::warn!(target: "seat", "cannot put VT {num} in graphics mode: {e}");
+            words::cannot_put_vt_num_graphics_mode(num, &e, crate::log_to::warn("seat"));
         }
         if let Err(e) = console.set_keyboard_mode(KbMode::Off) {
-            log::warn!(target: "seat", "cannot turn VT {num}'s keyboard off: {e}");
+            words::cannot_turn_vt_num_keyboard_off(num, &e, crate::log_to::warn("seat"));
         }
     }
 
@@ -1005,10 +1145,10 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
             return;
         };
         if let Err(e) = console.set_keyboard_mode(self.kb_mode) {
-            log::warn!(target: "seat", "cannot restore VT {num}'s keyboard mode: {e}");
+            words::cannot_restore_vt_num_keyboard_mode(num, &e, crate::log_to::warn("seat"));
         }
         if let Err(e) = console.set_display_mode(DisplayMode::Text) {
-            log::warn!(target: "seat", "cannot put VT {num} back in text mode: {e}");
+            words::cannot_put_vt_num_back_text(num, &e, crate::log_to::warn("seat"));
         }
     }
 
@@ -1058,7 +1198,7 @@ impl<M: Manager, C: Console> Vt for LibseatVt<M, C> {
             let shown = console.active()?;
             if shown != *num {
                 console.activate(*num).inspect_err(|e| {
-                    log::warn!(target: "seat", "cannot enter VT {num}: {e}");
+                    words::cannot_enter_vt_num_e(num, e, crate::log_to::warn("seat"));
                 })?;
                 self.back = Some(shown);
             }
@@ -1100,7 +1240,12 @@ impl<M: Manager, C: Console> Vt for LibseatVt<M, C> {
 
     /// Ctrl+Alt+F1 to F12 and the XF86Switch_VT keys ask the seat manager
     /// for that session while the seat is vtium's; this VT's own key is
-    /// taken and does nothing.
+    /// taken and does nothing. vtium's drawing process under the split asks
+    /// vtium's root process to show that VT instead.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "Seat mode under the split": the broker makes
+    ///   `VT_ACTIVATE` when the drawer asks.
     fn key(&mut self, key: &KeyEvent) -> bool {
         let Some(target) = switch_target(key) else {
             return false;
@@ -1108,10 +1253,20 @@ impl<M: Manager, C: Console> Vt for LibseatVt<M, C> {
         if self.state != State::Active {
             return false;
         }
+        #[cfg(feature = "split")]
+        if self.switch_through_console && Some(target) != self.number() {
+            log::debug!(target: "seat", "asking for VT {target} on a key");
+            if let Some((console, _)) = &self.tty
+                && let Err(e) = console.activate(target)
+            {
+                words::cannot_switch_vt_target_e(target, &e, crate::log_to::warn("seat"));
+            }
+            return true;
+        }
         if Some(target) != self.number() {
             log::debug!(target: "seat", "switching to session {target} on a key");
             if let Err(e) = self.with_seat(|seat| seat.switch_session(target)) {
-                log::warn!(target: "seat", "cannot switch to session {target}: {e}");
+                words::cannot_switch_session_target_e(target, &e, crate::log_to::warn("seat"));
             }
         }
         true
@@ -1132,7 +1287,7 @@ impl<M: Manager, C: Console> Vt for LibseatVt<M, C> {
         if let Some((console, num)) = &self.tty
             && let Err(e) = console.bell()
         {
-            log::warn!(target: "seat", "cannot ring VT {num}'s bell: {e}");
+            words::cannot_ring_vt_num_bell_e(num, &e, crate::log_to::warn("seat"));
         }
     }
 
@@ -1146,6 +1301,17 @@ impl<M: Manager, C: Console> Vt for LibseatVt<M, C> {
 
     fn logind_seat(&self) -> bool {
         self.logind
+    }
+
+    /// A card of vtium's drawing process under the privilege split keeps
+    /// master through the seat manager, which sets and drops it on the
+    /// card's open file, so its keeper asks the kernel for nothing; vtium in
+    /// one process takes and drops master itself, as root.
+    #[cfg(feature = "split")]
+    fn master_keeper(&self, path: &Path) -> Option<Box<dyn crate::vt::MasterKeeper>> {
+        let _ = path;
+        self.seat_keeps_master
+            .then(|| Box::new(SeatMaster) as Box<dyn crate::vt::MasterKeeper>)
     }
 
     fn seat_manager(&self) -> bool {
@@ -1210,7 +1376,11 @@ impl<M: Manager, C: Console> Vt for LibseatVt<M, C> {
             return;
         };
         if let Err(e) = self.with_seat(|seat| seat.close_device(device)) {
-            log::warn!(target: "seat", "cannot close {} through the seat manager: {e}", path.display());
+            words::cannot_close_through_seat_manager_e(
+                path.display(),
+                &e,
+                crate::log_to::warn("seat"),
+            );
         }
     }
 
@@ -1287,7 +1457,8 @@ impl<S: Seat, E> std::fmt::Debug for SeatInput<S, E> {
     }
 }
 
-impl LibseatVt<Libseat, Tty> {
+#[expect(private_bounds, reason = "the console is a Tty outside the crate")]
+impl<C: Console> LibseatVt<Libseat, C> {
     /// The keyboards and pointers, opened through this seat from here on.
     pub fn input(&self) -> SeatInput {
         self.input_with(Box::new(|_, fd| Ok(Evdev::new(fd))))
@@ -1339,7 +1510,12 @@ impl<S: Seat, E: EventDevice> Open for SeatInput<S, E> {
                 return Ok(Opening::Retry);
             }
             Err(e) => {
-                log::warn!(target: "seat", "cannot open {} through the seat manager after {tried} tries: {e}", node.display());
+                words::cannot_open_through_seat_manager_after_2(
+                    node.display(),
+                    tried,
+                    &e,
+                    crate::log_to::warn("seat"),
+                );
                 return Err(e);
             }
         };
@@ -1374,7 +1550,11 @@ impl<S: Seat, E: EventDevice> Open for SeatInput<S, E> {
         if let Some(seat) = shared.seat.as_mut()
             && let Err(e) = seat.close_device(device)
         {
-            log::warn!(target: "seat", "cannot close {} through the seat manager: {e}", node.display());
+            words::cannot_close_through_seat_manager_e_2(
+                node.display(),
+                &e,
+                crate::log_to::warn("seat"),
+            );
         }
     }
 

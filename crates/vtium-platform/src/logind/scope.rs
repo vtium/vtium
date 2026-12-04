@@ -34,6 +34,7 @@ use super::{
     BusError, Error, classify, sd_bus_call_method, sd_bus_error_free, sd_bus_message_unref,
     sd_bus_set_method_call_timeout,
 };
+use crate::logind::words;
 
 /// systemd's manager on the system bus.
 const SYSTEMD1: &CStr = c"org.freedesktop.systemd1";
@@ -113,28 +114,20 @@ pub enum ScopeError {
 impl fmt::Display for ScopeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ScopeError::NoSystemd => write!(f, "systemd is not the init process"),
-            ScopeError::Bus(Error::NoBus(e)) => write!(f, "there is no system bus: {e}"),
-            ScopeError::Bus(Error::NotRunning(name)) => write!(f, "systemd answered {name}"),
+            ScopeError::NoSystemd => f.write_str(words::SYSTEMD_INIT_PROCESS),
+            ScopeError::Bus(Error::NoBus(e)) => words::there_no_system_bus_e(f, e),
+            ScopeError::Bus(Error::NotRunning(name)) => words::systemd_answered_name(f, name),
             ScopeError::Bus(Error::Refused { name, message }) => {
-                write!(f, "systemd answered {name}: {message}")
+                words::systemd_answered_name_message(f, name, message)
             }
-            ScopeError::NoAnswer => write!(f, "the system bus did not answer in time"),
+            ScopeError::NoAnswer => f.write_str(words::SYSTEM_BUS_DID_ANSWER_TIME),
             ScopeError::TimedOut {
                 not_cancelled: None,
-            } => write!(
-                f,
-                "systemd did not start the scope within {} seconds, so vtium cancelled its job",
-                SCOPE_TIMEOUT.as_secs()
-            ),
+            } => words::systemd_did_start_scope_within_seconds(f, SCOPE_TIMEOUT.as_secs()),
             ScopeError::TimedOut {
                 not_cancelled: Some(why),
-            } => write!(
-                f,
-                "systemd did not start the scope within {} seconds, and vtium could not cancel its job ({why}), so the session may still move into the scope later",
-                SCOPE_TIMEOUT.as_secs()
-            ),
-            ScopeError::Failed(result) => write!(f, "systemd's job for the scope ended {result}"),
+            } => words::systemd_did_start_scope_within_seconds_2(f, SCOPE_TIMEOUT.as_secs(), why),
+            ScopeError::Failed(result) => words::systemd_job_scope_ended_result(f, result),
         }
     }
 }
@@ -208,10 +201,7 @@ pub(crate) fn start_with(
     let waits = waits_until(deadline);
     bus.watch_jobs(waits)?;
     let properties = [
-        Property::Text(
-            "Description",
-            format!("The login vtium started as process {pid}"),
-        ),
+        Property::Text("Description", words::login_vtium_started_process_pid(pid)),
         Property::Numbers("PIDs", vec![pid]),
         Property::Text("CollectMode", "inactive-or-failed".to_owned()),
     ];
@@ -254,7 +244,7 @@ fn too_late(
 ) -> Result<(), ScopeError> {
     let cancelled = match job {
         Some(job) => bus.cancel_job(job, deadline).map_err(|e| e.to_string()),
-        None => Err("systemd did not answer the request for it in time".to_owned()),
+        None => Err(words::SYSTEMD_DID_ANSWER_REQUEST_TIME.to_owned()),
     };
     if bus.holds(unit, pid) {
         return Ok(());
@@ -1001,10 +991,7 @@ mod tests {
         });
         let got = rx.recv_timeout(Duration::from_secs(20));
         drop(listener);
-        assert_eq!(
-            got,
-            Ok(Err("the system bus did not answer in time".to_owned()))
-        );
+        assert_eq!(got, Ok(Err(words::SYSTEM_BUS_DID_ANSWER_TIME.to_owned())));
     }
 
     #[test]
@@ -1038,7 +1025,7 @@ mod tests {
     fn the_reasons_read_as_sentences() {
         assert_eq!(
             ScopeError::NoSystemd.to_string(),
-            "systemd is not the init process"
+            words::SYSTEMD_INIT_PROCESS
         );
         assert_eq!(
             ScopeError::Failed("canceled".to_owned()).to_string(),

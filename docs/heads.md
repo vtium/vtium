@@ -1,6 +1,6 @@
 # Heads, by scenario
 
-This page shows the sections of vtium's configuration file, `/etc/vtium/vtium.conf`, in the setups they are made for. The sections come below vtium's settings in vtium.conf. They declare the heads, their looks and the rules. A head is a terminal for one or more displays. A look is what a head draws with: its font set, size and other font settings, its color scheme, and its vtlook (a file of frame filters). [Looks and effects](concepts/looks.md#what-a-look-holds) lists what a look holds, and [A color scheme for each display](palettes.md#a-color-scheme-for-each-display) gives an example with two heads. The rules place each display and each input device in a head.
+This page shows the sections of vtium's configuration file, `/etc/vtium/vtium.conf`, in the setups they are made for. The sections come below vtium's settings in vtium.conf. They declare the heads, their looks and the rules. A head is a terminal for one or more displays. A look is what a head draws with: its font set, size and other font settings, its color scheme, and its vtlook (a file of frame filters). [Looks and effects](concepts/looks.md#what-a-look-holds) lists what a look holds, and [A color scheme for each display](palettes.md#a-color-scheme-for-each-display) gives an example with two heads. vtium has three looks built in, which need no section: `default`, `vt-console` for bitmap Terminus, and `builtin` for vtium's own font. A head that names no look, or a look with no section, renders `default`. See [The built-in looks](fonts.md#the-built-in-looks) for their fonts. The rules place each display and each input device in a head.
 
 Each scenario gives its purpose and the sections it needs. It then says what to expect, such as what happens when you unplug something and what stays shared. Each scenario's text is also a whole vtium.conf on its own, which leaves every setting at its default. So you can check it with `vtium check-config FILE`, or add your settings above its `version` line. Each scenario's file is also a file of its own under [heads/](heads/). The `edid:` and `path:` values in the files are illustrative.
 
@@ -43,6 +43,7 @@ input * -> ignore          # joysticks, tablets, switches: nothing they send is 
 **What to expect.**
 
 - Every display lights as one head, and every keyboard, pointer and other key device types into it.
+- The head renders the built-in look `default`. Its text is in Cullet Mono where the character cell is at least 8×16 pixels, and in bitmap Terminus in smaller cells, as on a 640×480 display. The minspec build renders Terminus first.
 - The classes are udev's, read from udev's tags. Where no udev daemon runs, vtium derives the same classes itself, so this file means the same either way.
 - When you unplug a display, the session keeps running. It comes back when a display returns. With every display gone, vtium keeps running and waits for one.
 - `Ctrl-Alt-F<n>` on any keyboard switches the VT, and with it every display.
@@ -205,7 +206,8 @@ input path:pci-0000:15:00.0-usb-0:3.3 -> station-3  # station's keyboard and mou
 
 **What stays shared.**
 
-- One vtium process, running as root, serves every station. vtium gives a copy of each session's pty to a keeper that outlives vtium. With systemd, the keeper is systemd's file-descriptor store for vtium's unit. On a host without systemd, the keeper is a holder process of vtium's own. So the stations' sessions keep running when vtium is restarted, under either policy.
+- One vtium on one VT serves every station. It runs as a root process and a drawing process, or as one process, as root. [Root for the console](concepts/security.md#root-for-the-console-fewer-rights-for-the-helpers) explains which. In both shapes, one process holds every station's sessions and reads every station's keyboard. So the people at the stations share one trust domain. See [Heads and stations](concepts/security.md#heads-and-stations) for what that means.
+- vtium gives a copy of each session's pty to a keeper that outlives vtium. With systemd, the keeper is systemd's file-descriptor store for vtium's unit. On a host without systemd, the keeper is a holder process of vtium's own. So the stations' sessions keep running when vtium is restarted, under either policy.
 - Under the closed policy, the stations' sessions also keep running when vtium crashes. vtium's unit starts vtium again after 100 ms, and no getty takes the VT. The vtium that starts again puts each session back on its station's console. Each program redraws, but the screen's earlier contents and its scrollback are lost.
 - A fault that crashes vtium faster than 5 starts in 10 s trips the unit's start limit, and the unit stays failed. Every station's display then shows no login prompt until vtium starts again. The operator runs `systemctl reset-failed vtium@ttyN` and then starts the unit. Where logind starts vtium as `autovt@ttyN`, switching away from its VT and back also starts vtium again, once the 10 s have passed.
 - One kernel VT is shown on every station's display, so anything that switches the VT switches every station.

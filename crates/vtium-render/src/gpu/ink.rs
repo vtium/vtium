@@ -32,6 +32,7 @@ use vtium_term::Rgb;
 
 use super::box_lines::BoxLines;
 use super::gl::{Error, ErrorKind, Format, Gl, Size, Texture};
+use crate::gpu::words;
 use crate::reach::{Bound, Reach};
 use crate::target::Rect;
 
@@ -329,10 +330,7 @@ impl InkGrid {
             if !gl.limits().fits_texture(size) {
                 return Err(Error::new(
                     ErrorKind::Limit,
-                    format!(
-                        "the ink grid of {}x{} cells passes the largest texture",
-                        self.cols, self.rows
-                    ),
+                    words::ink_grid_too_large(self.cols, self.rows),
                 ));
             }
             if let Some((old, _)) = self.texture.take() {

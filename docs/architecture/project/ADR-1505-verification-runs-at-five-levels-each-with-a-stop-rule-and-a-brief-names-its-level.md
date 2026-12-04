@@ -65,6 +65,10 @@ considered:
   - operator: aaronsb
     said: "1505 looks fine"
     via: the steering session, 2026-11-16, after the maintainer read the amendment's three commits with git log -p
+  - operator: aaronsb
+    said: "fuzzing and tier 3 in CI or on a schedule (one long fuzz run per target at the release candidate)"
+    via: "decision 168, 2026-11-29, in conversation in the steering session, after its recap of Elio's architecture review: the maintainer took the steering session's leans, this one among them; the words are the lean's, as the steering session's brief of 2026-12-01 quotes them"
+    paraphrase: true
 ---
 
 # ADR-1505: Verification runs at five levels, each with a stop rule, and a brief names its level
@@ -134,6 +138,8 @@ After the maintainer's verdict, the steering session starts one full code review
 > Edited 2026-11-16: the maintainer decided that one full code review of the wave follows the verdict, in place of one review for each card (the eighth and ninth `considered` entries). The paragraph read: "After the maintainer's verdict, the steering session starts a fresh reviewer for each card, an agent that did not write the card. The reviewer reads the card's code paths, its implementation, its safety and security, and its performance. The reviewer runs the tests of what the card touched and plants the defects that the card claims to catch. Each card gets one fix round, and the fix lands on `integration`. The steering session checks the fix round by planting the defects again. A second round goes to the maintainer's eyes. The pull request from `stage` to main merges only after each card in its batch has had its code review and its fix round."
 
 V4 runs once on the release candidate, and the steering session runs it. It runs `make tier3` for every variant, the default run of every fuzz target, every CI job including `arm-native`, and `make specimens-check`. A defect found at V4 is fixed on the candidate and rechecked at its own level, and the whole ladder does not run again.
+
+> Note 2026-12-01, decision 168: the maintainer took the lean that fuzzing and tier 3 run on a schedule (`considered`, 2026-11-29). The workflow `.github/workflows/schedule.yml` runs once a day on main, and by hand. It runs every fuzz target of every crate, with 15 minutes of fuzzing for each crate shared out among its targets, and `make tier3-minimal` on the runner's KVM. A crash or a failing variant fails the run, and the run keeps the fuzz rows, any input that crashed a target, tier 3's report and, when tier 3 fails, its captures and logs as the run's artifacts. The schedule is not a level. No card, candidate or release waits on it, and it adds no check to V0 to V4. V4 still runs the default run of every fuzz target and `make tier3` with every variant on the release candidate.
 
 ### D2: a brief names its level
 

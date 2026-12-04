@@ -7,7 +7,7 @@
 //!
 //! The loop sends a [`Job`] and takes back a [`Composed`] at its next
 //! turn, woken by the thread. Each display has at most one frame on its
-//! way at a time ([`crate::term::View::prepare`]); a draw asked for
+//! way at a time ([`crate::head::view::View::prepare`]); a draw asked for
 //! meanwhile waits on the loop's side and is taken from the screen as it
 //! is when the frame comes back, so a newer frame always replaces the
 //! one pending and none queues behind another. Both channels hold
@@ -66,7 +66,9 @@ use std::time::{Duration, Instant};
 
 use vtium_platform::display::DisplayId;
 
-use crate::term::{Composed, EchoFigures, Job};
+use crate::head::view::{Composed, Job};
+use crate::term::EchoFigures;
+use crate::words;
 
 /// The render thread's stack, in bytes: the vtium tests compose in 64 KiB
 /// in a debug build and in 16 KiB optimised.
@@ -97,12 +99,18 @@ pub enum GpuSource {
     RenderNode(PathBuf),
     /// Mesa's llvmpipe with no device: the tests' GPU.
     Software,
-    /// Mesa's llvmpipe, which a test watches and makes fail.
+    /// Mesa's llvmpipe, which a test watches and makes fail. Only tests
+    /// name it, so the shipped build leaves it out.
+    ///
+    /// References:
+    /// - ADR-1515: code that only tests name stays out of the shipped build.
+    #[cfg(any(test, feature = "test-hooks"))]
     Test(std::sync::Arc<TestGpu>),
 }
 
 /// What a test sees of, and does to, a head's GPU path on
 /// [`GpuSource::Test`].
+#[cfg(any(test, feature = "test-hooks"))]
 #[derive(Debug, Default)]
 pub struct TestGpu {
     /// The faults the GPU raises, one a frame, in order: the tests of what
@@ -148,9 +156,32 @@ pub struct TestGpu {
     pub set_ups: std::sync::Mutex<Vec<(PathBuf, vtium_platform::display::DisplayId)>>,
     /// The frames the GPU path drew into a display's buffer.
     pub drawn: std::sync::atomic::AtomicUsize,
+    /// The GPU refuses to import a display's own buffer, as a driver that
+    /// cannot draw into the card's buffers does (ADR-1303 D9).
+    pub refuse_import: std::sync::atomic::AtomicBool,
+    /// The display buffers the GPU path imported, each once for a buffer
+    /// of a display's lease. A test's GPU stands a buffer in GL's memory in
+    /// for each, since llvmpipe imports no display's buffer.
+    pub imports: std::sync::atomic::AtomicUsize,
+    /// The rectangles the GPU path read back from its staging frame into a
+    /// display's buffer in memory.
+    pub reads: std::sync::atomic::AtomicUsize,
+    /// What the last frame drawn straight into a display's own buffer left
+    /// there, the whole buffer as RGBA rows from the top.
+    pub straight: std::sync::Mutex<Vec<u8>>,
+    /// The time each frame of the frame-rate floor's run takes on this
+    /// GPU, which the run reads in place of the CPU's clock: the tests
+    /// give it, so no test reads the wall clock. No time when the test
+    /// gives none, so every display meets its floor.
+    #[cfg(feature = "filters")]
+    pub frame_time: std::sync::Mutex<std::time::Duration>,
+    /// The frame-rate floor's runs the GPU path made.
+    #[cfg(feature = "filters")]
+    pub floor_runs: std::sync::atomic::AtomicUsize,
 }
 
 /// A failure a test makes the GPU raise in a frame.
+#[cfg(any(test, feature = "test-hooks"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
     /// A GL error other than out of memory.
@@ -164,6 +195,7 @@ pub enum Fault {
 
 /// A failure a test makes a display's set-up on the GPU path meet
 /// (ADR-1303 D9).
+#[cfg(any(test, feature = "test-hooks"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SetUpFault {
     /// The display is past the GPU's limits.
@@ -222,6 +254,10 @@ enum Message {
     /// The head's VT was released: the GPU path gives back its textures
     /// and keeps its context and programs.
     Release,
+    /// The display stopped drawing on the frame clock: its pipeline frees
+    /// its history.
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    StopClock((PathBuf, DisplayId)),
 }
 
 /// A note for the log from the GPU path about one of the head's displays,
@@ -285,7 +321,7 @@ impl Painter {
         let gone = Arc::new(AtomicBool::new(false));
         let ends = Arc::clone(&gone);
         let thread = std::thread::Builder::new()
-            .name(format!("render {name}"))
+            .name(words::render_name(name))
             .stack_size(if on_gpu { GPU_STACK } else { STACK })
             .spawn(move || {
                 draw_frames(gpu, &ready, &todo, &composed, &note, &wake);
@@ -377,6 +413,21 @@ impl Painter {
     pub fn release(&mut self) {
         if self.may_hold_gpu() {
             self.pending.push_back(Message::Release);
+            self.send_pending();
+        }
+    }
+
+    /// The display `key` stopped drawing on the frame clock. On the GPU
+    /// path the thread has its pipeline free its history once it has
+    /// composed the frames sent before, and the display's next frame
+    /// draws at time 0.
+    ///
+    /// References:
+    /// - ADR-1305 D3: a display that stops drawing on the clock frees its history.
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    pub fn stop_clock(&mut self, key: (PathBuf, DisplayId)) {
+        if self.may_hold_gpu() {
+            self.pending.push_back(Message::StopClock(key));
             self.send_pending();
         }
     }
@@ -487,7 +538,7 @@ impl Painter {
         self.path = Some(path);
         self.told = true;
         if let Some(why) = refused {
-            log::warn!("head {}: {why}, so it draws without the GPU", self.name);
+            words::head_draws_without_gpu(&self.name, &why, crate::log_to::warn(module_path!()));
         }
     }
 }
@@ -532,10 +583,24 @@ fn draw_frames(
                 }
                 continue;
             }
+            #[cfg(feature = "filters")]
+            Message::StopClock(key) => {
+                if let Some(h) = &mut head {
+                    h.stop_clock(&key);
+                }
+                continue;
+            }
         };
         let mut frame = job.compose(head.as_mut());
         if let Some(h) = &mut head {
             send_notes(h, notes);
+            // the loop stops asking a display for clock frames whose chain
+            // the driver refused
+            #[cfg(feature = "filters")]
+            {
+                frame.chain_dropped = h.dropped_chain(&frame.key);
+                frame.floor = h.take_judged(&frame.key);
+            }
         }
         // ADR-1303 D9: the head stays on the CPU path until vtium restarts,
         // and the loop says so once. The frame goes back before the GL
@@ -617,9 +682,10 @@ impl Painter {
         let let_go = self.ended.as_ref().map(|e| e.recv_timeout(within));
         match let_go {
             Some(Err(RecvTimeoutError::Timeout)) => {
-                log::warn!(
-                    "head {}: the GPU driver did not release the head within {LET_GO_MS} ms; vtium goes on without waiting",
-                    self.name
+                words::head_gpu_driver_did(
+                    &self.name,
+                    LET_GO_MS,
+                    crate::log_to::warn(module_path!()),
                 );
                 left().push(Left {
                     thread,
@@ -780,15 +846,14 @@ impl Figures {
         let f = std::mem::take(self);
         let e = std::mem::take(echoes);
         let mean = |sum: Duration, n: u32| sum.checked_div(n.max(1)).unwrap_or_default();
-        let mut line = format!(
-            "head {name}: {} frames, compose mean {} max {} us",
+        let mut line = words::head_frames_compose_mean(
+            name,
             f.frames,
             mean(f.compose.0, f.frames).as_micros(),
             f.compose.1.as_micros(),
         );
         if e.count > 0 {
-            line.push_str(&format!(
-                ", {} key echoes, key to present mean {} max {} us",
+            line.push_str(&words::key_echoes_key_present(
                 e.count,
                 mean(e.sum, e.count).as_micros(),
                 e.max.as_micros(),

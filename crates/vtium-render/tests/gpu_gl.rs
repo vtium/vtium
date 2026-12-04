@@ -21,7 +21,7 @@ const INPUTS: [Input; 2] = [
     },
 ];
 
-fn source(inputs: &[Input]) -> Source<'_> {
+fn source<'a>(inputs: &'a [Input<'a>]) -> Source<'a> {
     Source {
         vertex: &[VERT],
         fragment: &[FRAG],
@@ -585,4 +585,170 @@ fn the_stand_in_fails_the_next_call_of_a_kind_as_a_driver_would() {
     assert_eq!(gl.fences(), 0);
     let fence = gl.submit(&target).unwrap();
     assert!(gl.wait(fence).is_ok());
+}
+
+/// A frame of `size` on `gl` whose every pixel has its own color: each
+/// pixel line cleared in runs of 4 pixels, `0xYYYYXX` from the line and the
+/// run.
+fn patterned<G: Gl>(gl: &mut G, size: Size) -> vtium_render::gpu::DrawTarget {
+    let frame = gl.create_frame(size).unwrap();
+    for y in 0..size.height {
+        for x in (0..size.width).step_by(4) {
+            let w = 4.min(size.width - x);
+            gl.clear(&frame, rect(x, y, w, 1), (y << 8) | (x / 4))
+                .unwrap();
+        }
+    }
+    frame
+}
+
+/// `pixels` of a frame `width` wide with `band` moved `by` lines down, or up
+/// when negative, as `shift_band` moves it: the model the stand-in and the
+/// GPU are held to.
+fn moved(pixels: &[u32], width: u32, band: Rect, by: i32) -> Vec<u32> {
+    let mut out = pixels.to_vec();
+    let w = width as usize;
+    for y in band.y..band.y + band.height {
+        let from = y as i64 - i64::from(by);
+        if from < i64::from(band.y) || from >= i64::from(band.y + band.height) {
+            continue;
+        }
+        for x in band.x..band.x + band.width {
+            out[y as usize * w + x as usize] = pixels[from as usize * w + x as usize];
+        }
+    }
+    out
+}
+
+/// The moves the stand-in and the tests on llvmpipe both make: up and down
+/// by less than half the band, so the band's rows overlap their own new
+/// places, and by more; through a strip that takes the moved rows at once,
+/// and through one that takes them in pieces.
+const SHIFTS: [(Rect, i32, u32); 6] = [
+    (
+        Rect {
+            x: 4,
+            y: 3,
+            width: 24,
+            height: 20,
+        },
+        -3,
+        32,
+    ),
+    (
+        Rect {
+            x: 4,
+            y: 3,
+            width: 24,
+            height: 20,
+        },
+        3,
+        32,
+    ),
+    (
+        Rect {
+            x: 0,
+            y: 0,
+            width: 40,
+            height: 30,
+        },
+        -12,
+        32,
+    ),
+    (
+        Rect {
+            x: 0,
+            y: 0,
+            width: 40,
+            height: 30,
+        },
+        17,
+        32,
+    ),
+    (
+        Rect {
+            x: 2,
+            y: 5,
+            width: 30,
+            height: 22,
+        },
+        -2,
+        4,
+    ),
+    (
+        Rect {
+            x: 2,
+            y: 5,
+            width: 30,
+            height: 22,
+        },
+        2,
+        4,
+    ),
+];
+
+#[test]
+fn a_copy_goes_between_two_upright_frames_and_lies_inside_both() {
+    let mut gl = StandIn::new();
+    let a = gl.create_frame(Size::new(8, 8)).unwrap();
+    let b = gl.create_frame(Size::new(4, 4)).unwrap();
+    let buffer = gl.create_buffer(Size::new(8, 8)).unwrap();
+    let refused = |e: vtium_render::gpu::Error| e.kind;
+    // a copy within one frame reads the texture it draws into
+    assert_eq!(
+        gl.copy_rect(&a, rect(0, 0, 2, 2), &a, (4, 4))
+            .map_err(refused),
+        Err(ErrorKind::Misuse)
+    );
+    // a display buffer or a buffer in GL's memory is not a frame
+    assert_eq!(
+        gl.copy_rect(&buffer, rect(0, 0, 2, 2), &a, (0, 0))
+            .map_err(refused),
+        Err(ErrorKind::Misuse)
+    );
+    assert_eq!(
+        gl.copy_rect(&a, rect(0, 0, 2, 2), &buffer, (0, 0))
+            .map_err(refused),
+        Err(ErrorKind::Misuse)
+    );
+    // past the source, past the destination, and empty
+    for (src, at) in [
+        (rect(6, 0, 3, 1), (0, 0)),
+        (rect(0, 0, 3, 3), (2, 2)),
+        (rect(0, 0, 0, 3), (0, 0)),
+    ] {
+        assert_eq!(
+            gl.copy_rect(&a, src, &b, at).map_err(refused),
+            Err(ErrorKind::Misuse),
+            "{src:?} to {at:?}"
+        );
+    }
+    gl.clear_calls();
+    gl.copy_rect(&a, rect(4, 4, 4, 4), &b, (0, 0)).unwrap();
+    assert_eq!(gl.calls(), [Call::CopyRect(rect(4, 4, 4, 4), (0, 0))]);
+}
+
+#[test]
+fn a_band_moved_through_the_strip_lands_where_the_model_puts_it() {
+    let size = Size::new(40, 30);
+    for (band, by, strip_h) in SHIFTS {
+        let mut gl = StandIn::new();
+        let frame = patterned(&mut gl, size);
+        let strip = gl.create_frame(Size::new(40, strip_h)).unwrap();
+        let name = |gl: &StandIn, k: usize| gl.frame_names()[k];
+        let before = gl.frame_pixels(name(&gl, 0)).unwrap().1.to_vec();
+        let copies = vtium_render::gpu::shift_band(&mut gl, &frame, &strip, band, by).unwrap();
+        let kept = band.height - by.unsigned_abs();
+        assert_eq!(
+            copies as u32,
+            2 * kept.div_ceil(strip_h.min(kept)),
+            "{band:?} by {by}"
+        );
+        let after = gl.frame_pixels(name(&gl, 0)).unwrap().1;
+        assert_eq!(
+            after,
+            &moved(&before, size.width, band, by)[..],
+            "{band:?} by {by} through {strip_h} lines"
+        );
+    }
 }

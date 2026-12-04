@@ -2,6 +2,7 @@
 //! passes their cells, each in a slot as large as the largest box a glyph
 //! may have, and the sprites' texture holds the decoration sprites.
 
+use crate::gpu::words;
 use std::collections::BTreeSet;
 
 #[cfg(doc)]
@@ -210,11 +211,7 @@ pub(super) fn sprite_texture<'s, G: Gl>(
     if !gl.limits().fits_texture(grid) {
         return Err(Error::new(
             ErrorKind::Limit,
-            format!(
-                "the decoration sprites of a {}x{} cell take a {}x{} texture, \
-                 which passes the largest texture, {largest}",
-                cell.width, cell.height, grid.width, grid.height
-            ),
+            words::decoration_texture(cell.width, cell.height, grid.width, grid.height, largest),
         ));
     }
     let texture = gl.create_texture(Format::R8, grid)?;
@@ -276,10 +273,7 @@ impl Glyphs {
         if b.cols == 0 || most == 0 {
             return Err(Error::new(
                 ErrorKind::Limit,
-                format!(
-                    "a {}x{} box of a glyph's ink passes the largest texture, {}",
-                    b.slot.width, b.slot.height, self.side
-                ),
+                words::ink_box_too_large(b.slot.width, b.slot.height, self.side),
             ));
         }
         let rows = match b.texture {
@@ -441,7 +435,7 @@ impl Glyphs {
             .texture
             .and_then(|i| self.textures.get(i))
             .and_then(Option::as_ref)
-            .ok_or_else(|| Error::new(ErrorKind::Misuse, "no texture of boxes"))?;
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, words::NO_TEXTURE_BOXES))?;
         let stride = usize::try_from(b.slot.width).unwrap_or(0);
         let mut pixels = vec![0u8; usize::try_from(b.slot.rect().area()).unwrap_or(0)];
         b.draw(stored, &mut pixels, (0, 0), stride);
@@ -473,7 +467,7 @@ impl Glyphs {
             .color
             .and_then(|i| self.textures.get(i))
             .and_then(Option::as_ref)
-            .ok_or_else(|| Error::new(ErrorKind::Misuse, "no texture of color boxes"))?;
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, words::NO_TEXTURE_COLOR_BOXES))?;
         let stride = usize::try_from(b.slot.width).unwrap_or(0).saturating_mul(4);
         let mut pixels =
             vec![0u8; stride.saturating_mul(usize::try_from(b.slot.height).unwrap_or(0))];

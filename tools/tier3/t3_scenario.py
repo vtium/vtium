@@ -12,6 +12,7 @@ import t3_apply
 import t3_batch
 import t3_bench
 import t3_builtin
+import t3_clock
 import t3_devices
 import t3_fonts
 import t3_handover
@@ -23,8 +24,10 @@ import t3_pictures
 import t3_power
 import t3_qemu
 import t3_seat
+import t3_sessions
 import t3_showcase
 import t3_split
+import t3_trial
 import t3img
 from t3_common import BASE, BASE_SYSVINIT, GUEST, GUEST_SYSVINIT, ROOT, RUNDIR, rel
 from t3_evaluate import (BENCHMARKS, CASES, DRAWS_PICTURES, IMAGE_SCREENS, KEYED, KEYS_AFTER,
@@ -123,8 +126,8 @@ VARIANTS = {
         "frits": ["default8x16.vtfrit"],
     },
     # 2d-potato-min also runs the pointer case ("pointer"): after the VT
-    # switch it moves the pointer with QMP and reads the display's cursor
-    # plane from the guest (t3_pointer). Then its check key-echo types keys
+    # switch it moves the pointer with QMP and reads the arrow from the
+    # screen and the planes from the guest (t3_pointer). Then its check key-echo types keys
     # into a program that echoes them, and records vtium's key-to-present
     # time (t3_keyecho), which vtium logs at debug level, so the variant's
     # configuration turns debug logging on ("conf_extra").
@@ -256,6 +259,26 @@ VARIANTS = {
     },
 }
 
+# The frame clock (ADR-1305) on the GPU path, gl-1280x800's machine and
+# configuration on a console built with filters too, which draws tier 3's
+# vtlooks (guest/looks, "looks"). It logs in under the built-in vtlook and
+# switches no VT in the scenario. Then its checks (t3_clock.CHECKS) draw an
+# idle screen and have the agent change the vtlook, look-clock and
+# dpms-timeout through vtium reload. They read the render timer's flips
+# under off, whose capture of t3-roll-afterglow its golden judges, under
+# refresh, while the displays are blank and while tty3 is shown, and
+# measure a clock frame's CPU time. The second runs the same machine with
+# one vCPU and measures the cost alone (ADR-1305 D4's note of 2026-12-01).
+# Both run only when named.
+CLOCK = dict(VARIANTS["gl-1280x800"],
+             tree_features=["filters", "gpu", "images", "scroll-pan", "split"],
+             looks=True, screens=[], vt_switch=False, agent=True,
+             checks=[t3_clock.OFF, t3_clock.REFRESH, t3_clock.BLANK, t3_clock.SWITCH,
+                     t3_clock.COST])
+VARIANTS["gl-1280x800-clock"] = CLOCK
+VARIANTS["gl-1280x800-clock-1cpu"] = dict(CLOCK, cpus=1, checks=[t3_clock.COST])
+CLOCK_VARIANTS = ["gl-1280x800-clock", "gl-1280x800-clock-1cpu"]
+
 # A variant judged by another's captures of the same run, case by case and
 # byte for byte, in place of goldens: the GPU path's console by the CPU
 # path's (ADR-1303 D1). Its cases carry the status capture until
@@ -321,6 +344,11 @@ SEAT = {
     "device": "virtio-vga,xres=1366,yres=768,edid=on",
     "display": "none",
     "conf": "vtium-minimal.conf",
+    # 2d-potato-min's goldens show terminus, the font the minspec console
+    # draws with no font named. A console built with features draws
+    # cullet-mono then (ADR-1204 D2), so these variants name terminus to
+    # draw what those goldens show on any tree.
+    "conf_extra": ["font-name=terminus"],
     "renderer": "cpu",
     "cpus": 1,
     "memory_mb": 512,
@@ -357,10 +385,64 @@ VARIANTS["hand-over"] = dict(SEAT, tree_features=[], checks=["hand-over"], agent
 # the account vtium (ADR-1400 D4). It logs in, draws its screens and
 # switches VTs as 2d-potato-min does, judged by its goldens, then its checks
 # (t3_split.CHECKS) read the drawing process's status, switch away while a
-# graphical program run as root takes the card, and kill the drawing
-# process. The agent runs the probe as root for the last two.
+# graphical program run as root takes the card, reload vtium.conf with a new
+# color scheme through vtium reload, and kill the drawing process. The
+# agent runs the probe as root for the switch and the kill.
 VARIANTS["split-direct"] = dict(SEAT, tree_features=["split"],
-                                checks=["drawer-status", "split-switch", "drawer-kill"],
+                                checks=["drawer-status", "split-switch", "split-reload",
+                                        "drawer-kill"],
+                                agent=True, probe=True)
+# split-sessions runs split-direct's machine on a console built with
+# session-processes and images too (t3.build_features, "features"), which
+# runs one session process for each console as the account vtium-session
+# and draws each console from it (ADR-1400 D4, the third slice). It logs
+# in, draws its screens and switches to tty3 and back as 2d-potato-min
+# does, judged by its goldens; the switch starts vtium on tty3 too, so two
+# consoles run on two VTs. Its checks (t3_sessions.CHECKS) read each session
+# process's confinement and the drawing process's descriptors from /proc,
+# type into tty2's shell, draw a sixel picture and play a kitty animation
+# there and kill its session process once, have the probe make tty2's
+# session process call kill on tty3's and connect outside its domain
+# through ptrace, and kill tty2's session process until vtium stops
+# starting it again. The variant runs only when named.
+VARIANTS["split-sessions"] = dict(SEAT, tree_features=["split"],
+                                  features="images,session-processes,split",
+                                  checks=[t3_sessions.STATUS, t3_sessions.SCREEN,
+                                          t3_sessions.REACH, t3_sessions.RESTART],
+                                  agent=True, probe=True)
+# reload-direct runs the minspec tree, built without split, in direct mode,
+# so vtium runs as one process as root and listens on its control socket
+# itself. After seat-seatd's screens, its check (t3_split.CHECKS "reload")
+# reloads vtium.conf with a new color scheme through vtium reload. The
+# variant runs only when named.
+VARIANTS["reload-direct"] = dict(SEAT, tree_features=[], checks=["reload"], agent=True)
+# split-seatd runs the split under the guest's own seatd, on a tree built as
+# the packages build it, with libseat, logind and split. Its drawing process
+# takes its cards and input devices from seatd's own unit, seatd.service,
+# through seatd's group, which setup adds the account vtium to as vtium's
+# Arch package does ("seat_group"). Its checks are seat's, which reads the
+# console's log for the seat, and split-direct's read for seat mode, with
+# seat-devices, which finds that the root process holds no device
+# (t3_split.CHECKS).
+VARIANTS["split-seatd"] = dict(SEAT, seat="seatd", seat_group=True,
+                               tree_features=["libseat", "logind", "split"],
+                               checks=["seat", "drawer-status", "seat-devices", "split-switch",
+                                       "split-reload", "drawer-kill"],
+                               agent=True, probe=True)
+# split-logind runs the split under logind, on the same tree as split-seatd,
+# on seat mode's second unit, vtium-seat-split@.service, which vtium console
+# enable --seat --all chooses on that tree and guest/setup checks it chose
+# ("mode" seat-split). vtium's root
+# process has a worker open a logind greeter session of the account vtium
+# on tty2, whose drawing process takes its devices from that session. Its
+# checks are seat's, the session's (greeter-session), split-direct's three
+# with seat-devices, and login-session, which finds the login in a logind
+# session of its own (t3_split.CHECKS, t3_seat.CHECKS).
+VARIANTS["split-logind"] = dict(SEAT, seat="logind", mode="seat-split",
+                                tree_features=["libseat", "logind", "split"],
+                                checks=["seat", "greeter-session", "drawer-status", "seat-devices",
+                                        "login-session", "split-switch", "split-reload",
+                                        "drawer-kill"],
                                 agent=True, probe=True)
 SEAT_VARIANTS = ["seat-seatd", "seat-logind", "direct-logind", "seat-seatd-wait",
                  "seat-seatd-stop", "panic-sysrq", "kmsg-notice"]
@@ -377,20 +459,28 @@ VARIANTS["builtin-font"] = dict(POWER, conf="vtium-minimal.conf", builtin=True, 
 # the minspec machine with the minimal configuration, in make
 # tier3-minimal. Once vtium shows its login prompt, the agent installs a
 # bundle with a new font set and a vtium.conf that names it through
-# /usr/bin/vtium-config apply. It then tries a second bundle into a frits'
-# directory at mode 0777, which apply must refuse, and starts vtium again.
-# Its one case is a check without a golden: the new vtium's screen, kept
-# when the check passes.
+# /usr/bin/vtium-config apply, and presses k on the trial from a keyboard
+# of its own, so the install is kept. It then tries a second bundle into a
+# frits' directory at mode 0777, which apply must refuse, and starts vtium
+# again. Before that, the case apply-revert runs a trial that no key
+# answers, which must go back and leave /etc/vtium as it was. Each case is
+# a check without a golden: the login prompt after the trial went back,
+# and the new vtium's screen, each kept when its check passes.
 #
 # References:
 # - ADR-1403 D8: apply's check reads root's copies of the font sets under
 #   /run, and apply checks the frits' directory with the console's walk.
+# - ADR-1401 D12: apply tries vtium.conf on the running vtium first, and
+#   writes /etc/vtium only once k is pressed.
 VARIANTS["apply-root"] = dict(POWER, conf="vtium-minimal.conf", login=False, agent=True,
-                              checks=[t3_apply.CASE])
+                              checks=[t3_apply.REVERT_CASE, t3_apply.CASE])
 
-# The font sets every build installs (ADR-1204 D2, t3_fonts): default-font-N
-# names no font and draws terminus, cullet-mono-N names cullet-mono, each at a
-# cell N pixels high on the minspec machine. Each logs in and runs the check
+# The built-in look default (ADR-1204 D16, t3_fonts), with no font named at
+# a cell N pixels high on the minspec machine: default-font-N runs the
+# minspec console and draws Terminus, cullet-mono-N runs a console built
+# with features and draws Cullet Mono from 24 pixels and Terminus at 16, and
+# cullet-mono-removed-16 runs that console without the catalog's cullet-mono
+# set and draws what cullet-mono-16 draws. Each logs in and runs the check
 # font-sources, which draws a row of probe characters and works out from the
 # pixels which font drew each one.
 VARIANTS.update(t3_fonts.variants())
@@ -580,8 +670,7 @@ VARIANTS["sandbox-off-640x480"] = {
 # judges nothing, and no golden judges it. It switches no VT, and runs only
 # when named, by tools/tier3/showcase.sh. A scene that asks for the mouse
 # pointer (t3_pointer.pointed) gets it moved onto the cell it names, and its
-# capture shows the pointer as the cursor plane does: the agent reads where
-# the plane is ("agent"), and QEMU's VNC server gives its image ("cursor").
+# capture shows the arrow, which vtium draws into the frame.
 VARIANTS["showcase-1920x1080"] = {
     "device": "virtio-vga,xres=1920,yres=1080,edid=on",
     "display": "none",
@@ -597,8 +686,6 @@ VARIANTS["showcase-1920x1080"] = {
     "showcase": True,
     "verdict": "capture",
     "vt_switch": False,
-    "agent": True,
-    "cursor": True,
 }
 
 # The head file (ADR-1401) on the guest's real KMS device and systemd
@@ -658,7 +745,7 @@ VARIANTS.update({
                                    "edid=on",
                             second={"device": "video0", "head": 1, "size": (640, 480)},
                             heads="tools/tier3/guest/heads/two-heads.conf", policy="open",
-                            frits=["desk.vtfrit", "panel.vtfrit"],
+                            frits=["vtium-test-8x16.vtfrit", "desk.vtfrit", "panel.vtfrit"],
                             screens=["cjk"], checks=["two-heads"]),
     "heads-off": dict(HEAD_VARIANT, heads="docs/heads/off.conf", policy="closed",
                       renderer=None, login=False, checks=["no-login", "getty-fallback"],
@@ -704,8 +791,31 @@ VARIANTS["split-fallback"] = dict(VARIANTS["heads-partly-open"], tree_features=[
 VARIANTS["split-survive"] = dict(VARIANTS["heads-survive"], tree_features=["split"],
                                  heads="tools/tier3/guest/heads/survive-open.conf",
                                  policy="open", checks=["opened-survives"])
+# trial runs vtium as the packages build it, a console built with
+# session-processes, which builds split too, on heads-survive's machine with
+# the head file trial.conf, under an open policy. The scenario logs in on
+# its first console, and each of its five checks (t3_trial) runs one trial of
+# vtium-config apply as root on the running vtium, which the agent keeps
+# with k from a keyboard of its own, lets run out, kills, interrupts after a
+# reload, or lets go back by a restart. The variant runs only when named.
+#
+# References:
+# - ADR-1401 D12: the trial of an installed configuration, and its revert.
+# - ADR-1401 D13: the sessions that survive vtium's restart.
+VARIANTS["trial"] = dict(HEAD_VARIANT, tree_features=["split", "session-processes"],
+                         heads="tools/tier3/guest/heads/trial.conf", policy="open",
+                         vt_switch=False, checks=list(t3_trial.CASES))
 VARIANTS["seat-logind-two"] = dict(VARIANTS["seat-logind-survive"],
                                    checks=["seat", "login-session", "two-logins"])
+# seat-logind-survive's checks under the split in seat mode under logind, on
+# vtium-seat-split@.service (split-logind): the login runs in a logind
+# session of its own, and survives a restart and a crash of vtium, whose
+# new root process opens a new greeter session for its drawing process.
+VARIANTS["split-logind-survive"] = dict(VARIANTS["seat-logind-survive"],
+                                        tree_features=["libseat", "logind", "split"],
+                                        mode="seat-split",
+                                        checks=["seat", "greeter-session", "login-session",
+                                                "session-survives"])
 SEAT_VARIANTS += ["seat-logind-survive", "seat-logind-two"]
 HEAD_VARIANTS = ["heads-two-heads", "heads-partly-open", "heads-closed-broken",
                  "heads-policy-typo", "heads-closed-unmatched", "heads-off", "heads-kiosk",
@@ -757,7 +867,8 @@ NOVT_VARIANTS = ["novt-closed-unmatched", "novt-closed-broken", "novt-open"]
 # Type=notify, only after vtium has sent READY=1 (ADR-1500 D7, "Ready
 # before the display manager"). A unit that never sends it stays
 # activating, and its variant fails.
-READY_LINES = ("Started vtium on tty2.", "Started vtium in seat mode on tty2.")
+READY_LINES = ("Started vtium on tty2.", "Started vtium in seat mode on tty2.",
+               "Started vtium in seat mode, split, on tty2.")
 
 
 def wait_ready(vm, lines, timeout=60):
@@ -1044,13 +1155,18 @@ def build_disc(variant, work, impl):
     frits it builds, the frits it installs to be generated at run time, the
     fonts of tier 3's text font set that the guest image lacks in text-fonts
     if it draws from that set (TEXT_FONTS), a
-    `helper-held` file if its helper never answers, a `pointer` file if it
-    reads the cursor plane, the showcase's fonts in showcase-fonts and its
+    `helper-held` file if its helper never answers, tier 3's vtlooks
+    (guest/looks) in looks if it draws them, a `removed-frits` file that
+    names the shipped frits its guest removes if it removes any, a
+    `vconsole-font` file that names the console font its guest's
+    vconsole.conf names if it names one, a `pointer` file if it
+    reads the DRM state for the pointer case, the showcase's fonts in showcase-fonts and its
     pictures and palettes in screens/showcase (t3_showcase) if it draws the
     showcase, a `no-udev` file if it runs without a udev daemon, the
     grub.cfg that picks the busybox boot if it boots busybox init, a
     `trace-pid1-signals` file if a case judges the kernel's trace of the
-    signals sent to PID 1 (t3_power), the test pictures
+    signals sent to PID 1 (t3_power), a `no-serial-getty` file if it
+    presses the power keys on systemd's guest (guest/setup), the test pictures
     (t3_pictures) in screens/pictures if it draws them, a `two-vts` file
     if it runs a second vtium on tty3 from the boot, a `udev-examples`
     file if it runs that check, whose guest installs the example hwdb
@@ -1066,7 +1182,7 @@ def build_disc(variant, work, impl):
     conf = t3_heads.guest_conf(VARIANTS[variant])
     with open(os.path.join(disc, "vtium.conf"), "w") as f:
         f.write(conf)
-    batch = t3_batch.batch(VARIANTS[variant], conf, impl["tar"])
+    batch = t3_batch.batch(VARIANTS[variant], conf, impl["tar"], impl.get("tree_features", ()))
     if batch is not None:
         with open(os.path.join(disc, "batch.conf"), "w") as f:
             f.write(batch)
@@ -1095,6 +1211,8 @@ def build_disc(variant, work, impl):
         open(os.path.join(disc, "two-vts"), "w").close()
     if any(t3_power.EXPECT[case].get("dropped") for case in VARIANTS[variant].get("power", ())):
         open(os.path.join(disc, "trace-pid1-signals"), "w").close()
+    if VARIANTS[variant].get("power") and VARIANTS[variant].get("guest") != "sysvinit":
+        open(os.path.join(disc, "no-serial-getty"), "w").close()
     if "sysctl" in VARIANTS[variant]:
         with open(os.path.join(disc, "sysctl.conf"), "w") as f:
             f.write(VARIANTS[variant]["sysctl"])
@@ -1121,6 +1239,14 @@ def build_disc(variant, work, impl):
         for frit in VARIANTS[variant]["deferred_frits"]:
             shutil.copy(os.path.join(GUEST, "frits", frit),
                         os.path.join(disc, "deferred-frits"))
+    if VARIANTS[variant].get("looks"):
+        shutil.copytree(os.path.join(GUEST, "looks"), os.path.join(disc, "looks"))
+    if VARIANTS[variant].get("removed_frits"):
+        with open(os.path.join(disc, "removed-frits"), "w") as f:
+            f.write("".join(name + "\n" for name in VARIANTS[variant]["removed_frits"]))
+    if VARIANTS[variant].get("vconsole_font"):
+        with open(os.path.join(disc, "vconsole-font"), "w") as f:
+            f.write(VARIANTS[variant]["vconsole_font"] + "\n")
     if VARIANTS[variant].get("helper") == "held":
         open(os.path.join(disc, "helper-held"), "w").close()
     if VARIANTS[variant].get("pointer"):
@@ -1133,6 +1259,8 @@ def build_disc(variant, work, impl):
     if "mode" in VARIANTS[variant]:
         with open(os.path.join(disc, "mode"), "w") as f:
             f.write(VARIANTS[variant]["mode"])
+    if VARIANTS[variant].get("seat_group"):
+        open(os.path.join(disc, "seat-group"), "w").close()
     if VARIANTS[variant].get("soft_reboot"):
         open(os.path.join(disc, "soft-reboot"), "w").close()
     if VARIANTS[variant].get("agent"):
@@ -1377,7 +1505,7 @@ def run_variant(variant, timing, impl, log):
               extra=v.get("qemu", ()),
               heads=t3_devices.heads(v.get("outputs", []) + ([v["second"]] if "second" in v
                                                               else [])),
-              agent=v.get("agent", False), cursor=v.get("cursor", False))
+              agent=v.get("agent", False))
     caps, errors, notes, error, installed = {}, {}, {}, None, None
     try:
         line = wait_install(vm)
@@ -1464,6 +1592,10 @@ def run_variant(variant, timing, impl, log):
             "bench": bench_figures(vm, caps, conf, v.get("images", True)),
             "rss_kb": rss, "resident": resident(rss, screens_of(variant)),
             "startup_ms": console_startup_ms(vm.serial)}
+    # the frame clock's cost, once its check saved the figures (t3_clock)
+    clock = t3_clock.saved_figures(work)
+    if clock is not None:
+        meta["bench"][t3_clock.COST] = clock
     if "heads" in v:
         with open(t3_heads.head_file(v)) as f:
             meta["head_file"] = {"path": v["heads"], "policy": v["policy"],
@@ -1632,69 +1764,31 @@ def display_size(variant):
     return int(m.group(1)), int(m.group(2))
 
 
-def cursor_plane(vm, display, timeout=30):
-    """The guest's cursor plane, {"id", "name", "crtc", "fb", "pos"}, from
-    the DRM state the agent prints (t3_pointer.cursor_plane), once it shows
-    the pointer: the pointer shows after the console has taken the mouse's
-    motion and committed a frame. Raises when it does not show within
-    `timeout` seconds."""
-    deadline = time.time() + timeout
-    while True:
-        answer = vm.ask("planes")
-        state = "\n".join(answer)
-        at = t3_pointer.cursor_plane(state, display)
-        if at is not None:
-            return at
-        if time.time() > deadline:
-            raise RuntimeError("no cursor plane showed the pointer within %d s: %s"
-                               % (timeout, answer[0] if len(answer) == 1 else
-                                  "the guest's DRM state shows only the primary plane"))
-        time.sleep(0.2)
-
-
 def capture_pointed(variant, vm, name, path, last, aimed, log):
     """Capture showcase screen `name` into `path` with the mouse pointer on
     the cell it asked for, `aimed` (t3_pointer.pointed). The pointer moves
-    there with QMP. Once QEMU has the cursor's image and the guest's cursor
-    plane shows the pointer, the screen is captured as capture_screen
-    captures it. QEMU's screendump leaves the cursor plane out, so the
-    image is laid over the capture where the guest's DRM state says the
-    plane is, the same framebuffer at the same place before and after the
-    capture. QEMU's VNC server sends the image when the guest defines the
-    cursor, which it does as the pointer shows from hidden, so the
-    connection opens before the move. Returns the capture without the
-    pointer, which the next screen must differ from, and why the case fails,
-    or None. A case that fails before its capture is captured as the screen
-    shows."""
+    there with QMP, and the screen is captured as capture_screen captures
+    it once the arrow, which vtium draws into the frame, shows in its box.
+    Returns the capture, which the next screen must differ from, and why the
+    case fails, or None. A case that fails before its capture is captured
+    as the screen shows."""
     target, cell = aimed
     display = display_size(variant)
-    img = last
-    try:
-        with t3_qemu.VncCursor(vm.vnc_path) as vnc:
-            vm.cmd("input-send-event",
-                   events=t3_pointer.move_events(*t3_pointer.aim(target, display, cell)))
-            cursor = vnc.read()
-            before = cursor_plane(vm, display)
-            img, why = capture_screen(vm, name, path, last)
-            if why:
-                return img, why
-            after = cursor_plane(vm, display)
-    except RuntimeError as e:
-        # The case keeps a capture of what the screen shows, so the report
-        # has a picture beside the reason.
-        if not os.path.exists(path):
-            img = vm.screendump(path)
-        return img, str(e)
-    if after != before:
-        return img, ("the cursor plane changed from %s to %s while the screen was captured"
-                     % (before, after))
-    w, h, x, y = before["pos"]
-    if (w, h) != cursor[:2]:
-        return img, ("the cursor plane is %dx%d, and the cursor QEMU's VNC server sent "
-                     "is %dx%d" % (w, h, cursor[0], cursor[1]))
-    t3_qemu.write_ppm(path, t3_pointer.compose(img, cursor, (x, y)))
-    log("%s: the pointer on cell %s, the cursor plane's %dx%d image at %d,%d"
-        % (name, target, w, h, x, y))
+    at = t3_pointer.corner(t3_pointer.aim(target, display, cell), display, cell)
+    vm.cmd("input-send-event",
+           events=t3_pointer.move_events(*t3_pointer.aim(target, display, cell)))
+    deadline = time.time() + 30
+    while True:
+        img = vm.screendump(path)
+        if t3_pointer.arrow_pixels(img, at, cell[1]):
+            break
+        if time.time() > deadline:
+            return img, "the arrow did not show in its box at %s within 30 s" % (at,)
+        time.sleep(0.2)
+    img, why = capture_screen(vm, name, path, last)
+    if why:
+        return img, why
+    log("%s: the pointer on cell %s, the arrow's box at %d,%d" % (name, target, at[0], at[1]))
     return img, None
 
 
@@ -1999,10 +2093,13 @@ CHECK_RUNS = {"udev-examples": check_udev_examples,
               t3_fonts.CASE: t3_fonts.run,
               **t3_handover.CHECK_RUNS,
               **t3_split.CHECK_RUNS,
+              **t3_sessions.CHECK_RUNS,
               **t3_apply.CHECK_RUNS,
+              **t3_trial.CHECK_RUNS,
               **t3_keyecho.CHECK_RUNS,
               **t3_heads.CHECK_RUNS,
-              **t3_images.CHECK_RUNS}
+              **t3_images.CHECK_RUNS,
+              **t3_clock.CHECK_RUNS}
 
 
 def log_in(vm, tmp, prompt, log):
@@ -2038,10 +2135,10 @@ def check_login(line):
 
 def check_pointer(variant, vm, work, caps, errors, log):
     """The pointer case (t3_pointer): the pointer moved to each of
-    t3_pointer.MOVES with QMP, the guest's DRM state read after each move and
-    once the pointer hid, each reading judged. The capture, the screen the
-    last reading printed, is kept only when every reading passed; `errors`
-    gets the first reason otherwise."""
+    t3_pointer.MOVES with QMP, the screen and the guest's DRM state read
+    after each move and once the pointer hid, each reading judged. The
+    capture, the screen the last reading read, is kept only when every
+    reading passed; `errors` gets the first reason otherwise."""
     case = t3_pointer.CASE
     display = display_size(variant)
     cell = console_cell(vm.serial)
@@ -2049,19 +2146,20 @@ def check_pointer(variant, vm, work, caps, errors, log):
     try:
         if cell is None:
             raise RuntimeError("the console logged no cell size")
-        for n, at in enumerate(t3_pointer.MOVES):
+        smooth = t3_pointer.variant_smooth(VARIANTS[variant])
+        seen = []
+        for at in t3_pointer.MOVES:
             vm.cmd("input-send-event", events=t3_pointer.move_events(*at))
-            if n == 0:
-                vm.wait_serial(t3_pointer.PLANE_LINE, timeout=30)
-            want = t3_pointer.corner(at, display, cell, smooth=t3_pointer.variant_smooth(VARIANTS[variant]))
-            why = read_plane(vm, display, want, log)
+            want = t3_pointer.corner(at, display, cell, smooth=smooth)
+            why = read_pointer(vm, path, display, cell, want, seen, log)
             if why:
                 raise RuntimeError("after the move to %s: %s" % (at, why))
+            seen.append(want)
         # The pointer hides HIDE_S after its last move; read until it has.
         deadline = time.time() + t3_pointer.HIDE_S + t3_pointer.HIDE_SLACK_S
         why = "not read"
         while why and time.time() < deadline:
-            why = read_plane(vm, display, None, log)
+            why = read_pointer(vm, path, display, cell, None, seen, log)
         if why:
             raise RuntimeError("once the pointer hid: %s" % why)
         wait_stable(vm, path)
@@ -2071,9 +2169,12 @@ def check_pointer(variant, vm, work, caps, errors, log):
         log("%s: %s" % (case, e))
 
 
-def read_plane(vm, display, want, log):
-    """Has the guest print its DRM state (screens/pointer.sh) and judges it
-    against `want` (t3_pointer.judge): the reason it failed, or None."""
+def read_pointer(vm, path, display, cell, want, seen, log):
+    """Has the guest print its DRM state (screens/pointer.sh), captures the
+    screen into `path`, and judges both against `want` and `seen`
+    (t3_pointer.judge): the reason it failed, or None. The arrow drawn for
+    a move may reach the screen after the guest's script ends, so a reading
+    that finds no arrow captures again, for up to 10 s."""
     with open(vm.events, errors="replace") as f:
         since = len(f.read())
     vm.type("t3 pointer\n")
@@ -2089,8 +2190,14 @@ def read_plane(vm, display, want, log):
     state, why = t3_pointer.dump(text, since)
     if why:
         return why
-    why = t3_pointer.judge(state, display, want)
-    log("cursor plane, want %s: %s" % (want, why or "as wanted"))
+    deadline = time.time() + 10
+    while True:
+        img = vm.screendump(path)
+        why = t3_pointer.judge(state, img, display, cell[1], want, seen)
+        if not why or want is None or time.time() > deadline:
+            break
+        time.sleep(0.2)
+    log("pointer, want %s: %s" % (want, why or "as wanted"))
     return why
 
 

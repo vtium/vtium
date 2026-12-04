@@ -1,6 +1,14 @@
 # The crates whose words have moved into words.rs files, one a line. The
 # words check, make strings-check, covers only these. Each card that moves
 # a crate's words adds its crate here in the same change (ADR-1514 D5, D8).
+#
+# A line names a crate by its package name, and the check covers the whole
+# crate. Until all of a crate's words have moved, a line may name a part of
+# it instead: the package's name, a slash and a path in the crate's folder,
+# such as vtium/src/check. The check then covers only the file or folder at
+# that path, and a path to a module also covers the module's .rs file. A
+# line that starts with ! names a part of a covered crate that the check
+# passes over: a table that keeps its text in its rows (ADR-1514 D3).
 vtium-config
 vtium-config-core
 vtium-config-macro
@@ -12,3 +20,42 @@ vtium-config-tab-looks
 vtium-config-tab-settings
 vtium-config-tui
 vtium-config-widgets
+vtium-gpu
+vtium-settings
+# the key table, keys.rs with its notes and reload classes, keeps each key's
+# text in its row (ADR-1514 D3)
+!vtium-settings/src/keys
+# the bounds' table, whose text only the crate's README shows
+!vtium-settings/src/bounds.rs
+vtium
+vtium-clipboard
+vtium-devices
+vtium-session-protocol
+vtium-broker-protocol
+vtium-term
+# the bounds table, whose text only the crate's README shows
+!vtium-term/src/bounds.rs
+# the modes table, which keeps each mode's citation in its row (ADR-1514 D3)
+!vtium-term/src/terminal/modes.rs
+vtium-parse
+# the bounds table, whose text only the crate's README shows
+!vtium-parse/src/bounds.rs
+vtium-script-samples
+# the sentences, a table whose rows keep each sentence with its source,
+# which NOTICE and COPYING are checked against (ADR-1514 D3)
+!vtium-script-samples/src/samples
+vtium-image
+# the bounds table, whose text only the crate's README shows
+!vtium-image/src/bounds.rs
+vtium-image-helper
+vtium-font
+# the bounds table, whose text only the crate's README shows
+!vtium-font/src/bounds.rs
+vtium-render
+# the bounds table, whose text only the crate's README shows
+!vtium-render/src/bounds.rs
+vtium-font-helper
+vtium-platform
+# the bounds table, whose text only the crate's README shows
+!vtium-platform/src/bounds.rs
+vtium-sandbox

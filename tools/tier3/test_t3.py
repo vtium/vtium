@@ -5,7 +5,7 @@ colors and cells of the sixel goldens, the tree a run installs and the
 guest's account of it (t3_impl.py, t3_scenario.py), the machine each variant
 boots, the console lines the driver waits for and the QEMU command line
 (t3_qemu.py), the power cases' verdicts (t3_power.py), the pointer case's
-reading of the cursor plane (t3_pointer.py), the outputs, keyboards and
+reading of the arrow and the planes (t3_pointer.py), the outputs, keyboards and
 udev examples of the device variants (t3_devices.py), a benchmark screen's
 figures (t3_bench.py), the checks a run makes before it starts, and the
 image cache and the logger a worker process receives (t3_common.py).
@@ -17,6 +17,7 @@ import argparse
 import base64
 import contextlib
 import csv
+import glob
 import gzip
 import hashlib
 import io
@@ -28,6 +29,7 @@ import pwd
 import re
 import shlex
 import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -36,6 +38,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import types
 import unittest
 import zipfile
 import zlib
@@ -47,6 +50,7 @@ import t3_batch  # noqa: E402
 import t3_bench  # noqa: E402
 import t3_apply  # noqa: E402
 import t3_builtin  # noqa: E402
+import t3_clock  # noqa: E402
 import t3_devices  # noqa: E402
 import t3_fonts  # noqa: E402
 import t3_evaluate  # noqa: E402
@@ -54,7 +58,9 @@ import t3_heads  # noqa: E402
 import t3_images  # noqa: E402
 import t3_impl  # noqa: E402
 import t3_pictures  # noqa: E402
+import t3_sessions  # noqa: E402
 import t3_split  # noqa: E402
+import t3_trial  # noqa: E402
 import t3_pointer  # noqa: E402
 import t3_power  # noqa: E402
 import t3_rootchecks  # noqa: E402
@@ -424,11 +430,11 @@ class ImplementationTest(unittest.TestCase):
             "budget": {"binary_bytes": t3_impl.BINARY_BUDGET, "met": True}})
 
     def test_budget(self):
-        # The operator's budget is the minspec binary's bytes, 4 MiB + 256 KiB
+        # The operator's budget is the minspec binary's bytes, 4 MiB + 320 KiB
         # (ADR-1200 D19): at it the run passes, one byte past it fails. The
         # rest of the tree does not count.
         budget = t3_impl.BINARY_BUDGET
-        self.assertEqual(budget, 4456448)
+        self.assertEqual(budget, 4521984)
         impl = t3_impl.tree(self.tree, self.tar)
         for size, met in ((budget, True), (budget + 1, False)):
             impl["binary_bytes"] = size
@@ -603,10 +609,12 @@ class ImplementationTest(unittest.TestCase):
             setup = f.read()
         self.assertIn('if [ -d "$disc"/deferred-frits ]; then', setup)
         self.assertIn('if [ -f "$disc"/helper-held ]; then', setup)
+        # the program held is the font helper, its own program
+        self.assertIn("> /usr/bin/vtium-font-helper", setup)
 
     def test_fonts_disc(self):
         # A variant drawing with the test fonts carries them, which
-        # guest/setup installs where its config names them; others carry none.
+        # guest/setup installs where its frit names them; others carry none.
         impl = t3_impl.tree(self.tree, self.tar)
         fonts = os.path.join(self.dir.name, "fonts")
         os.mkdir(fonts)
@@ -615,14 +623,16 @@ class ImplementationTest(unittest.TestCase):
                 f.write(name)
         impl["fonts"] = fonts
         disc = os.path.join(self.dir.name, "disc")
-        for variant, conf in (("2d-320x240-psf8", "vtium-test-8x8.psf"),
-                              ("2d-640x480-psf16", "vtium-test-8x16.psf")):
+        for variant, frit in (("2d-320x240-psf8", "vtium-test-8x8"),
+                              ("2d-640x480-psf16", "vtium-test-8x16")):
             with self.subTest(variant), mock.patch.object(t3_scenario, "make_iso"):
                 t3_scenario.build_disc(variant, self.dir.name, impl)
                 self.assertEqual(sorted(os.listdir(os.path.join(disc, "fonts"))),
                                  ["vtium-test-8x16.psf", "vtium-test-8x8.psf"])
                 with open(os.path.join(disc, "vtium.conf")) as f:
-                    self.assertIn("font-name=/usr/local/share/tier3-fonts/%s\n" % conf,
+                    self.assertIn("font-name=%s\n" % frit, f.read())
+                with open(os.path.join(disc, "frits", frit + ".vtfrit")) as f:
+                    self.assertIn("source=file:/usr/local/share/tier3-fonts/%s.psf\n" % frit,
                                   f.read())
         with mock.patch.object(t3_scenario, "make_iso"):
             t3_scenario.build_disc("2d-potato-min", self.dir.name, impl)
@@ -646,7 +656,7 @@ class ImplementationTest(unittest.TestCase):
         impl = dict(t3_impl.tree(self.tree, self.tar), text_fonts=cache)
         disc = os.path.join(self.dir.name, "disc")
         drawn = ["2d-1280x800", "2d-1366x768-potato", "2d-7680x2160", "2d-7680x2160-font32",
-                 "gl-1280x800", "gpu-1280x800"]
+                 "gl-1280x800", "gpu-1280x800", *t3_scenario.CLOCK_VARIANTS]
         self.assertEqual(sorted(v for v, conf in t3_scenario.VARIANTS.items()
                                 if conf.get("text_fonts")), sorted(drawn))
         self.assertLessEqual(set(t3_scenario.DEFAULT_VARIANTS), set(drawn))
@@ -709,7 +719,10 @@ class ImplementationTest(unittest.TestCase):
 
     def test_power_disc(self):
         # The hard reboot's disc carries its sysctl settings, which
-        # guest/setup applies; the other power variants' carry none.
+        # guest/setup applies; the other power variants' carry none. Each
+        # power variant's disc carries no-serial-getty, so its guest starts
+        # no getty on the serial console and systemd's own lines about the
+        # power cases reach that console whenever the key comes.
         impl = t3_impl.tree(self.tree, self.tar)
         disc = os.path.join(self.dir.name, "disc")
         built = os.path.join(self.dir.name, "vtium-logind")
@@ -746,9 +759,21 @@ class ImplementationTest(unittest.TestCase):
                         self.assertEqual(f.read(), binary)
                 with open(os.path.join(disc, "vtium.conf")) as f:
                     self.assertIn("key-reboot=", f.read())
+                self.assertTrue(os.path.exists(os.path.join(disc, "no-serial-getty")))
+        with mock.patch.object(t3_scenario, "make_iso"):
+            t3_scenario.build_disc("2d-potato-min", self.dir.name, impl)
+        self.assertFalse(os.path.exists(os.path.join(disc, "no-serial-getty")))
         with open(os.path.join(t3_common.GUEST, "setup")) as f:
             text = f.read()
         self.assertIn('sysctl -q -p "$disc"/sysctl.conf', text)
+        # The setup reads the file before its daemon-reload, which takes in
+        # the condition before the boot's queued start of the getty runs.
+        block = text[text.index('if [ -f "$disc"/no-serial-getty ]; then'):]
+        block = block[:block.index("\nfi\n")]
+        self.assertIn("/etc/systemd/system/serial-getty@ttyS0.service.d", block)
+        self.assertIn("ConditionPathExists=", block)
+        self.assertLess(text.index('if [ -f "$disc"/no-serial-getty ]; then'),
+                        text.index("systemctl daemon-reload"))
         self.assertIn('install -m755 "$disc"/vtium /usr/bin/vtium', text)
 
     def test_setup_keeps_directory_links(self):
@@ -1003,7 +1028,8 @@ class BatchTest(unittest.TestCase):
 
     # The list of a fresh install, spelled out: Terminus in each size and
     # weight, GNU Unifont and Cullet Mono's two faces in the package's font
-    # folder, then the tree's color schemes, then its pointer file.
+    # folder, then the tree's color schemes, then the shaders of a tree
+    # built with filters, then its pointer file.
     FRESH = (["/usr/share/vtium/fonts/ter-u%d%s.bdf.gz" % (size, weight)
               for size in (12, 14, 16, 18, 20, 22, 24, 28, 32) for weight in "nb"]
              + ["/usr/share/vtium/fonts/unifont_all-17.0.03.hex",
@@ -1011,6 +1037,8 @@ class BatchTest(unittest.TestCase):
                 "/usr/share/vtium/fonts/CulletMono-Bold.ttf",
                 "/usr/share/vtium/palettes/amber.palette",
                 "/usr/share/vtium/palettes/zenith.palette",
+                "/usr/share/vtium/shaders/afterglow.vtshader",
+                "/usr/share/vtium/shaders/roll.vtshader",
                 "/usr/share/vtium/pointers.svg"])
     # The fonts beyond that list that each variant draws, as its
     # configuration and its frits name them.
@@ -1023,6 +1051,9 @@ class BatchTest(unittest.TestCase):
         "cullet-mono-16": ["/usr/share/fonts/noto/NotoColorEmoji.ttf"],
         "cullet-mono-24": ["/usr/share/fonts/noto/NotoColorEmoji.ttf"],
         "cullet-mono-40": ["/usr/share/fonts/noto/NotoColorEmoji.ttf"],
+        # the built-in look reads no catalog frit, so the guest without
+        # cullet-mono.vtfrit draws, and activates, the same fonts
+        "cullet-mono-removed-16": ["/usr/share/fonts/noto/NotoColorEmoji.ttf"],
         "2d-1366x768-potato": ["/usr/share/fonts/TTF/DejaVuSansMono.ttf",
                                "/usr/share/fonts/TTF/DejaVuSansMono-Bold.ttf",
                                "/usr/share/fonts/TTF/DejaVuSansMono-Oblique.ttf",
@@ -1047,6 +1078,10 @@ class BatchTest(unittest.TestCase):
             "usr/share/vtium/palettes/amber.palette": "p",
             # a license beside the schemes is no scheme of the folder's own
             "usr/share/vtium/palettes/licenses/amber.txt": "l",
+            "usr/share/vtium/shaders/roll.vtshader": "s",
+            "usr/share/vtium/shaders/afterglow.vtshader": "s",
+            # a shader's license beside the shaders is no shader
+            "usr/share/vtium/shaders/licenses/roll.txt": "l",
             "usr/share/vtium/pointers.svg": "<svg/>",
             "usr/share/vtium/fonts/ter-u16n.bdf.gz": "f"}))
         self.impl = t3_impl.tree(tree, os.path.join(self.dir.name, "out", "tree.tar"))
@@ -1060,7 +1095,8 @@ class BatchTest(unittest.TestCase):
     def test_fresh_list(self):
         # The list of a fresh install as the run's tree holds it: the font
         # names of vtium-settings's FRESH_FONTS, every color scheme directly
-        # in the tree's palette folder, and the pointer file.
+        # in the tree's palette folder, every shader directly in its shader
+        # folder, and the pointer file.
         self.assertEqual(t3_batch.fresh_list(self.impl["tar"]), self.FRESH)
 
     def test_a_variant_of_the_fresh_fonts_writes_no_batch(self):
@@ -1092,7 +1128,86 @@ class BatchTest(unittest.TestCase):
         for font in ("JetBrainsMono-Regular.ttf", "ter-v32n.psf.gz"):
             self.assertIn("/usr/local/share/fonts/vtium-showcase/" + font, lines)
         self.assertIn("cullet-alone.vtfrit",
-                      t3_scenario.VARIANTS["cullet-mono-16"]["deferred_frits"])
+                      t3_scenario.VARIANTS["cullet-mono-24"]["deferred_frits"])
+
+    def test_the_default_sets_follow_the_console_that_runs(self):
+        # With no font named, the minspec console draws terminus's fonts,
+        # and a console built with any feature cullet-mono's, then
+        # terminus's: the variant's own console ("features") decides, else
+        # the tree's. A set the guest removes stays, since the built-in
+        # look reads no font set file (ADR-1204 D16).
+        sets = t3_batch.default_sets
+        self.assertEqual(sets({}), ["terminus"])
+        self.assertEqual(sets({}, ["libseat", "logind"]), ["cullet-mono", "terminus"])
+        self.assertEqual(sets({"features": ""}, ["libseat"]), ["terminus"])
+        self.assertEqual(sets({"features": "logind"}), ["cullet-mono", "terminus"])
+        self.assertEqual(sets({"features": "gpu", "removed_frits": ["cullet-mono"]}),
+                         ["cullet-mono", "terminus"])
+        # on a tree built with features, a variant that names no font draws
+        # Cullet Mono's layers too, so its batch lists Noto Color Emoji
+        v = t3_scenario.VARIANTS["2d-potato-min"]
+        text = t3_batch.batch(v, t3_heads.guest_conf(v), self.impl["tar"], ["libseat"])
+        lines = [line for line in text.splitlines() if not line.startswith("#")]
+        self.assertEqual(lines, self.FRESH + ["/usr/share/fonts/noto/NotoColorEmoji.ttf"])
+
+    def test_the_disc_names_the_frits_the_guest_removes(self):
+        # guest/setup removes each frit removed-frits names before vtium
+        # starts, and the variant's guest gets cullet-mono-16's batch file,
+        # since the built-in look draws the same fonts without the frit.
+        impl = dict(self.impl, features={"bidi,gpu,images": None})
+        with mock.patch.object(t3_scenario, "make_iso"):
+            t3_scenario.build_disc(t3_fonts.REMOVED, self.dir.name, impl)
+        with open(os.path.join(self.disc, "removed-frits")) as f:
+            self.assertEqual(f.read(), "cullet-mono\n")
+        with open(os.path.join(self.disc, "batch.conf")) as f:
+            removed = f.read()
+        self.assertIn("/usr/share/fonts/noto/NotoColorEmoji.ttf\n", removed)
+        with open(os.path.join(t3_common.GUEST, "setup")) as f:
+            setup = f.read()
+        self.assertIn('find /etc/vtium/fonts -name "$name.vtfrit" -delete', setup)
+        with mock.patch.object(t3_scenario, "make_iso"):
+            t3_scenario.build_disc("cullet-mono-16", self.dir.name, impl)
+        self.assertFalse(os.path.exists(os.path.join(self.disc, "removed-frits")))
+        with open(os.path.join(self.disc, "batch.conf")) as f:
+            self.assertEqual(f.read(), removed)
+
+    def test_the_vconsole_guest_writes_the_font_before_vtium_starts(self):
+        # The disc names the font, the guest's setup writes it to
+        # vconsole.conf once it finds kbd's file, before the batch file's
+        # check and before vtium is turned on, and reports it. The variant
+        # needs no batch file, which would leave the font out.
+        with mock.patch.object(t3_scenario, "make_iso"):
+            t3_scenario.build_disc(t3_fonts.VCONSOLE, self.dir.name, self.impl)
+        with open(os.path.join(self.disc, "vconsole-font")) as f:
+            self.assertEqual(f.read(), "lat2-16\n")
+        self.assertFalse(os.path.exists(os.path.join(self.disc, "batch.conf")))
+        with mock.patch.object(t3_scenario, "make_iso"):
+            t3_scenario.build_disc("default-font-24", self.dir.name, self.impl)
+        self.assertFalse(os.path.exists(os.path.join(self.disc, "vconsole-font")))
+        with open(os.path.join(t3_common.GUEST, "setup")) as f:
+            setup = f.read()
+        write = setup.index("printf 'FONT=%s\\n' \"$vconsole\" >> /etc/vconsole.conf")
+        self.assertLess(setup.index('read -r vconsole < "$disc"/vconsole-font'), write)
+        self.assertLess(setup.index('find /usr/share/kbd/consolefonts -name "$vconsole.*"'), write)
+        self.assertLess(write, setup.index('if [ -f "$disc"/batch.conf ]; then'))
+        self.assertLess(write, setup.index("vtium console enable"))
+        self.assertIn('"vconsole: $vconsole;"', setup)
+        # A variant that names a console font and needs a batch file stops
+        # the run before it boots: the guest would refuse it.
+        v = dict(t3_scenario.VARIANTS["cullet-mono-16"], vconsole_font="lat2-16")
+        with self.assertRaisesRegex(SystemExit, "names the console font lat2-16 in vconsole.conf"):
+            t3_batch.batch(v, t3_heads.guest_conf(v), self.impl["tar"], ())
+
+    def test_the_variants_judged_by_potato_goldens_name_terminus(self):
+        # 2d-potato-min's goldens show terminus, which only the minspec
+        # console draws with no font named, so every variant judged by them
+        # that runs a console built with features names terminus.
+        for name, judge in t3_evaluate.GOLDENS_OF.items():
+            v = t3_scenario.VARIANTS.get(name)
+            if judge != "2d-potato-min" or v is None:
+                continue
+            with self.subTest(name):
+                self.assertIn("font-name=terminus", t3_heads.conf_lines(v))
 
     def test_every_variant_is_placed(self):
         # Each variant's fonts can be placed in the guest, so none stops the
@@ -1387,15 +1502,41 @@ class VtiumGoldenTest(unittest.TestCase):
         #   while smooth scrolling is off, the default, which every variant
         #   runs with, so most of these goldens may match their committed
         #   pixels again; the same redraw shows which.
+        # - 2026-12-02: the frame clock's golden of roll and afterglow under
+        #   look-clock = off (card T3) is new, and provisional until the
+        #   maintainer reviews it.
+        # - 2026-12-02: card 5b of ADR-1204 D14 takes the compiled-in GNU
+        #   Unifont and Unscii-8 out of the console. builtin-login draws in
+        #   vtium built-in, the 8x8 test font's gaps and the held frit draw
+        #   in it too, and the sets default8x16 and dejavu-mono draw Unifont
+        #   from its layer, on their own baselines. Those goldens are
+        #   provisional until the maintainer reviews them.
+        # - 2026-12-04: the two policy-panic goldens of heads-policy-typo,
+        #   redrawn after the panic text gained its "Did you mean" sentence,
+        #   are provisional until the maintainer reviews the redraw.
         moving = ("2d-1280x800", "2d-1366x768-potato", "2d-7680x2160",
                   "2d-7680x2160-font32", "2d-potato-min")
+        new = ["gl-1280x800-clock/clock-off"]
+        builtin = (["builtin-font/builtin-login"]
+                   + ["2d-potato-min-psf/" + s for s in ("underline-styles", "strike",
+                                                         "wide-margin", "combining", "emoji",
+                                                         "cjk")]
+                   + ["2d-320x240-psf8/" + s for s in ("underline-styles", "strike",
+                                                       "wide-margin", "cjk")]
+                   + ["2d-640x480-frit/cjk", "2d-640x480-frit-held/small-console",
+                      "2d-640x480-frit-held/cjk"])
+        redrawn = ["heads-policy-typo/policy-panic", "heads-policy-typo/policy-panic+images"]
         expected = sorted(
-            "%s/%s" % (v, os.path.splitext(n)[0]) for v in moving
-            for n in os.listdir(os.path.join(t3_evaluate.GOLDEN, v))
-            if n.endswith(".png"))
+            ["%s/%s" % (v, os.path.splitext(n)[0]) for v in moving
+             for n in os.listdir(os.path.join(t3_evaluate.GOLDEN, v))
+             if n.endswith(".png")] + new + builtin + redrawn)
         prov = t3_evaluate.read_provisional()
         self.assertEqual(sorted(prov), expected)
-        self.assertTrue(all("ADR-1310 D10" in prov[g] for g in prov))
+        self.assertTrue(all("ADR-1310 D10" in prov[g] for g in prov
+                            if g not in new and g not in builtin and g not in redrawn))
+        self.assertTrue(all("card T3" in prov[g] for g in new))
+        self.assertTrue(all("Did you mean" in prov[g] for g in redrawn))
+        self.assertTrue(all("card 5b of ADR-1204 D14" in prov[g] for g in builtin))
         self.assertEqual(t3_evaluate.check_goldens(t3_scenario.golden_cases(),
                                                    t3_evaluate.GOLDEN, prov), [])
         with open(os.path.join(t3_common.HERE, "goldens", "README.md")) as f:
@@ -1687,7 +1828,7 @@ class VariantTest(unittest.TestCase):
                 with open(os.path.join(t3_common.GUEST, v["conf"])) as f:
                     conf = f.read()
                 self.assertIn("font-engine=psf\n", conf)
-                self.assertIn("/" + font + "\n", conf)
+                self.assertIn("font-name=%s\n" % font.removesuffix(".psf"), conf)
                 cases = t3_scenario.variant_cases(name)
                 self.assertEqual(cases, t3_evaluate.SMALL_SCREENS + ["vt-switch", "vt-restore"])
                 # every case judged by vtium's golden, the restore by cjk's
@@ -1702,15 +1843,24 @@ class VariantTest(unittest.TestCase):
         # own, 8 (vtium/vtium#118)
         with open(os.path.join(t3_common.GUEST, "vtium-small-8x8.conf")) as f:
             self.assertNotIn("font-size", f.read())
-        # each PSF variant's frits are in guest/frits, and each names its
-        # variant's font as its first source
+        # each PSF variant's configuration names the frit it installs from
+        # guest/frits, whose first source is a PSF font file. An 8x16 set's
+        # unifont layer draws what that font lacks, since GNU Unifont is a
+        # file, not a font the console compiles in; an 8x8 set names no
+        # layer, since Unifont's glyphs do not fit its cell, and vtium
+        # built-in's 8x8 strike fills it (ADR-1204 D1, D5)
         for variant, conf in t3_scenario.VARIANTS.items():
             if "frits" not in conf:
                 continue
             with open(os.path.join(t3_common.GUEST, conf["conf"])) as f:
                 font = re.search(r"^font-name=(.*)$", f.read(), re.M).group(1)
-            with open(os.path.join(t3_common.GUEST, "frits", conf["frits"][0])) as f:
-                self.assertIn("source=file:%s\n" % font, f.read(), variant)
+            self.assertIn(font + ".vtfrit", conf["frits"], variant)
+            for frit in conf["frits"]:
+                with open(os.path.join(t3_common.GUEST, "frits", frit)) as f:
+                    lines = [l for l in f.read().splitlines() if l and not l.startswith("#")]
+                self.assertRegex(lines[0], r"^source=file:/\S+\.psfu?(\.gz)?$", frit)
+                eight = re.search(r"8x8\.psf$", lines[0]) is not None
+                self.assertEqual("layer=unifont" in lines, not eight, frit)
         # vt-restore compares with the last screen, cjk, as in SCREENS
         self.assertEqual(t3_evaluate.SMALL_SCREENS[-1], t3_evaluate.SCREENS[-1])
         # every case of the minimal variants is judged by its golden in
@@ -2679,6 +2829,8 @@ class BusyboxTest(unittest.TestCase):
             t3_scenario.build_disc("sysvinit-power-off", self.dir.name, impl)
             self.assertNotIn("grub.cfg", os.listdir(disc))
             self.assertNotIn("trace-pid1-signals", os.listdir(disc))
+            # Only systemd's guest mutes its status lines for a serial getty.
+            self.assertNotIn("no-serial-getty", os.listdir(disc))
 
     def test_grub_picks_the_busybox_entry(self):
         # The disc's grub.cfg names the entry provisioning writes to
@@ -2854,11 +3006,12 @@ class BusyboxTest(unittest.TestCase):
 
 
 class PointerTest(unittest.TestCase):
-    """The pointer case (t3_pointer.py): where the cursor plane goes, and
-    the guest's DRM state read and judged."""
+    """The pointer case (t3_pointer.py): where the arrow goes, the screen
+    read for it, and the guest's DRM state read and judged."""
 
-    # A DRM atomic state dump as the kernel prints it: the primary plane,
-    # the cursor plane showing a framebuffer, and a CRTC.
+    # A DRM atomic state dump as the kernel prints it: the primary plane, a
+    # cursor plane showing a framebuffer, which vtium never shows, and a
+    # CRTC.
     STATE = ("plane[31]: plane-0\n\tcrtc=crtc-0\n\tfb=40\n\t\tallocated by = vtium\n"
              "\t\tsize=1366x768\n\tcrtc-pos=1366x768+0+0\n"
              "\tsrc-pos=1366.000000x768.000000+0.000000+0.000000\n\trotation=1\n"
@@ -2952,16 +3105,43 @@ class PointerTest(unittest.TestCase):
                          ["plane-1"])
         self.assertEqual(t3_pointer.shown(self.HIDDEN, self.DISPLAY), [])
 
+    @staticmethod
+    def screen(white=()):
+        """A 1366x768 capture in gray 100, with pure white at each (x, y)
+        of `white`."""
+        data = bytearray([100]) * (1366 * 768 * 3)
+        for x, y in white:
+            data[(y * 1366 + x) * 3:(y * 1366 + x) * 3 + 3] = b"\xff\xff\xff"
+        return t3img.Image(1366, 768, bytes(data))
+
+    def test_the_arrow_is_read_in_its_box(self):
+        pixels = t3_pointer.arrow_pixels
+        img = self.screen([(10, 20), (25, 35), (26, 20), (10, 36), (9, 20)])
+        # the box at 10,20 a cell of 16 tall: 10 to 25 across, 20 to 35 down
+        self.assertEqual(pixels(img, (10, 20), 16), 2)
+        # the box is kept from 8 to 64 pixels a side, as the arrow is
+        self.assertEqual(pixels(img, (10, 20), 4), 1)
+        self.assertEqual(pixels(img, (10, 20), 17), 4)
+        # a box off the screen's edge counts what lies on it
+        self.assertEqual(pixels(self.screen([(0, 0)]), (-3, -3), 16), 1)
+        # a light gray is no arrow
+        self.assertEqual(pixels(self.screen(), (10, 20), 16), 0)
+
     def test_a_reading_is_judged(self):
         judge = t3_pointer.judge
-        self.assertIsNone(judge(self.STATE, self.DISPLAY, (342, -1)))
-        self.assertIn("is at (342, -1), not (343, -1)", judge(self.STATE, self.DISPLAY, (343, -1)))
-        self.assertIn("0 planes besides the primary", judge(self.HIDDEN, self.DISPLAY, (342, -1)))
-        two = self.STATE + "plane[35]: plane-2\n\tcrtc=crtc-0\n\tfb=42\n\tcrtc-pos=8x8+1+1\n"
-        self.assertIn("2 planes besides the primary", judge(two, self.DISPLAY, (342, -1)))
-        # hidden: no plane besides the primary shows a framebuffer
-        self.assertIsNone(judge(self.HIDDEN, self.DISPLAY, None))
-        self.assertIn("still shows framebuffer 41", judge(self.STATE, self.DISPLAY, None))
+        arrow = self.screen([(345, 2)])
+        self.assertIsNone(judge(self.HIDDEN, arrow, self.DISPLAY, 16, (342, -1), []))
+        self.assertIn("shows no arrow in its box at (342, 100)",
+                      judge(self.HIDDEN, arrow, self.DISPLAY, 16, (342, 100), []))
+        # a plane besides the primary is never vtium's arrow
+        self.assertIn("plane plane-1 shows framebuffer 41",
+                      judge(self.STATE, arrow, self.DISPLAY, 16, (342, -1), []))
+        # hidden: no white pixel is left in a box it showed in
+        self.assertIsNone(judge(self.HIDDEN, self.screen(), self.DISPLAY, 16, None, [(342, -1)]))
+        self.assertIn("1 white pixels are left in its box at (342, -1)",
+                      judge(self.HIDDEN, arrow, self.DISPLAY, 16, None, [(0, 0), (342, -1)]))
+        self.assertIn("plane plane-1",
+                      judge(self.STATE, self.screen(), self.DISPLAY, 16, None, []))
 
     def test_the_dump_is_read_from_the_event_port_after_its_offset(self):
         events = ("T3-PLANE-BEGIN\nold\nT3-PLANE-END\nT3-DONE pointer\n"
@@ -3018,122 +3198,13 @@ class PointerTest(unittest.TestCase):
         self.assertIsNone(t3_pointer.pointed(events, "showcase-bad"))
         self.assertIsNone(t3_pointer.pointed(events, "showcase-missing"))
 
-    def test_the_cursor_plane_is_the_one_plane_besides_the_primary(self):
-        plane = t3_pointer.cursor_plane(self.STATE, self.DISPLAY)
-        self.assertEqual((plane["name"], plane["fb"], plane["pos"]),
-                         ("plane-1", 41, (64, 64, 342, -1)))
-        self.assertIsNone(t3_pointer.cursor_plane(self.HIDDEN, self.DISPLAY))
-        self.assertIsNone(t3_pointer.cursor_plane("no readable state", self.DISPLAY))
-        two = self.STATE + "plane[38]: plane-2\n\tcrtc=crtc-0\n\tfb=42\n\tcrtc-pos=8x8+0+0\n"
-        with self.assertRaisesRegex(RuntimeError, "2 planes besides the primary"):
-            t3_pointer.cursor_plane(two, self.DISPLAY)
-
-    def test_compose_lays_the_premultiplied_cursor_over_the_capture(self):
-        # a 4x3 capture of gray 100, and a 2x2 cursor: opaque white, the
-        # outline's black at 220, half-covered white, and transparent
-        img = t3img.Image(4, 3, bytes([100]) * 36)
-        px = [(255, 255, 255, 255), (0, 0, 0, 220), (128, 128, 128, 128), (0, 0, 0, 0)]
-        cursor = (2, 2, b"".join(bytes(p) for p in px))
-        out = t3_pointer.compose(img, cursor, (1, 1))
-
-        def at(x, y):
-            return tuple(out.data[(y * 4 + x) * 3:(y * 4 + x) * 3 + 3])
-        self.assertEqual(at(1, 1), (255, 255, 255))
-        # 0 + 100 * 35 / 255, rounded
-        self.assertEqual(at(2, 1), (14, 14, 14))
-        # 128 + 100 * 127 / 255, rounded
-        self.assertEqual(at(1, 2), (178, 178, 178))
-        self.assertEqual(at(2, 2), (100, 100, 100))
-        self.assertEqual(at(0, 0), (100, 100, 100))
-        # B, G, R, A: the blue byte comes first
-        blue = t3_pointer.compose(img, (1, 1, bytes((255, 0, 0, 255))), (0, 0))
-        self.assertEqual(tuple(blue.data[:3]), (0, 0, 255))
-        # the parts off the display are left out, on every side
-        out = t3_pointer.compose(img, cursor, (-1, -1))
-        self.assertEqual(tuple(out.data[:3]), (100, 100, 100))
-        self.assertEqual(out.data[3:], img.data[3:])
-        out = t3_pointer.compose(img, cursor, (3, 2))
-        self.assertEqual(tuple(out.data[-3:]), (255, 255, 255))
-        self.assertEqual(out.data[:-3], img.data[:-3])
-        with self.assertRaises(ValueError):
-            t3_pointer.compose(img, (2, 2, bytes(12)), (0, 0))
-
-    def test_the_cursor_image_comes_over_vnc_with_its_alpha(self):
-        # A VNC server that sends a framebuffer rectangle, then the cursor
-        # with alpha (RFB's -314), raw; the client asked for both encodings.
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "vnc.sock")
-            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            srv.bind(path)
-            srv.listen(1)
-            got = {}
-            pixels = bytes(range(2 * 3 * 4))
-
-            def recv(c, n):
-                buf = b""
-                while len(buf) < n:
-                    buf += c.recv(n - len(buf))
-                return buf
-
-            def serve(update):
-                c, _ = srv.accept()
-                with c:
-                    c.sendall(b"RFB 003.008\n")
-                    recv(c, 12)
-                    c.sendall(b"\x01\x01")
-                    recv(c, 1)
-                    c.sendall(struct.pack(">I", 0))
-                    recv(c, 1)
-                    c.sendall(struct.pack(">HH", 640, 480) + bytes(16)
-                              + struct.pack(">I", 1) + b"q")
-                    recv(c, 20)
-                    _, n = struct.unpack(">BxH", recv(c, 4))
-                    got["encodings"] = list(struct.unpack(">%di" % n, recv(c, 4 * n)))
-                    c.sendall(update)
-                    c.recv(1)  # until the client closes
-
-            update = (b"\x02" + b"\x00\x00" + struct.pack(">H", 2)
-                      + struct.pack(">HHHHi", 0, 0, 1, 1, 0) + bytes(4)
-                      + struct.pack(">HHHHi", 12, 2, 2, 3, -314) + struct.pack(">i", 0)
-                      + pixels)
-            t = threading.Thread(target=serve, args=(update,))
-            t.start()
-            with t3_qemu.VncCursor(path) as vnc:
-                self.assertEqual(vnc.read(), (2, 3, pixels))
-            t.join()
-            self.assertEqual(got["encodings"], [0, -314])
-            # a server that sends no cursor: the read gives up
-            t = threading.Thread(target=serve, args=(b"",))
-            t.start()
-            with t3_qemu.VncCursor(path) as vnc:
-                vnc.sock.settimeout(0.2)
-                with self.assertRaisesRegex(RuntimeError, "sent no cursor image"):
-                    vnc.read()
-            t.join()
-            srv.close()
-
-    def test_the_showcase_reads_the_pointer(self):
-        # the showcase runs the agent, which reads the cursor plane, and a
-        # VNC server beside its screendumps, which gives the plane's image
+    def test_the_showcase_captures_the_pointer_in_its_screendump(self):
+        # vtium draws the arrow into the frame, so the showcase's
+        # screendumps show it, and no VNC server reads a cursor plane
         v = t3_scenario.VARIANTS["showcase-1920x1080"]
-        self.assertTrue(v["agent"])
-        self.assertTrue(v["cursor"])
+        self.assertNotIn("cursor", v)
         self.assertEqual(v.get("capture", "screendump"), "screendump")
         self.assertEqual(t3_scenario.display_size("showcase-1920x1080"), (1920, 1080))
-
-        class Started(Exception):
-            pass
-
-        def popen(args, **kwargs):
-            raise Started(args)
-
-        with mock.patch.object(t3_qemu.subprocess, "Popen", popen), \
-                tempfile.TemporaryDirectory() as d:
-            with self.assertRaises(Started) as cm:
-                t3_qemu.Qemu(d, [], "virtio-vga", lambda msg: None, cursor=True)
-            args = cm.exception.args[0]
-            self.assertEqual(args.count("-vnc"), 1)
-            self.assertTrue(args[args.index("-vnc") + 1].endswith("/vnc.sock"))
         # the pointer scene asks for the pointer on its second address
         with open(os.path.join(t3_common.GUEST, "screens", "showcase-pointer.sh")) as f:
             self.assertRegex(f.read(), r"(?m)^point_at 24 4$")
@@ -4063,18 +4134,33 @@ class DevicesTest(unittest.TestCase):
         # The run's setup links the template back to the getty, as Arch's
         # systemd package has it, then gives vtium every VT as a user does,
         # with vtium console enable --direct --all, or --seat --all for a
-        # variant in seat mode, and fails the install when that fails. No
-        # vtium unit is named for kmscon.
+        # variant in seat mode or seat-split, and fails the install when
+        # that fails. vtium console chooses the split's seat unit on a tree
+        # built with split, so for seat-split setup checks that the template
+        # names that unit, and for seat it links the template and each VT's
+        # link back to vtium-seat@.service. No vtium unit is named for
+        # kmscon.
         with open(os.path.join(t3_common.GUEST, "setup")) as f:
             setup = f.read()
-        enable = 'vtium console enable --"$mode" --all'
+        enable = 'vtium console enable --"$console_mode" --all'
         getty = ("ln -sfn /usr/lib/systemd/system/getty@.service "
                  "/etc/systemd/system/autovt@.service\n")
         self.assertIn(getty, setup)
         self.assertLess(setup.index(getty), setup.index(enable))
+        self.assertIn("console_mode=${mode%-split}\n", setup)
         self.assertIn("if ! out=$(" + enable + " 2>&1); then\n"
                       "    printf 'TIER3-INSTALL-FAIL vtium console enable --%s --all: %s\\n' "
-                      "\"$mode\" \"$out\" > /dev/ttyS0\n    exit 1\nfi\n", setup)
+                      "\"$console_mode\" \"$out\" > /dev/ttyS0\n    exit 1\nfi\n", setup)
+        chose = ('if [ "$(readlink /etc/systemd/system/autovt@.service)" != '
+                 '/usr/lib/systemd/system/vtium-seat-split@.service ]; then\n')
+        self.assertLess(setup.index(enable), setup.index(chose))
+        back = ("ln -sfn /usr/lib/systemd/system/vtium-seat@.service "
+                "/etc/systemd/system/autovt@.service\n")
+        self.assertLess(setup.index(enable), setup.index(back))
+        self.assertIn('if [ "$mode" = seat ] && '
+                      '[ -f /usr/lib/systemd/system/vtium-seat-split@.service ]; then\n', setup)
+        self.assertNotIn("ln -sfn /usr/lib/systemd/system/vtium-seat-split@.service", setup)
+        self.assertIn('[ "$mode" != seat-split ] || unit=vtium-seat-split@.service\n', setup)
         self.assertLess(setup.index("tar -xpf"), setup.index(enable))
         self.assertIn("mode=direct\n", setup)
         self.assertIn('[ "$mode" != seat ] || unit=vtium-seat@.service\n', setup)
@@ -4443,8 +4529,13 @@ class HeadsTest(unittest.TestCase):
                       '"getty@$vt.service")', agent)
         self.assertIn("vtium_unit=vtium@$vt.service\n", agent)
         self.assertIn("*/vtium-seat@.service) vtium_unit=vtium-seat@$vt.service ;;\n", agent)
+        self.assertIn("*/vtium-seat-split@.service) vtium_unit=vtium-seat-split@$vt.service ;;\n",
+                      agent)
         self.assertEqual(t3_heads.unit({"units": {t3_heads.SEAT_UNIT: {"active": "active"}}},
                                        t3_heads.VTIUM_UNIT), {"active": "active"})
+        self.assertEqual(t3_heads.unit({"units": {t3_heads.SEAT_SPLIT_UNIT: {"active": "active"}}},
+                                       t3_heads.VTIUM_UNIT), {"active": "active"})
+        self.assertIn("Started vtium in seat mode, split, on tty2.", t3_scenario.READY_LINES)
         self.assertEqual(t3_heads.unit({"units": {t3_heads.SEAT_UNIT: {"active": "active"}}},
                                        t3_heads.GETTY_UNIT), {})
         self.assertIn('gettys=("%s" "%s")' % tuple(u.replace("tty2", "$vt")
@@ -4568,7 +4659,10 @@ class HeadsTest(unittest.TestCase):
                     "bare now", "Bare", "bare;id", "bare && touch pwned-bare",
                     "planes now", "Planes", "planes;id", "planes && touch pwned-planes",
                     "apply-root now", "Apply-root", "apply-root;id", "apply-root /tmp/x",
-                    "apply-root && touch pwned-apply"]
+                    "apply-root && touch pwned-apply", "sessions now", "Sessions",
+                    "sessions;id", "session-reach 1", "session-reach;id", "Session-reach",
+                    "session-restart 9", "session-restart;id",
+                    "session-restart && touch pwned-restart"]
         for n, request in enumerate(requests, 1):
             with self.subTest(request):
                 self.assertEqual(ask(n, request), ["refused %s" % request.strip()])
@@ -5078,9 +5172,16 @@ esac
         # RestartForceExitStatus=), every StartLimit*= (StartLimitInterval=
         # is the older spelling of StartLimitIntervalSec=, which systemd
         # still reads), and every *ExitStatus=, as SuccessExitStatus= turns a
-        # failure into a success that starts nothing.
-        for key in (k for k, _ in settings):
+        # failure into a success that starts nothing. The one exception is
+        # vtium's restart exit status, 100, with which a trial of a closed
+        # vtium.conf under an open policy goes back (ADR-1401 D12): systemd
+        # starts vtium again at once after it, and counts it no failure.
+        restart = {"RestartForceExitStatus": "100", "SuccessExitStatus": "100"}
+        self.assertEqual({k: v for k, v in settings if k in restart}, restart)
+        for key, value in settings:
             with self.subTest(key):
+                if restart.get(key) == value:
+                    continue
                 self.assertFalse(key.startswith("Restart") and key != "Restart", key)
                 self.assertFalse(key.startswith("StartLimit"), key)
                 self.assertFalse(key.endswith("ExitStatus"), key)
@@ -6965,7 +7066,7 @@ class ShowcaseTest(unittest.TestCase):
         # is not one.
         rtl = "crates/vtium-term/tests/bidi_frame.rs"
         self.assertTrue(self.drives(["3: test: x", rtl, "the_cursor_is_drawn_on_its_logical_cell"]))
-        self.assertTrue(self.drives(["test: x", "crates/vtium/src/term.rs",
+        self.assertTrue(self.drives(["test: x", "crates/vtium/src/head/view/tests.rs",
                                      "a_synchronized_update_that_waits_is_never_drawn_in_part"]))
         self.assertFalse(self.drives(["3: the cursor", rtl,
                                       "the_cursor_is_drawn_on_its_logical_cell"]))
@@ -7178,8 +7279,9 @@ class ShowcaseTest(unittest.TestCase):
             t3_showcase.rust_pin(t3_showcase.TIER2_FONTS, "DejaVuSansMono.ttf")
 
     def test_frits_name_the_pinned_fonts(self):
-        # Each frit names only fonts the showcase pins, or the built-in
-        # unifont, every pinned font is named, and each frit states its cell,
+        # Each frit names only fonts the showcase pins, or GNU Unifont's
+        # file, which every vtium build installs, every pinned font is named,
+        # and each frit states its cell,
         # so the console never waits for the helper's answer; the
         # configuration sets no font-size, which would set the cells aside.
         files = {f.guest_path() for f in t3_showcase.FONTS}
@@ -7191,8 +7293,8 @@ class ShowcaseTest(unittest.TestCase):
                     text = f.read()
                 sources = re.findall(r"^source=(\w+):(.*)$", text, re.M)
                 for kind, value in sources:
-                    if kind == "builtin":
-                        self.assertEqual(value, "unifont")
+                    if kind == "hex":
+                        self.assertEqual(value, "/usr/share/vtium/fonts/unifont_all-17.0.03.hex")
                     else:
                         self.assertIn(value, files)
                         named.add(value)
@@ -7896,10 +7998,13 @@ class SeatTest(unittest.TestCase):
 
     def test_the_seat_lines_are_the_ones_vtium_logs(self):
         # Each line the seat checks wait for, after its target, is a string
-        # of seat.rs, so a reworded line fails here and not in a VM.
-        with open(os.path.join(t3_common.ROOT, "crates", "vtium-platform", "src",
-                               "seat.rs")) as f:
-            source = f.read()
+        # of seat.rs or of vtium-platform's words, so a reworded line fails
+        # here and not in a VM.
+        source = ""
+        for name in ("seat.rs", "words.rs"):
+            with open(os.path.join(t3_common.ROOT, "crates", "vtium-platform", "src",
+                                   name)) as f:
+                source += f.read()
         for line in (t3_seat.SEAT_OPEN.replace("seat0", "{name}"), t3_seat.SEAT_WAITS,
                      t3_seat.SEAT_BUSY, t3_seat.SEAT_SHOWN.replace("%d", "{num}"),
                      t3_seat.SEAT_LOST):
@@ -8063,8 +8168,8 @@ class BuiltinFontTest(unittest.TestCase):
         self.assertIsNone(t3_builtin.bare_verdict(t3_builtin.parse_bare(self.GOOD)))
         for change, why in (
                 (("gone /etc/vtium", "kept /etc/vtium"), "the agent did not remove /etc/vtium: kept"),
-                (("gone /usr/bin/vtium-config", "rm: cannot remove"),
-                 "the agent did not remove /usr/bin/vtium-config: no answer"),
+                (("gone /usr/bin/vtium-font-helper", "rm: cannot remove"),
+                 "the agent did not remove /usr/bin/vtium-font-helper: no answer"),
                 (("started vtium@tty2.service", "Job failed"),
                  "vtium's unit did not start again: its state is active"),
                 (("unit vtium@tty2.service active", "unit vtium@tty2.service failed"),
@@ -8099,11 +8204,14 @@ esac
         bin_dir, unit, root = (os.path.join(d.name, n) for n in ("bin", "unit", "root"))
         for path in (bin_dir, unit, os.path.join(root, "etc/vtium/fonts"),
                      os.path.join(root, "usr/local/share/fonts/vtium-tier3"),
+                     os.path.join(root, "usr/share/vtium/fonts"),
+                     os.path.join(root, "usr/share/vtium/palettes"),
                      os.path.join(root, "usr/bin")):
             os.makedirs(path)
         for path in ("etc/vtium/vtium.conf", "etc/vtium/fonts/minspec-16.vtfrit",
-                     "usr/local/share/fonts/vtium-tier3/a.otf", "usr/bin/vtium-config",
-                     "usr/bin/vtium"):
+                     "usr/local/share/fonts/vtium-tier3/a.otf", "usr/bin/vtium-font-helper",
+                     "usr/share/vtium/fonts/ter-u16n.bdf.gz",
+                     "usr/share/vtium/palettes/nord.vtpalette", "usr/bin/vtium"):
             with open(os.path.join(root, path), "w") as f:
                 f.write("x\n")
         with open(os.path.join(bin_dir, "systemctl"), "w") as f:
@@ -8129,6 +8237,9 @@ esac
         self.assertEqual(os.listdir(os.path.join(root, "etc")), [])
         self.assertEqual(os.listdir(os.path.join(root, "usr/bin")), ["vtium"])
         self.assertEqual(os.listdir(os.path.join(root, "usr/local/share/fonts")), [])
+        # the package's font folder goes, so no font file of the package is
+        # left, and the rest of the package's data stays
+        self.assertEqual(os.listdir(os.path.join(root, "usr/share/vtium")), ["palettes"])
 
     class FakeVm:
         """A guest whose agent answers `bare` with `answer`."""
@@ -8188,17 +8299,21 @@ class ApplyRootTest(unittest.TestCase):
     its answer, and the driver's path through the check."""
 
     def test_the_variant(self):
-        # The minspec machine of 2d-potato-min with the agent; its one case
-        # is a check without a golden.
+        # The minspec machine of 2d-potato-min with the agent; its two
+        # cases are checks without a golden, the trial no key answers
+        # first, while /etc/vtium is as the guest set it up.
         v = t3_scenario.VARIANTS["apply-root"]
         potato = t3_scenario.VARIANTS["2d-potato-min"]
         for key in ("device", "cpus", "memory_mb", "renderer", "images", "conf"):
             self.assertEqual(v[key], potato[key], key)
         self.assertTrue(v["agent"])
-        self.assertEqual(t3_scenario.variant_cases("apply-root"), [t3_apply.CASE])
-        self.assertIn(t3_apply.CASE, t3_evaluate.NO_GOLDEN)
-        self.assertEqual(t3_evaluate.golden_for("apply-root", t3_apply.CASE), (None, None))
+        self.assertEqual(t3_scenario.variant_cases("apply-root"),
+                         [t3_apply.REVERT_CASE, t3_apply.CASE])
+        for case in (t3_apply.REVERT_CASE, t3_apply.CASE):
+            self.assertIn(case, t3_evaluate.NO_GOLDEN)
+            self.assertEqual(t3_evaluate.golden_for("apply-root", case), (None, None))
         self.assertIs(t3_scenario.CHECK_RUNS[t3_apply.CASE], t3_apply.check_apply_root)
+        self.assertIs(t3_scenario.CHECK_RUNS[t3_apply.REVERT_CASE], t3_apply.check_apply_revert)
         # tier3-minimal runs it, so a card that touches the install tree and
         # runs tier3-minimal at V1 reaches the root path.
         with open(os.path.join(t3_common.ROOT, "Makefile")) as f:
@@ -8208,7 +8323,14 @@ class ApplyRootTest(unittest.TestCase):
         self.assertIn("apply-root", names)
         self.assertIn("vtium-config apply as root", minimal.group(1))
 
-    GOOD = ["apply said wrote\t/etc/vtium/fonts/t3-apply.vtfrit",
+    # The answer of a guest whose apply kept its trial, in the order the
+    # agent writes it: the keyboard's lines, then apply's output.
+    GOOD = ["apply keyboard made",
+            "apply keyboard pressed k",
+            "apply said wrote\t/etc/vtium/fonts/t3-apply.vtfrit",
+            "apply said trial wait 2",
+            "apply said trial shown 2",
+            "apply said trial kept 2",
             "apply said wrote\t/etc/vtium/vtium.conf",
             "apply checked /run/vtium-config-apply-0123abcd/t3-apply.vtfrit root 700",
             "apply status 0", "apply frit root 644", "apply left 0", "apply conf 1",
@@ -8224,7 +8346,11 @@ class ApplyRootTest(unittest.TestCase):
     def test_the_answer_is_judged_both_ways(self):
         self.assertIsNone(t3_apply.apply_verdict(t3_apply.parse_apply(self.GOOD)))
         for change, why in (
-                (("apply status 0", "apply status 1"), "apply as root exited 1: "),
+                (("apply status 0", "apply status 1"),
+                 "apply as root exited 1, the agent having pressed k 1 times (its keyboard "
+                 "said made; pressed k): "),
+                (("apply said trial kept 2", "apply said trial older 2"),
+                 "apply as root did not say that the trial was kept: "),
                 (("apply said wrote\t/etc/vtium/vtium.conf", "apply said failed"),
                  "apply as root did not write /etc/vtium/vtium.conf: "),
                 (("apply frit root 644", "apply frit root 600"),
@@ -8289,9 +8415,13 @@ class ApplyRootTest(unittest.TestCase):
     # refuses a bundle whose MANIFEST does not give the installed vtium.conf's
     # hash, or whose frits' directory others can write, in the walk's words;
     # otherwise it runs the console below T3_AGENT_ROOT as the check, on a
-    # copy of the bundle's font set in a private folder in /run, and installs
-    # the font set and vtium.conf. The folder is there while the fake works,
-    # and it removes the folder.
+    # copy of the bundle's font set in a private folder in /run. Then the
+    # trial: it puts the font set in place, says the trial shows, and waits
+    # up to 3 s for a k on the agent's keyboard, which the fake keyboard
+    # writes to dev/uinput below T3_AGENT_ROOT. With a k it installs
+    # vtium.conf; without one it takes the font set back and installs
+    # nothing. The folder is there while the fake works, and it removes the
+    # folder.
     FAKE_APPLY = r"""#!/bin/bash
 r=$T3_AGENT_ROOT
 vtium=$r/usr/bin/vtium
@@ -8311,18 +8441,48 @@ fi
 cp "$d/fonts/$frit" "$run/$frit"
 "$vtium" check-config --configdir "$r/etc/vtium" --with-frit "$run/$frit" "$d/vtium.conf" \
     || exit 1
+: > "$r/dev/uinput"
 install -m644 "$d/fonts/$frit" "$r/etc/vtium/fonts/$frit"
+printf 'wrote\t/etc/vtium/fonts/%s\n' "$frit"
+echo "trial wait 2"
+echo "trial shown 2"
+for _ in $(seq 30); do
+    [ -s "$r/dev/uinput" ] && break
+    sleep 0.1
+done
+if ! grep -qx k "$r/dev/uinput"; then
+    rm "$r/etc/vtium/fonts/$frit"
+    printf 'trial reverted 2\nremoved\t/etc/vtium/fonts/%s\nNothing was installed.\n' "$frit"
+    exit 1
+fi
+echo "trial kept 2"
 install -m644 "$d/vtium.conf" "$r/etc/vtium/vtium.conf"
-printf 'wrote\t/etc/vtium/fonts/%s\nwrote\t/etc/vtium/vtium.conf\n' "$frit"
+printf 'wrote\t/etc/vtium/vtium.conf\n'
 """
 
-    def test_the_agent_installs_one_bundle_and_has_the_other_refused(self):
+    # The agent's keyboard, as a fake python3 on PATH: run as
+    # python3 -I -c PROGRAM DEVICE with the agent's keyboard program, it
+    # says "made", and for each line it reads writes a k to DEVICE and says
+    # "pressed k".
+    FAKE_KEYBOARD = r"""#!/bin/bash
+[ "$1 $2" = "-I -c" ] && [[ $3 == *UI_DEV_CREATE* ]] || exit 2
+echo made
+while read -r _; do
+    echo k >> "$4"
+    echo "pressed k"
+done
+"""
+
+    def apply_guest(self):
+        """A guest below a T3_AGENT_ROOT for apply-root and apply-revert: the
+        fakes of vtium-config, the console, systemctl and the keyboard, and
+        vtium.conf with one line. Returns (ask, root, unit, fake console)."""
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         bin_dir, unit, root = (os.path.join(d.name, n) for n in ("bin", "unit", "root"))
         for path in (bin_dir, unit, os.path.join(root, "etc/vtium/fonts"),
                      os.path.join(root, "usr/bin"), os.path.join(root, "run"),
-                     os.path.join(root, "root")):
+                     os.path.join(root, "root"), os.path.join(root, "dev")):
             os.makedirs(path)
         os.chmod(os.path.join(root, "etc/vtium/fonts"), 0o755)
         with open(os.path.join(root, "etc/vtium/vtium.conf"), "w") as f:
@@ -8330,6 +8490,7 @@ printf 'wrote\t/etc/vtium/fonts/%s\nwrote\t/etc/vtium/vtium.conf\n' "$frit"
         # the console's check passes when it reads the copy it is given
         fake_console = "#!/bin/bash\n[ \"$1\" = check-config ] && [ -f \"$5\" ]\n"
         for path, text in ((os.path.join(bin_dir, "systemctl"), BuiltinFontTest.FAKE_SYSTEMCTL),
+                           (os.path.join(bin_dir, "python3"), self.FAKE_KEYBOARD),
                            (os.path.join(root, "usr/bin/vtium-config"), self.FAKE_APPLY),
                            (os.path.join(root, "usr/bin/vtium"), fake_console)):
             with open(path, "w") as f:
@@ -8341,17 +8502,27 @@ printf 'wrote\t/etc/vtium/fonts/%s\nwrote\t/etc/vtium/vtium.conf\n' "$frit"
             "PATH": bin_dir + os.pathsep + os.environ["PATH"], "T3_FAKE_UNIT": unit,
             "T3_AGENT_ROOT": root, "T3_AGENT_TEMPLATE": os.path.join(d.name, "none"),
             "T3_FAKE_PID": str(os.getpid())})
+        return ask, root, unit, fake_console
+
+    def test_the_agent_installs_one_bundle_and_has_the_other_refused(self):
+        ask, root, unit, fake_console = self.apply_guest()
         answer = ask(1, "apply-root")
         got = t3_apply.parse_apply(answer)
         user = pwd.getpwuid(os.getuid()).pw_name
         # the check read the copy in the private folder, which the agent's
-        # program saw there with its owner and mode 700
+        # program saw there with its owner and mode 700; the agent's
+        # keyboard pressed k once the trial showed, and once only, since
+        # the trial was kept
         self.assertEqual(got["apply"], {
-            "said": ["wrote\t/etc/vtium/fonts/t3-apply.vtfrit", "wrote\t/etc/vtium/vtium.conf"],
+            "said": ["wrote\t/etc/vtium/fonts/t3-apply.vtfrit", "trial wait 2", "trial shown 2",
+                     "trial kept 2", "wrote\t/etc/vtium/vtium.conf"],
             "checked": ["%s/run/vtium-config-apply-fake/t3-apply.vtfrit %s 700" % (root, user)],
+            "keyboard": ["made", "pressed k"],
             "console": "kept", "status": 0, "frit": "%s 644" % user, "left": 0, "conf": 1},
             answer)
-        self.assertEqual((got["open"]["checked"], got["open"]["console"]), ([], None), answer)
+        # the refused install never reached a trial, and no key was pressed
+        self.assertEqual((got["open"]["checked"], got["open"]["console"],
+                          got["open"]["keyboard"]), ([], None, []), answer)
         # the console is back in its place, as it was, and the open run's
         # check, had it run, would have run the console itself
         with open(os.path.join(root, "usr/bin/vtium")) as f:
@@ -8362,7 +8533,8 @@ printf 'wrote\t/etc/vtium/fonts/%s\nwrote\t/etc/vtium/vtium.conf\n' "$frit"
         self.assertEqual((got["was"], got["mode"]), ("755", "755"))
         self.assertEqual((got["before"], got["started"], got["state"], got["after"]),
                          (765, True, "active", os.getpid()))
-        # the set installed is the built-in Unscii-8 in its 8x8 cell, and
+        # the set installed is vtium built-in's 8x8 strike, which
+        # builtin:unscii-8 names, in its 8x8 cell, and
         # vtium.conf names it at its top level after what it held
         with open(os.path.join(root, "etc/vtium/fonts/t3-apply.vtfrit")) as f:
             self.assertEqual([l for l in f.read().splitlines() if not l.startswith("#")],
@@ -8376,6 +8548,209 @@ printf 'wrote\t/etc/vtium/fonts/%s\nwrote\t/etc/vtium/vtium.conf\n' "$frit"
             calls = [c.split(" etc-vtium")[0] for c in f.read().splitlines()
                      if not c.startswith("show")]
         self.assertEqual(calls, ["stop vtium@tty2.service", "start vtium@tty2.service"])
+
+    def test_the_agent_presses_no_key_on_the_trial_of_apply_revert(self):
+        # the same guest, asked apply-revert first, as the variant does: no
+        # key reaches the trial, which goes back, and /etc/vtium is as it
+        # was, file for file; the same vtium runs before and after
+        ask, root, unit, _ = self.apply_guest()
+        answer = ask(1, "apply-revert")
+        got = t3_apply.parse_revert(answer)
+        self.assertEqual(got, {
+            "said": ["wrote\t/etc/vtium/fonts/t3-revert.vtfrit", "trial wait 2", "trial shown 2",
+                     "trial reverted 2", "removed\t/etc/vtium/fonts/t3-revert.vtfrit",
+                     "Nothing was installed."],
+            "status": 1, "frit": "none", "left": 0, "conf": 0, "etc": "same",
+            "before": 765, "after": 765}, answer)
+        self.assertIsNone(t3_apply.revert_verdict(got), answer)
+        with open(os.path.join(root, "dev/uinput")) as f:
+            self.assertEqual(f.read(), "")
+        self.assertEqual(os.listdir(os.path.join(root, "root")), [])
+        with open(os.path.join(root, "etc/vtium/vtium.conf")) as f:
+            self.assertEqual(f.read(), "no-blink\n")
+        # vtium.conf changed behind the trial's back is a change etc names
+        ask2, root2, _, _ = self.apply_guest()
+        fake = os.path.join(root2, "usr/bin/vtium-config")
+        with open(fake) as f:
+            text = f.read()
+        with open(fake, "w") as f:
+            f.write(text.replace('echo "trial wait 2"',
+                                 'echo changed >> "$r/etc/vtium/vtium.conf"; echo "trial wait 2"'))
+        got = t3_apply.parse_revert(ask2(1, "apply-revert"))
+        self.assertIsInstance(got["etc"], list)
+        self.assertTrue(any(line.startswith("<") and "vtium.conf" in line for line in got["etc"])
+                        and any(line.startswith(">") and "vtium.conf" in line
+                                for line in got["etc"]), got["etc"])
+        self.assertTrue(t3_apply.revert_verdict(got).startswith(
+            "the trial that went back changed /etc/vtium: "))
+
+    REVERTED = ["revert before 765",
+                "revert said wrote\t/etc/vtium/fonts/t3-revert.vtfrit",
+                "revert said trial wait 2", "revert said trial shown 2",
+                "revert said VT 2 runs the new configuration. Press k there within 10 s to "
+                "keep it. Any other key, or none, goes back to the configuration it ran before.",
+                "revert said 1 s left to press k.",
+                "revert said trial reverted 2",
+                "revert said removed\t/etc/vtium/fonts/t3-revert.vtfrit",
+                "revert said vtium-config: The vtium on VT 2 went back to the configuration it "
+                "ran before, because a key other than k was pressed or none was pressed in time.",
+                "revert said Nothing was installed.",
+                "revert status 1", "revert frit none", "revert left 0", "revert conf 0",
+                "revert etc same", "revert after 765"]
+
+    def test_the_trial_no_key_answers_is_judged_both_ways(self):
+        self.assertIsNone(t3_apply.revert_verdict(t3_apply.parse_revert(self.REVERTED)))
+        for change, why in (
+                (("revert status 1", "revert status 0"),
+                 "apply installed with no key pressed on the trial (exit 0): "),
+                (("revert status 1", "none"),
+                 "apply installed with no key pressed on the trial (exit None): "),
+                (("revert said trial reverted 2", "revert said trial kept 2"),
+                 "apply did not say that the trial no key answered went back: "),
+                (("revert said trial reverted 2", "revert said trial closed 2"),
+                 "apply did not say that the trial no key answered went back: "),
+                (("revert said Nothing was installed.", "revert said Something was installed."),
+                 "the trial that went back does not say that nothing was installed: "),
+                (("revert etc same", "revert etc changed > f 644 root ./fonts/t3-revert.vtfrit"),
+                 "the trial that went back changed /etc/vtium: > f 644 root "
+                 "./fonts/t3-revert.vtfrit"),
+                (("revert etc same", "none"),
+                 "the trial that went back changed /etc/vtium: no answer"),
+                (("revert frit none", "revert frit root 644"),
+                 "the trial that went back left the font set t3-revert, root 644"),
+                (("revert conf 0", "revert conf 1"),
+                 "the trial that went back left vtium.conf naming t3-revert"),
+                (("revert left 0", "revert left 1"),
+                 "the trial that went back left 1 private folders in /run"),
+                (("revert before 765", "revert before 0"),
+                 "vtium's unit ran no process before the trial"),
+                (("revert after 765", "revert after 832"),
+                 "vtium's PID was 765 before the trial and is 832 after"),
+                (("revert after 765", "revert after 0"),
+                 "vtium's PID was 765 before the trial and is None after")):
+            with self.subTest(change):
+                lines = [change[1] if line == change[0] else line for line in self.REVERTED]
+                got = t3_apply.revert_verdict(t3_apply.parse_revert(lines))
+                self.assertIsNotNone(got)
+                self.assertTrue(got.startswith(why), got)
+        # the apply-root run's lines are not apply-revert's
+        self.assertEqual(t3_apply.parse_revert(self.GOOD)["said"], [])
+
+    class TypingVm:
+        """A guest for check_apply_revert whose agent answers `answer`, whose
+        console logs `logged` while the agent works, and whose screen shows
+        what was typed on the login prompt since the trial: `echo` False
+        keeps the screen as it was, as a prompt the keys no longer reach."""
+
+        def __init__(self, serial, answer, logged, echo=True):
+            self.serial, self.answer, self.logged, self.echo = serial, answer, logged, echo
+            self.asked, self.waited, self.pressed, self.typed = [], [], [], ""
+
+        def ask(self, request, timeout=30):
+            self.asked.append(request)
+            with open(self.serial, "ab") as f:
+                f.write(self.logged)
+            return self.answer
+
+        def wait_serial(self, marker, timeout, since=0, fail=None):
+            self.waited.append((marker, since))
+            # as the driver's does, escape sequences left out
+            with open(self.serial, "rb") as f:
+                f.seek(since)
+                if marker not in t3_apply.ESCAPES.sub("", f.read().decode()):
+                    raise RuntimeError("no %r within %d s" % (marker, timeout))
+            return marker
+
+        def type(self, text):
+            self.pressed.append(text)
+            if self.echo:
+                self.typed += text
+
+        def keys(self, *qcodes):
+            self.pressed.append(qcodes)
+            if self.echo and qcodes == ("backspace",):
+                self.typed = self.typed[:-1]
+
+    # A line the console logged before the request: an earlier trial's.
+    EARLIER = (b"[    7.0] vtium[765]: vtium went back to the configuration it ran "
+               b"before the trial.\n")
+    # What vtium logs while the agent works: apply asked it to revert, and
+    # it went back; or its own time limit ran out.
+    ASKED = "[   20.0] vtium[765]: %s\r\n" % t3_apply.REVERT_ASKED
+    BACK = ("[   20.1] vtium[765]: \x1b[0mvtium went back to the configuration it "
+            "ran before the trial.\n")
+    TIMED_OUT = "[   40.0] vtium[765]: \x1b[33m%s\x1b[0m\n" % t3_apply.TRIAL_TIMED_OUT
+
+    def drive_revert(self, answer=None, logged=None, echo=True):
+        """check_apply_revert on a TypingVm, each screen capture the login
+        prompt with what was typed: (caps, errors, the vm, the work folder)."""
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        serial = os.path.join(d.name, "serial.log")
+        with open(serial, "wb") as f:
+            f.write(self.EARLIER)
+        if logged is None:
+            logged = self.ASKED + self.BACK
+        vm = self.TypingVm(serial, answer or self.REVERTED, logged.encode(), echo)
+
+        def stable(vm_, path, settle=1.0, timeout=60, want=None, output=None):
+            img = types.SimpleNamespace(data=b"login: " + vm_.typed.encode())
+            if want is not None and not want(img):
+                raise RuntimeError("screen settled but not in the expected state")
+            return img
+        caps, errors = {}, {}
+        with mock.patch.object(t3_apply, "wait_stable", side_effect=stable):
+            t3_apply.check_apply_revert({}, vm, d.name, caps, errors, LOG)
+        return caps, errors, vm, d.name
+
+    def test_the_driver_types_on_the_prompt_once_the_trial_went_back(self):
+        caps, errors, vm, work = self.drive_revert()
+        self.assertEqual(errors, {})
+        self.assertEqual(vm.asked, [t3_apply.REVERT_CASE])
+        # the line counts from the vtium that ran before the trial, logged
+        # after the request
+        self.assertEqual(vm.waited, [("vtium[765]: " + t3_apply.WENT_BACK, len(self.EARLIER)),
+                                     ("vtium[765]: " + t3_apply.REVERT_ASKED, len(self.EARLIER))])
+        self.assertEqual(vm.pressed, [t3_apply.TYPED, ("backspace",)])
+        self.assertEqual(caps, {t3_apply.REVERT_CASE: os.path.join(work, "apply-revert.ppm")})
+
+    def test_a_trial_that_did_not_go_back_or_a_deaf_prompt_fails_apply_revert(self):
+        # an answer that fails: nothing is typed and nothing is captured
+        lines = ["revert status 0" if l == "revert status 1" else l for l in self.REVERTED]
+        caps, errors, vm, _ = self.drive_revert(lines)
+        self.assertEqual((caps, vm.waited, vm.pressed), ({}, [], []))
+        self.assertTrue(errors[t3_apply.REVERT_CASE].startswith("apply installed with no key"))
+        # a vtium that never logged that it went back, or logged it before
+        # the request only
+        caps, errors, vm, _ = self.drive_revert(logged="")
+        self.assertEqual((caps, vm.pressed), ({}, []))
+        self.assertIn(t3_apply.WENT_BACK, errors[t3_apply.REVERT_CASE])
+        # another vtium's line does not count
+        caps, errors, vm, _ = self.drive_revert(
+            logged="[   20.1] vtium[832]: %s\n" % t3_apply.WENT_BACK)
+        self.assertEqual(caps, {})
+        self.assertIn("vtium[765]", errors[t3_apply.REVERT_CASE])
+        # a vtium that went back only by the trial's own time limit, as
+        # apply's way back did not reach it
+        caps, errors, vm, _ = self.drive_revert(logged=self.TIMED_OUT + self.BACK)
+        self.assertEqual((caps, vm.pressed), ({}, []))
+        self.assertTrue(errors[t3_apply.REVERT_CASE].startswith(
+            "vtium did not log that apply asked it to revert"), errors)
+        caps, errors, vm, _ = self.drive_revert(logged=self.ASKED + self.TIMED_OUT + self.BACK)
+        self.assertEqual((caps, vm.pressed), ({}, []))
+        self.assertTrue(errors[t3_apply.REVERT_CASE].startswith(
+            "vtium logged that the trial's time ran out"), errors)
+        # another vtium's line does not count
+        caps, errors, vm, _ = self.drive_revert(
+            logged=self.ASKED.replace("765", "832") + self.BACK)
+        self.assertEqual(caps, {})
+        self.assertIn("vtium[765]", errors[t3_apply.REVERT_CASE])
+        # a prompt the keys do not reach
+        caps, errors, vm, _ = self.drive_revert(echo=False)
+        self.assertEqual(caps, {})
+        self.assertTrue(errors[t3_apply.REVERT_CASE].startswith(
+            "the login prompt did not show 't' typed after the trial went back"),
+            errors)
 
     class FakeVm:
         """A guest whose agent answers `apply-root` with `answer`, and whose
@@ -8468,6 +8843,772 @@ printf 'wrote\t/etc/vtium/fonts/%s\nwrote\t/etc/vtium/vtium.conf\n' "$frit"
         self.assertEqual(caps, {})
         self.assertIn("apply wrote into a frits' directory at mode 0777", errors[t3_apply.CASE])
         self.assertEqual((vm.waited, stable.called), ([], False))
+
+
+class TrialTest(unittest.TestCase):
+    """The trial of an installed configuration end to end (t3_trial,
+    ADR-1401 D12): its variant, the agent's trial requests, the verdicts
+    on their answers, and the driver's path through each check."""
+
+    def test_the_variant(self):
+        # vtium as the packages build it, on heads-survive's machine under
+        # an open policy, logged in, with the five trials as checks without
+        # a golden; it runs only when named
+        v = t3_scenario.VARIANTS["trial"]
+        survive = t3_scenario.VARIANTS["heads-survive"]
+        for key in ("device", "cpus", "memory_mb", "renderer", "conf", "fonts", "frits"):
+            self.assertEqual(v[key], survive[key], key)
+        self.assertEqual(sorted(v["tree_features"]), ["session-processes", "split"])
+        self.assertEqual((v["policy"], v["vt_switch"], v["agent"], v.get("login", True)),
+                         ("open", False, True, True))
+        with open(t3_heads.head_file(v)) as f:
+            head = f.read().splitlines()
+        self.assertIn("policy = open", head)
+        self.assertIn("consoles = 2", head)
+        # the closed candidate turns this line of the installed vtium.conf
+        self.assertIn("policy = open", t3_heads.guest_conf(v).splitlines())
+        self.assertEqual(t3_scenario.variant_cases("trial"), t3_trial.CASES)
+        self.assertEqual(t3_trial.CASES, ["trial-kept", "trial-revert", "trial-killed",
+                                          "trial-reload", "trial-restart"])
+        for case in t3_trial.CASES:
+            self.assertIn(case, t3_evaluate.NO_GOLDEN)
+            self.assertIn(case, t3_evaluate.CHECKS)
+            self.assertEqual(t3_evaluate.golden_for("trial", case), (None, None))
+            self.assertIs(t3_scenario.CHECK_RUNS[case], t3_trial.CHECK_RUNS[case])
+        self.assertNotIn("trial", t3_scenario.DEFAULT_VARIANTS)
+        with open(os.path.join(t3_common.ROOT, "Makefile")) as f:
+            make = f.read()
+        minimal = re.search(r"^tier3-minimal:(.*)\n\t(.*)", make, re.M)
+        self.assertNotIn("trial", re.search(r"\$\(or \$\(VARIANTS\),([^)]*)\)",
+                                            minimal.group(2)).group(1).split())
+        with open(os.path.join(t3_common.HERE, "README.md")) as f:
+            readme = f.read()
+        self.assertIn("make tier3 VARIANTS=trial", readme)
+        for case in t3_trial.CASES:
+            self.assertIn("`%s`" % case, readme)
+
+    # The answers of a guest whose trials each ended as their check wants,
+    # as the agent wrote them in tier 3.
+    CONF = ["%s conf palette = nord", "%s conf policy = open"]
+    GOOD = {
+        "kept": {
+            "start": ["kept candidate > palette = nord", "kept before 798",
+                      "kept keyboard made", "kept said trial wait 2",
+                      "kept said trial shown 2", "kept shown"],
+            "key": ["kept keyboard pressed k", "kept kept"],
+            "end": ["kept said trial wait 2", "kept said trial shown 2",
+                    "kept said trial kept 2",
+                    "kept said The vtium on VT 2 keeps the new configuration, because k was "
+                    "pressed at the machine.",
+                    "kept said wrote\t/etc/vtium/vtium.conf", "kept said vts reloaded 2 ok",
+                    "kept status 0", "kept etc changed > f 644 root ./vtium.conf.bak",
+                    "kept etc changed < 7149e55c  ./vtium.conf",
+                    "kept etc changed > 261bb136  ./vtium.conf",
+                    "kept etc changed > 7149e55c  ./vtium.conf.bak",
+                    "kept conf palette = nord", "kept conf policy = open", "kept left 0",
+                    "kept staged 0", "kept after 798"]},
+        "revert": {
+            "start": ["revert candidate < palette = nord", "revert candidate > palette = solarized",
+                      "revert before 798", "revert keyboard made",
+                      "revert said trial shown 2", "revert shown"],
+            "end": ["revert said trial shown 2", "revert said 1 s left to press k.",
+                    "revert said trial reverted 2",
+                    "revert said vtium-config: The vtium on VT 2 went back to the configuration "
+                    "it ran before, because a key other than k was pressed or none was pressed "
+                    "in time.",
+                    "revert said Nothing was installed.", "revert status 1", "revert etc same",
+                    "revert conf palette = nord", "revert conf policy = open", "revert left 0",
+                    "revert staged 0", "revert after 798"]},
+        "killed": {
+            "start": ["killed candidate < palette = nord", "killed candidate > palette = solarized",
+                      "killed before 798", "killed keyboard made",
+                      "killed said trial shown 2", "killed shown"],
+            "signal": ["killed sent KILL"],
+            "end": ["killed said trial shown 2", "killed status 137", "killed etc same",
+                    "killed conf palette = nord", "killed conf policy = open", "killed left 0",
+                    "killed staged 2", "killed after 798"]},
+        "reload": {
+            "start": ["reload candidate < palette = nord", "reload candidate > palette = solarized",
+                      "reload before 798", "reload keyboard made",
+                      "reload said trial shown 2", "reload shown"],
+            "reload": ["reload reload said The vtium on VT 2 did not reload, because a trial of "
+                       "a configuration runs. Ask again once the trial ends.",
+                       "reload reload status 1"],
+            "signal": ["reload sent INT"],
+            "end": ["reload said trial shown 2", "reload said trial stopped 2",
+                    "reload said vtium-config: The trial on VT 2 was stopped before k was "
+                    "pressed, so the vtium there went back to the configuration it ran before.",
+                    "reload said Nothing was installed.", "reload status 1", "reload etc same",
+                    "reload conf palette = nord", "reload conf policy = open", "reload left 0",
+                    "reload staged 0", "reload after 798"]},
+        "restart": {
+            "start": ["restart candidate < policy = open", "restart candidate > policy = closed",
+                      "restart before 798", "restart keyboard made",
+                      "restart said trial shown 2", "restart shown"],
+            "end": ["restart said trial shown 2", "restart said trial reverted 2",
+                    "restart said Nothing was installed.", "restart status 1",
+                    "restart etc same", "restart conf palette = nord",
+                    "restart conf policy = open", "restart left 0", "restart staged 0",
+                    "restart after 0"]},
+    }
+    CASE_OF = {"kept": "trial-kept", "revert": "trial-revert", "killed": "trial-killed",
+               "reload": "trial-reload", "restart": "trial-restart"}
+
+    def parsed(self, name, part, lines=None):
+        return t3_trial.parse(self.GOOD[name][part] if lines is None else lines, name)
+
+    def verdict(self, name, end=None, key=None, reload=None, start=None):
+        """end_verdict on trial `name`'s good answers, with any part given
+        in its place."""
+        good = self.GOOD[name]
+        return t3_trial.end_verdict(
+            self.CASE_OF[name], self.parsed(name, "start", start),
+            self.parsed(name, "end", end),
+            key=self.parsed(name, "key", key) if "key" in good else None,
+            reload=self.parsed(name, "reload", reload) if "reload" in good else None)
+
+    @staticmethod
+    def swap(lines, old, new):
+        out = [new if l == old else l for l in lines]
+        assert out != lines, old
+        return out
+
+    def test_the_answers_parse_into_their_parts(self):
+        start = self.parsed("revert", "start")
+        self.assertEqual((start["candidate"], start["before"], start["keyboard"], start["state"],
+                          start["said"]),
+                         (["< palette = nord", "> palette = solarized"], 798, ["made"], "shown",
+                          ["trial shown 2"]))
+        end = self.parsed("kept", "end")
+        self.assertEqual((end["status"], end["left"], end["staged"], end["after"], end["conf"]),
+                         (0, 0, 0, 798, ["palette = nord", "policy = open"]))
+        self.assertEqual(end["etc"][0], "> f 644 root ./vtium.conf.bak")
+        self.assertEqual(self.parsed("kept", "key")["keyboard"], ["pressed k"])
+        self.assertIs(self.parsed("kept", "key")["kept"], True)
+        self.assertIs(t3_trial.parse(["kept keyboard pressed k", "kept not kept"], "kept")["kept"],
+                      False)
+        reload = self.parsed("reload", "reload")
+        self.assertEqual(reload["reload_status"], 1)
+        self.assertIn(t3_trial.RELOAD_REFUSED, reload["reload"][0])
+        self.assertEqual(self.parsed("killed", "signal")["sent"], ["KILL"])
+        ended = t3_trial.parse(["restart said trial refused 2 error no-supervisor",
+                                "restart ended 1"], "restart")
+        self.assertEqual((ended["state"], ended["status"]), ("ended", 1))
+        # another trial's lines, and lines of no trial, are not this one's
+        self.assertEqual(t3_trial.parse(["revert status 0", "refused trial-end x"], "kept"),
+                         t3_trial.parse([], "kept"))
+
+    def test_each_good_answer_passes(self):
+        for name, kind in (("kept", "nord"), ("revert", "solarized"), ("killed", "solarized"),
+                           ("reload", "solarized"), ("restart", "closed")):
+            with self.subTest(name):
+                self.assertIsNone(t3_trial.start_verdict(self.parsed(name, "start"), kind))
+                self.assertIsNone(self.verdict(name))
+
+    def test_a_trial_that_did_not_show_or_tried_the_wrong_candidate_fails(self):
+        start = self.GOOD["kept"]["start"]
+        for lines, kind, want in (
+                (self.swap(start, "kept candidate > palette = nord",
+                           "kept candidate > palette = solarized"), "nord",
+                 "the candidate does not set palette = nord alone"),
+                (start + ["kept candidate > font-name=x"], "nord",
+                 "the candidate does not set palette = nord alone"),
+                (self.GOOD["restart"]["start"][1:], "closed",
+                 "the candidate does not turn policy = open into policy = closed"),
+                (self.swap(start, "kept keyboard made", "kept keyboard none"), "nord",
+                 "the agent made no keyboard"),
+                (self.swap(start, "kept before 798", "kept before 0"), "nord",
+                 "vtium's unit ran no process before the trial"),
+                (start[:-1] + ["kept said trial refused 2 error no-supervisor", "kept ended 1"],
+                 "nord", "apply did not say that the trial shows (exit 1): "),
+                (start[:-1] + ["kept waiting"], "nord",
+                 "apply did not say that the trial shows (waiting)")):
+            with self.subTest(want):
+                got = t3_trial.start_verdict(t3_trial.parse(lines, "kept"), kind)
+                self.assertTrue(got and got.startswith(want), got)
+
+    def test_each_trial_that_ended_otherwise_than_its_check_wants_fails(self):
+        g = self.GOOD
+        cases = [
+            # k was pressed, and /etc changed with the trial kept
+            ("kept", {"key": ["kept not kept"]}, "the agent's keyboard pressed no k"),
+            ("kept", {"key": ["kept keyboard pressed k", "kept not kept"]},
+             "apply did not say the trial was kept"),
+            ("kept", {"end": self.swap(g["kept"]["end"], "kept status 0", "kept status 1")},
+             "apply exited 1 after the trial was kept"),
+            ("kept", {"end": [l for l in g["kept"]["end"] if "trial kept" not in l]},
+             "apply did not say that the trial was kept"),
+            ("kept", {"end": [l for l in g["kept"]["end"] if "wrote" not in l]},
+             "apply did not write /etc/vtium/vtium.conf"),
+            ("kept", {"end": [l for l in g["kept"]["end"] if " etc " not in l]
+                      + ["kept etc same"]},
+             "the kept trial left /etc/vtium/vtium.conf as it was"),
+            ("kept", {"end": [l for l in g["kept"]["end"] if "palette" not in l]},
+             "the installed vtium.conf does not set palette = nord"),
+            ("kept", {"end": self.swap(g["kept"]["end"], "kept after 798", "kept after 812")},
+             "vtium's PID was 798 before the trial and is 812 after"),
+            ("kept", {"end": self.swap(g["kept"]["end"], "kept left 0", "kept left 1")},
+             "apply left 1 private folders in /run"),
+            ("kept", {"end": self.swap(g["kept"]["end"], "kept staged 0", "kept staged 2")},
+             "apply left 2 files staged"),
+            # no key: nothing installed, /etc as it was
+            ("revert", {"end": self.swap(g["revert"]["end"], "revert status 1", "revert status 0")},
+             "apply installed with no k pressed on the trial (exit 0)"),
+            ("revert", {"end": self.swap(g["revert"]["end"], "revert etc same",
+                                         "revert etc changed > f 644 root ./vtium.conf.bak")},
+             "the trial that went back changed /etc/vtium: > f 644 root ./vtium.conf.bak"),
+            ("revert", {"end": [l for l in g["revert"]["end"] if "trial reverted" not in l]},
+             "apply did not say that the trial no key answered went back"),
+            ("revert", {"end": [l for l in g["revert"]["end"] if "Nothing" not in l]},
+             "the trial that went back does not say that nothing was installed"),
+            ("revert", {"end": self.swap(g["revert"]["end"], "revert after 798",
+                                         "revert after 0")},
+             "vtium's PID was 798 before the trial and is None after"),
+            # apply killed: it says nothing more, and vtium goes back alone
+            ("killed", {"end": self.swap(g["killed"]["end"], "killed status 137",
+                                         "killed status 1")},
+             "apply was not ended by SIGKILL: it exited 1"),
+            ("killed", {"end": g["killed"]["end"] + ["killed said trial reverted 2"]},
+             "apply, killed, still said how the trial ended"),
+            ("killed", {"end": self.swap(g["killed"]["end"], "killed etc same",
+                                         "killed etc changed > x  ./vtium.conf")},
+             "the trial that went back changed /etc/vtium"),
+            # a reload during the trial is refused; Ctrl-C ends the trial
+            ("reload", {"reload": ["reload reload said vtium reloaded", "reload reload status 0"]},
+             "vtium reload during the trial exited 0"),
+            ("reload", {"reload": ["reload reload said no", "reload reload status 1"]},
+             "vtium reload during the trial did not say that a trial runs"),
+            ("reload", {"end": [l for l in g["reload"]["end"] if "trial stopped" not in l]},
+             "apply did not say that Ctrl-C stopped the trial"),
+            ("reload", {"end": self.swap(g["reload"]["end"], "reload etc same",
+                                         "reload etc changed > x  ./vtium.conf")},
+             "the trial that went back changed /etc/vtium"),
+            # the closed candidate: nothing installed, policy = open kept
+            ("restart", {"end": [l for l in g["restart"]["end"] if "trial reverted" not in l]},
+             "apply did not say that the trial no key answered went back"),
+            ("restart", {"end": self.swap(g["restart"]["end"], "restart conf policy = open",
+                                          "restart conf policy = closed")},
+             "the installed vtium.conf does not keep policy = open"),
+            ("restart", {"end": self.swap(g["restart"]["end"], "restart etc same",
+                                          "restart etc changed > x  ./vtium.conf")},
+             "the trial that went back changed /etc/vtium"),
+        ]
+        for name, parts, want in cases:
+            with self.subTest(want):
+                got = self.verdict(name, **parts)
+                self.assertTrue(got and got.startswith(want), got)
+
+    # The agent's answer to `sessions` for vtium on tty2 as the packages
+    # build it: its root process, its drawing process and a session process.
+    SESSIONS = ["unit tty2 vtium@tty2.service %d", "drawer tty2 %d", "session tty2 %d parent %d"]
+
+    def sessions(self, pid=798, drawer=True, session=True, parent=None):
+        lines = ["unit tty2 vtium@tty2.service %d" % pid]
+        if drawer:
+            lines.append("drawer tty2 %d" % (pid + 1))
+        if session:
+            lines.append("session tty2 %d parent %d" % (pid + 2, pid if parent is None else parent))
+        return lines
+
+    def test_vtium_must_run_as_the_packages_build_it(self):
+        judge = lambda lines: t3_trial.judge_shape(t3_sessions.parse_sessions(lines))
+        self.assertIsNone(judge(self.sessions()))
+        self.assertIn("no drawing process", judge(self.sessions(drawer=False)))
+        self.assertIn("no session process", judge(self.sessions(session=False)))
+        # another vtium's session process is not this one's
+        self.assertIn("no session process", judge(self.sessions(parent=5)))
+        self.assertIn("runs no process", judge(["unit tty2 vtium@tty2.service 0"]))
+
+    # The journal's words once systemd restarted vtium's unit after the
+    # trial: the boot's start, then the restart and the new start.
+    RESTARTED = ("started", "restart:1", "started")
+
+    def state(self, pid=798, restarts=0, marker=False, journal=("started",)):
+        """The agent's answer to `state`, parsed; with `journal` None the
+        answer has no journal line."""
+        return t3_heads.parse_state([
+            "unit vtium@tty2.service active success - 0",
+            "restarts vtium@tty2.service running %d" % restarts,
+            "vtium %d 5.0" % pid, "fgconsole 2", "marker %s" % ("yes" if marker else "no")]
+            + ([] if journal is None else ["journal " + " ".join(journal)]))
+
+    def test_the_restart_is_one_systemd_made_and_counts_no_failure(self):
+        first = self.state()
+        self.assertIsNone(t3_trial.judge_restart(first, self.state(812, 1, journal=self.RESTARTED)))
+        self.assertIn("counted 0 restarts", t3_trial.judge_restart(first, self.state(812, 0)))
+        self.assertIn("counted 2 restarts", t3_trial.judge_restart(first, self.state(812, 2)))
+        self.assertIn("logged a failure of vtium's unit after the trial: failed:exit-code",
+                      t3_trial.judge_restart(first, self.state(
+                          812, 1, journal=("started", "failed:exit-code", "restart:1"))))
+
+    def test_no_failure_counts_only_where_the_journal_shows_the_restart(self):
+        # a journal that reads empty, or not at all, or shows nothing new
+        # since the trial, names no failure because it names nothing
+        for was, now in (((), ()), (None, None), (("started",), ("started",))):
+            with self.subTest(was=was, now=now):
+                got = t3_trial.judge_restart(self.state(journal=was),
+                                             self.state(812, 1, journal=now))
+                self.assertTrue(got and got.startswith(
+                    "the journal of vtium's unit shows no restart or start after the trial"), got)
+        # one that lost the words it read before the trial
+        got = t3_trial.judge_restart(self.state(), self.state(812, 1, journal=()))
+        self.assertTrue(got and got.startswith(
+            "the journal of vtium's unit after the trial does not begin with its journal "
+            "before"), got)
+        # a restart or a start logged since the trial is enough
+        for now in (("started", "restart:1"), ("started", "started")):
+            with self.subTest(now=now):
+                self.assertIsNone(t3_trial.judge_restart(self.state(),
+                                                         self.state(812, 1, journal=now)))
+
+    def test_the_trial_lines_are_the_ones_vtium_logs(self):
+        # Each line the trial checks read in the console log is a string of
+        # vtium's words, the root process's under the privilege split too,
+        # so a reworded line fails here and not in a VM.
+        def words(*path):
+            with open(os.path.join(t3_common.ROOT, "crates", "vtium", "src", *path,
+                                   "words.rs")) as f:
+                return " ".join(f.read().split())
+        app, broker = words("app"), words("broker")
+        for line in (t3_apply.WENT_BACK, t3_apply.REVERT_ASKED, t3_apply.TRIAL_CLOSED,
+                     t3_apply.TRIAL_TIMED_OUT, t3_trial.BY_RESTART):
+            self.assertIn(line, app)
+        for line in (t3_apply.REVERT_ASKED, t3_apply.TRIAL_CLOSED, t3_trial.BY_RESTART):
+            self.assertIn(line, broker)
+
+    def test_the_background_is_the_color_most_of_the_screen_shows(self):
+        img = types.SimpleNamespace(data=bytes((46, 52, 64)) * 5 + bytes((255, 255, 255)) * 2)
+        self.assertEqual(t3_trial.background(img), (46, 52, 64))
+
+    class TrialVm:
+        """A guest that runs one trial for the driver: the agent answers
+        each request from `answers`, the screen's background is
+        `backgrounds`[phase], "before", "trial" or "after" the trial, and a
+        line typed in the shell (900) answers it. vtium's root process, 798,
+        and its drawing process, 799, log `ended` once the trial ends. With
+        `restart` a new vtium, 812, runs once the trial ends, which logs that
+        it went back by a restart and took back the session."""
+
+        def __init__(self, work, answers, backgrounds, restart=False, answering=True,
+                     ended=""):
+            self.serial = os.path.join(work, "serial.log")
+            with open(self.serial, "wb") as f:
+                f.write(b"[    7.0] vtium[798]: vt: using tty /dev/tty2\n")
+            self.answers, self.backgrounds, self.restart = answers, backgrounds, restart
+            self.answering, self.ended = answering, ended
+            self.phase, self.pid, self.restarts = "before", 798, 0
+            self.asked, self.typed, self.answered = [], [], {}
+
+        def ask(self, request, timeout=30):
+            self.asked.append(request)
+            if request.startswith("trial-start "):
+                self.phase = "trial"
+            elif request.startswith("trial-end ") and self.phase == "trial":
+                self.phase = "after"
+                with open(self.serial, "ab") as f:
+                    f.write(self.ended.encode())
+                if self.restart:
+                    self.pid, self.restarts = 812, 1
+                    with open(self.serial, "ab") as f:
+                        f.write(("[   30.0] vtium[799]: %s, which stays closed\n"
+                                 "[   31.0] vtium[812]: head console: console 1 takes back the "
+                                 "session\n" % t3_trial.BY_RESTART).encode())
+            if request == "ptys":
+                return (["pty 900 pts/0 80x30 bash", "pty 901 pts/1 80x30 login",
+                         "masters %d 2" % self.pid]
+                        + ["answer %s %d" % a for a in self.answered.items()])
+            if request == "state":
+                return ["unit vtium@tty2.service active success - 0",
+                        "restarts vtium@tty2.service running %d" % self.restarts,
+                        "vtium %d 5.0" % self.pid, "fgconsole 2",
+                        "marker %s" % ("yes" if self.restart and self.phase == "trial" else "no"),
+                        "journal " + " ".join(TrialTest.RESTARTED if self.restarts
+                                              else ("started",))]
+            if request == "sessions":
+                return TrialTest.sessions(None, self.pid)
+            return self.answers.get(request, [])
+
+        def screendump(self, path, output=None):
+            return types.SimpleNamespace(
+                data=bytes(self.backgrounds[self.phase]) * 8 + bytes((255, 255, 255)))
+
+        def wait_serial(self, marker, timeout, since=0, fail=None):
+            # as the driver's does, escape sequences left out
+            with open(self.serial, "rb") as f:
+                f.seek(since)
+                if marker not in t3_apply.ESCAPES.sub("", f.read().decode()):
+                    raise RuntimeError("no %r within %d s" % (marker, timeout))
+            return marker
+
+        def type(self, text):
+            self.typed.append(text)
+            m = re.fullmatch(r"echo \$\$ > /tmp/t3-answer-(\w+)\n", text)
+            if m and self.answering:
+                self.answered[m.group(1)] = 900
+
+    BLACK, NORD, SOLARIZED = (0, 0, 0), (46, 52, 64), (7, 54, 66)
+
+    # What vtium logs as each trial ends the way its check wants: its root
+    # process why the trial goes back, and its drawing process that it went
+    # back, as in tier 3's console log.
+    WENT_BACK = "[   20.1] vtium[799]: %s\n" % t3_apply.WENT_BACK
+    ENDED = {"kept": "[   20.0] vtium[799]: vtium keeps the configuration it tried.\n",
+             "revert": "[   20.0] vtium[798]: broker: %s\r\n" % t3_apply.REVERT_ASKED + WENT_BACK,
+             "killed": "[   20.0] vtium[798]: broker: %s\r\n" % t3_apply.TRIAL_CLOSED + WENT_BACK,
+             "reload": "[   20.0] vtium[798]: broker: %s\r\n" % t3_apply.REVERT_ASKED + WENT_BACK,
+             "restart": "[   20.0] vtium[798]: broker: %s\r\n" % t3_apply.REVERT_ASKED}
+    # What vtium logs when it goes back only by the trial's own time limit.
+    TIMED_OUT = "[   41.0] vtium[799]: %s\n" % t3_apply.TRIAL_TIMED_OUT + WENT_BACK
+
+    def drive(self, name, answers=None, backgrounds=None, answering=True, ended=None):
+        """The check of trial `name` on a TrialVm with its good answers, or
+        `answers` in their place, whose vtium logs `ended` in place of
+        ENDED[name] once the trial ends: (caps, errors, the vm, the work
+        folder)."""
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        good = self.GOOD[name]
+        case = self.CASE_OF[name]
+        kind = t3_trial.TRIALS[case][1]
+        answers = dict({"trial-start %s %s" % (name, kind): good["start"],
+                        "trial-key " + name: good.get("key", []),
+                        "trial-reload " + name: good.get("reload", []),
+                        "trial-signal %s KILL" % name: good.get("signal", []),
+                        "trial-signal %s INT" % name: good.get("signal", []),
+                        "trial-end " + name: good["end"]}, **(answers or {}))
+        if backgrounds is None:
+            during = {"nord": self.NORD, "solarized": self.SOLARIZED, "closed": self.BLACK}[kind]
+            backgrounds = {"before": self.BLACK, "trial": during,
+                           "after": during if name == "kept" else self.BLACK}
+        vm = self.TrialVm(d.name, answers, backgrounds, restart=name == "restart",
+                          answering=answering,
+                          ended=self.ENDED[name] if ended is None else ended)
+
+        def stable(vm_, path, settle=1.0, timeout=60, want=None, output=None):
+            img = vm_.screendump(path)
+            if want is not None and not want(img):
+                raise RuntimeError("screen settled but not in the expected state")
+            return img
+        caps, errors = {}, {}
+        with mock.patch.object(t3_trial, "wait_stable", side_effect=stable), \
+                mock.patch.object(t3_trial, "SHOWN_TIMEOUT", 0.3), \
+                mock.patch.object(t3_trial, "BACK_TIMEOUT", 0.3), \
+                mock.patch.object(t3_trial, "ANSWER_TIMEOUT", 0.5), \
+                mock.patch.object(t3_trial, "RESTART_TIMEOUT", 0.5), \
+                mock.patch.object(t3_apply, "LOG_TIMEOUT", 0.3), \
+                mock.patch.object(t3_heads, "STATE_TIMEOUT", 0.5):
+            t3_trial.CHECK_RUNS[case]({}, vm, d.name, caps, errors, LOG)
+        return caps, errors, vm, d.name
+
+    def test_each_check_runs_its_trial_and_the_shell_answers_after(self):
+        for name, middle in (("kept", ["trial-key kept"]), ("revert", []),
+                             ("killed", ["trial-signal killed KILL"]),
+                             ("reload", ["trial-reload reload", "trial-signal reload INT"]),
+                             ("restart", [])):
+            with self.subTest(name):
+                caps, errors, vm, work = self.drive(name)
+                case = self.CASE_OF[name]
+                self.assertEqual(errors, {})
+                self.assertEqual(caps, {case: os.path.join(work, case + ".ppm")})
+                kind = t3_trial.TRIALS[case][1]
+                start, end = "trial-start %s %s" % (name, kind), "trial-end " + name
+                self.assertEqual([r for r in vm.asked if r.startswith("trial-")],
+                                 [start] + middle + [end])
+                # the closed policy's marker is read while the trial runs
+                during = vm.asked[vm.asked.index(start) + 1:vm.asked.index(end)]
+                self.assertEqual("state" in during, name == "restart")
+                # the line typed after the trial reached the shell
+                self.assertEqual(vm.typed, ["echo $$ > /tmp/t3-answer-%s\n" % name])
+                # the packaged shape is checked before the trial, and again
+                # once a new vtium runs
+                self.assertEqual(vm.asked.count("sessions"), 2 if name == "restart" else 1)
+
+    def test_a_screen_that_does_not_show_the_trials_palette_fails(self):
+        # the candidate's palette never shows while the trial runs
+        caps, errors, vm, _ = self.drive("kept", backgrounds={
+            "before": self.BLACK, "trial": self.BLACK, "after": self.NORD})
+        self.assertEqual(caps, {})
+        self.assertEqual(errors["trial-kept"],
+                         "the screen's background is #000000, not #2e3440, while the trial of "
+                         "palette = nord shows")
+        self.assertNotIn("trial-key kept", vm.asked)
+        # the old palette never comes back after a trial that went back
+        caps, errors, _, _ = self.drive("revert", backgrounds={
+            "before": self.BLACK, "trial": self.SOLARIZED, "after": self.SOLARIZED})
+        self.assertEqual(caps, {})
+        self.assertIn("not #000000, the background before the trial", errors["trial-revert"])
+        # a palette kept with k that does not stay
+        caps, errors, _, _ = self.drive("kept", backgrounds={
+            "before": self.BLACK, "trial": self.NORD, "after": self.BLACK})
+        self.assertIn("not #2e3440, once the trial was kept", errors["trial-kept"])
+        # a palette that a reload during the trial changed
+        caps, errors, _, _ = self.drive("killed", backgrounds={
+            "before": self.SOLARIZED, "trial": self.SOLARIZED, "after": self.BLACK})
+        self.assertIn("before the trial, so the trial's palette cannot be told from it",
+                      errors["trial-killed"])
+
+    def test_a_trial_that_went_back_by_its_own_time_limit_fails(self):
+        # vtium goes back 30 s after the notice whatever apply did, and the
+        # screen shows the old palette again in time for the check
+        for name, want in (("killed", "vtium did not log that the connection closed"),
+                           ("revert", "vtium did not log that apply asked it to revert"),
+                           ("reload", "vtium did not log that apply asked it to revert")):
+            case = self.CASE_OF[name]
+            with self.subTest(name):
+                caps, errors, _, _ = self.drive(name, ended=self.TIMED_OUT)
+                self.assertEqual(caps, {})
+                self.assertTrue(errors.get(case, "").startswith(want), errors)
+                # the drawing process's line is not the root process's
+                drawer = self.ENDED[name].replace("vtium[798]: broker: ", "vtium[799]: ")
+                caps, errors, _, _ = self.drive(name, ended=drawer)
+                self.assertTrue(errors.get(case, "").startswith(want), errors)
+        # the line apply's way back asks for, then the limit's as well
+        for name in ("kept", "killed", "revert", "reload"):
+            case = self.CASE_OF[name]
+            with self.subTest(name):
+                caps, errors, _, _ = self.drive(name, ended=self.ENDED[name] + self.TIMED_OUT)
+                self.assertEqual(caps, {})
+                self.assertTrue(errors.get(case, "").startswith(
+                    "vtium logged that the trial's time ran out"), errors)
+
+    def test_a_check_that_fails_while_the_trial_runs_still_ends_it(self):
+        # the trial's palette never shows, so the check stops before its
+        # own trial-end
+        caps, errors, vm, _ = self.drive("kept", backgrounds={
+            "before": self.BLACK, "trial": self.BLACK, "after": self.BLACK})
+        self.assertEqual(caps, {})
+        self.assertIn("while the trial of palette = nord shows", errors["trial-kept"])
+        self.assertEqual(vm.asked[-1], "trial-end kept")
+        # the reload changed the palette while the trial runs
+        backgrounds = {"before": self.BLACK, "trial": self.SOLARIZED, "after": self.BLACK}
+        original = self.TrialVm.screendump
+
+        def reloaded(self_, path, output=None):
+            if os.path.basename(path) == "trial-reload-reload.ppm":
+                return types.SimpleNamespace(data=bytes(TrialTest.BLACK) * 9)
+            return original(self_, path, output)
+        with mock.patch.object(self.TrialVm, "screendump", reloaded):
+            caps, errors, vm, _ = self.drive("reload", backgrounds=backgrounds)
+        self.assertIn("after a reload during the trial", errors["trial-reload"])
+        self.assertEqual(vm.asked[-1], "trial-end reload")
+        # the agent's port fails during the trial
+        ask = self.TrialVm.ask
+
+        def broken(self_, request, timeout=30):
+            if request == "trial-key kept":
+                raise OSError("the agent's port closed")
+            return ask(self_, request, timeout)
+        with mock.patch.object(self.TrialVm, "ask", broken):
+            caps, errors, vm, _ = self.drive("kept")
+        self.assertEqual(errors["trial-kept"], "the agent's port closed")
+        self.assertEqual(vm.asked[-1], "trial-end kept")
+        # apply that had already ended when the signal was to be sent: the
+        # trial is ended once, and the check fails
+        caps, errors, vm, _ = self.drive("killed", {"trial-signal killed KILL": []})
+        self.assertIn("could not send apply SIGKILL", errors["trial-killed"])
+        self.assertEqual(vm.asked.count("trial-end killed"), 1)
+
+    def test_a_shell_that_does_not_answer_or_a_failed_verdict_fails(self):
+        caps, errors, vm, _ = self.drive("revert", answering=False)
+        self.assertEqual(caps, {})
+        self.assertTrue(errors["trial-revert"].startswith(
+            "the shell 900 did not answer a line typed after the trial"), errors)
+        # a verdict that fails: nothing is typed, nothing captured
+        end = self.swap(self.GOOD["revert"]["end"], "revert status 1", "revert status 0")
+        caps, errors, vm, _ = self.drive("revert", {"trial-end revert": end})
+        self.assertEqual((caps, vm.typed), ({}, []))
+        self.assertTrue(errors["trial-revert"].startswith("apply installed with no k pressed"))
+        # a trial that did not show is ended before the check fails, so the
+        # next check finds no trial running
+        refused = self.GOOD["restart"]["start"][:4] + [
+            "restart said trial refused 2 error no-supervisor", "restart ended 1"]
+        caps, errors, vm, _ = self.drive("restart", {"trial-start restart closed": refused})
+        self.assertEqual(caps, {})
+        self.assertTrue(errors["trial-restart"].startswith(
+            "apply did not say that the trial shows (exit 1): trial refused 2 error "
+            "no-supervisor"), errors)
+        self.assertEqual(vm.asked[-1], "trial-end restart")
+
+    def test_the_restart_must_keep_the_sessions_and_run_the_open_policy(self):
+        # a vtium that never logged the restart
+        name = "restart"
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        caps, errors, vm, _ = self.drive(name)
+        self.assertEqual(errors, {})
+        # each later step fails the check when its own condition fails
+        original = self.TrialVm.ask
+        for broken, want in (
+                (lambda r, lines: [l.replace("marker yes", "marker no") for l in lines]
+                 if r == "state" else lines,
+                 "the closed policy's marker /run/vtium/tty2.closed is missing while"),
+                (lambda r, lines: [l.replace("vtium 812", "vtium 798") for l in lines]
+                 if r == "state" else lines,
+                 "a new vtium on tty2 after the trial went back not within"),
+                (lambda r, lines: [l.replace("running 1", "running 0") for l in lines]
+                 if r == "state" else lines,
+                 "systemd counted 0 restarts of vtium's unit after the trial"),
+                (lambda r, lines: [l.replace("marker no", "marker yes") for l in lines]
+                 if r == "state" and any("vtium 812" in l for l in lines) else lines,
+                 "the new vtium runs the closed policy"),
+                (lambda r, lines: TrialTest.sessions(None, 812, session=False)
+                 if r == "sessions" and any("812" in l for l in lines) else lines,
+                 "after the restart: vtium on tty2 runs no session process"),
+                (lambda r, lines: [l for l in lines if not l.startswith("pty 901")]
+                 if r == "ptys" else lines,
+                 "after the restart: no one login prompt leads a session"),
+                (lambda r, lines: [l.replace("masters 812", "masters 798") for l in lines]
+                 if r == "ptys" else lines,
+                 "after the restart: the new vtium 812 holds no pty master")):
+            def ask(self_, request, timeout=30, broken=broken):
+                return broken(request, original(self_, request, timeout))
+            with self.subTest(want), mock.patch.object(self.TrialVm, "ask", ask):
+                caps, errors, _, _ = self.drive(name)
+                self.assertEqual(caps, {})
+                self.assertIn(want, errors.get("trial-restart", ""))
+
+    # vtium-config apply as a fake below T3_AGENT_ROOT: it checks the
+    # bundle's MANIFEST against the installed vtium.conf, stages the
+    # candidate in vtium's run directory and says the trial shows. With a
+    # k on the agent's keyboard within 2 s it installs vtium.conf; without
+    # one it installs nothing; SIGINT stops it as Ctrl-C does. Either way
+    # it takes the staged candidate away, but SIGKILL leaves it.
+    FAKE_APPLY = r"""#!/bin/bash
+r=$T3_AGENT_ROOT
+[ "$1" = apply ] || exit 2
+d=$2
+want=$(printf 'write\tvtium.conf\t%s' "$(sha256sum < "$r/etc/vtium/vtium.conf" | cut -d' ' -f1)")
+grep -qxF "$want" "$d/MANIFEST" || { echo "vtium-config: changed"; exit 1; }
+staged=$r/run/vtium/tty2/trial
+mkdir -p "$staged" && cp "$d/vtium.conf" "$staged/vtium.conf"
+trap 'rm -r "$staged"; printf "trial stopped 2\nNothing was installed.\n"; exit 1' INT
+echo "trial wait 2"
+echo "trial shown 2"
+for _ in $(seq 20); do
+    grep -qsx k "$r/dev/uinput" && break
+    sleep 0.1
+done
+rm -r "$staged"
+if ! grep -qsx k "$r/dev/uinput"; then
+    printf 'trial reverted 2\nNothing was installed.\n'
+    exit 1
+fi
+echo "trial kept 2"
+cp "$r/etc/vtium/vtium.conf" "$r/etc/vtium/vtium.conf.bak"
+cp "$d/vtium.conf" "$r/etc/vtium/vtium.conf"
+printf 'wrote\t/etc/vtium/vtium.conf\n'
+"""
+
+    # vtium reload during a trial, as a fake console below T3_AGENT_ROOT.
+    FAKE_RELOAD = """#!/bin/bash
+[ "$1 $2" = "reload --vt=tty2" ] || exit 2
+echo "The vtium on VT 2 did not reload, because a trial of a configuration runs. Ask again once the trial ends."
+exit 1
+"""
+
+    def trial_guest(self):
+        """A guest below a T3_AGENT_ROOT for the trial requests: the fakes
+        of vtium-config, the console, systemctl and the keyboard, and a
+        vtium.conf with a head file's lines. Returns (ask, root)."""
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        bin_dir, unit, root = (os.path.join(d.name, n) for n in ("bin", "unit", "root"))
+        for path in (bin_dir, unit, os.path.join(root, "etc/vtium/fonts"),
+                     os.path.join(root, "usr/bin"), os.path.join(root, "run"),
+                     os.path.join(root, "root"), os.path.join(root, "dev")):
+            os.makedirs(path)
+        with open(os.path.join(root, "etc/vtium/vtium.conf"), "w") as f:
+            f.write("no-blink\npalette = vga\nversion = 1\npolicy = open\n[head console]\n")
+        for path, text in ((os.path.join(bin_dir, "systemctl"), BuiltinFontTest.FAKE_SYSTEMCTL),
+                           (os.path.join(bin_dir, "python3"), ApplyRootTest.FAKE_KEYBOARD),
+                           (os.path.join(root, "usr/bin/vtium-config"), self.FAKE_APPLY),
+                           (os.path.join(root, "usr/bin/vtium"), self.FAKE_RELOAD)):
+            with open(path, "w") as f:
+                f.write(text)
+            os.chmod(path, 0o755)
+        with open(os.path.join(unit, "pid"), "w") as f:
+            f.write("765\n")
+        ask = HeadsTest.start_agent(self, d.name, {
+            "PATH": bin_dir + os.pathsep + os.environ["PATH"], "T3_FAKE_UNIT": unit,
+            "T3_AGENT_ROOT": root, "T3_AGENT_TEMPLATE": os.path.join(d.name, "none")})
+
+        def stop_keyboards():
+            # a keyboard whose trial-end never came, as when a test fails
+            for pid in glob.glob(os.path.join(root, "root", "t3-trial-*", "keyboard.pid")):
+                with open(pid) as f:
+                    try:
+                        os.kill(int(f.read()), signal.SIGTERM)
+                    except (OSError, ValueError):
+                        pass
+        self.addCleanup(stop_keyboards)
+        return ask, root
+
+    def conf(self, root):
+        with open(os.path.join(root, "etc/vtium/vtium.conf")) as f:
+            return f.read()
+
+    def test_the_agent_keeps_a_trial_with_k_from_its_keyboard(self):
+        ask, root = self.trial_guest()
+        start = t3_trial.parse(ask(1, "trial-start kept nord"), "kept")
+        # the candidate drops the installed palette and puts its own at the
+        # top, above the head file's sections
+        self.assertEqual(start["candidate"], ["> palette = nord", "< palette = vga"])
+        self.assertEqual((start["before"], start["keyboard"], start["state"], start["said"]),
+                         (765, ["made"], "shown", ["trial wait 2", "trial shown 2"]))
+        self.assertIsNone(t3_trial.start_verdict(start, "nord"))
+        key = t3_trial.parse(ask(2, "trial-key kept"), "kept")
+        self.assertEqual((key["keyboard"], key["kept"]), (["pressed k"], True))
+        end = t3_trial.parse(ask(3, "trial-end kept"), "kept")
+        self.assertEqual((end["status"], end["conf"], end["left"], end["staged"], end["after"]),
+                         (0, ["palette = nord", "policy = open"], 0, 0, 765))
+        self.assertTrue(any("./vtium.conf.bak" in l for l in end["etc"]), end["etc"])
+        self.assertIsNone(t3_trial.end_verdict(t3_trial.KEPT, start, end, key=key))
+        self.assertEqual(self.conf(root), "palette = nord\nno-blink\nversion = 1\n"
+                                          "policy = open\n[head console]\n")
+        # the trial's folder is gone
+        self.assertEqual(os.listdir(os.path.join(root, "root")), [])
+
+    def test_the_agent_lets_a_trial_run_out_kills_it_or_stops_it_after_a_reload(self):
+        ask, root = self.trial_guest()
+        conf = self.conf(root)
+        # no key: the trial goes back and /etc/vtium is as it was
+        start = t3_trial.parse(ask(1, "trial-start revert solarized"), "revert")
+        end = t3_trial.parse(ask(2, "trial-end revert", timeout=20), "revert")
+        self.assertEqual((end["status"], end["etc"], end["staged"]), (1, "same", 0))
+        self.assertIsNone(t3_trial.end_verdict(t3_trial.REVERT, start, end))
+        # SIGKILL: apply says nothing more, and leaves the candidate staged
+        start = t3_trial.parse(ask(3, "trial-start killed solarized"), "killed")
+        self.assertEqual(t3_trial.parse(ask(4, "trial-signal killed KILL"), "killed")["sent"],
+                         ["KILL"])
+        end = t3_trial.parse(ask(5, "trial-end killed"), "killed")
+        self.assertEqual((end["status"], end["etc"], end["staged"]), (137, "same", 1))
+        self.assertIsNone(t3_trial.end_verdict(t3_trial.KILLED, start, end))
+        # a signal once apply has ended is refused
+        self.assertEqual(ask(6, "trial-signal killed KILL"), ["killed refused: apply does not run"])
+        # a reload during the trial, then Ctrl-C
+        start = t3_trial.parse(ask(7, "trial-start reload solarized"), "reload")
+        reload = t3_trial.parse(ask(8, "trial-reload reload"), "reload")
+        self.assertEqual(reload["reload_status"], 1)
+        self.assertEqual(t3_trial.parse(ask(9, "trial-signal reload INT"), "reload")["sent"],
+                         ["INT"])
+        end = t3_trial.parse(ask(10, "trial-end reload"), "reload")
+        self.assertEqual(end["said"][-2:], ["trial stopped 2", "Nothing was installed."])
+        self.assertIsNone(t3_trial.end_verdict(t3_trial.RELOAD, start, end, reload=reload))
+        self.assertEqual(self.conf(root), conf)
+        # the closed candidate turns the policy line alone
+        start = t3_trial.parse(ask(11, "trial-start restart closed"), "restart")
+        self.assertEqual(start["candidate"], ["< policy = open", "> policy = closed"])
+        self.assertIsNone(t3_trial.start_verdict(start, "closed"))
+        ask(12, "trial-end restart", timeout=20)
+
+    def test_the_agent_refuses_a_trial_request_it_does_not_know(self):
+        ask, _ = self.trial_guest()
+        for n, request in enumerate(("trial-start other nord", "trial-start kept red",
+                                     "trial-start kept nord extra", "trial-key ../kept",
+                                     "trial-end", "trial-signal kept TERM",
+                                     "trial-reload kept; reboot"), 1):
+            with self.subTest(request):
+                self.assertEqual(ask(n, request), ["refused " + request])
 
 
 class HandOverTest(unittest.TestCase):
@@ -8605,7 +9746,8 @@ class SplitTest(unittest.TestCase):
         v = t3_scenario.VARIANTS["split-direct"]
         self.assertTrue(v["agent"] and v["probe"])
         self.assertEqual(v["tree_features"], ["split"])
-        self.assertEqual(v["checks"], [t3_split.STATUS, t3_split.SWITCH, t3_split.KILL])
+        self.assertEqual(v["checks"], [t3_split.STATUS, t3_split.SWITCH, t3_split.RELOAD,
+                                       t3_split.KILL])
         for check in v["checks"]:
             self.assertIn(check, t3_scenario.CHECK_RUNS)
             self.assertEqual(t3_evaluate.describe(check), (t3_split.CHECKS[check], None))
@@ -8624,11 +9766,245 @@ class SplitTest(unittest.TestCase):
         self.assertEqual(t3_evaluate.GOLDENS_OF["split-direct"], "2d-potato-min")
         self.assertEqual(t3_evaluate.GOLDENS_OF["split-fallback"], "heads-partly-open")
 
+    def test_under_seatd_the_drawing_process_keeps_seatds_group(self):
+        # The guest's seatd socket has group 952, and the drawing process
+        # keeps it beside its own.
+        seated = [line.replace("Groups: 969", "Groups: 969 952") for line in self.DRAWER]
+        seated.append("seatd-socket 952")
+        self.assertIsNone(t3_split.judge_drawer(t3_split.parse_drawer(seated), seatd=True))
+        self.assertIn("supplementary groups",
+                      t3_split.judge_drawer(t3_split.parse_drawer(seated)) or "")
+        self.assertIn("not in the group 952", t3_split.judge_drawer(
+            t3_split.parse_drawer(self.DRAWER + ["seatd-socket 952"]), seatd=True) or "")
+        self.assertIn("no socket of seatd", t3_split.judge_drawer(
+            t3_split.parse_drawer(seated[:-1]), seatd=True) or "")
+        other = [line.replace("Groups: 969", "Groups: 969 952 5") for line in seated]
+        self.assertIn("supplementary groups", t3_split.judge_drawer(
+            t3_split.parse_drawer(other), seatd=True) or "")
+
+    def test_under_seatd_the_vt_after_the_kill_is_seatds(self):
+        unit = "unit failed exit-code status 1 1"
+        back = "ROOTCHECK vt tty2: owner=0:5 perm=0620 kd=KD_TEXT kb=K_UNICODE " \
+               "switch=VT_PROCESS relsig=10 acqsig=12 shown=tty2"
+        self.assertIsNone(t3_split.judge_vt_after(t3_split.parse_vt([unit, back]), seatd=True))
+        self.assertIsNone(t3_split.judge_vt_after(
+            t3_split.parse_vt([unit, back.replace("VT_PROCESS", "VT_AUTO")]), seatd=True))
+        for lines, why in (
+                ([unit, back.replace("K_UNICODE", "K_XLATE")], "not the K_UNICODE"),
+                ([unit, back.replace("KD_TEXT", "KD_GRAPHICS")], "not KD_TEXT"),
+                (["unit failed signal status 2 9", back], "must exit with a failure")):
+            with self.subTest(lines):
+                self.assertIn(why, t3_split.judge_vt_after(t3_split.parse_vt(lines),
+                                                           seatd=True) or "")
+
+    def test_under_seatd_only_the_drawing_process_holds_devices(self):
+        answer = ["drawer /dev/dri/card0", "drawer /dev/input/event0", "drawer /dev/input/event3",
+                  "seatd active 412"]
+        self.assertIsNone(t3_split.judge_devices(t3_split.parse_devices(answer)))
+        for lines, why in (
+                (answer + ["root /dev/dri/card0"], "root process holds /dev/dri/card0"),
+                (answer[1:], "no card"),
+                (answer[:1] + answer[3:], "no input device"),
+                (answer[:3] + ["seatd inactive 0"], "does not run"),
+                (answer[:3], "does not run")):
+            with self.subTest(lines):
+                self.assertIn(why, t3_split.judge_devices(t3_split.parse_devices(lines)) or "")
+
+    def test_the_seatd_variant(self):
+        v = t3_scenario.VARIANTS["split-seatd"]
+        self.assertTrue(v["agent"] and v["probe"] and v["seat_group"])
+        self.assertEqual(v["seat"], "seatd")
+        self.assertNotIn("mode", v)
+        self.assertEqual(v["tree_features"], ["libseat", "logind", "split"])
+        self.assertEqual(v["checks"], ["seat", t3_split.STATUS, t3_split.DEVICES,
+                                       t3_split.SWITCH, t3_split.RELOAD, t3_split.KILL])
+        for check in v["checks"]:
+            self.assertIn(check, t3_scenario.CHECK_RUNS)
+        self.assertEqual(t3_evaluate.describe(t3_split.DEVICES),
+                         (t3_split.CHECKS[t3_split.DEVICES], None))
+        self.assertEqual(t3_evaluate.GOLDENS_OF["split-seatd"], "2d-potato-min")
+        self.assertTrue(t3_split.seatd(v))
+        self.assertFalse(t3_split.seatd(t3_scenario.VARIANTS["split-direct"]))
+        with open(os.path.join(t3_common.GUEST, "setup")) as f:
+            setup = f.read()
+        self.assertIn('if [ -f "$disc"/seat-group ]; then', setup)
+        self.assertIn("printf 'm vtium seat\\n' > /usr/lib/sysusers.d/vtium-seatd.conf", setup)
+
+    def test_a_reload_keeps_both_processes_and_leaves_the_unit_active(self):
+        said = "said The vtium on VT 2 reloaded vtium.conf."
+        sent = ["conf palette = nord", said, "reloaded vtium@tty2.service"]
+        before = t3_split.parse_drawer(self.DRAWER)
+        state = ["unit active running"]
+        self.assertIsNone(t3_split.judge_reload(sent, before, before, state))
+        other_root = t3_split.parse_drawer(["root 790 0 0 0 0", *self.DRAWER[1:]])
+        other_drawer = t3_split.parse_drawer([self.DRAWER[0], "drawer 791 parent 780",
+                                              *self.DRAWER[2:]])
+        failed = ["conf palette = nord", "said The vtium on VT 2 closed the connection without "
+                  "an answer.", "reload failed with status 1"]
+        for args, why in (
+                ((failed, before, before, state), "vtium reload did not exit 0"),
+                ((sent[1:], before, before, state), "did not take the line palette = nord"),
+                ((sent[:1] + sent[2:], before, before, state), "did not say that vtium reloaded"),
+                ((sent, before, other_root, state), "root process changed from 780 to 790"),
+                ((sent, before, other_drawer, state), "drawer process changed from 781 to 791"),
+                ((sent, t3_split.parse_drawer(self.DRAWER[:1]), before, state),
+                 "did not run as two processes"),
+                ((sent, before, before, ["unit reloading reload-notify"]), "not active")):
+            with self.subTest(why):
+                self.assertIn(why, t3_split.judge_reload(*args) or "")
+        with open(os.path.join(t3_common.GUEST, "t3-agent")) as f:
+            agent = f.read()
+        self.assertIn("        reload-look)\n", agent)
+        self.assertIn("        reload-mode)\n", agent)
+        self.assertIn("sed -i '1i %s' /etc/vtium/vtium.conf" % t3_split.MODE, agent)
+        moded = ["conf mode = 1024x768", *sent[1:]]
+        self.assertIsNone(t3_split.judge_reload(moded, before, before, state,
+                                                conf=t3_split.MODE))
+        self.assertIn("did not take the line mode",
+                      t3_split.judge_reload(sent, before, before, state, conf=t3_split.MODE)
+                      or "")
+        self.assertIn("said=$(/usr/bin/vtium reload --vt=tty2 2>&1)", agent)
+        self.assertNotIn("--signal=SIGHUP", agent)
+        # systemctl reload sends SIGHUP under Type=notify-reload (ADR-1406
+        # D1, the note of 2026-12-03); reload-next runs it after a line that
+        # waits for the next session
+        self.assertIn("        reload-next)\n", agent)
+        self.assertIn("printf '\\n%s\\n' >> /etc/vtium/vtium.conf" % t3_split.NEXT, agent)
+        self.assertIn('timeout 60 systemctl reload "${units[0]}"', agent)
+        nexted = ["conf no-backspace-delete", "systemctl-reloaded vtium@tty2.service"]
+        self.assertIsNone(t3_split.judge_systemctl_reload(nexted, before, before, state))
+        for args, why in (
+                ((["conf no-backspace-delete", "said Job failed.", "systemctl reload failed"],
+                  before, before, state), "systemctl reload did not exit 0"),
+                ((nexted[1:], before, before, state), "did not take the line no-backspace-delete"),
+                ((nexted, before, other_drawer, state), "drawer process changed from 781 to 791"),
+                ((nexted, before, before, ["unit reloading reload-notify"]), "not active")):
+            with self.subTest(why):
+                self.assertIn(why, t3_split.judge_systemctl_reload(*args) or "")
+        self.assertEqual((t3_split.BACKSPACE_RUNNING, t3_split.BACKSPACE_NEXT), ("7f", "08"))
+        for check in (t3_split.RELOAD, t3_split.RELOAD_ONE):
+            self.assertIn(check, t3_scenario.CHECK_RUNS)
+            self.assertIn(check, t3_evaluate.NO_GOLDEN)
+
+    def test_a_reload_in_one_process_keeps_its_process_and_runs_on_the_minspec_tree(self):
+        said = "said The vtium on VT 2 reloaded vtium.conf."
+        sent = ["conf palette = nord", said, "reloaded vtium@tty2.service"]
+        one = t3_split.parse_drawer(["root 780 0 0 0 0", "no drawer"])
+        state = ["unit active running"]
+        self.assertIsNone(t3_split.judge_reload(sent, one, one, state, split=False))
+        restarted = t3_split.parse_drawer(["root 790 0 0 0 0", "no drawer"])
+        two = t3_split.parse_drawer(self.DRAWER)
+        for args, why in (
+                ((sent, one, restarted, state), "process changed from 780 to 790"),
+                ((sent, two, two, state), "ran as two processes"),
+                ((sent[::2], one, one, state), "did not say that vtium reloaded"),
+                ((sent, one, one, ["unit failed failed"]), "not active")):
+            with self.subTest(why):
+                self.assertIn(why, t3_split.judge_reload(*args, split=False) or "")
+        v = t3_scenario.VARIANTS["reload-direct"]
+        self.assertEqual(v["tree_features"], [])
+        self.assertEqual(v["checks"], [t3_split.RELOAD_ONE])
+        self.assertTrue(v["agent"])
+        self.assertEqual(t3_evaluate.GOLDENS_OF["reload-direct"], "2d-potato-min")
+        self.assertEqual(t3_split.RELOADED_ONE, "vtium.conf was reloaded.")
+
+    def test_under_logind_only_the_drawing_process_holds_devices(self):
+        # Under logind no seatd runs, and the greeter-session check judges
+        # where the devices came from.
+        answer = ["drawer /dev/dri/card0", "drawer /dev/input/event0", "seatd inactive 0"]
+        self.assertIsNone(t3_split.judge_devices(t3_split.parse_devices(answer), "logind"))
+        self.assertIn("root process holds /dev/dri/card0", t3_split.judge_devices(
+            t3_split.parse_devices(answer + ["root /dev/dri/card0"]), "logind") or "")
+        self.assertIn("does not run", t3_split.judge_devices(t3_split.parse_devices(answer)) or "")
+
+    # The agent's answer to `greeter` as the split's seat unit should give
+    # it: the root process in its unit, the worker in the greeter session's
+    # scope, and the drawing process held to that session.
+    GREETER = ["unit vtium-seat-split@tty2.service",
+               "root 401 /system.slice/system-vtium\\x2dseat\\x2dsplit.slice/"
+               "vtium-seat-split@tty2.service",
+               "worker 405 0 /user.slice/user-969.slice/session-c2.scope",
+               "drawer 406 /system.slice/system-vtium\\x2dseat\\x2dsplit.slice/"
+               "vtium-seat-split@tty2.service LIBSEAT_BACKEND=logind XDG_SESSION_ID=c2",
+               "session c2 Name=vtium Class=greeter Seat=seat0 VTNr=2 Active=yes Leader=405",
+               "session 3 Name=tester Class=user Seat= VTNr=0 Active=no Leader=520"]
+
+    def test_the_greeter_session_is_the_workers_and_the_drawers(self):
+        self.assertIsNone(t3_split.judge_greeter(t3_split.parse_greeter(self.GREETER)))
+        g = self.GREETER
+        for lines, why in (
+                ([g[0], g[1].replace("vtium-seat-split@tty2.service",
+                                     "session-c2.scope"), *g[2:]], "opened a session itself"),
+                ([*g[:2], g[2].replace("405 0", "405 969"), *g[3:]], "not a root child"),
+                ([*g[:2], g[2].replace("405", "401"), *g[3:]], "not a root child"),
+                ([*g[:3], g[3].replace("LIBSEAT_BACKEND=logind", "LIBSEAT_BACKEND=seatd"),
+                  *g[4:]], "not held to a logind session"),
+                ([*g[:3], g[3].replace("c2", "c9"), *g[4:]], "lists no session c9"),
+                ([*g[:4], g[4].replace("Class=greeter", "Class=user"), g[5]], "'Class': 'user'"),
+                ([*g[:4], g[4].replace("Active=yes", "Active=no"), g[5]], "'Active': 'no'"),
+                ([*g[:4], g[4].replace("Leader=405", "Leader=401"), g[5]], "'Leader': '401'"),
+                ([*g[:2], g[2].replace("session-c2.scope", "session-c3.scope"), *g[3:]],
+                 "not in its scope"),
+                (g[:2], "no root process, worker or drawing process")):
+            with self.subTest(why):
+                self.assertIn(why, t3_split.judge_greeter(t3_split.parse_greeter(lines)) or "")
+
+    def test_the_line_back_on_vt_2_is_typed_once_after_the_input_is_open(self):
+        class Vm:
+            def __init__(self):
+                self.calls = []
+
+            def wait_serial(self, marker, timeout, since=0):
+                self.calls.append(("serial", marker, since))
+
+            def type(self, text):
+                self.calls.append(("type", text))
+
+            def wait_event(self, marker, timeout):
+                self.calls.append(("event", marker))
+
+        vm = Vm()
+        t3_split.type_back(vm, 1234)
+        self.assertEqual(vm.calls, [
+            ("serial", t3_split.INPUT_OPEN, 1234),
+            ("type", "echo T3-BACK > /dev/ttyS1\n"),
+            ("event", "T3-BACK"),
+        ])
+
+    def test_the_logind_variants(self):
+        v = t3_scenario.VARIANTS["split-logind"]
+        self.assertTrue(v["agent"] and v["probe"])
+        self.assertEqual((v["seat"], v["mode"]), ("logind", "seat-split"))
+        self.assertEqual(v["tree_features"], ["libseat", "logind", "split"])
+        self.assertEqual(v["checks"], ["seat", t3_split.GREETER, t3_split.STATUS, t3_split.DEVICES,
+                                       "login-session", t3_split.SWITCH, t3_split.RELOAD,
+                                       t3_split.KILL])
+        survive = t3_scenario.VARIANTS["split-logind-survive"]
+        self.assertEqual(survive["mode"], "seat-split")
+        self.assertEqual(survive["checks"], ["seat", t3_split.GREETER, "login-session",
+                                             "session-survives"])
+        for check in v["checks"] + survive["checks"]:
+            self.assertIn(check, t3_scenario.CHECK_RUNS)
+        self.assertIn(t3_split.GREETER, t3_evaluate.NO_GOLDEN)
+        self.assertEqual(t3_evaluate.GOLDENS_OF["split-logind"], "2d-potato-min")
+        # logind gives the VT back as the root process does in direct mode.
+        self.assertFalse(t3_split.seatd(v))
+
+    def test_a_login_under_the_split_is_checked_against_the_workers_session(self):
+        # Under the split the worker, not the unit's main process, leads
+        # the greeter session.
+        logins = ["vtium 401", "greeter 405",
+                  "session c2 User=969 Seat=seat0 VTNr=2 Class=greeter Active=yes TTY=tty2 "
+                  "Leader=405", *SeatTest.LOGINS[2:]]
+        self.assertIsNone(t3_seat.login_verdict(t3_seat.parse_logins(logins)))
+        self.assertIn("leads 0 logind sessions", t3_seat.login_verdict(
+            t3_seat.parse_logins([logins[0], "greeter 406", *logins[2:]])) or "")
+
     def test_the_agent_answers_the_split_requests(self):
         with open(os.path.join(t3_common.GUEST, "t3-agent")) as f:
             agent = f.read()
         for request in ("drawer)", '"kill-drawer KILL")', "hold-vt)", "vt-after)", "vt-now)",
-                        "unhold-vt)", "take-master)"):
+                        "unhold-vt)", "take-master)", "seat-devices)", "greeter)"):
             self.assertIn("\n        %s" % request, agent)
         self.assertIn("Restart=no\\nTTYReset=no\\nTTYVHangup=no\\nTTYVTDisallocate=no", agent)
 
@@ -8682,6 +10058,220 @@ def figures_line(t, frames, echoes=None, head="Virtual-1", pid=505, before=""):
     if echoes:
         line += ", %d key echoes, key to present mean %d max %d us" % echoes
     return line
+
+
+class SessionsTest(unittest.TestCase):
+    """The checks of the session processes (t3_sessions.py), without a guest,
+    on the answers of a run of split-sessions."""
+
+    # The agent's answer to `sessions` for two consoles whose session
+    # processes are set up as ADR-1400 D4 says.
+    SESSIONS = ["unit tty2 vtium@tty2.service 776",
+                "console tty2 783 /dev/pts/0",
+                "session tty2 784 parent 776",
+                "status 784 Uid: 967 967 967 967",
+                "status 784 Gid: 967 967 967 967",
+                "status 784 Groups: 967",
+                *["status 784 %s: 0000000000000000" % c for c in t3_sessions.CAP_SETS],
+                "status 784 NoNewPrivs: 1",
+                "status 784 Seccomp: 2",
+                "proc-owner 784 0:0",
+                "pty 784 0",
+                "drawer tty2 785",
+                "unit tty3 vtium@tty3.service 852",
+                "console tty3 859 /dev/pts/1",
+                "session tty3 860 parent 852",
+                "status 860 Uid: 967 967 967 967",
+                "status 860 Gid: 967 967 967 967",
+                "status 860 Groups: 967",
+                *["status 860 %s: 0000000000000000" % c for c in t3_sessions.CAP_SETS],
+                "status 860 NoNewPrivs: 1",
+                "status 860 Seccomp: 2",
+                "proc-owner 860 0:0",
+                "pty 860 1",
+                "drawer tty3 861",
+                "account vtium-session 967 967"]
+    ENOSYS = "errno 38 (Function not implemented (os error 38))"
+    REACH = ["ROOTCHECK session-reach yama ptrace_scope: 1",
+             "ROOTCHECK session-reach target: pid 784",
+             "ROOTCHECK session-reach other: runs, pid 860",
+             "ROOTCHECK session-reach the probe's socket: listens on @t3-probe-reach-1036",
+             "ROOTCHECK session-reach attach: ok",
+             "ROOTCHECK session-reach getpid: returned 784",
+             "ROOTCHECK session-reach kill 860 0: " + ENOSYS,
+             "ROOTCHECK session-reach socket AF_UNIX SOCK_STREAM: " + ENOSYS,
+             "ROOTCHECK session-reach connect @t3-probe-reach-1036: " + ENOSYS,
+             "ROOTCHECK session-reach the probe's socket saw: no connection",
+             "ROOTCHECK session-reach other after: runs, pid 860"]
+    RESTART = ["ROOTCHECK session-restart root process: pid 776",
+               "ROOTCHECK session-restart start: pid 784 pty 0",
+               "ROOTCHECK session-restart other at the start: runs, pid 860"]
+    for n, pid in enumerate([784, 1057, 1058, 1059, 1060, 1061, 1062], 1):
+        RESTART += ["ROOTCHECK session-restart kill %d: pid %d 1 ms after it was seen" % (n, pid),
+                    "ROOTCHECK session-restart replacement %d: %s" % (
+                        n, "pid %d pty 0 after 5 ms" % (pid + 1 if n > 1 else 1057)
+                        if n < 7 else "none within 5 s"),
+                    "ROOTCHECK session-restart other after kill %d: runs, pid 860" % n]
+    del n, pid
+    JOURNAL = "".join(
+        ["[   24.84] vtium[776]: broker: head console: console 1: %s. The session runs on.\n"
+         % t3_sessions.RESTARTED] * 6
+        + ["[   24.88] vtium[776]: broker: head console: console 1: %s.\n" % t3_sessions.TOO_QUICK,
+           "[   24.89] vtium[777]: broker: head console console 1: the session process ended "
+           "for good: Signal(9)\n"])
+
+    def judge(self, lines):
+        return t3_sessions.judge_sessions(t3_sessions.parse_sessions(lines))
+
+    def test_session_processes_set_up_as_the_record_says_pass(self):
+        self.assertIsNone(self.judge(self.SESSIONS))
+
+    def test_each_departure_from_the_setup_fails(self):
+        for old, new, why in (
+                ("session tty2 784 parent 776", "session tty2 784 parent 1",
+                 "not of the root process 776"),
+                ("status 784 Uid: 967 967 967 967", "status 784 Uid: 967 0 967 967", "user ids"),
+                ("status 860 Gid: 967 967 967 967", "status 860 Gid: 967 967 967 5",
+                 "group ids"),
+                ("status 784 Groups: 967", "status 784 Groups: 967 5", "supplementary groups"),
+                ("status 784 CapEff: 0000000000000000", "status 784 CapEff: 0000000000200000",
+                 "CapEff 0000000000200000"),
+                ("status 860 CapBnd: 0000000000000000", "status 860 CapBnd: 000001ffffffffff",
+                 "CapBnd"),
+                ("status 784 NoNewPrivs: 1", "status 784 NoNewPrivs: 0", "NoNewPrivs is"),
+                ("status 784 Seccomp: 2", "status 784 Seccomp: 0", "Seccomp is ['0']"),
+                ("proc-owner 860 0:0", "proc-owner 860 967:967", "is dumpable"),
+                ("pty 784 0", "pty 784 1", "holds the master of /dev/pts/1"),
+                ("console tty3 859 /dev/pts/1", "console tty3 859 /dev/pts/0", "on tty3 runs on"),
+                ("unit tty3 vtium@tty3.service 852", "unit tty3 vtium@tty3.service 0",
+                 "does not run on tty3"),
+                ("account vtium-session 967 967", "account vtium-session 0 0",
+                 "no account vtium-session")):
+            with self.subTest(new):
+                self.assertIn(new, "\n".join(self.SESSIONS + [new]))
+                lines = [new if line == old else line for line in self.SESSIONS]
+                self.assertIn(why, self.judge(lines) or "")
+        for drop, why in (("session tty2", "runs 0 session processes"),
+                          ("pty 860", "holds the pty masters []"),
+                          ("drawer tty3", "runs 0 drawing processes")):
+            with self.subTest(drop):
+                self.assertIn(why, self.judge(
+                    [line for line in self.SESSIONS if not line.startswith(drop)]) or "")
+        # two session processes on one console, and the same pty on both
+        two = self.SESSIONS + ["session tty3 870 parent 852"]
+        self.assertIn("runs 2 session processes", self.judge(two))
+        same = [line.replace("pts/1", "pts/0").replace("pty 860 1", "pty 860 0")
+                for line in self.SESSIONS]
+        self.assertIn("hold the same pty", self.judge(same))
+        # a drawing process that holds a pty, the master or a slave
+        for held in ("/dev/ptmx", "/dev/pts/0"):
+            with self.subTest(held):
+                lines = self.SESSIONS + ["drawer-pty 785 %s" % held]
+                self.assertIn("drawing process 785 on tty2 holds the ptys %s" % held,
+                              self.judge(lines) or "")
+
+    def test_the_screen_checks_judges(self):
+        img = t3img.Image(4, 4, bytes([0, 0, 0] * 16))
+        self.assertEqual(t3_sessions.drawn_below(img, 2), 0)
+        self.assertEqual(t3_sessions.pixels_of(img, t3_sessions.SIXEL_RGB), 0)
+        # a red pixel in the third row, and one near red in the first
+        data = bytearray(img.data)
+        data[(2 * 4 + 1) * 3:(2 * 4 + 2) * 3] = bytes([255, 0, 0])
+        data[0:3] = bytes([230, 20, 10])
+        img = t3img.Image(4, 4, bytes(data))
+        self.assertEqual(t3_sessions.drawn_below(img, 2), 1)
+        self.assertEqual(t3_sessions.drawn_below(img, 3), 0)
+        self.assertEqual(t3_sessions.pixels_of(img, t3_sessions.SIXEL_RGB), 2)
+        self.assertIsNone(t3_sessions.judge_kill(["killed 784", "replaced 1057"]))
+        for answer, why in ((["killed 784", "replaced none"], "started no session process"),
+                            (["killed 784", "replaced 784"], "still runs"),
+                            (["refused: vtium on tty2 runs no session process"],
+                             "killed no session process")):
+            with self.subTest(answer):
+                self.assertIn(why, t3_sessions.judge_kill(answer) or "")
+
+    def test_each_call_must_get_the_filters_enosys(self):
+        self.assertIsNone(t3_sessions.judge_reach(self.REACH))
+        for key, value, why in (
+                ("kill 860 0", "returned 0", "kill returned 0; it must fail"),
+                ("kill 860 0", "errno 1 (Operation not permitted (os error 1))",
+                 "kill failed with errno 1 (Operation not permitted (os error 1)), not ENOSYS"),
+                ("socket AF_UNIX SOCK_STREAM", "returned 5", "socket returned 5"),
+                ("connect @t3-probe-reach-1036", "errno 111 (Connection refused (os error 111))",
+                 "connect failed with errno 111"),
+                ("getpid", "returned 1", "did not run in it"),
+                ("the probe's socket saw", "a connection", "socket saw a connection"),
+                ("other after", "gone, pid 860", "after the calls: gone"),
+                ("attach", "no", "did not attach")):
+            with self.subTest(value):
+                prefix = "ROOTCHECK session-reach %s: " % key
+                lines = [prefix + value if line.startswith(prefix) else line
+                         for line in self.REACH]
+                self.assertNotEqual(lines, self.REACH)
+                self.assertIn(why, t3_sessions.judge_reach(lines) or "")
+        refused = self.REACH[:4] + ["ROOTCHECK session-reach ptrace: PTRACE_SEIZE refused: "
+                                    "Operation not permitted (os error 1)"]
+        self.assertIn("PTRACE_SEIZE refused", t3_sessions.judge_reach(refused))
+        self.assertIn("stops at session-status's facts", t3_sessions.judge_reach(refused))
+        self.assertIn("did not inject kill", t3_sessions.judge_reach(
+            [line for line in self.REACH if " kill " not in line]))
+
+    def test_the_restarts_stop_after_the_sixth_quick_death(self):
+        self.assertIsNone(t3_sessions.judge_restart(self.RESTART, self.JOURNAL))
+        for key, value, why in (
+                ("replacement 6", "none within 5 s", "kill 6 was not started again"),
+                ("replacement 3", "pid 1059 pty 2 after 5 ms", "holds pty 2, not 0"),
+                ("replacement 7", "pid 1063 pty 0 after 5 ms", "was started again"),
+                ("kill 4", "pid 1059 2300 ms after it was seen", "not within 2000 ms"),
+                ("other after kill 5", "gone, pid 860", "after kill 5: gone"),
+                ("start", "pid 784 pty none", "found no session process")):
+            with self.subTest(value):
+                prefix = "ROOTCHECK session-restart %s: " % key
+                lines = [prefix + value if line.startswith(prefix) else line
+                         for line in self.RESTART]
+                self.assertNotEqual(lines, self.RESTART)
+                self.assertIn(why, t3_sessions.judge_restart(lines, self.JOURNAL) or "")
+        # the first kill, of the process that ran since vtium started, may
+        # come any time after it was seen
+        late = [line.replace("kill 1: pid 784 1 ms", "kill 1: pid 784 9000 ms")
+                for line in self.RESTART]
+        self.assertIsNone(t3_sessions.judge_restart(late, self.JOURNAL))
+        # after the last death the console's session ends and its login
+        # starts again on a new pty, which is no restart of the old one
+        login = [line.replace("replacement 7: none within 5 s",
+                              "replacement 7: pid 1222 pty 2 after 15 ms")
+                 for line in self.RESTART]
+        self.assertNotEqual(login, self.RESTART)
+        self.assertIsNone(t3_sessions.judge_restart(login, self.JOURNAL))
+        one_less = self.JOURNAL.replace(t3_sessions.RESTARTED, "x", 1)
+        self.assertIn("logged 5 restarts", t3_sessions.judge_restart(self.RESTART, one_less))
+        other_root = self.JOURNAL.replace("vtium[776]", "vtium[852]")
+        self.assertIn("logged 0 restarts", t3_sessions.judge_restart(self.RESTART, other_root))
+        no_end = self.JOURNAL.replace(t3_sessions.TOO_QUICK, "x")
+        self.assertIn("did not log", t3_sessions.judge_restart(self.RESTART, no_end))
+
+    def test_the_variant(self):
+        v = t3_scenario.VARIANTS["split-sessions"]
+        self.assertTrue(v["agent"] and v["probe"])
+        self.assertEqual(v["tree_features"], ["split"])
+        self.assertEqual(t3.feature_list(v["features"]),
+                         ["images", "session-processes", "split"])
+        self.assertEqual(v["checks"], [t3_sessions.STATUS, t3_sessions.SCREEN,
+                                       t3_sessions.REACH, t3_sessions.RESTART])
+        self.assertEqual(t3_evaluate.GOLDENS_OF["split-sessions"], "2d-potato-min")
+        for check in v["checks"]:
+            self.assertIn(check, t3_scenario.CHECK_RUNS)
+            self.assertEqual(t3_evaluate.describe(check), (t3_sessions.CHECKS[check], None))
+        # the variant runs only when named
+        self.assertNotIn("split-sessions", t3_scenario.DEFAULT_VARIANTS)
+
+    def test_the_agent_answers_the_session_requests(self):
+        with open(os.path.join(t3_common.GUEST, "t3-agent")) as f:
+            agent = f.read()
+        for request in ("sessions)", "sixel-file)", "anim-file)", "kill-session)",
+                        "session-reach)", "session-restart)"):
+            self.assertIn("\n        %s" % request, agent)
+        self.assertIn("--kills %d" % t3_sessions.KILLS, agent)
 
 
 class KeyEchoTest(unittest.TestCase):
@@ -9058,35 +10648,64 @@ class ScrollTimingTest(unittest.TestCase):
 
 
 class FontSourcesTest(unittest.TestCase):
-    """The case of the two font sets every build installs (t3_fonts,
-    ADR-1204 D2): its variants, the sources' glyphs it reads, and its
-    verdict on which font drew each probe."""
+    """The case of the built-in look default (t3_fonts, ADR-1204 D16): its
+    variants, the sources' glyphs it reads, and its verdict on which font
+    drew each probe."""
 
     def test_the_variants(self):
-        # One variant for each set and height, on the minspec machine, each
-        # logging in and running the check alone, which no golden judges.
+        # One variant for each console and height, and the variant without
+        # the catalog's cullet-mono set, on the minspec machine, each with
+        # no font named, logging in and running the check alone, which no
+        # golden judges, in make tier3-minimal. The minspec console draws
+        # Terminus; vtium built with features chooses Cullet Mono, draws it
+        # from 24 pixels, and at 16 misses its min-cell and draws Terminus,
+        # with or without the catalog's set.
         potato = t3_scenario.VARIANTS["2d-potato-min"]
-        for size in t3_fonts.SIZES:
-            for name, font in (("default-font-%d" % size, None),
-                               ("cullet-mono-%d" % size, "cullet-mono")):
+        with open(os.path.join(t3_common.ROOT, "Makefile")) as f:
+            minimal = re.search(r"^tier3-minimal:.*\n\t(.*)", f.read(), re.M).group(1)
+        terminus, cullet = t3_fonts.TERMINUS, t3_fonts.CULLET_MONO
+        named = [("default-font-%d" % size, terminus, terminus, size) for size in t3_fonts.SIZES]
+        named += [("cullet-mono-16", cullet, terminus, 16), ("cullet-mono-24", cullet, cullet, 24),
+                  ("cullet-mono-40", cullet, cullet, 40), (t3_fonts.REMOVED, cullet, terminus, 16)]
+        self.assertEqual(sorted(n for n, *_ in named), sorted(t3_fonts.variants()))
+        for name, chose, frit, size in named:
+            with self.subTest(name):
                 v = t3_scenario.VARIANTS[name]
                 for key in ("device", "cpus", "memory_mb", "renderer", "images"):
                     self.assertEqual(v[key], potato[key], (name, key))
                 self.assertEqual(t3_scenario.variant_cases(name), [t3_fonts.CASE])
+                self.assertIn(name, minimal.split())
                 with open(os.path.join(t3_common.GUEST, v["conf"])) as f:
                     conf = [line.strip() for line in f if not line.startswith("#")]
                 self.assertIn("display-dpi=72", conf)
                 self.assertIn("font-size=%d" % size, conf)
-                names = [line for line in conf if line.startswith("font-name")]
-                self.assertEqual(names, ["font-name=" + font] if font else [], name)
-                self.assertEqual(v["size"], size)
-                if font:
-                    self.assertEqual(v["features"], "bidi,gpu,images")
+                self.assertEqual([line for line in conf if line.startswith("font-name")], [])
+                self.assertNotIn("conf_extra", v)
+                self.assertEqual((v["chose"], v["frit"], v["size"]), (chose, frit, size))
+                # the full console misses Cullet Mono's min-cell at 16
+                self.assertEqual(v.get("min_cell_miss", False),
+                                 name in ("cullet-mono-16", t3_fonts.REMOVED))
+                # one guest names a kbd font in vconsole.conf, which vtium
+                # does not read
+                self.assertEqual(v.get("vconsole_font"),
+                                 t3_fonts.VCONSOLE_FONT if name == t3_fonts.VCONSOLE else None)
+                if name.startswith("default-font-"):
+                    self.assertNotIn("features", v)
+                    self.assertFalse(v.get("color_emoji", False))
+                    self.assertEqual(t3_batch.default_sets(v), ["terminus"])
+                    continue
+                self.assertEqual(v["features"], "bidi,gpu,images")
+                self.assertTrue(v["color_emoji"])
+                self.assertEqual(t3_batch.default_sets(v), ["cullet-mono", "terminus"])
+                self.assertEqual(v.get("removed_frits"),
+                                 ["cullet-mono"] if name == t3_fonts.REMOVED else None)
+                # the reference set only where Cullet Mono draws the text
+                if frit == cullet:
                     self.assertEqual(v["deferred_frits"], ["cullet-alone.vtfrit"])
                     self.assertTrue(os.path.isfile(os.path.join(
                         t3_common.GUEST, "frits", "cullet-alone.vtfrit")))
                 else:
-                    self.assertNotIn("features", v)
+                    self.assertNotIn("deferred_frits", v)
         self.assertIn(t3_fonts.CASE, t3_evaluate.NO_GOLDEN)
         self.assertEqual(t3_evaluate.describe(t3_fonts.CASE),
                          (t3_fonts.CHECKS[t3_fonts.CASE], None))
@@ -9163,18 +10782,34 @@ class FontSourcesTest(unittest.TestCase):
                     p = ((y0 + at[1] + y * k + j) * img.width + x0 + at[0] + x * k + i) * 3
                     img.data[p:p + 3] = color
 
-    def terminus_screen(self, size, cell, glyphs, strike=None, grid=(0, 0)):
-        """The probes as terminus draws them, in a grid that starts `grid`
-        pixels right of and below the display's top left corner."""
+    def terminus_screen(self, size, cell, glyphs, strike=None, grid=(0, 0),
+                        color_emoji=False):
+        """The probes as the look default draws them with Terminus, in a
+        grid that starts `grid` pixels right of and below the display's top
+        left corner: the emoji in color where `color_emoji` holds, else
+        from Unifont, the Nerd Fonts icon from Cullet Mono in 1 bit, and the
+        Font Logos icon as a hollow box."""
         img = self.screen(cell)
         strike = strike or max(s for s in t3_fonts.TERMINUS_STRIKES if s <= size)
         for char in (t3_fonts.LETTER, t3_fonts.POWERLINE):
             self.paint(img, char, cell, glyphs[ord(char)]["Terminus %d px" % strike][2],
                        at=(grid[0], grid[1] + (size - strike) // 2))
         for char in (t3_fonts.HAN, t3_fonts.PLANE2, t3_fonts.EMOJI):
+            if char == t3_fonts.EMOJI and color_emoji:
+                self.paint(img, char, cell, {(x, 3) for x in range(10)}, color=b"\xf0\xc0\x10",
+                           at=grid)
+                continue
             self.paint(img, char, cell, glyphs[ord(char)]["Unifont"][2], k=size // 16, at=grid)
-        self.paint(img, t3_fonts.ICON, cell, self.box(cell), at=grid)
+        self.paint(img, t3_fonts.ICON, cell, self.icon(cell), at=grid)
+        self.paint(img, t3_fonts.LOGO, cell, self.box(cell), at=grid)
         return img
+
+    @staticmethod
+    def icon(cell):
+        """An icon of Cullet Mono's in a cell of `cell`, as the helper draws
+        it in 1 bit: a shape no bitmap source of `sources` has."""
+        return {(x, y) for x in range(1, cell[0] - 1) for y in range(2, cell[1] - 2)
+                if (x + 2 * y) % 3 == 0}
 
     @staticmethod
     def box(cell):
@@ -9193,7 +10828,8 @@ class FontSourcesTest(unittest.TestCase):
             unifont = "Unifont x2" if size == 40 else "Unifont"
             self.assertEqual(found, {t3_fonts.LETTER: [strike], t3_fonts.POWERLINE: [strike],
                                      t3_fonts.HAN: [unifont], t3_fonts.PLANE2: [unifont],
-                                     t3_fonts.EMOJI: [unifont], t3_fonts.ICON: ["a hollow box"]})
+                                     t3_fonts.EMOJI: [unifont], t3_fonts.ICON: ["Cullet Mono"],
+                                     t3_fonts.LOGO: ["a hollow box"]})
         # a grid that vtium centres on the display, as 1366 pixels hold 170
         # cells of 8 with 6 left over, and 768 pixels 19 rows of 40 with 8
         for size, cell, grid in ((16, (8, 16), (3, 0)), (40, (20, 40), (3, 4))):
@@ -9220,15 +10856,67 @@ class FontSourcesTest(unittest.TestCase):
         _, faults = t3_fonts.judge_terminus(img, (20, 40), 40, glyphs)
         self.assertEqual(faults, ["the Han character U+4E2D matches Unifont, not Unifont x2 "
                                   "alone"])
-        # an emoji in two colors is not drawn in 1 bit, and an icon drawn
-        # from a font is no hollow box
+        # an emoji in two colors is not drawn in 1 bit, and a Font Logos
+        # icon drawn from a font is no hollow box
         img = self.terminus_screen(16, (8, 16), glyphs)
         on = sorted(glyphs[ord(t3_fonts.EMOJI)]["Unifont"][2])
         self.paint(img, t3_fonts.EMOJI, (8, 16), on[:1], color=b"\xff\x00\x00")
-        self.paint(img, t3_fonts.ICON, (8, 16), {(4, 8)})
+        self.paint(img, t3_fonts.LOGO, (8, 16), {(4, 8)})
         _, faults = t3_fonts.judge_terminus(img, (8, 16), 16, glyphs)
         self.assertEqual(faults, ["the emoji U+1F600 is drawn in 2 colors, not in 1 bit",
-                                  "the Nerd Fonts icon U+F121 is not a hollow box"])
+                                  "the Font Logos icon U+F303 is not a hollow box"])
+
+    def icon_screen(self, glyphs, shape, color=b"\xe8\xe8\xe8"):
+        """terminus_screen at 16 pixels with the Nerd Fonts icon drawn as
+        `shape` in `color` in place of Cullet Mono's."""
+        img = self.terminus_screen(16, (8, 16), glyphs)
+        self.paint(img, t3_fonts.ICON, (8, 16), {(x, y) for x in range(8) for y in range(16)},
+                   color=b"\x10\x10\x10")
+        self.paint(img, t3_fonts.ICON, (8, 16), shape, color=color)
+        return img
+
+    def test_the_nerd_fonts_icon_behind_terminus_is_cullet_mono_s_in_one_bit(self):
+        # Where Terminus draws the text, the look's Cullet Mono icons draw
+        # the Nerd Fonts icon in 1 bit (ADR-1204 D16).
+        glyphs = self.sources()
+        cell = (8, 16)
+        judge = t3_fonts.judge_terminus
+        # the old expectation, the set terminus with no icon source, drew a
+        # hollow box, which now fails
+        img = self.icon_screen(glyphs, self.box(cell))
+        found, faults = judge(img, cell, 16, glyphs)
+        self.assertEqual(found[t3_fonts.ICON], [])
+        self.assertEqual(faults, ["the Nerd Fonts icon U+F121 is a hollow box, not Cullet "
+                                  "Mono's icon"])
+        img = self.icon_screen(glyphs, set())
+        self.assertEqual(judge(img, cell, 16, glyphs)[1],
+                         ["the Nerd Fonts icon U+F121 is blank, not Cullet Mono's icon"])
+        # a bitmap source's glyph is not Cullet Mono's
+        img = self.icon_screen(glyphs, glyphs[ord(t3_fonts.ICON)]["Unifont"][2])
+        self.assertEqual(judge(img, cell, 16, glyphs)[1],
+                         ["the Nerd Fonts icon U+F121 matches Unifont, not Cullet Mono's icon"])
+        # an icon drawn with shades of its color, as an outline font is
+        # drawn behind an outline text font, is not in 1 bit
+        img = self.icon_screen(glyphs, self.icon(cell))
+        self.paint(img, t3_fonts.ICON, cell, {(1, 2)}, color=b"\x80\x80\x80")
+        self.assertEqual(judge(img, cell, 16, glyphs)[1],
+                         ["the Nerd Fonts icon U+F121 is drawn in 2 colors, not in 1 bit"])
+
+    def test_the_emoji_behind_terminus_is_in_color_where_noto_is_active(self):
+        # The full console's guests list Noto Color Emoji in their batch,
+        # so the look's emoji layer draws it in color behind Terminus.
+        glyphs = self.sources()
+        cell = (8, 16)
+        img = self.terminus_screen(16, cell, glyphs, color_emoji=True)
+        found, faults = t3_fonts.judge_terminus(img, cell, 16, glyphs, color_emoji=True)
+        self.assertEqual(faults, [])
+        self.assertEqual(found[t3_fonts.EMOJI], ["Noto Color Emoji"])
+        # Unifont's emoji in 1 bit, as the set terminus drew it, fails there
+        img = self.terminus_screen(16, cell, glyphs)
+        found, faults = t3_fonts.judge_terminus(img, cell, 16, glyphs, color_emoji=True)
+        self.assertEqual(found[t3_fonts.EMOJI], ["Unifont"])
+        self.assertEqual(faults, ["the emoji U+1F600 holds no color, so Noto Color Emoji did "
+                                  "not draw it"])
 
     def test_the_probes_are_judged_from_the_grid_s_origin(self):
         glyphs = self.sources()
@@ -9310,10 +10998,11 @@ class FontSourcesTest(unittest.TestCase):
                                   "not draw it",
                                   "the Font Logos icon U+F303 is not a hollow box"])
 
-    def test_cullet_mono_draws_cjk_as_a_box_where_unifont_does_not_fit(self):
-        # Cullet Mono's cell at 16 pixels is 7x16, narrower than Unifont's
-        # 8-pixel glyphs, so the Han character draws as a hollow box
-        # (ADR-1204 D2, amended 2026-11-18).
+    def test_cullet_mono_in_a_cell_under_its_min_cell_fails(self):
+        # The look draws Cullet Mono only in a cell of at least 8x16, where
+        # Unifont's 8-pixel glyphs fit (ADR-1204 D16). The old expectation,
+        # Cullet Mono in its 7x16 cell at 16 pixels with Han as a hollow
+        # box, fails now.
         glyphs = self.sources()
         cell = (7, 16)
         img, reference = self.cullet_screens(cell, glyphs)
@@ -9326,24 +11015,21 @@ class FontSourcesTest(unittest.TestCase):
             img.data[(y * img.width + x0) * 3:(y * img.width + x0 + w) * 3] = b"\x10" * 3 * w
         self.paint(img, t3_fonts.HAN, cell, self.box(wide))
         found, faults = t3_fonts.judge_cullet(img, reference, cell, 16, glyphs)
-        self.assertEqual(faults, [])
-        self.assertEqual(found[t3_fonts.HAN], ["a hollow box"])
-        # a blank cell is not the hollow box
-        for y in range(y0, y0 + h):
-            img.data[(y * img.width + x0) * 3:(y * img.width + x0 + w) * 3] = b"\x10" * 3 * w
-        _, faults = t3_fonts.judge_cullet(img, reference, cell, 16, glyphs)
-        self.assertEqual(faults, ["the Han character U+4E2D is not a hollow box, though "
-                                  "Unifont's 8-pixel glyphs do not fit a 7-pixel cell"])
+        self.assertEqual(found[t3_fonts.HAN], [])
+        self.assertEqual(faults, ["Cullet Mono draws in a 7x16 cell, under its min-cell 8x16",
+                                  "the Han character U+4E2D matches no source's glyph, not "
+                                  "Unifont alone"])
 
     class FakeVm:
         """The parts of a VM the check reads: the console log, the event
         port, and the keys typed."""
 
-        def __init__(self, d, cell, events=()):
+        def __init__(self, d, cell, events=(), logged=""):
             self.serial = os.path.join(d, "serial.log")
             self.events = os.path.join(d, "events.log")
             self.typed = []
             with open(self.serial, "w") as f:
+                f.write(logged)
                 f.write("vtium[7]: Display Virtual-1 with backend [drm2d] text renderer [cpu], "
                         "cell size %dx%d\n" % cell)
             with open(self.events, "w") as f:
@@ -9355,98 +11041,249 @@ class FontSourcesTest(unittest.TestCase):
         def wait_event(self, marker, timeout):
             return marker
 
-    def check(self, variant, shots, cell, events=()):
+    def check(self, variant, shots, cell, events=(), logged=""):
         """(caps, errors, the keys typed) of the check on a console whose
-        screens are `shots`, the screen before the probes first."""
+        screens are `shots`, the screen before the probes first, and whose
+        log holds `logged` before its display line."""
         glyphs = self.sources()
         with tempfile.TemporaryDirectory() as d:
-            vm = self.FakeVm(d, cell, events)
+            vm = self.FakeVm(d, cell, events, logged)
             caps, errors = {}, {}
             with mock.patch.object(t3_fonts, "wait_stable", side_effect=shots), \
                     mock.patch.object(t3_fonts, "source_glyphs", return_value=glyphs):
                 t3_fonts.run(t3_scenario.VARIANTS[variant], vm, d, caps, errors, LOG)
             return caps, errors, vm.typed
 
+    # guest/setup's report on a guest whose vconsole.conf names a console
+    # font, and vtium's line naming the font it chose for the console
+    # (crates/vtium/src/app/fonts.rs), as the serial log holds them.
+    REPORT = ("[    5.10] TIER3-INSTALL-OK packages: ; kernel: 7.2.11-arch1-1; images: none; "
+              "split: none; vconsole: %s; tree: 622dba99\n")
+    CHOSE = ("[    9.67] vtium[760]: the font is the frit %s, drawn in the built-in font until "
+             "its glyphs are generated\n")
+
+    def ignored(self, font):
+        """The log of the vconsole variant's guest, which names the kbd font,
+        and of a vtium that chose `font`."""
+        return self.REPORT % t3_fonts.VCONSOLE_FONT + self.CHOSE % font
+
+    # vtium's line when the look default's Cullet Mono misses its min-cell
+    # at 16 pixels, as the serial log holds it.
+    MISS = "[   10.15] vtium[765]: %s\n" % t3_fonts.MIN_CELL_MISS
+
     def test_the_check_keeps_its_capture_only_when_it_passes(self):
         # A check without a golden passes whenever its capture is kept, so
         # a fault must leave the capture out.
         glyphs = self.sources()
         cell = (8, 16)
+        terminus, cullet = t3_fonts.TERMINUS, t3_fonts.CULLET_MONO
         # the variants' 1366 pixels hold 170 cells of 8, and vtium centres
         # them, so the grid starts 3 pixels right of the display's edge
         good = self.terminus_screen(16, cell, glyphs, grid=(3, 0))
-        caps, errors, typed = self.check("default-font-16", [self.screen(cell), good], cell)
+        caps, errors, typed = self.check("default-font-16", [self.screen(cell), good], cell,
+                                         logged=self.ignored(terminus))
         self.assertEqual((list(caps), errors, typed), ([t3_fonts.CASE], {}, ["t3 font-probe\n"]))
         wrong = self.terminus_screen(16, cell, glyphs, strike=14, grid=(3, 0))
-        caps, errors, _ = self.check("default-font-16", [self.screen(cell), wrong], cell)
+        caps, errors, _ = self.check("default-font-16", [self.screen(cell), wrong], cell,
+                                     logged=self.ignored(terminus))
         self.assertEqual(caps, {})
         self.assertRegex(errors[t3_fonts.CASE], r"^in a 8x16 cell, the letter g matches "
                                                 r"Terminus 14 px, not Terminus 16 px alone; ")
+        # the full console at 16 pixels chooses Cullet Mono, logs its miss
+        # of min-cell, and draws Terminus, the emoji in color; so does the
+        # guest without the catalog's cullet-mono set
+        full = self.terminus_screen(16, cell, glyphs, grid=(3, 0), color_emoji=True)
+        for variant in ("cullet-mono-16", t3_fonts.REMOVED):
+            with self.subTest(variant):
+                caps, errors, typed = self.check(variant, [self.screen(cell), full], cell,
+                                                 logged=self.CHOSE % cullet + self.MISS)
+                self.assertEqual((list(caps), errors, typed),
+                                 ([t3_fonts.CASE], {}, ["t3 font-probe\n"]))
+                caps, errors, _ = self.check(variant, [self.screen(cell), full], cell,
+                                             logged=self.CHOSE % cullet)
+                self.assertEqual((caps, errors), ({}, {
+                    t3_fonts.CASE: "RuntimeError: vtium did not log that Cullet Mono's cell "
+                                   "misses its min-cell: " + t3_fonts.MIN_CELL_MISS}))
+        # the old expectation of the guest without the set: vtium fell back
+        # to the catalog's set terminus, with no icon and Unifont's emoji
+        old = self.terminus_screen(16, cell, glyphs, grid=(3, 0))
+        self.paint(old, t3_fonts.ICON, cell, {(x, y) for x in range(8) for y in range(16)},
+                   color=b"\x10\x10\x10", at=(3, 0))
+        self.paint(old, t3_fonts.ICON, cell, self.box(cell), at=(3, 0))
+        fallback = ("vtium[7]: No font is named, and the default font set cullet-mono is not "
+                    "installed. vtium uses the font set terminus instead.\n")
+        caps, errors, _ = self.check(t3_fonts.REMOVED, [self.screen(cell), old], cell,
+                                     logged=fallback + self.CHOSE % "terminus")
+        self.assertEqual((caps, errors), ({}, {
+            t3_fonts.CASE: "RuntimeError: vtium chose terminus, not the built-in look "
+                           "default's default.cullet-mono"}))
+        caps, errors, _ = self.check(t3_fonts.REMOVED, [self.screen(cell), old], cell,
+                                     logged=self.CHOSE % cullet + self.MISS)
+        self.assertEqual(caps, {})
+        self.assertRegex(errors[t3_fonts.CASE],
+                         "the emoji U\\+1F600 holds no color, so Noto Color Emoji did not draw "
+                         "it; the Nerd Fonts icon U\\+F121 is a hollow box, not Cullet Mono's "
+                         "icon; ")
         # a cell of another height than the variant's
         caps, errors, _ = self.check("default-font-24", [self.screen(cell), good], cell)
         self.assertEqual((caps, errors), ({}, {t3_fonts.CASE: "RuntimeError: the console's cell "
                                                               "is 8x16, not 24 pixels high"}))
-        # cullet-mono, with and without the switch to the reference set
+        # Cullet Mono from 24 pixels, with and without the switch to the
+        # reference set
+        cell = (11, 24)
         img, reference = self.cullet_screens(cell, glyphs)
         shots = [self.screen(cell), img, reference]
-        caps, errors, typed = self.check("cullet-mono-16", shots, cell,
-                                         ["T3-USE-FRIT set\tcullet-alone "])
+        caps, errors, typed = self.check("cullet-mono-24", shots, cell,
+                                         ["T3-USE-FRIT set\tcullet-alone "],
+                                         logged=self.CHOSE % cullet)
         self.assertEqual((list(caps), errors), ([t3_fonts.CASE], {}))
         self.assertEqual(typed, ["t3 font-probe\n", "t3 font-probe-alone\n"])
-        caps, errors, _ = self.check("cullet-mono-16", shots, cell,
-                                     ["T3-USE-FRIT vtium-config: no font set cullet-alone "])
+        caps, errors, _ = self.check("cullet-mono-24", shots, cell,
+                                     ["T3-USE-FRIT vtium-config: no font set cullet-alone "],
+                                     logged=self.CHOSE % cullet)
         self.assertEqual(caps, {})
         self.assertEqual(errors, {t3_fonts.CASE: "RuntimeError: vtium-config use-frit "
                                                  "cullet-alone did not switch the console: "
                                                  "T3-USE-FRIT vtium-config: no font set "
                                                  "cullet-alone "})
+        # a console that read the catalog's set cullet-mono, as before the
+        # built-in looks, names that set
+        caps, errors, _ = self.check("cullet-mono-24", shots, cell,
+                                     ["T3-USE-FRIT set\tcullet-alone "],
+                                     logged=self.CHOSE % "cullet-mono")
+        self.assertEqual(errors, {t3_fonts.CASE: "RuntimeError: vtium chose cullet-mono, not "
+                                                 "the built-in look default's "
+                                                 "default.cullet-mono"})
+
+    def test_a_guest_naming_a_console_font_still_draws_the_default_look(self):
+        # The guest of default-font-16 names a kbd font in vconsole.conf.
+        # vtium does not read it (ADR-1204 D2, amended 2026-12-02), so the
+        # case passes only when the guest reported the font and vtium chose
+        # the look default's Terminus and named the kbd font nowhere.
+        ignored = t3_fonts.vconsole_ignored
+        kbd = t3_fonts.VCONSOLE_FONT
+        terminus = t3_fonts.TERMINUS
+        ignored(self.ignored(terminus), terminus, kbd)
+        for log, why in (
+                (self.CHOSE % terminus, "the guest's setup did not report vconsole.conf "
+                                        "naming FONT=lat2-16: no report"),
+                (self.REPORT % "none" + self.CHOSE % terminus,
+                 "the guest's setup did not report vconsole.conf naming FONT=lat2-16: "
+                 "vconsole: none"),
+                (self.REPORT % kbd, "with vconsole.conf naming FONT=lat2-16, vtium chose no "
+                                    "font it logged, not the built-in look default's "
+                                    "default.terminus"),
+                # vtium before 2026-12-02 drew vconsole's font as a set made
+                # on the fly, named as vconsole.conf names it
+                (self.ignored(kbd), "with vconsole.conf naming FONT=lat2-16, vtium chose "
+                                    "lat2-16, not the built-in look default's default.terminus"),
+                (self.ignored(terminus) + self.CHOSE % kbd,
+                 "with vconsole.conf naming FONT=lat2-16, vtium chose default.terminus and "
+                 "lat2-16, not the built-in look default's default.terminus"),
+                # vtium before the built-in looks named the catalog's set
+                (self.ignored("terminus"), "with vconsole.conf naming FONT=lat2-16, vtium "
+                                           "chose terminus, not the built-in look default's "
+                                           "default.terminus"),
+                (self.ignored(terminus) + "[    9.70] vtium[760]: the console font lat2-16 "
+                                          "is read\n",
+                 "vtium's log names the console font lat2-16 that vconsole.conf names: "
+                 "[    9.70] vtium[760]: the console font lat2-16 is read")):
+            with self.subTest(why):
+                with self.assertRaises(RuntimeError) as e:
+                    ignored(log, terminus, kbd)
+                self.assertEqual(str(e.exception), why)
+        # The report itself names the font, and is no line of vtium's.
+        self.assertIn(kbd, self.REPORT % kbd)
+        # The check runs on the variant's capture: a console that draws
+        # Terminus fails it when vtium logged the kbd font as its choice.
+        glyphs = self.sources()
+        cell = (8, 16)
+        good = self.terminus_screen(16, cell, glyphs, grid=(3, 0))
+        caps, errors, _ = self.check(t3_fonts.VCONSOLE, [self.screen(cell), good], cell,
+                                     logged=self.ignored(kbd))
+        self.assertEqual((caps, errors), ({}, {t3_fonts.CASE: "RuntimeError: with vconsole.conf "
+                                                              "naming FONT=lat2-16, vtium chose "
+                                                              "lat2-16, not the built-in look "
+                                                              "default's default.terminus"}))
 
     # vtium's log lines about the cell, as the serial log holds them
-    # (crates/vtium/src/app/drawing.rs, fonts.rs and glyph_asks.rs).
+    # (crates/vtium/src/app/drawing.rs, fonts.rs, words.rs and
+    # glyph_asks.rs). vtium names a frit a font set where it warns that
+    # the cell is not known.
     DISPLAY = ("[    7.81] vtium[769]: Display Virtual-1 with backend [drm2d] text renderer "
                "[cpu], cell size %dx%d\n")
     OUTLINE = ("[    7.80] vtium[769]: the frit %s draws in its outline font's %dx%d cell "
                "at %d pixels\n")
-    WAITED = ("[    7.79] vtium[769]: the frit %s's cell at %d pixels is not known (the helper "
-              "gave no answer in 100 ms): it draws as wide as the built-in font\n")
+    WAITED = ("[    7.79] vtium[769]: the font set %s's cell at %d pixels is not known (the font "
+              "helper gave no answer in 100 ms): it draws as wide as the built-in font\n")
     LATE = ("[    8.20] vtium[769]: the frit %s's %dx%d cell at %d pixels came after the "
             "wait: it draws in it from the next frame\n")
 
     def test_the_cell_is_the_one_the_console_draws_in_at_the_capture(self):
         cell = t3_fonts.console_cell
+        cullet = t3_fonts.CULLET_MONO
         # an answer in time names the cell, as the display line does
-        log = self.OUTLINE % ("cullet-mono", 18, 40, 40) + self.DISPLAY % (18, 40)
-        self.assertEqual(cell(log, "cullet-mono", "font-probe"), (18, 40))
+        log = self.OUTLINE % (cullet, 18, 40, 40) + self.DISPLAY % (18, 40)
+        self.assertEqual(cell(log, cullet, "font-probe"), (18, 40))
         # a late answer moves the console from the fallback cell to the
-        # set's own, and logs no display line
-        log = (self.WAITED % ("cullet-mono", 40) + self.DISPLAY % (16, 40)
-               + self.LATE % ("cullet-mono", 18, 40, 40))
-        self.assertEqual(cell(log, "cullet-mono", "font-probe"), (18, 40))
-        # until the late answer comes, the capture shows the fallback cell
-        log = self.WAITED % ("cullet-mono", 40) + self.DISPLAY % (16, 40)
+        # frit's own, and logs no display line
+        log = (self.WAITED % (cullet, 40) + self.DISPLAY % (16, 40)
+               + self.LATE % (cullet, 18, 40, 40))
+        self.assertEqual(cell(log, cullet, "font-probe"), (18, 40))
+        # until the late answer comes, the capture shows the fallback cell,
+        # whether vtium calls the frit a font set or a frit
+        log = self.WAITED % (cullet, 40) + self.DISPLAY % (16, 40)
         with self.assertRaisesRegex(RuntimeError, "^the console drew font-probe before vtium "
-                                    "knew the font set cullet-mono's cell, so the capture shows "
-                                    "a fallback cell. vtium logged: \\[    7.79\\] vtium\\[769\\]: "
-                                    "the frit cullet-mono's cell at 40 pixels is not known"):
-            cell(log, "cullet-mono", "font-probe")
-        # another set's warning and cell lines are not the set's
-        log = (self.OUTLINE % ("cullet-mono", 18, 40, 40) + self.DISPLAY % (18, 40)
+                                    "knew the frit default.cullet-mono's cell, so the capture "
+                                    "shows a fallback cell. vtium logged: \\[    7.79\\] "
+                                    "vtium\\[769\\]: the font set default.cullet-mono's cell "
+                                    "at 40 pixels is not known"):
+            cell(log, cullet, "font-probe")
+        log = log.replace("the font set", "the frit")
+        with self.assertRaisesRegex(RuntimeError, "^the console drew font-probe before vtium "
+                                    "knew the frit default.cullet-mono's cell"):
+            cell(log, cullet, "font-probe")
+        # another frit's warning and cell lines are not the frit's
+        log = (self.OUTLINE % (cullet, 18, 40, 40) + self.DISPLAY % (18, 40)
                + self.WAITED % ("cullet-alone", 40) + self.LATE % ("cullet-alone", 20, 40, 40))
-        self.assertEqual(cell(log, "cullet-mono", "font-probe"), (18, 40))
+        self.assertEqual(cell(log, cullet, "font-probe"), (18, 40))
         self.assertEqual(cell(log, "cullet-alone", "font-probe-alone"), (20, 40))
         # the reference set's cell comes from its own line after the switch
         log = self.DISPLAY % (18, 40) + self.OUTLINE % ("cullet-alone", 17, 40, 40)
         self.assertEqual(cell(log, "cullet-alone", "font-probe-alone"), (17, 40))
-        # a late strike names no display cell, until a display line does
-        late_strike = ("vtium[7]: the frit terminus's own 16x32 cell came after the wait: it "
-                       "draws in it from the next frame\n")
+        # the look's chain moves on from Cullet Mono's cell at 16 pixels to
+        # Terminus's, as the full console logs it: Cullet Mono's lines do
+        # not name Terminus's cell
+        terminus = t3_fonts.TERMINUS
+        own_late = ("vtium[7]: the frit default.terminus's own 8x16 cell came after the wait: "
+                    "it draws in it from the next frame\n")
+        log = (self.WAITED % (cullet, 16) + self.LATE % (cullet, 7, 16, 16) + self.MISS
+               + self.WAITED % (terminus, 16) + self.DISPLAY % (8, 16) + own_late
+               + self.DISPLAY % (8, 16))
+        self.assertEqual(cell(log, terminus, "font-probe"), (8, 16))
+        # a late strike names the strike, not the cell: Terminus's 16x32
+        # strike draws in the 16x40 cell at 40 pixels, which the display
+        # line after it names, as after a strike that came in time
+        late_strike = ("vtium[7]: the font set terminus's 16x32 strike at 40 pixels came after "
+                       "the wait: it draws it from the next frame\n")
         log = self.WAITED % ("terminus", 40) + self.DISPLAY % (8, 40) + late_strike
-        with self.assertRaisesRegex(RuntimeError, "^the console drew font-probe after the font "
-                                    "set terminus's cell changed, and no line names the cell it "
-                                    "draws in now. vtium logged: vtium\\[7\\]: the frit terminus's "
-                                    "own 16x32 cell came after the wait"):
-            cell(log, "terminus", "font-probe")
         self.assertEqual(cell(log + self.DISPLAY % (16, 40), "terminus", "font-probe"), (16, 40))
+        with self.assertRaisesRegex(RuntimeError, "^the console drew font-probe after the frit "
+                                    "terminus's cell changed, and no line names the cell it "
+                                    "draws in now. vtium logged: vtium\\[7\\]: the font set "
+                                    "terminus's 16x32 strike at 40 pixels came after the wait"):
+            cell(log, "terminus", "font-probe")
+        # a bitmap frit's own cell that comes late names no display cell
+        # either, until a display line does
+        late_own = ("vtium[7]: the frit cp437's own 8x16 cell came after the wait: it draws in "
+                    "it from the next frame\n")
+        log = self.WAITED % ("cp437", 16) + self.DISPLAY % (8, 8) + late_own
+        with self.assertRaisesRegex(RuntimeError, "^the console drew font-probe after the frit "
+                                    "cp437's cell changed, and no line names the cell it "
+                                    "draws in now. vtium logged: vtium\\[7\\]: the frit cp437's "
+                                    "own 8x16 cell came after the wait"):
+            cell(log, "cp437", "font-probe")
+        self.assertEqual(cell(log + self.DISPLAY % (8, 16), "cp437", "font-probe"), (8, 16))
         strike = "vtium[7]: the font set terminus draws its 16x32 strike at 40 pixels\n"
         self.assertEqual(cell(strike + self.DISPLAY % (16, 40), "terminus", "font-probe"),
                          (16, 40))
@@ -9455,15 +11292,17 @@ class FontSourcesTest(unittest.TestCase):
 
     def late_check(self, variant, cell, captures, events=()):
         """(caps, errors) of the check on a console whose serial log starts
-        with vtium's warning that the set's cell is not known and a display
-        line in the fallback cell `cell`. `captures` is each screen the
-        check captures, the screen before the probes first, with the lines
-        vtium logs before that capture."""
+        with vtium's choice of the variant's frit, its warning that the
+        frit's cell is not known and a display line in the fallback cell
+        `cell`. `captures` is each screen the check captures, the screen
+        before the probes first, with the lines vtium logs before that
+        capture."""
         glyphs = self.sources()
+        v = t3_scenario.VARIANTS[variant]
         with tempfile.TemporaryDirectory() as d:
             vm = self.FakeVm(d, cell, events)
             with open(vm.serial, "w") as f:
-                f.write(self.WAITED % (t3_scenario.VARIANTS[variant]["font_set"], cell[1])
+                f.write(self.CHOSE % v["chose"] + self.WAITED % (v["frit"], cell[1])
                         + self.DISPLAY % cell)
             shots = iter(captures)
 
@@ -9475,18 +11314,18 @@ class FontSourcesTest(unittest.TestCase):
             caps, errors = {}, {}
             with mock.patch.object(t3_fonts, "wait_stable", side_effect=capture), \
                     mock.patch.object(t3_fonts, "source_glyphs", return_value=glyphs):
-                t3_fonts.run(t3_scenario.VARIANTS[variant], vm, d, caps, errors, LOG)
+                t3_fonts.run(v, vm, d, caps, errors, LOG)
             return caps, errors
 
     def test_a_late_cell_is_the_cell_the_capture_is_judged_in(self):
         # The font helper's answer came after vtium stopped waiting: the
         # console opened the display in the built-in font's 12x24 cell and
-        # moved to cullet-mono's 13x24 cell before the capture.
+        # moved to Cullet Mono's 13x24 cell before the capture.
         glyphs = self.sources()
         fallback, own = (12, 24), (13, 24)
         img, reference = self.cullet_screens(own, glyphs)
         switch = ["T3-USE-FRIT set\tcullet-alone "]
-        late = self.LATE % ("cullet-mono", 13, 24, 24)
+        late = self.LATE % (t3_fonts.CULLET_MONO, 13, 24, 24)
         alone = self.OUTLINE % ("cullet-alone", 13, 24, 24)
         caps, errors = self.late_check("cullet-mono-24", fallback, [
             (self.screen(fallback), ""), (img, late), (reference, alone)], switch)
@@ -9499,16 +11338,16 @@ class FontSourcesTest(unittest.TestCase):
         glyphs = self.sources()
         fallback, own = (12, 24), (13, 24)
         switch = ["T3-USE-FRIT set\tcullet-alone "]
-        late = self.LATE % ("cullet-mono", 13, 24, 24)
+        late = self.LATE % (t3_fonts.CULLET_MONO, 13, 24, 24)
         alone = self.OUTLINE % ("cullet-alone", 13, 24, 24)
         img, reference = self.cullet_screens(fallback, glyphs)
         caps, errors = self.late_check("cullet-mono-24", fallback, [
             (self.screen(fallback), ""), (img, ""), (reference, late + alone)], switch)
         self.assertEqual(caps, {})
         self.assertEqual(errors, {t3_fonts.CASE: "RuntimeError: the console drew font-probe "
-                                  "before vtium knew the font set cullet-mono's cell, so the "
+                                  "before vtium knew the frit default.cullet-mono's cell, so the "
                                   "capture shows a fallback cell. vtium logged: "
-                                  + (self.WAITED % ("cullet-mono", 24)).strip()})
+                                  + (self.WAITED % (t3_fonts.CULLET_MONO, 24)).strip()})
         # the reference set's cell must be the probes' cell
         img, reference = self.cullet_screens(own, glyphs)
         caps, errors = self.late_check("cullet-mono-24", fallback, [
@@ -9516,7 +11355,7 @@ class FontSourcesTest(unittest.TestCase):
             (reference, self.WAITED % ("cullet-alone", 24))], switch)
         self.assertEqual(caps, {})
         self.assertRegex(errors[t3_fonts.CASE], "^RuntimeError: the console drew "
-                         "font-probe-alone before vtium knew the font set cullet-alone's cell")
+                         "font-probe-alone before vtium knew the frit cullet-alone's cell")
         caps, errors = self.late_check("cullet-mono-24", fallback, [
             (self.screen(fallback), ""), (img, late),
             (reference, self.OUTLINE % ("cullet-alone", 14, 24, 24))], switch)
@@ -9532,7 +11371,8 @@ class FontSourcesTest(unittest.TestCase):
                         "cell size 18x4")
             with mock.patch.object(t3_fonts, "wait_stable", return_value=self.screen((8, 16))):
                 _, _, text = t3_fonts.draw(vm, d, "font-probe", self.screen((8, 8)), LOG)
-            self.assertEqual(t3_fonts.console_cell(text, "cullet-mono", "font-probe"), (18, 40))
+            self.assertEqual(t3_fonts.console_cell(text, t3_fonts.CULLET_MONO, "font-probe"),
+                             (18, 40))
 
     def test_the_sources_are_read_from_the_install_tree(self):
         glyph = "0067:" + "80" + "00" * 15 + "\n"
@@ -9558,6 +11398,249 @@ class FontSourcesTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "the install tree holds no "
                                         "usr/share/vtium/fonts/ter-u12n.bdf.gz"):
                 t3_fonts.source_glyphs(tree, "g")
+
+
+class ClockTest(unittest.TestCase):
+    """The frame clock's checks (t3_clock.py), without a guest: the mode's
+    refresh rate from the kernel's DRM state, the agent's CPU readings, the
+    render-timer windows and each check's verdict both ways, roll's bar,
+    the cost's figures, and the variants, disc and agent."""
+
+    # The DRM state as the agent's answer gives it, each line without its
+    # tab: a plane, then the CRTC that shows QEMU's 75 Hz 1280x800 mode,
+    # then a connector.
+    PLANES = ["plane[31]: plane-0", "crtc=crtc-0", "mode: \"9x9\": 1 1 1 1 1 1 1 1 1 1 0x0 0x0",
+              "crtc[39]: crtc-0", "enable=1", "active=1", "self_refresh_active=0",
+              "mode: \"1280x800\": 75 107300 1280 1600 1638 1728 800 804 808 828 0x48 0xa",
+              "connector[40]: Virtual-1", "crtc=crtc-0"]
+    HZ = 107300e3 / (1728 * 828)
+
+    @staticmethod
+    def line(t, flips, pid=848, frames=None, cpu=0.03):
+        """A render-timer line as t3_bench.timer_lines reads it."""
+        return {"t": t, "pid": pid, "interval_ms": 1000.0, "flips": float(flips),
+                "frames": float(flips if frames is None else frames), "cpu_ms_mean": cpu,
+                "cpu_ms_p95": 2 * cpu}
+
+    def seconds(self, flips, pid=848, start=100.0):
+        return [self.line(start + n + 1, f, pid) for n, f in enumerate(flips)]
+
+    def test_the_mode_s_refresh_rate(self):
+        self.assertEqual(t3_clock.mode_hz(self.PLANES), ("1280x800", self.HZ))
+        self.assertAlmostEqual(self.HZ, 74.99, places=2)
+        # with its tabs, as the agent's port carries it
+        self.assertEqual(t3_clock.mode_hz(["\t" + x if "[" not in x else x
+                                           for x in self.PLANES]), ("1280x800", self.HZ))
+        # a CRTC that is not active shows no mode, and a mode in another
+        # block is not the CRTC's
+        off = [x.replace("active=1", "active=0") for x in self.PLANES]
+        self.assertIsNone(t3_clock.mode_hz(off))
+        self.assertIsNone(t3_clock.mode_hz(["no readable /sys/kernel/debug/dri/*/state"]))
+
+    def test_the_cpu_readings(self):
+        got = t3_clock.parse_cpu(["uptime 123.45", "thread 800 800 5000 exe",
+                                  "thread 800 801 7000 render console",
+                                  "thread 790 790 10 vtium", "thread 800 802  vtium:disk$0",
+                                  "noise"])
+        self.assertEqual(got["uptime"], 123.45)
+        self.assertEqual(got["threads"], {800: (800, 5000, "exe"),
+                                          801: (800, 7000, "render console"),
+                                          790: (790, 10, "vtium")})
+        self.assertEqual(t3_clock.classify(got["threads"]),
+                         {800: "loop", 801: "render", 790: "rest"})
+
+    def test_the_window_holds_whole_seconds(self):
+        lines = self.seconds([75] * 6)
+        got = t3_clock.inside(lines, 100.5, 105.0)
+        self.assertEqual([x["t"] for x in got], [102.0, 103.0, 104.0, 105.0])
+
+    def test_off_both_ways(self):
+        still = self.seconds([0, 0, 0])
+        self.assertIsNone(t3_clock.judge_still(still, 12, True))
+        self.assertIsNone(t3_clock.judge_still([], 12, True))
+        self.assertIn("reports 75 flips", t3_clock.judge_still(self.seconds([0, 75, 0]), 12, True))
+        self.assertIn("differ", t3_clock.judge_still(still, 12, False))
+        self.assertIn("logged no line before", t3_clock.judge_still([], 0, True))
+
+    def test_refresh_both_ways(self):
+        judge = t3_clock.judge_refresh
+        self.assertIsNone(judge(self.seconds([75, 74, 75, 75]), self.HZ, True))
+        # one second of a busy host does not move the median
+        self.assertIsNone(judge(self.seconds([75, 64, 75, 73]), self.HZ, True))
+        for flips, why in (([37, 38, 37, 38], "outside"),  # waits for two flips
+                           ([60, 60, 60, 60], "outside"),  # paced by a 60 Hz timer
+                           ([150, 150, 150, 150], "outside"),  # flips not paced at all
+                           ([0, 0, 0, 0], "outside"),
+                           ([75, 75], "fewer than 3")):
+            with self.subTest(flips):
+                self.assertIn(why, judge(self.seconds(flips), self.HZ, True))
+        self.assertIn("no active mode", judge(self.seconds([75] * 4), None, True))
+        self.assertIn("did not move", judge(self.seconds([75] * 4), self.HZ, False))
+        two = self.seconds([75, 75]) + self.seconds([75, 75], pid=900, start=102.0)
+        self.assertIn("more than one vtium", judge(two, self.HZ, True))
+
+    def test_a_stop_and_the_flips_after_it(self):
+        tty3 = self.seconds([75, 75, 75], pid=1500)
+        self.assertIsNone(t3_clock.judge_stopped(tty3, {848}, "the switch"))
+        self.assertIn("flipped 3 times in 1 seconds",
+                      t3_clock.judge_stopped(tty3 + self.seconds([0, 3]), {848}, "the switch"))
+        self.assertIn("did not run before", t3_clock.judge_stopped([], set(), "the blank"))
+        self.assertEqual(t3_clock.running(self.seconds([75, 0])), {848})
+        self.assertIsNone(t3_clock.judge_back(self.seconds([75, 75]), {848}, "the wake"))
+        self.assertIn("did not run again",
+                      t3_clock.judge_back(tty3, {848}, "the switch back"))
+
+    def screen(self, centre, height=800, lift=15):
+        """A screen of 3 columns, black but for a white ramp at rows 38 to
+        57 and roll's bar around row `centre`, which wraps over the top and
+        bottom edges, as roll draws it: up to `lift` levels, fading to none
+        half its height of 80 rows away."""
+        rows = []
+        for y in range(height):
+            d = abs(y - centre) % height
+            d = min(d, height - d) / 40.0
+            v = round(lift * (1 - min(d, 1.0) ** 2)) if d < 1 else 0
+            if 38 <= y < 58:
+                v = 252
+            rows.append(bytes([v, v, v]) * 3)
+        return t3img.Image(3, height, b"".join(rows))
+
+    def test_roll_s_bar(self):
+        self.assertEqual(t3_clock.bar_offset(self.screen(27)), 27)
+        self.assertEqual(t3_clock.bar_offset(self.screen(-5)), -5)
+        self.assertEqual(t3_clock.bar_offset(self.screen(300)), 300)
+        self.assertIsNone(t3_clock.bar_offset(self.screen(300, lift=0)))
+        # 2 s after the clock came back, a clock that started at 0 puts the
+        # bar 27 rows down; one that kept 20 s of time puts it 267 down
+        self.assertIsNone(t3_clock.judge_restart(self.screen(27), 2.1, "the switch back"))
+        self.assertIsNone(t3_clock.judge_restart(self.screen(-5), 2.1, "the switch back"))
+        self.assertIn("kept its time",
+                      t3_clock.judge_restart(self.screen(267), 2.1, "the switch back"))
+        self.assertIn("no roll bar",
+                      t3_clock.judge_restart(self.screen(0, lift=0), 2.1, "the wake"))
+
+    def reading(self, uptime, loop, render, rest=0, disk=0):
+        return {"uptime": uptime, "threads": {800: (800, loop, "exe"),
+                                              801: (800, render, "render console"),
+                                              802: (800, disk, "vtium:disk$0"),
+                                              790: (790, rest, "vtium")}}
+
+    def test_the_cost(self):
+        # 6 s at 75 frames a second: the loop ran 72 ms, the render thread
+        # 90 ms; 6 s under off: each ran 0.6 ms
+        on = (self.reading(100.0, 0, 0), self.reading(106.0, 72e6, 90e6))
+        off = (self.reading(110.0, 72e6, 90e6), self.reading(116.0, 72.6e6, 90.6e6))
+        got = t3_clock.cost(on, off, self.seconds([75] * 5), self.HZ, 4)
+        self.assertEqual(got["frames_per_s"], 75.0)
+        self.assertAlmostEqual(got["loop_cpu_ms"], (12 - 0.1) / 75, places=3)
+        self.assertAlmostEqual(got["render_cpu_ms"], (15 - 0.1) / 75, places=3)
+        self.assertEqual(got["rest_cpu_ms"], 0.0)
+        self.assertAlmostEqual(got["frame_cpu_ms"], (11.9 + 14.9) / 75, places=3)
+        self.assertAlmostEqual(got["snapshot_share_max"], 11.9 / 26.8, places=3)
+        self.assertEqual(got["threads_cpu_ms"]["loop exe"], round(11.9 / 75, 4))
+        self.assertEqual(got["mode_hz"], 74.99)
+        self.assertIn("the snapshot's share at most 44%", t3_clock.summary(got))
+        # what cannot be measured fails the check
+        self.assertIn("fewer than 3", t3_clock.cost(on, off, self.seconds([75]), self.HZ,
+                                                     4)["error"])
+        self.assertIn("no frame", t3_clock.cost(on, off, self.seconds([0, 0, 0]), self.HZ,
+                                                4)["error"])
+        bare = ({"uptime": 100.0, "threads": {}}, {"uptime": 106.0, "threads": {}})
+        self.assertIn("no thread", t3_clock.cost(bare, off, self.seconds([75] * 5), self.HZ,
+                                                 4)["error"])
+        no_render = tuple({"uptime": r["uptime"], "threads": {790: r["threads"][790]}}
+                          for r in on)
+        self.assertIn("render thread", t3_clock.cost(no_render, off, self.seconds([75] * 5),
+                                                     self.HZ, 4)["error"])
+        self.assertIn("not measured", t3_clock.summary({"error": "x"}))
+
+    def test_the_figures_reach_the_records(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(t3_clock.saved_figures(d))
+            with open(t3_clock.figures_path(d), "w") as f:
+                json.dump({"frame_cpu_ms": 0.3}, f)
+            self.assertEqual(t3_clock.saved_figures(d), {"frame_cpu_ms": 0.3})
+
+    def test_the_variants(self):
+        for variant in t3_scenario.CLOCK_VARIANTS:
+            with self.subTest(variant):
+                v = t3_scenario.VARIANTS[variant]
+                gl = t3_scenario.VARIANTS["gl-1280x800"]
+                for key in ("device", "display", "conf", "renderer", "capture", "memory_mb"):
+                    self.assertEqual(v[key], gl[key])
+                self.assertIn("filters", v["tree_features"])
+                self.assertLessEqual(set(gl["tree_features"]), set(v["tree_features"]))
+                # it logs in under the built-in vtlook, so its login settles
+                self.assertNotIn("conf_extra", v)
+                self.assertTrue(v["looks"] and v["agent"])
+                self.assertFalse(v["vt_switch"])
+                self.assertEqual(v["screens"], [])
+                self.assertEqual(t3_scenario.variant_cases(variant), v["checks"])
+                for check in v["checks"]:
+                    self.assertIn(check, t3_scenario.CHECK_RUNS)
+                    self.assertEqual(check in t3_evaluate.NO_GOLDEN, check != t3_clock.OFF)
+                    self.assertEqual(t3_evaluate.describe(check), (t3_clock.CHECKS[check], None))
+                self.assertNotIn(variant, t3_scenario.DEFAULT_VARIANTS)
+        four, one = (t3_scenario.VARIANTS[v] for v in t3_scenario.CLOCK_VARIANTS)
+        self.assertEqual((four["cpus"], one["cpus"]), (4, 1))
+        self.assertEqual(four["checks"], [t3_clock.OFF, t3_clock.REFRESH, t3_clock.BLANK,
+                                          t3_clock.SWITCH, t3_clock.COST])
+        self.assertEqual(one["checks"], [t3_clock.COST])
+        # clock-off's capture is the one case a golden judges, provisional
+        # until the maintainer reviews it
+        self.assertEqual(t3_evaluate.golden_for("gl-1280x800-clock", t3_clock.OFF)[0],
+                         os.path.join(t3_common.GOLDEN, "gl-1280x800-clock", "clock-off.png"))
+        self.assertIn("gl-1280x800-clock/clock-off", t3_evaluate.PROVISIONAL)
+        self.assertEqual(t3_evaluate.golden_for("gl-1280x800-clock-1cpu", t3_clock.COST),
+                         (None, None))
+
+    def test_the_looks(self):
+        # the disc carries tier 3's vtlooks and setup installs them where
+        # vtium.conf's vtlook finds them; roll's period in t3-roll is the
+        # one the bar's place is read with
+        looks = os.path.join(t3_common.GUEST, "looks")
+        self.assertEqual(sorted(os.listdir(looks)),
+                         sorted([t3_clock.ROLL + ".vtlook", t3_clock.ROLL_AFTERGLOW + ".vtlook"]))
+        with open(os.path.join(looks, t3_clock.ROLL + ".vtlook")) as f:
+            roll = f.read()
+        self.assertIn("[spatial roll]\nperiod = %d\n" % t3_clock.ROLL_PERIOD, roll)
+        with open(os.path.join(looks, t3_clock.ROLL_AFTERGLOW + ".vtlook")) as f:
+            both = f.read()
+        self.assertLess(both.index("[spatial roll]"), both.index("[spatial afterglow]"))
+        with open(os.path.join(t3_common.GUEST, "setup")) as f:
+            self.assertIn('install -Dm644 -t /etc/vtium/looks "$disc"/looks/*.vtlook', f.read())
+        with tempfile.TemporaryDirectory() as d:
+            tar = os.path.join(d, "tree.tar")
+            with tarfile.open(tar, "w"):
+                pass
+            impl = {"tar": tar, "features": {}}
+            with mock.patch.object(t3_scenario, "make_iso"), \
+                    mock.patch.object(t3_scenario, "TEXT_FONTS", []):
+                t3_scenario.build_disc("gl-1280x800-clock", d, impl)
+            self.assertEqual(sorted(os.listdir(os.path.join(d, "disc", "looks"))),
+                             sorted(os.listdir(looks)))
+            # the screen the checks draw is on the disc with the others
+            self.assertIn(t3_clock.SCREEN + ".sh", os.listdir(os.path.join(d, "disc", "screens")))
+
+    def test_the_agent_refuses_other_clock_values(self):
+        # values the agent writes into vtium.conf and passes to nothing
+        # else; each one outside its pattern is refused before anything runs
+        with open(os.path.join(t3_common.GUEST, "t3-agent")) as f:
+            agent = f.read()
+        for request in ('"clock-conf "*)', "clock-cpu)"):
+            self.assertIn("\n        %s" % request, agent)
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        ask = HeadsTest.start_agent(self, d.name)
+        bad = ["clock-conf t3-roll refresh", "clock-conf t3-roll refresh 0 now",
+               "clock-conf T3-roll refresh 0", "clock-conf ../roll refresh 0",
+               "clock-conf t3-roll fast 0", "clock-conf t3-roll refresh -1",
+               "clock-conf t3-roll refresh 0;id", "clock-conf $(touch pwned) refresh 0",
+               "clock-conf t3-roll off 3&&touch pwned", "clock-conf -roll refresh 0"]
+        for n, request in enumerate(bad, 1):
+            with self.subTest(request):
+                self.assertEqual(ask(n, request), ["refused %s" % request])
+        self.assertEqual(os.listdir(d.name), [])
 
 
 if __name__ == "__main__":

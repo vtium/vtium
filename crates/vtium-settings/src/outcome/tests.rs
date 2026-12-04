@@ -309,10 +309,7 @@ fn an_untrusted_or_unopenable_file_runs_the_shipped_rules_with_the_skipped_line(
     };
     assert_eq!(resolve(&Read::Untrusted), skipped);
     assert_eq!(resolve(&Read::Inaccessible), skipped);
-    assert_eq!(
-        Line::Skipped.text(),
-        "vtium.conf not used: running the built-in configuration."
-    );
+    assert_eq!(Line::Skipped.text(), crate::messages::words::LINE_SKIPPED);
 }
 
 #[test]

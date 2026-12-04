@@ -1,25 +1,26 @@
 # 640x480
 
-VGA, the smallest display with 80 columns of 16-pixel text: 640×480, 24-bit color, drawn in `unifont` at 8×16, 80×30 cells, the card on 3 screens and vtium's message bars on one more, shown together in the collage.
+VGA, the smallest display with 80 columns of 16-pixel text: 640×480, 24-bit color, drawn in `terminus` at 8×16, 80×30 cells, the card on 3 screens and vtium's message bars on one more, shown together in the collage.
 
 ![640x480](collage.png)
 
 | Display | Class | Cell | Grid | Font | Screens |
 |---|---|---|---|---|---|
-| 640×480, 24-bit color | small color LCD | 8×16 | 80×30 | `unifont`, built in | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png), [screen-4.png](screen-4.png) |
+| 640×480, 24-bit color | small color LCD | 8×16 | 80×30 | `terminus`, a text font of the built-in look `default` [`terminus.vtfrit`](https://github.com/vtium/vtium/blob/main/crates/vtium-settings/templates/looks/terminus.vtfrit), with the look's [layers](https://github.com/vtium/vtium/blob/main/crates/vtium-settings/templates/looks/default.stack), as a default install has it | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png), [screen-4.png](screen-4.png) |
 
 ## Why this font
 
-16-pixel cells leave at least 80×25 cells here, so `font-size=0` keeps its 16 pixels. See [the issue that sets the size `font-size=0` picks](https://github.com/vtium/vtium/issues/118). From 16 pixels, vtium draws the built-in unifont: 8×16 cells for Latin, Greek and Cyrillic, and 16×16 for CJK and Hangul, which it covers in full. See [the issue that builds unifont into vtium](https://github.com/vtium/vtium/issues/15). It costs no disk, because the built-in fonts are part of the vtium binary. Emoji draw as unifont's monochrome glyphs where it has one, and Nerd Font symbols draw as the missing glyph. The outline profiles draw both from the font set jetbrains-mono.
+This is what vtium draws here on a default install, with nothing configured. vtium's package installs Cullet Mono, Terminus and GNU Unifont. With no font or look named, vtium draws its built-in look `default`, whose fonts are Cullet Mono, then Terminus, then its built-in font. 16-pixel cells leave at least 80×25 of them here, so `font-size=0` keeps its 16 pixels. See [the issue that sets the size `font-size=0` picks](https://github.com/vtium/vtium/issues/118). Cullet Mono, vtium's outline version of Terminus, needs a cell of at least 8×16, so that Unifont's glyphs fit beside its own. At 16 pixels its cell is 7×16, so vtium draws the next font, bitmap Terminus, in 8×16 cells. Cullet Mono draws in 8×18 cells from 18 pixels. See [the issue about the built-in looks](https://github.com/vtium/vtium/issues/485). Behind Terminus, Cullet Mono's faces still draw the Nerd Fonts icons, in 1 bit. GNU Unifont, the look's last layer, draws CJK, Hangul and the other characters Terminus lacks. The look also names Symbols Nerd Font Mono and Noto Color Emoji, which a default install lacks, so they draw nothing here. Emoji draw in 1 bit from Unifont where it holds them. Every character that none of the look's fonts holds draws in vtium's built-in font.
 
 ## Configuration
 
 [vtium.conf](vtium.conf):
 
 ```ini
-# vtium's defaults: font-size=0 picks 16 pixels here, which draws
-# the built-in unifont.
+# vtium's defaults, with no font named: font-size=0 picks 16 pixels
+# here. Cullet Mono's 7x16 cell is under the 8x16 the look default
+# asks of it, so vtium draws Terminus in 8x16 cells.
 font-size=0
 ```
 
-The console chooses this font by itself. The screens here draw vtium-font's built-in font directly.
+With no font named, the console draws its built-in look `default`, which is compiled into vtium and reads no font set file. The specimens choose the look's font with the console's own code, and the screens here draw the glyphs that the font helper, vtium-config, generates in the profile's character cell. It generates them from the fonts every vtium build installs, Cullet Mono, Terminus and GNU Unifont, and leaves out the layers whose fonts a default install lacks. `make specimens-fonts` keeps those fonts in its cache, each pinned by its SHA-256. It copies Cullet Mono from `make cullet-mono` and Terminus from `make font-files`. `tools/specimens/README.md` describes how. Where those fonts are missing, the check skips this profile while it is provisional, and fails it once it is accepted.

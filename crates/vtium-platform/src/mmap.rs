@@ -8,6 +8,7 @@ use std::io;
 use std::os::fd::BorrowedFd;
 use std::ptr::{NonNull, null_mut};
 
+use crate::words;
 use rustix::mm::{MapFlags, ProtFlags, mmap, munmap};
 
 /// A shared, readable and writable mapping of a device's memory.
@@ -76,7 +77,7 @@ impl Drop for Mapping {
         // here, and no slice of it outlives this value.
         let unmapped = unsafe { munmap(self.ptr.as_ptr().cast(), self.len) };
         if let Err(e) = unmapped {
-            log::warn!("cannot unmap a framebuffer: {e}");
+            words::cannot_unmap_framebuffer_e(e, crate::log_to::warn(module_path!()));
         }
     }
 }

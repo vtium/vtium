@@ -211,8 +211,6 @@ impl Seat {
             frits: PathBuf::from("/nonexistent/vtium-test-frits"),
             trust: vtium::font::trust(),
             helper: None,
-            vconsole_conf: PathBuf::from("/dev/null"),
-            kernel_cmdline: PathBuf::from("/dev/null"),
         });
         app.add_video(PathBuf::from("/dev/mem0"), Box::new(Display::new(size)));
         app.vt.activate().expect("the fake VT");

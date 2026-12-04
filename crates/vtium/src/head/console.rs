@@ -5,19 +5,35 @@
 //! just after the one shown, and the one shown leaves it when the chord
 //! closes it.
 
-use vtium_platform::pty::Pty;
-
 use crate::respawn::Respawn;
-use crate::term::Term;
+use crate::term::{Local, Term};
 
-/// One console: its session's terminal and pty.
+#[cfg(feature = "session-processes")]
+mod side;
+#[cfg(feature = "session-processes")]
+pub use side::{Copying, Pass, RemotePass, Session};
+
+/// A console's session: in a vtium built without `session-processes`,
+/// always its terminal in this process.
+#[cfg(not(feature = "session-processes"))]
+pub type Session = Local;
+
+/// What a session gives its head's displays for one pass of drawing.
+#[cfg(not(feature = "session-processes"))]
+pub type Pass<'a> = crate::term::Present<'a>;
+
+/// One console: its session, which holds its terminal and pty, and how
+/// the head shows it.
 pub struct Console {
     /// Never reused within the head: the pty's watch finds its console by
     /// it.
     pub(crate) id: u64,
-    pub(crate) term: Term,
-    pub(crate) pty: Option<Pty>,
-    /// The id the seat gave `pty` when it opened it or took it back,
+    /// Its session's terminal and pty, which the head reaches only
+    /// through the session's accessors. In a build with
+    /// `session-processes`, the compositor's side of its session process
+    /// once one runs it.
+    pub(crate) session: Session,
+    /// The id the seat gave the session's pty when it opened it or took it back,
     /// which it never gives another pty in a run: the keeper of the
     /// sessions' masters learns by it which master is kept under the
     /// console's name (ADR-1401 D13).
@@ -60,8 +76,10 @@ impl Console {
     pub(crate) fn new(id: u64, term: Term, fit: Fit) -> Console {
         Console {
             id,
-            term,
-            pty: None,
+            #[cfg(not(feature = "session-processes"))]
+            session: Local::new(term),
+            #[cfg(feature = "session-processes")]
+            session: Session::new(Local::new(term)),
             pty_id: None,
             respawn: None,
             ended: false,
@@ -71,41 +89,19 @@ impl Console {
         }
     }
 
-    /// Its terminal's replies go to its program.
-    pub(crate) fn send_replies(&mut self) {
-        let bytes = self.term.terminal.take_replies();
-        if let Some(pty) = &mut self.pty
-            && !bytes.is_empty()
-        {
-            pty.write(&bytes);
-        }
-    }
-
-    /// Ends the terminal's hold of the replies and sends them to the
-    /// program as replies, which count against the pty's bound on replies.
-    /// Without a pty they wait in the terminal.
-    pub(crate) fn send_held_replies(&mut self) {
-        if !self.term.terminal.replies_held() {
-            return;
-        }
-        self.term.terminal.release_replies();
-        if let Some(pty) = &mut self.pty {
-            let bytes = self.term.terminal.take_replies();
-            if !bytes.is_empty() {
-                pty.reply(&bytes);
-            }
-        }
-    }
-
     /// Whether its command has started.
     pub(crate) fn started(&self) -> bool {
         self.respawn.is_some()
     }
 
     /// Whether its session runs: its program started and has not exited,
-    /// so its pty is open.
+    /// so its pty is open, in this process or, under the broker, in its
+    /// session process.
     pub(crate) fn running(&self) -> bool {
-        self.pty.is_some()
+        #[cfg(feature = "session-processes")]
+        return self.session.runs();
+        #[cfg(not(feature = "session-processes"))]
+        self.session.pty().is_some()
     }
 }
 

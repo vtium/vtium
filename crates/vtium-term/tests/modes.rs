@@ -546,17 +546,97 @@ fn mode_2027_reset_gives_each_codepoint_its_own_cell_under_either_cluster_width(
     }
 }
 
+// ctlseqs, DECSCLM: set (`CSI ? 4 h`) asks for smooth scroll and reset
+// (`CSI ? 4 l`) for jump scroll. The host's `smooth-scroll` sets the state
+// a console starts in, DECRQM answers 1 while the console slides and 2
+// while it jumps, and RIS returns the state to the host's setting.
+// XTSAVE and XTRESTORE keep it as they keep the other modes. The mode
+// changes nothing on the screen.
+//
+// References:
+// - ADR-1310 D8: the start from vtium.conf, DECSCLM after it, RIS and the answers.
+// covers: DEC-4
+#[cfg(feature = "smooth-scroll")]
+#[test]
+fn decsclm_switches_the_slide_and_resets_to_the_configured_state() {
+    let answer = |on: bool| if on { 1 } else { 2 };
+    for host in [false, true] {
+        let mut t = term(6, 3, b"ab");
+        t.set_smooth_scroll(host);
+        assert_eq!(t.smooth_scroll(), host, "host {host}");
+        assert_eq!(rqm(&mut t, true, 4), answer(host), "host {host}");
+        let screen = rows(t.screen());
+        toggles(&mut t, true, 4);
+        assert!(!t.smooth_scroll(), "host {host}, reset");
+        t.input(b"\x1b[?4h");
+        assert!(t.smooth_scroll(), "host {host}, set");
+        assert_eq!(rows(t.screen()), screen, "host {host}: the screen moved");
+        for reset in [&b"\x1b[?4l\x1bc"[..], b"\x1b[?4h\x1bc"] {
+            t.input(reset);
+            assert_eq!(t.smooth_scroll(), host, "host {host}, RIS");
+            assert_eq!(rqm(&mut t, true, 4), answer(host), "host {host}, RIS");
+        }
+        // XTSAVE keeps the state, and XTRESTORE brings it back
+        t.input(b"\x1b[?4s");
+        t.input(if host { b"\x1b[?4l" } else { b"\x1b[?4h" });
+        assert_eq!(t.smooth_scroll(), !host, "host {host}, after XTSAVE");
+        t.input(b"\x1b[?4r");
+        assert_eq!(t.smooth_scroll(), host, "host {host}, XTRESTORE");
+    }
+}
+
+// The VT510 manual's DECSTR table lists the settings a soft reset changes,
+// and DECSCLM is not among them, so DECSTR leaves DECSCLM as the program
+// set it, whichever way the host's `smooth-scroll` starts it.
+//
+// References:
+// - ADR-1310 D8: only RIS returns DECSCLM to vtium.conf's setting, and DECSTR keeps it.
+// covers: DEC-4
+#[cfg(feature = "smooth-scroll")]
+#[test]
+fn decstr_keeps_decsclm_as_the_program_set_it() {
+    for host in [false, true] {
+        for on in [false, true] {
+            let mut t = term(6, 3, b"ab");
+            t.set_smooth_scroll(host);
+            t.input(if on { b"\x1b[?4h" } else { b"\x1b[?4l" });
+            t.input(b"\x1b[!p");
+            assert_eq!(t.smooth_scroll(), on, "host {host}, program {on}");
+            let answer = if on { 1 } else { 2 };
+            assert_eq!(rqm(&mut t, true, 4), answer, "host {host}, program {on}");
+        }
+    }
+}
+
+// ctlseqs, DECSCLM, in a build without the smooth-scroll feature: the
+// console has no slide to switch, so DECRQM answers 4, permanently reset,
+// and SM and RM change nothing, as before vtium could slide.
+//
+// References:
+// - ADR-1310 D8: a build without `smooth-scroll` answers DECRQM as before.
+// covers: DEC-4
+#[cfg(not(feature = "smooth-scroll"))]
+#[test]
+fn decsclm_without_smooth_scroll_answers_permanently_reset() {
+    let mut t = term(6, 3, b"ab\x1b[1;31m");
+    let before = format!("{t:?}");
+    for bytes in [&b"\x1b[?4h"[..], b"\x1b[?4l"] {
+        t.input(bytes);
+        assert_eq!(rqm(&mut t, true, 4), 4);
+        assert_eq!(format!("{t:?}"), before);
+    }
+}
+
 // ADR-1000, "The target set": an ignored or refused mode answers DECRQM
 // with its fixed default, 3 for DECANM and 4 for the rest, and SM and RM
 // change nothing.
-// covers: ANSI-2, DEC-2, DEC-3, DEC-4, DEC-18, DEC-19, DEC-42, DEC-1001
+// covers: ANSI-2, DEC-2, DEC-3, DEC-18, DEC-19, DEC-42, DEC-1001
 #[test]
 fn ignored_and_refused_modes_answer_their_fixed_state_and_change_nothing() {
-    let rows: [(bool, u32, u8); 8] = [
+    let rows: [(bool, u32, u8); 7] = [
         (false, 2, 4),
         (true, 2, 3),
         (true, 3, 4),
-        (true, 4, 4),
         (true, 18, 4),
         (true, 19, 4),
         (true, 42, 4),
@@ -906,7 +986,9 @@ const BIDI_MODES: [(bool, u32); 4] = [(false, 8), (true, 1243), (true, 2500), (t
 /// The supported rows of `docs/modes.tsv`, which the mode table generates:
 /// whether each is a DEC private mode, and its number. A build without
 /// images has no rows for sixel's modes, and a build without the bidi
-/// feature none for the bidi modes, so it leaves them out.
+/// feature none for the bidi modes, so it leaves them out. A build without
+/// the smooth-scroll feature answers DECSCLM's fixed state, so it leaves
+/// DECSCLM out too.
 fn supported_modes() -> Vec<(bool, u32)> {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/modes.tsv");
     let tsv = std::fs::read_to_string(path).unwrap();
@@ -918,6 +1000,7 @@ fn supported_modes() -> Vec<(bool, u32)> {
         .map(|l| l.split('\t').collect::<Vec<_>>())
         .filter(|r| r[status] == "supported")
         .filter(|r| cfg!(feature = "images") || r[host] != "offers sixel")
+        .filter(|r| cfg!(feature = "smooth-scroll") || r[host] != "slides by it")
         .map(|r| (r[kind] == "DEC", r[number].parse().unwrap()))
         .filter(|m| cfg!(feature = "bidi") || !BIDI_MODES.contains(m))
         .collect();

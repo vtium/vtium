@@ -3,10 +3,10 @@
 //!
 //! The template holds `version = 1`, a `[requires]` section with every key
 //! at `any`, and, commented out, a section for each filter with each
-//! parameter at its default and its help beside it. The planned spatial
-//! filters come first, each marked planned in its help line, then the
-//! color filters. A file written from it changes no pixel until someone
-//! uncomments a color filter's section or sets a requirement.
+//! parameter at its default and its help beside it. The spatial filters
+//! vtium knows by name come first, then the color filters. A file written
+//! from it changes no pixel until someone uncomments a filter's section or
+//! sets a requirement.
 //! vtium-config writes it out to start a new vtlook. The committed file,
 //! `templates/default.vtlook`, is compiled in, and a test fails when it
 //! differs from what the declarations give.
@@ -14,7 +14,8 @@
 //! References:
 //! - ADR-1304 D4: the template, its generation and its check.
 //! - ADR-1304 D14: the template's text, the spatial filters' sections before the color filters'.
-//! - ADR-1304 D3, its note of 2026-11-28: a planned filter reads in a vtlook and does nothing yet.
+//! - ADR-1304 D14, its note of 2026-11-30: sections for `glow` and `levels`, and parameters for `curvature`.
+//! - ADR-1304 D8: `crt` stays planned, so a vtlook that names it reads and does nothing with it yet.
 
 use vtium_render::filter::{Declaration, Given, Kind};
 
@@ -43,48 +44,46 @@ min-dpi = any       # any, or 1 to 1000: the density fonts are sized at
 max-dpi = any
 min-fps = any       # any, refresh or 1 to 1000: the frame rate to keep
 gpu = any           # any; yes for the GPU path only; no for the CPU path only
-";
+"; // not on screen: the text of the built-in vtlook file, templates/default.vtlook, which a test compares
 
-/// The paragraph that opens the planned spatial filters' sections.
-const PLANNED: &str = "\
-# Spatial filters are planned: vtium reads their sections and checks their
-# values, and does nothing with them yet. Once built, they run on the GPU
-# path only, before the turn.
-";
-
-/// What opens a planned filter's help line.
-const PLANNED_HELP: &str = "Planned. ";
+/// The paragraph that opens the spatial filters' sections.
+const SPATIAL: &str = "\
+# Spatial filters run on the GPU path only, before the turn. Each is the
+# shader file of its name in /etc/vtium/shaders or /usr/share/vtium/shaders.
+# crt has no shader file yet, so vtium reads its section and checks its
+# values, and does nothing with it.
+"; // not on screen: the text of the built-in vtlook file, templates/default.vtlook, which a test compares
 
 /// The paragraph that opens the color filters' sections.
 const COLOR: &str = "\
 # Color filters run on both paths, merged into one table, after the turn.
-";
+"; // not on screen: the text of the built-in vtlook file, templates/default.vtlook, which a test compares
 
 /// The column a parameter's comment starts at, unless a line is longer.
 const COMMENT_COLUMN: usize = 20;
 
-/// The template for the color filters `color` and the planned filters
-/// `planned`. vtium's own are [`vtium_render::filter::COLOR`] and
-/// [`vtium_render::filter::PLANNED`].
-pub fn template(color: &[&Declaration], planned: &[&Declaration]) -> String {
+/// The template for the color filters `color` and the spatial filters
+/// `spatial`. vtium's own are [`vtium_render::filter::COLOR`] and
+/// [`vtium_render::filter::SPATIAL`].
+pub fn template(color: &[&Declaration], spatial: &[&Declaration]) -> String {
     let mut out = String::from(HEAD);
-    for (paragraph, list, mark) in [(PLANNED, planned, PLANNED_HELP), (COLOR, color, "")] {
+    for (paragraph, list) in [(SPATIAL, spatial), (COLOR, color)] {
         if !list.is_empty() {
             out.push('\n');
             out.push_str(paragraph);
         }
         for d in list {
-            section(&mut out, d, mark);
+            section(&mut out, d);
         }
     }
     out
 }
 
-/// One filter's commented section: its heading, its help after `mark`,
-/// and each parameter at its default with its kind, range and help.
-fn section(out: &mut String, d: &Declaration, mark: &str) {
+/// One filter's commented section: its heading, its help, and each
+/// parameter at its default with its kind, range and help.
+fn section(out: &mut String, d: &Declaration) {
     out.push_str(&format!(
-        "\n# [{} {}]\n# {mark}{}\n",
+        "\n# [{} {}]\n# {}\n",
         d.layer.word(),
         d.name,
         d.help
@@ -130,12 +129,12 @@ fn written(g: Given) -> String {
 /// A kind and its range, as the template's comment gives them.
 fn kind(k: Kind) -> String {
     match k {
-        Kind::Number { min, max } => format!("number, {min} to {max}"),
-        Kind::Integer { min, max } => format!("integer, {min} to {max}"),
-        Kind::Color => "color, r,g,b".to_owned(),
+        Kind::Number { min, max } => format!("number, {min} to {max}"), // not on screen: the text of the built-in vtlook file, templates/default.vtlook, which a test compares
+        Kind::Integer { min, max } => format!("integer, {min} to {max}"), // not on screen: the text of the built-in vtlook file, templates/default.vtlook, which a test compares
+        Kind::Color => "color, r,g,b".to_owned(), // not on screen: the text of the built-in vtlook file, templates/default.vtlook, which a test compares
         Kind::Choice(words) => list(words),
-        Kind::Switch => "yes or no".to_owned(),
-        Kind::File(suffixes) => format!("file, a {} file, no path", list(suffixes)),
+        Kind::Switch => "yes or no".to_owned(), // not on screen: the text of the built-in vtlook file, templates/default.vtlook, which a test compares
+        Kind::File(suffixes) => format!("file, a {} file, no path", list(suffixes)), // not on screen: the text of the built-in vtlook file, templates/default.vtlook, which a test compares
     }
 }
 
@@ -152,9 +151,9 @@ mod tests {
         vtium_render::filter::COLOR
     }
 
-    /// The planned filters the template is generated from: vtium's own.
-    fn planned() -> &'static [&'static Declaration] {
-        vtium_render::filter::PLANNED
+    /// The spatial filters the template is generated from: vtium's own.
+    fn spatial() -> &'static [&'static Declaration] {
+        vtium_render::filter::SPATIAL
     }
 
     // The committed template is what the declarations give, so a
@@ -162,7 +161,7 @@ mod tests {
     // `VTIUM_SETTINGS_BLESS=1` rewrites the committed file.
     #[test]
     fn the_committed_template_is_what_the_declarations_give() {
-        let generated = template(declared(), planned());
+        let generated = template(declared(), spatial());
         if std::env::var_os("VTIUM_SETTINGS_BLESS").is_some() {
             let path = concat!(env!("CARGO_MANIFEST_DIR"), "/templates/default.vtlook");
             std::fs::write(path, &generated).unwrap_or_default();
@@ -221,13 +220,13 @@ mod tests {
         const SCAN: Declaration = Declaration {
             name: "tint",
             layer: Layer::Color,
-            help: "Turns the screen toward one color, as a single-color phosphor.",
+            help: vtium_render::filter::words::TINT,
             params: &[
                 Param {
                     name: "color",
                     kind: Kind::Color,
                     default: Some(Given::Color([255, 176, 0])),
-                    help: "the phosphor's color",
+                    help: vtium_render::filter::words::TINT_COLOR,
                 },
                 Param {
                     name: "amount",
@@ -236,7 +235,7 @@ mod tests {
                         max: Fixed::of(1, 0),
                     },
                     default: Some(Given::Number(Fixed::of(1, 0))),
-                    help: "how far toward it",
+                    help: vtium_render::filter::words::TINT_AMOUNT,
                 },
             ],
         };
@@ -263,27 +262,28 @@ mod tests {
         assert!(read.is_ok_and(|l| l.color.len() == 1));
     }
 
-    // Each planned filter has its section before the color filters', its
-    // help line marked planned, and, uncommented, each section reads as a
-    // planned filter with its defaults.
+    // Each spatial filter has its section before the color filters', with
+    // its help line, and, uncommented, each section reads with its
+    // defaults. Read without the shader folders, as here, each reads as a
+    // filter vtium draws nothing for.
     #[test]
-    fn each_planned_filter_has_a_section_marked_planned() {
+    fn each_spatial_filter_has_a_section_before_the_color_filters() {
         let at = |needle: &str| TEMPLATE.find(needle).unwrap_or(usize::MAX);
         assert!(at("# [spatial scanlines]") < at("# [color gamma]"));
         assert!(
             TEMPLATE.contains(
-                "# [spatial scanlines]\n# Planned. Darkens the last row of every period rows of the picture.\n"
+                "# [spatial scanlines]\n# Darkens the last row of every period rows of the picture.\n"
             ),
             "{TEMPLATE}"
         );
-        for d in planned() {
+        for d in spatial() {
             assert!(
-                TEMPLATE.contains(&format!("# [spatial {}]\n# Planned. ", d.name)),
+                TEMPLATE.contains(&format!("# [spatial {}]\n# {}\n", d.name, d.help)),
                 "{}",
                 d.name
             );
         }
-        // the planned sections, uncommented: every line between the
+        // the spatial sections, uncommented: every line between the
         // spatial filters' paragraph and the color filters'
         let start = at("# [spatial scanlines]");
         let end = at("# Color filters run");
@@ -303,7 +303,15 @@ mod tests {
             panic!("{read:?}\n{text}");
         };
         let names: Vec<&str> = look.planned.iter().map(|f| f.declaration.name).collect();
-        assert_eq!(names, ["scanlines", "sharpen", "mask", "curvature", "crt"]);
+        assert_eq!(
+            names,
+            ["scanlines", "sharpen", "mask", "curvature", "glow", "crt"]
+        );
+        let curvature = look
+            .planned
+            .iter()
+            .find(|f| f.declaration.name == "curvature");
+        assert_eq!(curvature.map(|f| f.values.len()), Some(3));
         assert!(!look.holds_filters());
     }
 }

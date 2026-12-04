@@ -90,9 +90,9 @@ qemu-user runs vtium's code on an emulated CPU over the host's kernel, so it jud
 | vtium's `check_config` test `it_opens_nothing_under_dev_and_writes_nothing` | strace records opens under `QEMU_LD_PREFIX` |
 | vtium's `helper::tests::a_failed_start_names_proc_self_fd` | a program no one may execute starts |
 | vtium's `check::tests`, the assertions that root's own helper draws no note | root does not own `/bin/sh` |
-| vtium-config's `serve::tests::the_helpers_socket_filter_refuses_every_new_socket` | the socket filter's install answers ENOSYS |
-| vtium-config's `serve::tests::the_helpers_socket_filter_refuses_io_uring` | `python3`, which installs the filter, runs on another architecture than the test |
-| the tests in vtium-config's `tests/` that start the real font helper, in `commands.rs`, `preview.rs`, `serve.rs` and `specimen.rs` | `vtium_testscript::qemu_without_seccomp` finds that a filter answers ENOSYS |
+| vtium-font-helper's `serve::tests::the_helpers_socket_filter_refuses_every_new_socket` | the socket filter's install answers ENOSYS |
+| vtium-font-helper's `serve::tests::the_helpers_socket_filter_refuses_io_uring` | `python3`, which installs the filter, runs on another architecture than the test |
+| the tests that start the real font helper, in vtium-config's `tests/commands.rs`, `preview.rs` and `specimen.rs`, and vtium-font-helper's `tests/serve.rs` | `vtium_testscript::qemu_without_seccomp` finds that a filter answers ENOSYS |
 | vtium-image-helper's `tests/helper.rs`, and the four roles of `tests/filter.rs` that install a filter | the same |
 | vtium-config's `cli.rs`, the address-space check of `the_parser_runs_without_new_privileges_and_within_its_limits` | the parser shows no address-space limit |
 | vtium-platform's `tests/image_helper.rs`, the memory-cap check of `the_child_starts_alone_as_the_account_with_its_cap_and_nothing_else` | the child shows no address-space limit |
@@ -108,3 +108,5 @@ They are not built. vtium links libudev and libxkbcommon, which Debian builds fo
 ## The x86_64 build
 
 `make minspec` and `make install-tree` link vtium and vtium-config for `x86_64-unknown-linux-gnu` through the same wrappers against the `amd64` sysroot, so neither binary requires more than glibc 2.36 (vtium/vtium#143). `x86_64-unknown-linux-gnu-run` runs a binary natively. Each build, and `make arm`, reads the binary's highest required `GLIBC_` version with `readelf -V` and fails above 2.36.
+
+`INSTALL_TARGET` names the target that `make install-tree` builds its binaries for, `x86_64-unknown-linux-gnu` by default. `make install-tree INSTALL_TARGET=aarch64-unknown-linux-gnu` builds the tree for an aarch64 machine, linked through the aarch64 wrappers against the `arm64` sysroot, and checks that each binary is an AArch64 program that needs at most glibc 2.36.

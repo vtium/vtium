@@ -37,7 +37,7 @@ Programs running in vtium get these features:
 
 A single vtium process manages every display it finds. By default, it shows the same terminal on all of them. You can use `/etc/vtium/vtium.conf` to assign displays and keyboards to separate terminals, called *heads*. For example, one monitor could run a kiosk while another provides an operator’s shell. See [Set up heads](heads.md) for details.
 
-vtium's main process never opens font or image files directly. Instead, two helper programs handle them: `vtium-config serve` reads and rasterizes fonts, and `vtium-image` decodes images. Both run in sandboxes without root privileges. vtium validates their output before rendering it.
+vtium's main process never opens font or image files directly. Instead, two helper programs handle them: `vtium-font-helper` reads and rasterizes fonts, and `vtium-image` decodes images. Both run in sandboxes without root privileges. vtium validates their output before rendering it.
 
 The default build, called *minspec*, is intended for small machines. It renders on the CPU and carries three bitmap fonts of its own. Like every build, it draws outline fonts and color emoji through the font helper when a frit names them. It is tested in a virtual machine with one CPU, 512 MB of memory, and a display as small as 320×240.
 
@@ -54,7 +54,7 @@ See [the releases](https://github.com/vtium/vtium/releases) for the latest versi
 - vtium runs as root, as getty does, so it can start the system’s login program. By default, it opens the VT, graphics cards, and input devices directly. A build with the `libseat` feature gets them from seatd instead, where seatd runs. In seat mode, such a build gets them from logind. See [Direct mode and seat mode](install.md#direct-mode-and-seat-mode) for details.
 - CPU rendering is the default. Builds with the `gpu` feature can use GPU rendering on heads where `hwaccel` is enabled.
 - vtium is tested with systemd and sysvinit. Other init systems have not been tested. See [systemd, logind and PID 1](systemd.md).
-- Input methods and configuration reloads without a restart are not built yet. See [Status](features.md#status) for the full list, with the issue that tracks each one.
+- Input methods are not built yet. See [Status](features.md#status) for the full list, with the issue that tracks each one.
 
 ## Requirements
 

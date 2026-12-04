@@ -18,6 +18,7 @@
 
 pub mod hold;
 pub mod notify;
+pub mod supervisor;
 
 use std::ffi::OsString;
 use std::io;
@@ -122,8 +123,8 @@ pub fn session_env(env: Vec<(OsString, OsString)>) -> Vec<(OsString, OsString)> 
 /// and its console, or that vtium does not know the name.
 pub fn describe(name: &str) -> String {
     match Name::parse(name) {
-        Some(n) => format!("head {}: console {}", n.head, n.console),
-        None => "a session kept under a name vtium does not know".to_owned(),
+        Some(n) => words::head_console(&n.head, n.console),
+        None => words::SESSION_KEPT_UNDER_NAME.to_owned(),
     }
 }
 
@@ -166,9 +167,7 @@ pub fn start(
             (Keeper::Hold(client), kept)
         }
         Err(e) => {
-            log::warn!(
-                "vtium cannot start vtium hold, the process that keeps the sessions' ptys, so the sessions end if vtium restarts: {e}"
-            );
+            words::cannot_start_hold_process(&e, crate::log_to::warn(module_path!()));
             (Keeper::Off, passed)
         }
     }
@@ -331,10 +330,10 @@ impl Ledger {
                 continue;
             }
             if self.held.len() >= keeper.capacity() {
-                log::warn!(
-                    "{}: vtium keeps no copy of its pty, as the keeper holds {} already, so its session ends if vtium restarts",
+                words::keeps_copy_pty_keeper(
                     describe(&name),
-                    self.held.len()
+                    self.held.len(),
+                    crate::log_to::warn(module_path!()),
                 );
                 self.refused.push(name);
                 continue;
@@ -366,9 +365,7 @@ impl Ledger {
         if !keeper.keeps() {
             return;
         }
-        log::warn!(
-            "vtium can no longer keep the sessions' ptys through a restart ({e}), so the sessions end if vtium restarts"
-        );
+        words::can_longer_keep_sessions(e, crate::log_to::warn(module_path!()));
         for (name, _) in self.held.drain(..) {
             let _ = keeper.forget(&name);
         }
@@ -391,3 +388,4 @@ impl Ledger {
 
 #[cfg(test)]
 mod tests;
+mod words;

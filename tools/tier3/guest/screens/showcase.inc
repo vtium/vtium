@@ -54,8 +54,8 @@ switch_font() {
 
 # Asks the driver to put the mouse pointer on the middle of the character
 # cell at column $1 and row $2, counted from 0. Once the scene ends, the
-# driver moves the pointer there with QMP and lays the pointer, as the
-# display's cursor plane shows it, over the scene's capture (t3_pointer.py).
+# driver moves the pointer there with QMP and captures the scene once the
+# arrow, which vtium draws into the frame, shows (t3_pointer.py).
 # The driver aims by the cell's size, which the terminal reports (CSI 16 t).
 # Under tier 3 a scene whose cell size does not come reports T3-NO-POINT,
 # and its case fails.

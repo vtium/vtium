@@ -20,6 +20,7 @@ use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::Path;
 
+use crate::words;
 use rustix::fs::{AtFlags, FileType, Mode, OFlags};
 
 mod sections;
@@ -83,10 +84,7 @@ fn regular(dir: &impl AsFd, name: &OsStr, shown: &Path) -> io::Result<Option<u32
         }
         Ok(_) => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!(
-                "{} is not a regular file, so it cannot be replaced",
-                shown.display()
-            ),
+            words::not_replaceable(shown.display()),
         )),
         Err(rustix::io::Errno::NOENT) => Ok(None),
         Err(e) => Err(e.into()),
@@ -106,7 +104,7 @@ fn copy_backup(dir: &impl AsFd, name: &OsStr, staging: &OsStr) -> io::Result<()>
     if FileType::from_raw_mode(st.st_mode) != FileType::RegularFile {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "the earlier file is not a regular file, so it is not kept",
+            words::EARLIER_NOT_A_FILE,
         ));
     }
     let mut bytes = Vec::new();
@@ -156,14 +154,24 @@ pub fn install_file_at(
     bytes: &[u8],
     mode: u32,
 ) -> io::Result<()> {
+    replace_at(dir, name, shown, bytes, mode, true)
+}
+
+/// [`install_file_at`]'s steps, keeping the file it replaces as
+/// `NAME.bak` when `keep` is true.
+fn replace_at(
+    dir: &impl AsFd,
+    name: &OsStr,
+    shown: &Path,
+    bytes: &[u8],
+    mode: u32,
+    keep: bool,
+) -> io::Result<()> {
     let raw = name.as_encoded_bytes();
     if raw.is_empty() || raw == b"." || raw == b".." || raw.contains(&b'/') {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!(
-                "{} cannot be replaced: {name:?} is not the name of a file in its folder",
-                shown.display()
-            ),
+            words::not_in_folder(shown.display(), name),
         ));
     }
     let pid = std::process::id();
@@ -172,7 +180,7 @@ pub fn install_file_at(
     let _ = rustix::fs::unlinkat(dir, &staging, AtFlags::empty());
     write_new(dir, &staging, bytes, mode)?;
     let result = (|| {
-        if existing.is_some() {
+        if keep && existing.is_some() {
             keep_backup(dir, name, &dotted(name, &format!(".{pid}.bak")))?;
         }
         rustix::fs::renameat(dir, &staging, dir, name).map_err(io::Error::from)
@@ -198,9 +206,22 @@ pub fn install_file_at(
 /// takes [`install_file_at`]'s steps there, so everything that function's
 /// comment says holds for `path`.
 pub fn install_file(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
+    replace(path, bytes, mode, true)
+}
+
+/// Replaces the file at `path` with `bytes`, mode `mode`, in one rename,
+/// as [`install_file`] does, and keeps no backup: for a file that only
+/// vtium writes, such as the record of the files the package shipped.
+pub fn replace_file(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
+    replace(path, bytes, mode, false)
+}
+
+/// Opens the folder that holds `path` and takes [`replace_at`]'s steps
+/// there.
+fn replace(path: &Path, bytes: &[u8], mode: u32, keep: bool) -> io::Result<()> {
     let name = path
         .file_name()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the path has no file name"))?;
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, words::NO_FILE_NAME))?;
     let parent = match path.parent() {
         Some(p) if !p.as_os_str().is_empty() => p,
         _ => Path::new("."),
@@ -210,7 +231,7 @@ pub fn install_file(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
     )?;
-    install_file_at(&dir, name, path, bytes, mode)
+    replace_at(&dir, name, path, bytes, mode, keep)
 }
 
 #[cfg(test)]

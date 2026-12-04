@@ -29,6 +29,7 @@
 use std::ops::RangeInclusive;
 
 use super::{Declaration, Kind, Layer, Param};
+use crate::filter::words;
 
 /// The sides a 3D table may have, `LUT_3D_SIZE`.
 pub const SIDES_3D: RangeInclusive<usize> = 2..=65;
@@ -39,12 +40,12 @@ pub const SIZES_1D: RangeInclusive<usize> = 2..=4096;
 pub(super) const DECLARATION: Declaration = Declaration {
     name: "cube",
     layer: Layer::Color,
-    help: "Maps each color through a table read from a .cube file.",
+    help: words::CUBE,
     params: &[Param {
         name: "file",
         kind: Kind::File(&[".cube"]),
         default: None,
-        help: "the color table it reads",
+        help: words::CUBE_FILE,
     }],
 };
 

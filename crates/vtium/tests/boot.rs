@@ -404,8 +404,6 @@ fn no_fonts() -> Sources {
         frits: PathBuf::from("/nonexistent/vtium-test-frits"),
         trust: vtium::font::trust(),
         helper: None,
-        vconsole_conf: PathBuf::from("/dev/null"),
-        kernel_cmdline: PathBuf::from("/dev/null"),
     }
 }
 
@@ -630,12 +628,6 @@ impl Harness {
             return &mut any
                 .downcast_mut::<Withhold>()
                 .expect("a withholding device")
-                .memory;
-        }
-        if any.is::<Planed>() {
-            return &mut any
-                .downcast_mut::<Planed>()
-                .expect("a planed device")
                 .memory;
         }
         any.downcast_mut::<Memory>().expect("the memory device")
@@ -3865,6 +3857,23 @@ fn every_key_a_file_sets_is_read_or_listed_as_not_built() {
         .map(|k| k.name)
         .filter(|name| !read.contains(name))
         .filter(|name| !keys::NOT_BUILT.iter().any(|k| k.name == *name))
+        // the frame clock's keys are read only in a build with the GPU
+        // path and frame filters
+        .filter(|name| {
+            cfg!(all(feature = "gpu", feature = "filters"))
+                || ![keys::LOOK_CLOCK.name, keys::LOOK_MIN_FPS.name].contains(name)
+        })
+        // smooth scrolling's pacing keys are read only in a build with
+        // smooth scrolling
+        .filter(|name| {
+            cfg!(feature = "smooth-scroll")
+                || ![
+                    keys::SMOOTH_SCROLL_CATCH_UP.name,
+                    keys::SMOOTH_SCROLL_MIN_SPEED.name,
+                    keys::SMOOTH_SCROLL_MAX_DELAY.name,
+                ]
+                .contains(name)
+        })
         // a key vtium-config reads, such as allow-macro-live, vtium ignores
         .filter(|name| {
             !vtium_settings::keys::notes::NOTES
@@ -3942,43 +3951,60 @@ fn a_frame_owed_to_coalescing_is_drawn_at_the_wake_up_the_loop_is_told() {
 
 /// Output of 16 KiB or more a turn draws at most once a refresh: the
 /// app asks coalescing before it draws for output.
+///
+/// Each turn here finds at least 16 KiB parsed. A pty may hold less than
+/// that unread, so how much of a long write one read finds depends on how
+/// far the child got before the seat read, which a loaded machine
+/// decides; a turn that finds less and drains the pty is a short write,
+/// which draws at once. The test therefore reads the pty with no turn in
+/// between until a turn's worth is parsed, as the loop does when the child
+/// writes faster than the seat reads. The loop moves the seat's clock by
+/// each wait it is told, at most 10 ms, as [`Harness::sleep_turn`] does.
 #[test]
 fn a_long_write_draws_at_most_once_a_refresh() {
     // 20 Hz, the slowest refresh coalescing takes: 50 ms a frame.
+    let refresh = Duration::from_millis(50);
     let slow = Memory {
         refresh_mhz: 20_000,
         ..Memory::default()
     };
+    let (_dir, go, wait) = gate("long-write");
+    let script = format!("{wait}; head -c 1700000 /dev/zero | tr '\\0' x; echo; echo done; read y");
     let mut h = Harness::build(
-        &[
-            "--no-blink",
-            "--login",
-            "--",
-            "/bin/sh",
-            "-c",
-            "read x; i=0; while [ $i -lt 100 ]; do head -c 17000 /dev/zero | tr '\\0' x; sleep 0.01; i=$((i+1)); done; echo; echo done; read y",
-        ],
+        &["--no-blink", "--login", "--", "/bin/sh", "-c", &script],
         FakeVt::new(),
         Box::new(slow),
     );
     assert!(h.until(BOUND, |a| a.vt.is_active()));
     h.shown();
     h.settled();
+    let parsed = |h: &Harness| h.app.term().expect("the session's terminal").parsed;
+    let done = |h: &Harness| h.app.screen_text().iter().any(|l| l == "done");
     let before = h.memory().frames;
     let start = h.at();
-    h.type_str("\r");
-    // The seat's clock moves by each wait the loop is told, at most 10 ms.
-    let end = now() + Duration::from_secs(30);
-    while !h.app.screen_text().iter().any(|l| l == "done") {
-        assert!(now() < end, "the write ended");
-        h.sleep_turn(Duration::from_millis(10));
+    std::fs::write(&go, b"").expect("the go file");
+    let end = now() + BOUND;
+    let mut written = false;
+    while !written {
+        let from = parsed(&h);
+        while parsed(&h) - from < vtium::sync::COALESCE_BYTES as u64 && !done(&h) {
+            assert!(now() < end, "the write read");
+            h.lp.dispatch(Some(Duration::from_millis(20)), &mut h.app)
+                .expect("dispatch");
+        }
+        written = done(&h);
+        let asked = h.app.next_wake(h.at());
+        h.skip_turn(asked.map_or(Duration::from_millis(10), |w| {
+            w.min(Duration::from_millis(10))
+        }));
     }
     let elapsed = h.at() - start;
     let frames = h.memory().frames - before;
-    // A frame each 50 ms of the seat's clock, less a fifth for the
-    // timing, and a few for the key and the end; drawn each turn, it is a
-    // frame each burst.
-    let most = u32::try_from(elapsed.as_millis() / 40).unwrap_or(u32::MAX) + 4;
+    // The long writes present a refresh apart on the seat's clock, the
+    // first a refresh after the frame shown before the go, and the end of
+    // the write, a short one, draws at once. Drawn each turn, it is a
+    // frame each turn: at least five each refresh.
+    let most = u32::try_from(elapsed.as_millis() / refresh.as_millis()).unwrap_or(u32::MAX) + 1;
     assert!(frames <= most, "{frames} frames in {elapsed:?}");
 }
 
@@ -4083,129 +4109,30 @@ fn pointer_char_draws_the_glyph_on_the_cell_under_the_pointer() {
     let other = frame(&mut h, 89, 81);
     assert!(a == b, "the same cell, the same frame");
     assert!(a != other, "another cell, another frame");
-    // the glyph's middle is white: unifont's '+' crosses at 4,9 of its cell
-    assert!(h.memory().white_at(88 + 4, 80 + 9));
+    // the glyph's middle is white: the built-in font's '+' crosses at 3,7
+    // of its 8x16 cell
+    assert!(h.memory().white_at(88 + 3, 80 + 7));
 }
 
-/// A device with a cursor plane: what was set up on it and where it shows.
-struct Planed {
-    memory: Memory,
-    set_ups: u32,
-    shown: Option<(i32, i32)>,
-}
-
-impl Video for Planed {
-    fn backend(&self) -> &'static str {
-        "memory"
-    }
-    fn events(&mut self) -> Vec<Event> {
-        self.memory.events()
-    }
-    fn displays(&self) -> Vec<DisplayId> {
-        self.memory.displays()
-    }
-    fn name(&self, id: DisplayId) -> String {
-        self.memory.name(id)
-    }
-    fn size(&self, id: DisplayId) -> Option<(u32, u32)> {
-        self.memory.size(id)
-    }
-    fn refresh_mhz(&self, id: DisplayId) -> Option<u32> {
-        self.memory.refresh_mhz(id)
-    }
-    fn dpi(&self, id: DisplayId) -> Option<(f64, f64)> {
-        self.memory.dpi(id)
-    }
-    fn lend(&mut self, id: DisplayId) -> Option<Token> {
-        // A display lends a token only while it is ready for a frame.
-        if !self.ready_for_frame(id) {
-            return None;
-        }
-        self.memory.lend(id)
-    }
-    fn give_back(&mut self, token: Token) {
-        self.memory.give_back(token);
-    }
-    fn swap(&mut self, token: Token, damage: &[Rect]) -> Result<Swapped, SwapError> {
-        self.memory.swap(token, damage)
-    }
-    fn is_flipping(&self, id: DisplayId) -> bool {
-        self.memory.is_flipping(id)
-    }
-    fn ready_for_frame(&self, id: DisplayId) -> bool {
-        self.memory.ready_for_frame(id)
-    }
-    fn set_dpms(&mut self, id: DisplayId, dpms: Dpms) -> io::Result<()> {
-        self.memory.set_dpms(id, dpms)
-    }
-    fn sleep(&mut self) {
-        self.memory.sleep();
-    }
-    fn wake_up(&mut self) -> io::Result<()> {
-        self.memory.wake_up()
-    }
-    fn unblank(&mut self) -> io::Result<()> {
-        self.memory.unblank()
-    }
-    fn input(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-    fn hotplug(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-    fn as_any(&mut self) -> &mut dyn Any {
-        self
-    }
-    fn setup_cursor(&mut self, _: DisplayId, _: &vtium_render::Arrow) -> io::Result<()> {
-        self.set_ups += 1;
-        Ok(())
-    }
-    fn show_cursor(&mut self, _: DisplayId, at: (i32, i32)) -> io::Result<()> {
-        self.shown = Some(at);
-        Ok(())
-    }
-    fn hide_cursor(&mut self, _: DisplayId) {
-        self.shown = None;
-    }
-    fn hardware_cursor(&self, _: DisplayId) -> bool {
-        self.set_ups > 0
-    }
-}
-
-/// A display with a cursor plane shows the pointer there; under
-/// `soft-cursor` the renderer draws it and the plane is never set up.
+/// The arrow is drawn into the frame on every display, whatever
+/// `soft-cursor` says: the key is still accepted, and no longer chooses
+/// anything.
 #[test]
-fn soft_cursor_draws_the_pointer_in_software() {
+fn the_pointer_is_drawn_into_the_frame_with_soft_cursor_or_without() {
     for soft in [false, true] {
         let mut args = vec!["--login", "--", "/bin/sh", "-c", "read x"];
         if soft {
             args.insert(0, "--soft-cursor");
         }
-        let planed = Planed {
-            memory: Memory::default(),
-            set_ups: 0,
-            shown: None,
-        };
-        let mut h = Harness::build(&args, FakeVt::new(), Box::new(planed));
+        let mut h = Harness::new(&args);
         assert!(h.until_memory(BOUND, |m| m.frames > 0), "drawn");
         h.point([over(10, 5, None)], Mods::empty());
         let (x, y) = (10 * 8 + 4, 5 * 16 + 8);
-        // A frame drawn after the move shows the pointer one way or the
-        // other.
         h.drawn_now();
-        let p = h
-            .app
-            .videos
-            .get_mut(Path::new("/dev/mem0"))
-            .and_then(|v| v.as_any().downcast_mut::<Planed>())
-            .expect("the planed device");
-        if soft {
-            assert_eq!((p.set_ups, p.shown), (0, None));
-            assert!(p.memory.white_at(x, y + 1), "drawn in software");
-        } else {
-            assert_eq!((p.set_ups, p.shown), (1, Some((84, 88))));
-            assert!(!p.memory.white_at(x, y + 1), "not drawn in software");
-        }
+        assert!(
+            h.memory().white_at(x, y + 1),
+            "the frame draws the arrow, soft-cursor {soft}"
+        );
     }
 }
 
@@ -5525,8 +5452,8 @@ fn with_fonts(args: &[&str], fonts: Sources) -> Harness {
 #[test]
 fn a_320x240_display_draws_40_by_30_cells_of_8x8() {
     for (size, grid, cell, name) in [
-        ((320, 240), (40, 30), (8, 8), "unscii-8"),
-        ((640, 480), (80, 30), (8, 16), "unifont"),
+        ((320, 240), (40, 30), (8, 8), "vtium-builtin"),
+        ((640, 480), (80, 30), (8, 16), "vtium-builtin"),
     ] {
         let h = Harness::fonts(
             &["--font-size=0", "--login", "--", "/bin/sh", "-c", "read x"],
@@ -5596,7 +5523,7 @@ fn the_start_logs_each_head_file_error_with_its_line() {
     let lines = logged();
     assert_eq!(
         start.line(),
-        Some("vtium.conf has errors: running the parts without errors.")
+        Some(vtium_settings::messages::words::LINE_PARTLY)
     );
     let at = |n: usize| format!("{}:{n}: ", path.display());
     for n in [4, 7, 8] {
@@ -5725,7 +5652,7 @@ fn a_frits_warning_from_the_helper_is_logged_once() {
     let (_dir, fonts, _go) = frit_fonts("warning", &answer, "cat \"$1\"; exec cat >/dev/null");
     logged();
     let mut h = with_fonts(&["--font-name=t"], fonts.clone());
-    let line = "the frit t:2: compress= has nothing to act on, and is ignored";
+    let line = "the font set t:2: compress= has nothing to act on, and is ignored";
     let mut lines = Vec::new();
     h.until(Duration::from_secs(10), |_| {
         lines.extend(logged());
@@ -6082,12 +6009,12 @@ fn a_bitmap_frits_own_cell_unanswered_falls_back_within_its_bound() {
     let lines = logged();
     let fell: Vec<&String> = lines
         .iter()
-        .filter(|l| l.starts_with("the frit t's own cell is not known"))
+        .filter(|l| l.starts_with("the font set t's own cell is not known"))
         .collect();
     assert_eq!(
         fell,
         [
-            "the frit t's own cell is not known (the helper gave no answer in 100 ms): it draws in the display's cell"
+            "the font set t's own cell is not known (the font helper gave no answer in 100 ms): it draws in the display's cell"
         ],
         "{lines:?}"
     );
@@ -6113,7 +6040,7 @@ fn a_bitmap_frits_own_cell_that_comes_late_is_taken_from_the_next_frame() {
     let fell = logged();
     assert!(
         fell.iter().any(|l| l
-            == "the frit t's own cell is not known (the helper gave no answer in 100 ms): it draws in the display's cell"),
+            == "the font set t's own cell is not known (the font helper gave no answer in 100 ms): it draws in the display's cell"),
         "{fell:?}"
     );
     std::fs::write(&go, b"").expect("the go file");
@@ -6254,7 +6181,7 @@ fn a_late_outline_cell_is_drawn_from_the_next_frame() {
     let lines = logged();
     assert!(
         lines.iter().any(|l| l
-            == "the frit t's cell at 22 pixels is not known (the helper gave no answer in 100 ms): it draws as wide as the built-in font"),
+            == "the font set t's cell at 22 pixels is not known (the font helper gave no answer in 100 ms): it draws as wide as the built-in font"),
         "{lines:?}"
     );
     // opening the FIFO to write lets the stand-in's answers go
@@ -6492,12 +6419,12 @@ fn a_frit_with_an_unreadable_cell_leaves_the_built_in_font() {
     );
     logged();
     let h = with_fonts(&["--font-name=t"], fonts.clone());
-    assert_eq!(h.app.font_name(), "unifont");
+    assert_eq!(h.app.font_name(), "vtium-builtin");
     let lines = logged();
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("the font t is not drawn (line 2: cell=10 is not WIDTHxHEIGHT")),
+            .any(|l| l.starts_with("look default: t cannot draw, so the built-in font draws in its place. line 2: cell=10 is not WIDTHxHEIGHT")),
         "{lines:?}"
     );
     assert!(lines.iter().all(|l| !l.contains("create")), "{lines:?}");
@@ -6659,6 +6586,15 @@ fn recording(name: &str) -> (Scratch, Sources) {
         ..no_fonts()
     };
     (scratch, fonts)
+}
+
+/// A frit's text whose one source is an outline font in the frits'
+/// directory of `fonts`, followed by the lines `rest`. The font file is
+/// there, so the set draws, and the stand-in helper never reads it.
+fn outline_text(fonts: &Sources, rest: &str) -> String {
+    let file = fonts.frits.join("f.ttf");
+    std::fs::write(&file, b"a font").expect("the font");
+    format!("source=outline:{}\n{rest}", file.display())
 }
 
 /// The first request in `bytes`: the frit's name and text, and the
@@ -6881,14 +6817,13 @@ fn italic_and_bold_text_is_asked_for_in_its_style() {
 }
 
 // ADR-1200 D9: a path under `font-engine=psf` is a one-source frit with a
-// file: source, and vconsole's font, the kernel command line's over
-// vconsole.conf's, one with the vconsole source; a name outside D1's
-// characters, as a path is, goes to the helper as `generated`, a name it
-// takes, and the font keeps the name it was given
+// file: source; a name outside D1's characters, as a path is, goes to the
+// helper as `generated`, a name it takes, and the font keeps the name it
+// was given
 #[test]
-fn a_path_or_vconsoles_font_is_generated_as_a_one_source_frit() {
-    let path = "/usr/share/kbd/consolefonts/ter-v12n.psf.gz";
+fn a_path_is_generated_as_a_one_source_frit() {
     let (_dir, fonts) = recording("path");
+    let path = staged_psf(&fonts.frits);
     let mut h = with_fonts(
         &["--font-engine=psf", &format!("--font-name={path}")],
         fonts.clone(),
@@ -6898,45 +6833,15 @@ fn a_path_or_vconsoles_font_is_generated_as_a_one_source_frit() {
         recorded(&mut h, &fonts, 1),
         [pair("generated", &format!("source=file:{path}\n"))]
     );
-    let (_dir, mut fonts) = recording("vconsole");
-    fonts.vconsole_conf = fonts.frits.join("vconsole.conf");
-    fonts.kernel_cmdline = fonts.frits.join("cmdline");
-    std::fs::write(&fonts.vconsole_conf, "FONT=lat9w-16\n").expect("vconsole.conf");
-    std::fs::write(&fonts.kernel_cmdline, "quiet\n").expect("cmdline");
-    let mut h = with_fonts(&[], fonts.clone());
-    assert_eq!(h.app.font_name(), "lat9w-16");
-    assert_eq!(
-        recorded(&mut h, &fonts, 1),
-        [pair("lat9w-16", "source=vconsole\n")]
-    );
-    drop(h);
-    for entry in std::fs::read_dir(&fonts.frits).expect("the directory") {
-        let path = entry.expect("an entry").path();
-        if path
-            .file_name()
-            .is_some_and(|n| n.to_string_lossy().starts_with("request."))
-        {
-            std::fs::remove_file(path).expect("the old request");
-        }
-    }
-    std::fs::write(&fonts.kernel_cmdline, "quiet vconsole.font=ter-v32n\n").expect("cmdline");
-    let mut h = with_fonts(&[], fonts.clone());
-    assert_eq!(h.app.font_name(), "ter-v32n");
-    assert_eq!(
-        recorded(&mut h, &fonts, 1),
-        [pair("ter-v32n", "source=vconsole\n")]
-    );
 }
 
-// ADR-1200 D9: a name a frit bears is that frit, vconsole's included, and
-// font-name wins over vconsole's font
+// ADR-1200 D9: a name a frit bears is that frit, and a kbd name no frit
+// bears is a kbd font
 #[test]
-fn a_name_a_frit_bears_is_the_frit_and_font_name_wins_over_vconsole() {
-    let (_dir, mut fonts) = recording("bears");
-    fonts.vconsole_conf = fonts.frits.join("vconsole.conf");
-    std::fs::write(&fonts.vconsole_conf, "FONT=t\n").expect("vconsole.conf");
+fn a_name_a_frit_bears_is_the_frit() {
+    let (_dir, fonts) = recording("bears");
     std::fs::write(fonts.frits.join("t.vtfrit"), "source=kbd:x\n").expect("the frit");
-    let mut h = with_fonts(&[], fonts.clone());
+    let mut h = with_fonts(&["--font-name=t"], fonts.clone());
     assert_eq!(h.app.font_name(), "t");
     assert_eq!(recorded(&mut h, &fonts, 1), [pair("t", "source=kbd:x\n")]);
     drop(h);
@@ -6968,7 +6873,7 @@ fn a_zoom_steps_an_outline_frit_by_one_pixel() {
     let (_dir, fonts) = recording("outline-zoom");
     std::fs::write(
         fonts.frits.join("t.vtfrit"),
-        "source=outline:/f.ttf\ncell=10x20\n",
+        outline_text(&fonts, "cell=10x20\n"),
     )
     .expect("the frit");
     let mut h = with_fonts(&["--font-name=t", "--font-size=0"], fonts.clone());
@@ -7015,7 +6920,7 @@ const DPI_27_INCH: Option<(f64, f64)> = Some((108.9, 108.9));
 #[test]
 fn an_outline_frits_size_is_points_at_the_displays_density() {
     let (_dir, fonts) = recording("points");
-    let frit = "source=outline:/f.ttf\nsize=12\n";
+    let frit = &outline_text(&fonts, "size=12\n");
     assumed();
     let h = at_density(&["--font-size=0"], DPI_27_INCH, &fonts, frit);
     assert_eq!(h.app.cells(), [(8, 18)], "12 pt at 109 DPI");
@@ -7039,7 +6944,7 @@ fn an_outline_frits_size_is_points_at_the_displays_density() {
 #[test]
 fn display_dpi_wins_over_the_measured_density_unlogged() {
     let (_dir, fonts) = recording("display-dpi");
-    let frit = "source=outline:/f.ttf\nsize=12\n";
+    let frit = &outline_text(&fonts, "size=12\n");
     assumed();
     for dpi in [None, DPI_27_INCH] {
         let h = at_density(&["--font-size=0", "--display-dpi=144"], dpi, &fonts, frit);
@@ -7061,7 +6966,7 @@ fn points_convert_down_the_rows_at_the_lowest_density() {
     let equal = 0x3d;
     let minus = 0x2d;
     let (_dir, fonts) = recording("axis");
-    let frit = "source=outline:/f.ttf\nsize=12\n";
+    let frit = &outline_text(&fonts, "size=12\n");
     let mut h = at_density(&["--font-size=0"], Some((72.0, 144.0)), &fonts, frit);
     assert_eq!(h.app.cells()[0].1, 24, "12 pt at 144 DPI down");
     h.app.input_event(key(Mods::LOGO, equal), h.at());
@@ -7085,7 +6990,7 @@ fn points_convert_down_the_rows_at_the_lowest_density() {
 fn a_zoom_steps_an_outline_frit_by_one_point() {
     let (equal, minus) = (0x3d, 0x2d);
     let (_dir, fonts) = recording("point-zoom");
-    let frit = "source=outline:/f.ttf\nsize=12\n";
+    let frit = &outline_text(&fonts, "size=12\n");
     let mut h = at_density(&["--font-size=0"], None, &fonts, frit);
     let mut heights = vec![h.app.cells()[0].1];
     for k in [equal, equal, minus, minus, minus] {
@@ -7134,11 +7039,15 @@ fn osc_50_switches_to_a_frit_and_its_helper_is_asked() {
         recorded(&mut h, &fonts, 1),
         [pair("t", "source=kbd:x\ncell=10x20\n")]
     );
-    let mut h = osc50(&["--font-size=8"], "\\033]50;unifont\\007", no_fonts());
-    assert_eq!(h.app.font_name(), "unifont");
-    assert_eq!(h.app.cells(), [(8, 16)]);
+    let mut h = osc50(
+        &["--font-size=8"],
+        "\\033]50;vtium-builtin\\007",
+        no_fonts(),
+    );
+    assert_eq!(h.app.font_name(), "vtium-builtin");
+    assert_eq!(h.app.cells(), [(8, 8)]);
     h.app.input_event(key(Mods::CTRL, 0x2d), h.at());
-    assert_eq!(h.app.cells(), [(8, 16)], "no Unscii-8 below it");
+    assert_eq!(h.app.cells(), [(8, 8)], "no strike below the 8x8");
 }
 
 // ADR-1200 D5: a switch from one frit to another starts a helper for the
@@ -7311,7 +7220,7 @@ fn osc_50_leaves_the_font_for_a_name_no_frit_bears_or_with_font_ops_off() {
             &fonts,
             &[("t", "source=kbd:x\n"), ("bad", "source=kbd:x\ncell=10\n")],
         );
-        assert_eq!(h.app.font_name(), "unscii-8", "{args:?} {script}");
+        assert_eq!(h.app.font_name(), "vtium-builtin", "{args:?} {script}");
         assert_eq!(h.app.cells(), [(8, 8)], "{args:?} {script}");
     }
 }
@@ -7373,10 +7282,13 @@ fn a_frit_others_can_change_is_not_read() {
             let h = with_fonts(&[&format!("--font-name={name}")], fonts);
             h.app.font_name().to_owned()
         });
-    assert_eq!(started, ["t", "unifont", "unifont"]);
+    assert_eq!(started, ["t", "vtium-builtin", "vtium-builtin"]);
     let lines = logged();
     for why in [&g, &o] {
-        let line = format!("{why} vtium draws its built-in font instead.");
+        let name = if why == &g { "g" } else { "o" };
+        let line = format!(
+            "look default: {name} cannot draw, so the built-in font draws in its place. {why}"
+        );
         assert_eq!(
             lines.iter().filter(|l| **l == line).count(),
             1,
@@ -7414,14 +7326,14 @@ fn a_refused_frit_is_logged_once_at_the_start() {
         vtium::warn::warn(w);
     }
     let h = with_fonts(&args, fonts.clone());
-    assert_eq!(h.app.font_name(), "unifont");
+    assert_eq!(h.app.font_name(), "vtium-builtin");
     let lines = logged();
     let about: Vec<&String> = lines.iter().filter(|l| l.contains("g.vtfrit")).collect();
     let shown = file.display();
     assert_eq!(
         about,
         [&format!(
-            "vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only its owner can change it. vtium draws its built-in font instead."
+            "look default: g cannot draw, so the built-in font draws in its place. vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only its owner can change it."
         )],
         "{lines:?}"
     );
@@ -7495,37 +7407,36 @@ fn switches(lines: &[String]) -> Vec<&str> {
         .collect()
 }
 
-// ADR-1200 D5, D9: the name OSC 50's query reports for vconsole's font,
-// a frit vtium made on the fly, switches back to that font. A program
-// asks for the name, switches to unifont, and switches back by the name
-// it was told; the query then reports that name again, and the font
-// draws in its own 12x24 cell on the grid it started on, as the helper
-// tells the cell again for the frit made anew.
+// ADR-1200 D5, D9: the name OSC 50's query reports for a kbd font that
+// `font-name` names, a frit vtium made on the fly, switches back to that
+// font. A program asks for the name, switches to the built-in font, and
+// switches back by the name it was told; the query then reports that
+// name again, and the font draws in its own 12x24 cell on the grid it
+// started on, as the helper tells the cell again for the frit made anew.
 // covers: text.font-change
 #[test]
-fn osc_50_switches_back_to_vconsoles_font_by_the_name_its_query_reported() {
+fn osc_50_switches_back_to_a_kbd_font_by_the_name_its_query_reported() {
     let _wait = vtium::helper::CellWait::new(IN_TIME);
-    let (_dir, mut fonts, _go) = frit_fonts_of(
-        "osc50-vconsole",
+    let (_dir, fonts, _go) = frit_fonts_of(
+        "osc50-kbd",
         "source=kbd:x\n",
         &own_cell(12, 24),
         "cat \"$1\"; exec cat >/dev/null",
     );
-    fonts.vconsole_conf = fonts.frits.join("vconsole.conf");
-    std::fs::write(&fonts.vconsole_conf, "FONT=ter-124n\n").expect("vconsole.conf");
-    let start = with_fonts(&["--font-size=0"], fonts.clone());
+    let args = ["--font-size=0", "--font-name=ter-124n"];
+    let start = with_fonts(&args, fonts.clone());
     let started = (start.app.cells(), start.app.grid());
     assert_eq!(start.app.font_name(), "ter-124n");
     assert_eq!(started, (vec![(12, 24)], (26, 6)));
     drop(start);
     logged();
     let mut h = osc50(
-        &["--font-size=0"],
-        "\\033]50;?\\007\\033]50;unifont\\007\\033]50;ter-124n\\007\\033]50;?\\007",
+        &args,
+        "\\033]50;?\\007\\033]50;vtium-builtin\\007\\033]50;ter-124n\\007\\033]50;?\\007",
         fonts.clone(),
     );
     let lines = logged();
-    assert_eq!(switches(&lines), ["unifont", "ter-124n"], "{lines:?}");
+    assert_eq!(switches(&lines), ["vtium-builtin", "ter-124n"], "{lines:?}");
     assert_eq!(h.app.font_name(), "ter-124n");
     // The tty echoes both replies to `read`, wrapped across the grid's
     // lines.
@@ -7544,25 +7455,34 @@ fn osc_50_switches_back_to_vconsoles_font_by_the_name_its_query_reported() {
 
 // ADR-1200 D5, D7, D9: the name OSC 50 reports for every font a head
 // starts in switches back to it at the size it had: a kbd name, a frit
-// made on the fly; the kernel command line's vconsole font; and the
-// built-in font by the name its height gives it. A name no frit bears
-// that the configuration did not give stays refused, as
+// made on the fly; the built-in font by the name its height gives it;
+// and, with no font of the look default's chain installed and the
+// unifont layer installed, still the built-in font, since the compiled
+// look reads no catalog layer. A name no frit bears that the
+// configuration did not give stays refused, as
 // osc_50_leaves_the_font_for_a_name_no_frit_bears_or_with_font_ops_off
 // checks.
 #[test]
 fn osc_50_switches_back_to_each_font_a_head_starts_in() {
-    let cases: [(&[&str], &str, &str); 4] = [
-        (&["--font-name=ter-v16n"], "", "ter-v16n"),
-        (&[], "quiet vconsole.font=ter-v32n\n", "ter-v32n"),
-        (&["--font-size=8"], "", "unscii-8"),
-        (&[], "", "unifont"),
+    let cases: [(&[&str], &str, bool); 4] = [
+        (&["--font-name=ter-v16n"], "ter-v16n", false),
+        (&["--font-size=8"], "vtium-builtin", false),
+        (&[], "vtium-builtin", false),
+        (&[], "vtium-builtin", true),
     ];
-    for (n, (args, cmdline, name)) in cases.into_iter().enumerate() {
+    for (n, (args, name, layer)) in cases.into_iter().enumerate() {
         let (_dir, mut fonts) = recording(&format!("osc50-back-{n}"));
-        fonts.kernel_cmdline = fonts.frits.join("cmdline");
-        std::fs::write(&fonts.kernel_cmdline, cmdline).expect("cmdline");
         std::fs::write(fonts.frits.join("t.vtfrit"), "source=kbd:x\ncell=10x20\n")
             .expect("the frit");
+        if layer {
+            std::fs::create_dir_all(fonts.frits.join("layers")).expect("the layers' folder");
+            std::fs::write(
+                fonts.frits.join("layers/unifont.vtlayer"),
+                "role=fallback\nsource=hex:/nonexistent/unifont.hex\n",
+            )
+            .expect("the layer");
+            fonts.trust = vtium::font::trust().below(&fonts.frits);
+        }
         let start = with_fonts(args, fonts.clone());
         assert_eq!(start.app.font_name(), name, "{args:?}");
         let started = (start.app.cells(), start.app.grid());
@@ -7596,10 +7516,14 @@ fn osc_50_switches_back_to_each_font_a_head_starts_in() {
 //   back on the head whose configuration gives it.
 #[test]
 fn osc_50_names_a_path_and_a_family_and_switches_back_to_each() {
-    let path = "/usr/share/kbd/consolefonts/ter-v12n.psf.gz";
+    let psf = Scratch::new("boot-osc50-unnamed-psf");
+    let path = staged_psf(&psf);
     let family = "DejaVu Sans Mono";
     for (n, (args, named)) in [
-        (["--font-engine=psf", &format!("--font-name={path}")], path),
+        (
+            ["--font-engine=psf", &format!("--font-name={path}")],
+            path.as_str(),
+        ),
         (
             ["--font-engine=pango", &format!("--font-name={family}")],
             family,
@@ -7663,6 +7587,8 @@ fn a_qualifying_font(
         vconsole_conf: PathBuf::from("/dev/null"),
         cmdline: PathBuf::from("/dev/null"),
         palettes: dir.to_path_buf(),
+        #[cfg(feature = "filters")]
+        shaders: dir.join("no-shaders"),
         ..vtium_settings::batch::Places::system()
     };
     let _ = vtium::font::load_batch(
@@ -7687,6 +7613,15 @@ fn terminus_psf() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../vtium-font/tests/fixtures/ter-v32n.psf.gz")
 }
 
+/// A copy of [`terminus_psf`] in `dir`, staged by the test so that it
+/// depends on no console font of the host, and its path. A font a person
+/// names by its path draws only where its file is there.
+fn staged_psf(dir: &Path) -> String {
+    let file = dir.join("ter-v32n.psf.gz");
+    std::fs::copy(terminus_psf(), &file).expect("the console font");
+    file.display().to_string()
+}
+
 // A program switches the console to an outline font by the path of its
 // `.ttf` file, which root installed and activated. vtium makes a font set
 // whose one source reads the file as an outline font, and the real font
@@ -7706,7 +7641,7 @@ fn osc_50_switches_to_an_outline_font_by_its_path_and_draws_from_it() {
     let (_dir, fonts, paths, path, kinds) = a_qualifying_font("ttf", &dejavu(), "a.ttf", false);
     logged();
     let h = osc50(
-        &["--font-name=unifont", "--font-size=16", &paths],
+        &["--font-name=vtium-builtin", "--font-size=16", &paths],
         &format!("\\033]50;{path}\\007"),
         fonts,
     );
@@ -7740,7 +7675,7 @@ fn osc_50_switches_to_a_console_font_by_its_path_and_draws_from_it() {
         a_qualifying_font("psf", &terminus_psf(), "ter-v32n.psf.gz", false);
     logged();
     let mut h = osc50(
-        &["--font-name=unifont", "--font-size=0", &paths],
+        &["--font-name=vtium-builtin", "--font-size=0", &paths],
         &format!("\\033]50;{path}\\007"),
         fonts,
     );
@@ -7903,7 +7838,7 @@ fn osc_50_to_a_console_font_whose_cell_comes_late_draws_in_that_cell() {
         a_qualifying_font("psf-late", &terminus_psf(), "ter-v32n.psf.gz", true);
     logged();
     let mut h = osc50(
-        &["--font-name=unifont", "--font-size=0", &paths],
+        &["--font-name=vtium-builtin", "--font-size=0", &paths],
         &format!("\\033]50;{path}\\007"),
         fonts,
     );
@@ -7911,7 +7846,7 @@ fn osc_50_to_a_console_font_whose_cell_comes_late_draws_in_that_cell() {
     let lines = logged();
     assert!(
         lines.iter().any(|l| l.starts_with(&format!(
-            "the frit {path}'s own cell is not known (the helper gave no answer in"
+            "the font set {path}'s own cell is not known (the font helper gave no answer in"
         ))),
         "{lines:?}"
     );
@@ -7946,7 +7881,7 @@ fn a_console_font_named_at_the_start_whose_cell_comes_late_draws_in_that_cell() 
     let lines = logged();
     assert!(
         lines.iter().any(|l| l.starts_with(&format!(
-            "the frit {path}'s own cell is not known (the helper gave no answer in"
+            "the font set {path}'s own cell is not known (the font helper gave no answer in"
         ))),
         "{lines:?}"
     );
@@ -7983,11 +7918,6 @@ fn the_pointer_moves_within_the_grid_a_late_cell_answer_lays_out() {
     let path = std::fs::canonicalize(terminus_psf()).expect("the fixture");
     let path = path.to_str().expect("a UTF-8 path");
     let name = format!("--font-name={path}");
-    let planed = Planed {
-        memory: Memory::sized(330, 170),
-        set_ups: 0,
-        shown: None,
-    };
     logged();
     let mut h = Harness::boot_with(
         &[
@@ -8000,7 +7930,7 @@ fn the_pointer_moves_within_the_grid_a_late_cell_answer_lays_out() {
             "read x",
         ],
         FakeVt::new(),
-        Some(Box::new(planed)),
+        Some(Box::new(Memory::sized(330, 170))),
         fonts,
     );
     assert_eq!(
@@ -8010,20 +7940,29 @@ fn the_pointer_moves_within_the_grid_a_late_cell_answer_lays_out() {
     );
     takes_the_late_console_font_cell(&mut h, &go, &kinds, path);
     assert_eq!(h.app.grid(), (20, 5), "the font's own cell");
-    let shown_at = |h: &mut Harness, x: i32, y: i32| {
+    // The white pixels of the frame drawn after a move to `x`, `y`.
+    let white = |h: &mut Harness, x: i32, y: i32| -> Vec<(u32, u32)> {
         h.point([PointerEvent::Moved { x, y, held: None }], Mods::empty());
         h.drawn_now();
-        h.app
-            .videos
-            .get_mut(Path::new("/dev/mem0"))
-            .and_then(|v| v.as_any().downcast_mut::<Planed>())
-            .expect("the planed device")
-            .shown
+        let m = h.memory();
+        (0..m.h)
+            .flat_map(|y| (0..m.w).map(move |x| (x, y)))
+            .filter(|&(x, y)| m.white_at(x, y))
+            .collect()
     };
-    assert_eq!(shown_at(&mut h, 0, 0), Some((5, 5)), "the grid's top left");
+    // the grid of 20 by 5 cells of 16×32 lies at 5,5 to 324,164, and the
+    // arrow's hotspot is kept on its last pixel; the arrow's fill starts a
+    // pixel below the hotspot, and the rest of the arrow may reach into
+    // the border
+    let tip = |white: Vec<(u32, u32)>| white.into_iter().min_by_key(|&(x, y)| (y, x));
     assert_eq!(
-        shown_at(&mut h, 10_000, 10_000),
-        Some((324, 164)),
+        tip(white(&mut h, 0, 0)),
+        Some((5, 6)),
+        "the grid's top left"
+    );
+    assert_eq!(
+        tip(white(&mut h, 10_000, 10_000)),
+        Some((324, 165)),
         "the grid's last pixel"
     );
 }

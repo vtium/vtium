@@ -23,45 +23,11 @@
 //!   the broker never waits for the drawer.
 
 use std::io;
-use std::os::fd::{AsFd, AsRawFd, OwnedFd};
+use std::os::fd::{AsFd, OwnedFd};
 use std::sync::mpsc::{self, Sender};
 
 use super::protocol::Link;
-
-/// `SO_PASSRIGHTS`, which neither rustix nor the libc crate names yet. Its
-/// number is the kernel's generic one, apart from SPARC's. Other
-/// architectures whose number differs go without it, as an older kernel
-/// does.
-#[cfg(any(target_arch = "sparc", target_arch = "sparc64"))]
-const SO_PASSRIGHTS: Option<libc::c_int> = Some(0x5c);
-#[cfg(any(
-    target_arch = "x86",
-    target_arch = "x86_64",
-    target_arch = "arm",
-    target_arch = "aarch64",
-    target_arch = "riscv32",
-    target_arch = "riscv64",
-    target_arch = "loongarch64",
-    target_arch = "powerpc",
-    target_arch = "powerpc64",
-    target_arch = "s390x"
-))]
-const SO_PASSRIGHTS: Option<libc::c_int> = Some(83);
-#[cfg(not(any(
-    target_arch = "sparc",
-    target_arch = "sparc64",
-    target_arch = "x86",
-    target_arch = "x86_64",
-    target_arch = "arm",
-    target_arch = "aarch64",
-    target_arch = "riscv32",
-    target_arch = "riscv64",
-    target_arch = "loongarch64",
-    target_arch = "powerpc",
-    target_arch = "powerpc64",
-    target_arch = "s390x"
-)))]
-const SO_PASSRIGHTS: Option<libc::c_int> = None;
+use super::words;
 
 /// The socket between the root process and the drawer: the root process's
 /// end, on which the kernel refuses descriptors where it can, and the
@@ -79,30 +45,10 @@ pub fn link() -> io::Result<(Link, OwnedFd)> {
 
 /// Turns off `SO_PASSRIGHTS` on `link`, so that the kernel refuses any
 /// message that carries descriptors to it. A kernel older than Linux 6.16
-/// answers `ENOPROTOOPT`.
+/// answers `ENOPROTOOPT`. vtium-platform makes the call, which needs
+/// unsafe code.
 pub fn refuse(link: &Link) -> io::Result<()> {
-    let name = SO_PASSRIGHTS.ok_or_else(|| io::Error::from_raw_os_error(libc::ENOPROTOOPT))?;
-    let off: libc::c_int = 0;
-    let len = libc::socklen_t::try_from(size_of_val(&off)).map_err(io::Error::other)?;
-    #[expect(
-        unsafe_code,
-        reason = "setsockopt(2) with SO_PASSRIGHTS, which rustix does not wrap"
-    )]
-    // SAFETY: setsockopt reads `len` bytes from `off`, a live local of
-    // exactly that size, and touches no other memory of this process.
-    let set = unsafe {
-        libc::setsockopt(
-            link.as_fd().as_raw_fd(),
-            libc::SOL_SOCKET,
-            name,
-            (&raw const off).cast(),
-            len,
-        )
-    };
-    if set != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
+    vtium_platform::refuse_descriptors(link.as_fd())
 }
 
 /// Closes the descriptors that came with refused requests, on a thread of
@@ -131,10 +77,7 @@ impl Closer {
         if self.queue.is_none() {
             match start() {
                 Ok(queue) => self.queue = Some(queue),
-                Err(e) => log::warn!(
-                    target: "broker",
-                    "vtium's root process cannot start the thread that closes the descriptors its drawing process sends, so it leaves them open: {e}"
-                ),
+                Err(e) => words::root_process_cannot_start(&e, vtium::log_to::warn("broker")),
             }
         }
         let unsent = match &self.queue {

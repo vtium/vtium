@@ -5,16 +5,15 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use vtium_platform::input::DeviceInput;
-use vtium_platform::pty::Pty;
 use vtium_platform::udev::DeviceEvent;
 use vtium_platform::vt::{Switch, VtEvent};
 
 use crate::blink::Timer;
 use crate::head::Head;
 use crate::helper::Helper;
-use crate::sync::Action;
 
 use super::drawing::render_timer_line;
+use super::words;
 use super::{App, Exit, LEAVE_WAIT, Leaving, RELEASE_BOUND, after};
 
 impl App {
@@ -58,7 +57,7 @@ impl App {
         }
         self.let_go_of_gone_cards();
         if std::mem::take(&mut self.keyboard_check) && !self.routes.any_keyboard() {
-            let line = crate::notice::NO_KEYBOARD;
+            let line = crate::notice::words::NO_KEYBOARD;
             log::warn!("{line}");
             self.notice(line);
         }
@@ -78,10 +77,10 @@ impl App {
         {
             if !r.is_empty() {
                 let cards: Vec<String> = r.iter().map(|n| n.display().to_string()).collect();
-                log::warn!(
-                    "{} did not let go of its displays within {} s, so vtium lets the VT go anyway",
+                words::did_let_go_displays(
                     cards.join(", "),
-                    RELEASE_BOUND.as_secs()
+                    RELEASE_BOUND.as_secs(),
+                    crate::log_to::warn(module_path!()),
                 );
                 // Each card still asleep only in part lets go first, as a
                 // DRM card drops DRM master, so the program the VT goes to
@@ -95,7 +94,7 @@ impl App {
             self.releasing = None;
             self.release_by = None;
             if let Err(e) = self.vt.acknowledge_release() {
-                log::warn!("cannot let the VT go: {e}");
+                words::cannot_let_vt_go(&e, crate::log_to::warn(module_path!()));
             }
         }
         let inputs: Vec<DeviceInput> = match &mut self.input {
@@ -124,33 +123,53 @@ impl App {
         for head in &mut self.heads {
             head.image_turn(now, self.image_helpers.as_ref(), &self.handle);
         }
-        if let Some(order) = self.order.take() {
-            self.outside_order(order, now);
+        #[cfg(all(feature = "images", feature = "session-processes"))]
+        self.image_helper_asks();
+        // A blank from outside waits for no trial: the trial holds the
+        // blank off until it ends (ADR-1401 D12).
+        match self.order.take() {
+            Some(crate::blank::Order::Blank) if self.trial_runs() => {
+                log::info!("{}", super::words::BLANK_IN_TRIAL);
+            }
+            Some(order) => self.outside_order(order, now),
+            None => {}
         }
+        // A reload SIGHUP asked for, after the sessions' turns and before
+        // the draw, so the draw shows what it applied.
+        self.reload_turn(now);
+        // A start of the heads again that waited for the VT, or for the end
+        // of a kept head's last session.
+        self.reheads_turn();
+        // After the reload and the start of the heads again, so each head
+        // the trial's candidate gave shows its notice, and before the
+        // timers, whose blank the trial holds off.
+        self.trial_turn(now);
         self.timers(now);
+        // after the timers, whose blank stops the clock, and before the
+        // draw, which takes the frames the clock asks for
+        #[cfg(all(feature = "gpu", feature = "filters"))]
+        self.clock_turn(now);
         self.helper_turn(now);
         self.pointer_turn(now);
         if self.awake {
             self.draw(now);
+            // after the draw, so a display that sent a frame makes none
+            self.start_glyphs();
         }
+        // after the draw, whose frames may first show the trial's notice
+        self.trial_drawn(now);
         // The draw's commits and the timers' power changes may find a card
         // removed after its events were drained.
         self.let_go_of_gone_cards();
         self.report(now);
-        for console in self.heads.iter_mut().flat_map(Head::consoles_mut) {
-            console.term.coalesce.turn_end();
-            console.term.changed = false;
-        }
         // A synchronized update's end stops the terminal only until the
         // displays take the finished frame. No display draws a hidden
         // console, nor any console while the VT is not shown or the
         // displays are blanked, so those take output again at once.
         for head in &mut self.heads {
-            if !self.awake {
-                head.console.term.unshown = false;
-            }
+            head.console.session.turn_end(self.awake);
             for console in &mut head.hidden {
-                console.term.unshown = false;
+                console.session.turn_end(false);
             }
         }
         let flipping = self.heads.iter().any(|head| {
@@ -159,9 +178,9 @@ impl App {
             })
         });
         if let Some(wait) = self.wait.turn(now, self.presented, flipping) {
-            log::error!(
-                "no display appeared within {} s (display-wait), so vtium exits",
-                wait.as_secs()
+            words::display_appeared_within_display(
+                wait.as_secs(),
+                crate::log_to::error(module_path!()),
             );
             self.request_exit(Exit::NoDisplay);
         }
@@ -186,7 +205,7 @@ impl App {
             }
             head.brief_turn(now);
             if let Some(due) = head.text_due.filter(|&d| d <= now) {
-                head.draw_now |= head.console.term.blink.fired(Timer::Text, awake);
+                head.draw_now |= head.console.session.blink_fired(Timer::Text, awake);
                 head.text_due = Some(after(due, crate::blink::TEXT_PERIOD));
             }
             // The cursor's interval can differ from the one its timer was
@@ -197,15 +216,12 @@ impl App {
             // stretches that phase. A shorter interval ends the phase
             // within the new interval. Each later phase lasts the new
             // interval.
-            let every = crate::blink::cursor_period(&head.console.term.terminal);
+            //
             // A program changes the cursor's style at any moment: a style
             // that blinks starts the timer from now, and a steady one
             // stops it with the cursor shown.
-            let blinks = head.console.term.terminal.cursor_blinks();
-            match (
-                head.console.term.blink.cursor_runs(blinks, awake),
-                head.cursor_due,
-            ) {
+            let (runs, every) = head.console.session.cursor_blink(awake);
+            match (runs, head.cursor_due) {
                 (true, None) => head.cursor_due = Some((after(now, every), every)),
                 (false, Some(_)) => {
                     head.cursor_due = None;
@@ -217,25 +233,18 @@ impl App {
                 if armed != every && due > now {
                     head.cursor_due = Some((due.min(after(now, every)), every));
                 } else if due <= now {
-                    head.draw_now |= head.console.term.blink.fired(Timer::Cursor, awake);
+                    head.draw_now |= head.console.session.blink_fired(Timer::Cursor, awake);
                     head.cursor_due = Some((after(due, every), every));
                 }
             }
-            let term = &mut head.console.term;
-            // SGR 6's timer runs while a shown cell carries it
-            if term.changed || head.draw_now {
-                term.blink
-                    .rapid_seen(crate::blink::rapid_on_screen(&term.terminal));
-            }
-            head.draw_now |= term.blink.rapid_turn(now, awake);
-            if term.sync.deadline().is_some_and(|d| d <= now) {
-                let action = term.sync.timer(&mut term.terminal, now, term.unparsed);
-                term.act(action);
-                if action == Action::Expired {
-                    for v in head.views.values_mut() {
-                        if let Some(t) = &mut v.timer {
-                            t.expired();
-                        }
+            // SGR 6's rapid blink and the time limit of a synchronized
+            // update are the session's own timers.
+            let tick = head.console.session.tick(now, awake, head.draw_now);
+            head.draw_now |= tick.draw;
+            if tick.expired {
+                for v in head.views.values_mut() {
+                    if let Some(t) = &mut v.timer {
+                        t.expired();
                     }
                 }
             }
@@ -249,6 +258,64 @@ impl App {
         self.animate(now);
     }
 
+    /// Each head's frame clock at this turn: it learns whether vtium's VT
+    /// is shown with its terminals awake, whether the displays are
+    /// blanked, the head's `look-clock`, and, for each display, whether it
+    /// draws on the GPU path a chain that reads the time or its previous
+    /// frame, and its refresh interval. A change of the head's vtlook
+    /// starts every animation again from time 0. Each display that stops
+    /// drawing on the clock, or starts again under a new vtlook, has its
+    /// pipeline free its history, so the next run starts with an empty
+    /// one. The displays the clock asks draw at the turn's end.
+    ///
+    /// References:
+    /// - ADR-1305 D1: a change of look restarts the head's clock at 0.
+    /// - ADR-1305 D3: the five conditions under which a display draws on the clock, and that a display that stops frees its history.
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    fn clock_turn(&mut self, now: Instant) {
+        let shown = self.awake;
+        let blanked = self.blank.blanked();
+        for head in &mut self.heads {
+            let gpu = head
+                .painter
+                .as_ref()
+                .is_some_and(|p| p.known() && p.path() == crate::painter::Path::Gpu);
+            let clock = &mut head.frame_clock;
+            let ran: Vec<_> = head
+                .views
+                .keys()
+                .filter(|key| clock.runs((*key).clone()))
+                .cloned()
+                .collect();
+            clock.set_rate(head.look_clock, now);
+            if shown {
+                clock.activate(now);
+            } else {
+                clock.deactivate(now);
+            }
+            if blanked {
+                clock.blank(now);
+            } else {
+                clock.wake(now);
+            }
+            clock.retain(|key| head.views.contains_key(key), now);
+            for (key, view) in &head.views {
+                clock.set_display(key.clone(), gpu && view.draws_clocked(), view.refresh, now);
+            }
+            let new_look = std::mem::take(&mut head.look_changed);
+            if new_look {
+                clock.new_look(now);
+            }
+            if let Some(painter) = &mut head.painter {
+                for key in ran {
+                    if new_look || !clock.runs(key.clone()) {
+                        painter.stop_clock(key);
+                    }
+                }
+            }
+        }
+    }
+
     /// Each console's animation clock at this turn (ADR-1102 D3): the
     /// shown console's plays while the VT is ours, its displays are lit
     /// and it has one, and a hidden console's only answers its program's
@@ -258,13 +325,9 @@ impl App {
         let lit = self.awake && !self.blank.blanked();
         for head in &mut self.heads {
             let shown = lit && !head.views.is_empty();
-            let term = &mut head.console.term;
-            let frames = term.terminal.screen().images();
-            head.draw_now |= term.animation.turn(frames, now, shown);
+            head.draw_now |= head.console.session.animate(now, shown);
             for console in &mut head.hidden {
-                let term = &mut console.term;
-                term.animation
-                    .turn(term.terminal.screen().images(), now, false);
+                console.session.animate(now, false);
             }
         }
     }
@@ -319,13 +382,13 @@ impl App {
                 // (ADR-1401 D13); every other session is hung up.
                 self.release_sessions();
                 for console in self.heads.iter_mut().flat_map(Head::consoles_mut) {
-                    console.pty = None;
+                    console.session.set_pty(None);
                 }
                 self.leaving = Some(match self.vt.leave() {
                     Ok(Switch::Pending) => Leaving::Until(after(now, LEAVE_WAIT)),
                     Ok(Switch::Done) => Leaving::Done,
                     Err(e) => {
-                        log::warn!("cannot switch back: {e}");
+                        words::cannot_switch_back(&e, crate::log_to::warn(module_path!()));
                         Leaving::Done
                     }
                 });
@@ -355,29 +418,33 @@ impl App {
         for head in &self.heads {
             due.extend(head.text_due);
             due.extend(head.cursor_due.map(|(d, _)| d));
-            due.extend(head.console.term.blink.rapid_due());
-            due.extend(head.console.term.sync.deadline());
+            due.extend(head.console.session.due());
             due.extend(head.views.values().filter_map(|v| v.wait.due()));
             due.extend(head.figures.due);
             due.extend(head.hangup_due);
             due.extend(head.notice_due);
+            due.extend(head.pause_notice_due());
             due.extend(head.kernel_due());
             due.extend(head.osd_due);
             due.extend(head.brief_due());
+            // a display's next clock frame under a cap, or a flip overdue
+            #[cfg(all(feature = "gpu", feature = "filters"))]
+            due.extend(head.frame_clock.due(now));
+            // a display's next frame of a slide whose flip is overdue
+            #[cfg(feature = "smooth-scroll")]
+            due.extend(head.views.values().filter_map(|v| v.slide_due(now)));
             // a trial ends at its bound on a console where nothing else
             // is due, as when vtium-config was killed during its countdown
             due.extend(head.trial.as_ref().map(super::trial::Trial::until));
             #[cfg(feature = "images")]
             due.extend(head.image_due());
-            #[cfg(feature = "images")]
-            {
-                let term = &head.console.term;
-                due.extend(term.animation.due(term.terminal.screen().images()));
-            }
         }
         for frit in self.frits.values() {
             due.extend(frit.helper.as_ref().and_then(Helper::deadline));
         }
+        // a trial of a configuration counts down on screen, and goes back
+        // by itself at its bound
+        due.extend(self.trial_due(now));
         due.extend(self.pointer_deadlines());
         // A notice's time runs out while the displays draw, and its screen
         // has no other timer, since its cursor is hidden (ADR-1401 D3).
@@ -411,7 +478,7 @@ impl App {
             .heads
             .iter()
             .flat_map(Head::consoles)
-            .any(|c| c.term.takes_input() && c.pty.as_ref().is_some_and(Pty::feed_owed));
+            .any(|c| c.session.feed_owed());
         if owed {
             return Some(Duration::ZERO);
         }

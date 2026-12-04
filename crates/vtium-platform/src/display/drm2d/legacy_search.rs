@@ -7,6 +7,7 @@ use super::super::kms::Kms;
 use super::buffers::Source;
 use super::matching::index_bit;
 use super::{Drm2d, Failure};
+use crate::display::drm2d::words;
 
 #[expect(private_bounds, reason = "the card is a Card outside the crate")]
 impl<K: Kms, S: Source<K>> Drm2d<K, S> {
@@ -122,7 +123,6 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                                 was.0
                             );
                         }
-                        o.cursor_set = None;
                         if lit {
                             moved.push(o.id);
                         } else {
@@ -216,7 +216,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 None => {
                     let o = self.outputs.remove(i);
                     unset.retain(|u| u.0 != o.id);
-                    let why = format!("no free CRTC for {}", o.name);
+                    let why = words::no_free_crtc(&o.name);
                     self.let_go(o, &why);
                 }
             }

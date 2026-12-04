@@ -33,6 +33,7 @@ use crate::bounds::{
 use crate::face::{Cell, Face, Style, Width};
 use crate::glyph::Glyph;
 use crate::script::Origin;
+use crate::words;
 
 const PSF1_MAGIC: [u8; 2] = [0x36, 0x04];
 const PSF1_MODE512: u8 = 0x01;
@@ -75,25 +76,14 @@ pub enum PsfError {
 impl fmt::Display for PsfError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            PsfError::Io(e) => write!(f, "cannot read the font: {e}"),
-            PsfError::NotPsf => write!(
-                f,
-                "not a PSF font, and not a raw font of 256*N bytes, 0 < N <= {RAW_HEIGHT_MAX}"
-            ),
-            PsfError::BadHeader(why) => write!(f, "bad PSF header: {why}"),
-            PsfError::Truncated => f.write_str("the font is shorter than its header says"),
-            PsfError::TooLarge => write!(
-                f,
-                "the font is larger than {PSF_BYTES_MAX} bytes, or than {GZIP_BYTES_MAX} gzipped"
-            ),
-            PsfError::TableTooLarge => write!(
-                f,
-                "the font's unicode table maps more than {PSF_ENTRIES_MAX} codepoints"
-            ),
-            PsfError::GzipUnsupported => f.write_str(
-                "compressed PSF fonts need the gzip feature, which this build leaves out",
-            ),
-            PsfError::Gzip(why) => write!(f, "bad gzip font: {why}"),
+            PsfError::Io(e) => words::cannot_read_font(f, e),
+            PsfError::NotPsf => words::not_psf(f, RAW_HEIGHT_MAX),
+            PsfError::BadHeader(why) => words::bad_psf_header(f, why),
+            PsfError::Truncated => f.write_str(words::FONT_TRUNCATED),
+            PsfError::TooLarge => words::font_too_large(f, PSF_BYTES_MAX, GZIP_BYTES_MAX),
+            PsfError::TableTooLarge => words::too_many_codepoints(f, PSF_ENTRIES_MAX),
+            PsfError::GzipUnsupported => f.write_str(words::NO_GZIP),
+            PsfError::Gzip(why) => words::bad_gzip_font(f, why),
         }
     }
 }
@@ -214,12 +204,10 @@ impl Psf {
                 let width = field(7)?;
                 let row_bytes = width.div_ceil(8);
                 if height.checked_mul(row_bytes) != Some(glyph_bytes) {
-                    return Err(PsfError::BadHeader(
-                        "the glyph size does not match its width and height",
-                    ));
+                    return Err(PsfError::BadHeader(words::GLYPH_SIZE_MISMATCH));
                 }
                 if header < PSF2_HEADER {
-                    return Err(PsfError::BadHeader("the header is shorter than 32 bytes"));
+                    return Err(PsfError::BadHeader(words::HEADER_SHORT));
                 }
                 let has_table = flags & PSF2_HAS_TABLE != 0;
                 (count, width, height, row_bytes, header, has_table, false)
@@ -230,12 +218,10 @@ impl Psf {
             _ => return Psf::parse_raw(bytes),
         };
         if count == 0 || count > PSF_GLYPHS_MAX {
-            return Err(PsfError::BadHeader("no glyphs, or more than 65535"));
+            return Err(PsfError::BadHeader(words::GLYPH_COUNT));
         }
         if width == 0 || width > PSF_WIDTH_MAX || height == 0 || height > PSF_HEIGHT_MAX {
-            return Err(PsfError::BadHeader(
-                "a glyph 0 pixels across, wider than 32 or taller than 256",
-            ));
+            return Err(PsfError::BadHeader(words::GLYPH_SHAPE));
         }
         let glyph_bytes = height.saturating_mul(row_bytes);
         let end = count

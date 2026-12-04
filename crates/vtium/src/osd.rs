@@ -14,6 +14,7 @@
 use std::time::Duration;
 
 use crate::config::{Config, Origin, keys};
+use crate::words;
 
 /// What the OSD draws: vtium.conf's `osd`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,7 +23,7 @@ pub enum Mode {
     Off,
     /// A dot in each head's top-right cell, filled on the active head.
     Minimal,
-    /// A line across the top of each head ([`crate::notice::osd_line`]).
+    /// A line across the top of each head ([`crate::notice::words::osd_line`]).
     Full,
     /// No status, and none of vtium's ordinary notices either. The panic
     /// screen, the notice of a crash loop that stopped every head, and the
@@ -47,9 +48,7 @@ impl Osd {
         let set = |key| !matches!(config.origin(key), None | Some(Origin::Default));
         let old = config.text(&keys::FOCUS_MARK);
         if let Some(old) = old {
-            log::warn!(
-                "focus-mark is an old key: use osd and osd-timeout instead (focus-mark = {old} is read as their equivalent)"
-            );
+            words::focus_mark_old_key(old, crate::log_to::warn(module_path!()));
         }
         let mode = match config.text(&keys::OSD) {
             _ if old == Some("off") && !set(&keys::OSD) => Mode::Off,

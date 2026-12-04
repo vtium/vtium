@@ -2,7 +2,9 @@
 element	file	symbol
 with no vtium.conf, vtium runs its built-in configuration	crates/vtium/src/config/mod.rs	File::Missing
 the Flow tab's words for the built-in default	crates/vtium-config-tab-flow/src/words.rs	BUILT_IN_DEFAULT
-with font-name unset, the font from vconsole.conf, or else the font set terminus	crates/vtium-settings/src/keys.rs	key font-name
+with font-name unset, the built-in look default decides	crates/vtium-settings/src/keys.rs	key font-name
+the built-in look default: Cullet Mono, else bitmap Terminus	crates/vtium-settings/src/looks.rs	BuiltinLook::chain
+Cullet Mono renders in cells from 8×16	crates/vtium-settings/src/looks.rs	CULLET_MONO_CELL
 with no batch.conf, vtium uses the list of a fresh install	crates/vtium-settings/src/batch.rs	Batch::fresh_install
 the list of a fresh install: vtium's fonts in /usr/share/vtium/fonts	crates/vtium-settings/src/batch.rs	FRESH_FONTS
 the list of a fresh install: the pointer file	crates/vtium-settings/src/batch.rs	PACKAGE_POINTERS

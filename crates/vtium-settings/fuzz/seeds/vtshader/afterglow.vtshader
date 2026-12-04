@@ -1,0 +1,16 @@
+// afterglow.vtshader: lit pixels fade out over a few frames.
+#pragma vtium shader 1
+#pragma vtium help "Lit pixels fade out slowly, as a phosphor's afterglow."
+#pragma vtium license MIT
+#pragma vtium reach 0
+#pragma vtium reads 1
+#pragma vtium feedback
+#pragma vtium param decay number 0 0.95 0.6 "How much of the last frame's light remains each frame."
+
+vec4 apply(vec2 at) {
+    vec4 c = SPATIAL_IN(at);
+    vec4 prev = SPATIAL_PREV();
+    // Subtract a little as well, so an 8-bit history cannot stall above black.
+    vec3 faded = max(prev.rgb * decay - 1.0 / 255.0, 0.0);
+    return vec4(max(c.rgb, faded), c.a);
+}

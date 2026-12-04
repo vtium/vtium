@@ -278,13 +278,13 @@ FORBIDDEN = "#!/bin/bash\n" + RECORD + "exit 1\n"
 # The lines vtium check-config writes on a font file that a font set names
 # by its path and that a start would treat as missing: one the batch does
 # not list, and one the trust rule refuses. These are the format strings of
-# crates/vtium/src/check/resources.rs, word for word, which
+# crates/vtium/src/check/words.rs, word for word, which
 # test_the_stand_in_check_writes_the_real_check_lines holds them to.
-INACTIVE_LINE = ("{at}: The font {} is not active, so vtium treats it as missing and draws its characters from the "
+INACTIVE_LINE = ("{at}: The font {font} is not active, so vtium treats it as missing and draws its characters from the "
                  "next font in the set. A font is active while {b} lists the file's path. To activate it, press Space "
                  "on it in vtium-config's Fonts tab, or run vtium-config activate with the file's path, then install "
                  "the change.")
-REFUSED_LINE = ("{at}: vtium treats the font {} as missing, because {} vtium draws its characters from the next font "
+REFUSED_LINE = ("{at}: vtium treats the font {font} as missing, because {check} vtium draws its characters from the next font "
                 "in the set.")
 
 # The stand-in vtium check-config, as vt.sh asks it about one font set: a
@@ -296,12 +296,23 @@ REFUSED_LINE = ("{at}: vtium treats the font {} as missing, because {} vtium dra
 # As in the real check, a file that does not exist gets no line. Without
 # $BIN_BATCH every file is active. Each check appends "vtium-check NAME" to
 # $CALLS, and $BIN_CHECK_STATUS makes the check fail as a broken binary would.
+# Asked about a vtium.conf that names a vtlook, as vt.sh asks about LOOK, it
+# appends "vtium-check-look NAME FIRST-ARGUMENT" to $CALLS, writes the lines
+# of the file $BIN_LOOK_OUT on standard error with {conf} as the vtium.conf's
+# path, and exits with $BIN_LOOK_STATUS.
 CHECK_CONFIG = r"""for a; do
 	[ "$a" = check-config ] || continue
 	frits= conf=
 	for b; do
-		case $b in --font-frits=*) frits=${b#*=} ;; check-config | --no-devices) ;; *) conf=$b ;; esac
+		case $b in --font-frits=*) frits=${b#*=} ;; check-config | --no-devices | --hwaccel | --no-hwaccel) ;; *) conf=$b ;; esac
 	done
+	look=$(sed -n 's/^vtlook = //p' "$conf")
+	if [ -n "$look" ]; then
+		printf 'vtium-check-look %s %s\n' "$look" "$1" >>"$CALLS"
+		[ -z "${BIN_CHECK_STATUS:-}" ] || { echo "vtium: the stand-in check fails" >&2; exit "$BIN_CHECK_STATUS"; }
+		[ -z "${BIN_LOOK_OUT:-}" ] || sed "s|{conf}|$conf|g" "$BIN_LOOK_OUT" >&2
+		exit "${BIN_LOOK_STATUS:-0}"
+	fi
 	name=$(sed -n 's/^font-name=//p' "$conf")
 	printf 'vtium-check %s\n' "$name" >>"$CALLS"
 	[ -z "${BIN_CHECK_STATUS:-}" ] || { echo "vtium: the stand-in check fails" >&2; exit "$BIN_CHECK_STATUS"; }
@@ -323,9 +334,9 @@ CHECK_CONFIG = r"""for a; do
 	done <"$frit"
 	exit "$status"
 done
-""".replace('"REFUSED"', '"' + REFUSED_LINE.replace("{at}", "$frit:$n").replace("{}", "$path", 1)
-            .replace("{}", "its folder is writable by others.") + '"') \
-   .replace('"INACTIVE"', '"' + INACTIVE_LINE.replace("{at}", "$frit:$n").replace("{}", "$path")
+""".replace('"REFUSED"', '"' + REFUSED_LINE.replace("{at}", "$frit:$n").replace("{font}", "$path")
+            .replace("{check}", "its folder is writable by others.") + '"') \
+   .replace('"INACTIVE"', '"' + INACTIVE_LINE.replace("{at}", "$frit:$n").replace("{font}", "$path")
             .replace("{b}", "$BIN_BATCH") + '"')
 
 # The stand-in vtium: records its arguments, prints $BIN_LOG, then as
@@ -337,7 +348,7 @@ done
 # $VTIUM_CONSOLE replaced by its value). Asked check-config, it runs
 # CHECK_CONFIG instead.
 BIN = """#!/bin/bash
-""" + CHECK_CONFIG + """# Built to start its glyph helper at /usr/local/bin/vtium-dev-config, as make
+""" + CHECK_CONFIG + """# Built to start its glyph helper at /usr/local/bin/vtium-dev-font-helper, as make
 # vt-install builds it.
 echo $$ >"$BIN_PID"
 # The run's lock is root's; vtium, and the login and shell it starts, never
@@ -521,8 +532,11 @@ class Stage:
         self.bin = os.path.join(tmp, "vtium")
         write(self.bin, BIN)
         # The stand-in glyph helper, which vt-install copies and never runs.
-        self.helper = os.path.join(tmp, "vtium-config")
-        write(self.helper, "#!/bin/sh\n# the stand-in vtium-config\n")
+        self.helper = os.path.join(tmp, "vtium-font-helper")
+        write(self.helper, "#!/bin/sh\n# the stand-in vtium-font-helper\n")
+        # The stand-in vtium-config, which the review runs copy and never run.
+        self.config = os.path.join(tmp, "vtium-config")
+        write(self.config, "#!/bin/sh\n# the stand-in vtium-config\n")
         # The stand-in image helper, which vt-install copies and never runs.
         self.image = os.path.join(tmp, "vtium-image")
         write(self.image, "#!/bin/sh\n# the stand-in vtium-image\n")
@@ -1019,7 +1033,8 @@ class RunVt(Case):
         frit = os.path.join(fonts, "system.vtfrit")
         write(frit, "font=/usr/share/fonts/checked.ttf\n")
         os.chmod(frit, 0o644)
-        for what, path, staged in (("vtium", self.s.bin, "vtium"), ("glyph helper", self.s.helper, "vtium-config"),
+        for what, path, staged in (("vtium", self.s.bin, "vtium"), ("glyph helper", self.s.helper, "vtium-font-helper"),
+                                   ("vtium-config", self.s.config, "vtium-config"),
                                    ("image helper", self.s.image, "vtium-image"),
                                    ("frit", frit, "frits/system.vtfrit")):
             with self.subTest(what=what):
@@ -1029,7 +1044,7 @@ class RunVt(Case):
                 seen = os.path.join(self.s.tmp, "stage-copy")
                 shutil.rmtree(seen, ignore_errors=True)
                 os.mkdir(seen)
-                p = self.run_vt(f"--helper={self.s.helper}", f"--image={self.s.image}", "8",
+                p = self.run_vt(f"--helper={self.s.helper}", f"--config-tool={self.s.config}", f"--image={self.s.image}", "8",
                                 SWAP_FROM=swapped, SWAP_TO=path, BIN_STAGE_COPY=seen)
                 self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
                 self.assertIn("swapped-in file", read(path), "the test did not swap the file")
@@ -1093,6 +1108,7 @@ class RunVt(Case):
         other = os.path.join(self.s.tmp, "other")
         write(other, "#!/bin/bash\n", 0o755)
         for what, path, args in (("vtium", self.s.bin, []), ("glyph helper", self.s.helper, [f"--helper={self.s.helper}"]),
+                                 ("vtium-config", self.s.config, [f"--config-tool={self.s.config}"]),
                                  ("image helper", self.s.image, [f"--image={self.s.image}"]), ("frit", frit, [])):
             with self.subTest(what=what):
                 kept = read(path)
@@ -1134,9 +1150,9 @@ class RunVt(Case):
         self.assertEqual(p.returncode, 0, p.stderr)
         stage = os.path.join(self.s.standins, "run-vtium-vt")
         for line in (f"+ rm -rf -- {stage}", f"+ install -d -m 0755 -- {stage} {stage}/terminfo",
-                     f"+ install -m 0755 -- {helper} {stage}/vtium-config"):
+                     f"+ install -m 0755 -- {helper} {stage}/vtium-font-helper"):
             self.assertIn(line, p.stdout)
-        self.assertIn(f" --font-helper={stage}/vtium-config ", p.stdout)
+        self.assertIn(f" --font-helper={stage}/vtium-font-helper ", p.stdout)
         # the system's frits and the acceptance pass's, staged for OSC 50 (ADR-1501 D6)
         self.assertIn(f" --font-frits={stage}/frits ", p.stdout)
         for name in ("acceptance-bitmap", "acceptance-outline"):
@@ -1148,13 +1164,41 @@ class RunVt(Case):
         p = self.run_vt(f"--helper={helper}", "8")
         self.assertEqual(p.returncode, 0, p.stderr)
         argv = read(self.s.bin_args).splitlines()
-        self.assertIn(f"--font-helper={stage}/vtium-config", argv)
+        self.assertIn(f"--font-helper={stage}/vtium-font-helper", argv)
         self.assertNotIn("--term=kmscon", argv)
         self.assertFalse(os.path.exists(stage))
         # Without --helper, vtium starts the helper it was built with.
         p = self.run_vt("8")
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertFalse([a for a in read(self.s.bin_args).splitlines() if a.startswith("--font-helper")])
+
+    def test_a_run_stages_vtium_config_for_the_pages_that_walk_its_tui(self):
+        # The acceptance pass's pages that walk vtium-config's TUI
+        # (common.inc's looks_tui) run the stage's vtium-config, so the run
+        # copies the one built with the console beside the font helper.
+        # vtium is never given it.
+        config = self.s.config
+        stage = os.path.join(self.s.standins, "run-vtium-vt")
+        p = self.run_vt(f"--helper={self.s.helper}", f"--config-tool={config}", "--dry-run", "8")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn(f"+ install -m 0755 -- {config} {stage}/vtium-config\n", p.stdout)
+        seen = os.path.join(self.s.tmp, "stage-copy")
+        os.mkdir(seen)
+        p = self.run_vt(f"--helper={self.s.helper}", f"--config-tool={config}", "8", BIN_STAGE_COPY=seen)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(read(os.path.join(seen, "vtium-config")), read(config))
+        self.assertTrue(os.access(os.path.join(seen, "vtium-config"), os.X_OK))
+        self.assertFalse([a for a in read(self.s.bin_args).splitlines() if "vtium-config" in a])
+        self.assertFalse(os.path.exists(stage))
+        # It is held to the helper's rules.
+        os.chmod(config, 0o775)
+        self.refused(self.run_vt(f"--config-tool={config}", "--dry-run", "8"), "is writable by group or others")
+        os.chmod(config, 0o755)
+        self.refused(self.run_vt(f"--config-tool={config}-missing", "--dry-run", "8"), "no vtium-config at")
+        # Without --config-tool, the stage has none.
+        p = self.run_vt("--dry-run", "8")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertNotIn("vtium-config", p.stdout)
 
     def test_a_run_with_pictures_gives_vtium_a_copy_of_its_image_helper(self):
         # The acceptance pass's helper pages need the image helper built with
@@ -1315,6 +1359,49 @@ class RunVt(Case):
                 self.assertEqual(words, ["ACCEPT_MODES=", "ACCEPT_MODE_FROM="])
                 self.assertNotIn("runs each display at the mode", p.stdout)
 
+    def look_run(self, *args):
+        """A real run's staged vtium.conf, and the ACCEPT_LOOK words it gave the session."""
+        text, _, p = self.staged(*args)
+        words = [a for a in read(self.s.bin_args).splitlines() if a.startswith("ACCEPT_LOOK=")]
+        return text, words, p
+
+    def test_a_look_writes_the_vtlook_into_the_passs_vtium_conf(self):
+        # --look=crt, which make vt-accept LOOK=crt passes, writes the line
+        # vtlook = crt into the staged copy above the review's own lines, so
+        # it is a key of the file's top level, and the pass gets the name.
+        review = read(os.path.join(VT, "config", "vtium.conf"))
+        text, words, p = self.look_run("--look=crt", "8")
+        self.assertTrue(text.endswith(review), text)
+        self.assertEqual([l for l in text[:-len(review)].splitlines() if not l.startswith("#")], ["vtlook = crt"])
+        self.assertEqual(words, ["ACCEPT_LOOK=crt"])
+        self.assertIn("run-vt: vtium draws the vtlook crt: the run writes vtlook = crt into its configuration",
+                      p.stdout)
+        self.assertIn("on VT 8, with the vtlook crt\n", p.stdout)
+        # the review's own file names no vtlook, so none overrides the line
+        self.assertNotRegex(review, r"(?m)^\s*vtlook\s*=")
+        # beside the machine's display modes, both above the review's lines
+        self.machine_conf("mode=[DP-3]7680x2160@120\n")
+        text, words, _ = self.look_run("--look=amber", "8")
+        self.assertEqual([l for l in text[:-len(review)].splitlines() if not l.startswith("#")],
+                         ["vtlook = amber", "mode=[DP-3]7680x2160@120"])
+        self.assertEqual(words, ["ACCEPT_LOOK=amber"])
+
+    def test_without_a_look_the_pass_reads_the_reviews_vtium_conf_as_it_is(self):
+        review = read(os.path.join(VT, "config", "vtium.conf"))
+        text, words, p = self.look_run("8")
+        self.assertEqual(text, review)
+        self.assertEqual(words, [])
+        self.assertNotIn("vtlook", p.stdout)
+
+    def test_a_look_takes_a_vtlooks_name_and_the_acceptance_pass_alone(self):
+        for args, why in ((("--look=../crt",), "--look takes a vtlook's name"),
+                          (("--look=crt amber",), "--look takes a vtlook's name"),
+                          (("--look=" + "a" * 65,), "--look takes a vtlook's name"),
+                          (("--look=crt", "--login"), "--look goes with the acceptance pass"),
+                          (("--look=crt", "--shell"), "--look goes with the acceptance pass")):
+            with self.subTest(args=args):
+                self.refused(self.run_vt(*args, "--dry-run", "8"), why)
+
     def test_a_machine_conf_vtium_would_not_read_gives_no_mode(self):
         # vtium reads a vtium.conf only when no one but its owner can write
         # it, so the run carries nothing from one that others can write.
@@ -1394,6 +1481,52 @@ class RunVt(Case):
         self.refused(self.run_vt("--dry-run", "8"), "are both named acceptance-outline.vtfrit")
         os.unlink(same)
         self.assertFalse(os.path.exists(stage))
+
+    def test_the_installed_catalog_is_staged_in_its_places(self):
+        # A system with the vtium package and vtium-fonts holds the whole
+        # catalog in /etc/vtium/fonts: each set in its category folder and
+        # each layer in layers/ (ADR-1204 D9). The run stages every one at
+        # the same place under its frits directory, so the default sets
+        # (console/cullet-mono, console/terminus) and the layers their
+        # layer= lines name are found there as under /etc/vtium/fonts. A set
+        # an administrator put at the top stays at the top. The layout is
+        # the one make install-fonts stages: once with its defaults, the
+        # vtium-fonts package's part, and once with the console package's
+        # lists, which make install stages with the same recipe.
+        dest = os.path.join(self.s.tmp, "installed")
+        for lists in ([], ["FONTS_FRITS=$(CONSOLE_FRITS)", "FONTS_LAYERS=$(CONSOLE_FRIT_LAYERS)"]):
+            p = subprocess.run(["make", "--no-print-directory", "-C", ROOT, "install-fonts", f"DESTDIR={dest}",
+                                "PREFIX=/usr", *lists], env=self.s.env(), capture_output=True, text=True,
+                               timeout=BUILD_BOUND)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        fonts = os.path.join(self.s.standins, "vtium-fonts")
+        shutil.copytree(os.path.join(dest, "etc", "vtium", "fonts"), fonts)
+        write(os.path.join(fonts, "admin.vtfrit"), "source=kbd:lat2-16\n", 0o644)
+        installed = sorted(os.path.relpath(os.path.join(d, n), fonts) for d, _, ns in os.walk(fonts) for n in ns)
+        catalog = os.path.join(ROOT, "crates", "vtium-config", "frits")
+        self.assertEqual(installed, sorted(["admin.vtfrit"] + [os.path.relpath(os.path.join(d, n), catalog)
+                                                               for d, _, ns in os.walk(catalog) for n in ns]))
+        for want in ("console/cullet-mono.vtfrit", "console/terminus.vtfrit", "layers/unifont.vtlayer"):
+            self.assertIn(want, installed)
+        stage = os.path.join(self.s.standins, "run-vtium-vt")
+        p = self.run_vt("--dry-run", "8")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        for rel in installed:
+            self.assertIn(f"+ install -m 0644 -- {fonts}/{rel} {stage}/frits/{rel}\n", p.stdout)
+        for folder in sorted({os.path.dirname(rel) for rel in installed} - {""}):
+            self.assertIn(f"+ install -d -m 0755 -- {stage}/frits/{folder}\n", p.stdout)
+        # The run itself: what the console finds in the staged frits
+        # directory while it runs is each file at its place, as read.
+        seen = os.path.join(self.s.tmp, "stage-copy")
+        os.mkdir(seen)
+        p = self.run_vt("8", BIN_STAGE_COPY=seen)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        staged = os.path.join(seen, "frits")
+        acceptance = sorted(os.listdir(os.path.join(VT, "sections", "frits")))
+        self.assertEqual(sorted(os.path.relpath(os.path.join(d, n), staged) for d, _, ns in os.walk(staged) for n in ns),
+                         sorted(installed + acceptance))
+        for rel in installed:
+            self.assertEqual(read(os.path.join(staged, rel)), read(os.path.join(fonts, rel)), rel)
 
     def test_a_helper_another_user_could_have_written_is_refused(self):
         for mode in (0o775, 0o757):
@@ -1819,7 +1952,7 @@ class VtSh(Case):
         # vt.sh reads vtium check-config's lines on a font file that a start
         # treats as missing, so the stand-in writes them in the real check's
         # words.
-        src = read(os.path.join(ROOT, "crates", "vtium", "src", "check", "resources.rs"))
+        src = read(os.path.join(ROOT, "crates", "vtium", "src", "check", "words.rs"))
         for line in (INACTIVE_LINE, REFUSED_LINE):
             self.assertIn(f'"{line}"', src)
 
@@ -1884,6 +2017,84 @@ class VtSh(Case):
         self.assertNotIn("vtium config activate", p.stderr)
         self.assertIn("For each other font, its line says why vtium refuses the file.", p.stderr)
         self.assertEqual(self.s.calls_of("sudo"), [])
+
+    # The lines vtium check-config writes when a vtium.conf's top level
+    # names a vtlook vtium cannot draw: the format strings of
+    # crates/vtium/src/check/words.rs, with TOP_HEADS's words, which
+    # test_the_stand_in_check_writes_the_real_vtlook_lines holds them to.
+    LOOK_FAILS = "The vtlook {name} has errors, so {heads} draw the built-in vtlook instead."
+    LOOK_UNFILTERED = ("This build of vtium has no frame filters, so {heads} draw the built-in vtlook instead "
+                       "of vtlook {name}.")
+    TOP_HEADS = "the heads whose look names no vtlook of its own"
+
+    def look_out(self, *lines):
+        path = os.path.join(self.s.tmp, "look-out")
+        write(path, "".join(l + "\n" for l in lines), 0o644)
+        return path
+
+    def test_the_stand_in_check_writes_the_real_vtlook_lines(self):
+        src = read(os.path.join(ROOT, "crates", "vtium", "src", "check", "words.rs"))
+        self.assertIn(f'"{self.LOOK_FAILS}"', src)
+        self.assertIn(f'"{self.LOOK_UNFILTERED}"', src)
+        self.assertIn(f'"{self.TOP_HEADS}"', src)
+
+    def test_the_pass_refuses_a_vtlook_vtium_cannot_draw(self):
+        # Before vtium starts, vt.sh asks vtium check-config, on the pass's
+        # render path, about a vtium.conf that names the vtlook. A vtlook
+        # with errors would leave every head on the built-in vtlook, so vt.sh
+        # refuses the run and prints what the check says of the vtlook.
+        missing = "/etc/vtium/looks/crt.vtlook: reading: There is no file crt.vtlook in /etc/vtium/looks or /usr/share/vtium/looks."
+        fails = "{conf}:1: " + self.LOOK_FAILS.format(name="crt", heads=self.TOP_HEADS)
+        out = self.look_out(missing, fails, "{conf}: font-name differs from the installed vtium.conf.")
+        for dry in ("1", ""):
+            with self.subTest(dry_run=dry):
+                open(self.s.calls, "w").close()
+                p = self.vt_sh(VTIUM_VT_DRY_RUN=dry, VTIUM_VT_PAGES="10", VTIUM_VT_LOOK="crt",
+                               VTIUM_VT_RENDER_PATH="gpu", BIN_LOOK_OUT=out, BIN_LOOK_STATUS="1")
+                self.refused(p, "vt: vtium cannot draw the vtlook crt, which LOOK names.\n")
+                self.assertIn(f"  {missing}\n", p.stderr)
+                self.assertIn("  " + self.LOOK_FAILS.format(name="crt", heads=self.TOP_HEADS) + "\n", p.stderr)
+                self.assertNotIn("font-name differs", p.stderr)
+                self.assertIn("\"A pass with a vtlook\"", p.stderr)
+                self.assertEqual(self.s.calls_of("vtium-check-look"), ["crt --hwaccel"])
+                self.assertEqual(self.s.calls_of("sudo"), [])
+                self.assertFalse(os.path.exists(self.s.bin_args), "vtium started")
+        # a build without frame filters draws no vtlook either
+        out = self.look_out("{conf}:1: " + self.LOOK_UNFILTERED.format(name="crt", heads=self.TOP_HEADS))
+        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="10", VTIUM_VT_LOOK="crt", BIN_LOOK_OUT=out)
+        self.refused(p, "vt: vtium cannot draw the vtlook crt, which LOOK names.\n")
+
+    def test_the_pass_starts_with_a_vtlook_vtium_draws_and_prints_the_checks_notes(self):
+        skip = ("/usr/share/vtium/looks/crt.vtlook:21: The spatial filter curvature needs the GPU and hwaccel is "
+                "off, so the heads that use this vtlook draw it without that filter.")
+        out = self.look_out(skip, "{conf}: font-name differs from the installed vtium.conf.")
+        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="10", VTIUM_VT_LOOK="crt", VTIUM_VT_RENDER_PATH="cpu",
+                       BIN_LOOK_OUT=out)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn(f"vt: vtium check-config says of the vtlook crt:\n  {skip}\n", p.stdout)
+        self.assertNotIn("font-name differs", p.stdout)
+        self.assertEqual(self.s.calls_of("vtium-check-look"), ["crt --no-hwaccel"])
+        self.assertIn(" --look=crt ", p.stdout)
+        self.assertIn(" ACCEPT_LOOK=crt ", p.stdout)
+
+    def test_a_look_check_that_fails_refuses_the_pass(self):
+        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="10", VTIUM_VT_LOOK="crt", BIN_CHECK_STATUS="2")
+        self.refused(p, "vt: vtium check-config failed with status 2 on the vtlook crt")
+        self.assertEqual(self.s.calls_of("sudo"), [])
+
+    def test_look_takes_a_vtlooks_name_and_the_acceptance_pass_alone(self):
+        for env, why in (({"VTIUM_VT_LOOK": "../crt"}, "LOOK=../crt: a vtlook's name is"),
+                         ({"VTIUM_VT_LOOK": "crt", "VTIUM_VT_SESSION": "shell"}, "LOOK goes with make vt-accept")):
+            with self.subTest(env=env):
+                p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="10", **env)
+                self.refused(p, why)
+                self.assertEqual(self.s.calls_of("vtium-check-look"), [])
+        # with no LOOK, nothing asks about a vtlook
+        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="10")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.s.calls_of("vtium-check-look"), [])
+        self.assertNotIn("--look", p.stdout)
+        self.assertNotIn("ACCEPT_LOOK", p.stdout)
 
     def test_a_check_that_fails_refuses_the_pass(self):
         # A check that cannot judge a font set never lets the pass start in
@@ -2199,7 +2410,7 @@ class VtSh(Case):
         answers = os.path.join(self.s.tmp, "answers")
         write(answers, "\n\ny" "all drawn\n" "\necho hello vtium\nexit\n" "n\n" "\n", 0o644)
         p = subprocess.run(["make", "--no-print-directory", "-C", ROOT, "vt-check", "GUIDE=start",
-                            f"VTIUM_BIN={self.s.bin}", f"VTIUM_CONFIG_BIN={self.s.helper}", "VT=4"],
+                            f"VTIUM_BIN={self.s.bin}", f"VTIUM_HELPER_BIN={self.s.helper}", f"VTIUM_CONFIG_BIN={self.s.config}", "VT=4"],
                            env=self.s.env(BIN_MODE="session", BIN_STDIN=answers, ACTIVE_UNITS="getty@tty4.service"),
                            capture_output=True, text=True, timeout=BUILD_BOUND)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -2219,7 +2430,8 @@ class VtSh(Case):
         write(self.s.bin, BIN + "# cannot open the image helper {name}: {e}\n")
         env = self.s.env(BIN_MODE="session", BIN_STDIN="/dev/null", TERM="linux", ACTIVE_UNITS="kmsconvt@tty5.service")
         d = Pty(["/usr/bin/env", "make", "--no-print-directory", "-C", ROOT, "vt-accept", f"VTIUM_BIN={self.s.bin}",
-                 f"VTIUM_CONFIG_BIN={self.s.helper}", f"VTIUM_IMAGE_BIN={self.s.image}"], env)
+                 f"VTIUM_HELPER_BIN={self.s.helper}", f"VTIUM_CONFIG_BIN={self.s.config}",
+                 f"VTIUM_IMAGE_BIN={self.s.image}"], env)
         d.wait_for(b"Switch to VT 5 now")
         d.wait_for(b"press a key to start the pass", timeout=WAIT_BOUND)
         d.send(b" ")
@@ -2250,7 +2462,7 @@ class VtSh(Case):
         self.s.locale("LANG=de_DE.UTF-8\n")
         self.s.runtime_dir_path = self.s.runtime_dir()
         p = subprocess.run(["make", "--no-print-directory", "-C", ROOT, "vt-shell", f"VTIUM_BIN={self.s.bin}",
-                            f"VTIUM_CONFIG_BIN={self.s.helper}", "VT=4"],
+                            f"VTIUM_HELPER_BIN={self.s.helper}", f"VTIUM_CONFIG_BIN={self.s.config}", "VT=4"],
                            env=self.s.env(BIN_MODE="session", BIN_STDIN=typed, LOGIN_SHELL=self.s.login_shell,
                                           ACTIVE_UNITS="getty@tty4.service"),
                            capture_output=True, text=True, timeout=BUILD_BOUND)
@@ -2311,9 +2523,13 @@ class Make(Case):
     def make(self, *args, **env):
         # The review targets build the helper unless one is named; these
         # tests name the stand-in's, as they name the binary.
-        if not any(a.startswith(("VTIUM_CONFIG_BIN=", "CONFIG_RELEASE=")) for a in args) and "VTIUM_CONFIG_BIN" not in env:
-            args = (*args, f"VTIUM_CONFIG_BIN={self.s.helper}")
+        if not any(a.startswith(("VTIUM_HELPER_BIN=", "FONT_HELPER_RELEASE=")) for a in args) and "VTIUM_HELPER_BIN" not in env:
+            args = (*args, f"VTIUM_HELPER_BIN={self.s.helper}")
         # and the image helper, which vt-accept gives vtium with pictures
+        # and vtium-config, which the review runs stage for the pages that
+        # walk its TUI
+        if not any(a.startswith(("VTIUM_CONFIG_BIN=", "CONFIG_RELEASE=")) for a in args) and "VTIUM_CONFIG_BIN" not in env:
+            args = (*args, f"VTIUM_CONFIG_BIN={self.s.config}")
         if not any(a.startswith(("VTIUM_IMAGE_BIN=", "IMAGE_RELEASE=")) for a in args) and "VTIUM_IMAGE_BIN" not in env:
             args = (*args, f"VTIUM_IMAGE_BIN={self.s.image}")
         return subprocess.run(["make", "--no-print-directory", "-C", ROOT, *args], env=self.s.env(**env),
@@ -2338,10 +2554,10 @@ class Make(Case):
         p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(self.s.calls_of("cargo"), [f"rustc --profile minspec {remap_paths(self.s.env())} -p vtium --bin vtium "
-                                                   f"--target x86_64-unknown-linux-gnu --features images bidi filters scroll-pan split smooth-scroll {MINSPEC_LINK}"])
+                                                   f"--target x86_64-unknown-linux-gnu --features images bidi filters scroll-pan session-processes smooth-scroll {MINSPEC_LINK}"])
         self.assertIn(f"--bin={self.s.bin} ", p.stdout)
         self.assertIn(f"--helper={self.s.helper} ", p.stdout)
-        self.assertIn(" --features=images\\ bidi\\ filters\\ scroll-pan\\ split\\ smooth-scroll ", p.stdout)
+        self.assertIn(" --features=images\\ bidi\\ filters\\ scroll-pan\\ session-processes\\ smooth-scroll ", p.stdout)
         open(self.s.calls, "w").close()
         p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", "FEATURES=")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -2353,12 +2569,38 @@ class Make(Case):
     def test_the_default_helper_is_the_release_build(self):
         # CONFIG_RELEASE points the default helper at the stand-in, which the
         # stand-in cargo "builds"; run-vt.sh runs vtium with the copy it makes.
-        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", f"CONFIG_RELEASE={self.s.helper}")
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", f"FONT_HELPER_RELEASE={self.s.helper}")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual(self.s.calls_of("cargo"), ["build --release -p vtium-config --target x86_64-unknown-linux-gnu"])
+        self.assertEqual(self.s.calls_of("cargo"), ["build --release -p vtium-config -p vtium-font-helper --target x86_64-unknown-linux-gnu"])
         self.assertIn(f"--helper={self.s.helper} ", p.stdout)
-        self.assertIn(f"--font-helper={self.s.standins}/run-vtium-vt/vtium-config ", p.stdout)
-        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", VTIUM_CONFIG_BIN=self.s.helper)
+        self.assertIn(f"--font-helper={self.s.standins}/run-vtium-vt/vtium-font-helper ", p.stdout)
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", VTIUM_HELPER_BIN=self.s.helper)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("VTIUM_HELPER_BIN is set in the environment", p.stderr)
+
+    def test_every_review_run_stages_vtium_config(self):
+        # make vt-accept builds vtium-config with the font helper
+        # (config-release) and the run stages it as
+        # /run/vtium-vt/vtium-config, where the pages that walk its TUI look
+        # for it; the other review runs stage it too.
+        stage = f"{self.s.standins}/run-vtium-vt"
+        for target, extra in (("vt-accept", ()), ("vt-login", ()), ("vt-shell", ()), ("vt-check", ("GUIDE=pointer-file",))):
+            with self.subTest(target=target):
+                open(self.s.calls, "w").close()
+                p = self.make(target, *extra, "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", f"VTIUM_HELPER_BIN={self.s.helper}",
+                              f"CONFIG_RELEASE={self.s.config}")
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                self.assertEqual(self.s.calls_of("cargo"),
+                                 ["build --release -p vtium-config -p vtium-font-helper --target x86_64-unknown-linux-gnu"])
+                self.assertIn(f"--config-tool={self.s.config} ", p.stdout)
+                self.assertIn(f"+ install -m 0755 -- {self.s.config} {stage}/vtium-config\n", p.stdout)
+        # Both programs come from one build, which runs once.
+        open(self.s.calls, "w").close()
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", f"FONT_HELPER_RELEASE={self.s.helper}",
+                      f"CONFIG_RELEASE={self.s.config}")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(len(self.s.calls_of("cargo")), 1)
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", VTIUM_CONFIG_BIN=self.s.config)
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("VTIUM_CONFIG_BIN is set in the environment", p.stderr)
 
@@ -2455,13 +2697,13 @@ class Make(Case):
         # each take the two settings, as make install's builds do (ADR-1500
         # D8).
         write(os.path.join(self.s.standins, "cargo"), self.CARGO_SETTINGS)
-        builds = {f"rustc --profile minspec {remap_paths(self.s.env())} -p vtium --bin vtium", "build --release -p vtium-config",
+        builds = {f"rustc --profile minspec {remap_paths(self.s.env())} -p vtium --bin vtium", "build --release -p vtium-config -p vtium-font-helper",
                   "build --release -p vtium-image-helper"}
         for target, extra in (("vt-accept", ()), ("vt-login", ()), ("vt-shell", ()), ("vt-check", ("GUIDE=start",))):
             with self.subTest(target=target):
                 open(self.s.calls, "w").close()
                 p = self.make(target, "DRY_RUN=1", *extra, f"VTIUM_MINSPEC={self.s.bin}",
-                              f"CONFIG_RELEASE={self.s.helper}", f"IMAGE_RELEASE={self.s.image}",
+                              f"FONT_HELPER_RELEASE={self.s.helper}", f"IMAGE_RELEASE={self.s.image}",
                               "FEATURES=images", "HWACCEL=on", "DISPLAY_BUFFERS=2")
                 self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
                 calls = self.s.calls_of("cargo")
@@ -2479,7 +2721,7 @@ class Make(Case):
             with self.subTest(setting=setting):
                 p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", setting)
                 self.assertNotEqual(p.returncode, 0, p.stdout)
-                self.assertIn("HWACCEL and DISPLAY_BUFFERS set the defaults a build bakes into the console", p.stderr)
+                self.assertIn("HWACCEL, DISPLAY_BUFFERS and DEFAULT_FONT set the defaults a build bakes into the console", p.stderr)
                 self.assertEqual(self.s.calls_of("cargo") + self.s.calls_of("sudo"), [])
         p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", HWACCEL="on")
         self.assertEqual(p.returncode, 0, "one exported in the shell is not refused: " + p.stderr)
@@ -2523,10 +2765,10 @@ class Make(Case):
     def test_vt_accept_chooses_the_render_path(self):
         # RENDER_PATH=gpu or cpu, cpu unless named, reaches vtium as --hwaccel
         # or --no-hwaccel and the pass as ACCEPT_RENDER_PATH (ADR-1501 D5).
-        # Unnamed, FEATURES is images, bidi, filters, scroll-pan, and split, and gpu
+        # Unnamed, FEATURES is images, bidi, filters, scroll-pan, and session-processes, and gpu
         # with them for the GPU path.
-        for path, opt, features in (("cpu", "--no-hwaccel", "images bidi filters scroll-pan split smooth-scroll"),
-                                    ("gpu", "--hwaccel", "images bidi filters scroll-pan split smooth-scroll gpu")):
+        for path, opt, features in (("cpu", "--no-hwaccel", "images bidi filters scroll-pan session-processes smooth-scroll"),
+                                    ("gpu", "--hwaccel", "images bidi filters scroll-pan session-processes smooth-scroll gpu")):
             with self.subTest(path=path):
                 open(self.s.calls, "w").close()
                 named = () if path == "cpu" else ("RENDER_PATH=gpu",)
@@ -2561,6 +2803,69 @@ class Make(Case):
         self.assertNotIn("hwaccel", p.stdout)
 
 
+    def test_vt_accept_shots_serves_the_pass_a_capture_of_each_page(self):
+        # SHOTS=1 reaches vt.sh, which names the capture server's FIFOs to
+        # run-vt.sh as --shots and serves them with shot.sh --serve; the pass
+        # gets the directory as ACCEPT_SHOTS.
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", "PAGES=10", "SHOTS=1")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        shots = re.search(r" --shots=(\S+\.shots) ", p.stdout)
+        self.assertTrue(shots, p.stdout)
+        self.assertIn(f" ACCEPT_SHOTS={shots.group(1)} ", p.stdout)
+        self.assertIn(f"/tools/vt/shot.sh --serve={shots.group(1)} --under={self.s.passes}", p.stdout)
+        # unnamed, the pass takes no shots
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", "PAGES=10")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotIn("shots", p.stdout.lower())
+
+    def test_shots_go_with_the_acceptance_pass_alone(self):
+        for env, why in (({"VTIUM_VT_SHOTS": "yes"}, "VTIUM_VT_SHOTS=yes: 1 or nothing"),
+                         ({"VTIUM_VT_SHOTS": "1", "VTIUM_VT_SESSION": "shell"}, "SHOTS goes with make vt-accept")):
+            with self.subTest(env=env):
+                self.refused(self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="10", **env), why)
+        for args, why in ((("--shots=relative",), "--shots takes an absolute path"),
+                          (("--shots=/tmp/x", "--login"), "--shots goes with the acceptance pass")):
+            with self.subTest(args=args):
+                self.refused(self.run_vt(*args, "--dry-run", "8"), why)
+
+    def test_vt_accept_runs_the_pass_with_the_vtlook_look_names(self):
+        # LOOK=crt reaches vt.sh, which checks the vtlook with the binary's
+        # check-config on the pass's path, then run-vt.sh as --look and the
+        # pass as ACCEPT_LOOK.
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", "RENDER_PATH=gpu", "LOOK=crt",
+                      "PAGES=10")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.s.calls_of("vtium-check-look"), ["crt --hwaccel"])
+        self.assertIn(" --look=crt ", p.stdout)
+        self.assertIn(" ACCEPT_LOOK=crt ", p.stdout)
+        # unnamed, the pass runs as it did: no vtlook is checked or written
+        open(self.s.calls, "w").close()
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", "RENDER_PATH=gpu", "PAGES=10")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.s.calls_of("vtium-check-look"), [])
+        self.assertNotIn("--look", p.stdout)
+        self.assertNotIn("ACCEPT_LOOK", p.stdout)
+        # one exported in the shell is not read, as RENDER_PATH is not
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", "PAGES=10", LOOK="crt")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotIn("--look", p.stdout)
+        # two names, and FEATURES without the frame filters, are refused
+        # before anything is built
+        for args, why in ((("LOOK=crt amber",), "LOOK names one vtlook, not 'crt amber'"),
+                          (("LOOK=crt", "FEATURES=images"),
+                           "LOOK needs the frame filters in the console: name filters in FEATURES")):
+            with self.subTest(args=args):
+                open(self.s.calls, "w").close()
+                p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", *args)
+                self.assertNotEqual(p.returncode, 0, p.stdout)
+                self.assertIn(why, p.stderr)
+                self.assertEqual(self.s.calls_of("cargo") + self.s.calls_of("sudo"), [])
+        # the other review targets take no vtlook
+        p = self.make("vt-shell", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", "LOOK=crt")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotIn("--look", p.stdout)
+        self.assertNotIn("ACCEPT_LOOK", p.stdout)
+
 
 class Install(Case):
     maxDiff = None
@@ -2570,7 +2875,7 @@ class Install(Case):
     UNIT = "etc/systemd/system/vtium-dev@.service"
     FALLBACK = "etc/systemd/system/vtium-dev-getty@.service"
     BIN = "usr/local/bin/vtium-dev"
-    HELPER = "usr/local/bin/vtium-dev-config"
+    HELPER = "usr/local/bin/vtium-dev-font-helper"
     STATE = "var/lib/vtium-dev-install"
     # Every file vt-install writes, by its path under the root.
     FILES = (BIN, HELPER, UNIT, FALLBACK)
@@ -2625,7 +2930,7 @@ class Install(Case):
         return out
 
     def vt_install(self, *args, **env):
-        env = dict(dict(VTIUM_VT_BIN=self.s.bin, VTIUM_VT_CONFIG=self.s.helper, VTIUM_VT_IMAGE=self.s.image), **env)
+        env = dict(dict(VTIUM_VT_BIN=self.s.bin, VTIUM_VT_FONT_HELPER=self.s.helper, VTIUM_VT_IMAGE=self.s.image), **env)
         return subprocess.run(["bash", VT_INSTALL, *args], env=self.s.env(**env),
                               capture_output=True, text=True, timeout=WAIT_BOUND, cwd=self.s.tmp)
 
@@ -3115,6 +3420,8 @@ exec "$@"
         for change, why in (
                 (lambda l: "ExecStart=/usr/sbin/vtium --vt=%I" if l.startswith("ExecStart=") else l,
                  "no one ExecStart=/usr/bin/vtium line to change"),
+                (lambda l: l + "\nExecReload=/usr/bin/vtium reload --vt=%I" if l.startswith("ExecStart=") else l,
+                 "has ExecReload= beside TTYPath="),
                 (lambda l: "OnFailure=getty@%i.service" if l.startswith("OnFailure=") else l,
                  "no OnFailure=vtium-getty@%i.service line to change"),
                 (lambda l: "Alias=autovt@.service kmsconvt@.service" if l.startswith("Alias=") else l,
@@ -3398,7 +3705,7 @@ exec "$@"
                 self.assertEqual(self.s.calls_of("cargo"), [])
                 self.assertEqual(self.s.calls_of("sudo"), [])
         p = subprocess.run(["bash", VT_INSTALL, "install", "--dry-run", "4"],
-                           env=dict(real, VTIUM_VT_BIN=self.s.bin, VTIUM_VT_CONFIG=self.s.helper),
+                           env=dict(real, VTIUM_VT_BIN=self.s.bin, VTIUM_VT_FONT_HELPER=self.s.helper),
                            capture_output=True, text=True, timeout=WAIT_BOUND, cwd=self.s.tmp)
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("run it as yourself, not as root", p.stderr)
@@ -3408,7 +3715,7 @@ exec "$@"
         p = self.vt_install("install", "--dry-run", "4", **sudo_uid)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         p = subprocess.run(["make", "--no-print-directory", "-C", ROOT, "vt-install", "VT=4", "DRY_RUN=1",
-                            f"VTIUM_BIN={self.s.bin}", f"VTIUM_CONFIG_BIN={self.s.helper}"], env=self.s.env(**sudo_uid),
+                            f"VTIUM_BIN={self.s.bin}", f"VTIUM_HELPER_BIN={self.s.helper}"], env=self.s.env(**sudo_uid),
                            capture_output=True, text=True, timeout=BUILD_BOUND)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
 
@@ -3419,11 +3726,11 @@ exec "$@"
         p = subprocess.run(["make", "-n", "--no-print-directory", "-C", ROOT, "vt-install", "VT=4", "DRY_RUN=1"],
                            env=self.s.env(**sudo_uid), capture_output=True, text=True, timeout=BUILD_BOUND)
         self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn("vt-install: as root under the tests' stand-ins, name the binary and the helper with VTIUM_BIN=PATH VTIUM_CONFIG_BIN=PATH", p.stderr)
+        self.assertIn("vt-install: as root under the tests' stand-ins, name the binary and the helper with VTIUM_BIN=PATH VTIUM_HELPER_BIN=PATH", p.stderr)
         self.assertNotIn("cargo", p.stdout)
         self.assertNotIn("sysroot", p.stdout)
         # Naming one of the two still leaves the other to build.
-        for named in (f"VTIUM_BIN={self.s.bin}", f"VTIUM_CONFIG_BIN={self.s.helper}"):
+        for named in (f"VTIUM_BIN={self.s.bin}", f"VTIUM_HELPER_BIN={self.s.helper}"):
             with self.subTest(named=named):
                 p = subprocess.run(["make", "-n", "--no-print-directory", "-C", ROOT, "vt-install", "VT=4", "DRY_RUN=1",
                                     named], env=self.s.env(**sudo_uid), capture_output=True, text=True, timeout=BUILD_BOUND)
@@ -3492,7 +3799,7 @@ exec "$@"
     def test_make_runs_it_with_the_binary_named_and_no_build(self):
         make = lambda *a, **e: subprocess.run(["make", "--no-print-directory", "-C", ROOT, *a],
                                               env=self.s.env(**e), capture_output=True, text=True, timeout=BUILD_BOUND)
-        p = make("vt-install", "VT=4", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", f"VTIUM_CONFIG_BIN={self.s.helper}")
+        p = make("vt-install", "VT=4", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", f"VTIUM_HELPER_BIN={self.s.helper}")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn("restart vtium-dev@tty4.service", p.stdout)
         self.assertEqual(self.s.calls_of("cargo"), [])
@@ -3500,15 +3807,15 @@ exec "$@"
         p = make("vt-uninstall", "DRY_RUN=1")
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("VT=N names the VT", p.stderr)
-        p = make("vt-install", "VT=4", "DRY_RUN=yes", f"VTIUM_BIN={self.s.bin}", f"VTIUM_CONFIG_BIN={self.s.helper}")
+        p = make("vt-install", "VT=4", "DRY_RUN=yes", f"VTIUM_BIN={self.s.bin}", f"VTIUM_HELPER_BIN={self.s.helper}")
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("DRY_RUN=yes: 1 or nothing", p.stderr)
         p = make("vt-install", "VT=4", "DRY_RUN=1", VTIUM_BIN=self.s.bin)
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("VTIUM_BIN is set in the environment", p.stderr)
-        p = make("vt-install", "VT=4", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", VTIUM_CONFIG_BIN=self.s.helper)
+        p = make("vt-install", "VT=4", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", VTIUM_HELPER_BIN=self.s.helper)
         self.assertNotEqual(p.returncode, 0)
-        self.assertIn("VTIUM_CONFIG_BIN is set in the environment", p.stderr)
+        self.assertIn("VTIUM_HELPER_BIN is set in the environment", p.stderr)
         self.assertEqual(self.s.calls_of("cargo") + self.s.calls_of("sudo"), [])
 
     # A stand-in cargo that records, beside its arguments, the helper path
@@ -3520,26 +3827,26 @@ exec "$@"
         # VTIUM_DEV and CONFIG_RELEASE point the defaults at the stand-ins,
         # which the stand-in cargo "builds".
         p = subprocess.run(["make", "--no-print-directory", "-C", ROOT, "vt-install", "VT=4", "DRY_RUN=1",
-                            f"VTIUM_DEV={self.s.bin}", f"CONFIG_RELEASE={self.s.helper}"],
+                            f"VTIUM_DEV={self.s.bin}", f"FONT_HELPER_RELEASE={self.s.helper}"],
                            env=self.s.env(), capture_output=True, text=True, timeout=BUILD_BOUND)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         builds = self.s.calls_of("cargo")
         # The console starts its helper at the installed helper's path, and
         # builds in a target directory of its own, so the minspec build that
         # the review runs use is never replaced.
-        self.assertIn(f"VTIUM_FONT_HELPER=/usr/local/bin/vtium-dev-config rustc --profile minspec {remap_paths(self.s.env())} "
+        self.assertIn(f"VTIUM_FONT_HELPER=/usr/local/bin/vtium-dev-font-helper rustc --profile minspec {remap_paths(self.s.env())} "
                       f"-p vtium --bin vtium --target x86_64-unknown-linux-gnu --target-dir {TARGET}/vt-dev {MINSPEC_LINK}",
                       builds)
-        self.assertIn("VTIUM_FONT_HELPER=unset build --release -p vtium-config --target x86_64-unknown-linux-gnu", builds)
+        self.assertIn("VTIUM_FONT_HELPER=unset build --release -p vtium-config -p vtium-font-helper --target x86_64-unknown-linux-gnu", builds)
         self.assertEqual(len(builds), 2, builds)
         self.assertIn("+ sudo " + self.s.standins + "/systemctl restart vtium-dev@tty4.service", p.stdout)
 
     def test_a_binary_that_starts_another_helper_is_refused(self):
         # The minspec build starts /usr/bin/vtium-config, the packaged
         # helper.
-        write(self.s.bin, BIN.replace("/usr/local/bin/vtium-dev-config", "/usr/bin/vtium-config"))
+        write(self.s.bin, BIN.replace("/usr/local/bin/vtium-dev-font-helper", "/usr/bin/vtium-config"))
         self.refused(self.vt_install("install", "4"),
-                     "does not look for its glyph helper at /usr/local/bin/vtium-dev-config")
+                     "does not look for its font helper at /usr/local/bin/vtium-dev-font-helper")
         for f in (*self.FILES, self.STATE):
             self.assertFalse(os.path.exists(self.at(f)), f)
 
@@ -3549,9 +3856,9 @@ exec "$@"
                      f"{self.s.helper} is writable by group or others (mode 775); vtium, as root, would start it")
         os.chmod(self.s.helper, 0o755)
         open(self.s.calls, "w").close()
-        self.refused(self.vt_install("install", "4", VTIUM_VT_CONFIG=""), "VTIUM_VT_CONFIG names glyph helper")
+        self.refused(self.vt_install("install", "4", VTIUM_VT_FONT_HELPER=""), "VTIUM_VT_FONT_HELPER names font helper")
         open(self.s.calls, "w").close()
-        self.refused(self.vt_install("install", "4", VTIUM_VT_CONFIG=self.s.helper + "-missing"), "no glyph helper at")
+        self.refused(self.vt_install("install", "4", VTIUM_VT_FONT_HELPER=self.s.helper + "-missing"), "no font helper at")
 
     def test_a_vt_the_packaged_vtium_holds_is_refused(self):
         why = "VT 4 refused: the packaged vtium@tty4 holds it; sudo systemctl disable --now vtium@tty4 frees it"
@@ -3680,15 +3987,21 @@ exec "$@"
         marker = next(l.split("=", 1)[1].strip('"') for l in read(VT_INSTALL).splitlines()
                       if l.startswith("logind_marker="))
         self.assertEqual(self.LOGIND, "# logs: " + marker + "{result}\n")
-        scope = os.path.join("crates", "vtium-platform", "src", "logind", "scope.rs")
-        self.assertIn(f'"{marker}{{result}}"', read(os.path.join(ROOT, scope)))
-        lib = read(os.path.join(ROOT, "crates", "vtium-platform", "src", "lib.rs"))
+        # The line is in the logind module's words, a module of the logind
+        # module, which only a build with logind compiles; the scope's unit
+        # test, in the same module, reads the line back.
+        src = os.path.join("crates", "vtium-platform", "src")
+        words = os.path.join(src, "logind", "words.rs")
+        scope = os.path.join(src, "logind", "scope.rs")
+        self.assertIn(f'"{marker}{{result}}"', read(os.path.join(ROOT, words)))
+        self.assertIn("\nmod words;\n", read(os.path.join(ROOT, src, "logind.rs")))
+        lib = read(os.path.join(ROOT, src, "lib.rs"))
         self.assertIn('#[cfg(feature = "logind")]\npub mod logind;', lib)
         found = []
         for d, _, names in os.walk(os.path.join(ROOT, "crates")):
             found += [os.path.relpath(os.path.join(d, n), ROOT) for n in names
                       if n.endswith(".rs") and f'"{marker}' in read(os.path.join(d, n))]
-        self.assertEqual(found, [scope])
+        self.assertEqual(sorted(found), [scope, words])
 
     def test_the_line_that_marks_a_build_with_libseat_is_in_code_built_only_with_libseat(self):
         # A reworded message would install no PAM session for a build with
@@ -3828,15 +4141,19 @@ exec "$@"
         # without images look like one with them.
         marker = next(l.split("=", 1)[1].strip("'") for l in read(VT_INSTALL).splitlines()
                       if l.startswith("images_marker="))
-        start = os.path.join("crates", "vtium-platform", "src", "image_helper", "start.rs")
-        self.assertIn(f'"{marker}{{name}}: {{e}}"', read(os.path.join(ROOT, start)))
-        lib = read(os.path.join(ROOT, "crates", "vtium-platform", "src", "lib.rs"))
+        # The line is in the image helper's words, a module of the image
+        # helper module, which only a build with images compiles.
+        src = os.path.join("crates", "vtium-platform", "src")
+        words = os.path.join(src, "image_helper", "words.rs")
+        self.assertIn(f'"{marker}{{name}}: {{e}}"', read(os.path.join(ROOT, words)))
+        self.assertIn("\nmod words;\n", read(os.path.join(ROOT, src, "image_helper.rs")))
+        lib = read(os.path.join(ROOT, src, "lib.rs"))
         self.assertIn('#[cfg(feature = "images")]\npub mod image_helper;', lib)
         found = []
         for d, _, names in os.walk(os.path.join(ROOT, "crates")):
             found += [os.path.relpath(os.path.join(d, n), ROOT) for n in names
                       if n.endswith(".rs") and marker in read(os.path.join(d, n))]
-        self.assertEqual(found, [start])
+        self.assertEqual(found, [words])
         # make vt-dev-console checks the built console for the same line,
         # read from vt-install.sh.
         p = subprocess.run(["make", "-n", "--no-print-directory", "-C", ROOT, "vt-dev-console", "FEATURES=images"],
@@ -4032,7 +4349,7 @@ fi
         write(src, BIN, 0o644)
         os.unlink(self.s.bin)
         return subprocess.run(["make", "--no-print-directory", "-C", ROOT, "vt-install", "VT=4", "DRY_RUN=1", *args,
-                               f"VTIUM_DEV={self.s.bin}", f"CONFIG_RELEASE={self.s.helper}",
+                               f"VTIUM_DEV={self.s.bin}", f"FONT_HELPER_RELEASE={self.s.helper}",
                                f"IMAGE_RELEASE={self.s.image}"],
                               env=self.s.env(CARGO_SRC=src, CARGO_OUT=self.s.bin, **env),
                               capture_output=True, text=True, timeout=BUILD_BOUND)
@@ -4043,10 +4360,10 @@ fi
         builds = self.s.calls_of("cargo")
         # The console starts its image helper at the development install's
         # own path, never the packaged /usr/bin/vtium-image.
-        self.assertIn("VTIUM_FONT_HELPER=/usr/local/bin/vtium-dev-config VTIUM_IMAGE=/usr/local/bin/vtium-dev-image "
+        self.assertIn("VTIUM_FONT_HELPER=/usr/local/bin/vtium-dev-font-helper VTIUM_IMAGE=/usr/local/bin/vtium-dev-image "
                       f"rustc --profile minspec {remap_paths(self.s.env())} -p vtium --bin vtium --target x86_64-unknown-linux-gnu "
                       f"--target-dir {TARGET}/vt-dev --features images {MINSPEC_LINK}", builds)
-        self.assertIn("VTIUM_FONT_HELPER=unset VTIUM_IMAGE=unset build --release -p vtium-config --target x86_64-unknown-linux-gnu",
+        self.assertIn("VTIUM_FONT_HELPER=unset VTIUM_IMAGE=unset build --release -p vtium-config -p vtium-font-helper --target x86_64-unknown-linux-gnu",
                       builds)
         self.assertIn("VTIUM_FONT_HELPER=unset VTIUM_IMAGE=unset build --release -p vtium-image-helper "
                       "--target x86_64-unknown-linux-gnu", builds)
@@ -4072,10 +4389,10 @@ fi
         # are refused before anything is built.
         open(self.s.calls, "w").close()
         p = subprocess.run(["make", "--no-print-directory", "-C", ROOT, "vt-install", "VT=4", "DRY_RUN=1",
-                            f"VTIUM_BIN={self.s.bin}", f"VTIUM_CONFIG_BIN={self.s.helper}", "HWACCEL=on"],
+                            f"VTIUM_BIN={self.s.bin}", f"VTIUM_HELPER_BIN={self.s.helper}", "HWACCEL=on"],
                            env=self.s.env(), capture_output=True, text=True, timeout=BUILD_BOUND)
         self.assertNotEqual(p.returncode, 0, p.stdout)
-        self.assertIn("vt-install: HWACCEL and DISPLAY_BUFFERS set the defaults a build bakes into the console", p.stderr)
+        self.assertIn("vt-install: HWACCEL, DISPLAY_BUFFERS and DEFAULT_FONT set the defaults a build bakes into the console", p.stderr)
         self.assertEqual(self.s.calls_of("cargo") + self.s.calls_of("sudo"), [])
 
     def test_make_builds_a_console_without_pictures_and_no_image_helper(self):
@@ -4101,7 +4418,7 @@ fi
     def test_make_names_the_image_helper_on_its_command_line_only(self):
         self.pictures()
         make = lambda *a, **e: subprocess.run(["make", "--no-print-directory", "-C", ROOT, "vt-install", "VT=4", "DRY_RUN=1",
-                                               f"VTIUM_BIN={self.s.bin}", f"VTIUM_CONFIG_BIN={self.s.helper}", *a],
+                                               f"VTIUM_BIN={self.s.bin}", f"VTIUM_HELPER_BIN={self.s.helper}", *a],
                                               env=self.s.env(**e), capture_output=True, text=True, timeout=BUILD_BOUND)
         p = make(f"VTIUM_IMAGE_BIN={self.s.image}")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -4113,7 +4430,7 @@ fi
 
     def test_make_as_root_with_images_needs_the_image_helper_named(self):
         sudo_uid = self.as_root()
-        named = (f"VTIUM_BIN={self.s.bin}", f"VTIUM_CONFIG_BIN={self.s.helper}")
+        named = (f"VTIUM_BIN={self.s.bin}", f"VTIUM_HELPER_BIN={self.s.helper}")
         p = subprocess.run(["make", "-n", "--no-print-directory", "-C", ROOT, "vt-install", "VT=4", "DRY_RUN=1",
                             "FEATURES=images", *named], env=self.s.env(**sudo_uid), capture_output=True, text=True, timeout=BUILD_BOUND)
         self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -4149,7 +4466,8 @@ PALETTES = ["catppuccin-frappe", "catppuccin-latte", "catppuccin-macchiato", "ca
             "gruvbox-dark", "gruvbox-light", "ink", "kiln", "sunny", "tokyo-night", "tokyo-night-day",
             "tokyo-night-moon", "tokyo-night-storm"]
 PALETTE_LICENSES = ["catppuccin-LICENSE", "dracula-LICENSE", "gruvbox-LICENSE", "tokyo-night-LICENSE"]
-LOOKS = ["amber", "deuteranopia", "green", "protanopia", "tritanopia", "white"]
+LOOKS = ["amber", "crt", "crt-afterglow", "deuteranopia", "dim", "green", "high-contrast", "night", "protanopia",
+         "sharpen", "tritanopia", "white"]
 
 
 class Package(Case):
@@ -4175,6 +4493,7 @@ class Package(Case):
         "usr/bin/vtium",
         "usr/bin/vtium-clipboard",
         "usr/bin/vtium-config",
+        "usr/bin/vtium-font-helper",
         "usr/lib/systemd/system/vtium@.service",
         "usr/lib/systemd/system/vtium-getty@.service",
         "usr/share/doc/vtium/examples/71-vtium-local.rules",
@@ -4234,6 +4553,7 @@ class Package(Case):
     # and the build settings for hwaccel and display-buffers when it is
     # given them.
     CARGO = "#!/bin/bash\n" + ('printf "%s\\n" "cargo VTIUM_FONT_HELPER=${VTIUM_FONT_HELPER-unset} '
+                               'VTIUM_CONFIG_TOOL=${VTIUM_CONFIG_TOOL-unset} '
                                'VTIUM_IMAGE=${VTIUM_IMAGE-unset} '
                                '${VTIUM_HWACCEL+VTIUM_HWACCEL=$VTIUM_HWACCEL }'
                                '${VTIUM_DISPLAY_BUFFERS+VTIUM_DISPLAY_BUFFERS=$VTIUM_DISPLAY_BUFFERS }'
@@ -4264,10 +4584,13 @@ class Package(Case):
 
     def built(self, helper, image=None):
         """The stand-in builds in INSTALL_TARGET_DIR: a console that starts
-        its glyph helper at helper, the helper, and vtium-clipboard; with image, a console
-        that also starts its image helper there, and the image helper."""
-        files = [("minspec/vtium", f"#!/bin/sh\n# starts {helper}\n" + (f"# and {image}\n" if image else "")),
-                 ("release/vtium-config", "#!/bin/sh\n# the helper\n"),
+        its font helper at helper and runs vtium-config beside it, the helper,
+        the tool, and vtium-clipboard; with image, a console that also starts
+        its image helper there, and the image helper."""
+        tool = os.path.join(os.path.dirname(helper), "vtium-config")
+        files = [("minspec/vtium", f"#!/bin/sh\n# starts {helper}\n# runs {tool}\n" + (f"# and {image}\n" if image else "")),
+                 ("release/vtium-config", "#!/bin/sh\n# the configuration tool\n"),
+                 ("release/vtium-font-helper", "#!/bin/sh\n# the font helper\n"),
                  ("release/vtium-clipboard", "#!/bin/sh\n# the clipboard tool\n")]
         if image:
             files.append(("release/vtium-image", "#!/bin/sh\n# the image helper\n"))
@@ -4287,7 +4610,7 @@ class Package(Case):
         return sorted(out)
 
     def test_install_stages_what_the_package_ships_and_nothing_the_c_references_packages_own(self):
-        self.built("/usr/bin/vtium-config")
+        self.built("/usr/bin/vtium-font-helper")
         p = self.make("install", f"DESTDIR={self.dest}", "PREFIX=/usr", f"INSTALL_TARGET_DIR={self.build}")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(self.staged(), self.STAGED)
@@ -4319,12 +4642,12 @@ class Package(Case):
         # build in a target directory of their own with the host's toolchain.
         builds = self.s.calls_of("cargo")
         self.assertEqual(builds, [
-            f"VTIUM_FONT_HELPER=/usr/bin/vtium-config VTIUM_IMAGE=unset rustc --profile minspec -p vtium --bin vtium "
+            f"VTIUM_FONT_HELPER=/usr/bin/vtium-font-helper VTIUM_CONFIG_TOOL=/usr/bin/vtium-config VTIUM_IMAGE=unset rustc --profile minspec -p vtium --bin vtium "
             f"--target-dir {self.build} -- -C link-arg=-Wl,-z,pack-relative-relocs",
-            f"VTIUM_FONT_HELPER=unset VTIUM_IMAGE=unset build --release -p vtium-config -p vtium-clipboard --target-dir {self.build}"])
+            f"VTIUM_FONT_HELPER=unset VTIUM_CONFIG_TOOL=unset VTIUM_IMAGE=unset build --release -p vtium-config -p vtium-font-helper -p vtium-clipboard --target-dir {self.build}"])
 
     def test_install_passes_the_prefix_and_the_package_builds_flags_through(self):
-        self.built("/opt/vt/bin/vtium-config", "/opt/vt/bin/vtium-image")
+        self.built("/opt/vt/bin/vtium-font-helper", "/opt/vt/bin/vtium-image")
         p = self.make("install", f"DESTDIR={self.dest}", "PREFIX=/opt/vt", f"INSTALL_TARGET_DIR={self.build}",
                       "CARGO_BUILD_FLAGS=--frozen", "FEATURES=images")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -4340,16 +4663,16 @@ class Package(Case):
             self.assertIn(f, self.staged())
         self.assertTrue(os.access(os.path.join(self.dest, "opt/vt/bin/vtium-image"), os.X_OK))
         self.assertEqual(self.s.calls_of("cargo"), [
-            f"VTIUM_FONT_HELPER=/opt/vt/bin/vtium-config VTIUM_IMAGE=/opt/vt/bin/vtium-image rustc --frozen "
+            f"VTIUM_FONT_HELPER=/opt/vt/bin/vtium-font-helper VTIUM_CONFIG_TOOL=/opt/vt/bin/vtium-config VTIUM_IMAGE=/opt/vt/bin/vtium-image rustc --frozen "
             f"--profile minspec -p vtium --bin vtium --target-dir {self.build} --features images "
             "-- -C link-arg=-Wl,-z,pack-relative-relocs",
-            f"VTIUM_FONT_HELPER=unset VTIUM_IMAGE=unset build --frozen --release -p vtium-config -p vtium-clipboard -p vtium-image-helper "
+            f"VTIUM_FONT_HELPER=unset VTIUM_CONFIG_TOOL=unset VTIUM_IMAGE=unset build --frozen --release -p vtium-config -p vtium-font-helper -p vtium-clipboard -p vtium-image-helper "
             f"--target-dir {self.build}"])
 
     def test_install_finds_images_in_features_separated_by_commas(self):
         # cargo takes --features images,logind as it takes "images logind",
         # so make install stages the image helper for either form.
-        self.built("/usr/bin/vtium-config", "/usr/bin/vtium-image")
+        self.built("/usr/bin/vtium-font-helper", "/usr/bin/vtium-image")
         p = self.make("install", f"DESTDIR={self.dest}", "PREFIX=/usr", f"INSTALL_TARGET_DIR={self.build}",
                       "FEATURES=images,logind")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -4368,7 +4691,7 @@ class Package(Case):
         for prefix, features in (("/usr", "libseat logind"), ("/opt/vt", "images,libseat,logind")):
             with self.subTest(prefix=prefix, features=features):
                 shutil.rmtree(self.dest, ignore_errors=True)
-                self.built(f"{prefix}/bin/vtium-config", f"{prefix}/bin/vtium-image" if "images" in features else None)
+                self.built(f"{prefix}/bin/vtium-font-helper", f"{prefix}/bin/vtium-image" if "images" in features else None)
                 p = self.make("install", f"DESTDIR={self.dest}", f"PREFIX={prefix}",
                               f"INSTALL_TARGET_DIR={self.build}", f"FEATURES={features}")
                 self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -4403,12 +4726,22 @@ class Package(Case):
                                        ["session", "required", "pam_unix.so"],
                                        ["-session", "optional", "pam_systemd.so", "class=greeter"],
                                        ["-session", "optional", "pam_elogind.so", "class=greeter"]])
+        # With split as well, the split's seat unit is staged beside it, and
+        # without split it is not.
+        for features, want in (("libseat logind split", True), ("libseat,logind", False)):
+            with self.subTest(features=features):
+                shutil.rmtree(self.dest, ignore_errors=True)
+                self.built("/usr/bin/vtium-font-helper")
+                p = self.make("install", f"DESTDIR={self.dest}", "PREFIX=/usr", f"INSTALL_TARGET_DIR={self.build}",
+                              f"FEATURES={features}")
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                self.assertEqual("usr/lib/systemd/system/vtium-seat-split@.service" in self.staged(), want)
         # Without both the unit opens no PAM session: libseat alone is a
         # console for seatd.
         for features in ("", "images logind gpu bidi", "libseat", "images,libseat,gpu"):
             with self.subTest(features=features):
                 shutil.rmtree(self.dest, ignore_errors=True)
-                self.built("/usr/bin/vtium-config", "/usr/bin/vtium-image" if "images" in features else None)
+                self.built("/usr/bin/vtium-font-helper", "/usr/bin/vtium-image" if "images" in features else None)
                 p = self.make("install", f"DESTDIR={self.dest}", "PREFIX=/usr", f"INSTALL_TARGET_DIR={self.build}",
                               f"FEATURES={features}")
                 self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -4418,7 +4751,7 @@ class Package(Case):
     def test_a_minspec_install_stages_no_image_helper(self):
         # A console built without images starts no image helper, so the
         # package ships neither the helper nor its account file (ADR-1101 D1).
-        self.built("/usr/bin/vtium-config")
+        self.built("/usr/bin/vtium-font-helper")
         p = self.make("install", f"DESTDIR={self.dest}", "PREFIX=/usr", f"INSTALL_TARGET_DIR={self.build}")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual([f for f in self.staged() if "vtium-image" in f], [])
@@ -4427,7 +4760,7 @@ class Package(Case):
     def test_the_desktop_install_stages_its_frits_gallery_and_head_template(self):
         # ADR-1500 D8: the vtium package's build, with its features and its
         # two build settings, which reach both builds.
-        self.built("/usr/bin/vtium-config", "/usr/bin/vtium-image")
+        self.built("/usr/bin/vtium-font-helper", "/usr/bin/vtium-image")
         p = self.make("install", f"DESTDIR={self.dest}", "PREFIX=/usr", f"INSTALL_TARGET_DIR={self.build}",
                       "FEATURES=images logind gpu", "HWACCEL=on", "DISPLAY_BUFFERS=3")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -4437,27 +4770,27 @@ class Package(Case):
         modes = {f: stat.S_IMODE(os.stat(os.path.join(self.dest, f)).st_mode) for f in self.SOURCES}
         self.assertEqual(modes, {f: 0o755 if f.startswith("usr/bin/") else 0o644 for f in self.SOURCES})
         self.assertEqual(self.s.calls_of("cargo"), [
-            "VTIUM_FONT_HELPER=/usr/bin/vtium-config VTIUM_IMAGE=/usr/bin/vtium-image VTIUM_HWACCEL=on "
+            "VTIUM_FONT_HELPER=/usr/bin/vtium-font-helper VTIUM_CONFIG_TOOL=/usr/bin/vtium-config VTIUM_IMAGE=/usr/bin/vtium-image VTIUM_HWACCEL=on "
             "VTIUM_DISPLAY_BUFFERS=3 rustc --profile minspec -p vtium --bin vtium "
             f"--target-dir {self.build} --features images logind gpu "
             "-- -C link-arg=-Wl,-z,pack-relative-relocs",
-            "VTIUM_FONT_HELPER=unset VTIUM_IMAGE=unset VTIUM_HWACCEL=on VTIUM_DISPLAY_BUFFERS=3 build --release "
-            f"-p vtium-config -p vtium-clipboard -p vtium-image-helper --target-dir {self.build}"])
+            "VTIUM_FONT_HELPER=unset VTIUM_CONFIG_TOOL=unset VTIUM_IMAGE=unset VTIUM_HWACCEL=on VTIUM_DISPLAY_BUFFERS=3 build --release "
+            f"-p vtium-config -p vtium-font-helper -p vtium-clipboard -p vtium-image-helper --target-dir {self.build}"])
 
     def test_a_minspec_install_stages_the_frits_it_names_and_no_gallery(self):
         # ADR-1204 D9: a minspec package ships terminus and the small panels'
         # sets, with the layers.
-        self.built("/usr/bin/vtium-config")
+        self.built("/usr/bin/vtium-font-helper")
         p = self.make("install", f"DESTDIR={self.dest}", "PREFIX=/usr", f"INSTALL_TARGET_DIR={self.build}",
                       "FRITS=terminus cullet-mono unifont-icons unscii-icons", "HWACCEL=off", "DISPLAY_BUFFERS=2")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(self.staged(), [f for f in self.STAGED if f != "etc/vtium/fonts/code/jetbrains-mono.vtfrit"])
         self.assertEqual([c.split(" rustc ")[0].split(" build ")[0] for c in self.s.calls_of("cargo")], [
-            "VTIUM_FONT_HELPER=/usr/bin/vtium-config VTIUM_IMAGE=unset VTIUM_HWACCEL=off VTIUM_DISPLAY_BUFFERS=2",
-            "VTIUM_FONT_HELPER=unset VTIUM_IMAGE=unset VTIUM_HWACCEL=off VTIUM_DISPLAY_BUFFERS=2"])
+            "VTIUM_FONT_HELPER=/usr/bin/vtium-font-helper VTIUM_CONFIG_TOOL=/usr/bin/vtium-config VTIUM_IMAGE=unset VTIUM_HWACCEL=off VTIUM_DISPLAY_BUFFERS=2",
+            "VTIUM_FONT_HELPER=unset VTIUM_CONFIG_TOOL=unset VTIUM_IMAGE=unset VTIUM_HWACCEL=off VTIUM_DISPLAY_BUFFERS=2"])
 
     def test_install_refuses_a_frit_vtium_does_not_hold_and_a_setting_out_of_its_range(self):
-        self.built("/usr/bin/vtium-config")
+        self.built("/usr/bin/vtium-font-helper")
         for arg, why in (("FRITS=unifont-icons absent", "no frit absent in"),
                          ("HWACCEL=yes", "HWACCEL is on or off"),
                          ("HWACCEL=on off", "HWACCEL is on or off"),
@@ -4488,7 +4821,7 @@ class Package(Case):
         # files, each as the folder make font-files or make cullet-mono
         # staged it holds it, and Cullet Mono's notices as the tree holds
         # them. The check runs once, on both folders, before anything else.
-        self.built("/usr/bin/vtium-config")
+        self.built("/usr/bin/vtium-font-helper")
         p = self.make("install", f"DESTDIR={self.dest}", "PREFIX=/usr", f"INSTALL_TARGET_DIR={self.build}",
                       "FRITS=terminus cullet-mono unifont-icons unscii-icons")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -4516,7 +4849,7 @@ class Package(Case):
         # under /usr. make install for another PREFIX writes that PREFIX
         # into each path and changes nothing else in the file, so each
         # staged set reads as the tree's set does.
-        self.built("/usr/local/bin/vtium-config")
+        self.built("/usr/local/bin/vtium-font-helper")
         p = self.make("install", f"DESTDIR={self.dest}", "PREFIX=/usr/local", f"INSTALL_TARGET_DIR={self.build}")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         staged = [f for f in self.staged() if f.startswith("etc/vtium/fonts/")]
@@ -4539,7 +4872,7 @@ class Package(Case):
         # FRITS='' stages no set and FRIT_LAYERS='' no layer, each on its
         # own. With neither, nothing is staged in /etc/vtium/fonts, and an
         # install for another PREFIX has nothing to rewrite there.
-        self.built("/opt/vt/bin/vtium-config")
+        self.built("/opt/vt/bin/vtium-font-helper")
         layers = [f for f in self.STAGED if f.startswith("etc/vtium/fonts/layers/")]
         for args, fonts in ((["FRITS="], layers), (["FRITS=", "FRIT_LAYERS="], [])):
             with self.subTest(args=args):
@@ -4556,7 +4889,7 @@ class Package(Case):
         # make install writes PREFIX into the sets with sed, whose
         # replacement reads & as the matched text, and whose command uses |
         # and \\ for itself.
-        self.built("/usr/bin/vtium-config")
+        self.built("/usr/bin/vtium-font-helper")
         for prefix in ("/opt/a&b", "/opt/a|b", "/opt/a\\b"):
             with self.subTest(prefix=prefix):
                 p = self.make("install", f"DESTDIR={self.dest}", f"PREFIX={prefix}", f"INSTALL_TARGET_DIR={self.build}")
@@ -4566,14 +4899,14 @@ class Package(Case):
         self.assertEqual(self.s.calls_of("cargo"), [])
 
     def test_install_refuses_a_console_that_starts_another_helper(self):
-        self.built("/usr/local/bin/vtium-dev-config")
+        self.built("/usr/local/bin/vtium-dev-font-helper")
         p = self.make("install", f"DESTDIR={self.dest}", "PREFIX=/usr", f"INSTALL_TARGET_DIR={self.build}")
         self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn("does not start its helper at /usr/bin/vtium-config", p.stderr)
+        self.assertIn("does not start its helper at /usr/bin/vtium-font-helper", p.stderr)
         self.assertEqual(self.staged(), [])
 
     def test_install_with_images_refuses_a_console_that_starts_another_image_helper(self):
-        self.built("/usr/bin/vtium-config", "/usr/local/bin/vtium-image")
+        self.built("/usr/bin/vtium-font-helper", "/usr/local/bin/vtium-image")
         p = self.make("install", f"DESTDIR={self.dest}", "PREFIX=/usr", f"INSTALL_TARGET_DIR={self.build}",
                       "FEATURES=images")
         self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -4607,7 +4940,7 @@ class Package(Case):
                 self.assertEqual(self.s.calls_of("cargo"), [])
 
     def test_install_names_the_license_for_the_package(self):
-        self.built("/usr/bin/vtium-config")
+        self.built("/usr/bin/vtium-font-helper")
         p = self.make("install", f"DESTDIR={self.dest}", "PREFIX=/usr", f"INSTALL_TARGET_DIR={self.build}",
                       "PKGNAME=vtium-git")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -4728,7 +5061,7 @@ class Package(Case):
         p = self.make("install-fonts", f"DESTDIR={self.dest}", "PREFIX=/usr")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         fonts_package = set(self.staged())
-        self.built("/usr/bin/vtium-config")
+        self.built("/usr/bin/vtium-font-helper")
         for frits in ([], ["FRITS=terminus cullet-mono unifont-icons unscii-icons"]):
             with self.subTest(frits=frits):
                 dest = os.path.join(self.s.tmp, "console")
@@ -4838,6 +5171,47 @@ class Package(Case):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertNotIn("vtium-seat@.service", os.listdir(out))
 
+    def test_units_makes_the_split_seat_unit_only_with_seat_and_split(self):
+        # ADR-1400 D4, "Seat mode under the split": --split adds seat mode's
+        # second unit, vtium-seat-split@.service, which is the generated
+        # vtium@.service under its own name with the lines of
+        # vtium-seat-split.conf above the shipped KillMode=process, which it
+        # keeps, no PAMName=, and a conflict with both other units on the
+        # same VT. vtium-seat@.service stays as --seat alone makes it.
+        out, p = self.units("--name", "vtium", "--exec", "/usr/bin/vtium", "--by", "a test",
+                            "--conflicts", "kmsconvt@%i.service", "--seat", "--split",
+                            out=os.path.join(self.s.tmp, "split"))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(sorted(os.listdir(out)), ["vtium-getty@.service", "vtium-seat-split@.service",
+                                                   "vtium-seat@.service", "vtium@.service"])
+        direct = read(os.path.join(out, "vtium@.service")).splitlines()
+        split = read(os.path.join(out, "vtium-seat-split@.service")).splitlines()
+        swap = {"Description=vtium on %I": ["Description=vtium in seat mode, split, on %I"],
+                "OnFailure=vtium-getty@%i.service": ["Conflicts=vtium@%i.service", "After=vtium@%i.service",
+                                                     "Conflicts=vtium-seat@%i.service",
+                                                     "After=vtium-seat@%i.service",
+                                                     "OnFailure=vtium-getty@%i.service"],
+                "KillMode=process": ["User=root", "Environment=LIBSEAT_BACKEND=logind", "KillMode=process"],
+                "DefaultInstance=name-a-VT/vtium@ttyN": ["DefaultInstance=name-a-VT/vtium-seat-split@ttyN"]}
+        want = [w for l in body(direct) if l and not l.startswith("#") for w in swap.get(l, [l])]
+        self.assertEqual([l for l in body(split) if l and not l.startswith("#")], want)
+        comment = "\n".join(split[:split.index("[Unit]")])
+        self.assertIn("#   systemctl enable --now vtium-seat-split@tty3.service\n", comment)
+        self.assertIn("# Enabling vtium-seat-split@.service with no VT named fails", comment)
+        seat_only, p = self.units("--name", "vtium", "--exec", "/usr/bin/vtium", "--by", "a test",
+                                  "--conflicts", "kmsconvt@%i.service", "--seat",
+                                  out=os.path.join(self.s.tmp, "seat-only"))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        strip = lambda u: [l for l in body(read(u).splitlines()) if l and not l.startswith("#")]
+        self.assertEqual(strip(os.path.join(out, "vtium-seat@.service")),
+                         strip(os.path.join(seat_only, "vtium-seat@.service")))
+        # --split needs --seat, and writes nothing without it.
+        out, p = self.units("--name", "vtium", "--exec", "/usr/bin/vtium", "--by", "a test", "--split",
+                            out=os.path.join(self.s.tmp, "split-alone"))
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("needs --seat", p.stderr)
+        self.assertFalse(os.path.exists(out))
+
     def test_the_units_are_ready_once_vtium_holds_its_vt_and_before_the_display_manager(self):
         # ADR-1500 D7, "Ready before the display manager": systemd starts the
         # display manager only once vtium's unit is ready, which vtium says
@@ -4852,8 +5226,78 @@ class Package(Case):
                 unit_part = lines[lines.index("[Unit]"):lines.index("[Service]")]
                 service = lines[lines.index("[Service]"):lines.index("[Install]")]
                 self.assertIn("Before=display-manager.service", unit_part)
-                self.assertIn("Type=notify", service)
+                self.assertIn("Type=notify-reload", service)
                 self.assertIn("NotifyAccess=main", service)
+
+    def test_systemctl_reload_sends_sighup_and_starts_no_process(self):
+        # ADR-1406 D1 and its note of 2026-12-03: systemctl reload reaches
+        # vtium through Type=notify-reload with ReloadSignal=SIGHUP. systemd
+        # sends the signal to the main process and waits for RELOADING=1
+        # and READY=1, and starts no process, so the unit's TTYPath= is
+        # never reset around a reload.
+        out, p = self.units("--name", "vtium", "--exec", "/usr/bin/vtium", "--by", "a test",
+                            "--seat", "--split", out=os.path.join(self.s.tmp, "reload"))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        for unit in ("vtium@.service", "vtium-seat@.service", "vtium-seat-split@.service"):
+            with self.subTest(unit=unit):
+                lines = [l for l in read(os.path.join(out, unit)).splitlines()
+                         if l and not l.startswith("#")]
+                service = lines[lines.index("[Service]"):lines.index("[Install]")]
+                self.assertEqual([l for l in service if l.startswith("Type=")],
+                                 ["Type=notify-reload"])
+                self.assertEqual([l for l in service if l.startswith("ReloadSignal=")],
+                                 ["ReloadSignal=SIGHUP"])
+                self.assertEqual([l for l in service if l.startswith("ExecReload=")], [])
+
+    def test_no_unit_vtium_ships_has_exec_reload_beside_tty_path(self):
+        # systemd resets, hangs up and disallocates a unit's TTYPath= around
+        # every process the unit starts, not only around its main process.
+        # systemd.exec(5) says TTYReset= and TTYVHangup= act "before and
+        # after execution", and exec_invoke in systemd's
+        # src/core/exec-invoke.c calls exec_context_tty_reset for each
+        # process it starts. So on vtium's unit an ExecReload= command hangs
+        # up vtium's VT before the command runs, and vtium exits and ends
+        # every session there, as tier 3's reload-direct showed with systemd
+        # 262. No unit vtium ships or units.sh makes has both: systemctl
+        # reload sends SIGHUP under Type=notify-reload instead, which starts
+        # no process (ADR-1406 D1, the notes of 2026-12-01 and 2026-12-03).
+        # A drop-in's [Service] lines join a unit with TTYPath=, so a
+        # drop-in has no ExecReload= either.
+        def directives(text):
+            return [l.strip() for l in text.splitlines() if l.strip() and not l.lstrip().startswith(("#", ";"))]
+        install = os.path.join(ROOT, "crates", "vtium", "install")
+        files = {f: read(os.path.join(install, f)) for f in sorted(os.listdir(install))
+                 if f.endswith((".service", ".conf"))}
+        shipped = {f: t for f, t in files.items() if f.endswith(".service") or "[Service]" in directives(t)}
+        out, p = self.units("--name", "vtium", "--exec", "/usr/bin/vtium", "--by", "a test", "--seat", "--split",
+                            out=os.path.join(self.s.tmp, "reload"))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        made = {f"{f}, as units.sh makes it": read(os.path.join(out, f)) for f in sorted(os.listdir(out))}
+        units = {**shipped, **made}
+        with_tty = sorted(n for n, t in units.items() if any(l.startswith("TTYPath=") for l in directives(t)))
+        # The check sees every unit that has a TTY, and both drop-ins.
+        self.assertEqual(with_tty, ["vtium-seat-split@.service, as units.sh makes it",
+                                    "vtium-seat@.service, as units.sh makes it",
+                                    "vtium@.service", "vtium@.service, as units.sh makes it"])
+        self.assertEqual(sorted(n for n in shipped if n.endswith(".conf")),
+                         ["vtium-libseat.conf", "vtium-seat-split.conf"])
+        for n in with_tty + [n for n in shipped if n.endswith(".conf")]:
+            with self.subTest(unit=n):
+                self.assertEqual([l for l in directives(units[n]) if l.startswith("ExecReload=")], [])
+        # units.sh refuses a shipped unit that gains one, and writes nothing.
+        src = os.path.join(self.s.tmp, "reload-source")
+        shutil.copytree(install, src)
+        unit = read(os.path.join(src, "vtium@.service")).replace(
+            "\nExecStart=/usr/bin/vtium ", "\nExecReload=/usr/bin/vtium reload --vt=%I\nExecStart=/usr/bin/vtium ")
+        self.assertIn("ExecReload=", unit)
+        write(os.path.join(src, "vtium@.service"), unit, 0o644)
+        for seat in ((), ("--seat",), ("--seat", "--split")):
+            with self.subTest(seat=seat):
+                out, p = self.units("--name", "vtium", "--exec", "/usr/bin/vtium", "--by", "a test", *seat,
+                                    "--source", src, out=os.path.join(self.s.tmp, "reload-refused"))
+                self.assertNotEqual(p.returncode, 0)
+                self.assertIn("has ExecReload= beside TTYPath=", p.stderr)
+                self.assertFalse(os.path.exists(out))
 
     def test_units_refuses_a_name_or_a_path_it_cannot_put_in_a_unit(self):
         for args, why in ((["--name", "Vtium", "--exec", "/usr/bin/vtium"], "is not a unit name"),
@@ -5147,6 +5591,31 @@ class Guide(Case):
                                    capture_output=True, text=True, timeout=WAIT_BOUND)
                 self.assertEqual(p.returncode, 0, p.stderr)
 
+    def test_every_font_a_guide_switches_to_is_a_staged_font_set(self):
+        # A guide switches the font with OSC 50, and vtium takes only a frit
+        # in its frits directory, or a font set the system installs. vtium
+        # compiles in no font of its own name but its built-in font, so a
+        # guide names a frit run-vt.sh stages from tools/vt/sections/frits,
+        # or a set of vtium's catalog. The frits the guides' unifont steps
+        # use name only font files every vtium build installs, so the font
+        # is on the VT tour machine.
+        frits = os.path.join(VT, "sections", "frits")
+        catalog = {f[:-len(".vtfrit")] for _, _, fs in os.walk(os.path.join(ROOT, "crates", "vtium-config", "frits"))
+                   for f in fs if f.endswith(".vtfrit")}
+        checks = os.path.join(VT, "checks")
+        named = []
+        for g in sorted(f for f in os.listdir(checks) if f.endswith(".guide")):
+            for name in re.findall(r"\\033\]50;([^\\?%]+?)\\a", read(os.path.join(checks, g))):
+                named.append(name)
+                with self.subTest(guide=g, font=name):
+                    self.assertTrue(os.path.isfile(os.path.join(frits, f"{name}.vtfrit")) or name in catalog,
+                                    f"{g} switches to {name}, which is no staged frit and no set of vtium's catalog")
+        self.assertIn("script-unifont", named)
+        sources = re.findall(r"^(?:source|script-source|strike)=\w+:(/\S+)",
+                             read(os.path.join(frits, "script-unifont.vtfrit")), re.M)
+        self.assertEqual(sources, ["/usr/share/vtium/fonts/unifont_all-17.0.03.hex"])
+        self.assertIn(os.path.basename(sources[0]), FONT_FILE_NAMES)
+
     def test_broken_guides_are_refused(self):
         ok = "title: T\nstep: S\ndo: d\nexpect: e\n"
         for text, why in ((ok.replace("do: d", "do: hold Logo"), "name the Super (Windows) key, not Logo"),
@@ -5349,7 +5818,7 @@ class Guide(Case):
                 g.wait_for(b"Press Enter to end.")
                 g.send(b"\r")
                 self.assertEqual(g.finish(), 1)
-        self.assertEqual(sorted(os.listdir(self.s.tmp)), sorted(["standins", "vtium", "vtium-config", "vtium-image", "vt", "open", "home", "login-shell", "caller-home"]))
+        self.assertEqual(sorted(os.listdir(self.s.tmp)), sorted(["standins", "vtium", "vtium-config", "vtium-font-helper", "vtium-image", "vt", "open", "home", "login-shell", "caller-home"]))
         self.assertEqual(os.listdir(open_dir), [])
 
     def test_a_run_on_a_terminal(self):

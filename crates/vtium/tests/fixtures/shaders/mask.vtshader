@@ -1,0 +1,13 @@
+#pragma vtium shader 1
+#pragma vtium help "A test's mask: dims two of every three columns."
+#pragma vtium license MIT
+#pragma vtium reach 0
+#pragma vtium reads 1
+#pragma vtium param kind choice grille,slot grille "The pattern."
+#pragma vtium param strength number 0 1 0.3 "How dark the gaps are."
+
+vec4 apply(vec2 at) {
+    vec4 c = SPATIAL_IN(at);
+    int column = int(floor(at.x)) + (kind == 1 ? int(floor(at.y)) : 0);
+    return vec4(c.rgb * (column % 3 == 0 ? 1.0 : 1.0 - strength), c.a);
+}

@@ -12,6 +12,7 @@ use crate::blank::Order;
 use crate::blink::Timer;
 
 use super::drawing::power_down;
+use super::words;
 use super::{App, after};
 
 impl App {
@@ -22,10 +23,7 @@ impl App {
             head.set_visible(true);
             // The cursor's first phase lasts the interval its program set,
             // so a phase longer than 500 ms is not cut short.
-            let terminal = &head.console.term.terminal;
-            let cursor = crate::blink::cursor_period(terminal);
-            let blinks = terminal.cursor_blinks();
-            for (timer, arm) in head.console.term.blink.activate(cursor, blinks) {
+            for (timer, arm) in head.console.session.blink_timers() {
                 match timer {
                     Timer::Text => head.text_due = Some(after(now, arm.first)),
                     Timer::Cursor => {
@@ -53,7 +51,7 @@ impl App {
             head.set_visible(false);
             head.text_due = None;
             head.cursor_due = None;
-            head.console.term.blink.rapid_stop();
+            head.console.session.stop_rapid();
         }
         self.timer_due = None;
     }
@@ -165,10 +163,14 @@ impl App {
                         .try_for_each(|id| video.set_dpms(id, Dpms::On))
                 };
                 if let Err(e) = unblanked {
-                    log::warn!("cannot unblank: {e}");
+                    words::cannot_unblank(&e, crate::log_to::warn(module_path!()));
                 }
                 if retake && let Err(e) = video.wake_up() {
-                    log::warn!("cannot set up {} again: {e}", node.display());
+                    words::cannot_set_up_again(
+                        node.display(),
+                        &e,
+                        crate::log_to::warn(module_path!()),
+                    );
                 }
             }
             self.darken();
@@ -199,7 +201,7 @@ impl App {
         }
         for video in self.videos.values_mut() {
             if let Err(e) = video.input() {
-                log::warn!("cannot wake the displays: {e}");
+                words::cannot_wake_displays(&e, crate::log_to::warn(module_path!()));
             }
         }
         self.user_input(now);

@@ -48,6 +48,7 @@ pub mod login;
 pub mod protocol;
 mod rules;
 mod store;
+mod words;
 
 pub use bounds::{
     AUTO_CAP, AUTO_FLOOR, AUTO_FRAMES, BOX_CELLS_MAX, CELL_MAX, FRAME_ALLOWANCE_FACTOR,

@@ -377,7 +377,7 @@ impl Video for Memory {
     }
     fn park(&mut self, _: DisplayId) -> io::Result<()> {
         if !self.awake || self.held {
-            return Err(io::Error::other("the display is not online"));
+            return Err(io::Error::other("the stand-in display is not online"));
         }
         // as a DRM card parks it: off, its buffer freed, reported removed,
         // and left dark until let go
@@ -485,8 +485,6 @@ fn no_fonts() -> Sources {
         frits: PathBuf::from("/nonexistent/vtium-test-frits"),
         trust: vtium::font::trust(),
         helper: None,
-        vconsole_conf: PathBuf::from("/dev/null"),
-        kernel_cmdline: PathBuf::from("/dev/null"),
     }
 }
 
@@ -1084,7 +1082,7 @@ display card:mem-large -> large
     assert_eq!(grid(&s.app, "large"), Some((80, 20)));
     assert_eq!(
         s.app.font_name(),
-        "unifont",
+        "vtium-builtin",
         "the small head draws the built-in"
     );
     assert!(
@@ -1209,7 +1207,7 @@ display card:mem-large -> large
 /// `a_heads_look_sets_its_cell_and_the_looks_size_wins_over_it` checks;
 /// the program switches to frit `d`, which states a 10x20 cell of its own, and `d`
 /// draws in the look's 12x24 cell too, since the look is more specific
-/// than any frit the head draws. A switch to a built-in font, `unifont`,
+/// than any frit the head draws. A switch to the built-in font, `vtium-builtin`,
 /// draws it in the look's cell as well (ADR-1200 D7).
 #[test]
 fn an_osc_50_switch_keeps_the_looks_cell() {
@@ -1241,11 +1239,11 @@ display card:mem-small -> small
         "the new frit draws in the look's cell"
     );
     drop(s);
-    let script = "printf '\\033]50;unifont\\007'; echo switched; read b";
+    let script = "printf '\\033]50;vtium-builtin\\007'; echo switched; read b";
     let [small, _] = two_displays();
     let mut s = Seat::with_fonts(&[], Some(heads), [small], script, fonts);
     assert!(s.until(BOUND, |a| head_shows(a, "small", "switched")));
-    assert_eq!(s.app.font_name(), "unifont", "the switch took");
+    assert_eq!(s.app.font_name(), "vtium-builtin", "the switch took");
     assert_eq!(
         s.app.head("small").map(Head::cells),
         Some(vec![(12, 24)]),
@@ -1374,7 +1372,7 @@ display card:mem-small -> small
     let mut s = Seat::with_fonts(&[], Some(narrow), [small], "read x", fonts);
     assert!(s.until(BOUND, |a| a.cells().len() == 1));
     assert_eq!(s.app.head("small").map(Head::cells), Some(vec![(6, 16)]));
-    assert_eq!(s.app.font_name(), "unscii-8", "the strike that draws");
+    assert_eq!(s.app.font_name(), "vtium-builtin", "the strike that draws");
     drop(s);
 }
 
@@ -1542,9 +1540,9 @@ input class:keyboard -> roaming
 ";
         let [(small_node, small), large] = two_displays();
         let displays = [(small_node, small.lit()), large];
-        let switch = "printf '\\033]50;unifont\\007'; echo away; read b; \
+        let switch = "printf '\\033]50;vtium-builtin\\007'; echo away; read b; \
                       printf '\\033]50;t\\007'; echo back; read c; \
-                      printf '\\033]50;unifont\\007'; echo gone; read d; \
+                      printf '\\033]50;vtium-builtin\\007'; echo gone; read d; \
                       printf '\\033]50;t\\007'; echo again; read e";
         let script = format!("echo ready; read a; {switch}");
         logged();
@@ -1598,7 +1596,7 @@ input class:keyboard -> roaming
         {
             s.type_str("x\r");
             assert!(s.until(BOUND, |a| head_shows(a, "a", away)), "{case}");
-            assert_eq!(s.app.font_name(), "unifont", "{case}");
+            assert_eq!(s.app.font_name(), "vtium-builtin", "{case}");
             s.type_str("y\r");
             assert!(s.until(BOUND, |a| head_shows(a, "a", back)), "{case}");
             assert_eq!(s.app.font_name(), "t", "{case}");
@@ -3286,7 +3284,7 @@ fn a_console_the_open_chord_cannot_start_leaves_and_the_run_goes_on() {
     assert_eq!(consoles(&s.app, "small"), Some((1, 0)), "the console left");
     assert_eq!(
         notice(&s.app, "small").as_deref(),
-        Some("Console not opened: login could not start."),
+        Some(vtium::notice::words::NO_CONSOLE_OPENED),
         "the notice at the top of the head"
     );
     s.type_on(KBD_SMALL, "on\r");
@@ -4382,7 +4380,7 @@ fn after_a_closed_crash_loop_no_keyboard_switches_the_vt_or_reaches_a_session() 
     s.app.add_input(Path::new(KBD_SMALL), keyboard("kbd-small"));
     s.app.add_input(Path::new(KBD_LARGE), keyboard("kbd-large"));
     s.app.add_input(Path::new(roaming), keyboard("kbd-roaming"));
-    let stopped = vtium::notice::stopped();
+    let stopped = vtium::notice::words::stopped();
     let shown = s.until(BOUND, |a| {
         a.notice_screen().and_then(Head::notice) == Some(stopped.as_str())
     });
@@ -4420,7 +4418,7 @@ fn under_closed_a_crash_loop_stops_every_head_and_holds_the_vt() {
     s.app.add_input(Path::new(KBD_A), keyboard("kbd-a"));
     let marks = [dir.join("hup-1"), dir.join("hup-2")];
     let hung_up = s.until(BOUND, |_| marks.iter().all(|m| m.exists()));
-    let stopped = vtium::notice::stopped();
+    let stopped = vtium::notice::words::stopped();
     let shown = s.until(BOUND, |a| {
         a.notice_screen().and_then(Head::notice) == Some(stopped.as_str())
     });
@@ -4458,7 +4456,7 @@ fn after_a_closed_crash_loop_a_vt_switch_away_and_back_changes_nothing() {
     let dir = Scratch::new("heads-crash-loop-vt-switch");
     let mut s = crash_loop(&dir, "small", "closed");
     s.app.add_input(Path::new(KBD_LARGE), keyboard("kbd-large"));
-    let stopped = vtium::notice::stopped();
+    let stopped = vtium::notice::words::stopped();
     let shown = s.until(BOUND, |a| {
         a.notice_screen().and_then(Head::notice) == Some(stopped.as_str())
     });
@@ -4599,9 +4597,13 @@ display card:mem-small -> one
 ";
     // `asking` is written with the request, and its console's screen
     // shows it once the console has read that far.
-    let script = "echo ready; read a; printf 'asking\\033]50;unscii-8\\007'; echo asked; read b";
+    // the request names the font set `t`, which differs from the built-in
+    // font the head starts in
+    let (dir, fonts, _starts) = frits("hidden-request", &[]);
+    std::fs::write(dir.join("t.vtfrit"), "source=builtin:vtium-builtin\n").expect("a frit");
+    let script = "echo ready; read a; printf 'asking\\033]50;t\\007'; echo asked; read b";
     let displays = [("/dev/mem0", Memory::new(320, 160, "MEM-1", "mem-small"))];
-    let mut s = Seat::with_heads(&[], Some(heads), displays, script);
+    let mut s = Seat::with_fonts(&[], Some(heads), displays, script, fonts);
     assert!(s.until(BOUND, |a| head_shows(a, "one", "ready")));
     // A chord shows another console as the key is delivered, so the
     // second console is hidden before any turn reads what the line
@@ -4623,10 +4625,10 @@ display card:mem-small -> one
         })
     };
     assert!(s.until(BOUND, asked), "the hidden console asked");
-    assert_eq!(s.app.font_name(), "unifont", "the request waits");
+    assert_eq!(s.app.font_name(), "vtium-builtin", "the request waits");
     chord(&mut s, RIGHT);
     assert!(
-        s.until(BOUND, |a| a.font_name() == "unscii-8"),
+        s.until(BOUND, |a| a.font_name() == "t"),
         "shown, it switches the font"
     );
     assert!(s.until(BOUND, |a| head_shows(a, "one", "asked")));
@@ -5699,7 +5701,7 @@ fn d7_row(row: &Row) {
                     ),
                 };
                 let want = [
-                    "vtium.conf has errors and counts as closed: all input is off.".to_owned(),
+                    vtium_settings::messages::words::LINE_CLOSED_OFF.to_owned(),
                     format!(
                         "No display head can run because of the errors in {path}, listed below."
                     ),
@@ -5982,7 +5984,7 @@ fn a_broken_closed_file_runs_nothing_and_shows_the_panic_screen_on_the_boot_disp
     // the start logged each error with its line, so the seat logs the
     // console line alone, never the report
     let lines = logged();
-    let line = "vtium.conf has errors and counts as closed: all input is off.";
+    let line = vtium_settings::messages::words::LINE_CLOSED_OFF;
     assert!(lines.iter().all(|l| !l.contains('\n')), "{lines:#?}");
     assert!(lines.iter().any(|l| l == line), "{lines:#?}");
     assert!(
@@ -6663,7 +6665,7 @@ fn a_console_that_cannot_start_shows_a_notice_under_every_osd() {
         assert_eq!(consoles(&s.app, "small"), Some((1, 0)), "{args:?}");
         assert_eq!(
             notice(&s.app, "small").as_deref(),
-            Some(vtium::notice::NO_CONSOLE_OPENED),
+            Some(vtium::notice::words::NO_CONSOLE_OPENED),
             "{args:?}: the notice"
         );
         assert_eq!(
@@ -7290,6 +7292,18 @@ fn reset_fixture(test: &str, conf: &str) -> (Scratch, Sources) {
     (dir, fonts)
 }
 
+/// A copy of vtium-font's PSF2 console font of Terminus, 16×32 and
+/// compressed with gzip, in `dir`, staged by the test so that it depends on
+/// no console font of the host, and its path. A font a person names by its
+/// path draws only where its file is there.
+fn staged_psf(dir: &Path) -> String {
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vtium-font/tests/fixtures/ter-v32n.psf.gz");
+    let file = dir.join("ter-v32n.psf.gz");
+    std::fs::copy(fixture, &file).expect("the console font");
+    file.display().to_string()
+}
+
 /// The seat on the small display alone, its configuration read from
 /// `dir`'s vtium.conf with no `font-size` on its command line, running the
 /// head file `heads` with every console running [`switching`]. At a
@@ -7389,9 +7403,10 @@ fn shows_whole_font_reply(app: &App, name: &str) -> bool {
 // - ADR-1200 D5: the query reports a frit made from a path by that path.
 #[test]
 fn after_a_return_to_a_font_file_the_query_names_its_path() {
-    let path = "/usr/share/kbd/consolefonts/ter-v12n.psf.gz";
+    let (dir, fonts) = reset_fixture("reset-path", "");
+    let path = staged_psf(&dir);
     let conf = format!("font-engine=psf\nfont-name={path}\nfont-size=16\n");
-    let (dir, fonts) = reset_fixture("reset-path", &conf);
+    std::fs::write(dir.join("vtium.conf"), conf).expect("vtium.conf");
     // The first session switches to b, and the next asks which font is in
     // use; the tty echoes the reply.
     let script = format!(
@@ -7441,7 +7456,7 @@ fn a_looks_frit_others_can_change_draws_the_built_in_font_with_one_line() {
     let (mut s, _) = reset_seat(&dir, heads, fonts);
     let shown = g.display();
     let line = format!(
-        "vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only its owner can change it. vtium draws its built-in font instead."
+        "look g: g cannot draw, so the built-in font draws in its place. vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only its owner can change it."
     );
     let about = |lines: &[String]| -> Vec<String> {
         lines
@@ -7456,7 +7471,7 @@ fn a_looks_frit_others_can_change_draws_the_built_in_font_with_one_line() {
     assert_eq!(s.app.cells(), [(10, 20)]);
     end_shown_session(&mut s);
     assert!(
-        ["unifont", "unscii-8"].contains(&s.app.font_name()),
+        s.app.font_name() == "vtium-builtin",
         "the built-in font: {}",
         s.app.font_name()
     );
@@ -9170,7 +9185,7 @@ fn osd_silent_hides_an_open_files_console_line_and_the_guard_still_lights() {
         s.until(BOUND, |a| head_shows(a, "desk", "ready")),
         "the guard lit the boot display with a login"
     );
-    let line = "vtium.conf has errors: running the parts without errors.";
+    let line = vtium_settings::messages::words::LINE_PARTLY;
     let lines = log_until(&mut s, line);
     assert!(lines.iter().any(|l| l.contains(line)), "logged: {lines:#?}");
     assert_eq!(notice(&s.app, "desk"), None, "no notice");
@@ -9198,7 +9213,7 @@ fn under_closed_osd_silent_lights_no_display_for_a_console_line() {
         )];
         logged();
         let mut s = Seat::with_rules(&[osd], Some(start(text)), displays, ECHO, no_fonts());
-        let line = "vtium.conf has errors: running the parts without errors.";
+        let line = vtium_settings::messages::words::LINE_PARTLY;
         let lines = log_until(&mut s, line);
         assert!(lines.iter().any(|l| l.contains(line)), "{osd}: {lines:#?}");
         s.until(Duration::from_millis(200), |_| false);
@@ -9269,7 +9284,7 @@ fn the_panic_screen_looks_the_same_under_osd_silent_as_under_minimal() {
 fn a_closed_crash_loops_notice_shows_under_osd_silent() {
     let dir = Scratch::new("heads-crash-loop-closed-silent");
     let mut s = crash_loop_with(&["--osd=silent"], &dir, "small", "closed");
-    let stopped = vtium::notice::stopped();
+    let stopped = vtium::notice::words::stopped();
     assert!(
         s.until(BOUND, |a| a.notice_screen().and_then(Head::notice)
             == Some(stopped.as_str())),

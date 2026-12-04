@@ -1,5 +1,5 @@
 //! Frame filters: the declarations of the color filters vtium builds in,
-//! and of the spatial filters it plans.
+//! and of the spatial filters it knows by name.
 //!
 //! A frame filter is a step that changes the finished frame before the
 //! display shows it. A color filter maps each pixel's color to a new color
@@ -14,26 +14,35 @@
 //! parameter is described in one place only.
 //!
 //! [`COLOR`] is the one list of the color filters: `gamma`, `contrast`,
-//! `tint`, `color-blind` and `cube`. Each has a module of its own, which
-//! holds its declaration beside its function. A [`Map`] is one color filter
+//! `tint`, `color-blind`, `cube` and `levels`. Each has a module of its
+//! own, which holds its declaration beside its function. A [`Map`] is one
+//! color filter
 //! with its parameters set, and [`Table`] merges a look's maps into one
 //! color table, which the CPU path reads through a [`Lookup`] and the GPU
 //! path uploads as a texture. `cube` takes its function from a `.cube`
 //! file: vtium-settings reads the file into a [`Cube`], and [`Map::cube`]
 //! makes the filter from it.
 //!
-//! [`PLANNED`] is the list of the spatial filters vtium plans and does not
-//! draw yet: `scanlines`, `sharpen`, `mask`, `curvature` and `crt`. A
-//! vtlook may name one, and the reader checks its section against its
-//! declaration, but nothing draws it.
+//! [`SPATIAL`] declares the spatial filters vtium knows by name:
+//! `scanlines`, `sharpen`, `mask`, `curvature`, `glow` and `crt`. A reader
+//! without the shader folders checks a section that names one against its
+//! declaration here. With the folders, each filter but `crt` is a shader
+//! file whose header gives the same parameters. `crt` has no shader file,
+//! so its declaration here is the only one, and vtium draws a vtlook
+//! without it.
+//!
+//! [`CpuSpatial`] holds the CPU path's versions of the packaged scanlines
+//! and mask, which the renderer runs on each pixel it writes before the
+//! color table's lookup.
 //!
 //! References:
 //! - ADR-1304 D1: a filter's declaration and the kinds a parameter takes.
 //! - ADR-1304 D2: the color layer's contract, and the one table it merges into.
-//! - ADR-1304 D8: the first color filters.
+//! - ADR-1304 D8: the first color filters, `levels` among them.
 //! - ADR-1304 D9: the `cube` filter, a color table from a file.
 //! - ADR-1304 D10: the color filters live here, behind the `filters` feature.
-//! - ADR-1304 D3, its note of 2026-11-28: a planned filter reads in a vtlook and does nothing until its slice builds it.
+//! - ADR-1304 D3, its note of 2026-11-28: a filter with no shader file reads in a vtlook and does nothing.
+//! - ADR-1304 D3, the maintainer's decision of 2026-11-30: the CPU path draws scanlines and the mask.
 
 use std::sync::Arc;
 
@@ -41,15 +50,20 @@ mod color_blind;
 mod contrast;
 mod cube;
 mod gamma;
+mod levels;
 mod math;
-mod planned;
+mod named;
 mod slot;
+mod spatial;
 mod table;
 mod tint;
+pub mod words;
 
 pub use cube::{Cube, SIDES_3D, SIZES_1D, Shape};
-pub use planned::{PLANNED, planned};
-pub(crate) use slot::Colored;
+pub use named::{SPATIAL, spatial};
+pub(crate) use slot::{Colored, Spatial};
+pub(crate) use spatial::Chain;
+pub use spatial::{CpuSpatial, MaskKind};
 pub use table::{Lookup, Table};
 
 /// The layer a filter runs in. The spatial filters run first, then the
@@ -62,7 +76,9 @@ pub enum Layer {
     /// Maps each pixel's color using that color alone. Both the CPU path
     /// and the GPU path run it, through one table.
     Color,
-    /// Writes each pixel from the pixels near it, on the GPU path only.
+    /// Writes each pixel from the pixels near it. The GPU path runs every
+    /// spatial filter, and the CPU path runs the two that read only the
+    /// pixel they write, scanlines and the mask ([`CpuSpatial`]).
     Spatial,
 }
 
@@ -186,6 +202,7 @@ pub const COLOR: &[&Declaration] = &[
     &tint::DECLARATION,
     &color_blind::DECLARATION,
     &cube::DECLARATION,
+    &levels::DECLARATION,
 ];
 
 /// One color filter with its parameters set: the function from one color to
@@ -203,6 +220,7 @@ enum Step {
     Tint(tint::Tint),
     ColorBlind(color_blind::ColorBlind),
     Cube(Arc<Cube>),
+    Levels(levels::Levels),
 }
 
 impl Map {
@@ -228,6 +246,7 @@ impl Map {
             "contrast" => Step::Contrast(contrast::Contrast::of(values)?),
             "tint" => Step::Tint(tint::Tint::of(values)?),
             "color-blind" => Step::ColorBlind(color_blind::ColorBlind::of(values)?),
+            "levels" => Step::Levels(levels::Levels::of(values)?),
             _ => return None,
         };
         Some(Map(step))
@@ -254,6 +273,7 @@ impl Map {
             Step::Tint(f) => f.apply(c),
             Step::ColorBlind(f) => f.apply(c),
             Step::Cube(f) => f.apply(c),
+            Step::Levels(f) => f.apply(c),
         }
     }
 }
@@ -284,18 +304,18 @@ pub fn good_name(name: &str) -> bool {
 /// declaration of a list: `None` when nothing is.
 pub fn fault(d: &Declaration) -> Option<String> {
     if !good_name(d.name) {
-        return Some(format!("filter name {:?}", d.name));
+        return Some(format!("filter name {:?}", d.name)); // not on screen: a fault of a filter's declaration, which only the test of the declarations shows
     }
     for (i, p) in d.params.iter().enumerate() {
         if !good_name(p.name) {
-            return Some(format!("{}: parameter name {:?}", d.name, p.name));
+            return Some(format!("{}: parameter name {:?}", d.name, p.name)); // not on screen: a fault of a filter's declaration, which only the test of the declarations shows
         }
         if d.params
             .iter()
             .skip(i.saturating_add(1))
             .any(|q| q.name == p.name)
         {
-            return Some(format!("{}: parameter {} twice", d.name, p.name));
+            return Some(format!("{}: parameter {} twice", d.name, p.name)); // not on screen: a fault of a filter's declaration, which only the test of the declarations shows
         }
         if let Some(why) = default_fault(p) {
             return Some(format!("{}: {}: {why}", d.name, p.name));
@@ -307,17 +327,17 @@ pub fn fault(d: &Declaration) -> Option<String> {
 /// What is wrong with a parameter's range or its default.
 fn default_fault(p: &Param) -> Option<&'static str> {
     let fits = match (p.kind, p.default) {
-        (Kind::Number { min, max }, _) if min > max => return Some("range out of order"),
-        (Kind::Integer { min, max }, _) if min > max => return Some("range out of order"),
-        (Kind::Choice([]), _) => return Some("no choices"),
+        (Kind::Number { min, max }, _) if min > max => return Some("range out of order"), // not on screen: a fault of a filter's declaration, which only the test of the declarations shows
+        (Kind::Integer { min, max }, _) if min > max => return Some("range out of order"), // not on screen: a fault of a filter's declaration, which only the test of the declarations shows
+        (Kind::Choice([]), _) => return Some("no choices"), // not on screen: a fault of a filter's declaration, which only the test of the declarations shows
         (_, None) => true,
         (Kind::Number { min, max }, Some(Given::Number(n))) => (min..=max).contains(&n),
         (Kind::Integer { min, max }, Some(Given::Integer(n))) => (min..=max).contains(&n),
         (Kind::Color, Some(Given::Color(_))) | (Kind::Switch, Some(Given::Switch(_))) => true,
         (Kind::Choice(list), Some(Given::Choice(w))) => list.contains(&w),
-        _ => return Some("default of another kind"),
+        _ => return Some("default of another kind"), // not on screen: a fault of a filter's declaration, which only the test of the declarations shows
     };
-    (!fits).then_some("default out of range")
+    (!fits).then_some("default out of range") // not on screen: a fault of a filter's declaration, which only the test of the declarations shows
 }
 
 #[cfg(test)]
@@ -336,11 +356,14 @@ mod tests {
             assert_eq!(Map::defaults(d).is_some(), d.name != "cube", "{}", d.name);
         }
         let names: Vec<&str> = COLOR.iter().map(|d| d.name).collect();
-        assert_eq!(names, ["gamma", "contrast", "tint", "color-blind", "cube"]);
+        assert_eq!(
+            names,
+            ["gamma", "contrast", "tint", "color-blind", "cube", "levels"]
+        );
         const GOOD: Declaration = Declaration {
             name: "gamma",
             layer: Layer::Color,
-            help: "Raises each channel to the power 1 / gamma.",
+            help: words::GAMMA,
             params: &[Param {
                 name: "gamma",
                 kind: Kind::Number {
@@ -348,7 +371,7 @@ mod tests {
                     max: Fixed::of(2, 0),
                 },
                 default: Some(Given::Number(Fixed::of(1, 0))),
-                help: "above 1 lightens the middle tones",
+                help: words::GAMMA_GAMMA,
             }],
         };
         assert_eq!(fault(&GOOD), None);

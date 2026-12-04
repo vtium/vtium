@@ -49,7 +49,7 @@ mod stand_in;
 #[cfg(test)]
 mod tests;
 
-pub use holder::{Holder, Kernel, Orders, RELEASE_BOUND};
+pub use holder::{Holder, Kernel, Orders, RELEASE_BOUND, SeatHolder};
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -61,8 +61,12 @@ use std::rc::Rc;
 use rustix::io::Errno;
 use vtium_broker_protocol::{Courier, DevicePath, Order, Request};
 
-use super::{MasterKeeper, Switch, Vt, VtEvent, switch_target};
+use super::{
+    Console, DisplayMode, KbMode, MasterKeeper, Reldisp, Switch, Switching, Vt, VtEvent,
+    switch_target,
+};
 use crate::input::{Evdev, EventDevice, KeyEvent, Open, Opening};
+use crate::vt::words;
 
 /// Whether the VT is the drawer's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +80,139 @@ enum State {
 
 /// Reads the VT shown: tty0's `active`, or a test's stand-in.
 type Shown = Box<dyn Fn() -> io::Result<u16>>;
+
+/// The drawer's VT in seat mode under the privilege split, as the seat's
+/// backend sees it. The drawer opens no tty, so it cannot make the VT's
+/// calls itself:
+///
+/// - The VT shown is read from tty0's `active`, which every user may
+///   read, and so is each switch's notification.
+/// - A switch to a VT goes to the broker as [`Request::SwitchVt`], which
+///   the broker makes with `VT_ACTIVATE`.
+/// - The display mode and the keyboard mode are the seat manager's: seatd
+///   sets graphics mode and turns the keyboard off when it gives the
+///   drawer the seat, and sets text mode and `K_UNICODE` when the drawer
+///   lets it go or ends. So setting them does nothing here, and the
+///   keyboard mode found is `K_UNICODE`.
+/// - The bell needs the VT itself, and the protocol has no request for
+///   it, so the bell is silent, as under [`BrokerVt`].
+///
+/// References:
+/// - ADR-1400 D4, "Seat mode under the split": the drawer takes the cards,
+///   the input devices and the switch signals from libseat, and asks the
+///   broker for VT switches.
+/// - ADR-1400 D4, "What the broker does": the seat manager makes
+///   `KDSETMODE` and `KDSKBMODE`, and the broker makes `VT_ACTIVATE`.
+#[derive(Clone)]
+pub struct BrokerTty {
+    courier: Rc<Courier>,
+    shown: Rc<dyn Fn() -> io::Result<u16>>,
+    bell_told: Rc<std::cell::Cell<bool>>,
+}
+
+impl std::fmt::Debug for BrokerTty {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BrokerTty").finish_non_exhaustive()
+    }
+}
+
+impl BrokerTty {
+    /// The VT through the broker that `courier` reaches.
+    pub fn new(courier: Rc<Courier>) -> BrokerTty {
+        BrokerTty::with(courier, Rc::new(tty0_active))
+    }
+
+    /// [`BrokerTty::new`], reading the VT shown through `shown`.
+    pub(crate) fn with(courier: Rc<Courier>, shown: Rc<dyn Fn() -> io::Result<u16>>) -> BrokerTty {
+        BrokerTty {
+            courier,
+            shown,
+            bell_told: Rc::default(),
+        }
+    }
+}
+
+/// What the drawer cannot do to a VT it holds no tty of.
+fn no_tty() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        words::VTIUM_DRAWING_PROCESS_HOLDS_NO_TTY,
+    )
+}
+
+impl Console for BrokerTty {
+    type Termios = ();
+
+    fn active(&self) -> io::Result<u16> {
+        (self.shown)()
+    }
+
+    fn set_display_mode(&self, _mode: DisplayMode) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn switching_is_ours(&self) -> io::Result<bool> {
+        Err(no_tty())
+    }
+
+    fn set_switching(&self, _mode: Switching) -> io::Result<()> {
+        Err(no_tty())
+    }
+
+    fn keyboard_mode(&self) -> io::Result<KbMode> {
+        Ok(KbMode::Unicode)
+    }
+
+    fn set_keyboard_mode(&self, _mode: KbMode) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn reldisp(&self, _answer: Reldisp) -> io::Result<()> {
+        Err(no_tty())
+    }
+
+    fn activate(&self, num: u16) -> io::Result<()> {
+        let vt = u8::try_from(num).map_err(|_| io::Error::from(Errno::INVAL))?;
+        self.courier.send(&Request::SwitchVt { vt })
+    }
+
+    fn flush_input(&self) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn termios(&self) -> io::Result<()> {
+        Err(no_tty())
+    }
+
+    fn set_termios(&self, _termios: &()) -> io::Result<()> {
+        Err(no_tty())
+    }
+
+    fn silent(_termios: &()) {}
+
+    fn bell(&self) -> io::Result<()> {
+        if !self.bell_told.replace(true) {
+            log::debug!(target: "vt", "the console's bell is silent while vtium runs as two processes");
+        }
+        Ok(())
+    }
+
+    fn try_clone(&self) -> io::Result<BrokerTty> {
+        Ok(self.clone())
+    }
+
+    fn watch(&self) -> Option<io::Result<OwnedFd>> {
+        None
+    }
+
+    fn watch_shown(&self) -> Option<io::Result<OwnedFd>> {
+        Some(super::shown::open())
+    }
+
+    fn shown(&self, watched: std::os::fd::BorrowedFd<'_>) -> io::Result<u16> {
+        super::shown::read(watched)
+    }
+}
 
 /// What the VT shares with the keyboards and pointers and the cards'
 /// master keepers.
@@ -119,7 +256,7 @@ impl Shared {
     /// The broker's socket closed: reported once as a hangup.
     fn closed(&mut self) {
         if !self.gone {
-            log::error!(target: "vt", "vtium's root process has closed its socket");
+            log::error!(target: "vt", "{}", words::VTIUM_ROOT_PROCESS_CLOSED_SOCKET);
             self.gone = true;
             self.events.push(VtEvent::Hangup);
         }
@@ -136,7 +273,10 @@ impl Shared {
                 // The drawer holds nothing of the VT, so it lets go at once.
                 State::Inactive => {
                     if let Err(e) = self.send(&Request::Released) {
-                        log::warn!(target: "vt", "cannot tell vtium's root process that the devices are let go: {e}");
+                        words::cannot_tell_vtium_root_process_devices(
+                            &e,
+                            crate::log_to::warn("vt"),
+                        );
                     }
                 }
                 State::Releasing => {}
@@ -384,7 +524,7 @@ impl Vt for BrokerVt {
         }
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "vtium's root process lets the VT go at its bound, so the VT cannot be kept",
+            words::VTIUM_ROOT_PROCESS_LETS_VT_GO,
         ))
     }
 
@@ -441,7 +581,7 @@ impl Vt for BrokerVt {
         if target != self.num
             && let Err(e) = self.switch(target)
         {
-            log::warn!(target: "vt", "cannot leave VT {} for VT {target}: {e}", self.num);
+            words::cannot_leave_vt_vt_target_e(self.num, target, &e, crate::log_to::warn("vt"));
         }
         true
     }

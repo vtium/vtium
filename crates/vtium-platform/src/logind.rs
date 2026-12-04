@@ -13,6 +13,7 @@ mod follow;
 mod library;
 mod localed;
 pub mod scope;
+mod words;
 
 pub use follow::{LayoutFollow, SystemSignals};
 pub(crate) use localed::layout;
@@ -60,8 +61,8 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::NoBus(e) => write!(f, "no system bus: {e}"),
-            Error::NotRunning(name) => write!(f, "logind is not on the bus ({name})"),
+            Error::NoBus(e) => words::no_system_bus_e(f, e),
+            Error::NotRunning(name) => words::logind_bus_name(f, name),
             Error::Refused { name, message } => write!(f, "{name}: {message}"),
         }
     }
@@ -121,8 +122,10 @@ pub fn suspend() -> Result<(), Error> {
     // SAFETY: `bus` is the connection just opened.
     let timed = unsafe { sd_bus_set_method_call_timeout(bus, CALL_TIMEOUT_US) };
     if timed < 0 {
-        log::warn!(target: "power", "cannot bound logind's answer: {}",
-            io::Error::from_raw_os_error(timed.saturating_neg()));
+        words::cannot_bound_logind_answer(
+            io::Error::from_raw_os_error(timed.saturating_neg()),
+            crate::log_to::warn("power"),
+        );
     }
     let mut error = BusError {
         name: ptr::null(),

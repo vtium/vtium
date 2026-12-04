@@ -1,0 +1,10 @@
+# t3-roll.vtlook: the shader roll, tier 3's look that reads the time
+# (t3_clock.py). roll brightens a band of rows that rolls down the screen,
+# so each display that shows it draws on the frame clock (ADR-1305). Its
+# period is roll's longest, 60 seconds, so the band moves 13 pixels a
+# second down a 1280x800 display and the time since the clock started reads
+# from where the band is: near the top within a few seconds of a start.
+version = 1
+
+[spatial roll]
+period = 60

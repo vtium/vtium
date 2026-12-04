@@ -5,7 +5,25 @@
 //! a power key, a session's hangup and `SIGWINCH`. The root process
 //! answers each request that waits for an answer, and it also sends orders
 //! no request asked for: a session's or a helper's exit, `vtium blank`,
-//! `vtium wake`, and stop.
+//! `vtium wake`, stop, and a reload.
+//!
+//! The root process owns the reload under the split, since systemd sends
+//! SIGHUP to it. Once it has read vtium.conf and found that the file
+//! applies, it orders the drawing process to reload, with the file's bytes
+//! in a sealed memory file. The drawing process applies those bytes as
+//! vtium in one process applies the file it reads, and answers with the
+//! keys that wait, or why the file did not apply.
+//!
+//! The root process owns the control socket too, so it takes a trial of a
+//! candidate configuration there, checks and reads the candidate, and
+//! orders the drawing process to try it, with the candidate's bytes in a
+//! sealed memory file. The drawing process serves the trial as vtium in
+//! one process serves it (`conf_trial.rs`): the notice, the count, the
+//! keys and the limits. It serves the trial over a socket pair of its
+//! own, whose far end stands for the trial's connection, and relays each
+//! line it says there to the root process as a typed answer, which the
+//! root process says on the real connection. The root process's orders to
+//! go back or to keep the candidate end the trial.
 //!
 //! The drawing process has one socket to the root process, so one reader
 //! takes every order from it: the protocol crate's [`Courier`], which the
@@ -18,17 +36,24 @@
 //!   the process jobs.
 //! - ADR-1400 D4, "The device protocol": one socket, fixed-size messages
 //!   and descriptors passed with them.
+//! - ADR-1406 D8: the root process reads the file once, and the drawing
+//!   process applies the same bytes and answers.
+//! - ADR-1401 D12: the trial, its notice and keys, and its answers on the
+//!   control socket.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
+use std::path::Path;
 use std::process::ExitStatus;
 use std::rc::Rc;
 use std::sync::mpsc;
 
 use vtium_broker_protocol::{
-    ConsoleRef, Courier, Display, Got, Grid, Head, Helper, Link, Order, PowerKey, Request, Status,
+    Candidate, ConfFile, ConsoleRef, Courier, Display, Got, Grid, Head, Helper, KeySet, Link,
+    NotApplied, NotTried, Order, PowerKey, Reloaded, Request, SESSIONS_END_MAX, Status,
+    TrialAnswer, TrialKind,
 };
 use vtium_platform::calloop::generic::Generic;
 use vtium_platform::calloop::ping::make_ping;
@@ -38,20 +63,22 @@ use vtium_platform::image_helper;
 use vtium_platform::pty::{Pty, Remote, Size};
 use vtium_platform::vt::BrokerVt;
 
-use super::{App, Exit};
+use super::reload::{Refused, Waits};
+use super::{App, Exit, words};
 use crate::blank;
 use crate::child::Display as SessionDisplay;
 use crate::helper::Launched;
 
 /// Asks the root process behind `courier` for the session of `console`
-/// at `size`, with the two hints, and gives the pty's master.
+/// at `size`, with the two hints, and gives the pty's master, or `None`
+/// when the root process keeps it for the console's session process.
 pub fn open_session(
     courier: &Courier,
     console: &ConsoleRef,
     size: Size,
     display: SessionDisplay,
     truecolor: bool,
-) -> io::Result<OwnedFd> {
+) -> io::Result<Option<OwnedFd>> {
     let request = Request::OpenSession {
         console: console.clone(),
         grid: Grid {
@@ -68,17 +95,41 @@ pub fn open_session(
     };
     let answers = |o: &Order| matches!(o, Order::Pty { console: c, .. } if c == console);
     match courier.call(&request, answers)? {
-        (Order::Pty { opened: Ok(()), .. }, Some(master)) => Ok(master),
+        (
+            Order::Pty {
+                opened: Ok(()),
+                master: true,
+                ..
+            },
+            Some(master),
+        ) => Ok(Some(master)),
+        (
+            Order::Pty {
+                opened: Ok(()),
+                master: false,
+                ..
+            },
+            None,
+        ) => Ok(None),
         (
             Order::Pty {
                 opened: Err(errno), ..
             },
             _,
         ) => Err(io::Error::from_raw_os_error(i32::from(errno.0))),
-        _ => Err(io::Error::other(
-            "vtium's root process answered without the pty's master",
-        )),
+        _ => Err(io::Error::other(words::ROOT_PROCESS_ANSWERED_SESSIONS)),
     }
+}
+
+/// A session the root process opened for a console.
+pub(super) enum Opened {
+    /// The pty the session runs on, whose master the root process passed.
+    Pty(Box<Pty>),
+    /// The session runs on a pty that the console's session process
+    /// holds alone, and the root process, which started it, hangs it up
+    /// through this.
+    #[cfg(feature = "session-processes")]
+    Elsewhere(Box<dyn Remote>),
 }
 
 /// `status`, as the process's own exit status would read it.
@@ -91,26 +142,28 @@ fn exit_status(status: Status) -> ExitStatus {
 }
 
 /// The root process, as the process that started a console's session: it
-/// hangs the session up and sends it `SIGWINCH` for the drawing process.
+/// hangs the session up for the drawing process.
 struct Starter {
     courier: Rc<Courier>,
     console: ConsoleRef,
+    /// Where the console's session process's end is held, which goes with
+    /// the session.
+    #[cfg(feature = "session-processes")]
+    root: Option<Rc<RootHelpers>>,
 }
 
 impl Remote for Starter {
     fn hang_up(&self) {
+        #[cfg(feature = "session-processes")]
+        if let Some(root) = &self.root {
+            root.session_ends.borrow_mut().remove(&self.console);
+        }
         let request = Request::CloseSession {
             console: self.console.clone(),
         };
         if let Err(e) = self.courier.send(&request) {
-            log::warn!(target: "broker", "vtium cannot ask its root process to hang up a session: {e}");
+            words::cannot_ask_root_process(&e, crate::log_to::warn("broker"));
         }
-    }
-
-    fn winch(&self) -> io::Result<()> {
-        self.courier.send(&Request::Winch {
-            console: self.console.clone(),
-        })
     }
 }
 
@@ -125,6 +178,15 @@ pub struct RootHelpers {
     courier: Rc<Courier>,
     next: Cell<u32>,
     waiting: RefCell<BTreeMap<u32, mpsc::Sender<ExitStatus>>>,
+    /// This process's end of each console's session process's socket,
+    /// from its start until the console takes it, and while a console
+    /// whose session runs in this process has one.
+    #[cfg(feature = "session-processes")]
+    session_ends: RefCell<BTreeMap<ConsoleRef, OwnedFd>>,
+    /// The id of the image helper each console's session process was
+    /// given last, which is stopped before the next starts.
+    #[cfg(all(feature = "session-processes", feature = "images"))]
+    image_helpers: RefCell<BTreeMap<ConsoleRef, u32>>,
 }
 
 impl RootHelpers {
@@ -133,7 +195,93 @@ impl RootHelpers {
             courier,
             next: Cell::new(1),
             waiting: RefCell::default(),
+            #[cfg(feature = "session-processes")]
+            session_ends: RefCell::default(),
+            #[cfg(all(feature = "session-processes", feature = "images"))]
+            image_helpers: RefCell::default(),
         }
+    }
+
+    /// Asks the root process for the session process of `console`, whose
+    /// session is open, and holds this process's end of its socket.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "One process for each session".
+    #[cfg(feature = "session-processes")]
+    fn start_session_process(&self, console: &ConsoleRef) {
+        let request = Request::StartSessionProcess {
+            console: console.clone(),
+        };
+        let answers =
+            |o: &Order| matches!(o, Order::SessionProcess { console: c, .. } if c == console);
+        match self.courier.call(&request, answers) {
+            Ok((
+                Order::SessionProcess {
+                    started: Ok(()), ..
+                },
+                Some(end),
+            )) => {
+                self.session_ends.borrow_mut().insert(console.clone(), end);
+            }
+            Ok((order, _)) => words::root_process_started_session(
+                console.head.as_str(),
+                console.console,
+                &order,
+                crate::log_to::warn("broker"),
+            ),
+            Err(e) => words::cannot_ask_root_process_2(&e, crate::log_to::warn("broker")),
+        }
+    }
+
+    /// Starts an image helper for the session process of `console`, of
+    /// `max_bytes` and `largest_file`, once the console's earlier one is
+    /// stopped, and gives this process's end of its socket and whether
+    /// the helper may read files. The root process is asked first for a
+    /// helper that may read a file a picture names. It refuses that one
+    /// with `EACCES` before anyone has logged in, as vtium in one process
+    /// refuses a file before login, and the helper then starts for inline
+    /// bytes alone, as the pre-login account.
+    #[cfg(all(feature = "session-processes", feature = "images"))]
+    fn start_image_for(
+        &self,
+        console: &ConsoleRef,
+        max_bytes: u64,
+        largest_file: u64,
+    ) -> io::Result<(OwnedFd, bool)> {
+        if let Some(earlier) = self.image_helpers.borrow_mut().remove(console) {
+            self.stop(earlier);
+        }
+        let image = |file| Helper::Image {
+            console: console.clone(),
+            max_bytes,
+            largest_file,
+            file,
+        };
+        let (launched, files) = match self.start(image(true)) {
+            Err(e) if e.raw_os_error() == Some(libc::EACCES) => (self.start(image(false))?, false),
+            started => (started?, true),
+        };
+        self.image_helpers
+            .borrow_mut()
+            .insert(console.clone(), launched.id);
+        Ok((launched.socket, files))
+    }
+
+    /// Takes this process's end of `console`'s session process's socket.
+    #[cfg(feature = "session-processes")]
+    fn take_session_end(&self, console: &ConsoleRef) -> Option<OwnedFd> {
+        self.session_ends.borrow_mut().remove(console)
+    }
+
+    /// The root process started `console`'s session process again, with
+    /// the end `end` of its new socket, or it ended for good.
+    #[cfg(feature = "session-processes")]
+    fn session_process(&self, console: ConsoleRef, end: Option<OwnedFd>) {
+        let mut ends = self.session_ends.borrow_mut();
+        match end {
+            Some(end) => ends.insert(console, end),
+            None => ends.remove(&console),
+        };
     }
 
     /// Asks the root process to start a helper of `kind`, and gives the
@@ -163,9 +311,7 @@ impl RootHelpers {
                 },
                 _,
             ) => Err(io::Error::from_raw_os_error(i32::from(errno.0))),
-            _ => Err(io::Error::other(
-                "vtium's root process answered without the helper's socket",
-            )),
+            _ => Err(io::Error::other(words::ROOT_PROCESS_ANSWERED_WITHOUT)),
         }
     }
 
@@ -173,7 +319,7 @@ impl RootHelpers {
     /// when the root process reaps it.
     pub fn stop(&self, id: u32) {
         if let Err(e) = self.courier.send(&Request::StopHelper { helper: id }) {
-            log::warn!(target: "broker", "vtium cannot ask its root process to stop a helper: {e}");
+            words::cannot_ask_root_process_3(&e, crate::log_to::warn("broker"));
         }
     }
 
@@ -262,9 +408,9 @@ impl image_helper::Launch for ImagesThroughRoot {
                 gid: *owner,
                 groups: None,
             }),
-            Err(why) => Err(image_helper::Refusal::NoAccount(format!(
-                "the pty's owner cannot be read: {why}"
-            ))),
+            Err(why) => Err(image_helper::Refusal::NoAccount(
+                words::ptys_owner_cannot_read(why),
+            )),
         };
         (account, None)
     }
@@ -300,9 +446,7 @@ impl image_helper::Launch for ImagesThroughRoot {
                 if e.raw_os_error() == Some(libc::ENOEXEC) {
                     self.none = true;
                 }
-                Err(format!(
-                    "vtium's root process starts no image helper for this request: {e}"
-                ))
+                Err(words::root_process_starts_image(&e))
             }
         }
     }
@@ -402,7 +546,7 @@ fn images_through_root(root: Rc<RootHelpers>) -> crate::head::images::Helpers {
         let host = match launch {
             Ok(launch) => image_helper::ImageHost::launched(Box::new(launch)),
             Err(e) => {
-                log::warn!(target: "broker", "head {head}: {host:?}: vtium starts no image helper: {e}");
+                words::head_starts_image_helper(head, host, &e, crate::log_to::warn("broker"));
                 image_helper::ImageHost::new(None, None)
             }
         };
@@ -422,12 +566,99 @@ pub(super) fn console_ref(head: &str, id: u64) -> io::Result<ConsoleRef> {
 /// The protocol's name of head `head`, or an error for a name the protocol
 /// cannot carry, which vtium.conf never gives.
 fn head_ref(head: &str) -> io::Result<Head> {
-    Head::new(head).ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "the head's name is not one vtium.conf allows",
-        )
-    })
+    Head::new(head)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, words::HEADS_NAME_ONE_CONF))
+}
+
+/// The longest line a trial's connection carries: `ok` and an item for
+/// each key of vtium's key table, with room to spare.
+const RELAY_MAX: usize = 16 * 1024;
+
+thread_local! {
+    /// vtium.conf's bytes that the root process passed with its reload or
+    /// trial order, which the reader of [`from_root_or`] gives while the
+    /// drawing process applies that order.
+    static FROM_ROOT: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The next socket pair a trial is relayed over fails, as one does
+    /// when the process has no file descriptor left: a test's seam.
+    static RELAY_FAILS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A reader of vtium.conf for the drawing process, which gives the bytes
+/// its root process passed while it applies the root process's reload or
+/// trial order, and reads through `read` otherwise, as at a session's end. The
+/// root process reads the file once for a reload, so both processes apply
+/// one version of it, whatever changes on disk meanwhile.
+///
+/// References:
+/// - ADR-1406 D8: the root process hands the drawing process the bytes it read.
+pub fn from_root_or(
+    read: fn(&Path) -> io::Result<Option<Vec<u8>>>,
+) -> impl FnMut(&Path) -> io::Result<Option<Vec<u8>>> {
+    move |path| match FROM_ROOT.with(|bytes| bytes.borrow_mut().take()) {
+        Some(bytes) => Ok(Some(bytes)),
+        None => read(path),
+    }
+}
+
+/// What a reload in this process did, as the drawing process answers its
+/// root process: the heads kept for their sessions, each of which goes in
+/// a [`Request::SessionsEnd`] of its own, and then the answer, with the
+/// changed keys that wait by their place in vtium's key table and the
+/// count of those heads, or why the file did not apply. The answer names
+/// at most [`SESSIONS_END_MAX`] heads, and a name the protocol cannot
+/// carry is left out, as vtium.conf allows none.
+fn answer(reloaded: &super::reload::Reloaded) -> (Vec<Head>, Reloaded) {
+    match reloaded {
+        Ok(waiting) => {
+            let mut next_session = KeySet::default();
+            let mut restart = KeySet::default();
+            let mut kept = Vec::new();
+            for (when, name) in waiting {
+                let keys = match when {
+                    Waits::NextSession => &mut next_session,
+                    Waits::Restart => &mut restart,
+                    Waits::SessionsEnd => {
+                        if let Some(head) = Head::new(name)
+                            && kept.len() < usize::from(SESSIONS_END_MAX)
+                        {
+                            kept.push(head);
+                        }
+                        continue;
+                    }
+                };
+                if let Some(n) = crate::config::KEYS
+                    .iter()
+                    .position(|k| k.name == *name)
+                    .and_then(|n| u16::try_from(n).ok())
+                {
+                    keys.insert(n);
+                }
+            }
+            let sessions_end = u8::try_from(kept.len()).unwrap_or(SESSIONS_END_MAX);
+            (
+                kept,
+                Reloaded::Applied {
+                    next_session,
+                    restart,
+                    sessions_end,
+                },
+            )
+        }
+        Err(why) => (
+            Vec::new(),
+            Reloaded::NotApplied(match why {
+                Refused::Invalid => NotApplied::Invalid,
+                Refused::Untrusted => NotApplied::Untrusted,
+                Refused::Missing => NotApplied::Missing,
+                Refused::ClosedPolicy => NotApplied::ClosedPolicy,
+            }),
+        ),
+    }
 }
 
 /// The drawing process's courier to the root process at the other end
@@ -530,10 +761,7 @@ impl App {
                 )),
                 Ok(_) => break,
                 Err(e) => {
-                    log::warn!(
-                        target: "broker",
-                        "vtium's root process did not name the sessions it kept, so the consoles open as if none was kept: {e}"
-                    );
+                    words::root_process_did_name(&e, crate::log_to::warn("broker"));
                     break;
                 }
             }
@@ -542,7 +770,10 @@ impl App {
     }
 
     /// Asks the root process for the session of head `h`'s console `id`
-    /// at `size`, and makes a pty of the master it passes.
+    /// at `size`, and makes a pty of the master it passes. Where it keeps
+    /// the master for the console's session process, which it starts now,
+    /// the session runs there, and only the process that started it is
+    /// given.
     pub(super) fn broker_session(
         &self,
         courier: &Rc<Courier>,
@@ -551,7 +782,7 @@ impl App {
         size: Size,
         display: SessionDisplay,
         truecolor: bool,
-    ) -> io::Result<Pty> {
+    ) -> io::Result<Opened> {
         let head = self
             .heads
             .get(h)
@@ -559,11 +790,127 @@ impl App {
             .unwrap_or_default();
         let console = console_ref(head, id)?;
         let master = open_session(courier, &console, size, display, truecolor)?;
-        let starter = Starter {
+        #[cfg(feature = "session-processes")]
+        if let Some(root) = &self.root_helpers {
+            root.start_session_process(&console);
+        }
+        let starter = Box::new(Starter {
             courier: Rc::clone(courier),
             console,
-        };
-        Pty::passed(master, Box::new(starter))
+            #[cfg(feature = "session-processes")]
+            root: self.root_helpers.clone(),
+        });
+        match master {
+            Some(master) => Pty::passed(master, starter).map(|pty| Opened::Pty(Box::new(pty))),
+            #[cfg(feature = "session-processes")]
+            None => Ok(Opened::Elsewhere(starter)),
+            #[cfg(not(feature = "session-processes"))]
+            None => {
+                starter.hang_up();
+                Err(io::Error::other(words::ROOT_PROCESS_KEPT_PTYS))
+            }
+        }
+    }
+
+    /// The compositor's side of the session process the root process
+    /// started for head `h`'s console `id`, once it started one.
+    #[cfg(feature = "session-processes")]
+    pub(super) fn session_process_of(
+        &self,
+        h: usize,
+        id: u64,
+    ) -> Option<crate::head::remote::Remote> {
+        let head = self.heads.get(h)?.name();
+        let console = console_ref(head, id).ok()?;
+        let end = self.root_helpers.as_ref()?.take_session_end(&console)?;
+        match vtium_session_protocol::Link::passed(end) {
+            Ok(link) => Some(crate::head::remote::Remote::new(link)),
+            Err(e) => {
+                words::head_console_cannot_use(head, id, &e, crate::log_to::warn("broker"));
+                None
+            }
+        }
+    }
+
+    /// Answers each console's session process that asked for an image
+    /// helper: the root process starts one for the console, and its
+    /// socket goes to the session process, which uses that one helper for
+    /// every picture until the helper ends.
+    ///
+    /// - The console's earlier helper is stopped first. A session process
+    ///   asks only once its helper has ended or hung up, and it cannot
+    ///   stop one, so a helper whose worker hangs would run on and count
+    ///   against the root process's cap on each console's helpers.
+    /// - The helper is sized for any request the console's pictures can
+    ///   make: the budget of the newest offer, and for its largest file
+    ///   that budget and the frames an animation takes past it, the most
+    ///   the root process allows. The session process names no request's
+    ///   size.
+    /// - The helper is started for files once someone has logged in, as
+    ///   the session user's account, and for inline bytes alone before, as
+    ///   the pre-login account, since the root process refuses a helper
+    ///   for files before login. The answer says which, and the session
+    ///   process refuses a picture that reads a file on a helper for inline
+    ///   bytes alone, as vtium in one process refuses a file before login.
+    /// - The answer says that no helper started only when none can start
+    ///   for the console, which the session process keeps for the rest of
+    ///   the session: with no root process, or when the root process has
+    ///   no image helper to start (`ENOEXEC`). A start that fails only for
+    ///   now, such as `EAGAIN`, gets no answer, so the session process
+    ///   fails that one request at its reply timer and asks again at the
+    ///   next picture.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "What the broker does": the broker starts each image helper at the drawer's request and chooses its user.
+    /// - ADR-1400 D4, the later note of 2026-12-02 on the image helper's socket in a session process.
+    /// - ADR-1101 D2: the image helper runs as the session's user.
+    /// - ADR-1102 D1: the frame allowance, a fixed multiple of the budget.
+    #[cfg(all(feature = "session-processes", feature = "images"))]
+    pub(super) fn image_helper_asks(&mut self) {
+        use vtium_broker_protocol::IMAGE_BYTES_MAX;
+        let root = self.root_helpers.clone();
+        for head in &mut self.heads {
+            let name = head.name().to_owned();
+            for console in head.consoles_mut() {
+                let id = console.id;
+                let Some(remote) = console.session.remote_mut() else {
+                    continue;
+                };
+                if !remote.take_image_helper_ask() {
+                    continue;
+                }
+                let budget = remote.budget().clamp(1, IMAGE_BYTES_MAX);
+                let largest_file = budget
+                    .saturating_mul(vtium_image::FRAME_ALLOWANCE_FACTOR.saturating_add(1))
+                    .min(IMAGE_BYTES_MAX);
+                let (Some(root), Ok(console)) = (root.as_ref(), console_ref(&name, id)) else {
+                    remote.image_helper(None, false);
+                    continue;
+                };
+                match root.start_image_for(&console, budget, largest_file) {
+                    // The session process holds the helper's socket, and
+                    // the helper ends when that closes.
+                    Ok((socket, files)) => remote.image_helper(Some(socket), files),
+                    Err(e) if e.raw_os_error() == Some(libc::ENOEXEC) => {
+                        words::head_console_root_process(
+                            &name,
+                            id,
+                            &e,
+                            crate::log_to::warn("broker"),
+                        );
+                        remote.image_helper(None, false);
+                    }
+                    Err(e) => {
+                        words::head_console_root_process_2(
+                            &name,
+                            id,
+                            &e,
+                            crate::log_to::warn("broker"),
+                        );
+                    }
+                }
+            }
+        }
     }
 
     /// Asks the root process to run the power key `key`, which vtium.conf
@@ -578,7 +925,7 @@ impl App {
             crate::power::PowerKey::Suspend => PowerKey::Suspend,
         };
         if let Err(e) = courier.send(&Request::Power { key }) {
-            log::error!(target: "broker", "vtium cannot ask its root process to run a power key: {e}");
+            words::cannot_ask_root_process_4(&e, crate::log_to::error("broker"));
         }
         true
     }
@@ -600,10 +947,9 @@ impl App {
                     }
                 }
                 Ok(Got::Message(Ok((order, fd)))) => self.broker_order(order, fd),
-                Ok(Got::Message(Err(why))) => log::warn!(
-                    target: "broker",
-                    "vtium's drawing process ignores a message from vtium's root process: {why}"
-                ),
+                Ok(Got::Message(Err(why))) => {
+                    words::drawing_process_ignores_message(why, crate::log_to::warn("broker"))
+                }
                 Ok(Got::Nothing) => return,
                 Ok(Got::Closed) | Err(_) => {
                     // The VT through the root process reports the hangup,
@@ -611,7 +957,7 @@ impl App {
                     match self.vt.get::<BrokerVt>() {
                         Some(vt) => vt.closed(),
                         None => {
-                            log::error!(target: "broker", "vtium's drawing process lost its root process, so it stops");
+                            log::error!(target: "broker", "{}", words::DRAWING_PROCESS_LOST_ROOT);
                             self.request_exit(Exit::Signal);
                         }
                     }
@@ -644,13 +990,81 @@ impl App {
         else {
             return;
         };
-        if let Some(crate::head::console::Console {
-            pty: Some(pty),
-            term,
-            ..
-        }) = head.console_mut(console.console)
-        {
-            pty.ended(exit_status(status), term);
+        if let Some(console) = head.console_mut(console.console) {
+            console.session.pty_ended(exit_status(status));
+        }
+    }
+
+    /// The root process gave up on `console`'s session process, which
+    /// ended with `status` once too often, and starts it no more. Nothing
+    /// reads the console's session now, so the session ends as at its
+    /// program's exit, at the turn's exits: it is hung up through the root
+    /// process, and the console starts its login again or ends, as the
+    /// console's respawn decides. The head shows a notice that says why.
+    ///
+    /// References:
+    /// - ADR-1400, open question 5: the console's session ends, with a notice, once the root process stops starting its session process again.
+    #[cfg(feature = "session-processes")]
+    fn session_process_gave_up(&mut self, console: &ConsoleRef, status: Status) {
+        let Some(head) = self
+            .heads
+            .iter_mut()
+            .find(|h| h.name() == console.head.as_str())
+        else {
+            return;
+        };
+        let Some(session) = head
+            .console_mut(console.console)
+            .map(|c| &mut c.session)
+            .filter(|s| s.remote().is_some())
+        else {
+            return;
+        };
+        session.session_process_ended(exit_status(status));
+        head.add_notice(crate::notice::words::SESSION_PROCESS_GAVE_UP);
+    }
+
+    /// The root process started `console`'s session process again, with
+    /// `end`, this process's end of the new process's socket. A console
+    /// whose session the compositor reads through its session process
+    /// takes the new socket: its mirror empties, and the new process is
+    /// sent the console's settings, size, focus and whether it shows.
+    /// Otherwise the end is held, as for a session process this process
+    /// does not read yet.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "When the drawer dies": a new session process starts on the same master, with an empty screen.
+    #[cfg(feature = "session-processes")]
+    fn session_process_again(&mut self, console: ConsoleRef, end: Option<OwnedFd>) {
+        let h = self
+            .heads
+            .iter()
+            .position(|h| h.name() == console.head.as_str());
+        let session = h
+            .and_then(|h| self.heads.get_mut(h))
+            .and_then(|h| h.console_mut(console.console))
+            .map(|c| &mut c.session)
+            .filter(|s| s.remote().is_some());
+        match (session, end) {
+            (Some(session), Some(end)) => match vtium_session_protocol::Link::passed(end) {
+                Ok(link) => {
+                    session.restarted(|remote| remote.restart(link));
+                    if let Some(h) = h {
+                        self.watch_remote(h, console.console);
+                    }
+                }
+                Err(e) => words::head_console_cannot_use_2(
+                    console.head.as_str(),
+                    console.console,
+                    &e,
+                    crate::log_to::warn("broker"),
+                ),
+            },
+            (_, end) => {
+                if let Some(root) = &self.root_helpers {
+                    root.session_process(console, end);
+                }
+            }
         }
     }
 
@@ -678,14 +1092,28 @@ impl App {
                             .collect(),
                     });
                 }
-                Some(Err(e)) => log::warn!(
-                    target: "broker",
-                    "vtium's drawing process cannot read the kernel's font from its root process: {e}"
-                ),
+                Some(Err(e)) => {
+                    words::drawing_process_cannot_read(&e, crate::log_to::warn("broker"))
+                }
                 None => {}
             },
             Order::Blank => self.order(blank::Order::Blank),
             Order::Wake => self.order(blank::Order::Wake),
+            Order::Reload(conf) => self.reload_from_root(conf, fd),
+            Order::Trial(candidate) => self.trial_from_root(candidate, fd),
+            Order::GoBack => {
+                self.go_back();
+            }
+            // The trial went back at its limit before the order came; the
+            // root process, which kept the candidate, reloads at that answer.
+            Order::Keep => {
+                if !self.keep() {
+                    log::info!(
+                        target: "broker",
+                        "vtium's drawing process went back from the trial before the order to keep it came, and waits for the root process's reload"
+                    );
+                }
+            }
             Order::Stop => self.request_exit(Exit::Signal),
             Order::SessionExit { console, status } => self.session_exit(&console, status),
             Order::HelperExit { helper, status } => {
@@ -702,6 +1130,7 @@ impl App {
             Order::Pty {
                 console,
                 opened: Ok(()),
+                ..
             } => {
                 drop(fd);
                 self.let_go(&Request::CloseSession { console });
@@ -713,10 +1142,224 @@ impl App {
                 drop(fd);
                 self.let_go(&Request::StopHelper { helper });
             }
+            #[cfg(feature = "session-processes")]
+            Order::SessionProcess {
+                console,
+                started: Ok(()),
+            } => self.session_process_again(console, fd),
+            #[cfg(feature = "session-processes")]
+            Order::SessionProcessEnd { console, status } => {
+                words::head_console_session_process(
+                    console.head.as_str(),
+                    console.console,
+                    status,
+                    crate::log_to::warn("broker"),
+                );
+                self.session_process_gave_up(&console, status);
+                if let Some(root) = &self.root_helpers {
+                    root.session_process(console, None);
+                }
+            }
             other => log::debug!(
                 target: "broker",
                 "vtium's drawing process ignores the order {other:?}"
             ),
+        }
+    }
+
+    /// Applies the reload the root process ordered, from the bytes of
+    /// vtium.conf in `file`, and answers what it did. The reload runs
+    /// between two turns of the loop, as the loop takes the order. A file
+    /// this process cannot read changes nothing, and the answer says that
+    /// vtium cannot read it.
+    fn reload_from_root(&mut self, conf: ConfFile, file: Option<OwnedFd>) {
+        let read = file.map_or_else(
+            || Err(io::Error::from(io::ErrorKind::NotFound)),
+            |file| conf.read(&file),
+        );
+        let reloaded = match read {
+            Ok(bytes) => {
+                FROM_ROOT.with(|slot| *slot.borrow_mut() = Some(bytes));
+                let reloaded = self.reload();
+                // a seat with no reader leaves the bytes untaken
+                FROM_ROOT.with(|slot| slot.borrow_mut().take());
+                answer(&reloaded)
+            }
+            Err(e) => {
+                log::warn!(target: "broker", "{}", words::reload_not_read(&e));
+                (Vec::new(), Reloaded::NotApplied(NotApplied::Untrusted))
+            }
+        };
+        let (kept, reloaded) = reloaded;
+        let Some(courier) = &self.broker else {
+            return;
+        };
+        let sent = kept
+            .into_iter()
+            .map(|head| Request::SessionsEnd { head })
+            .chain([Request::Reloaded(reloaded)])
+            .try_for_each(|request| courier.send(&request));
+        if let Err(e) = sent {
+            log::warn!(target: "broker", "{}", words::reload_not_answered(&e));
+        }
+    }
+
+    /// Tries the candidate the root process ordered, from the bytes of its
+    /// vtium.conf in `file`, as vtium in one process tries the candidate a
+    /// request on its control socket asks for. This process checks the
+    /// staged files itself too, as it would read the batch file from its
+    /// place: it tries the candidate only where it finds the files as the
+    /// root process found them, with or without a batch. It serves the
+    /// trial over a socket pair, and [`App::relay_trial`] passes on each
+    /// line said there. A trial this process cannot serve changes nothing,
+    /// and its answer says why.
+    fn trial_from_root(&mut self, candidate: Candidate, file: Option<OwnedFd>) {
+        let trial = candidate.trial;
+        let read = file.map_or_else(
+            || Err(io::Error::from(io::ErrorKind::NotFound)),
+            |file| candidate.conf.read(&file),
+        );
+        let bytes = match read {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                log::warn!(target: "broker", "{}", words::trial_not_read(&e));
+                self.tell_trial(trial, TrialAnswer::NotTried(NotTried::NoCandidate));
+                return;
+            }
+        };
+        let staged = self.grants.candidate().map(|c| c.batch.is_some());
+        if staged != Some(candidate.batch) {
+            log::warn!(target: "broker", "{}", words::TRIAL_NOT_AS_STAGED);
+            self.tell_trial(trial, TrialAnswer::NotTried(NotTried::NoCandidate));
+            return;
+        }
+        let ours = match self.relay_trial(trial) {
+            Ok(ours) => ours,
+            Err(e) => {
+                log::warn!(target: "broker", "{}", words::trial_not_served(&e));
+                // the candidate never applied, so it was not tried, and the
+                // root process restarts for none
+                self.tell_trial(trial, TrialAnswer::NotTried(NotTried::NoCandidate));
+                return;
+            }
+        };
+        let request = match candidate.kind {
+            TrialKind::Trial => crate::control::Request::Trial,
+            TrialKind::Preview => crate::control::Request::Preview,
+        };
+        let now = (self.clock)();
+        FROM_ROOT.with(|slot| *slot.borrow_mut() = Some(bytes));
+        self.serve_trial(vec![(request, crate::control::Asked::on(ours))], now);
+        // a trial refused before its candidate was read leaves the bytes
+        FROM_ROOT.with(|slot| slot.borrow_mut().take());
+    }
+
+    /// Makes the socket pair over which this process serves trial `trial`,
+    /// and watches its far end in the loop, passing each line said there
+    /// on to the root process ([`App::relay_line`]) until the trial's end
+    /// closes it. Returns the near end, the trial's connection.
+    fn relay_trial(&mut self, trial: u32) -> Result<OwnedFd, String> {
+        use rustix::net::{AddressFamily, SocketFlags, SocketType};
+        #[cfg(test)]
+        if RELAY_FAILS.with(std::cell::Cell::take) {
+            return Err(io::Error::from_raw_os_error(libc::EMFILE).to_string());
+        }
+        let (ours, theirs) = rustix::net::socketpair(
+            AddressFamily::UNIX,
+            SocketType::SEQPACKET,
+            SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+        self.handle
+            .insert_source(
+                Generic::new(theirs, Interest::READ, Mode::Level),
+                move |_, end, app: &mut App| {
+                    let mut bytes = vec![0_u8; RELAY_MAX];
+                    loop {
+                        match rustix::net::recv(
+                            end.as_fd(),
+                            &mut bytes,
+                            rustix::net::RecvFlags::DONTWAIT,
+                        ) {
+                            Ok((0, _)) => return Ok(PostAction::Remove),
+                            Ok((got, _)) => {
+                                let line = String::from_utf8_lossy(bytes.get(..got).unwrap_or(&[]))
+                                    .into_owned();
+                                app.relay_line(trial, &line);
+                            }
+                            Err(rustix::io::Errno::INTR) => {}
+                            Err(rustix::io::Errno::AGAIN) => return Ok(PostAction::Continue),
+                            Err(_) => return Ok(PostAction::Remove),
+                        }
+                    }
+                },
+            )
+            .map_err(|e| e.error.to_string())?;
+        Ok(ours)
+    }
+
+    /// Passes `line`, which the trial `trial` said on its connection, on to
+    /// the root process as a typed answer: the first `ok`, with the keys
+    /// that wait and the heads kept for their sessions, each named before
+    /// it as for a reload; `kept`; `error reverted`; or the code of a trial
+    /// that was not tried. A line that says none of these goes nowhere.
+    fn relay_line(&mut self, trial: u32, line: &str) {
+        use vtium_settings::control::{Answer, Wait};
+        let answer = match Answer::parse(line) {
+            Answer::Ok(waits) => {
+                let waiting = waits
+                    .into_iter()
+                    .filter_map(|wait| match wait {
+                        Wait::NextSession(key) => Some((Waits::NextSession, key)),
+                        Wait::Restart(key) => Some((Waits::Restart, key)),
+                        Wait::SessionsEnd(head) => Some((Waits::SessionsEnd, head)),
+                        Wait::Other(_) => None,
+                    })
+                    .collect();
+                let (kept, applied) = answer(&Ok(waiting));
+                let Reloaded::Applied {
+                    next_session,
+                    restart,
+                    sessions_end,
+                } = applied
+                else {
+                    return;
+                };
+                for head in kept {
+                    self.tell_root(&Request::SessionsEnd { head });
+                }
+                TrialAnswer::Ok {
+                    next_session,
+                    restart,
+                    sessions_end,
+                }
+            }
+            Answer::Kept => TrialAnswer::Kept,
+            Answer::Reverted => TrialAnswer::Reverted,
+            Answer::NoCandidate => TrialAnswer::NotTried(NotTried::NoCandidate),
+            Answer::CandidateInvalid => TrialAnswer::NotTried(NotTried::CandidateInvalid),
+            Answer::TrialRunning => TrialAnswer::NotTried(NotTried::TrialRunning),
+            Answer::NoSupervisor => TrialAnswer::NotTried(NotTried::NoSupervisor),
+            other => {
+                log::debug!(target: "broker", "vtium's drawing process does not pass {other:?} on to its root process");
+                return;
+            }
+        };
+        self.tell_trial(trial, answer);
+    }
+
+    /// Tells the root process `answer` about trial `trial`.
+    fn tell_trial(&self, trial: u32, answer: TrialAnswer) {
+        self.tell_root(&Request::TrialAnswer { trial, answer });
+    }
+
+    /// Sends `request`, a step of a trial, to the root process.
+    fn tell_root(&self, request: &Request) {
+        if let Some(courier) = &self.broker
+            && let Err(e) = courier.send(request)
+        {
+            log::warn!(target: "broker", "{}", words::trial_not_answered(&e));
         }
     }
 
@@ -727,7 +1370,7 @@ impl App {
         if let Some(courier) = &self.broker
             && let Err(e) = courier.send(request)
         {
-            log::warn!(target: "broker", "vtium cannot ask its root process to let a late session or helper go: {e}");
+            words::cannot_ask_root_process_5(&e, crate::log_to::warn("broker"));
         }
     }
 }
@@ -764,11 +1407,32 @@ mod tests {
     fn stand_in_ending(
         link: Link,
         sends: Vec<Order>,
+        exit: Option<Status>,
+    ) -> std::thread::JoinHandle<Vec<Request>> {
+        stand_in_with(link, sends, exit, None)
+    }
+
+    /// [`stand_in`] as the root process of session processes: it keeps
+    /// each session's master, and answers a session process's start with
+    /// one end of a socket whose other end it holds as the process, or,
+    /// when `started` is false, refuses it.
+    #[cfg(feature = "session-processes")]
+    fn stand_in_processes(link: Link, started: bool) -> std::thread::JoinHandle<Vec<Request>> {
+        stand_in_with(link, vec![], None, Some(started))
+    }
+
+    fn stand_in_with(
+        link: Link,
+        sends: Vec<Order>,
         mut exit: Option<Status>,
+        processes: Option<bool>,
     ) -> std::thread::JoinHandle<Vec<Request>> {
         std::thread::spawn(move || {
             let mut seen = Vec::new();
             let mut sessions = Vec::new();
+            // The stand-in's ends of its session processes' sockets.
+            #[cfg(feature = "session-processes")]
+            let mut processes_held = Vec::new();
             for order in sends {
                 link.order(&order, None).unwrap();
             }
@@ -788,6 +1452,30 @@ mod tests {
                 );
                 match link.next_request().unwrap() {
                     Got::Message(Ok(request)) => {
+                        // The stand-in starts no session process, unless it
+                        // stands in for the root process of session
+                        // processes.
+                        if let Request::StartSessionProcess { console } = &request {
+                            #[cfg(feature = "session-processes")]
+                            let started = (processes == Some(true)).then(|| {
+                                let (ours, process) = vtium_session_protocol::Link::pair().unwrap();
+                                let order = Order::SessionProcess {
+                                    console: console.clone(),
+                                    started: Ok(()),
+                                };
+                                link.order(&order, Some(ours.as_fd())).unwrap();
+                                processes_held.push(process);
+                            });
+                            #[cfg(not(feature = "session-processes"))]
+                            let started: Option<()> = None;
+                            if started.is_none() {
+                                let order = Order::SessionProcess {
+                                    console: console.clone(),
+                                    started: Err(Errno(38)),
+                                };
+                                link.order(&order, None).unwrap();
+                            }
+                        }
                         if let Request::OpenSession { console, grid, .. } = &request {
                             let cell = 1..=CELL_MAX;
                             let allowed = grid.cols >= 1
@@ -811,11 +1499,14 @@ mod tests {
                             };
                             match opened {
                                 Ok(session) => {
+                                    let master = processes.is_none();
                                     let order = Order::Pty {
                                         console: console.clone(),
                                         opened: Ok(()),
+                                        master,
                                     };
-                                    link.order(&order, Some(session.master.as_fd())).unwrap();
+                                    link.order(&order, master.then(|| session.master.as_fd()))
+                                        .unwrap();
                                     sessions.push(session);
                                     if let Some(status) = exit.take() {
                                         let order = Order::SessionExit {
@@ -829,6 +1520,7 @@ mod tests {
                                     let order = Order::Pty {
                                         console: console.clone(),
                                         opened: Err(errno),
+                                        master: false,
                                     };
                                     link.order(&order, None).unwrap();
                                 }
@@ -848,6 +1540,8 @@ mod tests {
                 let _ = child.kill();
                 let _ = child.wait();
             }
+            #[cfg(feature = "session-processes")]
+            drop(processes_held);
             seen
         })
     }
@@ -894,6 +1588,7 @@ mod tests {
         let refused = Order::Pty {
             console: console.clone(),
             opened: Err(Errno(24)),
+            master: false,
         };
         broker.order(&refused, None).unwrap();
         let size = Size {
@@ -933,7 +1628,7 @@ mod tests {
         app.start();
         shown(&mut app);
         let id = app.heads.first().unwrap().console.id;
-        let pty = app.heads.first().unwrap().console.pty.as_ref().unwrap();
+        let pty = app.heads.first().unwrap().console.session.pty().unwrap();
         assert!(
             pty.started_elsewhere(),
             "the session is not the root process's"
@@ -948,6 +1643,19 @@ mod tests {
         drop((app, lp));
         let seen = seen.join().unwrap();
         let console = console_ref("console", id).unwrap();
+        // With session processes, the drawing process asks for the
+        // console's session process once the console's session is open.
+        #[cfg(feature = "session-processes")]
+        let seen = {
+            let mut seen = seen;
+            assert_eq!(
+                seen.remove(1),
+                Request::StartSessionProcess {
+                    console: console.clone()
+                }
+            );
+            seen
+        };
         assert_eq!(seen.len(), 3, "{seen:?}");
         // The stand-in display is not a DRM device, so the session is told
         // fbdev.
@@ -1006,7 +1714,7 @@ mod tests {
         assert_eq!(ids, [2, 5], "the kept consoles the caps leave room for");
         for c in head.consoles() {
             assert!(
-                c.pty.as_ref().is_some_and(Pty::started_elsewhere),
+                c.session.pty().is_some_and(Pty::started_elsewhere),
                 "console {} has no session from the root process",
                 c.id
             );
@@ -1043,6 +1751,235 @@ mod tests {
         );
     }
 
+    /// Under the split, a session an earlier vtium kept redraws when it
+    /// comes back, though the root process passes it at the console's
+    /// grid already: the drawing process sets its pty one row short, and
+    /// then the console's size once the redraw's wait has passed in the
+    /// loop. A session that the root process starts anew keeps its size.
+    ///
+    /// References:
+    /// - ADR-1401 D13, item 5: a recovered pty redraws at the size it
+    ///   already has.
+    #[test]
+    fn under_the_split_a_kept_session_redraws_at_the_size_it_has() {
+        let (broker, theirs) = Link::pair().unwrap();
+        let seen = stand_in(
+            broker,
+            vec![
+                Order::Kept {
+                    console: console_ref("console", 2).unwrap(),
+                },
+                Order::KeptEnd,
+            ],
+        );
+        let (mut lp, mut app) = seat_with(&[], None, no_fonts());
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        app.take_kept_from_root();
+        app.add_video(
+            PathBuf::from("/dev/mem0"),
+            Box::new(Still::new(&[(1, "A")])),
+        );
+        app.start();
+        shown(&mut app);
+        let held = |app: &App| {
+            let c = app.heads.first().unwrap().consoles().next().unwrap();
+            let held = rustix::termios::tcgetwinsize(c.session.pty().unwrap().master()).unwrap();
+            (held.ws_col, held.ws_row)
+        };
+        let size = app.heads[0].console_pty_size(2).unwrap();
+        assert_eq!(
+            held(&app),
+            (size.cols, size.rows - 1),
+            "one row short first"
+        );
+        for _ in 0..100 {
+            if held(&app) == (size.cols, size.rows) {
+                break;
+            }
+            lp.dispatch(Some(std::time::Duration::from_millis(50)), &mut app)
+                .unwrap();
+        }
+        assert_eq!(
+            held(&app),
+            (size.cols, size.rows),
+            "then the console's size"
+        );
+        // A console opened anew is not one the root process kept.
+        let now = (app.clock)();
+        assert!(app.open_console(0, now));
+        let fresh = app.heads[0].consoles().last().unwrap();
+        let fresh = rustix::termios::tcgetwinsize(fresh.session.pty().unwrap().master()).unwrap();
+        assert_eq!((fresh.ws_col, fresh.ws_row), (size.cols, size.rows));
+        app.release_sessions();
+        drop((app, lp));
+        seen.join().unwrap();
+    }
+
+    /// Under session processes, the root process keeps each session's
+    /// pty master for the console's session process: the drawing process
+    /// holds no pty, the console's session runs through the process's
+    /// socket and counts as running, and the console's end asks the root
+    /// process to hang the session up, as a passed pty's drop does.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "One process for each session": the session process
+    ///   holds its console's pty master, and the compositor none.
+    #[cfg(feature = "session-processes")]
+    #[test]
+    fn under_session_processes_the_drawer_holds_no_pty_and_hangs_up_through_the_root_process() {
+        let (broker, theirs) = Link::pair().unwrap();
+        let seen = stand_in_processes(broker, true);
+        let (lp, mut app) = seat_with(&[], None, no_fonts());
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        app.add_video(
+            PathBuf::from("/dev/mem0"),
+            Box::new(Still::new(&[(1, "A")])),
+        );
+        app.start();
+        shown(&mut app);
+        assert_eq!(app.exit, None);
+        let console = &app.heads.first().unwrap().console;
+        assert!(
+            console.session.pty().is_none(),
+            "the drawing process holds the session's pty"
+        );
+        assert!(console.session.remote().is_some(), "no session process");
+        assert!(console.running(), "the session does not count as running");
+        let id = console.id;
+        drop((app, lp));
+        let seen = seen.join().unwrap();
+        assert_eq!(
+            seen.last(),
+            Some(&Request::CloseSession {
+                console: console_ref("console", id).unwrap()
+            }),
+            "{seen:?}"
+        );
+    }
+
+    /// At the drawing process's exit, a session in its session process
+    /// runs on: the drawing process lets it go without asking the root
+    /// process to hang it up, and the console no longer runs it.
+    #[cfg(feature = "session-processes")]
+    #[test]
+    fn at_its_exit_the_drawer_lets_a_session_in_its_session_process_go() {
+        let (broker, theirs) = Link::pair().unwrap();
+        let seen = stand_in_processes(broker, true);
+        let (lp, mut app) = seat_with(&[], None, no_fonts());
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        app.add_video(
+            PathBuf::from("/dev/mem0"),
+            Box::new(Still::new(&[(1, "A")])),
+        );
+        app.start();
+        shown(&mut app);
+        assert!(app.heads.first().unwrap().console.running());
+        app.release_sessions();
+        assert!(
+            !app.heads.first().unwrap().console.running(),
+            "the drawer still holds the session at its exit"
+        );
+        drop((app, lp));
+        let seen = seen.join().unwrap();
+        assert!(
+            !seen
+                .iter()
+                .any(|r| matches!(r, Request::CloseSession { .. })),
+            "the drawer asked the root process to hang a session up: {seen:?}"
+        );
+    }
+
+    /// A session whose master the root process keeps, and whose session
+    /// process did not start, has nothing to read it: the drawing process
+    /// asks the root process to hang it up, and the session does not
+    /// start, which ends vtium for the unit's getty.
+    #[cfg(feature = "session-processes")]
+    #[test]
+    fn a_session_whose_session_process_did_not_start_is_hung_up() {
+        let (broker, theirs) = Link::pair().unwrap();
+        let seen = stand_in_processes(broker, false);
+        let (lp, mut app) = seat_with(&[], None, no_fonts());
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        app.add_video(
+            PathBuf::from("/dev/mem0"),
+            Box::new(Still::new(&[(1, "A")])),
+        );
+        app.start();
+        shown(&mut app);
+        assert_eq!(app.exit, Some(Exit::Spawn));
+        let console = &app.heads.first().unwrap().console;
+        assert!(!console.running());
+        let id = console.id;
+        drop((app, lp));
+        let seen = seen.join().unwrap();
+        let console = console_ref("console", id).unwrap();
+        assert!(
+            seen.contains(&Request::CloseSession { console }),
+            "the session was not hung up: {seen:?}"
+        );
+    }
+
+    /// When the root process gives up on a console's session process,
+    /// the console's session ends as at its program's exit: the drawing
+    /// process asks the root process to hang the session up, starts the
+    /// console's login again, and the head shows a notice that names the
+    /// cause.
+    ///
+    /// References:
+    /// - ADR-1400, open question 5: the console's session ends, with a notice, once the root process stops starting its session process again.
+    #[cfg(feature = "session-processes")]
+    #[test]
+    fn a_session_whose_session_process_the_root_gave_up_on_ends_with_a_notice() {
+        let (broker, theirs) = Link::pair().unwrap();
+        let seen = stand_in_processes(broker, true);
+        let (lp, mut app) = seat_with(&[], None, no_fonts());
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        app.add_video(
+            PathBuf::from("/dev/mem0"),
+            Box::new(Still::new(&[(1, "A")])),
+        );
+        app.start();
+        shown(&mut app);
+        let id = app.heads[0].console.id;
+        let console = console_ref("console", id).unwrap();
+        app.broker_order(
+            Order::SessionProcessEnd {
+                console: console.clone(),
+                status: Status::Signal(11),
+            },
+            None,
+        );
+        let now = (app.clock)();
+        app.session_turn(0, now);
+        assert_eq!(
+            app.heads[0].notice(),
+            Some(crate::notice::words::SESSION_PROCESS_GAVE_UP),
+        );
+        let session = &app.heads[0].console.session;
+        assert!(session.runs(), "the console's login started again");
+        assert!(session.remote().is_some(), "in a new session process");
+        app.release_sessions();
+        drop((app, lp));
+        let seen = seen.join().unwrap();
+        let closed = seen.iter().position(|r| {
+            *r == Request::CloseSession {
+                console: console.clone(),
+            }
+        });
+        let opened = seen
+            .iter()
+            .rposition(|r| matches!(r, Request::OpenSession { console: c, .. } if *c == console));
+        assert!(
+            closed.is_some_and(|c| opened.is_some_and(|o| c < o)),
+            "the session was not hung up and opened again: {seen:?}"
+        );
+    }
+
     /// At the drawing process's exit, the sessions the root process
     /// started run on: the drawing process lets each pty go without asking
     /// the root process to hang it up, and the root process decides what
@@ -1064,10 +2001,10 @@ mod tests {
         );
         app.start();
         shown(&mut app);
-        assert!(app.heads.first().unwrap().console.pty.is_some());
+        assert!(app.heads.first().unwrap().console.session.pty().is_some());
         app.release_sessions();
         assert!(
-            app.heads.first().unwrap().console.pty.is_none(),
+            app.heads.first().unwrap().console.session.pty().is_none(),
             "the drawer still holds the session at its exit"
         );
         drop((app, lp));
@@ -1098,7 +2035,7 @@ mod tests {
         );
         app.start();
         shown(&mut app);
-        assert!(app.heads.first().unwrap().console.pty.is_some());
+        assert!(app.heads.first().unwrap().console.session.pty().is_some());
         // The session's program still runs in the stand-in, so only the
         // root process's report can end the console's session.
         let mut ended = Vec::new();
@@ -1183,6 +2120,116 @@ mod tests {
             }
             seen
         })
+    }
+
+    /// A session process's ask for an image helper is answered through
+    /// the root process. The helper is sized for any picture of the
+    /// console's newest offer, its largest file with the frames an
+    /// animation takes past the budget. It starts for files, and where the
+    /// root process refuses that, as it does before login, for inline
+    /// bytes alone; the answer says which. The next ask stops the earlier
+    /// helper first, a start that fails for now gets no answer, and one
+    /// with no helper to start answers that none starts.
+    ///
+    /// References:
+    /// - ADR-1400 D4, the later note of 2026-12-02 on the image helper's socket in a session process.
+    #[cfg(all(feature = "session-processes", feature = "images"))]
+    #[test]
+    fn a_session_process_s_image_helper_asks_are_answered_through_the_root_process() {
+        use vtium_session_protocol::ToSession;
+        use vtium_session_protocol::{FromSession, Got as SessionGot, Link as SessionLink};
+        let (broker, theirs) = Link::pair().unwrap();
+        let again = Err(Errno(u16::try_from(libc::EAGAIN).unwrap()));
+        let none = Err(Errno(u16::try_from(libc::ENOEXEC).unwrap()));
+        let before_login = Err(Errno(u16::try_from(libc::EACCES).unwrap()));
+        let seen = helper_root(
+            broker,
+            vec![Ok(()), before_login, Ok(()), again, none],
+            Status::Code(0),
+        );
+        let (lp, mut app) = seat_with(&[], None, no_fonts());
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        let (ours, process) = SessionLink::pair().unwrap();
+        let session = &mut app.heads.first_mut().unwrap().console.session;
+        session.attach(crate::head::remote::Remote::new(ours));
+        session.remote_mut().unwrap().offer(&crate::term::Offer {
+            limit: 1000,
+            switches: vtium_image::Switches {
+                sixel: true,
+                kitty: true,
+                iterm2: false,
+            },
+            cell: (8, 16),
+        });
+        // What the session process was told of its helper since the last
+        // look.
+        let told = |process: &SessionLink| {
+            let mut told = Vec::new();
+            while let SessionGot::Message(Ok((m, fd))) = process.next_to_session().unwrap() {
+                if let ToSession::ImageHelper { started, files } = m {
+                    told.push((started, files, fd.is_some()));
+                }
+            }
+            told
+        };
+        let ask = |app: &mut App| {
+            process
+                .send_from_session(&FromSession::ImageHelper, None)
+                .unwrap();
+            let session = &mut app.heads.first_mut().unwrap().console.session;
+            session.read_remote().unwrap();
+            app.image_helper_asks();
+        };
+        told(&process);
+        ask(&mut app);
+        assert_eq!(told(&process), [(true, true, true)], "a helper for files");
+        ask(&mut app);
+        assert_eq!(
+            told(&process),
+            [(true, false, true)],
+            "a helper for inline bytes, where files are refused"
+        );
+        ask(&mut app);
+        assert_eq!(told(&process), [], "a start that fails for now is answered");
+        ask(&mut app);
+        assert_eq!(told(&process), [(false, false, false)]);
+        drop((app, lp));
+        let seen = seen.join().unwrap();
+        let console = console_ref("console", 1).unwrap();
+        let start = |file| Helper::Image {
+            console: console.clone(),
+            max_bytes: 1000,
+            largest_file: 1000 * (vtium_image::FRAME_ALLOWANCE_FACTOR + 1),
+            file,
+        };
+        assert_eq!(
+            seen,
+            [
+                Request::StartHelper {
+                    helper: 1,
+                    kind: start(true)
+                },
+                Request::StopHelper { helper: 1 },
+                Request::StartHelper {
+                    helper: 2,
+                    kind: start(true)
+                },
+                Request::StartHelper {
+                    helper: 3,
+                    kind: start(false)
+                },
+                Request::StopHelper { helper: 3 },
+                Request::StartHelper {
+                    helper: 4,
+                    kind: start(true)
+                },
+                Request::StartHelper {
+                    helper: 5,
+                    kind: start(true)
+                },
+            ]
+        );
     }
 
     #[test]
@@ -1543,6 +2590,7 @@ mod tests {
                 &Order::Pty {
                     console: console.clone(),
                     opened: Ok(()),
+                    master: true,
                 },
                 Some(master.as_fd()),
             )
@@ -1581,6 +2629,65 @@ mod tests {
         drop((app, lp, broker));
     }
 
+    /// A console whose session the compositor reads through its session
+    /// process takes the socket of the process the root process started
+    /// again: the new process is sent the console's grid, and the mirror
+    /// shows an empty screen.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "When the drawer dies": a new session process starts on the same master, with an empty screen.
+    #[cfg(feature = "session-processes")]
+    #[test]
+    fn a_session_process_started_again_takes_the_console_s_state() {
+        use vtium_session_protocol::{Link as SessionLink, ToSession};
+        let (broker, theirs) = Link::pair().unwrap();
+        let seen = stand_in(broker, vec![]);
+        let (lp, mut app) = seat_with(&[], None, no_fonts());
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        app.add_video(
+            PathBuf::from("/dev/mem0"),
+            Box::new(Still::new(&[(1, "A")])),
+        );
+        app.start();
+        shown(&mut app);
+        let (old, _old_session) = SessionLink::pair().unwrap();
+        let head = app.heads.first_mut().unwrap();
+        let id = head.console.id;
+        let session = &mut head.console.session;
+        session.attach(crate::head::remote::Remote::new(old));
+        session.input(crate::term::Input::Size {
+            cell: (8, 16),
+            display: (80, 64),
+        });
+        session.input(crate::term::Input::Resize { cols: 10, rows: 4 });
+        let (new, session) = SessionLink::pair().unwrap();
+        let end = new.as_fd().try_clone_to_owned().unwrap();
+        drop(new);
+        app.broker_order(
+            Order::SessionProcess {
+                console: console_ref("console", id).unwrap(),
+                started: Ok(()),
+            },
+            Some(end),
+        );
+        let mut told = Vec::new();
+        while let vtium_session_protocol::Got::Message(m) = session.next_to_session().unwrap() {
+            told.push(m.unwrap().0);
+        }
+        assert!(
+            told.contains(&ToSession::Size(vtium_session_protocol::Grid {
+                cols: 10,
+                rows: 4,
+                cell_width: 8,
+                cell_height: 16,
+            })),
+            "the new process gets the console's grid: {told:?}"
+        );
+        drop((app, lp));
+        seen.join().unwrap();
+    }
+
     #[test]
     fn the_root_processs_orders_blank_wake_and_stop() {
         let (broker, theirs) = Link::pair().unwrap();
@@ -1605,5 +2712,483 @@ mod tests {
             "the drawer asked something"
         );
         drop((app, lp));
+    }
+
+    /// The number of the key `name` in vtium's key table.
+    fn key(name: &str) -> u16 {
+        let n = crate::config::KEYS
+            .iter()
+            .position(|k| k.name == name)
+            .unwrap();
+        u16::try_from(n).unwrap()
+    }
+
+    /// A seat of the drawing process whose vtium.conf, in `dir`, holds
+    /// `on_disk`, read at its start and at a session's end through
+    /// [`from_root_or`] over `check-config`'s reader, since a unit test's
+    /// scratch folder is one everyone may write.
+    fn reloading_seat(dir: &Path, on_disk: &str) -> (vtium_platform::event_loop::Loop<App>, App) {
+        std::fs::write(dir.join("vtium.conf"), on_disk).unwrap();
+        let args = vec![std::ffi::OsString::from(format!(
+            "--configdir={}",
+            dir.display()
+        ))];
+        let loaded = crate::config::load(&args, &mut crate::config::read_bytes);
+        let (lp, mut app) = seat_with(&[], None, no_fonts());
+        app.config = loaded.config;
+        app.set_config_reader(Box::new(move || {
+            crate::config::load(&args, &mut from_root_or(crate::config::read_bytes))
+        }));
+        (lp, app)
+    }
+
+    /// Under the split, the root process's reload order applies the bytes
+    /// it passed, not the file on disk, which may have changed since: the
+    /// console's session stays, and the drawing process answers with the
+    /// keys that wait, `term` for the next session and `display-wait`
+    /// for a restart.
+    ///
+    /// References:
+    /// - ADR-1406 D8: the drawing process applies the root process's bytes and answers.
+    #[test]
+    fn the_root_processs_reload_order_applies_its_bytes_and_the_answer_names_the_keys_that_wait() {
+        let dir = crate::scratch::Scratch::new("drawer-reload");
+        let (broker, theirs) = Link::pair().unwrap();
+        let root = Link::passed(broker.as_fd().try_clone_to_owned().unwrap()).unwrap();
+        let seen = stand_in(broker, Vec::new());
+        let (mut lp, mut app) = reloading_seat(&dir, "palette = legacy\n");
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        app.add_video(
+            PathBuf::from("/dev/mem0"),
+            Box::new(Still::new(&[(1, "A")])),
+        );
+        app.start();
+        shown(&mut app);
+        let pid = app.pty().and_then(|p| p.child_id());
+        assert!(
+            app.pty().is_some_and(Pty::started_elsewhere),
+            "the session is not the root process's"
+        );
+        let passed = "palette = nord\nterm = vt100\ndisplay-wait = 9\n";
+        let (conf, file) = ConfFile::file(passed.as_bytes()).unwrap().unwrap();
+        root.order(&Order::Reload(conf), Some(file.as_fd()))
+            .unwrap();
+        for _ in 0..1000 {
+            if app.config.text(&crate::config::keys::PALETTE) == Some("nord") {
+                break;
+            }
+            lp.dispatch(Some(std::time::Duration::from_millis(10)), &mut app)
+                .unwrap();
+        }
+        assert_eq!(
+            app.config.text(&crate::config::keys::PALETTE),
+            Some("nord"),
+            "the root process's bytes did not apply"
+        );
+        assert_eq!(app.pty().and_then(|p| p.child_id()), pid, "the session");
+        drop((app, lp, root));
+        let seen = seen.join().unwrap();
+        let opened = seen
+            .iter()
+            .filter(|r| matches!(r, Request::OpenSession { .. }))
+            .count();
+        assert_eq!(opened, 1, "the session opened again: {seen:?}");
+        let answers: Vec<&Reloaded> = seen
+            .iter()
+            .filter_map(|r| match r {
+                Request::Reloaded(reloaded) => Some(reloaded),
+                _ => None,
+            })
+            .collect();
+        let mut next_session = KeySet::default();
+        next_session.insert(key("term"));
+        let mut restart = KeySet::default();
+        restart.insert(key("display-wait"));
+        assert_eq!(
+            answers,
+            [&Reloaded::Applied {
+                next_session,
+                restart,
+                sessions_end: 0,
+            }]
+        );
+    }
+
+    /// A reload order whose bytes hold an error that drops something, or
+    /// whose file is not sealed, changes nothing, and the drawing process
+    /// answers why: the file is invalid, or vtium cannot read it.
+    #[test]
+    fn a_reload_order_that_cannot_apply_changes_nothing_and_says_why() {
+        let dir = crate::scratch::Scratch::new("drawer-reload-refused");
+        let (broker, theirs) = Link::pair().unwrap();
+        let (mut lp, mut app) = reloading_seat(&dir, "palette = legacy\n");
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        let invalid = "palette = nord\nfont-size = huge\n";
+        let (conf, file) = ConfFile::file(invalid.as_bytes()).unwrap().unwrap();
+        broker
+            .order(&Order::Reload(conf), Some(file.as_fd()))
+            .unwrap();
+        let open = rustix::fs::memfd_create("open", rustix::fs::MemfdFlags::CLOEXEC).unwrap();
+        rustix::io::write(&open, b"palette = nord\n").unwrap();
+        let conf = ConfFile { bytes: 15 };
+        broker
+            .order(&Order::Reload(conf), Some(open.as_fd()))
+            .unwrap();
+        lp.dispatch(Some(std::time::Duration::ZERO), &mut app)
+            .unwrap();
+        app.take_orders();
+        assert_eq!(
+            app.config.text(&crate::config::keys::PALETTE),
+            Some("legacy")
+        );
+        let mut answers = Vec::new();
+        while let Got::Message(Ok(request)) = broker.next_request().unwrap() {
+            answers.push(request);
+        }
+        assert_eq!(
+            answers,
+            [
+                Request::Reloaded(Reloaded::NotApplied(NotApplied::Invalid)),
+                Request::Reloaded(Reloaded::NotApplied(NotApplied::Untrusted)),
+            ]
+        );
+        drop((app, lp));
+    }
+
+    /// A key event of keysym `sym` with no modifier held, as a keyboard
+    /// gives it.
+    fn press(sym: u32) -> vtium_platform::input::InputEvent {
+        vtium_platform::input::InputEvent::Key(vtium_platform::input::KeyEvent {
+            keycode: 30,
+            ascii: 0,
+            unshifted: 0,
+            shifted: 0,
+            base: None,
+            mods: vtium_platform::input::Mods::empty(),
+            keysyms: vec![sym],
+            codepoints: vec![char::from_u32(sym).filter(|_| sym < 0x100)],
+            repeat: false,
+        })
+    }
+
+    /// Turns the seat's loop, each turn's end at `now`, until the stand-in
+    /// root process at `root` has a trial's answer, and returns what came
+    /// about the trial: each head named, then the answer. Empty when no
+    /// answer came within a few turns.
+    fn trial_steps(
+        lp: &mut vtium_platform::event_loop::Loop<App>,
+        app: &mut App,
+        root: &Link,
+        now: std::time::Instant,
+    ) -> Vec<Request> {
+        let mut seen = Vec::new();
+        for _ in 0..20 {
+            lp.dispatch(Some(std::time::Duration::from_millis(10)), app)
+                .unwrap();
+            app.turn(now);
+            while let Got::Message(Ok(request)) = root.next_request().unwrap() {
+                if matches!(
+                    request,
+                    Request::TrialAnswer { .. } | Request::SessionsEnd { .. }
+                ) {
+                    seen.push(request);
+                }
+            }
+            if seen
+                .iter()
+                .any(|r| matches!(r, Request::TrialAnswer { .. }))
+            {
+                break;
+            }
+        }
+        seen
+    }
+
+    /// The root process's order to try `text`, trial `trial` of `kind`,
+    /// sent from `root` with the sealed file of its bytes, naming a batch
+    /// where `batch`.
+    fn order_trial(root: &Link, trial: u32, kind: TrialKind, text: &str, batch: bool) {
+        let (conf, file) = ConfFile::file(text.as_bytes()).unwrap().unwrap();
+        let order = Order::Trial(Candidate {
+            trial,
+            kind,
+            conf,
+            batch,
+        });
+        root.order(&order, Some(file.as_fd())).unwrap();
+    }
+
+    /// A drawing process's seat in `dir`, running `running` under the
+    /// privilege split: the root process's end of its link, which stands in
+    /// for the root process, the candidate staged in `dir`'s `trial/` as
+    /// `staged`, the drawing process's reader of a directory, as `main`
+    /// gives it, and a keyboard at `/dev/input/event7`.
+    fn split_trial_seat(
+        dir: &Path,
+        running: &str,
+        staged: &str,
+    ) -> (vtium_platform::event_loop::Loop<App>, App, Link) {
+        use crate::app::reload_tests::seat_on;
+        use std::os::unix::fs::PermissionsExt;
+        let (lp, mut app) = seat_on(dir, running, &[(1, "A")]);
+        let (root, theirs) = Link::pair().unwrap();
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        app.set_grants(dir.to_path_buf(), rustix::process::geteuid().as_raw());
+        let trial = dir.join("trial");
+        std::fs::create_dir_all(&trial).unwrap();
+        std::fs::set_permissions(&trial, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let staged_at = trial.join("vtium.conf");
+        std::fs::write(&staged_at, staged).unwrap();
+        std::fs::set_permissions(&staged_at, std::fs::Permissions::from_mode(0o644)).unwrap();
+        // the drawing process's reader of a directory, as `main` gives it
+        app.set_candidate_reader(Box::new(|d: &Path| {
+            let configdir = format!("--configdir={}", d.display());
+            let args: Vec<std::ffi::OsString> = [configdir.as_str(), "--login", "--", "/bin/true"]
+                .iter()
+                .map(std::ffi::OsString::from)
+                .collect();
+            crate::config::load(&args, &mut from_root_or(crate::config::read_bytes))
+        }));
+        let node = Path::new("/dev/input/event7");
+        let keyboard =
+            vtium_settings::Identity::input().with_class(vtium_settings::Class::Keyboard);
+        app.add_input(node, keyboard);
+        (lp, app, root)
+    }
+
+    // Under the split, the root process's order to try a candidate applies
+    // the bytes that came with the order, not the file staged on disk, and
+    // the drawing process tells the root process each step of the trial:
+    // its notice drawn, with the keys that wait, then `k` from a keyboard.
+    // The order to keep the candidate ends the trial with it running. The
+    // order to go back restores what ran. A trial nothing ends goes back by
+    // itself 30 s after its notice and says so, and a candidate whose batch
+    // the drawing process does not find as the root process found it is
+    // not tried.
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test's seat reads the host's clock, as the seat tests' do"
+    )]
+    fn under_the_split_a_trial_order_applies_its_bytes_and_each_step_reaches_the_root_process() {
+        use crate::app::reload_tests::TWO;
+        use crate::config::keys::PALETTE;
+        use std::time::{Duration, Instant};
+        let dir = crate::scratch::Scratch::new("split-conf-trial");
+        let (mut lp, mut app, root) = split_trial_seat(
+            &dir,
+            &format!("palette = legacy\n{TWO}"),
+            &format!("palette = solarized\n{TWO}"),
+        );
+        let node = Path::new("/dev/input/event7");
+        let nord = format!("palette = nord\n{TWO}");
+        let applied = |trial| Request::TrialAnswer {
+            trial,
+            answer: TrialAnswer::Ok {
+                next_session: KeySet::default(),
+                restart: KeySet::default(),
+                sessions_end: 0,
+            },
+        };
+        let start = Instant::now();
+        order_trial(&root, 7, TrialKind::Trial, &nord, false);
+        assert_eq!(trial_steps(&mut lp, &mut app, &root, start), [applied(7)]);
+        assert_eq!(app.config.text(&PALETTE), Some("nord"), "the order's bytes");
+        app.device_input(node, press(0x6b), start);
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, start),
+            [Request::TrialAnswer {
+                trial: 7,
+                answer: TrialAnswer::Kept
+            }]
+        );
+        root.order(&Order::Keep, None).unwrap();
+        assert_eq!(trial_steps(&mut lp, &mut app, &root, start), []);
+        assert!(!app.trial_runs(), "kept");
+        assert_eq!(app.config.text(&PALETTE), Some("nord"));
+        // the order to go back
+        let legacy = format!("palette = legacy\n{TWO}");
+        order_trial(&root, 8, TrialKind::Trial, &legacy, false);
+        assert_eq!(trial_steps(&mut lp, &mut app, &root, start), [applied(8)]);
+        assert_eq!(app.config.text(&PALETTE), Some("legacy"));
+        root.order(&Order::GoBack, None).unwrap();
+        assert_eq!(trial_steps(&mut lp, &mut app, &root, start), []);
+        assert!(!app.trial_runs(), "gone back");
+        assert_eq!(app.config.text(&PALETTE), Some("nord"));
+        // the limit, counted from the drawn notice
+        order_trial(&root, 9, TrialKind::Trial, &legacy, false);
+        assert_eq!(trial_steps(&mut lp, &mut app, &root, start), [applied(9)]);
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, start + Duration::from_secs(30)),
+            [Request::TrialAnswer {
+                trial: 9,
+                answer: TrialAnswer::Reverted
+            }]
+        );
+        assert_eq!(app.config.text(&PALETTE), Some("nord"));
+        // the root process found a batch, and this process finds none
+        order_trial(&root, 10, TrialKind::Preview, &legacy, true);
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, start),
+            [Request::TrialAnswer {
+                trial: 10,
+                answer: TrialAnswer::NotTried(NotTried::NoCandidate)
+            }]
+        );
+        assert!(!app.trial_runs());
+    }
+
+    // Under the split, the drawing process counts the trial's 30 s from
+    // its drawn notice, and goes back at the limit though `k` kept the
+    // candidate, when vtium-config's `installed` has not reached the root
+    // process by then. The root process can still take `installed` first
+    // and order the keep, which comes too late: the candidate is gone. The
+    // root process then reloads at the drawing process's `error reverted`
+    // for the trial it kept, and the reload's order, with what the
+    // installed folder holds, the candidate, brings the drawing process
+    // back onto it.
+    //
+    // References:
+    // - ADR-1401 D12, "After `k`, the candidate runs until `/etc/vtium` holds it": vtium never runs a configuration that `/etc/vtium` does not hold.
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test's seat reads the host's clock, as the seat tests' do"
+    )]
+    fn under_the_split_a_keep_after_the_limit_ends_on_the_installed_candidate() {
+        use crate::app::reload_tests::TWO;
+        use crate::config::keys::PALETTE;
+        use std::time::{Duration, Instant};
+        let dir = crate::scratch::Scratch::new("split-conf-trial-late-keep");
+        let legacy = format!("palette = legacy\n{TWO}");
+        let nord = format!("palette = nord\n{TWO}");
+        let (mut lp, mut app, root) = split_trial_seat(&dir, &legacy, &nord);
+        let node = Path::new("/dev/input/event7");
+        let start = Instant::now();
+        order_trial(&root, 7, TrialKind::Trial, &nord, false);
+        trial_steps(&mut lp, &mut app, &root, start);
+        app.device_input(node, press(0x6b), start);
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, start),
+            [Request::TrialAnswer {
+                trial: 7,
+                answer: TrialAnswer::Kept
+            }]
+        );
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, start + Duration::from_secs(30)),
+            [Request::TrialAnswer {
+                trial: 7,
+                answer: TrialAnswer::Reverted
+            }],
+            "the limit, though kept"
+        );
+        assert_eq!(app.config.text(&PALETTE), Some("legacy"));
+        root.order(&Order::Keep, None).unwrap();
+        trial_steps(&mut lp, &mut app, &root, start);
+        assert!(!app.trial_runs());
+        assert_eq!(
+            app.config.text(&PALETTE),
+            Some("legacy"),
+            "the keep came late"
+        );
+        // the root process's reload, with the installed folder's bytes,
+        // which this seat's reader reads from its folder
+        crate::app::reload_tests::conf(&dir, &nord);
+        let (conf, file) = ConfFile::file(nord.as_bytes()).unwrap().unwrap();
+        root.order(&Order::Reload(conf), Some(file.as_fd()))
+            .unwrap();
+        for _ in 0..100 {
+            if app.config.text(&PALETTE) == Some("nord") {
+                break;
+            }
+            lp.dispatch(Some(Duration::from_millis(10)), &mut app)
+                .unwrap();
+            app.turn(start);
+        }
+        assert_eq!(
+            app.config.text(&PALETTE),
+            Some("nord"),
+            "the installed candidate"
+        );
+    }
+
+    // Under the split, a trial this process cannot relay to the root
+    // process, as when it has no file descriptor left for the socket pair,
+    // is not tried: the candidate never applies, and the answer says the
+    // candidate was not tried, so the root process restarts for none.
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test's seat reads the host's clock, as the seat tests' do"
+    )]
+    fn under_the_split_a_trial_that_cannot_be_relayed_is_not_tried() {
+        use crate::app::reload_tests::TWO;
+        use crate::config::keys::PALETTE;
+        let dir = crate::scratch::Scratch::new("split-conf-trial-unrelayed");
+        let legacy = format!("palette = legacy\n{TWO}");
+        let nord = format!("palette = nord\n{TWO}");
+        let (mut lp, mut app, root) = split_trial_seat(&dir, &legacy, &nord);
+        RELAY_FAILS.with(|f| f.set(true));
+        order_trial(&root, 7, TrialKind::Trial, &nord, false);
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, std::time::Instant::now()),
+            [Request::TrialAnswer {
+                trial: 7,
+                answer: TrialAnswer::NotTried(NotTried::NoCandidate)
+            }]
+        );
+        assert!(!app.trial_runs());
+        assert_eq!(app.config.text(&PALETTE), Some("legacy"));
+    }
+
+    // Under the split, the root process, which the supervisor starts and
+    // watches, decides whether a candidate that closes the open policy may
+    // be tried, and refuses one where it found no supervisor. This
+    // process, whose parent is the root process, finds no supervisor of its
+    // own, so it tries what the root process orders: the trial that vtium
+    // in one process would refuse with `no-supervisor` applies. Going back
+    // from it is a restart, so the order to go back asks this process to
+    // exit with the status 100, and the trial stays until it has left.
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test's seat reads the host's clock, as the seat tests' do"
+    )]
+    fn under_the_split_a_closed_candidate_under_open_is_tried_as_the_root_process_orders() {
+        use crate::app::Exit;
+        use crate::app::reload_tests::TWO;
+        use vtium_settings::Policy;
+        let dir = crate::scratch::Scratch::new("split-conf-trial-closed");
+        let closed = format!(
+            "palette = nord\n{}",
+            TWO.replace("version = 1\n", "version = 1\npolicy = closed\n")
+        );
+        let (mut lp, mut app, root) =
+            split_trial_seat(&dir, &format!("palette = legacy\n{TWO}"), &closed);
+        assert_eq!(app.outcome.policy, Policy::Open);
+        let start = std::time::Instant::now();
+        order_trial(&root, 4, TrialKind::Trial, &closed, false);
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, start),
+            [Request::TrialAnswer {
+                trial: 4,
+                answer: TrialAnswer::Ok {
+                    next_session: KeySet::default(),
+                    restart: KeySet::default(),
+                    sessions_end: 0,
+                },
+            }],
+            "tried, not refused"
+        );
+        assert_eq!(app.outcome.policy, Policy::Closed);
+        assert_eq!(app.exit, None, "the trial runs");
+        root.order(&Order::GoBack, None).unwrap();
+        assert_eq!(trial_steps(&mut lp, &mut app, &root, start), []);
+        assert_eq!(app.exit, Some(Exit::Restart), "went back by a restart");
+        assert!(app.trial_runs(), "the trial stays until vtium has left");
     }
 }

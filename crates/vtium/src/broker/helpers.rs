@@ -39,6 +39,7 @@ use vtium::helper::Launcher;
 
 use super::protocol::{Errno, Helper, Status};
 use super::sessions::{Sessions, Wake, errno, status_of};
+use super::words;
 
 /// The most font helpers that run at once: the one the drawing process
 /// uses, and one it starts while the last one goes.
@@ -72,19 +73,26 @@ struct Running {
     pid: Pid,
     pidfd: OwnedFd,
     serves: Serves,
+    /// For a console's image helper, the owner of the console's pty when
+    /// it started, from which its account was chosen. Only a session
+    /// process holds a helper for its session's life, so only a build with
+    /// session processes keeps it to stop the helper when the owner
+    /// changes ([`Helpers::stop_other_owners`]).
+    #[cfg(feature = "session-processes")]
+    owner: Option<u32>,
 }
 
 /// What the root process starts image helpers from: the program it opened
 /// once, the helpers' `TMPDIR`, the pre-login account it looked up, and
-/// the image budget it read from vtium.conf.
+/// the image budget of the configuration it runs.
 #[cfg(feature = "images")]
 pub struct Images {
     pub program: vtium_platform::image_helper::Program,
     pub tmpdir: Option<std::path::PathBuf>,
     prelogin: vtium_platform::image_helper::Prelogin,
-    /// The most bytes one console's pictures may take, from vtium.conf's
-    /// `image-storage-limit`. For `auto`, which depends on displays the
-    /// root process does not know, it is the most that `auto` gives.
+    /// The most bytes one console's pictures may take, from
+    /// `image-storage-limit` in the configuration the root process runs,
+    /// which [`budget`] reads.
     pub budget: u64,
     /// What the account rules read about the system: logind, the root
     /// process's own account and the accounts the system knows.
@@ -93,6 +101,14 @@ pub struct Images {
     /// test without root cannot switch to the pre-login account.
     #[cfg(test)]
     login_as: Option<vtium_platform::image_helper::Account>,
+}
+
+/// The image budget of `image-storage-limit` at `limit`, `None` for
+/// `auto`, which depends on displays the root process does not know, so
+/// it is the most that `auto` gives.
+#[cfg(feature = "images")]
+fn budget(limit: Option<u64>) -> u64 {
+    limit.unwrap_or(vtium_image::AUTO_CAP)
 }
 
 #[cfg(feature = "images")]
@@ -110,9 +126,7 @@ impl Images {
             program,
             tmpdir: vtium::head::images::tmpdir(env),
             prelogin: vtium_platform::image_helper::Prelogin::default(),
-            budget: config
-                .number(&vtium::config::keys::IMAGE_STORAGE_LIMIT)
-                .unwrap_or(vtium_image::AUTO_CAP),
+            budget: budget(config.number(&vtium::config::keys::IMAGE_STORAGE_LIMIT)),
             facts: Box::new(vtium_platform::image_helper::System),
             #[cfg(test)]
             login_as: None,
@@ -191,6 +205,20 @@ impl Helpers {
         }
     }
 
+    /// Holds the image helpers it starts from now on to
+    /// `image-storage-limit` at `limit`, `None` for `auto`, as the
+    /// configuration the root process runs now sets it: at a reload, and
+    /// at a trial's start, its going back and its keep. A helper that runs
+    /// keeps the budget it started with.
+    pub fn set_image_limit(&mut self, limit: Option<u64>) {
+        #[cfg(feature = "images")]
+        if let Some(images) = &mut self.images {
+            images.budget = budget(limit);
+        }
+        #[cfg(not(feature = "images"))]
+        let _ = limit;
+    }
+
     /// Starts helper `id` of kind `kind`, and gives the drawing process's
     /// end of its socket, or why it started none.
     ///
@@ -203,7 +231,9 @@ impl Helpers {
     /// - `EAGAIN`: [`FONT_HELPERS_MAX`] font helpers, [`IMAGE_HELPERS_MAX`]
     ///   image helpers of one console, or [`IMAGE_HELPERS_TOTAL_MAX`] image
     ///   helpers in all, run already.
-    /// - `ENOEXEC`: vtium.conf's font or image helper cannot start.
+    /// - `ENOEXEC`: vtium.conf's font or image helper cannot start, or
+    ///   the image budget is 0, which turns pictures off, so the drawing
+    ///   process tells the console's session process to stop asking.
     /// - any other error: the helper did not start.
     pub fn start(&mut self, id: u32, kind: &Helper, sessions: &Sessions) -> Result<OwnedFd, Errno> {
         if self.running.contains_key(&id) {
@@ -231,6 +261,8 @@ impl Helpers {
                     return Err(errno(libc::EAGAIN));
                 }
                 let child = sessions.child(console);
+                #[cfg(feature = "session-processes")]
+                let owner = vtium_platform::pty::slave_owner(master).ok();
                 let (started, pid, pidfd) =
                     self.start_image(master, child, *max_bytes, *largest_file, *file)?;
                 (self.wake)(pidfd.as_fd());
@@ -240,6 +272,8 @@ impl Helpers {
                         pid,
                         pidfd,
                         serves: Serves::Console(console.clone()),
+                        #[cfg(feature = "session-processes")]
+                        owner,
                     },
                 );
                 Ok(started)
@@ -254,7 +288,16 @@ impl Helpers {
                 }
                 let (started, pid, pidfd) = self.start_login_picture()?;
                 (self.wake)(pidfd.as_fd());
-                self.running.insert(id, Running { pid, pidfd, serves });
+                self.running.insert(
+                    id,
+                    Running {
+                        pid,
+                        pidfd,
+                        serves,
+                        #[cfg(feature = "session-processes")]
+                        owner: None,
+                    },
+                );
                 Ok(started)
             }
             Helper::Font => self.start_font(id),
@@ -325,8 +368,9 @@ impl Helpers {
         let images = self.images.as_mut().ok_or(errno(libc::ENOEXEC))?;
         let (max_bytes, largest_file) = images.caps(max_bytes, largest_file);
         if max_bytes == 0 {
-            // `image-storage-limit=0` turns pictures off
-            return Err(errno(libc::EACCES));
+            // `image-storage-limit=0` turns pictures off: no helper runs,
+            // as for one that cannot start, so nobody asks again
+            return Err(errno(libc::ENOEXEC));
         }
         let session = Session {
             child,
@@ -335,10 +379,7 @@ impl Helpers {
         let (account, disagree) =
             resolve(images.facts.as_ref(), &mut images.prelogin, &session, file);
         if let Some((owner, logind)) = disagree {
-            log::warn!(
-                target: "broker",
-                "the pty's owner, uid {owner}, is not the user of the session's logind session, uid {logind}; vtium starts the image helper as uid {logind}"
-            );
+            words::ptys_owner_uid_user(owner, logind, vtium::log_to::warn("broker"));
         }
         let account = account.map_err(|why| {
             log::debug!(target: "broker", "vtium's root process starts no image helper: {why:?}");
@@ -382,7 +423,7 @@ impl Helpers {
         }
         let launcher = self.font.as_ref().ok_or(errno(libc::ENOEXEC))?;
         let failed = |what: &str, e: &std::io::Error| {
-            log::warn!(target: "broker", "vtium's root process cannot start the font helper: {what}: {e}");
+            words::root_process_cannot_start_2(what, e, vtium::log_to::warn("broker"));
             errno(e.raw_os_error().unwrap_or(libc::EIO))
         };
         let (ours, theirs) = rustix::net::socketpair(
@@ -391,9 +432,11 @@ impl Helpers {
             SocketFlags::CLOEXEC,
             None,
         )
-        .map_err(|e| failed("its socket", &e.into()))?;
-        let input = theirs.try_clone().map_err(|e| failed("its socket", &e))?;
-        vtium_platform::cloexec_above_stdio().map_err(|e| failed("its descriptors", &e))?;
+        .map_err(|e| failed(words::ITS_SOCKET, &e.into()))?;
+        let input = theirs
+            .try_clone()
+            .map_err(|e| failed(words::ITS_SOCKET, &e))?;
+        vtium_platform::cloexec_above_stdio().map_err(|e| failed(words::ITS_DESCRIPTORS, &e))?;
         let mut child = launcher
             .process()
             .stdin(Stdio::from(input))
@@ -431,6 +474,8 @@ impl Helpers {
                 pid,
                 pidfd,
                 serves: Serves::Fonts,
+                #[cfg(feature = "session-processes")]
+                owner: None,
             },
         );
         Ok(ours)
@@ -460,6 +505,56 @@ impl Helpers {
     /// started, so the picture is done or failed.
     pub fn stop_login_picture(&mut self, head: &super::protocol::Head) {
         self.stop_serving(&Serves::Login(head.clone()));
+    }
+
+    /// Stops each console's image helper whose console's pty has changed
+    /// owner since the helper started: someone logged in, so a helper of
+    /// the pre-login account would serve the user's pictures, or logged
+    /// out. A session process uses one helper until it ends and cannot
+    /// stop one for another account, so the root process stops it, and
+    /// the session process asks for the next, which starts as the account
+    /// the pty's owner now gives.
+    ///
+    /// References:
+    /// - ADR-1101 D2: the account comes from the pty's owner, which
+    ///   `login` changes.
+    /// - ADR-1400 D4, the later note of 2026-12-02 on the image helper's
+    ///   socket in a session process.
+    #[cfg(feature = "session-processes")]
+    pub fn stop_other_owners(&mut self, sessions: &Sessions) {
+        self.stop_owned_by_others(|console| {
+            sessions
+                .master(console)
+                .and_then(|master| vtium_platform::pty::slave_owner(master).ok())
+        });
+    }
+
+    /// [`Helpers::stop_other_owners`], with `owner` reading the owner of
+    /// a console's pty now.
+    #[cfg(feature = "session-processes")]
+    fn stop_owned_by_others(
+        &mut self,
+        owner: impl Fn(&super::protocol::ConsoleRef) -> Option<u32>,
+    ) {
+        let stale: Vec<u32> = self
+            .running
+            .iter()
+            .filter_map(|(&id, r)| {
+                let Serves::Console(console) = &r.serves else {
+                    return None;
+                };
+                let now = owner(console);
+                (r.owner.is_some() && now.is_some() && now != r.owner).then_some(id)
+            })
+            .collect();
+        for id in stale {
+            log::debug!(target: "broker", "the image helper {id}'s console has a new owner, so vtium's root process stops it");
+            self.stop(id);
+            // It is stopped once; its exit still comes.
+            if let Some(running) = self.running.get_mut(&id) {
+                running.owner = None;
+            }
+        }
     }
 
     fn stop_serving(&mut self, serves: &Serves) {
@@ -509,7 +604,7 @@ fn ended(running: &Running) -> Option<Status> {
     clippy::indexing_slicing,
     reason = "a test fails by panicking"
 )]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     use vtium_broker_protocol::Got;
@@ -538,6 +633,70 @@ mod tests {
         match drawer.next_order().unwrap() {
             Got::Message(Ok(got)) => got,
             other => panic!("no order: {other:?}"),
+        }
+    }
+
+    /// A console's image helper that a session process holds is stopped
+    /// when the console's pty changes owner, as at a login, and only
+    /// then: a helper of a console whose owner stayed runs on, as do the
+    /// font helper and one whose console's owner cannot be read.
+    #[cfg(feature = "session-processes")]
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test bounds its wait for the stopped helper's exit"
+    )]
+    fn a_consoles_image_helper_stops_when_its_pty_changes_owner() {
+        let (_, wake) = super::super::sessions::tests::watching();
+        let mut helpers = Helpers::new(None, None, wake);
+        let mut children = Vec::new();
+        let mut run = |id: u32, serves: Serves, owner: Option<u32>| {
+            use std::os::unix::process::CommandExt;
+            let child = std::process::Command::new("/bin/sleep")
+                .arg("1000")
+                .process_group(0)
+                .spawn()
+                .unwrap();
+            let pid = Pid::from_raw(i32::try_from(child.id()).unwrap()).unwrap();
+            let pidfd = rustix::process::pidfd_open(pid, PidfdFlags::empty()).unwrap();
+            helpers.running.insert(
+                id,
+                Running {
+                    pid,
+                    pidfd,
+                    serves,
+                    owner,
+                },
+            );
+            children.push((id, child));
+        };
+        let left = console("left", 1);
+        let right = console("left", 2);
+        let gone = console("left", 3);
+        run(1, Serves::Console(left.clone()), Some(0));
+        run(2, Serves::Console(right.clone()), Some(0));
+        run(3, Serves::Console(gone.clone()), Some(0));
+        run(4, Serves::Fonts, None);
+        // the user logged in on left 1
+        helpers.stop_owned_by_others(|c| match c.console {
+            1 => Some(1000),
+            2 => Some(0),
+            _ => None,
+        });
+        let mut ended = Vec::new();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while ended.is_empty() && std::time::Instant::now() < until {
+            ended = helpers.reap();
+            std::thread::yield_now();
+        }
+        // a helper stopped beside it would have ended by now too
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        ended.extend(helpers.reap());
+        assert_eq!(ended, [(1, Status::Signal(9))]);
+        // the first was reaped through its pidfd
+        for (_, mut child) in children.into_iter().filter(|(id, _)| *id != 1) {
+            let _ = child.kill();
+            let _ = child.wait();
         }
     }
 
@@ -726,7 +885,7 @@ mod tests {
     /// Image helpers that run `/bin/sleep`, so they live until something
     /// stops them, under an image budget of `budget` bytes.
     #[cfg(feature = "images")]
-    fn sleeping_images(budget: u64) -> Images {
+    pub(in crate::broker) fn sleeping_images(budget: u64) -> Images {
         let program = vtium_platform::image_helper::Program::open_with(
             "/bin/sleep".as_ref(),
             vec!["1000".into()],

@@ -418,6 +418,41 @@ fn a_section_is_added_where_its_kind_goes() {
     );
 }
 
+// A bare `version` line is the flow's `version` line with no value, to
+// the split, the writer and the reader alike: the reader names it an
+// unknown version whether a section follows it or not, and the writer
+// gives no second `version` line to a file that has it. The sections
+// fuzz target found the reader once taking it for one of vtium's own
+// keys, so a section the writer added made the file miss its version.
+#[test]
+fn a_bare_version_line_reads_the_same_with_a_section_after_it() {
+    let before = "version\n";
+    let after = add_section(before, Of::Look("a")).expect("the look");
+    assert_eq!(after, "version\n\n[look a]\n");
+    for text in [before, after.as_str()] {
+        let problems: Vec<Problem> = reading(text.as_bytes())
+            .errors
+            .errors
+            .into_iter()
+            .map(|e| e.problem)
+            .collect();
+        assert!(
+            matches!(problems.as_slice(), [Problem::UnknownVersion(v)] if v.raw().is_empty()),
+            "{text:?}: {problems:?}"
+        );
+    }
+    // inside a section, it is the top line misplaced, as `version = 1` is
+    let inside = reading(b"version = 1\n[look a]\nversion\n");
+    assert!(
+        matches!(
+            inside.errors.errors.as_slice(),
+            [e] if e.problem == Problem::VersionInSection && e.line == Some(3)
+        ),
+        "{:?}",
+        inside.errors.errors
+    );
+}
+
 // The writer finds `[rules]` as the reader reads a heading, so blanks
 // inside the brackets name the same section.
 #[test]

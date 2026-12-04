@@ -104,7 +104,8 @@ fn an_activation_between_two_logins_reaches_the_next_login() {
             .first()
             .unwrap()
             .console
-            .term
+            .session
+            .term()
             .terminal
             .palette()
             .bg(),
@@ -157,7 +158,6 @@ fn a_login_whose_batch_changed_drops_the_stored_glyphs() {
             args: vec!["-c".into(), "exec sleep 30".into()],
             account: None,
         }),
-        ..no_fonts()
     };
     let t = Instant::now();
     let (_lp, mut app) = seat_with(&["--font-name=t"], None, fonts);
@@ -445,7 +445,6 @@ fn the_helper_after_a_login_reads_the_new_active_fonts_before_any_ask() {
             ],
             account: None,
         }),
-        ..no_fonts()
     };
     let t = Instant::now();
     let (mut lp, mut app) = seat_with(&["--font-name=t"], None, fonts);
@@ -628,7 +627,8 @@ fn terminal(app: &mut super::App, h: usize, id: u64) -> &mut vtium_term::Termina
         .unwrap()
         .console_mut(id)
         .unwrap()
-        .term
+        .session
+        .term_mut()
         .terminal
 }
 

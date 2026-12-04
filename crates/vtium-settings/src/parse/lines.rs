@@ -8,9 +8,10 @@ use crate::config::WhenDisplayLost;
 use crate::error::{PolicyFault, Problem, Quoted, Rejected, Renamed, Syntax};
 use crate::identity::Kind;
 use crate::keys::{self, Key, TEXT_MAX};
+use crate::looks::MinCell;
 use crate::matching::Match;
 use crate::outcome::PolicyLine;
-use crate::split::POLICY_KEY;
+use crate::split::{POLICY_KEY, VERSION_KEY};
 
 use super::{Parser, Section};
 
@@ -71,6 +72,19 @@ pub(crate) fn key_value(line: &str) -> Option<(&str, &str)> {
     line.split_once('=').map(|(k, v)| (trim(k), trim(v)))
 }
 
+/// The value of a top-level `version` line, from its content: what
+/// follows `=`, or nothing for a bare `version`. `split` gives a bare
+/// `version` to the flow, as the line that sets the key `version`, and the
+/// writer counts it as the file's version line, so the reader reads it as
+/// that line with no value; `None` for any other line.
+pub(crate) fn version_value(line: &str) -> Option<&str> {
+    match key_value(line) {
+        Some((VERSION_KEY, value)) => Some(value),
+        Some(_) => None,
+        None => (line == VERSION_KEY).then_some(""),
+    }
+}
+
 /// A label as a `[labels]` line writes it: each `#` that follows a blank,
 /// or that starts the label, written `\#`, so the comment rule reads it as
 /// the label's own `#`.
@@ -104,7 +118,7 @@ pub(crate) const POLICY: [&str; 2] = ["open", "closed"];
 pub(crate) const YES_NO: [&str; 2] = ["yes", "no"];
 
 /// The forms `when-display-lost` takes (D8).
-pub(crate) const WHEN_DISPLAY_LOST: [&str; 3] = ["keep", "hangup", "hangup DURATION"];
+pub(crate) const WHEN_DISPLAY_LOST: [&str; 3] = ["keep", "hangup", "hangup DURATION"]; // not on screen: a form of when-display-lost, the file's own syntax
 
 /// The keys a head takes in vtium.conf beside the key table's head keys
 /// (ADR-1403 D5). Each is the head's own, even where the key table has a
@@ -150,14 +164,23 @@ pub(crate) fn rule_line(line: &str) -> Result<(Kind, Match), Rejected> {
 pub(crate) enum Takes {
     /// One of these words or forms.
     Words(&'static [&'static str]),
-    /// A whole number from `min`, at most `max` where there is one.
-    Number { min: u32, max: Option<u32> },
+    /// A whole number from `min`, at most `max` where there is one, or
+    /// one of `words` in its place, as `look-clock` takes `refresh`.
+    Number {
+        min: u32,
+        max: Option<u32>,
+        words: &'static [&'static str],
+    },
     /// A duration of at most `max` seconds.
     Seconds { max: u32 },
     /// Any text but none.
     Text,
     /// A name, by the name rule.
     Name,
+    /// A character cell in pixels, `WIDTHxHEIGHT`, each side from `min` to
+    /// `max`, or `any` in its place where `any` is true, as a look's
+    /// `min-cell` takes it.
+    Cell { min: u32, max: u32, any: bool },
 }
 
 /// What `key` takes, by the parser's tables: the values a bad value is
@@ -167,17 +190,34 @@ pub(crate) fn takes(key: &str) -> Takes {
         "policy" => Takes::Words(&POLICY),
         "isolated" | "switch-on-enter" => Takes::Words(&YES_NO),
         "when-display-lost" => Takes::Words(&WHEN_DISPLAY_LOST),
-        "consoles" => Takes::Number { min: 1, max: None },
+        "consoles" => Takes::Number {
+            min: 1,
+            max: None,
+            words: &[],
+        },
         "look" | VTLOOK => Takes::Name,
+        min_cell if min_cell == keys::MIN_CELL.name => Takes::Cell {
+            min: 1,
+            max: u32::from(u16::MAX),
+            any: true,
+        },
         // a key of the key table a section sets takes the table's values
         _ => match keys::find(key).map(|k| k.kind) {
             Some(keys::Kind::Choice(words)) => Takes::Words(words),
             // every word a name key lists is itself a name by the rule, so
             // the rule alone says what the key takes
             Some(keys::Kind::Name(_)) => Takes::Name,
-            Some(keys::Kind::Number { min, max, .. }) => Takes::Number {
+            Some(keys::Kind::Cell) => Takes::Cell {
+                min: keys::FRIT_CELL_MIN,
+                max: keys::FRIT_CELL_MAX,
+                any: false,
+            },
+            Some(keys::Kind::Number {
+                min, max, words, ..
+            }) => Takes::Number {
                 min: u32::try_from(min).unwrap_or(u32::MAX),
                 max: Some(u32::try_from(max).unwrap_or(u32::MAX)),
+                words,
             },
             _ => Takes::Text,
         },
@@ -198,6 +238,11 @@ pub(super) fn table_value(key: &'static Key, value: &str) -> Result<(), Problem>
         return Err(bad());
     }
     match key.kind {
+        // a look's `min-cell` is text the key table cannot type, `any` or a
+        // cell, and a malformed one drops the look (ADR-1304 D7)
+        keys::Kind::Text if key.name == keys::MIN_CELL.name && MinCell::parse(value).is_none() => {
+            Err(bad())
+        }
         keys::Kind::Text | keys::Kind::Command | keys::Kind::Path | keys::Kind::Paths
             if value.len() > TEXT_MAX =>
         {
@@ -208,7 +253,7 @@ pub(super) fn table_value(key: &'static Key, value: &str) -> Result<(), Problem>
         keys::Kind::Choice(words) if !words.contains(&value) => Err(bad()),
         keys::Kind::Name(words) if !keys::name(words, value) => Err(bad()),
         keys::Kind::Cell if keys::parse_cell(value).is_none() => Err(bad()),
-        keys::Kind::Number { word, .. } if word == Some(value) => Ok(()),
+        keys::Kind::Number { words, .. } if words.contains(&value) => Ok(()),
         keys::Kind::Number { min, max, unit, .. } => {
             // a byte count may end in K, M or G, powers of 1024
             let suffixed = |s: [char; 2], scale: u64| {

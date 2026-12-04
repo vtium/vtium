@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use vtium_font::set::{Set, SetFace};
 use vtium_font::{Cell, Face, Glyph, Psf, Style};
+use vtium_font_helper::outline::mark_fixed_pitch;
 use vtium_font_helper::serve::{
     ASK, Engine, FRAME_DONE, FRAME_GLYPHS, FritText, OwnCell, Paths, ServeRequest, serve,
 };
@@ -380,7 +381,8 @@ fn bold_italic_with_no_face_of_its_own_comes_from_the_regular_glyph() {
 #[test]
 fn the_w_rule_takes_the_bold_faces_w() {
     let dir = Scratch::new("w");
-    let regular = dir.file("r.ttf", &ttf::test_mono().build());
+    // a monospace regular face, so the W rule sizes the cell
+    let regular = dir.file("r.ttf", &mark_fixed_pitch(ttf::test_mono().build()));
     let bold = dir.file(
         "b.ttf",
         &face(

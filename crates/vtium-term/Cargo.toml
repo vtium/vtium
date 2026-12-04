@@ -41,6 +41,17 @@ bidi = ["dep:unicode-bidi"]
 # - ADR-1310 D2: which rows the capture holds and what each carries.
 # - ADR-1310 D7: one internal feature that scroll-pan and smooth-scroll share.
 rows-beyond = []
+# DECSCLM, mode 4: set asks for smooth scroll and reset for jump scroll.
+# The terminal keeps the state, which starts as the host's setting says and
+# which RIS returns to that setting, and the host slides its
+# scrolls while the state is set. A build without the feature answers
+# DECRQM for mode 4 with 4, permanently reset, and SM and RM change nothing.
+# vtium's feature `smooth-scroll` turns it on. The minspec build carries
+# none of it.
+#
+# References:
+# - ADR-1310 D8: DECSCLM's start from vtium.conf, its resets and its DECRQM answer.
+smooth-scroll = []
 # Accessors that only tests read: whether a cell is blank, the counts of
 # what a line, the link store and the selection hold, and the image handler a terminal has
 # installed. This crate's tests under tests/ and the tests of the crates

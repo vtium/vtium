@@ -19,6 +19,7 @@ use crate::head::place_display;
 use crate::video::Video;
 
 use super::drawing::power_down;
+use super::words;
 use super::{App, Exit};
 
 impl App {
@@ -40,7 +41,7 @@ impl App {
                 self.rehover();
                 for (node, video) in &mut self.videos {
                     if let Err(e) = video.wake_up() {
-                        log::warn!("cannot wake {}: {e}", node.display());
+                        words::cannot_wake(node.display(), &e, crate::log_to::warn(module_path!()));
                     }
                 }
                 self.darken();
@@ -101,7 +102,11 @@ impl App {
                     }
                     self.retaking.insert(node.clone());
                     if let Err(e) = video.wake_up() {
-                        log::warn!("cannot set up {} again: {e}", node.display());
+                        words::cannot_set_up_again(
+                            node.display(),
+                            &e,
+                            crate::log_to::warn(module_path!()),
+                        );
                     }
                 }
                 self.darken();
@@ -147,8 +152,8 @@ impl App {
                     .map(|video| video.name(id))
                     .filter(|name| !name.is_empty() && name != "?")
                     .map_or_else(
-                        || "an unnamed display".to_owned(),
-                        |name| format!("display {name}"),
+                        || words::UNNAMED_DISPLAY.to_owned(),
+                        |name| words::display_name(&name),
                     );
                 log::info!(
                     "{name} is dark but still connected, so its head keeps its sessions until the display lights"
@@ -208,11 +213,12 @@ impl App {
                         // size and its renderer, so it never draws at a
                         // size its renderer was not made for; it draws
                         // nothing until the next set-up.
-                        (Some((size, _)), Some(Err(e))) => log::warn!(
-                            "cannot draw display {} at its new size {}x{}: {e}",
+                        (Some((size, _)), Some(Err(e))) => words::cannot_draw_display_new(
                             name.as_deref().unwrap_or("?"),
                             size.0,
-                            size.1
+                            size.1,
+                            &e,
+                            crate::log_to::warn(module_path!()),
                         ),
                         _ => {}
                     }
@@ -238,10 +244,14 @@ impl App {
                         self.presented = true;
                         // A key's window on the display closes (ADR-1401
                         // D2).
-                        v.flipped(&head.console.term);
+                        v.flipped(head.console.session.keys());
                         if let Some(t) = v.timer.as_mut() {
                             t.flip();
                         }
+                        // the display's clock frame reached the screen, so
+                        // under `refresh` it asks for the next
+                        #[cfg(all(feature = "gpu", feature = "filters"))]
+                        head.frame_clock.flipped(key.clone());
                     }
                 }
             }
@@ -276,14 +286,14 @@ impl App {
                     .get(node)
                     .is_some_and(|video| video.backend() == "drm2d");
                 if slowly {
-                    log::warn!(
-                        "{}: the displays did not wake. vtium tries again once a second while this VT is shown, and at once at the next key press",
-                        node.display()
+                    words::displays_did_wake_tries(
+                        node.display(),
+                        crate::log_to::warn(module_path!()),
                     );
                 } else {
-                    log::warn!(
-                        "{}: the displays did not wake. vtium tries again at the next key press",
-                        node.display()
+                    words::displays_did_wake_tries_2(
+                        node.display(),
+                        crate::log_to::warn(module_path!()),
                     );
                 }
             }
@@ -322,7 +332,7 @@ impl App {
             if let Some(video) = self.videos.get_mut(&node)
                 && let Err(e) = video.hotplug()
             {
-                log::warn!("{}: hotplug: {e}", node.display());
+                words::hotplug_e(node.display(), &e, crate::log_to::warn(module_path!()));
             }
         }
         self.release_now(now);
@@ -386,7 +396,7 @@ impl App {
                 if let Some(video) = self.videos.get_mut(&node)
                     && let Err(e) = video.hotplug()
                 {
-                    log::warn!("{}: hotplug: {e}", node.display());
+                    words::hotplug_e(node.display(), &e, crate::log_to::warn(module_path!()));
                 }
             }
         }
@@ -402,7 +412,7 @@ impl App {
                 log::debug!("{} waits for the seat manager", node.display());
                 self.waiting_videos.insert(node.to_owned(), (kind, card));
             }
-            Err(e) => log::warn!("cannot open {}: {e}", node.display()),
+            Err(e) => words::cannot_open(node.display(), &e, crate::log_to::warn(module_path!())),
         }
     }
 
@@ -434,24 +444,11 @@ fn wrap_video(
     card: Card,
     fd: std::os::fd::OwnedFd,
 ) -> io::Result<()> {
-    use vtium_platform::display::{Card as Drm, Drm2d, Fb, Fbdev, ModeLookup, ModePolicy, Wanted};
+    use vtium_platform::display::{Card as Drm, Drm2d, Fb, Fbdev};
     let key = node.to_owned();
     let video: Box<dyn Video> = match kind {
         DeviceKind::Drm => {
-            let modes = app.modes.clone();
-            let gpu = card.id_path.clone();
-            let policy = ModePolicy {
-                use_original: app.use_original,
-                wanted: (!modes.is_empty()).then(|| {
-                    Box::new(move |connector: &str| {
-                        ModeSpec::find(&modes, gpu.as_deref(), connector).map(|m| Wanted {
-                            width: m.width,
-                            height: m.height,
-                            rate: m.rate,
-                        })
-                    }) as Box<ModeLookup>
-                }),
-            };
+            let policy = mode_policy(app, &card);
             let mut drm = Drm2d::new(Drm::new(fd)?, policy, app.display_buffers)?;
             drm.set_card_path(card.id_path.clone());
             // Under the privilege split, vtium's root process sets and
@@ -464,25 +461,7 @@ fn wrap_video(
             drm.set_master_keeper(app.vt.master_keeper(node));
             // A display the rules leave dark is set off before it is
             // announced, a frame another master left included (D3).
-            let (rules, at, lit) = (app.rules.clone(), card.clone(), Rc::clone(&app.any_lit));
-            let vt_heads = app.vt_heads.clone();
-            let (wanted, node) = (Rc::clone(&app.wanted), key.clone());
-            drm.set_dark(Box::new(move |named| {
-                // While none is lit, it is announced for the display guard
-                // to light (D9), which leaves dark again the ones it lights
-                // not. One asked for its notice is announced (D3).
-                if !lit.get()
-                    || wanted
-                        .borrow()
-                        .contains(&(node.clone(), named.connector.clone()))
-                {
-                    return false;
-                }
-                let display = vtium_devices::display(named, &at, 0);
-                place_display(&rules, &vt_heads, &display)
-                    .map_err(|line| log::info!("{line}"))
-                    .is_err()
-            }));
+            drm.set_dark(dark_policy(app, &key, &card));
             let k = key.clone();
             drm.insert(&app.handle, move |app: &mut App| {
                 app.videos
@@ -506,6 +485,56 @@ fn wrap_video(
     app.cards.insert(key.clone(), card);
     app.add_video(key, video);
     Ok(())
+}
+
+/// How a DRM card at `card` chooses each display's mode: by the `mode`
+/// lines that name its connector, and by `use-original-mode`.
+pub(super) fn mode_policy(app: &App, card: &Card) -> vtium_platform::display::ModePolicy {
+    use vtium_platform::display::{ModeLookup, ModePolicy, Wanted};
+    let modes = app.modes.clone();
+    let gpu = card.id_path.clone();
+    ModePolicy {
+        use_original: app.use_original,
+        wanted: (!modes.is_empty()).then(|| {
+            Box::new(move |connector: &str| {
+                ModeSpec::find(&modes, gpu.as_deref(), connector).map(|m| Wanted {
+                    width: m.width,
+                    height: m.height,
+                    rate: m.rate,
+                })
+            }) as Box<ModeLookup>
+        }),
+    }
+}
+
+/// Which displays of the DRM card at `node`, read as `card`, the head
+/// file's rules in force leave dark: those no head takes. While no display
+/// is lit, every display is announced for the display guard to light
+/// (ADR-1401 D9), and so is one whose notice was asked for (D3).
+pub(super) fn dark_policy(
+    app: &App,
+    node: &Path,
+    card: &Card,
+) -> Box<vtium_platform::display::DarkPolicy> {
+    let (rules, at, lit) = (app.rules.clone(), card.clone(), Rc::clone(&app.any_lit));
+    let vt_heads = app.vt_heads.clone();
+    let (wanted, node) = (Rc::clone(&app.wanted), node.to_owned());
+    Box::new(move |named| {
+        // While none is lit, it is announced for the display guard to
+        // light, which leaves dark again the ones it lights not. One asked
+        // for its notice is announced.
+        if !lit.get()
+            || wanted
+                .borrow()
+                .contains(&(node.clone(), named.connector.clone()))
+        {
+            return false;
+        }
+        let display = vtium_devices::display(named, &at, 0);
+        place_display(&rules, &vt_heads, &display)
+            .map_err(|line| log::info!("{line}"))
+            .is_err()
+    })
 }
 
 /// A display's depth: `display-depth`, else, at `auto`, the levels the

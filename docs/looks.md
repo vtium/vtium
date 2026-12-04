@@ -2,7 +2,7 @@
 
 A vtlook (a file of frame filters) chooses the filters a head applies to its picture. A frame filter changes the finished picture before the display shows it, such as a color correction or an amber tint. This page describes the file: where it lives, its syntax, its display requirements, the built-in vtlook, and the errors vtium reports.
 
-vtium has five color filters, which change the color of each pixel: `gamma`, `contrast`, `tint`, `color-blind`, and `cube`, which reads a color table from a file. Spatial filters, which read the pixels around each pixel, are planned: `scanlines`, `sharpen`, `mask`, `curvature` and `crt`. See [Planned spatial filters](#planned-spatial-filters) for what a vtlook that names one does today, and [the frame filters issue](https://github.com/vtium/vtium/issues/219) for the filters as they arrive.
+vtium has six color filters, which change the color of each pixel: `gamma`, `contrast`, `tint`, `color-blind`, `cube`, which reads a color table from a file, and `levels`. Spatial filters, which read the pixels around each pixel, are shader files: vtium ships `scanlines`, `sharpen`, `mask`, `curvature` and `glow`. See [Spatial filters](#spatial-filters) for which drawing path draws each one, and [the frame filters issue](https://github.com/vtium/vtium/issues/219) for the filters still to come.
 
 vtium draws a vtlook only in a build with the `filters` feature. The `vtium` and `vtium-git` packages build it from 0.1.0-alpha.10 on, and the minspec builds leave it out. `vtium --version` names `filters` on its `features` line when the build has it. See [An effect that does not apply](troubleshooting.md#an-effect-that-does-not-apply) for what a build without it does.
 
@@ -41,7 +41,7 @@ A vtlook holds at most one `[requires]` section, and at most 32 sections in all.
 
 ## Color filters
 
-A color filter changes each pixel's color using that color alone. vtium merges a vtlook's color filters into one color table, applying them in the order of their sections. Each pixel then costs one lookup in the table, however many filters the vtlook holds. The table reaches everything on the display: the text, the border, the mouse pointer and vtium's own notices. While a head's vtlook holds a filter, vtium draws the mouse pointer into the picture instead of on the display's cursor plane, so the filters change the pointer too.
+A color filter changes each pixel's color using that color alone. vtium merges a vtlook's color filters into one color table, applying them in the order of their sections. Each pixel then costs one lookup in the table, however many filters the vtlook holds. The table reaches everything on the display: the text, the border, the mouse pointer and vtium's own notices. vtium draws the mouse pointer into the picture on every display, so the filters change the pointer too.
 
 | Filter | Parameters, with their defaults | What it does |
 |---|---|---|
@@ -50,6 +50,7 @@ A color filter changes each pixel's color using that color alone. vtium merges a
 | `tint` | `color`, `r,g,b`, default 255,176,0; `amount`, 0 to 1, default 1; `floor`, 0 to 1, default 0 | Moves each pixel toward its gray times `color`. At an amount of 1 the screen shows only shades of the color, like a single-color phosphor. `floor` lifts every gray above black to at least the floor before the color applies, so dark colors stay visible. |
 | `color-blind` | `kind`, `protanopia`, `deuteranopia` or `tritanopia`, default `deuteranopia`; `mode`, `simulate` or `correct`, default `correct`; `amount`, 0 to 1, default 1 | `simulate` shows the screen as a viewer with that color vision deficiency sees it. `correct` moves the differences such a viewer cannot see into colors they can. `amount` mixes the result with the original. |
 | `cube` | `file`, the name of a `.cube` file in `/etc/vtium/looks`, with no path and no default | Maps each color through the table in the file. See [Color tables from .cube files](#color-tables-from-cube-files). |
+| `levels` | `black`, `r,g,b`, default 0,0,0; `white`, `r,g,b`, default 255,255,255 | Maps black to `black` and white to `white`, and every color between them on a straight line, each channel on its own. A `white` below full white lowers the brightest colors without turning the screen toward one color, so the colors stay apart. |
 
 This vtlook gives the screen the look of an amber monitor with a little more contrast:
 
@@ -93,24 +94,42 @@ mode = correct
 gamma = 0.9
 ```
 
-The table holds 33 steps in each of red, green and blue, and vtium blends between them. A filter that bends hard near black, such as a gamma of 2, can be off by a few levels in the darkest tones.
-
-## Planned spatial filters
-
-A spatial filter reads the pixels around each pixel, as scanlines or sharpening do. vtium does not draw any spatial filter yet. A vtlook can still name a planned one in a `[spatial FILTER]` section, so a vtlook you write today keeps working once the filter is built. vtium reads the section and checks its values, as it checks a color filter's. It then draws the vtlook's color filters and does nothing with the planned ones. vtium logs one line for each head whose vtlook names a planned filter, and `vtium check-config` prints a note for each one. A planned filter is not an error. vtium-config's Effects tab lists the built and the planned filters in its Filters group, and marks each planned one "planned: vtium reads it and does nothing yet".
-
-| Filter | Parameters, with their defaults | What it will do |
-|---|---|---|
-| `scanlines` | `period`, 2 to 8, default 3; `strength`, 0 to 1, default 0.3 | Darkens the last row of every `period` rows of the picture by `strength`. |
-| `sharpen` | `amount`, 0 to 2, default 0.5 | Sharpens edges against the four nearest pixels. |
-| `mask` | `kind`, `grille`, `grille-lite`, `slot` or `shadow`, default `grille`; `strength`, 0 to 1, default 0.3; `size`, 1 to 4, default 1 | Multiplies the picture by a CRT's phosphor pattern. |
-| `curvature` | none yet | Bends the picture as a CRT's glass did. |
-| `crt` | `pitch-x`, 1 to 8, default 1; `pitch-y`, 1 to 8, default 3 | Draws the picture as a CRT, with scanlines, a phosphor mask and a warp. |
-
-This vtlook tints the screen amber now, and adds scanlines once vtium builds them:
+This one warms the screen for night work. Red keeps its full strength, while green and blue lower to 180 and 110 of 255, so white becomes a warm white and black stays black:
 
 ```vtlook
-# /etc/vtium/looks/crt.vtlook: an amber phosphor, with scanlines to come.
+# /etc/vtium/looks/warm.vtlook: a warm night light.
+version = 1
+
+[color levels]
+white = 255,180,110
+```
+
+The table holds 33 steps in each of red, green and blue, and vtium blends between them. A filter that bends hard near black, such as a gamma of 2, can be off by a few levels in the darkest tones.
+
+## Spatial filters
+
+A spatial filter reads the pixels around each pixel, as scanlines or sharpening do. Each one is a shader file, `NAME.vtshader`, which vtium looks for first in `/etc/vtium/shaders` and then in `/usr/share/vtium/shaders`. vtium reads a shader only while it is active, as [Active resources](concepts/resources.md) describes, and a fresh install activates the seven shaders vtium ships. A vtlook names a filter in a `[spatial FILTER]` section. vtium checks the section's values against the parameters that the shader file's header declares. It runs the filters in the order of their sections, before it turns the picture for a rotated display.
+
+vtium has two drawing paths. The GPU path draws every spatial filter. The CPU path draws only `scanlines` and `mask`, because each reads only the pixel it writes, and only from the shader files vtium ships. A head on the CPU path draws the vtlook's color filters and those two, and leaves the other spatial filters out. vtium logs that once for the head:
+
+```text
+vtlook crt (/usr/share/vtium/looks/crt.vtlook): the CPU path does not draw the spatial filters curvature and glow, so head console draws the vtlook without them
+```
+
+| Filter | Parameters, with their defaults | What it does | Drawn on |
+|---|---|---|---|
+| `scanlines` | `period`, 2 to 8, default 3; `strength`, 0 to 1, default 0.3 | Darkens the last row of every `period` rows of the picture by `strength`. | both paths |
+| `sharpen` | `amount`, 0 to 2, default 0.5 | Sharpens edges against the four nearest pixels. | the GPU path |
+| `mask` | `kind`, `grille`, `grille-lite`, `slot` or `shadow`, default `grille`; `strength`, 0 to 1, default 0.3; `size`, 1 to 4, default 1 | Multiplies the picture by a CRT's phosphor pattern. | both paths |
+| `curvature` | `horizontal`, 0 to 0.1, default 0.031; `vertical`, 0 to 0.1, default 0.042; `vignette`, 0 to 1, default 0.25 | Bends the picture as a CRT's glass did, and darkens its corners. | the GPU path |
+| `glow` | `strength`, 0 to 1, default 0.3; `radius`, 1 to 16, default 4; `threshold`, 0 to 1, default 0.5 | Spreads light from bright pixels onto their neighbors, as a CRT's phosphor glowed. | the GPU path |
+| `afterglow` | `decay`, 0 to 0.95, default 0.6 | Keeps each lit pixel glowing for a few frames after it goes dark, as a CRT's phosphor did. Each frame keeps `decay` of the light. See [Animated vtlooks](#animated-vtlooks). | the GPU path |
+| `roll` | `period`, 2 to 60, default 8; `height`, 0.02 to 0.5, default 0.1; `strength`, 0 to 0.5, default 0.06 | Rolls a faint bright bar down the screen once every `period` seconds. The bar covers `height` of the screen and brightens it by up to `strength`. See [Animated vtlooks](#animated-vtlooks). | the GPU path |
+
+This vtlook tints the screen amber and adds scanlines, and both paths draw all of it:
+
+```vtlook
+# /etc/vtium/looks/amber-lines.vtlook: an amber phosphor with scanlines.
 version = 1
 
 [spatial scanlines]
@@ -120,11 +139,13 @@ period = 3
 color = 255,176,0
 ```
 
-vtium logs this line for the head:
+vtium also declares a filter named `crt`, with the parameters `pitch-x` and `pitch-y`, each 1 to 8, for a port of a CRT shader that may come later. vtium ships no shader file for it. The `crt` preset is a different thing: a vtlook that joins `scanlines`, `curvature`, `glow` and `mask`. A vtlook can still name the `crt` filter. vtium then reads the section, checks its values, and draws the rest of the vtlook without it. The same happens to any filter vtium declares while no folder holds a shader file of its name. vtium logs one line for the head, and `vtium check-config` prints a note for each such filter:
 
 ```text
-vtlook crt (/etc/vtium/looks/crt.vtlook): the planned filter scanlines does nothing yet, so head console draws the vtlook without it
+vtlook old-crt (/etc/vtium/looks/old-crt.vtlook): the planned filter crt does nothing yet, so head console draws the vtlook without it
 ```
+
+A section that names neither a filter vtium declares nor an active shader file is an error of the vtlook. So is a section whose shader file is installed but not active: the error names the file and the command that activates it, `vtium-config activate FILE --install`. vtium-config's Effects tab lists every filter in its Filters group, marked with the paths that draw it, and marks a declared filter with no shader file `no file`.
 
 ## Color tables from .cube files
 
@@ -210,7 +231,7 @@ vtium samples the file's table at the 33 steps of its own color table. A 3D tabl
 
 ## Preset vtlooks
 
-vtium comes with six vtlooks in `/usr/share/vtium/looks`. You can name one in a look section as it is, or copy one and change it:
+vtium comes with twelve vtlooks in `/usr/share/vtium/looks`. You can name one in a look section as it is, or copy one and change it:
 
 | Preset | What it does |
 |---|---|
@@ -220,8 +241,57 @@ vtium comes with six vtlooks in `/usr/share/vtium/looks`. You can name one in a 
 | `protanopia` | Corrects the colors for a viewer with protanopia, who sees little red light. |
 | `deuteranopia` | Corrects the colors for a viewer with deuteranopia, who sees little green light. |
 | `tritanopia` | Corrects the colors for a viewer with tritanopia, who sees little blue light. |
+| `crt` | Draws the screen as a CRT monitor: scanlines, curvature, glow and an aperture grille mask, each at its defaults. A head on the CPU path draws the scanlines and the mask, and leaves out the curvature and the glow. |
+| `crt-afterglow` | Draws the screen as `crt` does, with the phosphor's afterglow after the scanlines. It is the one animated preset, so the GPU path redraws it at every refresh. See [Animated vtlooks](#animated-vtlooks). |
+| `night` | Warms the screen like a night light: `levels` with a white of 255,180,110. |
+| `high-contrast` | Pushes dark colors toward black and light colors toward white, with a contrast of 1.5. |
+| `dim` | Darkens the screen with `levels` and a white of 160,160,160, then lifts the middle tones with a gamma of 1.2 so dark text stays readable. |
+| `sharpen` | Sharpens edges by 0.5. It requires the GPU path, so a head on the CPU path draws the built-in vtlook instead. |
+
+![btop on a 1920×1080 console under the crt-afterglow preset: the picture bows like a CRT's glass, scanlines cross the text, bright text glows, and changing numbers leave a faint afterglow](figures/looks-crt-afterglow-btop.png)
+
+The picture shows btop on a laptop's 1920×1080 console under `crt-afterglow`, on the GPU path. The edges bow like a CRT's glass, scanlines cross the text, and bright text glows. Numbers that change leave a faint copy for a few frames. On this laptop's Intel GPU the preset draws at 98 frames a second.
 
 Each phosphor preset leaves its `floor` at 0. To change a preset, copy it to `/etc/vtium/looks` under the same name and edit the copy. vtium then reads your copy instead of the preset. If your copy has an error, vtium reports it and the head draws the built-in vtlook, not the preset. Remove the copy and vtium reads the preset again.
+
+## Animated vtlooks
+
+Two of the shaders vtium ships change over time. `roll` reads the time and moves a faint bright bar down the screen. `afterglow` reads the frame it drew before, so a lit pixel fades out over a few frames. A vtlook that names either one is animated, and `crt-afterglow` is the one animated preset.
+
+A shader file says in its header what it reads. The line `#pragma vtium time` gives the shader the time, and `#pragma vtium feedback` gives it its own previous frame. A vtlook can hold only one shader that reads its previous frame.
+
+On the GPU path, vtium redraws each display that shows an animated vtlook at every refresh, even while nothing on the screen changes. Each redraw costs GPU time and power, and a laptop's panel cannot enter its self-refresh mode. Two keys of vtium.conf limit that:
+
+- `look-clock` sets how often the display redraws. `refresh` redraws at the display's refresh rate, a number caps the frames a second, and `off` shows a still picture.
+- `dpms-timeout` turns the displays off after a time with no input, and vtium stops redrawing them until they wake.
+
+vtium also stops redrawing while you switch to another VT, and the animation starts again from the beginning when you return. The CPU path draws neither shader, so it never redraws on its own. See [Configuration keys](config.md) for both keys.
+
+An afterglow keeps the frame before in two more textures the size of the display, about 16 MiB at 1920×1080. The fade counts frames, so under a `look-clock` cap it lasts longer.
+
+This vtlook adds a slow rolling bar to an amber phosphor:
+
+```vtlook
+# /etc/vtium/looks/amber-roll.vtlook: an amber phosphor with a rolling bar.
+version = 1
+
+[spatial roll]
+period = 12
+strength = 0.1
+
+[color tint]
+color = 255,176,0
+```
+
+The time a shader reads goes back to 0 every hour. A period that divides an hour, such as 12 seconds, keeps the bar moving smoothly through that moment.
+
+`vtium check-config` notes each animated vtlook when the heads draw on the GPU path:
+
+```text
+vtlook crt-afterglow is animated: the filter afterglow draws an afterglow from the frame before, which vtium keeps in two textures the size of each display. A display that shows it on the GPU path redraws at each refresh, which costs power. look-clock caps or stops the redraws, and dpms-timeout stops them while the displays are blank.
+```
+
+vtium-config's Effects tab marks the animated vtlooks and shaders. Its picture of an animated vtlook shows the first frame, and the console shows the motion.
 
 ## Display requirements
 
@@ -232,7 +302,7 @@ The `[requires]` section says which displays the vtlook suits. Every key takes `
 | `min-depth`, `max-depth` | `any`, `1`, `8`, `16` or `24`; `32` reads as `24` | the display's bits a pixel lie within the pair |
 | `min-size`, `max-size` | `any` or `WxH` | the display mode's own pixels lie within the pair on each side |
 | `min-dpi`, `max-dpi` | `any` or a whole number from 1 to 1000 | the display's density lies within the pair |
-| `min-fps` | `any`, `refresh` or a whole number from 1 to 1000 | the filters keep this many frames a second; `refresh` is the display's refresh rate |
+| `min-fps` | `any`, `refresh` or a whole number from 1 to 1000 | the filters keep this many frames a second; `refresh` is the display's refresh rate. See [The frame-rate floor](#the-frame-rate-floor) |
 | `gpu` | `any`, `yes` or `no` | `yes` needs the GPU path, and `no` needs the CPU path |
 
 A minimum above its maximum is an error. A display that does not meet the requirements draws the built-in vtlook, and the head's other displays keep the vtlook. vtium logs one line that names the display and the first requirement it misses:
@@ -242,6 +312,18 @@ vtlook amber: display DP-1 (1280x800, 1 bit) draws the built-in vtlook: requires
 ```
 
 vtium checks each display when the display joins the head and again at each modeset that may change its size, refresh or depth. vtium checks again each time the head moves between the GPU path and the CPU path, and after you rotate the head with Super+= or Super+-. A display can report one density across and another down, and a turn changes which one `min-dpi` and `max-dpi` read. A display that meets the requirements again draws the vtlook again.
+
+## The frame-rate floor
+
+A vtlook's spatial filters cost GPU time on every frame, and a slow GPU can fall behind a large display. So vtium measures each display on the GPU path before it keeps the vtlook. The display must reach its frame-rate floor: the higher of `look-min-fps` in vtium.conf and the vtlook's own `min-fps`. `look-min-fps` is `refresh` unless you set it, so a display must keep up with its own refresh rate. A vtlook's `min-fps` can raise the floor but never lower it, and only `look-min-fps = any` turns the measurement off.
+
+To measure, vtium draws 8 frames of the vtlook off screen at the display's size and takes the median frame's time. It measures when the display joins the head and at each modeset. It measures again when the head moves to the GPU path, and when a reload changes the vtlook or `look-min-fps`. It never measures at every frame. A display that misses its floor draws the built-in vtlook, while the head's other displays keep the vtlook. vtium logs one line for it:
+
+```text
+vtlook film: display DP-1 (3840x2160, 24 bits) draws the built-in vtlook: measuring: measured 41 fps at 3840x2160, needs 60 (refresh)
+```
+
+The display stays on the built-in vtlook until its next modeset or the next reload. A head that draws without the GPU meets every floor. Before you install a vtlook, `vtium check-config` measures it on the machine's GPU at 1920×1080 and notes the rate against the floor of a 60 Hz display.
 
 ## The built-in vtlook
 
@@ -269,30 +351,40 @@ max-dpi = any
 min-fps = any       # any, refresh or 1 to 1000: the frame rate to keep
 gpu = any           # any; yes for the GPU path only; no for the CPU path only
 
-# Spatial filters are planned: vtium reads their sections and checks their
-# values, and does nothing with them yet. Once built, they run on the GPU
-# path only, before the turn.
+# Spatial filters run on the GPU path only, before the turn. Each is the
+# shader file of its name in /etc/vtium/shaders or /usr/share/vtium/shaders.
+# crt has no shader file yet, so vtium reads its section and checks its
+# values, and does nothing with it.
 
 # [spatial scanlines]
-# Planned. Darkens the last row of every period rows of the picture.
+# Darkens the last row of every period rows of the picture.
 # period = 3        # integer, 2 to 8: rows from one line to the next
 # strength = 0.3    # number, 0 to 1: how much each line darkens
 
 # [spatial sharpen]
-# Planned. Sharpens edges against the four nearest pixels.
+# Sharpens edges against the four nearest pixels.
 # amount = 0.5      # number, 0 to 2: how strongly
 
 # [spatial mask]
-# Planned. Multiplies the picture by a CRT's phosphor pattern.
+# Multiplies the picture by a CRT's phosphor pattern.
 # kind = grille     # grille, grille-lite, slot or shadow: the pattern
 # strength = 0.3    # number, 0 to 1: how much the pattern darkens
 # size = 1          # integer, 1 to 4: the pattern's scale on the panel
 
 # [spatial curvature]
-# Planned. Bends the picture as a CRT's glass did.
+# Bends the picture as a CRT's glass did.
+# horizontal = 0.031 # number, 0 to 0.1: how far the left and right sides bow
+# vertical = 0.042   # number, 0 to 0.1: how far the top and bottom bow
+# vignette = 0.25    # number, 0 to 1: how much the corners darken
+
+# [spatial glow]
+# Spreads light from bright pixels onto their neighbors.
+# strength = 0.3    # number, 0 to 1: how much light the glow adds
+# radius = 4        # integer, 1 to 16: how far the light spreads, in pixels
+# threshold = 0.5   # number, 0 to 1: how bright a pixel must be to glow
 
 # [spatial crt]
-# Planned. Draws the picture as a CRT: scanlines, a phosphor mask and a warp.
+# Draws the picture as a CRT: scanlines, a phosphor mask and a warp.
 # pitch-x = 1       # integer, 1 to 8: pixels across one beam texel
 # pitch-y = 3       # integer, 1 to 8: pixels down one beam texel
 
@@ -322,6 +414,11 @@ gpu = any           # any; yes for the GPU path only; no for the CPU path only
 # [color cube]
 # Maps each color through a table read from a .cube file.
 # file =            # file, a .cube file, no path: the color table it reads
+
+# [color levels]
+# Maps black and white to colors of its own, each channel on a line.
+# black = 0,0,0       # color, r,g,b: the color black becomes
+# white = 255,255,255 # color, r,g,b: the color white becomes
 ```
 
 ## Errors
@@ -344,7 +441,7 @@ amount = 0.5
 
 ```text
 /etc/vtium/looks/old.vtlook:2: reading: found [color sepia] before version = 1, needs version = 1 first
-/etc/vtium/looks/old.vtlook:2: color filter 1 of 1, sepia: checking: found sepia, needs gamma, contrast, tint, color-blind or cube
+/etc/vtium/looks/old.vtlook:2: color filter 1 of 1, sepia: checking: found sepia, needs gamma, contrast, tint, color-blind, cube or levels
 ```
 
 A parameter's value outside its range:

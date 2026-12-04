@@ -8,7 +8,9 @@
 //! `crates/vtium/install/vtium.conf.example`, are generated from [`KEYS`]
 //! and [`SECTIONS`], which sorts the keys into sections and groups;
 //! the vtium crate's test `generated_files_match_the_table` fails when
-//! either differs, and `VTIUM_BLESS=1` rewrites them.
+//! either differs, and `VTIUM_BLESS=1` rewrites them. Each key's row also
+//! says when a change to it takes effect, its [`Reload`] class, which
+//! [`reload`] describes.
 
 use vtium_font::CELL_SIDE_MAX;
 use vtium_term::{SB_MEMORY_DEFAULT, SB_MEMORY_MAX, SB_MEMORY_MIN, SB_SIZE_DEFAULT, SB_SIZE_MAX};
@@ -16,6 +18,9 @@ use vtium_term::{SB_MEMORY_DEFAULT, SB_MEMORY_MAX, SB_MEMORY_MIN, SB_SIZE_DEFAUL
 use crate::{CONSOLES_MAX as CONSOLES_BOUND, CONSOLES_TOTAL_DEFAULT, HEAD_CONSOLES_DEFAULT};
 
 pub mod notes;
+pub mod reload;
+
+pub use reload::Reload;
 
 /// The frits' directory vtium is built with, `font-frits`'s default: set
 /// at build time with `VTIUM_FONT_FRITS`. The vtium crate's
@@ -25,10 +30,19 @@ pub const FRITS: &str = match option_env!("VTIUM_FONT_FRITS") {
     None => "/etc/vtium/fonts",
 };
 
-/// The glyph helper's program vtium is built with, `font-helper`'s
+/// The font helper's program vtium is built with, `font-helper`'s
 /// default: set at build time with `VTIUM_FONT_HELPER`. The vtium crate's
 /// `helper::PROGRAM` is this.
 pub const HELPER_PROGRAM: &str = match option_env!("VTIUM_FONT_HELPER") {
+    Some(path) => path,
+    None => "/usr/bin/vtium-font-helper",
+};
+
+/// The configuration tool that `vtium config` runs, vtium-config, as vtium
+/// is built with it: set at build time with `VTIUM_CONFIG_TOOL`. No key
+/// names it, since the font helper is a program of its own. The vtium
+/// crate's `config_tool::PROGRAM` is this.
+pub const CONFIG_PROGRAM: &str = match option_env!("VTIUM_CONFIG_TOOL") {
     Some(path) => path,
     None => "/usr/bin/vtium-config",
 };
@@ -165,18 +179,35 @@ pub fn parse_cell(text: &str) -> Option<(u32, u32)> {
     Some((side(w)?, side(h)?))
 }
 
+/// A size as a vtlook's `min-size` and a look's `min-cell` write it,
+/// `WxH` in pixels: each side a whole number from 1 to 65535, in digits
+/// alone. The width and the height; `None` for any other text.
+pub fn parse_wxh(text: &str) -> Option<(u32, u32)> {
+    let side = |s: &str| {
+        s.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| s.parse::<u32>().ok())
+            .flatten()
+            .filter(|n| (1..=u32::from(u16::MAX)).contains(n))
+    };
+    let (w, h) = text.split_once('x')?;
+    Some((side(w)?, side(h)?))
+}
+
 /// What a key holds, and its bound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// On or off: `name` turns it on and `no-name` off.
     Switch,
-    /// A whole number from `min` to `max`, in `unit`, or `word` in its
-    /// place where the key takes one.
+    /// A whole number from `min` to `max`, in `unit`, or one of `words` in
+    /// its place where the key takes words, as `look-clock` takes `refresh`
+    /// and `off`. A key that takes no word has none. No word is a number,
+    /// so a value is either a word or a number, never both.
     Number {
         min: u64,
         max: u64,
         unit: &'static str,
-        word: Option<&'static str>,
+        words: &'static [&'static str],
     },
     /// Text of at most [`TEXT_MAX`] bytes with no control character.
     Text,
@@ -328,6 +359,11 @@ pub struct Key {
     /// its lists of a section's keys from this field, so letting a section
     /// set one more key is an edit to that key's row.
     pub levels: Levels,
+    /// When a change to the key takes effect: at once on a reload, at each
+    /// console's next session, when the head starts again, or only at a
+    /// restart. Every row names its class, so a key added without one
+    /// does not build.
+    pub reload: Reload,
     /// What it does. The first paragraph is one sentence saying what the
     /// key does; further paragraphs give its values and details. A blank
     /// line, `\n\n`, separates two paragraphs, and the text holds no other
@@ -397,6 +433,7 @@ pub const CONFIGDIR: Key = Key {
     default: Default::Text("/etc/vtium"),
     scope: Scope::CommandLine,
     levels: NONE,
+    reload: Reload::Restart,
     what: "The directory that holds `vtium.conf`, vtium's configuration file.",
 };
 
@@ -407,6 +444,7 @@ pub const HELP: Key = Key {
     default: Default::Switch(false),
     scope: Scope::CommandLine,
     levels: NONE,
+    reload: Reload::Restart,
     what: "Print the options and exit.",
 };
 
@@ -417,6 +455,7 @@ pub const VERSION: Key = Key {
     default: Default::Switch(false),
     scope: Scope::CommandLine,
     levels: NONE,
+    reload: Reload::Restart,
     what: "Print the version, the source revision of the build, and the optional features it was built with, then exit.",
 };
 
@@ -427,6 +466,7 @@ pub const DEBUG: Key = Key {
     default: Default::Switch(false),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::Restart,
     what: "Log debug messages too, to help find what went wrong. When off, vtium logs information messages, warnings and errors.",
 };
 
@@ -437,6 +477,7 @@ pub const VT: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::Restart,
     what: "The VT to run on: a number N for `/dev/ttyN`, a name under `/dev`, or a path. When unset, vtium runs on the VT it was started on, or else the next free one.",
 };
 
@@ -447,6 +488,7 @@ pub const SWITCHVT: Key = Key {
     default: Default::Switch(true),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::Restart,
     what: "Switch to vtium's VT when vtium starts. When off, vtium waits until something else switches to it.",
 };
 
@@ -457,6 +499,7 @@ pub const LOGIN: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP_HEAD,
+    reload: Reload::NextSession,
     what: "The command each console runs, such as a login prompt or a shell.\n\n\
            When unset, the command is `/bin/login -p` with `reset-env` on and `/bin/login` with it off. A word written `$NAME` is replaced by that environment variable's value, and `$$` writes a literal `$` at the start of a word.",
 };
@@ -468,6 +511,7 @@ pub const ONESHOT: Key = Key {
     default: Default::Switch(false),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::NextSession,
     what: "Exit when the console's command exits, instead of starting it again.",
 };
 
@@ -478,11 +522,12 @@ pub const HEAD_CONSOLES_MAX: Key = Key {
         min: 1,
         max: CONSOLES_BOUND as u64,
         unit: "consoles",
-        word: None,
+        words: &[],
     },
     default: Default::Number(HEAD_CONSOLES_DEFAULT as u64),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::HeadRebuilt,
     what: "The most consoles one head can have. A head's `consoles` cannot open more than this.",
 };
 
@@ -493,6 +538,7 @@ pub const OSD: Key = Key {
     default: Default::Text("minimal"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "What the on-screen display shows at the top of each screen after a change, such as a console switch.\n\n\
            `full` shows a line across the top, such as `● desk · console 2 of 3`. `minimal` shows a dot in the top-right character cell: filled on the active head, hollow on the others. `off` shows nothing. Under these three, a notice about a problem still appears, such as one about errors in vtium.conf.\n\n\
            `silent` shows nothing, and it hides vtium's notices too. vtium still writes each notice to its log. Two screens appear even under `silent`, because no console runs while they show. One is the panic screen of a closed vtium.conf that cannot run. The other is the notice that vtium stopped every screen because a session kept ending.",
@@ -505,11 +551,12 @@ pub const OSD_TIMEOUT: Key = Key {
         min: 1,
         max: 600,
         unit: "s",
-        word: Some("never"),
+        words: &["never"],
     },
     default: Default::Number(3),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "How long the on-screen display stays visible after a change. `never` keeps it visible all the time.",
 };
 
@@ -520,6 +567,7 @@ pub const FOCUS_MARK: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The old name for `osd` and `osd-timeout`.\n\n\
            vtium reads it only when `osd` and `osd-timeout` are not set: `auto` means `osd = minimal`, `always` means `osd = minimal` with `osd-timeout = never`, and `off` means `osd = off`. When it is set, vtium logs the new keys.",
 };
@@ -531,6 +579,7 @@ pub const NOTICE_FOREGROUND: Key = Key {
     default: Default::Rgb([31, 41, 51]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The text color of a notice. A notice is a box that reports a problem, such as errors in vtium.conf. It appears at every level of `osd` except `silent`.",
 };
 
@@ -541,6 +590,7 @@ pub const NOTICE_BACKGROUND: Key = Key {
     default: Default::Rgb([254, 226, 226]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The background color of a notice. While a notice is showing, the on-screen display's line appears in the same box, in the notice's colors.",
 };
 
@@ -551,6 +601,7 @@ pub const NOTICE_BORDER: Key = Key {
     default: Default::Rgb([185, 28, 28]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The border color of a notice.",
 };
 
@@ -561,6 +612,7 @@ pub const KERNEL_MESSAGES: Key = Key {
     default: Default::Text("after-plymouth"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "When vtium shows the kernel's warnings and errors on the screen.\n\n\
            vtium shows each new kernel message whose level is warning or more severe, on top of the console, as long as the kernel's console log level lets it through. `quiet` and `loglevel=` on the kernel command line set that level. vtium never writes them into a console's session.\n\n\
            `after-plymouth` leaves the messages to Plymouth, the boot splash program, while it runs, and vtium shows them once Plymouth has quit. Once Plymouth has quit, vtium does not go back and show the messages that came while it ran. On a machine without Plymouth, vtium shows them from its start. `always` shows them whether Plymouth runs or not.",
@@ -573,6 +625,7 @@ pub const OSD_FOREGROUND: Key = Key {
     default: Default::Rgb([229, 231, 235]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The text color of the on-screen display: the line of `osd = full` and the dot of `osd = minimal`.",
 };
 
@@ -583,6 +636,7 @@ pub const OSD_BACKGROUND: Key = Key {
     default: Default::Rgb([31, 41, 51]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The background color of the on-screen display: behind the line of `osd = full`, and in the character cell behind the dot of `osd = minimal`.",
 };
 
@@ -593,6 +647,7 @@ pub const OSD_BORDER: Key = Key {
     default: Default::Rgb([97, 110, 124]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The border color of the on-screen display with `osd = full`. The dot of `osd = minimal` has no border.",
 };
 
@@ -650,11 +705,12 @@ pub const CONSOLES_MAX: Key = Key {
         min: 1,
         max: CONSOLES_BOUND as u64,
         unit: "consoles",
-        word: None,
+        words: &[],
     },
     default: Default::Number(CONSOLES_TOTAL_DEFAULT as u64),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::HeadRebuilt,
     what: "The most consoles all heads can have together.\n\n\
            Every head keeps its first console. More consoles open, in the order the heads appear in vtium.conf, until the total reaches this number.",
 };
@@ -666,6 +722,7 @@ pub const TERM: Key = Key {
     default: Default::Text(TERM_NAME),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::NextSession,
     what: "The value of `TERM` that programs on the console see.\n\n\
            The default is vtium's own terminfo entry, `xterm-vtium`, which is also named `vtium`. With either name, vtium answers capability queries (XTGETTCAP) from that entry. With `kmscon`, vtium answers from kmscon's entry. With any other value, vtium answers every query as unknown.",
 };
@@ -677,6 +734,7 @@ pub const RESET_ENV: Key = Key {
     default: Default::Switch(true),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::NextSession,
     what: "Start each console's command with only the environment variables vtium sets. When off, the command also gets vtium's own environment.",
 };
 
@@ -687,6 +745,7 @@ pub const BACKSPACE_DELETE: Key = Key {
     default: Default::Switch(true),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::NextSession,
     what: "Backspace sends DEL (0x7f). When off, it sends BS (0x08).",
 };
 
@@ -697,11 +756,12 @@ pub const SB_SIZE: Key = Key {
         min: 0,
         max: SB_SIZE_MAX as u64,
         unit: "lines",
-        word: None,
+        words: &[],
     },
     default: Default::Number(SB_SIZE_DEFAULT as u64),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::RaisedInPlace,
     what: "How many lines of scrollback each console keeps, up to `sb-size-cap`.",
 };
 
@@ -712,11 +772,12 @@ pub const SB_SIZE_CAP: Key = Key {
         min: 0,
         max: SB_SIZE_MAX as u64,
         unit: "lines",
-        word: None,
+        words: &[],
     },
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::RaisedInPlace,
     what: "The most lines `sb-size` can ask for.\n\n\
            When unset, it depends on the machine's memory: 10,000 lines below 2 GiB, 30,000 from 2 GiB and 100,000 from 4 GiB.",
 };
@@ -728,11 +789,12 @@ pub const SB_MEMORY: Key = Key {
         min: SB_MEMORY_MIN as u64,
         max: SB_MEMORY_MAX as u64,
         unit: "bytes",
-        word: None,
+        words: &[],
     },
     default: Default::Number(SB_MEMORY_DEFAULT as u64),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::RaisedInPlace,
     what: "The most memory each console's scrollback uses. When it is full, vtium drops the oldest lines, as it does past `sb-size`.\n\n\
            The value is in bytes, or in KiB, MiB or GiB with `K`, `M` or `G`, such as `6M`. It can be up to a quarter of the machine's memory. When vtium cannot read `/proc/meminfo`, it can be up to the default.\n\n\
            When unset, vtium sizes it to fit each console's size in characters, and sizes it again when that changes.\n\n\
@@ -747,6 +809,7 @@ pub const BELL: Key = Key {
     default: Default::Switch(false),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Ring the console's bell when a program sends BEL.\n\n\
            A program can silence its own bells by resetting mode 1042, which starts set. When off, no bell rings.",
 };
@@ -758,6 +821,7 @@ pub const BLINK: Key = Key {
     default: Default::Switch(true),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Blink blinking text (SGR 5) every 500 ms, and start each session with a blinking block cursor. When off, the text stays steady and the cursor starts as a steady block.\n\n\
            A program can choose another cursor style with DECSCUSR, and that style blinks or stays steady as it says. A program can also set another pace for the cursor with the Linux console's `CSI 16 ; n ]`.",
 };
@@ -769,6 +833,7 @@ pub const BLINK_TEXT: Key = Key {
     default: Default::Text("partial"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "How blinking text (SGR 5 or 6) looks while a blink is off.\n\n\
            `full` hides it, `partial` dims it halfway to its background, as faint text (SGR 2) is, and `off` keeps it steady. The cursor follows `blink` either way.",
 };
@@ -780,6 +845,7 @@ pub const BLINK_DECORATIONS: Key = Key {
     default: Default::Switch(false),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Blink the underline and strikethrough of blinking text with it.\n\n\
            They hide while a blink is off with `blink-text = full`, and dim with `partial`. When off, they stay visible while the text blinks.",
 };
@@ -791,11 +857,12 @@ pub const SYNC_TIMEOUT: Key = Key {
         min: 0,
         max: 10_000,
         unit: "ms",
-        word: None,
+        words: &[],
     },
     default: Default::Number(200),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The longest vtium waits for a program to finish a synchronized update (mode 2026) before it shows the screen as it is. 0 turns mode 2026 off.",
 };
 
@@ -806,11 +873,12 @@ pub const DPMS_TIMEOUT: Key = Key {
         min: 0,
         max: UINT_MAX,
         unit: "s",
-        word: None,
+        words: &[],
     },
     default: Default::Number(600),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Turn the displays off after this long with no key press or mouse action (a move, a click or the wheel). 0 never turns them off.",
 };
 
@@ -821,6 +889,7 @@ pub const PROGRAM_BLANK: Key = Key {
     default: Default::Switch(true),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Let a program set the blanking timeout and wake the displays, as `setterm --blank` does on the Linux console.\n\n\
            A program sets the timeout with `CSI 9 ; n ]` (n minutes, up to 60; 0 never blanks) and wakes the displays with `CSI 13 ]`. A terminal reset (RIS) returns the timeout to `dpms-timeout`. When off, vtium ignores these sequences.\n\n\
            A key press or mouse action wakes the displays either way.",
@@ -833,11 +902,12 @@ pub const DISPLAY_WAIT: Key = Key {
         min: 0,
         max: 600,
         unit: "s",
-        word: Some("forever"),
+        words: &["forever"],
     },
     default: Default::Number(10),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::Restart,
     what: "How long vtium waits for a display when it starts, counted from when its VT is shown.\n\n\
            If no display appears in that time, vtium exits with status 1, so the unit's `OnFailure=` can start a getty. When vtium.conf's policy is closed, vtium waits as long as it takes, as with `forever`.\n\n\
            vtium counts only while the VT is its own. If another program takes the VT before vtium's first frame is on screen, vtium waits for the VT to come back and then starts the full wait again.\n\n\
@@ -854,6 +924,7 @@ pub const DISPLAY_BUFFERS: Key = Key {
     default: buffers_default(DISPLAY_BUFFERS_BUILD),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::HeadRebuilt,
     what: "How many frame buffers each DRM display keeps, the same number for every display.\n\n\
            `3` is triple buffering. No frame waits for the previous one to reach the screen, and each display needs one more frame of memory. `2` is double buffering. `1` is single buffering, which uses the least memory. vtium then draws into the buffer on screen, so a half-drawn frame can show.\n\n\
            A framebuffer device (fbdev) always keeps one buffer. When the key is unset, the build decides. A build uses the number that `make DISPLAY_BUFFERS=N` built it with. Without one, it uses 3 in a build with optional features, 2 in the smallest build (minspec), and 1 only in a build smaller than that.\n\n\
@@ -867,8 +938,10 @@ pub const SCROLL_DRAW: Key = Key {
     default: Default::Text("auto"),
     scope: Scope::Anywhere,
     levels: TOP_HEAD,
+    reload: Reload::HeadRebuilt,
     what: "How the displays of a head show text that scrolls.\n\n\
-           `auto` pans where the display's driver allows it, and copies where it does not. `pan` does the same, and logs a warning when the driver does not allow the pan. `copy` always copies, and `redraw` redraws every line a scroll moves. A head that draws with the GPU, or can move to it, always uses `redraw`, and so does a build without the `scroll-pan` feature.\n\n\
+           `auto` pans where the display's driver allows it, and copies where it does not. `pan` does the same, and logs a warning when the driver does not allow the pan. `copy` always copies, and `redraw` redraws every line a scroll moves.\n\n\
+           [docs] A head that draws with the GPU, or can move to it, always uses `redraw`, and so does a build without the `scroll-pan` feature.\n\n\
            [docs] To pan, vtium keeps each display buffer taller than the screen. A scroll then moves the part of the buffer that the screen shows, so vtium draws only the new lines. To copy, vtium keeps the drawn lines in memory and copies the screen's part to the display.\n\n\
            [docs] A display buffer that pans holds about two screens, and the copy keeps about one screen of memory for each display, so `redraw` takes the least memory. A build without `scroll-pan` logs once that it ignores `pan` and `copy`.",
 };
@@ -880,10 +953,65 @@ pub const SMOOTH_SCROLL: Key = Key {
     default: Default::Text("off"),
     scope: Scope::Anywhere,
     levels: TOP_LOOK_HEAD,
-    what: "Turn smooth scrolling on, in a build with the `smooth-scroll` feature.\n\n\
-           [docs] When off, the default, vtium centres the text on the screen. A screen whose size is not a whole number of character cells leaves pixels over, and they form bars of the border's color on both sides of the text. When on, the text's last row touches the bottom of the screen, and `partial-row` sets what the pixel lines left over above the text show. A build without the `smooth-scroll` feature always centres the text.\n\n\
-           [docs] A head's value wins over its look's, and both win over the top level's. vtium ignores DECSCLM (mode 4), the sequence a program sends to switch smooth scrolling, so no program can move the text.\n\n\
-           [docs] vtium does not slide the text by pixels yet, so it scrolls by whole rows either way.",
+    reload: Reload::HeadRebuilt,
+    what: "Turn smooth scrolling on.\n\n\
+           [docs] It takes a build with the `smooth-scroll` feature. When off, the default, vtium centres the text on the screen. A screen whose size is not a whole number of character cells leaves pixels over, and they form bars of the border's color on both sides of the text. When on, the text's last row touches the bottom of the screen, and `partial-row` sets what the pixel lines left over above the text show. A build without the `smooth-scroll` feature always centres the text.\n\n\
+           [docs] A head's value wins over its look's, and both win over the top level's. The key also sets whether a console's scrolls slide when it starts. A program can then switch the slide with DECSCLM (mode 4): `CSI ? 4 h` asks for smooth scroll and `CSI ? 4 l` for jump scroll, and a reset of the terminal returns to the key's value. DECSCLM never moves the text: where it sits follows the key alone.\n\n\
+           [docs] On the GPU path the text slides by pixels when it scrolls. On the CPU path it slides where `scroll-draw` pans or copies the lines. It scrolls by whole rows when `scroll-draw` is `redraw`, in a build without the `scroll-pan` feature, and while a display's buffers are too short to pan, as for a moment after a change of font.",
+};
+
+pub const SMOOTH_SCROLL_CATCH_UP: Key = Key {
+    name: "smooth-scroll-catch-up",
+    short: None,
+    kind: Kind::Number {
+        min: 20,
+        max: 500,
+        unit: "ms",
+        words: &[],
+    },
+    default: Default::Number(80),
+    scope: Scope::Anywhere,
+    levels: TOP_HEAD,
+    reload: Reload::HeadRebuilt,
+    what: "How long a smooth scroll takes to catch up.\n\n\
+           [docs] While `smooth-scroll` is on, the text slides to where the program put it in about this time. At each frame the text moves by the distance it still has to go, times the time since the last frame, over this time. A shorter time makes the text follow the program more closely, and a longer one makes it glide.\n\n\
+           [docs] Where the text scrolls by whole rows instead of sliding, this key has no effect. `smooth-scroll` says where that happens on the CPU path.",
+};
+
+pub const SMOOTH_SCROLL_MIN_SPEED: Key = Key {
+    name: "smooth-scroll-min-speed",
+    short: None,
+    kind: Kind::Number {
+        min: 1,
+        max: 200,
+        unit: "rows/s",
+        words: &[],
+    },
+    default: Default::Number(20),
+    scope: Scope::Anywhere,
+    levels: TOP_HEAD,
+    reload: Reload::HeadRebuilt,
+    what: "A smooth scroll's slowest speed.\n\n\
+           [docs] While `smooth-scroll` is on, the text slides at least this many rows a second. The last pixels of a scroll move at least this fast, so the text does not crawl into place. At the default, one new line slides into place in three frames of a 60 Hz display.\n\n\
+           [docs] Where the text scrolls by whole rows instead of sliding, this key has no effect. `smooth-scroll` says where that happens on the CPU path.",
+};
+
+pub const SMOOTH_SCROLL_MAX_DELAY: Key = Key {
+    name: "smooth-scroll-max-delay",
+    short: None,
+    kind: Kind::Number {
+        min: 50,
+        max: 1_000,
+        unit: "ms",
+        words: &[],
+    },
+    default: Default::Number(200),
+    scope: Scope::Anywhere,
+    levels: TOP_HEAD,
+    reload: Reload::HeadRebuilt,
+    what: "How far a smooth scroll may fall behind.\n\n\
+           [docs] While `smooth-scroll` is on, the text never falls further behind the program than this time. When the screen would show the program's output later than this, the text jumps by whole rows to catch up, and only the last part of a row slides. Text also jumps when it falls 4 rows behind, and when a program prints a row a frame or faster, so a fast program never waits for the scroll.\n\n\
+           [docs] Where the text scrolls by whole rows instead of sliding, this key has no effect. `smooth-scroll` says where that happens on the CPU path.",
 };
 
 pub const PARTIAL_ROW: Key = Key {
@@ -893,6 +1021,7 @@ pub const PARTIAL_ROW: Key = Key {
     default: Default::Text("history"),
     scope: Scope::Anywhere,
     levels: TOP_LOOK,
+    reload: Reload::HeadRebuilt,
     what: "What the pixel lines left over above the text show while smooth scrolling is on.\n\n\
            [docs] A screen whose height is not a whole number of rows leaves pixel lines over. While `smooth-scroll` is on, they lie above the text's first row. `history` shows the bottom of the scrollback's row above the screen, cut off at the screen's edge. `blank` shows the border's color. `fade` shows the row above, fading into the border's color toward the screen's edge.\n\n\
            [docs] While smooth scrolling is off, vtium centres the text, and the pixels left over show the border's color whatever this key says. A build without the `scroll-pan` feature shows the border's color under every value.\n\n\
@@ -906,6 +1035,7 @@ pub const HWACCEL: Key = Key {
     default: Default::Switch(HWACCEL_DEFAULT),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::HeadRebuilt,
     what: "Draw with the GPU, in a build that supports it.\n\n\
            It is off unless vtium was built with `make HWACCEL=on`.\n\n\
            [docs] `vtium config get hwaccel` prints the draft's value followed by `draft`, or the build's default followed by `default`. `vtium config set hwaccel on` turns it on in the draft.",
@@ -918,6 +1048,7 @@ pub const USE_ORIGINAL_MODE: Key = Key {
     default: Default::Switch(false),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::HeadRebuilt,
     what: "Keep each display's current resolution. When off, vtium sets each display's preferred resolution.",
 };
 
@@ -928,6 +1059,7 @@ pub const MODE: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::HeadRebuilt,
     what: "A display's resolution and refresh rate.\n\n\
            `WxH[@RATE]` sets it for every display, `[CONNECTOR]WxH` for one connector, and `GPU[CONNECTOR]WxH` for one connector on one graphics card, named by its udev `ID_PATH`. Write one `mode` line per display; the most specific match wins. When unset, each display uses its preferred resolution. Setting it turns `use-original-mode` off.",
 };
@@ -950,6 +1082,7 @@ pub const PALETTE: Key = Key {
     default: Default::Text("legacy"),
     scope: Scope::Anywhere,
     levels: TOP_LOOK,
+    reload: Reload::InPlace,
     what: "The color scheme: the 16 basic colors, the default text and background colors, and the cursor and selection colors.\n\n\
            The value names a built-in palette, `custom`, which takes the colors from the `palette-*` keys, or a file `NAME.palette` in `/etc/vtium/palettes` or `/usr/share/vtium/palettes`. A look's own `palette` wins.\n\n\
            [docs] A palette file uses Ghostty's theme format. When a palette file is missing or has an error, vtium logs one line and draws the color scheme below it: the top level's in place of a look's, and `legacy` in place of the top level's. See [Color schemes](palettes.md).",
@@ -962,6 +1095,7 @@ pub const PALETTE_BLACK: Key = Key {
     default: Default::Rgb([0, 0, 0]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Color 0 (black) when `palette = custom`.",
 };
 
@@ -972,6 +1106,7 @@ pub const PALETTE_RED: Key = Key {
     default: Default::Rgb([205, 0, 0]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Color 1 (red) when `palette = custom`.",
 };
 
@@ -982,6 +1117,7 @@ pub const PALETTE_GREEN: Key = Key {
     default: Default::Rgb([0, 205, 0]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Color 2 (green) when `palette = custom`.",
 };
 
@@ -992,6 +1128,7 @@ pub const PALETTE_YELLOW: Key = Key {
     default: Default::Rgb([205, 205, 0]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Color 3 (yellow) when `palette = custom`.",
 };
 
@@ -1002,6 +1139,7 @@ pub const PALETTE_BLUE: Key = Key {
     default: Default::Rgb([0, 0, 238]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Color 4 (blue) when `palette = custom`.",
 };
 
@@ -1012,6 +1150,7 @@ pub const PALETTE_MAGENTA: Key = Key {
     default: Default::Rgb([205, 0, 205]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Color 5 (magenta) when `palette = custom`.",
 };
 
@@ -1022,6 +1161,7 @@ pub const PALETTE_CYAN: Key = Key {
     default: Default::Rgb([0, 205, 205]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Color 6 (cyan) when `palette = custom`.",
 };
 
@@ -1032,6 +1172,7 @@ pub const PALETTE_LIGHT_GREY: Key = Key {
     default: Default::Rgb([229, 229, 229]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Color 7 (light grey) when `palette = custom`.",
 };
 
@@ -1042,6 +1183,7 @@ pub const PALETTE_DARK_GREY: Key = Key {
     default: Default::Rgb([127, 127, 127]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Color 8 (dark grey) when `palette = custom`.",
 };
 
@@ -1052,6 +1194,7 @@ pub const PALETTE_LIGHT_RED: Key = Key {
     default: Default::Rgb([255, 0, 0]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Color 9 (light red) when `palette = custom`.",
 };
 
@@ -1062,6 +1205,7 @@ pub const PALETTE_LIGHT_GREEN: Key = Key {
     default: Default::Rgb([0, 255, 0]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Color 10 (light green) when `palette = custom`.",
 };
 
@@ -1072,6 +1216,7 @@ pub const PALETTE_LIGHT_YELLOW: Key = Key {
     default: Default::Rgb([255, 255, 0]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Color 11 (light yellow) when `palette = custom`.",
 };
 
@@ -1082,6 +1227,7 @@ pub const PALETTE_LIGHT_BLUE: Key = Key {
     default: Default::Rgb([92, 92, 255]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Color 12 (light blue) when `palette = custom`.",
 };
 
@@ -1092,6 +1238,7 @@ pub const PALETTE_LIGHT_MAGENTA: Key = Key {
     default: Default::Rgb([255, 0, 255]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Color 13 (light magenta) when `palette = custom`.",
 };
 
@@ -1102,6 +1249,7 @@ pub const PALETTE_LIGHT_CYAN: Key = Key {
     default: Default::Rgb([0, 255, 255]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Color 14 (light cyan) when `palette = custom`.",
 };
 
@@ -1112,6 +1260,7 @@ pub const PALETTE_WHITE: Key = Key {
     default: Default::Rgb([255, 255, 255]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Color 15 (white) when `palette = custom`.",
 };
 
@@ -1122,6 +1271,7 @@ pub const PALETTE_FOREGROUND: Key = Key {
     default: Default::Rgb([229, 229, 229]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The default text color when `palette = custom`.",
 };
 
@@ -1132,6 +1282,7 @@ pub const PALETTE_BACKGROUND: Key = Key {
     default: Default::Rgb([0, 0, 0]),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The default background color when `palette = custom`.",
 };
 
@@ -1142,6 +1293,7 @@ pub const UNDERLINE_COLOR: Key = Key {
     default: Default::Text("fg"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The color of underlines (SGR 4 in every style, and SGR 21).\n\n\
            `fg` uses the text's color, a palette number uses that palette color, and `#rrggbb` uses that color. A color a program sets with SGR 58 wins, unless `force-decoration-colors` is on.\n\n\
            [docs] A program can change a palette color with OSC 4.",
@@ -1154,6 +1306,7 @@ pub const STRIKE_COLOR: Key = Key {
     default: Default::Text("fg"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The color of strikethrough (SGR 9). It takes the same values as `underline-color`.",
 };
 
@@ -1164,6 +1317,7 @@ pub const FORCE_DECORATION_COLORS: Key = Key {
     default: Default::Switch(false),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Use `underline-color` even when a program sets its own underline color (SGR 58).",
 };
 
@@ -1174,6 +1328,7 @@ pub const CLIPBOARD_WRITE: Key = Key {
     default: Default::Switch(true),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Let programs copy text to vtium's clipboard (OSC 52). When off, vtium ignores what they send.\n\n\
            vtium keeps the last text copied, by a program or by you, and the middle mouse button and the `key-paste` key paste it.\n\n\
            [docs] The console has no system clipboard.",
@@ -1186,6 +1341,7 @@ pub const XKB_MODEL: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The keyboard model, as xkeyboard-config names it.",
 };
 
@@ -1196,6 +1352,7 @@ pub const XKB_LAYOUT: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The keyboard layout, such as `us` or `de`.",
 };
 
@@ -1206,6 +1363,7 @@ pub const XKB_VARIANT: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The keyboard layout's variant, such as `dvorak`.",
 };
 
@@ -1216,6 +1374,7 @@ pub const XKB_OPTIONS: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Keyboard options for xkb, separated by commas, such as `ctrl:nocaps`.",
 };
 
@@ -1226,6 +1385,7 @@ pub const XKB_KEYMAP: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "A keymap file. When set, vtium uses it instead of the model, layout, variant and options, and falls back to them if the file cannot be used.",
 };
 
@@ -1236,6 +1396,7 @@ pub const XKB_COMPOSE_FILE: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "A compose table file, used instead of the locale's.",
 };
 
@@ -1246,11 +1407,12 @@ pub const XKB_REPEAT_DELAY: Key = Key {
         min: 0,
         max: 999,
         unit: "ms",
-        word: None,
+        words: &[],
     },
     default: Default::Number(250),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "How long a held key waits before it starts to repeat. 0 means 250 ms.",
 };
 
@@ -1261,11 +1423,12 @@ pub const XKB_REPEAT_RATE: Key = Key {
         min: 0,
         max: 999,
         unit: "ms",
-        word: None,
+        words: &[],
     },
     default: Default::Number(50),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The time between the repeats of a held key. 0 means 50 ms.",
 };
 
@@ -1276,6 +1439,7 @@ pub const MOUSE: Key = Key {
     default: Default::Switch(true),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::HeadRebuilt,
     what: "Use mice, touchpads and touchscreens.",
 };
 
@@ -1286,6 +1450,7 @@ pub const NATURAL_SCROLLING: Key = Key {
     default: Default::Switch(false),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Reverse the mouse wheel.\n\n\
            [docs] The wheel then scrolls the other way, both in vtium's scrollback and for programs.\n\n\
            [docs] This includes the arrow keys vtium sends in full-screen programs (mode 1007). Ctrl with the wheel turned up still zooms in.",
@@ -1298,6 +1463,7 @@ pub const POINTER_CHAR: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Show the mouse pointer as this character, drawn with the console's font.\n\n\
            [docs] When unset, or when the font cannot display the character, the pointer is an arrow.\n\n\
            [docs] The character fills the character cell under the pointer, white with a dark outline, like the arrow.",
@@ -1310,6 +1476,7 @@ pub const POINTER_THEME: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP_LOOK,
+    reload: Reload::InPlace,
     what: "The SVG file or cursor theme folder whose pictures the pointer takes.\n\n\
            [docs] The value is an SVG file in vtium's pointer file format, or the folder of a desktop cursor theme, such as `/usr/share/icons/Adwaita`. vtium installs its own pictures as `/usr/share/vtium/pointers.svg`, which you can copy and edit. The format is described in [the pointer file reference](https://vtium.github.io/vtium/reference/pointer-file/).\n\n\
            [docs] When unset, vtium draws its own pictures. A shape the file lacks keeps vtium's own picture, and `pointer-char` keeps the default shape. The font helper draws the pictures in its sandbox, so the console never reads a pointer file's contents. vtium searches no icon folder and follows no `Inherits=` line, so name the folder that holds the `cursors` folder.\n\n\
@@ -1323,11 +1490,12 @@ pub const POINTER_SIZE: Key = Key {
         min: 8,
         max: 64,
         unit: "pixels",
-        word: None,
+        words: &[],
     },
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The size of a cursor theme's pointer.\n\n\
            [docs] It is the size a desktop's cursor size setting names. When unset, vtium picks the size nearest the height of a character cell. An SVG pointer file ignores this key, because vtium draws it a cell tall.",
 };
@@ -1339,7 +1507,9 @@ pub const SOFT_CURSOR: Key = Key {
     default: Default::Switch(false),
     scope: Scope::Anywhere,
     levels: TOP,
-    what: "Draw the mouse pointer in software on every display, never with the display's hardware cursor.",
+    reload: Reload::InPlace,
+    what: "This key has no effect: vtium draws the mouse pointer into the picture on every display.\n\n\
+           [docs] A look's filters reach the pointer there. vtium still accepts the key, so a vtium.conf that sets it passes `vtium check-config`, and it logs once that the key has no effect. It once chose between the display's hardware cursor and the picture.",
 };
 
 pub const POINTER_HIDE_TIMEOUT: Key = Key {
@@ -1349,11 +1519,12 @@ pub const POINTER_HIDE_TIMEOUT: Key = Key {
         min: 0,
         max: 86_400,
         unit: "s",
-        word: None,
+        words: &[],
     },
     default: Default::Number(20),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Hide the mouse pointer after this long without mouse activity, until it moves again. 0 never hides it.",
 };
 
@@ -1364,6 +1535,7 @@ pub const POINTER_HIDE_WHILE_TYPING: Key = Key {
     default: Default::Switch(false),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Hide the mouse pointer while you type, until it moves again. A key vtium handles itself, such as a shortcut, does not hide it.",
 };
 
@@ -1374,6 +1546,7 @@ pub const FONT_ENGINE: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP_LOOK,
+    reload: Reload::InPlace,
     what: "Which kind of font to use. When unset, vtium tries each kind the build supports, in the order listed.",
 };
 
@@ -1384,9 +1557,12 @@ pub const FONT_NAME: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP_LOOK,
+    reload: Reload::InPlace,
     what: "The console's font.\n\n\
            The value is the name of a font set (a frit file, `NAME.vtfrit` in `/etc/vtium/fonts`). It can also be the name of a kbd console font, or the absolute path of a font file, such as a PSF, BDF or TrueType font; vtium then uses that one font.\n\n\
-           When unset, vtium uses the font from vconsole.conf, or else the font set `terminus`. If vtium cannot find the font, it uses its built-in font and logs why.",
+           When unset, the built-in look `default` decides. If vtium cannot use the font, it draws Terminus, else its built-in font, and logs why.\n\n\
+           [docs] `default` draws Cullet Mono where the character cell is at least 8x16 pixels, else bitmap Terminus, else vtium's built-in font, with icons, emoji and GNU Unifont behind them. A font named here that is missing, or whose cell is smaller than its look's `min-cell`, falls to Terminus in the same way, with the font set's own layers and then Unifont behind it. A look's own `font-name` wins over this one, and so do the built-in looks `vt-console` and `builtin`, which name their own fonts. The built-in looks are compiled into vtium and read no font set file.\n\n\
+           [docs] vtium does not read the console font that vconsole.conf names. To use that font, name it here. The minspec build, the smallest build, tries Terminus first and Cullet Mono after it.",
 };
 
 pub const FONT_FRITS: Key = Key {
@@ -1396,6 +1572,7 @@ pub const FONT_FRITS: Key = Key {
     default: Default::Text(FRITS),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The directory that holds the font sets (the `NAME.vtfrit` files that `font-name` names).\n\n\
            It must be an absolute path; vtium ignores a relative or empty one and logs why.\n\n\
            [docs] The default is the directory vtium was built with.",
@@ -1408,6 +1585,7 @@ pub const FONT_PATHS: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The folders where vtium looks, in order, for installed fonts that a font set's `font:` lines name.\n\n\
            Separate the folders with `:`, as in `PATH`. Each folder must be an absolute path. The list replaces the built-in list. vtium skips a folder that is not an absolute path, logs why, and uses the rest.\n\n\
            [docs] The list can reorder or leave out the system's folders.\n\n\
@@ -1421,8 +1599,9 @@ pub const FONT_HELPER: Key = Key {
     default: Default::Text(HELPER_PROGRAM),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::Restart,
     what: "The font helper: the program vtium starts to draw a font set's characters. It runs as `nobody` when vtium runs as root.\n\n\
-           vtium opens the program once, when it starts, and runs every helper from that open file. So a newly installed helper takes effect when vtium restarts.\n\n\
+           vtium opens the program once, at its start, and runs every helper from that open file. So an upgraded helper takes effect when vtium restarts.\n\n\
            vtium refuses a helper whose path is not absolute, or that is not a regular file. It refuses a helper that is setuid or setgid. It also refuses a helper that anyone but root or vtium's own account owns, or that its group or other users can write. It then logs why and uses its built-in font. vtium starts the helper through `/proc/self/fd`, so `/proc` must be mounted.\n\n\
            [docs] The default is the path vtium was built with.",
 };
@@ -1434,6 +1613,7 @@ pub const HELPER_SANDBOX: Key = Key {
     default: Default::Text("on"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::Restart,
     what: "Whether the font helper and the image helper lock themselves in with seccomp filters and landlock.\n\n\
            When off, a font or an image that takes over a helper can reach the network and change the files of the helper's account.\n\n\
            [docs] The rest of the helpers' sandbox stays: an account that is never root, no capabilities, no new privileges, an empty environment, and memory and CPU limits. vtium still checks everything a helper sends back. A helper taken over can also signal and trace its account's other processes. Turn the sandbox off only when vtium runs inside another sandbox whose kernel refuses the helpers' filters, or to find out whether the sandbox causes a failure. Only vtium.conf and vtium's command line set it, so a font set, a look or a program cannot. On a kernel built without seccomp filters, the helpers run without them even when this key is on, and vtium logs why.",
@@ -1446,11 +1626,12 @@ pub const FONT_SIZE: Key = Key {
         min: 0,
         max: CELL_SIDE_MAX as u64,
         unit: "pt",
-        word: None,
+        words: &[],
     },
     default: Default::Number(0),
     scope: Scope::Anywhere,
     levels: TOP_LOOK,
+    reload: Reload::InPlace,
     what: "The font size in points (1/72 inch).\n\n\
            The size in pixels is points × DPI ÷ 72, at the display's density (`display-dpi`). It overrides a font set's `cell=` line. 0 picks a size to suit each display.",
 };
@@ -1462,6 +1643,7 @@ pub const FONT_HINTING: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP_LOOK,
+    reload: Reload::InPlace,
     what: "How outline fonts are fitted to the pixel grid (hinting). It overrides a font set's `hinting=` line.\n\n\
            `light` fits each character vertically only. `full` fits a TrueType font both ways, and treats a CFF font as `light`. Bitmap fonts are not hinted.\n\n\
            This key has no effect yet: each font set's `hinting=` line decides, and `light` is used where it has none.",
@@ -1474,11 +1656,12 @@ pub const FONT_LINE_SPACING: Key = Key {
         min: 0,
         max: 100,
         unit: "%",
-        word: None,
+        words: &[],
     },
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP_LOOK,
+    reload: Reload::InPlace,
     what: "Extra space between lines of text. It overrides a font set's `line-spacing=` line.\n\n\
            The value is a whole percentage of the text height, rounded to whole pixels and split above and below each line, so the console has fewer lines. When `font-size` overrides a font set's `cell=` size, the character cell grows by the spacing. When unset, the font set's `line-spacing=` decides, and 0 where it has none.\n\n\
            [docs] Letters keep their size in the middle of the taller line, and line and block characters stretch to fill it. A font set's `fit=` lines choose this for each set of characters.",
@@ -1488,11 +1671,12 @@ pub const FONT_LIGATURES: Key = Key {
     name: "font-ligatures",
     short: None,
     kind: Kind::Choice(&["off", "on"]),
-    default: Default::Text("off"),
+    default: Default::Text("on"),
     scope: Scope::Anywhere,
     levels: TOP_LOOK,
-    what: "Draw a programming font's ligatures, such as `->` and `!=`, across the character cells of their characters.\n\n\
-           Each character keeps its own cell. A ligature splits into its separate characters while the cursor is on one of them, while a selection covers only part of it, or when its characters differ in color or style. Bitmap fonts and the built-in fonts show no ligatures.",
+    reload: Reload::InPlace,
+    what: "Draw a programming font's ligatures, such as `->` and `!=`, across the character cells of their characters. `off` draws each character on its own.\n\n\
+           [docs] Each character keeps its own cell. A ligature splits into its separate characters while the cursor is on one of them, while a selection covers only part of it, or when its characters differ in color or style. Bitmap fonts and the built-in fonts show no ligatures.",
 };
 
 pub const CELL: Key = Key {
@@ -1502,8 +1686,22 @@ pub const CELL: Key = Key {
     default: Default::Unset,
     scope: Scope::Section,
     levels: LOOK,
+    reload: Reload::InPlace,
     what: "The size of a look's character cell, written as in a font set's `cell=` line (WIDTHxHEIGHT).\n\n\
            It overrides the `cell=` and `size=` lines of the look's font set, and the top-level `font-size`. A `font-size` other than 0 in the same look overrides `cell`. When unset, the font set's `cell=` decides.",
+};
+
+pub const MIN_CELL: Key = Key {
+    name: "min-cell",
+    short: None,
+    kind: Kind::Text,
+    default: Default::Unset,
+    scope: Scope::Section,
+    levels: LOOK,
+    reload: Reload::InPlace,
+    what: "The smallest character cell a look's font may draw in: `any`, or `WIDTHxHEIGHT` in pixels, such as `8x16`.\n\n\
+           Where the font's cell on the head is narrower or lower, vtium draws the look's text in the next font: in the built-in look `default`, Terminus after Cullet Mono; in a look you write, bitmap Terminus, then the built-in font. The look keeps its colors, its vtlook and its other keys. When unset, it is `any`, which every cell meets.\n\n\
+           [docs] vtium judges the cell at the head's size, and again at each zoom, so the look's own font comes back once the cell is large enough. It logs one line each time a font misses its `min-cell`. A value other than `any` or a size drops the look's section, as any bad value in a look does.",
 };
 
 pub const ALLOW_FONT_OPS: Key = Key {
@@ -1513,6 +1711,7 @@ pub const ALLOW_FONT_OPS: Key = Key {
     default: Default::Switch(true),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Let programs switch the console's font, and ask which font is in use, with OSC 50.\n\n\
            A program switches with `OSC 50 ; NAME ST` and asks with `OSC 50 ; ? ST`. vtium reads both as xterm's control sequences define OSC 50.\n\n\
            A switch lasts until that program's session ends. vtium then returns to the font and size that `font-name` and `font-size` set.\n\n\
@@ -1530,9 +1729,10 @@ pub const ALLOW_WINDOW_OPS: Key = Key {
     default: Default::Switch(false),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Let programs set the size of the console's text area in rows and columns (xterm's window operation `CSI 8 ; ROWS ; COLUMNS t`).\n\n\
            vtium meets the request by changing the font size. It draws at the largest font size at which the displays hold that many rows and columns, and the console's grid becomes exactly that size. When the displays cannot hold the size even at the smallest font size, the grid gets as many rows and columns as they hold there. A number left out keeps that side as it is, and 0 fills the display on that side.\n\n\
-           The grid is exact, but a display may draw it in larger character cells than that font size gives, to fill more of the screen. A program that asks for the cell size, as with `CSI 16 t`, is told the cell of that font size.\n\n\
+           [docs] The grid is exact, but a display may draw it in larger character cells than that font size gives, to fill more of the screen. A program that asks for the cell size, as with `CSI 16 t`, is told the cell of that font size.\n\n\
            The size lasts until the session of the program that asked for it ends, or until you zoom. Then vtium returns to the size that `font-size` sets.\n\n\
            When off, vtium ignores the request. It is off by default, as xterm's `allowWindowOps` is. A program can ask for the size in any case, with `CSI 18 t`.",
 };
@@ -1544,6 +1744,7 @@ pub const ALLOW_DISPLAY_OPS: Key = Key {
     default: Default::Switch(true),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Let a program in a console hand the display to a graphical program, such as a video player or a kiosk application, and take it back, without a VT switch.\n\n\
            The program sends `OSC setBackground ST` to hand the display over, and `OSC setForeground ST` to take it back. These are kmscon's private sequences. Only the console that a head shows may hand the display over. A head is the terminal that vtium runs on one or more displays.\n\n\
            vtium then gives up each graphics card that drives a display of that head, so the graphical program can open the card and draw. Other heads with displays on those cards pause on those displays. vtium sends no keys or pointer events to a head whose every display has paused. The VT switch keys keep working.\n\n\
@@ -1559,6 +1760,7 @@ pub const ALLOW_MACRO_LIVE: Key = Key {
     default: Default::Switch(true),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Let `vtium-config tui --macro FILE --live` play a macro on the real configuration and run its real commands.\n\n\
            [docs] vtium itself ignores the key. vtium-config reads it from the installed `/etc/vtium/vtium.conf`, under the same owner and mode check that vtium applies to that file, and never from a draft, an option or the environment, so a person who cannot change vtium.conf cannot lift the lock.\n\n\
            [docs] When off, `--live` refuses with one line that names the key and the file, and the macro does not run. A macro played without `--live` runs on a scratch copy of the configuration and changes nothing, so the key does not stop it. A vtium.conf that vtium-config cannot read under the check also stops live runs. It is on by default.",
@@ -1571,6 +1773,7 @@ pub const GLYPH_SOURCE: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Who draws box-drawing, block and similar characters (six ranges): the font, or vtium itself.\n\n\
            `font` uses the font's characters, `sprites` uses vtium's own drawings, and `auto` uses the font's where the font has the character. When unset, vtium draws all six ranges itself, unless a font set's own `glyph-source` lines say otherwise. This key and the per-range keys override those lines.",
 };
@@ -1582,6 +1785,7 @@ pub const GLYPH_SOURCE_BOX: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Overrides `glyph-source` for box drawing (U+2500 to U+257F).",
 };
 
@@ -1592,6 +1796,7 @@ pub const GLYPH_SOURCE_BLOCK: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Overrides `glyph-source` for block elements (U+2580 to U+259F).",
 };
 
@@ -1602,6 +1807,7 @@ pub const GLYPH_SOURCE_BRAILLE: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Overrides `glyph-source` for Braille (U+2800 to U+28FF).",
 };
 
@@ -1612,6 +1818,7 @@ pub const GLYPH_SOURCE_SEXTANTS: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Overrides `glyph-source` for sextants (U+1FB00 to U+1FB3B).",
 };
 
@@ -1622,6 +1829,7 @@ pub const GLYPH_SOURCE_OCTANTS: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Overrides `glyph-source` for octants (U+1CD00 to U+1CDE5).",
 };
 
@@ -1632,6 +1840,7 @@ pub const GLYPH_SOURCE_LEGACY: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Overrides `glyph-source` for the other block shapes of Symbols for Legacy Computing.",
 };
 
@@ -1642,6 +1851,7 @@ pub const MISSING: Key = Key {
     default: Default::Text("box"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "What vtium shows for a character the font cannot display: `box` shows □ (U+25A1), and `hex` shows the character's code in hex digits.",
 };
 
@@ -1652,10 +1862,11 @@ pub const TEXT_DIRECTION: Key = Key {
     default: Default::Text("ltr"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::NextSession,
     what: "Which way a paragraph of text runs when the program that writes it does not say.\n\n\
            A paragraph is the text between two line ends. `ltr`, the default, runs each paragraph left to right, from the left edge. `rtl` runs it right to left, from the right edge. `auto` takes each paragraph's direction from its first letter. A paragraph that starts with an Arabic or Hebrew letter runs right to left, and any other paragraph runs left to right.\n\n\
            [docs] A paragraph keeps its direction however many rows it wraps across. `rtl` suits a console used mostly in Arabic, Hebrew or another right-to-left language.\n\n\
-           A change takes effect when vtium restarts. The key never changes text that is already on the screen.\n\n\
+           The key never changes text that is already on the screen.\n\n\
            [docs] A program can change the direction with escape sequences, and a terminal reset returns it to this setting.\n\n\
            A build without right-to-left support (the `bidi` feature) accepts this key and does nothing with it.",
 };
@@ -1667,11 +1878,11 @@ pub const CLUSTER_WIDTH: Key = Key {
     default: Default::Text("double"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::NextSession,
     what: "How many character cells a syllable takes when it has a spacing vowel sign or a virama that joins two consonants, in Tamil, Devanagari and other scripts of South and Southeast Asia.\n\n\
            `double`, the default, gives such a syllable two cells, so கொ takes two. `single` gives it one cell and squeezes it to fit.\n\n\
            [docs] For example, the Tamil syllable கொ is the letter க with the vowel sign ொ. Under `double` it is drawn at full size, and the shell's line editor counts it as two cells too. `single` suits programs that count one cell for each syllable, such as Neovim.\n\n\
-           [docs] The choice comes from each character's Unicode properties, never from the font. A syllable takes two cells when a spacing vowel sign (General_Category Mc) follows its first letter, or when a virama joins a consonant to it, as Python wcwidth's specification counts them. No syllable takes more than two cells. A program that resets mode 2027 gives each character its own cells under either value.\n\n\
-           A change takes effect when vtium restarts.",
+           [docs] The choice comes from each character's Unicode properties, never from the font. A syllable takes two cells when a spacing vowel sign (General_Category Mc) follows its first letter, or when a virama joins a consonant to it, as Python wcwidth's specification counts them. No syllable takes more than two cells. A program that resets mode 2027 gives each character its own cells under either value.",
 };
 
 pub const GLYPH_CACHE: Key = Key {
@@ -1681,6 +1892,7 @@ pub const GLYPH_CACHE: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "How much memory vtium uses to cache drawn characters. When unset, `minspec` (small), or `performance` in a build with the `performance-cache` feature.",
 };
 
@@ -1691,6 +1903,7 @@ pub const DISPLAY_DEPTH: Key = Key {
     default: Default::Text("auto"),
     scope: Scope::Anywhere,
     levels: TOP_LOOK,
+    reload: Reload::HeadRebuilt,
     what: "How many colors or shades each display can show.\n\n\
            `1` is black and white: each character cell is lit or dark by its colors, never by their brightness. `gray4` and `gray16` are for gray panels of 4 or 16 shades; vtium sends color and the panel converts it. `color` is full color. `auto` uses what the display reports.\n\n\
            [docs] For `auto`, an fbdev device that reports 1 bit gets `1`, and a known DRM panel driver gives its levels.",
@@ -1704,11 +1917,12 @@ pub const DISPLAY_DPI: Key = Key {
         min: 20,
         max: 1000,
         unit: "dpi",
-        word: None,
+        words: &[],
     },
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP_LOOK,
+    reload: Reload::InPlace,
     what: "The pixel density (DPI) used to turn `font-size` and a font set's `size=` from points into pixels, instead of the density each display reports.\n\n\
            When unset, vtium measures each display's density from the physical size it reports. If a display reports none, vtium assumes 96 DPI and logs a warning once for that display.",
 };
@@ -1722,9 +1936,60 @@ pub const VTLOOK: Key = Key {
     // a look sets its own vtlook with its `vtlook =` line, which the
     // section reader takes beside the key table, as a head takes `look`
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The vtlook, a file of frame filters that change the picture before the display shows it, such as an amber tint.\n\n\
            The value names `NAME.vtlook` in `/etc/vtium/looks` or a preset such as `amber`. A look's own `vtlook` wins over this one. Unset or `default` is the built-in vtlook, which changes no pixel.\n\n\
            [docs] vtium looks for the file in `/etc/vtium/looks` and then in `/usr/share/vtium/looks`, where the package installs its presets, so a file in `/etc/vtium/looks` takes the place of a preset of the same name. When the vtlook has an error, the head draws the built-in vtlook, and vtium logs where the vtlook failed. A build without frame filters accepts this key, logs one line, and draws the built-in vtlook.",
+};
+
+/// The words `look-clock` takes beside a number of frames a second.
+///
+/// References:
+/// - ADR-1305 D4: the key's three kinds of value.
+pub const LOOK_CLOCK_WORDS: &[&str] = &["refresh", "off"];
+
+pub const LOOK_CLOCK: Key = Key {
+    name: "look-clock",
+    short: None,
+    kind: Kind::Number {
+        min: 1,
+        max: 1000,
+        unit: "fps",
+        words: LOOK_CLOCK_WORDS,
+    },
+    default: Default::Text("refresh"),
+    scope: Scope::Anywhere,
+    levels: TOP_HEAD,
+    reload: Reload::InPlace,
+    what: "How often an animated vtlook redraws each display.\n\n\
+           `refresh` redraws at the display's refresh rate, a number caps the frames a second, and `off` shows a still picture.\n\n\
+           [docs] A vtlook animates when one of its filters reads the time or its own previous frame, such as a bar that rolls down the screen. Each frame waits for the one before it to reach the screen, and a number at or above the refresh rate works as `refresh`. vtium redraws on this clock only while the head draws with the GPU, its VT is shown, and the displays are not blanked. Each frame costs GPU time and power, and a laptop's panel cannot enter its self-refresh mode. `off` and the screen blank (`dpms-timeout`) save that power.\n\n\
+           [docs] A head's value wins over the top level's. Of the vtlooks vtium ships, only `crt-afterglow` animates, through its afterglow. The shader `roll` animates any vtlook that names it.",
+};
+
+/// The words `look-min-fps` takes beside a number of frames a second.
+///
+/// References:
+/// - ADR-1304 D16: the floor's values.
+pub const LOOK_MIN_FPS_WORDS: &[&str] = &["any", "refresh"];
+
+pub const LOOK_MIN_FPS: Key = Key {
+    name: "look-min-fps",
+    short: None,
+    kind: Kind::Number {
+        min: 1,
+        max: 1000,
+        unit: "fps",
+        words: LOOK_MIN_FPS_WORDS,
+    },
+    default: Default::Text("refresh"),
+    scope: Scope::Anywhere,
+    levels: TOP_HEAD,
+    reload: Reload::InPlace,
+    what: "The lowest frame rate a vtlook must reach on a display, or the display draws the built-in vtlook.\n\n\
+           `refresh` is the display's refresh rate, a number is frames a second, and `any` sets no floor.\n\n\
+           [docs] vtium measures the rate by drawing 8 frames of the vtlook off screen at the display's size, each time the vtlook loads or a display changes. A display that misses the floor draws the built-in vtlook, the head's other displays keep the vtlook, and vtium logs the rate it measured. The floor judges what the GPU can draw, not the rate that `look-clock` sets.\n\n\
+           [docs] A vtlook's own `min-fps` can raise the floor but never lower it. A head's value wins over the top level's. A head that draws without the GPU meets every floor. `vtium check-config` measures each vtlook on the machine's GPU at 1920×1080 and notes the rate.",
 };
 
 pub const RENDER_TIMER: Key = Key {
@@ -1734,6 +1999,7 @@ pub const RENDER_TIMER: Key = Key {
     default: Default::Text("none"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::HeadRebuilt,
     what: "Measure each display's frame times once a second, and write the figures to the log, show them on screen, or both.\n\n\
            With `render-timer = osd`, vtium shows the figures at the top of each display, in the on-screen display's box. When `osd = silent`, vtium shows no figures on screen: `render-timer = osd` then shows nothing, and `render-timer = both` writes only the log.",
 };
@@ -1745,6 +2011,7 @@ pub const KEY_PASTE: Key = Key {
     default: Default::Text("<Shift>Insert"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The key that pastes the copied text, as the middle mouse button does; it pastes once per press.\n\n\
            With Shift, write the character Shift makes: `<Ctrl><Shift>V`, not `<Ctrl><Shift>v`. When empty, no key pastes.",
 };
@@ -1756,6 +2023,7 @@ pub const KEY_REBOOT: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The key that reboots the machine.\n\n\
            When unset, no key reboots.\n\n\
            [docs] When `/proc/sys/kernel/ctrl-alt-del` is 0, vtium asks init to reboot, as Ctrl+Alt+Del does, so the services stop first; otherwise the kernel restarts at once.",
@@ -1768,6 +2036,7 @@ pub const KEY_POWER_OFF: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The key that powers the machine off.\n\n\
            When unset, no key powers off.\n\n\
            [docs] vtium asks init with `SIGRTMIN+4`, which systemd treats as `poweroff.target`, so the services stop and the filesystems are unmounted first.",
@@ -1780,6 +2049,7 @@ pub const KEY_SUSPEND: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The key that suspends the machine to RAM.\n\n\
            vtium asks logind to suspend. When logind is not running, or vtium was built without `logind`, vtium writes `mem` to `/sys/power/state`. When unset, no key suspends.\n\n\
            [docs] Because vtium asks logind, anything that holds off sleep through logind can still do so.",
@@ -1792,6 +2062,7 @@ pub const KEY_SCROLL_UP: Key = Key {
     default: Default::Text("<Shift>Up"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Scroll the view back one line.",
 };
 
@@ -1802,6 +2073,7 @@ pub const KEY_SCROLL_DOWN: Key = Key {
     default: Default::Text("<Shift>Down"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Scroll the view forward one line.",
 };
 
@@ -1812,6 +2084,7 @@ pub const KEY_PAGE_UP: Key = Key {
     default: Default::Text("<Shift>Prior"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Scroll the view back one page. `Prior` is Page Up.",
 };
 
@@ -1822,6 +2095,7 @@ pub const KEY_PAGE_DOWN: Key = Key {
     default: Default::Text("<Shift>Next"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Scroll the view forward one page. `Next` is Page Down.",
 };
 
@@ -1832,6 +2106,7 @@ pub const KEY_PROMPT_UP: Key = Key {
     default: Default::Text("<Ctrl><Shift>Up"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Scroll the view back to the shell prompt above, which OSC 133 marks.",
 };
 
@@ -1842,6 +2117,7 @@ pub const KEY_PROMPT_DOWN: Key = Key {
     default: Default::Text("<Ctrl><Shift>Down"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Scroll the view forward to the shell prompt below, or to the live screen.",
 };
 
@@ -1852,6 +2128,7 @@ pub const KEY_LINK_HINTS: Key = Key {
     default: Default::Text("<Ctrl><Shift>O"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Label each link on the screen with letters, and copy the address of the link whose label you type.\n\n\
            When empty, no key labels the links.\n\n\
            [docs] Paste the address with the middle button or Shift+Insert. Escape, or this key again, stops without a copy. Only links that a program marks with OSC 8 get a label, on the main screen and on the alternate screen.",
@@ -1864,6 +2141,7 @@ pub const KEY_ZOOM_IN: Key = Key {
     default: Default::Text("<Ctrl>plus,<Ctrl>equal"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Make the font of the console on screen larger.",
 };
 
@@ -1874,6 +2152,7 @@ pub const KEY_ZOOM_OUT: Key = Key {
     default: Default::Text("<Ctrl>minus"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Make the font of the console on screen smaller.",
 };
 
@@ -1884,6 +2163,7 @@ pub const KEY_ROTATE_CW: Key = Key {
     default: Default::Text("<Logo>plus,<Logo>equal"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Turn the head's displays a quarter turn clockwise. `Logo` is Super.",
 };
 
@@ -1894,6 +2174,7 @@ pub const KEY_ROTATE_CCW: Key = Key {
     default: Default::Text("<Logo>minus"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Turn the head's displays a quarter turn counterclockwise.",
 };
 
@@ -1904,6 +2185,7 @@ pub const KEY_RESET: Key = Key {
     default: Default::Text("<Ctrl><Shift>Delete"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Reset the console on screen, as the `reset` command does.\n\n\
            It clears the screen and the scrollback, and turns off every mode a program set, the keyboard's too: use it when a program left the keyboard sending escape codes.",
 };
@@ -1915,6 +2197,7 @@ pub const KEY_CONSOLE_NEXT: Key = Key {
     default: Default::Text("<Ctrl><Logo>Right"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Show the head's next console.",
 };
 
@@ -1925,6 +2208,7 @@ pub const KEY_CONSOLE_PREVIOUS: Key = Key {
     default: Default::Text("<Ctrl><Logo>Left"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Show the head's previous console.",
 };
 
@@ -1935,6 +2219,7 @@ pub const KEY_CONSOLE_OPEN: Key = Key {
     default: Default::Text("<Ctrl><Logo>Return"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Open a console after the one on screen, unless the policy is `closed`.",
 };
 
@@ -1945,6 +2230,7 @@ pub const KEY_CONSOLE_CLOSE: Key = Key {
     default: Default::Text("<Ctrl><Logo>BackSpace"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Close the console on screen, unless it is the head's last or the policy is `closed`.",
 };
 
@@ -1955,6 +2241,7 @@ pub const KEY_FOCUS_NEXT: Key = Key {
     default: Default::Text("<Ctrl><Logo>Up"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Make the next head active, from a keyboard that roams among the heads.",
 };
 
@@ -1965,6 +2252,7 @@ pub const KEY_FOCUS_PREVIOUS: Key = Key {
     default: Default::Text("<Ctrl><Logo>Down"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Make the previous head active, from a keyboard that roams among the heads.",
 };
 
@@ -1975,11 +2263,12 @@ pub const IMAGE_STORAGE_LIMIT: Key = Key {
         min: 0,
         max: 1 << 40,
         unit: "bytes",
-        word: Some("auto"),
+        words: &["auto"],
     },
     default: Default::Text("auto"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The most memory each console uses for images, on both its screens together.\n\n\
            The value is in bytes, or in KiB, MiB or GiB with `K`, `M` or `G` (such as `64M`), up to 1 TiB. `auto` gives each console enough for four screenfuls of its head's displays, from 16 MiB to 192 MiB. `0` turns sixel and kitty graphics off.\n\n\
            `auto` recalculates when a display is added, removed or resized.\n\n\
@@ -1993,6 +2282,7 @@ pub const MAX_GRAPHIC_SIZE: Key = Key {
     default: Default::Text("10000x10000"),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "The largest image a program can send, in pixels (`WxH`), for sixel and kitty graphics alike. vtium refuses a larger one.\n\n\
            A build without image support accepts this key and shows no images.",
 };
@@ -2004,11 +2294,12 @@ pub const NUM_COLOR_REGISTERS: Key = Key {
         min: 2,
         max: 65_535,
         unit: "registers",
-        word: None,
+        words: &[],
     },
     default: Default::Number(1024),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "How many colors a sixel image can use (its color registers), and the most a program can ask for with XTSMGRAPHICS.\n\n\
            A build without image support accepts this key and shows no images.",
 };
@@ -2020,6 +2311,7 @@ pub const PRIVATE_COLOR_REGISTERS: Key = Key {
     default: Default::Switch(true),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Give each sixel image its own colors (mode 1070, after a reset).\n\n\
            When on, each sixel image starts from the default colors. When off, images share their colors. A build without image support accepts this key and shows no images.",
 };
@@ -2031,8 +2323,9 @@ pub const IMAGE_HELPER: Key = Key {
     default: Default::Text(IMAGE_PROGRAM),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::Restart,
     what: "The image helper: the program that vtium starts, as the logged-in user, to read and decode images. It reads image files and shared memory for kitty graphics, and decodes PNG and zlib-compressed images. vtium runs as root and does neither itself.\n\n\
-           vtium opens the program once, when it starts, and runs every helper from that open file. So a newly installed helper takes effect when vtium restarts.\n\n\
+           vtium opens the program once, at its start, and runs every helper from that open file. So an upgraded helper takes effect when vtium restarts.\n\n\
            vtium refuses a helper whose path is not absolute, or that is not a regular file. It refuses a helper that is setuid or setgid. It also refuses a helper that anyone but root or vtium's own account owns, or that its group or other users can write. It then logs why, and refuses images. It answers `EBADF` for files and shared memory, and `EINVAL` for PNG and zlib. vtium starts the helper through `/proc/self/fd`, so `/proc` must be mounted.\n\n\
            A build without image support accepts this key and starts no helper.\n\n\
            [docs] The default is the path vtium was built with.",
@@ -2045,6 +2338,7 @@ pub const SIXEL: Key = Key {
     default: Default::Switch(true),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Show sixel images.\n\n\
            When off, vtium neither offers nor shows sixel: its device attributes (DA1) leave out attribute 4, and it ignores sixel data. vtium offers sixel only while `image-storage-limit` is above 0 and every display of the console's head can show images. A build without image support never offers it.",
 };
@@ -2056,6 +2350,7 @@ pub const KITTY_GRAPHICS: Key = Key {
     default: Default::Switch(true),
     scope: Scope::Anywhere,
     levels: TOP,
+    reload: Reload::InPlace,
     what: "Show images sent with the kitty graphics protocol.\n\n\
            When off, vtium neither offers nor shows them: it ignores graphics commands and does not answer queries. vtium offers it only while `image-storage-limit` is above 0 and every display of the console's head can show images. A build without image support never offers it.",
 };
@@ -2067,6 +2362,7 @@ pub const LOGIN_IMAGE: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP_LOOK,
+    reload: Reload::NextSession,
     what: "A PNG or JPEG picture shown at each login prompt.\n\n\
            [docs] `login-image-fit` chooses whether it is a background beneath the text or a banner above or below the prompt. The picture is an ordinary picture on the screen: it scrolls away with the text, and a screen clear removes it. A program can cover or remove the picture, but it can never read it.\n\n\
            [docs] To remove the picture each time you log in, add one line to your shell's startup file. See [Remove the login picture when you log in](configure.md#remove-the-login-picture-when-you-log-in).\n\n\
@@ -2081,6 +2377,7 @@ pub const LOGIN_IMAGE_FIT: Key = Key {
     default: Default::Text("contain"),
     scope: Scope::Anywhere,
     levels: TOP_LOOK,
+    reload: Reload::NextSession,
     what: "`contain`, `cover`, `stretch`, `none` or `banner`.\n\n\
            [docs] `contain`, the default, scales the background until it fits inside the display, keeping its shape, and the default background shows in the bands left over. `cover` scales it until it covers the display, keeping its shape, and cuts off what passes the edges. `stretch` fills the display exactly. `none` shows the background at its own size. `login-image-scale` can then shrink the background, and `login-image-position` places it.\n\n\
            [docs] `banner` shows the picture like a message of the day. It sits at the top of the screen with the login prompt below it, or at the bottom with the prompt above it when `login-image-position` names the bottom.\n\n\
@@ -2094,11 +2391,12 @@ pub const LOGIN_IMAGE_ROWS: Key = Key {
         min: 1,
         max: 1000,
         unit: "rows",
-        word: None,
+        words: &[],
     },
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP_LOOK,
+    reload: Reload::NextSession,
     what: "A banner's height in text rows.\n\n\
            [docs] vtium scales the banner to that height, keeping its shape. When unset, the banner shows at its own size in pixels. A banner is never taller than the screen's rows less two, so the login prompt always has room. A background ignores this key.",
 };
@@ -2120,6 +2418,7 @@ pub const LOGIN_IMAGE_POSITION: Key = Key {
     default: Default::Unset,
     scope: Scope::Anywhere,
     levels: TOP_LOOK,
+    reload: Reload::NextSession,
     what: "Where the picture sits: `top-left` to `bottom-right`.\n\n\
            [docs] vtium places a background against the edges of the text grid that the anchor names, and centers it along a side that the anchor leaves out. For example, `top` puts the picture against the top of the grid, centered across the screen. When unset, a background is centered.\n\n\
            [docs] A banner sits at the top of the screen, or at the bottom under `bottom-left`, `bottom` or `bottom-right`. The anchor's column places it across the screen, and when unset the banner sits at the top left. A centered banner with an odd number of spare columns leaves the extra column on its right.\n\n\
@@ -2133,18 +2432,19 @@ pub const LOGIN_IMAGE_SCALE: Key = Key {
         min: 1,
         max: 100,
         unit: "%",
-        word: None,
+        words: &[],
     },
     default: Default::Number(100),
     scope: Scope::Anywhere,
     levels: TOP_LOOK,
+    reload: Reload::NextSession,
     what: "A background's size, in percent of its fit's size.\n\n\
            [docs] The value is a whole number, written without a `%` sign. At 30, a contained picture fits inside 30% of the display's width and height. The default, 100, keeps the size the fit gives, so no value makes a picture larger. A banner ignores this key, since `login-image-rows` sizes a banner.",
 };
 
 /// Every key, in the order the generated files list them. A static, so
 /// each use reads the one table instead of a copy of it.
-pub static KEYS: [Key; 144] = [
+pub static KEYS: [Key; 150] = [
     CONFIGDIR,
     HELP,
     VERSION,
@@ -2182,6 +2482,9 @@ pub static KEYS: [Key; 144] = [
     DISPLAY_BUFFERS,
     SCROLL_DRAW,
     SMOOTH_SCROLL,
+    SMOOTH_SCROLL_CATCH_UP,
+    SMOOTH_SCROLL_MIN_SPEED,
+    SMOOTH_SCROLL_MAX_DELAY,
     PARTIAL_ROW,
     HWACCEL,
     USE_ORIGINAL_MODE,
@@ -2258,6 +2561,7 @@ pub static KEYS: [Key; 144] = [
     FONT_LINE_SPACING,
     FONT_LIGATURES,
     CELL,
+    MIN_CELL,
     ALLOW_FONT_OPS,
     ALLOW_WINDOW_OPS,
     ALLOW_DISPLAY_OPS,
@@ -2276,6 +2580,8 @@ pub static KEYS: [Key; 144] = [
     DISPLAY_DEPTH,
     DISPLAY_DPI,
     VTLOOK,
+    LOOK_CLOCK,
+    LOOK_MIN_FPS,
     RENDER_TIMER,
     IMAGE_STORAGE_LIMIT,
     SIXEL,
@@ -2332,7 +2638,13 @@ pub const SECTIONS: [Section; 11] = [
             },
             Group {
                 title: "Font size and spacing",
-                keys: &[&FONT_SIZE, &CELL, &FONT_HINTING, &FONT_LINE_SPACING],
+                keys: &[
+                    &FONT_SIZE,
+                    &CELL,
+                    &MIN_CELL,
+                    &FONT_HINTING,
+                    &FONT_LINE_SPACING,
+                ],
             },
             Group {
                 title: "Box drawing and block characters",
@@ -2572,7 +2884,14 @@ pub const SECTIONS: [Section; 11] = [
             },
             Group {
                 title: "Drawing a scroll",
-                keys: &[&SCROLL_DRAW, &SMOOTH_SCROLL, &PARTIAL_ROW],
+                keys: &[
+                    &SCROLL_DRAW,
+                    &SMOOTH_SCROLL,
+                    &SMOOTH_SCROLL_CATCH_UP,
+                    &SMOOTH_SCROLL_MIN_SPEED,
+                    &SMOOTH_SCROLL_MAX_DELAY,
+                    &PARTIAL_ROW,
+                ],
             },
             Group {
                 title: "Drawing with the GPU",
@@ -2580,7 +2899,7 @@ pub const SECTIONS: [Section; 11] = [
             },
             Group {
                 title: "Frame filters",
-                keys: &[&VTLOOK],
+                keys: &[&VTLOOK, &LOOK_CLOCK, &LOOK_MIN_FPS],
             },
             Group {
                 title: "Frame timer",
@@ -2710,6 +3029,138 @@ pub fn find_short(short: char) -> Option<&'static Key> {
 mod tests {
     use super::*;
 
+    // Each key's reload class is the one the record's table of classes
+    // gives it, by name or by the family the record names, such as "the
+    // pointer keys". The record names no key outside its lists, so a key
+    // added to the table that no list covers fails here until the record
+    // and this test give it a class. The keys the record leaves unnamed take
+    // the class of the code that reads them: `font-frits` and `font-paths`
+    // are read each time a font set is resolved and a font helper starts,
+    // as the other font keys are; `image-helper` is opened once at start,
+    // as `font-helper` is; the console caps shape the heads' consoles, as
+    // a head's `consoles` does; `allow-macro-live` is read by vtium-config
+    // on each live run, and `program-blank` and `clipboard-write` are the
+    // terminal's permissions.
+    //
+    // References:
+    // - ADR-1406 D3: the classes and their keys, its note of 2026-12-01,
+    //   which moves `mouse` to the head rebuilt class, and its edit of
+    //   2026-12-02, which moves `text-direction` and `cluster-width` to the
+    //   next-session class.
+    #[test]
+    fn each_key_has_the_class_the_reload_record_gives_it() {
+        let restart = [
+            "configdir",
+            "help",
+            "version",
+            "vt",
+            "switchvt",
+            "display-wait",
+            "debug",
+            "font-helper",
+            "helper-sandbox",
+            "image-helper",
+        ];
+        let head = [
+            "head-consoles-max",
+            "consoles-max",
+            "mode",
+            "use-original-mode",
+            "hwaccel",
+            "display-depth",
+            "display-buffers",
+            "render-timer",
+            "scroll-draw",
+            "smooth-scroll",
+            "smooth-scroll-catch-up",
+            "smooth-scroll-min-speed",
+            "smooth-scroll-max-delay",
+            "partial-row",
+            "mouse",
+        ];
+        let next = [
+            "login",
+            "oneshot",
+            "term",
+            "reset-env",
+            "backspace-delete",
+            "text-direction",
+            "cluster-width",
+        ];
+        let raised = ["sb-size", "sb-memory", "sb-size-cap"];
+        let in_place = [
+            "cell",
+            "min-cell",
+            "missing",
+            "display-dpi",
+            "glyph-cache",
+            "underline-color",
+            "strike-color",
+            "force-decoration-colors",
+            "vtlook",
+            "look-clock",
+            "look-min-fps",
+            "soft-cursor",
+            "focus-mark",
+            "bell",
+            "natural-scrolling",
+            "dpms-timeout",
+            "sync-timeout",
+            "kernel-messages",
+            "clipboard-write",
+            "program-blank",
+            "sixel",
+            "kitty-graphics",
+            "image-storage-limit",
+            "max-graphic-size",
+            "num-color-registers",
+            "private-color-registers",
+        ];
+        // the families the record names by their keys' common start
+        let in_place_families = [
+            "font-",
+            "glyph-source",
+            "palette",
+            "pointer-",
+            "xkb-",
+            "key-",
+            "osd",
+            "notice-",
+            "blink",
+            "allow-",
+        ];
+        let class = |name: &str| -> Option<Reload> {
+            if restart.contains(&name) {
+                Some(Reload::Restart)
+            } else if head.contains(&name) {
+                Some(Reload::HeadRebuilt)
+            } else if next.contains(&name) || name.starts_with("login-image") {
+                Some(Reload::NextSession)
+            } else if raised.contains(&name) {
+                Some(Reload::RaisedInPlace)
+            } else if in_place.contains(&name)
+                || in_place_families.iter().any(|f| name.starts_with(f))
+            {
+                Some(Reload::InPlace)
+            } else {
+                None
+            }
+        };
+        for k in &KEYS {
+            assert!(
+                class(k.name).is_some(),
+                "the key {} has no class in the reload record's lists",
+                k.name
+            );
+            assert_eq!(Some(k.reload), class(k.name), "{}", k.name);
+        }
+        // only the command line sets these, so nothing can change them while
+        // vtium runs
+        for k in KEYS.iter().filter(|k| k.scope == Scope::CommandLine) {
+            assert_eq!(k.reload, Reload::Restart, "{}", k.name);
+        }
+    }
+
     #[test]
     fn each_key_is_in_one_group_of_one_section() {
         let mut grouped: Vec<&str> = SECTIONS
@@ -2791,7 +3242,8 @@ mod tests {
     // ADR-1004 D5, D13: `text-direction` takes `ltr`, the default, `rtl`
     // and `auto`, at vtium.conf's top level and on the command line, and
     // says that a build without the bidi feature accepts it and does
-    // nothing with it.
+    // nothing with it. After a reload a change reaches each console's next
+    // session (ADR-1406 D3, its edit of 2026-12-02).
     #[test]
     fn text_direction_takes_ltr_rtl_or_auto_and_defaults_to_ltr() {
         let key = find("text-direction").unwrap_or(&HELP);
@@ -2802,6 +3254,7 @@ mod tests {
         assert_eq!(key.scope, Scope::Anywhere);
         assert_eq!(key.levels, Levels::TOP);
         assert_eq!(notes::of(key).map(|n| n.reader), Some("vtium-term"));
+        assert_eq!(key.reload, Reload::NextSession);
         assert!(
             key.what
                 .contains("A build without right-to-left support (the `bidi` feature) accepts this key and does nothing with it."),
@@ -2812,8 +3265,9 @@ mod tests {
 
     // ADR-1006 D8: `cluster-width` takes `double`, the default, and
     // `single`, at vtium.conf's top level and on the command line, read by
-    // vtium-term, its description giving கொ as the example and saying that
-    // a change takes effect when vtium restarts.
+    // vtium-term, its description giving கொ as the example, and a change
+    // reaches each console's next session after a reload (ADR-1406 D3, its
+    // edit of 2026-12-02).
     #[test]
     fn cluster_width_takes_double_or_single_and_defaults_to_double() {
         let key = find("cluster-width").unwrap_or(&HELP);
@@ -2825,13 +3279,7 @@ mod tests {
         assert_eq!(key.levels, Levels::TOP);
         assert_eq!(notes::of(key).map(|n| n.reader), Some("vtium-term"));
         assert!(key.what.contains("கொ"), "{}", key.what);
-        assert!(
-            key.what
-                .to_lowercase()
-                .contains("a change takes effect when vtium restarts"),
-            "{}",
-            key.what
-        );
+        assert_eq!(key.reload, Reload::NextSession);
         let group = SECTIONS
             .iter()
             .find(|s| s.groups.iter().any(|g| g.keys.contains(&&CLUSTER_WIDTH)))
@@ -2912,6 +3360,7 @@ mod tests {
                 "font-line-spacing",
                 "font-ligatures",
                 "cell",
+                "min-cell",
                 "display-depth",
                 "display-dpi",
                 "login-image",
@@ -2923,7 +3372,16 @@ mod tests {
         );
         assert_eq!(
             names(Level::Head),
-            ["login", "scroll-draw", "smooth-scroll"]
+            [
+                "login",
+                "scroll-draw",
+                "smooth-scroll",
+                "smooth-scroll-catch-up",
+                "smooth-scroll-min-speed",
+                "smooth-scroll-max-delay",
+                "look-clock",
+                "look-min-fps"
+            ]
         );
         for k in &KEYS {
             match k.scope {

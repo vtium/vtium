@@ -43,9 +43,10 @@ mod tty;
 pub(crate) mod fake;
 #[cfg(test)]
 mod tests;
+pub mod words;
 
 #[cfg(feature = "split")]
-pub use broker::{BrokerInput, BrokerVt};
+pub use broker::{BrokerInput, BrokerTty, BrokerVt};
 pub use fake_vt::FakeVt;
 pub(crate) use kernel::switch_target;
 pub use kernel::{KernelVt, Restore};

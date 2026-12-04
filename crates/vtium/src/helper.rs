@@ -1,5 +1,5 @@
-//! The glyph helper's client (ADR-1301 D2): the console starts
-//! `vtium-config serve` on its first need for a frit's glyphs, and takes
+//! The glyph helper's client (ADR-1301 D2): the console starts the font
+//! helper's program, `vtium-font-helper`, on its first need for a frit's glyphs, and takes
 //! each answer as it arrives without ever waiting on it.
 //!
 //! It asks under the operator's fill model (2026-10-28). An ask names the
@@ -65,7 +65,9 @@
 //! failure is given up for the boot, logged once, and the built-in font
 //! goes on drawing what it has not sent, its clusters unshaped, a glyph a
 //! codepoint (ADR-1301 D1). A helper that crashes, reaches its CPU
-//! limit, gives no answer for [`ANSWER_MS`], leaves an ask unanswered for
+//! limit, gives no answer for [`ANSWER_MS`], or for [`CELL_ANSWER_MS`]
+//! while a console holds its output for the helper's answer about a
+//! character cell ([`Helper::holds_output`]), leaves an ask unanswered for
 //! [`REQUEST_MS`], or exits with work outstanding fails one source of the
 //! font set and nothing else. vtium finds that source by starting the
 //! helper again with the font set's sources added one at a time, through
@@ -94,7 +96,7 @@
 //! [`Helper::late_cells`] hands it on (ADR-1200 D17, the maintainer,
 //! 2026-11-03).
 //!
-//! The wire format is `vtium-config`'s serve mode's (`serve/wire.rs`), whose
+//! The wire format is the font helper's (vtium-font-helper's `serve/wire.rs`), whose
 //! constants this module repeats.
 
 use std::cell::RefCell;
@@ -123,7 +125,9 @@ mod wire;
 pub(crate) use answers::escaped;
 pub use cells::Answer;
 use cells::{Ask, Bits, CellState, Fill};
-pub use launcher::{Command, Launcher, PROGRAM, font_dirs, nobody, open_program, program};
+pub use launcher::{
+    Command, Launcher, PROGRAM, font_dirs, nobody, open_program, open_trusted, program,
+};
 use process::Running;
 #[cfg(feature = "split")]
 pub use process::{Launched, Root};
@@ -138,6 +142,18 @@ pub use wire::{FritText, NoCell, OwnCell};
 /// outstanding: a CJK frit's first batch on a Cortex-A53 takes about a
 /// second.
 pub const ANSWER_MS: u64 = 10_000;
+/// How long the helper may take for each answer while a console holds its
+/// program's output for the helper's answer to a character cell question:
+/// a font switch whose new cell is late, or a text area request that
+/// waits for the cell at a height. A healthy helper answers such a
+/// question in milliseconds, so a hung helper holds the output for this
+/// bound at each start, about 8 s across the start and its
+/// [`RESTARTS_MAX`] restarts, where [`ANSWER_MS`] would hold it about 40 s.
+///
+/// References:
+/// - Decision 185 of 2026-11-30 (vtium/vtium#477): a short answer bound,
+///   about 2 s, for a cell question that holds a console's output.
+pub const CELL_ANSWER_MS: u64 = 2_000;
 /// How long one ask may take whole, however often frames come.
 pub const REQUEST_MS: u64 = 60_000;
 /// How many chances a boot gives the helper after it fails. Each search
@@ -340,6 +356,15 @@ pub struct Helper {
     /// reach the pointer file's log line and not the font's.
     pointers_only: bool,
     answer: Duration,
+    /// The answer's bound while a console's output waits on this helper
+    /// ([`CELL_ANSWER_MS`]).
+    cell_answer: Duration,
+    /// A console holds its program's output for this helper's answer to a
+    /// character cell question ([`Helper::holds_output`]).
+    holds: bool,
+    /// How far the running helper has read the frit's sources, as its
+    /// reading frames tell ([`Helper::reading`]).
+    load: Load,
     request: Duration,
     /// When vtium started, for the line each fill logs.
     epoch: Instant,
@@ -347,6 +372,21 @@ pub struct Helper {
     /// at each cell ([`Helper::ask_bold_early`]). It does, but for the
     /// stand-ins of the tests whose answers are written out in full.
     asks_bold_early: bool,
+}
+
+/// How far the running helper has read the frit's sources. The helper
+/// says as it begins each source it reads, in the frit's order, and when
+/// it has read them all, so the console tells a slow first read from a
+/// hung helper.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Load {
+    /// The helper has said nothing of a read since it started.
+    NotBegun,
+    /// The helper reads the source at this place among the frit's
+    /// `source=` lines.
+    Reading(u32),
+    /// The helper has read the frit's sources.
+    Done,
 }
 
 impl Helper {
@@ -402,6 +442,9 @@ impl Helper {
             pointer_done: None,
             pointers_only: false,
             answer: Duration::from_millis(ANSWER_MS),
+            cell_answer: Duration::from_millis(CELL_ANSWER_MS),
+            holds: false,
+            load: Load::NotBegun,
             request: Duration::from_millis(REQUEST_MS),
             asks_bold_early: true,
         }
@@ -592,6 +635,46 @@ impl Helper {
             .or(self.pointer.as_ref().map(|(_, sent)| *sent))
     }
 
+    /// Tells the helper at `now` whether a console holds its program's
+    /// output for the helper's answer to a character cell question. While
+    /// one does, each answer the helper owes is due within
+    /// [`CELL_ANSWER_MS`] in place of [`ANSWER_MS`], so a hung helper is
+    /// ended, started again or given up within that bound and the output
+    /// flows again soon. When the hold ends, the next answer is due within
+    /// [`ANSWER_MS`] again. The console tells it at each turn.
+    ///
+    /// References:
+    /// - Decision 185 of 2026-11-30 (vtium/vtium#477): the short bound
+    ///   while a cell question holds a console's output.
+    pub fn holds_output(&mut self, holds: bool, now: Instant) {
+        if holds == self.holds {
+            return;
+        }
+        self.holds = holds;
+        // an answer already due keeps its time, within the new bound
+        self.due = self.due.map(|due| {
+            let within = after(now, self.answer_within());
+            if holds {
+                due.min(within)
+            } else {
+                due.max(within)
+            }
+        });
+    }
+
+    /// How long the helper may take for its next answer: [`CELL_ANSWER_MS`]
+    /// while a console's output waits on it, else [`ANSWER_MS`]. While the
+    /// helper reads a source of the frit, it may take [`ANSWER_MS`] even
+    /// when a console's output waits: the first read of a large font set
+    /// is slow work on a slow machine, not a hang.
+    fn answer_within(&self) -> Duration {
+        if self.holds && !matches!(self.load, Load::Reading(_)) {
+            self.cell_answer
+        } else {
+            self.answer
+        }
+    }
+
     /// Whether the helper owes an answer: an ask, a pointer ask or a fill
     /// is outstanding, or a cell query whose answer comes late. While it
     /// owes one, a helper that sends nothing for [`ANSWER_MS`] is ended
@@ -763,7 +846,7 @@ impl Helper {
             // its answer comes late
             self.deferred.push(height);
             return Err(NoCell {
-                why: "the font helper is starting again after a failure".to_owned(),
+                why: words::FONT_HELPER_STARTING_AGAIN.to_owned(),
                 late: true,
                 from_frit: false,
             });
@@ -792,7 +875,7 @@ impl Helper {
             let event = self
                 .running
                 .as_ref()
-                .ok_or_else(|| NoCell::refused("the helper is not running".to_owned()))?
+                .ok_or_else(|| NoCell::refused(words::HELPER_RUNNING.to_owned()))?
                 .events
                 .recv_timeout(left);
             return match event {
@@ -818,7 +901,7 @@ impl Helper {
                         // answer taken here no longer arms it, so a helper
                         // that answered every query is never ended as hung.
                         self.due = (self.owes() || self.suspect.is_some())
-                            .then(|| after(clock(), self.answer));
+                            .then(|| after(clock(), self.answer_within()));
                     }
                     match answered {
                         Ok(answer) if late => {
@@ -844,7 +927,9 @@ impl Helper {
                     other @ (Event::Glyphs { .. }
                     | Event::Done
                     | Event::Filled(_)
-                    | Event::Stopped(_)),
+                    | Event::Stopped(_)
+                    | Event::Reading(_)
+                    | Event::Read),
                 ) => {
                     self.early.push_back(other);
                     continue;
@@ -856,7 +941,7 @@ impl Helper {
                     self.deferred.push(height);
                     self.early.push_back(closed);
                     Err(NoCell {
-                        why: "the font helper ended, and vtium starts it again".to_owned(),
+                        why: words::FONT_HELPER_ENDED_STARTS.to_owned(),
                         late: true,
                         from_frit: false,
                     })
@@ -864,8 +949,8 @@ impl Helper {
                 Ok(other) => {
                     let why = match &other {
                         Event::Failed(why) => failure(why),
-                        Event::Malformed(why) => format!("the helper's answer was refused: {why}"),
-                        _ => "the helper sent what answers no cell query".to_owned(),
+                        Event::Malformed(why) => words::helpers_answer_refused(why),
+                        _ => words::HELPER_SENT_WHAT_ANSWERS.to_owned(),
                     };
                     self.early.push_back(other);
                     Err(NoCell::refused(why))
@@ -874,9 +959,9 @@ impl Helper {
                     self.late.push_back(height);
                     // The late answer is work the helper owes, so a helper
                     // that never gives it is ended as a hung helper is.
-                    self.due.get_or_insert(after(clock(), self.answer));
+                    self.due.get_or_insert(after(clock(), self.answer_within()));
                     Err(NoCell {
-                        why: format!("the helper gave no answer in {} ms", wait.as_millis()),
+                        why: words::helper_gave_answer_ms(wait.as_millis()),
                         late: true,
                         from_frit: false,
                     })
@@ -905,7 +990,7 @@ impl Helper {
             height: 0,
         };
         if self.search.is_some() {
-            return Err("the font helper is starting again after a failure".to_owned());
+            return Err(words::FONT_HELPER_STARTING_AGAIN.to_owned());
         }
         if self.failed.is_none() {
             self.send(
@@ -929,7 +1014,7 @@ impl Helper {
             let event = self
                 .running
                 .as_ref()
-                .ok_or_else(|| "the helper is not running".to_owned())?
+                .ok_or_else(|| words::HELPER_RUNNING.to_owned())?
                 .events
                 .recv_timeout(left);
             return match event {
@@ -946,15 +1031,12 @@ impl Helper {
                     continue;
                 }
                 Ok(Event::Failed(why)) => Err(failure(&why)),
-                Ok(Event::Malformed(why)) => Err(format!("the helper's answer was refused: {why}")),
+                Ok(Event::Malformed(why)) => Err(words::helpers_answer_refused(&why)),
                 Ok(other) => {
                     self.early.push_back(other);
                     continue;
                 }
-                Err(_) => Err(format!(
-                    "the helper gave no answer in {} ms",
-                    wait.as_millis()
-                )),
+                Err(_) => Err(words::helper_gave_answer_ms(wait.as_millis())),
             };
         }
     }
@@ -982,7 +1064,7 @@ impl Helper {
             height: 0,
         };
         if self.search.is_some() {
-            return Err("the font helper is starting again after a failure".to_owned());
+            return Err(words::FONT_HELPER_STARTING_AGAIN.to_owned());
         }
         if self.failed.is_none() {
             self.send(
@@ -1006,7 +1088,7 @@ impl Helper {
             let event = self
                 .running
                 .as_ref()
-                .ok_or_else(|| "the helper is not running".to_owned())?
+                .ok_or_else(|| words::HELPER_RUNNING.to_owned())?
                 .events
                 .recv_timeout(left);
             return match event {
@@ -1021,15 +1103,12 @@ impl Helper {
                     continue;
                 }
                 Ok(Event::Failed(why)) => Err(failure(&why)),
-                Ok(Event::Malformed(why)) => Err(format!("the helper's answer was refused: {why}")),
+                Ok(Event::Malformed(why)) => Err(words::helpers_answer_refused(&why)),
                 Ok(other) => {
                     self.early.push_back(other);
                     continue;
                 }
-                Err(_) => Err(format!(
-                    "the helper gave no answer in {} ms",
-                    wait.as_millis()
-                )),
+                Err(_) => Err(words::helper_gave_answer_ms(wait.as_millis())),
             };
         }
     }
@@ -1226,3 +1305,4 @@ const DIE_BY: &str = "VTIUM_TEST_DIE_BY";
     reason = "a test fails by panicking"
 )]
 mod tests;
+pub(crate) mod words;

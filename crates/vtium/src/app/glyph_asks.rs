@@ -9,10 +9,12 @@ use vtium_font::spacing::SpacedCell;
 
 use crate::font::Chosen;
 use crate::head::Head;
+use crate::head::view::View;
 use crate::helper::{self, Answer, Helper};
-use crate::term::View;
+use crate::term::requests;
 
 use super::fonts::draw_height;
+use super::words;
 use super::{App, physical_memory};
 
 impl App {
@@ -151,9 +153,7 @@ impl App {
                     Ok(helper)
                 }
                 Err(why) => {
-                    log::warn!(
-                        "the font helper could not draw the font ({why}), so vtium uses its built-in font, one character at a time with no combined characters"
-                    );
+                    words::font_helper_could_draw(&why, crate::log_to::warn(module_path!()));
                     Err(())
                 }
             };
@@ -169,12 +169,11 @@ impl App {
     /// A wake-up into the loop for a helper's answers, which the helper's
     /// reader calls after each frame.
     pub(super) fn helper_wake(&self) -> Result<std::sync::Arc<dyn Fn() + Send + Sync>, String> {
-        let (ping, source) = vtium_platform::calloop::ping::make_ping().map_err(|e| {
-            format!("vtium cannot make a wake-up for the font helper's answers: {e}")
-        })?;
+        let (ping, source) = vtium_platform::calloop::ping::make_ping()
+            .map_err(|e| words::cannot_make_wake_up_2(&e))?;
         self.handle
             .insert_source(source, |(), (), _: &mut App| {})
-            .map_err(|e| format!("vtium cannot watch for the font helper's answers: {e}"))?;
+            .map_err(|e| words::cannot_watch_font_helpers(&e))?;
         let ping = std::sync::Mutex::new(ping);
         Ok(std::sync::Arc::new(move || {
             if let Ok(p) = ping.lock() {
@@ -195,7 +194,7 @@ impl App {
             if self
                 .heads
                 .get(h)
-                .is_some_and(|head| head.console.term.changed)
+                .is_some_and(|head| head.console.session.changed())
             {
                 self.ask_visible(h, now);
             }
@@ -268,6 +267,7 @@ impl App {
         self.resume_climbs();
         self.end_cell_waits();
         self.start_held_fills(now);
+        self.output_holds(now);
     }
 
     /// The cells the displays of each head drawing frit `name` draw at
@@ -370,12 +370,14 @@ impl App {
             let held = self
                 .heads
                 .get(h)
-                .is_some_and(|head| head.console.term.terminal.replies_held());
+                .is_some_and(|head| head.console.session.replies_held());
             if !held || self.waits_for_cell(h) {
                 continue;
             }
             if let Some(head) = self.heads.get_mut(h) {
-                head.console.send_held_replies();
+                head.console
+                    .session
+                    .answer(requests::Answer::SendHeldReplies);
             }
         }
     }
@@ -404,8 +406,10 @@ impl App {
     /// The helper's answer to frit `name`'s cell query at `height`, which
     /// came after the console stopped waiting for it (ADR-1200 D17, the
     /// maintainer, 2026-11-03). It takes the place of a missing answer
-    /// alone, a timeout or no answer at all, and is then logged in one
-    /// line, so a refusal holds as one in time does. A cell is missing
+    /// alone, a timeout or no answer at all, so a refusal holds as one in
+    /// time does, and is then logged in one line. The line names a set's
+    /// strike and the height it draws at, as the line of an answer in time
+    /// does, since a strike draws in the cell of the head's height. A cell is missing
     /// where [`Frit::answer_at`] finds no answer in time for it: for a
     /// bitmap first source's cell, at any height, and otherwise at
     /// `height`. An answer the frit already holds, as when an OSC 50 switch
@@ -444,6 +448,11 @@ impl App {
             return;
         }
         match &answer {
+            Ok(helper::OwnCell::Bitmap(cell)) if struck => log::info!(
+                "the font set {name}'s {}x{} strike at {height} pixels came after the wait: it draws it from the next frame",
+                cell.width,
+                cell.height
+            ),
             Ok(helper::OwnCell::Bitmap(cell)) => log::info!(
                 "the frit {name}'s own {}x{} cell came after the wait: it draws in it from the next frame",
                 cell.width,
@@ -569,19 +578,15 @@ impl App {
 /// answer at all, no font is to blame, and the line says nothing more.
 fn late_refusal_line(name: &str, no: &helper::NoCell, dropped: bool) -> String {
     let does = if dropped {
-        "From the next frame, the font set no longer draws in the cell it gave earlier."
+        words::NEXT_FRAME_FONT_SET
     } else {
-        "The font set keeps the character cell it draws in now."
+        words::FONT_SET_KEEPS_CHARACTER
     };
     let why = &no.why;
     if no.from_frit {
-        format!(
-            "The font set {name} has no character cell of its own. The font helper answered after vtium stopped waiting for it: {why}. {does} To see each font the font set lacks, and to activate a font that is not active, run vtium config fonts."
-        )
+        words::font_set_has_character(name, why, does)
     } else {
-        format!(
-            "The font set {name} has no character cell of its own. The font helper could not answer: {why}. {does}"
-        )
+        words::font_set_has_character_2(name, why, does)
     }
 }
 

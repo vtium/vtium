@@ -63,7 +63,23 @@ ConditionPathExists=/dev/tty0
 # vtium sends READY=1 once it holds its VT open, before it opens a display
 # card, and that ends the start (ADR-1500 D7). A vtium that exits first
 # fails its start, which Restart= and OnFailure= treat as any failure.
-Type=notify
+#
+# systemctl reload sends vtium SIGHUP, which reloads vtium.conf without
+# ending a session, and waits until vtium says the reload ended: vtium
+# sends RELOADING=1 with MONOTONIC_USEC= when a reload begins and READY=1
+# when it ends, whatever started it (ADR-1406 D1). systemd starts no
+# process for the reload, so it never resets the TTY below; an ExecReload=
+# command would, since systemd applies TTYReset=, TTYVHangup= and
+# TTYVTDisallocate= to every process the unit starts (systemd.exec(5);
+# exec_invoke in systemd's src/core/exec-invoke.c), and that hangup would
+# end vtium. systemctl reload succeeds for a file vtium refuses, which the
+# log says; vtium reload --vt=ttyN asks over the control socket and exits
+# 1 then. systemd before 253 does not know this type: it logs the line and
+# ignores it, and runs the unit as Type=simple, which waits for no READY=1
+# and refuses systemctl reload, and vtium still reloads on SIGHUP and on
+# vtium reload (ADR-1406, the note of 2026-12-03).
+Type=notify-reload
+ReloadSignal=SIGHUP
 ExecStart=/usr/bin/vtium --vt=%I --no-switchvt
 UtmpIdentifier=%I
 TTYPath=/dev/%I
@@ -71,6 +87,18 @@ TTYReset=yes
 TTYVHangup=yes
 TTYVTDisallocate=yes
 Restart=on-failure
+# A trial of a vtium.conf that closes an open policy goes back by a
+# restart, since a closed policy stays closed while vtium runs. vtium then
+# keeps its sessions in the store below and exits with status 100, which
+# no exit status that systemd or a shell gives a meaning to uses.
+# RestartForceExitStatus=100 starts vtium again at once whatever Restart=
+# says, and the new vtium reads the installed vtium.conf, which the trial
+# never changed. SuccessExitStatus=100 makes the exit no failure, so it
+# starts no OnFailure= getty, whose Conflicts= would stop this unit and
+# close the store. The restart counts against the start limit, as every
+# start does (ADR-1401 D12).
+RestartForceExitStatus=100
+SuccessExitStatus=100
 # OnFailure= and Restart= act when vtium exits, and a vtium whose loop
 # hangs never exits. It keeps the VT in graphics mode with the keyboard off,
 # and reads Ctrl+Alt+Fn itself, so no key reaches another VT. So systemd
@@ -96,8 +124,8 @@ WatchdogSec=30s
 # used yet, and a program that vtium.conf's login key runs without a PAM
 # session, live in this unit; without KillMode=process systemd would end
 # them at each restart.
-# NotifyAccess=main takes the store's datagrams, READY=1 and WATCHDOG=1
-# from vtium alone, and from no program a session runs.
+# NotifyAccess=main takes the store's datagrams, READY=1, RELOADING=1 and
+# WATCHDOG=1 from vtium alone, and from no program a session runs.
 NotifyAccess=main
 FileDescriptorStoreMax=50
 KillMode=process

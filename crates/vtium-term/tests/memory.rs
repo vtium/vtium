@@ -210,7 +210,7 @@ fn the_minspec_grid_and_scrollback() {
     // and never above the 64-bit figures.
     #[cfg(target_pointer_width = "32")]
     {
-        assert_eq!(screens, 199_680);
+        assert_eq!(screens, 200_160);
         assert_eq!(
             figures,
             [
@@ -237,7 +237,7 @@ fn the_minspec_grid_and_scrollback() {
 
 /// The figures on a 64-bit target, in `the_minspec_grid_and_scrollback`'s
 /// order: the two screens, then each case at each count.
-const SCREENS_64: usize = 201_216;
+const SCREENS_64: usize = 201_696;
 const FIGURES_64: [usize; 14] = [
     1_408_000,
     14_080_000, // plain
@@ -982,18 +982,18 @@ fn the_worst_default_scrollback_fits_the_minspec_peak() {
         let want = (
             11_154,
             [
-                (1_263_840, 4_915_200, 16_720_096),
-                (376_800, 5_832_704, 16_245_856),
-                (193_200, 6_029_312, 13_474_256),
+                (1_264_320, 4_915_200, 16_720_576),
+                (377_100, 5_832_704, 16_246_156),
+                (193_500, 6_029_312, 13_474_556),
             ],
         );
         #[cfg(not(feature = "images"))]
         let want = (
             8_264,
             [
-                (847_680, 5_373_952, 16_762_688),
-                (254_400, 5_963_776, 14_763_456),
-                (132_000, 6_094_848, 12_733_056),
+                (848_160, 5_373_952, 16_763_168),
+                (254_700, 5_963_776, 14_763_756),
+                (132_300, 6_094_848, 12_733_356),
             ],
         );
         assert_eq!(
@@ -1007,18 +1007,18 @@ fn the_worst_default_scrollback_fits_the_minspec_peak() {
         let want = (
             11_090,
             [
-                (1_257_696, 4_915_200, 16_713_952),
-                (372_960, 5_832_704, 16_178_016),
-                (189_360, 6_029_312, 13_406_416),
+                (1_258_176, 4_915_200, 16_714_432),
+                (373_260, 5_832_704, 16_178_316),
+                (189_660, 6_029_312, 13_406_716),
             ],
         );
         #[cfg(not(feature = "images"))]
         let want = (
             8_200,
             [
-                (841_536, 5_373_952, 16_756_544),
-                (250_560, 5_963_776, 14_695_616),
-                (128_160, 6_094_848, 12_665_216),
+                (842_016, 5_373_952, 16_757_024),
+                (250_860, 5_963_776, 14_695_916),
+                (128_460, 6_094_848, 12_665_516),
             ],
         );
         assert_eq!(

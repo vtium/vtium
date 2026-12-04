@@ -564,14 +564,8 @@ fn a_display_of_another_console_asks_this_loader_nothing() {
     std::thread::spawn(|| {
         let font = vtium_font::Font::new(vtium_font::Unifont::new(16));
         let mut r = vtium_render::Renderer::new(font, 36, 34, vtium_render::Config::default());
-        let mut arrow = r.arrow().clone();
         let other = Store::default();
-        crate::pointer::Pointer::default().follow(
-            &mut r,
-            &mut arrow,
-            PointerShape::Default,
-            &other,
-        );
+        crate::pointer::follow(&mut r, PointerShape::Default, &other);
     })
     .join()
     .unwrap();
@@ -579,8 +573,7 @@ fn a_display_of_another_console_asks_this_loader_nothing() {
     // the display of this console asks through its store
     let font = vtium_font::Font::new(vtium_font::Unifont::new(16));
     let mut r = vtium_render::Renderer::new(font, 36, 34, vtium_render::Config::default());
-    let mut arrow = r.arrow().clone();
-    crate::pointer::Pointer::default().follow(&mut r, &mut arrow, PointerShape::Default, &store);
+    crate::pointer::follow(&mut r, PointerShape::Default, &store);
     assert_eq!(svg.next_ask().map(|ask| ask.heights), Some(vec![16]));
 }
 

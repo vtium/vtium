@@ -31,7 +31,9 @@ vtium-tier2 = { path = "../tier2" }
 vtium = { path = "../../crates/vtium", features = ["bidi"] }
 # the renderer that draws each picture, and the face it draws through
 vtium-render = { workspace = true, features = ["images", "bidi"] }
-vtium-font.workspace = true
+# GNU Unifont, which the tools read from vtium-font's data/unifont.hex at
+# run time; vtium compiles no copy of it (ADR-1204 D1)
+vtium-font = { workspace = true, features = ["test-unifont"] }
 # writes the PNGs, as the specimens are written
 vtium-specimens = { path = "../specimens" }
 
@@ -40,11 +42,11 @@ vtium-specimens = { path = "../specimens" }
 vtium-platform.workspace = true
 
 [features]
-# vtium-replay with images and right-to-left text, the build tier 1's
-# goldens hold, which make tier1-shots turns on. Opt-in, so a workspace
+# vtium-replay with images, right-to-left text and DECSCLM, the build tier
+# 1's goldens hold, which make tier1-shots turns on. Opt-in, so a workspace
 # build without features keeps vtium-conformance without images, as its
 # README describes
-draw = ["vtium-conformance/images", "vtium-conformance/bidi"]
+draw = ["vtium-conformance/images", "vtium-conformance/bidi", "vtium-conformance/smooth-scroll"]
 
 [[bin]]
 name = "tier1-shots"

@@ -1,11 +1,11 @@
-//! The catalog of the head file's messages (ADR-1401 D7): every error,
-//! warning and note a check of the file shows a person, and the console
-//! line of each outcome, in one place, so they can be reviewed and
-//! reworded together. vtium shows an error on the screen in the notice of
-//! a file it ignores, and `vtium check-config`
-//! prints every one, each after the file and the line it names, as
-//! `/etc/vtium/heads.conf:4: ...`. Text quoted from the file goes through
-//! [`Quoted`], which escapes it.
+//! How the head file's messages (ADR-1401 D7) are shown: the `Display` of
+//! every error, warning and note a check of the file finds, and the
+//! console line of each outcome. Each picks its words from [`words`], the
+//! one place where they can be reviewed and reworded together. vtium shows
+//! an error on the screen in the notice of a file it ignores, and `vtium
+//! check-config` prints every one, each after the file and the line it
+//! names, as `/etc/vtium/vtium.conf:4: ...`. Text quoted from the file
+//! goes through [`Quoted`](crate::Quoted), which escapes it.
 //!
 //! Each error says what is wrong, then what the person reading it can do
 //! about it, in plain words. Each is a whole message: a choice between
@@ -31,6 +31,8 @@ use crate::outcome::{Line, Policy, Read, Rescue, Runs, Stated, Trusted, resolve}
 use crate::parse::{Takes, range, takes};
 use crate::route::{Judged, Missing};
 
+pub mod words;
+
 /// The file's own words `items`, each in backticks, separated by commas:
 /// a list for a message to name, written as it is shown.
 struct Listed<'a>(&'a [&'static str]);
@@ -47,11 +49,26 @@ impl fmt::Display for Listed<'_> {
     }
 }
 
+/// A number key's `words`, each in backticks, written before the "or"
+/// that names the number: "`auto` " for one word, and "`refresh`, `off`, "
+/// for two, so the number ends the list. Nothing for a key with no word.
+struct BeforeNumber<'a>(&'a [&'static str]);
+
+impl fmt::Display for BeforeNumber<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let comma = if self.0.len() > 1 { "," } else { "" };
+        for item in self.0 {
+            write!(f, "`{item}`{comma} ")?;
+        }
+        Ok(())
+    }
+}
+
 /// The head file's own syntax as messages name it: placeholders' values,
 /// never words to translate.
 pub mod syntax {
-    pub const HEAD_HEADING: &str = "[head NAME]";
-    pub const LOOK_HEADING: &str = "[look NAME]";
+    pub const HEAD_HEADING: &str = "[head NAME]"; // not on screen: the file's own syntax, a placeholder's value in its messages
+    pub const LOOK_HEADING: &str = "[look NAME]"; // not on screen: the file's own syntax, a placeholder's value in its messages
     /// A head's key that names its look.
     pub const LOOK: &str = "look";
     pub const RULES_HEADING: &str = "[rules]";
@@ -66,10 +83,10 @@ pub mod syntax {
     pub const CLOSING: &str = "]";
     pub const DISPLAY: &str = "display";
     pub const INPUT: &str = "input";
-    pub const DISPLAY_RULE: &str = "display MATCH -> TARGET";
-    pub const INPUT_RULE: &str = "input MATCH -> TARGET";
-    pub const DISPLAY_LABEL: &str = "display MATCH = LABEL";
-    pub const INPUT_LABEL: &str = "input MATCH = LABEL";
+    pub const DISPLAY_RULE: &str = "display MATCH -> TARGET"; // not on screen: the file's own syntax, a placeholder's value in its messages
+    pub const INPUT_RULE: &str = "input MATCH -> TARGET"; // not on screen: the file's own syntax, a placeholder's value in its messages
+    pub const DISPLAY_LABEL: &str = "display MATCH = LABEL"; // not on screen: the file's own syntax, a placeholder's value in its messages
+    pub const INPUT_LABEL: &str = "input MATCH = LABEL"; // not on screen: the file's own syntax, a placeholder's value in its messages
     pub const ARROW: &str = "->";
     pub const STAR: &str = "*";
     pub const TOKEN: &str = "key:value";
@@ -92,7 +109,7 @@ pub mod syntax {
     /// vtium.conf's key for the consoles every head holds together.
     pub const CONSOLES_TOTAL_MAX: &str = "consoles-max";
     /// The command that checks the head file, as a next step names it.
-    pub const CHECK_CONFIG: &str = "vtium check-config";
+    pub const CHECK_CONFIG: &str = "vtium check-config"; // not on screen: the file's own syntax, a placeholder's value in its messages
     pub const PROFILE: &str = "profile";
     pub const ID: &str = "id";
     pub const NAME: &str = "name";
@@ -105,80 +122,21 @@ use syntax::*;
 impl fmt::Display for Syntax {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Syntax::UnclosedHeading => write!(
-                f,
-                "This section heading has no closing `{closing}`. Add one at the end of the line.",
-                closing = CLOSING,
-            ),
-            Syntax::HeadOneName => write!(
-                f,
-                "A head's heading takes one name with no spaces, such as `{head}`. Give it one name.",
-                head = HEAD_HEADING,
-            ),
-            Syntax::LookOneName => write!(
-                f,
-                "A look's heading takes one name with no spaces, such as `{look}`. Give it one name.",
-                look = LOOK_HEADING,
-            ),
-            Syntax::NotKeyValue => write!(
-                f,
-                "This line should read `{key_value}`. Put an `{equals}` between the key and its value.",
-                key_value = KEY_VALUE,
-                equals = EQUALS,
-            ),
-            Syntax::RuleKind => write!(
-                f,
-                "A rule starts with `{display}` or `{input}`. Start this rule with the kind of device it places.",
-                display = DISPLAY,
-                input = INPUT,
-            ),
-            Syntax::RuleArrow => write!(
-                f,
-                "This rule has no `{arrow}`. A rule reads `{display_rule}` or `{input_rule}`. Add `{arrow}` before the target.",
-                display_rule = DISPLAY_RULE,
-                input_rule = INPUT_RULE,
-                arrow = ARROW,
-            ),
-            Syntax::RuleOneTarget => write!(
-                f,
-                "This rule has more than one target after `{arrow}`. Leave one target there.",
-                arrow = ARROW,
-            ),
-            Syntax::RuleMatch => write!(
-                f,
-                "This rule matches nothing. Before `{arrow}`, write `{star}` or one or more `{token}` matches. Add what this rule should match.",
-                star = STAR,
-                token = TOKEN,
-                arrow = ARROW,
-            ),
-            Syntax::StarAlone => write!(
-                f,
-                "`{star}` matches every device, so it cannot be combined with other matches. Remove the other matches, or remove the `{star}`.",
-                star = STAR,
-            ),
-            Syntax::LabelKind => write!(
-                f,
-                "A label line starts with `{display}` or `{input}`. Start this line with the kind of device it labels.",
-                display = DISPLAY,
-                input = INPUT,
-            ),
-            Syntax::LabelEquals => write!(
-                f,
-                "This label line has no `{equals}`. A label line reads `{display_label}` or `{input_label}`. Add `{equals}` between the match and the label.",
-                display_label = DISPLAY_LABEL,
-                input_label = INPUT_LABEL,
-                equals = EQUALS,
-            ),
-            Syntax::LabelEmpty => write!(
-                f,
-                "This label line has no label after `{equals}`. Write the label after `{equals}`, or remove the line.",
-                equals = EQUALS,
-            ),
-            Syntax::LabelLong => write!(
-                f,
-                "This label is longer than {max} characters. Shorten it to {max} characters or fewer.",
-                max = crate::LABEL_MAX,
-            ),
+            Syntax::UnclosedHeading => words::syntax_unclosed_heading(f, CLOSING),
+            Syntax::HeadOneName => words::syntax_head_one_name(f, HEAD_HEADING),
+            Syntax::LookOneName => words::syntax_look_one_name(f, LOOK_HEADING),
+            Syntax::NotKeyValue => words::syntax_not_key_value(f, KEY_VALUE, EQUALS),
+            Syntax::RuleKind => words::syntax_rule_kind(f, DISPLAY, INPUT),
+            Syntax::RuleArrow => words::syntax_rule_arrow(f, ARROW, DISPLAY_RULE, INPUT_RULE),
+            Syntax::RuleOneTarget => words::syntax_rule_one_target(f, ARROW),
+            Syntax::RuleMatch => words::syntax_rule_match(f, ARROW, STAR, TOKEN),
+            Syntax::StarAlone => words::syntax_star_alone(f, STAR),
+            Syntax::LabelKind => words::syntax_label_kind(f, DISPLAY, INPUT),
+            Syntax::LabelEquals => {
+                words::syntax_label_equals(f, EQUALS, DISPLAY_LABEL, INPUT_LABEL)
+            }
+            Syntax::LabelEmpty => words::syntax_label_empty(f, EQUALS),
+            Syntax::LabelLong => words::syntax_label_long(f, crate::LABEL_MAX),
         }
     }
 }
@@ -186,230 +144,148 @@ impl fmt::Display for Syntax {
 impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Problem::NotAFile => f.write_str(
-                "This is not a regular file. Put vtium.conf's text in a regular file at this path.",
-            ),
-            Problem::Unreadable(system_error) => write!(
-                f,
-                "vtium cannot read this file: {system_error}. Check that root can read it.",
-            ),
-            Problem::Untrusted(Untrusted::Owner { path, uid }) => write!(
-                f,
-                "vtium does not trust this file: {path} belongs to user {uid}, not to root. Make root the owner of that path, and let only root write to it.",
-            ),
-            Problem::Untrusted(Untrusted::Writable { path, mode }) => write!(
-                f,
-                "vtium does not trust this file: other users can change {path} (mode {mode:o}). Make root the owner of that path, and let only root write to it.",
-            ),
-            Problem::TooLarge => write!(
-                f,
-                "This file is too long: vtium reads at most {max} bytes. Remove what it does not need.",
-                max = crate::FILE_MAX,
-            ),
-            Problem::NotUtf8 => f.write_str("This line is not UTF-8 text. Save the file as UTF-8."),
-            Problem::LineTooLong => write!(
-                f,
-                "This line is too long: a line holds at most {max} bytes. Shorten it.",
-                max = crate::LINE_MAX,
-            ),
-            Problem::ControlCharacter(c) => write!(
-                f,
-                "This line contains the control character {character}, which vtium.conf cannot contain. Delete it.",
-                character = c.escape_unicode(),
-            ),
-            Problem::MissingVersion => write!(
-                f,
-                "`{version}` must be at the top of vtium.conf, above the first section. Add that line at the top.",
-                version = VERSION_LINE,
-            ),
-            Problem::UnknownVersion(v) => write!(
-                f,
-                "vtium does not know version {v}; it reads only `{version}`. Change the version line to `{version}`.",
-                version = VERSION_LINE,
-            ),
+            Problem::NotAFile => f.write_str(words::PROBLEM_NOT_A_FILE),
+            Problem::Unreadable(system_error) => words::problem_unreadable(f, system_error),
+            Problem::Untrusted(Untrusted::Owner { path, uid }) => {
+                words::problem_untrusted_owner(f, path, uid)
+            }
+            Problem::Untrusted(Untrusted::Writable { path, mode }) => {
+                words::problem_untrusted_writable(f, path, mode)
+            }
+            Problem::TooLarge => words::problem_too_large(f, crate::FILE_MAX),
+            Problem::NotUtf8 => f.write_str(words::PROBLEM_NOT_UTF8),
+            Problem::LineTooLong => words::problem_line_too_long(f, crate::LINE_MAX),
+            Problem::ControlCharacter(c) => words::problem_control_character(f, c.escape_unicode()),
+            Problem::MissingVersion => words::problem_missing_version(f, VERSION_LINE),
+            Problem::UnknownVersion(v) => words::problem_unknown_version(f, v, VERSION_LINE),
             Problem::Syntax(syntax) => write!(f, "{syntax}"),
-            Problem::DuplicateSection(section) => write!(
-                f,
-                "The file has a second `[{section}]` section, and only one is allowed. Move this section's lines into the first one."
-            ),
-            Problem::UnknownKey(k) => write!(
-                f,
-                "This section has no key named {k}. Check the spelling, or remove the line."
-            ),
+            Problem::DuplicateSection(section) => words::problem_duplicate_section(f, section),
+            Problem::UnknownKey(k) => words::problem_unknown_key(f, k),
             // the top-level keys sit above every section
-            Problem::DuplicateKey(k) if *k == VERSION || *k == POLICY => write!(
-                f,
-                "`{k}` is already set above the first section. Keep one of the two lines."
-            ),
-            Problem::DuplicateKey(k) => write!(
-                f,
-                "`{k}` is already set in this section. Keep one of the two lines."
-            ),
-            Problem::BadName(n) => write!(
-                f,
-                "The name {n} cannot be used: a name has 1 to {max} characters, each a letter, a digit or one of `{punctuation}`. Rename it.",
-                max = crate::NAME_MAX,
-                punctuation = NAME_PUNCTUATION,
-            ),
-            Problem::ReservedName(n) => write!(
-                f,
-                "A head cannot be named {n}: rules use {n} as a special target. Choose another name."
-            ),
-            Problem::DuplicateHead(n) => write!(
-                f,
-                "The file already has a head named {n}. Rename one of the two."
-            ),
+            Problem::DuplicateKey(k) if *k == VERSION || *k == POLICY => {
+                words::problem_duplicate_key(f, k)
+            }
+            Problem::DuplicateKey(k) => words::problem_duplicate_key_in_section(f, k),
+            Problem::BadName(n) => words::problem_bad_name(f, n, crate::NAME_MAX, NAME_PUNCTUATION),
+            Problem::ReservedName(n) => words::problem_reserved_name(f, n),
+            Problem::DuplicateHead(n) => words::problem_duplicate_head(f, n),
             Problem::BadValue { key, value } => match takes(key) {
-                Takes::Words(words) => write!(
+                Takes::Words(words) => words::takes_words(f, key, value, Listed(words)),
+                Takes::Number {
+                    min,
+                    max: None,
+                    words,
+                } => words::takes_number_from(
                     f,
-                    "`{key}` cannot be {value}. Change it to one of {choices}.",
-                    choices = Listed(words),
-                ),
-                Takes::Number { min, max: None } => write!(
-                    f,
-                    "`{key}` cannot be {value}. Change it to a whole number of {min} or more."
+                    key,
+                    value,
+                    BeforeNumber(words),
+                    if words.is_empty() { "" } else { "or " },
+                    min,
                 ),
                 Takes::Number {
                     min,
                     max: Some(max),
-                } => write!(
+                    words,
+                } => words::takes_number_between(
                     f,
-                    "`{key}` cannot be {value}. Change it to a whole number from {min} to {max}."
+                    key,
+                    value,
+                    BeforeNumber(words),
+                    if words.is_empty() { "" } else { "or " },
+                    min,
+                    max,
                 ),
-                Takes::Seconds { max } => write!(
-                    f,
-                    "`{key}` cannot be {value}. Change it to a number of seconds up to {max}."
-                ),
-                Takes::Text => write!(f, "`{key}` cannot be empty. Give it a value."),
-                Takes::Name => write!(
-                    f,
-                    "`{key}` cannot be {value}: a name has 1 to {max} characters, each a letter, a digit or one of `{punctuation}`. Change the name.",
-                    max = crate::NAME_MAX,
-                    punctuation = NAME_PUNCTUATION,
-                ),
+                Takes::Seconds { max } => words::takes_seconds(f, key, value, max),
+                Takes::Text => words::takes_text(f, key),
+                Takes::Name => words::takes_name(f, key, value, crate::NAME_MAX, NAME_PUNCTUATION),
+                Takes::Cell {
+                    min,
+                    max,
+                    any: true,
+                } => words::takes_cell_or_any(f, key, value, min, max),
+                Takes::Cell {
+                    min,
+                    max,
+                    any: false,
+                } => words::takes_cell(f, key, value, min, max),
             },
             Problem::OutOfRange { key, value } => match range(key) {
-                Takes::Number { min, max: None } => {
-                    write!(f, "`{key}` cannot be {value}: it takes {min} or more.")
-                }
+                Takes::Number {
+                    min,
+                    max: None,
+                    words,
+                } => words::range_from(
+                    f,
+                    key,
+                    value,
+                    BeforeNumber(words),
+                    if words.is_empty() { "" } else { "or " },
+                    min,
+                ),
                 Takes::Number {
                     min,
                     max: Some(max),
-                } => write!(f, "`{key}` cannot be {value}: it takes {min} to {max}."),
-                Takes::Seconds { max } => write!(
+                    words,
+                } => words::range_between(
                     f,
-                    "`{key}` cannot be {value}: it takes up to {max} seconds."
+                    key,
+                    value,
+                    BeforeNumber(words),
+                    if words.is_empty() { "" } else { "or " },
+                    min,
+                    max,
                 ),
-                Takes::Words(_) | Takes::Text | Takes::Name => {
-                    write!(f, "`{key}` cannot be {value}: it is out of range.")
+                Takes::Seconds { max } => words::range_seconds(f, key, value, max),
+                Takes::Words(_) | Takes::Text | Takes::Name | Takes::Cell { .. } => {
+                    words::out_of_range(f, key, value)
                 }
             },
-            Problem::BadVt(v) if v.raw().is_empty() => write!(
-                f,
-                "This head's `vt` names no VT. Give it a VT number from 1 to {max}, or remove the line so that the head runs on every VT.",
-                max = crate::VT_MAX,
-            ),
-            Problem::BadVt(v) => write!(
-                f,
-                "This head's `vt` names {v}, which is not a VT. A VT is a number from 1 to {max}, and `vt = 3 4` names two of them.",
-                max = crate::VT_MAX,
-            ),
-            Problem::RepeatedVt(vt) => write!(
-                f,
-                "This head's `vt` names VT {vt} twice. Remove one of the two."
-            ),
-            Problem::UnknownMatchKey(t) => write!(
-                f,
-                "A rule cannot match on {t}. Use one of {keys}.",
-                keys = Listed(&Token::KEYS),
-            ),
-            Problem::BadToken(t) if t.raw().starts_with("class:") => write!(
-                f,
-                "vtium does not know the device class in {t}. Use one of {classes}.",
-                classes = Listed(&Class::ALL.map(Class::name)),
-            ),
+            Problem::BadVt(v) if v.raw().is_empty() => {
+                words::problem_bad_vt_empty(f, crate::VT_MAX)
+            }
+            Problem::BadVt(v) => words::problem_bad_vt(f, v, crate::VT_MAX),
+            Problem::RepeatedVt(vt) => words::problem_repeated_vt(f, vt),
+            Problem::UnknownMatchKey(t) => {
+                words::problem_unknown_match_key(f, t, Listed(&Token::KEYS))
+            }
+            Problem::BadToken(t) if t.raw().starts_with("class:") => {
+                words::problem_bad_class(f, t, Listed(&Class::ALL.map(Class::name)))
+            }
             Problem::BadToken(t) => {
                 let key = t.raw().split(':').next().unwrap_or_default();
                 match Token::KEYS.iter().position(|k| *k == key) {
-                    Some(i) => write!(
+                    Some(i) => words::problem_bad_token_form(
                         f,
-                        "The match {t} has a value its key cannot take. Write it as `{form}`.",
-                        form = Token::FORMS.get(i).copied().unwrap_or_default(),
+                        t,
+                        Token::FORMS.get(i).copied().unwrap_or_default(),
                     ),
-                    None => write!(
-                        f,
-                        "The match {t} has a value its key cannot take. Check the value."
-                    ),
+                    None => words::problem_bad_token(f, t),
                 }
             }
-            Problem::UndefinedHead(n) => write!(
-                f,
-                "This rule sends devices to head {n}, but the file has no head of that name. Correct the name, or add a `{head}` section for it.",
-                head = HEAD_HEADING,
-            ),
+            Problem::UndefinedHead(n) => words::problem_undefined_head(f, n, HEAD_HEADING),
             Problem::WrongKind {
                 target,
                 kind: Kind::Display,
-            } => write!(
-                f,
-                "A display rule cannot send to `{target}`. Send the display to a head or to `{off}`.",
-                off = OFF,
-            ),
+            } => words::wrong_kind_display(f, target, OFF),
             Problem::WrongKind {
                 target,
                 kind: Kind::Input,
-            } => write!(
-                f,
-                "An input rule cannot send to `{target}`. Send the device to a head, to `{roaming}` or to `{ignore}`.",
-                roaming = ROAMING,
-                ignore = IGNORE,
-            ),
-            Problem::TooManyHeads => write!(
-                f,
-                "The file has too many heads: vtium runs at most {max}. Remove the heads you do not need.",
-                max = crate::HEADS_MAX,
-            ),
-            Problem::TooManyRules => write!(
-                f,
-                "The file has too many rules: vtium reads at most {max}. Remove the rules you do not need.",
-                max = crate::RULES_MAX,
-            ),
-            Problem::TooManyTokens => write!(
-                f,
-                "This rule has too many matches: a rule takes at most {max}. Use fewer.",
-                max = crate::TOKENS_MAX,
-            ),
+            } => words::wrong_kind_input(f, target, ROAMING, IGNORE),
+            Problem::TooManyHeads => words::problem_too_many_heads(f, crate::HEADS_MAX),
+            Problem::TooManyRules => words::problem_too_many_rules(f, crate::RULES_MAX),
+            Problem::TooManyTokens => words::problem_too_many_tokens(f, crate::TOKENS_MAX),
             Problem::Renamed(renamed) => write!(f, "{renamed}"),
-            Problem::PolicyInSection => write!(
-                f,
-                "`{policy}` must be at the top of vtium.conf, above the first section, so vtium ignores this line. Move it there, beside `{version}`.",
-                policy = POLICY,
-                version = VERSION,
-            ),
+            Problem::PolicyInSection => words::problem_policy_in_section(f, POLICY, VERSION),
             Problem::UnreadablePolicy(fault) => write!(f, "{fault}"),
-            Problem::NotASection(s) => write!(
-                f,
-                "vtium.conf has no section {s}. The sections are `{look}`, `{head}` and `{rules}`; rename this one.",
-                look = LOOK_HEADING,
-                head = HEAD_HEADING,
-                rules = RULES_HEADING,
-            ),
-            Problem::BadLookName(n) => write!(
-                f,
-                "The look name {n} cannot be used: a name has 1 to {max} characters, each a letter, a digit or one of `{punctuation}`. Rename the look, and change every head's `{look}` line that names it.",
-                max = crate::NAME_MAX,
-                punctuation = NAME_PUNCTUATION,
-                look = LOOK,
-            ),
-            Problem::DuplicateLook(n) => write!(
-                f,
-                "vtium.conf already has a look named {n}, so vtium skips this second one. Rename one of the two, or move this section's lines into the first."
-            ),
-            Problem::TooManyLooks => write!(
-                f,
-                "vtium.conf has too many looks: vtium reads at most {max}. Remove the looks you do not need.",
-                max = crate::LOOKS_MAX,
-            ),
+            Problem::NotASection(s) => {
+                words::problem_not_a_section(f, s, LOOK_HEADING, HEAD_HEADING, RULES_HEADING)
+            }
+            Problem::BadLookName(n) => {
+                words::problem_bad_look_name(f, n, crate::NAME_MAX, NAME_PUNCTUATION, LOOK)
+            }
+            Problem::DuplicateLook(n) => words::problem_duplicate_look(f, n),
+            Problem::TooManyLooks => words::problem_too_many_looks(f, crate::LOOKS_MAX),
             Problem::NotHere {
                 key,
                 section,
@@ -423,16 +299,8 @@ impl fmt::Display for Problem {
                     levels: *levels,
                 }
             ),
-            Problem::TooLong(key) => write!(
-                f,
-                "The value of `{key}` is too long: a value holds at most {max} bytes. Shorten it.",
-                max = crate::keys::TEXT_MAX,
-            ),
-            Problem::VersionInSection => write!(
-                f,
-                "`{version}` must be at the top of vtium.conf, above the first section. Move this line there.",
-                version = VERSION,
-            ),
+            Problem::TooLong(key) => words::problem_too_long(f, key, crate::keys::TEXT_MAX),
+            Problem::VersionInSection => words::problem_version_in_section(f, VERSION),
         }
     }
 }
@@ -442,59 +310,33 @@ impl fmt::Display for PolicyFault {
     /// and broken (D7), and what to do about it.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            PolicyFault::NotUtf8 => write!(
+            PolicyFault::NotUtf8 => words::policy_fault_not_utf8(f, POLICY),
+            PolicyFault::ControlCharacter(c) => {
+                words::policy_fault_control_character(f, POLICY, c.escape_unicode())
+            }
+            PolicyFault::LineTooLong => words::policy_fault_line_too_long(
                 f,
-                "vtium cannot read this `{policy}` line because it is not UTF-8 text, so it treats the file as broken with the closed policy. Save the file as UTF-8.",
-                policy = POLICY,
+                POLICY,
+                crate::LINE_MAX,
+                POLICY_OPEN,
+                POLICY_CLOSED,
             ),
-            PolicyFault::ControlCharacter(c) => write!(
-                f,
-                "vtium cannot read this `{policy}` line because it contains the control character {character}, so it treats the file as broken with the closed policy. Delete the character.",
-                policy = POLICY,
-                character = c.escape_unicode(),
-            ),
-            PolicyFault::LineTooLong => write!(
-                f,
-                "vtium cannot read this `{policy}` line because it is longer than {max} bytes, so it treats the file as broken with the closed policy. Write it as `{open}` or `{closed}`.",
-                policy = POLICY,
-                max = crate::LINE_MAX,
-                open = POLICY_OPEN,
-                closed = POLICY_CLOSED,
-            ),
-            PolicyFault::Cut => write!(
-                f,
-                "vtium cannot read this `{policy}` line because it runs past the first {max} bytes, which is all vtium reads of a file, so it treats the file as broken with the closed policy. Remove what the file does not need.",
-                policy = POLICY,
-                max = crate::FILE_MAX,
-            ),
-            PolicyFault::NotKeyValue => write!(
-                f,
-                "vtium cannot read this `{policy}` line because it has no `{equals}`, so it treats the file as broken with the closed policy. (Above the first section, any line that begins with `{policy}`, in any letter case, is the policy line.) Write it as `{open}` or `{closed}`.",
-                policy = POLICY,
-                equals = EQUALS,
-                open = POLICY_OPEN,
-                closed = POLICY_CLOSED,
-            ),
-            PolicyFault::Key(key) => write!(
-                f,
-                "vtium cannot read this `{policy}` line because its key is {key}, so it treats the file as broken with the closed policy. (Above the first section, any line that begins with `{policy}`, in any letter case, is the policy line.) Write it as `{open}` or `{closed}`.",
-                policy = POLICY,
-                open = POLICY_OPEN,
-                closed = POLICY_CLOSED,
-            ),
+            PolicyFault::Cut => words::policy_fault_cut(f, POLICY, crate::FILE_MAX),
+            PolicyFault::NotKeyValue => {
+                words::policy_fault_not_key_value(f, POLICY, EQUALS, POLICY_OPEN, POLICY_CLOSED)
+            }
+            PolicyFault::Key(key) => {
+                words::policy_fault_key(f, POLICY, key, POLICY_OPEN, POLICY_CLOSED)
+            }
             PolicyFault::Value(value) => match self.meant() {
-                Some(word) => write!(
+                Some(word) => words::policy_fault_value_meant(
                     f,
-                    "`{policy}` cannot be {value}, so vtium treats the file as broken with the closed policy. Did you mean `{word}`? Change it to one of {choices}.",
-                    policy = POLICY,
-                    choices = Listed(&crate::parse::POLICY),
+                    POLICY,
+                    value,
+                    word,
+                    Listed(&crate::parse::POLICY),
                 ),
-                None => write!(
-                    f,
-                    "`{policy}` cannot be {value}, so vtium treats the file as broken with the closed policy. Change it to one of {choices}.",
-                    policy = POLICY,
-                    choices = Listed(&crate::parse::POLICY),
-                ),
+                None => words::policy_fault_value(f, POLICY, value, Listed(&crate::parse::POLICY)),
             },
         }
     }
@@ -503,43 +345,22 @@ impl fmt::Display for PolicyFault {
 impl fmt::Display for Warning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Warning::ConsolesCapped { .. } => write!(
-                f,
-                "`{consoles}` is too high: a head can have at most {max} consoles, so this head gets {max}. Lower it to {max} or fewer.",
-                consoles = CONSOLES,
-                max = crate::CONSOLES_MAX,
-            ),
-            Warning::PastHeadCap { head, cap, .. } => write!(
-                f,
-                "Head {head} asks for more consoles than `{key}` allows, so it gets {cap}. Lower its `{consoles}` to {cap} or fewer, or raise `{key}` in vtium.conf.",
-                key = HEAD_CONSOLES_MAX,
-                consoles = CONSOLES,
-            ),
+            Warning::ConsolesCapped { .. } => {
+                words::warning_consoles_capped(f, CONSOLES, crate::CONSOLES_MAX)
+            }
+            Warning::PastHeadCap { head, cap, .. } => {
+                words::warning_past_head_cap(f, head, HEAD_CONSOLES_MAX, cap, CONSOLES)
+            }
             Warning::PastTotal {
                 head, gets, total, ..
-            } => write!(
-                f,
-                "The heads together ask for more consoles than `{key}` ({total}) allows, so head {head} gets {gets}. Lower the heads' `{consoles}`, or raise `{key}` in vtium.conf.",
-                key = CONSOLES_TOTAL_MAX,
-                consoles = CONSOLES,
-            ),
+            } => words::warning_past_total(f, CONSOLES_TOTAL_MAX, total, head, gets, CONSOLES),
             Warning::MissingFrit {
                 look, frit, dir, ..
-            } => write!(
-                f,
-                "Look {look} uses the font set {frit}, but {dir} has no {frit}.vtfrit. vtium then looks for a kbd font named {frit}, and uses its built-in font if there is none. Put the font set in {dir}, or change the look's `{key}`.",
-                key = crate::keys::FONT_NAME.name,
-            ),
-            Warning::NoLook { head, look, .. } => write!(
-                f,
-                "Head {head} uses the default look, because vtium.conf has no look named {look}. Add a `{heading}` section with that name, or change the head's `{key}`.",
-                heading = LOOK_HEADING,
-                key = LOOK,
-            ),
-            Warning::Shadowed { by, .. } => write!(
-                f,
-                "this rule never matches: the rule on line {by} matches every device it would"
-            ),
+            } => words::warning_missing_frit(f, look, frit, dir, crate::keys::FONT_NAME.name),
+            Warning::NoLook { head, look, .. } => {
+                words::warning_no_look(f, head, look, LOOK_HEADING, LOOK)
+            }
+            Warning::Shadowed { by, .. } => words::warning_shadowed(f, by),
         }
     }
 }
@@ -547,79 +368,21 @@ impl fmt::Display for Warning {
 impl fmt::Display for Renamed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Renamed::Focus => write!(
-                f,
-                "The target `{focus}` is now called `{roaming}`. Change this rule's target to `{roaming}`.",
-                focus = FOCUS,
-                roaming = ROAMING,
-            ),
-            Renamed::Dark => write!(
-                f,
-                "The target `{dark}` is now called `{off}`. Change this rule's target to `{off}`.",
-                dark = DARK,
-                off = OFF,
-            ),
-            Renamed::FocusHead => write!(
-                f,
-                "A head cannot be named `{focus}`: it is the old name of the target `{roaming}`. Choose another name.",
-                focus = FOCUS,
-                roaming = ROAMING,
-            ),
-            Renamed::DarkHead => write!(
-                f,
-                "A head cannot be named `{dark}`: it is the old name of the target `{off}`. Choose another name.",
-                dark = DARK,
-                off = OFF,
-            ),
-            Renamed::OnLoss => write!(
-                f,
-                "The key `{on_loss}` is now called `{when_display_lost}`. Rename the key.",
-                on_loss = ON_LOSS,
-                when_display_lost = WHEN_DISPLAY_LOST,
-            ),
-            Renamed::Nohup => write!(
-                f,
-                "The value `{nohup}` is now called `{keep}`. Change it to `{keep}`.",
-                nohup = NOHUP,
-                keep = KEEP,
-            ),
-            Renamed::Rescue => write!(
-                f,
-                "The key `{rescue}` no longer exists. Use `{isolated}` instead: it stops the rescue key from moving this head's keyboards, and stops them from switching the VT. Or remove the line.",
-                rescue = RESCUE,
-                isolated = ISOLATED_YES,
-            ),
-            Renamed::Profile => write!(
-                f,
-                "The key `{profile}` is now called `{look}`. Rename the key to `{look}`, and give the look a `{look_heading}` section.",
-                look = LOOK,
-                profile = PROFILE,
-                look_heading = LOOK_HEADING,
-            ),
-            Renamed::ProfileSection => write!(
-                f,
-                "A profile is now called a look. Rename the heading to `{look}`.",
-                look = LOOK_HEADING,
-            ),
-            Renamed::Guards => write!(
-                f,
-                "The `{guards}` section no longer exists: `{policy}` now sets the guards, on with `{open}` and off with `{closed}`. Remove the section and its lines.",
-                guards = GUARDS_HEADING,
-                policy = POLICY,
-                open = POLICY_OPEN,
-                closed = POLICY_CLOSED,
-            ),
+            Renamed::Focus => words::renamed_focus(f, FOCUS, ROAMING),
+            Renamed::Dark => words::renamed_dark(f, DARK, OFF),
+            Renamed::FocusHead => words::renamed_focus_head(f, FOCUS, ROAMING),
+            Renamed::DarkHead => words::renamed_dark_head(f, DARK, OFF),
+            Renamed::OnLoss => words::renamed_on_loss(f, ON_LOSS, WHEN_DISPLAY_LOST),
+            Renamed::Nohup => words::renamed_nohup(f, NOHUP, KEEP),
+            Renamed::Rescue => words::renamed_rescue(f, RESCUE, ISOLATED_YES),
+            Renamed::Profile => words::renamed_profile(f, PROFILE, LOOK, LOOK_HEADING),
+            Renamed::ProfileSection => words::renamed_profile_section(f, LOOK_HEADING),
+            Renamed::Guards => {
+                words::renamed_guards(f, GUARDS_HEADING, POLICY, POLICY_OPEN, POLICY_CLOSED)
+            }
         }
     }
 }
-
-/// The words that begin the message of a display that reaches no head.
-const NO_DISPLAY_REACHES: &str = "No connected display reaches a head";
-/// The words that begin the message of a head that no keyboard reaches,
-/// before the head's name.
-const NO_KEYBOARD_REACHES: &str = "No keyboard reaches head";
-/// The words after the name of an isolated head that no keyboard reaches.
-const ISOLATED_FROM_ROAMING: &str = "is isolated, so roaming keyboards do not reach it";
 
 impl Missing {
     /// Words that only the messages of the gaps a connected device leaves
@@ -627,9 +390,9 @@ impl Missing {
     /// and an isolated head no keyboard reaches. A reader of `vtium
     /// check-config`'s report finds those messages by them.
     pub const DEVICE_GAPS: [&'static str; 3] = [
-        NO_DISPLAY_REACHES,
-        NO_KEYBOARD_REACHES,
-        ISOLATED_FROM_ROAMING,
+        words::NO_DISPLAY_REACHES,
+        words::NO_KEYBOARD_REACHES,
+        words::ISOLATED_FROM_ROAMING,
     ];
 }
 
@@ -641,42 +404,21 @@ impl fmt::Display for Missing {
             Missing::NoDisplay {
                 display,
                 rule: Some(rule),
-            } => write!(
-                f,
-                "{lead}: rule {rule} sends display {display} to `{off}`. Add a rule above it that sends the display to a head.",
-                lead = NO_DISPLAY_REACHES,
-                off = OFF,
-            ),
+            } => words::missing_display_off(f, words::NO_DISPLAY_REACHES, rule, display, OFF),
             Missing::NoDisplay {
                 display,
                 rule: None,
-            } => write!(
-                f,
-                "{lead}: no rule matches display {display}, so it stays off. Add a display rule that sends it to a head.",
-                lead = NO_DISPLAY_REACHES,
-            ),
-            Missing::NoKeyboard { head, display } => write!(
-                f,
-                "{lead} {head}, which shows on {display}. Add an input rule that sends a keyboard to {head} or to `{roaming}`.",
-                lead = NO_KEYBOARD_REACHES,
-                roaming = ROAMING,
-            ),
-            Missing::Isolated { head } => write!(
-                f,
-                "Head {head} {isolated}. Add an input rule that sends a keyboard to {head}, or write `{not}` in its section.",
-                isolated = ISOLATED_FROM_ROAMING,
-                not = ISOLATED_NO,
-            ),
-            Missing::NoDisplayRule => write!(
-                f,
-                "No display rule sends a display to a head. Add a rule `{rule}` whose target is a head.",
-                rule = DISPLAY_RULE,
-            ),
-            Missing::NoKeyboardRule { head, rule } => write!(
-                f,
-                "No input rule sends a keyboard to head {head}, which gets its displays from rule {rule}. Add an input rule that sends a keyboard to {head} or to `{roaming}`.",
-                roaming = ROAMING,
-            ),
+            } => words::missing_display_unmatched(f, words::NO_DISPLAY_REACHES, display),
+            Missing::NoKeyboard { head, display } => {
+                words::missing_no_keyboard(f, words::NO_KEYBOARD_REACHES, head, display, ROAMING)
+            }
+            Missing::Isolated { head } => {
+                words::missing_isolated(f, head, words::ISOLATED_FROM_ROAMING, ISOLATED_NO)
+            }
+            Missing::NoDisplayRule => words::missing_no_display_rule(f, DISPLAY_RULE),
+            Missing::NoKeyboardRule { head, rule } => {
+                words::missing_no_keyboard_rule(f, head, rule, ROAMING)
+            }
         }
     }
 }
@@ -686,16 +428,10 @@ impl fmt::Display for Judged {
     /// judged by the rules alone (ADR-1403 D3).
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Judged::Devices => "vtium checked the routes against the connected devices.",
-            Judged::NoDisplay => {
-                "No display is connected, so vtium checked the routes by the rules alone."
-            }
-            Judged::NoKeyboard => {
-                "No keyboard is connected, so vtium checked the routes by the rules alone."
-            }
-            Judged::RulesAlone => {
-                "vtium checked the routes by the rules alone, without the connected devices."
-            }
+            Judged::Devices => words::JUDGED_DEVICES,
+            Judged::NoDisplay => words::JUDGED_NO_DISPLAY,
+            Judged::NoKeyboard => words::JUDGED_NO_KEYBOARD,
+            Judged::RulesAlone => words::JUDGED_RULES_ALONE,
         })
     }
 }
@@ -712,33 +448,12 @@ impl fmt::Display for NotHere<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let key = self.key;
         match (self.section, self.levels) {
-            (_, Levels::NONE) => write!(
-                f,
-                "`{key}` can be set only on vtium's command line, not in vtium.conf. Remove the line."
-            ),
-            (Level::Head, Levels::TOP_LOOK) => write!(
-                f,
-                "A head's section cannot set `{key}`: a head gets it from its look. Set it in the head's `{look}` section, or at the top of vtium.conf for every head.",
-                look = LOOK_HEADING,
-            ),
-            (Level::Head, Levels::LOOK) => write!(
-                f,
-                "A head's section cannot set `{key}`: only a look can set it. Set it in the head's `{look}` section.",
-                look = LOOK_HEADING,
-            ),
-            (Level::Look, Levels::TOP_HEAD) => write!(
-                f,
-                "A look cannot set `{key}`. Set it in a `{head}` section for one head, or at the top of vtium.conf for every head.",
-                head = HEAD_HEADING,
-            ),
-            (Level::Head, _) => write!(
-                f,
-                "A head's section cannot set `{key}`: it applies to every head alike. Set it at the top of vtium.conf, above the first section."
-            ),
-            (Level::Look | Level::Top, _) => write!(
-                f,
-                "A look cannot set `{key}`: it applies to every head alike. Set it at the top of vtium.conf, above the first section."
-            ),
+            (_, Levels::NONE) => words::not_here_command_line(f, key),
+            (Level::Head, Levels::TOP_LOOK) => words::not_here_head_top_look(f, key, LOOK_HEADING),
+            (Level::Head, Levels::LOOK) => words::not_here_head_look(f, key, LOOK_HEADING),
+            (Level::Look, Levels::TOP_HEAD) => words::not_here_look(f, key, HEAD_HEADING),
+            (Level::Head, _) => words::not_here_head_top(f, key),
+            (Level::Look | Level::Top, _) => words::not_here_look_top(f, key),
         }
     }
 }
@@ -777,8 +492,8 @@ impl fmt::Display for Mend<'_> {
     /// takes it.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.0 {
-            Untrusted::Owner { path, .. } => write!(f, "chown root:root {}", ShellPath(path.raw())),
-            Untrusted::Writable { path, .. } => write!(f, "chmod go-w {}", ShellPath(path.raw())),
+            Untrusted::Owner { path, .. } => write!(f, "chown root:root {}", ShellPath(path.raw())), // not on screen: a shell command, which the reason quotes
+            Untrusted::Writable { path, .. } => write!(f, "chmod go-w {}", ShellPath(path.raw())), // not on screen: a shell command, which the reason quotes
         }
     }
 }
@@ -787,25 +502,15 @@ impl fmt::Display for Reason<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mend = self.0.mend();
         match self.0 {
-            Untrusted::Owner { path, uid } => write!(
-                f,
-                "{path} belongs to user {uid}, not to root. Run `{mend}` to make root the owner.",
-            ),
-            Untrusted::Writable { path, mode } => write!(
-                f,
-                "other users can change {path} (mode {mode:o}). Run `{mend}` so that only its owner can change it.",
-            ),
+            Untrusted::Owner { path, uid } => words::reason_owner(f, path, uid, mend),
+            Untrusted::Writable { path, mode } => words::reason_writable(f, path, mode, mend),
         }
     }
 }
 
 impl fmt::Display for Refusal<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "vtium ignores this file and uses its built-in configuration, because {}",
-            self.0.reason()
-        )
+        words::refusal(f, self.0.reason())
     }
 }
 
@@ -815,9 +520,9 @@ impl Line {
     /// quote it.
     pub fn text(self) -> &'static str {
         match self {
-            Line::Skipped => "vtium.conf not used: running the built-in configuration.",
-            Line::Partly => "vtium.conf has errors: running the parts without errors.",
-            Line::ClosedOff => "vtium.conf has errors and counts as closed: all input is off.",
+            Line::Skipped => words::LINE_SKIPPED,
+            Line::Partly => words::LINE_PARTLY,
+            Line::ClosedOff => words::LINE_CLOSED_OFF,
         }
     }
 
@@ -839,14 +544,8 @@ impl fmt::Display for Next<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let path = Shown(self.path);
         match self.line {
-            Line::Skipped | Line::Partly => {
-                write!(f, "To see why, run {check} {path}.", check = CHECK_CONFIG)
-            }
-            Line::ClosedOff => write!(
-                f,
-                "This console takes no input. For the full report, run {check} {path} over ssh or from other boot media.",
-                check = CHECK_CONFIG,
-            ),
+            Line::Skipped | Line::Partly => words::next_see_why(f, CHECK_CONFIG, path),
+            Line::ClosedOff => words::next_closed_off(f, CHECK_CONFIG, path),
         }
     }
 }
@@ -854,24 +553,12 @@ impl fmt::Display for Next<'_> {
 impl fmt::Display for Drops {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Drops::File => write!(
-                f,
-                "Because of this error, vtium ignores the whole file except its `{policy}` line.",
-                policy = POLICY,
-            ),
-            Drops::Head => f.write_str(
-                "Because of this error, vtium ignores this head and every rule that names it.",
-            ),
-            Drops::Section => {
-                f.write_str("Because of this error, vtium ignores this whole section.")
-            }
-            Drops::Rule => f.write_str(
-                "Because of this error, vtium ignores this rule, and each device goes on to the next rule.",
-            ),
-            Drops::Line => f.write_str("Because of this error, vtium ignores this line."),
-            Drops::Closed => f.write_str(
-                "Because of this error, vtium treats the whole file as broken with the closed policy: it runs nothing from the file, takes no input, and shows an error screen on the boot display.",
-            ),
+            Drops::File => words::drops_file(f, POLICY),
+            Drops::Head => f.write_str(words::DROPS_HEAD),
+            Drops::Section => f.write_str(words::DROPS_SECTION),
+            Drops::Rule => f.write_str(words::DROPS_RULE),
+            Drops::Line => f.write_str(words::DROPS_LINE),
+            Drops::Closed => f.write_str(words::DROPS_CLOSED),
         }
     }
 }
@@ -881,56 +568,32 @@ impl fmt::Display for AtStart {
         let outcome = resolve(&self.0);
         let line = outcome.line.map_or("", Line::text);
         match self.0 {
-            Read::Missing => f.write_str(
-                "There is no vtium.conf here, so vtium starts with its built-in configuration and shows no notice.",
-            ),
-            Read::Untrusted => write!(
-                f,
-                "vtium does not read a file it does not trust, so it starts with its built-in configuration and shows `{line}`."
-            ),
-            Read::Inaccessible => write!(
-                f,
-                "vtium cannot read this file, so it starts with its built-in configuration and shows `{line}`."
-            ),
+            Read::Missing => f.write_str(words::AT_START_MISSING),
+            Read::Untrusted => words::at_start_untrusted(f, line),
+            Read::Inaccessible => words::at_start_unreadable(f, line),
             Read::Trusted(Trusted {
                 stated: Stated::Unreadable,
                 ..
-            }) => write!(
-                f,
-                "vtium cannot read a `{policy}` line of this file, so at start it treats the whole file as broken with the closed policy: it takes no input and shows an error screen on the boot display, starting `{line}`.",
-                policy = POLICY,
-            ),
+            }) => words::at_start_policy_unreadable(f, POLICY, line),
             Read::Trusted(_) => match (outcome.runs, outcome.policy, outcome.line) {
                 (Runs::File, Policy::Open | Policy::Closed, _) => {
-                    f.write_str("vtium starts with this file as written and shows no notice.")
+                    f.write_str(words::AT_START_AS_WRITTEN)
                 }
-                (Runs::NoHead, Policy::Open, _) => f.write_str(
-                    "This file has rules but no head, so vtium starts with its rules. Each display that no rule turns off shows a notice that it is not configured for any terminal.",
-                ),
-                (Runs::NoHead, Policy::Closed, _) => f.write_str(
-                    "This file has no head and its policy is closed, so vtium starts with every display off, takes no input and shows nothing.",
-                ),
-                (Runs::Survivors, Policy::Open, _) => write!(
-                    f,
-                    "vtium starts with the heads and rules that have no errors, then the built-in rules. Every head acts as not isolated, whatever its `{isolated}` says. It shows `{line}`.",
-                    isolated = ISOLATED,
-                ),
-                (Runs::Survivors, Policy::Closed, _) => write!(
-                    f,
-                    "vtium starts with the heads and rules that have no errors, and the rescue key off. Each head keeps its `{isolated}` setting, and a head without one is isolated. It shows `{line}`.",
-                    isolated = ISOLATED,
-                ),
-                (Runs::Builtin, Policy::Open | Policy::Closed, None) => f.write_str(
-                    "This file has no head or rule, so vtium uses its settings with the built-in looks, heads and rules, and shows no notice.",
-                ),
-                (Runs::Builtin, Policy::Open | Policy::Closed, Some(_)) => write!(
-                    f,
-                    "Every head in this file has errors, so vtium starts with its built-in configuration and shows `{line}`."
-                ),
-                (Runs::Off, Policy::Open | Policy::Closed, _) => write!(
-                    f,
-                    "Every head in this file has errors and the policy is closed, so vtium takes no input and shows an error screen on the boot display, starting `{line}`."
-                ),
+                (Runs::NoHead, Policy::Open, _) => f.write_str(words::AT_START_RULES_NO_HEAD_OPEN),
+                (Runs::NoHead, Policy::Closed, _) => f.write_str(words::AT_START_NO_HEAD_CLOSED),
+                (Runs::Survivors, Policy::Open, _) => {
+                    words::at_start_survivors_open(f, ISOLATED, line)
+                }
+                (Runs::Survivors, Policy::Closed, _) => {
+                    words::at_start_survivors_closed(f, ISOLATED, line)
+                }
+                (Runs::Builtin, Policy::Open | Policy::Closed, None) => {
+                    f.write_str(words::AT_START_NOTHING_TO_RUN)
+                }
+                (Runs::Builtin, Policy::Open | Policy::Closed, Some(_)) => {
+                    words::at_start_builtin(f, line)
+                }
+                (Runs::Off, Policy::Open | Policy::Closed, _) => words::at_start_off(f, line),
             },
         }
     }
@@ -942,40 +605,18 @@ impl fmt::Display for Stating {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let rescue = resolve(&Read::Trusted(self.0)).rescue;
         match (self.0.stated, rescue) {
-            (Stated::Unset, Rescue::AsSet | Rescue::Sticky) => write!(
-                f,
-                "The file sets no `{policy}`, so its policy is open: an input device no rule places roams, a head is isolated only where it says `{isolated}`, and the keyboard safeguards (anti-lockout and the rescue key) are on.",
-                policy = POLICY,
-                isolated = ISOLATED_YES,
-            ),
-            (Stated::Unset, Rescue::Forced) => write!(
-                f,
-                "The file sets no `{policy}`, so its policy is open. Because parts of the file have errors, every head acts as not isolated, whatever its `{isolated}` says; an input device that no working rule places goes on to the built-in rules; and the keyboard safeguards (anti-lockout and the rescue key) are on.",
-                policy = POLICY,
-                isolated = ISOLATED,
-            ),
-            (Stated::Open, Rescue::AsSet | Rescue::Sticky) => write!(
-                f,
-                "The policy is open: an input device no rule places roams, a head is isolated only where it says `{isolated}`, and the keyboard safeguards (anti-lockout and the rescue key) are on.",
-                isolated = ISOLATED_YES,
-            ),
-            (Stated::Open, Rescue::Forced) => write!(
-                f,
-                "The policy is open. Because parts of the file have errors, every head acts as not isolated, whatever its `{isolated}` says; an input device that no working rule places goes on to the built-in rules; and the keyboard safeguards (anti-lockout and the rescue key) are on.",
-                isolated = ISOLATED,
-            ),
-            (Stated::Closed, Rescue::AsSet | Rescue::Sticky | Rescue::Forced) => write!(
-                f,
-                "The policy is closed: an input device no rule places is ignored, a head without an `{isolated}` line is isolated, and the keyboard safeguards (anti-lockout and the rescue key) are off.",
-                isolated = ISOLATED,
-            ),
-            (Stated::Unreadable, Rescue::AsSet | Rescue::Sticky | Rescue::Forced) => write!(
-                f,
-                "vtium cannot read the `{policy}` line above the first section, so the file's policy is closed. Write that line as `{open}` or `{closed}`.",
-                policy = POLICY,
-                open = POLICY_OPEN,
-                closed = POLICY_CLOSED,
-            ),
+            (Stated::Unset, Rescue::AsSet | Rescue::Sticky) => {
+                words::stating_unset(f, POLICY, ISOLATED_YES)
+            }
+            (Stated::Unset, Rescue::Forced) => words::stating_unset_forced(f, POLICY, ISOLATED),
+            (Stated::Open, Rescue::AsSet | Rescue::Sticky) => words::stating_open(f, ISOLATED_YES),
+            (Stated::Open, Rescue::Forced) => words::stating_open_forced(f, ISOLATED),
+            (Stated::Closed, Rescue::AsSet | Rescue::Sticky | Rescue::Forced) => {
+                words::stating_closed(f, ISOLATED)
+            }
+            (Stated::Unreadable, Rescue::AsSet | Rescue::Sticky | Rescue::Forced) => {
+                words::stating_unreadable(f, POLICY, POLICY_OPEN, POLICY_CLOSED)
+            }
         }
     }
 }
@@ -983,12 +624,7 @@ impl fmt::Display for Stating {
 impl fmt::Display for Note {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Note::WeakMatch { .. } => write!(
-                f,
-                "weak match: this rule matches by `{id}` or `{name}` alone, which any device can claim",
-                id = ID,
-                name = NAME,
-            ),
+            Note::WeakMatch { .. } => words::note_weak_match(f, ID, NAME),
         }
     }
 }
@@ -996,63 +632,19 @@ impl fmt::Display for Note {
 impl fmt::Display for Remark {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Remark::Unnamed { head } => write!(
-                f,
-                "Head {head} is not used: no rule sends a display or input device to it. Add a rule that sends a display to it, or remove the head."
-            ),
-            Remark::UnnamedLitByGuard { head } => write!(
-                f,
-                "No rule names head {head}. Because the file has errors, vtium gives it the boot display under the open policy when no other head has a display. Add a rule that sends a display to it, or remove the head."
-            ),
-            Remark::EveryHeadIsolated => write!(
-                f,
-                "Every head is isolated, so no keyboard can switch the VT and no head can be the active head. A head gets only the keyboards its own rules send to it. Write `{isolated}` in a head's section if a keyboard should roam to it.",
-                isolated = ISOLATED_NO,
-            ),
-            Remark::NoActiveHead => f.write_str(
-                "No head that can be active has a connected display, so a roaming keyboard reaches no head until one turns on. Connect a display for a head that is not isolated.",
-            ),
-            Remark::ClosedLockout => write!(
-                f,
-                "No keyboard reaches any head, so with the closed policy nobody can type at this machine. Before you install the file, send a keyboard to a head, or to `{roaming}` with a head that is not isolated.",
-                roaming = ROAMING,
-            ),
+            Remark::Unnamed { head } => words::remark_unnamed(f, head),
+            Remark::UnnamedLitByGuard { head } => words::remark_unnamed_lit_by_guard(f, head),
+            Remark::EveryHeadIsolated => words::remark_every_head_isolated(f, ISOLATED_NO),
+            Remark::NoActiveHead => f.write_str(words::REMARK_NO_ACTIVE_HEAD),
+            Remark::ClosedLockout => words::remark_closed_lockout(f, ROAMING),
             Remark::Fell { device, fate } => match fate {
-                Fate::Dark => write!(
-                    f,
-                    "No rule matches display {device}, so it stays off. Add a `{display}` rule for it if a head should use it.",
-                    display = DISPLAY,
-                ),
-                Fate::Roams => write!(
-                    f,
-                    "No rule matches input device {device}, so with the open policy it types into the active head. Add an `{input}` rule to send it somewhere else.",
-                    input = INPUT,
-                ),
-                Fate::RoamsNowhere => write!(
-                    f,
-                    "Input device {device} reaches no head: no rule matches it, so with the open policy it roams, but no head that can be active has a connected display. Add an `{input}` rule that sends it to a head.",
-                    input = INPUT,
-                ),
-                Fate::Ignored => write!(
-                    f,
-                    "No rule matches input device {device}, so with the closed policy vtium ignores it. Add an `{input}` rule for it if it should reach a head.",
-                    input = INPUT,
-                ),
-                Fate::TailRoams => write!(
-                    f,
-                    "No working rule matches input device {device}, so it goes on to the built-in rules and types into the active head. Fix the file's errors, or add an `{input}` rule to send it somewhere else.",
-                    input = INPUT,
-                ),
-                Fate::TailRoamsNowhere => write!(
-                    f,
-                    "Input device {device} reaches no head: no working rule matches it, so it goes on to the built-in rules and roams, but no head that can be active has a connected display. Fix the file's errors, or add an `{input}` rule that sends it to a head.",
-                    input = INPUT,
-                ),
-                Fate::TailIgnored => write!(
-                    f,
-                    "No working rule matches input device {device}, so it goes on to the built-in rules, which ignore it. Fix the file's errors, or add an `{input}` rule for it if it should reach a head.",
-                    input = INPUT,
-                ),
+                Fate::Dark => words::fate_dark(f, device, DISPLAY),
+                Fate::Roams => words::fate_roams(f, device, INPUT),
+                Fate::RoamsNowhere => words::fate_roams_nowhere(f, device, INPUT),
+                Fate::Ignored => words::fate_ignored(f, device, INPUT),
+                Fate::TailRoams => words::fate_tail_roams(f, device, INPUT),
+                Fate::TailRoamsNowhere => words::fate_tail_roams_nowhere(f, device, INPUT),
+                Fate::TailIgnored => words::fate_tail_ignored(f, device, INPUT),
             },
         }
     }
@@ -1064,29 +656,19 @@ impl fmt::Display for crate::write::SectionEdit {
         use crate::write::SectionEdit;
         use syntax::NAME_PUNCTUATION;
         match self {
-            SectionEdit::NoSection(name) => write!(
+            SectionEdit::NoSection(name) => words::section_edit_no_section(f, Quoted::new(name)),
+            SectionEdit::Exists(name) => words::section_edit_exists(f, Quoted::new(name)),
+            SectionEdit::BadName(name) => words::section_edit_bad_name(
                 f,
-                "vtium.conf has no section named {}. Pick one of its sections.",
-                Quoted::new(name)
-            ),
-            SectionEdit::Exists(name) => write!(
-                f,
-                "vtium.conf already has a section named {}. Choose another name.",
-                Quoted::new(name)
-            ),
-            SectionEdit::BadName(name) => write!(
-                f,
-                "{} cannot be used as a name: a name has 1 to {max} letters, digits or {NAME_PUNCTUATION}. Choose another name.",
                 Quoted::new(name),
-                max = crate::NAME_MAX,
+                crate::NAME_MAX,
+                NAME_PUNCTUATION,
             ),
             // the section reader's message for a key in the wrong section,
             // which says where the key is set
-            SectionEdit::BadKey { key, .. } if key == VERSION => write!(
-                f,
-                "`{version}` must be at the top of vtium.conf, above the first section.",
-                version = VERSION,
-            ),
+            SectionEdit::BadKey { key, .. } if key == VERSION => {
+                words::section_edit_version(f, VERSION)
+            }
             SectionEdit::BadKey { key, section } => match crate::keys::find(key) {
                 Some(table) => write!(
                     f,
@@ -1097,34 +679,17 @@ impl fmt::Display for crate::write::SectionEdit {
                         levels: table.levels,
                     }
                 ),
-                None => write!(
-                    f,
-                    "This section has no key named {}. Check the spelling.",
-                    Quoted::new(key)
-                ),
+                None => words::section_edit_bad_key(f, Quoted::new(key)),
             },
-            SectionEdit::BadValue { key, value } => write!(
-                f,
-                "`{key}` cannot be set to {}: vtium would read it back as a different value. Write the value on one line, with no comment in it.",
-                Quoted::new(value)
-            ),
-            SectionEdit::NoRule(n) => write!(
-                f,
-                "vtium.conf has no rule {n}. Rules are numbered from 1, in the order `[rules]` lists them."
-            ),
-            SectionEdit::BadRule(_) => f.write_str(
-                "This is not a valid rule. Write it as `display MATCH -> TARGET` or `input MATCH -> TARGET`.",
-            ),
-            SectionEdit::Ambiguous(name) => write!(
-                f,
-                "vtium.conf has two sections named {}, so vtium-config cannot tell which one to change. Rename or remove one of them with vtium config edit.",
-                Quoted::new(name)
-            ),
-            SectionEdit::LineTooLong { line, bytes } => write!(
-                f,
-                "This change would make line {line} of vtium.conf {bytes} bytes long. vtium does not read a line longer than {max} bytes, so vtium-config leaves the file as it is. Use a shorter value, rule, or name, or shorten the comment on that line with vtium config edit.",
-                max = crate::LINE_MAX,
-            ),
+            SectionEdit::BadValue { key, value } => {
+                words::section_edit_bad_value(f, key, Quoted::new(value))
+            }
+            SectionEdit::NoRule(n) => words::section_edit_no_rule(f, n),
+            SectionEdit::BadRule(_) => f.write_str(words::SECTION_EDIT_BAD_RULE),
+            SectionEdit::Ambiguous(name) => words::section_edit_ambiguous(f, Quoted::new(name)),
+            SectionEdit::LineTooLong { line, bytes } => {
+                words::section_edit_line_too_long(f, line, bytes, crate::LINE_MAX)
+            }
         }
     }
 }
@@ -1141,6 +706,8 @@ impl fmt::Display for crate::write::SectionEdit {
 /// - ADR-1204 D7: what vtium-config reports, and the help page each report
 ///   points to.
 pub mod fonts {
+    use super::words;
+
     /// The help page on installing fonts, which each report points to.
     pub const INSTALL_PAGE: &str = "https://vtium.github.io/vtium/fonts/#install-a-missing-font";
 
@@ -1159,14 +726,14 @@ pub mod fonts {
     /// A font the font set `set` needs and that this machine lacks.
     pub fn missing(set: &str, font: &str, named: Named) -> String {
         let absent = absent(named);
-        format!("Font set {set} needs the font {font}, and {absent}.")
+        words::font_missing(set, font, absent)
     }
 
     /// A font of version `version` or later that the font set `set` needs,
     /// and that this machine lacks.
     pub fn missing_version(set: &str, font: &str, version: &str, named: Named) -> String {
         let absent = absent(named);
-        format!("Font set {set} needs the font {font}, version {version} or later, and {absent}.")
+        words::font_missing_version(set, font, version, absent)
     }
 
     /// A font that the font set `set` needs, where the installed font of
@@ -1175,9 +742,7 @@ pub mod fonts {
     /// name.
     pub fn lacks(set: &str, font: &str, character: &str, named: Named) -> String {
         let found = found(named);
-        format!(
-            "Font set {set} needs the font {font}. {found} lacks the character {character}, so it is a different font, and vtium does not use it."
-        )
+        words::font_lacks(set, font, found, character)
     }
 
     /// As [`lacks`], for a font of version `version` or later.
@@ -1189,41 +754,35 @@ pub mod fonts {
         named: Named,
     ) -> String {
         let found = found(named);
-        format!(
-            "Font set {set} needs the font {font}, version {version} or later. {found} lacks the character {character}, so it is a different font, and vtium does not use it."
-        )
+        words::font_lacks_version(set, font, version, found, character)
     }
 
     /// What this machine lacks of a font named `named`.
     fn absent(named: Named) -> &'static str {
         match named {
-            Named::ByName => "no font of that name is installed",
-            Named::ByPath => "there is no file at that path",
+            Named::ByName => words::NO_FONT_OF_THAT_NAME,
+            Named::ByPath => words::NO_FILE_AT_THAT_PATH,
         }
     }
 
     /// The font this machine has in place of a font named `named`.
     fn found(named: Named) -> &'static str {
         match named {
-            Named::ByName => "The installed font of that name",
-            Named::ByPath => "The font file at that path",
+            Named::ByName => words::INSTALLED_FONT_OF_THAT_NAME,
+            Named::ByPath => words::FONT_FILE_AT_THAT_PATH,
         }
     }
 
     /// An installed font of version `found`, older than the `version` the
     /// font set `set` asks for.
     pub fn older(set: &str, font: &str, version: &str, found: &str) -> String {
-        format!(
-            "Font set {set} asks for the font {font}, version {version} or later, and the installed font is version {found}. vtium still uses it."
-        )
+        words::font_older(set, font, version, found)
     }
 
     /// A font file `path` that the font set `set` names, whose SHA-256 is
     /// not the one the font set gives.
     pub fn other_file(set: &str, path: &str) -> String {
-        format!(
-            "The font file {path} that font set {set} names has a different SHA-256 from the one the font set gives, so it may be another version of the font. vtium still uses it."
-        )
+        words::font_other_file(path, set)
     }
 
     /// `vtium check-config`'s line on the font set `set` when the font
@@ -1231,9 +790,7 @@ pub mod fonts {
     /// check never passes in silence on fonts it could not ask about.
     pub fn not_checked(set: &str, why: &str) -> String {
         let why = why.trim().trim_end_matches('.');
-        format!(
-            "Font set {set}: vtium cannot check whether the fonts it needs are installed: {why}."
-        )
+        words::fonts_not_checked(set, why)
     }
 
     /// `vtium check-config`'s note on a font that the font set `set` names
@@ -1241,19 +798,17 @@ pub mod fonts {
     /// font's characters come from the next font that has them.
     pub fn refused(set: &str, font: &str, why: &str) -> String {
         let why = why.trim().trim_end_matches('.');
-        format!(
-            "Font set {set}: vtium cannot use the font {font}: {why}. It draws that font's characters from the next font that has them."
-        )
+        words::font_refused(set, font, why)
     }
 
     /// The font's upstream page, `url`, after a report on the font.
     pub fn page(url: &str) -> String {
-        format!("You can get the font from {url}.")
+        words::font_page(url)
     }
 
     /// The last line of the report, which points to the help page.
     pub fn how_to_install() -> String {
-        format!("To install a font that a font set needs, see {INSTALL_PAGE}.")
+        words::how_to_install(INSTALL_PAGE)
     }
 }
 
@@ -1279,15 +834,15 @@ mod tests {
             shown,
             [
                 (
-                    "vtium.conf not used: running the built-in configuration.",
+                    crate::messages::words::LINE_SKIPPED,
                     "To see why, run vtium check-config /etc/vtium/heads.conf.".to_owned()
                 ),
                 (
-                    "vtium.conf has errors: running the parts without errors.",
+                    crate::messages::words::LINE_PARTLY,
                     "To see why, run vtium check-config /etc/vtium/heads.conf.".to_owned()
                 ),
                 (
-                    "vtium.conf has errors and counts as closed: all input is off.",
+                    crate::messages::words::LINE_CLOSED_OFF,
                     "This console takes no input. For the full report, run vtium check-config /etc/vtium/heads.conf over ssh or from other boot media.".to_owned()
                 ),
             ]

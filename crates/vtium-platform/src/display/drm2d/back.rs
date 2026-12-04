@@ -12,7 +12,8 @@ use super::super::kms::Kms;
 use super::buffers::Source;
 use super::matching::index_bit;
 use super::output::{Moved, Output};
-use super::{Drm2d, Failure, drop_cursor, placement_refused};
+use super::{Drm2d, Failure, placement_refused};
+use crate::display::drm2d::words;
 
 /// Where the placement put a display it moved: the display, the CRTC and
 /// that CRTC's index into the card's list of CRTCs.
@@ -131,10 +132,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     }
 
     /// Settles the displays on the placement [`Self::relight`] lit, from
-    /// the CRTCs `placed` they were on: each display that moved says so,
-    /// its cursor plane shows nothing of vtium's yet, and one whose new CRTC
-    /// has no cursor plane gives its pointer image up, so the owner draws
-    /// the pointer itself.
+    /// the CRTCs `placed` they were on: each display that moved says so.
     fn relit(&mut self, placed: &[(u32, usize, Option<super::output::Planes>)]) {
         for (o, &(was, _, _)) in self.outputs.iter_mut().zip(placed) {
             if o.crtc == was {
@@ -145,10 +143,6 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 o.name,
                 o.crtc
             );
-            if o.planes.as_ref().is_some_and(|p| p.cursor.is_none()) {
-                drop_cursor(&self.card, o);
-            }
-            o.cursor_set = None;
         }
     }
 
@@ -204,7 +198,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     pub(super) fn leave_off(&mut self, new: Vec<Output<S::Memory>>, why: &str) -> Vec<(u32, u32)> {
         let mut sat = Vec::with_capacity(new.len());
         for o in new {
-            log::warn!("{} stays off: {why}; the next scan tries it again", o.name);
+            words::stays_off_why_next_scan_tries(&o.name, why, crate::log_to::warn(module_path!()));
             sat.push((o.id.0, o.crtc));
             self.keep_left_off(&o);
             self.identities.retain(|(i, _)| *i != o.id);
@@ -315,10 +309,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             .partition(|o| o.online);
         self.outputs = online;
         let fresh = !new.is_empty();
-        let sat = self.leave_off(
-            new,
-            &format!("it cannot be set beside the displays online: {e}"),
-        );
+        let sat = self.leave_off(new, &words::cannot_set_beside_displays_online_e(e));
         let placed: Vec<Placed> = self
             .outputs
             .iter()
@@ -393,10 +384,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             self.outputs = kept;
             set = self.atomic_modeset_or_default(true);
             if !placement_refused(&set) {
-                self.leave_off(
-                    aside,
-                    "the card refuses it on the CRTC it was moved to, beside the others",
-                );
+                self.leave_off(aside, words::CARD_REFUSES_CRTC_MOVED_BESIDE);
                 return set;
             }
             self.outputs.extend(aside);

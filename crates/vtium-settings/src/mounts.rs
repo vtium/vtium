@@ -28,6 +28,7 @@
 //! References:
 //! - ADR-1205 D4: a resource is activated only from a filesystem that is mounted at boot and stays mounted, and the note of 2026-11-19 states how vtium tells one.
 
+use crate::words;
 use std::fmt;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
@@ -200,11 +201,7 @@ impl fmt::Display for Unsteady {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let point = match self {
             Unsteady::Unknown { path } => {
-                return write!(
-                    f,
-                    "vtium cannot find the filesystem that holds {} in the mount table",
-                    path.display()
-                );
+                return words::unsteady_unknown(f, path.display());
             }
             Unsteady::Network { point, .. }
             | Unsteady::Fuse { point, .. }
@@ -215,40 +212,18 @@ impl fmt::Display for Unsteady {
             | Unsteady::Backing { point, .. }
             | Unsteady::UnknownDisk { point, .. } => point,
         };
-        write!(f, "it sits on {}", point.display())?;
+        words::sits_on(f, point.display())?;
         match self {
-            Unsteady::Network { fstype, .. } => write!(
-                f,
-                ", a network filesystem ({fstype}), which can change or go away while vtium runs"
-            ),
-            Unsteady::Fuse { fstype, .. } => write!(
-                f,
-                ", a FUSE filesystem ({fstype}), which a program serves and can change while vtium runs"
-            ),
-            Unsteady::Automount { .. } => {
-                f.write_str(", an automount point, which the system mounts only on demand")
+            Unsteady::Network { fstype, .. } => words::on_network(f, fstype),
+            Unsteady::Fuse { fstype, .. } => words::on_fuse(f, fstype),
+            Unsteady::Automount { .. } => f.write_str(words::ON_AUTOMOUNT),
+            Unsteady::BelowAutomount { automount, .. } => {
+                words::below_automount(f, automount.display())
             }
-            Unsteady::BelowAutomount { automount, .. } => write!(
-                f,
-                ", which is mounted below the automount point {}, so the system mounts it only on demand",
-                automount.display()
-            ),
-            Unsteady::Removable { disk, .. } => {
-                write!(f, ", which is on the removable disk {disk}")
-            }
-            Unsteady::UsbDisk { disk, .. } => write!(
-                f,
-                ", which is on {disk}, a disk on a USB bus that can be unplugged"
-            ),
-            Unsteady::Backing { file, why, .. } => write!(
-                f,
-                ", a loop device that reads the file {}, and that file fails the same check: {why}",
-                file.display()
-            ),
-            Unsteady::UnknownDisk { source, .. } => write!(
-                f,
-                ", and vtium cannot read from sysfs whether {source} is on a removable disk"
-            ),
+            Unsteady::Removable { disk, .. } => words::on_removable(f, disk),
+            Unsteady::UsbDisk { disk, .. } => words::on_usb(f, disk),
+            Unsteady::Backing { file, why, .. } => words::on_loop(f, file.display(), why),
+            Unsteady::UnknownDisk { source, .. } => words::on_unknown_disk(f, source),
             Unsteady::Unknown { .. } => Ok(()),
         }
     }

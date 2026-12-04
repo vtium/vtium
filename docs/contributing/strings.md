@@ -1,6 +1,6 @@
-# Editing the words vtium shows
+# Edit the words vtium shows
 
-Every string of more than one word that vtium shows a person lives in a file named `words.rs`, beside the code that shows it. A screen's words can then be reworded in one file, without reading the code that draws the screen. The crates move to this one at a time, starting with vtium-config's Settings tab. `tools/strings/crates.tsv` lists the crates that have moved, and `make strings-check` holds those crates to the rules below. [ADR-1514](../architecture/project/ADR-1514-every-string-of-more-than-one-word-that-vtium-shows-a-person-lives-in-a-words-rs-beside-the-code-that-shows-it.md) records the decision.
+Every string of more than one word that vtium shows a person lives in a file named `words.rs`, beside the code that shows it. A screen's words can then be reworded in one file, without reading the code that draws the screen. `tools/strings/crates.tsv` lists the crates whose words have moved into words.rs files, which today are every crate under `crates/`, the console's own, vtium, included whole. `make strings-check` holds them to the rules below. [ADR-1514](../architecture/project/ADR-1514-every-string-of-more-than-one-word-that-vtium-shows-a-person-lives-in-a-words-rs-beside-the-code-that-shows-it.md) records the decision.
 
 ## What a words.rs holds
 
@@ -26,14 +26,19 @@ Code names each string as `words::NAME`, as in `words::NO_CHANGE`, so a search f
 
 A one-word label, such as a menu's title, a tab's name or a key's label, may stay in the code that draws it. Two tables keep their text in their rows, because several generated files read each row. ADR-1403's key table, `docs/architecture/platform/ADR-1403-keys.tsv`, holds what each key of vtium-config means and its label. vtium-settings' key table, `crates/vtium-settings/src/keys.rs`, holds each configuration key's description.
 
-## The loop
+## Edit the text
 
-1. **Find the string.** List the files with `find crates -name words.rs`, and pick one by its folder. Or search the words.rs files for a few words of the text, as in `grep -rn 'has changed' crates --include=words.rs`. For a key's help, open its row in ADR-1403's key table, or the key in vtium-settings' key table.
-2. **Edit only the text,** between the quotes. Keep each `{name}` as it is, and write a double quote inside the text as `\"`. Keep the text on one line, because the screen wraps it to its own width.
-3. **Check it.** Run `make strings-check`, which names each rule the edit breaks, such as a forbidden word or a lost placeholder. `cargo build` fails on a placeholder that names no value of the function.
-4. **See it.** `make tui-demo` opens vtium-config's screens in the current terminal, on the screen goldens' fixtures. `FIXTURE=large` opens the large machine, and `FIXTURE=book` the laptop of the design notes. For the console's words, build a package, or run the console on a VT as [the VT review](../vt-review.md) describes.
-5. **Write the snapshots again.** `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config-tab-<tab>` writes a tab's text snapshots again, and `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config --test screens` writes vtium-config's provisional screen goldens. A change to ADR-1403's key table needs `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config-widgets --test contract`. A key's description needs `VTIUM_BLESS=1 cargo test -p vtium generated_files` and `make man`. The written files go in a commit of their own, after the commit of the words, so its diff shows each screen the edit moved. A golden that the maintainer has already accepted changes only in such a commit.
-6. **Commit and hand it over.** Commit the words and the snapshots on a branch. The steering session merges the branch and runs the gates that it reaches.
+1. **Find the item,** as [Find a string vtium shows](find-a-string.md) describes.
+2. **Edit only the text,** between the quotes. Keep each `{name}` as it is, and write a double quote inside the text as `\"`. Keep the text on one line, because the screen wraps it to its own width. A function that writes each form of a count in full has one text for each form, so edit each one.
+3. **Run `make strings-check`.** It names each rule the edit breaks, as [What the check fails on](#what-the-check-fails-on) lists. A forbidden word, for example, prints the file, the line and what to write instead:
+
+    ```text
+    crates/vtium-config-tab-flow/src/words.rs:85: forbidden word: the text of words::ROAMING_ABOUT says "frit". Write "font set" instead (crates/AGENTS.md, "Strings on screen", rule 2).
+    ```
+
+    `cargo build` fails on a placeholder that names no value of its function. A constant takes no values, so a `{name}` added to a constant shows on screen as written.
+4. **Look at it.** Build vtium-config and open the screen, as [Run vtium-config against a throwaway configuration](build-and-run.md#run-vtium-config-against-a-throwaway-configuration) describes. For the console's words, run the console on a VT or in tier 3's virtual machine, as the same page describes.
+5. **Check the change and open a pull request,** as [Check a change before it lands](check-a-change.md) describes. That page says which snapshots and generated files to write again, and how.
 
 ## What the check fails on
 
@@ -67,4 +72,6 @@ A test is a file under a crate's `tests/`, `benches/`, `examples/` or `fuzz/` fo
 
 ## Moving a crate
 
-A card that moves a crate's words into words.rs files adds the crate to `tools/strings/crates.tsv` in the same change. The card changes no text, so no snapshot and no golden moves. A snapshot that moves means a word changed, and the card finds out why and puts it back. The tool is `tools/strings`, and `cargo test -p vtium-strings` runs its own tests, each of which plants one kind of problem in a small tree and checks that the check names it.
+A change that moves a crate's words into words.rs files adds the crate to `tools/strings/crates.tsv` in the same change. A crate whose words move in more than one change may be listed in part: a line such as `vtium/src/check` names a folder or file of the crate, and the check covers only that part until the crate's words have all moved. A line that starts with `!` names a part the check passes over, such as vtium-settings' key table, which keeps its text in its rows. The change rewords nothing, so no snapshot and no golden moves. A snapshot that moves means a word changed, so find out why and put the word back. The tool is `tools/strings`, and `cargo test -p vtium-strings` runs its own tests, each of which plants one kind of problem in a small tree and checks that the check names it.
+
+Next: [Check a change before it lands](check-a-change.md). See also [Find a string vtium shows](find-a-string.md).

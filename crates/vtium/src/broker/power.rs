@@ -23,6 +23,7 @@ use vtium_platform::calloop::LoopHandle;
 
 use super::protocol::PowerKey;
 use super::watch::Seen;
+use super::words;
 
 /// The power keys vtium.conf binds, and what they act through.
 pub struct PowerKeys {
@@ -81,10 +82,7 @@ impl PowerKeys {
     pub fn run(&mut self, key: PowerKey) {
         let name = keys_power::name(ours(key));
         if !self.binds(key) {
-            log::warn!(
-                target: "broker",
-                "vtium's root process does not run {name}, because vtium.conf binds no keys to it"
-            );
+            words::root_process_does_run(name, vtium::log_to::warn("broker"));
             return;
         }
         let Some(child) = keys_power::press(ours(key), self.power.as_mut(), self.sleeping.get())
@@ -96,7 +94,7 @@ impl PowerKeys {
                 if let Err(e) =
                     vtium_platform::power::watch(handle, child, Rc::clone(&self.sleeping))
                 {
-                    log::error!(target: "broker", "{name}: vtium cannot watch the suspend: {e}");
+                    words::cannot_watch_suspend(name, &e, vtium::log_to::error("broker"));
                 }
             }
             // a test's stand-in starts no real child

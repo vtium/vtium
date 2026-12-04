@@ -1,0 +1,12 @@
+# The layers of the built-in look vt-console, which follow whichever text
+# font of its chain draws: Terminus, or the built-in font. GNU Unifont draws
+# Han, kana, Hangul and every other character that Terminus lacks, in cells
+# of 16 pixels and more, as the catalog's font set terminus does.
+#
+# vtium compiles this text in, and the layer too, so the look reads no layer
+# file.
+#
+# References:
+# - ADR-1204 D16: the look's layers.
+
+layer=unifont

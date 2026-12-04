@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use super::words;
 use vtium_platform::display::{DPI_ASSUMED, DisplayId, Dpms};
 #[cfg(feature = "filters")]
 use vtium_render::Depth;
@@ -11,10 +12,11 @@ use vtium_render::{Config as RenderConfig, Orientation};
 
 use crate::config::keys;
 use crate::font;
+use crate::head::view::View;
 use crate::head::{Head, place_display};
 use crate::layout;
 use crate::painter::Painter;
-use crate::term::View;
+use crate::term::requests::Answer;
 use crate::video::Video;
 
 use super::App;
@@ -35,7 +37,7 @@ impl App {
         // (ADR-1401 D16).
         if self.awake && !self.hand_overs.given_up(&node) {
             if let Err(e) = video.wake_up() {
-                log::warn!("cannot wake {}: {e}", node.display());
+                words::cannot_wake(node.display(), &e, crate::log_to::warn(module_path!()));
             }
         } else {
             video.sleep();
@@ -152,7 +154,11 @@ impl App {
             if let Some(video) = self.videos.get_mut(node)
                 && let Err(e) = video.set_dpms(*id, Dpms::Off)
             {
-                log::warn!("cannot set display {} off: {e}", video.name(*id));
+                words::cannot_set_display_off(
+                    video.name(*id),
+                    &e,
+                    crate::log_to::warn(module_path!()),
+                );
             }
         }
     }
@@ -175,9 +181,7 @@ impl App {
             && self.head_config(h).number(&keys::DISPLAY_DPI).is_none()
             && self.assumed.insert((node.to_owned(), id))
         {
-            crate::warn::warn(format_args!(
-                "display {name} reports no physical size: vtium assumes {DPI_ASSUMED} DPI, which display-dpi can state"
-            ));
+            words::no_physical_size(&name, DPI_ASSUMED, |line| crate::warn::warn(line));
         }
         self.choose_font_adding(h, Some(size));
         // the display draws the pointer theme of its head's look
@@ -186,11 +190,11 @@ impl App {
             return;
         };
         let Ok(face) = head.face(head.font_size.max(1), &self.locale) else {
-            log::error!("cannot load the font for display {name}");
+            words::cannot_load_font_display(&name, crate::log_to::error(module_path!()));
             return;
         };
         let font = head.font_at(face, &self.config);
-        let mut view = View::new(
+        let view = View::new(
             id,
             font,
             size,
@@ -202,9 +206,6 @@ impl App {
             self.measure(),
             pointers,
         );
-        if self.config.switch(&keys::SOFT_CURSOR) {
-            view.pointer = crate::pointer::Pointer::software();
-        }
         let key = (node.to_owned(), id);
         // taken before the display joins, so the layout logs the lines of
         // the displays it moves, and the new display's line follows below
@@ -285,13 +286,7 @@ impl App {
         }
         self.choose_font(h);
         let dpi = self.dpi(h);
-        if let Some(height) = self
-            .heads
-            .get(h)
-            .map(|head| draw_height(head, dpi, &self.locale))
-        {
-            self.own_cell(h, height);
-        }
+        self.chain_font(h, dpi);
         // A console that the head shows while it waits for the cell of the
         // font set an OSC 50 switch chose would otherwise report the new
         // name with the cell the head keeps. So that console holds its
@@ -305,7 +300,7 @@ impl App {
             && self.waits_for_cell(h)
             && let Some(head) = self.heads.get_mut(h)
         {
-            head.console.term.terminal.hold_replies();
+            head.console.session.answer(Answer::HoldReplies);
         }
         let App {
             heads,
@@ -324,10 +319,9 @@ impl App {
             Ok((face, base)) => {
                 if !head.has_font {
                     for (range, n) in vtium_font::Coverage::new(|r| face.coverage(r)).partial() {
-                        crate::warn::warn(format_args!(
-                            "the font covers {} of {} characters of {range:?}; that range draws the sprites unless glyph-source says otherwise",
-                            n.covered, n.total
-                        ));
+                        words::font_covers_part(n.covered, n.total, range, |line| {
+                            crate::warn::warn(line)
+                        });
                     }
                 }
                 head.has_font = true;
@@ -335,7 +329,7 @@ impl App {
                 base
             }
             Err(e) => {
-                log::error!("cannot load the font: {e}");
+                words::cannot_load_font(&e, crate::log_to::error(module_path!()));
                 return false;
             }
         };
@@ -402,7 +396,15 @@ impl App {
 
     /// Checks display `key` of head `h` against the requirements of the
     /// head's vtlook, and hands the display's view the vtlook's color table
-    /// when the display meets them, else the built-in vtlook. vtium runs
+    /// when the display meets them, else the built-in vtlook. On the GPU
+    /// path the view also takes the chain of the vtlook's spatial filters,
+    /// built at the size of the display's upright frame. A chain that
+    /// passes a cap at that size, or whose reach the size leaves no whole
+    /// number, is an error of the vtlook: vtium logs it, and the whole head
+    /// draws the built-in vtlook until its vtlook is chosen again. On the
+    /// CPU path the view takes the package's scanlines and mask among the
+    /// vtlook's spatial filters, and vtium logs once for the head the
+    /// spatial filters that path does not draw. vtium runs
     /// the check when the display joins the head, at each modeset that may
     /// change the display's size, refresh or depth, and each time the head
     /// moves between the GPU path and the CPU path. A display that stops
@@ -412,6 +414,13 @@ impl App {
     /// logs each new answer once, so a check that gives the same answer
     /// logs nothing.
     ///
+    /// A display on the GPU path that takes the vtlook also asks for the
+    /// frame-rate floor's run, which the GPU path makes after the
+    /// display's next frame. The check is where the run is asked for, so
+    /// it runs at a load and at a change, never at each frame. A display
+    /// that misses its floor draws the built-in vtlook until the next
+    /// check ([`View::floor_judged`]).
+    ///
     /// The display's depth is its drawing's: 1 bit, gray, or for a color
     /// display the bits a pixel of its buffer holds, so a 16-bit
     /// framebuffer counts as 16. Its density comes from `display-dpi`,
@@ -419,6 +428,9 @@ impl App {
     ///
     /// References:
     /// - ADR-1304 D7: when vtium checks a display against the requirements, and how it judges depth, size, density and the path.
+    /// - ADR-1304 D3: each display's reach is worked out at its size when vtium sets its pipeline up, and a head on the CPU path logs its skip once.
+    /// - ADR-1304 D6: any error drops the whole head to the built-in vtlook.
+    /// - ADR-1304 D16: the run of 8 frames when a look loads or a display changes, and the fallback for one display.
     #[cfg(feature = "filters")]
     pub(super) fn give_colors(&mut self, h: usize, key: &(PathBuf, DisplayId)) {
         use vtium_settings::vtlook::Depth as Needs;
@@ -472,19 +484,83 @@ impl App {
             dpi,
             gpu: self.draws_on_gpu(h),
         };
+        #[cfg(feature = "gpu")]
+        let machine = self.head_config(h).look_min_fps();
         let Some(head) = self.heads.get_mut(h) else {
             return;
         };
         let (table, line) = head.vtlook.table_for(&display);
         let again = head.vtlook.met_again(&display);
+        let meets = line.is_none();
+        #[cfg(feature = "gpu")]
+        let spatial = if display.gpu && meets {
+            // the upright frame, which the shaders read, is the frame
+            // before the display's turn
+            let (w, ht) = if turned { (size.1, size.0) } else { size };
+            match head.vtlook.chain_at(w, ht) {
+                Ok(spatial) => spatial,
+                Err(failure) => {
+                    if let Some(said) = vtium_settings::vtlook::log_line(&failure, head.name()) {
+                        log::warn!(target: "look", "{said}");
+                    }
+                    head.vtlook = crate::head::look::Chosen::default();
+                    self.give_colors_again(h);
+                    return;
+                }
+            }
+        } else {
+            vtium_render::gpu::Spatial::None
+        };
+        let name = head.name().to_owned();
+        if !display.gpu
+            && meets
+            && let Some(said) = head.vtlook.cpu_skip(&name)
+        {
+            log::info!(target: "look", "{said}");
+        }
+        // the CPU path draws the package's scanlines and mask
+        let spatial_cpu = match !display.gpu && meets {
+            true => head.vtlook.cpu_spatial(),
+            false => Vec::new(),
+        };
+        // A display on the GPU path that takes the vtlook is measured
+        // against its frame-rate floor; a 1-bit display draws on the CPU
+        // path, which counts the floor as met.
+        #[cfg(feature = "gpu")]
+        let floor = match display.gpu && meets && depth != Needs::One {
+            true => head.vtlook.floor_run(
+                &display,
+                machine,
+                head.views.get(key).and_then(|v| v.refresh),
+                head.look_clock,
+            ),
+            false => None,
+        };
+        #[cfg(feature = "gpu")]
+        let measures = floor.is_some();
         let Some(view) = head.views.get_mut(key) else {
             return;
         };
         view.set_colors(table);
+        let moved = view.set_spatial_cpu(spatial_cpu);
+        #[cfg(feature = "gpu")]
+        view.set_spatial(spatial);
+        #[cfg(feature = "gpu")]
+        view.ask_floor(floor);
         if view.set_unmet(line.clone()).is_some()
             && let Some(said) = line.or(again)
         {
             log::info!(target: "look", "{said}");
+        }
+        // a head that just moved to the CPU path drew its last frame
+        // without the filters, and may have nothing to draw for a while;
+        // the floor's run goes with the display's next frame
+        if moved {
+            head.draw_now = true;
+        }
+        #[cfg(feature = "gpu")]
+        if measures {
+            head.draw_now = true;
         }
     }
 
@@ -510,7 +586,7 @@ impl App {
     /// the path it is about to draw on. A head whose render thread could
     /// not start draws on the CPU path.
     #[cfg(feature = "filters")]
-    fn draws_on_gpu(&self, h: usize) -> bool {
+    pub(super) fn draws_on_gpu(&self, h: usize) -> bool {
         let Some(head) = self.heads.get(h) else {
             return false;
         };

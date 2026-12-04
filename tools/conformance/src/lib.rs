@@ -125,6 +125,10 @@ pub fn describe() -> String {
 /// display view.
 pub const BIDI: bool = cfg!(feature = "bidi");
 
+/// Whether vtium-replay is built with the smooth-scroll feature, which
+/// gives it DECSCLM, mode 4.
+pub const SMOOTH_SCROLL: bool = cfg!(feature = "smooth-scroll");
+
 /// Runs the command line, `[--frame | --display] COLS ROWS FILE [CUTS]`
 /// or `--describe`, and returns what it prints.
 pub fn main(args: &[String]) -> Result<String, Failure> {

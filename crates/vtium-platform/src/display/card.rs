@@ -19,10 +19,13 @@ use rustix::fs::{Mode as FileMode, OFlags, open};
 use rustix::io::Errno;
 
 use super::Mode;
+#[cfg(feature = "gpu")]
+use super::kms::Scanout;
 use super::kms::{
     ConnectorRead, CrtcEvent, Dumb, Encoder, Kms, Object, Request, Resources, SetCrtc,
 };
 use crate::bounds::RESOURCE_READS_MAX;
+use crate::display::words;
 use crate::mmap::Mapping;
 
 /// `DRM_MODE_CONNECTED`, `drm/drm_mode.h`.
@@ -35,6 +38,11 @@ pub struct Card {
     fd: Rc<OwnedFd>,
     /// An ioctl answered ENODEV: the kernel removed the card.
     removed: Cell<bool>,
+    /// The GBM device over the card that makes the buffers the GPU draws
+    /// into, made at the first such buffer, or why it could not be made,
+    /// so libgbm is opened once.
+    #[cfg(feature = "gpu")]
+    gbm: std::cell::OnceCell<Result<crate::gpu::Gbm, String>>,
 }
 
 impl Card {
@@ -46,6 +54,8 @@ impl Card {
         Ok(Card {
             fd: Rc::new(fd),
             removed: Cell::new(false),
+            #[cfg(feature = "gpu")]
+            gbm: std::cell::OnceCell::new(),
         })
     }
 
@@ -59,6 +69,8 @@ impl Card {
         Ok(Card {
             fd: Rc::new(fd),
             removed: Cell::new(false),
+            #[cfg(feature = "gpu")]
+            gbm: std::cell::OnceCell::new(),
         })
     }
 
@@ -105,7 +117,7 @@ fn read_resources(
         connectors.resize(n, 0);
     }
     Err(io::Error::other(
-        "the card's CRTC and connector counts changed at every read",
+        words::CARD_CRTC_CONNECTOR_COUNTS_CHANGED_EVERY,
     ))
 }
 
@@ -327,6 +339,82 @@ impl Kms for Card {
         })
     }
 
+    /// The GBM device is made over a copy of the card's descriptor, which
+    /// shares the card's open file, so the handle of each buffer it makes
+    /// is a handle on this card.
+    #[cfg(feature = "gpu")]
+    fn create_scanout(&self, width: u32, height: u32, format: u32) -> io::Result<Scanout> {
+        use crate::gpu::{Gbm, Usage};
+        let gbm = self.gbm.get_or_init(|| {
+            self.fd
+                .try_clone()
+                .map_err(|e| e.to_string())
+                .and_then(Gbm::new)
+        });
+        let gbm = gbm
+            .as_ref()
+            .map_err(|e| io::Error::new(io::ErrorKind::Unsupported, e.clone()))?;
+        let bo = self.noted(|| gbm.allocate(width, height, format, Usage::Scanout))?;
+        let dma_buf = bo.export()?;
+        Ok(Scanout {
+            handle: bo.handle(),
+            dma_buf,
+            object: Box::new(bo),
+        })
+    }
+
+    /// Every plane is made over the buffer's one handle: a GBM buffer
+    /// object is one buffer on the card, and its planes are places in it.
+    /// The modifier goes with the framebuffer where the driver named one
+    /// and the card takes modifiers (`fb_modifier`); a card that takes
+    /// none, as virtio-gpu, refuses a framebuffer that names one.
+    #[cfg(feature = "gpu")]
+    fn add_scanout_fb(&self, scanout: &Scanout, format: u32) -> io::Result<u32> {
+        let (width, height) = scanout.dma_buf.size();
+        let takes = self
+            .cap(drm_ffi::DRM_CAP_ADDFB2_MODIFIERS)
+            .is_ok_and(|v| v != 0);
+        let modifier = fb_modifier(scanout.dma_buf.modifier(), takes).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::Unsupported,
+                words::card_takes_no_layout_modifier_buffer(scanout.dma_buf.modifier()),
+            )
+        })?;
+        let (mut handles, mut pitches, mut offsets, mut modifiers) =
+            ([0u32; 4], [0u32; 4], [0u32; 4], [0u64; 4]);
+        for (i, (_, offset, stride)) in scanout.dma_buf.planes().enumerate().take(4) {
+            let (Some(h), Some(p), Some(o), Some(m)) = (
+                handles.get_mut(i),
+                pitches.get_mut(i),
+                offsets.get_mut(i),
+                modifiers.get_mut(i),
+            ) else {
+                break;
+            };
+            (*h, *p, *o) = (scanout.handle, stride, offset);
+            *m = modifier.unwrap_or(0);
+        }
+        let flags = if modifier.is_some() {
+            drm_ffi::DRM_MODE_FB_MODIFIERS
+        } else {
+            0
+        };
+        self.noted(|| -> io::Result<u32> {
+            let info = drm_ffi::mode::add_fb2(
+                self.raw(),
+                width,
+                height,
+                format,
+                &handles,
+                &pitches,
+                &offsets,
+                &modifiers,
+                flags,
+            )?;
+            Ok(info.fb_id)
+        })
+    }
+
     fn rm_fb(&self, id: u32) -> io::Result<()> {
         self.noted(|| -> io::Result<()> { drm_ffi::mode::rm_fb(self.raw(), id) })
     }
@@ -522,6 +610,25 @@ fn crtc_events(mut bytes: &[u8], events: &mut Vec<CrtcEvent>) {
     }
 }
 
+/// The layout modifier a framebuffer names for a buffer whose driver gave
+/// `modifier`, on a card that `takes` modifiers (`DRM_CAP_ADDFB2_MODIFIERS`):
+/// `Some(Some(m))` names `m` with `DRM_MODE_FB_MODIFIERS`, and `Some(None)`
+/// names none, so the card takes its implicit layout. A buffer whose driver
+/// named no modifier names none. On a card that takes no modifiers, a
+/// linear buffer names none, since such a card scans out the linear layout,
+/// and a buffer of any other layout cannot be shown: `None`.
+#[cfg(feature = "gpu")]
+fn fb_modifier(modifier: u64, takes: bool) -> Option<Option<u64>> {
+    /// `DRM_FORMAT_MOD_LINEAR`, the layout of rows one after another.
+    const LINEAR: u64 = 0;
+    match modifier {
+        super::MODIFIER_INVALID => Some(None),
+        m if takes => Some(Some(m)),
+        LINEAR => Some(None),
+        _ => None,
+    }
+}
+
 /// The least and greatest value of a property whose GETPROPERTY gave
 /// `flags` and `count` values, the first two of them in `values`: a range
 /// property (`DRM_MODE_PROP_RANGE`) has exactly two. `None` for any other
@@ -542,6 +649,24 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
+
+    // A framebuffer names a buffer's layout modifier only on a card that
+    // takes modifiers: virtio-gpu takes none and refuses AddFB2 with
+    // DRM_MODE_FB_MODIFIERS, though Mesa names its buffers linear there,
+    // so a linear buffer names none, and a tiled one cannot be shown.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn a_framebuffer_names_a_modifier_only_on_a_card_that_takes_them() {
+        use crate::display::MODIFIER_INVALID;
+        // I915_FORMAT_MOD_X_TILED
+        let tiled = 0x0100_0000_0000_0001;
+        assert_eq!(fb_modifier(MODIFIER_INVALID, true), Some(None));
+        assert_eq!(fb_modifier(MODIFIER_INVALID, false), Some(None));
+        assert_eq!(fb_modifier(0, true), Some(Some(0)));
+        assert_eq!(fb_modifier(tiled, true), Some(Some(tiled)));
+        assert_eq!(fb_modifier(0, false), Some(None), "linear, implicitly");
+        assert_eq!(fb_modifier(tiled, false), None, "no layout it can name");
+    }
 
     /// A stand-in for the kernel's GETRESOURCES: the card holds `crtcs`
     /// and, at each call, the next list of `connectors` (the last one

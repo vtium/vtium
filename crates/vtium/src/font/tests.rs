@@ -16,32 +16,41 @@ use crate::scratch::Scratch;
 use vtium_font::Width;
 
 /// With nothing installed, no vtium.conf, no font sets, no font files
-/// and no font helper, vtium draws its terminal in the compiled-in GNU
-/// Unifont and Unscii-8, and its notices in its built-in font, "vtium
-/// built-in", in the terminal's cell. At 16 pixels the notice's letters
-/// differ from the terminal's Unifont, so the notice draws from neither
-/// the terminal's font nor Unifont. The terminal moves to the built-in
-/// font with card 5b of ADR-1204, which removes Unifont and Unscii-8
-/// from the binary.
+/// and no font helper, vtium draws its terminal, the login prompt among
+/// it, and its notices in its built-in font, "vtium built-in", in the
+/// terminal's cell: the terminal's prompt is the built-in font's glyphs,
+/// a character outside its list draws as a hollow box as wide as its
+/// cells, and a notice draws the same letters.
 ///
 /// References:
-/// - ADR-1204 D1: vtium's own messages always draw in the built-in
-///   font, the acceptance check's unit test, and the note of 2026-11-15
-///   on cards 5a and 5b.
+/// - ADR-1204 D1: the built-in font draws the terminal and vtium's own
+///   messages when nothing is installed, the acceptance check's unit
+///   test, and the hollow box.
 #[test]
-fn with_nothing_installed_a_notice_draws_in_the_built_in_font() {
-    use crate::term::{Overlay, OverlayColors};
+fn with_nothing_installed_the_login_prompt_and_a_notice_draw_in_the_built_in_font() {
+    use crate::head::view::{Overlay, OverlayColors};
     use vtium_render::{Canvas, Config as RenderConfig, Notice, Orientation, Renderer, Surface};
-    // an empty vtium.conf, an empty vconsole.conf and an empty kernel
-    // command line name no font, so vtium asks for the default set;
-    // with no font sets installed it draws its built-in fonts
+    // an empty vtium.conf names no font, so vtium draws the look default;
+    // with no font file installed its chain is the built-in font alone
     let config = crate::config::load(&[], &mut |_: &Path| Ok(None)).config;
-    let default = wanted(&config, "", "").expect("the default set");
+    let default = wanted(&config).expect("the look's own chain");
     let none = Sources {
         frits: PathBuf::from("/nonexistent/vtium-test-frits"),
         ..Sources::default()
     };
-    assert!(frit_named(&none, &default).is_err());
+    let drawn = chain(
+        &none,
+        &Drawing::default(),
+        Some(&default),
+        false,
+        None,
+        &|p| p.is_file(),
+    );
+    assert!(matches!(
+        drawn.chosen(0, false, None),
+        Some(Chosen::Builtin { name: None, .. })
+    ));
+    assert_eq!(drawn.links.len(), 1);
     let text = "Keyboard /dev/input/event0 was not found.";
     let overlay = Overlay::new(None, &[text], None, OverlayColors::default());
     for (height, grid) in [(8, (40, 30)), (16, (40, 15))] {
@@ -72,38 +81,30 @@ fn with_nothing_installed_a_notice_draws_in_the_built_in_font() {
             drawn.pixels() == in_font(&own).pixels(),
             "{height}: vtium built-in"
         );
-        if height == 16 {
-            let terminal = vtium_font::Font::new(Chosen::BUILTINS.face(16, "C").unwrap());
-            assert!(drawn.pixels() != in_font(&terminal).pixels(), "not Unifont");
+        // the terminal draws its login prompt in the built-in font's own
+        // glyphs, and a character outside the list as the hollow box
+        let terminal = vtium_font::Font::new(Chosen::BUILTINS.face(height, "C").unwrap());
+        let strike = vtium_font::set::own::face(cell).expect("the strike");
+        let plain = vtium_font::Style::default();
+        for c in "login: ".chars() {
+            let want = vtium_font::Font::new(strike.clone()).glyph(&[c], Width::Narrow, plain);
+            assert_eq!(
+                terminal.glyph(&[c], Width::Narrow, plain),
+                want,
+                "{height}: {c:?}"
+            );
+        }
+        for (c, width) in [
+            ('中', Width::Wide),
+            ('\u{1f600}', Width::Wide),
+            ('\u{378}', Width::Narrow),
+        ] {
+            let drawn = terminal.drawn(&[c], width, plain).expect("drawn");
+            assert!(drawn.missing, "{height}: {c:?}");
+            let boxed = vtium_font::sprite::hollow_box(cell, width).expect("a box");
+            assert_eq!(drawn.glyph, boxed, "{height}: {c:?}");
         }
     }
-}
-
-// ADR-1302 D14: a glyph is squeezed when it is exactly twice its
-// cells' width, or wider than them and 2 pixels more; the built-in
-// GNU Unifont squeezes its 16-pixel Devanagari into one 8x16 cell,
-// and neither a Latin letter nor, in tiny5's 6x9 cell, Unscii-8's
-#[test]
-fn a_built_in_glyph_is_squeezed_past_its_cells_and_two_pixels() {
-    let c816 = Cell {
-        width: 8,
-        height: 16,
-    };
-    assert!(squeezed(16, c816, 1));
-    assert!(squeezed(11, c816, 1));
-    assert!(!squeezed(10, c816, 1));
-    assert!(!squeezed(9, c816, 1));
-    assert!(!squeezed(8, c816, 1));
-    assert!(!squeezed(16, c816, 2));
-    assert!(squeezed(32, c816, 2));
-    assert!(builtin_squeezes('\u{915}', c816, "hi_IN"));
-    assert!(!builtin_squeezes('A', c816, "hi_IN"));
-    assert!(!builtin_squeezes('\u{4e00}', c816, "zh_CN"));
-    let tiny5 = Cell {
-        width: 6,
-        height: 9,
-    };
-    assert!(!builtin_squeezes('A', tiny5, "C"));
 }
 
 fn config(args: &[&str]) -> Config {
@@ -253,15 +254,15 @@ fn a_stated_cell_is_the_faces_at_each_of_its_multiples() {
     assert_eq!((f.snap(16), f.snap(45)), (20, 40));
     assert_eq!(frit_font(None).snap(19), 19);
     assert_eq!(
-        f.rungs("C"),
+        f.rungs(),
         [Rung {
             step: 20,
             min: 20,
             end: u32::MAX
         }]
     );
-    assert_eq!(zoom(&f.rungs("C"), 20, Zoom::In), Some(40));
-    assert_eq!(zoom(&f.rungs("C"), 20, Zoom::Out), None);
+    assert_eq!(zoom(&f.rungs(), 20, Zoom::In), Some(40));
+    assert_eq!(zoom(&f.rungs(), 20, Zoom::Out), None);
     // the display moves no stated cell
     assert_eq!(f.auto_height(3840, 2160, "C", 96.0), 20);
     assert_eq!(f.auto_height(320, 240, "C", 96.0), 20);
@@ -323,8 +324,8 @@ fn a_frits_own_cell_scales_by_whole_factors_under_the_automatic_height() {
     assert_eq!(f.auto_height(320, 240, "C", 96.0), 16);
     assert_eq!(f.face(16, "C").expect("a face").cell(), cell(8, 16));
     assert_eq!(f.face(48, "C").expect("a face").cell(), cell(24, 48));
-    assert_eq!(zoom(&f.rungs("C"), 16, Zoom::In), Some(32));
-    assert_eq!(zoom(&f.rungs("C"), 16, Zoom::Out), None);
+    assert_eq!(zoom(&f.rungs(), 16, Zoom::In), Some(32));
+    assert_eq!(zoom(&f.rungs(), 16, Zoom::Out), None);
     let mut f = frit_of("source=kbd:x\n", false);
     f.set_own_cell(OwnCell::Bitmap(cell(8, 8)), false);
     assert_eq!(f.auto_height(320, 240, "C", 96.0), 8);
@@ -516,7 +517,7 @@ fn the_helpers_answer_decides_whether_a_frit_is_outline() {
     assert!(!f.outline());
     assert!(!f.wants_own_cell(16, false));
     assert_eq!(f.face(32, "C").expect("a face").cell(), cell(16, 32));
-    assert_eq!(zoom(&f.rungs("C"), 16, Zoom::In), Some(32));
+    assert_eq!(zoom(&f.rungs(), 16, Zoom::In), Some(32));
     // with font-size configured the bitmap answer's cell does not count
     let mut f = frit_of("source=font:Terminus\n", true);
     f.set_own_cell(OwnCell::Bitmap(cell(8, 16)), true);
@@ -721,76 +722,61 @@ fn a_looks_cell_wins_over_its_frits_cell_and_size() {
     }
 }
 
-// ADR-1200 D7: a look's 6x16 cell is 16 pixels tall but narrower than
-// unifont's 8 columns, so the built-ins draw Unscii-8 in it, centered
-// down the cell and on it, its first column in the cell before it, and
-// OSC 50's query names the strike that draws
+/// The built-in font's glyph for `c` at strike `n`, at its own cell.
+fn strike_glyph(n: usize, c: char) -> vtium_font::Glyph {
+    let set = std::sync::Arc::clone(vtium_font::set::own::strike(n).expect("a strike"));
+    let height = set.cells()[0].height;
+    vtium_font::set::SetFace::new(set, height)
+        .expect("a face")
+        .draw(&[c], vtium_font::Style::default())
+        .expect("a glyph")
+}
+
+// ADR-1204 D1, ADR-1200 D7: a look's 6x16 cell is 16 pixels tall, and the
+// built-in font's 8x16 strike is no more than 2 pixels wider than it, so
+// that strike draws in it, centered on it, its first column in the cell
+// before it; OSC 50's query names the built-in font at every height and
+// in every locale
 #[test]
-fn a_looks_cell_too_narrow_for_unifont_draws_and_names_unscii_8() {
+fn a_looks_narrow_cell_draws_the_8x16_strike_and_names_the_built_in_font() {
     let font = Chosen::builtins(Some(cell(6, 16)));
-    assert_eq!(font.name(16, "C"), "unscii-8");
+    assert_eq!(font.name(16, "C"), BUILTIN_NAME);
     let a = vtium_font::Font::new(font.face(16, "C").expect("a face"))
         .glyph(&['A'], Width::Narrow, vtium_font::Style::default())
         .expect("a glyph");
     assert_eq!((a.width(), a.height()), (6, 16));
-    let unscii = Chosen::Builtin {
-        name: Some("unscii-8"),
-        cell: None,
-    }
-    .face(8, "C")
-    .expect("unscii-8")
-    .draw(&['A'], vtium_font::Style::default())
-    .expect("a glyph");
-    for y in 0..8 {
+    let own = strike_glyph(1, 'A');
+    for y in 0..16 {
         for x in 0..6 {
-            assert_eq!(a.pixel(x, y + 4), unscii.pixel(x + 1, y), "{x},{y}");
+            assert_eq!(a.pixel(x, y), own.pixel(x + 1, y), "{x},{y}");
         }
     }
-    // Unscii-8's first column lies in the cell before, in the glyph's
+    // the strike's first column lies in the cell before, in the glyph's
     // ink box where it holds ink
-    let first = (0..8).any(|y| unscii.pixel(0, y).is_some_and(|p| p[0] > 0));
+    let first = (0..16).any(|y| own.pixel(0, y).is_some_and(|p| p[0] > 0));
     assert_eq!(a.ink().map(|i| i.left()), first.then_some(-1));
-    // a zoom to twice the cell, 12x32, fits unifont's 8x16 once, so
-    // unifont draws there, and is named
-    assert_eq!(font.name(32, "C"), "unifont");
+    // a zoom to twice the cell, 12x32, is too narrow for the 16x32
+    // strike, so the 8x16 strike draws there too
     assert_eq!(font.face(32, "C").expect("a face").cell(), cell(12, 32));
-    // a zh, ja or ko locale draws unifont at every size, and names it
-    assert_eq!(font.name(16, "ja_JP.UTF-8"), "unifont");
+    assert_eq!(font.name(32, "C"), BUILTIN_NAME);
+    assert_eq!(font.name(16, "ja_JP.UTF-8"), BUILTIN_NAME);
 }
 
-// ADR-1200 D7, D17, ADR-1403 D5: the built-in fonts in a look's cell
-// draw in that cell whatever the display's size, fitted to it as in a
+// ADR-1200 D7, D17, ADR-1403 D5: the built-in font in a look's cell
+// draws in that cell whatever the display's size, fitted to it as in a
 // frit's stated cell, and a zoom steps by the cell's whole multiples;
-// a built-in font named keeps to its own strike in the cell
+// the built-in font named by its name draws the same
 #[test]
-fn the_built_in_fonts_draw_in_a_looks_cell() {
+fn the_built_in_font_draws_in_a_looks_cell() {
     let look = Some(cell(12, 24));
-    let plain = |name| {
-        Chosen::Builtin { name, cell: None }
-            .face(16, "C")
-            .expect("a face")
-            .draw(&['A'], vtium_font::Style::default())
-            .expect("a glyph")
-    };
-    for (font, own) in [
-        (Chosen::builtins(look), plain(None)),
-        (
-            builtin_named("unifont", look).expect("unifont"),
-            plain(Some("unifont")),
-        ),
-        (
-            builtin_named("unscii-8", look).expect("unscii-8"),
-            Chosen::Builtin {
-                name: Some("unscii-8"),
-                cell: None,
-            }
-            .face(8, "C")
-            .expect("unscii-8")
-            .draw(&['A'], vtium_font::Style::default())
-            .expect("a glyph"),
-        ),
+    // a 12x24 cell draws the 8x16 strike, centered
+    let own = strike_glyph(1, 'A');
+    for font in [
+        Chosen::builtins(look),
+        builtin_named(BUILTIN_NAME, look).expect("the built-in font"),
     ] {
         let name = font.name(24, "C").to_owned();
+        assert_eq!(name, BUILTIN_NAME);
         assert_eq!(font.auto_height(1920, 1080, "C", 96.0), 24, "{name}");
         assert_eq!(font.snap(30), 24, "{name}");
         let face = font.face(24, "C").expect("a face");
@@ -814,6 +800,9 @@ fn the_built_in_fonts_draw_in_a_looks_cell() {
             "{name}"
         );
     }
+    // unifont and unscii-8 name no built-in font now
+    assert!(builtin_named("unifont", look).is_none());
+    assert!(builtin_named("unscii-8", look).is_none());
 }
 
 // the operator's decision on #145, 2026-10-28: an outline frit's size=
@@ -954,15 +943,16 @@ fn with_no_stated_cell_the_cell_comes_from_the_display() {
     };
     assert_eq!(at(320, 240), cell(8, 8), "40 by 30");
     assert_eq!(at(640, 480), cell(8, 16), "80 by 30");
-    assert_eq!(at(1366, 768), cell(8, 19), "unifont's 8 at 19");
-    assert_eq!(at(1920, 1080), cell(8, 27), "unifont's 8 at 27");
-    assert_eq!(at(3840, 2160), cell(24, 54), "unifont's 24 at 54");
+    assert_eq!(at(1366, 768), cell(8, 19), "8 at 19");
+    assert_eq!(at(1920, 1080), cell(8, 27), "8 at 27");
+    assert_eq!(at(3840, 2160), cell(24, 54), "24 at 54");
     assert_eq!(f.face(27, "C").expect("a face").size_step(), 16);
-    // unifont alone in a zh, ja or ko locale: 16 at the floor
+    // the built-in font is the same in every locale, so a zh, ja or ko
+    // locale keeps the 8x8 cell at the floor
     let height = f.auto_height(320, 240, "ja_JP.UTF-8", 96.0);
     assert_eq!(
         f.face(height, "ja_JP.UTF-8").expect("a face").cell(),
-        cell(8, 16)
+        cell(8, 8)
     );
 }
 
@@ -1066,19 +1056,25 @@ fn zoom_stops_at_the_smallest_and_past_150() {
     assert_eq!(zoom(&rungs(&[16]), 151, Zoom::In), None);
 }
 
-// ADR-1200 D7: Unscii-8 under 16 pixels and unifont from 16, but in a
-// zh, ja or ko locale.
+// ADR-1204 D1, ADR-1200 D17: the built-in font draws its 8x8 strike under
+// 16 pixels and its 8x16 strike from 16, in its own cell at 8 and at the
+// multiples of 16, in every locale, and goes by one name at every height
 #[test]
-fn the_builtins_step_from_unscii_8_to_unifont() {
+fn the_built_in_font_steps_from_its_8x8_strike_to_its_8x16() {
     let b = Chosen::BUILTINS;
-    let r = b.rungs("en_US.UTF-8");
+    let r = b.rungs();
     assert_eq!(zoom(&r, 8, Zoom::In), Some(16));
     assert_eq!(zoom(&r, 16, Zoom::In), Some(32));
     assert_eq!(zoom(&r, 16, Zoom::Out), Some(8));
     assert_eq!(zoom(&r, 12, Zoom::Out), Some(8));
     assert_eq!(zoom(&r, 8, Zoom::Out), None);
-    assert_eq!(b.smallest("en_US.UTF-8"), 8);
-    assert_eq!((b.name(8, "C"), b.name(16, "C")), ("unscii-8", "unifont"));
+    for locale in ["en_US.UTF-8", "zh_CN.UTF-8"] {
+        assert_eq!(b.smallest(locale), 8, "{locale}");
+    }
+    assert_eq!(
+        (b.name(8, "C"), b.name(16, "C")),
+        (BUILTIN_NAME, BUILTIN_NAME)
+    );
     let cell = |h: u32, locale: &str| {
         let c = b.face(h, locale).expect("a face").cell();
         (c.width, c.height)
@@ -1087,24 +1083,20 @@ fn the_builtins_step_from_unscii_8_to_unifont() {
     assert_eq!(cell(16, "C"), (8, 16));
     assert_eq!(cell(24, "C"), (8, 16));
     assert_eq!(cell(32, "C"), (16, 32));
-    // In a CJK locale, unifont at every size.
-    let r = b.rungs("ja_JP.UTF-8");
-    assert_eq!(zoom(&r, 16, Zoom::Out), None);
-    assert_eq!(b.smallest("zh_CN.UTF-8"), 16);
-    assert_eq!(cell(8, "ko_KR.UTF-8"), (8, 16));
-    assert_eq!(b.name(8, "ko_KR.UTF-8"), "unifont");
-    // One built-in named keeps to its own steps.
-    let unscii = Chosen::Builtin {
-        name: Some("unscii-8"),
-        cell: None,
+    assert_eq!(cell(48, "C"), (24, 48));
+    assert_eq!(cell(8, "ko_KR.UTF-8"), (8, 8));
+    // each draws the strike for its cell: 8x8, 8x16, and 16x32 from 32
+    let face_a = |h: u32| {
+        b.face(h, "C")
+            .expect("a face")
+            .draw(&['A'], Default::default())
     };
-    assert_eq!(zoom(&unscii.rungs("C"), 8, Zoom::In), Some(16));
-    assert_eq!(unscii.face(16, "C").expect("a face").cell().width, 16);
-    let unifont = Chosen::Builtin {
-        name: Some("unifont"),
-        cell: None,
-    };
-    assert_eq!(unifont.smallest("C"), 16);
+    assert_eq!(face_a(8), Some(strike_glyph(0, 'A')));
+    assert_eq!(face_a(16), Some(strike_glyph(1, 'A')));
+    assert_eq!(face_a(32), Some(strike_glyph(2, 'A')));
+    // the built-in font named by its name steps the same
+    let named = builtin_named(BUILTIN_NAME, None).expect("the built-in font");
+    assert_eq!(named.rungs(), r);
 }
 
 /// Each font file the shipped font set or layer `rel`, under
@@ -1138,9 +1130,10 @@ fn system_batch(file: &Path, vconsole: &Path, cmdline: &Path, trust: &Trust) -> 
 }
 
 // With no batch file, the
-// batch is the list of a fresh install. It holds every font file the
-// default set terminus and its fallback layer name, and the console
-// font vconsole.conf names, so the default set draws with no setup. A
+// batch is the list of a fresh install. It holds every font file that the
+// default sets cullet-mono and terminus name themselves, and their
+// fallback layer, and the console font vconsole.conf names, so the
+// default sets draw with no setup. A
 // batch file that root wrote replaces the list.
 //
 // References:
@@ -1161,9 +1154,13 @@ fn with_no_batch_file_the_default_set_and_the_console_font_are_active() {
         [batch::Finding::Missing { path: file.clone() }]
     );
     let default_set = shipped_paths("console/terminus.vtfrit");
+    let outline_set = shipped_paths("console/cullet-mono.vtfrit");
     let fallback = shipped_paths("layers/unifont.vtlayer");
-    assert_eq!((default_set.len(), fallback.len()), (18, 1));
-    for path in default_set.iter().chain(&fallback) {
+    assert_eq!(
+        (default_set.len(), outline_set.len(), fallback.len()),
+        (18, 2, 1)
+    );
+    for path in default_set.iter().chain(&outline_set).chain(&fallback) {
         assert!(read.batch.holds(path), "{} is not active", path.display());
     }
     assert!(
@@ -1173,10 +1170,12 @@ fn with_no_batch_file_the_default_set_and_the_console_font_are_active() {
     assert!(
         !read
             .batch
-            .holds(Path::new("/usr/share/fonts/TTF/DejaVuSansMono.ttf"))
+            .holds(Path::new("/usr/share/fonts/vtium-test/unlisted.ttf"))
     );
-    // a batch file replaces the fresh list
-    std::fs::write(&file, "/usr/share/fonts/TTF/DejaVuSansMono.ttf\n").unwrap();
+    // a batch file replaces the fresh list. The font it names is one no
+    // package's list in /usr/share/vtium/batch.d names, since the test reads
+    // the lists this machine has installed.
+    std::fs::write(&file, "/usr/share/fonts/vtium-test/unlisted.ttf\n").unwrap();
     let me = rustix::process::geteuid().as_raw();
     let read = system_batch(
         &file,
@@ -1187,53 +1186,45 @@ fn with_no_batch_file_the_default_set_and_the_console_font_are_active() {
     assert_eq!(read.findings, []);
     assert!(
         read.batch
-            .holds(Path::new("/usr/share/fonts/TTF/DejaVuSansMono.ttf"))
+            .holds(Path::new("/usr/share/fonts/vtium-test/unlisted.ttf"))
     );
     assert!(!read.batch.holds(&default_set[0]));
 }
 
+// ADR-1200 D9, ADR-1204 D16: the font is `font-name`, else the look's
+// own chain; vconsole's font is not asked for
 #[test]
-fn the_font_named_is_the_configurations_then_vconsoles() {
-    let conf = "FONT=ter-v16n\n";
+fn the_font_named_is_the_configurations_then_the_look_s_own_chain() {
     assert_eq!(
-        wanted(&config(&[]), conf, ""),
+        wanted(&config(&[])),
         Some(Wanted {
-            name: "ter-v16n".into(),
-            came: Came::Vconsole
-        })
-    );
-    assert_eq!(
-        wanted(&config(&[]), "", ""),
-        Some(Wanted {
-            name: "terminus".into(),
+            name: "default".into(),
             came: Came::Default
         }),
-        "with no font named, the default set"
+        "with no font named, the look default's own chain"
     );
     let path = "/usr/share/kbd/consolefonts/ter-v16n.psf.gz";
-    let named = wanted(
-        &config(&["--font-engine=psf", &format!("--font-name={path}")]),
-        conf,
-        "",
-    )
+    let named = wanted(&config(&[
+        "--font-engine=psf",
+        &format!("--font-name={path}"),
+    ]))
     .expect("named");
     assert_eq!((named.name.as_str(), named.came), (path, Came::Config));
-    let family = wanted(
-        &config(&["--font-engine=pango", "--font-name=DejaVu Sans Mono"]),
-        "",
-        "",
-    )
+    let family = wanted(&config(&[
+        "--font-engine=pango",
+        "--font-name=DejaVu Sans Mono",
+    ]))
     .expect("named");
     assert_eq!(family.came, Came::Family);
     // `font-engine=unifont` or `8x16` draws the built-ins.
     for engine in ["unifont", "8x16"] {
         let c = config(&[&format!("--font-engine={engine}"), "--font-name=x"]);
-        assert_eq!(wanted(&c, conf, ""), None, "{engine}");
+        assert_eq!(wanted(&c), None, "{engine}");
     }
 }
 
 // ADR-1200 D9: a name no frit bears is a one-source frit made on the
-// fly, named as it was named: kbd:, font: or vconsole, and a path by
+// fly, named as it was named: kbd: or font:, and a path by
 // the kind of font its extension names, whatever font-engine says
 #[test]
 fn a_name_no_frit_bears_is_a_one_source_frit() {
@@ -1276,10 +1267,6 @@ fn a_name_no_frit_bears_is_a_one_source_frit() {
         );
     }
     assert_eq!(
-        text("lat9w-16", Came::Vconsole),
-        Ok(("lat9w-16".into(), "source=vconsole\n".into()))
-    );
-    assert_eq!(
         text("DejaVu Sans Mono", Came::Family),
         Ok((
             "DejaVu Sans Mono".into(),
@@ -1288,35 +1275,166 @@ fn a_name_no_frit_bears_is_a_one_source_frit() {
     );
 }
 
-/// With no font named, vtium draws the default set `terminus` from the
-/// catalog's console folder. Where no set of that name is installed,
-/// vtium makes no set on the fly for the name, as it does for a kbd
-/// font's name: the read is refused with a line that names the set,
-/// and vtium draws its built-in font.
-///
-/// References:
-/// - ADR-1204 D2: the order in which vtium chooses a font, with
-///   `terminus` after vconsole's font and before the built-in font.
-#[test]
-fn with_no_font_named_vtium_draws_terminus_where_it_is_installed() {
-    let dir = Scratch::new("font-default");
-    let default = wanted(&config(&[]), "", "").expect("the default set");
-    assert_eq!(default.name, DEFAULT_SET);
+/// A frits' directory with the `unifont` layer installed in its layers'
+/// folder, as the catalog writes it, and its sources: the layer read under
+/// the ownership check of the directory.
+fn with_unifont_layer(name: &str) -> (Scratch, Sources) {
+    let dir = Scratch::new(name);
+    std::fs::create_dir_all(dir.join("layers")).expect("the layers' folder");
+    std::fs::write(dir.join("layers/unifont.vtlayer"), UNIFONT_LAYER).expect("the layer");
     let sources = Sources {
         frits: dir.to_path_buf(),
         trust: trust().below(&dir),
         ..Sources::default()
     };
-    let why = frit_named(&sources, &default).expect_err("no terminus is installed");
+    (dir, sources)
+}
+
+/// The `unifont` layer's lines, as the catalog's file holds them.
+const UNIFONT_LAYER: &str = "role=fallback\nsource=hex:/usr/share/vtium/fonts/unifont_all-17.0.03.hex\ncover=U+0000-U+DFFF\ncover=U+F900-U+EFFFF\n";
+
+/// `text` with the `unifont` layer put in place, as a frit that names it
+/// is read.
+fn with_unifont(text: &str) -> String {
+    let mut read = |name: &str| Ok((name == "unifont").then(|| UNIFONT_LAYER.to_owned()));
+    layer::expand(text, &mut read).text
+}
+
+/// Every font set vtium makes on the fly, for a kbd name, a font file's
+/// path or an outline family, at the start and for a
+/// path OSC 50 gives, ends in the `unifont` layer where the layer's file
+/// is installed: its one source, then GNU Unifont, then the built-in
+/// font. Its one source still sets the cell. Where the layer's file is
+/// missing, the set is its one source alone, which ends in the built-in
+/// font.
+///
+/// References:
+/// - ADR-1204 D2: the set's own sources, then Unifont, then the built-in
+///   font, in a set made on the fly as in a catalog set.
+#[test]
+fn a_set_made_on_the_fly_ends_in_the_unifont_layer_where_it_is_installed() {
+    let (_dir, sources) = with_unifont_layer("font-on-the-fly-unifont");
+    for (name, came, own) in [
+        ("ter-v16n", Came::Config, "source=kbd:ter-v16n\n"),
+        ("/fonts/a.psf", Came::Config, "source=file:/fonts/a.psf\n"),
+        ("Iosevka Term", Came::Family, "source=font:Iosevka Term\n"),
+    ] {
+        let wanted = Wanted {
+            name: name.into(),
+            came,
+        };
+        let frit = frit_named(&sources, &wanted).expect("a set made on the fly");
+        let spliced = with_unifont(&format!("{own}layer=unifont\n"));
+        assert_eq!((frit.name.as_str(), &frit.text), (name, &spliced));
+        let none = Sources {
+            frits: PathBuf::from("/nonexistent/vtium-test-frits"),
+            ..Sources::default()
+        };
+        let alone = frit_named(&none, &wanted).expect("a set made on the fly");
+        assert_eq!(alone.text, own, "{name} with no layer installed");
+    }
+    let path = "/usr/share/fonts/TTF/DejaVu Sans Mono.ttf";
+    let osc = one_source(path, &sources).expect("a plain path");
+    let spliced = with_unifont(&format!("source=outline:{path}\nlayer=unifont\n"));
+    assert_eq!(osc.text, spliced);
+    // the one source, not the layer's font, is the set's first source
+    let chosen = Chosen::frit(
+        frit_named(
+            &sources,
+            &Wanted {
+                name: "ter-124n".into(),
+                came: Came::Config,
+            },
+        )
+        .expect("the set"),
+        false,
+        None,
+    )
+    .expect("the font");
+    assert!(chosen.wants_own_cell(24, false));
+}
+
+/// Where none of a look's text fonts is there and a font file of its
+/// layers is, the built-in font draws the text with the look's layers
+/// behind it, as the frit `default.builtin`: the built-in font draws the
+/// text, in its own cell, and GNU Unifont each character the built-in font
+/// lacks. The frit holds no font of its own, so vtium asks the font helper
+/// for no cell, and the helper is handed it under its own name, which is
+/// not the built-in font's.
+///
+/// References:
+/// - ADR-1204 D16: the built-in font ends every chain, and the layers
+///   after the chain serve whichever font draws.
+/// - ADR-1204 D5: the built-in font takes the place of a missing text
+///   font, and a layer's font never sets the cell.
+#[test]
+fn with_no_text_font_there_the_look_s_layers_back_the_built_in_font() {
+    let dir = Scratch::new("font-default-unifont");
+    let fonts = dir.join("fonts");
+    std::fs::create_dir_all(&fonts).expect("the font folder");
+    std::fs::write(fonts.join("unifont_all-17.0.03.hex"), b"a font").expect("Unifont");
+    put_package_fonts(&fonts);
+    let sources = Sources {
+        frits: dir.join("frits"),
+        trust: trust().below(&dir),
+        ..Sources::default()
+    };
+    let drawn = chain(&sources, &Drawing::default(), None, false, None, &|p| {
+        p.is_file()
+    });
+    assert_eq!(drawn.links.len(), 1);
+    let chosen = drawn.chosen(0, false, None).expect("the font");
+    assert_eq!(chosen.name(16, "C"), "default.builtin");
+    assert_ne!(chosen.name(16, "C"), BUILTIN_NAME);
+    let handed = match &chosen {
+        Chosen::Frit { frit, .. } => Some(frit.name.as_str()),
+        Chosen::Builtin { .. } => None,
+    };
+    assert_eq!(handed, Some("default.builtin"));
+    assert!(!chosen.wants_own_cell(16, false));
+    for height in [8, 16, 32] {
+        let face = chosen.face(height, "C").expect("a face");
+        assert_eq!(face.cell(), builtin_cell(height), "at {height}");
+        assert_eq!(chosen.known_cell(height), Some(builtin_cell(height)));
+    }
+}
+
+/// The default sets a build compiles in. A build that names none with
+/// `VTIUM_DEFAULT_FONT` takes `cullet-mono` and then `terminus` when it
+/// adds a feature on top of minspec, and `terminus` and then
+/// `cullet-mono` in the minspec build, so that `cargo build --profile
+/// minspec` gives `terminus` first. A build that names one takes it
+/// first, and the other after it. Any other name stops the build.
+///
+/// References:
+/// - ADR-1204 D2, amended 2026-12-02: `cullet-mono` is the default, the
+///   minspec build draws `terminus` first, and each falls back to the
+///   other.
+/// - ADR-1500 D8: a default the build compiles in.
+#[test]
+fn the_minspec_build_draws_terminus_and_every_other_build_cullet_mono_first() {
+    assert_eq!(default_sets(None, false), ["terminus", "cullet-mono"]);
+    assert_eq!(default_sets(None, true), ["cullet-mono", "terminus"]);
+    for on_top in [false, true] {
+        assert_eq!(
+            default_sets(Some("terminus"), on_top),
+            ["terminus", "cullet-mono"]
+        );
+        assert_eq!(
+            default_sets(Some("cullet-mono"), on_top),
+            ["cullet-mono", "terminus"]
+        );
+    }
+    for name in ["", "unifont", "Cullet-Mono"] {
+        let refused = std::panic::catch_unwind(|| default_sets(Some(name), true));
+        assert!(refused.is_err(), "{name:?}");
+    }
+    // this build's own sets follow its setting and its features
+    let on_top = crate::video::FEATURES_ON_TOP.iter().any(|(_, on)| *on);
     assert_eq!(
-        why,
-        "No font is named, and the default font set terminus is not installed."
+        DEFAULT_SETS,
+        default_sets(option_env!("VTIUM_DEFAULT_FONT"), on_top)
     );
-    std::fs::create_dir_all(dir.join("console")).expect("the folder");
-    let text = "source=bdf:/usr/share/vtium/fonts/ter-u16n.bdf.gz\n";
-    std::fs::write(dir.join("console/terminus.vtfrit"), text).expect("the set");
-    let frit = frit_named(&sources, &default).expect("terminus");
-    assert_eq!((frit.name.as_str(), frit.text.as_str()), ("terminus", text));
 }
 
 /// A display where 16-pixel rows leave fewer than 80 columns by 25 rows
@@ -1385,6 +1503,39 @@ fn a_set_is_found_in_the_frits_directory_and_then_in_its_category_folder() {
     assert_eq!(frit(&dir, "layered"), None);
     assert_eq!(frit(&dir, "absent"), None);
     assert_eq!(frit(&dir, "../console/terminus"), None);
+}
+
+// ADR-1200 D1: frit names match case-sensitively, so a name that differs
+// from a set's only in case finds no set. The start's journal line then
+// names the set, found in the directory itself or a category folder, and
+// tells the person to correct the name; a name that matches a set
+// exactly, or matches none even ignoring case, gets no such line.
+#[test]
+fn a_name_that_differs_from_a_sets_only_in_case_names_the_set() {
+    let dir = Scratch::new("font-case");
+    for (folder, name) in [("code", "cullet-mono"), ("", "Mine"), ("layers", "layered")] {
+        std::fs::create_dir_all(dir.join(folder)).expect("the folder");
+        std::fs::write(
+            dir.join(folder).join(format!("{name}.vtfrit")),
+            "source=kbd:x\n",
+        )
+        .expect("the set");
+    }
+    let line = other_case_warning(&dir, "Cullet-mono").expect("the line");
+    assert!(line.contains("\"Cullet-mono\""), "{line}");
+    assert!(
+        line.contains("Correct the name to \"cullet-mono\"."),
+        "{line}"
+    );
+    assert!(
+        other_case_warning(&dir, "mine")
+            .expect("the line")
+            .contains("Correct the name to \"Mine\".")
+    );
+    assert_eq!(other_case_warning(&dir, "cullet-mono"), None);
+    assert_eq!(other_case_warning(&dir, "Layered"), None);
+    assert_eq!(other_case_warning(&dir, "absent"), None);
+    assert_eq!(other_case_warning(&dir, "../code/Cullet-mono"), None);
 }
 
 // ADR-1401 D10, ADR-1403 D3: vtium reads a frit, at the start and for
@@ -1628,7 +1779,7 @@ fn by_name_finds_a_frit_made_on_the_fly_after_the_frits_directory() {
     };
     let made = |name: &str| FritText {
         name: name.to_owned(),
-        text: "source=vconsole\n".to_owned(),
+        text: "source=kbd:ter-124n\n".to_owned(),
     };
     let found = |name: &str, made: Option<&FritText>| {
         by_name(&sources, name, false, None, made, &[], &no_paths()).map(|chosen| match chosen {
@@ -1636,25 +1787,28 @@ fn by_name_finds_a_frit_made_on_the_fly_after_the_frits_directory() {
             Chosen::Builtin { name, .. } => (name.unwrap_or_default().to_owned(), String::new()),
         })
     };
-    let vconsole = made("ter-124n");
+    let kbd = made("ter-124n");
     let named = |name: &str, text: &str| Ok((name.to_owned(), text.to_owned()));
-    let refused = Err("there is no font set of that name".to_owned());
+    let refused = Err(crate::font::words::THERE_FONT_SET_NAME.to_owned());
     let results = [
-        found("ter-124n", Some(&vconsole)),
+        found("ter-124n", Some(&kbd)),
         found("ter-124n", None),
-        found("ter-v16n", Some(&vconsole)),
+        found("ter-v16n", Some(&kbd)),
         found("t", Some(&made("t"))),
+        found(BUILTIN_NAME, Some(&made(BUILTIN_NAME))),
         found("unifont", Some(&made("unifont"))),
         found("/etc/passwd", None),
     ];
     assert_eq!(
         results,
         [
-            named("ter-124n", "source=vconsole\n"),
+            named("ter-124n", "source=kbd:ter-124n\n"),
             refused.clone(),
             refused.clone(),
             named("t", "source=kbd:x\n"),
-            named("unifont", ""),
+            named(BUILTIN_NAME, ""),
+            // unifont names no built-in font now
+            named("unifont", "source=kbd:ter-124n\n"),
             Err(OUTSIDE.to_owned()),
         ]
     );
@@ -1682,8 +1836,8 @@ fn no_paths() -> cullet::Gate {
 ///
 /// References:
 /// - ADR-1200 D5, "A qualifying font": the four checks.
-const NOT_PLAIN: &str = "a font's path must be absolute and plain: no `.`, `..` or empty component, no `/` at its end, no control character, no `#`, and no space at either end";
-const OUTSIDE: &str = "the file is not in a folder that vtium searches for fonts: those of font-paths, the package's font folder and kbd's console-font folders";
+const NOT_PLAIN: &str = crate::font::words::FONTS_PATH_MUST_ABSOLUTE;
+const OUTSIDE: &str = crate::font::words::FILE_FOLDER_SEARCHES_FONTS;
 fn inactive() -> String {
     format!(
         "the font is not active, because {} does not list it",
@@ -1881,7 +2035,11 @@ fn a_font_path_that_is_not_plain_fails_the_first_check() {
 //   path, as it does at the start.
 #[test]
 fn the_frit_made_for_a_font_path_reads_back_the_same_path() {
-    let made = |path: &str| one_source(path).map(|frit| (frit.name, frit.text));
+    let none = Sources {
+        frits: PathBuf::from("/nonexistent/vtium-test-frits"),
+        ..Sources::default()
+    };
+    let made = |path: &str| one_source(path, &none).map(|frit| (frit.name, frit.text));
     let path = "/usr/share/fonts/TTF/DejaVu Sans Mono.ttf";
     assert_eq!(
         made(path),
@@ -2032,7 +2190,11 @@ fn the_font_helper_reads_the_font_set_made_for_each_kind_of_path() {
     ] {
         let path = std::fs::canonicalize(root.join(file)).expect("the fixture");
         let path = path.to_str().expect("a UTF-8 path");
-        let made = one_source(path).expect("a plain path").text;
+        let none = Sources {
+            frits: PathBuf::from("/nonexistent/vtium-test-frits"),
+            ..Sources::default()
+        };
+        let made = one_source(path, &none).expect("a plain path").text;
         assert_eq!(served_sources(&made), Ok(String::new()), "{made}");
     }
     let ttf =
@@ -2082,7 +2244,7 @@ fn osc_50_refuses_a_font_path_the_helper_would_read_as_another_file() {
 }
 
 /// Why vtium refuses a path whose frit would name another file.
-const READS_ANOTHER: &str = "the font set vtium would make for this path would name another file";
+const READS_ANOTHER: &str = crate::font::words::FONT_SET_WOULD_MAKE;
 
 // The second check passes a file in a folder vtium searches for fonts,
 // or in a folder below one, compared by whole components. The folder
@@ -2306,6 +2468,8 @@ fn each_login_judges_by_the_mount_table_read_again() {
         vconsole_conf: PathBuf::from("/dev/null"),
         cmdline: PathBuf::from("/dev/null"),
         palettes: dir.to_path_buf(),
+        #[cfg(feature = "filters")]
+        shaders: std::path::PathBuf::from("/nonexistent/vtium-test-shaders"),
         ..batch::Places::system()
     };
     let trust = Trust::owner(me).below(&dir);
@@ -2341,6 +2505,8 @@ fn a_batch_past_the_error_bound_logs_the_count_of_the_rest() {
         vconsole_conf: PathBuf::from("/dev/null"),
         cmdline: PathBuf::from("/dev/null"),
         palettes: dir.to_path_buf(),
+        #[cfg(feature = "filters")]
+        shaders: std::path::PathBuf::from("/nonexistent/vtium-test-shaders"),
         ..batch::Places::system()
     };
     let trust = Trust::owner(me).below(&dir);
@@ -2355,4 +2521,51 @@ fn a_batch_past_the_error_bound_logs_the_count_of_the_rest() {
             vtium_settings::ERRORS_MAX
         ))
     );
+}
+
+/// vtium knows a frit's cell at a height once the font helper has told
+/// it, or where the look or the frit states one, so `min-cell` is judged
+/// only against a cell the font takes: an outline frit's at that height, a
+/// struck frit's strike at that height, and a bitmap frit's own cell.
+///
+/// References:
+/// - ADR-1304 D7: vtium judges `min-cell` against the cell the font takes
+///   at the head's size, once the helper reports an outline font's cell.
+#[test]
+fn a_frit_s_cell_is_known_once_the_helper_tells_it() {
+    let frit = |text: &str| FritText {
+        name: "f".into(),
+        text: text.into(),
+    };
+    let seven = Cell {
+        width: 7,
+        height: 16,
+    };
+    let mut outline = Chosen::frit(frit("source=outline:/f/a.ttf\n"), false, None).unwrap();
+    assert_eq!(outline.known_cell(16), None);
+    outline.set_own_cell_at(OwnCell::Outline(seven), 16, false);
+    assert_eq!(outline.known_cell(16), Some(seven));
+    assert_eq!(outline.known_cell(18), None, "another height");
+    let struck = "source=bdf:/f/16.bdf\nstrike=bdf:/f/12.bdf\n";
+    let mut strikes = Chosen::frit(frit(struck), false, None).unwrap();
+    assert_eq!(strikes.known_cell(16), None);
+    let eight = Cell {
+        width: 8,
+        height: 16,
+    };
+    strikes.set_own_cell_at(OwnCell::Bitmap(eight), 16, false);
+    assert_eq!(strikes.known_cell(16), Some(eight));
+    let mut bitmap = Chosen::frit(frit("source=bdf:/f/16.bdf\n"), false, None).unwrap();
+    assert_eq!(bitmap.known_cell(32), None);
+    bitmap.set_own_cell_at(OwnCell::Bitmap(eight), 16, false);
+    assert_eq!(bitmap.known_cell(16), Some(eight));
+    let stated = Chosen::frit(frit("cell=9x18\nsource=outline:/f/a.ttf\n"), false, None).unwrap();
+    assert_eq!(
+        stated.known_cell(18),
+        Some(Cell {
+            width: 9,
+            height: 18
+        })
+    );
+    assert_eq!(Chosen::BUILTINS.known_cell(16), Some(builtin_cell(16)));
 }

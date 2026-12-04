@@ -12,7 +12,7 @@ authors.workspace = true
 workspace = true
 
 [features]
-default = ["unifont", "unscii"]
+default = []
 # What the tests and the fuzz targets use of a set and nothing else does:
 # how many chunks are held, and the check that decodes every chunk
 # (ADR-1515). Only [dev-dependencies] and the fuzz targets turn it on.
@@ -26,20 +26,21 @@ gzip = ["psf"]
 # writer only rewrites its store raw, does not (ADR-1200 D19); without it
 # the writer stores every chunk raw
 deflate = []
-# the built-in unifont, a vitrified set compiled in, inflated a chunk at a time
-unifont = []
-# the built-in Unscii-8 set, for cells under 16 pixels high (ADR-1200 D7)
-unscii = []
+# `Unifont`, GNU Unifont for the tests and the tools, read at run time from
+# data/unifont.hex in this crate's source folder. vtium compiles no Unifont
+# in (ADR-1204 D1), so no shipped crate turns this on outside its
+# [dev-dependencies].
+test-unifont = []
 
 [dependencies]
 # inflates a vitrified set's deflated chunks in every build, the built-in
-# sets' among them, and gzipped PSF fonts (ADR-1200 D2); deflates the
+# font's among them, and gzipped PSF fonts (ADR-1200 D2); deflates the
 # chunks a set is written with, with the `deflate` feature
 miniz_oxide = "0.8.9"
 
 [dev-dependencies]
 # the tests read the PSF fixtures with the features the console leaves out
-vtium-font = { path = ".", features = ["psf", "gzip", "test-hooks"] }
+vtium-font = { path = ".", features = ["psf", "gzip", "test-hooks", "test-unifont"] }
 
 [build-dependencies]
 miniz_oxide = "0.8.9"

@@ -10,6 +10,8 @@
 //! to the GPU path after a display held it on the CPU path, and says when
 //! the next hold keeps the head on the CPU path until vtium restarts.
 
+use super::words;
+
 /// The failed frames within a display's last [`WINDOW`] frames that end
 /// its head's GPU path (the maintainer, 2026-11-04).
 pub const FAILED_IN_WINDOW: u32 = 3;
@@ -39,11 +41,10 @@ pub enum End {
 impl std::fmt::Display for End {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            End::InARow => write!(f, "a GL error in two of a display's frames in a row"),
-            End::InWindow => write!(
-                f,
-                "a GL error in {FAILED_IN_WINDOW} of a display's last {WINDOW} frames"
-            ),
+            End::InARow => f.write_str(words::GL_ERROR_TWO_DISPLAYS),
+            End::InWindow => {
+                words::gl_error_displays_last(FAILED_IN_WINDOW, WINDOW, |a| f.write_fmt(a))
+            }
         }
     }
 }

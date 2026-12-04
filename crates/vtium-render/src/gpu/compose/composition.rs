@@ -16,14 +16,18 @@ use crate::notice::Placed;
 use crate::reach::Bound;
 use crate::target::Rect;
 
+#[cfg(feature = "smooth-scroll")]
+use super::slot::{Ring, Slot};
 use super::{
-    ARROW_FRAG, ARROW_INPUTS, ArrowAt, CELL_INPUTS, CELL_VERT, Cells, INK_INPUTS, QUAD_VERT,
+    ARROW_FRAG, ARROW_INPUTS, ArrowAt, CELL_INPUTS, CELL_VERT, Cells, INK_INPUTS, QUAD_VERT, Shift,
     UNDER_FRAG, UNDER_INPUTS, Work, cell_frag,
 };
 #[cfg(doc)]
 use super::{BENEATH, INK};
 #[cfg(feature = "images")]
 use super::{ES3, LAYER_INPUTS, OVER, PICTURE_FRAG, PICTURE_INPUTS, PICTURE_OVER_INPUTS};
+use crate::gpu::shift::shift_band;
+use crate::gpu::words;
 
 /// The upright frame and what composes into it.
 #[derive(Debug)]
@@ -55,6 +59,17 @@ pub(crate) struct Composition {
     /// Frames in a row that read no pixel from the copy, which give it back
     /// at `GPU_IDLE_FRAMES`.
     copy_idle: u64,
+    /// The scratch strip a move of rows goes through: a frame as wide as
+    /// the upright frame and as tall as the most rows a frame has moved
+    /// since it was made, kept from frame to frame.
+    strip: Option<DrawTarget>,
+    /// Frames in a row that moved no rows, which give the strip back at
+    /// `GPU_IDLE_FRAMES`.
+    strip_idle: u64,
+    /// The ring of the grid's drawn rows that the row slot draws from,
+    /// while smooth scrolling is on for the display.
+    #[cfg(feature = "smooth-scroll")]
+    ring: Option<Ring>,
 }
 
 /// What a draw over the pixels beneath it needs: the under shader, which
@@ -85,14 +100,14 @@ impl Beneath<'_> {
             .get(k)
             .copied()
             .flatten()
-            .ok_or_else(|| Error::new(ErrorKind::Misuse, "a tile has no copy made ready"))?;
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, words::TILE_NO_COPY_MADE_READY))?;
         let frame = target
             .texture()
-            .ok_or_else(|| Error::new(ErrorKind::Misuse, "a tile has no texture"))?;
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, words::TILE_NO_TEXTURE))?;
         let copied = self
             .copy
             .texture()
-            .ok_or_else(|| Error::new(ErrorKind::Misuse, "the copy has no texture"))?;
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, words::COPY_NO_TEXTURE))?;
         // the tile-local pixel the copy's first texel holds
         let at = local(b, tile);
         let whole = Size::new(tile.held.width, tile.held.height).rect();
@@ -164,10 +179,7 @@ fn make_tiles<G: Gl>(
     let layout = tiles(size, largest, overlap).ok_or_else(|| {
         Error::new(
             ErrorKind::Limit,
-            format!(
-                "a {}x{} frame cannot be tiled within {}x{}",
-                size.width, size.height, largest.width, largest.height
-            ),
+            words::cannot_tile(size.width, size.height, largest.width, largest.height),
         )
     })?;
     let mut made: Vec<(Tile, DrawTarget)> = Vec::with_capacity(layout.len());
@@ -262,7 +274,7 @@ impl Programs {
         let mut made = made.into_iter();
         let mut next = || {
             made.next()
-                .ok_or_else(|| Error::new(ErrorKind::Misuse, "a program was not made"))
+                .ok_or_else(|| Error::new(ErrorKind::Misuse, words::PROGRAM_MADE))
         };
         Ok(Programs {
             cell: next()?,
@@ -327,6 +339,10 @@ impl Composition {
             copy: None,
             copy_at: Vec::new(),
             copy_idle: 0,
+            strip: None,
+            strip_idle: 0,
+            #[cfg(feature = "smooth-scroll")]
+            ring: None,
         })
     }
 
@@ -363,6 +379,13 @@ impl Composition {
         self.tiles.iter().map(|(tile, t)| (tile, t.texture()))
     }
 
+    /// The border's color the composition last cleared to, `None` before
+    /// its first frame.
+    #[cfg(feature = "filters")]
+    pub(crate) fn border(&self) -> Option<u32> {
+        self.border
+    }
+
     /// Whether the next frame must draw the whole upright frame: it is new,
     /// the last frame failed, or the border's color changes to `border`.
     pub(crate) fn needs_whole(&self, border: u32) -> bool {
@@ -373,6 +396,11 @@ impl Composition {
     pub(crate) fn redraw_whole(&mut self) {
         self.whole = true;
         self.overlays.clear();
+    }
+
+    /// The areas of the last frame's notices and focus mark.
+    pub(crate) fn overlays_drawn(&self) -> Vec<Rect> {
+        self.overlays.iter().map(Placed::rect).collect()
     }
 
     /// The areas of the last frame's notices that `overlays` no longer
@@ -428,7 +456,7 @@ impl Composition {
     pub(crate) fn held_glyphs(&mut self) -> Result<&mut Glyphs, Error> {
         self.glyphs
             .as_mut()
-            .ok_or_else(|| Error::new(ErrorKind::Misuse, "no glyphs made ready"))
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, words::NO_GLYPHS_MADE_READY))
     }
 
     /// The arrow's texture, uploaded when its image changed. Gives how many
@@ -477,7 +505,105 @@ impl Composition {
             .filter_map(|q| dst_rect(q.dst))
             .chain(pictured_over(work))
             .collect();
+        let calls = calls.saturating_add(self.prepare_strip(gl, work.shifts)?);
+        #[cfg(feature = "smooth-scroll")]
+        let calls = calls.saturating_add(self.prepare_ring(gl, work.slot.as_ref())?);
         Ok(calls.saturating_add(self.prepare_copy(gl, &over)?))
+    }
+
+    /// Readies the ring for `slot`, the row slot's work of the frame about
+    /// to be planned: a ring made for another grid, or none yet, makes the
+    /// frame draw whole, so the ring takes every row of the screen. With no
+    /// slot, a ring whose last frame showed a lag makes the frame draw
+    /// whole too, since the upright frame still holds the grid's band
+    /// where the slide put it.
+    #[cfg(feature = "smooth-scroll")]
+    pub(crate) fn ready_slot(&mut self, slot: Option<&Slot>) {
+        let held = self.ring.as_ref();
+        let whole = match slot {
+            Some(s) => held.map(Ring::key) != Some(s.key()),
+            None => held.is_some_and(Ring::shown),
+        };
+        if whole {
+            self.redraw_whole();
+        }
+    }
+
+    /// Makes the ring for `slot` where the composition holds none, or one
+    /// made for another grid, and gives back a ring the frame no longer
+    /// slides with. Gives how many uploads it made.
+    ///
+    /// References:
+    /// - ADR-1310 D5, "Memory": the ring is made when smooth scrolling turns on for the display, freed when it turns off, and made again for a new grid.
+    #[cfg(feature = "smooth-scroll")]
+    fn prepare_ring<G: Gl>(&mut self, gl: &mut G, slot: Option<&Slot>) -> Result<usize, Error> {
+        let want = slot.map(Slot::key);
+        if self.ring.as_ref().map(Ring::key) == want {
+            return Ok(0);
+        }
+        if let Some(old) = self.ring.take() {
+            old.free(gl)?;
+        }
+        let Some(s) = slot else { return Ok(0) };
+        self.ring = Some(Ring::make(gl, s)?);
+        Ok(2)
+    }
+
+    /// Whether the upright frame can move the rows it holds: it lies in
+    /// one tile. A frame in several tiles draws every moved row again, as
+    /// a move across a tile's edge would have to cross from one texture to
+    /// another.
+    ///
+    /// References:
+    /// - ADR-1310 D5, "The move pass": an upright frame split into tiles is drawn whole as before.
+    pub(crate) fn moves_rows(&self) -> bool {
+        self.tiles.len() == 1
+    }
+
+    /// Makes the scratch strip ready for `shifts`: as wide as the upright
+    /// frame and as tall as the rows the largest of them keeps, or taller.
+    /// A smaller strip is made anew. Gives how many uploads it made.
+    fn prepare_strip<G: Gl>(&mut self, gl: &mut G, shifts: &[Shift]) -> Result<usize, Error> {
+        let need = shifts
+            .iter()
+            .map(|s| s.band.height.saturating_sub(s.by.unsigned_abs()))
+            .max()
+            .unwrap_or(0);
+        if need == 0 {
+            return Ok(0);
+        }
+        let held = self
+            .strip
+            .as_ref()
+            .map_or(Size::new(0, 0), DrawTarget::size);
+        if held.width >= self.size.width && held.height >= need {
+            return Ok(0);
+        }
+        if let Some(old) = self.strip.take() {
+            gl.free_target(old)?;
+        }
+        self.strip = Some(gl.create_frame(Size::new(self.size.width, need.max(held.height)))?);
+        Ok(2)
+    }
+
+    /// Moves the rows of each of `shifts` inside the upright frame, oldest
+    /// first, through the scratch strip ([`shift_band`]). Gives how many
+    /// copies it made.
+    fn shift<G: Gl>(&self, gl: &mut G, shifts: &[Shift]) -> Result<usize, Error> {
+        if shifts.is_empty() {
+            return Ok(0);
+        }
+        let (Some(strip), [(_, frame)]) = (&self.strip, &self.tiles[..]) else {
+            return Err(Error::new(
+                ErrorKind::Misuse,
+                words::ROWS_MOVE_ONLY_UPRIGHT_FRAME_ONE,
+            ));
+        };
+        let mut copies = 0usize;
+        for s in shifts {
+            copies = copies.saturating_add(shift_band(gl, frame, strip, s.band, s.by)?);
+        }
+        Ok(copies)
     }
 
     /// Makes the copy ready for a frame that draws over the pixels of
@@ -525,15 +651,41 @@ impl Composition {
             }),
             None => Err(Error::new(
                 ErrorKind::Misuse,
-                "the copy of the pixels beneath is not made ready",
+                words::COPY_PIXELS_BENEATH_MADE_READY,
             )),
         }
     }
 
     /// The rectangles of the upright frame `work` draws: the whole frame
-    /// when the composition draws it whole, or the border's parts it clears
-    /// and the cells it draws.
+    /// when the composition draws it whole, or the border's parts it clears,
+    /// the cells it draws and the parts of its pictures, which alone draw
+    /// the cells a picture covers whole.
     fn drawn(&self, work: &Work<'_>) -> Vec<Rect> {
+        #[cfg_attr(
+            not(feature = "smooth-scroll"),
+            expect(unused_mut, reason = "no row slot")
+        )]
+        let mut drawn = self.composed(work);
+        #[cfg(feature = "smooth-scroll")]
+        drawn.extend(self.sliding(work).map(|s| s.band));
+        drawn
+    }
+
+    /// The rows the row slot draws this frame, which the ring then shows in
+    /// place of the band's rows at rest: `None` when the frame draws no
+    /// slot.
+    #[cfg(feature = "smooth-scroll")]
+    fn sliding(&self, work: &Work<'_>) -> Option<Slot> {
+        let slot = work.slot?;
+        self.ring
+            .as_ref()
+            .filter(|r| r.key() == slot.key() && r.draws(&slot))
+            .map(|_| slot)
+    }
+
+    /// The rectangles of the upright frame that `work` composes, as
+    /// [`Composition::drawn`] gives them before the row slot.
+    fn composed(&self, work: &Work<'_>) -> Vec<Rect> {
         let frame = self.size.rect();
         if self.needs_whole(work.border) {
             return vec![frame];
@@ -542,11 +694,12 @@ impl Composition {
             .cells
             .iter()
             .flat_map(|c| &c.quads)
-            .map(|q| dst_rect(q.dst));
+            .filter_map(|q| dst_rect(q.dst));
         work.clear
             .iter()
             .copied()
-            .chain(cells.flatten())
+            .chain(cells)
+            .chain(picture_parts(work))
             .filter_map(|r| meet(r, frame))
             .collect()
     }
@@ -561,7 +714,16 @@ impl Composition {
     ) -> Result<Vec<Rect>, Error> {
         let frame = self.size.rect();
         let whole = self.needs_whole(work.border);
+        #[cfg(feature = "smooth-scroll")]
+        let (sliding, composed) = (self.sliding(work), self.composed(work));
         let drawn = self.drawn(work);
+        // the rows the frame already holds move before anything draws over
+        // them; a frame drawn whole moves nothing
+        if !whole {
+            #[cfg(feature = "smooth-scroll")]
+            self.settle_band(gl, work)?;
+            self.shift(gl, work.shifts)?;
+        }
         self.border = Some(work.border);
         let whole_rect = [frame];
         let clear = if whole { &whole_rect[..] } else { work.clear };
@@ -578,6 +740,8 @@ impl Composition {
         // a bar cursor's bar lies over its cell's letter and over every
         // picture, text layer and mark in the cell
         self.draw_cells(gl, work.bars)?;
+        #[cfg(feature = "smooth-scroll")]
+        self.row_slot(gl, work, whole, &composed)?;
         if let Some(a) = work.arrow {
             self.draw_arrow(gl, a, &drawn)?;
         }
@@ -593,12 +757,73 @@ impl Composition {
             .iter()
             .filter_map(|&r| meet(r, frame))
             .collect();
+        // during a slide the grid's whole band changes at every frame
+        #[cfg(feature = "smooth-scroll")]
+        changed.extend(sliding.map(|s| s.band));
         for u in uploaded {
             if !changed.iter().any(|&c| meet(c, u) == Some(u)) {
                 changed.push(u);
             }
         }
         Ok(changed)
+    }
+
+    /// Puts the grid's band of the upright frame back at rest from the ring
+    /// before the frame moves rows the frame holds, when the last frame
+    /// drew the band with a lag: a move reads the band's pixels, which must
+    /// be the grid's own at rest. Gives how many copies it made.
+    #[cfg(feature = "smooth-scroll")]
+    fn settle_band<G: Gl>(&mut self, gl: &mut G, work: &Work<'_>) -> Result<usize, Error> {
+        let (Some(slot), Some(ring)) = (self.sliding(work), self.ring.as_mut()) else {
+            return Ok(0);
+        };
+        if work.shifts.is_empty() || !ring.shown() {
+            return Ok(0);
+        }
+        let [(_, frame)] = &self.tiles[..] else {
+            return Err(Error::new(ErrorKind::Misuse, words::ROW_SLOT_ONE_TILE));
+        };
+        let rest = Slot { lag: 0, ..slot };
+        ring.draw(gl, frame, &rest, work.border)
+    }
+
+    /// The row slot: the ring follows the lines the frame moved, takes the
+    /// rows `composed` drew, or every row of a frame drawn `whole`, and
+    /// the shifted bands, and while the slide shows a lag draws the band
+    /// from the ring, before the arrow and the notices go over it. Gives
+    /// how many copies it made.
+    ///
+    /// References:
+    /// - ADR-1310 D4: the slot after the grid's cells, before the border, the pointer and the notices.
+    /// - ADR-1310 D5: the ring, each row drawn once, and the grid's area drawn from the ring at the slide's offset.
+    #[cfg(feature = "smooth-scroll")]
+    fn row_slot<G: Gl>(
+        &mut self,
+        gl: &mut G,
+        work: &Work<'_>,
+        whole: bool,
+        composed: &[Rect],
+    ) -> Result<usize, Error> {
+        let (Some(slot), Some(ring)) = (work.slot, self.ring.as_mut()) else {
+            return Ok(0);
+        };
+        let [(_, frame)] = &self.tiles[..] else {
+            return Err(Error::new(ErrorKind::Misuse, words::ROW_SLOT_ONE_TILE));
+        };
+        match whole {
+            true => ring.forget(),
+            false => ring.moved(slot.scrolled),
+        }
+        let taken: Vec<Rect> = composed
+            .iter()
+            .copied()
+            .chain(work.shifts.iter().map(|s| s.band))
+            .collect();
+        let mut copies = ring.take(gl, frame, &slot, &taken)?;
+        if ring.draws(&slot) {
+            copies = copies.saturating_add(ring.draw(gl, frame, &slot, work.border)?);
+        }
+        Ok(copies)
     }
 
     /// Over the cells pictures reach, in ADR-1100 D4's layers: each
@@ -693,7 +918,17 @@ impl Composition {
     /// nothing from it, or starts counting again after one that did, and is
     /// given back at `GPU_IDLE_FRAMES` such frames, counted in frames and
     /// never wall time.
-    pub(crate) fn end_frame<G: Gl>(&mut self, gl: &mut G) -> Result<(), Error> {
+    pub(crate) fn end_frame<G: Gl>(&mut self, gl: &mut G, moved: bool) -> Result<(), Error> {
+        self.strip_idle = if moved {
+            0
+        } else {
+            self.strip_idle.saturating_add(1)
+        };
+        if self.strip_idle >= GPU_IDLE_FRAMES
+            && let Some(t) = self.strip.take()
+        {
+            gl.free_target(t)?;
+        }
         let read = self.copy_at.iter().any(Option::is_some);
         self.copy_at.clear();
         self.copy_idle = if read {
@@ -726,6 +961,13 @@ impl Composition {
         }
         if let Some(t) = self.copy.take() {
             out = out.and(gl.free_target(t));
+        }
+        if let Some(t) = self.strip.take() {
+            out = out.and(gl.free_target(t));
+        }
+        #[cfg(feature = "smooth-scroll")]
+        if let Some(r) = self.ring.take() {
+            out = out.and(r.free(gl));
         }
         self.copy_at.clear();
         // belt and braces: the next frame makes the tiles and the glyphs
@@ -768,11 +1010,11 @@ impl Composition {
         let glyphs = self
             .glyphs
             .as_ref()
-            .ok_or_else(|| Error::new(ErrorKind::Misuse, "cells drawn with no glyphs"))?;
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, words::CELLS_DRAWN_NO_GLYPHS))?;
         let texture = |i: usize| {
             glyphs
                 .texture(i)
-                .ok_or_else(|| Error::new(ErrorKind::Misuse, "no such texture of glyphs"))
+                .ok_or_else(|| Error::new(ErrorKind::Misuse, words::NO_SUCH_TEXTURE_GLYPHS))
         };
         let sprites = texture(glyphs.sprites())?;
         let (masks, colors) = match batch.glyphs {
@@ -892,7 +1134,7 @@ impl Composition {
     /// arrow's shader goes over them with the CPU path's `over_bg`.
     fn draw_arrow<G: Gl>(&self, gl: &mut G, a: ArrowAt<'_>, drawn: &[Rect]) -> Result<(), Error> {
         let Some((_, texture)) = &self.arrow_image else {
-            return Err(Error::new(ErrorKind::Misuse, "the arrow is not uploaded"));
+            return Err(Error::new(ErrorKind::Misuse, words::ARROW_UPLOADED));
         };
         let quads = arrow_quads(a, drawn, self.size);
         if quads.is_empty() {
@@ -976,11 +1218,30 @@ impl Composition {
         if let Some(t) = self.copy {
             out = out.and(gl.free_target(t));
         }
+        if let Some(t) = self.strip {
+            out = out.and(gl.free_target(t));
+        }
+        #[cfg(feature = "smooth-scroll")]
+        if let Some(r) = self.ring {
+            out = out.and(r.free(gl));
+        }
         for (_, t) in self.tiles {
             out = out.and(gl.free_target(t));
         }
         out
     }
+}
+
+/// The parts of the frame's pictures, where each draws.
+#[cfg(feature = "images")]
+fn picture_parts<'w>(work: &Work<'w>) -> impl Iterator<Item = Rect> + 'w {
+    work.pictures.iter().flat_map(|s| s.rects.iter().copied())
+}
+
+/// A build without `images` draws no picture.
+#[cfg(not(feature = "images"))]
+fn picture_parts(_: &Work<'_>) -> core::iter::Empty<Rect> {
+    core::iter::empty()
 }
 
 /// The pixels a frame draws over in the cells pictures reach: the pictures

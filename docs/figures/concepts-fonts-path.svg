@@ -85,9 +85,9 @@
 <text x="288" y="562" font-size="12" text-anchor="middle" fill="#1f2933">reads the look's frit, and the batch with both lists,</text>
 <text x="288" y="580" font-size="12" text-anchor="middle" fill="#1f2933">once each passes the ownership check</text>
 <rect x="32" y="608" width="512" height="72" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
-<text x="288" y="630" font-size="13" text-anchor="middle" fill="#1f2933">the built-in fonts, Unifont and Unscii-8</text>
-<text x="288" y="650" font-size="12" text-anchor="middle" fill="#1f2933">compiled into vtium: they draw the first frame,</text>
-<text x="288" y="666" font-size="12" text-anchor="middle" fill="#1f2933">and each character the store lacks</text>
+<text x="288" y="630" font-size="13" text-anchor="middle" fill="#1f2933">the built-in font, vtium-builtin</text>
+<text x="288" y="650" font-size="12" text-anchor="middle" fill="#1f2933">compiled into vtium: it draws the first frame,</text>
+<text x="288" y="666" font-size="12" text-anchor="middle" fill="#1f2933">and each character the store lacks, else a hollow box</text>
 <rect x="32" y="692" width="512" height="60" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="288" y="714" font-size="13" text-anchor="middle" fill="#1f2933">the glyph store</text>
 <text x="288" y="734" font-size="12" text-anchor="middle" fill="#1f2933">in vtium's memory, within a limit set by the machine's memory</text>
@@ -102,7 +102,7 @@
 <text x="615" y="622" font-size="12" text-anchor="middle" fill="#1f2933">glyphs, which</text>
 <text x="615" y="638" font-size="12" text-anchor="middle" fill="#1f2933">vtium checks</text>
 <rect x="672" y="500" width="272" height="140" fill="#e5f1e8" stroke="#9aa5b1" stroke-width="1"/>
-<text x="808" y="522" font-size="14" text-anchor="middle" fill="#1f2933">vtium-config serve</text>
+<text x="808" y="522" font-size="14" text-anchor="middle" fill="#1f2933">vtium-font-helper</text>
 <text x="808" y="542" font-size="13" text-anchor="middle" fill="#1f2933">the font helper</text>
 <text x="808" y="562" font-size="12" text-anchor="middle" fill="#1f2933">as nobody, in a sandbox;</text>
 <text x="808" y="578" font-size="12" text-anchor="middle" fill="#1f2933">opens only the active font</text>

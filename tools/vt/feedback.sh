@@ -4,14 +4,16 @@
 # (yes, no, unsure, skip, or - for none yet) and comment.
 #
 #   feedback.sh [--dir DIR] [PASS]          one pass: its build, then each page's
-#                                           answer and comment (default: the newest)
+#                                           answer and comment (default: the newest),
+#                                           then the pages answered no, each
+#                                           regression marked, and the skips
 #   feedback.sh [--dir DIR] --list          every pass, oldest first
 #   feedback.sh [--dir DIR] --compare A B   the pages whose answer differs from
 #                                           pass A to pass B, warning first when they
 #                                           ran on different hardware and naming a
-#                                           blink style or render path that
-#                                           differs; exits 1 when a page went from
-#                                           yes to no
+#                                           blink style, render path or vtlook
+#                                           that differs; exits 1 when a page went
+#                                           from yes to no
 #   feedback.sh [--dir DIR] --compare       the same for the two newest passes
 #   feedback.sh [--dir DIR] --save [--into OUT] [--dry-run] [PASS]
 #                                           copies the pass (default: the newest)
@@ -33,14 +35,16 @@
 # render path on the build of each batch that goes from stage to main
 # (ADR-1501 D8): OUT, by default this checkout's docs/acceptance/, as
 # <YYYY-MM-DD>-<git describe>-<render path>.md, from the day the pass
-# started, the build its label names and the path its record names. It
+# started, the build its label names and the path its record names. A pass
+# run with a vtlook (make vt-accept LOOK=NAME) gets -<vtlook> after the
+# render path, so it never takes the name of the plain pass. It
 # refuses a pass of another label than a review run's, "vtium dev build
 # <git describe>", a pass that names no render path, and a file already
 # there. --dry-run prints the path and writes nothing.
 set -euo pipefail
 
 usage() {
-	sed -n '6,21s/^# \{0,1\}//p' "$0" >&2
+	sed -n '6,27s/^# \{0,1\}//p' "$0" >&2
 	exit 2
 }
 
@@ -190,7 +194,11 @@ save)
 		die "$f names no render path, so its name could not say which path it judged"
 	started=$(value started <<<"$t")
 	[[ $started =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})T ]] || die "$f names no day it started"
-	out=$(readlink -m -- "$into")/${BASH_REMATCH[1]}-$build-$render.md
+	day=${BASH_REMATCH[1]}
+	look=$(value vtlook <<<"$t")
+	look=${look%%,*}
+	[[ -z $look || $look =~ ^[A-Za-z0-9._+-]{1,64}$ ]] || die "$f names a vtlook that is not a vtlook's name: '$look'"
+	out=$(readlink -m -- "$into")/$day-$build-$render${look:+-$look}.md
 	[ ! -e "$out" ] && [ ! -L "$out" ] || die "$out already holds a pass; each pass is committed once"
 	if [ -z "$dry" ]; then
 		mkdir -p -- "${out%/*}"
@@ -240,10 +248,12 @@ show)
 		printf "%-24s  %s\n", $1, $2
 		if ($3 != "") lines("", $3)
 		if ($2 == "-") left[++nl] = $1
+		if ($2 == "no") nos[++nn] = $1 (index($3, "regression: ") == 1 ? " (regression)" : "")
 		if ($2 == "skip") skipped[++ns] = $1
 	}
 	END {
 		if (nl) { printf "\nstill to answer\n"; for (i = 1; i <= nl; i++) printf "  %s\n", left[i] }
+		if (nn) { printf "\nno\n"; for (i = 1; i <= nn; i++) printf "  %s\n", nos[i] }
 		if (ns) { printf "\nskipped\n"; for (i = 1; i <= ns; i++) printf "  %s\n", skipped[i] }
 	}'
 	echo "record    $f"
@@ -311,6 +321,10 @@ compare)
 		if (meta["A", "render-path"] != meta["B", "render-path"]) {
 			printf "\nthe render path differs, so a changed page may come from it:\n"
 			printf "  A: %s\n  B: %s\n", meta["A", "render-path"] == "" ? "(not recorded)" : meta["A", "render-path"], meta["B", "render-path"] == "" ? "(not recorded)" : meta["B", "render-path"]
+		}
+		if (meta["A", "vtlook"] != meta["B", "vtlook"]) {
+			printf "\nthe vtlook differs, so a changed page may come from it:\n"
+			printf "  A: %s\n  B: %s\n", meta["A", "vtlook"] == "" ? "(none)" : meta["A", "vtlook"], meta["B", "vtlook"] == "" ? "(none)" : meta["B", "vtlook"]
 		}
 		if (meta["A", "blink-text"] != meta["B", "blink-text"]) {
 			printf "\nthe blink style differs, so a changed blink page may come from it:\n"

@@ -1,29 +1,36 @@
 //! The font vtium chose, its faces at each height, its zoom steps and
 //! the zoom from one step to the next.
 
-use vtium_font::set::{SetFace, builtin, builtin_name};
 use vtium_font::spacing::Band;
-use vtium_font::{Cell, Face, Unifont};
+use vtium_font::{Cell, Face};
 
 use crate::deferred::{DeferredFace, Shared};
 use crate::helper::{FritText, OwnCell};
 use crate::layout::Zoom;
 
-use super::frits::{frit_cell_at, frit_name, frit_outline, frit_struck, points_under};
+use super::frits::{
+    frit_cell_at, frit_layers_only, frit_name, frit_outline, frit_struck, points_under,
+};
 use super::{
-    DisplayFace, FALLBACK_SIZE, GENERATED, auto_size, builtin_in, builtin_strike, frit_cell,
-    frit_line_spacing, frit_size, points_to_pixels, whole_height,
+    BUILTIN_NAME, DisplayFace, FALLBACK_SIZE, GENERATED, auto_size, builtin_cell, builtin_in,
+    frit_cell, frit_line_spacing, frit_size, points_to_pixels, whole_height,
 };
 
 /// The font vtium draws.
 #[derive(Clone, Debug)]
 pub enum Chosen {
-    /// The built-in sets (ADR-1200 D7): the one `name` names, or with
-    /// `None`, Unscii-8 for cells under 16 pixels and unifont from 16, but
-    /// unifont alone in a zh, ja or ko locale. With a `cell`, the cell the
-    /// head's look states (ADR-1403 D5), they draw in that cell, fitted to
-    /// it as they draw in a frit's cell, and a zoom steps by its whole
-    /// multiples (D17); with none, in their own cell at the height drawn.
+    /// The built-in font, "vtium built-in", at the strike that fits each
+    /// cell, which draws every character outside its list as a hollow box.
+    /// `name` is the name it was chosen by, [`BUILTIN_NAME`], where
+    /// `font-name` or OSC 50 named it, and `None` where vtium fell back to
+    /// it. With a `cell`, the cell the head's look states (ADR-1403 D5), it
+    /// draws in that cell, fitted to it as it draws in a frit's cell, and a
+    /// zoom steps by its whole multiples (ADR-1200 D17); with none, in its
+    /// own cell at the height drawn (`font::builtin_cell`).
+    ///
+    /// References:
+    /// - ADR-1204 D1: the built-in font draws the terminal when no other
+    ///   font is found, and a hollow box for each character it lacks.
     Builtin {
         name: Option<&'static str>,
         cell: Option<Cell>,
@@ -60,6 +67,10 @@ pub enum Chosen {
         /// A `font-size` is configured, which sets the cell's height of a
         /// frit with strikes ([`Chosen::face_spaced`]).
         sized: bool,
+        /// It names no source of its own, only layers, so the built-in
+        /// font draws its text in the built-in font's own cell, and it
+        /// asks the helper for no cell.
+        layers_only: bool,
         /// `line-spacing=`, a whole percentage of the text's height
         /// (ADR-1302 D13), which vtium.conf's `font-line-spacing`
         /// overrides.
@@ -80,14 +91,14 @@ pub struct Rung {
 }
 
 impl Chosen {
-    /// The built-in sets in their own cell, Unscii-8 or unifont by height.
+    /// The built-in font in its own cell, which vtium falls back to.
     pub const BUILTINS: Chosen = Chosen::Builtin {
         name: None,
         cell: None,
     };
 
-    /// The built-in sets, Unscii-8 or unifont by height, in `look`, the
-    /// cell the head's look states, where it states one (ADR-1403 D5).
+    /// The built-in font, which vtium falls back to, in `look`, the cell
+    /// the head's look states, where it states one (ADR-1403 D5).
     pub fn builtins(look: Option<Cell>) -> Chosen {
         Chosen::Builtin {
             name: None,
@@ -111,6 +122,7 @@ impl Chosen {
         let fits = std::sync::Arc::new(crate::deferred::FritFits::of(&frit.text));
         let outline = frit_outline(&frit.text);
         let struck = frit_struck(&frit.text);
+        let layers_only = frit_layers_only(&frit.text);
         let name = frit.name.clone();
         if !frit_name(&name) {
             GENERATED.clone_into(&mut frit.name);
@@ -125,6 +137,7 @@ impl Chosen {
             heights: std::collections::BTreeMap::new(),
             struck,
             sized,
+            layers_only,
             line_spacing,
             fits,
             generated: Shared::default(),
@@ -146,7 +159,8 @@ impl Chosen {
     /// bitmap frit with no answer yet and no `font-size` configured, which
     /// `sized` says. Each height of a font with strikes can draw another
     /// strike, so its cell depends on the height, as an outline font's
-    /// does.
+    /// does. A frit of layers alone asks for none: the built-in font
+    /// draws its text in the built-in font's own cell.
     ///
     /// References:
     /// - ADR-1200 D17: an outline frit asks at each height (the maintainer,
@@ -156,6 +170,9 @@ impl Chosen {
     ///   font size and for each zoom step.
     pub fn wants_own_cell(&self, height: u32, sized: bool) -> bool {
         match self {
+            Chosen::Frit {
+                layers_only: true, ..
+            } => false,
             Chosen::Frit {
                 cell: None,
                 outline: true,
@@ -268,43 +285,53 @@ impl Chosen {
         }
     }
 
-    /// The built-in font drawn at `height` in `locale`: in a look's cell,
-    /// the strike that [`builtin_strike`] chooses for the cell at that
-    /// height, which is what the face draws.
-    fn builtin_at(&self, height: u32, locale: &str) -> &'static str {
-        match self {
-            Chosen::Builtin {
-                name,
-                cell: Some(look),
-            } => builtin_strike(*name, frit_cell_at(Some(*look), height, *look), locale).0,
-            Chosen::Builtin {
-                name: Some(name),
-                cell: None,
-            } => name,
-            Chosen::Builtin {
-                name: None,
-                cell: None,
+    /// The cell the font draws in at `height`, where vtium knows it: the
+    /// built-in font's, a cell the look or the frit states, a frit of
+    /// layers alone, which draws in the built-in font's cell, and a cell
+    /// the font helper told. `None` while the helper has yet to tell the
+    /// cell of the frit's first source at `height`, as `min-cell` cannot
+    /// be judged before.
+    ///
+    /// References:
+    /// - ADR-1304 D7: vtium judges `min-cell` against the cell the font
+    ///   takes at the head's size, once the helper reports an outline
+    ///   font's cell.
+    pub fn known_cell(&self, height: u32) -> Option<Cell> {
+        let known = match self {
+            Chosen::Builtin { .. }
+            | Chosen::Frit {
+                layers_only: true, ..
+            } => true,
+            Chosen::Frit { .. } if self.stated().is_some() => true,
+            Chosen::Frit { heights, own, .. } => {
+                if self.outline() || self.struck() {
+                    heights.contains_key(&height)
+                } else {
+                    own.is_some()
+                }
             }
-            | Chosen::Frit { .. } => builtin_name(height, locale),
-        }
+        };
+        known
+            .then(|| self.face(height, ""))
+            .flatten()
+            .map(|face| face.cell())
     }
 
-    /// The font's name at `height` in `locale`, as OSC 50 spells it: the
-    /// frit's, else the built-in's.
-    pub fn name(&self, height: u32, locale: &str) -> &str {
+    /// The font's name, as OSC 50 spells it: the frit's, else the built-in
+    /// font's, [`BUILTIN_NAME`], at every height and in every locale.
+    pub fn name(&self, _height: u32, _locale: &str) -> &str {
         match self {
             Chosen::Frit { name, .. } => name,
-            Chosen::Builtin { .. } => self.builtin_at(height, locale),
+            Chosen::Builtin { .. } => BUILTIN_NAME,
         }
     }
 
     /// The face at `height`: a frit's, in its cell at that height, drawn
-    /// in the built-in font until the helper's glyphs land; the built-ins
-    /// in a look's cell, fitted to that cell's whole multiple at that
-    /// height; else the built-in's strike of that height, else the tallest
-    /// under it scaled by the largest whole factor that fits. The built-in
-    /// unifont draws through its own face. A frit's own `line-spacing=`
-    /// makes the cell taller where it applies ([`Chosen::face_spaced`]).
+    /// in the built-in font until the helper's glyphs land; the built-in
+    /// font in a look's cell, fitted to that cell's whole multiple at that
+    /// height; else the built-in font in its own cell at that height
+    /// (`font::builtin_cell`). A frit's own `line-spacing=` makes the cell
+    /// taller where it applies ([`Chosen::face_spaced`]).
     pub fn face(&self, height: u32, locale: &str) -> Option<DisplayFace> {
         self.face_spaced(height, locale, None)
     }
@@ -340,15 +367,14 @@ impl Chosen {
         spacing: Option<u32>,
     ) -> Option<DisplayFace> {
         if let Chosen::Builtin {
-            name,
-            cell: Some(look),
+            cell: Some(look), ..
         } = self
         {
-            // D7: the built-ins fitted to the look's cell, as to a frit's
-            // stated cell, and to its whole multiples at a zoom
+            // D7: the built-in font fitted to the look's cell, as to a
+            // frit's stated cell, and to its whole multiples at a zoom
             let cell = frit_cell_at(Some(*look), height, *look);
             return Some(Box::new(DeferredFace::new(
-                builtin_in(*name, cell, locale)?,
+                builtin_in(cell)?,
                 cell,
                 look.height,
                 Shared::default(),
@@ -403,27 +429,27 @@ impl Chosen {
                 // D17: with no cell stated, the display's
                 (None, false) => (frit_cell_at(None, height, at.cell()), at.size_step()),
             };
-            let builtin = builtin_in(None, cell, locale)?;
+            let builtin = builtin_in(cell)?;
             let band = self.band(cell.height, spacing);
             return Some(Box::new(
                 DeferredFace::spaced(builtin, cell, band, step, std::sync::Arc::clone(generated))
                     .with_fits(std::sync::Arc::clone(fits)),
             ));
         }
-        let face: DisplayFace = match self.builtin_at(height, locale) {
-            "unifont" => Box::new(Unifont::new(height)),
-            name => Box::new(SetFace::new(builtin(name)?, height)?),
-        };
-        let band = self.band(face.cell().height, spacing);
+        let cell = builtin_cell(height);
+        let face = builtin_in(cell)?;
+        let band = self.band(cell.height, spacing);
         // with right-to-left text the built-in font draws through the
         // lookup that draws a joined letter's presentation form (ADR-1004
         // D6), as it does in a look's cell
-        if band.is_none() && !cfg!(feature = "bidi") {
+        if face.cell() == cell && band.is_none() && !cfg!(feature = "bidi") {
             return Some(face);
         }
-        // D13: the built-in font in a taller cell, placed by the face that
-        // places a frit's built-in glyphs, with a store that stays empty
-        let (cell, step) = (face.cell(), face.size_step());
+        // D13: the built-in font in a taller cell, or centred in its own
+        // cell where its strike's whole multiple is smaller, placed by the
+        // face that places a frit's built-in glyphs, with a store that
+        // stays empty
+        let step = if cell.height < 16 { 8 } else { 16 };
         Some(Box::new(DeferredFace::spaced(
             face,
             cell,
@@ -434,12 +460,12 @@ impl Chosen {
     }
 
     /// The heights a zoom steps through (ADR-1200 D17): an outline frit's
-    /// every height from the built-in's smallest, a bitmap frit's stated
-    /// or own cell's height and its whole multiples, and the built-ins' in
-    /// a look's cell the same. The built-ins in their own cell, and a
-    /// bitmap frit with no cell, step through Unscii-8's 8 under 16, where
-    /// it is drawn, and unifont's multiples of 16 from 16.
-    pub(super) fn rungs(&self, locale: &str) -> Vec<Rung> {
+    /// every height from the built-in font's smallest, a bitmap frit's
+    /// stated or own cell's height and its whole multiples, and the
+    /// built-in font's in a look's cell the same. The built-in font in its
+    /// own cell, and a bitmap frit with no cell, step through 8 under 16
+    /// and the multiples of 16 from 16, the heights of `font::builtin_cell`.
+    pub(super) fn rungs(&self) -> Vec<Rung> {
         let all = |step| Rung {
             step,
             min: step,
@@ -449,7 +475,7 @@ impl Chosen {
         if self.outline() {
             return vec![Rung {
                 step: 1,
-                min: Chosen::BUILTINS.smallest(locale),
+                min: Chosen::BUILTINS.smallest(""),
                 end: u32::MAX,
             }];
         }
@@ -457,26 +483,14 @@ impl Chosen {
         if let Some(cell) = self.base_cell() {
             return vec![all(cell.height)];
         }
-        match self {
-            Chosen::Builtin {
-                name: Some("unscii-8"),
-                ..
-            } => vec![all(8)],
-            Chosen::Builtin { name: Some(_), .. } => vec![all(16)],
-            Chosen::Builtin { name: None, .. } | Chosen::Frit { .. }
-                if builtin_name(8, locale) == "unscii-8" =>
-            {
-                vec![
-                    Rung {
-                        step: 8,
-                        min: 8,
-                        end: 16,
-                    },
-                    all(16),
-                ]
-            }
-            Chosen::Builtin { name: None, .. } | Chosen::Frit { .. } => vec![all(16)],
-        }
+        vec![
+            Rung {
+                step: 8,
+                min: 8,
+                end: 16,
+            },
+            all(16),
+        ]
     }
 
     /// The height `font-size=0` picks for a display `width` by `height` at
@@ -522,7 +536,7 @@ impl Chosen {
     /// in, or below the smallest out.
     pub fn zoom(&self, size: u32, dir: Zoom, locale: &str, dpi: f64) -> Option<u32> {
         if !self.outline() {
-            return zoom(&self.rungs(locale), size, dir);
+            return zoom(&self.rungs(), size, dir);
         }
         let under = points_under(size, dpi);
         match dir {
@@ -539,8 +553,8 @@ impl Chosen {
     }
 
     /// The smallest height the font draws.
-    pub fn smallest(&self, locale: &str) -> u32 {
-        self.rungs(locale)
+    pub fn smallest(&self, _locale: &str) -> u32 {
+        self.rungs()
             .iter()
             .map(|r| r.min)
             .min()

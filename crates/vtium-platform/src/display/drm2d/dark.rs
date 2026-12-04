@@ -11,6 +11,7 @@ use super::super::kms::{Kms, Object, Request};
 use super::Drm2d;
 use super::buffers::Source;
 use super::output::{Props, value};
+use crate::display::drm2d::words;
 
 /// A connected connector the policy leaves dark.
 #[derive(Debug)]
@@ -62,8 +63,11 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                     Ok(props) if value(&props, "ACTIVE") == Some(0) => continue,
                     Ok(props) => Some(props),
                     Err(e) => {
-                        log::warn!(
-                            "cannot set {name} off: cannot read the properties of CRTC {crtc}: {e}"
+                        words::cannot_set_name_off_cannot_read(
+                            name,
+                            crtc,
+                            &e,
+                            crate::log_to::warn(module_path!()),
                         );
                         continue;
                     }
@@ -92,7 +96,9 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                         off.push(crtc);
                     }
                 }
-                Err(e) => log::warn!("cannot set {name} off: {e}"),
+                Err(e) => {
+                    words::cannot_set_name_off_e(name, &e, crate::log_to::warn(module_path!()))
+                }
             }
         }
         off
@@ -119,7 +125,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         self.clear_planes(&mut req, &off);
         let flags = DRM_MODE_ATOMIC_ALLOW_MODESET | DRM_MODE_ATOMIC_NONBLOCK;
         if let Err(e) = self.card.commit(&req, flags) {
-            log::warn!("cannot set the dark displays off: {e}");
+            words::cannot_set_dark_displays_off_e(&e, crate::log_to::warn(module_path!()));
         }
     }
 
@@ -139,7 +145,11 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             }
             match self.card.disable_crtc(crtc) {
                 Ok(()) => off.push(crtc),
-                Err(e) => log::warn!("cannot set {} off: {e}", d.identity.connector),
+                Err(e) => words::cannot_set_off_e(
+                    &d.identity.connector,
+                    &e,
+                    crate::log_to::warn(module_path!()),
+                ),
             }
         }
     }

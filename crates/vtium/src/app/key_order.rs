@@ -15,8 +15,10 @@ use crate::head::Head;
 use crate::head::chord::{self, HeadChord};
 use crate::layout::{self, Zoom};
 use crate::power;
+use crate::term::{Input, Select};
 
 use super::input::{KeyFrom, term_key};
+use super::words;
 use super::{App, after, held};
 
 impl App {
@@ -62,7 +64,7 @@ impl App {
             if let Some(child) = power::press(power_key, self.power.as_mut(), self.sleeping.get()) {
                 let sleeping = Rc::clone(&self.sleeping);
                 if let Err(e) = vtium_platform::power::watch(&self.handle, child, sleeping) {
-                    log::error!("key-suspend: cannot watch the write to /sys/power/state: {e}");
+                    words::key_suspend_cannot_watch(&e, crate::log_to::error(module_path!()));
                 }
             }
             return;
@@ -119,12 +121,11 @@ impl App {
         // A press of Ctrl shows the hovered link's URI, and a key pressed
         // without Ctrl hides it; letting go of Ctrl sends no key.
         head.hover(key.mods.contains(InputMods::CTRL));
-        head.console.term.terminal.screen_mut().clear_selection();
+        head.console.session.input(Input::Select(Select::Clear));
         if action == Some(grab::Action::Paste) {
             // One paste a press, however long the key repeats.
             if !key.repeat {
                 head.paste(self.selection.as_deref());
-                head.send_user_bytes();
             }
             head.draw_now = true;
             return;
@@ -132,22 +133,37 @@ impl App {
         // The scroll keys and the prompt jumps are the main screen's: on
         // the alternate screen they reach the program (ADR-1005 D7,
         // ADR-1002, "What the marks are for").
-        let alternate = head.console.term.terminal.screen().alternate();
+        let alternate = head.console.session.alternate();
         let grab = match action {
             Some(grab::Action::Grab(g)) if !(g.main_screen_only() && alternate) => Some(g),
             _ => None,
         };
         if let Some(g) = grab {
-            let screen = head.console.term.terminal.screen_mut();
+            let session = &mut head.console.session;
             let page = head.grid.1.saturating_sub(1).max(1);
             head.draw_now = true;
             match g {
-                Grab::ScrollUp => screen.scroll_view_up(1),
-                Grab::ScrollDown => screen.scroll_view_down(1),
-                Grab::PageUp => screen.scroll_view_up(page),
-                Grab::PageDown => screen.scroll_view_down(page),
+                Grab::ScrollUp | Grab::ScrollDown | Grab::PageUp | Grab::PageDown => {
+                    let up = matches!(g, Grab::ScrollUp | Grab::PageUp);
+                    let lines = if matches!(g, Grab::PageUp | Grab::PageDown) {
+                        page
+                    } else {
+                        1
+                    };
+                    #[cfg(feature = "smooth-scroll")]
+                    {
+                        head.view_moves.scrolls = head.view_moves.scrolls.wrapping_add(1);
+                    }
+                    session.input(Input::Scroll { up, lines });
+                }
                 Grab::PromptUp | Grab::PromptDown => {
-                    screen.jump_to_prompt(g == Grab::PromptUp);
+                    #[cfg(feature = "smooth-scroll")]
+                    {
+                        head.view_moves.jumps = head.view_moves.jumps.wrapping_add(1);
+                    }
+                    session.input(Input::Prompt {
+                        up: g == Grab::PromptUp,
+                    });
                 }
                 Grab::ZoomIn => self.zoom(h, Zoom::In),
                 Grab::ZoomOut => self.zoom(h, Zoom::Out),
@@ -173,13 +189,11 @@ impl App {
         }
         // The key has already cleared the selection and changed the hovered
         // link, so each way out of this block reaches the frame decision
-        // below, even when vtium drops the key itself: a repeat whose press
-        // it never delivered, or a key with no keysym.
+        // below, even when vtium or the session drops the key: a repeat
+        // whose press vtium never delivered, a key with no keysym, or a
+        // repeat while the program turned auto-repeat off.
         'send: {
-            if key.repeat
-                && (!head.console.term.terminal.auto_repeat()
-                    || !self.held.delivered(node, key.keycode))
-            {
+            if key.repeat && !self.held.delivered(node, key.keycode) {
                 break 'send;
             }
             let event = if key.repeat {
@@ -197,23 +211,11 @@ impl App {
                 };
                 self.held.pressed(node, key.keycode, to, pressed);
             }
-            if head.console.term.terminal.key(&pressed) {
-                // The key opens a window on each display: the program's
-                // output draws at once until the display's next flip
-                // completes.
-                //
-                // References:
-                // - ADR-1401 D2: the key's window and when it closes.
-                head.console.term.key_sent();
-                head.send_user_bytes();
-                head.console.term.terminal.screen_mut().reset_view();
-                if self.hide_while_typing {
-                    head.hide_pointer();
-                }
+            let answer = head.console.session.input(Input::Key(&pressed));
+            if answer.took && self.hide_while_typing {
+                head.hide_pointer();
             }
-            let rate = crate::blink::cursor_period(&head.console.term.terminal);
-            let blinks = head.console.term.terminal.cursor_blinks();
-            if let Some(arm) = head.console.term.blink.key(rate, blinks) {
+            if let Some(arm) = answer.blink {
                 head.cursor_due = Some((after(now, arm.first), arm.every));
             }
         }
@@ -332,16 +334,16 @@ struct KeyShown {
 impl KeyShown {
     fn now(head: &mut Head) -> KeyShown {
         KeyShown {
-            screen: crate::term::Shown::now(&mut head.console.term.terminal),
+            screen: head.console.session.shown(),
             pointer: head.pointer.visible,
-            cursor: head.console.term.blink.cursor_shown(),
+            cursor: head.console.session.cursor_shown(),
         }
     }
 
     /// Whether the key changed what `head`'s displays show.
     fn changed(&self, head: &Head) -> bool {
-        self.screen.changed(&head.console.term.terminal)
+        head.console.session.changed_since(&self.screen)
             || self.pointer != head.pointer.visible
-            || self.cursor != head.console.term.blink.cursor_shown()
+            || self.cursor != head.console.session.cursor_shown()
     }
 }

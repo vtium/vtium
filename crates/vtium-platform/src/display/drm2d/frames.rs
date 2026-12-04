@@ -9,16 +9,18 @@ use rustix::io::Errno;
 
 use super::super::kms::{Kms, Request};
 use super::super::{DisplayId, Loan, Memory, Rect, SwapError, Swapped, Token, lock};
-use super::buffers::Source;
-use super::output::{Output, clip_bytes};
-use super::{Drm2d, card_removed, drop_cursor, errno};
+use super::buffers::{Held, Source};
+use super::output::clip_bytes;
+use super::{Drm2d, card_removed, errno};
+use crate::display::drm2d::words;
 
 #[expect(private_bounds, reason = "the card is a Card outside the crate")]
 impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     /// The prepare step: lends the buffer the next frame is drawn into, as
     /// a token with its age, while the display is ready for a frame
-    /// ([`Drm2d::ready_for_frame`]). While the token is out the display
-    /// lends no other. Give it back with [`Drm2d::swap`], or unused with
+    /// ([`Drm2d::ready_for_frame`]). The token lends memory, or, where the
+    /// display holds buffers the GPU draws into, a dma-buf. While the
+    /// token is out the display lends no other. Give it back with [`Drm2d::swap`], or unused with
     /// [`Drm2d::give_back`]; a token dropped instead leaves every buffer of
     /// the display at age 0.
     pub fn lend(&mut self, id: DisplayId) -> Option<Token> {
@@ -34,16 +36,17 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         }
         let o = self.output_mut(id)?;
         let buffer = o.buffers.get(o.back)?;
-        let memory: Arc<Memory> = buffer.map.clone();
-        let (token, loan) = Loan::lend(
-            id,
-            o.back,
-            o.ages.age(o.back),
-            o.lease,
-            buffer.size,
-            buffer.pitch,
-            memory,
-        );
+        let age = o.ages.age(o.back);
+        let (token, loan) = match &buffer.held {
+            Held::Memory(map) => {
+                let memory: Arc<Memory> = map.clone();
+                Loan::lend(id, o.back, age, o.lease, buffer.size, buffer.pitch, memory)
+            }
+            #[cfg(feature = "gpu")]
+            Held::Gpu { dma_buf, .. } => {
+                Loan::lend_dma_buf(id, o.back, age, o.lease, Arc::clone(dma_buf))
+            }
+        };
         #[cfg(feature = "scroll-pan")]
         let token = match o.tall().filter(|_| o.holds_tall()) {
             Some(t) => token.showing(o.size(), o.pan.window, t.turned),
@@ -74,11 +77,9 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
 
     /// The swap: takes back the token lent for this frame and presents what
     /// changed, the frame drawn into its buffer with its `damage`, or else
-    /// the cursor plane's state alone, keeping the front buffer on screen,
-    /// or else nothing. A rectangle covering the screen is the whole
-    /// screen. A failed swap does not count as presented: its error
-    /// reaches the caller, and the frame, its damage and the cursor's state
-    /// go with the next swap.
+    /// nothing. A rectangle covering the screen is the whole screen. A
+    /// failed swap does not count as presented: its error reaches the
+    /// caller, and the frame and its damage go with the next swap.
     ///
     /// A token that comes back too late, to a display that has gone, has
     /// been given new buffers, or was let go for a VT release or powered
@@ -144,16 +145,14 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     }
 
     /// Presents what changed with no new frame: a frame kept from a failed
-    /// swap, or else the cursor plane's state alone, keeping the front
-    /// buffer on screen, or else nothing. While a token is out, its frame
-    /// carries the frame kept, and this sends the cursor plane alone.
+    /// swap, or else nothing. While a token is out, its frame carries the
+    /// frame kept, and this sends nothing.
     pub fn commit(&mut self, id: DisplayId) -> Result<Swapped, SwapError> {
         self.send(id)
     }
 
     fn send(&mut self, id: DisplayId) -> Result<Swapped, SwapError> {
-        let (awake, waiting) = (self.awake, self.waiting.is_some());
-        let (legacy, hotspot) = (self.legacy, self.hotspot);
+        let (awake, waiting, legacy) = (self.awake, self.waiting.is_some(), self.legacy);
         let Some(o) = self.outputs.iter_mut().find(|o| o.id == id && o.announced) else {
             return Err(SwapError::Off);
         };
@@ -163,88 +162,45 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         if waiting || o.flipping {
             return Err(SwapError::Busy);
         }
-        let swapped = if o.fresh && !o.lent() {
-            Swapped::Frame
-        } else if !legacy && o.cursor_changed() {
-            Swapped::Cursor
-        } else {
+        if !o.fresh || o.lent() {
             return Ok(Swapped::Nothing);
-        };
+        }
         let sent = if legacy {
             self.card.page_flip(o.crtc, o.back_fb())
         } else {
             let clips = match o.damage.clips() {
-                Some(rects)
-                    if swapped == Swapped::Frame && o.planes.as_ref().is_some_and(|p| p.damage) =>
-                {
+                Some(rects) if o.planes.as_ref().is_some_and(|p| p.damage) => {
                     match self.card.create_blob(&clip_bytes(rects)) {
                         Ok(blob) => Some(blob),
                         // The commit after it fails the same way.
                         Err(e) if card_removed(&e) => None,
                         Err(e) => {
-                            log::warn!("cannot create the damage blob: {e}");
+                            words::cannot_create_damage_blob_e(
+                                &e,
+                                crate::log_to::warn(module_path!()),
+                            );
                             None
                         }
                     }
                 }
                 _ => None,
             };
-            let card = &self.card;
-            let commit = |o: &Output<S::Memory>| {
-                let mut req = Request::default();
-                // A cursor-only commit leaves the primary plane as it is,
-                // so the kernel sees no damage to it.
-                match swapped {
-                    // The damage clips are in the framebuffer's coordinates.
-                    // A commit that moves the source rectangle updates the
-                    // whole plane whatever its clips say
-                    // (`drm_atomic_helper_damage_iter_init`).
-                    Swapped::Frame => {
-                        let origin = o.frame_origin();
-                        o.prepare(&mut req, o.back_fb(), origin, o.mode_blob, clips, hotspot)?;
-                    }
-                    _ => o.prepare_cursor(&mut req, hotspot)?,
-                }
-                card.commit(&req, DRM_MODE_PAGE_FLIP_EVENT | DRM_MODE_ATOMIC_NONBLOCK)
-            };
-            let mut sent = commit(o);
-            // A commit showing the cursor that failed is tried without it.
-            // When that takes, the cursor plane is what failed: it is given
-            // up, and the owner draws the pointer itself.
-            let mut nothing = false;
-            if let Err(e) = &sent
-                && errno(e) != Some(Errno::BUSY)
-                && !card_removed(e)
-                && o.cursor_shown().is_some()
-            {
-                if let Some(c) = o.cursor.as_mut() {
-                    c.visible = false;
-                }
-                // with the plane off already, a cursor-only commit has
-                // nothing left to send
-                nothing = swapped == Swapped::Cursor && o.cursor_set.is_none();
-                let again = if nothing { Ok(()) } else { commit(o) };
-                if again.is_ok() {
-                    log::warn!(
-                        "the cursor plane of {} failed a commit, so the pointer is drawn in software: {e}",
-                        o.name
-                    );
-                    drop_cursor(card, o);
-                    sent = Ok(());
-                } else {
-                    nothing = false;
-                    if let Some(c) = o.cursor.as_mut() {
-                        c.visible = true;
-                    }
-                }
-            }
+            // The damage clips are in the framebuffer's coordinates. A
+            // commit that moves the source rectangle updates the whole
+            // plane whatever its clips say
+            // (`drm_atomic_helper_damage_iter_init`).
+            let mut req = Request::default();
+            let origin = o.frame_origin();
+            let sent = o
+                .prepare(&mut req, o.back_fb(), origin, o.mode_blob, clips)
+                .and_then(|()| {
+                    self.card
+                        .commit(&req, DRM_MODE_PAGE_FLIP_EVENT | DRM_MODE_ATOMIC_NONBLOCK)
+                });
             if let Some(blob) = clips
-                && let Err(e) = card.destroy_blob(blob)
+                && let Err(e) = self.card.destroy_blob(blob)
             {
-                log::warn!("cannot destroy the damage blob: {e}");
-            }
-            if nothing {
-                return Ok(Swapped::Nothing);
+                words::cannot_destroy_damage_blob_e(&e, crate::log_to::warn(module_path!()));
             }
             sent
         };
@@ -276,22 +232,19 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 }
                 self.settle();
             } else {
-                log::warn!("cannot flip {}: {e}", o.name);
+                words::cannot_flip_e(&o.name, &e, crate::log_to::warn(module_path!()));
             }
             return Err(e.into());
         }
         o.start_flip();
-        if swapped == Swapped::Frame {
-            o.back = o.after_back();
-            o.damage.clear();
-            o.fresh = false;
-            #[cfg(feature = "scroll-pan")]
-            {
-                o.pan.shown = o.pan.window;
-            }
+        o.back = o.after_back();
+        o.damage.clear();
+        o.fresh = false;
+        #[cfg(feature = "scroll-pan")]
+        {
+            o.pan.shown = o.pan.window;
         }
-        o.cursor_committed();
         self.settle();
-        Ok(swapped)
+        Ok(Swapped::Frame)
     }
 }

@@ -4,11 +4,11 @@
 //! holds only this hand-off, so the tool's code never enters it or the
 //! minspec size budget.
 //!
-//! vtium finds the tool as it finds the glyph helper, since the tool is
-//! the helper: at the path the `font-helper` key names, else the path vtium
-//! was built with, `/usr/bin/vtium-config` by default ([`helper::program`]).
-//! It opens and checks that file as it checks the helper
-//! ([`helper::open_program`]), refusing one that is not a regular file,
+//! vtium finds the tool at the path it was built with ([`PROGRAM`]),
+//! `/usr/bin/vtium-config` by default. The font helper is a program of its
+//! own, `vtium-font-helper`, so the `font-helper` key does not name the
+//! tool. vtium opens and checks the tool's file as it checks the font
+//! helper's ([`helper::open_trusted`]), refusing one that is not a regular file,
 //! that is setuid or setgid, that an account other than root or the user
 //! running it owns, or that its group or others may write, and it runs the
 //! file it opened, through `/proc/self/fd`, so a file swapped in after the
@@ -21,27 +21,31 @@ use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::process::Command;
 
-use crate::config::{self, Config};
+use std::path::Path;
+
 use crate::helper;
-use crate::notice::config_tool as text;
+use crate::notice::words::config_tool as text;
+use crate::words;
 
 /// The word that names the subcommand.
 pub const WORD: &str = "config";
 
-/// Runs the tool `config` names for the font helper with `args`, as the
-/// effective user: opens and checks it, then hands `exec` the command that
-/// runs the opened file. `exec` returns only when it could not run it.
-/// Returns the exit status vtium then ends with, 1, having said why on
-/// `err`.
+/// The tool vtium is built with, set at build time with
+/// `VTIUM_CONFIG_TOOL`: vtium-settings' `CONFIG_PROGRAM`.
+pub const PROGRAM: &str = vtium_settings::keys::CONFIG_PROGRAM;
+
+/// Runs the tool at `program` with `args`, as the effective user: opens
+/// and checks it, then hands `exec` the command that runs the opened file.
+/// `exec` returns only when it could not run it. Returns the exit status
+/// vtium then ends with, 1, having said why on `err`.
 pub fn run(
-    config: &Config,
+    program: &Path,
     args: &[OsString],
     exec: impl FnOnce(&mut Command) -> io::Error,
     err: &mut dyn Write,
 ) -> i32 {
-    let program = helper::program(config);
     let me = rustix::process::geteuid().as_raw();
-    let file = match helper::open_program(&program, me) {
+    let file = match helper::open_trusted(program, me, words::CONFIGURATION_TOOL) {
         Ok(file) => file,
         Err(why) => {
             let _ = writeln!(err, "{}", text::refused(&why));
@@ -50,7 +54,7 @@ pub fn run(
     };
     let fd = file.as_raw_fd();
     let mut command = Command::new(format!("/proc/self/fd/{fd}"));
-    command.arg0(&program).args(args);
+    command.arg0(program).args(args);
     let why = exec(&mut command);
     let _ = writeln!(err, "{}", text::cannot_run(program.display(), why));
     1
@@ -61,12 +65,9 @@ pub fn run(
 pub fn subcommand(args: &[OsString]) -> Option<i32> {
     let (first, rest) = args.split_first()?;
     (first == WORD).then_some(())?;
-    // The configuration files alone: every word after `config` is the
-    // tool's. A file that does not read leaves the key at its default, as
-    // at a start.
-    let loaded = config::load(&[], &mut config::read_file);
+    // every word after `config` is the tool's
     Some(run(
-        &loaded.config,
+        Path::new(PROGRAM),
         rest,
         |command| command.exec(),
         &mut io::stderr(),
@@ -92,12 +93,6 @@ mod tests {
         args.iter().map(OsString::from).collect()
     }
 
-    /// The configuration with `font-helper` naming `program`, and no file.
-    fn naming(program: &Path) -> Config {
-        let arg = OsString::from(format!("--font-helper={}", program.display()));
-        config::load(&[arg], &mut |_| Ok(None)).config
-    }
-
     /// A directory of a test's own, emptied, and removed when the test
     /// ends.
     fn scratch(name: &str) -> Scratch {
@@ -110,7 +105,7 @@ mod tests {
         let ran = Cell::new(None);
         let mut err = Vec::new();
         let status = run(
-            &naming(program),
+            program,
             &words(args),
             |command| {
                 let mut copy = Command::new(command.get_program());
@@ -172,7 +167,7 @@ mod tests {
             assert_eq!(
                 err,
                 format!(
-                    "vtium config: vtium does not start the font helper {}: it {why}. vtium config runs vtium-config from the path in the font-helper setting.\n",
+                    "vtium config: vtium does not start the configuration tool {}: it {why}. vtium config runs vtium-config from the path vtium was built with.\n",
                     tool.display()
                 )
             );
@@ -184,8 +179,8 @@ mod tests {
         let dir = scratch("missing");
         fs::create_dir_all(dir.join("dir")).unwrap();
         for (program, why) in [
-            (dir.join("absent"), "cannot open the font helper"),
-            (dir.join("dir"), "is not a regular file"),
+            (dir.join("absent"), "cannot open the configuration tool"),
+            (dir.join("dir"), crate::helper::words::REGULAR_FILE),
             (PathBuf::from("bin/vtium-config"), "is not absolute"),
         ] {
             let (status, err, ran) = tried(&program, &["fonts"]);

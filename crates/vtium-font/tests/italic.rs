@@ -231,7 +231,7 @@ fn bold_italic_widens_inside_the_cell_before_it_leans() {
 // about the baseline its strike states, row 14 (vtium-font's build.rs),
 // so its row 0 moves 3 and its rows 11 to 15 stay
 // covers: sgr.italic
-#[cfg(feature = "unifont")]
+#[cfg(feature = "test-unifont")]
 #[test]
 fn the_builtin_unifont_leans_about_its_baseline() {
     let u = vtium_font::Unifont::new(16);

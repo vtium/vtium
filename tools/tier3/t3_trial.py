@@ -1,0 +1,567 @@
+"""Tier 3's check of the trial of an installed configuration, end to end.
+
+`sudo vtium-config apply` on a running vtium tries the new vtium.conf on the
+console first, through the live reload, and writes /etc/vtium only once a
+person presses k there within the trial's count of 10 s. Without k, when
+apply ends early, or when the connection to vtium closes, vtium goes back
+to the configuration it ran before. A candidate that closes an open policy
+goes back by a restart: vtium exits with status 100 and its supervisor
+starts it again, with the sessions kept.
+
+The variant trial runs vtium as the packages build it: a console built with
+session-processes, which builds split too, so vtium runs as a root process,
+a compositor and a session process for each console (ADR-1400 D4). Its
+guest is heads-survive's, with the head file guest/heads/trial.conf: one
+head with two consoles under an open policy. The scenario logs in on the
+first console, so a shell runs there, and the variant's five checks follow
+in order. Each check runs one trial through the agent's requests
+trial-start, trial-key, trial-reload, trial-signal and trial-end
+(guest/t3-agent). The agent runs /usr/bin/vtium-config apply as root on a
+bundle that writes vtium.conf alone, and makes a keyboard of its own
+through uinput before apply starts. The trial runs on VT 2, the VT shown.
+
+- trial-kept tries palette = nord. While the trial's notice shows, the
+  screen's background must be nord's. The agent then presses k on its
+  keyboard. apply must exit 0, say that the trial was kept and write
+  vtium.conf, so /etc/vtium changed and vtium.conf sets palette = nord.
+  The same vtium must still run, the screen must settle with nord's
+  background once the notice is gone, and a line typed in the shell must
+  reach it.
+- trial-revert tries palette = solarized and presses no key. While the
+  notice shows, the background must be solarized's. Once the count runs
+  out, apply must exit with a failure, say that the trial went back and
+  that nothing was installed, and leave /etc/vtium as it was, file for
+  file. vtium's root process must log that apply asked it to revert. The
+  same vtium must run, the background must be what it was before the
+  trial, and the shell must answer.
+- trial-killed tries palette = solarized and kills apply with SIGKILL
+  while the notice shows, so apply can say nothing more and send nothing.
+  vtium must go back by itself once the connection closes: its root
+  process must log that the connection closed, the background must be
+  what it was before, /etc/vtium unchanged, the same vtium running and
+  the shell answering.
+- trial-reload tries palette = solarized and runs vtium reload --vt=tty2
+  while the notice shows. The reload must fail and say that a trial runs,
+  and the background must still be solarized's, so the reload changed
+  nothing. The agent then sends apply SIGINT, as Ctrl-C does: apply must
+  say that the trial was stopped and that nothing was installed, vtium's
+  root process must log that apply asked it to revert, and /etc/vtium,
+  the background and the shell must be as in trial-revert.
+- trial-restart tries the installed vtium.conf with policy = closed and
+  presses no key. While the notice shows, the closed policy's marker
+  /run/vtium/tty2.closed must exist. Once the count runs out, apply must
+  say that the trial went back and leave /etc/vtium as it was. vtium must
+  log that it goes back by a restart, and systemd must start a new vtium,
+  counting one restart of the unit (RestartForceExitStatus=100), and its
+  journal must show the restart and name no failure of the unit. The new
+  vtium must run the open configuration, so the marker is gone, and take
+  back the sessions as heads-survive's check judges them: the same shell
+  and login prompt on the same ptys at the same sizes, their masters held
+  by the new vtium, and the shell answering a line typed.
+
+vtium also goes back by itself once the trial's time limit of 30 s runs
+out, whatever apply did. So in the four palette checks vtium must not log
+that the trial's time ran out, and a trial that went back must have gone
+back for the reason its check drove, as the root process logs it.
+
+Each check keeps the screen after the shell answered, judged by no golden.
+
+References:
+- ADR-1401 D12, with its note of 2026-12-03: the trial, k, the count, the revert when the connection closes, `trial-running`, and the restart with exit status 100 for a closed candidate under an open policy.
+- ADR-1401 D13: the sessions that survive a restart of vtium.
+- ADR-1406 D2, D7: a reload during a trial answers `trial-running` and changes nothing.
+- ADR-1400 D4: the privilege split with a session process for each console.
+"""
+
+import collections
+import os
+import time
+
+import t3_apply
+import t3_heads
+import t3_sessions
+from t3_qemu import not_blank, wait_stable
+
+KEPT = "trial-kept"
+REVERT = "trial-revert"
+KILLED = "trial-killed"
+RELOAD = "trial-reload"
+RESTART = "trial-restart"
+CASES = [KEPT, REVERT, KILLED, RELOAD, RESTART]
+
+CHECKS = {
+    KEPT: "sudo vtium-config apply tries palette = nord on vtium as the packages build it: "
+          "while the trial's notice shows the console draws nord, the agent presses k, apply "
+          "writes vtium.conf, the same vtium keeps drawing nord and the shell answers "
+          "(ADR-1401 D12)",
+    REVERT: "apply tries palette = solarized and no key answers: the console draws solarized "
+            "during the trial, then apply says the trial went back and nothing was installed, "
+            "vtium logs that apply asked it to revert and not that the trial's time ran out, "
+            "/etc/vtium is as it was, the old palette is back and the shell answers "
+            "(ADR-1401 D12)",
+    KILLED: "apply is killed with SIGKILL while the trial runs: vtium logs that the connection "
+            "closed and not that the trial's time ran out, and goes back by itself, /etc/vtium "
+            "is as it was, the old palette is back and the shell answers (ADR-1401 D12)",
+    RELOAD: "vtium reload during a trial fails with trial-running and changes nothing; Ctrl-C "
+            "then stops apply, which installs nothing, vtium logs that apply asked it to "
+            "revert and not that the trial's time ran out, and the old palette is back "
+            "(ADR-1401 D12, ADR-1406 D7)",
+    RESTART: "apply tries a vtium.conf that closes the open policy and no key answers: vtium "
+             "goes back by exiting with status 100, systemd starts it again, the sessions are "
+             "kept, the open configuration runs and the shell answers (ADR-1401 D12, D13)",
+}
+
+# Each check's trial, as the agent names it, and the candidate it tries.
+TRIALS = {KEPT: ("kept", "nord"), REVERT: ("revert", "solarized"),
+          KILLED: ("killed", "solarized"), RELOAD: ("reload", "solarized"),
+          RESTART: ("restart", "closed")}
+
+# The backgrounds of the palettes the candidates name
+# (crates/vtium-term/src/palette.rs).
+BACKGROUNDS = {"nord": (46, 52, 64), "solarized": (7, 54, 66)}
+
+# How long the agent may take for each request: trial-start waits up to
+# 60 s for the trial to show, and trial-end up to 70 s for apply to end.
+START_TIMEOUT = 90
+END_TIMEOUT = 100
+# How long the screen may take to show the candidate's palette once apply
+# says the trial shows, well within the count of 10 s, and the old one
+# once the trial ended.
+SHOWN_TIMEOUT = 6
+BACK_TIMEOUT = 30
+# How long the shell may take to answer a line typed, and a new vtium to
+# run after the restart.
+ANSWER_TIMEOUT = 30
+RESTART_TIMEOUT = 60
+
+# The start of the lines apply prints for the trial
+# (crates/vtium-config-core/src/apply/trial.rs), and the line it ends with
+# when it installed nothing (apply/words.rs, NOTHING_INSTALLED).
+TRIAL_KEPT = "trial kept "
+TRIAL_REVERTED = "trial reverted "
+TRIAL_STOPPED = "trial stopped "
+NOTHING_INSTALLED = "Nothing was installed."
+WROTE_CONF = "wrote /etc/vtium/vtium.conf"
+# What vtium reload says for the answer error trial-running
+# (crates/vtium/src/control/words.rs, trial_running).
+RELOAD_REFUSED = "did not reload, because a trial of a configuration runs"
+# What vtium logs when a trial goes back by a restart
+# (crates/vtium/src/app/words.rs, back_by_restart).
+BY_RESTART = ("vtium goes back to the configuration it ran before the trial by a restart, "
+              "because the new configuration closed the policy")
+# A line of vtium's root process, PID and line: the root process logs
+# under the target broker (crates/vtium/src/broker/reload/trial.rs).
+ROOT_LINE = "vtium[%d]: broker: %s"
+# Why each trial that goes back must go back, as the root process logs it
+# (t3_apply's REVERT_ASKED and TRIAL_CLOSED), and how the check says it
+# did not log it.
+WHY_BACK = {KILLED: (t3_apply.TRIAL_CLOSED, "the connection closed"),
+            REVERT: (t3_apply.REVERT_ASKED, "apply asked it to revert"),
+            RELOAD: (t3_apply.REVERT_ASKED, "apply asked it to revert")}
+# Exit status of a process that SIGKILL ended, as the shell reports it.
+KILLED_STATUS = 128 + 9
+
+
+def parse(lines, name):
+    """The agent's answer to one of trial `name`'s requests as a dict:
+    "candidate" (each line the candidate changes, "< LINE" or "> LINE"),
+    "said" (apply's output), "keyboard" (what the keyboard said),
+    "reload" (what vtium reload printed), "etc" ("same", or the lines
+    that differ), "conf" (vtium.conf's palette and policy lines), "sent"
+    (the signals sent); "before" and "after" (vtium's PID, None for
+    none), "status", "reload_status", "left" and "staged" (numbers);
+    "state" ("shown",
+    "waiting" or "ended"), and "kept" (True or False after trial-key);
+    each None or empty when the answer lacks it."""
+    out = {"candidate": [], "said": [], "keyboard": [], "reload": [], "etc": None, "conf": [],
+           "sent": [], "before": None, "after": None, "status": None,
+           "reload_status": None, "left": None, "staged": None, "state": None, "kept": None}
+    changed = []
+    for line in lines:
+        words = line.split(None, 2)
+        if len(words) < 2 or words[0] != name:
+            continue
+        key, rest = words[1], words[2] if len(words) > 2 else ""
+        if key in ("candidate", "said", "keyboard", "conf"):
+            out[key].append(rest)
+        elif key in ("before", "after") and rest.isdigit():
+            out[key] = int(rest) or None
+        elif key in ("status", "left", "staged") and rest.isdigit():
+            out[key] = int(rest)
+        elif key == "reload":
+            what, _, text = rest.partition(" ")
+            if what == "said":
+                out["reload"].append(text)
+            elif what == "status" and text.isdigit():
+                out["reload_status"] = int(text)
+        elif key == "etc" and rest == "same":
+            out["etc"] = "same"
+        elif key == "etc" and rest.startswith("changed "):
+            changed.append(rest[len("changed "):])
+        elif key in ("shown", "waiting") and not rest:
+            out["state"] = key
+        elif key == "ended" and rest.isdigit():
+            out["state"], out["status"] = "ended", int(rest)
+        elif key == "kept" and not rest:
+            out["kept"] = True
+        elif key == "not" and rest == "kept":
+            out["kept"] = False
+        elif key == "sent":
+            out["sent"].append(rest)
+    if changed:
+        out["etc"] = changed
+    return out
+
+
+def said_of(answer):
+    return "; ".join(answer["said"]) or "nothing"
+
+
+def start_verdict(start, kind):
+    """Why the answer to trial-start, `start` (parse), shows no trial of the
+    candidate `kind` on screen, or None."""
+    added = [line[2:] for line in start["candidate"] if line.startswith("> ")]
+    removed = [line[2:] for line in start["candidate"] if line.startswith("< ")]
+    if kind == "closed":
+        want = (["policy = closed"], ["policy = open"])
+        if (added, removed) != want:
+            return "the candidate does not turn policy = open into policy = closed: %s" % (
+                start["candidate"] or "no change")
+    elif added != ["palette = %s" % kind] or any(not line.startswith("palette")
+                                                 for line in removed):
+        return "the candidate does not set palette = %s alone: %s" % (
+            kind, start["candidate"] or "no change")
+    if start["before"] is None:
+        return "vtium's unit ran no process before the trial"
+    if start["keyboard"] != ["made"]:
+        return "the agent made no keyboard: %s" % ("; ".join(start["keyboard"]) or "nothing")
+    if start["state"] != "shown":
+        return "apply did not say that the trial shows (%s): %s" % (
+            "exit %s" % start["status"] if start["state"] == "ended" else start["state"],
+            said_of(start))
+    return None
+
+
+def end_verdict(case, start, end, key=None, reload=None):
+    """Why trial-end's answer `end`, after trial-start's `start` and, for
+    trial-kept, trial-key's `key`, or for trial-reload, trial-reload's
+    `reload`, shows that the trial of check `case` did not end as the check
+    wants, or None. The vtium that ran before must run after, but after a
+    restart."""
+    said = said_of(end)
+    if case == KEPT:
+        if not key or "pressed k" not in key["keyboard"]:
+            return "the agent's keyboard pressed no k: %s" % (
+                "; ".join((key or {}).get("keyboard", [])) or "nothing")
+        if key["kept"] is not True:
+            return "apply did not say the trial was kept after the agent pressed k (its " \
+                   "keyboard said %s): %s" % ("; ".join((key or {}).get("keyboard", []))
+                                              or "nothing", said)
+        if end["status"] != 0:
+            return "apply exited %s after the trial was kept: %s" % (end["status"], said)
+        if not any(line.startswith(TRIAL_KEPT) for line in end["said"]):
+            return "apply did not say that the trial was kept: %s" % said
+        if WROTE_CONF not in [" ".join(line.split()) for line in end["said"]]:
+            return "apply did not write /etc/vtium/vtium.conf: %s" % said
+        if not isinstance(end["etc"], list) or not any("./vtium.conf" in line
+                                                       for line in end["etc"]):
+            return "the kept trial left /etc/vtium/vtium.conf as it was: %s" % end["etc"]
+        if "palette = nord" not in end["conf"]:
+            return "the installed vtium.conf does not set palette = nord: %s" % (
+                end["conf"] or "no palette line")
+    else:
+        if end["status"] in (None, 0):
+            return "apply installed with no k pressed on the trial (exit %s): %s" % (
+                end["status"], said)
+        if end["etc"] != "same":
+            return "the trial that went back changed /etc/vtium: %s" % (
+                "; ".join(end["etc"] or []) or "no answer")
+    if case == KILLED:
+        if end["status"] != KILLED_STATUS:
+            return "apply was not ended by SIGKILL: it exited %s: %s" % (end["status"], said)
+        if any(line.startswith(TRIAL_REVERTED) or line.startswith(TRIAL_STOPPED)
+               for line in end["said"]):
+            return "apply, killed, still said how the trial ended: %s" % said
+    if case in (REVERT, RESTART):
+        if not any(line.startswith(TRIAL_REVERTED) for line in end["said"]):
+            return "apply did not say that the trial no key answered went back: %s" % said
+    if case == RELOAD:
+        if reload is None or reload["reload_status"] in (None, 0):
+            return "vtium reload during the trial exited %s: %s" % (
+                None if reload is None else reload["reload_status"],
+                "; ".join((reload or {}).get("reload", [])) or "nothing")
+        if not any(RELOAD_REFUSED in line for line in reload["reload"]):
+            return "vtium reload during the trial did not say that a trial runs: %s" % (
+                "; ".join(reload["reload"]) or "nothing")
+        if not any(line.startswith(TRIAL_STOPPED) for line in end["said"]):
+            return "apply did not say that Ctrl-C stopped the trial: %s" % said
+    if case in (REVERT, RELOAD, RESTART) and NOTHING_INSTALLED not in end["said"]:
+        return "the trial that went back does not say that nothing was installed: %s" % said
+    if case in (KEPT, REVERT, RELOAD) and end["left"] != 0:
+        return "apply left %s private folders in /run" % end["left"]
+    if case in (KEPT, REVERT, RELOAD) and end["staged"] != 0:
+        return "apply left %s files staged in vtium's trial folder" % end["staged"]
+    if case == RESTART:
+        if "policy = open" not in end["conf"]:
+            return "the installed vtium.conf does not keep policy = open: %s" % (
+                end["conf"] or "no policy line")
+        return None
+    if end["after"] is None or end["after"] != start["before"]:
+        return "vtium's PID was %s before the trial and is %s after, so vtium did not go " \
+               "back in the same process" % (start["before"], end["after"])
+    return None
+
+
+def judge_shape(sessions):
+    """Why the agent's answer to `sessions` (t3_sessions.parse_sessions)
+    shows vtium on tty2 not running as the packages build it, a root
+    process with a drawing process and a session process of its own, or
+    None."""
+    unit = sessions["units"].get("tty2")
+    if unit is None or unit[1] in ("", "0"):
+        return "vtium's unit on tty2 runs no process"
+    if not sessions["drawers"].get("tty2"):
+        return "vtium on tty2 runs no drawing process, so it runs as one process"
+    own = [s for s in sessions["sessions"].get("tty2", []) if s["parent"] == unit[1]]
+    if not own:
+        return "vtium on tty2 runs no session process of its own, so it does not run as the " \
+               "packages build it"
+    return None
+
+
+def background(img):
+    """The color most of the screen `img` shows, as (r, g, b)."""
+    data = img.data
+    counts = collections.Counter(data[i:i + 3] for i in range(0, len(data), 3))
+    return tuple(counts.most_common(1)[0][0])
+
+
+def wait_background(vm, path, want, timeout, what):
+    """The screen once its background (background) is `want`, captured to
+    `path` until then, or a RuntimeError that says `what` it should show
+    and what it showed."""
+    deadline = time.time() + timeout
+    while True:
+        img = vm.screendump(path)
+        seen = background(img)
+        if seen == want:
+            return img
+        if time.time() > deadline:
+            raise RuntimeError("the screen's background is %s, not %s, %s" % (
+                "#%02x%02x%02x" % seen, "#%02x%02x%02x" % want, what))
+        time.sleep(0.2)
+
+
+def shell_answers(vm, shell, what):
+    """A line typed on the console reaches the shell `shell`, which writes
+    its own process id where the agent reads it as answer `what`."""
+    vm.type("echo $$ > /tmp/t3-answer-%s\n" % what)
+    deadline = time.time() + ANSWER_TIMEOUT
+    while True:
+        answers = t3_heads.ask_ptys(vm)["answers"]
+        if answers.get(what) == str(shell):
+            return
+        if time.time() > deadline:
+            raise RuntimeError("the shell %s did not answer a line typed after the trial: %s" % (
+                shell, answers))
+        time.sleep(0.5)
+
+
+def judge_restart(first, state):
+    """Why the agent's states before the trial, `first`, and once a new
+    vtium ran, `state` (t3_heads.parse_state), show no restart of vtium's
+    unit that systemd made itself after an exit it does not count as a
+    failure, or None: the unit's restarts must be one more, and the
+    journal's words since `first`'s must show the restart or the new
+    start, so that the journal was read, and name no failure of the
+    unit."""
+    was = t3_heads.unit(first, t3_heads.VTIUM_UNIT).get("restarts")
+    now = t3_heads.unit(state, t3_heads.VTIUM_UNIT).get("restarts")
+    if was is None or now != was + 1:
+        return ("systemd counted %s restarts of vtium's unit after the trial, not one more than "
+                "the %s before, so it did not start vtium again after its exit status 100"
+                % (now, was))
+    words = t3_heads.journal_since(state, first)
+    if words is None:
+        return ("the journal of vtium's unit after the trial does not begin with its journal "
+                "before: %s, then %s" % (" ".join(first["journal"] or []) or "nothing",
+                                         " ".join(state["journal"] or []) or "nothing"))
+    if not any(w == "started" or w.startswith("restart:") for w in words):
+        return ("the journal of vtium's unit shows no restart or start after the trial (%s), so "
+                "it cannot show that systemd counted no failure" % (" ".join(words) or "nothing"))
+    failed = [w for w in words if w.startswith("failed:")]
+    if failed:
+        return "systemd logged a failure of vtium's unit after the trial: %s" % failed[-1]
+    return None
+
+
+def ask(vm, request, name, log, case, timeout=30):
+    lines = vm.ask(request, timeout=timeout)
+    for line in lines:
+        log("%s: %s" % (case, line))
+    return parse(lines, name)
+
+
+def signal(vm, name, sig, log, case):
+    """Has the agent send apply the signal `sig` during trial `name`, or
+    raises a RuntimeError when apply no longer ran."""
+    sent = ask(vm, "trial-signal %s %s" % (name, sig), name, log, case)["sent"]
+    if sent != [sig]:
+        raise RuntimeError("the agent could not send apply SIG%s during the trial: apply had "
+                           "already ended" % sig)
+
+
+def end_failed(vm, name, log, case):
+    """Asks trial-end for trial `name`, whose check failed while the trial
+    ran, so that whatever apply does next, the trial ends before the next
+    check. The request's own error is only logged, since the check's error
+    says why it failed."""
+    try:
+        ask(vm, "trial-end " + name, name, log, case, END_TIMEOUT)
+    except (RuntimeError, OSError) as e:
+        log("%s: trial-end %s after the check failed: %s" % (case, name, e))
+
+
+def packaged(vm, when):
+    """Raises a RuntimeError when vtium on tty2 does not run as the
+    packages build it (judge_shape), `when` it should."""
+    why = judge_shape(t3_sessions.parse_sessions(vm.ask("sessions")))
+    if why:
+        raise RuntimeError("%s: %s" % (when, why))
+
+
+def check_palette(v, vm, work, caps, errors, log, case):
+    """trial-kept, trial-revert, trial-killed or trial-reload (CHECKS): one
+    trial of a palette, the screen read while it shows and after it ended,
+    vtium's root process's line that says why the trial went back (WHY_BACK),
+    then a line typed in the shell, and no line of vtium's that the trial's
+    time ran out. Once the trial started, a check that fails before it asked
+    trial-end asks it (end_failed)."""
+    name, kind = TRIALS[case]
+    path = os.path.join(work, case + ".ppm")
+    try:
+        packaged(vm, "before the trial")
+        shell = t3_heads.shell_of(t3_heads.ask_ptys(vm))
+        if shell is None:
+            raise RuntimeError("no one shell leads a session before the trial: %s" % (
+                t3_heads.ask_ptys(vm)["ptys"]))
+        old = background(wait_stable(vm, path, want=not_blank))
+        if old == BACKGROUNDS[kind]:
+            raise RuntimeError("the screen's background is %s's before the trial, so the "
+                               "trial's palette cannot be told from it" % kind)
+        since = t3_heads.serial_size(vm)
+        ended = False
+        try:
+            start = ask(vm, "trial-start %s %s" % (name, kind), name, log, case, START_TIMEOUT)
+            why = start_verdict(start, kind)
+            if why:
+                raise RuntimeError(why)
+            wait_background(vm, os.path.join(work, case + "-trial.ppm"), BACKGROUNDS[kind],
+                            SHOWN_TIMEOUT, "while the trial of palette = %s shows" % kind)
+            key = reload = None
+            if case == KEPT:
+                key = ask(vm, "trial-key " + name, name, log, case)
+            elif case == KILLED:
+                signal(vm, name, "KILL", log, case)
+            elif case == RELOAD:
+                reload = ask(vm, "trial-reload " + name, name, log, case)
+                wait_background(vm, os.path.join(work, case + "-reload.ppm"), BACKGROUNDS[kind],
+                                SHOWN_TIMEOUT, "after a reload during the trial")
+                signal(vm, name, "INT", log, case)
+            ended = True
+            end = ask(vm, "trial-end " + name, name, log, case, END_TIMEOUT)
+        finally:
+            if not ended:
+                end_failed(vm, name, log, case)
+        why = end_verdict(case, start, end, key=key, reload=reload)
+        if why:
+            raise RuntimeError(why)
+        if case in WHY_BACK:
+            line, what = WHY_BACK[case]
+            try:
+                vm.wait_serial(ROOT_LINE % (start["before"], line), timeout=t3_apply.LOG_TIMEOUT,
+                               since=since)
+            except RuntimeError as e:
+                raise RuntimeError("vtium did not log that %s: %s" % (what, e)) from None
+        want = BACKGROUNDS[kind] if case == KEPT else old
+        wait_background(vm, path, want, BACK_TIMEOUT,
+                        "once the trial was kept" if case == KEPT else
+                        "the background before the trial, once the trial went back")
+        wait_stable(vm, path, settle=1.0, timeout=60, want=lambda img: background(img) == want)
+        shell_answers(vm, shell, name)
+        wait_stable(vm, path, settle=1.0, timeout=60, want=lambda img: background(img) == want)
+        why = t3_apply.timed_out(vm, since)
+        if why:
+            raise RuntimeError(why)
+    except (RuntimeError, OSError) as e:
+        errors[case] = str(e)
+        return
+    caps[case] = path
+
+
+def check_restart(v, vm, work, caps, errors, log):
+    """trial-restart (CHECKS): the trial of a closed candidate under the open
+    policy, which no key answers, then the new vtium systemd starts, the
+    sessions it takes back, and a line typed in the shell."""
+    case = RESTART
+    name, kind = TRIALS[case]
+    path = os.path.join(work, case + ".ppm")
+    try:
+        first = t3_heads.wait_state(vm, lambda s: t3_heads.judge_running(s, False) is None,
+                                    "vtium running on tty2")
+        packaged(vm, "before the trial")
+        if first["marker"] is not False:
+            raise RuntimeError("the closed policy's marker exists before the trial, so the "
+                               "open policy does not run")
+        before = t3_heads.ask_ptys(vm)
+        since = t3_heads.serial_size(vm)
+        start = ask(vm, "trial-start %s %s" % (name, kind), name, log, case, START_TIMEOUT)
+        why = start_verdict(start, kind)
+        if why:
+            ask(vm, "trial-end " + name, name, log, case, END_TIMEOUT)
+            raise RuntimeError(why)
+        during = t3_heads.ask_state(vm)
+        if during["marker"] is not True:
+            ask(vm, "trial-end " + name, name, log, case, END_TIMEOUT)
+            raise RuntimeError("the closed policy's marker /run/vtium/tty2.closed is missing "
+                               "while the closed candidate is on trial")
+        end = ask(vm, "trial-end " + name, name, log, case, END_TIMEOUT)
+        why = end_verdict(case, start, end)
+        if why:
+            raise RuntimeError(why)
+        state = t3_heads.wait_state(vm, lambda s: t3_heads.judge_running(s, False) is None
+                                    and s["vtium"][0] != first["vtium"][0],
+                                    "a new vtium on tty2 after the trial went back",
+                                    timeout=RESTART_TIMEOUT)
+        pid = state["vtium"][0]
+        if state["marker"] is not False:
+            raise RuntimeError("the new vtium runs the closed policy: its marker exists")
+        logged = t3_heads.serial_after(vm, since)
+        if BY_RESTART not in logged:
+            raise RuntimeError("vtium did not log that it goes back by a restart")
+        why = judge_restart(first, state)
+        if why:
+            raise RuntimeError(why)
+        line = "vtium[%d]: head console: console 1 takes back the session" % pid
+        deadline = time.time() + t3_heads.STATE_TIMEOUT
+        while line not in t3_heads.serial_after(vm, since) and time.time() < deadline:
+            time.sleep(0.2)
+        after = t3_heads.ask_ptys(vm)
+        why = t3_heads.judge_survived(before, after, pid,
+                                      line in t3_heads.serial_after(vm, since))
+        log("%s: %s" % (case, why or "the sessions survived"))
+        if why:
+            raise RuntimeError("after the restart: %s" % why)
+        packaged(vm, "after the restart")
+        shell_answers(vm, t3_heads.shell_of(before), name)
+        wait_stable(vm, path, settle=1.0, timeout=60, want=not_blank)
+    except (RuntimeError, OSError) as e:
+        errors[case] = str(e)
+        return
+    caps[case] = path
+
+
+CHECK_RUNS = {case: (lambda v, vm, work, caps, errors, log, case=case:
+                     check_palette(v, vm, work, caps, errors, log, case))
+              for case in (KEPT, REVERT, KILLED, RELOAD)}
+CHECK_RUNS[RESTART] = check_restart

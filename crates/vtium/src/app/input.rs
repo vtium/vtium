@@ -13,6 +13,7 @@ use vtium_settings::Policy;
 use vtium_term::{Key, KeyEvent as TermKeyEvent, Mods};
 
 use crate::head::Attached;
+use crate::term::Input;
 
 use super::{App, held};
 
@@ -45,9 +46,7 @@ impl App {
                     .keyboard_reaches(&self.vt_heads, h, self.focus, open);
             if focused != head.focused {
                 head.focused = focused;
-                if head.console.term.terminal.focus(focused) {
-                    head.send_user_bytes();
-                }
+                head.console.session.input(Input::Focus(focused));
             }
         }
     }
@@ -211,6 +210,25 @@ impl App {
             self.rescue(node);
             return;
         }
+        // While a trial's countdown is on screen, every key from every
+        // keyboard vtium has open is the person's answer to it, and none
+        // reaches a session: `k` keeps the trial and any other key goes
+        // back. A modifier pressed alone and a key's repeat answer
+        // nothing, and the VT's keys switch the VT as they always do and
+        // answer nothing, as the rescue key above does (ADR-1401 D12).
+        // While another VT is shown, a key answers nothing and goes on as
+        // any key does then.
+        if let InputEvent::Key(key) = &event
+            && self.trial_counts()
+            && self.awake
+        {
+            self.activity(now);
+            let vt_keys = self.routes.vt_keys(&self.rules, node);
+            if !(vt_keys && self.vt.key(key)) && !key.repeat && !modifier(key) {
+                self.trial_answered(keeps(key));
+            }
+            return;
+        }
         // A key of a keyboard that stays with a head on another VT reaches
         // no session: its VT keys switch the VT as every keyboard's do
         // (D3, "Who switches VTs"), Enter may switch to that head's VT
@@ -300,10 +318,8 @@ impl App {
             .heads
             .get_mut(to.head)
             .and_then(|head| head.console_mut(to.id));
-        if let Some(console) = console
-            && console.term.terminal.key(release)
-        {
-            console.send_replies();
+        if let Some(console) = console {
+            console.session.input(Input::Key(release));
         }
     }
 
@@ -328,6 +344,19 @@ impl App {
                 && heads.get(to.head).is_some_and(|h| h.console.id == to.id)
         });
         for o in owed {
+            self.send_release(o.to, &o.release);
+        }
+    }
+
+    /// Sends every console a release for each of its keys still held, and
+    /// drops their records, as before a reload starts the heads again and
+    /// places every keyboard again by the rules, which may route it
+    /// elsewhere. Each key's real release then goes nowhere.
+    ///
+    /// References:
+    /// - ADR-1005 D7: a console that stops receiving a keyboard gets its releases at once.
+    pub(super) fn let_go_of_every_held_key(&mut self) {
+        for o in self.held.leave(|_, _| false) {
             self.send_release(o.to, &o.release);
         }
     }
@@ -366,9 +395,11 @@ impl App {
     /// else that no head is active and the roaming chord that chooses one.
     pub(super) fn rescue_line(&self, node: &Path) -> String {
         match self.focus.and_then(|h| self.heads.get(h)) {
-            Some(head) => crate::notice::rescue(node.display(), head.name()),
-            None if self.heads().is_empty() => crate::notice::rescue_no_terminal(node.display()),
-            None => crate::notice::rescue_no_head(node.display(), &self.bindings),
+            Some(head) => crate::notice::words::rescue(node.display(), head.name()),
+            None if self.heads().is_empty() => {
+                crate::notice::words::rescue_no_terminal(node.display())
+            }
+            None => crate::notice::words::rescue_no_head(node.display(), &self.bindings),
         }
     }
 
@@ -467,6 +498,29 @@ fn dismisses(key: &KeyEvent) -> bool {
     const ESCAPE: u32 = 0xff1b;
     let held = [InputMods::CTRL, InputMods::ALT, InputMods::LOGO];
     !key.repeat && key.keysyms.contains(&ESCAPE) && !held.iter().any(|&m| key.mods.contains(m))
+}
+
+/// Whether `key` is a modifier pressed alone, which answers no trial
+/// (ADR-1401 D12): Shift, Control, Caps Lock, Shift Lock, Meta, Alt,
+/// Super and Hyper, the ISO shifts and locks of the levels and groups,
+/// Mode_switch and Num Lock.
+fn modifier(key: &KeyEvent) -> bool {
+    key.keysyms.first().is_some_and(|&sym| {
+        matches!(
+            sym,
+            0xffe1..=0xffee | 0xfe01..=0xfe13 | 0xff7e | 0xff7f
+        )
+    })
+}
+
+/// Whether `key` is the `k` that keeps a trial (ADR-1401 D12): `k` or
+/// `K` in the layout that runs, so Shift+k and Caps Lock's `K` keep it
+/// too, with no Ctrl, Alt or Super held, which make it another key.
+fn keeps(key: &KeyEvent) -> bool {
+    const K: [u32; 2] = [0x6b, 0x4b];
+    let held = [InputMods::CTRL, InputMods::ALT, InputMods::LOGO];
+    key.keysyms.first().is_some_and(|sym| K.contains(sym))
+        && !held.iter().any(|&m| key.mods.contains(m))
 }
 
 /// What the device a key came from may do (ADR-1401 D5).

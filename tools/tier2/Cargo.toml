@@ -22,11 +22,11 @@ workspace = true
 vtium-term = { workspace = true, features = ["images", "bidi"] }
 # the small displays draw their PSF fonts through the PSF loader, which the
 # console leaves out
-vtium-font = { workspace = true, features = ["psf"] }
+vtium-font = { workspace = true, features = ["psf", "test-unifont"] }
 # the screens drawn with a vtlook's color filters look each pixel up in
-# their color table (ADR-1304 D2), and each screen is shown by the pan and
-# the copy too (ADR-1310 D6)
-vtium-render = { workspace = true, features = ["images", "bidi", "filters", "scroll-pan"] }
+# their color table (ADR-1304 D2), each screen is shown by the pan and the
+# copy too, and the slide's screens slide through them (ADR-1310 D6)
+vtium-render = { workspace = true, features = ["images", "bidi", "filters", "scroll-pan", "smooth-scroll"] }
 # generates the test PSF fonts' glyphs through the engine the helper runs,
 # for the screens drawn from sets
 vtium-font-helper.workspace = true
@@ -41,16 +41,31 @@ vtium-settings = { workspace = true, features = ["filters"] }
 # the console's own overlay, which draws the notices and the on-screen
 # display, and the words of its notices and of the OSD's line
 vtium = { path = "../../crates/vtium", features = ["bidi"] }
+# the screen file and the frame message that the wire option's frames
+# cross, as a session process and the compositor read and write them
+vtium-session-protocol = { path = "../../crates/vtium-session-protocol", optional = true }
 # the GL context the GPU path's screens draw on, Mesa's llvmpipe, which the
 # binary's adapter joins to vtium-render's Gl trait
 vtium-platform = { path = "../../crates/vtium-platform", optional = true }
+# a vtlook's spatial filters as the GPU pipeline's chain, built as the
+# console builds each display's chain, for the screens drawn with shaders
+vtium-gpu = { path = "../../crates/vtium-gpu", optional = true, features = ["filters"] }
 
 [features]
 # the GPU path's screens, drawn on Mesa's llvmpipe and judged against the
-# CPU path's (ADR-1303 D1); off by default, so a workspace build keeps
-# vtium-render without its GPU path, as the minspec build has it. `make
-# tier2` turns it on
-gpu = ["vtium-render/gpu", "vtium/gpu", "vtium-platform/gpu", "dep:vtium-platform"]
+# CPU path's (ADR-1303 D1), and with vtium-render's `smooth-scroll` the
+# row slot, which the slide's screens draw through (ADR-1310 D5); off by
+# default, so a workspace build keeps vtium-render without its GPU path,
+# as the minspec build has it. `make tier2` turns it on
+gpu = ["vtium-render/gpu", "vtium-render/smooth-scroll", "vtium/gpu", "vtium-platform/gpu", "dep:vtium-platform", "dep:vtium-gpu", "wire"]
+# the wire option, which draws each screen from the frames the session
+# process's encoder writes and the compositor's mirror reads back: vtium's
+# codec, which `session-processes` builds, and the console's pictures and
+# rows above the screen, which its snapshot carries only with `images` and
+# `scroll-pan`. Off by default, so a workspace build keeps vtium's default
+# features. `make tier2` builds with `gpu`, which turns it on, so the
+# binary it runs takes the option
+wire = ["vtium/session-processes", "vtium/images", "vtium/scroll-pan", "dep:vtium-session-protocol"]
 
 [dev-dependencies]
 # the stand-in GL, which tests/gpu.rs hands the judge as a GPU path that

@@ -1,6 +1,6 @@
-//! The helper's serve mode (ADR-1301 D2): `vtium-config serve`, which
-//! the console starts on its first need for glyphs and which generates
-//! them from a frit at run time. It sets the parser's sandbox on itself
+//! The helper's serve mode (ADR-1301 D2): the program
+//! `vtium-font-helper` ([`run`]), which the console starts on its first
+//! need for glyphs and which generates them from a frit at run time. It sets the parser's sandbox on itself
 //! (no-new-privileges, the memory and file limits, no children, refused as
 //! root), takes the frit's name and text from the console, so a frit made
 //! on the fly needs no file, reads the frit's fonts as the account the
@@ -159,7 +159,18 @@
 //! describe kind 18, once: the file's description
 //!  answer  ([`crate::describe::Description::encode`]); or kind 19, once:
 //!          why there is none (UTF-8)
+//! reading  magic "VTVSREQA", kind u32 14, no body; no answer. From then
+//!          on, each read of a frit's sources sends kind 20 before each
+//!          source it reads (the source's place among the `source=`
+//!          lines u32, the first 0), then kind 21 once the read is over
+//!          (no payload), before the frit's warnings
 //! ```
+//!
+//! The console sends the reading request first to each helper it starts.
+//! The first read of a large font set can take seconds on a slow machine,
+//! and the frames show the console that the helper is reading a font, so
+//! it is not taken for a hung helper. vtium-config never sends the
+//! request, so it never meets those frames.
 //!
 //! The console reads each pointer file itself, under the ownership check a
 //! frit passes, and sends its bytes in a pointer ask, so the helper opens
@@ -254,38 +265,39 @@ pub use crate::made::Made;
 pub use crate::seccomp::Missing;
 use crate::sources::Gate;
 
+mod args;
 mod bitmap;
 mod engine;
 mod pointer;
 mod sandbox;
 mod wire;
+mod words;
 
+pub use args::{Asked, parse, run};
 use engine::REGULAR;
 pub use engine::{
     DrawsNothing, Engine, Found, LeftOut, MadeSet, OwnCell, Paths, Step, default_fit,
     outline_version, steps,
 };
-pub use sandbox::{NoDomain, SHED_VAR, command, no_domain};
-#[cfg(any(test, feature = "test-hooks"))]
-pub use wire::leave_out_request;
+pub use sandbox::{NoDomain, SHED_VAR, command};
 pub use wire::{
     ACTIVE, ACTIVE_BYTES_MAX, ACTIVE_PATH_MAX, ASK, ASK_MADE, ASK_PARTS, ActiveAsk, BATCH,
     COVERAGE, DESCRIBE, DescribeAsk, FILL, FIRST_MAX, FRAME_BYTES_MAX, FRAME_COVERAGE,
     FRAME_DESCRIPTION, FRAME_DONE, FRAME_DRAWS_NOTHING, FRAME_FAILED, FRAME_FILL, FRAME_FILLED,
     FRAME_GLYPHS, FRAME_MADE, FRAME_NO_DESCRIPTION, FRAME_NO_OWN_CELL, FRAME_NO_POINTER,
-    FRAME_OUTLINE_CELL, FRAME_OWN_CELL, FRAME_POINTER, FRAME_SANDBOX, FRAME_SOURCES, FRAME_STOPPED,
-    FRAME_WARNING, FritText, HELD_RANGES_MAX, LATIN_AND_BOX, LEAVE_OUT, NAME_BYTES_MAX,
-    NO_POINTER_MISSING, NO_POINTER_REFUSED, OTHER_BUILD, OWN_CELL, POINTER, POINTER_HEIGHTS_MAX,
-    POINTER_SVG, POINTER_XCURSOR, PointerAsk, PointerFile, PointerPicture, REASON_BYTES_MAX,
-    REQUEST_MAGIC, Request, SANDBOX_DOMAIN, SANDBOX_DOMAIN_SHIFT, SANDBOX_FALLBACK,
-    SANDBOX_SECCOMP_SHIFT, SANDBOX_SOCKETS, SOURCES, STOP, Sandboxed, ServeRequest,
-    cluster_width_code, doubled_code, read_request, script_baseline, script_code, script_of,
-    shape_code, shape_of, style_code, style_of, write_frame,
+    FRAME_OUTLINE_CELL, FRAME_OWN_CELL, FRAME_POINTER, FRAME_READ, FRAME_READING, FRAME_SANDBOX,
+    FRAME_SOURCES, FRAME_STOPPED, FRAME_WARNING, FritText, HELD_RANGES_MAX, LATIN_AND_BOX,
+    LEAVE_OUT, NAME_BYTES_MAX, NO_POINTER_MISSING, NO_POINTER_REFUSED, OTHER_BUILD, OWN_CELL,
+    POINTER, POINTER_HEIGHTS_MAX, POINTER_SVG, POINTER_XCURSOR, PointerAsk, PointerFile,
+    PointerPicture, READING, REASON_BYTES_MAX, REQUEST_MAGIC, Request, SANDBOX_DOMAIN,
+    SANDBOX_DOMAIN_SHIFT, SANDBOX_FALLBACK, SANDBOX_SECCOMP_SHIFT, SANDBOX_SOCKETS, SOURCES, STOP,
+    Sandboxed, ServeRequest, cluster_width_code, doubled_code, read_request, script_baseline,
+    script_code, script_of, shape_code, shape_of, style_code, style_of, write_frame,
 };
 use wire::{FRAME_SET, cell_payload, failed, glyph_payload, len32, put32, reason, spaced_payload};
+#[cfg(any(test, feature = "test-hooks"))]
+pub use wire::{leave_out_request, reading_request};
 
-/// The command that makes the binary the helper.
-pub const SERVE_ARG: &str = "serve";
 /// How long the helper waits for a request before it exits (the operator,
 /// 2026-10-28; ADR-1301 D2).
 pub const HELPER_IDLE_MS: u64 = 60_000;
@@ -498,6 +510,9 @@ struct Work<'p> {
     /// The sources each frit leaves out, from the console's last
     /// [`Request::LeaveOut`]: none until one comes.
     left_out: u32,
+    /// Whether the console asked to be told as each source is read
+    /// ([`Request::Reading`]).
+    tells_reading: bool,
     console: Option<ConsoleFont>,
     asks: VecDeque<Queued>,
     fills: VecDeque<Fill>,
@@ -548,9 +563,28 @@ impl Work<'_> {
     /// text and its sources give, so the console logs them. A frit with no
     /// source left sends its warnings too, so the console logs each font
     /// it lacks.
+    ///
+    /// When the console asked to be told ([`Request::Reading`]), the
+    /// helper sends a [`FRAME_READING`] as it begins each source and a
+    /// [`FRAME_READ`] once it has read them all, before the warnings. The
+    /// first read of a large font set can take seconds on a slow machine,
+    /// and the console then sees that the helper is working, not hung.
     fn load(&mut self, frit: &FritText, out: &mut dyn Write) -> io::Result<()> {
         if self.engines.contains_key(frit) {
             return Ok(());
+        }
+        if self.tells_reading {
+            let (paths, console, gate) = (self.paths, self.console.clone(), &self.gate);
+            let mut wrote = Ok(());
+            let read =
+                Engine::read_telling(frit, paths, console, (gate, self.left_out), &mut |i| {
+                    if wrote.is_ok() {
+                        wrote = write_frame(out, FRAME_READING, &len32(i).to_le_bytes());
+                    }
+                });
+            wrote?;
+            write_frame(out, FRAME_READ, &[])?;
+            self.engines.insert(frit.clone(), read);
         }
         let warnings = match self.read(frit) {
             Ok(engine) => engine.warnings.clone(),
@@ -616,6 +650,8 @@ impl Work<'_> {
                 };
             }
             SOURCES => {
+                let dirs = self.paths.font_dirs.clone();
+                let gate = self.gate.clone();
                 return match self.read(&request.frit) {
                     // a frit that reads and has no source left names its
                     // fonts as a frit with some left does, after the line
@@ -638,6 +674,10 @@ impl Work<'_> {
                         for note in engine.script_notes() {
                             reason(out, FRAME_WARNING, &note)?;
                         }
+                        // the font: sources whose family other files hold
+                        // too, which only a sources query looks for, as it
+                        // opens every outline font file
+                        let shared = engine.shared(&dirs, &gate);
                         let lines: Vec<String> = engine
                             .left_out()
                             .iter()
@@ -648,6 +688,7 @@ impl Work<'_> {
                                     .iter()
                                     .map(crate::needs::Differs::line_text),
                             )
+                            .chain(shared.iter().map(crate::needs::Shared::line_text))
                             .collect();
                         write_frame(out, FRAME_SOURCES, lines.join("\n").as_bytes())
                     }
@@ -772,6 +813,7 @@ fn answer_requests(
         gate,
         engines: BTreeMap::new(),
         left_out: 0,
+        tells_reading: false,
         console: None,
         asks: VecDeque::new(),
         fills: VecDeque::new(),
@@ -814,10 +856,14 @@ fn answer_requests(
                             work.leave_out(mask);
                             Ok(())
                         }
+                        Request::Reading => {
+                            work.tells_reading = true;
+                            Ok(())
+                        }
                         Request::Active(a) => match work.activate(&a) {
                             Ok(()) => Ok(()),
                             Err(why) => {
-                                let _ = failed(out, &format!("a malformed request: {why}"));
+                                let _ = failed(out, &words::malformed_request_why(&why));
                                 return 1;
                             }
                         },
@@ -830,7 +876,7 @@ fn answer_requests(
                 Err(RecvTimeoutError::Timeout) if idle_now => return 0,
                 Err(RecvTimeoutError::Timeout) => break,
                 Ok(Err(why)) => {
-                    let _ = failed(out, &format!("a malformed request: {why}"));
+                    let _ = failed(out, &words::malformed_request_why(&why));
                     return 1;
                 }
             }

@@ -19,8 +19,8 @@
 looks_tui \
 	'The Looks tab makes a new font set from a font for each role.' \
 	'  1. Press 3 for the Looks tab, Down to a font set, then n for the form.' \
-	'  2. Press Enter on Text font and pick ter-124n, or any font it lists.' \
+	'  2. Press Enter on Text font and pick any font it lists.' \
 	'  3. Down to Name, press Enter, type mine and press Enter. Then Down to' \
 	'     the last row and press Enter to add the font set.' \
 	'  4. Find mine among the font sets. Up to the look big, press Enter, and' \
-	'     Enter on Font set: pick mine. Then quit with q, and n if it asks.'
+	'     Enter on Font set: pick mine. Then quit with q, and q again if it asks.'

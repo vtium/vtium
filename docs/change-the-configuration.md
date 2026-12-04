@@ -30,7 +30,7 @@ vtium-config treats the configuration as one document, the way an editor treats 
 - Ctrl+Z undoes the last change and Ctrl+Y redoes it. Both keep working after a save.
 - Ctrl+S opens Save's review, titled `Save to /etc/vtium/vtium.conf`. It shows the lines of vtium.conf that change, what the save activates or deactivates, and the problems the check reports. Each kind of resource it activates has its own heading, such as `Fonts it activates or deactivates` or `Pointer themes it activates or deactivates`. Ctrl+S again saves, and Esc cancels.
 - When `vtium check-config` refuses the file, the review says what you can do. You can fix the problems, or stop and come back later, because the draft already keeps every change. You can also save anyway: Ctrl+S then asks first. If vtium cannot use the file when it starts, it may fall back to its defaults, and History keeps the file the save replaced.
-- To save, vtium-config runs sudo once, so sudo asks for your password on the terminal. It then asks whether to start or restart vtium on the VTs your terminals use. Most changes apply when vtium next starts on a VT, and a restart keeps the sessions running.
+- To save, vtium-config runs sudo once, so sudo asks for your password on the terminal. Each running vtium then reloads the new file and keeps its sessions. vtium-config asks first whether to restart vtium only where a change waits for a restart, and the question names those changes.
 - `q` quits. With changes that are not saved, it asks first: `[s]` saves them, then quits, `[q]` quits and the draft keeps them, and Esc stays. The draft keeps every change, and vtium-config opens it again next time.
 - Alt+P lists the problems. Each one offers `[f] Fix`, which takes you to the place and, where it can, makes the change as one change that Ctrl+Z takes back. A fix never saves.
 
@@ -51,9 +51,9 @@ $ vtium check-config
 
 ## A fresh install
 
-On a fresh install there is no `/etc/vtium/vtium.conf`, so vtium runs its defaults: one terminal on every display, in the font set `terminus`. There is no `/etc/vtium/batch.conf` either, so vtium uses the list of a fresh install. That list activates the fonts in `/usr/share/vtium/fonts`, and the lists that packages install in `/usr/share/vtium/batch.d` add to it.
+On a fresh install there is no `/etc/vtium/vtium.conf`, so vtium runs its defaults: one terminal on every display, in the built-in look `default`. That look renders Cullet Mono where the character cell is at least 8×16 pixels, and bitmap Terminus in smaller cells or in the minspec build. See [The built-in looks](fonts.md#the-built-in-looks) for details. There is no `/etc/vtium/batch.conf` either, so vtium uses the list of a fresh install. That list activates the fonts in `/usr/share/vtium/fonts`, and the lists that packages install in `/usr/share/vtium/batch.d` add to it.
 
-The first time you open vtium-config, it makes a draft from a short header, which says what the file is. You made no change yet, so the top row counts none. These steps give the console the font set `cullet-mono` and save the first configuration:
+The first time you open vtium-config, it makes a draft from a short header, which says what the file is. You made no change yet, so the top row counts none. These steps name the font set `cullet-mono` at the top of vtium.conf, so that the console renders it at every size, and save the first configuration. In a cell under 8×16, Cullet Mono then leaves Chinese, Japanese and Korean characters as hollow boxes, where the built-in look would render Terminus.
 
 1. Press Alt+S for the Settings tab, and Enter to open Fonts and text.
 2. Press Enter on `font-name`, type `cullet-mono`, and press Enter.
@@ -105,9 +105,9 @@ look = my-look
 
 These steps give the look the font set `cullet-mono` at 11 pt:
 
-1. Press Alt+L for the Looks tab. The looks come first in its list. Press Enter on `my-look` to open its card.
+1. Press Alt+L for the Looks tab. The looks come first in its list, and the tab opens on `my-look`, the first look of your own. Press Enter on `my-look` to open its card.
 2. Press Down to `Font set` and Enter. A list box opens under the line.
-3. Type `?` to search the list box, type `cullet`, and press Enter to keep the search. Press Enter again to pick `cullet-mono`.
+3. Press Ctrl+F to search the list box, type `cullet`, and press Enter to pick `cullet-mono`.
 4. Press Down to `Size` and Enter. Pick `11 pt` and press Enter. Left and Right also step a line through its choices, where the line shows ◂ ▸.
 5. Press Esc to go back to the list, with the changes kept. Press Ctrl+S, read the review, and press Ctrl+S to save.
 
@@ -123,11 +123,27 @@ font-size = 11
 font-name = cullet-mono
 ```
 
-The card says `A size applies when vtium starts again.` A look's font set and size apply when vtium next starts on the VT, or when you let Save restart vtium.
+A look's font set and size apply as soon as Save has saved them, when each running vtium reloads the new file.
 
 To make the same change by hand, edit the look's section with `sudoedit /etc/vtium/vtium.conf`, then run `vtium check-config`. The `font-name` and `font-size` keys at the top of vtium.conf set the font of every terminal whose look does not set it. See [Choose a font](fonts.md) for those keys.
 
 ![Cullet Mono at 11 pt: the look's card, the font set and size lines, and Save writing the look's section](figures/scenario-cullet-mono-11.svg)
+
+## The built-in looks
+
+The Looks tab lists vtium's three built-in looks first: `default`, `vt-console` and `builtin`. Each is marked `built in`, and the mark reads `built in, adjusted` when vtium.conf has a section of the look's name. A built-in look's card shows the fonts vtium compiles in for it, such as `cullet-mono, then terminus, built in`. [The built-in looks](fonts.md#the-built-in-looks) describes each look.
+
+A built-in look stays in vtium: `r` on one says so, and its name cannot be changed. You can still change a built-in look's keys on its card. The first change writes a section of the look's name, such as `[look default]`, which adjusts the built-in look and never replaces it. To start a look of your own from any look, press `c`. The copy is named after the look, such as `vt-console-copy`, and holds every key the look sets.
+
+The card's last line, `Smallest cell`, sets the look's `min-cell`: the smallest character cell its font may render in. Left and Right step through `any` and the common cells, such as 8x16, and Enter lets you type a size. Where the font's cell is smaller, vtium renders the look's text in bitmap Terminus. For example, this section keeps JetBrains Mono for cells of at least 8×16 pixels:
+
+```
+[look my-look]
+font-name = jetbrains-mono
+min-cell = 8x16
+```
+
+The Looks tab also marks a look whose font set names a layer for Chinese, Japanese or Korean without the `unifont` layer after it, for example `cjk-jp without unifont`. Save still installs such a look. See [Layers that frits share](fonts.md#layers-that-frits-share) for details.
 
 ## JetBrains Mono, whose fonts are not active
 
@@ -136,7 +152,7 @@ vtium renders a font only while it is active. The vtium-fonts package activates 
 These steps give the look `my-look` the font set `jetbrains-mono`, and activate its fonts:
 
 1. Press Alt+L, Enter on `my-look`, Down to `Font set` and Enter.
-2. Type `?`, type `^jetbrains-mono` and press Enter. A search that starts with `^` matches names that start with what follows. Press Enter to pick `jetbrains-mono`.
+2. Press Ctrl+F, type `^jetbrains-mono` and press Enter to pick `jetbrains-mono`. A search that starts with `^` matches names that start with what follows.
 3. The card's fonts read `3 fonts not active · [A] Activate`. Press `f` for `[f] Fix`. It activates the fonts and says `Activated 3 fonts the configuration uses. [Ctrl+Z] undoes it.`
 4. Press Esc, then Ctrl+S. The review lists the fonts under `Fonts it activates or deactivates`. Press Ctrl+S to save.
 

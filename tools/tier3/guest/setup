@@ -28,6 +28,24 @@ fi
 # root's and written by no one else, which the start's ownership check
 # trusts (ADR-1403 D3).
 install -Dm644 -o root -g root "$disc"/vtium.conf /etc/vtium/vtium.conf
+# A variant whose guest names a console font in vconsole.conf, as a machine
+# set up for the kernel's console does, writes it there before vtium
+# starts. vtium does not read vconsole's font (ADR-1204 D2), so it draws its
+# default set all the same, which t3_fonts.py checks. The font must be one
+# that kbd installs in the guest, so the line names a font vtium could
+# draw. The report line names it (`vconsole:`).
+vconsole=none
+if [ -f "$disc"/vconsole-font ]; then
+    read -r vconsole < "$disc"/vconsole-font
+    if [ -z "$(find /usr/share/kbd/consolefonts -name "$vconsole.*" -print -quit)" ]; then
+        printf 'TIER3-INSTALL-FAIL the guest has no kbd console font %s\n' "$vconsole" > /dev/ttyS0
+        exit 1
+    fi
+    if [ -f /etc/vconsole.conf ]; then
+        sed -i '/^[[:space:]]*FONT=/d' /etc/vconsole.conf
+    fi
+    printf 'FONT=%s\n' "$vconsole" >> /etc/vconsole.conf
+fi
 # A variant that draws a font beyond the list of a fresh install carries the
 # batch file an administrator would write for it: that list, then the
 # variant's own fonts (t3_batch.py). Like vtium.conf, it is root's and
@@ -71,12 +89,25 @@ fi
 # privilege split, from which systemd-sysusers makes the account vtium, which
 # vtium's drawing process runs as, and vtium-session, as a package's install
 # hook runs it (ADR-1400 D4, "The accounts"). The report line gives both
-# accounts' ids.
+# accounts' ids, and the groups of vtium.
+#
+# A variant whose drawing process takes its seat from seatd (t3_split.py)
+# also adds the account vtium to seatd's group, seat, as vtium's Arch package
+# does, with the same sysusers file and line. The drawing process reaches
+# seatd's socket only through that group; without it, vtium runs as one
+# process.
 split=none
 if [ -f /usr/lib/sysusers.d/vtium-split.conf ]; then
     if ! out=$(systemd-sysusers /usr/lib/sysusers.d/vtium-split.conf 2>&1); then
         printf 'TIER3-INSTALL-FAIL systemd-sysusers: %s\n' "$out" > /dev/ttyS0
         exit 1
+    fi
+    if [ -f "$disc"/seat-group ]; then
+        printf 'm vtium seat\n' > /usr/lib/sysusers.d/vtium-seatd.conf
+        if ! out=$(systemd-sysusers /usr/lib/sysusers.d/vtium-seatd.conf 2>&1); then
+            printf 'TIER3-INSTALL-FAIL systemd-sysusers: %s\n' "$out" > /dev/ttyS0
+            exit 1
+        fi
     fi
     split="account vtium uid $(id -u vtium) gid $(id -g vtium) groups $(id -G vtium | tr ' ' ',')"
     split="$split, account vtium-session uid $(id -u vtium-session) gid $(id -g vtium-session)"
@@ -103,15 +134,32 @@ if [ -d "$disc"/frits ]; then
     install -Dm644 -t /etc/vtium/fonts "$disc"/frits/*.vtfrit
 fi
 # A variant whose font is a frit generated at run time installs it with no
-# set built (ADR-1301 D2). One that holds the helper replaces vtium-config
-# with a program that never answers, so the screens show what the console
+# set built (ADR-1301 D2). One that holds the helper replaces the font
+# helper, vtium-font-helper, with a program that never answers, so the screens show what the console
 # draws before any answer.
 if [ -d "$disc"/deferred-frits ]; then
     install -Dm644 -t /etc/vtium/fonts "$disc"/deferred-frits/*.vtfrit
 fi
+# A variant that draws tier 3's own vtlooks (guest/looks, t3_clock.py)
+# installs them where vtium reads a vtlook that vtium.conf names.
+if [ -d "$disc"/looks ]; then
+    install -Dm644 -t /etc/vtium/looks "$disc"/looks/*.vtlook
+fi
+# A variant that checks vtium without a shipped frit removes it from the
+# install tree's frits, so it shows that the built-in looks read none
+# (t3_fonts.py).
+if [ -f "$disc"/removed-frits ]; then
+    while read -r name; do
+        find /etc/vtium/fonts -name "$name.vtfrit" -delete
+        if [ -n "$(find /etc/vtium/fonts -name "$name.vtfrit")" ]; then
+            printf 'TIER3-INSTALL-FAIL the frit %s is still in /etc/vtium/fonts\n' "$name" > /dev/ttyS0
+            exit 1
+        fi
+    done < "$disc"/removed-frits
+fi
 if [ -f "$disc"/helper-held ]; then
-    printf '#!/bin/sh\nexec /usr/bin/sleep 3600\n' > /usr/bin/vtium-config
-    chmod 755 /usr/bin/vtium-config
+    printf '#!/bin/sh\nexec /usr/bin/sleep 3600\n' > /usr/bin/vtium-font-helper
+    chmod 755 /usr/bin/vtium-font-helper
 fi
 # The pointer variant's screens read the display's DRM atomic state as
 # tester (screens/pointer.sh), so debugfs is opened to them.
@@ -147,6 +195,22 @@ fi
 if [ -f "$disc"/sysctl.conf ]; then
     sysctl -q -p "$disc"/sysctl.conf
 fi
+# A power variant's cases read systemd's own lines on the serial console,
+# such as "Reached target Sleep" and "Finished System Suspend" (t3_power).
+# systemd stops writing those lines once a Type=idle unit, such as a getty,
+# has waited 5 s for the boot to end, if a unit then uses the console. The
+# getty on ttyS0 uses the console, and the boot here never ends, as
+# systemd-time-wait-sync waits for a network the guest lacks. So with that
+# getty, the console showed the lines only for a key pressed within about
+# 5 s of the getty's start. Nothing logs in on ttyS0, so these guests start
+# no getty there: the condition names a file that nothing creates. The
+# daemon-reload below takes the drop-in in before the boot's queued start of
+# the getty runs.
+if [ -f "$disc"/no-serial-getty ]; then
+    mkdir -p /etc/systemd/system/serial-getty@ttyS0.service.d
+    printf '[Unit]\nConditionPathExists=/run/tier3-serial-getty\n' \
+        > /etc/systemd/system/serial-getty@ttyS0.service.d/tier3.conf
+fi
 # A variant whose console may give no login runs the agent (t3-agent), which
 # answers the driver's requests on the event port as root.
 if [ -f "$disc"/t3-agent ]; then
@@ -160,11 +224,20 @@ if [ -f "$disc"/t3-probe ]; then
 fi
 # The mode vtium runs in on the guest's VTs (ADR-1400 D3): direct, through
 # vtium@.service, unless the variant names seat mode, through
-# vtium-seat@.service, which a tree built with libseat and logind ships.
+# vtium-seat@.service, which a tree built with libseat and logind ships, or
+# seat-split, seat mode under the privilege split, through
+# vtium-seat-split@.service, which a tree built with split too ships
+# (ADR-1400 D4). vtium console enable --seat turns on the split's unit where
+# vtium can split, as on this guest with a tree built with split, and
+# vtium-seat@.service elsewhere. So for seat-split the enable step below
+# checks that it chose the split's unit, and for seat on a tree built with
+# split it links the template and the VTs back to vtium-seat@.service, as an
+# administrator who wants vtium as one process does with systemctl.
 mode=direct
 [ ! -f "$disc"/mode ] || mode=$(cat "$disc"/mode)
 unit=vtium@.service
 [ "$mode" != seat ] || unit=vtium-seat@.service
+[ "$mode" != seat-split ] || unit=vtium-seat-split@.service
 # The console's log also goes to the serial console, so the harness can read
 # which video backend and text renderer drew the screens.
 mkdir -p /etc/systemd/system/$unit.d
@@ -204,9 +277,37 @@ fi
 # next, and the boot's units are already queued, so tty1 keeps its getty and
 # logind starts vtium on tty2 at the driver's switch.
 ln -sfn /usr/lib/systemd/system/getty@.service /etc/systemd/system/autovt@.service
-if ! out=$(vtium console enable --"$mode" --all 2>&1); then
-    printf 'TIER3-INSTALL-FAIL vtium console enable --%s --all: %s\n' "$mode" "$out" > /dev/ttyS0
+console_mode=${mode%-split}
+if ! out=$(vtium console enable --"$console_mode" --all 2>&1); then
+    printf 'TIER3-INSTALL-FAIL vtium console enable --%s --all: %s\n' "$console_mode" "$out" > /dev/ttyS0
     exit 1
+fi
+if [ "$mode" = seat-split ]; then
+    if [ ! -f /usr/lib/systemd/system/vtium-seat-split@.service ]; then
+        printf 'TIER3-INSTALL-FAIL the tree has no vtium-seat-split@.service\n' > /dev/ttyS0
+        exit 1
+    fi
+    if [ "$(readlink /etc/systemd/system/autovt@.service)" != /usr/lib/systemd/system/vtium-seat-split@.service ]; then
+        printf 'TIER3-INSTALL-FAIL vtium console enable --seat --all did not choose vtium-seat-split@.service: autovt@.service links to %s\n' \
+            "$(readlink /etc/systemd/system/autovt@.service)" > /dev/ttyS0
+        exit 1
+    fi
+fi
+if [ "$mode" = seat ] && [ -f /usr/lib/systemd/system/vtium-seat-split@.service ]; then
+    ln -sfn /usr/lib/systemd/system/vtium-seat@.service /etc/systemd/system/autovt@.service
+    # Each other link the enable step made to vtium-seat-split@.service: a
+    # VT's own autovt@ttyN.service, which keeps its name, and each VT's
+    # want, which takes the name of vtium-seat@.service.
+    find /etc/systemd/system -type l -lname '*vtium-seat-split@.service' | while read -r w; do
+        case ${w##*/} in
+        vtium-seat-split@*)
+            rm -f "$w"
+            ln -sfn /usr/lib/systemd/system/vtium-seat@.service \
+                "${w%/*}/vtium-seat@${w##*/vtium-seat-split@}"
+            ;;
+        *) ln -sfn /usr/lib/systemd/system/vtium-seat@.service "$w" ;;
+        esac
+    done
 fi
 systemctl daemon-reload
 rm -rf /usr/local/share/tier3
@@ -219,12 +320,14 @@ chmod 0666 /dev/ttyS1
 echo 'echo "T3-LOGIN $(tty)" > /dev/ttyS1' > /etc/profile.d/tier3.sh
 # Any kmscon, libtsm or vtium package installed, which must be none; the
 # kernel the guest runs, which the report records; the image helper and its
-# account; the accounts of the privilege split; and the tree unpacked, so the
-# log shows which build drew the screens.
+# account; the accounts of the privilege split; the console font
+# vconsole.conf names, if the variant writes one; and the tree unpacked, so
+# the log shows which build drew the screens.
 report=$(echo "TIER3-INSTALL-OK packages: $(pacman -Q | grep -e kmscon -e libtsm -e vtium | tr '\n' ' ');" \
     "kernel: $(uname -r);" \
     "images: $images;" \
     "split: $split;" \
+    "vconsole: $vconsole;" \
     "tree: $tree")
 if [ -f "$disc"/soft-reboot ]; then
     mkdir -p "${claimed%/*}"

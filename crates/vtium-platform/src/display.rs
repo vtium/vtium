@@ -1,4 +1,5 @@
-//! Displays: DRM/KMS through dumb buffers (drm2d), and fbdev.
+//! Displays: DRM/KMS through dumb buffers, or buffers the GPU draws into
+//! (drm2d), and fbdev.
 //!
 //! A video device is one DRM card ([`Drm2d`]) or one fbdev node
 //! ([`Fbdev`]), opened by the seat and handed over as a descriptor. Each
@@ -41,13 +42,14 @@ mod kms;
 mod mode;
 mod path;
 mod token;
+mod words;
 
 pub use blank::{Blank, DPMS_TIMEOUT};
 pub use card::Card;
 pub use density::{DPI_ASSUMED, DPI_MAX, DPI_MIN, Density};
 #[cfg(feature = "gpu")]
 pub use dma_buf::{DmaBuf, MODIFIER_INVALID, Plane};
-pub use drm2d::{CURSOR_MAX, Drm2d};
+pub use drm2d::Drm2d;
 pub use dumb::MappedDumb;
 pub use edid::{Edid, EdidId, Serial};
 pub use fbdev::{Fb, Fbdev};
@@ -208,14 +210,11 @@ pub enum Event {
 /// What a swap sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Swapped {
-    /// The frame drawn into the token's buffer, with its damage and the
-    /// cursor's state. [`Event::Flipped`] follows.
-    Frame,
-    /// The cursor plane's state alone; the front buffer stays on screen.
+    /// The frame drawn into the token's buffer, with its damage.
     /// [`Event::Flipped`] follows.
-    Cursor,
-    /// Nothing: no frame drawn with damage, none kept from a failed swap,
-    /// and the cursor unchanged. No [`Event::Flipped`] follows.
+    Frame,
+    /// Nothing: no frame drawn with damage, and none kept from a failed
+    /// swap. No [`Event::Flipped`] follows.
     Nothing,
 }
 

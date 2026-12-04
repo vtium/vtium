@@ -10,12 +10,13 @@ use vtium_settings::Policy;
 
 use crate::child::{self, Display as SessionDisplay, Place};
 use crate::config::keys;
-use crate::head::console::Console;
+use crate::head::Head;
 use crate::head::session::{self, AfterExit};
-use crate::head::{Attached, Head};
 use crate::respawn;
+use crate::term::requests::{Kind, Request};
 
 use super::devices::depth;
+use super::words;
 use super::{App, Exit, in_scope, no_scope};
 
 impl App {
@@ -40,7 +41,7 @@ impl App {
             let due = self.heads.get(h).is_some_and(|head| {
                 !head.notice_only
                     && !head.started()
-                    && respawn::first_start_due(self.awake, !head.views.is_empty())
+                    && respawn::first_start_due(self.awake, head.has_display())
             });
             if !due {
                 continue;
@@ -123,7 +124,7 @@ impl App {
             .unwrap_or(&self.config);
         let spec = child::child(config, &self.place(h, id), self.inherited.clone());
         let truecolor = spec.truecolor();
-        let command = spec.command().ok_or("no command to run")?;
+        let command = spec.command().ok_or(words::COMMAND_RUN)?;
         let erase = if self.config.switch(&keys::BACKSPACE_DELETE) {
             Erase::Delete
         } else {
@@ -133,13 +134,18 @@ impl App {
             return Ok(());
         };
         // The login picture is placed before the program starts, so a
-        // banner is in place before its first line.
+        // banner is in place before its first line. A session process
+        // takes it once it runs, before it reads the program's output.
         //
         // References:
         // - ADR-1100 D17, "When vtium places the picture": one placement
         //   for each login prompt.
+        #[cfg(feature = "session-processes")]
+        let by_session_process = self.broker.is_some() && self.root_helpers.is_some();
+        #[cfg(all(feature = "images", not(feature = "session-processes")))]
+        let by_session_process = false;
         #[cfg(feature = "images")]
-        if let Some(head) = self.heads.get_mut(h) {
+        if !by_session_process && let Some(head) = self.heads.get_mut(h) {
             head.place_login_image(id);
         }
         // Under the privilege split, vtium's root process starts the
@@ -149,10 +155,19 @@ impl App {
         // - ADR-1400 D4, "What the broker does": the broker makes the pty
         //   and starts `login` on it.
         #[cfg(feature = "split")]
-        let through_root = self.broker.clone().map(|courier| {
+        let through_root = match self.broker.clone().map(|courier| {
             let place = self.place(h, id);
             self.broker_session(&courier, h, id, size, place.display, truecolor)
-        });
+        }) {
+            Some(Ok(super::broker::Opened::Pty(pty))) => Some(Ok(*pty)),
+            // The console's session process holds the pty alone.
+            #[cfg(feature = "session-processes")]
+            Some(Ok(super::broker::Opened::Elsewhere(starter))) => {
+                return self.start_elsewhere(h, id, starter, truecolor);
+            }
+            Some(Err(e)) => Some(Err(e)),
+            None => None,
+        };
         #[cfg(not(feature = "split"))]
         let through_root = None;
         let spawned = if let Some(spawned) = through_root {
@@ -173,15 +188,75 @@ impl App {
         } else {
             Pty::spawn(command, size, erase)
         };
-        let mut pty = spawned.map_err(|e| format!("cannot start the session: {e}"))?;
-        self.watch(h, id, &mut pty)
-            .map_err(|e| format!("cannot watch the session's pty: {e}"))?;
+        let mut pty = spawned.map_err(|e| words::cannot_start_session(&e))?;
+        // Once the console's session process runs, it reads the pty, and
+        // this process only holds it for the session's end.
+        #[cfg(feature = "session-processes")]
+        let remote = by_session_process
+            .then(|| self.session_process_of(h, id))
+            .flatten();
+        #[cfg(not(feature = "session-processes"))]
+        let remote: Option<()> = None;
+        if remote.is_none() {
+            self.watch(h, id, &mut pty)
+                .map_err(|e| words::cannot_watch_sessions_pty(&e))?;
+        }
         let pty_id = self.next_pty_id();
         if let Some(console) = self.heads.get_mut(h).and_then(|head| head.console_mut(id)) {
             console.pty_id = Some(pty_id);
-            console.pty = Some(pty);
+            console.session.set_pty(Some(pty));
+        }
+        #[cfg(feature = "session-processes")]
+        if let Some(remote) = remote {
+            if let Some(console) = self.heads.get_mut(h).and_then(|head| head.console_mut(id)) {
+                console.session.attach(remote);
+            }
+            self.watch_remote(h, id);
+            #[cfg(feature = "images")]
+            if let Some(head) = self.heads.get_mut(h) {
+                head.place_login_image(id);
+            }
         }
         if let Some(head) = self.heads.get_mut(h) {
+            head.told_truecolor(id, truecolor);
+        }
+        Ok(())
+    }
+
+    /// Hands the session of head `h`'s console `id`, which the root
+    /// process opened on a pty that the console's session process holds
+    /// alone, to that process: the console attaches the process's socket
+    /// and holds `starter`, the root process, which hangs the session up
+    /// when the console lets it go. The loop then reads the socket, and
+    /// the login picture goes to the process last. With no session
+    /// process, nothing could read the session, so it is hung up and the
+    /// error says why.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "One process for each session": the session process
+    ///   holds the pty master, and the compositor none.
+    #[cfg(feature = "session-processes")]
+    fn start_elsewhere(
+        &mut self,
+        h: usize,
+        id: u64,
+        starter: Box<dyn vtium_platform::pty::Remote>,
+        truecolor: bool,
+    ) -> Result<(), String> {
+        let Some(remote) = self.session_process_of(h, id) else {
+            starter.hang_up();
+            return Err(words::CANNOT_START_SESSION_ROOT.to_owned());
+        };
+        let pty_id = self.next_pty_id();
+        if let Some(console) = self.heads.get_mut(h).and_then(|head| head.console_mut(id)) {
+            console.pty_id = Some(pty_id);
+            console.session.runs_elsewhere(starter);
+            console.session.attach(remote);
+        }
+        self.watch_remote(h, id);
+        if let Some(head) = self.heads.get_mut(h) {
+            #[cfg(feature = "images")]
+            head.place_login_image(id);
             head.told_truecolor(id, truecolor);
         }
         Ok(())
@@ -191,9 +266,53 @@ impl App {
     /// which feeds its output to the console's terminal.
     pub(super) fn watch(&self, h: usize, id: u64, pty: &mut Pty) -> io::Result<()> {
         pty.insert(&self.handle, move |app: &mut App| {
-            let Console { pty, term, .. } = app.heads.get_mut(h)?.console_mut(id)?;
-            pty.as_mut().map(|p| (p, term))
+            app.heads.get_mut(h)?.console_mut(id)?.session.watched()
         })
+    }
+
+    /// Puts the socket of head `h`'s console `id`'s session process in the
+    /// loop, which reads what it sends as it comes. The watch ends with
+    /// the socket: when the process closes it, when the console goes, or
+    /// when a new process takes the console's session over.
+    #[cfg(feature = "session-processes")]
+    pub(super) fn watch_remote(&self, h: usize, id: u64) {
+        use vtium_platform::calloop::generic::Generic;
+        use vtium_platform::calloop::{Interest, Mode, PostAction};
+        let Some(session) = self
+            .heads
+            .get(h)
+            .and_then(|head| head.consoles().find(|c| c.id == id))
+            .map(|c| &c.session)
+        else {
+            return;
+        };
+        let generation = session.generation();
+        let socket = match session.remote_socket().map(|s| s.try_clone_to_owned()) {
+            Some(Ok(socket)) => socket,
+            Some(Err(e)) => {
+                words::cannot_watch_consoles_session(&e, crate::log_to::warn("session"));
+                return;
+            }
+            None => return,
+        };
+        let watched = self.handle.insert_source(
+            Generic::new(socket, Interest::READ, Mode::Level),
+            move |_, _, app: &mut App| {
+                let session = app
+                    .heads
+                    .get_mut(h)
+                    .and_then(|head| head.console_mut(id))
+                    .map(|c| &mut c.session)
+                    .filter(|s| s.generation() == generation);
+                match session.and_then(crate::head::console::Session::read_remote) {
+                    Some(read) if !read.closed => Ok(PostAction::Continue),
+                    _ => Ok(PostAction::Remove),
+                }
+            },
+        );
+        if let Err(e) = watched {
+            words::cannot_watch_consoles_session_2(&e.error, crate::log_to::warn("session"));
+        }
     }
 
     /// Opens a console on head `h` at `now`, after the console it shows,
@@ -225,17 +344,15 @@ impl App {
         };
         let n = head.console_count();
         let full = if n >= caps.head {
-            log::warn!(
-                "head {}: no console opens: the head has {n}, head-consoles-max",
-                head.name()
-            );
-            Some(crate::notice::no_more_consoles(head.name(), n))
+            words::head_console_opens_head(head.name(), n, crate::log_to::warn(module_path!()));
+            Some(crate::notice::words::no_more_consoles(head.name(), n))
         } else if total >= caps.total {
-            log::warn!(
-                "head {}: no console opens: every head together has {total}, consoles-max",
-                head.name()
+            words::head_console_opens_every(
+                head.name(),
+                total,
+                crate::log_to::warn(module_path!()),
             );
-            Some(crate::notice::no_more_consoles_together(total))
+            Some(crate::notice::words::no_more_consoles_together(total))
         } else {
             None
         };
@@ -260,9 +377,14 @@ impl App {
         // - ADR-1401 D5: the notice of a console that did not open.
         if let Err(why) = self.start_session(h, id) {
             if let Some(head) = self.heads.get_mut(h) {
-                log::warn!("head {}: console {id} does not open: {why}", head.name());
+                words::head_console_does_open(
+                    head.name(),
+                    id,
+                    &why,
+                    crate::log_to::warn(module_path!()),
+                );
                 head.drop_hidden(id);
-                head.add_notice(crate::notice::NO_CONSOLE_OPENED);
+                head.add_notice(crate::notice::words::NO_CONSOLE_OPENED);
             }
             return false;
         }
@@ -287,8 +409,11 @@ impl App {
             .into_iter()
             .flat_map(Head::consoles_mut)
             .filter_map(|c| {
-                let adopted = c.pty.as_ref().is_some_and(Pty::adopted);
-                c.term.exited.take().map(|status| (c.id, status, adopted))
+                // A session vtium took back from an earlier vtium. A
+                // console whose session runs in its session process holds
+                // no pty, and the root process reported its real status.
+                let adopted = c.session.pty().is_some_and(Pty::adopted);
+                c.session.take_exit().map(|status| (c.id, status, adopted))
             })
             .collect();
         for (id, status, adopted) in exited {
@@ -308,7 +433,10 @@ impl App {
             let Some(head) = self.heads.get_mut(h) else {
                 return;
             };
-            let after = head.exited(id, since, self.oneshot);
+            // A head kept for its sessions starts no new one: the console
+            // closes as its session ends (ADR-1406 D6).
+            let oneshot = self.oneshot || head.kept_for_sessions;
+            let after = head.exited(id, since, oneshot);
             // Before the console's next session starts, at the size it
             // returns to.
             if matches!(after, Some(AfterExit::Restart | AfterExit::Ended)) {
@@ -337,24 +465,15 @@ impl App {
     /// notice alone, which stays as long as vtium runs.
     fn gave_up(&mut self) {
         if self.rules.policy == Policy::Open {
-            log::error!(
-                "a session kept ending as soon as it started, so vtium exits. Check the login command in vtium.conf."
-            );
+            log::error!("{}", words::SESSION_KEPT_ENDING_SOON);
             self.request_exit(Exit::TooQuick);
             return;
         }
-        log::error!(
-            "a session kept ending as soon as it started, so vtium stops every head; with the closed policy it keeps the VT"
-        );
+        log::error!("{}", words::SESSION_KEPT_ENDING_SOON_2);
         self.stopped = true;
         self.focus = None;
         for head in &mut self.heads {
-            for console in head.consoles_mut() {
-                console.pty = None;
-            }
-            head.drop_views(|_| true);
-            head.hangup_due = None;
-            head.attached = Attached::NotYet;
+            head.stop();
         }
         self.guard_lit = None;
         let lit = std::mem::take(&mut self.lit);
@@ -375,10 +494,12 @@ impl App {
     }
 
     /// What head `h`'s programs asked this turn: each console's OSC 52
-    /// selection and BEL; the shown console's OSC 50 font and blank sequences,
-    /// which a hidden console's wait for it to be shown, since the font
-    /// and the displays are the head's; and their exits. Returns whether
-    /// any of its consoles sent BEL, which [`App::turn`] rings.
+    /// selection and BEL; the shown console's OSC 50 font, XTWINOPS 8 grid
+    /// and blank sequences, which a hidden console's wait for it to be
+    /// shown, since the font, the grid and the displays are the head's;
+    /// every console's setBackground and setForeground; and their exits.
+    /// Returns whether any of its consoles sent BEL, which [`App::turn`]
+    /// rings.
     pub(super) fn session_turn(&mut self, h: usize, now: Instant) -> bool {
         let Some(head) = self.heads.get_mut(h) else {
             return false;
@@ -386,28 +507,34 @@ impl App {
         // The console has no system clipboard: a selection OSC 52 set is
         // held for a paste, or dropped under `no-clipboard-write`.
         // Any console's BEL rings the VT under `bell`, a hidden console's as
-        // well as the shown one's.
+        // well as the shown one's. The terminal takes OSC 50 only under
+        // `allow-font-ops`.
+        // What the console's session process answered since: the
+        // notices of what the compositor refused, and the copies.
+        #[cfg(feature = "session-processes")]
+        head.session_answers(&mut self.selection);
         let mut bell = false;
+        let mut font = None;
+        let shown = head.console.id;
         for console in head.consoles_mut() {
-            if let Some(selection) = console.term.terminal.take_clipboard_write()
+            let session = &mut console.session;
+            if let Some(Request::Clipboard(selection)) = session.request(Kind::Clipboard, true)
                 && self.clipboard_write
             {
                 self.selection = Some(selection);
             }
-            bell |= console.term.terminal.take_bell();
+            bell |= session.request(Kind::Bell, true).is_some();
+            if let Some(Request::Font(request)) = session.request(Kind::Font, console.id == shown) {
+                font = Some(request);
+            }
         }
-        // The terminal takes OSC 50 only under `allow-font-ops`.
-        if let Some(request) = head.console.term.terminal.take_font_switch() {
+        if let Some(request) = font {
             self.font_request(h, request, now);
         }
         // A live trial that vtium-config did not end ends by itself.
         self.end_trial_due(h, now, false);
         // And XTWINOPS 8 only under `allow-window-ops`.
-        let grid = self
-            .heads
-            .get_mut(h)
-            .and_then(|head| head.console.term.terminal.take_grid_request());
-        if let Some(request) = grid {
+        if let Some(Request::Grid(request)) = self.shown_request(h, Kind::Grid) {
             self.request_grid(h, request);
         }
         // setBackground and setForeground under `allow-display-ops`, from
@@ -416,15 +543,17 @@ impl App {
         // After the exit, whose respawn's RIS returns the blank to
         // `dpms-timeout` for the next session.
         self.child_exited(h, now);
-        let request = self
-            .heads
-            .get_mut(h)
-            .and_then(|head| head.console.term.terminal.take_blank_request());
-        if let Some(request) = request
+        if let Some(Request::Blank(request)) = self.shown_request(h, Kind::Blank)
             && self.program_blank
         {
             self.blank_request(request, now);
         }
         bell
+    }
+
+    /// The request of `kind` that head `h`'s shown console made, if any.
+    fn shown_request(&mut self, h: usize, kind: Kind) -> Option<Request> {
+        let head = self.heads.get_mut(h)?;
+        head.console.session.request(kind, true)
     }
 }

@@ -18,11 +18,17 @@ vtium-font.workspace = true
 vtium-image = { workspace = true, optional = true }
 
 [dev-dependencies]
-# the tests draw PSF fonts, whose loader the console leaves out
-vtium-font = { workspace = true, features = ["psf"] }
+# the tests draw PSF fonts, whose loader the console leaves out, and GNU
+# Unifont, which vtium compiles no copy of (ADR-1204 D1)
+vtium-font = { workspace = true, features = ["psf", "test-unifont"] }
 # the stand-in GL, the counts and the glyphs put in at a wider reach
 # bound, which the tests under tests/ use
 vtium-render = { path = ".", features = ["test-hooks"] }
+
+[[example]]
+name = "picture_bench"
+# the benchmark sends kitty pictures, which only a build with images draws
+required-features = ["images"]
 
 [features]
 # the glyph cache defaults to its performance profile (ADR-1300 D4)
@@ -61,3 +67,19 @@ bidi = ["vtium-term/bidi"]
 # - ADR-1310 D6: the pan, the copy, and the feature that builds them.
 # - ADR-1310 D10: the rows of history in the spare lines above the grid.
 scroll-pan = ["vtium-term/rows-beyond"]
+# slides the grid's rows by pixels while smooth scrolling is on for a
+# display. On the GPU path, with `gpu`, a ring of the rows drawn keeps the
+# rows that leave the screen beyond it, and the row slot draws the grid's
+# area from the ring at the slide's offset under the border, the pointer and
+# the notices. On the CPU path, with `scroll-pan`, the pan's and the copy's
+# ring keeps K slots more for the rows that leave the screen, and the window
+# they show moves by the slide's offset. Off by default, so the minspec
+# build compiles none of it
+#
+# References:
+# - ADR-1310 D4: the character and row slot inside the composition.
+# - ADR-1310 D5: the ring of drawn rows on the GPU path.
+# - ADR-1310 D6: the row slot on the CPU path, by the pan and the copy.
+# - ADR-1310 D7: the feature `smooth-scroll`, whose GPU half needs `gpu` and
+#   whose CPU half needs `scroll-pan`.
+smooth-scroll = []

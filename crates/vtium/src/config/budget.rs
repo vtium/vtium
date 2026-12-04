@@ -6,6 +6,7 @@
 
 use std::cell::Cell;
 
+use super::words;
 use super::{Config, Origin, keys};
 
 /// Where the machine's memory is read.
@@ -79,12 +80,9 @@ pub fn sb_memory(config: &Config) -> usize {
 /// The warning when the machine's memory cannot be read, which holds
 /// `sb-memory` to its default.
 pub fn memory_warning() -> Option<String> {
-    physical_memory().is_none().then(|| {
-        format!(
-            "cannot read the machine's memory size from {MEMINFO}, so sb-memory is limited to {}",
-            vtium_term::SB_MEMORY_DEFAULT
-        )
-    })
+    physical_memory()
+        .is_none()
+        .then(|| words::cannot_read_machines_memory(MEMINFO, vtium_term::SB_MEMORY_DEFAULT))
 }
 
 /// Sets the machine's memory a test sees, `None` for unread.

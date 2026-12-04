@@ -583,14 +583,16 @@ fn picture_of(
 // ADR-1306 D7: ink that reaches a cell is part of its text layer, which a
 // picture above the text hides and a picture below the text shows: the
 // text layer of a cell under pictures carries the ink it receives, drawn
-// between the pictures below the text and those above it.
+// after the pictures below the text. An opaque picture above the text
+// that covers the cell whole hides the layer and its ink, so the cell
+// draws the picture alone, as the CPU path draws it.
 // covers: text.overhang
 #[cfg(feature = "images")]
 #[test]
 fn a_picture_above_the_text_draws_over_the_ink_a_cell_receives() {
     let mut s = screen(4, 2);
     s.text(1, 1, "A", plain());
-    for (z, text_first) in [(1, true), (-5, false)] {
+    for (z, hidden) in [(1, true), (-5, false)] {
         let mut g = Gpu::new(&s);
         g.gl.clear_calls();
         let frame = s.frame(Age::NEVER).with_placements(picture(&s, (1, 0), z));
@@ -621,12 +623,15 @@ fn a_picture_above_the_text_draws_over_the_ink_a_cell_receives() {
                 })
                 .collect();
         let names: Vec<&str> = order.iter().map(|(n, _)| *n).collect();
-        let want = if text_first {
-            ["text", "picture"]
+        let want: &[&str] = if hidden {
+            &["picture"]
         } else {
-            ["picture", "text"]
+            &["picture", "text"]
         };
         assert_eq!(names, want, "z {z}");
+        if hidden {
+            continue;
+        }
         let text = &order.iter().find(|(n, _)| *n == "text").unwrap().1;
         assert_eq!(
             flags(text, 1, 0) & 1,
@@ -751,7 +756,8 @@ fn a_cell_drawn_twice_in_a_frame_shows_its_second_drawing() {
 
 // ADR-1306 D7: a cell under a picture that the frame draws a second time
 // draws its background, its part of the picture and its text layer once
-// each, at each of the picture's layers. The stand-in draws neither
+// each, at each of the picture's layers; under an opaque picture above
+// the text, its part of the picture alone, once. The stand-in draws neither
 // pictures nor text layers, so this test counts the quads; the llvmpipe
 // tests in vtium's gpu.rs compare the pixels.
 // covers: text.overhang
@@ -780,13 +786,27 @@ fn a_cell_under_a_picture_drawn_twice_in_a_frame_draws_each_layer_once() {
                 .collect()
         };
         let (layers, pictures) = (drawn(&["under_at", "ink"]), drawn(&["picture"]));
-        assert_eq!(at(&g.cells(), 0, 2).len(), 1, "z {z}: one background");
+        // the opaque picture above the text covers the cell whole, so the
+        // cell draws neither its background nor its text layer
+        let covered = usize::from(z >= 0);
+        assert_eq!(
+            at(&g.cells(), 0, 2).len(),
+            1 - covered,
+            "z {z}: one background"
+        );
         // the cell's own background hides a picture below the backgrounds,
         // so the cell draws as one with no picture: its one quad of the
         // cell program draws its text and receives, with no text layer
         let shows = usize::from(z >= -1_073_741_824);
         assert_eq!(at(&pictures, 0, 2).len(), shows, "z {z}: the picture");
-        assert_eq!(at(&layers, 0, 2).len(), shows, "z {z}: one text layer");
+        assert_eq!(
+            at(&layers, 0, 2).len(),
+            shows - covered,
+            "z {z}: one text layer"
+        );
+        if covered == 1 {
+            continue;
+        }
         let text = if shows == 1 { layers } else { g.cells() };
         assert_eq!(flags(&text, 0, 2) & 1, 1, "z {z}: the text receives");
     }

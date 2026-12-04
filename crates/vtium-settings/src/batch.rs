@@ -37,6 +37,7 @@
 //! - ADR-1205 D4: the batch, its file, the fresh-install list, the note of 2026-11-18 on a missing file, and the note of 2026-11-19 on where the console font is found and on a batch file vtium cannot use.
 //! - ADR-1205 D4, as amended on 2026-11-27: the packages' lists, the folder in /etc that turns one off, and the `-` line that turns one path off.
 //! - ADR-1205 D10: the palettes the package ships are active from the first start.
+//! - ADR-1304 D15: a shader draws only while the batch lists it; the shaders the package ships are active from the first start, as its palettes are, so the presets that name them draw as shipped.
 //! - ADR-1401 D10: the owner and mode check the batch file passes, as vtium.conf does.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -50,8 +51,18 @@ use crate::error::{Problem, Untrusted};
 pub use crate::bounds::BATCH_MAX;
 
 mod lists;
+pub mod words;
+
+/// The font helper's words for a font file the batch does not list, which
+/// the font helper's own code names by these paths.
+pub use words::{MISSING_BECAUSE, NOT_ACTIVE};
+mod upgrade;
 mod vconsole;
 pub use lists::{Folder, List, ListFile, ListFinding, ListState};
+pub use upgrade::{
+    PALETTES_BEFORE_RECORD, RECORD, Upgraded, activate_shipped, known_without_record, record_text,
+    shipped, with_added, write_record,
+};
 pub use vconsole::{Vconsole, vconsole};
 
 pub use crate::bounds::{LISTS_MAX, MERGED_BATCH_MAX};
@@ -136,15 +147,6 @@ pub const PACKAGE_POINTERS: &str = match option_env!("VTIUM_PACKAGE_POINTERS") {
     None => "/usr/share/vtium/pointers.svg",
 };
 
-/// Why the font helper refuses a font file the batch does not list, as
-/// what follows "because" in its reason.
-pub const NOT_ACTIVE: &str = "it is not among the active fonts.";
-
-/// What follows a refused font file's path in the font helper's reason,
-/// before why vtium refuses the file. `vtium check-config` reads the path
-/// and the why back from the helper's answer to a sources query.
-pub const MISSING_BECAUSE: &str = ": vtium treats this file as missing, because ";
-
 /// The most bytes vtium reads of vconsole.conf or the kernel command line.
 const SMALL_FILE_MAX: u64 = 64 * 1024;
 
@@ -171,12 +173,12 @@ impl fmt::Display for LineFault {
     /// no closing period, which [`Finding::Line`] adds.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            LineFault::NotAbsolute => "This line does not hold an absolute path, one that starts with /",
-            LineFault::ParentStep => "This path holds `..`, so vtium cannot tell which folder it names without following it",
-            LineFault::TooLong => "This line is longer than the longest path Linux takes",
-            LineFault::NotUtf8 => "This line is not UTF-8 text",
-            LineFault::Nul => "This line holds a NUL byte, which no file's path can hold",
-            LineFault::OffInList => "This line starts with -, which turns a path off, and only batch.conf can turn a path off",
+            LineFault::NotAbsolute => words::LINE_NOT_ABSOLUTE,
+            LineFault::ParentStep => words::LINE_PARENT_STEP,
+            LineFault::TooLong => words::LINE_TOO_LONG,
+            LineFault::NotUtf8 => words::LINE_NOT_UTF8,
+            LineFault::Nul => words::LINE_NUL,
+            LineFault::OffInList => words::LINE_OFF_IN_LIST,
         })
     }
 }
@@ -205,21 +207,11 @@ impl fmt::Display for Finding {
     /// what vtium does and what to do.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Finding::Missing { path } => write!(
-                f,
-                "{}: The list of active fonts, color schemes, effects and pointer themes does not exist. vtium uses the list of a fresh install instead: the built-in font, Cullet Mono, Terminus, Unifont, the console font that vconsole.conf names, the color schemes vtium ships, and vtium's pointer file. To activate a resource, press Space on it in vtium-config's Fonts, Effects or Looks tab, or run vtium-config activate PATH, then install the change. vtium-config then writes this file with the fresh-install list and your change. If you write the file by hand instead, it replaces the fresh-install list, so list every path that stays active, vtium's own fonts, color schemes and pointer file included.",
-                path.display()
-            ),
-            Finding::Refused { path, why } => write!(
-                f,
-                "{}: vtium ignores this list of active fonts, color schemes, effects and pointer themes and uses the list of a fresh install, because {why}",
-                path.display()
-            ),
-            Finding::Line { path, line, fault } => write!(
-                f,
-                "{}:{line}: {fault}. Because of this, vtium ignores the line.",
-                path.display()
-            ),
+            Finding::Missing { path } => words::batch_missing(f, path.display()),
+            Finding::Refused { path, why } => words::batch_refused(f, path.display(), why),
+            Finding::Line { path, line, fault } => {
+                words::line_ignored(f, path.display(), line, fault)
+            }
         }
     }
 }
@@ -254,18 +246,10 @@ impl fmt::Display for Unread {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Unread::Untrusted(why) => write!(f, "{}", why.reason()),
-            Unread::TooLarge => write!(
-                f,
-                "the file is longer than {BATCH_MAX} bytes, the most vtium reads. Remove the lines it does not need."
-            ),
-            Unread::NotAFile => f.write_str("the path does not name a regular file."),
+            Unread::TooLarge => words::batch_too_large(f, BATCH_MAX),
+            Unread::NotAFile => f.write_str(words::BATCH_NOT_A_FILE),
 
-            Unread::Unreadable(kind) => {
-                write!(
-                    f,
-                    "vtium cannot read the file: {kind}. Check that root can read it."
-                )
-            }
+            Unread::Unreadable(kind) => words::batch_unreadable(f, kind),
         }
     }
 }
@@ -360,11 +344,7 @@ impl Read {
         let Some(Finding::Line { path, .. }) = self.findings.last() else {
             return None;
         };
-        Some(format!(
-            "{}: vtium also ignores {} more lines of this file. Only the first {ERRORS_MAX} are listed.",
-            path.display(),
-            self.more
-        ))
+        Some(words::more_lines_of(path.display(), self.more, ERRORS_MAX))
     }
 }
 
@@ -491,6 +471,26 @@ impl Batch {
         })
     }
 
+    /// Counts `path` as active, as a line of the batch file that names it
+    /// would: a `-` line no longer turns it off. `vtium check-config`
+    /// counts each resource a draft activates this way, so it judges the
+    /// draft with the batch its install writes. A path no line of the
+    /// batch file can name, as [`Batch::holds`] says, is left out.
+    ///
+    /// References:
+    /// - ADR-1205 D4, "An upgrade activates what the package newly ships": check-config's `--with-active`.
+    pub fn activate(&mut self, path: &Path) {
+        let Some(Ok(path)) = path.to_str().map(plain) else {
+            return;
+        };
+        self.off.remove(&path);
+        if self.paths.contains_key(&path) {
+            return;
+        }
+        self.paths.insert(path.clone(), Source::File);
+        self.entries.push(Entry::Path(path));
+    }
+
     /// Whether the batch file turns `path` off with a `-` line.
     pub fn turns_off(&self, path: &Path) -> bool {
         path.to_str()
@@ -566,9 +566,13 @@ impl Batch {
     /// The list of a fresh install: the font files the package ships in
     /// `fonts` ([`FRESH_FONTS`]), the console font `console_font` that
     /// vconsole.conf's `FONT=` names, every file in `palettes`, the folder
-    /// of the palettes the package ships, and the package's pointer file
-    /// `pointers`, normally [`PACKAGE_POINTERS`]. The built-in font is
-    /// always active besides.
+    /// of the palettes the package ships, every file in `shaders`, the
+    /// folder of the shaders the package ships, and the package's pointer
+    /// file `pointers`, normally [`PACKAGE_POINTERS`]. The built-in font is
+    /// always active besides. The presets the package ships name its
+    /// shaders, so they draw as shipped from the first start. A build
+    /// without the `filters` feature reads no shader, and its list leaves
+    /// `shaders` out.
     ///
     /// vconsole.conf names the console font by an absolute path or by
     /// kbd's name, such as `ter-v16n`. vtium looks for a font by kbd's
@@ -581,6 +585,7 @@ impl Batch {
     pub fn fresh_install(
         fonts: &Path,
         palettes: &Path,
+        shaders: &Path,
         console_font: Option<&str>,
         console_font_folders: &[&Path],
         pointers: &Path,
@@ -593,19 +598,13 @@ impl Batch {
             console_fonts(font, console_font_folders, &mut entries);
         }
         entries.push(Entry::Path(pointers.to_path_buf()));
-        // a plain loop, where an iterator chain over read_dir costs the
-        // console a kilobyte of Flatten code
-        let mut shipped: Vec<PathBuf> = Vec::new();
-        if let Ok(list) = std::fs::read_dir(palettes) {
-            for entry in list {
-                let Ok(entry) = entry else { continue };
-                if entry.file_type().is_ok_and(|t| t.is_file()) {
-                    shipped.push(entry.path());
-                }
-            }
-        }
-        shipped.sort();
-        entries.extend(shipped.into_iter().map(Entry::Path));
+        folder_files(palettes, &mut entries);
+        // a build without frame filters reads no shader, so its list
+        // leaves the folder unread, and the minspec console stays as small
+        #[cfg(feature = "filters")]
+        folder_files(shaders, &mut entries);
+        #[cfg(not(feature = "filters"))]
+        let _ = shaders;
         Batch::of(entries, Source::Fresh)
     }
 
@@ -696,11 +695,30 @@ fn suffixed(stem: &Path, listed: bool, out: &mut Vec<Entry>) {
     }
 }
 
+/// Each regular file in `folder`, a folder of files the package ships, in
+/// the order of their names, added to `entries`. Nothing when vtium cannot
+/// read the folder.
+fn folder_files(folder: &Path, entries: &mut Vec<Entry>) {
+    // a plain loop, where an iterator chain over read_dir costs the
+    // console a kilobyte of Flatten code
+    let mut files: Vec<PathBuf> = Vec::new();
+    if let Ok(list) = std::fs::read_dir(folder) {
+        for entry in list {
+            let Ok(entry) = entry else { continue };
+            if entry.file_type().is_ok_and(|t| t.is_file()) {
+                files.push(entry.path());
+            }
+        }
+    }
+    files.sort();
+    entries.extend(files.into_iter().map(Entry::Path));
+}
+
 /// Where vtium reads what builds the batch: the batch file, vconsole.conf
 /// and the kernel command line that name the console font, the folders
-/// kbd keeps console fonts in, the folder of the package's fonts and
-/// palettes, and the package's pointer file. [`Places::system`] gives this
-/// machine's.
+/// kbd keeps console fonts in, the folders of the package's fonts,
+/// palettes and shaders, and the package's pointer file.
+/// [`Places::system`] gives this machine's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Places {
     pub file: PathBuf,
@@ -708,14 +726,18 @@ pub struct Places {
     pub cmdline: PathBuf,
     pub fonts: PathBuf,
     pub palettes: PathBuf,
+    /// The package's shader folder, in a build with the `filters`
+    /// feature, the one build that reads shaders.
+    #[cfg(feature = "filters")]
+    pub shaders: PathBuf,
     pub pointers: PathBuf,
     pub console_font_folders: Vec<PathBuf>,
 }
 
 impl Places {
     /// This machine's: [`BATCH_FILE`], `/etc/vconsole.conf`,
-    /// `/proc/cmdline`, [`PACKAGE_FONTS`], the package's palettes,
-    /// [`PACKAGE_POINTERS`] and [`CONSOLE_FONT_FOLDERS`].
+    /// `/proc/cmdline`, [`PACKAGE_FONTS`], the package's palettes and
+    /// shaders, [`PACKAGE_POINTERS`] and [`CONSOLE_FONT_FOLDERS`].
     pub fn system() -> Places {
         Places {
             file: PathBuf::from(BATCH_FILE),
@@ -723,6 +745,8 @@ impl Places {
             cmdline: PathBuf::from("/proc/cmdline"),
             fonts: PathBuf::from(PACKAGE_FONTS),
             palettes: PathBuf::from(crate::palette::PACKAGE_PALETTES),
+            #[cfg(feature = "filters")]
+            shaders: PathBuf::from(crate::vtlook::PACKAGE_SHADERS),
             pointers: PathBuf::from(PACKAGE_POINTERS),
             console_font_folders: CONSOLE_FONT_FOLDERS.iter().map(PathBuf::from).collect(),
         }
@@ -777,9 +801,14 @@ impl Batch {
         for folder in &places.console_font_folders {
             folders.push(folder);
         }
+        #[cfg(feature = "filters")]
+        let shaders = places.shaders.as_path();
+        #[cfg(not(feature = "filters"))]
+        let shaders = Path::new("");
         Batch::fresh_install(
             &places.fonts,
             &places.palettes,
+            shaders,
             named.font.as_deref(),
             &folders,
             &places.pointers,

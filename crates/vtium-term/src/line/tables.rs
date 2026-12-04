@@ -111,6 +111,21 @@ impl ClusterArena {
         }
     }
 
+    /// An arena that holds `bytes` with no room past them, whose clusters
+    /// take `live` bytes of the budget and hold `placeholders` placeholder
+    /// clusters. The caller has walked `bytes` as a chain of clusters, each
+    /// one a cell names at an offset below [`ARENA_OFFSETS`], and counted
+    /// both, so the arena's length fits its 24 bits.
+    pub(super) fn from_bytes(bytes: Vec<u8>, live: usize, placeholders: u16) -> Self {
+        let len = U24::saturating(bytes.len());
+        Self {
+            bytes: bytes.into_boxed_slice(),
+            len,
+            live: U24::saturating(live),
+            placeholders,
+        }
+    }
+
     pub(super) fn len(&self) -> usize {
         self.len.get()
     }

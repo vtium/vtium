@@ -80,6 +80,10 @@ pub struct PictureCounts {
     /// Of those, pictures drawn without being kept, because the copy would
     /// pass the cache's bound.
     pub uncached: u64,
+    /// Of the copies kept, those made in the memory of a copy the cache let
+    /// go to make room for them, as a video's next frame is, so that they
+    /// took no new memory.
+    pub reused: u64,
     /// Copies evicted to make room for another.
     pub evicted: u64,
     /// Runs of display pixels a picture was drawn in, each one display
@@ -229,6 +233,12 @@ impl<K: Name, V> Copies<K, V> {
             self.counts.bytes = self.counts.bytes.saturating_sub(old.bytes);
             self.gone.push(old.value);
         }
+    }
+
+    /// The copy about to be kept is made in the memory of one the cache
+    /// let go.
+    pub(crate) fn reused(&mut self) {
+        self.counts.reused = self.counts.reused.saturating_add(1);
     }
 
     /// A picture is scaled for this frame alone.

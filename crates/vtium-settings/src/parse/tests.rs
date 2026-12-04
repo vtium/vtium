@@ -52,3 +52,89 @@ fn a_look_s_bad_palette_says_what_a_name_may_be() {
         );
     }
 }
+
+/// A head's section takes `look-clock` and `look-min-fps`, each word and
+/// each number from 1 to 1000. A value out of the bound or a word the key
+/// does not take is an error in the section, which says what the key
+/// takes, words and numbers alike. A look's section does not take either
+/// key, since each belongs to a head.
+///
+/// References:
+/// - ADR-1305 D4: `look-clock`'s values, set for each head.
+/// - ADR-1304 D16: `look-min-fps`'s values, set for each head.
+/// - ADR-1403 D5: a section's value out of bounds is an error, never clamped.
+#[test]
+fn a_head_takes_the_frame_clock_keys_and_says_what_each_takes() {
+    let said = |text: &str| -> Vec<String> {
+        super::reading(text.as_bytes())
+            .errors
+            .errors
+            .iter()
+            .map(|e| e.problem.to_string())
+            .collect()
+    };
+    for (key, value) in [
+        ("look-clock", "refresh"),
+        ("look-clock", "off"),
+        ("look-clock", "1"),
+        ("look-clock", "1000"),
+        ("look-min-fps", "any"),
+        ("look-min-fps", "refresh"),
+        ("look-min-fps", "60"),
+    ] {
+        let text = format!("version = 1\n[head a]\n{key} = {value}\n");
+        assert_eq!(said(&text), Vec::<String>::new(), "{key} = {value}");
+        let config = super::parse(&text).map(|p| p.config).unwrap_or_default();
+        let set = config.head("a").and_then(|h| {
+            config
+                .settings(h)
+                .into_iter()
+                .find(|(_, s)| s.key.name == key)
+                .map(|(level, s)| (level, s.value.clone()))
+        });
+        assert_eq!(
+            set,
+            Some((crate::parse::Level::Head, value.to_owned())),
+            "{key} = {value}"
+        );
+    }
+    for (key, value, why) in [
+        (
+            "look-clock",
+            "fast",
+            "`look-clock` cannot be \"fast\". Change it to `refresh`, `off`, or a whole number from 1 to 1000.",
+        ),
+        (
+            "look-clock",
+            "any",
+            "`look-clock` cannot be \"any\". Change it to `refresh`, `off`, or a whole number from 1 to 1000.",
+        ),
+        (
+            "look-clock",
+            "0",
+            "`look-clock` cannot be \"0\": it takes `refresh`, `off`, or 1 to 1000.",
+        ),
+        (
+            "look-clock",
+            "1001",
+            "`look-clock` cannot be \"1001\": it takes `refresh`, `off`, or 1 to 1000.",
+        ),
+        (
+            "look-min-fps",
+            "off",
+            "`look-min-fps` cannot be \"off\". Change it to `any`, `refresh`, or a whole number from 1 to 1000.",
+        ),
+        (
+            "look-min-fps",
+            "0",
+            "`look-min-fps` cannot be \"0\": it takes `any`, `refresh`, or 1 to 1000.",
+        ),
+    ] {
+        let text = format!("version = 1\n[head a]\n{key} = {value}\n");
+        assert_eq!(said(&text), [why.to_owned()], "{key} = {value}");
+    }
+    for key in ["look-clock", "look-min-fps"] {
+        let text = format!("version = 1\n[look big]\n{key} = off\n[head a]\nlook = big\n");
+        assert_eq!(said(&text).len(), 1, "a look's section refuses {key}");
+    }
+}

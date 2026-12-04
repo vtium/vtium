@@ -25,4 +25,4 @@ vtium-config activate PATH... --install	crates/vtium-config-core/src/batch/comma
 activate checks the trust rule of each file first	crates/vtium-config-core/src/batch/resource.rs	rule_user
 check-config names each line of batch.conf that vtium ignores	crates/vtium/src/check/resources.rs	batch_findings
 check-config names a font a set needs whose file is not active	crates/vtium/src/check/resources.rs	refused_font
-check-config exits 6 when its only warnings are missing fonts	crates/vtium/src/notice.rs	check_config
+check-config exits 6 when its only warnings are missing fonts	crates/vtium/src/check/words.rs	HELP

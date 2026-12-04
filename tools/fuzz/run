@@ -7,6 +7,8 @@ Usage:
     tools/fuzz/run
     FUZZ_TARGETS="vtium-parse:parse vtium-term" FUZZ_TIME=300 tools/fuzz/run
     make fuzz FUZZ_TARGETS="vtium-parse:parse" FUZZ_TIME=300
+    tools/fuzz/run --list
+    tools/fuzz/run --matrix 900
 
 Each crate that has fuzz targets keeps them in crates/<crate>/fuzz/, a
 cargo-fuzz workspace of its own, and names them as [[bin]] entries in its
@@ -45,11 +47,28 @@ Changes to the runs.tsv files, and new runs.tsv files, do not count, so that
 rows a run has just appended do not mark the next run dirty.
 The script reads the commit once, before the first target runs.
 
+--list prints every target the script finds, one crate:target a line, and
+runs nothing. --matrix SECONDS prints the matrix of the schedule's fuzz job
+(.github/workflows/schedule.yml) as one line of JSON, and runs nothing: an
+entry for each crate, with the number of its targets and the seconds each of
+them runs, which is SECONDS shared out among them, so that each crate's job
+fuzzes for about SECONDS in all.
+
+Three variables serve a run outside a checkout of one's own, such as the
+schedule's. A local run leaves them unset and works as described above.
+FUZZ_TOOLCHAIN names the toolchain cargo runs with, nightly unless set, so a
+run can pin a dated nightly. FUZZ_RUNS=DIR appends each crate's rows to
+DIR/<crate>.tsv, with the same header, in place of the crate's runs.tsv, so
+the tree's files stay as they are. FUZZ_CORPUS=DIR keeps each target's corpus
+in DIR/<crate>/<target>/, seeds it there as above and leaves it there when
+the run ends, so the next run starts from the inputs this one found.
+
 VTIUM_FUZZ_ROOT names another checkout to work in; the tests use it.
 """
 
 import datetime
 import hashlib
+import json
 import os
 import platform
 import re
@@ -89,6 +108,7 @@ HEADER = (
 # crate's fuzz README names them.
 SEEDS = {
     ("vtium-image-helper", "jpeg"): ["tests/fixtures/jpeg"],
+    ("vtium-settings", "vtshader"): ["../vtium/install/shaders"],
 }
 
 # A status line, such as "#189087\tDONE   cov: 841 ft: 4236 corp: 1185/29Kb ...".
@@ -204,11 +224,11 @@ def select(found, spec):
     return chosen
 
 
-def seconds_from(value):
+def seconds_from(value, what="FUZZ_TIME"):
     if not value.strip():
         return DEFAULT_SECONDS
     if not value.strip().isdigit() or int(value) == 0:
-        raise UsageError(f"FUZZ_TIME is {value!r}; it must be a whole number of seconds above 0")
+        raise UsageError(f"{what} is {value!r}; it must be a whole number of seconds above 0")
     return int(value)
 
 
@@ -250,12 +270,47 @@ def seed(corpus, crate_dir, crate, target):
     return count
 
 
-def run_target(root, crate, target, seconds, commit, machine):
+def share(found, seconds):
+    """The schedule's matrix: each crate with its number of targets and the
+    seconds each target runs, `seconds` shared out among them, never less
+    than one."""
+    return {"include": [{"crate": c, "targets": len(t), "seconds": max(1, seconds // len(t))}
+                        for c, t in found.items()]}
+
+
+@dataclass
+class Place:
+    """Where a run keeps what it makes: the toolchain cargo runs with, the
+    directory for each crate's rows, None for the crate's own runs.tsv, and
+    the directory that keeps the corpora, None for a fresh one a target."""
+    toolchain: str = "nightly"
+    runs: Path | None = None
+    corpus: Path | None = None
+
+    def rows_of(self, root, crate):
+        if self.runs is None:
+            return root / "crates" / crate / "fuzz" / "runs.tsv"
+        return self.runs / f"{crate}.tsv"
+
+
+def place_from(env):
+    toolchain = env.get("FUZZ_TOOLCHAIN", "").strip() or "nightly"
+    if any(c.isspace() for c in toolchain):
+        raise UsageError(f"FUZZ_TOOLCHAIN is {toolchain!r}; it names one toolchain")
+    dirs = {}
+    for var in ("FUZZ_RUNS", "FUZZ_CORPUS"):
+        value = env.get(var, "")
+        dirs[var] = Path(value).resolve() if value else None
+    return Place(toolchain, dirs["FUZZ_RUNS"], dirs["FUZZ_CORPUS"])
+
+
+def run_target(root, crate, target, seconds, commit, machine, place=Place()):
     """Fuzz one target and log it. Returns True when the run found nothing."""
     crate_dir = root / "crates" / crate
     fuzz_dir = crate_dir / "fuzz"
     name = f"{crate}:{target}"
-    build = subprocess.run(["cargo", "+nightly", "fuzz", "build", target], cwd=fuzz_dir)
+    cargo = ["cargo", f"+{place.toolchain}", "fuzz"]
+    build = subprocess.run([*cargo, "build", target], cwd=fuzz_dir)
     if build.returncode != 0:
         print(f"{name}: the build failed with exit status {build.returncode}, so the script logs no run for it", file=sys.stderr)
         return False
@@ -265,7 +320,11 @@ def run_target(root, crate, target, seconds, commit, machine):
     logs = root / "target" / "fuzz-logs"
     logs.mkdir(parents=True, exist_ok=True)
     log = logs / f"{crate}-{target}.log"
-    corpus = Path(tempfile.mkdtemp(prefix=f"vtium-fuzz-{crate}-{target}-"))
+    if place.corpus is None:
+        corpus = Path(tempfile.mkdtemp(prefix=f"vtium-fuzz-{crate}-{target}-"))
+    else:
+        corpus = place.corpus / crate / target
+        corpus.mkdir(parents=True, exist_ok=True)
     try:
         seeds = seed(corpus, crate_dir, crate, target)
         print(f"{name}: fuzzing for {seconds} s from {seeds} seed(s); the log is {log.relative_to(root)}", flush=True)
@@ -273,14 +332,15 @@ def run_target(root, crate, target, seconds, commit, machine):
         clock = time.monotonic()
         with open(log, "wb") as out:
             status = subprocess.run(
-                ["cargo", "+nightly", "fuzz", "run", target, str(corpus), "--",
+                [*cargo, "run", target, str(corpus), "--",
                  f"-max_total_time={seconds}", f"-malloc_limit_mb={MALLOC_LIMIT_MB}",
                  "-print_final_stats=1", f"-artifact_prefix={artifacts}/"],
                 cwd=fuzz_dir, stdout=out, stderr=subprocess.STDOUT,
             ).returncode
         wall = round(time.monotonic() - clock)
     finally:
-        shutil.rmtree(corpus, ignore_errors=True)
+        if place.corpus is None:
+            shutil.rmtree(corpus, ignore_errors=True)
 
     stats = parse_stats(log.read_text(errors="replace"))
     result = result_of(status, stats, root)
@@ -288,28 +348,42 @@ def run_target(root, crate, target, seconds, commit, machine):
         started, commit, target, figure(stats.seconds if stats.seconds is not None else wall),
         figure(stats.runs), figure(stats.corpus), figure(stats.cov), result, machine,
     ])
-    append_row(fuzz_dir / "runs.tsv", row)
+    rows = place.rows_of(root, crate)
+    rows.parent.mkdir(parents=True, exist_ok=True)
+    append_row(rows, row)
     print(f"{name}: {result}, {figure(stats.runs)} runs, corpus {figure(stats.corpus)}, cov {figure(stats.cov)}", flush=True)
     if result == "ok":
         return True
     if stats.artifact:
-        print(f"{name}: reproduce with: (cd {fuzz_dir} && cargo +nightly fuzz run {target} {Path(stats.artifact).resolve()})", file=sys.stderr)
+        print(f"{name}: reproduce with: (cd {fuzz_dir} && cargo +{place.toolchain} fuzz run {target} {Path(stats.artifact).resolve()})", file=sys.stderr)
     else:
         print(f"{name}: libFuzzer left no input; read {log}", file=sys.stderr)
     return False
 
 
-def main(env):
+def main(env, argv=()):
     root = Path(env.get("VTIUM_FUZZ_ROOT") or Path(__file__).resolve().parent.parent.parent)
+    argv = list(argv)
     try:
+        if argv == ["--list"]:
+            for crate, targets in discover(root).items():
+                for target in targets:
+                    print(f"{crate}:{target}")
+            return 0
+        if len(argv) == 2 and argv[0] == "--matrix":
+            print(json.dumps(share(discover(root), seconds_from(argv[1], "--matrix")), separators=(",", ":")))
+            return 0
+        if argv:
+            raise UsageError(f"unknown arguments {' '.join(argv)}; the script takes none, --list, or --matrix SECONDS")
         seconds = seconds_from(env.get("FUZZ_TIME", ""))
         chosen = select(discover(root), env.get("FUZZ_TARGETS", ""))
+        place = place_from(env)
     except UsageError as e:
         print(f"tools/fuzz/run: {e}", file=sys.stderr)
         return 2
     commit = commit_of(root)
     machine = host()
-    failed = [f"{c}:{t}" for c, t in chosen if not run_target(root, c, t, seconds, commit, machine)]
+    failed = [f"{c}:{t}" for c, t in chosen if not run_target(root, c, t, seconds, commit, machine, place)]
     if failed:
         print(f"tools/fuzz/run: {len(failed)} of {len(chosen)} target(s) failed: {' '.join(failed)}", file=sys.stderr)
         return 1
@@ -318,4 +392,4 @@ def main(env):
 
 
 if __name__ == "__main__":
-    sys.exit(main(os.environ))
+    sys.exit(main(os.environ, sys.argv[1:]))

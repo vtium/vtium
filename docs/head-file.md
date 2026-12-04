@@ -8,7 +8,7 @@ This page is the reference for those sections. It describes the terms they use, 
 
 - **Head**: a terminal for one or more displays. Each head has its own grid of character cells, its own look and its own consoles. A head with several displays shows one grid on all of them. The grid is sized for the smallest display and drawn larger on the bigger ones.
 - **Console**: one session of a head, with its own login, screen and scrollback. A head shows one of its consoles at a time. A head's consoles live inside the one VT that vtium runs on. They are separate from the kernel's virtual consoles, the VTs.
-- **Look**: what a head draws with, declared in one `[look NAME]` section. A look holds a font set, its size and its other font settings, and it can set a color scheme and a vtlook. The font set is a [frit](concepts/fonts.md#the-frit), vtium's font set file `/etc/vtium/fonts/NAME.vtfrit`, and the look's `font-name` names it. A head names its look with `look = NAME`. When a head names no look, it uses the look `default`. That is the `[look default]` section if the file has one. Otherwise it is the settings above the first section.
+- **Look**: what a head draws with, declared in one `[look NAME]` section. A look holds a font set, its size and its other font settings, and it can set a color scheme and a vtlook. The font set is a [frit](concepts/fonts.md#the-frit), vtium's font set file `/etc/vtium/fonts/NAME.vtfrit`, and the look's `font-name` names it. A head names its look with `look = NAME`. vtium has three looks built in, `default`, `vt-console` and `builtin`, which need no section. When a head names no look, it uses the built-in look `default`. A section named after a built-in look, such as `[look default]`, adjusts that look and never replaces it. See [The built-in looks](fonts.md#the-built-in-looks) for details.
 - **Display**: a monitor or panel, on one connector of a graphics card. A head is lit when at least one of its displays is on. The **boot display** is the display that is lit at start. If no display is lit, it is the first connected display on the boot graphics card. If there is none there, it is the first connected display on any card.
 - **Builtin**: the configuration vtium runs when vtium.conf has no section, and in place of sections it cannot use. Builtin puts one head on every display, and makes every keyboard, pointer and key device roam. It is compiled into vtium, and [default.conf](heads/default.conf) writes it out. vtium itself never writes vtium.conf. vtium-config writes it only when you install a draft. See [Configure vtium](configure.md#change-it-with-vtium-config).
 - **Policy**, `open` or `closed`: what the sections give to anything they do not mention. Under the open policy, an input that no rule places roams, and a head is isolated only where it says so. Under the closed policy, vtium ignores such an input, and every head is isolated unless it says otherwise. Under both policies, a display that no rule names is off.
@@ -31,7 +31,7 @@ The sections need two keys among vtium's settings above the first section: `vers
 
 There are three kinds of section, and no other:
 
-- Each `[look NAME]` section declares a look. It takes the font keys of the top level, under the same names: `font-name`, which names the look's frit, `font-engine`, `font-size`, `font-hinting`, `font-line-spacing` and `font-ligatures`. It also takes `display-depth`, `display-dpi`, `palette` for its color scheme, `vtlook`, and `pointer-theme` for the mouse pointer's pictures. The login picture's keys work in a look too: `login-image`, `login-image-fit`, `login-image-rows`, `login-image-position` and `login-image-scale`. A look also takes `cell`, which the top level does not. `cell` is the character cell's size in pixels, as `WIDTHxHEIGHT`. Within one look, `font-size` wins over `cell`.
+- Each `[look NAME]` section declares a look. It takes the font keys of the top level, under the same names: `font-name`, which names the look's frit, `font-engine`, `font-size`, `font-hinting`, `font-line-spacing` and `font-ligatures`. It also takes `display-depth`, `display-dpi`, `palette` for its color scheme, `vtlook`, and `pointer-theme` for the mouse pointer's pictures. The login picture's keys work in a look too: `login-image`, `login-image-fit`, `login-image-rows`, `login-image-position` and `login-image-scale`. A look also takes `cell` and `min-cell`, which the top level does not. `cell` is the character cell's size in pixels, as `WIDTHxHEIGHT`. Within one look, `font-size` wins over `cell`. `min-cell` is the smallest cell the look's font may render in, also as `WIDTHxHEIGHT`, or `any`, the default. Where the font's cell is smaller, vtium renders the look's text in bitmap Terminus, or in the built-in font. See [When a font cannot render](fonts.md#when-a-font-cannot-render) for details.
 - Each `[head NAME]` section declares a head. A head's keys are `look`, `consoles`, `login`, `when-display-lost`, `isolated`, `vt` and `switch-on-enter`.
 - Under `[rules]`, each line is `display MATCH -> TARGET` or `input MATCH -> TARGET`. vtium checks each display and each input against the rules on its own, from the top. The first rule that matches places it in a head, makes it roam (`roaming`), ignores it (`ignore`) or turns it off (`off`).
 
@@ -64,9 +64,9 @@ A match is `*` or one or more `key:value` tokens. `*` matches every display or e
 | `name:` | a device by the name it reports, a glob | no |
 | `class:` | a kind of input: `keyboard`, `key`, `mouse`, `touchpad`, `touchscreen`, `trackball`, `pointingstick`, `tablet`, `tablet-pad`, `joystick`, `accelerometer`, `switch` | no: vtium derives the class itself where no udev daemon runs |
 | `edid:` | one monitor, `MAKER:PRODUCT:SERIAL` from its EDID | no |
-| `connector:` | a port of a graphics card, `CARD/CONNECTOR` (`pci-0000:03:00.0/DP-1`), globs allowed | yes |
+| `connector:` | a port of a graphics card, `CARD/CONNECTOR` (`pci-0000:03:00.0/DP-1`), globs allowed | no: where udev gives the card no `ID_PATH`, vtium reads the same path from sysfs |
 | `connector-path:` | one port of a DisplayPort multi-stream hub, by the connector's `PATH` (`mst:...`), globs allowed. The `PATH` stays the same across a replug or a resume, but its first number can change across a kernel or firmware update | no |
-| `card:` | every output of a graphics card, by its `ID_PATH`, a glob | yes |
+| `card:` | every output of a graphics card, by its `ID_PATH`, a glob | no: where udev gives the card no `ID_PATH`, vtium reads the same path from sysfs |
 | `udev:` | any udev property of an input, `NAME=VALUE`, a glob on the value | yes |
 
 A rule names a device most firmly by its USB port (`path:`), its unit (`serial:`) or its monitor (`edid:`). Naming a device by its model (`id:`) or its name (`name:`) is only a convenience.
@@ -74,6 +74,8 @@ A rule names a device most firmly by its USB port (`path:`), its unit (`serial:`
 A `path:` value matches exactly, or as a prefix that ends at a port. For example, `...usb-0:3.1` takes every interface of the device in port 3.1 (`...usb-0:3.1:1.0`). It also takes every device on a hub plugged into that port (`...usb-0:3.1.2:1.0`). It never takes port 3.10.
 
 `serial:` binds the unit wherever it is plugged in.
+
+A card's `ID_PATH` is the name udev's `path_id` gives it from where the card sits in the machine. A card on PCI is `pci-` and its PCI address. A card on the platform bus, as in a virtual machine or on an ARM board, is `platform-` and the device's name. A USB display adapter is its host controller's path, then `-usb-0:` and the port. Where no udev daemon runs, or udev gave a card none, vtium walks the card's parents in sysfs as `path_id` does and builds the same name. vtium, `vtium check-config` and vtium-config all name the card this way. A card on a bus `path_id` names no path for has none, so only a rule without `card:` and `connector:` can match its displays, such as `display * -> desk`. A framebuffer (`fb`) belongs to no card, so it has no card path either.
 
 A monitor's EDID is the identity data it reports. Two monitors with the same EDID both match one `edid:` rule, and they show the same head. Two monitors of one model that both report serial 0 are an example. Tell them apart with `connector:`, or with `card:` where they hang off different graphics cards.
 
@@ -102,7 +104,7 @@ check-config exits 1 on an error or a warning about the file itself. These are:
 - a rule naming no head,
 - a rule that an earlier rule shadows,
 - a look naming a missing frit,
-- a head naming a look that the file does not declare,
+- a head naming a look that the file does not declare, other than the built-in looks `default`, `vt-console` and `builtin`,
 - a `consoles` value past its cap, and
 - an installed file that fails the ownership check.
 
@@ -165,7 +167,7 @@ When every policy line is readable, a `policy = closed` line wins over any other
 
 - A key that vtium does not know, or one that the section does not take, drops only its line. vtium logs the key and reads the rest of the section. Such a key drops nothing else, so the file runs as written and vtium shows no notice, as with an unknown key at the top level. `vtium check-config` still reports the key.
 - Any other error inside a head's section, such as a value the key cannot take, drops that head.
-- Any other error inside a look's section drops that look. A head that names the dropped look draws with the default look.
+- Any other error inside a look's section drops that look. A head that names the dropped look draws with the default look. When the section is named after a built-in look, such as `[look vt-console]`, vtium drops only the section and draws that built-in look as compiled.
 - A bad rule drops that rule alone.
 - A missing or unknown `version` drops every section and keeps the policy. So does an error that leaves the structure of the sections untrustworthy.
 
@@ -185,4 +187,4 @@ Where the screen has room, vtium also shows a drawing of Tux, the Linux penguin,
 
 The screen stays for as long as vtium runs. `check-config` rebuilds the full report from the file itself. You can run it over ssh, or from a live USB with the disk mounted.
 
-That failure is final by design. vtium keeps no copy of the file and no last-known-good version of it. So check a closed file before you rely on it, with `vtium check-config FILE` or `vtium config check FILE`. A trial that applies a candidate and reverts it unless you confirm it is not built yet. See [the issue that tracks it](https://github.com/vtium/vtium/issues/331).
+That failure is final by design. vtium keeps no copy of the file and no last-known-good version of it. So check a closed file before you rely on it, with `vtium check-config FILE` or `vtium config check FILE`. Where vtium runs, `vtium config install` first runs a new file on trial, and puts back the file that ran before unless you press `k` at the machine. See [the trial issue](https://github.com/vtium/vtium/issues/331).

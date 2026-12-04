@@ -3,8 +3,9 @@
 vtium draws only the fonts that the batch lists. When /etc/vtium/batch.conf
 is missing, the batch is the list of a fresh install: the font files the
 package ships in /usr/share/vtium/fonts, the console font that vconsole.conf
-names, the color schemes in /usr/share/vtium/palettes, and the pointer file
-/usr/share/vtium/pointers.svg. A font beyond that list counts as missing
+names, the color schemes in /usr/share/vtium/palettes, the shaders in
+/usr/share/vtium/shaders, which a tree built with filters installs, and the
+pointer file /usr/share/vtium/pointers.svg. A font beyond that list counts as missing
 until root lists it, so a variant that draws one needs the batch file that
 an administrator would write for it.
 
@@ -21,8 +22,10 @@ out of its batch.
 A variant whose fonts are all in the fresh-install list writes no batch
 file, so tier 3 keeps checking how vtium starts without one. Any other
 variant writes the fresh-install list, read from the run's install tree,
-followed by the fonts it draws beyond it. The guest's vconsole.conf names no
-FONT=, so the list holds no console font.
+followed by the fonts it draws beyond it. The list holds no console font,
+so a variant whose guest names one in vconsole.conf ("vconsole_font") must
+draw only fresh-install fonts: guest/setup refuses a guest with both, and
+`batch` stops the run before it boots one.
 
 References:
 - ADR-1205 D4: the batch, its file, and the list of a fresh install.
@@ -39,13 +42,21 @@ from t3_common import GUEST, ROOT
 BATCH_FILE = "/etc/vtium/batch.conf"
 PACKAGE_FONTS = "/usr/share/vtium/fonts"
 PACKAGE_PALETTES = "usr/share/vtium/palettes"
+PACKAGE_SHADERS = "usr/share/vtium/shaders"
 POINTERS = "usr/share/vtium/pointers.svg"
 # The source that holds the fresh-install list's font names, FRESH_FONTS.
 BATCH_RS = os.path.join(ROOT, "crates", "vtium-settings", "src", "batch.rs")
 # The frits and layers vtium ships, which a configuration names by name.
 SHIPPED_FRITS = os.path.join(ROOT, "crates", "vtium-config", "frits")
-# The set vtium draws when the configuration names no font.
-DEFAULT_SET = "terminus"
+# The sets whose fonts vtium draws when the configuration names no font,
+# from the built-in look default: in a console built with any feature,
+# cullet-mono and then terminus, and in the minspec console terminus alone,
+# whose catalog frits name the same files and the same emoji layer as the
+# look's compiled texts where tier 3 needs them (ADR-1204 D16, DEFAULT_SETS
+# in crates/vtium/src/font.rs). A tree built with DEFAULT_FONT exported
+# takes another default, which tier 3 does not judge.
+DEFAULT_SETS = ["cullet-mono", "terminus"]
+MINSPEC_DEFAULT_SETS = ["terminus"]
 # The font files of each family that a shipped layer names with `font:`, as
 # the guest image holds them: noto-fonts-emoji installs Noto Color Emoji.
 # The guest image holds no Symbols Nerd Font Mono, so the nerd-symbols layer
@@ -74,9 +85,13 @@ def fresh_fonts():
 def fresh_list(tar_path):
     """The list of a fresh install: the package's fonts,
     then each color scheme the install tree at `tar_path` puts in
-    /usr/share/vtium/palettes, then its pointer file."""
+    /usr/share/vtium/palettes, then each shader it puts in
+    /usr/share/vtium/shaders, which only a tree built with filters holds,
+    then its pointer file. Without the shaders, a variant that writes a
+    batch file would leave every spatial filter inactive (ADR-1304 D15)."""
     out = [PACKAGE_FONTS + "/" + name for name in fresh_fonts()]
     palettes = []
+    shaders = []
     pointers = []
     with tarfile.open(tar_path) as tar:
         for member in tar.getmembers():
@@ -85,9 +100,11 @@ def fresh_list(tar_path):
                 continue
             if os.path.dirname(name) == PACKAGE_PALETTES:
                 palettes.append("/" + name)
+            elif os.path.dirname(name) == PACKAGE_SHADERS:
+                shaders.append("/" + name)
             elif name == POINTERS:
                 pointers.append("/" + name)
-    return out + sorted(palettes) + pointers
+    return out + sorted(palettes) + sorted(shaders) + pointers
 
 
 def frit_file(name):
@@ -157,10 +174,22 @@ def named_fonts(name, engine, seen):
     return file_fonts(frit_file(name), seen)
 
 
-def variant_fonts(variant, conf_text):
+def default_sets(variant, tree_features=()):
+    """The sets whose fonts `variant`'s console draws when no font is
+    named: its own console's features ("features") decide, else those of
+    the tree's, `tree_features`. A set the variant removes from the guest
+    ("removed_frits") stays, since the built-in look reads no font set file
+    and draws the same fonts without it (ADR-1204 D16)."""
+    features = (variant["features"].replace(",", " ").split() if "features" in variant
+                else list(tree_features))
+    return list(DEFAULT_SETS if features else MINSPEC_DEFAULT_SETS)
+
+
+def variant_fonts(variant, conf_text, tree_features=()):
     """The font files `variant` can draw: those its configuration
     `conf_text` names, with the frits of its looks, and those of each frit
-    its disc carries."""
+    its disc carries. With no font named, those of its default sets, on a
+    tree whose console has `tree_features` (default_sets)."""
     names = []
     engine = None
     for line in conf_text.splitlines():
@@ -175,21 +204,29 @@ def variant_fonts(variant, conf_text):
             engine = value
     seen = set()
     out = []
-    for name in names or [DEFAULT_SET]:
+    for name in names or default_sets(variant, tree_features):
         out += named_fonts(name, engine, seen)
     for frit in variant.get("frits", []) + variant.get("deferred_frits", []):
         out += file_fonts(frit_file(frit[:-len(".vtfrit")]), seen)
     return list(dict.fromkeys(out))
 
 
-def batch(variant, conf_text, tar_path):
+def batch(variant, conf_text, tar_path, tree_features=()):
     """The batch file `variant` installs: None when the list of a fresh
     install holds every font it draws, else that list, read from the
-    install tree at `tar_path`, followed by the fonts it draws beyond it."""
+    install tree at `tar_path`, followed by the fonts it draws beyond it.
+    The tree's console is built with `tree_features`. Stops the run when
+    the variant needs a batch file and its guest names a console font,
+    which guest/setup would refuse."""
     fresh = fresh_list(tar_path)
-    extra = [f for f in variant_fonts(variant, conf_text) if f not in fresh]
+    extra = [f for f in variant_fonts(variant, conf_text, tree_features) if f not in fresh]
     if not extra:
         return None
+    if variant.get("vconsole_font"):
+        raise SystemExit("the variant's guest names the console font %s in vconsole.conf, "
+                         "which the batch file tier 3 writes leaves out, and it draws %s "
+                         "beyond the list of a fresh install"
+                         % (variant["vconsole_font"], ", ".join(extra)))
     lines = ["# Written by tier 3 (tools/tier3/t3_batch.py): the list of a fresh install,",
              "# then the fonts this variant draws beyond it."]
     return "\n".join(lines + fresh + extra) + "\n"

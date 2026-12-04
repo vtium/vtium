@@ -77,6 +77,9 @@ pub(crate) enum Host {
     /// an installed handler and a budget above 0), DECRQM reports the
     /// row's fixed state while SM and RM still store it (ADR-1100, D10).
     Sixel,
+    /// It slides its scrolls by pixels while the mode is set, and scrolls
+    /// by whole rows while it is reset.
+    Slide,
 }
 
 /// The accessors of a supported row.
@@ -135,6 +138,9 @@ pub(crate) enum Mode {
     /// Mode 2501: the paragraph's direction detected.
     #[cfg(feature = "bidi")]
     DetectDirection,
+    /// DECSCLM: set, the host slides its scrolls; reset, it jumps.
+    #[cfg(feature = "smooth-scroll")]
+    Decsclm,
 }
 
 /// One mode. The name, the terminfo capabilities, the citation and the
@@ -239,6 +245,17 @@ mod bidi_modes {
     pub(super) const DETECT: Option<super::Mode> = None;
 }
 
+/// DECSCLM's accessors: none in a build without the smooth-scroll feature,
+/// where the row answers DECRQM 4, permanently reset, and SM and RM change
+/// nothing, as before vtium could slide.
+///
+/// References:
+/// - ADR-1310 D8: a build without `smooth-scroll` answers DECRQM as before.
+#[cfg(feature = "smooth-scroll")]
+const DECSCLM: Option<Mode> = Some(Mode::Decsclm);
+#[cfg(not(feature = "smooth-scroll"))]
+const DECSCLM: Option<Mode> = None;
+
 /// The bidi modes (ADR-1004 D12, D13), in the table for its documents in
 /// every build that tests them, and recognized only in a build with the
 /// bidi feature, so a build without it carries none of them.
@@ -263,7 +280,7 @@ pub(crate) static MODES: &[Row] = &[
     row!(DEC, 1, "DECCKM", Supported, RESET, Soft, Nothing, "", "ctlseqs; VT510", &["modes.rs::decckm_switches_the_cursor_keys"], Some(Mode::Decckm)),
     row!(DEC, 2, "DECANM", Ignored, SET, Never, Nothing, "", "ctlseqs; VT510; VT52 is declined for now ([the VT52 issue](https://github.com/vtium/vtium/issues/65)), so DECRQM reports ANSI mode as permanent", FIXED, None),
     row!(DEC, 3, "DECCOLM", Refused, RESET, Never, Nothing, "", "ctlseqs; VT510; refused: the console's size comes from the display and the font", FIXED, None),
-    row!(DEC, 4, "DECSCLM", Ignored, RESET, Never, Nothing, "", "ctlseqs; VT510; a console has no smooth scroll", FIXED, None),
+    row!(DEC, 4, "DECSCLM", Supported, Initial::Host("smooth-scroll"), Hard, Slide, "", "ctlseqs, Smooth (Slow) Scroll and Jump (Fast) Scroll; VT510: set, the console's scrolls slide by pixels, reset, they jump by whole rows; vtium.conf's `smooth-scroll` sets the state a console starts in, which RIS returns to; DECSTR keeps it, since the VT510 manual's DECSTR table leaves out DECSCLM; in a build with the smooth-scroll feature, and a build without it answers DECRQM 4, permanently reset, and SM and RM change nothing", &["modes.rs::decsclm_switches_the_slide_and_resets_to_the_configured_state", "modes.rs::decstr_keeps_decsclm_as_the_program_set_it", "modes.rs::decsclm_without_smooth_scroll_answers_permanently_reset"], DECSCLM),
     row!(DEC, 5, "DECSCNM", Supported, RESET, Soft, Nothing, "flash", "ctlseqs; VT510", &["modes.rs::decscnm_reverses_the_screen"], Some(Mode::Decscnm)),
     row!(DEC, 6, "DECOM", Supported, RESET, Soft, Nothing, "", "ctlseqs; VT510; the cursor goes home as it is set or reset (VT100 User Guide)", &["modes.rs::decom_addresses_from_the_region"], Some(Mode::Decom)),
     row!(DEC, 7, "DECAWM", Supported, SET, Soft, Nothing, "", "ctlseqs; VT510; DECSTR sets it, where the VT510 manual's DECSTR table gives no autowrap: xterm's terminfo entries send DECSTR in is2 and rs2 and declare `am`, so following the table would leave the terminal without autowrap after `tput init` or `tput reset` while its entry says it wraps", &["modes.rs::decawm_wraps_at_the_last_column", "modes.rs::decstr_leaves_autowrap_on"], Some(Mode::Decawm)),
@@ -390,6 +407,9 @@ pub(super) struct Modes {
     /// Mode 1243.
     #[cfg(feature = "bidi")]
     arrow_direction: bool,
+    /// DECSCLM.
+    #[cfg(feature = "smooth-scroll")]
+    smooth_scroll: bool,
 }
 
 impl Modes {
@@ -419,6 +439,9 @@ impl Modes {
         sixel_cursor_right: false,
         #[cfg(feature = "bidi")]
         arrow_direction: true,
+        // the host's setting starts reset, as a terminal made new has it
+        #[cfg(feature = "smooth-scroll")]
+        smooth_scroll: false,
     };
 
     /// SRM: set, the default, sends with no local echo.
@@ -574,6 +597,8 @@ impl State {
             Mode::BoxMirror => s.paragraph().contains(crate::LineFlags::BOX_MIRROR),
             #[cfg(feature = "bidi")]
             Mode::DetectDirection => s.paragraph().contains(crate::LineFlags::DETECT),
+            #[cfg(feature = "smooth-scroll")]
+            Mode::Decsclm => m.smooth_scroll,
         }
     }
 
@@ -672,6 +697,8 @@ impl State {
                 .set_paragraph_flag(crate::LineFlags::BOX_MIRROR, on),
             #[cfg(feature = "bidi")]
             Mode::DetectDirection => self.screen.set_paragraph_flag(crate::LineFlags::DETECT, on),
+            #[cfg(feature = "smooth-scroll")]
+            Mode::Decsclm => self.modes.smooth_scroll = on,
         }
     }
 
@@ -721,6 +748,8 @@ impl State {
             (Initial::Host(_), Some(Mode::DetectDirection)) => {
                 self.host.text_direction == super::TextDirection::Auto
             }
+            #[cfg(feature = "smooth-scroll")]
+            (Initial::Host(_), Some(Mode::Decsclm)) => self.host.smooth_scroll,
             _ => false,
         }
     }
@@ -803,6 +832,28 @@ pub(super) fn in_force(state: &State) -> Vec<(bool, u32)> {
     set.sort_unstable();
     set.dedup();
     set
+}
+
+/// DECSCLM's state and its start, which the host reads and sets.
+///
+/// References:
+/// - ADR-1310 D8: vtium.conf sets the start, DECSCLM changes it after, RIS returns to it, and DECSTR keeps it.
+#[cfg(feature = "smooth-scroll")]
+impl super::Terminal {
+    /// Whether the console's scrolls slide: DECSCLM's state, set for
+    /// smooth scroll and reset for jump scroll, as DECRQM reports it.
+    pub fn smooth_scroll(&self) -> bool {
+        self.state.modes.smooth_scroll
+    }
+
+    /// The host's `smooth-scroll`: the state DECSCLM starts in and that
+    /// RIS returns it to. It sets the state now as well, so the
+    /// host calls it as a session starts, and a program changes the state
+    /// afterwards with DECSCLM.
+    pub fn set_smooth_scroll(&mut self, on: bool) {
+        self.state.host.smooth_scroll = on;
+        self.state.set_mode(Mode::Decsclm, on);
+    }
 }
 
 impl super::Terminal {
@@ -1072,6 +1123,7 @@ mod tests {
             Host::Notify => "tells of changes",
             Host::Bell => "rings the bell",
             Host::Sixel => "offers sixel",
+            Host::Slide => "slides by it",
         }
     }
 

@@ -8,6 +8,7 @@ use crate::config::Config;
 use crate::config::keys::HELPER_SANDBOX;
 
 use super::wire::OTHER_BUILD;
+use super::words;
 
 /// The reason the helper failed, as the console logs it: a helper of an
 /// older build's refusal of this console's request says what to do. A
@@ -15,10 +16,8 @@ use super::wire::OTHER_BUILD;
 /// build too, since the console sends only kinds its own build knows.
 pub(super) fn failure(why: &str) -> String {
     match why.trim() {
-        "not a serve request" | "a malformed request: an unknown request kind" => {
-            OTHER_BUILD.to_owned()
-        }
-        why => format!("the helper failed: {why}"),
+        words::SERVE_REQUEST | words::MALFORMED_REQUEST_UNKNOWN_REQUEST => OTHER_BUILD.to_owned(),
+        why => words::helper_failed(why),
     }
 }
 /// Why the helper's seccomp filters are not in force, as the byte of its
@@ -28,11 +27,11 @@ pub(super) fn failure(why: &str) -> String {
 /// which names no reason vtium knows.
 fn seccomp_reason(code: u32) -> Option<&'static str> {
     Some(match code {
-        1 => "the setting helper-sandbox=off turns them off",
-        2 => "vtium has no seccomp filter for this machine's architecture",
-        3 => "this kernel is new enough to offer seccomp but was built without it",
-        4 => "this kernel was built with seccomp but without seccomp filters",
-        5 => "this kernel is older than Linux 3.8, too old for vtium's seccomp filters",
+        1 => words::SETTING_HELPER_SANDBOX_OFF,
+        2 => words::HAS_SECCOMP_FILTER_MACHINES,
+        3 => words::KERNEL_NEW_ENOUGH_OFFER,
+        4 => words::KERNEL_BUILT_SECCOMP_BUT,
+        5 => words::KERNEL_OLDER_THAN_LINUX,
         _ => return None,
     })
 }
@@ -43,12 +42,10 @@ fn seccomp_reason(code: u32) -> Option<&'static str> {
 /// did not turn it on at boot. `None` for any other number, 0 included.
 fn domain_reason(code: u32) -> Option<&'static str> {
     Some(match code {
-        1 => "the setting helper-sandbox=off turns it off",
-        2 => "this kernel is older than Linux 5.13, which added landlock",
-        3 => "this kernel was built without landlock",
-        4 => {
-            "this kernel did not turn landlock on at boot, as when the boot's lsm= list leaves it out"
-        }
+        1 => words::SETTING_HELPER_SANDBOX_OFF_2,
+        2 => words::KERNEL_OLDER_THAN_LINUX_2,
+        3 => words::KERNEL_BUILT_WITHOUT_LANDLOCK,
+        4 => words::KERNEL_DID_TURN_LANDLOCK,
         _ => return None,
     })
 }
@@ -58,10 +55,8 @@ fn domain_reason(code: u32) -> Option<&'static str> {
 /// number, so the line never names a reason the helper did not give.
 fn because(why: Option<&str>, code: u32) -> String {
     match why {
-        Some(why) => format!(", because {why}."),
-        None => format!(
-            ". The font helper's report gives the reason as number {code}, which vtium does not know."
-        ),
+        Some(why) => words::because_why(why),
+        None => words::font_helpers_report_gives(code),
     }
 }
 
@@ -78,27 +73,18 @@ pub(super) fn sandbox_notice(report: u32) -> Option<String> {
     let seccomp = report >> SANDBOX_SECCOMP_SHIFT & 0xff;
     let domain = report >> SANDBOX_DOMAIN_SHIFT & 0xff;
     if parts == 0 && seccomp == 1 && domain == 1 {
-        return Some(
-            "The font helper runs without its seccomp filters and its landlock domain, because the setting helper-sandbox=off turns them off. A font that took over the font helper could open network connections and change any file that the font helper's account may change.".to_owned(),
-        );
+        return Some(words::FONT_HELPER_RUNS_WITHOUT.to_owned());
     }
     let domain = (parts & SANDBOX_DOMAIN == 0).then(|| {
         let stands_in = if parts & SANDBOX_FALLBACK != 0 {
-            "A seccomp filter refuses in its place the file, signal and tracing calls that the domain refuses."
+            words::SECCOMP_FILTER_REFUSES_PLACE
         } else {
-            "No filter takes the domain's place, so a font that took over the font helper could change any file that the font helper's account may change."
+            words::FILTER_TAKES_DOMAINS_PLACE
         };
-        format!(
-            "The font helper runs without its landlock domain{} {stands_in}",
-            because(domain_reason(domain), domain)
-        )
+        words::font_helper_runs_without(because(domain_reason(domain), domain), stands_in)
     });
-    let sockets = (parts & SANDBOX_SOCKETS == 0).then(|| {
-        format!(
-            "The font helper runs without its seccomp filters{}",
-            because(seccomp_reason(seccomp), seccomp)
-        )
-    });
+    let sockets = (parts & SANDBOX_SOCKETS == 0)
+        .then(|| words::font_helper_runs_without_2(because(seccomp_reason(seccomp), seccomp)));
     let lines: Vec<String> = domain.into_iter().chain(sockets).collect();
     (!lines.is_empty()).then(|| lines.join(" "))
 }

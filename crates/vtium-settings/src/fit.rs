@@ -88,7 +88,7 @@ impl Fit {
         let (c, r) = (self.columns, self.rows);
         let held = |a: Axis, one: &str, many: &str| {
             format!(
-                "{} {} of {} pixel{}",
+                "{} {} of {} pixel{}", // not on screen: an info line of the journal (ADR-1514 D3)
                 a.cells,
                 if a.cells == 1 { one } else { many },
                 a.size,
@@ -99,14 +99,14 @@ impl Fit {
             |n: u32, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
         let (cols_held, rows_held) = (held(c, "column", "columns"), held(r, "row", "rows"));
         let (cols_over, rows_over) = (
-            over(c.left, "pixel column", "pixel columns"),
-            over(r.left, "pixel line", "pixel lines"),
+            over(c.left, "pixel column", "pixel columns"), // not on screen: an info line of the journal (ADR-1514 D3)
+            over(r.left, "pixel line", "pixel lines"), // not on screen: an info line of the journal (ADR-1514 D3)
         );
         let (holds, left, many) = match (c.exact(), r.exact()) {
             (true, true) => return None,
             (false, false) => (
-                format!("{cols_held} and {rows_held}"),
-                format!("{cols_over} and {rows_over}"),
+                format!("{cols_held} and {rows_held}"), // not on screen: an info line of the journal (ADR-1514 D3)
+                format!("{cols_over} and {rows_over}"), // not on screen: an info line of the journal (ADR-1514 D3)
                 true,
             ),
             (false, true) => (cols_held, cols_over, c.left != 1),
@@ -115,7 +115,7 @@ impl Fit {
         let mut s = String::new();
         let _ = write!(
             s,
-            "Display {name} is {}×{} and holds {holds}, so {left} {} left over.",
+            "Display {name} is {}×{} and holds {holds}, so {left} {} left over.", // not on screen: an info line of the journal (ADR-1514 D3)
             self.display.0,
             self.display.1,
             if many { "are" } else { "is" },

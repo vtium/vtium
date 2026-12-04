@@ -10,6 +10,7 @@
 //! - ADR-1304 D7: the eight keys, their values and the errors of a malformed section.
 
 use super::report::quoted;
+use super::words;
 
 /// The order of the keys, as the template and vtium-config write them.
 pub const KEYS: [&str; 8] = [
@@ -60,18 +61,8 @@ pub struct Size {
 
 impl Size {
     fn of(value: &str) -> Option<Size> {
-        let (w, h) = value.split_once('x')?;
-        let side = |s: &str| {
-            s.bytes()
-                .all(|b| b.is_ascii_digit())
-                .then(|| s.parse::<u32>().ok())
-                .flatten()
-                .filter(|n| (1..=u32::from(u16::MAX)).contains(n))
-        };
-        Some(Size {
-            width: side(w)?,
-            height: side(h)?,
-        })
+        let (width, height) = crate::keys::parse_wxh(value)?;
+        Some(Size { width, height })
     }
 }
 
@@ -121,13 +112,13 @@ fn measure(value: &str) -> Option<u32> {
 }
 
 /// What a key takes, as its error says it.
-fn needs(key: &str) -> &'static str {
+pub(super) fn needs(key: &str) -> &'static str {
     match key {
         "min-depth" | "max-depth" => "any, 1, 8, 16 or 24",
-        "min-size" | "max-size" => "any or WxH, each side a whole number from 1 to 65535",
-        "min-dpi" | "max-dpi" => "any or a whole number from 1 to 1000",
-        "min-fps" => "any, refresh or a whole number from 1 to 1000",
-        _ => "any, yes or no",
+        "min-size" | "max-size" => words::NEEDS_SIZE,
+        "min-dpi" | "max-dpi" => words::NEEDS_DPI,
+        "min-fps" => words::NEEDS_FPS,
+        _ => words::NEEDS_GPU,
     }
 }
 
@@ -136,13 +127,9 @@ impl Requires {
     /// the key is unknown or the value is not one it takes.
     pub(super) fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
         if !KEYS.contains(&key) {
-            return Err(format!(
-                "found {}, needs one of {}",
-                quoted(key),
-                list(&KEYS)
-            ));
+            return Err(words::unknown_requirement(quoted(key), list(&KEYS)));
         }
-        let bad = || format!("{key} = {}, needs {}", quoted(value), needs(key));
+        let bad = || words::bad_requirement(key, quoted(value), needs(key));
         let any = value == "any";
         match key {
             "min-depth" | "max-depth" => {
@@ -215,7 +202,7 @@ impl Requires {
             if wrong {
                 out.push((
                     min,
-                    format!("{min} = {} exceeds {max} = {}", written(min), written(max)),
+                    words::min_exceeds_max(min, written(min), max, written(max)),
                 ));
             }
         };
@@ -243,7 +230,7 @@ pub(super) fn list(words: &[&str]) -> String {
     match words {
         [] => String::new(),
         [one] => (*one).to_owned(),
-        [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
+        [rest @ .., last] => words::or_list(rest.join(", "), last),
     }
 }
 

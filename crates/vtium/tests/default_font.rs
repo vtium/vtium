@@ -1,17 +1,33 @@
-//! The font vtium draws when no font is named: the default set `terminus`
-//! where it is installed, the built-in font on a small display at the
-//! automatic height, and the built-in font with one log line where no `terminus` set is installed.
+//! The font vtium draws with no font named: the built-in look `default`,
+//! compiled into vtium, whose chain is Cullet Mono and then Terminus, or
+//! Terminus and then Cullet Mono in the minspec build, then the built-in
+//! font, each font drawn from the package's font folder with no font set
+//! file installed; the built-in font on a small display at the automatic
+//! height; and one log line for each font of the chain whose file is
+//! missing. Which look a head draws decides its chain: `vt-console` and
+//! `builtin` win over the top level's `font-name`, and a font a person
+//! chose falls to Terminus. vconsole's console font is not in the order.
 //! Each test boots the seat on the fake VT with one display in memory,
-//! with no vtium.conf, no vconsole font and no kernel command line.
+//! with a font helper that starts and answers nothing, and expects its
+//! build's order, `vtium::font::DEFAULT_SETS`. With no font helper at
+//! all, every font of a chain counts as missing, and the built-in font
+//! draws alone.
 //!
 //! References:
-//! - ADR-1204 D2: the order in which vtium chooses a font, with `terminus`
-//!   after vconsole's font and before the built-in font, and the built-in
-//!   font's 8×8 strike on a display where the small-display rule picks
-//!   8-pixel rows.
+//! - ADR-1204 D16: the built-in looks, their chains, which look a head
+//!   draws, and where a font a person chose falls.
+//! - ADR-1204 D2, amended 2026-12-02: vconsole's font left out of the
+//!   order, and the built-in font's 8×8 strike on a display where the
+//!   small-display rule picks 8-pixel rows.
 
 #[path = "common/scratch.rs"]
 mod scratch;
+#[path = "common/helper.rs"]
+#[expect(
+    dead_code,
+    reason = "this binary's helper is the stand-in shell, which answers nothing"
+)]
+mod stand_in;
 
 use std::any::Any;
 use std::ffi::OsString;
@@ -23,7 +39,7 @@ use std::time::Instant;
 
 use vtium::app::App;
 use vtium::config;
-use vtium::font::Sources;
+use vtium::font::{DEFAULT_SETS, Sources};
 use vtium::video::Video;
 use vtium_platform::display::{DisplayId, Dpms, Event, Rect, SwapError, Swapped, Token};
 use vtium_platform::event_loop::Loop;
@@ -120,26 +136,61 @@ impl Video for Memory {
     }
 }
 
-/// The font sets in `frits`, and no vconsole font.
-fn sources(frits: &Path) -> Sources {
+/// The frits' directory in `dir`, which holds no font set, so every font
+/// a built-in look draws comes from the texts compiled into vtium, and
+/// the font helper `helper`, where there is one.
+fn sources(dir: &Path, helper: Option<vtium::helper::Command>) -> Sources {
+    let frits = dir.join("frits");
+    std::fs::create_dir_all(&frits).expect("the frits' directory");
     Sources {
-        frits: frits.to_path_buf(),
-        trust: vtium::font::trust().below(frits),
-        helper: None,
-        vconsole_conf: PathBuf::from("/dev/null"),
-        kernel_cmdline: PathBuf::from("/dev/null"),
+        trust: vtium::font::trust().below(dir),
+        frits,
+        helper,
     }
 }
 
-/// The seat booted with no font named on a display of `w` by `h`, its font
-/// sets in `frits`, and the lines it logged while it started. The font
-/// helper is a path where none is, so no helper starts.
-fn boot(w: u32, h: u32, frits: &Path) -> (Loop<App>, App, Vec<String>) {
-    boot_with(w, h, frits, &[])
+/// A font helper that vtium can start, which answers nothing: the chain
+/// a head draws is judged with no cell known, and each font stays.
+fn silent_helper() -> vtium::helper::Command {
+    vtium::helper::Command {
+        program: stand_in::stand_in_shell().to_path_buf(),
+        args: ["-c", "exec sleep 30"]
+            .into_iter()
+            .map(OsString::from)
+            .collect(),
+        account: None,
+    }
 }
 
-/// [`boot`], with the options `more` on the command line.
-fn boot_with(w: u32, h: u32, frits: &Path, more: &[&str]) -> (Loop<App>, App, Vec<String>) {
+/// The seat booted with no font named on a display of `w` by `h`, the
+/// package's fonts in `dir`, and the lines it logged while it started,
+/// with a font helper that answers nothing ([`silent_helper`]).
+fn boot(w: u32, h: u32, dir: &Path) -> (Loop<App>, App, Vec<String>) {
+    boot_with(w, h, dir, &[], None)
+}
+
+/// [`boot`], with the options `more` on the command line and the heads and
+/// looks of `heads`, a vtium.conf's sections, where given.
+fn boot_with(
+    w: u32,
+    h: u32,
+    dir: &Path,
+    more: &[&str],
+    heads: Option<&str>,
+) -> (Loop<App>, App, Vec<String>) {
+    boot_helped(w, h, dir, more, heads, Some(silent_helper()))
+}
+
+/// [`boot_with`], with the font helper `helper`. With none, the font
+/// helper is a path where none is, so no helper can start.
+fn boot_helped(
+    w: u32,
+    h: u32,
+    dir: &Path,
+    more: &[&str],
+    heads: Option<&str>,
+    helper: Option<vtium::helper::Command>,
+) -> (Loop<App>, App, Vec<String>) {
     logged();
     let args: Vec<OsString> = ["--font-helper=/nonexistent/vtium-config"]
         .iter()
@@ -161,7 +212,13 @@ fn boot_with(w: u32, h: u32, frits: &Path, more: &[&str]) -> (Loop<App>, App, Ve
         clock,
         Vec::new(),
     );
-    app.set_font_sources(sources(frits));
+    app.set_font_sources(sources(dir, helper));
+    if let Some(heads) = heads {
+        app.set_heads(vtium::head::Start::trusted(
+            Path::new("vtium.conf"),
+            heads.as_bytes(),
+        ));
+    }
     app.add_video(PathBuf::from("/dev/mem0"), Box::new(Memory::sized(w, h)));
     app.vt.activate().expect("the fake VT");
     app.start();
@@ -171,67 +228,306 @@ fn boot_with(w: u32, h: u32, frits: &Path, more: &[&str]) -> (Loop<App>, App, Ve
     (lp, app, lines)
 }
 
-/// A frits' directory holding the catalog's `terminus` set, which names a
-/// font file that is not there.
-fn with_terminus(name: &str) -> Scratch {
-    let dir = Scratch::new(name);
-    std::fs::create_dir_all(dir.join("console")).expect("the folder");
-    std::fs::write(
-        dir.join("console/terminus.vtfrit"),
-        "source=bdf:/nonexistent/ter-u16n.bdf.gz\n",
-    )
-    .expect("the set");
-    dir
+/// The package's font folder in `dir`, holding a file of each name in
+/// `files`, put in place of the package's for this thread and made active.
+fn package(dir: &Scratch, files: &[&str]) {
+    let fonts = dir.join("fonts");
+    std::fs::create_dir_all(&fonts).expect("the fonts' folder");
+    for file in files {
+        std::fs::write(fonts.join(file), b"a font").expect("the font");
+    }
+    vtium::font::put_package_fonts(&fonts);
+    activate(dir);
 }
 
-/// The lines that name the default set.
-fn about_default(lines: &[String]) -> Vec<&String> {
-    lines.iter().filter(|l| l.contains("terminus")).collect()
+/// Every font file the built-in looks' fonts name by their own lines, and
+/// Unifont, as the package installs them.
+const PACKAGED: [&str; 5] = [
+    "CulletMono-Regular.ttf",
+    "CulletMono-Bold.ttf",
+    "ter-u16n.bdf.gz",
+    "ter-u16b.bdf.gz",
+    "unifont_all-17.0.03.hex",
+];
+
+/// Loads the console's gate from the list of a fresh install, with
+/// `dir`'s `fonts` folder as the package's fonts and `dir`'s
+/// `vconsole.conf` as the system's, so each font file in that folder is
+/// active, and so is the console font vconsole.conf names.
+fn activate(dir: &Scratch) {
+    let trust = vtium::font::trust().below(dir);
+    let places = vtium_settings::batch::Places {
+        file: dir.join("batch.conf"),
+        vconsole_conf: dir.join("vconsole.conf"),
+        cmdline: PathBuf::from("/dev/null"),
+        fonts: dir.join("fonts"),
+        ..vtium_settings::batch::Places::system()
+    };
+    vtium::font::load_batch(
+        &places,
+        &trust,
+        vtium_settings::cullet::Rule::new(trust.clone()),
+    );
 }
 
-/// On a display of ordinary size, with no font named, vtium draws the
-/// default set `terminus` from the catalog's console folder.
+/// Writes `dir`'s vconsole.conf, which names the console font `ter-124n`
+/// as a system's `/etc/vconsole.conf` does, and activates it.
+fn with_vconsole_font(dir: &Scratch) {
+    std::fs::write(dir.join("vconsole.conf"), "FONT=ter-124n\n").expect("vconsole.conf");
+    activate(dir);
+}
+
+/// The lines about a look's chain.
+fn about_chain(lines: &[String]) -> Vec<&String> {
+    lines.iter().filter(|l| l.starts_with("look ")).collect()
+}
+
+/// The name of the frit `default` draws for its font `font`.
+fn default_font(font: &str) -> String {
+    format!("default.{font}")
+}
+
+/// On a display of ordinary size, with no font named and no font set
+/// installed, vtium draws the first font of the look `default`'s chain
+/// from the package's font folder: Cullet Mono, whose faces are there and
+/// active, or Terminus in the minspec build. It logs nothing about the
+/// chain.
 #[test]
-fn with_no_font_named_an_ordinary_display_draws_terminus() {
-    let dir = with_terminus("default-font-ordinary");
-    let (_lp, app, _) = boot(640, 480, &dir);
-    assert_eq!(app.font_name(), "terminus");
+fn with_no_font_named_an_ordinary_display_draws_the_default_look_s_first_font() {
+    let dir = Scratch::new("default-font-ordinary");
+    package(&dir, &PACKAGED);
+    let (_lp, app, lines) = boot(1920, 1080, &dir);
+    assert_eq!(app.font_name(), default_font(DEFAULT_SETS[0]));
+    assert_eq!(about_chain(&lines), Vec::<&String>::new(), "{lines:?}");
+}
+
+/// With no font named and Cullet Mono's bold face missing, vtium logs one
+/// line that says so and draws Terminus. The minspec build draws Terminus
+/// first, and never gets to Cullet Mono.
+#[test]
+fn with_a_face_of_cullet_mono_missing_vtium_falls_back_to_terminus() {
+    let dir = Scratch::new("default-font-fallback");
+    package(&dir, &[PACKAGED[0], PACKAGED[2], PACKAGED[3]]);
+    let (_lp, app, lines) = boot(1920, 1080, &dir);
+    assert_eq!(app.font_name(), default_font("terminus"));
+    let expected: Vec<String> = (DEFAULT_SETS[0] == "cullet-mono")
+        .then(|| {
+            format!(
+                "look default: cullet-mono cannot draw, because its font file {}/CulletMono-Bold.ttf is missing; terminus draws.",
+                dir.join("fonts").display()
+            )
+        })
+        .into_iter()
+        .collect();
+    assert_eq!(about_chain(&lines), expected.iter().collect::<Vec<_>>());
 }
 
 /// On a display where the small-display rule picks 8-pixel rows, such as
 /// a 320×240 panel, vtium draws the built-in font's 8×8 strike, even with
-/// `terminus` installed.
+/// the look's fonts installed.
 #[test]
 fn with_no_font_named_a_small_display_draws_the_built_in_8x8_strike() {
-    let dir = with_terminus("default-font-small");
+    let dir = Scratch::new("default-font-small");
+    package(&dir, &PACKAGED);
     let (_lp, app, lines) = boot(320, 240, &dir);
-    assert_eq!(app.font_name(), "unscii-8");
-    assert_eq!(about_default(&lines), Vec::<&String>::new(), "{lines:?}");
+    assert_eq!(app.font_name(), "vtium-builtin");
+    assert_eq!(app.cells(), [(8, 8)]);
+    assert_eq!(about_chain(&lines), Vec::<&String>::new(), "{lines:?}");
 }
 
-/// The built-in font's 8×8 strike stands in for `terminus` only at the
+/// The built-in font's 8×8 strike stands in for the chain only at the
 /// automatic height. With `font-size=16` on the same 320×240 panel, the
-/// head draws 16-pixel rows, which `terminus` has a strike for, so vtium
-/// draws `terminus`.
+/// head draws 16-pixel rows, so vtium draws the chain's first font.
 #[test]
-fn with_a_font_size_a_small_display_draws_terminus() {
-    let dir = with_terminus("default-font-small-sized");
-    let (_lp, app, _) = boot_with(320, 240, &dir, &["--font-size=16"]);
-    assert_eq!(app.font_name(), "terminus");
+fn with_a_font_size_a_small_display_draws_the_default_look_s_first_font() {
+    let dir = Scratch::new("default-font-small-sized");
+    package(&dir, &PACKAGED);
+    let (_lp, app, _) = boot_with(320, 240, &dir, &["--font-size=16"], None);
+    assert_eq!(app.font_name(), default_font(DEFAULT_SETS[0]));
 }
 
-/// With no `terminus` set installed, vtium logs one line that says so and
-/// draws its built-in font.
+/// With no font file installed, vtium logs one line for each font of the
+/// chain, which names the file it misses, and draws its built-in font:
+/// the look loads with the binary alone.
 #[test]
-fn with_no_terminus_installed_vtium_logs_one_line_and_draws_the_built_in_font() {
+fn with_no_font_file_installed_vtium_logs_why_and_draws_the_built_in_font() {
     let dir = Scratch::new("default-font-none");
+    package(&dir, &[]);
     let (_lp, app, lines) = boot(640, 480, &dir);
-    assert_eq!(app.font_name(), "unifont");
+    assert_eq!(app.font_name(), "vtium-builtin");
+    let fonts = dir.join("fonts");
+    let missing = |font: &str| {
+        let file = match font {
+            "cullet-mono" => "CulletMono-Regular.ttf",
+            _ => "ter-u16n.bdf.gz",
+        };
+        format!(
+            "look default: {font} cannot draw, because its font file {}/{file} is missing; the built-in font draws.",
+            fonts.display()
+        )
+    };
+    let expected: Vec<String> = DEFAULT_SETS.iter().map(|f| missing(f)).collect();
     assert_eq!(
-        about_default(&lines),
-        [
-            "No font is named, and the default font set terminus is not installed. vtium draws its built-in font instead."
-        ],
+        about_chain(&lines),
+        expected.iter().collect::<Vec<_>>(),
+        "{lines:?}"
+    );
+}
+
+/// With every font file installed and active but no font helper to read
+/// them, vtium draws its built-in font alone, in its own cell, and logs
+/// one line for each font of the chain, which says that the helper cannot
+/// start. The built-in font's 8×16 strike is cut from Terminus, but its
+/// cell is its own, not one that Terminus's files give.
+///
+/// References:
+/// - ADR-1204 D16: where a layer's font file is missing, the next layer or
+///   the built-in font draws; a font vtium cannot read draws no glyph.
+/// - ADR-1204 D1: the built-in font draws without the font helper.
+#[test]
+fn with_no_font_helper_vtium_draws_the_built_in_font_alone() {
+    let dir = Scratch::new("default-font-no-helper");
+    package(&dir, &PACKAGED);
+    let (_lp, app, lines) = boot_helped(1920, 1080, &dir, &[], None, None);
+    assert_eq!(app.font_name(), "vtium-builtin");
+    let chain = about_chain(&lines);
+    assert_eq!(chain.len(), DEFAULT_SETS.len(), "{lines:?}");
+    for (line, font) in chain.iter().zip(DEFAULT_SETS) {
+        let start = format!(
+            "look default: {font} cannot draw, so the built-in font draws in its place. vtium cannot start the font helper, which reads every font file: "
+        );
+        assert!(line.starts_with(&start), "{line}");
+        assert!(line.contains("/nonexistent/vtium-config"), "{line}");
+    }
+    // a look's section and the top level's font fall the same way
+    let heads = "version = 1\n[head desk]\nlook = vt-console\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
+    let (_lp, app, _) = boot_helped(1920, 1080, &dir, &[], Some(heads), None);
+    assert_eq!(app.font_name(), "vtium-builtin");
+    let (_lp, app, _) = boot_helped(1920, 1080, &dir, &["--font-name=ter-v16n"], None, None);
+    assert_eq!(app.font_name(), "vtium-builtin");
+}
+
+/// With no text font installed and Unifont installed, the built-in font
+/// draws the text with the look's layers behind it, as the frit
+/// `default.builtin`: the built-in font draws the text, and Unifont each
+/// character the built-in font lacks. The name is not the built-in font's,
+/// which means the font compiled in alone.
+///
+/// References:
+/// - ADR-1204 D16: the layers after the chain serve whichever text font
+///   draws, the built-in font included.
+#[test]
+fn with_no_text_font_installed_the_look_s_layers_back_the_built_in_font() {
+    let dir = Scratch::new("default-font-unifont");
+    package(&dir, &["unifont_all-17.0.03.hex"]);
+    let (_lp, app, lines) = boot(640, 480, &dir);
+    assert_eq!(app.font_name(), "default.builtin");
+    assert_eq!(about_chain(&lines).len(), 2, "{lines:?}");
+}
+
+/// With vconsole.conf naming the console font `ter-124n` and no font
+/// named, vtium draws the chain's first font, Cullet Mono, or Terminus in
+/// the minspec build: vconsole's font is not part of the order.
+///
+/// References:
+/// - ADR-1204 D2, amended 2026-12-02: vconsole's `FONT=` leaves the order.
+#[test]
+fn with_vconsoles_font_set_and_no_font_named_vtium_draws_the_default_look() {
+    let dir = Scratch::new("default-font-vconsole");
+    package(&dir, &PACKAGED);
+    with_vconsole_font(&dir);
+    let (_lp, app, lines) = boot(1920, 1080, &dir);
+    assert_eq!(app.font_name(), default_font(DEFAULT_SETS[0]));
+    assert_eq!(about_chain(&lines), Vec::<&String>::new(), "{lines:?}");
+}
+
+/// With vconsole.conf naming `ter-124n`, no font named and Cullet Mono's
+/// faces missing, vtium draws Terminus, not vconsole's font.
+#[test]
+fn with_vconsoles_font_set_and_cullet_mono_missing_vtium_draws_terminus() {
+    let dir = Scratch::new("default-font-vconsole-terminus");
+    package(&dir, &PACKAGED[2..]);
+    with_vconsole_font(&dir);
+    let (_lp, app, _) = boot(1920, 1080, &dir);
+    assert_eq!(app.font_name(), default_font("terminus"));
+}
+
+/// With vconsole.conf naming `ter-124n`, no font named and no font file
+/// installed, vtium draws its built-in font, not vconsole's.
+#[test]
+fn with_vconsoles_font_set_and_no_font_files_vtium_draws_its_built_in_font() {
+    let dir = Scratch::new("default-font-vconsole-none");
+    package(&dir, &[]);
+    with_vconsole_font(&dir);
+    let (_lp, app, _) = boot(640, 480, &dir);
+    assert_eq!(app.font_name(), "vtium-builtin");
+}
+
+/// A head whose look is `vt-console` draws that look's Terminus, and one
+/// whose look is `builtin` the built-in font, each over the top level's
+/// `font-name`. A head with no look, or whose look has no section, draws
+/// `default`, which takes the top level's `font-name`.
+///
+/// References:
+/// - ADR-1204 D16: which look a head draws, and the names of the built-in
+///   looks reaching them with no section.
+#[test]
+fn a_head_s_built_in_look_wins_over_the_top_level_s_font() {
+    let dir = Scratch::new("default-font-looks");
+    package(&dir, &PACKAGED);
+    for (look, drawn) in [
+        ("vt-console", "vt-console.terminus"),
+        ("builtin", "vtium-builtin"),
+        ("default", "ter-v16n"),
+        ("gone", "ter-v16n"),
+    ] {
+        let heads = format!(
+            "version = 1\n[head desk]\nlook = {look}\n[rules]\ndisplay * -> desk\ninput * -> desk\n"
+        );
+        let (_lp, app, lines) =
+            boot_with(1920, 1080, &dir, &["--font-name=ter-v16n"], Some(&heads));
+        assert_eq!(app.font_name(), drawn, "look {look}: {lines:?}");
+    }
+}
+
+/// A look a person writes whose font file is missing falls to the end of
+/// `default`'s chain, Terminus, and logs one line that names the file;
+/// the top level's `font-name` under `default` falls the same way. A
+/// `[look vt-console]` section's font heads that look's own chain.
+///
+/// References:
+/// - ADR-1204 D16: where a look that a person writes falls, the top
+///   level's `font-name` falling the same way, and a section that adjusts
+///   a built-in look.
+#[test]
+fn a_font_a_person_chose_whose_file_is_missing_falls_to_terminus() {
+    let dir = Scratch::new("default-font-chosen");
+    package(&dir, &PACKAGED);
+    let gone = dir.join("Gone.ttf");
+    std::fs::create_dir_all(dir.join("frits")).expect("the frits' directory");
+    std::fs::write(
+        dir.join("frits/mine.vtfrit"),
+        format!("source=outline:{}\n", gone.display()),
+    )
+    .expect("the set");
+    let line = |look: &str| {
+        format!(
+            "look {look}: mine cannot draw, because its font file {} is missing; terminus draws.",
+            gone.display()
+        )
+    };
+    let written = "version = 1\n[look own]\nfont-name = mine\n[head desk]\nlook = own\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
+    let (_lp, app, lines) = boot_with(1920, 1080, &dir, &[], Some(written));
+    assert_eq!(app.font_name(), "mine.terminus");
+    assert!(about_chain(&lines).contains(&&line("own")), "{lines:?}");
+    let (_lp, app, lines) = boot_with(1920, 1080, &dir, &["--font-name=mine"], None);
+    assert_eq!(app.font_name(), "mine.terminus");
+    assert!(about_chain(&lines).contains(&&line("default")), "{lines:?}");
+    let adjusted = "version = 1\n[look vt-console]\nfont-name = mine\n[head desk]\nlook = vt-console\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
+    let (_lp, app, lines) = boot_with(1920, 1080, &dir, &[], Some(adjusted));
+    assert_eq!(app.font_name(), "vt-console.terminus");
+    assert!(
+        about_chain(&lines).contains(&&line("vt-console")),
         "{lines:?}"
     );
 }

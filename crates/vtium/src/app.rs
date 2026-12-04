@@ -82,7 +82,7 @@
 //!   the buffer its display lends, and the thread composes the frame
 //!   straight into that buffer; no copy is kept. At the next turn's
 //!   start, after the VT's events, the loop gives the buffer back to the
-//!   display, which presents it ([`crate::term::View::present`]).
+//!   display, which presents it ([`crate::head::view::View::present`]).
 //! - **Exit.** A request (SIGTERM, SIGINT, a hangup, the policy) switches
 //!   back to the VT shown at the start and serves the loop for up to
 //!   [`LEAVE_WAIT`] while the switch is pending.
@@ -103,7 +103,6 @@ use vtium_platform::pty::Pty;
 use vtium_platform::udev::DeviceEvent;
 use vtium_platform::udev::DeviceKind;
 use vtium_platform::vt::{FakeVt, Vt};
-use vtium_settings::Policy;
 
 use crate::blank::Order;
 use crate::config::keys;
@@ -121,7 +120,9 @@ use crate::osd::Osd;
 use crate::power::{self, Power};
 #[cfg(doc)]
 use crate::respawn;
-use crate::term::{Clock, Term};
+use crate::term::Clock;
+#[cfg(any(test, feature = "test-hooks"))]
+use crate::term::Term;
 use crate::video::Video;
 use crate::wait::Wait;
 
@@ -131,14 +132,33 @@ mod batch_login;
 mod blanking;
 #[cfg(feature = "split")]
 pub mod broker;
+#[cfg(all(test, feature = "gpu", feature = "filters"))]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation,
+    clippy::disallowed_methods,
+    clippy::unwrap_used,
+    reason = "a test's times are small, its clock starts at the host's, and a test fails by panicking"
+)]
+mod clock_tests;
 #[cfg(test)]
 mod colorterm;
+pub mod conf_trial;
+#[cfg(test)]
+mod conf_trial_tests;
 #[cfg(test)]
 mod cursor_blink;
 mod devices;
 mod displays;
 mod drawing;
 mod enter_switch;
+#[cfg(all(test, feature = "gpu", feature = "filters"))]
+#[expect(
+    clippy::unwrap_used,
+    clippy::disallowed_methods,
+    reason = "a test's clock starts at the host's, and a test fails by panicking"
+)]
+mod floor_tests;
 mod fonts;
 mod glyph_asks;
 mod guard;
@@ -151,16 +171,31 @@ pub mod keyboard_layout;
 #[cfg(test)]
 mod login_scope;
 mod notices;
+mod output_hold;
 mod pointers;
 #[cfg(test)]
 mod rapid;
+mod reheads;
+pub mod reload;
+#[cfg(test)]
+mod reload_tests;
 mod sessions;
+#[cfg(all(test, feature = "smooth-scroll"))]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::disallowed_methods,
+    clippy::unwrap_used,
+    reason = "a test's times are small, its clock starts at the host's, and a test fails by panicking"
+)]
+mod slide_tests;
+mod start_glyphs;
 mod survive;
 pub(crate) mod trial;
 #[cfg(test)]
 mod trial_tests;
 mod turn;
 mod window_ops;
+mod words;
 
 pub use devices::open_video;
 pub use drawing::render_timer_line;
@@ -209,7 +244,7 @@ fn logged_name(name: &str) -> String {
     if cut.is_empty() {
         shown
     } else {
-        format!("{shown}... (cut short: the name has {} bytes)", name.len())
+        words::cut_short_name_has(&shown, name.len())
     }
 }
 
@@ -228,13 +263,24 @@ pub enum Exit {
     Spawn,
     /// No display came within `display-wait` of the start.
     NoDisplay,
+    /// A trial of a configuration that closed an open policy went back,
+    /// which only a restart does: vtium asks its supervisor to start it
+    /// again, and the next vtium reads the installed file afresh.
+    Restart,
 }
 
 impl Exit {
+    /// The exit status of each end. 100 asks the supervisor to start vtium
+    /// again, and no exit status that systemd or a shell gives a meaning to
+    /// is 100.
+    ///
+    /// References:
+    /// - ADR-1401 D12, "A closed candidate tried under an open policy goes back by a restart": the restart exit code, 100, and why it is 100.
     pub fn status(self) -> i32 {
         match self {
             Exit::Signal | Exit::Oneshot => 0,
             Exit::TooQuick | Exit::Hangup | Exit::Spawn | Exit::NoDisplay => 1,
+            Exit::Restart => 100,
         }
     }
 }
@@ -295,9 +341,11 @@ struct Unused {
 /// it has none.
 pub type LoginScope = Box<dyn FnMut(&str, u32) -> Result<String, String>>;
 
-/// Asks systemd's manager for the child's scope (ADR-1400 D3).
+/// Asks systemd's manager for the child's scope (ADR-1400 D3). vtium in
+/// one process asks for it on a seat that libseat's logind backend opened,
+/// and vtium's root process under the split in seat mode under logind.
 #[cfg(feature = "logind")]
-fn login_scope(place: &str, pid: u32) -> Result<String, String> {
+pub fn login_scope(place: &str, pid: u32) -> Result<String, String> {
     use vtium_platform::logind::scope;
     let unit = scope::unit_name(place, pid);
     scope::start(&unit, pid)
@@ -307,21 +355,19 @@ fn login_scope(place: &str, pid: u32) -> Result<String, String> {
 
 /// A build without sd-bus cannot ask systemd's manager for the scope.
 #[cfg(not(feature = "logind"))]
-fn login_scope(_: &str, _: u32) -> Result<String, String> {
-    Err("this vtium is built without the logind feature, which asks systemd for it".to_owned())
+pub fn login_scope(_: &str, _: u32) -> Result<String, String> {
+    Err(words::BUILT_WITHOUT_LOGIND_FEATURE.to_owned())
 }
 
 /// The log's line for a session on `place` that runs in the scope `unit`.
 fn in_scope(place: &str, unit: &str) -> String {
-    format!("The session on {place} runs in the systemd scope {unit}.")
+    words::session_runs_systemd_scope(place, unit)
 }
 
 /// The log's line for a session on `place` that gets no scope, because of
 /// `why`.
 fn no_scope(place: &str, why: &str) -> String {
-    format!(
-        "The session on {place} gets no logind session of its own: vtium cannot move it into a systemd scope, because {why}. The session runs inside vtium's own logind session instead."
-    )
+    words::session_gets_logind_session(place, why)
 }
 
 /// The seat, its devices and its heads.
@@ -334,8 +380,15 @@ pub struct App {
     /// The heads, in the head file's order.
     heads: Vec<Head>,
     /// The head file in force: the file's, or the compiled-in
-    /// configuration.
+    /// configuration, with `mouse` applied ([`route::in_force`]).
     rules: vtium_settings::Config,
+    /// The head file's rules as the file reads them, which a reload
+    /// compares the file it reads with, and which a start of the heads
+    /// again with no new file runs.
+    file_rules: vtium_settings::Config,
+    /// A start of the heads again in place that a reload asked for, which
+    /// waits while another VT is shown.
+    reheads: Option<reheads::Reheads>,
     /// Which heads of [`App::rules`] vtium built, the heads of its VT
     /// (ADR-1401 D2), and the VT it places devices for.
     vt_heads: VtHeads,
@@ -486,9 +539,35 @@ pub struct App {
     /// card's render node: a test's GPU.
     gpu_source: Option<crate::painter::GpuSource>,
     /// Reads the configuration again as the start read it, for the font
-    /// keys a session's end returns its console to (ADR-1201 D11); with
-    /// none, the configuration vtium started with stands.
+    /// keys a session's end returns its console to (ADR-1201 D11) and for
+    /// a reload; with none, the configuration vtium started with stands.
+    /// While a trial runs, it gives the candidate that runs.
     reread: Option<Reread>,
+    /// The bytes of the vtium.conf that runs, which a reload compares the
+    /// file it reads with to find the keys that changed; empty where no
+    /// file runs.
+    running_file: Vec<u8>,
+    /// Reads vtium.conf in a given directory, such as a trial's
+    /// candidate; with none, no candidate can be read.
+    read_at: Option<conf_trial::ReadAt>,
+    /// What ran before the trial of a candidate that runs, which going
+    /// back applies again; `None` while no trial runs.
+    ran: Option<conf_trial::Ran>,
+    /// What starts vtium again after it exits, which `main` finds at the
+    /// start; a trial that only a restart can end goes back by it.
+    supervisor: crate::survive::supervisor::Supervisor,
+    /// A reload was asked for, which the turn's end runs.
+    reload_due: bool,
+    /// The control socket and who may use it, where vtium listens on one:
+    /// in one process as root on a VT.
+    control: Option<(crate::control::Listener, crate::control::Who)>,
+    /// The requests to reload that the control socket took, which the
+    /// reload at the turn's end answers.
+    asking: Vec<crate::control::Asked>,
+    /// The unit's notification socket, which a reload tells when it begins
+    /// and ends; `None` without systemd, and in the drawing process, whose
+    /// root process tells systemd.
+    notifier: Option<crate::survive::notify::Notifier>,
     /// The glyph helper's program, opened at the start, which every helper
     /// starts from; why not, when it cannot be.
     launcher: Result<helper::Launcher, String>,
@@ -538,6 +617,9 @@ pub struct App {
     /// `oneshot`: a console's exit ends that console, and a head ends once
     /// every one of its consoles has.
     oneshot: bool,
+    /// vtium logged that `soft-cursor`, which a vtium.conf read since the
+    /// start set, has no effect ([`crate::pointer::tell_soft_cursor`]).
+    soft_cursor_told: bool,
     /// The `mode` lines, for each DRM device opened.
     modes: Vec<ModeSpec>,
     /// `use-original-mode`, off when a mode is set.
@@ -623,16 +705,7 @@ impl App {
             config.number(&keys::SB_SIZE_CAP).map(to_usize),
         );
         let rules = route::in_force(vtium_settings::Config::builtin(), &config);
-        let caps = Caps {
-            head: config.number(&keys::HEAD_CONSOLES_MAX).map_or(
-                to_usize(vtium_settings::HEAD_CONSOLES_DEFAULT.into()),
-                to_usize,
-            ),
-            total: config.number(&keys::CONSOLES_MAX).map_or(
-                to_usize(vtium_settings::CONSOLES_TOTAL_DEFAULT.into()),
-                to_usize,
-            ),
-        };
+        let caps = Caps::of(&config);
         let bytes = session::scrollback_bytes(&config, caps, rules.heads.len());
         // The head file's heads replace these before any display comes.
         let heads = session::interim_heads(&rules, &config, ((cap, lines), bytes), caps, &clock);
@@ -660,6 +733,7 @@ impl App {
         let _ = crate::head::images::program(&config);
         App {
             oneshot: config.switch(&keys::ONESHOT),
+            soft_cursor_told: crate::pointer::tell_soft_cursor(&config, false),
             clipboard_write: config.switch(&keys::CLIPBOARD_WRITE),
             program_blank: config.switch(&keys::PROGRAM_BLANK),
             bell: config.switch(&keys::BELL),
@@ -682,6 +756,8 @@ impl App {
             blank: Blank::new(dpms, now),
             heads,
             vt_heads: VtHeads::new(&rules, None),
+            file_rules: vtium_settings::Config::builtin(),
+            reheads: None,
             rules,
             outcome: vtium_settings::resolve(&vtium_settings::Read::Missing),
             report: None,
@@ -719,6 +795,14 @@ impl App {
             font_sources: font::Sources::configured(&config),
             gpu_source: None,
             reread: None,
+            running_file: Vec::new(),
+            read_at: None,
+            ran: None,
+            supervisor: crate::survive::supervisor::Supervisor::Unwatched,
+            reload_due: false,
+            control: None,
+            asking: Vec::new(),
+            notifier: None,
             launcher: helper::Launcher::configured(&config)
                 .map(|l| l.with_locale(&locale(&inherited))),
             batch_places: (
@@ -771,49 +855,20 @@ impl App {
     /// heads, each with no session yet, its rules for each display that
     /// comes, and its console line on every head. Under the closed policy
     /// vtium waits for a display however long it takes (D8), and keeps a
-    /// screen for the display guard to light for a notice alone (D9).
-    pub fn set_heads(&mut self, start: Start) {
+    /// screen for the display guard to light for a notice alone (D9). A
+    /// reload runs a head file the same way, keeping each head's sessions
+    /// (`app/reheads.rs`).
+    pub fn set_heads(&mut self, mut start: Start) {
         let notice = start.notice();
-        let Start {
-            outcome,
-            rules,
-            report,
-            vt,
-        } = start;
-        let rules = route::in_force(rules, &self.config);
-        // The heads of this VT (D2), or the default head alone where the
-        // policy table gives the built-in default (D3), or with no VT the
-        // display guard's default head, which it lights under open (D9).
-        let vt_heads = VtHeads::new(&rules, vt);
-        let declared = vtium_settings::Config {
-            heads: vt_heads.heads(&rules),
-            ..rules.clone()
-        };
-        let caps = self.caps;
-        self.scrollback_bytes = session::scrollback_bytes(&self.config, caps, declared.heads.len());
-        let scrollback = (self.scrollback, self.scrollback_bytes);
-        self.let_go_of_painters();
-        self.heads = session::heads(&declared, &self.config, scrollback, caps, &self.clock);
+        self.running_file = std::mem::take(&mut start.bytes);
+        if start.outcome.display_wait() == vtium_settings::DisplayWait::Forever {
+            self.wait = Wait::new(None);
+        }
+        self.outcome = start.outcome;
+        self.start_heads(start);
         for head in &mut self.heads {
             head.batch = self.batch_changes;
         }
-        self.built = self.heads.len();
-        self.notices.clear();
-        self.spare_notices.clear();
-        self.silenced.clear();
-        self.wanted.borrow_mut().clear();
-        self.screen = (rules.policy == Policy::Closed).then(|| {
-            let term = crate::head::terminal(&self.config, (0, 0), 0, Rc::clone(&self.clock));
-            self.heads.push(Head::notice_screen(&self.config, term));
-            self.heads.len().saturating_sub(1)
-        });
-        if outcome.display_wait() == vtium_settings::DisplayWait::Forever {
-            self.wait = Wait::new(None);
-        }
-        self.rules = rules;
-        self.vt_heads = vt_heads;
-        self.outcome = outcome;
-        self.report = report;
         self.focus = None;
         self.lit.clear();
         self.unlit.clear();
@@ -910,9 +965,10 @@ impl App {
         let lines = match messages.take() {
             Ok(lines) => lines,
             Err(e) => {
-                log::warn!(
-                    "vtium cannot read the kernel's messages from {} any more: {e}. It shows no more of them on screen.",
-                    crate::kernel::KMSG
+                words::cannot_read_kernels_messages(
+                    crate::kernel::KMSG,
+                    &e,
+                    crate::log_to::warn(module_path!()),
                 );
                 self.kernel = None;
                 return false;
@@ -994,8 +1050,8 @@ impl App {
     }
 
     /// How the configuration is read again at a session's end, for its
-    /// font keys (ADR-1201 D11): `main` gives the reader it starts with,
-    /// on the same command line and seat.
+    /// font keys (ADR-1201 D11), and at a reload: `main` gives the reader
+    /// it starts with, on the same command line and seat.
     pub fn set_config_reader(&mut self, read: Reread) {
         self.reread = Some(read);
     }
@@ -1126,7 +1182,7 @@ impl App {
         self.heads
             .iter()
             .find_map(|head| head.views.values().next())
-            .map(crate::term::View::font_policy)
+            .map(crate::head::view::View::font_policy)
     }
 
     /// Each display's font cell, head by head in the head file's order,
@@ -1140,7 +1196,8 @@ impl App {
         self.shown().map_or(crate::head::GRID, Head::grid)
     }
 
-    /// The shown head's terminal.
+    /// The shown head's terminal, for tests.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn term(&self) -> Option<&Term> {
         self.shown().map(Head::term)
     }
@@ -1149,7 +1206,9 @@ impl App {
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn term_mut(&mut self) -> Option<&mut Term> {
         let h = self.focus.unwrap_or(0);
-        self.heads.get_mut(h).map(|head| &mut head.console.term)
+        self.heads
+            .get_mut(h)
+            .map(|head| head.console.session.term_mut())
     }
 
     /// The shown head's pty, while its command runs.

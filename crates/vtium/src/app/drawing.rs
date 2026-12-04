@@ -12,11 +12,12 @@ use vtium_render::{DrawState, Orientation};
 
 use crate::config::keys;
 use crate::head::Head;
+use crate::head::view::{Prepared, ScrollDraw, View};
 use crate::osd::{self, Osd};
 use crate::painter::{Note, Painter};
-use crate::term::{Prepared, ScrollDraw, View};
 use crate::video::Video;
 
+use super::words;
 use super::{App, BRIEF_NEVER, after, scale};
 
 /// How a head draws on its displays, as [`App::layout_of`] records it for
@@ -195,7 +196,7 @@ impl App {
             });
             let full = (shown && mode == osd::Mode::Full).then(|| {
                 let at = head.shown_console().saturating_add(1);
-                crate::notice::osd_line(active, head.name(), at, head.console_count())
+                crate::notice::words::osd_line(active, head.name(), at, head.console_count())
             });
             // The brief line answers one press at a cap: for `osd-timeout`,
             // or 3 s under `never`, from its first frame, in place of the
@@ -241,11 +242,11 @@ impl App {
             return;
         };
         let started = vtium_platform::calloop::ping::make_ping()
-            .map_err(|e| format!("cannot make its wake-up: {e}"))
+            .map_err(|e| words::cannot_make_wake_up(&e))
             .and_then(|(ping, source)| {
                 self.handle
                     .insert_source(source, |(), (), _: &mut App| {})
-                    .map_err(|e| format!("cannot watch its wake-up: {e}"))?;
+                    .map_err(|e| words::cannot_watch_wake_up(&e))?;
                 Painter::start(head.name(), gpu, move || ping.ping()).map_err(|e| e.to_string())
             });
         let Some(head) = self.heads.get_mut(h) else {
@@ -254,9 +255,10 @@ impl App {
         match started {
             Ok(painter) => head.painter = Some(painter),
             Err(why) => {
-                log::warn!(
-                    "head {}: the render thread cannot start ({why}): the loop draws its frames",
-                    head.name()
+                words::head_render_thread_cannot(
+                    head.name(),
+                    &why,
+                    crate::log_to::warn(module_path!()),
                 );
                 head.painter_refused = true;
                 // The head draws on the CPU path, which a vtlook that
@@ -294,11 +296,7 @@ impl App {
         #[cfg(feature = "gpu")]
         return match vtium_platform::gpu::render_node(node) {
             Ok(render) => Ok(Some(crate::painter::GpuSource::RenderNode(render))),
-            Err(e) => Err(format!(
-                "head {}: {} has no render node ({e}): it draws on the CPU path",
-                head.name(),
-                node.display()
-            )),
+            Err(e) => Err(words::head_has_render_node(head.name(), node.display(), &e)),
         };
         #[cfg(not(feature = "gpu"))]
         {
@@ -311,6 +309,11 @@ impl App {
     /// gets its drawing back and, while the VT is ours and awake, shows
     /// its frame.
     pub(super) fn frames(&mut self, now: Instant) {
+        // whether each head draws on the GPU path, as its vtlook judges it
+        #[cfg(feature = "filters")]
+        let on_gpu: Vec<bool> = (0..self.heads.len())
+            .map(|h| self.draws_on_gpu(h))
+            .collect();
         let App {
             heads,
             videos,
@@ -333,6 +336,8 @@ impl App {
             }
             gpu_notes(head, videos, notes);
             for mut composed in frames {
+                #[cfg(all(feature = "gpu", feature = "filters"))]
+                let composed_key = composed.key.clone();
                 if let Some(why) = composed.left_gpu.take() {
                     left_gpu(head, videos, &why);
                 }
@@ -349,11 +354,38 @@ impl App {
                     continue;
                 };
                 if let Some(why) = composed.failed_gpu.take() {
-                    failed_gpu_frame(view, video.as_ref(), composed.key.1, &why);
+                    failed_gpu_frame(
+                        view,
+                        video.as_ref(),
+                        composed.key.1,
+                        &why,
+                        composed.dropped(),
+                    );
                 }
+                #[cfg(feature = "gpu")]
+                if let Some(why) = composed.unimported.take() {
+                    unimported(view, video.as_ref(), composed.key.1, &why);
+                }
+                #[cfg(feature = "gpu")]
+                if let Some(straight) = composed.straight {
+                    tell_straight(view, video.as_ref(), composed.key.1, straight);
+                }
+                // A display whose pipeline dropped its chain draws the
+                // built-in vtlook, and stops asking for clock frames.
+                #[cfg(all(feature = "gpu", feature = "filters"))]
+                if composed.chain_dropped {
+                    view.spatial_dropped();
+                }
+                // A display that missed its frame-rate floor draws the
+                // built-in vtlook from its next frame.
+                #[cfg(all(feature = "gpu", feature = "filters"))]
+                let missed = match composed.floor.take() {
+                    Some((number, judged)) => floor_judged(view, number, &judged),
+                    None => false,
+                };
                 let shown = view.present(
                     composed,
-                    &mut head.console.term,
+                    &mut head.console.session.present(),
                     video.as_mut(),
                     *awake,
                     &**clock,
@@ -361,20 +393,70 @@ impl App {
                 if shown.queued {
                     head.figures.frame(shown.compose, now);
                 }
+                #[cfg(all(feature = "gpu", feature = "filters"))]
+                if missed {
+                    head.draw_now = true;
+                }
+                // A frame that queued no flip and that the display does not
+                // keep for later gets no flip event, so the frame clock
+                // stops waiting for one.
+                #[cfg(all(feature = "gpu", feature = "filters"))]
+                if !shown.queued && !view.keeps_frame() {
+                    head.frame_clock.flipped(composed_key.clone());
+                }
             }
             if head.painter.as_ref().map(path) != Some(before) {
                 moved.push(h);
             }
         }
-        // A head that moved between the GPU path and the CPU path, or
-        // whose render thread first said which path draws it, has its
-        // displays checked against the `gpu` requirement of its vtlook.
+        // A head that moved between the GPU path and the CPU path, as its
+        // vtlook judges it, has its displays checked against the `gpu`
+        // requirement of its vtlook. Its render thread's first word on
+        // which path draws it moves nothing when the path is the one the
+        // head was judged on, so the displays' floors are not measured
+        // again.
         #[cfg(feature = "filters")]
         for h in moved {
-            self.give_colors_again(h);
+            if on_gpu.get(h) != Some(&self.draws_on_gpu(h)) {
+                self.give_colors_again(h);
+            }
         }
         #[cfg(not(feature = "filters"))]
         let _ = moved;
+    }
+}
+
+/// Takes into `view` the answer `judged` to its frame-rate floor's run
+/// numbered `number`, and logs the line for a display that missed its
+/// floor. Gives whether the display missed, so that it draws the built-in
+/// vtlook at once.
+///
+/// References:
+/// - ADR-1304 D16: one log line names the display, the measured rate and the floor, and the display's miss is not an error.
+#[cfg(all(feature = "gpu", feature = "filters"))]
+fn floor_judged(
+    view: &mut crate::head::view::View,
+    number: u64,
+    judged: &vtium_render::gpu::measure::Judged,
+) -> bool {
+    match view.floor_judged(number, judged) {
+        Some(said) => {
+            log::info!(target: "look", "{said}");
+            true
+        }
+        None => {
+            if let Some(measured) = judged.measured() {
+                log::debug!(
+                    target: "look",
+                    "display {}: the vtlook's filters measured {} mHz at {}x{}",
+                    view.id.0,
+                    measured.millihertz(),
+                    measured.size().width,
+                    measured.size().height
+                );
+            }
+            false
+        }
     }
 }
 
@@ -389,7 +471,7 @@ fn draw_head(
 ) {
     let state = head.draw_state();
     // each display draws its own render timer's line in the box
-    let overlays: Vec<crate::term::Overlay> = head
+    let overlays: Vec<crate::head::view::Overlay> = head
         .views
         .values()
         .map(|v| head.overlay(v.timer_line.as_deref()))
@@ -403,12 +485,11 @@ fn draw_head(
         head.notice_due = Some(after(now, crate::head::NOTICE_SHOWN));
     }
     head.arm_kernel(now);
-    let frame_end = std::mem::take(&mut head.console.term.present);
+    let mut present = head.console.session.present();
+    let frame_end = present.take_frame_end();
     let now_all = std::mem::take(&mut head.draw_now);
-    let term = &mut head.console.term;
-    let holding = term.sync.holding(&term.terminal);
+    let holding = present.held();
     let base = head.cell;
-    let mut snapshot = None;
     // A head that holds a GPU path draws every scroll again, into buffers
     // the screen's size, even while a display holds it on the CPU path for
     // now: the GPU path then sees each frame, and takes the head back once
@@ -419,16 +500,37 @@ fn draw_head(
         Some(p) if p.may_hold_gpu() => Some(ScrollDraw::Redraw),
         _ => Some(head.scroll_draw),
     };
+    // the displays the head's frame clock asks for a frame
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    let clock_asks = head.frame_clock.asks(now);
+    // what the head gives each frame of a display that may slide, and
+    // whether a display's lag changed, which maps the pointer again
+    #[cfg(feature = "smooth-scroll")]
+    let slide_input = crate::head::view::SlideInput {
+        pacing: head.pacing,
+        moves: head.view_moves,
+        keys: present.keys(),
+    };
+    #[cfg(feature = "smooth-scroll")]
+    let mut slid = false;
     for ((key, view), overlay) in head.views.iter_mut().zip(&overlays) {
         let Some(video) = videos.get_mut(&key.0) else {
             continue;
         };
-        let draws = view.draws(term, video.as_ref(), now_all, frame_end, holding, now);
+        #[cfg(all(feature = "gpu", feature = "filters"))]
+        let asked = now_all || clock_asks.contains(key);
+        #[cfg(not(all(feature = "gpu", feature = "filters")))]
+        let asked = now_all;
+        // a display that slides asks for its next frame once its last
+        // frame's flip completes
+        #[cfg(feature = "smooth-scroll")]
+        let asked = asked || view.slide_asks(now);
+        let draws = view.draws(&present, video.as_ref(), asked, frame_end, holding, now);
         // A frame the display kept from a busy swap goes out once its flip
         // ends, unless this pass composes a newer frame, which is drawn
         // over it and carries it.
         if !draws || (holding && !view.lost) {
-            let sent = view.send_kept(term, video.as_mut());
+            let sent = view.send_kept(&mut present, video.as_mut());
             if sent.queued {
                 head.figures.frame(sent.compose, now);
             }
@@ -459,26 +561,45 @@ fn draw_head(
         if let Some(way) = scroll {
             view.scroll = way;
         }
-        let Prepared::Job(job) = view.prepare(
-            key,
-            term,
-            &mut snapshot,
-            video.as_mut(),
-            &state,
-            hook,
-            clock,
-        ) else {
+        #[cfg(feature = "gpu")]
+        ask_gpu_buffers(head.painter.as_ref(), view, video.as_mut(), key.1);
+        // a display on the GPU path draws the row slot, which slides; a
+        // head with no render thread draws on the CPU path
+        #[cfg(all(feature = "gpu", feature = "smooth-scroll"))]
+        if let Some(p) = head.painter.as_ref().filter(|p| p.known()) {
+            view.set_row_slot(p.path() == crate::painter::Path::Gpu);
+        }
+        #[cfg_attr(
+            not(any(feature = "smooth-scroll", all(feature = "gpu", feature = "filters"))),
+            expect(unused_mut, reason = "no frame clock and no slide")
+        )]
+        let Prepared::Job(mut job) =
+            view.prepare(key, &mut present, video.as_mut(), &state, hook, clock)
+        else {
             continue;
         };
+        #[cfg(feature = "smooth-scroll")]
+        {
+            slid |= view.slide_frame(&mut job, slide_input, now);
+        }
+        // Every frame of a display on the clock takes the clock's tick,
+        // whatever asked for it.
+        #[cfg(all(feature = "gpu", feature = "filters"))]
+        if head.frame_clock.runs(key.clone()) {
+            job.set_tick(head.frame_clock.take(key.clone(), now));
+        }
         match &mut head.painter {
             Some(painter) => {
                 if let Some(job) = painter.send(job) {
                     view.refused(*job, video.as_mut());
+                    // the frame is not on its way, so no flip ends it
+                    #[cfg(all(feature = "gpu", feature = "filters"))]
+                    head.frame_clock.flipped(key.clone());
                 }
             }
             None => {
                 let composed = job.compose(None);
-                let shown = view.present(composed, term, video.as_mut(), true, clock);
+                let shown = view.present(composed, &mut present, video.as_mut(), true, clock);
                 if shown.queued {
                     head.figures.frame(shown.compose, now);
                 }
@@ -493,17 +614,21 @@ fn draw_head(
     for (key, view) in &mut head.views {
         view.settle(videos.get(&key.0).map(|v| &**v));
     }
-    term.drawn(head.views.values());
+    present.finish(head.views.values().any(|v| v.unshown));
+    // The pointer stays still while the text slides under it, so a frame
+    // that changed the lag maps it again, and a hover follows the line
+    // that slides under it.
+    #[cfg(feature = "smooth-scroll")]
+    if slid {
+        head.slide_moved();
+    }
 }
 
 /// Head `head`'s GPU path ended during the run, for `why`: it draws on the
 /// CPU path until vtium restarts, which the log says once, with each of its
 /// displays' lines again naming the path (ADR-1303 D9, D10).
 fn left_gpu(head: &mut Head, videos: &BTreeMap<PathBuf, Box<dyn Video>>, why: &str) {
-    log::warn!(
-        "head {}: the GPU path failed ({why}): it draws on the CPU path until vtium restarts",
-        head.name()
-    );
+    words::head_gpu_path_failed(head.name(), why, crate::log_to::warn(module_path!()));
     let Some(painter) = &mut head.painter else {
         return;
     };
@@ -512,18 +637,94 @@ fn left_gpu(head: &mut Head, videos: &BTreeMap<PathBuf, Box<dyn Video>>, why: &s
 }
 
 /// The GPU path failed a frame of `view`, the display `id` of `video`,
-/// for `why`, and the CPU path drew it instead (ADR-1303 D9). The log says
-/// so for the display's first such frame, naming its connector, and is
-/// silent for the rest.
-fn failed_gpu_frame(view: &mut View, video: &dyn Video, id: DisplayId, why: &str) {
+/// for `why`, and the CPU path drew it instead, or, where the display lent
+/// its own buffer, which only the GPU draws into, the frame was `dropped`
+/// and the next is drawn whole (ADR-1303 D9). The log says so for the
+/// display's first such frame, naming its connector, and is silent for the
+/// rest.
+fn failed_gpu_frame(view: &mut View, video: &dyn Video, id: DisplayId, why: &str, dropped: bool) {
     if view.gpu_failure_logged {
         return;
     }
     view.gpu_failure_logged = true;
-    log::warn!(
-        "display {}: a frame failed on the GPU path ({why}): the CPU path draws it, and later failures of this display's frames are not logged",
-        video.name(id)
-    );
+    #[cfg(feature = "gpu")]
+    if dropped {
+        log::warn!("{}", crate::words::gpu_frame_dropped(&video.name(id), why));
+        return;
+    }
+    #[cfg(not(feature = "gpu"))]
+    let _ = dropped;
+    words::display_frame_failed_gpu(video.name(id), why, crate::log_to::warn(module_path!()));
+}
+
+/// Asks the display `id` of `video`, which `view` draws, for the buffers
+/// its head's path draws into, once for each change: buffers the GPU
+/// draws into while `painter`'s head draws on the GPU path, so each frame
+/// is drawn straight into the buffer shown, and buffers in memory while it
+/// draws on the CPU path, whether held there for now or for the rest of
+/// the run. Until the head's render thread says which path draws it, the
+/// display keeps the buffers it has, and a frame on the path the thread
+/// chooses draws into them or goes back undrawn. A 1-bit display, which only the CPU path draws, and a display whose
+/// buffers the GPU path could not import keep buffers in memory. A device
+/// that cannot make the buffers asked for keeps those it has, and each
+/// token it lends says which it holds.
+///
+/// References:
+/// - ADR-1401 D2, "The GPU path keeps no shadow either": the display's GBM buffers, which the render thread draws into.
+/// - ADR-1303 D9: a head on the CPU path has its displays take dumb buffers through a modeset, and a buffer the render thread cannot import reaches its display through a staging copy.
+#[cfg(feature = "gpu")]
+fn ask_gpu_buffers(
+    painter: Option<&Painter>,
+    view: &mut View,
+    video: &mut dyn Video,
+    id: DisplayId,
+) {
+    if painter.is_some_and(|p| !p.known()) {
+        return;
+    }
+    let on_gpu = painter.is_some_and(|p| p.path() == crate::painter::Path::Gpu);
+    let want = on_gpu && view.depth() != vtium_render::Depth::One && !view.gpu_buffers_refused;
+    if view.gpu_buffers_asked == Some(want) {
+        return;
+    }
+    view.gpu_buffers_asked = Some(want);
+    if let Err(e) = video.set_gpu_buffers(id, want) {
+        log::warn!(
+            "{}",
+            crate::words::gpu_buffers_unchanged(&video.name(id), &e.to_string())
+        );
+    }
+}
+
+/// The GPU path cannot import the own buffers of `view`'s display, the
+/// display `id` of `video`, for `why`: the display keeps buffers in
+/// memory while the view lasts, which the next draw asks it for, and the
+/// GPU path draws its frames through its staging copy (ADR-1303 D9). The
+/// log says so.
+#[cfg(feature = "gpu")]
+fn unimported(view: &mut View, video: &dyn Video, id: DisplayId, why: &str) {
+    view.gpu_buffers_refused = true;
+    log::warn!("{}", crate::words::gpu_cannot_import(&video.name(id), why));
+}
+
+/// Logs that the GPU path draws `view`'s display, the display `id` of
+/// `video`, straight into the buffers it shows, when it first does, and
+/// that it draws through a copy again, when `straight` says it went back
+/// to one.
+#[cfg(feature = "gpu")]
+fn tell_straight(view: &mut View, video: &dyn Video, id: DisplayId, straight: bool) {
+    if view.told_straight == straight {
+        return;
+    }
+    view.told_straight = straight;
+    let name = video.name(id);
+    if straight {
+        log::info!(
+            "Display {name} draws on the GPU straight into the buffers it shows, with no copy"
+        );
+    } else {
+        log::info!("Display {name} draws on the GPU through a copy into the buffers it shows");
+    }
 }
 
 /// Logs the GPU path's `notes` about the displays of `head`, each under
@@ -533,7 +734,12 @@ fn gpu_notes(head: &Head, videos: &BTreeMap<PathBuf, Box<dyn Video>>, notes: Vec
     for note in notes {
         let (node, id) = &note.display;
         let name = videos.get(node).map(|v| v.name(*id)).unwrap_or_default();
-        log::warn!("head {}, display {name}: {}", head.name(), note.text);
+        words::head_display(
+            head.name(),
+            &name,
+            &note.text,
+            crate::log_to::warn(module_path!()),
+        );
     }
 }
 
@@ -553,9 +759,13 @@ fn refused_gpu_display(
         .map(|v| v.name(key.1))
         .unwrap_or_default();
     let (w, h) = head.views.get(key).map(|v| v.size).unwrap_or_default();
-    log::warn!(
-        "display {name}: the GPU path cannot set it up at {w}x{h} ({why}): head {} draws on the CPU path until the display's size changes or it leaves the head",
-        head.name()
+    words::display_gpu_path_cannot(
+        &name,
+        w,
+        h,
+        why,
+        head.name(),
+        crate::log_to::warn(module_path!()),
     );
     if let Some(painter) = &mut head.painter {
         painter.hold_on_cpu(true);
@@ -627,7 +837,7 @@ fn display_line_fit(
 pub(super) fn power_down(video: &mut dyn Video) {
     for id in video.displays() {
         if let Err(e) = video.set_dpms(id, Dpms::Off) {
-            log::warn!("cannot blank a display: {e}");
+            words::cannot_blank_display(&e, crate::log_to::warn(module_path!()));
         }
     }
 }
@@ -636,7 +846,7 @@ pub(super) fn power_down(video: &mut dyn Video) {
 /// target: the figures, then `display=NODE[ID]` (tier 3's `t3_bench.py`
 /// reads each `key=value`).
 pub fn render_timer_line(report: &vtium_render::Report, node: &Path, id: DisplayId) -> String {
-    format!("{report} display={}[{}]", node.display(), id.0)
+    words::display_report(report, node.display(), id.0)
 }
 
 #[cfg(test)]
@@ -649,8 +859,8 @@ mod tests {
     use crate::app::App;
     use crate::font::DisplayFace;
     use crate::getty::tests::logged;
+    use crate::head::view::View;
     use crate::pointer_file::Store as PointerFile;
-    use crate::term::View;
 
     /// A view of unifont's 8×16 cell on a display of `size`, turned as
     /// `orientation` says.

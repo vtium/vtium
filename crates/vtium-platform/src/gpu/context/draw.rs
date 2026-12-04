@@ -26,6 +26,7 @@ use khronos_egl as egl;
 
 use super::{Context, INSTANCE_BYTES, WaitFault, int, ints, misuse, name};
 use crate::display::Rect;
+use crate::gpu::words;
 use crate::gpu::{Error, ErrorKind};
 
 /// An EGL error as the context's: out of memory and a lost context keep
@@ -71,7 +72,11 @@ pub enum Uniform {
     Volume(u32, Filter),
     Float(f32),
     Vec2([f32; 2]),
+    Vec3([f32; 3]),
     Vec4([f32; 4]),
+    Int(i32),
+    /// A `bool`, which GL sets as an integer, 1 for true.
+    Bool(bool),
     IVec4([i32; 4]),
     UVec4([u32; 4]),
 }
@@ -145,7 +150,8 @@ impl Context {
     /// One instanced draw: four vertices a quad, in a strip, for each of
     /// `draw.instances`.
     pub fn draw(&mut self, draw: &DrawCall<'_>) -> Result<(), Error> {
-        let count = i32::try_from(draw.instances.len()).map_err(|_| misuse("too many quads"))?;
+        let count =
+            i32::try_from(draw.instances.len()).map_err(|_| misuse(words::TOO_MANY_QUADS))?;
         if count == 0 {
             return Ok(());
         }
@@ -155,17 +161,17 @@ impl Context {
             .filter(|(_, u)| matches!(u, Uniform::Texture(..) | Uniform::Volume(..)))
             .count();
         if u32::try_from(textures).map_or(true, |n| n > self.limits.texture_units) {
-            return Err(misuse(format!(
-                "a draw of {textures} textures passes the GPU's {} units",
-                self.limits.texture_units
+            return Err(misuse(words::draw_textures_textures_passes_gpu_units(
+                textures,
+                self.limits.texture_units,
             )));
         }
         for (_, u) in draw.uniforms {
             if let Uniform::Volume(texture, _) = u
                 && !self.volumes.contains_key(texture)
             {
-                return Err(misuse(format!(
-                    "texture {texture} is no 3D texture of this context's"
+                return Err(misuse(words::texture_texture_no_3d_texture_context(
+                    texture,
                 )));
             }
         }
@@ -239,6 +245,9 @@ impl Context {
                     }
                     Uniform::Float(v) => gl.uniform_1_f32(at, v),
                     Uniform::Vec2([a, b]) => gl.uniform_2_f32(at, a, b),
+                    Uniform::Vec3([a, b, c]) => gl.uniform_3_f32(at, a, b, c),
+                    Uniform::Int(v) => gl.uniform_1_i32(at, v),
+                    Uniform::Bool(v) => gl.uniform_1_i32(at, i32::from(v)),
                     Uniform::Vec4([a, b, c, d]) => gl.uniform_4_f32(at, a, b, c, d),
                     Uniform::IVec4([a, b, c, d]) => gl.uniform_4_i32(at, a, b, c, d),
                     Uniform::UVec4([a, b, c, d]) => gl.uniform_4_u32(at, a, b, c, d),
@@ -286,6 +295,25 @@ impl Context {
         Ok(self.last_fence)
     }
 
+    /// Waits until the GPU has done every command sent before it, with
+    /// `glFinish`, on every driver. The frame-rate floor's run times each
+    /// frame on the CPU's clock between a finish before it and a finish
+    /// after it, so the time holds all the work the GPU did for the frame.
+    /// GL's timer queries would be cheaper, but a driver can report them
+    /// short.
+    ///
+    /// References:
+    /// - ADR-1304 D16: the run of 8 frames is timed with `glFinish` around each frame on every driver, never with timer queries.
+    pub fn finish(&mut self) -> Result<(), Error> {
+        self.current()?;
+        // SAFETY: a GL call on the current context.
+        #[expect(unsafe_code, reason = "glFinish")]
+        unsafe {
+            self.gl.finish();
+        }
+        Ok(())
+    }
+
     /// Waits until the GPU has done every command before the fence
     /// `fence` that [`Context::submit`] gave, and forgets it. Refused,
     /// reaching no EGL, for a name no submit gave or a wait already took.
@@ -299,7 +327,7 @@ impl Context {
         let sync = self
             .fences
             .remove(&fence)
-            .ok_or_else(|| misuse(format!("no fence {fence} waits")))?;
+            .ok_or_else(|| misuse(words::no_fence_fence_waits(fence)))?;
         let Some(sync) = sync else {
             return Ok(());
         };
@@ -319,13 +347,13 @@ impl Context {
         if !signalled {
             return Err(Error::new(
                 ErrorKind::ContextLost,
-                format!("the GPU did not finish the frame within {ms} ms"),
+                words::gpu_did_finish_frame_within_ms(ms),
             ));
         }
         // a reset that killed the frame shows in the reset status, not the
         // fence
         if self.reset() != glow::NO_ERROR || fault == Some(WaitFault::Reset) {
-            return Err(Error::new(ErrorKind::ContextLost, "the GPU was reset"));
+            return Err(Error::new(ErrorKind::ContextLost, words::GPU_RESET));
         }
         Ok(())
     }
@@ -336,6 +364,27 @@ impl Context {
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn pending_fences(&self) -> usize {
         self.fences.len()
+    }
+
+    // Whether the GPU has passed the fence `fence` that a submit gave,
+    // asked without waiting and without sending the context's queued
+    // commands, and kept for its wait: for the test that a finish returns
+    // only once the GPU has done the work sent before it. A fence that
+    // `glFinish` already finished has passed.
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn passed(&self, fence: u32) -> Result<bool, Error> {
+        let sync = self
+            .fences
+            .get(&fence)
+            .ok_or_else(|| misuse(words::no_fence_fence_waits(fence)))?;
+        match sync {
+            Some(sync) => self
+                .egl
+                .passed(*sync)
+                .map_err(|e| egl_error("eglClientWaitSync", e)),
+            None => Ok(true),
+        }
     }
 
     // The count of EGL fences made and not destroyed, which outlives the
@@ -381,11 +430,10 @@ impl Context {
             .and_then(|n| n.checked_mul(4))
             .and_then(|n| usize::try_from(n).ok());
         if need != Some(out.len()) {
-            return Err(misuse(format!(
-                "a read of {}x{} pixels is given {} bytes",
+            return Err(misuse(words::read_x_pixels_given_bytes(
                 rect.width,
                 rect.height,
-                out.len()
+                out.len(),
             )));
         }
         if out.is_empty() {

@@ -42,12 +42,12 @@ const ONE_ERROR_CLOSED: &str =
 
 /// `osd = full`'s line on the active head.
 pub fn osd_active() -> Result<String, String> {
-    Ok(notice::osd_line(true, "desk", 2, 3))
+    Ok(notice::words::osd_line(true, "desk", 2, 3))
 }
 
 /// `osd = full`'s line on a head that is not the active one.
 pub fn osd_other() -> Result<String, String> {
-    Ok(notice::osd_line(false, "side", 1, 1))
+    Ok(notice::words::osd_line(false, "side", 1, 1))
 }
 
 /// The render timer's line (`render-timer = osd`, `Report::osd`) for an
@@ -68,21 +68,21 @@ pub fn render_timer() -> Result<String, String> {
 }
 
 pub fn no_keyboard() -> Result<String, String> {
-    Ok(notice::NO_KEYBOARD.to_owned())
+    Ok(notice::words::NO_KEYBOARD.to_owned())
 }
 
 pub fn anti_lockout() -> Result<String, String> {
-    Ok(notice::anti_lockout("desk"))
+    Ok(notice::words::anti_lockout("desk"))
 }
 
 /// The rescue key's notice while `desk` is active.
 pub fn rescue() -> Result<String, String> {
-    Ok(notice::rescue(KEYBOARD, "desk"))
+    Ok(notice::words::rescue(KEYBOARD, "desk"))
 }
 
 /// The rescue key's notice while no screen is active.
 pub fn rescue_no_head() -> Result<String, String> {
-    Ok(notice::rescue_no_head(
+    Ok(notice::words::rescue_no_head(
         KEYBOARD,
         &vtium::grab::Bindings::default(),
     ))
@@ -91,11 +91,19 @@ pub fn rescue_no_head() -> Result<String, String> {
 /// The notice of a console the open chord opened whose login could not
 /// start (ADR-1401 D5).
 pub fn no_console_opened() -> Result<String, String> {
-    Ok(notice::NO_CONSOLE_OPENED.to_owned())
+    Ok(notice::words::NO_CONSOLE_OPENED.to_owned())
+}
+
+/// The countdown's notice of a trial of a new configuration (ADR-1401
+/// D12), 7 seconds before it goes back.
+pub fn trial() -> Result<String, String> {
+    Ok(notice::words::trial(7))
 }
 
 pub fn oneshot() -> Result<String, String> {
-    Ok(notice::session_ended(&vtium::grab::Bindings::default()))
+    Ok(notice::words::session_ended(
+        &vtium::grab::Bindings::default(),
+    ))
 }
 
 pub fn head_file_one_error() -> Result<String, String> {
@@ -192,7 +200,7 @@ pub fn partly() -> Result<Notice, String> {
 /// The notice of a crash loop that stopped every head under the closed
 /// policy, alone on the boot display (ADR-1401 D1).
 pub fn stopped() -> Result<Notice, String> {
-    Ok(Notice::new(notice::stopped()))
+    Ok(Notice::new(notice::words::stopped()))
 }
 
 /// The notice the start shows for the vtium.conf `text`, read as the

@@ -5,6 +5,7 @@
 
 use std::io::Write;
 
+use crate::words;
 use log::{Level, Log, Metadata, Record};
 
 struct Stderr;
@@ -78,7 +79,7 @@ const fn is_revision(r: &str) -> bool {
 /// The line the log opens with, `log: vtium Revision REV` under the
 /// target `log`, which tier 3 reads to know the console that ran.
 pub fn revision() -> String {
-    format!("vtium Revision {REVISION}")
+    words::vtium_revision(REVISION)
 }
 
 #[cfg(test)]

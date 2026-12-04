@@ -1,25 +1,25 @@
 # 1366x768
 
-A common laptop panel: 1366×768, 24-bit color, drawn in `unifont` at 8×16, 170×48 cells, the card on 2 screens and vtium's message bars on one more, shown together in the collage.
+A common laptop panel: 1366×768, 24-bit color, drawn in `cullet-mono` at 8×19, 170×40 cells, the card on 2 screens and vtium's message bars on one more, shown together in the collage.
 
 ![1366x768](collage.png)
 
 | Display | Class | Cell | Grid | Font | Screens |
 |---|---|---|---|---|---|
-| 1366×768, 24-bit color | order unknown | 8×16 | 170×48 | `unifont`, built in | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png) |
+| 1366×768, 24-bit color | order unknown | 8×19 | 170×40 | `cullet-mono`, a text font of the built-in look `default` [`cullet-mono.vtfrit`](https://github.com/vtium/vtium/blob/main/crates/vtium-settings/templates/looks/cullet-mono.vtfrit), with the look's [layers](https://github.com/vtium/vtium/blob/main/crates/vtium-settings/templates/looks/default.stack), as a default install has it | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png) |
 
 ## Why this font
 
-With `font-size=0`, vtium asks for 19 pixels here. See [the issue that sets the size `font-size=0` picks](https://github.com/vtium/vtium/issues/118). A bitmap font draws at the largest whole multiple of its own height that fits. See [the issue that steps a font through its sizes](https://github.com/vtium/vtium/issues/126). So the built-in unifont draws at 16 pixels, which gives 170×48 cells. Emoji draw as unifont's monochrome glyphs where it has one, and Nerd Font symbols draw as the missing glyph. The outline profiles draw both from the font set jetbrains-mono.
+This is what vtium draws here on a default install, with nothing configured. vtium's package installs Cullet Mono, Terminus and GNU Unifont. With no font or look named, vtium draws its built-in look `default`, whose first font is Cullet Mono. With `font-size=0`, vtium asks for 19 pixels here. See [the issue that sets the size `font-size=0` picks](https://github.com/vtium/vtium/issues/118). Cullet Mono, vtium's outline version of Terminus with Nerd Fonts' icons, draws at that height in 8×19 cells. That meets the 8×16 cell the look asks of it, so Cullet Mono draws the text. See [the issue about the built-in looks](https://github.com/vtium/vtium/issues/485). The look also names Symbols Nerd Font Mono and Noto Color Emoji, which a default install lacks, so they draw nothing here. GNU Unifont, the look's last layer, fits this cell. It draws in 1 bit each character Cullet Mono lacks: CJK, Hangul, emoji and most scripts among them. The outline profiles draw emoji in color from the font set jetbrains-mono.
 
 ## Configuration
 
 [vtium.conf](vtium.conf):
 
 ```ini
-# vtium's defaults: font-size=0 asks 19 pixels here, and unifont
-# draws at 16, its largest whole multiple that fits.
+# vtium's defaults, with no font named: font-size=0 asks 19 pixels
+# here, and the look default draws Cullet Mono in 8x19 cells.
 font-size=0
 ```
 
-The console chooses this font by itself. The screens here draw vtium-font's built-in font directly.
+With no font named, the console draws its built-in look `default`, which is compiled into vtium and reads no font set file. The specimens choose the look's font with the console's own code, and the screens here draw the glyphs that the font helper, vtium-config, generates in the profile's character cell. It generates them from the fonts every vtium build installs, Cullet Mono, Terminus and GNU Unifont, and leaves out the layers whose fonts a default install lacks. `make specimens-fonts` keeps those fonts in its cache, each pinned by its SHA-256. It copies Cullet Mono from `make cullet-mono` and Terminus from `make font-files`. `tools/specimens/README.md` describes how. Where those fonts are missing, the check skips this profile while it is provisional, and fails it once it is accepted.

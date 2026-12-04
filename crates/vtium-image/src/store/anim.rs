@@ -193,7 +193,7 @@ impl PartialEq for Cache {
 
 impl fmt::Debug for Cache {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Cache({} frames)", self.len())
+        write!(f, "Cache({} frames)", self.len()) // not on screen: a Debug form, which a test's failure shows
     }
 }
 

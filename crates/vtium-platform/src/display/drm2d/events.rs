@@ -9,6 +9,7 @@ use super::super::kms::{CrtcEvent, Kms};
 use super::buffers::Source;
 use super::source::Clock;
 use super::{Drm2d, Scan, Waiting, stopped};
+use crate::display::drm2d::words;
 
 #[expect(private_bounds, reason = "the card is a Card outside the crate")]
 impl<K: Kms, S: Source<K>> Drm2d<K, S> {
@@ -106,7 +107,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         let (frame, event) = if o.vblank {
             (false, "vblank")
         } else {
-            (true, "page flip")
+            (true, words::PAGE_FLIP)
         };
         // A flip taken as done may not be on screen, so it ends a modeset
         // without the line that says the mode is shown.
@@ -122,10 +123,11 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         } else if std::mem::replace(&mut self.lost_flip, true) {
             log::debug!("no {event} event for {}; taking the flip as done", o.name);
         } else {
-            log::warn!(
-                "no {event} event for {} within {} ms; taking the flip as done",
-                o.name,
-                crate::FLIP_WAIT_MS
+            words::no_event_event_within_ms_taking(
+                event,
+                &o.name,
+                crate::FLIP_WAIT_MS,
+                crate::log_to::warn(module_path!()),
             );
         }
         self.flipped(crtc, frame);

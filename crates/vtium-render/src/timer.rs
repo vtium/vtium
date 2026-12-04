@@ -189,7 +189,7 @@ impl Report {
             .checked_div(self.screen_px)
             .unwrap_or(0);
         let mut s = format!(
-            "{}.{} fps {} ms {}.{}%",
+            "{}.{} fps {} ms {}.{}%", // not on screen: the render timer's line of measurements, which a developer turns on
             rate / 10,
             rate % 10,
             Ms(self.cpu_median),
@@ -197,10 +197,10 @@ impl Report {
             pct % 10
         );
         if self.misses > 0 {
-            s.push_str(&format!(" {} misses {} max", self.misses, self.misses_max));
+            s.push_str(&format!(" {} misses {} max", self.misses, self.misses_max)); // not on screen: the render timer's line of measurements, which a developer turns on
         }
         if self.held > 0 || self.expired > 0 {
-            s.push_str(&format!(" {} held {} expired", self.held, self.expired));
+            s.push_str(&format!(" {} held {} expired", self.held, self.expired)); // not on screen: the render timer's line of measurements, which a developer turns on
         }
         s
     }
@@ -215,7 +215,7 @@ impl fmt::Display for Report {
             "render-timer: interval_ms={} presented_per_s={}.{:02} flips={} frames={} \
              cpu_ms_mean={} cpu_ms_median={} cpu_ms_p95={} cpu_ms_max={} damage_px_mean={} \
              damage_pct={}.{:02} skipped={} skipped_cpu_ms={} held={} expired={} \
-             glyph_misses={} glyph_misses_max={}",
+             glyph_misses={} glyph_misses_max={}", // not on screen: the render timer's line of measurements, which a developer turns on
             Ms(self.interval),
             rate / 100,
             rate % 100,

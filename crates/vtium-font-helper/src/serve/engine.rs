@@ -23,21 +23,21 @@ use crate::sources::{
 use vtium_term::ClusterWidth;
 
 use super::wire::FritText;
+use crate::serve::words;
 
 pub(super) mod draw;
 mod metrics;
 
 /// Where the helper finds what a frit names.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Paths {
     pub kbd_dirs: Vec<PathBuf>,
     pub font_dirs: Vec<PathBuf>,
     pub vconsole_conf: PathBuf,
     pub kernel_cmdline: PathBuf,
     /// The console's locale, in `LANG`'s form, which the console passes
-    /// with `--locale` when it starts the helper. It picks the built-in
-    /// font that draws the text of a set whose text font is missing, as
-    /// the console picks its own ([`vtium_font::set::builtin_name`]).
+    /// with `--locale` when it starts the helper. The built-in font is the
+    /// same in every locale, so the locale chooses nothing now.
     pub locale: String,
 }
 
@@ -61,7 +61,7 @@ impl Consoles for Handed {
     fn font(&self, _vt: u16) -> Result<ConsoleFont, String> {
         self.0
             .clone()
-            .ok_or_else(|| "the console read no font from its VT at start".to_owned())
+            .ok_or_else(|| words::CONSOLE_READ_NO_FONT_VT_START.to_owned())
     }
 }
 
@@ -281,6 +281,10 @@ pub struct Engine {
     /// The fonts that differ from what their sources need, each as a
     /// sources query answers it ([`crate::needs`]).
     differs: Vec<crate::needs::Differs>,
+    /// Each `font:` source that draws from an outline font file: its line
+    /// in the frit's own text, its spelling and the family it names, which
+    /// [`Engine::shared`] looks for in other files.
+    families: Vec<(usize, String, String)>,
     /// Each outline source's baseline at a cell's height, by its place in
     /// `sources` and the height (ADR-1302 D3): found once, from the
     /// source's printable ASCII, so every request draws it on one
@@ -310,9 +314,6 @@ pub struct Engine {
     /// layers. Then the built-in font draws the text in the text font's
     /// place ([`Engine::built_in_at`]), and the frit has no own cell.
     text_left_out: Option<TextOut>,
-    /// The console's locale ([`Paths::locale`]), which picks the built-in
-    /// font that stands in for a missing text font.
-    locale: String,
     /// The frit's `render=` lines, by the line of the source each is for
     /// ([`Engine::draws_as_bitmap`]).
     render: Vec<RenderLine>,
@@ -405,7 +406,7 @@ fn outline_face<'a>(font: &'a [u8], family: &str) -> Result<swash::FontRef<'a>, 
                     .any(|s| family_key(&s.to_string()) == want)
             }
         })
-        .ok_or_else(|| format!("the font holds no face of family {family}"))
+        .ok_or_else(|| words::font_holds_no_face_family_family(family))
 }
 
 /// The version string of the face of `family` in `font` (its first face
@@ -471,13 +472,12 @@ fn refused_line(set: &str, source: &Source, refused: &SourceError) -> String {
     let from = source
         .layer
         .as_ref()
-        .map(|layer| format!(" from the layer {layer}"))
+        .map(words::layer_layer)
         .unwrap_or_default();
     match refused {
-        SourceError::Refused { path, because } => format!(
-            "{set} needs the font file {}{from}, which vtium treats as missing, because {because} vtium draws the font's characters from the next font that has them.",
-            path.display()
-        ),
+        SourceError::Refused { path, because } => {
+            words::set_needs_font_file_which_vtium(set, path.display(), &from, because)
+        }
         other => format!("{set}: {other}"),
     }
 }
@@ -497,15 +497,13 @@ fn smaller_fonts(
     let mut fonts = Vec::new();
     for (named, input) in crate::sources::smaller(source, host) {
         let font = input.and_then(|input| {
-            bitmap_of(input, "this is an outline font, not a smaller bitmap font")
-                .map_err(SourceError::Failed)
+            bitmap_of(input, words::OUTLINE_FONT_SMALLER_BITMAP_FONT).map_err(SourceError::Failed)
         });
         match (font, &named) {
             (Ok(font), _) => fonts.push(SmallerFont { font, named }),
-            (Err(SourceError::Failed(e)), Some((line, spelling))) => warnings.push(format!(
-                "{}: script-source={spelling}: {e}; the font is left out",
-                frit.at(*line)
-            )),
+            (Err(SourceError::Failed(e)), Some((line, spelling))) => warnings.push(
+                words::script_source_spelling_e_font_left(frit.at(*line), spelling, &e),
+            ),
             // a font the gate refuses is logged, as a source's is
             (Err(refused @ SourceError::Refused { .. }), _) => {
                 warnings.push(refused_line(&frit.name, source, &refused));
@@ -550,7 +548,8 @@ struct Report<'a> {
 }
 
 /// The strikes that `source`'s `strike=` lines name, read and parsed,
-/// each a [`Loaded::Bitmap`]. A strike this machine does not have is left
+/// each a [`Loaded::Bitmap`], after the built-in font's other strikes for
+/// a `builtin:vtium-builtin` source ([`Font::builtin_strikes`]). A strike this machine does not have is left
 /// out and reported as a missing font is: a warning that the console logs
 /// once a boot, and a missing font in the answer to a sources query, under
 /// the strike's own line and spelling. A strike that is here and is
@@ -569,6 +568,18 @@ fn strike_fonts(
     report: &mut Report<'_>,
 ) -> Vec<Loaded> {
     let mut fonts = Vec::new();
+    if let crate::frit::Origin::Builtin(name) = &source.origin {
+        match Font::builtin_strikes(name) {
+            Ok(strikes) => fonts.extend(strikes.into_iter().map(Loaded::Bitmap)),
+            Err(e) => report
+                .warnings
+                .push(words::source_e_because_error_vtium_draws(
+                    frit.at(source.line),
+                    &source.spelling,
+                    &e,
+                )),
+        }
+    }
     for strike in &source.strikes {
         let file = Source {
             spelling: strike.spelling.clone(),
@@ -588,7 +599,7 @@ fn strike_fonts(
             },
         };
         let font = resolve_hashed(&file, host).and_then(|(input, hash)| {
-            bitmap_of(input, "this is an outline font, not a bitmap strike")
+            bitmap_of(input, words::OUTLINE_FONT_BITMAP_STRIKE)
                 .map(|font| (font, hash))
                 .map_err(SourceError::Failed)
         });
@@ -607,11 +618,15 @@ fn strike_fonts(
                 }
                 fonts.push(Loaded::Bitmap(font));
             }
-            Err(SourceError::Failed(e)) => report.warnings.push(format!(
-                "{}: strike={}: {e}. Because of this error, vtium leaves the strike out.",
-                frit.at(strike.line),
-                strike.spelling
-            )),
+            Err(SourceError::Failed(e)) => {
+                report
+                    .warnings
+                    .push(words::strike_e_because_error_vtium_leaves(
+                        frit.at(strike.line),
+                        &strike.spelling,
+                        &e,
+                    ))
+            }
             Err(SourceError::Missing(why)) => {
                 // the console logs this line once a boot
                 report
@@ -708,6 +723,21 @@ impl Engine {
         console: Option<ConsoleFont>,
         (gate, leave): (&Gate, u32),
     ) -> Result<Engine, DrawsNothing> {
+        Engine::read_telling(frit, paths, console, (gate, leave), &mut |_| {})
+    }
+
+    /// [`Engine::read`], which calls `reading` with each source's place
+    /// among the frit's `source=` lines as it begins to read that source,
+    /// in the frit's order, and never for a source it leaves out. The
+    /// helper tells the console so, since the first read of a large font
+    /// set can take seconds on a slow machine.
+    pub(super) fn read_telling(
+        frit: &FritText,
+        paths: &Paths,
+        console: Option<ConsoleFont>,
+        (gate, leave): (&Gate, u32),
+        reading: &mut dyn FnMut(usize),
+    ) -> Result<Engine, DrawsNothing> {
         let file = Path::new(&frit.name);
         // the console hands the frit with its layers in place, so each
         // message names the file and line a line came from
@@ -740,6 +770,7 @@ impl Engine {
         // text font's own reason reaches the answer to a cell query
         let mut out_why = BTreeMap::new();
         let mut differs = Vec::new();
+        let mut families = Vec::new();
         for (i, source) in frit.sources.iter().enumerate() {
             if u32::try_from(i)
                 .ok()
@@ -748,6 +779,7 @@ impl Engine {
             {
                 continue;
             }
+            reading(i);
             let own_line = frit.place(source.line).own;
             // the version the font states, read only where the set asks
             // for one
@@ -811,9 +843,7 @@ impl Engine {
                             spelling: source.spelling.clone(),
                             what: crate::needs::Differ::Lacks(c),
                         });
-                        Err(SourceError::Missing(format!(
-                            "the font of that name on this machine lacks U+{c:04X}, which check= names, so it is not the font the set needs"
-                        )))
+                        Err(SourceError::Missing(words::font_name_machine_lacks_u_c(c)))
                     }
                 }
             });
@@ -822,6 +852,11 @@ impl Engine {
             }
             match loaded {
                 Ok(l) => {
+                    if let (crate::frit::Origin::Font(family), Loaded::Outline { .. }) =
+                        (&source.origin, &l)
+                    {
+                        families.push((own_line, source.spelling.clone(), family.clone()));
+                    }
                     differs.extend(crate::needs::differences(
                         source,
                         (version.as_deref(), hash.as_deref()),
@@ -841,10 +876,9 @@ impl Engine {
                         Loaded::Bitmap(_) => smaller_fonts(source, &host, &frit, &mut warnings),
                         Loaded::Outline { .. } => {
                             if let Some(named) = source.script_sources.first() {
-                                warnings.push(format!(
-                                    "{}: script-source={} is ignored: the source above it is an outline font, which draws its own superscripts and subscripts at a smaller size",
+                                warnings.push(words::script_source_ignored_source_above(
                                     frit.at(named.line),
-                                    named.spelling
+                                    &named.spelling,
                                 ));
                             }
                             Vec::new()
@@ -884,10 +918,7 @@ impl Engine {
                         why: e.clone(),
                     });
                     let line = format!("source={}: {e}", source.spelling);
-                    warnings.push(format!(
-                        "{}: {line}; the source is left out",
-                        frit.at(source.line)
-                    ));
+                    warnings.push(words::line_source_left_out(frit.at(source.line), &line));
                     why.push(line);
                 }
             }
@@ -900,10 +931,9 @@ impl Engine {
             .filter(|(_, l)| matches!(l, Loaded::Bitmap(_)))
         {
             if let Some(render) = frit.render_for(source.line) {
-                warnings.push(format!(
-                    "{}: render= is ignored, because {} is a bitmap font, whose characters always have sharp edges",
+                warnings.push(words::render_ignored_because_bitmap_font_whose(
                     frit.at(render.line),
-                    source.spelling
+                    &source.spelling,
                 ));
             }
         }
@@ -936,7 +966,7 @@ impl Engine {
         if sources.is_empty() {
             return Err(DrawsNothing {
                 why: if why.is_empty() {
-                    format!("{}: the frit names no source", file.display())
+                    words::names_no_source(file.display())
                 } else {
                     why.join("; ")
                 },
@@ -976,13 +1006,13 @@ impl Engine {
             warnings,
             left_out,
             differs,
+            families,
             baselines: RefCell::default(),
             hinting: frit.hinting,
             smaller,
             strikes,
             cell: frit.cell,
             text_left_out,
-            locale: paths.locale.clone(),
             render: frit.render,
             first_is_bitmap: std::cell::Cell::new(None),
         })
@@ -1045,19 +1075,18 @@ impl Engine {
         self.sources.iter().position(|(s, _)| own_regular(s))
     }
 
-    /// The built-in font that the console draws in a cell `cell` high, when
-    /// it draws the text in place of the frit's missing text font; else
-    /// `None`. It is the one the console picks, by the cell's height and
-    /// the console's locale ([`vtium_font::set::builtin_name`]), which the
-    /// console passes the helper as it starts it.
+    /// The built-in font that the console draws in a cell `cell`, when it
+    /// draws the text in place of the frit's missing text font; else
+    /// `None`. It is the strike the console picks for the cell, at the
+    /// largest whole multiple that fits ([`vtium_font::set::own::face`]).
     ///
     /// References:
     /// - ADR-1204 D5 and D7: the built-in font draws the text when the
     ///   set's text font is missing.
-    fn built_in_at(&self, cell: Cell) -> Option<vtium_font::set::SetFace> {
+    /// - ADR-1204 D1: which strike draws which cell.
+    fn built_in_at(&self, cell: Cell) -> Option<vtium_font::set::own::OwnFace> {
         self.text_left_out.as_ref()?;
-        let name = vtium_font::set::builtin_name(cell.height, &self.locale);
-        vtium_font::set::SetFace::new(vtium_font::set::builtin(name)?, cell.height)
+        vtium_font::set::own::face(cell)
     }
 
     /// Records that the frit's first source is a bitmap font, or is not,
@@ -1109,6 +1138,27 @@ impl Engine {
     /// its `sha256=`.
     pub fn differs(&self) -> &[crate::needs::Differs] {
         &self.differs
+    }
+
+    /// Each `font:` source that draws from an outline font file whose
+    /// family other files under `dirs` hold in the same style, with the
+    /// file it draws from and those others, as
+    /// [`crate::sources::shared_family`] finds them through `gate`. It
+    /// opens every outline font file under `dirs`, so only a sources
+    /// query asks.
+    pub fn shared(&self, dirs: &[PathBuf], gate: &Gate) -> Vec<crate::needs::Shared> {
+        self.families
+            .iter()
+            .filter_map(|(line, spelling, family)| {
+                let (took, others) = crate::sources::shared_family(family, dirs, gate)?;
+                Some(crate::needs::Shared {
+                    line: *line,
+                    spelling: spelling.clone(),
+                    took,
+                    others,
+                })
+            })
+            .collect()
     }
 
     /// Every codepoint the frit's sources give, sorted.

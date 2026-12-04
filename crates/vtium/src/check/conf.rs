@@ -9,11 +9,11 @@ use vtium_settings::{
     Rejected, Remark, Runs, Stating, Token, Trust, Untrusted, Warning, at,
 };
 
+use super::words;
 use crate::config::{Config, keys};
 #[cfg(doc)]
 use crate::font;
 use crate::helper;
-use crate::notice::check_config;
 
 use super::frits::{CONSOLE_FONT_FOLDERS, DraftFrits, font_found, look_frits};
 #[cfg(feature = "images")]
@@ -71,7 +71,7 @@ impl Helpers<'_> {
         let (_, helper) = started
             .iter_mut()
             .find(|(f, _)| f == frit)
-            .ok_or_else(|| "the font helper did not start".to_owned())?;
+            .ok_or_else(|| words::HELPER_NOT_STARTED.to_owned())?;
         question(helper, std::time::Duration::from_millis(helper::REQUEST_MS))
     }
 }
@@ -228,7 +228,7 @@ pub fn conf_file(
         Ok(Some(inspected)) => inspected,
         Ok(None) if candidate => {
             out.counted
-                .push(at(path, None, check_config::NO_SUCH_FILE).to_string());
+                .push(at(path, None, words::NO_SUCH_FILE).to_string());
             return out;
         }
         Ok(None) => {
@@ -238,7 +238,7 @@ pub fn conf_file(
         }
         Err(rejected) if denied(&rejected) => {
             out.counted
-                .push(at(path, None, check_config::ROOT_ONLY).to_string());
+                .push(at(path, None, words::ROOT_ONLY).to_string());
             return out;
         }
         Err(rejected) => {
@@ -251,8 +251,8 @@ pub fn conf_file(
     if let Err(why) = inspected.trusted {
         if candidate && !CANDIDATE_OWNERSHIP_COUNTS {
             let note = match &why {
-                Untrusted::Owner { path, uid } => check_config::candidate_owner(path, *uid),
-                Untrusted::Writable { path, mode } => check_config::candidate_writable(path, *mode),
+                Untrusted::Owner { path, uid } => words::candidate_owner(path, *uid),
+                Untrusted::Writable { path, mode } => words::candidate_writable(path, *mode),
             };
             out.notes.push(at(path, None, note).to_string());
         } else {
@@ -270,8 +270,7 @@ pub fn conf_file(
             stated: vtium_settings::Stated::Unset,
             rest: vtium_settings::Rest::Valid,
         };
-        out.notes
-            .push(at(path, None, check_config::NO_FLOW).to_string());
+        out.notes.push(at(path, None, words::NO_FLOW).to_string());
         out.notes
             .push(at(path, None, Stating(unstated)).to_string());
         return out;
@@ -281,9 +280,20 @@ pub fn conf_file(
     let runs = vtium_settings::resolve(&Read::Trusted(trusted)).runs;
     findings(&mut out, path, &reading.parsed, machine, settings, runs);
     // a file of looks with no head and no rule starts the built-in flow,
-    // whose heads use none of the file's looks
+    // whose heads name no look and so draw `default`: a `[look default]`
+    // section adjusts that look (ADR-1204 D16), and the file's other
+    // looks go unused
+    let drawn = vtium_settings::looks::BuiltinLook::Default.name();
+    let looks: Vec<&str> = reading
+        .parsed
+        .config
+        .looks
+        .iter()
+        .map(|l| l.name.as_str())
+        .filter(|&name| name != drawn)
+        .collect();
     if trusted.rest == vtium_settings::Rest::Empty
-        && let Some(unused) = check_config::looks_unused(&reading.parsed.config.looks)
+        && let Some(unused) = words::looks_unused(&looks)
     {
         out.notes.push(at(path, None, unused).to_string());
     }
@@ -295,11 +305,36 @@ pub fn conf_file(
         if route.judged != vtium_settings::Judged::Devices {
             out.notes.push(at(path, None, route.judged).to_string());
         }
+        if let Some(said) = stations(&reading.parsed.config, machine.sessions) {
+            out.counted.push(at(path, None, said).to_string());
+        }
     }
     out.notes
         .push(at(path, None, AtStart(Read::Trusted(trusted))).to_string());
     out.notes.push(at(path, None, Stating(trusted)).to_string());
     out
+}
+
+/// The warning on a file whose heads, `config`, can serve stations on a
+/// vtium that runs no session process for each console, as `sessions`
+/// says: several heads under the closed policy, where one process holds
+/// every station's terminals. `None` for one head, for the open policy,
+/// and where a start runs the session processes. It counts against the
+/// file, and vtium still starts with it.
+///
+/// References:
+/// - ADR-1400 D4, "Stations": the maintainer's decision that check-config
+///   warns, with exit status 1, and that vtium still starts.
+/// - ADR-1401 D5: a closed file that declares every display and input
+///   serves stations.
+fn stations(config: &Heads, sessions: super::Sessions) -> Option<String> {
+    let heads = config.heads.len();
+    if config.policy != vtium_settings::Policy::Closed || heads < 2 {
+        return None;
+    }
+    sessions
+        .why_not()
+        .map(|why| words::stations_share(heads, &why))
 }
 
 /// Whether a start that `runs` runs the file's own flow, or what survives
@@ -334,7 +369,7 @@ fn errors(out: &mut HeadCheck, path: &Path, rejected: &Rejected) {
     }
     if rejected.more > 0 {
         out.counted
-            .push(at(path, None, crate::notice::more_errors(rejected.more)).to_string());
+            .push(at(path, None, crate::notice::words::more_errors(rejected.more)).to_string());
     }
 }
 
@@ -409,14 +444,8 @@ fn findings(
     #[cfg(feature = "images")]
     look_login_images(out, path, parsed, rustix::process::geteuid().as_raw());
     if parsed.more_warnings > 0 {
-        out.counted.push(
-            at(
-                path,
-                None,
-                check_config::more_warnings(parsed.more_warnings),
-            )
-            .to_string(),
-        );
+        out.counted
+            .push(at(path, None, words::more_warnings(parsed.more_warnings)).to_string());
     }
     for n in &parsed.notes {
         let line = at(path, Some(n.line()), n).to_string();
@@ -428,7 +457,7 @@ fn findings(
     }
     if parsed.more_notes > 0 {
         out.notes
-            .push(at(path, None, check_config::more_notes(parsed.more_notes)).to_string());
+            .push(at(path, None, words::more_notes(parsed.more_notes)).to_string());
     }
     let runs_file = runs_file(runs);
     let remarks = if runs_file {
@@ -452,13 +481,13 @@ fn findings(
         for (line, key) in parsed.config.needs_udev() {
             noted.push(line);
             out.notes
-                .push(at(path, Some(line), check_config::no_udev(key)).to_string());
+                .push(at(path, Some(line), words::no_udev(key)).to_string());
         }
     }
     for line in connector_path_rules(&parsed.config) {
         noted.push(line);
         out.notes
-            .push(at(path, Some(line), check_config::unchecked_connector_path()).to_string());
+            .push(at(path, Some(line), words::unchecked_connector_path()).to_string());
     }
     if let Some(devices) = machine.devices.filter(|_| runs_file) {
         out.notes
@@ -486,10 +515,10 @@ fn vt_findings(path: &Path, config: &Heads, vts: VtsEnabled) -> Vec<String> {
     let enabled = match vts {
         VtsEnabled::On(enabled) => enabled,
         VtsEnabled::FileAlone if !named.is_empty() => {
-            return vec![at(path, None, check_config::VTS_UNCHECKED_FILE_ALONE).to_string()];
+            return vec![at(path, None, words::VTS_UNCHECKED_FILE_ALONE).to_string()];
         }
         VtsEnabled::NoSystemd if !named.is_empty() => {
-            return vec![at(path, None, check_config::VTS_UNCHECKED_NO_SYSTEMD).to_string()];
+            return vec![at(path, None, words::VTS_UNCHECKED_NO_SYSTEMD).to_string()];
         }
         VtsEnabled::FileAlone | VtsEnabled::NoSystemd => return Vec::new(),
     };
@@ -498,7 +527,7 @@ fn vt_findings(path: &Path, config: &Heads, vts: VtsEnabled) -> Vec<String> {
         .filter(|h| !h.vts.iter().any(|n| enabled.vts.contains(n)))
         .map(|h| {
             let line = (h.line > 0).then_some(h.line);
-            let note = check_config::vtium_not_enabled(&h.name, &h.vts, enabled.mode);
+            let note = words::vtium_not_enabled(&h.name, &h.vts, enabled.mode);
             at(path, line, note).to_string()
         })
         .collect()
@@ -529,7 +558,7 @@ fn reported(id: &Identity) -> String {
         .as_deref()
         .or(id.path.as_deref())
         .or(id.connector.as_deref())
-        .unwrap_or(check_config::UNNAMED_DEVICE);
+        .unwrap_or(words::UNNAMED_DEVICE);
     format!("\"{}\"", shown.escape_debug())
 }
 
@@ -549,13 +578,13 @@ pub fn device_findings(
         .idle_rules(devices)
         .into_iter()
         .filter(|line| !noted.contains(line))
-        .map(|line| at(path, Some(line), check_config::MATCHES_NOTHING).to_string())
+        .map(|line| at(path, Some(line), words::MATCHES_NOTHING).to_string())
         .collect();
     for l in config.lockout(devices) {
         let what = match l {
-            Lockout::PointersOnly { head: h } => check_config::pointers_only(head(h)),
-            Lockout::EveryKeyboardIgnored => check_config::EVERY_KEYBOARD_IGNORED.to_owned(),
-            Lockout::OneKeyboard { head: h, device } => check_config::one_keyboard(
+            Lockout::PointersOnly { head: h } => words::pointers_only(head(h)),
+            Lockout::EveryKeyboardIgnored => words::EVERY_KEYBOARD_IGNORED.to_owned(),
+            Lockout::OneKeyboard { head: h, device } => words::one_keyboard(
                 head(h),
                 &devices.get(device).map_or_else(String::new, reported),
             ),

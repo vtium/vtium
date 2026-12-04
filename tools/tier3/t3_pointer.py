@@ -1,42 +1,42 @@
-"""Tier 3's pointer case: the pointer moved with QMP and the display's cursor
-plane read back from the guest's DRM state.
+"""Tier 3's pointer case: the pointer moved with QMP, the arrow read from
+the screen, and the guest's DRM state read to show that no plane other than
+the primary carries it.
 
-QEMU's screendump leaves the cursor plane out, so the capture cannot show
-where the pointer is drawn. The case moves the pointer with QMP's
-input-send-event, which q35's VMware mouse (vmport) takes and the guest's
-vmmouse driver reports as absolute axes, a virtual mouse to vtium, then has
-the guest print the atomic state the kernel keeps in debugfs
-(/sys/kernel/debug/dri/N/state) on the event port, and reads the cursor
-plane's framebuffer and position from it: the plane shows the arrow with its
-hotspot on the pixel vtium put the pointer on. Once the pointer hides, 20 s
-after its last move, the plane shows nothing.
+vtium draws the mouse arrow into the frame on every display and sets up no
+cursor plane (ADR-1304 D7), so QEMU's screendump shows the arrow. The case
+moves the pointer with QMP's input-send-event, which q35's VMware mouse
+(vmport) takes and the guest's vmmouse driver reports as absolute axes, a
+virtual mouse to vtium. After each move it has the guest print the atomic
+state the kernel keeps in debugfs (/sys/kernel/debug/dri/N/state) on the
+event port, where no plane besides the primary may show a framebuffer, and
+reads the screen, where the arrow's white fill lies in the box of the
+arrow's image. Once the pointer hides, 20 s after its last move, no white
+pixel is left in the boxes it showed in.
 
-The position is worked out as vtium works it out (vtium-platform's absolute
-axis, vtium's grid and the renderer's arrow): the mouse's axis scaled to the
-grid's pixels, the grid placed on the display as `origin` places it, and the
-arrow's corner its hotspot up and left of the pointer.
+The arrow's box is worked out as vtium works it out (vtium-platform's
+absolute axis, vtium's grid and the renderer's arrow): the mouse's axis
+scaled to the grid's pixels, the grid placed on the display as `origin`
+places it, and the arrow's corner its hotspot up and left of the pointer,
+the arrow a cell tall.
 
-The showcase draws the pointer into a scene's picture the same way the
-display shows it. A scene asks for the pointer on a cell (`pointed`), and the
-driver moves it there with QMP (`aim`). It then reads where the cursor plane
-is from the guest's DRM state and the plane's image from QEMU's VNC server,
-and lays the image over the screendump (`compose`).
+The showcase shows the pointer in a scene's picture the same way. A scene
+asks for the pointer on a cell (`pointed`), and the driver moves it there
+with QMP (`aim`) and captures the screen once the arrow shows in it.
 """
 
 import re
 
 import t3_heads
-import t3img
 
-CASE = "pointer-plane"
+CASE = "pointer-frame"
 
 CHECKS = {
-    CASE: "The pointer moved twice with QMP's input-send-event, the display's cursor plane "
-          "read from the guest's DRM state after each move, and again once the pointer hid, "
-          "with keys typed meanwhile. Correct: vtium logs that the display shows the pointer "
-          "on its cursor plane; after each move one plane other than the primary shows a "
-          "framebuffer, its corner the arrow's hotspot up and left of the pixel the mouse "
-          "points at; once hidden, no such plane shows one.",
+    CASE: "The pointer moved twice with QMP's input-send-event, the screen and the guest's "
+          "DRM state read after each move, and again once the pointer hid, with keys typed "
+          "meanwhile. Correct: after each move the screen shows the arrow's white fill in the "
+          "arrow's box, its corner the hotspot up and left of the pixel the mouse points at, "
+          "and no plane other than the primary shows a framebuffer; once hidden, no white "
+          "pixel is left in the boxes the arrow showed in.",
 }
 
 # QMP's absolute axes run from 0 to 0x7fff (INPUT_EVENT_ABS_MAX); the VMware
@@ -51,10 +51,6 @@ MOVES = [(0x2000, 0x2000), (0x6000, 0x4000)]
 # pointer-hide-timeout default), and the case waits this long more for it.
 HIDE_S = 20
 HIDE_SLACK_S = 25
-
-# vtium's log line when a display takes the arrow on its cursor plane
-# (crates/vtium/src/pointer.rs).
-PLANE_LINE = "shows it on its cursor plane"
 
 # The guest's dump on the event port, between these lines (screens/pointer.sh).
 BEGIN, END, ERROR = "T3-PLANE-BEGIN", "T3-PLANE-END", "T3-PLANE-ERROR"
@@ -151,7 +147,7 @@ def variant_smooth(variant):
 
 
 def corner(at, display, cell, smooth=False):
-    """Where the cursor plane's top left goes for the pointer moved to `at`
+    """Where the arrow's top left goes for the pointer moved to `at`
     (x, y in QMP's units) on a `display` (w, h) of `cell` (w, h) cells: the
     mouse's axis scaled to the grid's pixels and kept on its last one, from
     the grid's origin on the display, which `smooth` places as `origin`
@@ -201,39 +197,20 @@ def pointed(events, name):
     return None
 
 
-def cursor_plane(state, display):
-    """The cursor plane of `state` while it shows the pointer, as `planes`
-    gives it, its "pos" (w, h, x, y) on the display; None while no plane
-    besides the primary shows a framebuffer, and an error when more than one
-    does."""
-    seen = shown(state, display)
-    if len(seen) > 1:
-        raise RuntimeError("%d planes besides the primary show a framebuffer, not 1: %s"
-                           % (len(seen), [(p["name"], p["pos"]) for p in seen]))
-    return seen[0] if seen else None
-
-
-def compose(img, cursor, at):
-    """`img`, the primary plane's capture, with the cursor plane's image
-    `cursor` over it, its corner at `at` (x, y), as the display shows the
-    two planes. `cursor` is (width, height, pixels), each pixel 4 bytes B,
-    G, R, A of the premultiplied ARGB8888 vtium writes to the cursor plane,
-    so a pixel's color is its own plus what lies under it scaled by 255 less
-    its alpha. The parts of the image off the display are left out."""
-    w, h, pixels = cursor
-    if len(pixels) != w * h * 4:
-        raise ValueError("cursor image does not match %dx%d" % (w, h))
-    data = bytearray(img.data)
+def arrow_pixels(img, at, cell_h):
+    """The white pixels of `img` in the box of an arrow whose top left is
+    `at` (x, y): a square a cell tall, `cell_h`, kept from 8 to 64 pixels as
+    the arrow is, which holds the arrow, a cell tall and narrower than it is
+    tall. The arrow's fill is white, and vtium's default palette draws no
+    text in white."""
+    side = min(max(cell_h, 8), 64)
     x0, y0 = at
-    for y in range(max(0, -y0), min(h, img.height - y0)):
-        for x in range(max(0, -x0), min(w, img.width - x0)):
-            b, g, r, a = pixels[(y * w + x) * 4:(y * w + x) * 4 + 4]
-            if a == 0 and not (r or g or b):
-                continue
-            o = ((y0 + y) * img.width + x0 + x) * 3
-            for i, c in enumerate((r, g, b)):
-                data[o + i] = min(255, c + (data[o + i] * (255 - a) + 127) // 255)
-    return t3img.Image(img.width, img.height, bytes(data))
+    out = 0
+    for y in range(max(0, y0), min(img.height, y0 + side)):
+        row = img.row(y)
+        for x in range(max(0, x0), min(img.width, x0 + side)):
+            out += row[x * 3:x * 3 + 3] == b"\xff\xff\xff"
+    return out
 
 
 def planes(state):
@@ -267,8 +244,8 @@ def planes(state):
 
 def shown(state, display):
     """The planes of `state` other than one covering the whole `display`
-    that show a framebuffer on a CRTC: the cursor plane while it shows the
-    arrow."""
+    that show a framebuffer on a CRTC, which vtium never uses: it draws the
+    arrow into the frame."""
     return [p for p in planes(state)
             if p["fb"] and p["crtc"] not in (None, "(null)") and p["pos"]
             and p["pos"][:2] != tuple(display)]
@@ -288,19 +265,20 @@ def dump(events, since=0):
     return body.split("\n", 1)[-1], None
 
 
-def judge(state, display, want):
-    """Why a reading failed: `want` is the cursor plane's corner, or None
-    for the pointer hidden. None when it passed."""
-    seen = shown(state, display)
+def judge(state, img, display, cell_h, want, seen):
+    """Why a reading failed: `state` the guest's DRM state, `img` the
+    screen, `want` the arrow's corner, or None for the pointer hidden, and
+    `seen` the corners the arrow showed at before. None when it passed."""
+    planes_on = shown(state, display)
+    if planes_on:
+        return ("plane %s shows framebuffer %d at %s, and vtium draws the arrow into the "
+                "frame alone" % (planes_on[0]["name"], planes_on[0]["fb"], planes_on[0]["pos"]))
     if want is None:
-        if seen:
-            return "the pointer hid, but plane %s still shows framebuffer %d at %s" % (
-                seen[0]["name"], seen[0]["fb"], seen[0]["pos"])
+        for at in seen:
+            n = arrow_pixels(img, at, cell_h)
+            if n:
+                return "the pointer hid, but %d white pixels are left in its box at %s" % (n, at)
         return None
-    if len(seen) != 1:
-        return "%d planes besides the primary show a framebuffer, not 1: %s" % (
-            len(seen), [(p["name"], p["pos"]) for p in seen])
-    got = seen[0]["pos"][2:]
-    if got != tuple(want):
-        return "the cursor plane %s is at %s, not %s" % (seen[0]["name"], got, tuple(want))
+    if not arrow_pixels(img, want, cell_h):
+        return "the screen shows no arrow in its box at %s" % (tuple(want),)
     return None

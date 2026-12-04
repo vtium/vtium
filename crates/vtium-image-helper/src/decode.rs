@@ -20,6 +20,7 @@ use vtium_image::decode::wire::Status;
 use crate::bounds::PNG_WORK_MAX;
 use crate::job::Failure;
 use crate::sandbox::Locked;
+use crate::words;
 
 /// A decoded picture: premultiplied R, G, B, A bytes, exactly width ×
 /// height × 4 of them, and how many bytes of the file went unused.
@@ -42,12 +43,12 @@ impl Bounds {
     /// The bytes of a `width` by `height` picture, or why it is refused.
     pub fn check(&self, width: u32, height: u32) -> Result<usize, Failure> {
         if width == 0 || height == 0 {
-            return Err(Failure::new(Status::Corrupt, "a picture with no pixels"));
+            return Err(Failure::new(Status::Corrupt, words::NO_PIXELS));
         }
         if width > self.largest.0 || height > self.largest.1 {
             return Err(Failure::new(
                 Status::TooLarge,
-                format!("{width}x{height} past max-graphic-size"),
+                words::past_max_graphic_size(width, height),
             ));
         }
         u64::from(width)
@@ -55,12 +56,7 @@ impl Bounds {
             .and_then(|n| n.checked_mul(4))
             .filter(|&n| n <= self.max_bytes)
             .and_then(|n| usize::try_from(n).ok())
-            .ok_or_else(|| {
-                Failure::new(
-                    Status::OverBudget,
-                    format!("{width}x{height} past the budget"),
-                )
-            })
+            .ok_or_else(|| Failure::new(Status::OverBudget, words::past_budget(width, height)))
     }
 }
 
@@ -68,7 +64,7 @@ impl Bounds {
 fn zeroed(len: usize) -> Result<Vec<u8>, Failure> {
     let mut v = Vec::new();
     v.try_reserve_exact(len)
-        .map_err(|_| Failure::new(Status::OverBudget, format!("cannot allocate {len} bytes")))?;
+        .map_err(|_| Failure::new(Status::OverBudget, words::cannot_allocate(len)))?;
     v.resize(len, 0);
     Ok(v)
 }
@@ -86,17 +82,16 @@ pub fn any(data: &[u8], bounds: Bounds, locked: &Locked) -> Result<Picture, Fail
     } else if data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a") {
         gif(data, bounds, locked)
     } else {
-        Err(Failure::new(Status::Corrupt, "not a PNG, JPEG or GIF file"))
+        Err(Failure::new(Status::Corrupt, words::NOT_AN_IMAGE))
     }
 }
 
 fn png_failure(e: &png::DecodingError) -> Failure {
     match e {
-        png::DecodingError::LimitsExceeded => Failure::new(
-            Status::OverBudget,
-            "the PNG decoder's work passes the budget",
-        ),
-        _ => Failure::new(Status::Corrupt, format!("corrupt PNG: {e}")),
+        png::DecodingError::LimitsExceeded => {
+            Failure::new(Status::OverBudget, words::PNG_WORK_PAST_BUDGET)
+        }
+        _ => Failure::new(Status::Corrupt, words::corrupt_png(e)),
     }
 }
 
@@ -117,7 +112,7 @@ pub fn png(data: &[u8], bounds: Bounds, _: &Locked) -> Result<Picture, Failure> 
     let mut rgba = zeroed(len)?;
     let info = reader.next_frame(&mut rgba).map_err(|e| png_failure(&e))?;
     if (info.width, info.height) != (width, height) || info.bit_depth != png::BitDepth::Eight {
-        return Err(Failure::new(Status::Corrupt, "a PNG frame of another size"));
+        return Err(Failure::new(Status::Corrupt, words::PNG_FRAME_OTHER_SIZE));
     }
     let channels = match info.color_type {
         png::ColorType::Grayscale => 1,
@@ -125,7 +120,10 @@ pub fn png(data: &[u8], bounds: Bounds, _: &Locked) -> Result<Picture, Failure> 
         png::ColorType::Rgb => 3,
         png::ColorType::Rgba => 4,
         png::ColorType::Indexed => {
-            return Err(Failure::new(Status::Corrupt, "a palette PNG not expanded"));
+            return Err(Failure::new(
+                Status::Corrupt,
+                words::PNG_PALETTE_NOT_EXPANDED,
+            ));
         }
     };
     expand(&mut rgba, channels);
@@ -186,7 +184,7 @@ fn palette_whole(info: &png::Info<'_>) -> Result<(), Failure> {
     }
     let entries = info.palette.as_ref().map_or(0, |p| p.len());
     if entries == 0 || entries.checked_rem(3) != Some(0) || entries > 256 * 3 {
-        return Err(Failure::new(Status::Corrupt, "a PNG palette cut short"));
+        return Err(Failure::new(Status::Corrupt, words::PNG_PALETTE_CUT_SHORT));
     }
     Ok(())
 }
@@ -201,13 +199,12 @@ pub fn jpeg(data: &[u8], bounds: Bounds, _: &Locked) -> Result<Picture, Failure>
         .set_max_height(usize::try_from(bounds.largest.1).unwrap_or(usize::MAX))
         .jpeg_set_out_colorspace(ColorSpace::RGB);
     let mut decoder = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(data), options);
-    let corrupt = |e: zune_jpeg::errors::DecodeErrors| {
-        Failure::new(Status::Corrupt, format!("corrupt JPEG: {e:?}"))
-    };
+    let corrupt =
+        |e: zune_jpeg::errors::DecodeErrors| Failure::new(Status::Corrupt, words::corrupt_jpeg(&e));
     decoder.decode_headers().map_err(corrupt)?;
     let (w, h) = decoder
         .dimensions()
-        .ok_or_else(|| Failure::new(Status::Corrupt, "a JPEG with no size"))?;
+        .ok_or_else(|| Failure::new(Status::Corrupt, words::JPEG_NO_SIZE))?;
     let width = u32::try_from(w).unwrap_or(u32::MAX);
     let height = u32::try_from(h).unwrap_or(u32::MAX);
     let len = bounds.check(width, height)?;
@@ -215,7 +212,7 @@ pub fn jpeg(data: &[u8], bounds: Bounds, _: &Locked) -> Result<Picture, Failure>
     let rgb_len = len.saturating_div(4).saturating_mul(3);
     let out = rgba
         .get_mut(..rgb_len)
-        .ok_or_else(|| Failure::new(Status::Corrupt, "a JPEG of no pixels"))?;
+        .ok_or_else(|| Failure::new(Status::Corrupt, words::JPEG_NO_PIXELS))?;
     decoder.decode_into(out).map_err(corrupt)?;
     expand(&mut rgba, 3);
     Ok(Picture {
@@ -307,8 +304,7 @@ pub fn gif_frames(
     options.set_memory_limit(gif::MemoryLimit::Bytes(
         std::num::NonZeroU64::new(limit).unwrap_or(std::num::NonZeroU64::MIN),
     ));
-    let corrupt =
-        |e: gif::DecodingError| Failure::new(Status::Corrupt, format!("corrupt GIF: {e}"));
+    let corrupt = |e: gif::DecodingError| Failure::new(Status::Corrupt, words::corrupt_gif(&e));
     let mut decoder = options.read_info(data).map_err(corrupt)?;
     let (width, height) = (u32::from(decoder.width()), u32::from(decoder.height()));
     let len = bounds.check(width, height)?;
@@ -352,10 +348,10 @@ pub fn gif_frames(
                 delay: f.delay,
             },
             Ok(None) if count > 0 => break,
-            Ok(None) => return Err(Failure::new(Status::Corrupt, "a GIF with no frame")),
+            Ok(None) => return Err(Failure::new(Status::Corrupt, words::GIF_NO_FRAME)),
             Err(e) if count == 0 => return Err(corrupt(e)),
             Err(e) => {
-                out.still = Some(format!("a frame past the first does not decode: {e}"));
+                out.still = Some(words::later_frame_fails(&e));
                 break;
             }
         };
@@ -365,12 +361,9 @@ pub fn gif_frames(
         rects = rects.saturating_add(rect_bytes);
         if rects > rect_limit {
             if count == 0 {
-                return Err(Failure::new(
-                    Status::Corrupt,
-                    "a GIF frame's rectangle past the picture's bytes",
-                ));
+                return Err(Failure::new(Status::Corrupt, words::GIF_FRAME_PAST_BYTES));
             }
-            out.still = Some("the frames' rectangles pass the bytes they may take".to_owned());
+            out.still = Some(words::FRAMES_PAST_BYTES.to_owned());
             break;
         }
         if count > 0 {
@@ -379,11 +372,11 @@ pub fn gif_frames(
             };
             let past = u64::from(count).saturating_mul(canvas_len);
             if count >= bounds.max_frames {
-                out.still = Some(format!("more than {} frames", bounds.max_frames));
+                out.still = Some(words::too_many_frames(bounds.max_frames));
                 break;
             }
             if past > bounds.max_frame_bytes {
-                out.still = Some("the frames pass the frame allowance".to_owned());
+                out.still = Some(words::FRAMES_PAST_ALLOWANCE.to_owned());
                 break;
             }
         }
@@ -391,13 +384,13 @@ pub fn gif_frames(
         buffer.clear();
         buffer
             .try_reserve_exact(need)
-            .map_err(|_| Failure::new(Status::OverBudget, "cannot allocate a frame"))?;
+            .map_err(|_| Failure::new(Status::OverBudget, words::CANNOT_ALLOCATE_FRAME))?;
         buffer.resize(need, 0);
         if let Err(e) = decoder.read_into_buffer(&mut buffer) {
             if count == 0 {
                 return Err(corrupt(e));
             }
-            out.still = Some(format!("a frame past the first does not decode: {e}"));
+            out.still = Some(words::later_frame_fails(&e));
             break;
         }
         let frame = &info;
@@ -405,7 +398,7 @@ pub fn gif_frames(
             saved.clear();
             saved
                 .try_reserve_exact(len)
-                .map_err(|_| Failure::new(Status::OverBudget, "cannot allocate a saved canvas"))?;
+                .map_err(|_| Failure::new(Status::OverBudget, words::CANNOT_ALLOCATE_CANVAS))?;
             saved.extend_from_slice(&canvas);
         }
         let rect = Rect::of(frame, width, height);

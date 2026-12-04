@@ -1,8 +1,9 @@
-//! A display on a DRM card: its CRTC and planes, its buffers and cursor,
+//! A display on a DRM card: its CRTC and planes, its buffers,
 //! and the atomic state a commit sets for it.
 
 use std::io;
 
+use crate::display::drm2d::words;
 use calloop::RegistrationToken;
 use drm_ffi::{
     DRM_MODE_DPMS_OFF, DRM_MODE_DPMS_ON, DRM_MODE_DPMS_STANDBY, DRM_MODE_DPMS_SUSPEND,
@@ -11,7 +12,7 @@ use drm_ffi::{
 
 #[cfg(feature = "scroll-pan")]
 use super::super::Tall;
-use super::super::kms::{Dumb, Property, Request};
+use super::super::kms::{Property, Request};
 use super::super::mode::{Choice, Mode};
 use super::super::{Ages, Damage, DisplayId, Dpms, Loan, Rect, try_lock};
 use super::buffers::Buffer;
@@ -28,12 +29,6 @@ pub(super) const ARGB8888: u32 = fourcc(b"AR24");
 pub(super) const PLANE_OVERLAY: u64 = 0;
 pub(super) const PLANE_PRIMARY: u64 = 1;
 pub(super) const PLANE_CURSOR: u64 = 2;
-
-/// The longest side of the hardware cursor: 64 pixels, the size the
-/// kernel reports for the cursor plane of a driver that sets none
-/// (`DRM_CAP_CURSOR_WIDTH`). vtium-render's `POINTER_SIDE_MAX` bounds the
-/// arrow to the same side, which a test in vtium holds equal.
-pub const CURSOR_MAX: u64 = 64;
 
 pub(super) fn invalid(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, what.to_owned())
@@ -107,11 +102,6 @@ pub(super) fn clip_bytes(rects: &[Rect]) -> Vec<u8> {
     b
 }
 
-/// A signed property value, as the kernel reads it from 64 bits.
-pub(super) fn signed(v: i64) -> u64 {
-    u64::from_ne_bytes(v.to_ne_bytes())
-}
-
 pub(super) fn dpms_value(dpms: Dpms) -> u64 {
     u64::from(match dpms {
         Dpms::On => DRM_MODE_DPMS_ON,
@@ -142,7 +132,7 @@ impl Props {
             .0
             .iter()
             .find_map(|(n, id)| (n == name).then_some(*id))
-            .ok_or_else(|| invalid(&format!("no object property {name}")))?;
+            .ok_or_else(|| invalid(&words::no_object_property_name(name)))?;
         req.set(object, id, value);
         Ok(())
     }
@@ -179,7 +169,7 @@ impl ColorProps {
         ColorProps {
             colorspace: id("Colorspace"),
             hdr_metadata: id("HDR_OUTPUT_METADATA"),
-            max_bpc: id("max bpc").map(|id| (id, range(id))),
+            max_bpc: id("max bpc").map(|id| (id, range(id))), // not on screen: a KMS property's name
         }
     }
 
@@ -197,7 +187,7 @@ impl ColorProps {
         [
             (self.colorspace, "Colorspace", Some(0)),
             (self.hdr_metadata, "HDR_OUTPUT_METADATA", Some(0)),
-            (max_bpc.map(|m| m.0), "max bpc", max_bpc.and_then(|m| m.1)),
+            (max_bpc.map(|m| m.0), "max bpc", max_bpc.and_then(|m| m.1)), // not on screen: a KMS property's name
         ]
         .into_iter()
         .filter_map(|(id, name, value)| Some((id?, name, value?)))
@@ -216,50 +206,10 @@ pub(super) struct Planes {
     pub(super) primary_props: Props,
     pub(super) connector_props: Props,
     pub(super) crtc_props: Props,
-    /// The cursor plane, where the CRTC has one.
+    /// The cursor plane, where the CRTC has one, which vtium keeps off.
     pub(super) cursor: Option<(u32, Props)>,
     /// Whether the primary plane takes `FB_DAMAGE_CLIPS`.
     pub(super) damage: bool,
-}
-
-/// What a cursor plane shows: the image's framebuffer, where its corner
-/// is on the CRTC and its hotspot, or `None` where the plane is off.
-pub(super) type Shown = Option<(u32, (i64, i64), (i32, i32))>;
-
-/// The hardware cursor's image on the cursor plane, and where it is shown.
-#[derive(Debug, Default)]
-pub(super) struct Cursor {
-    pub(super) dumb: Dumb,
-    pub(super) fb: u32,
-    /// The second buffer of the plane, and its framebuffer: the image
-    /// shown before the last new one. A new image goes into it while the
-    /// plane still shows `fb`.
-    pub(super) spare: Option<(Dumb, u32)>,
-    /// The framebuffer the last commit took off the plane, and the number
-    /// of that commit's flip: until the flip completes, the plane may
-    /// still show it.
-    pub(super) retiring: Option<(u32, u64)>,
-    pub(super) width: u32,
-    pub(super) height: u32,
-    pub(super) hot: (i32, i32),
-    pub(super) at: (i32, i32),
-    pub(super) offset: (i32, i32),
-    pub(super) visible: bool,
-}
-
-impl Cursor {
-    /// Where the image's corner goes on the CRTC.
-    fn corner(&self) -> (i64, i64) {
-        let at = |offset: i32, at: i32, hot: i32| {
-            i64::from(offset)
-                .saturating_add(i64::from(at))
-                .saturating_sub(i64::from(hot))
-        };
-        (
-            at(self.offset.0, self.at.0, self.hot.0),
-            at(self.offset.1, self.at.1, self.hot.1),
-        )
-    }
 }
 
 /// The CRTC a placement put a display off, as [`Output::moved_from`]
@@ -299,6 +249,24 @@ pub(super) struct Pan {
     /// Where the window starts that the last commit of a frame that took
     /// showed.
     pub(super) shown: u32,
+}
+
+/// Whether a display makes buffers the GPU draws into, which its owner asks
+/// for while the display's head draws on the GPU path.
+///
+/// References:
+/// - ADR-1401 D2, "The GPU path keeps no shadow either": the GBM buffer
+///   the render thread draws into.
+/// - ADR-1303 D9: a head on the CPU path, at start or after a failure, has
+///   its displays take dumb buffers.
+#[cfg(feature = "gpu")]
+#[derive(Debug, Default)]
+pub(super) struct GpuBuffers {
+    /// The owner asked for buffers the GPU draws into.
+    pub(super) asked: bool,
+    /// The card could not make them for this ask, which was logged once.
+    /// The display keeps dumb buffers until the owner asks again.
+    pub(super) refused: bool,
 }
 
 /// A connector driven through a CRTC.
@@ -364,9 +332,6 @@ pub(super) struct Output<M> {
     pub(super) clear_owed: bool,
     /// The back buffer holds a frame drawn with damage and not presented.
     pub(super) fresh: bool,
-    pub(super) cursor: Option<Cursor>,
-    /// What the cursor plane shows, as the last commit that took set it.
-    pub(super) cursor_set: Shown,
     /// `None` where the connector has no DPMS property.
     pub(super) dpms: Option<(u32, Dpms)>,
     /// The owner powered it down through `set_dpms`, as the blank does,
@@ -411,6 +376,8 @@ pub(super) struct Output<M> {
     pub(super) returning: bool,
     #[cfg(feature = "scroll-pan")]
     pub(super) pan: Pan,
+    #[cfg(feature = "gpu")]
+    pub(super) gpu: GpuBuffers,
 }
 
 impl<M: AsMut<[u8]>> Output<M> {
@@ -423,6 +390,33 @@ impl<M: AsMut<[u8]>> Output<M> {
     #[cfg(feature = "scroll-pan")]
     pub(super) fn tall(&self) -> Option<Tall> {
         self.pan.asked.filter(|t| t.ring > 0 && !self.pan.refused)
+    }
+
+    /// Whether it makes buffers the GPU draws into: the owner asked for
+    /// them, the card has not refused them, and the display makes no tall
+    /// buffers, which only the CPU path draws into.
+    #[cfg(feature = "gpu")]
+    pub(super) fn makes_gpu(&self) -> bool {
+        #[cfg(feature = "scroll-pan")]
+        if self.tall().is_some() {
+            return false;
+        }
+        self.gpu.asked && !self.gpu.refused
+    }
+
+    /// Whether the buffers it holds are of the kind it makes: buffers the
+    /// GPU draws into, or dumb buffers.
+    pub(super) fn holds_kind(&self) -> bool {
+        #[cfg(feature = "gpu")]
+        {
+            self.buffers
+                .first()
+                .is_none_or(|b| b.gpu() == self.makes_gpu())
+        }
+        #[cfg(not(feature = "gpu"))]
+        {
+            true
+        }
     }
 
     /// The size its buffers are made at: taller than the mode where the
@@ -514,11 +508,11 @@ impl<M: AsMut<[u8]>> Output<M> {
         let Some(owed) = self.owed.take() else {
             return;
         };
-        log::warn!(
-            "cannot set display {} to {}x{}; it stays at the mode it is set to",
-            self.name,
+        words::cannot_set_display_x_stays_mode(
+            &self.name,
             owed.size().0,
-            owed.size().1
+            owed.size().1,
+            crate::log_to::warn(module_path!()),
         );
         self.held = Some(owed);
         if let Some(set) = self.set {
@@ -578,35 +572,6 @@ impl<M: AsMut<[u8]>> Output<M> {
         self.flips = self.flips.wrapping_add(1);
     }
 
-    /// What the cursor plane is to show, as the next commit sets it.
-    pub(super) fn cursor_shown(&self) -> Shown {
-        self.planes.as_ref()?.cursor.as_ref()?;
-        let c = self.cursor.as_ref().filter(|c| c.visible)?;
-        Some((c.fb, c.corner(), c.hot))
-    }
-
-    /// After a commit that took and started its flip: records what the
-    /// cursor plane shows from it, and the framebuffer the commit took off
-    /// the plane, if any, which the plane may show until the flip
-    /// completes.
-    pub(super) fn cursor_committed(&mut self) {
-        let was = self.cursor_set.map(|(fb, _, _)| fb);
-        self.cursor_set = self.cursor_shown();
-        let now = self.cursor_set.map(|(fb, _, _)| fb);
-        let flips = self.flips;
-        if let Some(c) = self.cursor.as_mut()
-            && let Some(was) = was.filter(|&was| Some(was) != now)
-        {
-            c.retiring = Some((was, flips));
-        }
-    }
-
-    /// Whether the cursor plane is to show something other than what the
-    /// last commit that took set.
-    pub(super) fn cursor_changed(&self) -> bool {
-        self.cursor_shown() != self.cursor_set
-    }
-
     pub(super) fn dpms_on(&self) -> bool {
         self.dpms.is_none_or(|(_, d)| d == Dpms::On)
     }
@@ -625,8 +590,11 @@ impl<M: AsMut<[u8]>> Output<M> {
     pub(super) fn clear_front(&mut self) {
         let front = self.front();
         let lent = self.lent() && self.loan.as_ref().is_some_and(|l| l.buffer == front);
-        if let Some(b) = self.buffers.get(front) {
-            match try_lock(&b.map).filter(|_| !lent) {
+        // A buffer the GPU draws into cannot be cleared from the CPU: it
+        // keeps its frame, which the next program's modeset replaces, and
+        // counts as unknown below, so the next frame draws it whole.
+        if let Some(map) = self.buffers.get(front).and_then(Buffer::memory) {
+            match try_lock(map).filter(|_| !lent) {
                 Some(mut memory) => memory.as_mut().fill(0),
                 None => self.clear_owed = true,
             }
@@ -638,9 +606,10 @@ impl<M: AsMut<[u8]>> Output<M> {
 
     /// Adds this display's state to `req`: its mode, the framebuffer
     /// `fb` on the primary plane with its source rectangle starting at
-    /// `origin`, the damage blob and the cursor plane. The source rectangle
-    /// is the screen's size, so a framebuffer taller than the screen shows
-    /// a window of it.
+    /// `origin`, the damage blob, and its cursor plane off, since vtium
+    /// draws the pointer into the frame. The source rectangle is the
+    /// screen's size, so a framebuffer taller than the screen shows a
+    /// window of it.
     pub(super) fn prepare(
         &self,
         req: &mut Request,
@@ -648,12 +617,11 @@ impl<M: AsMut<[u8]>> Output<M> {
         origin: (u32, u32),
         mode_blob: u32,
         clips: Option<u32>,
-        hotspot: bool,
     ) -> io::Result<()> {
         let p = self
             .planes
             .as_ref()
-            .ok_or_else(|| invalid("no atomic planes"))?;
+            .ok_or_else(|| invalid(words::NO_ATOMIC_PLANES))?;
         let (w, h) = self.size();
         let crtc = u64::from(self.crtc);
         let conn = self.id.0;
@@ -678,7 +646,11 @@ impl<M: AsMut<[u8]>> Output<M> {
         if let Some(clips) = clips {
             pp.set(req, plane, "FB_DAMAGE_CLIPS", u64::from(clips))?;
         }
-        self.prepare_cursor(req, hotspot)
+        if let Some((cp, cprops)) = &p.cursor {
+            cprops.set(req, *cp, "FB_ID", 0)?;
+            cprops.set(req, *cp, "CRTC_ID", 0)?;
+        }
+        Ok(())
     }
 
     /// Adds to `req` where the primary plane's source rectangle starts, as
@@ -688,44 +660,9 @@ impl<M: AsMut<[u8]>> Output<M> {
         let p = self
             .planes
             .as_ref()
-            .ok_or_else(|| invalid("no atomic planes"))?;
+            .ok_or_else(|| invalid(words::NO_ATOMIC_PLANES))?;
         let pp = &p.primary_props;
         pp.set(req, p.primary, "SRC_X", u64::from(x) << 16)?;
         pp.set(req, p.primary, "SRC_Y", u64::from(y) << 16)
-    }
-
-    /// Adds the cursor plane's state to `req`, where the display has one.
-    pub(super) fn prepare_cursor(&self, req: &mut Request, hotspot: bool) -> io::Result<()> {
-        let p = self
-            .planes
-            .as_ref()
-            .ok_or_else(|| invalid("no atomic planes"))?;
-        let crtc = u64::from(self.crtc);
-        if let Some((cp, cprops)) = &p.cursor {
-            match &self.cursor {
-                Some(c) if c.visible => {
-                    if hotspot {
-                        cprops.set(req, *cp, "HOTSPOT_X", signed(i64::from(c.hot.0)))?;
-                        cprops.set(req, *cp, "HOTSPOT_Y", signed(i64::from(c.hot.1)))?;
-                    }
-                    let (x, y) = c.corner();
-                    cprops.set(req, *cp, "FB_ID", u64::from(c.fb))?;
-                    cprops.set(req, *cp, "CRTC_ID", crtc)?;
-                    cprops.set(req, *cp, "SRC_X", 0)?;
-                    cprops.set(req, *cp, "SRC_Y", 0)?;
-                    cprops.set(req, *cp, "SRC_W", u64::from(c.width) << 16)?;
-                    cprops.set(req, *cp, "SRC_H", u64::from(c.height) << 16)?;
-                    cprops.set(req, *cp, "CRTC_X", signed(x))?;
-                    cprops.set(req, *cp, "CRTC_Y", signed(y))?;
-                    cprops.set(req, *cp, "CRTC_W", u64::from(c.width))?;
-                    cprops.set(req, *cp, "CRTC_H", u64::from(c.height))?;
-                }
-                _ => {
-                    cprops.set(req, *cp, "FB_ID", 0)?;
-                    cprops.set(req, *cp, "CRTC_ID", 0)?;
-                }
-            }
-        }
-        Ok(())
     }
 }

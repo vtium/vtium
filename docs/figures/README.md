@@ -89,13 +89,13 @@ for s in 320x240 640x480; do
 done
 ```
 
-The four pictures of how tier 2 flags a difference come from a real run of tier 2 with one letter planted in the `small-320x240` screen's bytes. On a copy of `tools/tier2/src/screens.rs`, change `notes.txt` to `notas.txt` in the `ls` line of `SMALL_40`, run tier 2, then put the file back. The run fails `small-320x240`, `small-320x240-1bit` and `vitrified-320x240`, and it exits 1. The crop is the fourth row of 8×8 character cells, from column 12 to column 22. From the repository's root:
+The four pictures of how tier 2 flags a difference come from a real run of tier 2 with one letter planted in the `small-320x240` screen's bytes. On a copy of `tools/tier2/src/screens/small.rs`, change `notes.txt` to `notas.txt` in the `ls` line of `SMALL_40`, run tier 2, then put the file back. The run fails `small-320x240`, `small-320x240-1bit` and `vitrified-320x240`, and it exits 1. The crop is the fourth row of 8×8 character cells, from column 12 to column 22. From the repository's root:
 
 ```sh
-cp tools/tier2/src/screens.rs screens.rs.bak
-sed -i 's/  notes.txt  \\x1b\[36mlib/  notas.txt  \\x1b[36mlib/' tools/tier2/src/screens.rs
+cp tools/tier2/src/screens/small.rs small.rs.bak
+sed -i 's/  notes.txt  \\x1b\[36mlib/  notas.txt  \\x1b[36mlib/' tools/tier2/src/screens/small.rs
 make tier2
-mv screens.rs.bak tools/tier2/src/screens.rs && touch tools/tier2/src/screens.rs
+mv small.rs.bak tools/tier2/src/screens/small.rs && touch tools/tier2/src/screens/small.rs
 O=tools/tier2/out
 for p in golden:tools/tier2/goldens/small-320x240.ppm actual:$O/actual/small-320x240.ppm diff:$O/diff/small-320x240.ppm; do
   magick ${p#*:} -crop 88x8+96+24 +repage -filter point -scale 800% -strip docs/figures/concepts-judged-${p%%:*}-crop.png
@@ -138,3 +138,4 @@ for p in save:save fresh-install:settings-typing cullet-mono-11:looks-card-list 
   cp DIR/${p#*:}-100x30.png docs/figures/howto-${p%%:*}.png
 done
 ```
+| `looks-crt-afterglow-btop.png` | [looks.md](../looks.md): btop on a 1920×1080 console under the `crt-afterglow` preset, on the GPU path of an Intel UHD 630 laptop, 2026-12-02 | Captured from the running console over ssh with ffmpeg's KMS grabber, detiled through VAAPI: `sudo ffmpeg -device /dev/dri/card1 -f kmsgrab -i - -frames:v 1 -vf "hwmap=derive_device=vaapi,scale_vaapi=format=nv12,hwdownload,format=nv12" shot.png`. NV12 halves the color resolution, so thin colored details are softer than on the screen. The capture shows no mouse arrow: the console it was taken from drew the arrow on the display's cursor plane, which the grabber does not read. |

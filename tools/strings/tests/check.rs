@@ -4,14 +4,17 @@
 //! written, and each test plants one defect of one of the seven kinds and
 //! checks that the check names it, at its file and line, and nothing else.
 //! Four tests add a second covered crate, far, and check that a test
-//! repeats a text only of a crate its own crate can name. The last test
-//! reads the tables the real check starts from.
+//! repeats a text only of a crate its own crate can name. Five tests
+//! cover a part of a crate, or pass a part over, as crates.tsv's lines
+//! may name. The last test reads the tables the real check starts from.
 //!
 //! References:
 //! - ADR-1514 D5: the seven kinds of failure, and the tool's own tests,
 //!   with a planted defect of each kind.
 //! - ADR-1514 D5 item 6, as edited 2026-11-29: the crates a test can
 //!   name are its own and those its crate depends on.
+//! - ADR-1514 D5, its note of 2026-12-02: crates.tsv may name a part of a
+//!   crate until the crate's words have all moved.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -426,6 +429,102 @@ fn a_word_the_words_rule_forbids() {
     );
 }
 
+/// The editor's code with a literal of more than one word on its line 7.
+fn edit_with_words() -> String {
+    EDIT.replace(
+        "pub fn title() -> String {",
+        "pub fn title() -> String {\n    let _ = \"{n} more things\";",
+    )
+}
+
+/// The root's code with a literal of more than one word on its line 11.
+fn lib_with_words() -> String {
+    LIB.replace(
+        "    let _ = style;",
+        "    let _ = style;\n    let _ = \"{n} more things\";",
+    )
+}
+
+#[test]
+fn a_line_that_names_a_part_covers_that_part() {
+    let found = findings(&tree(
+        "part-inside",
+        &[
+            ("tools/strings/crates.tsv", "demo/src/edit\n"),
+            ("crates/demo/src/edit/mod.rs", &edit_with_words()),
+        ],
+    ));
+    let [finding] = found.as_slice() else {
+        panic!("one finding, not {found:#?}");
+    };
+    assert_eq!(
+        (
+            finding.rule,
+            finding.path.display().to_string(),
+            finding.line
+        ),
+        (Rule::Outside, "crates/demo/src/edit/mod.rs".to_owned(), 7)
+    );
+}
+
+#[test]
+fn a_line_that_names_a_part_leaves_the_rest_of_the_crate_out() {
+    let root = tree(
+        "part-outside",
+        &[
+            ("tools/strings/crates.tsv", "demo/src/edit\n"),
+            ("crates/demo/src/lib.rs", &lib_with_words()),
+        ],
+    );
+    let report = check(&root).expect("the check runs");
+    assert_eq!(report.findings, []);
+    assert_eq!(report.crates, ["demo/src/edit"]);
+    assert_eq!(report.words_files, 1);
+}
+
+#[test]
+fn a_part_named_as_a_module_takes_its_rs_file() {
+    let lib = LIB.replace("pub mod edit;", "#[path = \"edit.rs\"]\npub mod edit;");
+    let found = findings(&tree(
+        "part-module-file",
+        &[
+            ("tools/strings/crates.tsv", "demo/src/edit\n"),
+            ("crates/demo/src/lib.rs", &lib),
+            ("crates/demo/src/edit.rs", &edit_with_words()),
+        ],
+    ));
+    assert!(
+        found
+            .iter()
+            .any(|f| f.rule == Rule::Outside && f.path == Path::new("crates/demo/src/edit.rs")),
+        "{found:#?}"
+    );
+}
+
+#[test]
+fn a_line_that_starts_with_a_bang_passes_a_part_over() {
+    let root = tree(
+        "part-skipped",
+        &[
+            ("tools/strings/crates.tsv", "demo\n!demo/src/edit\n"),
+            ("crates/demo/src/edit/mod.rs", &edit_with_words()),
+        ],
+    );
+    let report = check(&root).expect("the check runs");
+    assert_eq!(report.findings, []);
+    assert_eq!(report.words_files, 1);
+}
+
+#[test]
+fn a_part_the_table_names_must_hold_a_file() {
+    let root = tree(
+        "missing-part",
+        &[("tools/strings/crates.tsv", "demo/src/none-such\n")],
+    );
+    let err = check(&root).expect_err("an empty part stops the check");
+    assert!(err.contains("demo/src/none-such"), "{err}");
+}
+
 #[test]
 fn a_crate_the_table_lists_must_exist() {
     let root = tree(
@@ -439,7 +538,9 @@ fn a_crate_the_table_lists_must_exist() {
 #[test]
 fn the_tables_start_as_the_record_says() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let crates = vtium_strings::check::read_crates(&dir.join("crates.tsv")).expect("crates.tsv");
+    let crates = vtium_strings::check::Cover::read(&dir.join("crates.tsv"))
+        .expect("crates.tsv")
+        .crates;
     assert!(
         crates.contains(&"vtium-config-tab-settings".to_owned()),
         "{crates:?}"

@@ -4,7 +4,7 @@
 
 use super::lines::{
     CONF_HEAD_KEYS, RESERVED, VTLOOK, YES_NO, blanks, content, decimal, good_name, key_value,
-    policy_line, section_words, table_value, trim, vts, when_display_lost,
+    policy_line, section_words, table_value, trim, version_value, vts, when_display_lost,
 };
 use super::{
     Aim, Declared, DeclaredLook, Parsed, Parser, Read, Reading, Section, Seen, findings, of,
@@ -14,6 +14,7 @@ use crate::config::{Config, Head, LABEL_MAX, Label, Look, Rule, Setting, Target}
 use crate::error::{Drops, Error, PolicyFault, Problem, Quoted, Renamed, Syntax, Warning};
 use crate::identity::Kind;
 use crate::keys::{self, Level};
+use crate::looks::BuiltinLook;
 use crate::matching::{Match, Token, TokenError};
 use crate::outcome::{PolicyLine, Scope, Within, scope};
 use crate::split::{POLICY_KEY, VERSION_KEY, begins_policy, heading};
@@ -101,7 +102,7 @@ impl Parser {
             Err(_) => {}
             Ok(text) => {
                 let line = content(text);
-                let version = matches!(key_value(&line), Some((VERSION_KEY, _)));
+                let version = version_value(&line).is_some();
                 if policy || version {
                     self.section.get_or_insert(Section::Top);
                     if policy {
@@ -181,9 +182,9 @@ impl Parser {
             self.error(Some(n), Problem::PolicyInSection, self.within());
             return;
         }
-        // `version` is the top line misplaced, never the command line's
-        // option of that name
-        if readable_section && matches!(key_value(&line), Some((VERSION_KEY, _))) {
+        // `version`, bare or with a value, is the top line misplaced, never
+        // the command line's option of that name
+        if readable_section && version_value(&line).is_some() {
             self.error(Some(n), Problem::VersionInSection, self.within());
             return;
         }
@@ -221,7 +222,7 @@ impl Parser {
     /// one of vtium's own keys, which the console reads and this reader
     /// skips (ADR-1403 D3).
     fn top_key(&mut self, n: usize, line: &str) {
-        let Some((VERSION_KEY, value)) = key_value(line) else {
+        let Some(value) = version_value(line) else {
             return;
         };
         if self.once(n, Seen::Top, VERSION_KEY) {
@@ -758,10 +759,11 @@ impl Parser {
                 looks.push(declared.look);
             }
         }
-        // a head naming a look with no section draws with the default look
+        // a head naming a look with no section draws with the default look;
+        // a built-in look's name needs no section (ADR-1204 D16)
         {
             for head in &heads {
-                let named = head.look != "default"
+                let named = BuiltinLook::named(&head.look).is_none()
                     && !looks.iter().any(|l| l.name == head.look)
                     && !self.dropped_looks.contains(&head.look);
                 if named {

@@ -50,9 +50,11 @@ HEADS = os.path.join(GUEST, "heads")
 # The units of VT 2, as the agent reports them: vtium's, its fallback's and
 # the getty the fallback starts.
 VTIUM_UNIT = "vtium@tty2.service"
-# vtium's unit in seat mode, which the agent reports in VTIUM_UNIT's place on
-# a guest in seat mode (guest/setup, ADR-1400 D3).
+# vtium's units in seat mode, which the agent reports in VTIUM_UNIT's place on
+# a guest in seat mode (guest/setup, ADR-1400 D3), the second under the
+# privilege split (ADR-1400 D4).
 SEAT_UNIT = "vtium-seat@tty2.service"
+SEAT_SPLIT_UNIT = "vtium-seat-split@tty2.service"
 FALLBACK_UNIT = "vtium-getty@tty2.service"
 GETTY_UNIT = "getty@tty2.service"
 # The gettys the guest could start on tty2, whose last exit from their
@@ -336,10 +338,11 @@ def parse_state(lines):
 
 def unit(state, name):
     """The agent's reading of unit `name`, {} when it gave none. vtium's
-    unit is VTIUM_UNIT, or SEAT_UNIT on a guest in seat mode."""
+    unit is VTIUM_UNIT, or SEAT_UNIT or SEAT_SPLIT_UNIT on a guest in seat
+    mode."""
     units = state["units"]
     if name == VTIUM_UNIT and name not in units:
-        return units.get(SEAT_UNIT, {})
+        return units.get(SEAT_UNIT) or units.get(SEAT_SPLIT_UNIT, {})
     return units.get(name, {})
 
 
@@ -947,6 +950,26 @@ def ask_ptys(vm):
     return parse_ptys(vm.ask("ptys"))
 
 
+# How long a check waits after vtium logs that it took a session back, for
+# the pty to have its size again. A session taken back at the console's size
+# gets a pty one row shorter, then the console's size REDRAW_WAIT (250 ms)
+# later, so that the program sees two changes of size and redraws
+# (crates/vtium-platform/src/pty.rs, ADR-1401 D13 item 5). A read inside
+# that window finds the row short on purpose.
+REDRAW_SETTLE = 1.0
+
+
+def ask_ptys_settled(vm, judge):
+    """The agent's answer to `ptys` once `judge` passes it (returns None), or
+    the last answer when REDRAW_SETTLE runs out first."""
+    deadline = time.time() + REDRAW_SETTLE
+    while True:
+        after = ask_ptys(vm)
+        if judge(after) is None or time.time() >= deadline:
+            return after
+        time.sleep(0.1)
+
+
 def shell_of(ptys):
     """The process id of the one shell that leads a session on a pty in the
     agent's answer `ptys`, or None when there is not exactly one."""
@@ -1012,8 +1035,10 @@ def check_session_survives(variant, vm, work, caps, errors, log):
             line = "vtium[%d]: head console: console 1 takes back the session" % pid
             while line not in serial_after(vm, since) and time.time() < deadline:
                 time.sleep(0.2)
-            after = ask_ptys(vm)
-            why = judge_survived(before, after, pid, line in serial_after(vm, since))
+            took_back = line in serial_after(vm, since)
+            after = ask_ptys_settled(
+                vm, lambda a: judge_survived(before, a, pid, took_back))
+            why = judge_survived(before, after, pid, took_back)
             log("%s: %s: %s" % (case, what, why or "the session survived"))
             if why:
                 raise RuntimeError("after the %s: %s" % (what, why))
@@ -1145,7 +1170,8 @@ def check_opened_survives(variant, vm, work, caps, errors, log):
             time.sleep(0.2)
         logged = serial_after(vm, since)
         missing = [c for c, line in lines.items() if line not in logged]
-        after = ask_ptys(vm)
+        after = ask_ptys_settled(
+            vm, lambda a: judge_all_survived(before, a, pid, missing))
         why = judge_all_survived(before, after, pid, missing)
         log("%s: restart: %s" % (case, why or "every session survived"))
         if why:

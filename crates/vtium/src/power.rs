@@ -7,6 +7,7 @@
 use std::io;
 use std::process::Child;
 
+use crate::words;
 use vtium_platform::power::Suspend;
 
 /// A power key.
@@ -57,11 +58,11 @@ impl Power for System {
     fn suspend(&mut self) -> io::Result<Option<Child>> {
         Ok(match vtium_platform::power::suspend()? {
             Suspend::Logind => {
-                log::warn!("key-suspend: logind took the request");
+                log::warn!("{}", words::KEY_SUSPEND_LOGIND_TOOK);
                 None
             }
             Suspend::Sysfs(child) => {
-                log::warn!("key-suspend: writing mem to /sys/power/state");
+                log::warn!("{}", words::KEY_SUSPEND_WRITING_MEM);
                 Some(child)
             }
         })
@@ -83,24 +84,24 @@ pub fn press(key: PowerKey, power: &mut dyn Power, sleeping: bool) -> Option<Chi
     let done = match key {
         PowerKey::Reboot => match ctrl_alt_del(power) {
             0 => {
-                log::warn!("key-reboot: asking init to reboot");
+                log::warn!("{}", words::KEY_REBOOT_ASKING_INIT);
                 power.interrupt_init().map(|()| None)
             }
             _ => {
-                log::warn!("key-reboot: restarting the kernel at once");
+                log::warn!("{}", words::KEY_REBOOT_RESTARTING_KERNEL);
                 power.restart_kernel().map(|()| None)
             }
         },
         PowerKey::PowerOff => {
-            log::warn!("key-power-off: asking init to power off");
+            log::warn!("{}", words::KEY_POWER_OFF_ASKING);
             power.power_off_init().map(|()| None)
         }
         PowerKey::Suspend if sleeping => {
-            log::warn!("key-suspend: the last suspend has not woken yet");
+            log::warn!("{}", words::KEY_SUSPEND_LAST_SUSPEND);
             Ok(None)
         }
         PowerKey::Suspend => {
-            log::warn!("key-suspend: suspending");
+            log::warn!("{}", words::KEY_SUSPEND_SUSPENDING);
             power.suspend()
         }
     };
@@ -124,11 +125,11 @@ pub fn name(key: PowerKey) -> &'static str {
 fn ctrl_alt_del(power: &mut dyn Power) -> i64 {
     match power.ctrl_alt_del() {
         Ok(text) => text.trim().parse().unwrap_or_else(|_| {
-            log::warn!("key-reboot: cannot read /proc/sys/kernel/ctrl-alt-del; asking init");
+            log::warn!("{}", words::KEY_REBOOT_CANNOT_READ);
             0
         }),
         Err(e) => {
-            log::warn!("key-reboot: cannot open /proc/sys/kernel/ctrl-alt-del ({e}); asking init");
+            words::key_reboot_cannot_open(&e, crate::log_to::warn(module_path!()));
             0
         }
     }

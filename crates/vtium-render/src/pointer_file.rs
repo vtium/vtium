@@ -29,6 +29,8 @@ use std::fmt::Write as _;
 
 use vtium_term::PointerShape;
 
+use crate::words;
+
 use crate::arrow::{Arrow, PartOf, grid};
 
 /// Where a table's pictures come from, which decides how a renderer picks
@@ -159,14 +161,14 @@ fn element(part: &PartOf) -> String {
     match *part {
         PartOf::Poly(points) => {
             let list: Vec<String> = points.iter().map(|&(x, y)| format!("{x},{y}")).collect();
-            format!("<polygon points=\"{}\"/>", list.join(" "))
+            format!("<polygon points=\"{}\"/>", list.join(" ")) // not on screen: SVG markup of vtium's pointer pictures file
         }
         PartOf::Rect(l, t, r, b) => format!(
-            "<rect x=\"{l}\" y=\"{t}\" width=\"{}\" height=\"{}\"/>",
+            "<rect x=\"{l}\" y=\"{t}\" width=\"{}\" height=\"{}\"/>", // not on screen: SVG markup of vtium's pointer pictures file
             r.saturating_sub(l),
             b.saturating_sub(t)
         ),
-        PartOf::Disc(x, y, r) => format!("<circle cx=\"{x}\" cy=\"{y}\" r=\"{r}\"/>"),
+        PartOf::Disc(x, y, r) => format!("<circle cx=\"{x}\" cy=\"{y}\" r=\"{r}\"/>"), // not on screen: SVG markup of vtium's pointer pictures file
         PartOf::Ring(x, y, outer, inner) => {
             let circle = |r: i64| {
                 format!(
@@ -176,35 +178,20 @@ fn element(part: &PartOf) -> String {
                     r.saturating_mul(-2)
                 )
             };
-            format!("<path d=\"{}{}\"/>", circle(outer), circle(inner))
+            format!("<path d=\"{}{}\"/>", circle(outer), circle(inner)) // not on screen: SVG markup of vtium's pointer pictures file
         }
     }
 }
 
-/// The comment that opens vtium's pointer file, wrapped at 78 columns for
-/// a terminal editor.
-const HEADER: &str = "<!--
-  vtium's own pointer pictures: one symbol for each pointer shape that a
-  program can ask for. Each symbol's id is the shape's name, its viewBox
-  sets its proportions, and data-hotspot is the point the pointer names, in
-  the viewBox's units.
-
-  The format is described in the pointer file reference:
-  https://vtium.github.io/vtium/reference/pointer-file/
-
-  To draw your own pointer, copy this file, change its symbols in an SVG
-  editor, and point pointer-theme in vtium.conf at the copy. vtium writes
-  this file from the pictures built into it, so a change to the installed
-  file is lost at the next upgrade.
--->
-";
-
 /// vtium's own pointer pictures as a pointer file: the text of
 /// `crates/vtium/install/pointers.svg`.
 pub fn svg() -> String {
-    let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
-    out.push_str(HEADER);
-    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" shape-rendering=\"crispEdges\">\n");
+    let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"); // not on screen: SVG markup of vtium's pointer pictures file
+    for line in words::POINTER_FILE_HEADER {
+        out.push_str(line);
+        out.push('\n');
+    }
+    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" shape-rendering=\"crispEdges\">\n"); // not on screen: SVG markup of vtium's pointer pictures file
     for shape in PointerShape::ALL {
         let ((w, h), (hx, hy), parts) = grid(shape);
         let (w, h) = (int_f64(w), int_f64(h));
@@ -212,7 +199,7 @@ pub fn svg() -> String {
         let shapes: String = parts.iter().map(element).collect();
         let _ = write!(
             out,
-            "  <symbol id=\"{id}\" viewBox=\"{x} {x} {vw} {vh}\" data-hotspot=\"{hx} {hy}\">\n    <g opacity=\"{OUTLINE_OPACITY}\" fill=\"none\" stroke=\"#000\" stroke-width=\"{sw}\" stroke-linejoin=\"round\">{shapes}</g>\n    <g fill=\"#fff\" fill-rule=\"evenodd\">{shapes}</g>\n  </symbol>\n",
+            "  <symbol id=\"{id}\" viewBox=\"{x} {x} {vw} {vh}\" data-hotspot=\"{hx} {hy}\">\n    <g opacity=\"{OUTLINE_OPACITY}\" fill=\"none\" stroke=\"#000\" stroke-width=\"{sw}\" stroke-linejoin=\"round\">{shapes}</g>\n    <g fill=\"#fff\" fill-rule=\"evenodd\">{shapes}</g>\n  </symbol>\n", // not on screen: SVG markup of vtium's pointer pictures file
             id = shape.name(),
             x = num(-m),
             vw = num(w + 2.0 * m),

@@ -27,25 +27,28 @@ An effect changes the finished picture, after vtium has drawn the text. It reach
 
 ## A vtlook is a chain of filters
 
-A vtlook (a file of frame filters) chooses the effects for a head. It is a file, `NAME.vtlook`, and each of its sections names one frame filter, a step that changes the finished frame. vtium has five color filters, which change each pixel's color from that color alone:
+A vtlook (a file of frame filters) chooses the effects for a head. It is a file, `NAME.vtlook`, and each of its sections names one frame filter, a step that changes the finished frame. vtium has six color filters, which change each pixel's color from that color alone:
 
 - `gamma` lightens or darkens the middle tones.
 - `contrast` spreads the tones apart or pulls them together, and shifts their brightness.
 - `tint` turns the screen toward one color, like a single-color phosphor. Its `floor` lifts the dark colors above black, so dark blue text stays visible under amber.
 - `color-blind` shows the screen as a viewer with a color vision deficiency sees it, or corrects the colors for that viewer.
 - `cube` maps each color through a color map, a `.cube` file that a color grading or calibration tool saves.
+- `levels` maps black and white to colors of its own, so it can warm the screen for night work or dim it.
 
-vtium applies the filters in the order of their sections, so a vtlook can grade the colors warm and then tint them amber. A vtlook can also hold a `[requires]` section, which names the displays it suits, such as those of 24-bit color. A display that does not meet the requirements draws without the effect, and the head's other displays keep it. Spatial filters, which read the pixels around each pixel, such as scanlines, are not built yet. A vtlook can already name one, and vtium reads it and does nothing with it until the filter is built. See [Planned spatial filters](../looks.md#planned-spatial-filters), and [the frame filters issue](https://github.com/vtium/vtium/issues/219) for the filters as they arrive.
+vtium applies the filters in the order of their sections, so a vtlook can grade the colors warm and then tint them amber. A vtlook can also hold a `[requires]` section, which names the displays it suits, such as those of 24-bit color. A display that does not meet the requirements draws without the effect, and the head's other displays keep it. Spatial filters read the pixels around each pixel, as scanlines, curvature and glow do. Each comes from a shader file of its name, and vtium ships seven. The GPU path draws them all, and the CPU path draws scanlines and the mask. Two of them animate: `roll` moves a bar down the screen, and `afterglow` lets lit pixels fade out slowly. See [Animated vtlooks](../looks.md#animated-vtlooks). A vtlook can also name the `crt` filter, which has no shader file: vtium reads its section and leaves it out. See [Spatial filters](../looks.md#spatial-filters), and [the frame filters issue](https://github.com/vtium/vtium/issues/219) for the filters still to come.
 
 [Vtlook files](../looks.md) gives the syntax, each filter's parameters, the requirements and the errors.
 
 ## The presets and No filter
 
-vtium installs six vtlooks in `/usr/share/vtium/looks`. Three are phosphor presets, `amber`, `green` and `white`, which tint the screen like a monochrome monitor. Three are corrections for color vision deficiencies: `protanopia`, `deuteranopia` and `tritanopia`. Your own vtlooks go in `/etc/vtium/looks`, and a file there that takes a preset's name replaces the preset.
+vtium installs twelve vtlooks in `/usr/share/vtium/looks`. Three are phosphor presets, `amber`, `green` and `white`, which tint the screen like a monochrome monitor. Three are corrections for color vision deficiencies: `protanopia`, `deuteranopia` and `tritanopia`. `night` warms the screen, `dim` darkens it, and `high-contrast` spreads light and dark apart. `crt` draws the screen as a CRT monitor, with scanlines, curvature, glow and a phosphor mask. `crt-afterglow` adds the phosphor's afterglow, and redraws the screen at every refresh on the GPU path. `sharpen` sharpens edges. On the CPU path, `crt` draws only its scanlines and mask. `sharpen` requires the GPU path, so a head on the CPU path draws the built-in vtlook in its place. Your own vtlooks go in `/etc/vtium/looks`, and a file there that takes a preset's name replaces the preset.
 
 The built-in vtlook, `default`, holds no filter and changes no pixel. vtium-config calls it No filter. A head whose look names no vtlook draws it, and so does every head whose vtlook fails. A vtlook fails on an error in its file, or when a color map it reads is missing or not active. vtium then logs why. No file can take the name `default`, so the vtlook that every failure falls back to never fails itself.
 
-vtium-config's Effects tab lists No filter, the presets and your own vtlooks, then the color maps and the shaders, and last every filter, each built or planned. Beside a highlighted vtlook, it shows the vtlook's chain of filters and a picture of a sample screen through the vtlook, and leaves the live console alone.
+vtium-config's Effects tab lists No filter, the presets and your own vtlooks, then the color maps and the shaders, and last every filter. Each filter shows which paths draw it. Both paths draw the color filters. The GPU path draws every spatial filter that has a shader file, and the CPU path draws only scanlines and the mask. A shader's detail shows its help, its license and its parameters, as the file's header declares them.
+
+Beside a highlighted vtlook, the tab shows the vtlook's chain of filters and a picture of a sample screen through the vtlook, and leaves the live console alone. vtium-config draws that picture on your computer's GPU, spatial filters included, or on Mesa's software renderer where the GPU cannot. Where neither works, the picture shows what the console's CPU path draws, and the line under it names the filters it leaves out.
 
 ## How vtium draws a frame through a vtlook
 
@@ -56,10 +59,10 @@ The table applies to the finished frame, after vtium has rotated the frame for a
 - On the CPU path, vtium looks up each pixel as it writes the pixel to the display's buffer. It remembers the last color it looked up, so a run of one color, such as a background, costs one lookup.
 - On the GPU path, vtium uploads the table as a 3D texture, and the graphics card looks up each pixel as it draws the frame.
 
-Both paths read the same table, so a head looks the same on either. While a head's vtlook holds a filter, vtium draws the pointer into the frame instead of on the display's cursor plane, so the effect reaches the pointer too.
+Both paths read the same table, so a head looks the same on either. vtium draws the pointer into the frame on every display, so the effect reaches the pointer too.
 
 Frame filters are a build feature, `filters`. The `vtium` and `vtium-git` packages build it from 0.1.0-alpha.10 on, and the minspec builds leave it out. A build without it reads the `vtlook` key and draws every head with the built-in vtlook. `vtium --version` names `filters` on its `features` line when the build has it. See [An effect that does not apply](../troubleshooting.md#an-effect-that-does-not-apply) for what to check.
 
 ## When a change takes effect
 
-vtium reads vtium.conf when it starts on a VT. So a change to which color scheme or vtlook a look names takes effect when vtium next starts there, and a restart keeps your sessions running. See [The file](../configure.md#the-file) for what vtium reads when. Activating or deactivating a color scheme or a color map takes effect sooner, at the head's next login, as [When a change takes effect](resources.md#when-a-change-takes-effect) explains.
+A change to which color scheme or vtlook a look names takes effect when vtium reloads vtium.conf. Save asks each running vtium to reload, and the sessions keep running. See [The file](../configure.md#the-file) for what vtium reads when. Activating or deactivating a color scheme or a color map takes effect sooner, at the head's next login, as [When a change takes effect](resources.md#when-a-change-takes-effect) explains.

@@ -206,6 +206,10 @@ struct HostSettings {
     /// RIS return to, and mode 2501's initial state.
     #[cfg(feature = "bidi")]
     text_direction: TextDirection,
+    /// vtium.conf's `smooth-scroll`: DECSCLM's initial state, which RIS
+    /// returns to.
+    #[cfg(feature = "smooth-scroll")]
+    smooth_scroll: bool,
 }
 
 /// A DCS string being collected.
@@ -325,6 +329,8 @@ impl Terminal {
                 display_ops: false,
                 #[cfg(feature = "bidi")]
                 text_direction: TextDirection::Ltr,
+                #[cfg(feature = "smooth-scroll")]
+                smooth_scroll: false,
             },
             colors: Palette::default(),
             cursor_style: CursorStyle::Default,

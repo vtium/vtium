@@ -43,7 +43,7 @@ pub(crate) const COLOR_INK: u8 = color_ink!();
 
 /// The cell shader's piece that gives it [`COLOR_INK`].
 #[cfg(feature = "gpu")]
-pub(crate) const COLOR_INK_DEFINE: &str = concat!("#define COLOR_INK ", color_ink!(), ".0\n");
+pub(crate) const COLOR_INK_DEFINE: &str = concat!("#define COLOR_INK ", color_ink!(), ".0\n"); // not on screen: GLSL source that the GPU compiles
 
 /// The least height, in pixels, of a normal cell whose underline keeps a
 /// gap around a color glyph's ink. At 32 rows and over, a one-pixel gap is

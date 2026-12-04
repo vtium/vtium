@@ -22,8 +22,9 @@
 //! size.
 //!
 //! Placing the picture is a host event before the session's program
-//! starts: an ordinary kitty placement with no image id at the lowest z,
-//! in the console's store. From then on it scrolls with its lines, a
+//! starts. The head gives the made picture to the console's session as a
+//! `PictureInput`, and the session places it in its store as an ordinary
+//! kitty placement with no image id at the lowest z. From then on it scrolls with its lines, a
 //! screen clear or a kitty delete removes it, and no program can name it
 //! to read it back. For a banner at the top, vtium moves the cursor to the
 //! row below it, and for a banner at the bottom, to the first row, so the
@@ -54,10 +55,11 @@ use vtium_image::login::{Fit, Fitting, Form, Geometry, Made, Position, SCALE_FUL
 use vtium_platform::calloop::LoopHandle;
 use vtium_platform::image_helper::Session;
 
+use super::words;
 use super::{Helper, Make, REPLY_TIMEOUT, Watch};
 use crate::app::App;
 use crate::config::{Config, keys};
-use crate::term::Term;
+use crate::term::PictureInput;
 
 /// The most bytes of a login picture's file the console reads: 64 MiB.
 pub const LOGIN_IMAGE_FILE_MAX: u64 = 64 << 20;
@@ -232,7 +234,7 @@ impl Login {
                     if let Some(host) = &mut self.host {
                         host.stop();
                     }
-                    self.fail(asked, "the image helper did not answer within 2 seconds");
+                    self.fail(asked, words::IMAGE_HELPER_DID_ANSWER);
                 }
             }
         }
@@ -251,7 +253,7 @@ impl Login {
             geometry,
         };
         if self.path.is_some() && !room(&fitting) {
-            self.fail(geometry, "the screen has no room for the picture");
+            self.fail(geometry, words::SCREEN_HAS_ROOM_PICTURE);
             return None;
         }
         let bytes = match self.path.as_deref().map(read) {
@@ -269,7 +271,7 @@ impl Login {
             self.host = make.map(|make| make());
         }
         let Some(host) = self.host.as_mut().filter(|h| h.available()) else {
-            self.fail(geometry, "the image helper cannot start");
+            self.fail(geometry, words::IMAGE_HELPER_CANNOT_START);
             return None;
         };
         let mut request = Request {
@@ -342,26 +344,20 @@ impl Login {
         let payload = match reply.checked(&answer) {
             Reply::Ok(payload) => payload,
             Reply::Corrupt | Reply::TooShort => {
-                return self.fail(
-                    geometry,
-                    "the file does not decode as a PNG or JPEG picture",
-                );
+                return self.fail(geometry, words::FILE_DOES_DECODE_PNG);
             }
             Reply::TooLarge | Reply::OverBudget => {
                 return self.fail(
                     geometry,
-                    &format!(
-                        "the picture is larger than {}×{} pixels or 256 MiB",
-                        self.largest.0, self.largest.1
-                    ),
+                    &words::picture_larger_than_pixels(self.largest.0, self.largest.1),
                 );
             }
             Reply::Unreadable | Reply::Failed => {
-                return self.fail(geometry, "the image helper cannot decode it");
+                return self.fail(geometry, words::IMAGE_HELPER_CANNOT_DECODE);
             }
         };
         let Some(size) = payload.size() else {
-            return self.fail(geometry, "the image helper sent no picture");
+            return self.fail(geometry, words::IMAGE_HELPER_SENT_PICTURE);
         };
         let fitting = Fitting {
             form: self.form,
@@ -370,16 +366,13 @@ impl Login {
         // the helper has fitted the picture already: a size it would not
         // make for this screen is refused before a pixel is read
         let Some(spot) = place(&fitting, size) else {
-            return self.fail(
-                geometry,
-                "the image helper's picture does not fit the screen",
-            );
+            return self.fail(geometry, words::IMAGE_HELPERS_PICTURE_DOES);
         };
         let Some(made) = payload
             .copy_into(Vec::new())
             .and_then(|(pixels, opaque)| spot.made(size, pixels, opaque))
         else {
-            return self.fail(geometry, "the image helper's picture cannot be read");
+            return self.fail(geometry, words::IMAGE_HELPERS_PICTURE_CANNOT);
         };
         self.state = State::Ready {
             geometry,
@@ -396,49 +389,34 @@ impl Login {
             return;
         }
         let path = self.path.as_deref().unwrap_or(Path::new(""));
-        say(&format!(
-            "Cannot show the login picture {}: {why}. vtium starts the login prompt without it.",
-            path.display()
-        ));
+        say(&words::cannot_show_login_picture(path.display(), why));
     }
 
-    /// Places the picture in `term`, whose console is about to start its
-    /// session's program. For a banner it moves the cursor to the first
-    /// column of the row where the login prompt starts: the row below a
-    /// banner at the top, or the first row above a banner at the bottom. A
-    /// console whose store takes no pictures, with a budget of 0 or on a
-    /// display that draws none, gets none.
-    pub(crate) fn place(&mut self, term: &mut Term, stores: bool) {
-        let Some(made) = self.made().cloned() else {
+    /// Gives the picture to a console whose session's program is about to
+    /// start, through `place`, which hands the console's session the
+    /// picture as a value and says whether its store took it. A console
+    /// whose store takes no pictures, with a budget of 0 or on a display
+    /// that draws none, is given none, as `stores` says. A store that
+    /// cannot hold the picture is logged once.
+    pub(crate) fn place(&mut self, stores: bool, place: impl FnOnce(PictureInput<'_>) -> bool) {
+        let Some(made) = self.made() else {
             return;
         };
-        if !stores {
+        if !stores || place(PictureInput::LoginPicture(made)) {
             return;
         }
-        let screen = term.terminal.screen_mut();
-        let placed = screen
-            .add_shared_image(made.image(), made.pixels.clone())
-            .and_then(|key| screen.place_image(key, made.place));
-        if placed.is_err() {
-            if !self.no_room_logged {
-                self.no_room_logged = true;
-                say(&format!(
-                    "Cannot show the login picture {}: the console's image memory cannot hold it. vtium starts the login prompt without it.",
-                    self.path.as_deref().unwrap_or(Path::new("")).display()
-                ));
-            }
-            return;
-        }
-        if let Some(row) = made.prompt_row {
-            let row = row.saturating_add(1);
-            term.terminal.input(format!("\x1b[{row};1H").as_bytes());
+        if !self.no_room_logged {
+            self.no_room_logged = true;
+            say(&words::cannot_show_login_picture_2(
+                self.path.as_deref().unwrap_or(Path::new("")).display(),
+            ));
         }
     }
 }
 
 /// The reason [`open`] gives for a file that the account vtium runs as may
 /// not read.
-pub(crate) const DENIED: &str = "vtium may not read the file";
+pub(crate) const DENIED: &str = words::MAY_READ_FILE;
 
 /// The file at `path`, opened read-only, or why not, in the words of the
 /// log line. The console opens it as root on its main loop, so it opens
@@ -452,15 +430,13 @@ fn open(path: &Path) -> Result<std::fs::File, String> {
     let file = rustix::fs::open(path, flags, Mode::empty())
         .map(std::fs::File::from)
         .map_err(|e| match std::io::Error::from(e).kind() {
-            std::io::ErrorKind::NotFound => "the file does not exist".to_owned(),
+            std::io::ErrorKind::NotFound => words::FILE_DOES_EXIST.to_owned(),
             std::io::ErrorKind::PermissionDenied => DENIED.to_owned(),
-            _ => format!("vtium cannot open the file ({e})"),
+            _ => words::cannot_open_file(e),
         })?;
-    let meta = file
-        .metadata()
-        .map_err(|e| format!("vtium cannot read the file ({e})"))?;
+    let meta = file.metadata().map_err(|e| words::cannot_read_file(&e))?;
     if !meta.is_file() {
-        return Err("the file is not a regular file".to_owned());
+        return Err(words::FILE_REGULAR_FILE.to_owned());
     }
     Ok(file)
 }
@@ -473,7 +449,7 @@ fn picture_file(bytes: &[u8]) -> Result<(), String> {
     if png || jpeg {
         Ok(())
     } else {
-        Err("the file is not a PNG or JPEG picture".to_owned())
+        Err(words::FILE_PNG_JPEG_PICTURE.to_owned())
     }
 }
 
@@ -486,9 +462,9 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     file.take(LOGIN_IMAGE_FILE_MAX.saturating_add(1))
         .read_to_end(&mut bytes)
-        .map_err(|e| format!("vtium cannot read the file ({e})"))?;
+        .map_err(|e| words::cannot_read_file(&e))?;
     if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > LOGIN_IMAGE_FILE_MAX {
-        return Err("the file is larger than 64 MiB".to_owned());
+        return Err(words::FILE_LARGER_THAN_MIB.to_owned());
     }
     picture_file(&bytes)?;
     Ok(bytes)
@@ -505,15 +481,15 @@ pub(crate) fn unusable(path: &Path) -> Option<String> {
         let file = open(path)?;
         let len = file
             .metadata()
-            .map_err(|e| format!("vtium cannot read the file ({e})"))?
+            .map_err(|e| words::cannot_read_file(&e))?
             .len();
         if len > LOGIN_IMAGE_FILE_MAX {
-            return Err("the file is larger than 64 MiB".to_owned());
+            return Err(words::FILE_LARGER_THAN_MIB.to_owned());
         }
         let mut head = Vec::new();
         file.take(8)
             .read_to_end(&mut head)
-            .map_err(|e| format!("vtium cannot read the file ({e})"))?;
+            .map_err(|e| words::cannot_read_file(&e))?;
         picture_file(&head)
     };
     check().err()
@@ -542,6 +518,7 @@ mod tests {
     use vtium_term::Terminal;
 
     use super::*;
+    use crate::term::{Local, Pictures, Term};
 
     const SCREEN: Geometry = Geometry {
         display: (80, 48),
@@ -755,22 +732,28 @@ mod tests {
         Instant::now()
     }
 
-    /// A console's terminal of 10×3 cells of 8×16, which stores pictures.
+    /// A console's session on a terminal of 10×3 cells of 8×16, which
+    /// stores pictures.
     #[expect(clippy::disallowed_methods, reason = "a test's clock is the host's")]
-    fn console(limit: u64) -> Term {
+    fn console(limit: u64) -> Local {
         let clock: crate::term::Clock = Rc::new(Instant::now);
         let mut terminal = Terminal::new(10, 3, 100);
-        super::super::install(
-            &mut terminal,
-            &super::super::Settings {
-                limit: None,
-                graphic: (10_000, 10_000),
-                registers: 1024,
-                private_registers: true,
-                sixel: true,
-                kitty: true,
-            },
+        terminal.set_image_handler(
+            vtium_term::ImageString::Sixel,
+            Some(Box::new(vtium_image::Sixel::default())),
         );
+        terminal.set_image_handler(
+            vtium_term::ImageString::Kitty,
+            Some(Box::new(vtium_image::Kitty::default())),
+        );
+        terminal.set_image_limits(super::super::limits(&super::super::Settings {
+            limit: None,
+            graphic: (10_000, 10_000),
+            registers: 1024,
+            private_registers: true,
+            sixel: true,
+            kitty: true,
+        }));
         terminal.screen_mut().set_image_limit(limit);
         terminal.screen_mut().set_image_cell(8, 16).expect("cell");
         terminal.set_image_switches(Switches {
@@ -778,16 +761,24 @@ mod tests {
             kitty: true,
             iterm2: false,
         });
-        Term::new(
+        Local::new(Term::new(
             terminal,
             crate::sync::Sync::new(Duration::ZERO, 0),
             crate::blink::Blink::new(false),
             clock,
-        )
+        ))
     }
 
-    fn placements(term: &Term) -> usize {
-        term.terminal.screen().images().placement_count()
+    fn placements(term: &Local) -> usize {
+        term.term().terminal.screen().images().placement_count()
+    }
+
+    /// Gives the login picture to the console whose session is `term`, as
+    /// the head does: through the session's pictures, as the value that
+    /// crosses the seam.
+    fn place(login: &mut Login, term: &mut Local, stores: bool) {
+        let mut pictures = Pictures::<()>::default();
+        login.place(stores, |picture| pictures.input(term, picture));
     }
 
     // A file vtium cannot use starts the login prompt without the
@@ -802,11 +793,14 @@ mod tests {
         let text = file("text", b"this is no picture");
         let corrupt = file("corrupt", PNG);
         let cases = [
-            (missing.clone(), "the file does not exist"),
-            (text.clone(), "the file is not a PNG or JPEG picture"),
+            (missing.clone(), crate::head::images::words::FILE_DOES_EXIST),
+            (
+                text.clone(),
+                crate::head::images::words::FILE_PNG_JPEG_PICTURE,
+            ),
             (
                 corrupt.clone(),
-                "the file does not decode as a PNG or JPEG picture",
+                crate::head::images::words::FILE_DOES_DECODE_PNG,
             ),
         ];
         let (make, _) = helpers(Some(Reply::Corrupt));
@@ -829,7 +823,7 @@ mod tests {
                 )
             );
             let mut term = console(1 << 20);
-            login.place(&mut term, true);
+            place(&mut login, &mut term, true);
             assert_eq!(placements(&term), 0);
         }
     }
@@ -847,7 +841,7 @@ mod tests {
         let mut login = login(path, Fit::Cover);
         login.step(Some(SCREEN), now(), Some(&*make));
         assert!(sent.borrow().is_empty());
-        assert!(said()[0].contains("the file is larger than 64 MiB"));
+        assert!(said()[0].contains(crate::head::images::words::FILE_LARGER_THAN_MIB));
     }
 
     // The first login prompt waits at most 2 seconds for the image helper.
@@ -901,9 +895,9 @@ mod tests {
         login.step(Some(SCREEN), now(), Some(&*make));
         assert!(login.made().is_some());
         let mut term = console(1 << 20);
-        login.place(&mut term, true);
+        place(&mut login, &mut term, true);
         assert_eq!(placements(&term), 1);
-        let shown = term.terminal.screen().placements();
+        let shown = term.term().terminal.screen().placements();
         assert_eq!(
             (shown[0].cols, shown[0].rows, shown[0].col, shown[0].row),
             (10, 3, 0, 0)
@@ -917,21 +911,25 @@ mod tests {
             "\x1b_Ga=d,d=n,I=1\x1b\\",
             "\x1b_Ga=d,d=I,i=1\x1b\\",
         ] {
-            term.terminal.input(command.as_bytes());
+            term.term_mut().terminal.input(command.as_bytes());
             assert_eq!(placements(&term), 1, "{command:?}");
         }
-        let replies = String::from_utf8(term.terminal.take_replies()).expect("text");
+        let replies = String::from_utf8(term.term_mut().terminal.take_replies()).expect("text");
         assert!(!replies.contains("OK"), "{replies:?}");
         // ED 0, ED 1 and EL leave it
-        term.terminal.input(b"\x1b[J\x1b[1J\x1b[K\x1b[2K");
+        term.term_mut()
+            .terminal
+            .input(b"\x1b[J\x1b[1J\x1b[K\x1b[2K");
         assert_eq!(placements(&term), 1);
         // ED 2 removes it
-        term.terminal.input(b"\x1b[2J");
+        term.term_mut().terminal.input(b"\x1b[2J");
         assert_eq!(placements(&term), 0);
         // so does a delete by its z, at the next login prompt's placement
-        login.place(&mut term, true);
+        place(&mut login, &mut term, true);
         assert_eq!(placements(&term), 1);
-        term.terminal.input(b"\x1b_Ga=d,d=z,z=-2147483648\x1b\\");
+        term.term_mut()
+            .terminal
+            .input(b"\x1b_Ga=d,d=z,z=-2147483648\x1b\\");
         assert_eq!(placements(&term), 0);
     }
 
@@ -942,10 +940,13 @@ mod tests {
         let mut login = login(path, Fit::Cover);
         login.step(Some(SCREEN), now(), Some(&*make));
         let mut term = console(1 << 20);
-        login.place(&mut term, true);
-        term.terminal.reset();
-        term.terminal.screen_mut().set_image_limit(1 << 20);
-        login.place(&mut term, true);
+        place(&mut login, &mut term, true);
+        term.term_mut().terminal.reset();
+        term.term_mut()
+            .terminal
+            .screen_mut()
+            .set_image_limit(1 << 20);
+        place(&mut login, &mut term, true);
         assert_eq!(placements(&term), 1);
         // the decoded picture is reused while the display keeps its size
         login.step(Some(SCREEN), now(), Some(&*make));
@@ -967,22 +968,30 @@ mod tests {
         let mut login = login(path, Fit::Banner);
         login.step(Some(SCREEN), now(), Some(&*make));
         let mut term = console(1 << 20);
-        login.place(&mut term, true);
+        place(&mut login, &mut term, true);
         // on 3 rows the banner may take 1, so it is scaled down to 16×16
         assert_eq!(placements(&term), 1);
-        assert_eq!(term.terminal.screen().cursor(), (0, 1), "column 0, row 1");
+        assert_eq!(
+            term.term().terminal.screen().cursor(),
+            (0, 1),
+            "column 0, row 1"
+        );
         let tall = Geometry {
             grid: (10, 5),
             ..SCREEN
         };
         login.step(Some(tall), now(), Some(&*make));
         let mut term = console(1 << 20);
-        term.terminal.resize(10, 5);
-        login.place(&mut term, true);
+        term.term_mut().terminal.resize(10, 5);
+        place(&mut login, &mut term, true);
         assert_eq!(placements(&term), 1);
         // 20 pixels of 16-pixel rows take 2 rows: the prompt starts on the
         // third
-        assert_eq!(term.terminal.screen().cursor(), (0, 2), "column 0, row 2");
+        assert_eq!(
+            term.term().terminal.screen().cursor(),
+            (0, 2),
+            "column 0, row 2"
+        );
     }
 
     // A banner at the bottom takes the grid's last rows, the login prompt
@@ -1007,32 +1016,40 @@ mod tests {
         };
         login.step(Some(tall), now(), Some(&*make));
         let mut term = console(1 << 20);
-        term.terminal.resize(10, 5);
+        term.term_mut().terminal.resize(10, 5);
         // the session's program would start with the cursor anywhere
-        term.terminal.input(b"\x1b[4;5H");
-        login.place(&mut term, true);
-        let shown = term.terminal.screen().placements();
+        term.term_mut().terminal.input(b"\x1b[4;5H");
+        place(&mut login, &mut term, true);
+        let shown = term.term().terminal.screen().placements();
         assert_eq!(shown.len(), 1);
         // 20 pixels take 3 columns of 8, against the right margin
         assert_eq!((shown[0].col, shown[0].row), (7, 2), "the last 3 rows");
-        assert_eq!(term.terminal.screen().cursor(), (0, 0), "column 0, row 0");
-        // no scroll margins: the region is the whole screen
-        term.terminal.input(b"login: pi\r\npassword\r\nwelcome\r\n");
         assert_eq!(
-            term.terminal.screen().placements()[0].row,
+            term.term().terminal.screen().cursor(),
+            (0, 0),
+            "column 0, row 0"
+        );
+        // no scroll margins: the region is the whole screen
+        term.term_mut()
+            .terminal
+            .input(b"login: pi\r\npassword\r\nwelcome\r\n");
+        assert_eq!(
+            term.term().terminal.screen().placements()[0].row,
             2,
             "text prints over it"
         );
         // the cursor is on row 3: the second line feed scrolls the screen
-        term.terminal.input(b"one\r\ntwo\r\n");
+        term.term_mut().terminal.input(b"one\r\ntwo\r\n");
         assert_eq!(
-            term.terminal.screen().placements()[0].row,
+            term.term().terminal.screen().placements()[0].row,
             1,
             "scrolled up 1"
         );
         // four more scroll its three rows off the top
-        term.terminal.input(b"three\r\nfour\r\nfive\r\nsix\r\n");
-        let shown = term.terminal.screen().placements();
+        term.term_mut()
+            .terminal
+            .input(b"three\r\nfour\r\nfive\r\nsix\r\n");
+        let shown = term.term().terminal.screen().placements();
         assert!(
             shown.iter().all(|p| p.row + 3 <= 0),
             "scrolled away: {:?}",
@@ -1060,12 +1077,12 @@ mod tests {
         let mut login = login(path, Fit::Cover);
         login.step(Some(SCREEN), now(), Some(&*make));
         let mut term = console(1 << 20);
-        login.place(&mut term, true);
-        let images = |term: &Term| term.terminal.screen().images().image_count();
+        place(&mut login, &mut term, true);
+        let images = |term: &Local| term.term().terminal.screen().images().image_count();
         assert_eq!((placements(&term), images(&term)), (1, 1));
-        term.terminal.input(CLEAR_LINE);
+        term.term_mut().terminal.input(CLEAR_LINE);
         assert_eq!((placements(&term), images(&term)), (0, 0));
-        assert!(term.terminal.take_replies().is_empty());
+        assert!(term.term_mut().terminal.take_replies().is_empty());
     }
 
     /// The code blocks of the section of `docs/configure.md` that gives the
@@ -1163,12 +1180,12 @@ mod tests {
         let mut login = login(path, Fit::Cover);
         login.step(Some(SCREEN), now(), Some(&*make));
         let mut term = console(1 << 20);
-        login.place(&mut term, false);
+        place(&mut login, &mut term, false);
         assert_eq!(placements(&term), 0);
         said();
         let mut small = console(4096);
-        login.place(&mut small, true);
-        login.place(&mut small, true);
+        place(&mut login, &mut small, true);
+        place(&mut login, &mut small, true);
         assert_eq!(placements(&small), 0);
         let lines = said();
         assert_eq!(lines.len(), 1);
@@ -1199,10 +1216,10 @@ mod tests {
         assert_eq!(made.pixels.as_slice().len() * 4, 8_232_960);
         let mut consoles = [console(64 << 20), console(64 << 20)];
         for term in &mut consoles {
-            term.terminal.resize(240, 67);
-            login.place(term, true);
-            let images = term.terminal.screen().images();
-            let shown = term.terminal.screen().placements();
+            term.term_mut().terminal.resize(240, 67);
+            place(&mut login, term, true);
+            let images = term.term().terminal.screen().images();
+            let shown = term.term().terminal.screen().placements();
             let pixels = images
                 .frame_pixels(shown[0].image, 1)
                 .expect("pixels")
@@ -1358,13 +1375,13 @@ mod tests {
             let why = why.expect("the open answered");
             assert_eq!(
                 why.as_deref(),
-                Some("the file is not a regular file"),
+                Some(crate::head::images::words::FILE_REGULAR_FILE),
                 "{}",
                 path.display()
             );
             assert_eq!(
                 unusable(&path).as_deref(),
-                Some("the file is not a regular file")
+                Some(crate::head::images::words::FILE_REGULAR_FILE)
             );
         }
     }
@@ -1383,7 +1400,7 @@ mod tests {
         let mut login = login(path, Fit::Cover);
         login.step(Some(SCREEN), now(), Some(&*make));
         assert!(login.made().is_none());
-        assert!(said()[0].contains("the image helper's picture does not fit the screen"));
+        assert!(said()[0].contains(crate::head::images::words::IMAGE_HELPERS_PICTURE_DOES));
     }
 
     /// An image helper that ignores the fit and answers a picture of 8×8.

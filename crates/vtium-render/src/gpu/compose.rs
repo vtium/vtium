@@ -16,7 +16,10 @@
 //! premultiplied over the pictures beneath, before the first picture above
 //! the text; the selection's tint; and vtium's mark, an underline cursor's
 //! line. Last of all, after every cell, the bar of a bar cursor is drawn
-//! as a quad of one color, over its cell's letter and pictures.
+//! as a quad of one color, over its cell's letter and pictures. A cell
+//! whose pixels are all one opaque picture's draws no quad of its own: the
+//! picture draws each run of such cells in a row as one part, as the CPU
+//! path copies the run from the picture.
 //!
 //! No draw reads the target it draws into, and the GPU's own blending
 //! turns its float result into a byte as the driver chooses. So each draw
@@ -35,7 +38,7 @@
 
 #[cfg(doc)]
 use super::beside;
-use super::gl::{Input, InputKind, Quad, Size};
+use super::gl::{Input, InputKind, Quad, Size, Source};
 use super::ink::ReceivingJob;
 #[cfg(feature = "images")]
 use super::pictures;
@@ -53,12 +56,16 @@ use crate::target::Rect;
 
 mod back;
 mod composition;
+#[cfg(feature = "smooth-scroll")]
+mod slot;
 
 pub(crate) use back::GpuBack;
 use back::{COL, ROW};
 pub(crate) use composition::Composition;
 #[cfg(feature = "images")]
 pub(crate) use composition::{Beneath, target_size};
+#[cfg(feature = "smooth-scroll")]
+pub(crate) use slot::Slot;
 
 const QUAD_VERT: &str = include_str!("glsl/quad.vert");
 pub(crate) const CELL_VERT: &str = include_str!("glsl/cell.vert");
@@ -69,7 +76,7 @@ const ES3: &str = "#version 300 es\n";
 /// beneath it, which it reads from a copy of them, with the CPU path's
 /// over_px in whole numbers: a cell's text layer or vtium's mark, or a
 /// picture that is not opaque.
-pub(crate) const OVER: &str = "#define OVER\n";
+pub(crate) const OVER: &str = "#define OVER\n"; // not on screen: GLSL source that the GPU compiles
 pub(crate) const CELL_FRAG: &str = include_str!("glsl/cell.frag");
 /// The pieces that tell the cell shader how far a glyph's ink may reach
 /// past its own cells to each side, and above and below (ADR-1306 D12):
@@ -77,23 +84,23 @@ pub(crate) const CELL_FRAG: &str = include_str!("glsl/cell.frag");
 /// constants of the shader, which bound its loops over a cell's
 /// neighbours.
 const REACH_SIDE: [&str; 4] = [
-    "#define REACH_SIDE 0\n",
-    "#define REACH_SIDE 1\n",
-    "#define REACH_SIDE 2\n",
-    "#define REACH_SIDE 3\n",
+    "#define REACH_SIDE 0\n", // not on screen: GLSL source that the GPU compiles
+    "#define REACH_SIDE 1\n", // not on screen: GLSL source that the GPU compiles
+    "#define REACH_SIDE 2\n", // not on screen: GLSL source that the GPU compiles
+    "#define REACH_SIDE 3\n", // not on screen: GLSL source that the GPU compiles
 ];
 const REACH_ROWS: [&str; 4] = [
-    "#define REACH_ROWS 0\n",
-    "#define REACH_ROWS 1\n",
-    "#define REACH_ROWS 2\n",
-    "#define REACH_ROWS 3\n",
+    "#define REACH_ROWS 0\n", // not on screen: GLSL source that the GPU compiles
+    "#define REACH_ROWS 1\n", // not on screen: GLSL source that the GPU compiles
+    "#define REACH_ROWS 2\n", // not on screen: GLSL source that the GPU compiles
+    "#define REACH_ROWS 3\n", // not on screen: GLSL source that the GPU compiles
 ];
 
 /// The piece that builds into the cell shader the ink a cell receives
 /// from its neighbours' glyphs (ADR-1306 D9), for the cells flagged
 /// [`RECEIVES`] and for the text layers over pictures. A cell that
 /// receives no ink is drawn without it.
-pub(crate) const INK: &str = "#define INK\n";
+pub(crate) const INK: &str = "#define INK\n"; // not on screen: GLSL source that the GPU compiles
 
 /// The cell shader's source for `bound`, after `#version`: for a text
 /// layer or a mark, [`OVER`], for a cell that receives ink, [`INK`], and
@@ -278,6 +285,23 @@ const PICTURE_OVER_INPUTS: [Input; 7] = [
     super::pictures::TABLES,
 ];
 
+/// The program an adapter draws [`Gl::copy_rect`] with, where its GL has
+/// no copy of its own: one quad, the rectangle, read from the input `from`
+/// with `texelFetch`, so every pixel lands as it was.
+///
+/// [`Gl::copy_rect`]: super::Gl::copy_rect
+pub const COPY: Source<'static> = Source {
+    vertex: &[CELL_VERT],
+    fragment: &[include_str!("glsl/copy.frag")],
+    inputs: &[
+        TARGET_SIZE,
+        Input {
+            name: "from",
+            kind: InputKind::Texture,
+        },
+    ],
+};
+
 const UNDER_INPUTS: [Input; 2] = [
     TARGET_SIZE,
     Input {
@@ -340,6 +364,25 @@ pub struct Work<'a> {
     /// The bars of bar cursors, each a quad of one color drawn over
     /// everything else in its cell.
     pub(crate) bars: &'a [Cells],
+    /// The moves of rows the upright frame already holds, oldest first,
+    /// which the composition makes before it draws anything else.
+    pub(crate) shifts: &'a [Shift],
+    /// The row slot's work while smooth scrolling is on for the display,
+    /// `None` while it is off.
+    #[cfg(feature = "smooth-scroll")]
+    pub(crate) slot: Option<Slot>,
+}
+
+/// A move of rows the upright frame already holds: the band of the frame
+/// the rows lie in, and how far their pixels move down, or up when
+/// negative. The rows the move uncovers are drawn again by the frame.
+///
+/// References:
+/// - ADR-1310 D5, "The move pass": one draw shifts the moved rows of the upright frame by the move's rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Shift {
+    pub(crate) band: Rect,
+    pub(crate) by: i32,
 }
 
 impl<'a> Work<'a> {
@@ -363,6 +406,9 @@ impl<'a> Work<'a> {
             #[cfg(feature = "images")]
             marks: &[],
             bars: &[],
+            shifts: &[],
+            #[cfg(feature = "smooth-scroll")]
+            slot: None,
         }
     }
 }

@@ -36,6 +36,7 @@ use vtium_term::{Palette, Rgb};
 
 use super::Config;
 use super::keys::{self, Key};
+use super::words;
 
 /// The sixteen colors' keys, in palette order.
 const PALETTE_KEYS: [&Key; 16] = [
@@ -79,15 +80,16 @@ impl Schemes {
         if let Some((_, palette)) = self.read.iter().find(|(n, _)| n == name) {
             return palette.clone();
         }
-        const INSTEAD: &str = "In its place, the heads draw the color scheme that vtium.conf's top level names. When the top level names this color scheme, or one that fails too, the heads draw legacy.";
+        const INSTEAD: &str = words::PLACE_HEADS_DRAW_COLOR;
         let palette = match palette::read(name, folders, gate) {
             Ok(Some(scheme)) => Some(scheme.palette),
             Ok(None) => {
                 let names: Vec<String> = folders.iter().map(|f| f.display().to_string()).collect();
-                log(format!(
-                    "Color scheme {name}: there is no file {name}{} in {}. {INSTEAD}",
+                log(words::color_scheme_there_file(
+                    name,
                     palette::SUFFIX,
                     names.join(" or "),
+                    INSTEAD,
                 ));
                 None
             }
@@ -251,6 +253,8 @@ mod tests {
                 vconsole_conf: std::path::PathBuf::from("/dev/null"),
                 cmdline: std::path::PathBuf::from("/dev/null"),
                 palettes: dir.to_path_buf(),
+                #[cfg(feature = "filters")]
+                shaders: std::path::PathBuf::from("/nonexistent/vtium-test-shaders"),
                 ..batch::Places::system()
             }
         };
@@ -368,12 +372,12 @@ mod tests {
         let solarized = Palette::named("solarized").unwrap_or_default();
         let clock: crate::term::Clock = std::rc::Rc::new(std::time::Instant::now);
         for _ in 0..2 {
-            let mut term = crate::head::terminal(&top, (0, 0), 0, std::rc::Rc::clone(&clock));
-            let drawn = crate::head::look::palette_with(&look, &mut term, &mut |name| {
-                schemes.get(name, &folders, &gate, &mut |l| logged.push(l))
-            });
+            let term = crate::head::terminal(&top, (0, 0), 0, std::rc::Rc::clone(&clock));
+            let drawn =
+                crate::head::look::palette_with(&look, term.palette().clone(), &mut |name| {
+                    schemes.get(name, &folders, &gate, &mut |l| logged.push(l))
+                });
             assert_eq!(drawn, solarized);
-            assert_eq!(term.terminal.palette(), &solarized);
         }
         let [line] = logged.as_slice() else {
             panic!("{logged:?}");
@@ -405,6 +409,8 @@ mod tests {
         let places = batch::Places {
             file: etc.join("batch.conf"),
             palettes: share.clone(),
+            #[cfg(feature = "filters")]
+            shaders: std::path::PathBuf::from("/nonexistent/vtium-test-shaders"),
             ..batch::Places::system()
         };
         let read = Batch::system(&places, &trust);

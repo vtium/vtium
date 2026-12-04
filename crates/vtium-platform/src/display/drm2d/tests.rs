@@ -1,5 +1,5 @@
 //! drm2d against the stand-in card: modesets, the
-//! damage clips and cursor commits a frame sequence sends, failed swaps,
+//! damage clips a frame sequence sends, failed swaps,
 //! the waits on a pending flip, a monitor's power cycle and the wake-up
 //! retries.
 
@@ -19,7 +19,7 @@ use log::Level;
 use rustix::io::Errno;
 use std::sync::Arc;
 
-use super::output::{Moved, PLANE_CURSOR, PLANE_OVERLAY, PLANE_PRIMARY, mode_bytes, signed};
+use super::output::{Moved, PLANE_CURSOR, PLANE_OVERLAY, PLANE_PRIMARY, mode_bytes};
 use super::*;
 use crate::display::blank::Due;
 use crate::display::fake::{BufferCall, Color, Commit, FakeCard, ListRead, Plane, RemoveFb, logs};
@@ -276,7 +276,6 @@ fn damage_clips_go_only_with_atomic_commits() {
     assert_eq!(v.card().state().page_flips.len(), 1);
     assert!(v.card().state().commits.is_empty());
     assert!(v.card().state().blobs.is_empty());
-    assert!(v.setup_cursor(DisplayId(A), &[0; 4], 2, 2, (0, 0)).is_err());
 }
 
 // A failed swap is not a queued frame: its error reaches the caller and
@@ -384,395 +383,6 @@ fn a_wake_up_while_blanked_brings_every_display_on() {
     assert_eq!(v.card().state().commits.len(), commits, "already on");
     flip(&mut v);
     assert_eq!(age(&mut v, A), 0);
-}
-
-// The cursor commits.
-#[test]
-fn the_cursor_goes_with_the_next_commit() {
-    let mut v = awake(one());
-    frame(&mut v, &[DOT]).unwrap();
-    flip(&mut v);
-    let cp = cursor_plane(&v, A);
-    let image: Vec<u32> = (0..4).collect();
-    v.setup_cursor(DisplayId(A), &image, 2, 2, (1, 2)).unwrap();
-    assert!(!v.need_commit(DisplayId(A)));
-    v.set_cursor_offset(DisplayId(A), 5, 5);
-    v.show_cursor(DisplayId(A), 10, 20).unwrap();
-    assert!(v.need_commit(DisplayId(A)));
-    assert_eq!(v.commit(DisplayId(A)).unwrap(), Swapped::Cursor);
-    assert!(!v.need_commit(DisplayId(A)));
-    let c = v.card().last_commit().unwrap();
-    let fb = v.outputs[0].cursor.as_ref().unwrap().fb;
-    assert_eq!(c.get(cp, "FB_ID"), Some(u64::from(fb)));
-    assert_eq!(c.get(cp, "CRTC_ID"), Some(100));
-    assert_eq!(c.get(cp, "CRTC_X"), Some(5 + 10 - 1));
-    assert_eq!(c.get(cp, "CRTC_Y"), Some(5 + 20 - 2));
-    assert_eq!(c.get(cp, "CRTC_W"), Some(64));
-    assert_eq!(c.get(cp, "SRC_H"), Some(64 << 16));
-    assert_eq!(c.get(cp, "HOTSPOT_X"), Some(1));
-    // The same place again sends nothing new.
-    flip(&mut v);
-    v.show_cursor(DisplayId(A), 10, 20).unwrap();
-    assert!(!v.need_commit(DisplayId(A)));
-    v.show_cursor(DisplayId(A), -3, 0).unwrap();
-    v.commit(DisplayId(A)).unwrap();
-    let c = v.card().last_commit().unwrap();
-    assert_eq!(c.get(cp, "CRTC_X"), Some(signed(5 - 3 - 1)));
-    flip(&mut v);
-    v.hide_cursor(DisplayId(A));
-    assert!(v.need_commit(DisplayId(A)));
-    v.commit(DisplayId(A)).unwrap();
-    let c = v.card().last_commit().unwrap();
-    assert_eq!(c.get(cp, "FB_ID"), Some(0));
-    assert_eq!(c.get(cp, "CRTC_ID"), Some(0));
-}
-
-// The pointer's image on the cursor plane (vtium/vtium#92): the plane's
-// framebuffer holds the image row by row at the buffer's pitch, clear
-// around it on the plane's 64 by 64, and the commit that shows it names
-// that framebuffer, with the hotspot on the pointer.
-// covers: platform.drm2d-fbdev
-#[test]
-fn the_cursor_plane_shows_the_image_set_up() {
-    let mut v = awake(one());
-    let cp = cursor_plane(&v, A);
-    let image: Vec<u32> = (0..60 * 2).map(|i| 0xff00_0000 | i).collect();
-    v.setup_cursor(DisplayId(A), &image, 60, 2, (3, 1)).unwrap();
-    v.show_cursor(DisplayId(A), 40, 30).unwrap();
-    assert_eq!(v.commit(DisplayId(A)).unwrap(), Swapped::Cursor);
-    let c = v.card().last_commit().unwrap();
-    let cursor = v.outputs[0].cursor.as_ref().unwrap();
-    assert_eq!(c.get(cp, "FB_ID"), Some(u64::from(cursor.fb)));
-    assert_eq!(c.get(cp, "CRTC_X"), Some(40 - 3));
-    assert_eq!(c.get(cp, "CRTC_Y"), Some(30 - 1));
-    assert_eq!(c.get(cp, "HOTSPOT_X"), Some(3));
-    assert_eq!(c.get(cp, "HOTSPOT_Y"), Some(1));
-    let bytes = v.card().memory(cursor.dumb.handle).unwrap();
-    assert_eq!(bytes.len(), 64 * 64 * 4);
-    for (&px, i) in bytes.as_chunks::<4>().0.iter().zip(0u32..) {
-        let (x, y) = (i % 64, i / 64);
-        let want = if y < 2 && x < 60 {
-            0xff00_0000 | (y * 60 + x)
-        } else {
-            0
-        };
-        let got = u32::from_ne_bytes(px);
-        assert_eq!(got, want, "{x},{y}");
-    }
-}
-
-// An image larger than the card's cursor plane is refused, so the
-// pointer is drawn in software whole rather than cut.
-#[test]
-fn an_image_larger_than_the_plane_is_refused() {
-    let mut v = awake(one());
-    v.card().state().cursor_side = 32;
-    let e = v
-        .setup_cursor(DisplayId(A), &[0; 33 * 2], 33, 2, (0, 0))
-        .unwrap_err();
-    assert_eq!(e.kind(), io::ErrorKind::Unsupported);
-    assert!(!v.hardware_cursor(DisplayId(A)));
-    let e = v
-        .setup_cursor(DisplayId(A), &[0; 2 * 33], 2, 33, (0, 0))
-        .unwrap_err();
-    assert_eq!(e.kind(), io::ErrorKind::Unsupported);
-    v.setup_cursor(DisplayId(A), &[0; 32 * 32], 32, 32, (0, 0))
-        .unwrap();
-}
-
-// A display not online refuses the image with a signal of its own, which
-// no error from the card decodes to: the owner offers it again later.
-#[test]
-fn a_display_not_online_says_so() {
-    let mut v = one();
-    let e = v
-        .setup_cursor(DisplayId(A), &[0; 4], 2, 2, (0, 0))
-        .unwrap_err();
-    assert_eq!(e.kind(), io::ErrorKind::NotConnected);
-    assert_eq!(e.raw_os_error(), None);
-    let mut v = awake(one());
-    v.card().state().dumb_errors.push_back(Errno::INVAL);
-    let e = v
-        .setup_cursor(DisplayId(A), &[0; 4], 2, 2, (0, 0))
-        .unwrap_err();
-    assert_ne!(e.kind(), io::ErrorKind::NotConnected);
-}
-
-// A commit the cursor plane makes fail (vtium/vtium#92): the same commit
-// without it is tried, and when that takes, the plane is given up, so the
-// owner draws the pointer in software and the display does not freeze.
-#[test]
-fn a_commit_the_cursor_plane_fails_is_sent_without_it() {
-    let mut v = awake(one());
-    let cp = cursor_plane(&v, A);
-    v.setup_cursor(DisplayId(A), &[0; 4], 2, 2, (0, 0)).unwrap();
-    v.show_cursor(DisplayId(A), 1, 1).unwrap();
-    v.card().state().commit_errors.push_back(Errno::INVAL);
-    assert_eq!(frame(&mut v, &[DOT]).unwrap(), Swapped::Frame);
-    assert!(!v.hardware_cursor(DisplayId(A)));
-    let c = v.card().last_commit().unwrap();
-    assert_eq!(c.get(cp, "FB_ID"), Some(0));
-    assert_eq!(c.get(cp, "CRTC_ID"), Some(0));
-    flip(&mut v);
-    assert!(!v.need_commit(DisplayId(A)));
-}
-
-// A cursor-only commit that fails while the plane is off has nothing to
-// send without it: the plane is given up and nothing is sent.
-#[test]
-fn a_cursor_only_commit_that_fails_gives_the_plane_up() {
-    let mut v = awake(one());
-    v.setup_cursor(DisplayId(A), &[0; 4], 2, 2, (0, 0)).unwrap();
-    v.show_cursor(DisplayId(A), 1, 1).unwrap();
-    v.card().state().commit_errors.push_back(Errno::INVAL);
-    let commits = v.card().state().commits.len();
-    assert_eq!(v.commit(DisplayId(A)).unwrap(), Swapped::Nothing);
-    assert!(!v.hardware_cursor(DisplayId(A)));
-    assert!(!v.need_commit(DisplayId(A)));
-    assert!(v.card().state().commits.len() <= commits + 1);
-}
-
-// When the commit fails without the cursor too, the cursor was not the
-// cause: it is kept, and the error reaches the caller.
-#[test]
-fn a_commit_that_fails_either_way_keeps_the_cursor() {
-    let mut v = awake(one());
-    v.setup_cursor(DisplayId(A), &[0; 4], 2, 2, (0, 0)).unwrap();
-    v.show_cursor(DisplayId(A), 1, 1).unwrap();
-    v.card()
-        .state()
-        .commit_errors
-        .extend([Errno::INVAL, Errno::INVAL]);
-    assert!(frame(&mut v, &[DOT]).is_err());
-    assert!(v.hardware_cursor(DisplayId(A)));
-    assert!(v.need_commit(DisplayId(A)));
-    v.commit(DisplayId(A)).unwrap();
-    assert!(v.hardware_cursor(DisplayId(A)));
-}
-
-// A commit refused as busy is no fault of the cursor's: it waits for the
-// swap after the next vblank.
-#[test]
-fn a_busy_commit_keeps_the_cursor_waiting() {
-    let mut v = awake(one());
-    v.setup_cursor(DisplayId(A), &[0; 4], 2, 2, (0, 0)).unwrap();
-    v.show_cursor(DisplayId(A), 1, 1).unwrap();
-    v.card().state().commit_errors.push_back(Errno::BUSY);
-    assert!(v.commit(DisplayId(A)).is_err());
-    assert!(v.need_commit(DisplayId(A)));
-    vblank(&mut v);
-    v.commit(DisplayId(A)).unwrap();
-    assert!(!v.need_commit(DisplayId(A)));
-}
-
-// A new image on a display that shows one, as when a program changes the
-// pointer's shape, goes into a second buffer. The plane keeps showing the
-// old image until the commit that shows the new one, so the pointer never
-// vanishes in between: removing the framebuffer the plane shows would
-// take the plane off at once. Once both buffers exist, a new image
-// allocates and frees nothing.
-#[test]
-fn a_new_cursor_image_keeps_the_plane_until_the_commit_that_shows_it() {
-    let mut v = awake(one());
-    let cp = cursor_plane(&v, A);
-    let first_px = |v: &Drm2d<FakeCard>| {
-        let c = v.outputs[0].cursor.as_ref().unwrap();
-        let bytes = v.card().memory(c.dumb.handle).unwrap();
-        (c.fb, u32::from_ne_bytes(bytes[..4].try_into().unwrap()))
-    };
-    let creates = |v: &Drm2d<FakeCard>| {
-        let s = v.card().state();
-        let calls = &s.buffer_calls;
-        let made = calls
-            .iter()
-            .filter(|c| matches!(c, BufferCall::CreateDumb(_)))
-            .count();
-        let freed = calls
-            .iter()
-            .filter(|c| matches!(c, BufferCall::RmFb(_) | BufferCall::DestroyDumb(_)))
-            .count();
-        (made, freed)
-    };
-    v.setup_cursor(DisplayId(A), &[0xff00_0001; 4], 2, 2, (0, 0))
-        .unwrap();
-    v.show_cursor(DisplayId(A), 1, 1).unwrap();
-    assert_eq!(v.commit(DisplayId(A)).unwrap(), Swapped::Cursor);
-    flip(&mut v);
-    let (fb1, px) = first_px(&v);
-    assert_eq!(px, 0xff00_0001);
-    // the second image: a new buffer, and the plane still shows the first
-    v.setup_cursor(DisplayId(A), &[0xff00_0002; 4], 2, 2, (1, 1))
-        .unwrap();
-    let (fb2, px) = first_px(&v);
-    assert_ne!(fb2, fb1);
-    assert_eq!(px, 0xff00_0002);
-    assert_eq!(v.card().state().plane_fb.get(&cp), Some(&fb1));
-    assert_eq!(v.card().state().plane_crtc.get(&cp), Some(&100));
-    assert!(v.card().state().fbs.contains_key(&fb1));
-    v.show_cursor(DisplayId(A), 2, 2).unwrap();
-    assert_eq!(v.commit(DisplayId(A)).unwrap(), Swapped::Cursor);
-    let c = v.card().last_commit().unwrap();
-    assert_eq!(c.get(cp, "FB_ID"), Some(u64::from(fb2)));
-    assert_eq!(c.get(cp, "CRTC_ID"), Some(100));
-    assert_eq!(c.get(cp, "CRTC_X"), Some(2 - 1));
-    flip(&mut v);
-    // the third image goes into the first buffer, which the plane no
-    // longer shows: nothing is made or freed
-    let before = creates(&v);
-    v.setup_cursor(DisplayId(A), &[0xff00_0003; 4], 2, 2, (0, 0))
-        .unwrap();
-    assert_eq!(first_px(&v), (fb1, 0xff00_0003));
-    assert_eq!(v.card().state().plane_fb.get(&cp), Some(&fb2));
-    // a fourth before any commit: the plane still shows the second, so
-    // the first buffer takes it in place
-    v.setup_cursor(DisplayId(A), &[0xff00_0004; 4], 2, 2, (0, 0))
-        .unwrap();
-    assert_eq!(first_px(&v), (fb1, 0xff00_0004));
-    assert_eq!(creates(&v), before);
-    v.show_cursor(DisplayId(A), 2, 2).unwrap();
-    v.commit(DisplayId(A)).unwrap();
-    let c = v.card().last_commit().unwrap();
-    assert_eq!(c.get(cp, "FB_ID"), Some(u64::from(fb1)));
-    flip(&mut v);
-    // taking the image away frees both buffers
-    v.destroy_cursor(DisplayId(A));
-    let s = v.card().state();
-    assert!(!s.fbs.contains_key(&fb1) && !s.fbs.contains_key(&fb2));
-}
-
-// A new image while the flip of the commit that took the plane's earlier
-// image off is still in flight: the plane may show that image until the
-// flip completes, so the new one goes into a buffer of its own, and the
-// earlier image's buffer, which no committed state names, is freed.
-#[test]
-fn a_new_cursor_image_never_goes_into_a_buffer_a_flip_in_flight_may_show() {
-    let mut v = awake(one());
-    let cp = cursor_plane(&v, A);
-    v.setup_cursor(DisplayId(A), &[0xff00_0001; 4], 2, 2, (0, 0))
-        .unwrap();
-    v.show_cursor(DisplayId(A), 1, 1).unwrap();
-    v.commit(DisplayId(A)).unwrap();
-    flip(&mut v);
-    let fb1 = v.outputs[0].cursor.as_ref().unwrap().fb;
-    let dumb1 = v.outputs[0].cursor.as_ref().unwrap().dumb.handle;
-    v.setup_cursor(DisplayId(A), &[0xff00_0002; 4], 2, 2, (0, 0))
-        .unwrap();
-    v.show_cursor(DisplayId(A), 1, 1).unwrap();
-    v.commit(DisplayId(A)).unwrap();
-    let fb2 = v.outputs[0].cursor.as_ref().unwrap().fb;
-    // the flip that takes fb1 off the plane is in flight
-    let calls = v.card().state().buffer_calls.len();
-    v.setup_cursor(DisplayId(A), &[0xff00_0003; 4], 2, 2, (0, 0))
-        .unwrap();
-    let c = v.outputs[0].cursor.as_ref().unwrap();
-    let fb3 = c.fb;
-    assert!(fb3 != fb1 && fb3 != fb2);
-    assert_eq!(c.spare.map(|(_, fb)| fb), Some(fb2));
-    let s = v.card().state();
-    assert!(!s.fbs.contains_key(&fb1), "the busy buffer is freed");
-    assert!(
-        !s.buffer_calls[calls..].contains(&BufferCall::MapDumb(dumb1)),
-        "the busy buffer is never written"
-    );
-    assert_eq!(s.plane_fb.get(&cp), Some(&fb2));
-    drop(s);
-    flip(&mut v);
-    // the plane still shows fb2, so the next image goes into fb3 again,
-    // which no plane shows
-    let calls = v.card().state().buffer_calls.len();
-    v.setup_cursor(DisplayId(A), &[0xff00_0004; 4], 2, 2, (0, 0))
-        .unwrap();
-    assert_eq!(v.outputs[0].cursor.as_ref().unwrap().fb, fb3);
-    let s = v.card().state();
-    assert!(
-        s.buffer_calls[calls..]
-            .iter()
-            .all(|c| matches!(c, BufferCall::MapDumb(_)))
-    );
-}
-
-// A new image on a display whose plane shows nothing writes into the
-// buffer it holds, whose framebuffer no plane shows.
-#[test]
-fn a_new_cursor_image_on_a_hidden_plane_reuses_its_buffer() {
-    let mut v = awake(one());
-    v.setup_cursor(DisplayId(A), &[0; 4], 2, 2, (0, 0)).unwrap();
-    let fb = v.outputs[0].cursor.as_ref().unwrap().fb;
-    let calls = v.card().state().buffer_calls.len();
-    v.setup_cursor(DisplayId(A), &[0xff00_0000; 4], 2, 2, (1, 0))
-        .unwrap();
-    let c = v.outputs[0].cursor.as_ref().unwrap();
-    assert_eq!((c.fb, c.hot, c.visible), (fb, (1, 0), false));
-    let s = v.card().state();
-    assert!(
-        s.buffer_calls[calls..]
-            .iter()
-            .all(|c| matches!(c, BufferCall::MapDumb(_))),
-        "{:?}",
-        &s.buffer_calls[calls..]
-    );
-}
-
-// A new image that cannot be written takes the image away whole, both
-// buffers with it, so the owner draws the pointer in software and no
-// buffer is left behind.
-#[test]
-fn a_new_cursor_image_that_cannot_be_written_frees_both_buffers() {
-    let mut v = awake(one());
-    let (fbs, dumbs) = {
-        let s = v.card().state();
-        (s.fbs.len(), s.dumbs.len())
-    };
-    v.setup_cursor(DisplayId(A), &[0; 4], 2, 2, (0, 0)).unwrap();
-    v.show_cursor(DisplayId(A), 1, 1).unwrap();
-    v.commit(DisplayId(A)).unwrap();
-    flip(&mut v);
-    v.card().state().map_errors.push_back(Errno::NOMEM);
-    assert!(v.setup_cursor(DisplayId(A), &[0; 4], 2, 2, (0, 0)).is_err());
-    assert!(!v.hardware_cursor(DisplayId(A)));
-    let s = v.card().state();
-    assert_eq!((s.fbs.len(), s.dumbs.len()), (fbs, dumbs));
-}
-
-// A cursor change undone before the swap leaves the plane as the last
-// commit set it, so the swap sends nothing. With the plane off, a commit
-// would name no CRTC, which the kernel refuses with a flip event.
-#[test]
-fn a_cursor_change_undone_before_the_swap_sends_nothing() {
-    let mut v = awake(one());
-    v.setup_cursor(DisplayId(A), &[0; 4], 2, 2, (0, 0)).unwrap();
-    let commits = v.card().state().commits.len();
-    v.show_cursor(DisplayId(A), 1, 1).unwrap();
-    v.hide_cursor(DisplayId(A));
-    assert!(!v.need_commit(DisplayId(A)));
-    assert_eq!(v.commit(DisplayId(A)).unwrap(), Swapped::Nothing);
-    assert_eq!(v.card().state().commits.len(), commits);
-    v.show_cursor(DisplayId(A), 1, 1).unwrap();
-    assert_eq!(v.commit(DisplayId(A)).unwrap(), Swapped::Cursor);
-    flip(&mut v);
-    let commits = v.card().state().commits.len();
-    v.show_cursor(DisplayId(A), 2, 2).unwrap();
-    v.set_cursor_offset(DisplayId(A), 1, 1);
-    v.set_cursor_offset(DisplayId(A), 0, 0);
-    v.show_cursor(DisplayId(A), 1, 1).unwrap();
-    assert_eq!(v.commit(DisplayId(A)).unwrap(), Swapped::Nothing);
-    assert_eq!(v.card().state().commits.len(), commits);
-}
-
-// The plane is at most 64 a side, whatever larger size the card reports.
-#[test]
-fn the_cursor_plane_is_at_most_64_a_side() {
-    let mut v = awake(one());
-    let image = vec![0xff00_ff00u32; 64 * 64];
-    v.setup_cursor(DisplayId(A), &image, 64, 64, (0, 0))
-        .unwrap();
-    let c = v.outputs[0].cursor.as_ref().unwrap();
-    assert_eq!((c.width, c.height), (64, 64));
-    let image = vec![0xff00_ff00u32; 65];
-    let e = v
-        .setup_cursor(DisplayId(A), &image, 65, 1, (0, 0))
-        .unwrap_err();
-    assert_eq!(e.kind(), io::ErrorKind::Unsupported);
 }
 
 // The operator's decision on vtium/vtium#18: a modeset waits on the
@@ -890,18 +500,21 @@ fn a_modeset_goes_ahead_when_the_flip_never_completes() {
     assert!(v.card().last_commit().unwrap().mentions(B));
 }
 
-/// Shows a pointer on display `id`'s cursor plane, as a mouse moved over
-/// it does.
+/// Puts a picture on display `id`'s cursor plane behind vtium's back, as
+/// no commit of vtium's does: vtium keeps its cursor planes off.
 fn pointer(v: &mut Drm2d<FakeCard>, id: u32) {
-    v.setup_cursor(DisplayId(id), &[0xff00_0000; 4], 2, 2, (0, 0))
-        .unwrap();
-    v.show_cursor(DisplayId(id), 10, 10).unwrap();
+    let plane = cursor_plane(v, id);
+    let crtc = v.outputs.iter().find(|o| o.id.0 == id).unwrap().crtc;
+    let mut s = v.card().state();
+    s.fbs.insert(89, (64, 64));
+    s.plane_crtc.insert(plane, crtc);
+    s.plane_fb.insert(plane, 89);
 }
 
 // The VT release waits on the flip as the modeset does where a plane shows
-// something, here A's pointer, which the sleep hides with a commit that
-// the kernel refuses while the plane's last commit has not flipped. The
-// overlay plane shows nothing, so the commit leaves it out.
+// something, here a picture on A's cursor plane, which the sleep hides
+// with a commit that the kernel refuses while the frame has not flipped.
+// The overlay plane shows nothing, so the commit leaves it out.
 #[test]
 fn a_sleep_waits_for_the_pending_flip() {
     let mut v = awake(one());
@@ -1221,7 +834,11 @@ fn a_sleep_blanks_the_shown_buffer() {
     v.sleep();
     let o = &mut v.outputs[0];
     let front = o.front();
-    assert!(lock(&o.buffers[front].map).iter().all(|&b| b == 0));
+    assert!(
+        lock(o.buffers[front].memory().unwrap())
+            .iter()
+            .all(|&b| b == 0)
+    );
 }
 
 #[test]
@@ -1293,11 +910,6 @@ fn desktop_leaves(card: &FakeCard, conn: u32, crtc: u32) {
 fn a_wake_up_follows_the_display_to_the_crtc_the_desktop_left_it_on() {
     let mut v = awake(two_crtcs());
     assert_eq!(v.card().state().bound.get(&A), Some(&100));
-    v.setup_cursor(DisplayId(A), &[0xff00_0000; 4], 2, 2, (0, 0))
-        .unwrap();
-    v.show_cursor(DisplayId(A), 10, 10).unwrap();
-    v.commit(DisplayId(A)).unwrap();
-    flip(&mut v);
     v.sleep();
     v.events().for_each(drop);
     desktop_leaves(v.card(), A, 101);
@@ -1311,11 +923,13 @@ fn a_wake_up_follows_the_display_to_the_crtc_the_desktop_left_it_on() {
     );
     let fb = drawn(&mut v, A, 0x66);
     assert!(v.card().shows(101, fb), "{:?}", v.card().state());
-    let cursor = v.outputs[0].cursor.as_ref().unwrap().fb;
     let s = v.card().state();
     assert_eq!(s.bound.get(&A), Some(&101));
-    assert_eq!(s.plane_crtc.get(&303), Some(&101), "the pointer follows");
-    assert_eq!(s.plane_fb.get(&303), Some(&cursor));
+    assert_eq!(
+        (s.plane_crtc.get(&303), s.plane_fb.get(&303)),
+        (None, None),
+        "the desktop's pointer is hidden"
+    );
     assert_eq!(
         s.plane_crtc.get(&301),
         None,
@@ -1857,36 +1471,6 @@ fn an_unreadable_connector_on_a_displays_crtc_is_warned_of() {
             .any(|l| l.contains("cannot take connector 42 off CRTC 100")),
         "{warned:?}"
     );
-}
-
-// A display that moves to a CRTC with no cursor plane gives its pointer
-// image up, so the owner draws the pointer itself.
-#[test]
-fn a_display_moved_to_a_crtc_with_no_cursor_plane_gives_the_cursor_up() {
-    let v = two_crtcs();
-    v.card().state().planes.remove(&303);
-    let mut v = awake(v);
-    v.setup_cursor(DisplayId(A), &[0xff00_0000; 4], 2, 2, (0, 0))
-        .unwrap();
-    v.show_cursor(DisplayId(A), 10, 10).unwrap();
-    v.commit(DisplayId(A)).unwrap();
-    flip(&mut v);
-    let fb = v.outputs[0].cursor.as_ref().unwrap().fb;
-    assert!(v.hardware_cursor(DisplayId(A)));
-    v.sleep();
-    v.events().for_each(drop);
-    desktop_leaves(v.card(), A, 101);
-    v.wake_up().unwrap();
-    assert!(
-        !v.hardware_cursor(DisplayId(A)),
-        "the owner draws the pointer"
-    );
-    assert!(
-        !v.card().state().fbs.contains_key(&fb),
-        "the image's framebuffer is freed"
-    );
-    let shown = drawn(&mut v, A, 0x66);
-    assert!(v.card().shows(101, shown), "{:?}", v.card().state());
 }
 
 /// A card with connectors A and B, whose encoders each drive every one of
@@ -2981,8 +2565,7 @@ fn a_connector_without_modes_is_no_display() {
 #[test]
 fn a_gone_display_frees_what_it_held() {
     let mut v = awake(one());
-    v.setup_cursor(DisplayId(A), &[0; 4], 2, 2, (0, 0)).unwrap();
-    assert_eq!(v.card().state().dumbs.len(), 3);
+    assert_eq!(v.card().state().dumbs.len(), 2);
     v.card().state().connectors.remove(&A);
     v.poll().unwrap();
     let s = v.card().state();
@@ -3351,27 +2934,6 @@ fn a_rectangle_covering_the_screen_is_the_whole_screen() {
     assert_eq!(clips(&c, primary(&v, A)), None);
 }
 
-// Rule 4: moving the pointer on the cursor plane keeps the front
-// framebuffer on the primary plane, and the back buffer stays the back.
-#[test]
-fn a_cursor_move_commits_only_the_cursor_plane() {
-    let mut v = awake(one());
-    frame(&mut v, &[rect(0, 0, 8, 8)]).unwrap();
-    flip(&mut v);
-    let before = age(&mut v, A);
-    v.setup_cursor(DisplayId(A), &[0; 4], 2, 2, (0, 0)).unwrap();
-    assert!(v.hardware_cursor(DisplayId(A)));
-    v.show_cursor(DisplayId(A), 3, 4).unwrap();
-    assert_eq!(v.commit(DisplayId(A)).unwrap(), Swapped::Cursor);
-    let c = v.card().last_commit().unwrap();
-    let plane = primary(&v, A);
-    assert_eq!(c.get(cursor_plane(&v, A), "CRTC_X"), Some(3));
-    assert!(!c.mentions(plane), "the primary plane is left as it is");
-    assert_eq!(c.get(100, "MODE_ID"), None);
-    flip(&mut v);
-    assert_eq!(age(&mut v, A), before);
-}
-
 // Rule 5: a swap after a failed one, with nothing new drawn, presents the
 // frame that failed with its damage.
 #[test]
@@ -3385,22 +2947,6 @@ fn a_swap_after_a_failed_one_sends_the_kept_frame() {
     assert_eq!(v.commit(DisplayId(A)).unwrap(), Swapped::Frame);
     let c = v.card().last_commit().unwrap();
     assert_eq!(clips(&c, primary(&v, A)), Some(vec![rect(0, 0, 8, 16)]));
-}
-
-// Rule 4: the display says whether a cursor plane carries the pointer.
-#[test]
-fn the_display_says_whether_a_plane_carries_the_pointer() {
-    let mut v = awake(one());
-    assert!(!v.hardware_cursor(DisplayId(A)));
-    v.setup_cursor(DisplayId(A), &[0; 4], 2, 2, (0, 0)).unwrap();
-    assert!(v.hardware_cursor(DisplayId(A)));
-    v.destroy_cursor(DisplayId(A));
-    assert!(!v.hardware_cursor(DisplayId(A)));
-    let card = FakeCard::new(&[(A, vec![mode(640, 480, 60, true)])]);
-    card.state().atomic = false;
-    let mut v = awake(Drm2d::with(card, ModePolicy::default()).unwrap());
-    assert!(v.setup_cursor(DisplayId(A), &[0; 4], 2, 2, (0, 0)).is_err());
-    assert!(!v.hardware_cursor(DisplayId(A)));
 }
 
 // Finding 5: the bound on a flip covers every flip in flight. A flip whose
@@ -3479,7 +3025,11 @@ fn a_frame_refused_as_busy_with_no_flip_in_flight_reaches_the_screen() {
     assert!(app.0.card().shows(100, fb), "{:?}", app.0.card().state());
     let o = app.0.outputs.iter().find(|o| o.id.0 == A).unwrap();
     assert_eq!(o.front(), back);
-    assert_eq!(lock(&o.buffers[back].map)[0], 1, "the frame drawn is shown");
+    assert_eq!(
+        lock(o.buffers[back].memory().unwrap())[0],
+        1,
+        "the frame drawn is shown"
+    );
 }
 
 // A card that refuses every commit as busy is sent one commit a vblank:
@@ -3667,7 +3217,11 @@ fn a_hotplug_keeps_what_the_running_display_shows() {
     assert_eq!(c.get(primary(&v, A), "FB_ID"), Some(u64::from(shown)));
     assert_eq!(fbs(&v, A), held);
     let o = &v.outputs[0];
-    assert!(lock(&o.buffers[o.front()].map).iter().all(|&b| b == 0xee));
+    assert!(
+        lock(o.buffers[o.front()].memory().unwrap())
+            .iter()
+            .all(|&b| b == 0xee)
+    );
     assert_eq!(events(&mut v), [Event::Added(DisplayId(B))]);
     flip(&mut v);
     assert_eq!(age(&mut v, A), 2);
@@ -3995,10 +3549,6 @@ fn a_powered_down_display_lends_no_canvas() {
 #[test]
 fn a_hotplug_while_blanked_commits_nothing_until_input() {
     let mut v = a_then_b(ModePolicy::default());
-    v.setup_cursor(DisplayId(A), &[0; 4], 2, 2, (0, 0)).unwrap();
-    v.show_cursor(DisplayId(A), 1, 1).unwrap();
-    v.commit(DisplayId(A)).unwrap();
-    flip(&mut v);
     let (mut blank, at) = blanked(&mut v);
     v.events().for_each(drop);
     let commits = v.card().state().commits.len();
@@ -5436,7 +4986,11 @@ fn drawn(v: &mut Drm2d<FakeCard>, id: u32, byte: u8) -> u32 {
     flip(v);
     let o = v.outputs.iter().find(|o| o.id.0 == id).unwrap();
     assert_eq!(o.front(), back, "the frame is the front buffer");
-    assert!(lock(&o.buffers[back].map).iter().all(|&b| b == byte));
+    assert!(
+        lock(o.buffers[back].memory().unwrap())
+            .iter()
+            .all(|&b| b == byte)
+    );
     v.events().for_each(drop);
     fb
 }
@@ -5914,9 +5468,9 @@ fn a_kept_frames_damage_goes_out_once() {
     assert_eq!(clips(&c, plane), Some(vec![later]));
 }
 
-// A cursor commit while a token is out sends the cursor plane alone: the
-// frame kept from a failed swap goes with the token's own swap, so the
-// buffer the render thread draws into is never put on screen under it.
+// A commit while a token is out sends nothing: the frame kept from a
+// failed swap goes with the token's own swap, so the buffer the render
+// thread draws into is never put on screen under it.
 #[test]
 fn a_commit_while_a_token_is_out_keeps_the_kept_frame_for_it() {
     let mut v = kept(Buffers::Two);
@@ -6049,7 +5603,7 @@ fn the_sleep_clears_a_lent_buffer_when_its_token_returns() {
     let mut token = v.lend(DisplayId(A)).unwrap();
     v.sleep();
     token.draw(|c| c.pixels.fill(9)).unwrap();
-    let map = Arc::clone(&v.outputs[0].buffers[0].map);
+    let map = Arc::clone(v.outputs[0].buffers[0].memory().unwrap());
     assert!(matches!(v.swap(token, &[DOT]), Err(SwapError::Dropped)));
     assert!(lock(&map).iter().all(|&b| b == 0));
 }
@@ -6067,7 +5621,10 @@ fn a_token_is_drawn_into_on_another_thread() {
     .join()
     .unwrap();
     v.swap(token, &[DOT]).unwrap();
-    assert_eq!(lock(&v.outputs[0].buffers[index].map)[..4], [0x42; 4]);
+    assert_eq!(
+        lock(v.outputs[0].buffers[index].memory().unwrap())[..4],
+        [0x42; 4]
+    );
 }
 
 // A display whose connector has no DPMS property stays lit through the
@@ -6936,7 +6493,7 @@ fn a_token_given_back_after_the_sleep_clears_its_buffer() {
     let mut token = v.lend(DisplayId(A)).unwrap();
     v.sleep();
     token.draw(|c| c.pixels.fill(9)).unwrap();
-    let map = Arc::clone(&v.outputs[0].buffers[0].map);
+    let map = Arc::clone(v.outputs[0].buffers[0].memory().unwrap());
     v.give_back(token);
     assert!(lock(&map).iter().all(|&b| b == 0));
 }

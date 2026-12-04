@@ -103,6 +103,8 @@ A page that this build cannot show, such as a pictures page under a build withou
 
 > Edited 2026-11-12: the maintainer's CPU walk of 2026-11-12 recorded the reflow page's skip with the general comment only, so the record did not say why the page skipped. The page's own reason now reaches the record. The sentence read: "The walk records it as skip, with the comment "this build cannot show this page", and any key goes on." The earlier text is in git at ff4b109c.
 
+> Note 2026-12-02: the maintainer decided that a page a review run fails to set up counts as a regression (decision 241 of the steering log: "we should count the auto skipped tests as regressions too"). The Looks pages had recorded skip for days because the review run no longer staged `vtium-config`. A page that cannot show because the build leaves its feature out, such as a pictures page under a build without pictures, still exits 77 through `cannot_show` and records skip. A page that cannot show because the review run did not provide what it needs, a staged program, a staged file or the runtime directory, exits 78 through `common.inc`'s `regression`, and the walk records it as no, with the comment `regression:` and the page's reason. The record and the summary count the no answers, the regressions among them, and the skips. Outside a review run, `regression` records skip. So the sentence "Such a page is never recorded as no." holds only for a page the build cannot show.
+
 ### D2: the pages
 
 A page is one file, `tools/vt/sections/NN-name.sh`. `NN` orders the pages and `name` is what the title page lists and what `accept.sh name` runs alone. A page:
@@ -147,6 +149,7 @@ These are the pages, and the ADR-1000 rows each one shows:
 | 36-rapid-blink | SGR 6 beside SGR 5, and SGR 25 halfway along a line | `sgr.rapid-blink`, `sgr.blink.style` |
 | 60-combining | letters built from a base and combining marks beside the precomposed ones | `text.grapheme` |
 | 62-ink | glyph ink past its cell: accents over the row above, descenders meeting accents, leaning italics, Arabic marks and a parked cursor, in both font sets (D6) | `text.outline` |
+| 63-vtlook | a card for judging the vtlook the pass runs with: a line saying what that look does on the pass's render path, then text in four styles, the 16 colors, a gray ramp, a white bar on black, lines and box drawing in a frame, a picture at the panel's own pixels (a grid of lines one pixel wide, a white disc and a gray ramp, or the same in cells without pictures), and a block that moves along its track | none: a vtlook's frame filters (ADR-1304) |
 | 64-look-pointer | vtium-config's Looks tab on a vtium.conf of the page's own: one look's card with the pointer theme vtium.conf sets, another's with its own, and the card's list of pointer themes | none: a screen of vtium-config |
 | 65-charsets | DEC special graphics through G0 and G1, and REP, each beside what it must look like | `text.charsets`, `text.rep` |
 | 66-rectangles | DECCRA copying a box with its colors, DECFRA filling one, DECERA emptying one | `ctl.rect` |
@@ -157,7 +160,7 @@ These are the pages, and the ADR-1000 rows each one shows:
 | 71-kitty-animation | two kitty animations of three frames, one looping for ever and one that plays twice and stops | `image.kitty-animation` |
 | 72-kitty-placeholders | one kitty picture placed virtually and shown three times by its placeholder characters, the third copy with its rows swapped | `image.kitty-placeholders` |
 | 73-kitty-relative | a kitty picture placed relative to another, which follows it when the other moves | `image.kitty-relative` |
-| 74-looks-sizes | vtium-config's Looks tab on a vtium.conf of the page's own: a look card's size list with the preview of the highlighted size below it | none: a screen of vtium-config |
+| 74-looks-sizes | vtium-config's Looks tab on a vtium.conf of the page's own: a look card's line naming the cell and the grid of its size, the same line beside the card's size list following the highlighted size, and `u` using the look on the console for 10 seconds | none: a screen of vtium-config |
 | 76-looks-font-set | vtium-config's Looks tab on a vtium.conf of the page's own: the form for a new font set by role, and the new font set in the list of font sets and in a look card's list | none: a screen of vtium-config |
 | 75-cursor-shape | DECSCUSR 4, a steady underline cursor | `cursor.style` |
 | 77-reverse-screen | DECSCNM, the whole screen in reverse video | `DEC-5` |
@@ -184,6 +187,10 @@ These rows have a visible effect and no page yet. Each page comes with the chang
 > Edited 2026-11-12: a records check found that the table lacked 62-ink and 94-ink-move, and that the list of rows with no page named rows ADR-1000 calls supported. The table gains both pages and nine new ones: 31-conceal, 32-overline, 33-script, 36-rapid-blink, 68-bidi, 71-kitty-animation, 72-kitty-placeholders, 73-kitty-relative and 79-reflow. The list keeps only the rows still planned or partial, and the paragraph on picture pages says what the bidirectional and reflow pages need. `tools/vt/tests/test_accept.py` checks that the table names every page in `tools/vt/sections/`. The earlier text is in git at 7ad138f0.
 
 > Edited 2026-11-21: the maintainer's look at the wave that builds skip-ink underlines, the color scheme Ink, a pointer theme for each look, and the Looks tab's size preview and new-font-set form. D2's table gains the pages 21-skip-ink, 26-ink-scheme, 64-look-pointer, 74-looks-sizes and 76-looks-font-set. The last three run the review run's own vtium-config, which a review run stages beside its copy of vtium.conf, on a vtium.conf and a home of the page's own (`common.inc`'s `looks_tui`). Each prints its steps and waits for a key before the TUI starts, so these three pages take keys, and away from a review run each is a skip that says why.
+
+> Edited 2026-12-01: the slice of ADR-1304 that judges a vtlook on a VT. D2's table gains the page 63-vtlook. `make vt-accept LOOK=NAME` runs the pass with the vtlook NAME: the review run writes `vtlook = NAME` into its copy of vtium.conf, and the walk gives the pages the name as `ACCEPT_LOOK`. The record's list then holds a `vtlook:` line after the render path, and a pass resumes only a pass of the same vtlook, or of none (D3). The comparison names a vtlook that differs (D4), and a committed pass of a vtlook has `-<vtlook>` after the render path in its file name (D8). Without `LOOK`, the pass and its record are as before.
+
+> Edited 2026-12-03: page 74-looks-sizes judges what vtium-config's Looks tab does now (ADR-1201 D4, its note of 2026-11-29; ADR-1403 D11, the note of 2026-12-03 under its Looks bullet). A look's card names the cell and the grid of its size on the line under its lines. In the card's size list that line stands beside the list, which covers the card's own line, and follows the highlighted size. `u` uses the look: vtium-config sends the console the look's font set at its size in OSC 50's trial form, which `allow-font-ops`, on by default, lets through, and counts down 10 seconds before the console goes back. The row read: "vtium-config's Looks tab on a vtium.conf of the page's own: a look card's size list with the preview of the highlighted size below it".
 
 ### D3: the pass record
 
@@ -224,7 +231,7 @@ The walk also runs in any terminal by hand, `ACCEPT_LABEL='foot 1.21' tools/vt/a
 
 ### D6: font sets
 
-A font set is a frit (a font set file, ADR-1200 D1). The acceptance pass keeps nine in `tools/vt/sections/frits/`:
+A font set is a frit (a font set file, ADR-1200 D1). The acceptance pass keeps ten in `tools/vt/sections/frits/`:
 
 - `acceptance-outline`: DejaVu Sans Mono, then Noto Sans Hebrew, Arabic, Devanagari and Thai, Noto Sans CJK and Noto Color Emoji, each by its file in Arch Linux's packages, then the built-in unifont.
 - `acceptance-bitmap`: Terminus at 8x16 (`ter-v16n`, from `terminus-font`) for Latin, Greek and Cyrillic, then the built-in GNU Unifont, which holds every other script on the pages. GNU Unifont is vtium's own built-in font, so no unifont file is needed.
@@ -235,12 +242,15 @@ A font set is a frit (a font set file, ADR-1200 D1). The acceptance pass keeps n
 - `ligatures-jetbrains`: JetBrains Mono (`JetBrainsMono-Regular.ttf`, from `ttf-jetbrains-mono`), whose programming ligatures draw across their cells while the review's vtium.conf turns `font-ligatures` on, then the built-in GNU Unifont for anything JetBrains Mono lacks. The ligatures page is walked in it.
 - `bitmap-outline`: Terminus at 8×16 (`ter-v16n`), then DejaVu Sans Mono, Noto Sans Hebrew and Devanagari, Noto Sans CJK and Noto Color Emoji, each by its file in Arch Linux's packages, then the built-in GNU Unifont. No source has a `render=` line, so the outline sources draw 1-bit behind the bitmap first source (ADR-1200 D1). The bitmap-outline page is walked in it.
 - `bitmap-outline-smooth`: the same font set with `render=smooth` under each outline source, so those sources draw antialiased. The bitmap-outline page is walked in it beside `bitmap-outline`.
+- `script-unifont`: GNU Unifont alone, from `unifont_all-17.0.03.hex`, the file every vtium build installs. No page is walked in it. The superscript guide (`tools/vt/checks/script.guide`) switches to it for its steps in Unifont at one, two and three times its size.
 
 > Edited 2026-11-14: the glyph-fit page brings two font sets, `glyph-fit-default` and `glyph-fit-natural`, so the list names six. The sentence read "The acceptance pass keeps four in `tools/vt/sections/frits/`:". D2's table gains the pages 51-double-size, 56-glyph-fit and 69-kitty-spec.
 
 > Edited 2026-11-14: the ligatures page brings the font set `ligatures-jetbrains`, so the list names seven. The sentence read "The acceptance pass keeps six in `tools/vt/sections/frits/`:". D2's table gains the pages 53-ligatures and 58-double-size-scripts, and the list of rows with no page drops `text.ligatures`, which 53-ligatures shows. That line read "`text.ligatures` and `text.kitty-sizing`: not built yet."
 
 > Edited 2026-11-15: the bitmap-outline page brings two font sets, `bitmap-outline` and `bitmap-outline-smooth`, so the list names nine. The sentence read "The acceptance pass keeps seven in `tools/vt/sections/frits/`:". D2's table gains the page 57-bitmap-outline.
+
+> Edited 2026-12-03: the superscript guide switched the console to `unifont` with OSC 50, which names no font now that vtium compiles in no GNU Unifont. The guide switches to the frit `script-unifont` instead, so the list names ten. The sentence read "The acceptance pass keeps nine in `tools/vt/sections/frits/`:".
 
 A page whose `# frits:` line names font sets is an entry of the walk for each, as `84-greek@acceptance-outline` and `84-greek@acceptance-bitmap`. Before such an entry the walk switches the console to the frit with OSC 50, makes a round trip to the terminal so the switch has been read, and asks OSC 50's query which font is in use; a page with no `# frits:` line switches the console back to the font the query named when the walk started, and asks the query again. When vtium does not switch back, that page is recorded as skip, with a comment that names the starting font and what the query answered, so that no page is judged in a font it was not meant for. vtium switches the live console among the frits in its frits directory, so one pass covers both font sets, and the review run gives vtium a frits directory holding the acceptance pass's frits (D5). The page prints which font set it is drawn in and, from the frit's `# checks:` lines, what that set checks: glyphs scaled to the cell with marks placed from the font's own data, or whole-multiple bitmaps with marks placed by vtium's rules.
 

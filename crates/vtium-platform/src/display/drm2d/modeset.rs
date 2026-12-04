@@ -13,6 +13,7 @@ use super::back::needed;
 use super::buffers::{FORMAT, Source};
 use super::output::{Output, bits_per_color};
 use super::{Drm2d, Failure, Waiting, card_removed, errno, placement_refused, refused, released};
+use crate::display::drm2d::words;
 
 #[expect(private_bounds, reason = "the card is a Card outside the crate")]
 impl<K: Kms, S: Source<K>> Drm2d<K, S> {
@@ -116,10 +117,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                     .into_iter()
                     .partition(|o| fresh.contains(&o.id) && back.contains(&o.crtc));
                 self.outputs = kept;
-                let sat = self.leave_off(
-                    new,
-                    "a display moved to light it cannot be set on its new CRTC",
-                );
+                let sat = self.leave_off(new, words::DISPLAY_MOVED_LIGHT_CANNOT_SET_NEW);
                 self.record_refused(&sat, &lit_back);
                 self.move_back(&going);
                 if !going.is_empty() {
@@ -146,7 +144,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                     .into_iter()
                     .partition(|o| refused.contains(&o.id));
                 self.outputs = kept;
-                self.leave_off(off, "the card refuses it beside the other displays");
+                self.leave_off(off, words::CARD_REFUSES_BESIDE_OTHER_DISPLAYS);
                 unset.retain(|u| !u.1);
             }
             (Ok(()), unset.into_iter().map(|(id, _)| id).collect())
@@ -235,7 +233,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             return;
         }
         if let Err(e) = self.card.disable_crtc(crtc) {
-            log::warn!("cannot turn off the CRTC that display {name} held: {e}");
+            words::cannot_turn_off_crtc_display_name(name, &e, crate::log_to::warn(module_path!()));
         }
     }
 
@@ -243,7 +241,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     /// for `why`: it stays off until a scan finds a CRTC for it, present
     /// but dark ([`Self::keep_left_off`]).
     pub(super) fn let_go(&mut self, o: Output<S::Memory>, why: &str) {
-        log::warn!("{why}; it stays off until a scan finds a CRTC for it");
+        words::why_stays_off_until_scan_finds(why, crate::log_to::warn(module_path!()));
         self.keep_left_off(&o);
         self.identities.retain(|(i, _)| *i != o.id);
         self.free(o);
@@ -304,10 +302,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 .iter()
                 .map(|d| d.identity.connector.as_str())
                 .collect();
-            let line = format!(
-                "cannot set {} off beside the lit displays; they stay as they are",
-                names.join(", ")
-            );
+            let line = words::cannot_set_off_beside_lit_displays(names.join(", "));
             if std::mem::replace(&mut self.dark_refused, true) {
                 log::debug!("{line}");
             } else {
@@ -319,7 +314,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         if !refused(&set) {
             return set;
         }
-        log::warn!("retrying the modeset with each display's default mode");
+        log::warn!("{}", words::RETRYING_MODESET_EACH_DISPLAY_DEFAULT_MODE);
         let modes: Vec<Mode> = self.outputs.iter().map(|o| o.mode).collect();
         for o in &mut self.outputs {
             o.mode = o.choice.default;
@@ -418,7 +413,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             o.size().1
         );
         let made = self.stage(o).map_err(|e| {
-            log::error!("cannot allocate buffers for {}: {e}", o.name);
+            words::cannot_allocate_buffers_e(&o.name, &e, crate::log_to::error(module_path!()));
             Failure::Other(e)
         })?;
         // A display that returns is set from off, as the atomic modeset
@@ -434,7 +429,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         }
         // Another program may have left its cursor on the CRTC.
         if let Err(e) = self.card.hide_cursor(o.crtc) {
-            log::warn!("cannot hide the hardware cursor: {e}");
+            words::cannot_hide_hardware_cursor_e(&e, crate::log_to::warn(module_path!()));
         }
         // The legacy calls set the color properties one at a time, before
         // the CRTC, as they set DPMS. Only atomic drivers attach these
@@ -464,7 +459,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             }
             Err(e) => {
                 if !card_removed(&e) {
-                    log::error!("cannot set the CRTC of {}: {e}", o.name);
+                    words::cannot_set_crtc_e(&o.name, &e, crate::log_to::error(module_path!()));
                 }
                 self.release(made.unwrap_or_default());
                 if errno(&e) == Some(Errno::INVAL) {

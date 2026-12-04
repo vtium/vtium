@@ -1,0 +1,50 @@
+# crt-afterglow.vtlook: a cathode-ray tube monitor whose phosphor glows on.
+#
+# Draws the screen as the crt vtlook does, and adds the phosphor's afterglow:
+# a lit pixel fades out over a few frames after it goes dark, so text that
+# scrolls or vanishes leaves a brief trail. Scanlines darken every third
+# row, the afterglow keeps the last frame's light, the glass bends the
+# picture and darkens its corners, light glows past each bright stroke, and
+# the phosphor mask shows through. Each filter is a shader file in
+# /usr/share/vtium/shaders.
+#
+# The afterglow reads the frame before, so vtium redraws each display that
+# shows this vtlook at every refresh, even while nothing on the screen
+# changes. That costs GPU time and power, and keeps a laptop's panel out of
+# its self-refresh mode. look-clock in vtium.conf caps the redraws with a
+# number of frames a second, or stops them with off, which leaves the
+# afterglow out. The screen blank of dpms-timeout stops them too. The crt
+# vtlook draws the same picture without the afterglow, and redraws only
+# when something changes.
+#
+# On the CPU path, vtium draws the scanlines and the mask, and leaves out
+# the afterglow, the curvature and the glow, which need a GPU. vtium logs
+# which filters it left out, and the CPU path never redraws at every
+# refresh.
+#
+# vtium ships this vtlook in /usr/share/vtium/looks. To change it, copy it to
+# /etc/vtium/looks under the same name and edit the copy: vtium reads the
+# copy instead. Remove a section to leave its filter out.
+version = 1
+
+[spatial scanlines]
+period = 3
+strength = 0.3
+
+[spatial afterglow]
+decay = 0.6
+
+[spatial curvature]
+horizontal = 0.031
+vertical = 0.042
+vignette = 0.25
+
+[spatial glow]
+strength = 0.3
+radius = 4
+threshold = 0.5
+
+[spatial mask]
+kind = grille
+strength = 0.3
+size = 1

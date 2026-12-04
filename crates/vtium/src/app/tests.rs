@@ -38,7 +38,7 @@ pub(super) struct Still {
     /// displays powered down.
     inputs: u32,
     unblanks: u32,
-    powered_down: u32,
+    pub(super) powered_down: u32,
     /// The kernel removed it, as drm2d finds a card gone at its first
     /// ENODEV.
     gone: bool,
@@ -88,7 +88,17 @@ pub(super) struct Still {
     /// The density of each display across and down its mode, as it
     /// reports it from the display's physical size.
     pub(super) dpi: (f64, f64),
+    /// Each mode policy the owner gave it, as the mode each of its
+    /// displays is asked for, by its name, and `use-original-mode`.
+    pub(super) policies: Vec<Policy>,
+    /// The refresh rate of each of its displays' modes, in millihertz,
+    /// as it reports it; `None` for a display that reports none.
+    pub(super) refresh_mhz: Option<u32>,
 }
+
+/// A mode policy as [`Still`] keeps it: the mode each display is asked
+/// for, by the display's name, and `use-original-mode`.
+pub(super) type Policy = (Vec<(&'static str, Option<(u32, u32)>)>, bool);
 
 impl Still {
     pub(super) fn new(ids: &[(u32, &'static str)]) -> Still {
@@ -121,7 +131,18 @@ impl Still {
             size: (320, 160),
             bits: Some(32),
             dpi: (72.0, 72.0),
+            policies: Vec::new(),
+            refresh_mhz: None,
         }
+    }
+
+    /// The display's pixels, as its buffer holds them.
+    #[cfg(all(
+        feature = "smooth-scroll",
+        any(feature = "gpu", feature = "scroll-pan")
+    ))]
+    pub(super) fn held(&self) -> Vec<u8> {
+        self.pixels.lock().unwrap().clone()
     }
 
     /// The kernel removes the device as drm2d sees a card go: each
@@ -160,7 +181,7 @@ impl Video for Still {
         Some(self.size)
     }
     fn refresh_mhz(&self, _: DisplayId) -> Option<u32> {
-        None
+        self.refresh_mhz
     }
     fn dpi(&self, _: DisplayId) -> Option<(f64, f64)> {
         Some(self.dpi)
@@ -263,6 +284,17 @@ impl Video for Still {
         self.inputs = self.inputs.saturating_add(1);
         Ok(())
     }
+    fn set_modes(&mut self, policy: vtium_platform::display::ModePolicy, _: Buffers) {
+        let wanted = self
+            .ids
+            .iter()
+            .map(|&(_, name)| {
+                let asked = policy.wanted.as_ref().and_then(|f| f(name));
+                (name, asked.map(|w| (w.width, w.height)))
+            })
+            .collect();
+        self.policies.push((wanted, policy.use_original));
+    }
     fn hotplug(&mut self) -> io::Result<()> {
         self.hotplugs = self.hotplugs.saturating_add(1);
         if let Some(asks) = &self.asks_for_vt {
@@ -342,12 +374,12 @@ fn the_font_helper_starts_with_the_consoles_locale() {
         vec![("LANG".into(), "ja_JP.UTF-8".into())],
     );
     let started = |app: &App| app.launcher.as_ref().unwrap().args().to_vec();
-    assert_eq!(started(&app), ["serve", "--locale", "ja_JP.UTF-8"]);
+    assert_eq!(started(&app), ["--locale", "ja_JP.UTF-8"]);
     app.set_font_sources(font::Sources {
         helper: Some(crate::helper::Command::system(shell).unwrap()),
         ..font::Sources::default()
     });
-    assert_eq!(started(&app), ["serve", "--locale", "ja_JP.UTF-8"]);
+    assert_eq!(started(&app), ["--locale", "ja_JP.UTF-8"]);
 }
 
 /// What the start runs for a trusted head file holding `text`.
@@ -382,8 +414,6 @@ pub(super) fn no_fonts() -> font::Sources {
         frits: PathBuf::from("/nonexistent/vtium-test-frits"),
         trust: font::trust(),
         helper: None,
-        vconsole_conf: PathBuf::from("/dev/null"),
-        kernel_cmdline: PathBuf::from("/dev/null"),
     }
 }
 
@@ -441,6 +471,7 @@ fn a_display_that_joins_takes_the_vtlook_s_table_when_it_meets_its_requirements(
             head.vtlook = crate::head::look::Chosen {
                 vtlook: Some(look),
                 table: Some(Arc::clone(&table)),
+                ..crate::head::look::Chosen::default()
             };
         }
         app.add_video(
@@ -476,6 +507,7 @@ fn amber(app: &mut App, requires: &str) -> std::sync::Arc<vtium_render::filter::
     head.vtlook = crate::head::look::Chosen {
         vtlook: Some(look),
         table: Some(Arc::clone(&table)),
+        ..crate::head::look::Chosen::default()
     };
     table
 }
@@ -668,6 +700,503 @@ fn a_head_that_leaves_the_gpu_path_drops_a_vtlook_that_requires_it() {
     assert_eq!(holding(&app, &table), [false], "on the CPU path");
 }
 
+/// Gives head `a` of `app` the vtlook `name`, read from `dir` with the
+/// test's shader files active, the vtlook's text being `text`.
+#[cfg(all(feature = "filters", feature = "gpu"))]
+fn spatial_look(app: &mut App, dir: &Path, name: &str, text: &str) {
+    spatial_look_with(app, dir, name, text, &crate::head::look::TEST_SHADERS);
+}
+
+/// Gives head `a` of `app` the vtlook `name`, read from `dir` with
+/// `shaders` active, each a file's name and its text, the vtlook's text
+/// being `text`. `dir` is the package's shader folder.
+#[cfg(feature = "filters")]
+fn spatial_look_with(app: &mut App, dir: &Path, name: &str, text: &str, shaders: &[(&str, &str)]) {
+    use std::os::unix::fs::PermissionsExt;
+    let write = |file: &Path, text: &str| {
+        std::fs::write(file, text).unwrap();
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    };
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut active = Vec::new();
+    for (file, shader) in shaders {
+        write(&dir.join(file), shader);
+        active.push(dir.join(file));
+    }
+    write(&dir.join(format!("{name}.vtlook")), text);
+    let (chosen, said) =
+        crate::head::look::read_test_vtlook("a", name, (&[dir], &[dir]), dir, &active);
+    assert_eq!(said, None);
+    app.heads.first_mut().unwrap().vtlook = chosen;
+}
+
+// A head whose vtlook holds spatial filters gives its display on the GPU
+// path the chain of their pieces, built at the size of its upright frame,
+// which a turn changes, and the
+// GPU compiles present with them, so no line says the display draws
+// without the vtlook's filters. When the GPU path ends the head draws on
+// the CPU path: the display keeps the color table, holds no chain, and
+// vtium logs once that the CPU path does not draw bend.
+//
+// References:
+// - ADR-1304 D3: each display's chain at its size on the GPU path, and the CPU path's skip, logged once for the head.
+#[cfg(all(feature = "filters", feature = "gpu"))]
+#[test]
+fn a_spatial_vtlook_gives_a_display_on_the_gpu_path_its_chain_at_its_size() {
+    use crate::painter::{Fault, GpuSource, TestGpu};
+    use vtium_render::gpu::Spatial;
+    let t = Instant::now();
+    let dir = crate::scratch::Scratch::new("app-spatial");
+    crate::getty::tests::logged();
+    let (mut lp, mut app) = seat_with(&["--font-size=16", "--hwaccel"], Some(ONE_HEAD), no_fonts());
+    let gpu = std::sync::Arc::new(TestGpu::default());
+    app.set_gpu_source(GpuSource::Test(std::sync::Arc::clone(&gpu)));
+    spatial_look(
+        &mut app,
+        &dir,
+        "crt",
+        "version = 1\n[spatial scanlines]\n[spatial bend]\nspread = 2\n[spatial mask]\n[color tint]\ncolor = 255,176,0\n",
+    );
+    let table = app
+        .heads
+        .first()
+        .and_then(|h| h.vtlook.table.clone())
+        .unwrap();
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(Still::new(&[(1, "A")])),
+    );
+    shown_at(&mut app, t);
+    settle(&mut lp, &mut app, t);
+    let path = |app: &App| {
+        app.heads
+            .first()
+            .and_then(|h| h.painter.as_ref())
+            .map(Painter::path)
+    };
+    let chains = |app: &App| -> Vec<Option<(Vec<String>, u32)>> {
+        app.heads
+            .iter()
+            .flat_map(|h| h.views.values())
+            .map(|v| match v.spatial() {
+                Spatial::Chain(c) => Some((
+                    c.pieces().iter().map(|p| p.name().to_owned()).collect(),
+                    c.reach(),
+                )),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(path(&app), Some(crate::painter::Path::Gpu));
+    // bend reaches 2 hundredths of the display's 320 pixels, rounded up
+    let pieces = ["scanlines", "bend", "mask"].map(str::to_owned).to_vec();
+    assert_eq!(chains(&app), [Some((pieces.clone(), 7))]);
+    assert_eq!(holding(&app, &table), [true], "the table beside the chain");
+    // turned a quarter, the upright frame is 160 pixels wide
+    let turn = |keysym: u32| {
+        InputEvent::Key(KeyEvent {
+            keycode: 0,
+            ascii: 0,
+            unshifted: 0,
+            shifted: 0,
+            base: None,
+            mods: InputMods::LOGO,
+            keysyms: vec![keysym],
+            codepoints: vec![None],
+            repeat: false,
+        })
+    };
+    app.input_event(turn(0x3d), t);
+    assert_eq!(chains(&app), [Some((pieces.clone(), 4))], "turned");
+    app.input_event(turn(0x2d), t);
+    assert_eq!(chains(&app), [Some((pieces, 7))], "turned back");
+    settle(&mut lp, &mut app, t);
+    app.heads.first_mut().unwrap().draw_now = true;
+    app.turn(t);
+    settle(&mut lp, &mut app, t);
+    let logged = crate::getty::tests::logged();
+    assert!(
+        !logged
+            .iter()
+            .any(|l| l.contains("without the vtlook's filters")),
+        "{logged:#?}"
+    );
+    assert!(
+        gpu.drawn.load(std::sync::atomic::Ordering::SeqCst) > 0,
+        "frames on the GPU path"
+    );
+    gpu.faults.lock().unwrap().push_back(Fault::ContextLost);
+    app.heads.first_mut().unwrap().draw_now = true;
+    app.turn(t);
+    settle(&mut lp, &mut app, t);
+    assert_eq!(path(&app), Some(crate::painter::Path::Cpu));
+    assert_eq!(chains(&app), [None], "no chain on the CPU path");
+    assert_eq!(holding(&app, &table), [true], "the table on the CPU path");
+    let skips: Vec<String> = crate::getty::tests::logged()
+        .into_iter()
+        .filter(|l| l.contains("the CPU path does not draw"))
+        .collect();
+    assert_eq!(
+        skips,
+        [format!(
+            "vtlook crt ({}): the CPU path does not draw the spatial filter bend, so head a draws the vtlook without it",
+            dir.join("crt.vtlook").display()
+        )]
+    );
+}
+
+// The display's pipeline on the GPU path draws through the chain the
+// display was given: under a vtlook whose one filter inverts each color,
+// the frame read back into the display's buffer has its border's color
+// inverted. A head whose vtlook changes sets its display's pipeline up
+// again with the new chain.
+//
+// References:
+// - ADR-1304 D3: the spatial layer runs in present on the GPU path.
+#[cfg(all(feature = "filters", feature = "gpu"))]
+#[test]
+fn a_display_on_the_gpu_path_draws_through_its_chain() {
+    use crate::painter::{GpuSource, TestGpu};
+    let t = Instant::now();
+    let dir = crate::scratch::Scratch::new("app-spatial-invert");
+    let (mut lp, mut app) = seat_with(&["--font-size=16", "--hwaccel"], Some(ONE_HEAD), no_fonts());
+    let gpu = std::sync::Arc::new(TestGpu::default());
+    app.set_gpu_source(GpuSource::Test(std::sync::Arc::clone(&gpu)));
+    spatial_look(&mut app, &dir, "plain", "version = 1\n");
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(Still::new(&[(1, "A")])),
+    );
+    shown_at(&mut app, t);
+    settle(&mut lp, &mut app, t);
+    assert!(
+        gpu.drawn.load(std::sync::atomic::Ordering::SeqCst) > 0,
+        "frames on the GPU path"
+    );
+    // the top left pixel, the border's
+    let corner = |app: &mut App| {
+        still(app)
+            .pixels
+            .lock()
+            .unwrap()
+            .get(..3)
+            .map(<[u8]>::to_vec)
+            .unwrap_or_default()
+    };
+    let plain = corner(&mut app);
+    assert_eq!(plain.len(), 3);
+    // the head takes a vtlook that inverts, as at a login after the batch
+    // changed, and its display's pipeline is set up again with the chain
+    spatial_look(
+        &mut app,
+        &dir,
+        "negative",
+        "version = 1\n[spatial invert]\n",
+    );
+    app.give_colors_again(0);
+    app.heads.first_mut().unwrap().draw_now = true;
+    app.turn(t);
+    settle(&mut lp, &mut app, t);
+    assert_eq!(
+        corner(&mut app),
+        plain.iter().map(|v| 255 - v).collect::<Vec<u8>>()
+    );
+}
+
+/// The display's pixels, as its buffer holds them.
+#[cfg(feature = "filters")]
+fn pixels(app: &mut App) -> Vec<u8> {
+    still(app).pixels.lock().unwrap().clone()
+}
+
+/// The vtlook of the test's CRT on the CPU path: scanlines at half on
+/// every third row, then a slot mask whose gaps keep 0.6, from the
+/// package's own shaders.
+#[cfg(feature = "filters")]
+const CPU_CRT: &str = "version = 1\n[spatial scanlines]\nstrength = 0.5\n[spatial mask]\nkind = slot\nstrength = 0.4\n";
+
+// A head that draws on the CPU path from its start, with `hwaccel` off,
+// draws its vtlook's scanlines and mask: across the border's top left,
+// row 2 is a scanline, rows 1 and 3 are alike, since neither is a
+// scanline and the slot mask breaks its stripes on rows 0 and 4, and the
+// mask's columns differ from one to the next.
+//
+// References:
+// - ADR-1304 D3, the maintainer's decision of 2026-11-30: scanlines and the mask on the CPU path.
+#[cfg(feature = "filters")]
+#[test]
+fn a_head_on_the_cpu_path_draws_the_package_s_scanlines_and_mask() {
+    let t = Instant::now();
+    let dir = Scratch::new("app-cpu-crt");
+    let (mut lp, mut app) = seat_with(&["--font-size=16"], Some(ONE_HEAD), no_fonts());
+    spatial_look_with(
+        &mut app,
+        &dir,
+        "crt",
+        CPU_CRT,
+        &crate::head::look::PACKAGED_SHADERS,
+    );
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(Still::new(&[(1, "A")])),
+    );
+    shown_at(&mut app, t);
+    settle(&mut lp, &mut app, t);
+    let frame = pixels(&mut app);
+    let width = frame.len() / 160;
+    let px = |x: usize, y: usize| frame.get(y * width + x * 4..).and_then(|p| p.get(..3));
+    assert_eq!(px(0, 1), px(0, 3), "no scanline");
+    assert_ne!(px(0, 1), px(0, 2), "a scanline");
+    assert_ne!(px(0, 1), px(1, 1), "the mask's columns");
+}
+
+// A head whose vtlook holds the package's scanlines and mask hands them
+// to its display's renderer on the CPU path, in the vtlook's order, and
+// on the GPU path hands the renderer none, since the pipeline draws them
+// there. When the GPU path ends the renderer takes them, and so does
+// the new renderer a zoom makes.
+//
+// References:
+// - ADR-1304 D3, the maintainer's decision of 2026-11-30: scanlines and the mask on the CPU path, curvature and glow on the GPU path alone.
+#[cfg(all(feature = "filters", feature = "gpu"))]
+#[test]
+fn a_display_s_renderer_takes_scanlines_and_the_mask_on_the_cpu_path_alone() {
+    use crate::painter::{Fault, GpuSource, TestGpu};
+    use vtium_render::filter::{CpuSpatial, MaskKind};
+    let t = Instant::now();
+    let dir = crate::scratch::Scratch::new("app-cpu-spatial");
+    let (mut lp, mut app) = seat_with(&["--font-size=16", "--hwaccel"], Some(ONE_HEAD), no_fonts());
+    let gpu = std::sync::Arc::new(TestGpu::default());
+    app.set_gpu_source(GpuSource::Test(std::sync::Arc::clone(&gpu)));
+    spatial_look_with(
+        &mut app,
+        &dir,
+        "crt",
+        CPU_CRT,
+        &crate::head::look::PACKAGED_SHADERS,
+    );
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(Still::new(&[(1, "A")])),
+    );
+    shown_at(&mut app, t);
+    settle(&mut lp, &mut app, t);
+    let held = |app: &App| -> Vec<Option<Vec<CpuSpatial>>> {
+        app.heads
+            .iter()
+            .flat_map(|h| h.views.values())
+            .map(crate::head::view::View::renderer_spatial_cpu)
+            .collect()
+    };
+    assert!(gpu.drawn.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    assert_eq!(held(&app), [Some(Vec::new())], "none on the GPU path");
+    gpu.faults.lock().unwrap().push_back(Fault::ContextLost);
+    app.heads.first_mut().unwrap().draw_now = true;
+    app.turn(t);
+    settle(&mut lp, &mut app, t);
+    let crt = vec![
+        CpuSpatial::Scanlines {
+            period: 3,
+            strength: 0.5,
+        },
+        CpuSpatial::Mask {
+            kind: MaskKind::Slot,
+            strength: 0.4,
+            size: 1,
+        },
+    ];
+    assert_eq!(held(&app), [Some(crt.clone())], "the CPU path's renderer");
+    // a zoom draws with a new renderer, which takes them too
+    app.zoom(0, Zoom::In);
+    app.heads.first_mut().unwrap().draw_now = true;
+    app.turn(t);
+    settle(&mut lp, &mut app, t);
+    assert_eq!(held(&app), [Some(crt)], "the zoomed renderer");
+}
+
+/// The display's frame drawn on the GPU path, on Mesa's llvmpipe, then
+/// the same frame drawn on the CPU path once the GPU path ends, under the
+/// vtlook `text` from the package's own shaders, with the head turned a
+/// quarter when `turned` says so. Each frame is the display's buffer.
+#[cfg(all(feature = "filters", feature = "gpu"))]
+fn on_both_paths(text: &str, turned: bool) -> (Vec<u8>, Vec<u8>) {
+    use crate::painter::{Fault, GpuSource, TestGpu};
+    let t = Instant::now();
+    let dir = crate::scratch::Scratch::new("app-cpu-agrees");
+    let (mut lp, mut app) = seat_with(&["--font-size=16", "--hwaccel"], Some(ONE_HEAD), no_fonts());
+    let gpu = std::sync::Arc::new(TestGpu::default());
+    app.set_gpu_source(GpuSource::Test(std::sync::Arc::clone(&gpu)));
+    spatial_look_with(
+        &mut app,
+        &dir,
+        "crt",
+        text,
+        &crate::head::look::PACKAGED_SHADERS,
+    );
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(Still::new(&[(1, "A")])),
+    );
+    shown_at(&mut app, t);
+    // text in colors on colors, so the frame holds more than the border
+    app.term_mut().unwrap().parse(
+        b"\x1b[41;97m vtium \x1b[42;30m CRT \x1b[0m\r\n\x1b[48;2;200;150;100;38;2;20;60;250m scanlines and mask \x1b[0m\r\n\x1b[1;95mlevels\x1b[0m",
+        &mut |_| {},
+    );
+    settle(&mut lp, &mut app, t);
+    assert!(gpu.drawn.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    if turned {
+        app.input_event(
+            InputEvent::Key(KeyEvent {
+                keycode: 0,
+                ascii: 0,
+                unshifted: 0,
+                shifted: 0,
+                base: None,
+                mods: InputMods::LOGO,
+                keysyms: vec![0x3d],
+                codepoints: vec![None],
+                repeat: false,
+            }),
+            t,
+        );
+        app.heads.first_mut().unwrap().draw_now = true;
+        app.turn(t);
+        settle(&mut lp, &mut app, t);
+    }
+    let path = |app: &App| {
+        app.heads
+            .first()
+            .and_then(|h| h.painter.as_ref())
+            .map(Painter::path)
+    };
+    assert_eq!(path(&app), Some(crate::painter::Path::Gpu));
+    let on_gpu = pixels(&mut app);
+    gpu.faults.lock().unwrap().push_back(Fault::ContextLost);
+    app.heads.first_mut().unwrap().draw_now = true;
+    app.turn(t);
+    settle(&mut lp, &mut app, t);
+    assert_eq!(path(&app), Some(crate::painter::Path::Cpu));
+    (on_gpu, pixels(&mut app))
+}
+
+// One small frame drawn on the GPU path, on Mesa's llvmpipe through the
+// package's scanlines.vtshader and mask.vtshader, and the same frame
+// drawn on the CPU path through vtium-render's versions of them, are the
+// same bytes: under each of the mask's four layouts, upright and turned a
+// quarter.
+//
+// Both paths work a channel out with GL's arithmetic. Each reads the byte
+// as the byte times the 32-bit float nearest 1/255, as a GPU reads an
+// 8-bit texel, multiplies it by each filter's factors in 32-bit floats,
+// and writes it back as the nearest level, a half going to the even
+// level, as a GPU writes an 8-bit frame. Neither path adds anything else
+// between the frame and the rounding. A shader compiler that ordered or
+// fused the multiplies otherwise could move a product that lies close to
+// a half to the next level, so the test pins llvmpipe, where the two
+// paths match byte for byte.
+//
+// References:
+// - ADR-1304 D3, the maintainer's decision of 2026-11-30: the CPU path's versions of scanlines and the mask follow the packaged shaders.
+// - ADR-1304 D3, the maintainer's decision of 2026-12-02: the CPU path uses GL's arithmetic, so the two paths' scanlines and mask compare exactly.
+#[cfg(all(feature = "filters", feature = "gpu"))]
+#[test]
+fn the_cpu_path_s_scanlines_and_mask_agree_with_the_gpu_path_s() {
+    let looks = [
+        CPU_CRT.to_owned(),
+        "version = 1\n[spatial mask]\nkind = shadow\nstrength = 0.7\n[spatial scanlines]\nperiod = 2\n".to_owned(),
+        "version = 1\n[spatial scanlines]\nperiod = 4\nstrength = 0.2\n[spatial mask]\nkind = grille-lite\nsize = 2\n".to_owned(),
+        "version = 1\n[spatial mask]\nkind = grille\nstrength = 0.55\n".to_owned(),
+    ];
+    for text in &looks {
+        let mut upright = Vec::new();
+        for turned in [false, true] {
+            let (on_gpu, on_cpu) = on_both_paths(text, turned);
+            if turned {
+                assert_ne!(on_cpu, upright, "{text:?}: the turned frame");
+            }
+            assert_eq!(on_gpu.len(), on_cpu.len());
+            let apart: Vec<(usize, u8, u8)> = on_gpu
+                .iter()
+                .zip(&on_cpu)
+                .enumerate()
+                .filter(|(_, (g, c))| g != c)
+                .map(|(i, (g, c))| (i, *g, *c))
+                .take(8)
+                .collect();
+            assert_eq!(
+                apart,
+                [],
+                "{text:?}, turned {turned}: bytes that differ: (byte, GPU, CPU)"
+            );
+            // the five colors of the text and the border, each at the
+            // mask's and the scanlines' levels
+            let mut levels = on_cpu.clone();
+            levels.sort_unstable();
+            levels.dedup();
+            assert!(levels.len() > 12, "{text:?}: {} levels", levels.len());
+            upright = on_cpu;
+        }
+    }
+    // across the border's top left, upright, row 2 is a scanline and the
+    // mask's columns differ from one to the next
+    let (on_gpu, on_cpu) = on_both_paths(CPU_CRT, false);
+    let width = on_cpu.len() / 160;
+    for frame in [&on_gpu, &on_cpu] {
+        let px = |x: usize, y: usize| frame.get(y * width + x * 4..).and_then(|p| p.get(..3));
+        assert_ne!(px(0, 1), px(0, 2), "a scanline");
+        assert_ne!(px(0, 1), px(1, 1), "the mask's columns");
+    }
+}
+
+// A vtlook whose chain reaches past the cap at a display's size is an
+// error of the vtlook: vtium logs it, and the whole head draws the
+// built-in vtlook, with no color table and no chain.
+//
+// References:
+// - ADR-1304 D6: a chain past a cap at the size of one of the head's displays is an error of the checking stage, and any error drops the head to the built-in vtlook.
+#[cfg(all(feature = "filters", feature = "gpu"))]
+#[test]
+fn a_chain_past_the_cap_at_a_display_s_size_drops_the_head_to_the_built_in_vtlook() {
+    use crate::painter::{GpuSource, TestGpu};
+    let t = Instant::now();
+    let dir = crate::scratch::Scratch::new("app-spatial-cap");
+    crate::getty::tests::logged();
+    let (mut lp, mut app) = seat_with(&["--font-size=16", "--hwaccel"], Some(ONE_HEAD), no_fonts());
+    app.set_gpu_source(GpuSource::Test(std::sync::Arc::new(TestGpu::default())));
+    // bend reaches the display's whole width, 320 pixels
+    spatial_look(
+        &mut app,
+        &dir,
+        "far",
+        "version = 1\n[spatial bend]\nspread = 100\n[color tint]\n",
+    );
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(Still::new(&[(1, "A")])),
+    );
+    shown_at(&mut app, t);
+    settle(&mut lp, &mut app, t);
+    let head = app.heads.first().unwrap();
+    assert_eq!(head.vtlook, crate::head::look::Chosen::default());
+    let views: Vec<bool> = head
+        .views
+        .values()
+        .map(|v| v.colors().is_some() || *v.spatial() != vtium_render::gpu::Spatial::None)
+        .collect();
+    assert_eq!(views, [false]);
+    let lines: Vec<String> = crate::getty::tests::logged()
+        .into_iter()
+        .filter(|l| l.starts_with("vtlook far"))
+        .collect();
+    assert_eq!(lines.len(), 1, "{lines:#?}");
+    assert!(
+        lines.iter().all(|l| l.contains("checking: at 320x160:")
+            && l.ends_with("head a draws the built-in vtlook instead")),
+        "{lines:#?}"
+    );
+}
+
 // Checking a display against the vtlook asks which path the head draws
 // on, and that question logs nothing. A head with `hwaccel` on, on a
 // card with no render node, logs that it draws on the CPU path once:
@@ -716,9 +1245,13 @@ fn a_display_whose_font_fails_takes_no_focus() {
     let heads = "version = 1\n[head a]\n[head b]\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
     let (_lp, mut app) = seat(Some(heads), no_fonts());
     if let Some(head) = app.heads.first_mut() {
+        // a look's cell past every bound, which no font draws in
         head.font = Some(Chosen::Builtin {
-            name: Some("no-such-set"),
-            cell: None,
+            name: None,
+            cell: Some(vtium_font::Cell {
+                width: u32::MAX,
+                height: u32::MAX,
+            }),
         });
     }
     app.add_video(
@@ -750,7 +1283,6 @@ fn a_frit_a_head_left_keeps_the_cells_of_the_heads_still_drawing_it() {
             args: vec!["-c".into(), "exec sleep 30".into()],
             account: None,
         }),
-        ..no_fonts()
     };
     let heads = "version = 1\n[look t]\nfont-name = t\n[head a]\nlook = t\n[head b]\nlook = t\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
     let (_lp, mut app) = seat(Some(heads), fonts);
@@ -775,7 +1307,7 @@ fn a_frit_a_head_left_keeps_the_cells_of_the_heads_still_drawing_it() {
         cells
     };
     assert_eq!(asked(&app), [(8, 16), (16, 32)]);
-    app.switch_font(0, "unifont");
+    app.switch_font(0, crate::font::BUILTIN_NAME);
     assert_eq!(app.heads.first().and_then(Head::frit), None);
     assert_eq!(asked(&app), [(16, 32)], "b's cell alone");
 }
@@ -797,7 +1329,6 @@ fn one_cell_size_with_two_bands_is_asked_for_twice() {
             args: vec!["-c".into(), "exec sleep 30".into()],
             account: None,
         }),
-        ..no_fonts()
     };
     let heads = "version = 1\n[look spaced]\nfont-name = t\nfont-size = 16\ndisplay-dpi = 72\nfont-line-spacing = 25\n[look stated]\nfont-name = t\nfont-size = 0\n[head a]\nlook = spaced\n[head b]\nlook = stated\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
     let (_lp, mut app) = seat(Some(heads), fonts);
@@ -998,7 +1529,7 @@ fn two_heads_ringing_in_one_turn_ring_the_vt_once() {
     assert_eq!(app.heads.len(), 2);
     let rang = |app: &mut App| app.vt.get::<Bells>().map(|v| v.rang);
     for head in &mut app.heads {
-        head.console.term.terminal.input(b"\x07");
+        head.console.session.term_mut().terminal.input(b"\x07");
     }
     app.turn(Instant::now());
     assert_eq!(rang(&mut app), Some(1));
@@ -1037,7 +1568,7 @@ fn a_hidden_consoles_bel_rings_the_vt() {
     assert_eq!(head.console_count(), 2);
     let shown = head.console.id;
     let hidden = head.consoles_mut().find(|c| c.id != shown).unwrap();
-    hidden.term.terminal.input(b"\x07");
+    hidden.session.term_mut().terminal.input(b"\x07");
     let rang = |app: &mut App| app.vt.get::<Bells>().map(|v| v.rang);
     app.turn(Instant::now());
     assert_eq!(rang(&mut app), Some(1));
@@ -1274,7 +1805,15 @@ fn a_hidden_consoles_clock_arms_no_timer() {
     assert_eq!(head.console_count(), 2);
     head.show(1, true);
     let hidden = |app: &App| {
-        let term = &app.heads.first().unwrap().hidden.first().unwrap().term;
+        let term = app
+            .heads
+            .first()
+            .unwrap()
+            .hidden
+            .first()
+            .unwrap()
+            .session
+            .term();
         let store = term.terminal.screen().images();
         let key = term.terminal.screen().placements().first().unwrap().image;
         (term.animation.due(store), term.animation.frame(key))
@@ -1408,7 +1947,9 @@ fn a_key_sent_to_the_program_opens_a_window_its_next_flip_closes() {
     let open = |app: &App| {
         let head = app.heads.first().unwrap();
         assert!(!head.views.is_empty(), "the head has a display");
-        head.views.values().all(|v| v.after_key(&head.console.term))
+        head.views
+            .values()
+            .all(|v| v.after_key(head.console.session.keys()))
     };
     let (_lp, mut app) = seat(None, no_fonts());
     app.add_video(
@@ -1577,9 +2118,16 @@ fn a_start_reads_and_logs_a_vtlook_once_for_the_files_head() {
 /// answers. The first ask, at the head's height, had no answer in time.
 fn struck_seat(test: &str) -> (Loop<App>, App, Scratch) {
     let dir = Scratch::new(&format!("app-{test}"));
+    // the fonts are there, so the set draws, but the helper reads none
+    let (sixteen, twelve) = (dir.join("16.bdf"), dir.join("12.bdf"));
+    std::fs::write(&sixteen, b"a font").unwrap();
     std::fs::write(
         dir.join("t.vtfrit"),
-        "source=bdf:/nonexistent/16.bdf\nstrike=bdf:/nonexistent/12.bdf\n",
+        format!(
+            "source=bdf:{}\nstrike=bdf:{}\n",
+            sixteen.display(),
+            twelve.display()
+        ),
     )
     .unwrap();
     let fonts = font::Sources {
@@ -1590,7 +2138,6 @@ fn struck_seat(test: &str) -> (Loop<App>, App, Scratch) {
             args: vec!["-c".into(), "exec sleep 30".into()],
             account: None,
         }),
-        ..no_fonts()
     };
     let (lp, mut app) = seat_with(&["--font-name=t"], None, fonts);
     app.add_video(
@@ -1621,7 +2168,7 @@ fn a_struck_set_with_no_cell_logs_that_it_draws_as_wide_as_the_built_in_font() {
     assert_eq!(
         lines,
         [format!(
-            "the frit t's cell at {size} pixels is not known (the helper gave no answer in 100 ms): it draws as wide as the built-in font"
+            "the font set t's cell at {size} pixels is not known (the font helper gave no answer in 100 ms): it draws as wide as the built-in font"
         )]
     );
 }
@@ -1715,13 +2262,19 @@ fn a_text_area_request_ends_once_the_font_helper_is_given_up() {
     let (size, grid) = (head.font_size, head.grid);
     app.request_grid(0, ONE_CELL);
     let head = app.heads.first().unwrap();
-    assert!(!head.console.term.takes_input(), "the console waits");
+    assert!(
+        !head.console.session.term().takes_input(),
+        "the console waits"
+    );
     assert_eq!((head.font_size, head.grid), (size, grid), "no resize yet");
     let frit = app.frits.get_mut("t").unwrap();
     frit.helper.as_mut().unwrap().give_up("the helper failed");
     app.helper_turn((app.clock)());
     let head = app.heads.first().unwrap();
-    assert!(head.console.term.takes_input(), "the console takes output");
+    assert!(
+        head.console.session.term().takes_input(),
+        "the console takes output"
+    );
     assert_eq!((head.font_size, head.grid), (size, (1, 1)), "the request");
 }
 
@@ -1749,12 +2302,18 @@ fn a_text_area_request_from_a_console_hidden_while_it_waits_is_carried_out_once_
     let head = app.heads.first().unwrap();
     assert_eq!(head.grid, grid, "the second console keeps the grid");
     let hidden = head.hidden.iter().find(|c| c.id == first).unwrap();
-    assert!(!hidden.term.takes_input(), "the hidden console waits");
+    assert!(
+        !hidden.session.term().takes_input(),
+        "the hidden console waits"
+    );
     app.chord(Some(0), HeadChord::NextConsole, false, Instant::now());
     app.turn(Instant::now());
     let head = app.heads.first().unwrap();
     assert_eq!(head.console.id, first, "console 1 is shown again");
-    assert!(head.console.term.takes_input(), "the console takes output");
+    assert!(
+        head.console.session.term().takes_input(),
+        "the console takes output"
+    );
     assert_eq!((head.font_size, head.grid), (size, (1, 1)), "the request");
 }
 
@@ -1831,7 +2390,6 @@ fn late_seat(test: &str) -> (Loop<App>, App, Scratch) {
             args: vec!["-c".into(), "exec sleep 30".into()],
             account: None,
         }),
-        ..no_fonts()
     };
     let heads = "version = 1\n[look t]\nfont-name = t\n[look u]\nfont-name = u\n[head a]\nlook = t\n[head b]\nlook = u\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
     let (lp, mut app) = seat_with(&["--font-size=0"], Some(heads), fonts);
@@ -1862,7 +2420,6 @@ fn late_switch(test: &str, settle: impl FnOnce(&mut App)) -> (String, String, St
             args: vec!["-c".into(), "exec sleep 30".into()],
             account: None,
         }),
-        ..no_fonts()
     };
     let (_lp, mut app) = seat_with(&[], None, fonts);
     app.add_video(
@@ -1971,7 +2528,6 @@ fn a_font_set_switched_away_and_back_keeps_its_chances_and_left_out_fonts() {
             args: vec!["-c".into(), "exec sleep 30".into()],
             account: None,
         }),
-        ..no_fonts()
     };
     let (_lp, mut app) = seat_with(&[], None, fonts);
     app.add_video(
@@ -1990,7 +2546,7 @@ fn a_font_set_switched_away_and_back_keeps_its_chances_and_left_out_fonts() {
     let helper = app.helper("t").unwrap();
     helper.crashed_on(1, Instant::now());
     assert_eq!(helper.used(), (1, 0b10));
-    osc50(&mut app, "unifont");
+    osc50(&mut app, crate::font::BUILTIN_NAME);
     assert!(!app.frits.contains_key("t"), "no head draws the font set");
     osc50(&mut app, "t");
     assert_eq!(app.font_name(), "t");
@@ -2026,7 +2582,6 @@ fn a_console_hidden_during_the_wait_answers_once_shown_in_the_new_cell() {
             args: vec!["-c".into(), "exec sleep 30".into()],
             account: None,
         }),
-        ..no_fonts()
     };
     let (_lp, mut app) = seat_with(&[], None, fonts);
     app.add_video(
@@ -2064,18 +2619,131 @@ fn a_console_hidden_during_the_wait_answers_once_shown_in_the_new_cell() {
     assert_eq!(head.cell, (10, 8), "the shown console takes the new cell");
     let hidden = head.hidden.iter_mut().find(|c| c.id == first).unwrap();
     assert_eq!(hidden.fit.cell, (8, 8), "the hidden console keeps its fit");
-    assert!(hidden.term.terminal.replies_held(), "and its hold");
-    assert_eq!(hidden.term.terminal.take_replies(), b"", "nothing went out");
+    assert!(
+        hidden.session.term().terminal.replies_held(),
+        "and its hold"
+    );
+    assert_eq!(
+        hidden.session.term_mut().terminal.take_replies(),
+        b"",
+        "nothing went out"
+    );
     app.chord(Some(0), HeadChord::NextConsole, false, Instant::now());
     app.turn(Instant::now());
     let head = app.heads.first_mut().unwrap();
     assert_eq!(head.console.id, first, "console 1 is shown again");
     assert_eq!(head.cell, (10, 8), "in the new cell");
-    assert!(!head.console.term.terminal.replies_held(), "the hold ended");
+    assert!(
+        !head.console.session.term().terminal.replies_held(),
+        "the hold ended"
+    );
     assert_eq!(
-        String::from_utf8(head.console.term.terminal.take_replies()).unwrap(),
+        String::from_utf8(head.console.session.term_mut().terminal.take_replies()).unwrap(),
         "\x1b]50;t\x07\x1b[6;8;10t"
     );
+}
+
+/// An app whose shown console switched with OSC 50 to the font set `t`,
+/// whose helper never answers, and then asked for the set's name and its
+/// cell at `at`: the console holds its replies for the late cell. The
+/// font set's text is `frit`.
+fn paused_at(name: &str, frit: &str, at: Instant) -> (Scratch, Loop<App>, App) {
+    let dir = Scratch::new(name);
+    std::fs::write(dir.join("t.vtfrit"), frit).unwrap();
+    let fonts = font::Sources {
+        frits: dir.to_path_buf(),
+        trust: font::trust().below(&dir),
+        helper: Some(helper::Command {
+            program: helper::stand_in_shell().to_path_buf(),
+            args: vec!["-c".into(), "exec sleep 30".into()],
+            account: None,
+        }),
+    };
+    let (lp, mut app) = seat_with(&[], None, fonts);
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(Still::new(&[(1, "A")])),
+    );
+    shown(&mut app);
+    let mut replies = Vec::new();
+    let term = app.term_mut().unwrap();
+    term.parse(b"\x1b]50;t\x07\x1b]50;?\x07\x1b[16t", &mut |r| {
+        replies.extend_from_slice(r)
+    });
+    app.turn(at);
+    assert_eq!(replies, b"", "the replies wait for the cell");
+    assert!(app.term().unwrap().terminal.replies_held());
+    (dir, lp, app)
+}
+
+/// Whether head 0 shows the notice that its console's output paused.
+fn shows_pause(app: &App) -> bool {
+    app.heads
+        .first()
+        .and_then(Head::notice)
+        .is_some_and(|n| n.contains(crate::words::OUTPUT_PAUSED))
+}
+
+// A console whose output waits for the font helper's late cell says why
+// once the wait has lasted a second, and the notice goes as the cell comes
+// and the output flows again. Turns are given their time, so the test
+// counts turns, not wall time.
+//
+// References:
+// - Decision 185 of 2026-11-30 (vtium/vtium#477): a notice when a hold
+//   lasts past 1 s.
+#[test]
+fn a_paused_output_says_why_after_a_second_until_the_cell_comes() {
+    let base = Instant::now();
+    let (_dir, _lp, mut app) = paused_at("app-pause-notice", "source=kbd:x\n", base);
+    assert!(!shows_pause(&app), "no notice at once");
+    app.turn(base + Duration::from_millis(900));
+    assert!(!shows_pause(&app), "nor before a second");
+    app.turn(base + crate::head::PAUSE_NOTICE_AFTER);
+    assert!(shows_pause(&app), "the notice after a second");
+    let own = vtium_font::Cell {
+        width: 10,
+        height: 8,
+    };
+    let frit = app.frits.get_mut("t").unwrap();
+    assert!(
+        frit.helper
+            .as_mut()
+            .unwrap()
+            .answer_late(Ok(helper::OwnCell::Bitmap(own)))
+    );
+    app.turn(base + Duration::from_millis(1100));
+    assert!(
+        !app.term().unwrap().terminal.replies_held(),
+        "the hold ended"
+    );
+    assert!(!shows_pause(&app), "and the notice went with it");
+}
+
+// A font helper that never answers holds a console's output only for the
+// short bound at each start: the hold ends, with the font set given up
+// and the replies sent from the cell the head kept, within the start and
+// the restarts' bounds, about 8 s, where the general bound held it for
+// about 40 s.
+//
+// References:
+// - Decision 185 of 2026-11-30 (vtium/vtium#477): about 8 s at worst.
+#[test]
+fn a_helper_that_never_answers_holds_the_output_at_most_about_eight_seconds() {
+    let base = Instant::now();
+    let (_dir, _lp, mut app) = paused_at("app-pause-worst", "source=kbd:x\n", base);
+    let worst = Duration::from_millis(helper::CELL_ANSWER_MS * u64::from(helper::RESTARTS_MAX + 1));
+    let step = Duration::from_millis(250);
+    let mut at = base;
+    while app.term().unwrap().terminal.replies_held() && at < base + Duration::from_secs(60) {
+        at += step;
+        app.turn(at);
+    }
+    let held = at - base;
+    assert!(held <= worst + step, "the output was held {held:?}");
+    let given_up = app.helper("t").is_none_or(|h| h.failed().is_some());
+    assert!(given_up, "the font set was given up");
+    assert!(!shows_pause(&app), "the notice went with the hold");
 }
 
 /// The OSC 50 and XTWINOPS 16 replies that the console `id` of head 0
@@ -2084,9 +2752,12 @@ fn name_and_cell(app: &mut App, id: u64) -> String {
     let head = app.heads.first_mut().unwrap();
     let console = head.consoles_mut().find(|c| c.id == id).unwrap();
     let mut replies = Vec::new();
-    console.term.parse(b"\x1b]50;?\x07\x1b[16t", &mut |r| {
-        replies.extend_from_slice(r)
-    });
+    console
+        .session
+        .term_mut()
+        .parse(b"\x1b]50;?\x07\x1b[16t", &mut |r| {
+            replies.extend_from_slice(r)
+        });
     String::from_utf8(replies).unwrap()
 }
 
@@ -2104,7 +2775,6 @@ fn two_cells_and_a_late_one(dir: &Scratch) -> font::Sources {
             args: vec!["-c".into(), "exec sleep 30".into()],
             account: None,
         }),
-        ..no_fonts()
     }
 }
 
@@ -2135,6 +2805,8 @@ pub(super) fn with_a_font_path(dir: &Scratch) -> (Loop<App>, App, String) {
             vconsole_conf: PathBuf::from("/dev/null"),
             cmdline: PathBuf::from("/dev/null"),
             palettes: dir.to_path_buf(),
+            #[cfg(feature = "filters")]
+            shaders: std::path::PathBuf::from("/nonexistent/vtium-test-shaders"),
             ..vtium_settings::batch::Places::system()
         },
         vtium_settings::cullet::Rule::new(vtium_settings::Trust::owner(me)).below(dir),
@@ -2367,7 +3039,8 @@ fn a_hidden_console_takes_the_late_cell_and_its_name_together_once_shown() {
             .first()
             .unwrap()
             .console
-            .term
+            .session
+            .term()
             .terminal
             .replies_held(),
         "console 1 waits for t's cell"
@@ -2392,7 +3065,7 @@ fn a_hidden_console_takes_the_late_cell_and_its_name_together_once_shown() {
     let head = app.heads.first_mut().unwrap();
     assert_eq!(head.cell, (12, 24), "the late cell");
     assert_eq!(
-        String::from_utf8(head.console.term.terminal.take_replies()).unwrap(),
+        String::from_utf8(head.console.session.term_mut().terminal.take_replies()).unwrap(),
         "",
         "console 1 asked nothing"
     );
@@ -2469,16 +3142,23 @@ fn a_console_shown_during_the_wait_holds_its_replies_until_the_new_cell() {
     assert_eq!(head.cell, (12, 24), "the late cell");
     let hidden = head.hidden.iter_mut().find(|c| c.id == second).unwrap();
     assert!(
-        hidden.term.terminal.replies_held(),
+        hidden.session.term().terminal.replies_held(),
         "hidden console 2 keeps its hold"
     );
-    assert_eq!(hidden.term.terminal.take_replies(), b"", "nothing went out");
+    assert_eq!(
+        hidden.session.term_mut().terminal.take_replies(),
+        b"",
+        "nothing went out"
+    );
     app.chord(Some(0), HeadChord::NextConsole, false, Instant::now());
     app.turn(Instant::now());
     let head = app.heads.first_mut().unwrap();
     assert_eq!(head.console.id, second, "console 2 is shown again");
     assert_eq!(head.cell, (12, 24), "in t's cell");
-    assert!(!head.console.term.terminal.replies_held(), "the hold ended");
+    assert!(
+        !head.console.session.term().terminal.replies_held(),
+        "the hold ended"
+    );
     assert_eq!(
         name_and_cell(&mut app, second),
         "\x1b]50;t\x07\x1b[6;24;12t"
@@ -2498,7 +3178,14 @@ fn a_late_outline_cell_is_drawn_at_its_own_width() {
     for (width, height) in [(18, 40), (42, 40), (13, 32)] {
         let test = format!("late-outline-{width}x{height}");
         let dir = Scratch::new(&format!("app-{test}"));
-        std::fs::write(dir.join("t.vtfrit"), "source=outline:/nonexistent/t.ttf\n").unwrap();
+        // the font is there, so the set draws, but the helper reads none
+        let ttf = dir.join("t.ttf");
+        std::fs::write(&ttf, b"a font").unwrap();
+        std::fs::write(
+            dir.join("t.vtfrit"),
+            format!("source=outline:{}\n", ttf.display()),
+        )
+        .unwrap();
         let fonts = font::Sources {
             frits: dir.to_path_buf(),
             trust: font::trust().below(&dir),
@@ -2507,7 +3194,6 @@ fn a_late_outline_cell_is_drawn_at_its_own_width() {
                 args: vec!["-c".into(), "exec sleep 30".into()],
                 account: None,
             }),
-            ..no_fonts()
         };
         let size = format!("--font-size={height}");
         let (_lp, mut app) = seat_with(&[&size, "--font-name=t"], None, fonts);
@@ -2609,10 +3295,11 @@ fn a_late_cell_lays_out_only_the_heads_that_take_it() {
 }
 
 // ADR-1200 D17 and ADR-1303 D10: a late answer for a font set with
-// strikes names the strike's cell, which is not the cell the display
-// draws in at the head's height, so the display line of each display
-// that takes the answer follows it and names the cell the display draws
-// in from the next frame. It follows when that cell is the one drawn
+// strikes names the strike and the height it draws at, as the line of an
+// answer in time does, and not a cell the set draws in: a strike draws in
+// the cell of the head's height. The display line of each display that
+// takes the answer follows it and names the cell the display draws in
+// from the next frame. It follows when that cell is the one drawn
 // before, as when Terminus's 16x32 strike comes late at 40 pixels and
 // takes the 16x40 cell the built-in font drew in, and it follows once
 // when the cell moves.
@@ -2657,7 +3344,7 @@ fn a_late_strike_logs_the_display_line_of_each_display_that_takes_it() {
             lines,
             [
                 format!(
-                    "the frit t's own {}x{height} cell came after the wait: it draws in it from the next frame",
+                    "the font set t's {}x{height} strike at {at} pixels came after the wait: it draws it from the next frame",
                     strike.width
                 ),
                 display((strike.width, height)),
@@ -2887,7 +3574,7 @@ fn settle_frames(lp: &mut Loop<App>, app: &mut App, at: Instant) {
 }
 
 /// The overlay the first display draws next.
-fn first_overlay(app: &App) -> crate::term::Overlay {
+fn first_overlay(app: &App) -> crate::head::view::Overlay {
     let head = app.heads.first().unwrap();
     head.views.values().next().unwrap().overlay.clone()
 }
@@ -2987,7 +3674,9 @@ fn press(keysym: u32) -> InputEvent {
 /// program.
 fn key_sent(app: &App) -> bool {
     let head = app.heads.first().unwrap();
-    head.views.values().all(|v| v.after_key(&head.console.term))
+    head.views
+        .values()
+        .all(|v| v.after_key(head.console.session.keys()))
 }
 
 // ADR-1401 D15: vtium shows a kernel warning over the console of the
@@ -3189,7 +3878,8 @@ fn link_hints_take_the_keys_and_a_label_copies_its_link() {
     app.focus = Some(0);
     let head = app.heads.first_mut().unwrap();
     head.console
-        .term
+        .session
+        .term_mut()
         .terminal
         .input(b"\x1b]8;;x:there\x1b\\link\x1b]8;;\x1b\\");
     let mut chord = press(u32::from('O'));
@@ -3615,7 +4305,11 @@ fn a_row_of_history_no_screen_row_showed_is_asked_for_before_it_is_drawn() {
     for _ in 0..head.grid.1 {
         output.push_str("\r\nx");
     }
-    head.console.term.terminal.input(output.as_bytes());
+    head.console
+        .session
+        .term_mut()
+        .terminal
+        .input(output.as_bytes());
     assert!(
         !head.screen_text().iter().any(|l| l.contains('\u{644}')),
         "salam lies above the screen"
@@ -4317,7 +5011,9 @@ fn a_key_draws_a_frame_only_when_it_changes_what_shows() {
         );
         let head = app.heads.first().unwrap();
         assert!(
-            head.views.values().all(|v| v.after_key(&head.console.term)),
+            head.views
+                .values()
+                .all(|v| v.after_key(head.console.session.keys())),
             "{c} went to the program"
         );
         head.draw_now
@@ -4411,11 +5107,20 @@ fn a_key_vtium_drops_draws_the_selection_it_cleared() {
         app.input_event(InputEvent::Key(key), Instant::now());
         let head = app.heads.first().unwrap();
         assert!(
-            !head.views.values().any(|v| v.after_key(&head.console.term)),
+            !head
+                .views
+                .values()
+                .any(|v| v.after_key(head.console.session.keys())),
             "{what} does not reach the program"
         );
         assert!(
-            !head.console.term.terminal.screen().has_selection(),
+            !head
+                .console
+                .session
+                .term()
+                .terminal
+                .screen()
+                .has_selection(),
             "{what} clears the selection"
         );
         assert!(head.draw_now, "{what} draws the cleared selection");
@@ -4441,7 +5146,8 @@ fn a_ctrl_key_over_a_link_draws_the_uri_it_shows() {
     app.turn(Instant::now());
     let head = app.heads.first_mut().unwrap();
     head.console
-        .term
+        .session
+        .term_mut()
         .terminal
         .input(b"\x1b]8;;x:there\x1b\\link\x1b]8;;\x1b\\");
     head.pointer.visible = true;
@@ -4467,7 +5173,9 @@ fn a_ctrl_key_over_a_link_draws_the_uri_it_shows() {
     );
     let head = app.heads.first().unwrap();
     assert!(
-        head.views.values().all(|v| v.after_key(&head.console.term)),
+        head.views
+            .values()
+            .all(|v| v.after_key(head.console.session.keys())),
         "Ctrl+e went to the program"
     );
     assert_eq!(head.link_overlay().as_deref(), Some("x:there"));
@@ -4513,14 +5221,14 @@ fn a_console_no_display_draws_takes_output_after_an_update_ends() {
         let shown = head.console.id;
         head.consoles_mut()
             .find(|c| c.id != shown)
-            .map(|c| c.term.takes_input())
+            .map(|c| c.session.term().takes_input())
             .unwrap()
     };
     {
         let head = app.heads.first_mut().unwrap();
         let shown = head.console.id;
         let console = head.consoles_mut().find(|c| c.id != shown).unwrap();
-        ended(&mut console.term);
+        ended(console.session.term_mut());
     }
     app.turn(Instant::now());
     assert!(hidden(&mut app), "a hidden console");
@@ -4530,5 +5238,194 @@ fn a_console_no_display_draws_takes_output_after_an_update_ends() {
     assert!(
         app.term_mut().unwrap().takes_input(),
         "the shown console while the displays are off"
+    );
+}
+
+/// A stand-in session process that runs the shown console of `app`'s
+/// first head, whose socket the loop watches. Its terminal is made from
+/// the settings record the console sent it, as a session process makes
+/// its own.
+#[cfg(feature = "session-processes")]
+#[expect(clippy::panic, reason = "a test fails by panicking")]
+fn attach_stand(app: &mut App) -> crate::head::remote::tests::Stand {
+    use std::os::fd::AsFd;
+    use vtium_session_protocol::{self as protocol, ToSession};
+    let head = app.heads.first_mut().unwrap();
+    let (grid, id) = (head.grid, head.console.id);
+    let (mut stand, link) = crate::head::remote::tests::stand(grid.0, grid.1, 0);
+    head.console
+        .session
+        .attach(crate::head::remote::Remote::new(link));
+    let Some((ToSession::Settings { bytes: n, .. }, Some(file))) =
+        stand.messages().into_iter().next()
+    else {
+        panic!("the settings come first");
+    };
+    let record = protocol::read_sealed(file.as_fd(), u64::from(n)).unwrap();
+    let record = protocol::Settings::decode(&record).unwrap();
+    let mut made = crate::term::Local::from_record(&record, grid, Rc::new(Instant::now));
+    stand.terminal = std::mem::replace(
+        &mut made.term_mut().terminal,
+        vtium_term::Terminal::new(1, 1, 0),
+    );
+    app.watch_remote(0, id);
+    stand
+}
+
+/// The pixels the one display of a seat holds once its shown console
+/// drew `bytes` as its program's output: from the console's terminal in
+/// this process, or with `remote`, from the frame a stand-in session
+/// process sends, which the loop reads off its socket. The stand-in's
+/// terminal is made from the settings record the console sent it, as a
+/// session process makes its own.
+#[cfg(feature = "session-processes")]
+fn drawn_by(remote: bool, bytes: &str) -> Vec<u8> {
+    let t = Instant::now();
+    let (mut lp, mut app) = seat(None, no_fonts());
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(Still::new(&[(1, "A")])),
+    );
+    shown_at(&mut app, t);
+    settle(&mut lp, &mut app, t);
+    let mut held = None;
+    if remote {
+        let mut stand = attach_stand(&mut app);
+        crate::head::remote::tests::feed(&mut stand.terminal, bytes);
+        stand.screen();
+        stand.frame(0);
+        lp.dispatch(Some(Duration::ZERO), &mut app).unwrap();
+        assert!(
+            app.heads.first().unwrap().console.session.changed(),
+            "the loop read the frame"
+        );
+        held = Some(stand);
+    } else {
+        let term = app.term_mut().unwrap();
+        assert_eq!(term.parse(bytes.as_bytes(), &mut |_| {}), bytes.len());
+    }
+    app.turn(t);
+    settle(&mut lp, &mut app, t);
+    let video = app.videos.get_mut(Path::new("/dev/mem0")).unwrap();
+    let still = video.as_any().downcast_mut::<Still>().unwrap();
+    let pixels = still.pixels.lock().unwrap().clone();
+    drop(held);
+    pixels
+}
+
+// A seat whose console runs in a session process draws, from the frame
+// that process sends, the pixels it draws from the same output in this
+// process: the loop reads the frame off the process's socket, and the
+// display draws the screen the console's mirror holds.
+//
+// References:
+// - ADR-1400 D4, "One process for each session": the compositor draws what the session process sends.
+#[cfg(feature = "session-processes")]
+#[test]
+fn a_console_in_a_session_process_draws_what_it_draws_in_this_one() {
+    let bytes =
+        "\x1b[1;31mred\x1b[0m \x1b[44mblue\x1b[0m\r\n\x1b[4munder\x1b[0m\r\n\x1b[7mrev\x1b[0m";
+    let local = drawn_by(false, bytes);
+    let remote = drawn_by(true, bytes);
+    let blank = drawn_by(false, "");
+    assert_ne!(local, blank, "the output drew something");
+    assert!(local == remote, "the session process's frame draws alike");
+}
+
+// Under session processes, as in one process, a synchronized update's
+// end stops the program's output until every display took the finished
+// frame. The session process's
+// frame says that it ends the update. A display whose draw waits for its
+// flip in flight owes that frame, so the turn's `Drawn` says one is owed,
+// which keeps the session process from taking more output, and nothing
+// more is said while the flip lasts. Once the flip ends, the display
+// draws the frame, and `Drawn` says that none is owed. Each of three
+// updates is drawn in turn, and the display holds each one's screen. A
+// display that is off owes nothing.
+//
+// References:
+// - ADR-1401 D2, the later note of 2026-12-03: every finished frame of a synchronized update is drawn under session processes too.
+#[cfg(feature = "session-processes")]
+#[test]
+fn a_console_in_a_session_process_owes_each_finished_frame_until_the_flip_ends() {
+    use vtium_session_protocol::ToSession;
+    fn still<'a>(app: &'a mut App, node: &Path) -> &'a mut Still {
+        app.videos
+            .get_mut(node)
+            .and_then(|v| v.as_any().downcast_mut::<Still>())
+            .unwrap()
+    }
+    fn drawn_told(stand: &crate::head::remote::tests::Stand) -> Vec<ToSession> {
+        let told = stand.told().into_iter();
+        told.filter(|m| matches!(m, ToSession::Drawn { .. }))
+            .collect()
+    }
+    let t = Instant::now();
+    let (mut lp, mut app) = seat(None, no_fonts());
+    let node = PathBuf::from("/dev/mem0");
+    let mut device = Still::new(&[(1, "A")]);
+    device.waits_for_flip = true;
+    app.add_video(node.clone(), Box::new(device));
+    shown_at(&mut app, t);
+    settle(&mut lp, &mut app, t);
+    let mut stand = attach_stand(&mut app);
+    stand.screen();
+    // An update ends in the stand-in's terminal while the display's flip
+    // is in flight, and its frame comes.
+    let ends = |lp: &mut Loop<App>, app: &mut App, stand: &mut _, bytes: &str| {
+        still(app, &node).flipping = true;
+        let stand: &mut crate::head::remote::tests::Stand = stand;
+        crate::head::remote::tests::feed(&mut stand.terminal, bytes);
+        stand.frame_ending(0, true);
+        lp.dispatch(Some(Duration::ZERO), app).unwrap();
+        app.turn(t);
+        settle(lp, app, t);
+    };
+    for (k, bytes) in ["\x1b[HA", "\x1b[HB", "\x1b[HC"].into_iter().enumerate() {
+        let swaps = still(&mut app, &node).swaps;
+        ends(&mut lp, &mut app, &mut stand, bytes);
+        assert_eq!(
+            drawn_told(&stand),
+            [ToSession::Drawn { owed: true }],
+            "update {k}: the display owes its frame"
+        );
+        app.turn(t);
+        assert_eq!(
+            drawn_told(&stand),
+            [],
+            "update {k}: nothing while the flip lasts"
+        );
+        assert_eq!(
+            still(&mut app, &node).swaps,
+            swaps,
+            "update {k}: nothing composed in the flip"
+        );
+        still(&mut app, &node).flipping = false;
+        app.turn(t);
+        settle(&mut lp, &mut app, t);
+        assert_eq!(
+            still(&mut app, &node).swaps,
+            swaps + 1,
+            "update {k}: one frame once the flip ends"
+        );
+        assert_eq!(
+            drawn_told(&stand),
+            [ToSession::Drawn { owed: false }],
+            "update {k}: no display owes it once drawn"
+        );
+        let pixels = still(&mut app, &node).pixels.lock().unwrap().clone();
+        assert!(
+            pixels == drawn_by(false, bytes),
+            "update {k}: the display holds its screen"
+        );
+    }
+    ends(&mut lp, &mut app, &mut stand, "\x1b[HD");
+    assert_eq!(drawn_told(&stand), [ToSession::Drawn { owed: true }]);
+    app.deactivate();
+    app.turn(t);
+    assert_eq!(
+        drawn_told(&stand),
+        [ToSession::Drawn { owed: false }],
+        "a display that is off owes nothing"
     );
 }

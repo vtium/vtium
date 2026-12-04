@@ -38,7 +38,7 @@ at each new login: the batch	crates/vtium/src/app/batch.rs	App::reread_batch
 the batch: batch.conf with both batch.d folders	crates/vtium-settings/src/batch.rs	Batch::system
 transition the packages' lists join the batch	crates/vtium-settings/src/batch/lists.rs	Read::add_lists
 a color scheme, read when a look first uses it	crates/vtium/src/config/palette.rs	Schemes::get
-vtium-config serve, the font helper	crates/vtium-font-helper/src/serve.rs	SERVE_ARG
+vtium-font-helper, the font helper	crates/vtium-font-helper/src/serve/args.rs	run
 the font helper runs as nobody	crates/vtium/src/helper/launcher.rs	nobody
 transition vtium hands the font helper the active fonts	crates/vtium/src/helper/launcher.rs	active_request
 transition vtium hands the font helper a frit	crates/vtium/src/helper/wire.rs	encode

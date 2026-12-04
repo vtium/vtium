@@ -6,6 +6,7 @@ use vtium_font::spacing::SpacedCell;
 
 use super::answers::escaped;
 use super::wire::{Event, LEAVE_OUT, REQUEST_MAGIC, put32};
+use super::words;
 use super::{Helper, RESTARTS_MAX, after};
 
 /// The search for the source that made the helper fail
@@ -87,7 +88,7 @@ pub(super) struct Suspect {
 /// helper, for the line that says vtium starts it again or looks for the
 /// font that makes it fail.
 pub(super) fn chance(n: u32) -> String {
-    format!("chance {n} of the {RESTARTS_MAX} that vtium gives the font helper each boot")
+    words::chance_gives_font_helper(n, RESTARTS_MAX)
 }
 
 /// The reason vtium gives a font set up when the helper fails after its
@@ -96,9 +97,7 @@ pub(super) fn chance(n: u32) -> String {
 /// Every caller passes `why` without a subject, so the reason reads the
 /// same whichever path gives the font set up.
 pub(super) fn no_chance_left(why: &str) -> String {
-    format!(
-        "the font helper {why} after vtium had used all {RESTARTS_MAX} chances that it gives the font helper each boot"
-    )
+    words::font_helper_after_had(why, RESTARTS_MAX)
 }
 
 /// The bit of the source at `i` in a leave-out request.
@@ -172,7 +171,7 @@ impl Helper {
         // the cell queries the ended helper did not answer are asked again
         self.deferred.extend(self.late.drain(..));
         self.stop();
-        self.lose_pointer(&format!("the font helper {why}"));
+        self.lose_pointer(&words::font_helper(why));
         if self.sources.is_empty() {
             return self.start_again(why, now);
         }
@@ -188,10 +187,11 @@ impl Helper {
             let Some(used) = self.use_chance() else {
                 return self.fail(&no_chance_left(why));
             };
-            log::warn!(
-                "the font helper {why}; vtium starts it again with the fonts of the font set {} added one at a time, to find the font that makes it fail ({})",
+            words::font_helper_starts_again(
+                why,
                 escaped(&self.frit.name),
-                chance(used)
+                chance(used),
+                crate::log_to::warn(module_path!()),
             );
             self.search = Some(Search {
                 why: why.to_owned(),
@@ -206,7 +206,7 @@ impl Helper {
             .checked_sub(1)
             .and_then(|last| self.in_use().get(last).copied())
         else {
-            return self.fail(&format!("it {why} before it read any font"));
+            return self.fail(&words::before_read_any_font(why));
         };
         self.blame(i, why, now);
     }
@@ -220,13 +220,14 @@ impl Helper {
             self.failures.borrow_mut().left_out.insert(source.clone());
         }
         self.blamed = true;
-        log::warn!(
-            "the font set {} leaves out source={} until vtium starts again, because the font helper {why} when vtium added that font; the font set's other fonts go on drawing",
+        words::font_set_leaves_out(
             escaped(&self.frit.name),
-            escaped(self.sources.get(i).map_or("", String::as_str))
+            escaped(self.sources.get(i).map_or("", String::as_str)),
+            why,
+            crate::log_to::warn(module_path!()),
         );
         if self.in_use().is_empty() {
-            return self.fail("it failed on every font of the font set");
+            return self.fail(words::FAILED_EVERY_FONT_FONT);
         }
         self.resend(now, false);
         self.ask_bold_waiting(now);
@@ -239,10 +240,7 @@ impl Helper {
         let Some(used) = self.use_chance() else {
             return self.fail(&no_chance_left(why));
         };
-        log::warn!(
-            "the font helper {why}; vtium starts it again ({})",
-            chance(used)
-        );
+        words::font_helper_starts_again_2(why, chance(used), crate::log_to::warn(module_path!()));
         self.resend(now, false);
     }
 
@@ -268,7 +266,7 @@ impl Helper {
             self.search = None;
             let open = self.resend(now, false);
             if self.failed.is_none() {
-                self.due = (!open.is_empty()).then(|| after(now, self.answer));
+                self.due = (!open.is_empty()).then(|| after(now, self.answer_within()));
                 self.suspect = Some(Suspect { open, ..suspect });
                 self.settle(now);
             }
@@ -277,7 +275,7 @@ impl Helper {
         let open = self.resend(now, true);
         let empty = open.is_empty();
         // a start sent only cell queries is still due to answer them
-        self.due = (!empty).then(|| after(now, self.answer));
+        self.due = (!empty).then(|| after(now, self.answer_within()));
         if let Some(search) = &mut self.search {
             search.open = open;
             search.sent = now;
@@ -304,10 +302,10 @@ impl Helper {
         if self.suspect.as_ref().is_some_and(|s| s.open.is_empty())
             && let Some(suspect) = self.suspect.take()
         {
-            log::warn!(
-                "the font helper {}, and no font of the font set {} makes it fail again, so vtium keeps every font and goes on with the font helper it started last",
-                suspect.why,
-                escaped(&self.frit.name)
+            words::font_helper_font_font(
+                &suspect.why,
+                escaped(&self.frit.name),
+                crate::log_to::warn(module_path!()),
             );
             self.ask_bold_waiting(now);
         }
@@ -382,8 +380,21 @@ impl Helper {
                 self.sandboxed(parts);
                 return false;
             }
+            // a helper of the search reads the sources it is given as
+            // every helper does, and a slow read is not a hang
+            read @ (Event::Reading(_) | Event::Read) => {
+                let source = match read {
+                    Event::Reading(n) => Some(n),
+                    _ => None,
+                };
+                if let Err(why) = self.reading(source, now) {
+                    self.restart(&words::sent_answer_refused(&why), now);
+                    return true;
+                }
+                return false;
+            }
             Event::Malformed(why) => {
-                self.restart(&format!("sent an answer vtium refused ({why})"), now);
+                self.restart(&words::sent_answer_refused(&why), now);
                 return true;
             }
             Event::Closed(status) => {
@@ -395,7 +406,7 @@ impl Helper {
         if !progress {
             return false;
         }
-        self.due = Some(after(now, self.answer));
+        self.due = Some(after(now, self.answer_within()));
         if self.search.as_ref().is_some_and(|s| s.open.is_empty()) {
             self.tried(now);
         }

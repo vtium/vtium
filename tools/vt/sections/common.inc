@@ -20,8 +20,9 @@ ask() {
 }
 
 # The row the page starts on, in top: ACCEPT_TOP, which accept.sh sets to the
-# row below its two header rows, else the cursor's row as the terminal
-# reports it, else 1.
+# row below its title card (row 4 below the bar, the facts row and the rule,
+# or row 3 where a tall page drops the facts row), else the cursor's row as
+# the terminal reports it, else 1.
 top_row() {
 	local r=${ACCEPT_TOP:-}
 	[[ $r =~ ^[1-9][0-9]*$ ]] || {
@@ -45,6 +46,23 @@ pictures_shown() {
 # helper, then DA1. A terminal without the protocol answers only DA1.
 kitty_shown() {
 	[[ $(ask "${esc}_Gi=31,s=1,v=1,a=q,f=24;AAAA${esc}\\${esc}[c" c) == *"_Gi=31;OK"* ]]
+}
+
+# Whether the build under review has pictures: ACCEPT_FEATURES, which
+# run-vt.sh sets from --features, names images among words that commas or
+# spaces separate, as make's FEATURES does.
+pictures_built() {
+	[[ " ${ACCEPT_FEATURES//,/ } " == *" images "* ]]
+}
+
+# For a page that needs pictures, once the terminal did not show them, which
+# REASON says ("it does not answer a kitty query."). A build with images
+# answers the kitty query and puts 4 in its DA1 answer, so in a review run of
+# one this is a regression; otherwise the build leaves pictures out, and the
+# page is a skip.
+no_pictures() {
+	pictures_built && regression "vtium was built with pictures, and $1"
+	cannot_show "vtium was built without pictures: $1"
 }
 
 # Whether the image helper decodes what this terminal is sent: a PNG of one
@@ -136,14 +154,34 @@ frit_line() {
 	fi
 }
 
-# Ends a page this build cannot show: says why, on the page and in the file
-# ACCEPT_WHY names, which accept.sh puts in the record, and exits 77, which
-# accept.sh records as skip, never as no.
+# A page that cannot show ends with one of these two, which say why, on the
+# page and in the file ACCEPT_WHY names, which accept.sh puts in the record.
+#
+# cannot_show: the build leaves the page's feature out (a minspec build has
+# no pictures and no bidi), the page runs outside what it needs (no
+# terminal, a walk without prompts), or the pass runs away from a review
+# run. It exits 77, which accept.sh records as skip, never as no.
 cannot_show() {
 	[ -z "${ACCEPT_WHY:-}" ] || printf '%s' "$1" >"$ACCEPT_WHY"
 	printf '\n  This build cannot show this page.\n  %s\n' "$1"
 	printf '  The page is recorded as skip, not as no.\n'
 	exit 77
+}
+
+# regression: a review run should show the page and it cannot. The run
+# failed to set up something it provides (a staged program or file, the
+# runtime directory), or vtium failed at something every build of it does
+# (answering a query, switching to a staged frit). It exits 78, which
+# accept.sh records as no, with a comment that starts "regression: " and
+# gives the reason. Away from a review run, which ACCEPT_VTIUM_CONF marks,
+# nothing set the page up and the terminal may not be vtium, so the page is
+# a skip, as cannot_show makes it.
+regression() {
+	[ -n "${ACCEPT_VTIUM_CONF:-}" ] || cannot_show "$1"
+	[ -z "${ACCEPT_WHY:-}" ] || printf '%s' "$1" >"$ACCEPT_WHY"
+	printf '\n  A review run should show this page, and it cannot.\n  %s\n' "$1"
+	printf '  The page is recorded as no: a regression, not a skip.\n'
+	exit 78
 }
 
 # shellcheck source=tools/vt/blink.inc
@@ -183,27 +221,34 @@ blink_line() {
 # folder on the way out.
 # The vtium.conf has two looks: big, in the outline font set at 20 points,
 # which the head desk uses, and small, in the bitmap font set, with vtium's
-# own pointer pictures. A page that needs more top-level settings in it,
-# such as allow-window-ops, sets the array looks_top to those lines before
-# it calls looks_tui. Each page sets its own, so the other pages' vtium.conf
-# stays as it is. The vtium.conf also carries the display-mode lines of the
-# console's own vtium.conf, which a review run gives the machine's modes, so
-# vtium-config is given the mode each display runs at. A page whose looks_top
-# sets a mode keeps its own. The page prints its steps and waits for a key before
-# the TUI starts, so the steps can be read first. The TUI draws on the
-# alternate screen, so the steps show again when it quits. Away from a
-# review run, or off a terminal, the page cannot show.
+# own pointer pictures. A page that needs more top-level settings in it sets
+# the array looks_top to those lines before it calls looks_tui; none of the
+# three Looks pages needs any. Each page sets its own, so the other pages'
+# vtium.conf stays as it is. The vtium.conf also carries the display-mode
+# lines of the console's own vtium.conf, which a review run gives the
+# machine's modes, so vtium-config is given the mode each display runs at. A
+# page whose looks_top sets a mode keeps its own. The page prints its steps
+# and waits for a key before the TUI starts, so the steps can be read first.
+# The TUI draws on the alternate screen, so the steps show again when it
+# quits. Away from a review run, or off a terminal, the page cannot show and
+# is a skip. In a review run that did not stage vtium-config, vtium or the
+# frits, or that gave the page no folder for its vtium.conf, the page is a
+# regression.
 looks_top=()
 looks_tui() {
-	local stage=${ACCEPT_VTIUM_CONF:-} dir status modes=()
+	local stage=${ACCEPT_VTIUM_CONF:-} dir status modes=() name
+	[ -n "$stage" ] || cannot_show "The pass runs away from a review run, which stages vtium-config."
 	stage=${stage%/config/vtium.conf}
-	[ -n "$stage" ] && [ -x "$stage/vtium-config" ] && [ -x "$stage/vtium" ] && [ -d "$stage/frits" ] ||
-		cannot_show "No review run staged vtium-config, which make vt-accept does."
+	for name in vtium-config vtium; do
+		[ -x "$stage/$name" ] || regression "The review run did not stage $name in $stage."
+	done
+	[ -d "$stage/frits" ] || regression "The review run did not stage its frits in $stage/frits."
 	[ -t 0 ] || cannot_show "vtium-config's TUI needs a terminal."
 	printf '%s\n' "$@"
-	printf '\n  Press a key to open vtium-config. Quit it with q, then n if it asks.\n'
+	printf '\n  Press a key to open vtium-config. Quit it with q, then q again if it asks.\n'
 	read -rsn1 </dev/tty
-	dir=$(mktemp -d "${XDG_RUNTIME_DIR:-$HOME}/vtium-looks.XXXXXX") || cannot_show "The page could not make a folder for its vtium.conf."
+	dir=$(mktemp -d "${XDG_RUNTIME_DIR:-$HOME}/vtium-looks.XXXXXX") ||
+		regression "The page could not make a folder for its vtium.conf in ${XDG_RUNTIME_DIR:-$HOME}."
 	# shellcheck disable=SC2064 # the folder's name is fixed now, quoted once
 	trap "rm -rf -- $(printf %q "$dir")" EXIT
 	trap 'exit 129' HUP

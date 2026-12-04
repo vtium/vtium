@@ -18,8 +18,8 @@
 //! order, so a busy cursor stands still on its first frame. It skips an
 //! image of nominal size 0, which names no size, so the file's other sizes
 //! still serve. It drops a size
-//! whose picture is wider or taller than [`POINTER_SIDE_MAX`], since no
-//! cursor plane takes it, and keeps the other sizes from the smallest up
+//! whose picture is wider or taller than [`POINTER_SIDE_MAX`], the largest
+//! pointer vtium draws into the frame, and keeps the other sizes from the smallest up
 //! while the pixels kept stay within [`POINTER_THEME_PIXELS_MAX`]. With a
 //! size named, as `pointer-size` names one, it keeps only the size nearest
 //! it, the smaller of two equally near. It ignores the file's version and
@@ -34,6 +34,7 @@
 use vtium_render::{POINTER_SIDE_MAX, POINTER_THEME_PIXELS_MAX, XCURSOR_FILE_MAX, XCURSOR_TOC_MAX};
 
 use crate::serve::PointerPicture;
+use crate::words;
 
 /// The magic a cursor file starts with.
 const MAGIC: &[u8; 4] = b"Xcur";
@@ -85,25 +86,23 @@ struct Candidate {
 /// the shape no picture.
 pub fn read(bytes: &[u8], size: Option<u32>) -> Result<Vec<PointerPicture>, String> {
     if bytes.len() > XCURSOR_FILE_MAX {
-        return Err(format!(
-            "it is longer than {} MiB",
-            XCURSOR_FILE_MAX / (1024 * 1024)
-        ));
+        return Err(words::longer_than_mib(XCURSOR_FILE_MAX / (1024 * 1024)));
     }
     if bytes.get(..4) != Some(&MAGIC[..]) {
-        return Err("it is not a cursor file: it does not start with Xcur".to_owned());
+        return Err(words::CURSOR_FILE_DOES_START_XCUR.to_owned());
     }
-    let cut = || "it ends inside its header".to_owned();
+    let cut = || words::ENDS_INSIDE_HEADER.to_owned();
     let header = word(bytes, 4).ok_or_else(cut)?;
     let entries = word(bytes, 12).ok_or_else(cut)?;
     if header < HEADER_MIN {
-        return Err(format!(
-            "its header is {header} bytes long, shorter than the {HEADER_MIN} bytes of its fields"
+        return Err(words::header_header_bytes_long_shorter_than(
+            header, HEADER_MIN,
         ));
     }
     if index(entries) > XCURSOR_TOC_MAX {
-        return Err(format!(
-            "its table of contents has {entries} entries, more than {XCURSOR_TOC_MAX}"
+        return Err(words::table_contents_entries_entries_more_than(
+            entries,
+            XCURSOR_TOC_MAX,
         ));
     }
     let table = index(header);
@@ -111,7 +110,7 @@ pub fn read(bytes: &[u8], size: Option<u32>) -> Result<Vec<PointerPicture>, Stri
         .checked_mul(ENTRY_BYTES)
         .and_then(|n| n.checked_add(table))
         .filter(|&end| end <= bytes.len())
-        .ok_or("its table of contents runs past the end of the file")?;
+        .ok_or(words::TABLE_CONTENTS_RUNS_PAST_END_FILE)?;
     let mut candidates: Vec<Candidate> = Vec::new();
     // the nominal sizes whose first image has been read, kept or dropped
     let mut seen: Vec<u32> = Vec::new();
@@ -122,7 +121,7 @@ pub fn read(bytes: &[u8], size: Option<u32>) -> Result<Vec<PointerPicture>, Stri
                 .and_then(|at| word(bytes, at))
         };
         let (Some(kind), Some(subtype), Some(position)) = (field(0), field(1), field(2)) else {
-            return Err("its table of contents runs past the end of the file".to_owned());
+            return Err(words::TABLE_CONTENTS_RUNS_PAST_END_FILE.to_owned());
         };
         if kind != IMAGE_TYPE || subtype == 0 || seen.contains(&subtype) {
             continue;
@@ -151,9 +150,7 @@ pub fn read(bytes: &[u8], size: Option<u32>) -> Result<Vec<PointerPicture>, Stri
         }
     };
     if chosen.is_empty() {
-        return Err(format!(
-            "it has no picture of at most {POINTER_SIDE_MAX} pixels a side"
-        ));
+        return Err(words::no_picture_most_pointer_side_max(POINTER_SIDE_MAX));
     }
     chosen.into_iter().map(|c| pixels(bytes, c)).collect()
 }
@@ -164,33 +161,32 @@ fn image(bytes: &[u8], subtype: u32, at: usize) -> Result<Option<Candidate>, Str
     let field = |i: usize| {
         at.checked_add(i.saturating_mul(4))
             .and_then(|at| word(bytes, at))
-            .ok_or("an image's header runs past the end of the file")
+            .ok_or(words::IMAGE_HEADER_RUNS_PAST_END_FILE)
     };
     let (length, kind, sub, version) = (field(0)?, field(1)?, field(2)?, field(3)?);
     let (width, height, xhot, yhot) = (field(4)?, field(5)?, field(6)?, field(7)?);
     field(8)?;
     if length != IMAGE_HEADER {
-        return Err(format!(
-            "an image's header is {length} bytes long, not {IMAGE_HEADER}"
+        return Err(words::image_header_length_bytes_long_image(
+            length,
+            IMAGE_HEADER,
         ));
     }
     if kind != IMAGE_TYPE {
-        return Err("a chunk the table calls an image is not one".to_owned());
+        return Err(words::CHUNK_TABLE_CALLS_IMAGE_ONE.to_owned());
     }
     if sub != subtype {
-        return Err(format!(
-            "an image of size {sub} sits where the table names size {subtype}"
-        ));
+        return Err(words::image_size_sub_sits_where_table(sub, subtype));
     }
     if version != IMAGE_VERSION {
-        return Err(format!("an image has version {version}, not 1"));
+        return Err(words::image_version_version_1(version));
     }
     if width == 0 || height == 0 {
-        return Err("an image has no pixels".to_owned());
+        return Err(words::IMAGE_NO_PIXELS.to_owned());
     }
     if xhot >= width || yhot >= height {
-        return Err(format!(
-            "an image's hotspot {xhot},{yhot} lies outside its {width} × {height} pixels"
+        return Err(words::image_hotspot_xhot_yhot_lies_outside(
+            xhot, yhot, width, height,
         ));
     }
     if width > POINTER_SIDE_MAX || height > POINTER_SIDE_MAX {
@@ -202,7 +198,7 @@ fn image(bytes: &[u8], subtype: u32, at: usize) -> Result<Option<Candidate>, Str
         .saturating_mul(4)
         .checked_add(pixels);
     if end.is_none_or(|end| end > bytes.len()) {
-        return Err("an image's pixels run past the end of the file".to_owned());
+        return Err(words::IMAGE_PIXELS_RUN_PAST_END_FILE.to_owned());
     }
     Ok(Some(Candidate {
         nominal: subtype,
@@ -220,7 +216,7 @@ fn pixels(bytes: &[u8], c: &Candidate) -> Result<PointerPicture, String> {
     let mut rgba = Vec::with_capacity(n.saturating_mul(4));
     for i in 0..n {
         let at = i.saturating_mul(4).saturating_add(c.pixels);
-        let p = word(bytes, at).ok_or("an image's pixels run past the end of the file")?;
+        let p = word(bytes, at).ok_or(words::IMAGE_PIXELS_RUN_PAST_END_FILE)?;
         let [b, g, r, a] = p.to_le_bytes();
         rgba.extend_from_slice(&[r.min(a), g.min(a), b.min(a), a]);
     }

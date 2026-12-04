@@ -1,7 +1,7 @@
 //! Vitrified sets (ADR-1200 D2): glyph bitmaps with their Unicode map,
 //! cell metrics, sprite policy and provenance in the glyph chunk format,
 //! the form the helper's glyphs reach the console in and the built-in
-//! fonts are compiled in as.
+//! font is compiled in as.
 //!
 //! - [`SetBuilder`] writes a set's bytes, for the helper, the console's
 //!   per-boot store and the tests. The same set, built anywhere, is the
@@ -10,12 +10,11 @@
 //!   console reads each of the helper's frames.
 //! - [`SetFace`] draws one cell size of a set as a [`Face`](crate::Face),
 //!   holding in memory only the chunks of glyphs it has drawn.
-//! - [`builtin`] gives the built-in sets, `unifont` and `unscii-8`, and
-//!   [`builtin_name`] the one ADR-1200 D7 draws for a cell height and
-//!   locale.
-//! - [`own`] gives vtium's built-in font, "vtium built-in", which draws
-//!   vtium's own messages: its three strikes and the list of characters
-//!   they hold.
+//! - [`own`] gives vtium's built-in font, "vtium built-in", the only font
+//!   compiled into vtium, which draws vtium's own messages and the
+//!   terminal when no other font is found: its three strikes, the list of
+//!   characters they hold, and its face, which draws every other character
+//!   as a hollow box.
 //! - [`layer`] reads the layers a font set (a frit) adds by name, and puts
 //!   their sources in place of the set's `layer=` lines.
 //! - [`scope`] says which source a frit's key describes, and which sources
@@ -25,7 +24,6 @@
 //! crate's README describes both.
 
 mod builder;
-mod builtin;
 // the build script cuts the strikes with it and the tests read the
 // sources again with it; the library itself needs only `own_list`
 #[cfg(test)]
@@ -50,9 +48,6 @@ mod pack {
 }
 
 pub use builder::{SetBuilder, StrikeBuilder, WriteError};
-#[cfg(feature = "unifont")]
-pub(crate) use builtin::unifont;
-pub use builtin::{builtin, builtin_name};
 pub use face::SetFace;
 pub use read::{PixelFormat, Set, SetError, StrikeInfo};
 

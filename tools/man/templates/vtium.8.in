@@ -25,7 +25,7 @@ A command word as the first argument runs one of these commands instead of the c
 
 ## UNITS
 = `vtium@.service`
-Runs vtium on a VT in direct mode, as `vtium@ttyN.service`. vtium opens the displays and the keyboards itself, as root. The unit is also `autovt@.service`, the unit that logind starts on a VT you switch to. The unit conflicts with `getty@.service` on the same VT.
+Runs vtium on a VT in direct mode, as `vtium@ttyN.service`. vtium opens the displays and the keyboards itself, as root. The unit is also `autovt@.service`, the unit that logind starts on a VT you switch to. The unit conflicts with `getty@.service` on the same VT. `systemctl reload vtium@ttyN` sends vtium `SIGHUP` and waits until vtium says the reload ended, as a unit of `Type=notify-reload` does. systemd starts no process for it, so it never resets the VT. It succeeds for a file vtium refuses, which the journal shows. `vtium reload --vt N` asks the same vtium over its control socket, and exits 1 then.
 
 = `vtium-seat@.service`
 Runs vtium on a VT in seat mode, where vtium takes the displays and the keyboards from logind through libseat. A build with libseat and logind ships this unit.
@@ -46,8 +46,8 @@ Set the kernel's console log level. vtium shows a kernel message on screen only 
 ## HELPER PROGRAMS
 vtium starts two helper programs, each in a process of its own, so that it never parses a font file or an image itself.
 
-= `vtium-config serve`
-The font helper, which reads the fonts that a font set names and renders their glyphs for the console. vtium starts it at the path that the `font-helper` setting names.
+= `vtium-font-helper`
+The font helper, which reads the fonts that a font set names and renders their glyphs for the console, in a sandbox. vtium starts it at the path that the `font-helper` setting names. Nobody runs it by hand.
 
 = `vtium-image`
 The image helper, in a build with image support. vtium-image decodes the images that programs send, in a sandbox, under an account of its own that its sysusers file creates. vtium starts it with the `image-helper` setting's path. Nobody runs it by hand.
@@ -57,6 +57,9 @@ Two programs run inside a vtium console. vtium-clipboard(1), also called `vticli
 ## SIGNALS
 = `SIGTERM`, `SIGINT`
 End vtium, with status 0.
+
+= `SIGHUP`
+Reloads vtium.conf and the batch while every session runs on. vtium applies what it can at once and logs each changed setting that waits for a console's next session or a restart. A file that cannot apply changes nothing, and the log says why. Under the privilege split, the root process takes the signal, and the drawing process ignores it. `systemctl reload` sends this signal. `vtium reload` asks for the same reload over vtium's control socket, `/run/vtium/ttyN/control`, and prints vtium's answer.
 
 = `SIGRTMIN+1`
 Turns off vtium's displays now, as `vtium blank` does.
@@ -70,6 +73,9 @@ vtium ended on `SIGTERM` or `SIGINT`, or a console's command exited while the `o
 
 = 1
 vtium stopped on an error. Its command line was wrong, or `vtium.enable=0` turned it off. A console's command could not start, or exited too quickly too many times. The VT hung up, or no display appeared within the time that the `display-wait` setting gives.
+
+= 100
+A trial of a vtium.conf that closed the open policy went back, and the supervisor starts vtium again.
 
 `vtium check-config` exits 0, 1 or 6, as its section above says.
 
@@ -93,4 +99,4 @@ The marker files that tell the getty fallback that a VT runs under the closed po
 The terminfo entry that vtium sets as `TERM` in each console.
 
 ## SEE ALSO
-vtium.conf(5), vtium-config(1), vtium-clipboard(1), vtium-gallery(1), systemd.service(5)
+vtium.conf(5), vtium-config(1), vtium-clipboard(1), vtium-gallery(1), systemd.service(5), systemd.exec(5)

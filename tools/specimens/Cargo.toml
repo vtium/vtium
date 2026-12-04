@@ -28,7 +28,9 @@ vtium-term = { workspace = true, features = ["bidi"] }
 # keys among it, and the presentation forms its lookup draws them by where
 # no font holds a joined form (ADR-1004 D6)
 vtium = { path = "../../crates/vtium", features = ["bidi"] }
-vtium-font.workspace = true
+# GNU Unifont, which the tools read from vtium-font's data/unifont.hex at
+# run time; vtium compiles no copy of it (ADR-1204 D1)
+vtium-font = { workspace = true, features = ["test-unifont"] }
 vtium-render = { workspace = true, features = ["bidi"] }
 # generates the desktop frit's glyphs through the engine the helper runs
 vtium-font-helper.workspace = true
@@ -44,3 +46,8 @@ vtium-tier2 = { path = "../tier2" }
 vtium-testfont = { path = "../testfont", features = ["test-hooks"] }
 # the family search with no gate, which tests/script_frits.rs runs
 vtium-font-helper = { workspace = true, features = ["test-hooks"] }
+# the package's font folder put in place for each install tier, which
+# src/tiers.rs lays out
+vtium = { path = "../../crates/vtium", features = ["bidi", "test-hooks"] }
+# the built-in looks' chains and compiled layers, which src/tiers.rs reads
+vtium-settings.workspace = true

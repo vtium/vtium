@@ -25,7 +25,7 @@ pub(super) struct Selection(pub(super) Vec<u8>);
 
 impl core::fmt::Debug for Selection {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "Selection({} bytes)", self.0.len())
+        write!(f, "Selection({} bytes)", self.0.len()) // not on screen: the Debug form of a selection, which a test's failure shows
     }
 }
 

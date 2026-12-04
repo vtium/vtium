@@ -19,11 +19,12 @@ default = []
 # VTs, and the notices, font policy and terminal it shows. Only the
 # crate's own [dev-dependencies] turn it on, so the shipped binary leaves
 # them out. It turns on vtium-term's hooks, because the head's hook that
-# reads each console's hovered link calls one of them.
+# reads each console's hovered link calls one of them, and vtium-render's,
+# because a display's count of the start set's glyphs reads one of them.
 #
 # References:
 # - ADR-1515: code that only tests name stays out of the shipped build.
-test-hooks = ["vtium-term/test-hooks"]
+test-hooks = ["vtium-term/test-hooks", "vtium-render/test-hooks", "vtium-gpu?/test-hooks"]
 # Pictures (ADR-1100 D10): the store and the sixel and kitty handlers in
 # vtium-term, the compositor's pictures in vtium-render, vtium-image, and
 # the image helper's host in vtium-platform (ADR-1101).
@@ -31,18 +32,20 @@ images = ["dep:vtium-image", "vtium-term/images", "vtium-render/images", "vtium-
 # key-suspend through logind's Suspend (ADR-1400's L2 layer).
 logind = ["vtium-platform/logind"]
 # The GPU path (ADR-1303): vtium-render's frame and `Gl` trait, and
-# vtium-platform's GL context, which `src/gpu.rs` joins. It loads libEGL and
+# vtium-platform's GL context, which vtium-gpu joins. It loads libEGL and
 # libgbm at run time and links no GL library.
-gpu = ["vtium-render/gpu", "vtium-platform/gpu"]
+gpu = ["vtium-render/gpu", "vtium-platform/gpu", "dep:vtium-gpu"]
 # Right-to-left text (ADR-1004 D13): vtium-term's bidirectional algorithm
 # and its Unicode tables, the renderer's joined forms and bar cursor, and
 # the console's asks and lookup for joined forms. The minspec build leaves
 # it out.
 bidi = ["vtium-term/bidi", "vtium-render/bidi"]
 # Frame filters (ADR-1304 D10): the filters' declarations in vtium-render
-# and the vtlook reader in vtium-settings. The minspec build leaves them
-# out, reads `vtlook`, and draws every head with the built-in vtlook.
-filters = ["vtium-render/filters", "vtium-settings/filters"]
+# and the vtlook reader in vtium-settings, and, with `gpu`, the chain of
+# spatial filters vtium-gpu builds for each display. The minspec build
+# leaves them out, reads `vtlook`, and draws every head with the built-in
+# vtlook.
+filters = ["vtium-render/filters", "vtium-settings/filters", "vtium-gpu?/filters"]
 # The seat through libseat (ADR-1400's L2 layer): when a seat manager,
 # seatd or logind, answers at the start, the display devices and VT
 # switching come from it; otherwise the kernel's VT, as without the
@@ -61,15 +64,27 @@ scroll-pan = ["vtium-term/rows-beyond", "vtium-render/scroll-pan", "vtium-platfo
 # Smooth scrolling. A console whose `smooth-scroll` is on keeps its grid's
 # last row against the screen's bottom edge, and the spare pixel lines above
 # the grid show what `partial-row` says. A build without the feature centres
-# the grid on every console. The slide, its pacing and the row slot are the
-# later parts of the same work, and land behind this feature too.
+# the grid on every console. On such a console each display slides its
+# text by pixels over a few frames when the screen scrolls: the pacing in
+# the binary sets how far the picture lags the text, and vtium-render's row
+# slot draws the grid's rows moved by that lag. A display on the GPU path
+# slides with `gpu`. A display on the CPU path slides with `scroll-pan`,
+# where it draws a scroll by the pan or the copy, and jumps by whole rows
+# where it draws a scroll the `redraw` way. A program switches the slide
+# with DECSCLM, mode 4, which vtium-term keeps: `smooth-scroll` sets the
+# state a console starts in, and the layout follows the key whatever
+# DECSCLM says.
 #
 # References:
 # - ADR-1310 D7: the feature, and the rows beyond the screen it shares with
 #   scroll-pan.
+# - ADR-1310 D8: DECSCLM switches whether a scroll slides, from the key's
+#   start.
+# - ADR-1310 D3 and D5: the pacing, and the row slot on the GPU path.
+# - ADR-1310 D6: the row slot on the CPU path, by the pan and the copy.
 # - ADR-1310 D10 and D12: where the grid sits with smooth scrolling on and
 #   off.
-smooth-scroll = ["vtium-term/rows-beyond"]
+smooth-scroll = ["vtium-term/rows-beyond", "vtium-term/smooth-scroll", "vtium-render/smooth-scroll"]
 # The privilege split: run as root with the account `vtium`, vtium becomes a
 # root process that holds the VT, opens the devices and starts every
 # process, and runs the rest of vtium as a drawing process under that
@@ -80,7 +95,26 @@ smooth-scroll = ["vtium-term/rows-beyond"]
 # - ADR-1400 D4: the split, and its note that builds it behind a feature.
 # - ADR-1200 D19: the minspec build's size budget, which the split's code
 #   would not fit.
-split = ["dep:vtium-broker-protocol", "vtium-platform/split"]
+# - ADR-1400 D4, "Seat mode under the split": under logind the root process
+#   opens the drawing process's greeter session through vtium-platform's
+#   PAM opener, `pam`, which it calls only in a build with `libseat` and
+#   `logind` as well.
+split = ["dep:vtium-broker-protocol", "vtium-platform/split", "vtium-platform/pam"]
+# A session process for each console under the privilege split: the root
+# process starts one for each console whose session the drawing process
+# opens, as the account `vtium-session`, with the console's pty master and
+# one end of a socket whose other end goes to the drawing process. Each
+# confines itself in a landlock domain of its own, with the scopes that
+# keep its signals and abstract unix sockets in that domain, and a seccomp
+# filter, and the root process starts it again when it dies, within the
+# console's respawn count. The session process alone holds the console's
+# pty master: the drawing process draws the screen the session process
+# sends. With it, vtium splits only on a kernel at its floor, landlock ABI
+# 6. The packaged builds name it, in place of split.
+#
+# References:
+# - ADR-1400 D4, "One process for each session" and "The kernel floor".
+session-processes = ["split", "dep:vtium-session-protocol", "dep:vtium-sandbox", "dep:seccompiler"]
 
 [dependencies]
 vtium-term.workspace = true
@@ -89,6 +123,10 @@ vtium-term.workspace = true
 vtium-font.workspace = true
 vtium-render.workspace = true
 vtium-platform.workspace = true
+# The GPU path's adapter over vtium-platform's GL context, and, with
+# `filters`, a vtlook's spatial filters as each display's chain; only with
+# `gpu` (ADR-1303 D7).
+vtium-gpu = { workspace = true, optional = true }
 vtium-image = { workspace = true, optional = true }
 # The head file's reader, parser and evaluator, which `check-config` runs
 # as the start will (ADR-1401 D7, D12).
@@ -99,6 +137,13 @@ vtium-devices.workspace = true
 # The messages between the broker and the drawer, and the socket that
 # carries them (ADR-1513 D4); only with `split`.
 vtium-broker-protocol = { workspace = true, optional = true }
+# The messages between the compositor and a session process, the socket
+# that carries them and the screen's memory file; only with
+# `session-processes`.
+vtium-session-protocol = { path = "../vtium-session-protocol", optional = true }
+# The landlock domain a session process enters; only with
+# `session-processes`.
+vtium-sandbox = { path = "../vtium-sandbox", optional = true }
 # The messages vtium-platform writes through it, and the binary's own,
 # which the binary routes to stderr.
 log = "0.4"
@@ -110,7 +155,10 @@ log = "0.4"
 # The broker (`src/broker/`) adds the capability, credential and
 # no-new-privileges calls of the drawer's setup ("thread"), and the poll of
 # its stand-in drawers in tests ("event").
-rustix = { version = "=1.1.6", default-features = false, features = ["std", "event", "fs", "net", "process", "thread"] }
+#
+# The control socket reads each console's pty number ("pty"), to know a
+# user logged in on one of the consoles (ADR-1406 D7).
+rustix = { version = "=1.1.6", default-features = false, features = ["std", "event", "fs", "net", "process", "pty", "thread", "time"] }
 # The drawer's setup between fork and exec: dup2, prctl's bounding set,
 # getresuid and getresgid, and the account lookup; vtium-platform already
 # builds the same version.
@@ -119,10 +167,18 @@ libc = "=0.2.191"
 # already builds the same version for its keyboards.
 xkbcommon = { version = "=0.9.0", default-features = false }
 
+# A session process's seccomp filter, built and installed with the version
+# the helpers build; only with `session-processes`, and only where
+# seccompiler builds filters. On 32-bit ARM a session process has no filter
+# and refuses to run.
+[target.'cfg(any(target_arch = "x86_64", target_arch = "aarch64", target_arch = "riscv64"))'.dependencies]
+seccompiler = { version = "=0.5.0", optional = true }
+
 [dev-dependencies]
 # How many chunks a font set holds in memory, which the deferred store's
-# tests read.
-vtium-font = { workspace = true, features = ["test-hooks"] }
+# tests read, and GNU Unifont, which the tests of the drawing draw with
+# and the console compiles no copy of (ADR-1204 D1).
+vtium-font = { workspace = true, features = ["test-hooks", "test-unifont"] }
 # The image store's count of its images, which the image tests read.
 vtium-image = { workspace = true, features = ["test-hooks"] }
 # The App hooks that the tests under tests/ drive the console through.
@@ -165,3 +221,6 @@ vtium-config-core.workspace = true
 # The stand-in programs the tests write and copy, put in place so that
 # the kernel never refuses to run one as busy.
 vtium-testscript = { path = "../../tools/testscript" }
+# The TrueType test font writer, whose outline font stands in for Cullet
+# Mono in the test of the look default's chain on a 640x480 display.
+vtium-testfont = { path = "../../tools/testfont" }

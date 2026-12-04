@@ -10,6 +10,16 @@ use super::*;
 use crate::config;
 use crate::scratch::Scratch;
 
+/// No shader folders, with the heads on the GPU path: a test's vtlook that
+/// names a planned spatial filter reads it as planned.
+#[cfg(feature = "filters")]
+const NO_SHADERS: Shading<'static> = Shading {
+    folders: &[],
+    gpu: true,
+    #[cfg(feature = "gpu")]
+    floors: None,
+};
+
 /// What [`notes`] says for `args`, less the notes that begin with
 /// `left_out`, which other tests judge.
 fn notes_but(left_out: &[&str], args: &[&str]) -> Vec<String> {
@@ -115,7 +125,7 @@ fn each_warning_is_printed_and_the_status_is_one() {
 fn what_the_values_mean_together_is_checked_too() {
     let (lines, status) = run_with(&[], "mode=1024x768\nuse-original-mode\n");
     assert_eq!(status, 1);
-    assert_eq!(lines, ["mode is set, so use-original-mode is off"]);
+    assert_eq!(lines, [words::MODE_OVER_ORIGINAL]);
 }
 
 #[test]
@@ -164,6 +174,8 @@ fn check_config_says_what_it_finds_of_the_batch_file() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: batch.clone(),
+        gpu: false,
+        sessions: Sessions::Run,
     };
     let f = file.display().to_string();
     let b = batch.display().to_string();
@@ -704,10 +716,7 @@ fn hwaccel_warns_only_in_a_build_without_the_gpu_path() {
         assert_eq!((lines, status), (Vec::<String>::new(), 0));
     } else {
         assert_eq!(status, 1);
-        assert_eq!(
-            lines,
-            ["hwaccel needs a build with GPU support, so vtium draws in software"]
-        );
+        assert_eq!(lines, [words::HWACCEL_NOT_IN_BUILD]);
     }
     assert_eq!(run_with(&[], "no-hwaccel\n"), (Vec::new(), 0));
 }
@@ -732,6 +741,22 @@ fn a_key_not_built_yet_warns() {
         run_with(&["--font-hinting=full"], ""),
         (
             vec!["font-hinting has no effect yet, so vtium ignores it".to_owned()],
+            1
+        )
+    );
+    // the frame clock's two keys are built with the GPU path and frame
+    // filters, and say nothing there
+    let frames = run_with(&[], "look-clock=off\nlook-min-fps=any\n");
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    assert_eq!(frames, (Vec::new(), 0));
+    #[cfg(not(all(feature = "gpu", feature = "filters")))]
+    assert_eq!(
+        frames,
+        (
+            vec![
+                super::words::needs_gpu_filters("look-clock"),
+                super::words::needs_gpu_filters("look-min-fps")
+            ],
             1
         )
     );
@@ -1059,12 +1084,7 @@ fn the_density_source_is_noted_outside_the_status() {
         note(&["--display-dpi=109"]),
         ["display-dpi=109: every display uses 109 DPI for font sizes, whatever density it reports"]
     );
-    assert_eq!(
-        note(&[]),
-        [
-            "each display uses the density it reports from its physical size for font sizes, or 96 DPI with a warning if it reports none; vtium logs which at start"
-        ]
-    );
+    assert_eq!(note(&[]), [words::MEASURED_DENSITY]);
     assert_eq!(run_with(&["--display-dpi=109"], ""), (Vec::new(), 0));
 }
 
@@ -1073,7 +1093,7 @@ fn the_density_source_is_noted_outside_the_status() {
 #[test]
 fn a_helper_vtium_would_refuse_is_noted() {
     let note = |args: &[&str]| notes_but(&["image-helper:"], args);
-    let density = check_config::MEASURED_DENSITY;
+    let density = words::MEASURED_DENSITY;
     if let Some(sh) = roots_program() {
         let helper = format!("--font-helper={}", sh.display());
         assert_eq!(note(&[&helper]), [density]);
@@ -1132,7 +1152,7 @@ fn image_helper_defaults_to_the_built_path() {
 #[test]
 fn an_image_helper_vtium_would_refuse_is_noted() {
     let note = |args: &[&str]| notes_but(&["font-helper:"], args);
-    let density = check_config::MEASURED_DENSITY;
+    let density = words::MEASURED_DENSITY;
     if let Some(sh) = roots_program() {
         let helper = format!("--image-helper={}", sh.display());
         assert_eq!(note(&[&helper]), [density]);
@@ -1176,7 +1196,7 @@ fn a_login_picture_vtium_cannot_use_is_noted() {
             &[&format!("--login-image={}", path.display())],
         )
     };
-    let density = check_config::MEASURED_DENSITY;
+    let density = words::MEASURED_DENSITY;
     assert_eq!(note(&png), [density]);
     assert_eq!(
         note(&missing),
@@ -1336,6 +1356,7 @@ fn machine(udev_daemon: bool) -> Machine<'static> {
         udev_daemon,
         devices: None,
         vts: VtsEnabled::FileAlone,
+        sessions: Sessions::Run,
     }
 }
 
@@ -1343,6 +1364,125 @@ fn checked(name: &str, text: &str, udev: bool) -> (HeadCheck, String) {
     let (_dir, file, trust) = heads_fixture(name, text, 0o644);
     let out = conf_file(&file, false, &trust, &machine(udev), &caps(4));
     (out, file.display().to_string())
+}
+
+// A file with several heads under the closed policy sets up stations,
+// and on a vtium that runs no session process for each console, one
+// process holds every station's terminals, so check-config warns and the
+// warning counts against the file, with the reason: a build without
+// session-processes, a missing account or a kernel below vtium's floor.
+// Where the session processes run, with one head, or under the open
+// policy, it says nothing of stations.
+//
+// References:
+// - ADR-1400 D4, "Stations": the warning, its exit status 1, and which
+//   vtium runs no session processes.
+#[test]
+fn stations_on_a_vtium_without_session_processes_warn() {
+    let closed = "version = 1\npolicy = closed\n[head kiosk]\n[head admin]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
+    let one = "version = 1\npolicy = closed\n[head kiosk]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
+    let open =
+        "version = 1\n[head kiosk]\n[head admin]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
+    let check = |name: &str, text: &str, sessions: Sessions| {
+        let (_dir, file, trust) = heads_fixture(name, text, 0o644);
+        let machine = Machine {
+            sessions,
+            ..machine(true)
+        };
+        let out = conf_file(&file, false, &trust, &machine, &caps(4));
+        let f = file.display().to_string();
+        let stations: Vec<String> = out
+            .counted
+            .iter()
+            .filter_map(|l| l.strip_prefix(&format!("{f}: ")))
+            .filter(|l| l.starts_with("This file sets up stations"))
+            .map(str::to_owned)
+            .collect();
+        stations
+    };
+    let account = words::sessions_no_account("vtium-session");
+    for (sessions, why) in [
+        (Sessions::NotBuilt, words::SESSIONS_NOT_BUILT),
+        (Sessions::NoAccount("vtium-session"), account.as_str()),
+        (Sessions::BelowFloor, words::SESSIONS_BELOW_FLOOR),
+    ] {
+        assert_eq!(
+            check("stations-warn", closed, sessions),
+            [words::stations_share(2, why)],
+            "{sessions:?}"
+        );
+        assert_eq!(check("stations-one", one, sessions), Vec::<String>::new());
+        assert_eq!(check("stations-open", open, sessions), Vec::<String>::new());
+    }
+    assert_eq!(
+        check("stations-run", closed, Sessions::Run),
+        Vec::<String>::new()
+    );
+    // the warning names the heads and the reason
+    let said = words::stations_share(2, words::SESSIONS_NOT_BUILT);
+    assert!(
+        said.contains("2 heads") && said.contains("session-processes"),
+        "{said}"
+    );
+}
+
+// A build decides whether it runs session processes before the machine
+// does: without session-processes it runs none anywhere, and with it the
+// kernel is judged before the accounts, as the start judges them.
+//
+// References:
+// - ADR-1400 D4, "The kernel floor" and "Stations".
+#[test]
+fn which_vtium_runs_session_processes() {
+    let built = cfg!(feature = "session-processes");
+    let or_not = |s: Sessions| if built { s } else { Sessions::NotBuilt };
+    assert_eq!(Sessions::of(true, None), or_not(Sessions::Run));
+    assert_eq!(
+        Sessions::of(false, Some("vtium")),
+        or_not(Sessions::BelowFloor)
+    );
+    assert_eq!(
+        Sessions::of(true, Some("vtium")),
+        or_not(Sessions::NoAccount("vtium"))
+    );
+}
+
+// The check run through outcome counts the stations warning on standard
+// error, with exit status 1, on the host's sessions.
+#[test]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn the_stations_warning_makes_the_status_1() {
+    let text = "version = 1\npolicy = closed\n[head kiosk]\n[head admin]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
+    let (dir, file, _) = heads_fixture("stations-status", text, 0o644);
+    let host = |sessions| Host {
+        conf_file: file.with_file_name("installed.conf"),
+        udev_control: file.clone(),
+        roots: nowhere(),
+        frits: PathBuf::from("/nonexistent/vtium/frits"),
+        frit_trust: font::trust().below(&dir),
+        systemd_root: PathBuf::from("/nonexistent/vtium/root"),
+        console_fonts: Vec::new(),
+        batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions,
+    };
+    let f = file.to_str().unwrap();
+    let warned = outcome_on(&["--no-devices", f], &host(Sessions::NotBuilt));
+    assert_eq!(warned.status, 1, "{:#?}", warned.stderr);
+    assert!(
+        warned.stderr.contains(&format!(
+            "{f}: {}",
+            words::stations_share(2, words::SESSIONS_NOT_BUILT)
+        )),
+        "{:#?}",
+        warned.stderr
+    );
+    let quiet = outcome_on(&["--no-devices", f], &host(Sessions::Run));
+    assert!(
+        !quiet.stderr.iter().any(|l| l.contains("stations")),
+        "{:#?}",
+        quiet.stderr
+    );
 }
 
 // ADR-1401 D7: a warning about the file itself counts against it
@@ -1382,12 +1522,11 @@ fn verdict<'a>(out: &'a HeadCheck, f: &str) -> Vec<&'a str> {
 const OPEN: &str = "The policy is open: an input device no rule places roams, a head is isolated only where it says `isolated = yes`, and the keyboard safeguards (anti-lockout and the rescue key) are on.";
 const UNSET: &str = "The file sets no `policy`, so its policy is open: an input device no rule places roams, a head is isolated only where it says `isolated = yes`, and the keyboard safeguards (anti-lockout and the rescue key) are on.";
 const CLOSED: &str = "The policy is closed: an input device no rule places is ignored, a head without an `isolated` line is isolated, and the keyboard safeguards (anti-lockout and the rescue key) are off.";
-const AS_WRITTEN: &str = "vtium starts with this file as written and shows no notice.";
+const AS_WRITTEN: &str = vtium_settings::messages::words::AT_START_AS_WRITTEN;
 /// What a check with no devices says of how it judged the route
 /// (ADR-1403 D3).
-const RULES_ALONE: &str =
-    "vtium checked the routes by the rules alone, without the connected devices.";
-const NO_DISPLAY: &str = "No display is connected, so vtium checked the routes by the rules alone.";
+const RULES_ALONE: &str = vtium_settings::messages::words::JUDGED_RULES_ALONE;
+const NO_DISPLAY: &str = vtium_settings::messages::words::JUDGED_NO_DISPLAY;
 const PARTLY_OPEN: &str = "vtium starts with the heads and rules that have no errors, then the built-in rules. Every head acts as not isolated, whatever its `isolated` says. It shows `vtium.conf has errors: running the parts without errors.`.";
 const PARTLY_UNSET_POLICY: &str = "The file sets no `policy`, so its policy is open. Because parts of the file have errors, every head acts as not isolated, whatever its `isolated` says; an input device that no working rule places goes on to the built-in rules; and the keyboard safeguards (anti-lockout and the rescue key) are on.";
 const PARTLY_OPEN_POLICY: &str = "The policy is open. Because parts of the file have errors, every head acts as not isolated, whatever its `isolated` says; an input device that no working rule places goes on to the built-in rules; and the keyboard safeguards (anti-lockout and the rescue key) are on.";
@@ -1422,31 +1561,22 @@ fn each_error_names_its_line_and_what_it_drops() {
                 3,
                 "This section has no key named \"frob\". Check the spelling, or remove the line."
             ),
-            at(3, "Because of this error, vtium ignores this line."),
+            at(3, vtium_settings::messages::words::DROPS_LINE),
             at(
                 4,
                 "`isolated` cannot be \"maybe\". Change it to one of `yes`, `no`."
             ),
-            at(
-                4,
-                "Because of this error, vtium ignores this head and every rule that names it."
-            ),
+            at(4, vtium_settings::messages::words::DROPS_HEAD),
             at(
                 6,
                 "The file already has a head named \"kiosk\". Rename one of the two."
             ),
-            at(
-                6,
-                "Because of this error, vtium ignores this whole section."
-            ),
+            at(6, vtium_settings::messages::words::DROPS_SECTION),
             at(
                 10,
                 "This rule sends devices to head \"desc\", but the file has no head of that name. Correct the name, or add a `[head NAME]` section for it."
             ),
-            at(
-                10,
-                "Because of this error, vtium ignores this rule, and each device goes on to the next rule."
-            ),
+            at(10, vtium_settings::messages::words::DROPS_RULE),
             // the survivors' own warning: line 12 went with head desk
             at(
                 13,
@@ -1466,23 +1596,23 @@ fn the_outcome_and_the_policy_close_the_report() {
     let rows = [
         (
             format!("version = 1\npolicy = open\n{head}"),
-            "vtium starts with this file as written and shows no notice.",
+            vtium_settings::messages::words::AT_START_AS_WRITTEN,
             OPEN,
         ),
         (
             format!("policy = closed\nversion = 1\n{head}"),
-            "vtium starts with this file as written and shows no notice.",
+            vtium_settings::messages::words::AT_START_AS_WRITTEN,
             CLOSED,
         ),
-        ("version = 1\n".to_owned(), check_config::NO_FLOW, UNSET),
+        ("version = 1\n".to_owned(), words::NO_FLOW, UNSET),
         (
             "version = 1\n[rules]\ninput * -> roaming\n".to_owned(),
-            "This file has rules but no head, so vtium starts with its rules. Each display that no rule turns off shows a notice that it is not configured for any terminal.",
+            vtium_settings::messages::words::AT_START_RULES_NO_HEAD_OPEN,
             UNSET,
         ),
         (
             "version = 1\npolicy = closed\n".to_owned(),
-            "This file has no head and its policy is closed, so vtium starts with every display off, takes no input and shows nothing.",
+            vtium_settings::messages::words::AT_START_NO_HEAD_CLOSED,
             CLOSED,
         ),
         (
@@ -1568,7 +1698,7 @@ fn a_policy_typo_asks_for_the_word_and_still_closes_the_file() {
 // file: one with looks says that no head uses them
 #[test]
 fn a_file_with_no_head_or_rule_says_what_vtium_starts_and_what_goes_unused() {
-    const BUILT_IN: &str = "This file has no head or rule, so vtium uses its settings with the built-in looks, heads and rules, and shows no notice.";
+    const BUILT_IN: &str = vtium_settings::messages::words::AT_START_NOTHING_TO_RUN;
     let rows: [(&str, &[&str]); 4] = [
         ("version = 1\n[rules]\n", &[BUILT_IN]),
         (
@@ -1595,6 +1725,61 @@ fn a_file_with_no_head_or_rule_says_what_vtium_starts_and_what_goes_unused() {
         let notes: Vec<String> = want
             .iter()
             .chain(&[UNSET])
+            .map(|w| format!("{f}: {w}"))
+            .collect();
+        assert_eq!(out.notes, notes, "{text}");
+        assert!(out.counted.is_empty(), "{text}: {:?}", out.counted);
+    }
+}
+
+// A section named after a built-in look adjusts that look, and the head
+// that a file with no head runs draws `default`, so that file's
+// `[look default]` is used and only its other looks go unused. No head
+// of such a file names `vt-console` or `builtin`, so their sections stay
+// unused.
+//
+// References:
+// - ADR-1204 D16, "The built-in looks": a head that names no look draws
+//   `default`, and a `[look default]` section adjusts that look.
+// - ADR-1401 D7: a file with no head and no rule starts the built-in
+//   heads.
+#[test]
+fn a_file_with_no_head_uses_its_section_of_the_look_default() {
+    const BUILT_IN: &str = vtium_settings::messages::words::AT_START_NOTHING_TO_RUN;
+    let unused = |names: &[&str]| words::looks_unused(names);
+    let rows: [(&str, Vec<String>); 4] = [
+        (
+            "version = 1\n[look default]\nfont-size = 14\n",
+            vec![BUILT_IN.to_owned()],
+        ),
+        (
+            "version = 1\n[look default]\nfont-size = 14\n[look big]\nfont-size = 20\n",
+            unused(&["big"])
+                .into_iter()
+                .chain([BUILT_IN.to_owned()])
+                .collect(),
+        ),
+        (
+            "version = 1\n[look vt-console]\nfont-size = 14\n",
+            unused(&["vt-console"])
+                .into_iter()
+                .chain([BUILT_IN.to_owned()])
+                .collect(),
+        ),
+        (
+            "version = 1\n[look default]\n[look builtin]\nfont-size = 14\n",
+            unused(&["builtin"])
+                .into_iter()
+                .chain([BUILT_IN.to_owned()])
+                .collect(),
+        ),
+    ];
+    for (n, (text, want)) in rows.iter().enumerate() {
+        let (out, f) = checked(&format!("default-used-{n}"), text, true);
+        let notes: Vec<String> = want
+            .iter()
+            .map(String::as_str)
+            .chain([UNSET])
             .map(|w| format!("{f}: {w}"))
             .collect();
         assert_eq!(out.notes, notes, "{text}");
@@ -1700,18 +1885,19 @@ fn consoles_past_the_total_count_against_the_file() {
     assert_eq!(out.counted, [short(5, "b", 3), short(7, "c", 1)]);
 }
 
-// ADR-1401 D7, ADR-1302 D14: a look whose font set leaves everyday
-// letters of the locale's language to the squeeze is noted, outside the exit
+// ADR-1401 D7, ADR-1204 D1: a look whose font set leaves everyday
+// letters of the locale's language to the built-in font, which lacks
+// them and draws each as a hollow box, is noted, outside the exit
 // status, naming the look, the font set, the script, how many letters
 // and the installed font the glyph helper names. The stand-in answers
 // as the helper does: it refuses a frit it cannot read, covers what
 // the frit's sources hold, and names the font that covers the rest.
-// GNU Unifont, the built-in font at 8x16, draws Devanagari 16 pixels
-// wide, so it squeezes them. A font set that covers the locale's
-// script takes no note, and neither does the C locale
+// The built-in font holds no Devanagari. A font set that covers the
+// locale's script takes no note, and neither do the English and C
+// locales, whose letters the built-in font holds
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
-fn a_font_set_that_leaves_the_locales_script_to_the_squeeze_is_noted() {
+fn a_font_set_that_leaves_the_locales_script_to_the_hollow_box_is_noted() {
     let text = "version = 1\n[look big]\nfont-name = desk\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n";
     let (_dir, file, trust) = heads_fixture("squeeze", text, 0o644);
     let f = file.display().to_string();
@@ -1749,28 +1935,21 @@ fn a_font_set_that_leaves_the_locales_script_to_the_squeeze_is_noted() {
         };
         conf_file(&file, false, &trust, &machine(true), &settings)
     };
-    let left = vtium_font::letters::of_locale("hi_IN")
-        .into_iter()
-        .filter(|&c| {
-            font::builtin_squeezes(
-                c,
-                vtium_font::Cell {
-                    width: 8,
-                    height: 16,
-                },
-                "hi_IN",
-            )
-        })
+    let hindi = vtium_font::letters::of_locale("hi_IN");
+    let left = hindi
+        .iter()
+        .filter(|&&c| !vtium_font::set::own::holds(c))
         .count();
-    // 67 of Hindi's exemplar characters are two cells wide in GNU Unifont
-    assert_eq!(left, 67);
+    // the built-in font holds none of Hindi's exemplar characters
+    assert_eq!(left, hindi.len());
+    assert!(left > 0);
     let out = check("hi_IN.UTF-8");
     assert!(out.counted.is_empty(), "{:?}", out.counted);
     let want = format!(
-        "{f}:3: Look \"big\": the font set desk has no glyph for {left} letters that the system's language writes in the Devanagari script. vtium draws those letters from its built-in font squeezed into their character cells, which keeps them whole but narrow. The installed font Noto Sans Devanagari covers them; add it to the font set with a source=font:Noto Sans Devanagari line."
+        "{f}:3: Look \"big\": the font set desk has no glyph for {left} letters that the system's language writes in the Devanagari script. vtium's built-in font has none of them either, so vtium draws each as a hollow box. The installed font Noto Sans Devanagari covers them; add it to the font set with a source=font:Noto Sans Devanagari line."
     );
     assert!(out.notes.contains(&want), "{:#?}", out.notes);
-    let squeezed = |out: &HeadCheck| out.notes.iter().any(|n| n.contains("squeezed"));
+    let squeezed = |out: &HeadCheck| out.notes.iter().any(|n| n.contains("hollow box"));
     assert!(!squeezed(&check("en_US.UTF-8")));
     assert!(!squeezed(&check("C")));
     std::fs::write(
@@ -1877,7 +2056,7 @@ fn a_font_a_looks_font_set_lacks_is_noted_with_its_page() {
 }
 
 /// The glyph helper's answer to a sources query for `frit`:
-/// vtium-config's serve mode, run in this process on the request the
+/// The font helper's serve mode, run in this process on the request the
 /// console's helper sends, so the lines are the ones the real helper
 /// sends. A frit the helper draws nothing from, and that does not
 /// read, is its reason.
@@ -2120,6 +2299,42 @@ fn a_look_naming_a_missing_frit_counts_against_the_file() {
     assert_eq!(installed.counted, [] as [String; 0]);
 }
 
+// ADR-1200 D1: frit names match case-sensitively, so a look whose
+// font-name differs from an installed set's name only in case names no
+// font. The warning names that set and tells the person to correct the
+// name to it, in place of putting a new file in; a name no set matches
+// even ignoring case keeps the advice to put the file in.
+// covers: platform.heads.rules
+#[test]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn a_look_naming_a_frit_in_another_case_names_the_set() {
+    let text = "version = 1\n[look big]\nfont-name = Desk\n[look small]\nfont-name = Dusk\n[head a]\nlook = big\n[head b]\nlook = small\n[rules]\ndisplay * -> a\n";
+    let (_dir, file, trust) = heads_fixture("frit-case", text, 0o644);
+    let f = file.display().to_string();
+    let frits = file.parent().unwrap().join("frits");
+    std::fs::create_dir_all(frits.join("code")).unwrap();
+    std::fs::write(frits.join("code/desk.vtfrit"), "source=builtin:unifont\n").unwrap();
+    let settings = Settings {
+        frits: &frits,
+        trust: font::trust().below(file.parent().unwrap()),
+        ..caps(4)
+    };
+    let out = conf_file(&file, false, &trust, &machine(true), &settings);
+    let dir = frits.display();
+    assert_eq!(
+        out.counted,
+        [
+            format!(
+                "{f}:3: Look \"big\" uses the font \"Desk\", and this machine has no font of that name, so vtium draws that look in its built-in font. vtium looked for the font set file \"Desk.vtfrit\" in \"{dir}\" and the category folders inside it, and for a kbd console font named \"Desk\" in \"/nonexistent/vtium/consolefonts\". The font set \"desk\" differs from that name only in case, and font set names match case-sensitively. Correct the name to \"desk\"."
+            ),
+            format!(
+                "{f}:5: Look \"small\" uses the font \"Dusk\", and this machine has no font of that name, so vtium draws that look in its built-in font. vtium looked for the font set file \"Dusk.vtfrit\" in \"{dir}\" and the category folders inside it, and for a kbd console font named \"Dusk\" in \"/nonexistent/vtium/consolefonts\". Correct the name, or put the font set file \"Dusk.vtfrit\" in \"{dir}\"."
+            ),
+        ],
+        "{out:#?}"
+    );
+}
+
 // ADR-1401 D10, ADR-1403 D5: a look's frit the ownership check refuses
 // counts against the file on its `font-name` line, as the font-name
 // frit's refusal counts, with the path that fails and the command that
@@ -2262,6 +2477,7 @@ fn remarked(name: &str, text: &str, devices: &[Identity]) -> (Vec<String>, Vec<S
         udev_daemon: true,
         devices: Some(devices),
         vts: VtsEnabled::FileAlone,
+        sessions: Sessions::Run,
     };
     let out = conf_file(&file, false, &trust, &m, &caps(4));
     let bare = |n: &String| {
@@ -2337,7 +2553,7 @@ fn no_head_that_can_be_active_is_noted() {
         notes,
         [
             "head a has only one keyboard, \"Keyboard A\"",
-            "No head that can be active has a connected display, so a roaming keyboard reaches no head until one turns on. Connect a display for a head that is not isolated.",
+            vtium_settings::messages::words::REMARK_NO_ACTIVE_HEAD,
             "No rule matches display \"DP-1\", so it stays off. Add a `display` rule for it if a head should use it.",
         ]
     );
@@ -2363,7 +2579,7 @@ fn a_closed_lockout_is_noted_first() {
         notes,
         [
             "No keyboard reaches any head, so with the closed policy nobody can type at this machine. Before you install the file, send a keyboard to a head, or to `roaming` with a head that is not isolated.",
-            "every keyboard is ignored",
+            words::EVERY_KEYBOARD_IGNORED,
             "No rule matches input device \"Keyboard A\", so with the closed policy vtium ignores it. Add an `input` rule for it if it should reach a head.",
             "No rule matches input device \"Pad\", so with the closed policy vtium ignores it. Add an `input` rule for it if it should reach a head.",
         ]
@@ -2427,7 +2643,7 @@ fn the_first_head_no_rule_names_is_lit_by_the_display_guard_only_for_a_file_with
     assert_eq!(
         notes,
         [
-            "No head that can be active has a connected display, so a roaming keyboard reaches no head until one turns on. Connect a display for a head that is not isolated.".to_owned(),
+            vtium_settings::messages::words::REMARK_NO_ACTIVE_HEAD.to_owned(),
             "No rule matches display \"DP-1\", so it stays off. Add a `display` rule for it if a head should use it.".to_owned(),
             format!("2: {unused}"),
         ]
@@ -2469,7 +2685,7 @@ fn an_input_that_roams_with_no_active_head_is_noted_as_reaching_none() {
     assert_eq!(
         notes,
         [
-            "No head that can be active has a connected display, so a roaming keyboard reaches no head until one turns on. Connect a display for a head that is not isolated.",
+            vtium_settings::messages::words::REMARK_NO_ACTIVE_HEAD,
             "Input device \"Keyboard A\" reaches no head: no rule matches it, so with the open policy it roams, but no head that can be active has a connected display. Add an `input` rule that sends it to a head.",
             "4: Head \"b\" is not used: no rule sends a display or input device to it. Add a rule that sends a display to it, or remove the head.",
         ]
@@ -2590,7 +2806,8 @@ fn input_reaching_a_head_by_id_or_name_alone_is_a_note() {
 }
 
 // ADR-1401 D4: with no udev daemon, each rule using a key that reads
-// udev's database is noted, naming the key
+// udev's database is noted, naming the key; `card:` and `connector:` read
+// the card's path from sysfs there, and are not noted
 #[test]
 fn without_a_udev_daemon_each_rule_needing_one_is_noted_with_its_key() {
     let text = "version = 1\n[head desk]\n[rules]\n\
@@ -2610,16 +2827,7 @@ fn without_a_udev_daemon_each_rule_needing_one_is_noted_with_its_key() {
         .iter()
         .filter(|n| n.contains("udev is not running"))
         .collect();
-    assert_eq!(
-        udev,
-        [
-            &no(4, "card"),
-            &no(5, "connector"),
-            &no(7, "path"),
-            &no(7, "serial"),
-            &no(8, "udev")
-        ]
-    );
+    assert_eq!(udev, [&no(7, "path"), &no(7, "serial"), &no(8, "udev")]);
     let (out, _) = checked("udevd", text, true);
     assert!(
         !out.notes.iter().any(|n| n.contains("udev daemon")),
@@ -2868,6 +3076,7 @@ fn vt_notes(name: &str, text: &str, vts: VtsEnabled) -> (HeadCheck, String) {
         udev_daemon: true,
         devices: None,
         vts,
+        sessions: Sessions::Run,
     };
     let out = conf_file(&file, false, &trust, &machine, &caps(4));
     (out, file.display().to_string())
@@ -2925,14 +3134,8 @@ fn a_head_on_vts_where_vtium_is_not_enabled_is_noted_with_the_command() {
 #[test]
 fn where_the_enabled_vts_were_not_read_the_check_says_so() {
     for (vts, line) in [
-        (
-            VtsEnabled::FileAlone,
-            check_config::VTS_UNCHECKED_FILE_ALONE,
-        ),
-        (
-            VtsEnabled::NoSystemd,
-            check_config::VTS_UNCHECKED_NO_SYSTEMD,
-        ),
+        (VtsEnabled::FileAlone, words::VTS_UNCHECKED_FILE_ALONE),
+        (VtsEnabled::NoSystemd, words::VTS_UNCHECKED_NO_SYSTEMD),
     ] {
         let (out, f) = vt_notes("vt-unread", &two_heads_on("12"), vts);
         assert!(
@@ -2971,6 +3174,8 @@ fn check_config_reads_the_systemd_links_of_its_host() {
         systemd_root: root.clone(),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
     };
     let off = "Head terminal-1 runs only on VT 12, and vtium is not enabled on VT 12";
     let out = outcome_on(&[f.as_str()], &host);
@@ -2983,7 +3188,7 @@ fn check_config_reads_the_systemd_links_of_its_host() {
     let out = outcome_on(&["--no-devices", f.as_str()], &host);
     assert!(
         out.stdout
-            .contains(&format!("{f}: {}", check_config::VTS_UNCHECKED_FILE_ALONE)),
+            .contains(&format!("{f}: {}", words::VTS_UNCHECKED_FILE_ALONE)),
         "{:#?}",
         out.stdout
     );
@@ -3026,6 +3231,8 @@ fn the_drafts_font_sets_count_in_place_of_the_installed_ones() {
         systemd_root: dir.join("root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
     };
     let missing = |name: &str, line: usize| {
         format!(
@@ -3155,6 +3362,8 @@ fn an_old_key_binding_name_is_a_note_and_the_check_passes() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
     };
     let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", f.as_str()]
         .iter()
@@ -3193,6 +3402,8 @@ fn the_installed_head_file_and_the_udev_socket_are_the_hosts() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
     };
     let out = outcome_on(&[], &host);
     assert_eq!(out.status, 1);
@@ -3271,6 +3482,8 @@ fn the_installed_file_named_as_the_candidate_is_checked_as_installed() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
     };
     for named in [&file, &link] {
         let out = outcome_on(&[named.to_str().unwrap()], &host);
@@ -3307,6 +3520,8 @@ fn each_font_set_is_asked_each_question_once() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
     };
     let (covered, lacked) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
     let cover = |_: &helper::FritText, _: &[u32]| {
@@ -3330,7 +3545,11 @@ fn each_font_set_is_asked_each_question_once() {
         }),
         Some(FontSources { ask: &sources }),
     );
-    let squeezed = out.stdout.iter().filter(|l| l.contains("squeezed")).count();
+    let squeezed = out
+        .stdout
+        .iter()
+        .filter(|l| l.contains("hollow box"))
+        .count();
     assert_eq!(squeezed, 2, "a note for each look: {:#?}", out.stdout);
     assert_eq!((covered.get(), lacked.get()), (1, 1));
 }
@@ -3361,6 +3580,8 @@ fn a_font_file_line_is_said_once_for_a_set_the_top_level_and_looks_share() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
     };
     let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", file.to_str().unwrap()]
         .iter()
@@ -3375,7 +3596,7 @@ fn a_font_file_line_is_said_once_for_a_set_the_top_level_and_looks_share() {
     let said: Vec<&String> = out
         .stderr
         .iter()
-        .filter(|l| l.contains("is not active"))
+        .filter(|l| l.contains("is not active, so vtium treats it as missing"))
         .collect();
     assert_eq!(said.len(), 1, "{:#?}", out.stderr);
     assert!(
@@ -3412,6 +3633,8 @@ fn a_missing_font_is_a_warning_and_an_older_one_a_note() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
     };
     let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", file.to_str().unwrap()]
         .iter()
@@ -3494,6 +3717,77 @@ fn a_missing_font_is_a_warning_and_an_older_one_a_note() {
     );
 }
 
+// A font: name that several font files hold in the style vtium draws is
+// a note that names the file vtium draws and the others, as the font
+// helper's sources query answers them, and leaves the status at 0, since
+// vtium still draws a font of that name. A shares line that names no
+// other file says nothing.
+//
+// References:
+// - ADR-1500 D8: how a font: source finds its file among the installed
+//   outline fonts.
+#[test]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn a_family_several_font_files_hold_is_a_note_naming_the_file_drawn() {
+    let text = "font-name=desk\nversion = 1\n[head a]\n[rules]\ndisplay * -> a\n";
+    let (_dir, file, _) = heads_fixture("family-shared", text, 0o644);
+    let frits = file.with_file_name("frits");
+    std::fs::create_dir_all(&frits).unwrap();
+    std::fs::write(frits.join("desk.vtfrit"), "source=font:atascii\n").unwrap();
+    let host = Host {
+        conf_file: file.with_file_name("absent.conf"),
+        udev_control: file.clone(),
+        roots: nowhere(),
+        frits: frits.clone(),
+        frit_trust: font::trust().below(file.parent().unwrap()),
+        systemd_root: PathBuf::from("/nonexistent/vtium/root"),
+        console_fonts: Vec::new(),
+        batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
+    };
+    let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", file.to_str().unwrap()]
+        .iter()
+        .map(OsString::from)
+        .collect();
+    let check = |answer: &'static str| {
+        let ask = move |_: &helper::FritText| Ok(answer.to_owned());
+        outcome_with(
+            &config::load(&args, &mut config::read_bytes),
+            &host,
+            None,
+            Some(FontSources { ask: &ask }),
+        )
+    };
+    let (basic, mono, more) = (
+        "/usr/share/fonts/atascii/Atascii-Basic.ttf",
+        "/usr/share/fonts/atascii/Atascii-Mono.ttf",
+        "/usr/local/share/fonts/Atascii-Wide.ttf",
+    );
+    let two = check(
+        "shares\t1\tfont:atascii\t/usr/share/fonts/atascii/Atascii-Basic.ttf\t/usr/share/fonts/atascii/Atascii-Mono.ttf",
+    );
+    assert_eq!((two.status, two.stderr.clone()), (0, Vec::<String>::new()));
+    let said = words::family_shared("desk", "atascii", basic, &[mono]);
+    assert!(two.stdout.contains(&said), "{:#?}", two.stdout);
+    assert!(
+        said.contains(basic) && said.contains(mono) && said.contains("2 font files"),
+        "{said}"
+    );
+    let three = check(
+        "shares\t1\tfont:atascii\t/usr/share/fonts/atascii/Atascii-Basic.ttf\t/usr/share/fonts/atascii/Atascii-Mono.ttf\t/usr/local/share/fonts/Atascii-Wide.ttf",
+    );
+    let said = words::family_shared("desk", "atascii", basic, &[mono, more]);
+    assert!(three.stdout.contains(&said), "{:#?}", three.stdout);
+    assert!(said.contains(&format!("{mono}, and {more}")), "{said}");
+    let alone = check("shares\t1\tfont:atascii\t/usr/share/fonts/atascii/Atascii-Basic.ttf");
+    assert!(
+        !alone.stdout.iter().any(|l| l.contains("Atascii-Basic")),
+        "{:#?}",
+        alone.stdout
+    );
+}
+
 // When every problem check-config finds is a font that a font set
 // needs and this machine lacks, it exits with a status of its own, so
 // vtium-config can install the file without reading the warnings'
@@ -3525,6 +3819,8 @@ fn only_missing_fonts_exit_with_their_own_status() {
             systemd_root: PathBuf::from("/nonexistent/vtium/root"),
             console_fonts: Vec::new(),
             batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+            gpu: false,
+            sessions: Sessions::Run,
         };
         let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", file.to_str().unwrap()]
             .iter()
@@ -3592,6 +3888,8 @@ fn a_font_name_that_names_no_font_is_a_warning() {
             systemd_root: PathBuf::from("/nonexistent/vtium/root"),
             console_fonts: vec![kbd.clone(), dir.join("gone")],
             batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+            gpu: false,
+            sessions: Sessions::Run,
         };
         let all: Vec<OsString> = [SUBCOMMAND, "--no-devices"]
             .iter()
@@ -3680,7 +3978,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
     );
     // a kbd console font, by its name with or without its suffixes, a
     // built-in font and an installed font set are fonts vtium loads
-    for name in ["mine", "mine.psfu", "mine.psfu.gz", "unifont", "unscii-8"] {
+    for name in ["mine", "mine.psfu", "mine.psfu.gz", "vtium-builtin"] {
         assert_eq!(check("kbd-top", &top(name), &[]).0, 0, "{name}");
         assert_eq!(check("kbd-look", &look(name), &[]).0, 0, "{name}");
     }
@@ -3701,6 +3999,8 @@ fn a_font_name_that_names_no_font_is_a_warning() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
     };
     let out = outcome_with(
         &config::load(&args, &mut config::read_bytes),
@@ -3784,6 +4084,8 @@ fn each_documented_head_file_checks_with_exit_0() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
     };
     let mut files: Vec<PathBuf> = std::fs::read_dir(docs)
         .unwrap()
@@ -3989,6 +4291,8 @@ fn the_devices_present_give_hardware_findings_outside_the_status() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
     };
     let out = outcome_on(&[file.to_str().unwrap()], &host);
     assert_eq!((out.status, out.stderr), (0, Vec::new()));
@@ -4026,6 +4330,7 @@ fn a_rule_noted_as_matching_nothing_is_noted_once() {
         udev_daemon: false,
         devices: Some(&[]),
         vts: VtsEnabled::FileAlone,
+        sessions: Sessions::Run,
     };
     let out = conf_file(&file, false, &trust, &machine, &caps(4));
     assert_eq!(
@@ -4061,7 +4366,7 @@ fn a_control_character_in_the_path_is_shown_escaped() {
 fn help_says_it_only_checks() {
     let (lines, status) = run_with(&["--help"], "");
     assert_eq!(status, 0);
-    assert_eq!(lines, [HELP.trim_end()]);
+    assert_eq!(lines, [HELP]);
     assert!(HELP.contains("It only reads"));
     assert!(
         HELP.replace('\n', " ")
@@ -4087,6 +4392,8 @@ fn check_config_reports_a_look_s_pointer_theme_on_the_look_s_line() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: dir.join("batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
     };
     let f = file.display().to_string();
     let out = outcome_on(&["--no-devices", f.as_str()], &host);
@@ -4187,7 +4494,7 @@ fn check_config_lists_every_error_of_each_vtlook_once() {
     ];
     let top = Some(("gone", "argument 2".to_owned()));
     assert_eq!(
-        vtlook_findings(top, conf, &looks, &[&dir], &trust, &palette_gate(&dir)).0,
+        vtlook_findings(top, conf, &looks, &[&dir], &NO_SHADERS, &trust, &palette_gate(&dir)).0,
         [
             format!(
                 "{}: reading: There is no file gone.vtlook in {}.",
@@ -4199,7 +4506,7 @@ fn check_config_lists_every_error_of_each_vtlook_once() {
                 "{old}:2: reading: found [color sepia] before version = 1, needs version = 1 first"
             ),
             format!(
-                "{old}:2: color filter 1 of 1, sepia: checking: found sepia, needs gamma, contrast, tint, color-blind or cube"
+                "{old}:2: color filter 1 of 1, sepia: checking: found sepia, needs gamma, contrast, tint, color-blind, cube or levels"
             ),
             "/etc/vtium/vtium.conf:3: The vtlook old has errors, so the heads that use look a draw the built-in vtlook instead.".to_owned(),
             "/etc/vtium/vtium.conf:5: The vtlook old has errors, so the heads that use look b draw the built-in vtlook instead.".to_owned(),
@@ -4211,6 +4518,7 @@ fn check_config_lists_every_error_of_each_vtlook_once() {
             conf,
             &looks[2..],
             &[&dir],
+            &NO_SHADERS,
             &trust,
             &palette_gate(&dir)
         )
@@ -4224,6 +4532,7 @@ fn check_config_lists_every_error_of_each_vtlook_once() {
         conf,
         &[("m".to_owned(), "many".to_owned(), 9)],
         &[&dir],
+        &NO_SHADERS,
         &trust,
         &palette_gate(&dir),
     )
@@ -4241,6 +4550,7 @@ fn check_config_lists_every_error_of_each_vtlook_once() {
             conf,
             &looks[2..],
             &[&dir],
+            &NO_SHADERS,
             &trust,
             &palette_gate(&dir)
         )
@@ -4249,6 +4559,186 @@ fn check_config_lists_every_error_of_each_vtlook_once() {
             "{}: reading: vtium never reads a file named default.vtlook, because default is the name of the built-in vtlook. Give the file another name.",
             dir.join("default.vtlook").display()
         )]
+    );
+}
+
+// check-config reads a vtlook's shader files as a start does. A vtlook
+// whose shader file is missing is an error of the vtlook, which counts
+// against the file. One that reads cleanly counts nothing, and while the
+// heads draw on the CPU path check-config notes each spatial filter that
+// path skips, at its line: every filter but the package's scanlines and
+// mask. On the GPU path it notes nothing.
+//
+// References:
+// - ADR-1304 D3: check-config warns of the filters the CPU path skips when hwaccel is off or the build has no gpu, and only of those.
+// - ADR-1304 D15: a name with no shader file is an error of the vtlook.
+#[cfg(feature = "filters")]
+#[test]
+fn check_config_reads_shader_files_and_notes_the_filters_the_cpu_path_skips() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Scratch::new("check-vtlook-shaders");
+    let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755));
+    let trust = Trust::owner(rustix::process::geteuid().as_raw()).below(&dir);
+    let write = |name: &str, text: &str| {
+        let file = dir.join(name);
+        let _ = std::fs::write(&file, text);
+        let _ = std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644));
+        file.display().to_string()
+    };
+    for (name, text) in crate::head::look::TEST_SHADERS {
+        write(name, text);
+    }
+    let crt = write(
+        "crt.vtlook",
+        "version = 1\n[spatial scanlines]\n[spatial bend]\n[spatial mask]\n",
+    );
+    let odd = write("odd.vtlook", "version = 1\n[spatial wobble]\n");
+    let conf = Path::new("/etc/vtium/vtium.conf");
+    let looks = [
+        ("warm".to_owned(), "crt".to_owned(), 3),
+        ("cold".to_owned(), "odd".to_owned(), 7),
+    ];
+    let cpu = Shading {
+        folders: &[&dir],
+        gpu: false,
+        #[cfg(feature = "gpu")]
+        floors: None,
+    };
+    let (counted, notes) = vtlook_findings(
+        None,
+        conf,
+        &looks,
+        &[&dir],
+        &cpu,
+        &trust,
+        &palette_gate(&dir),
+    );
+    let why = if cfg!(feature = "gpu") {
+        words::HWACCEL_OFF
+    } else {
+        words::NO_GPU_BUILD
+    };
+    assert_eq!(
+        notes,
+        [format!(
+            "{crt}:3: The spatial filter bend needs the GPU and {why}, so the heads that use this vtlook draw it without that filter."
+        )]
+    );
+    assert_eq!(counted.len(), 2, "{counted:#?}");
+    assert!(
+        counted
+            .first()
+            .is_some_and(|l| l.starts_with(&format!("{odd}:2: ")) && l.contains("wobble.vtshader")),
+        "{counted:#?}"
+    );
+    assert_eq!(
+        counted.get(1).map(String::as_str),
+        Some(
+            "/etc/vtium/vtium.conf:7: The vtlook odd has errors, so the heads that use look cold draw the built-in vtlook instead."
+        )
+    );
+    let gpu = Shading {
+        folders: &[&dir],
+        gpu: true,
+        #[cfg(feature = "gpu")]
+        floors: None,
+    };
+    let (_, notes) = vtlook_findings(
+        None,
+        conf,
+        &looks,
+        &[&dir],
+        &gpu,
+        &trust,
+        &palette_gate(&dir),
+    );
+    assert_eq!(notes, Vec::<String>::new());
+}
+
+// On the GPU path check-config marks each animated vtlook with a note:
+// the crt-afterglow preset, whose afterglow reads the frame before, and a
+// vtlook that adds roll, which reads the time, each with what each filter
+// reads. The crt preset stays still and gets no note. On the CPU path,
+// which draws neither shader, no vtlook is marked.
+//
+// References:
+// - ADR-1305 D2: check-config marks a vtlook whose shaders read the time or their previous frame as animated, and names its afterglow.
+// - ADR-1305 D9, its note of 2026-12-01: crt stays still, and crt-afterglow adds the afterglow.
+#[cfg(feature = "filters")]
+#[test]
+fn check_config_marks_an_animated_vtlook_and_leaves_a_still_one_unmarked() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Scratch::new("check-vtlook-animated");
+    let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755));
+    let trust = Trust::owner(rustix::process::geteuid().as_raw()).below(&dir);
+    let install = Path::new(env!("CARGO_MANIFEST_DIR")).join("install");
+    let copy = |from: PathBuf| {
+        let to = dir.join(from.file_name().unwrap_or_default());
+        let text = std::fs::read(&from).unwrap_or_default();
+        crate::scratch::file(&to, &text, 0o644);
+    };
+    for name in ["crt", "crt-afterglow"] {
+        copy(install.join("looks").join(format!("{name}.vtlook")));
+    }
+    for entry in std::fs::read_dir(install.join("shaders"))
+        .into_iter()
+        .flatten()
+    {
+        copy(entry.map(|e| e.path()).unwrap_or_default());
+    }
+    crate::scratch::file(
+        &dir.join("rolling.vtlook"),
+        b"version = 1\n[spatial roll]\n[spatial scanlines]\n[spatial afterglow]\n",
+        0o644,
+    );
+    let conf = Path::new("/etc/vtium/vtium.conf");
+    let looks = [
+        ("still".to_owned(), "crt".to_owned(), 3),
+        ("glowing".to_owned(), "crt-afterglow".to_owned(), 5),
+        ("rolling".to_owned(), "rolling".to_owned(), 7),
+    ];
+    let folders: [&Path; 1] = [&dir];
+    let shading = |gpu| Shading {
+        folders: &folders,
+        gpu,
+        #[cfg(feature = "gpu")]
+        floors: None,
+    };
+    let (counted, notes) = vtlook_findings(
+        None,
+        conf,
+        &looks,
+        &[&dir],
+        &shading(true),
+        &trust,
+        &palette_gate(&dir),
+    );
+    assert_eq!(counted, Vec::<String>::new());
+    let afterglow = super::words::reads_frame_before("afterglow");
+    assert_eq!(
+        notes,
+        [
+            super::words::animated("crt-afterglow", &afterglow),
+            super::words::animated(
+                "rolling",
+                &format!("{}, and {afterglow}", super::words::reads_time("roll"))
+            ),
+        ]
+    );
+    let (_, notes) = vtlook_findings(
+        None,
+        conf,
+        &looks,
+        &[&dir],
+        &shading(false),
+        &trust,
+        &palette_gate(&dir),
+    );
+    // each note says which filter the CPU path skips, at its line
+    assert_eq!(notes.len(), 7, "{notes:#?}");
+    assert!(
+        notes.iter().all(|n| n.contains(": The spatial filter ")),
+        "{notes:#?}"
     );
 }
 
@@ -4277,8 +4767,15 @@ fn check_config_notes_each_planned_filter_a_vtlook_names() {
     );
     let conf = Path::new("/etc/vtium/vtium.conf");
     let looks = [("warm".to_owned(), "crt".to_owned(), 3)];
-    let (counted, notes) =
-        vtlook_findings(None, conf, &looks, &[&dir], &trust, &palette_gate(&dir));
+    let (counted, notes) = vtlook_findings(
+        None,
+        conf,
+        &looks,
+        &[&dir],
+        &NO_SHADERS,
+        &trust,
+        &palette_gate(&dir),
+    );
     assert_eq!(counted, Vec::<String>::new());
     assert_eq!(
         notes,
@@ -4297,6 +4794,7 @@ fn check_config_notes_each_planned_filter_a_vtlook_names() {
         conf,
         &[("wide".to_owned(), "wide".to_owned(), 5)],
         &[&dir],
+        &NO_SHADERS,
         &trust,
         &palette_gate(&dir),
     );
@@ -4341,15 +4839,24 @@ fn check_config_reads_a_preset_and_names_the_administrator_s_copy() {
     let looks = [("warm".to_owned(), "amber".to_owned(), 3)];
     let folders = [etc.as_path(), share.as_path()];
     assert_eq!(
-        vtlook_findings(None, conf, &looks, &folders, &trust, &palette_gate(&etc)).0,
+        vtlook_findings(
+            None,
+            conf,
+            &looks,
+            &folders,
+            &NO_SHADERS,
+            &trust,
+            &palette_gate(&etc)
+        )
+        .0,
         Vec::<String>::new()
     );
     let copy = write(&etc, "version = 1\n[color sepia]\n");
     assert_eq!(
-        vtlook_findings(None, conf, &looks, &folders, &trust, &palette_gate(&etc)).0,
+        vtlook_findings(None, conf, &looks, &folders, &NO_SHADERS, &trust, &palette_gate(&etc)).0,
         [
             format!(
-                "{copy}:2: color filter 1 of 1, sepia: checking: found sepia, needs gamma, contrast, tint, color-blind or cube"
+                "{copy}:2: color filter 1 of 1, sepia: checking: found sepia, needs gamma, contrast, tint, color-blind, cube or levels"
             ),
             "/etc/vtium/vtium.conf:3: The vtlook amber has errors, so the heads that use look warm draw the built-in vtlook instead.".to_owned(),
         ]
@@ -4403,7 +4910,7 @@ fn check_config_names_each_cube_file_a_start_refuses() {
         )
     };
     assert_eq!(
-        vtlook_findings(None, conf, &looks, &[&dir], &trust, &gate).0,
+        vtlook_findings(None, conf, &looks, &[&dir], &NO_SHADERS, &trust, &gate).0,
         [
             format!(
                 "{loose}: color filter 1 of 1, cube: reading: vtium treats the file as missing, because other users can change \"{loose}\" (mode 664). Run `chmod go-w {loose}` so that only its owner can change it."
@@ -4446,6 +4953,8 @@ fn check_config_reports_the_vtlooks_vtium_conf_names() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
     };
     let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", f.as_str()]
         .iter()
@@ -4544,6 +5053,8 @@ fn a_top_level_vtlook_that_is_no_name_is_reported_once_where_it_is_given() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
     };
     let check = |args: &[&str]| {
         let args: Vec<OsString> = [SUBCOMMAND, "--no-devices"]
@@ -4605,6 +5116,8 @@ fn a_vtium_conf_the_drawing_process_cannot_read_is_warned_of() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
     };
     let vtium = Reader {
         name: "vtium".to_owned(),
@@ -4660,4 +5173,174 @@ fn a_vtium_conf_the_drawing_process_cannot_read_is_warned_of() {
     assert_eq!(unreadable(&loaded, &host, &vtium), None);
     let out = warned(&["--no-devices", f.as_str()], Some(&vtium));
     assert_eq!((out.status, out.stderr), (0, Vec::new()));
+}
+
+// check-config, given a candidate, notes each key whose value the
+// candidate changes from the installed vtium.conf, at the candidate's line,
+// with the key table's sentence on when a reload applies the change. The
+// installed file checked as itself gets no such note.
+//
+// References:
+// - ADR-1406 D3: check-config reads each key's class from the key table.
+#[test]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn a_candidate_notes_each_changed_key_with_when_a_reload_applies_it() {
+    use vtium_settings::keys::{FONT_SIZE, LOGIN, SMOOTH_SCROLL, VT};
+    let sections = "version = 1\n[look big]\nfont-size = 14\n[head a]\nlook = big\n[rules]\ndisplay * -> a\ninput * -> a\n";
+    let (_dir, file, _) = heads_fixture(
+        "reload",
+        &format!("font-size=12\nlogin=/bin/sh\nvt=3\n{sections}"),
+        0o644,
+    );
+    let installed = file.with_file_name("installed.conf");
+    std::fs::write(
+        &installed,
+        format!(
+            "font-size=10\nvt=3\n{}",
+            sections.replace("[head a]\n", "[head a]\nsmooth-scroll = on\n")
+        ),
+    )
+    .unwrap();
+    let host = Host {
+        conf_file: installed.clone(),
+        udev_control: file.clone(),
+        roots: nowhere(),
+        frits: PathBuf::from("/nonexistent/vtium/frits"),
+        frit_trust: font::trust(),
+        systemd_root: PathBuf::from("/nonexistent/vtium/root"),
+        console_fonts: Vec::new(),
+        batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
+    };
+    let f = file.display().to_string();
+    let changed: Vec<String> = outcome_on(&["--no-devices", f.as_str()], &host)
+        .stdout
+        .into_iter()
+        .filter(|n| n.contains("differs from the installed vtium.conf"))
+        .collect();
+    assert_eq!(
+        changed,
+        [
+            format!(
+                "{f}:1: {}",
+                super::words::changed(FONT_SIZE.name, FONT_SIZE.reload.sentence())
+            ),
+            format!(
+                "{f}:2: {}",
+                super::words::changed(LOGIN.name, LOGIN.reload.sentence())
+            ),
+            format!(
+                "{f}: {}",
+                super::words::changed_in_head(
+                    "a",
+                    SMOOTH_SCROLL.name,
+                    SMOOTH_SCROLL.reload.sentence()
+                )
+            ),
+        ]
+    );
+    // the classes the notes say are the key table's, and they differ
+    assert_eq!(LOGIN.reload, vtium_settings::keys::Reload::NextSession);
+    assert_eq!(FONT_SIZE.reload, vtium_settings::keys::Reload::InPlace);
+    assert_eq!(
+        SMOOTH_SCROLL.reload,
+        vtium_settings::keys::Reload::HeadRebuilt
+    );
+    assert_eq!(VT.reload, vtium_settings::keys::Reload::Restart);
+    // the installed file checked as itself has nothing to compare
+    let out = outcome_on(&["--no-devices"], &host);
+    assert!(
+        !out.stdout.iter().any(|n| n.contains("differs from")),
+        "{:#?}",
+        out.stdout
+    );
+}
+
+/// A stand-in machine under `dir` with no udev daemon, as the browser
+/// demo's guest is: a virtio-gpu card on the platform bus lighting
+/// Virtual-1, and a framebuffer no DRM driver backs, `fb`.
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn guest_machine(dir: &Path) -> Roots {
+    let sys = dir.join("sys");
+    let write = |path: &str, text: &str| {
+        let path = sys.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let link = |path: &str, target: &str| {
+        let path = sys.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(target, path).unwrap();
+    };
+    write("devices/platform/uevent", "");
+    write("devices/platform/kwvirtio.0/uevent", "");
+    link(
+        "devices/platform/kwvirtio.0/subsystem",
+        "../../../bus/platform",
+    );
+    write("devices/platform/kwvirtio.0/virtio0/uevent", "");
+    link(
+        "devices/platform/kwvirtio.0/virtio0/subsystem",
+        "../../../../bus/virtio",
+    );
+    let card = "devices/platform/kwvirtio.0/virtio0/drm/card0";
+    write(&format!("{card}/uevent"), "DEVTYPE=drm_minor\n");
+    write(&format!("{card}/dev"), "226:0\n");
+    write(&format!("{card}/card0-Virtual-1/status"), "connected\n");
+    write(&format!("{card}/card0-Virtual-1/modes"), "1024x768\n");
+    link("class/drm/card0", &format!("../../{card}"));
+    let fb = "devices/platform/kwfb.0/graphics/fb0";
+    write(&format!("{fb}/dev"), "29:0\n");
+    write(&format!("{fb}/name"), "kwfb\n");
+    link("class/graphics/fb0", &format!("../../{fb}"));
+    Roots {
+        sys,
+        udev_data: dir.join("udev"),
+    }
+}
+
+// ADR-1401 D4: with no udev daemon, `connector:` names a card by the path
+// udev's `path_id` would give it, read from sysfs, so the rule naming the
+// virtio card's Virtual-1 matches it; the framebuffer has no card path,
+// so a rule naming any card's `fb` matches nothing
+#[test]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn a_connector_rule_names_a_card_without_a_udev_daemon() {
+    let (_dir, file, _) = heads_fixture(
+        "guest",
+        "version = 1\n[head demo]\n[rules]\n\
+         display connector:platform-kwvirtio.0/Virtual-1 -> demo\n\
+         display connector:*/fb -> demo\n",
+        0o644,
+    );
+    let f = file.display().to_string();
+    let host = Host {
+        conf_file: file.with_file_name("absent.conf"),
+        udev_control: file.with_file_name("no-udev"),
+        roots: guest_machine(file.parent().unwrap()),
+        frits: PathBuf::from("/nonexistent/vtium/frits"),
+        frit_trust: font::trust(),
+        systemd_root: PathBuf::from("/nonexistent/vtium/root"),
+        console_fonts: Vec::new(),
+        batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
+    };
+    let out = outcome_on(&[file.to_str().unwrap()], &host);
+    let rules: Vec<&String> = out
+        .stdout
+        .iter()
+        .filter(|n| n.starts_with(&format!("{f}:4:")) || n.starts_with(&format!("{f}:5:")))
+        .collect();
+    assert_eq!(
+        rules,
+        [&format!("{f}:5: the rule matches no connected device")],
+        "{:?}",
+        out.stdout
+    );
+    let fb = format!(
+        "{f}: No rule matches display \"fb\", so it stays off. Add a `display` rule for it if a head should use it."
+    );
+    assert!(out.stdout.contains(&fb), "{:?}", out.stdout);
 }

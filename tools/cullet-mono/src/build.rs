@@ -11,13 +11,16 @@
 //! `PYTHONHASHSEED`, so that no set the patcher walks can change order.
 //! FontForge also runs the user's own Python scripts and plugins, and reads
 //! the user's preferences, so the build starts it without them, in an
-//! environment that holds only what the build sets.
+//! environment that holds only what the build sets. FontForge and Python
+//! run on the host or in the pinned image, as `container.rs` explains.
 
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use crate::check;
+use crate::container::{self, Mode, Mounts, Run};
 use crate::finish;
 use crate::pins::{Pin, Pins};
 use crate::recipe;
@@ -107,9 +110,14 @@ pub fn fetch(cache: &Path, pin: &Pin) -> Result<PathBuf, String> {
 }
 
 /// Unpacks the zip archive `zip` into `into` with Python's zipfile module,
-/// which keeps every file inside `into`.
-fn unzip(zip: &Path, into: &Path) -> Result<(), String> {
-    let status = Command::new("python3")
+/// which keeps every file inside `into`. In the container, the image's
+/// Python unpacks it, so the host needs no Python.
+fn unzip(runner: &Runner, zip: &Path, into: &Path, work: &Path) -> Result<(), String> {
+    let mut command = match &runner.run {
+        Run::Host => Command::new("python3"),
+        Run::Container(_) => runner.command("python3", work)?,
+    };
+    let status = command
         .args(["-I", "-m", "zipfile", "-e"])
         .arg(zip)
         .arg(into)
@@ -133,23 +141,53 @@ fn unzip(zip: &Path, into: &Path) -> Result<(), String> {
 /// none of the user's modules. Nothing the build runs writes outside
 /// `work`.
 fn sandboxed(program: &str, work: &Path) -> Command {
-    let home = work.join("home");
     let mut command = Command::new(program);
     command.env_clear();
     if let Some(path) = std::env::var_os("PATH") {
         command.env("PATH", path);
     }
+    command.envs(sandbox_env(work)).current_dir(work);
     command
-        .env("HOME", &home)
-        .env("XDG_CONFIG_HOME", home.join(".config"))
-        .env("XDG_CACHE_HOME", home.join(".cache"))
-        .env("XDG_DATA_HOME", home.join(".local/share"))
-        .env("LC_ALL", "C.UTF-8")
-        .env("SOURCE_DATE_EPOCH", recipe::SOURCE_DATE_EPOCH.to_string())
-        .env("GIT_DIR", work.join("no-git-checkout"))
-        .env("PYTHONHASHSEED", "0")
-        .current_dir(work);
-    command
+}
+
+/// The variables of the sandbox apart from `PATH`: on the host, `PATH` is
+/// the build's own, and in the container it is the image's.
+fn sandbox_env(work: &Path) -> Vec<(&'static str, OsString)> {
+    let home = work.join("home");
+    vec![
+        ("HOME", home.clone().into()),
+        ("XDG_CONFIG_HOME", home.join(".config").into()),
+        ("XDG_CACHE_HOME", home.join(".cache").into()),
+        ("XDG_DATA_HOME", home.join(".local/share").into()),
+        ("LC_ALL", "C.UTF-8".into()),
+        (
+            "SOURCE_DATE_EPOCH",
+            recipe::SOURCE_DATE_EPOCH.to_string().into(),
+        ),
+        ("GIT_DIR", work.join("no-git-checkout").into()),
+        ("PYTHONHASHSEED", "0".into()),
+    ]
+}
+
+/// Where the build runs FontForge and Python, and the folders a container
+/// mounts.
+pub struct Runner {
+    pub run: Run,
+    pub mounts: Mounts,
+}
+
+impl Runner {
+    /// A command that runs `program` in the sandbox, in the folder `work`:
+    /// on the host as `sandboxed` sets it up, or in the image with the
+    /// same variables.
+    fn command(&self, program: &str, work: &Path) -> Result<Command, String> {
+        match &self.run {
+            Run::Host => Ok(sandboxed(program, work)),
+            Run::Container(rt) => {
+                container::command(rt, &self.mounts, work, &sandbox_env(work), program)
+            }
+        }
+    }
 }
 
 /// FontForge's options that keep it from running the user's Python init
@@ -158,17 +196,41 @@ const FONTFORGE_SKIP: [&str; 2] = ["-skippyfile", "-skippyplug"];
 
 /// FontForge's version, from the line `fontforge VERSION` that
 /// `fontforge --version` prints.
-fn fontforge_version(work: &Path) -> Result<String, String> {
-    let out = sandboxed("fontforge", work)
+fn fontforge_version(runner: &Runner, work: &Path) -> Result<String, String> {
+    version_of(runner.command("fontforge", work)?)
+}
+
+/// The version that `command --version` reports as the line
+/// `fontforge VERSION`. When no such line comes, the error carries the exit
+/// status and the first lines of the program's error output, so that a
+/// FontForge that cannot start names its cause.
+fn version_of(mut command: Command) -> Result<String, String> {
+    let out = command
         .args(FONTFORGE_SKIP)
         .arg("--version")
-        .stderr(Stdio::null())
         .output()
         .map_err(|e| format!("cannot run fontforge, which the build needs: {e}"))?;
-    String::from_utf8_lossy(&out.stdout)
+    if let Some(version) = String::from_utf8_lossy(&out.stdout)
         .lines()
         .find_map(|l| l.strip_prefix("fontforge ").map(|v| v.trim().to_owned()))
-        .ok_or_else(|| "fontforge --version printed no line \"fontforge VERSION\"".to_owned())
+    {
+        return Ok(version);
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let lines: Vec<&str> = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .take(3)
+        .collect();
+    let mut message = format!(
+        "fontforge --version printed no line \"fontforge VERSION\" and ended with {}",
+        out.status
+    );
+    if !lines.is_empty() {
+        message.push_str(&format!(": {}", lines.join(" / ")));
+    }
+    Err(message)
 }
 
 /// The glyph sets that a patcher log reports adding, in the order of the
@@ -212,13 +274,14 @@ fn patcher_line(log: &str) -> Option<&str> {
 
 /// The command that runs the patcher on `source`, writing into `into`.
 fn patch_command(
+    runner: &Runner,
     face: &recipe::Face,
     patcher: &Path,
     source: &Path,
     into: &Path,
     work: &Path,
-) -> Command {
-    let mut command = sandboxed("fontforge", work);
+) -> Result<Command, String> {
+    let mut command = runner.command("fontforge", work)?;
     command
         .args(FONTFORGE_SKIP)
         .arg("--script")
@@ -227,12 +290,13 @@ fn patch_command(
         .args(["--name", face.name, "--no-progressbars", "--outputdir"])
         .arg(into)
         .arg(source);
-    command
+    Ok(command)
 }
 
 /// Patches one face in `work` and finishes it, and writes the patcher's
 /// log into `logs`. Returns the log and the finished face's bytes.
 fn patch(
+    runner: &Runner,
     face: &recipe::Face,
     patcher: &Path,
     terminus: &Path,
@@ -244,11 +308,18 @@ fn patch(
     let log = fs::File::create(&log_path).map_err(|e| io(&log_path, e))?;
     let err = log.try_clone().map_err(|e| io(&log_path, e))?;
     println!("Patching {} as {}", face.source, face.output);
-    let status = patch_command(face, patcher, &terminus.join(face.source), &into, work)
-        .stdout(log)
-        .stderr(err)
-        .status()
-        .map_err(|e| format!("cannot run fontforge: {e}"))?;
+    let status = patch_command(
+        runner,
+        face,
+        patcher,
+        &terminus.join(face.source),
+        &into,
+        work,
+    )?
+    .stdout(log)
+    .stderr(err)
+    .status()
+    .map_err(|e| format!("cannot run fontforge: {e}"))?;
     let text = fs::read_to_string(&log_path).map_err(|e| io(&log_path, e))?;
     if !status.success() {
         return Err(format!(
@@ -391,8 +462,8 @@ fn deliver(
     }
 }
 
-/// `cullet-mono build --out OUT --cache CACHE`.
-pub fn run(out: &Path, cache: &Path) -> Result<(), Vec<String>> {
+/// `cullet-mono build --out OUT --cache CACHE --run MODE`.
+pub fn run(out: &Path, cache: &Path, mode: Mode) -> Result<(), Vec<String>> {
     let pins = Pins::tree().map_err(|e| vec![e])?;
     let one = |e: String| vec![e];
     // FontForge runs in the work folder, so every path it is given is
@@ -412,8 +483,26 @@ pub fn run(out: &Path, cache: &Path) -> Result<(), Vec<String>> {
         fs::create_dir_all(dir).map_err(|e| vec![io(dir, e)])?;
     }
 
-    let fontforge = fontforge_version(&work).map_err(one)?;
-    println!("FontForge {fontforge}");
+    let run = container::choose(mode, std::env::var_os("PATH").as_deref()).map_err(one)?;
+    // A container mounts the cache at its own path, so the path is
+    // absolute too.
+    fs::create_dir_all(cache).map_err(|e| vec![io(cache, e)])?;
+    let cache = &fs::canonicalize(cache).map_err(|e| vec![io(cache, e)])?;
+    if let Run::Container(rt) = &run {
+        container::ensure_image(rt, &work).map_err(one)?;
+    }
+    let runner = Runner {
+        run,
+        mounts: Mounts {
+            out: out.clone(),
+            cache: cache.clone(),
+        },
+    };
+    let fontforge = fontforge_version(&runner, &work).map_err(one)?;
+    match &runner.run {
+        Run::Host => println!("FontForge {fontforge}, on the host"),
+        Run::Container(_) => println!("FontForge {fontforge}, in the image {}", recipe::IMAGE_TAG),
+    }
 
     let mut unpacked = Vec::new();
     for archive in [recipe::TERMINUS_ARCHIVE, recipe::PATCHER_ARCHIVE] {
@@ -422,7 +511,7 @@ pub fn run(out: &Path, cache: &Path) -> Result<(), Vec<String>> {
             .ok_or_else(|| vec![format!("pins.tsv pins no source {archive}")])?;
         let zip = fetch(cache, pin).map_err(one)?;
         let into = work.join(archive.trim_end_matches(".zip"));
-        unzip(&zip, &into).map_err(one)?;
+        unzip(&runner, &zip, &into, &work).map_err(one)?;
         unpacked.push((archive, into));
     }
     let mut problems = notices_match(&notices_dir(), &recipe::NOTICE_COPIES, &unpacked);
@@ -435,7 +524,9 @@ pub fn run(out: &Path, cache: &Path) -> Result<(), Vec<String>> {
     let mut record = format!(
         "# The Cullet Mono build that wrote this folder: tools/cullet-mono/README.md explains it.\n\
          fontforge\t{fontforge}\n\
+         run\t{}\n\
          source_date_epoch\t{}\n",
+        runner.run.record(),
         recipe::SOURCE_DATE_EPOCH
     );
     for pin in &pins.sources {
@@ -447,7 +538,7 @@ pub fn run(out: &Path, cache: &Path) -> Result<(), Vec<String>> {
     let mut patcher_version = None;
     let mut faces = Vec::new();
     for face in recipe::FACES {
-        let (log, bytes) = patch(&face, &patcher, &terminus, &work, &logs).map_err(one)?;
+        let (log, bytes) = patch(&runner, &face, &patcher, &terminus, &work, &logs).map_err(one)?;
         if patcher_version.is_none() {
             patcher_version = patcher_line(&log).map(str::to_owned);
         }
@@ -478,6 +569,23 @@ pub fn run(out: &Path, cache: &Path) -> Result<(), Vec<String>> {
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fontforge_that_cannot_start_names_its_cause() {
+        use std::os::unix::fs::PermissionsExt;
+        let work = scratch("fontforge-stderr");
+        let stand_in = work.join("fontforge");
+        fs::write(
+            &stand_in,
+            "#!/bin/sh\necho 'fontforge: error while loading shared libraries: libwoff2enc.so.1.0.2: cannot open shared object file' >&2\nexit 127\n",
+        )
+        .unwrap();
+        fs::set_permissions(&stand_in, fs::Permissions::from_mode(0o755)).unwrap();
+        let err = version_of(sandboxed(stand_in.to_str().unwrap(), &work)).unwrap_err();
+        assert!(err.contains("libwoff2enc.so.1.0.2"), "{err}");
+        assert!(err.contains("127"), "{err}");
+        fs::remove_dir_all(&work).unwrap();
+    }
 
     #[test]
     fn icon_sets_are_read_from_the_log_once_each() {
@@ -548,13 +656,22 @@ mod tests {
     fn fontforge_runs_without_the_user_s_scripts_and_environment() {
         let work = scratch("sandbox");
         let face = recipe::FACES[0];
+        let host = Runner {
+            run: Run::Host,
+            mounts: Mounts {
+                out: work.clone(),
+                cache: work.clone(),
+            },
+        };
         let patch = patch_command(
+            &host,
             &face,
             Path::new("/p/font-patcher"),
             Path::new("/t/a.ttf"),
             Path::new("/o"),
             &work,
-        );
+        )
+        .unwrap();
         let args: Vec<_> = patch
             .get_args()
             .map(|a| a.to_string_lossy().into_owned())

@@ -24,6 +24,8 @@ use std::os::unix::fs::MetadataExt;
 #[cfg(feature = "split")]
 use std::path::Path;
 
+use super::words;
+
 /// The account vtium's drawing process runs as, as the name service gives
 /// it: its name, its user id, its group id and its supplementary groups.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,11 +85,11 @@ pub fn finding(path: &Path, installed: bool, reader: &Reader) -> Option<String> 
         for folder in real.ancestors().skip(1) {
             let meta = std::fs::metadata(folder).ok()?;
             if !reader.may(meta.uid(), meta.gid(), meta.mode(), Need::Search) {
-                return Some(format!(
-                    "{f}: vtium's drawing process cannot read this file, so it starts without the file's settings. The drawing process runs as the account {name}, and the folder {} has mode {:04o}, which does not let that account open the files in it. Run `chmod 755 {}` to let every account open them.",
+                return Some(words::drawer_folder_closed(
+                    f,
+                    name,
                     folder.display(),
                     meta.mode() & 0o7777,
-                    folder.display(),
                 ));
             }
         }
@@ -97,13 +99,9 @@ pub fn finding(path: &Path, installed: bool, reader: &Reader) -> Option<String> 
     }
     let mode = file.mode() & 0o7777;
     Some(if installed {
-        format!(
-            "{f}: vtium's drawing process cannot read this file, so it starts without the file's settings. The drawing process runs as the account {name}, and the file's mode {mode:04o} does not let that account read it. Run `chmod 644 {f}` to let every account read the file."
-        )
+        words::drawer_file_closed(f, name, mode)
     } else {
-        format!(
-            "{f}: vtium's drawing process could not read this file once it is installed. The drawing process runs as the account {name}, and the file's mode {mode:04o} does not let that account read it. Install the file with mode 644 so that every account can read it."
-        )
+        words::drawer_candidate_closed(f, name, mode)
     })
 }
 

@@ -6,10 +6,10 @@ use std::path::Path;
 use vtium_settings::{Parsed, at};
 use vtium_settings::{Trust, Untrusted};
 
+use super::words;
 use crate::config::{Config, Loaded, Origin, keys};
 use crate::font;
 use crate::helper;
-use crate::notice::check_config;
 
 #[cfg(feature = "images")]
 use super::conf::HeadCheck;
@@ -39,9 +39,9 @@ fn init_takes(status: &str, signal: i32) -> Result<bool, String> {
         let mask = status
             .lines()
             .find_map(|l| l.strip_prefix(line)?.strip_prefix(':'))
-            .ok_or_else(|| check_config::power_off_no_mask(signal, line))?;
+            .ok_or_else(|| words::power_off_no_mask(signal, line))?;
         let mask = u64::from_str_radix(mask.trim(), 16)
-            .map_err(|_| check_config::power_off_bad_mask(signal, line, mask.trim()))?;
+            .map_err(|_| words::power_off_bad_mask(signal, line, mask.trim()))?;
         Ok(bit
             .and_then(|b| mask.checked_shr(b))
             .is_some_and(|m| m & 1 == 1))
@@ -60,28 +60,33 @@ pub(super) fn semantics_under(
     // `hwaccel` on in a build without the GPU path draws in software
     // (ADR-1303 D9); off is what such a build does.
     if !cfg!(feature = "gpu") && config.switch(&keys::HWACCEL) {
-        out.push(check_config::HWACCEL_NOT_IN_BUILD.to_owned());
+        out.push(words::HWACCEL_NOT_IN_BUILD.to_owned());
     }
     // A key not built yet warns once a source sets it.
     for key in keys::NOT_BUILT {
         if config.origin(key).is_some_and(|o| *o != Origin::Default) {
-            out.push(check_config::not_built(key.name));
+            out.push(words::not_built(key.name));
+        }
+    }
+    // The frame clock and the frame-rate floor are built only with the
+    // GPU path and frame filters.
+    #[cfg(not(all(feature = "gpu", feature = "filters")))]
+    for key in [&keys::LOOK_CLOCK, &keys::LOOK_MIN_FPS] {
+        if config.origin(key).is_some_and(|o| *o != Origin::Default) {
+            out.push(super::words::needs_gpu_filters(key.name));
         }
     }
     if config.switch(&keys::USE_ORIGINAL_MODE) && !config.modes(&keys::MODE).is_empty() {
-        out.push(check_config::MODE_OVER_ORIGINAL.to_owned());
+        out.push(words::MODE_OVER_ORIGINAL.to_owned());
     }
     if !config.chords(&keys::KEY_POWER_OFF).is_empty() {
         let taken = match status {
             Ok(text) => init_takes(text, signal),
-            Err(system_error) => Err(check_config::power_off_status_unreadable(
-                signal,
-                system_error,
-            )),
+            Err(system_error) => Err(words::power_off_status_unreadable(signal, system_error)),
         };
         match taken {
             Ok(true) => {}
-            Ok(false) => out.push(check_config::power_off_not_taken(signal)),
+            Ok(false) => out.push(words::power_off_not_taken(signal)),
             Err(report) => out.push(report),
         }
     }
@@ -125,8 +130,8 @@ pub(super) fn warnings_of(
 /// vtium/vtium#145).
 pub fn notes(config: &Config) -> Vec<String> {
     let density = match config.number(&keys::DISPLAY_DPI) {
-        Some(dpi) => check_config::display_dpi(dpi),
-        None => check_config::MEASURED_DENSITY.to_owned(),
+        Some(dpi) => words::display_dpi(dpi),
+        None => words::MEASURED_DENSITY.to_owned(),
     };
     let me = rustix::process::geteuid().as_raw();
     let notes = std::iter::once(density)
@@ -142,6 +147,41 @@ pub fn notes(config: &Config) -> Vec<String> {
                 .and_then(|path| login_image_note(None, Path::new(path), me)),
         );
     notes.collect()
+}
+
+/// What check-config notes when it checks a candidate vtium.conf, at
+/// `path`, against the installed one, `installed`: each key whose value the
+/// candidate changes, at the line that sets it, with when a reload applies
+/// the change. The two files are compared as they are written, whoever
+/// owns them: whether a start trusts the installed file is the check's
+/// own report on that file. With no installed file, the candidate is
+/// compared with an empty one, which runs the defaults and the built-in
+/// sections.
+///
+/// References:
+/// - ADR-1406 D3: when a reload applies a change to each key, which
+///   check-config reads from the key table.
+pub(super) fn changed_notes(installed: &Path, path: &Path) -> Vec<String> {
+    use vtium_settings::keys::reload::{Place, changes};
+    let old = crate::config::read_bytes(installed)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let Ok(Some(new)) = crate::config::read_bytes(path) else {
+        return Vec::new();
+    };
+    changes(&old, &new)
+        .into_iter()
+        .map(|c| {
+            let when = c.key.reload.sentence();
+            let said = match &c.place {
+                Place::Top => super::words::changed(c.key.name, when),
+                Place::Look(look) => super::words::changed_in_look(look, c.key.name, when),
+                Place::Head(head) => super::words::changed_in_head(head, c.key.name, when),
+            };
+            vtium_settings::at(path, c.line, said).to_string()
+        })
+        .collect()
 }
 
 /// What check-config notes of the login picture at `path`, which the top
@@ -161,17 +201,13 @@ fn login_image_note(look: Option<&str>, path: &Path, me: u32) -> Option<String> 
     let path = crate::font::quoted(path);
     let (what, its) = match look {
         None => ("login-image".to_owned(), "the"),
-        Some(look) => (format!("Look {look:?}"), "its"),
+        Some(look) => (words::look_named(look), "its"),
     };
     Some(
         if me != 0 && why == crate::head::images::LOGIN_IMAGE_DENIED {
-            format!(
-                "{what}: this account may not read {its} login picture {path}, so check-config cannot check it. vtium reads it as root."
-            )
+            words::login_picture_unreadable(what, its, path)
         } else {
-            format!(
-                "{what}: vtium cannot show {its} login picture {path}, because {why}. vtium would start the login prompt without it."
-            )
+            words::login_picture_unusable(what, its, path, why)
         },
     )
 }
@@ -232,19 +268,19 @@ pub(super) fn font_path_note(
     use std::os::unix::fs::PermissionsExt;
     let shown = dir.to_string_lossy();
     let Ok(meta) = std::fs::metadata(dir) else {
-        return Some(check_config::font_path_missing(&shown));
+        return Some(words::font_path_missing(&shown));
     };
     let rule = vtium_settings::cullet::Rule::new(Trust::ROOT);
     if let Err(refused) = font::trusted_folder(dir, rule, Some(mounts.clone())) {
         let why = match &refused.check {
             vtium_settings::cullet::Check::Untrusted(Untrusted::Owner { path, uid }) => {
-                check_config::font_path_owner(path, *uid)
+                words::font_path_owner(path, *uid)
             }
             check => check.to_string(),
         };
-        return Some(check_config::font_path_untrusted(&shown, &why));
+        return Some(words::font_path_untrusted(&shown, &why));
     }
-    (meta.permissions().mode() & 0o005 != 0o005).then(|| check_config::font_path_private(&shown))
+    (meta.permissions().mode() & 0o005 != 0o005).then(|| words::font_path_private(&shown))
 }
 
 /// What check-config notes of the font helper at `program` when it runs
@@ -253,8 +289,8 @@ pub(super) fn helper_note(program: &Path, me: u32) -> Option<String> {
     refusal_note(
         |me| helper::open_program(program, me).map(drop),
         me,
-        check_config::helper_refused,
-        check_config::helper_refused_as_root,
+        words::helper_refused,
+        words::helper_refused_as_root,
     )
 }
 
@@ -266,8 +302,8 @@ pub(super) fn image_helper_note(program: &Path, me: u32) -> Option<String> {
     refusal_note(
         |me| vtium_platform::image_helper::open_program(program, me).map(drop),
         me,
-        check_config::image_helper_refused,
-        check_config::image_helper_refused_as_root,
+        words::image_helper_refused,
+        words::image_helper_refused_as_root,
     )
 }
 
@@ -279,7 +315,7 @@ pub(super) fn image_helper_note(program: &Path, me: u32) -> Option<String> {
 /// References:
 /// - ADR-1200 D15, "What turning it off gives up": the note's content.
 fn sandbox_note(config: &Config) -> Option<String> {
-    (!helper::sandbox_on(config)).then(|| check_config::HELPER_SANDBOX_OFF.to_owned())
+    (!helper::sandbox_on(config)).then(|| words::HELPER_SANDBOX_OFF.to_owned())
 }
 
 /// What check-config notes of a helper that `open` opens for an account:

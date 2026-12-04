@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use crate::arrow::Arrow;
 use crate::bounds::MISSING_CHARS;
-use crate::cache::{Budgets, GlyphCache, Profile, Storage};
+use crate::cache::{Budgets, GlyphCache, Made, Profile, Storage};
 use crate::compose::{Composer, int};
 use crate::damage::Cells;
 use crate::deco::{SCRIPTS, Sprites};
@@ -19,6 +19,7 @@ use crate::mono::{self, Depth, Fallback};
 use crate::picture::PictureCounts;
 use crate::pointer_file::PointerPictures;
 use crate::reach::Bound;
+use crate::start;
 #[cfg(feature = "bidi")]
 use crate::syllable::Runs;
 #[cfg(feature = "filters")]
@@ -28,6 +29,8 @@ use crate::target::{Orientation, Rect};
 pub(crate) mod double;
 #[cfg(feature = "gpu")]
 mod gpu;
+#[cfg(feature = "gpu")]
+mod moves;
 // the ring lives beside the renderer, whose record of drawn cells it moves
 #[cfg(feature = "scroll-pan")]
 #[path = "ring.rs"]
@@ -263,10 +266,8 @@ pub struct DrawState {
     /// The palette's default background, around the grid.
     pub background: Rgb,
     /// The pointer's tip in the grid's pixels, unturned, for the renderer
-    /// to draw the arrow at: set only on a display without a cursor plane
-    /// (fbdev, legacy drm2d, a plane that refused the arrow), which the
-    /// display tells its owner. `None` when the pointer is hidden or the
-    /// display's cursor plane shows it.
+    /// to draw the arrow at, into the frame before any filter, as vtium
+    /// does on every display. `None` when the pointer is hidden.
     pub pointer: Option<(u32, u32)>,
 }
 
@@ -354,7 +355,11 @@ pub struct Renderer<F> {
     /// ([`Renderer::set_color_table`]).
     #[cfg(feature = "filters")]
     color: Option<crate::filter::Lookup>,
-    /// The line a run is looked up in, on its way through the color slot.
+    /// The head's spatial filters that the CPU path draws, in the look's
+    /// order, empty for none ([`Renderer::set_spatial_cpu`]).
+    #[cfg(feature = "filters")]
+    spatial_cpu: crate::filter::Chain,
+    /// The line a run is changed in, on its way through the filter slot.
     #[cfg(feature = "filters")]
     color_line: Vec<u32>,
     /// The configured underline and strike colors through the frame being
@@ -386,6 +391,13 @@ pub struct Renderer<F> {
     /// Display areas something other than the renderer drew over since the
     /// last frame ([`Renderer::redraw_area`]).
     touched: Vec<Rect>,
+    /// How far the renderer has made the start set
+    /// ([`Renderer::make_start_glyphs`]).
+    start: start::Progress,
+    /// The glyphs of the start set the font has drawn, for the tests that
+    /// check the set is made once.
+    #[cfg(any(test, feature = "test-hooks"))]
+    start_made: u64,
     /// What the GPU path keeps of this renderer's.
     #[cfg(feature = "gpu")]
     gpu: gpu::State,
@@ -397,6 +409,22 @@ pub struct Renderer<F> {
     /// under `partial-row = blank` or `fade`.
     #[cfg(feature = "scroll-pan")]
     strip_line: Vec<u32>,
+}
+
+/// The CPU path's spatial `filters` as the filter slot runs them on a
+/// display laid out as `layout` and turned as `config` says: each pixel's
+/// place in the upright frame comes from the display's size and its turn.
+#[cfg(feature = "filters")]
+fn spatial_slot<'a>(
+    filters: &'a crate::filter::Chain,
+    layout: &Layout,
+    config: &Config,
+) -> crate::filter::Spatial<'a> {
+    crate::filter::Spatial {
+        filters,
+        size: (layout.width, layout.height),
+        orientation: config.orientation,
+    }
 }
 
 /// The pointer's image for cells `cell_height` tall, upright. A shape a
@@ -547,6 +575,8 @@ impl<F: Face> Renderer<F> {
             #[cfg(feature = "filters")]
             color: None,
             #[cfg(feature = "filters")]
+            spatial_cpu: crate::filter::Chain::default(),
+            #[cfg(feature = "filters")]
             color_line: Vec::new(),
             deco: (None, None),
             changed: Vec::new(),
@@ -554,6 +584,9 @@ impl<F: Face> Renderer<F> {
             shown_missing_overflowed: false,
             owes_missing: false,
             touched: Vec::new(),
+            start: start::Progress::default(),
+            #[cfg(any(test, feature = "test-hooks"))]
+            start_made: 0,
             #[cfg(feature = "gpu")]
             gpu,
             #[cfg(feature = "scroll-pan")]
@@ -586,10 +619,12 @@ impl<F: Face> Renderer<F> {
             gpu: turned.gpu.keeping_identity(self.gpu),
             ..turned
         };
-        // the look's colors do not turn with the display
+        // the look's filters do not turn with the display: the spatial
+        // ones read each pixel's place through the new turn
         #[cfg(feature = "filters")]
         let turned = Renderer {
             color: self.color,
+            spatial_cpu: self.spatial_cpu,
             ..turned
         };
         turned
@@ -611,11 +646,83 @@ impl<F: Face> Renderer<F> {
     pub fn glyphs_changed(&mut self, chars: &[char]) {
         self.lines_changed();
         let arrived = sorted(chars);
+        self.start_again(&arrived);
         self.compose.cache.forget(&arrived);
         #[cfg(feature = "gpu")]
         self.gpu.forget(&arrived);
         self.changed.extend_from_slice(&arrived);
         self.missing_arrival(!arrived.is_empty());
+    }
+
+    /// Makes glyphs of the start set in the CPU path's glyph cache, until
+    /// the font has drawn `most` of them or the set is made, and gives
+    /// whether glyphs of the set remain to make. The start set is printable
+    /// ASCII, the printable part of Latin-1, general punctuation, arrows,
+    /// box drawing, block elements, geometric shapes and the check marks,
+    /// in the regular style, and ASCII, the arrows, box drawing, the blocks
+    /// and the shapes in bold too: the glyphs a TUI's frames and bold text
+    /// draw. A program
+    /// that draws boxes, arrows or bold text later, such as a TUI started
+    /// a second after the console, then finds their glyphs made, and its
+    /// first frame draws them from the cache. The GPU path takes a glyph
+    /// the CPU path made in place of asking the font. The console calls
+    /// this while the display has nothing to draw, after its first frame,
+    /// so the set never delays a frame; each call costs at most `most`
+    /// glyphs drawn from the font.
+    ///
+    /// Each glyph is made once. A glyph already cached, and a character
+    /// the font lacks or draws nothing for, are passed over, so a font
+    /// that cannot draw a character of the set never holds the set up, and
+    /// none of them is asked for or counted as missing. The set takes at
+    /// most half of a pool, and once that half is full the set is made: a
+    /// small display's cache keeps the rest for its screen. An arrival of new glyphs
+    /// for a character of the set ([`Renderer::glyphs_changed`],
+    /// [`Renderer::forget_glyphs`]) makes the set owed again, and the next
+    /// walk makes only the glyphs the arrival dropped.
+    pub fn make_start_glyphs(&mut self, most: usize) -> bool {
+        let mut drawn = 0;
+        while drawn < most && self.start.owed() {
+            let Some((c, variant)) = start::at(self.start.step()) else {
+                continue;
+            };
+            match self.compose.cache.make(&self.font, c, variant) {
+                Made::Passed => {}
+                Made::Drawn => {
+                    drawn = drawn.saturating_add(1);
+                    #[cfg(any(test, feature = "test-hooks"))]
+                    {
+                        self.start_made = self.start_made.saturating_add(1);
+                    }
+                }
+                Made::Full => self.start.end(),
+            }
+        }
+        self.start.owed()
+    }
+
+    /// Whether glyphs of the start set remain to make
+    /// ([`Renderer::make_start_glyphs`]), for the tests that wait for the
+    /// set.
+    #[cfg(any(test, feature = "test-hooks"))]
+    #[doc(hidden)]
+    pub fn owes_start_glyphs(&self) -> bool {
+        self.start.owed()
+    }
+
+    /// How many glyphs of the start set the font has drawn for this
+    /// renderer, for the tests that check the set is made once.
+    #[cfg(any(test, feature = "test-hooks"))]
+    #[doc(hidden)]
+    pub fn start_glyphs_made(&self) -> u64 {
+        self.start_made
+    }
+
+    /// Makes the start set owed again when `chars`, whose glyphs the font
+    /// now draws differently, hold a character of it.
+    fn start_again(&mut self, chars: &[char]) {
+        if chars.iter().any(|&c| start::holds(c)) {
+            self.start.again();
+        }
     }
 
     /// Forgets what the renderer drew into each buffer: the next frame
@@ -632,7 +739,7 @@ impl<F: Face> Renderer<F> {
     /// Sets the head's color table, the look's color filters merged, or
     /// `None` for a look with no color filter. Every pixel the CPU path
     /// writes afterwards, the pointer's and those that
-    /// [`Renderer::colored`] writes included, is looked up in it, and on
+    /// [`Renderer::colored_with_font`] writes included, is looked up in it, and on
     /// the GPU path present's color step samples it. A change of table
     /// changes every pixel, so the next frame draws whole, as does the
     /// first frame into each other buffer. A turned renderer keeps the
@@ -664,25 +771,50 @@ impl<F: Face> Renderer<F> {
         self.color.is_some()
     }
 
-    /// `target` with the color slot in front of it: vtium's notices and the
-    /// focus mark, which reach the display's buffer beside the renderer's
-    /// frame, write through it so that the look's color filters reach them
-    /// too. With no color table it writes through unchanged.
+    /// Sets the head's spatial filters that the CPU path draws, the
+    /// package's scanlines and mask in the look's order, or none. Every
+    /// pixel the CPU path writes afterwards, the pointer's and those that
+    /// [`Renderer::colored_with_font`] writes included, runs through them before the
+    /// color table's lookup, at its place in the upright frame and on the
+    /// panel. A change of filters changes every pixel, so the next frame
+    /// draws whole, as does the first frame into each other buffer; the
+    /// filters the renderer holds already change nothing. Each filter reads
+    /// only the pixel it writes, so later frames draw only the cells that
+    /// changed. A turned renderer keeps the filters, which then read each
+    /// pixel's place through the new turn. The GPU path draws its spatial
+    /// filters in its own pipeline and never reads these.
+    ///
+    /// References:
+    /// - ADR-1304 D3, the maintainer's decision of 2026-11-30: the CPU path runs scanlines and the mask on its last write, in the look's order and before the color table's lookup, and keeps damage tracking.
     #[cfg(feature = "filters")]
-    pub fn colored<'a, T: Target + ?Sized>(&'a mut self, target: &'a mut T) -> impl Target + 'a {
-        crate::filter::Colored::new(target, self.color.as_mut(), &mut self.color_line)
+    pub fn set_spatial_cpu(&mut self, filters: &[crate::filter::CpuSpatial]) {
+        if self.spatial_cpu.filters() != filters {
+            self.spatial_cpu = crate::filter::Chain::new(filters);
+            self.forget_history();
+        }
     }
 
-    /// [`Renderer::colored`] beside the renderer's font and depth, which
-    /// vtium's notices are drawn with while they write through the color
-    /// slot.
+    /// The head's spatial filters that the CPU path draws, in the order it
+    /// runs them ([`Renderer::set_spatial_cpu`]).
+    #[cfg(feature = "filters")]
+    pub fn spatial_cpu(&self) -> &[crate::filter::CpuSpatial] {
+        self.spatial_cpu.filters()
+    }
+
+    /// `target` with the filter slot in front of it, beside the renderer's
+    /// font and depth, which vtium's notices are drawn with: vtium's
+    /// notices and the focus mark, which reach the display's buffer beside
+    /// the renderer's frame, write through the slot so that the look's
+    /// spatial filters on the CPU path and its color filters reach them
+    /// too. With neither it writes through unchanged.
     #[cfg(feature = "filters")]
     pub fn colored_with_font<'a, T: Target + ?Sized>(
         &'a mut self,
         target: &'a mut T,
     ) -> (&'a Font<F>, Depth, impl Target + 'a) {
+        let spatial = spatial_slot(&self.spatial_cpu, &self.layout, &self.config);
         let colored =
-            crate::filter::Colored::new(target, self.color.as_mut(), &mut self.color_line);
+            crate::filter::Colored::new(target, self.color.as_mut(), spatial, &mut self.color_line);
         (&self.font, self.config.depth, colored)
     }
 
@@ -708,6 +840,7 @@ impl<F: Face> Renderer<F> {
     /// [`Renderer::glyphs_changed`] does.
     pub fn forget_glyphs(&mut self, chars: &[char]) {
         self.lines_changed();
+        self.start_again(chars);
         self.compose.cache.forget(&sorted(chars));
         #[cfg(feature = "gpu")]
         self.gpu.forget(chars);
@@ -795,7 +928,7 @@ impl<F: Face> Renderer<F> {
     }
 
     /// The pointer's arrow at this renderer's cell size and orientation,
-    /// for a display's cursor plane.
+    /// as the renderer draws it into the frame.
     pub fn arrow(&self) -> &Arrow {
         &self.arrow
     }
@@ -854,22 +987,6 @@ impl<F: Face> Renderer<F> {
     /// [`Renderer::set_pointer_shape`] names another.
     pub fn pointer_shape(&self) -> vtium_term::PointerShape {
         self.shape
-    }
-
-    /// Where on the display the arrow's hotspot goes for the pointer's tip
-    /// at `x`, `y` in the grid's pixels: the grid's pixel kept inside the
-    /// grid, turned and placed as the last frame placed the grid. `None`
-    /// before the first frame, or with no grid.
-    pub fn pointer_at(&self, (x, y): (u32, u32)) -> Option<(i32, i32)> {
-        let g = self.grid?;
-        #[cfg(feature = "scroll-pan")]
-        let g = self.layout.screen_of(&g);
-        let (px, py) = self.pointer_pixel(&g, (x, y))?;
-        let a = self.layout.area(&g, px, py, 1, 1);
-        Some((
-            i32::try_from(a.x).unwrap_or(i32::MAX),
-            i32::try_from(a.y).unwrap_or(i32::MAX),
-        ))
     }
 
     /// The display rectangle of the cell at `col`, `row` in a grid of

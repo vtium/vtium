@@ -15,7 +15,7 @@
 # the output does not depend on the locale.
 # shellcheck source=tools/vt/sections/common.inc
 . "$(dirname "$(readlink -f "$0")")/common.inc"
-kitty_shown || cannot_show "vtium was built without pictures: it does not answer a kitty query."
+kitty_shown || no_pictures "it does not answer a kitty query."
 top_row
 # A 32x16 RGB picture of eight 8x8 squares, four to a row, in base64.
 colors=('\xe0\x20\x20' '\xf0\xe0\x20' '\x20\xc0\x40' '\x20\xd0\xd0'

@@ -32,7 +32,9 @@
 #   limit            sends SIGKILL to each new vtium on tty2, once its unit
 #                    is active, until the unit stops restarting, and once
 #                    the unit failed on its start limit, starts it once more
-#   logins           vtium's process id on tty2, each logind session (id,
+#   logins           vtium's process id on tty2, the worker that leads
+#                    its drawing process's greeter session under the split
+#                    in seat mode under logind, each logind session (id,
 #                    uid, seat, VT, class, whether active, tty, leader),
 #                    each logged-in shell's uid, its control group and its
 #                    XDG_RUNTIME_DIR, XDG_SESSION_ID, XDG_SEAT and
@@ -94,9 +96,10 @@
 #   bare             takes from vtium what a machine with nothing installed
 #                    lacks (t3_builtin.py): stops vtium's unit on tty2,
 #                    removes /etc/vtium, which holds vtium.conf, the font
-#                    sets and their built glyphs, the font files tier 3
+#                    sets and their built glyphs, the package's font folder
+#                    /usr/share/vtium/fonts, the font files tier 3
 #                    installs for vtium, and the font helper
-#                    /usr/bin/vtium-config, then starts the unit again and
+#                    /usr/bin/vtium-font-helper, then starts the unit again and
 #                    waits until it is active; answers the PID of vtium
 #                    before, "gone PATH" or "kept PATH" for each path, the
 #                    unit's state, and the new vtium's PID and age
@@ -112,21 +115,94 @@
 #                    mode, apply's exit status, the installed set's owner
 #                    and mode, the count of /run/vtium-config-apply-* left,
 #                    whether vtium.conf names the set and whether the
-#                    console is back as it was. Then the same with the
+#                    console is back as it was. Its own keyboard, made
+#                    through uinput, presses k once apply says the trial
+#                    shows, so the trial is kept, and the answer says what
+#                    the keyboard did. Then the same with the
 #                    frits' directory at mode 0777, which apply must
 #                    refuse, and the directory's mode before and once
 #                    restored. Last it stops vtium's unit on tty2 and
 #                    starts it again, as `bare` does, and answers the
 #                    unit's state and the new vtium's PID and age
-#   drawer           under the privilege split (t3_split.py), vtium's root
+#   apply-revert     runs vtium-config apply as apply-root does on a
+#                    bundle that writes the font set t3-revert and a
+#                    vtium.conf that names it, and presses no key, so the
+#                    trial goes back once its count ends; answers vtium's
+#                    PID before and after, apply's output and exit status,
+#                    the set's owner and mode or none, the count of
+#                    /run/vtium-config-apply-* left, whether vtium.conf
+#                    names the set, and whether /etc/vtium holds what it
+#                    held before, file for file
+#   trial-start NAME KIND
+#                    one trial of vtium-config apply as root on the running
+#                    vtium (t3_trial.py), named NAME, one of kept, revert,
+#                    killed, reload and restart: builds a bundle that
+#                    writes vtium.conf alone, the installed one with
+#                    palette = KIND at its top for nord and solarized, or
+#                    with policy = closed for closed; makes the agent's
+#                    keyboard through uinput; runs apply on the bundle in
+#                    the background, and waits for apply to say the trial
+#                    shows. Answers the lines the candidate changes,
+#                    vtium's PID, what the keyboard
+#                    said, apply's output so far, and "shown", "ended
+#                    STATUS" or "waiting"
+#   trial-key NAME   presses k on the agent's keyboard until apply says the
+#                    trial is kept, up to 5 times, 3 s apart; answers what
+#                    the keyboard said and "kept" or "not kept"
+#   trial-reload NAME
+#                    runs vtium reload --vt=tty2 while the trial runs;
+#                    answers its lines and its exit status
+#   trial-signal NAME KILL|INT
+#                    sends apply SIGKILL, or SIGINT as Ctrl-C does
+#   trial-end NAME   waits for apply to end, and takes the keyboard away;
+#                    answers apply's output and exit status, whether
+#                    /etc/vtium holds what it held before the trial, file
+#                    for file, the lines of vtium.conf that set palette or
+#                    policy, the private folders apply left in /run, the
+#                    files left in vtium's trial folder, and vtium's PID
+#   drawer          under the privilege split (t3_split.py), vtium's root
 #                    process on tty2, its unit's main process, with its
 #                    ids; its drawing process, the child whose first
 #                    argument is "drawer", with its parent and the lines of
 #                    /proc/PID/status that hold its ids, its capability
 #                    sets, NoNewPrivs and Seccomp; the owner of
 #                    /proc/PID/status, which is root's for a process that
-#                    is not dumpable; and the ids of the account vtium
+#                    is not dumpable; the ids of the account vtium; and the
+#                    group of seatd's socket, when seatd listens
+#   seat-devices     under the privilege split, the device nodes that
+#                    vtium's root process and its drawing process on tty2
+#                    hold open, each with the process that holds it, and
+#                    the state and main process of seatd.service, the
+#                    distribution's own unit of seatd
+#   greeter          under the privilege split in seat mode under logind,
+#                    vtium's unit on tty2; its root process, the unit's main
+#                    process, with its control group; the worker that leads
+#                    the drawing process's greeter session, the child whose
+#                    first argument is "greeter-session", with its uid and
+#                    control group; the drawing process with its control
+#                    group, XDG_SESSION_ID and LIBSEAT_BACKEND; and each
+#                    logind session's name, class, seat, VT, whether
+#                    active, and leader
 #   kill-drawer KILL sends SIGKILL to vtium's drawing process on tty2
+#   reload-look      adds palette = nord to /etc/vtium/vtium.conf, then runs
+#                    vtium reload --vt=tty2, which asks vtium over its
+#                    control socket and waits for the answer (t3_split.py's
+#                    split-reload and reload checks); answers the line it
+#                    added, each line vtium reload printed, and whether it
+#                    exited 0
+#   reload-mode      puts mode = 1024x768 at the top of /etc/vtium/vtium.conf
+#                    and reloads as reload-look does, so vtium starts its
+#                    head again in place and sets the display's mode again
+#                    (t3_split.py's split-reload and reload checks); answers
+#                    as reload-look does
+#   reload-next      adds no-backspace-delete to /etc/vtium/vtium.conf, then
+#                    runs systemctl reload on vtium's unit on tty2, which
+#                    sends vtium SIGHUP and waits for its RELOADING=1 and
+#                    READY=1 under Type=notify-reload (t3_split.py's
+#                    split-reload and reload checks); answers the line it
+#                    added and systemctl's exit status
+#   unit-state       the active state and the sub-state of vtium's unit on
+#                    tty2
 #   hold-vt          adds a drop-in to vtium's unit on tty2 that keeps
 #                    systemd from restarting it, from starting its getty
 #                    fallback and from resetting the VT, so that the VT
@@ -143,12 +219,45 @@
 #                    graphical program, which becomes the master of
 #                    /dev/dri/card0 once vtium has let the card go, and
 #                    answers its lines and the VT shown
+#   sessions         under the privilege split with session processes
+#                    (t3_sessions.py), for vtium on tty2 and on tty3: the
+#                    unit and its root process; each child whose first
+#                    argument is "session", with its parent, the lines of
+#                    /proc/PID/status that hold its ids, its capability
+#                    sets, NoNewPrivs and Seccomp, the owner of
+#                    /proc/PID/status, which is root's for a process that
+#                    is not dumpable, and the index of the pty whose master
+#                    it holds; for each other child, the console's session,
+#                    each pty that it or a process below it has as its
+#                    controlling terminal; and the ids of the account
+#                    vtium-session
+#   session-reach    runs t3-probe session-reach as root on the session
+#                    process of vtium on tty2, which it makes call kill on
+#                    the session process of vtium on tty3 and connect to an
+#                    abstract socket the probe bound, through ptrace
+#   session-restart  runs t3-probe session-restart as root on vtium's root
+#                    process on tty2, which kills its session process and
+#                    each one that replaces it, up to 7 times, while the
+#                    session process of vtium on tty3 runs on
+#   clock-conf LOOK CLOCK DPMS
+#                    sets vtlook = LOOK, look-clock = CLOCK and
+#                    dpms-timeout = DPMS in /etc/vtium/vtium.conf, in place
+#                    of any line that set them, and reloads as reload-look
+#                    does (t3_clock.py); LOOK is a name of letters, digits
+#                    and dashes, CLOCK refresh, off or a number, and DPMS a
+#                    number, and any other value is refused; answers the
+#                    lines it set and as reload-look does
+#   clock-cpu        the guest's uptime, then each thread of each process
+#                    in the control group of vtium's unit on tty2: its
+#                    process id, its thread id, the nanoseconds it has run
+#                    (/proc/PID/task/TID/schedstat) and its name
+#                    (t3_clock.py's clock-cost check)
 #   planes           prints the display's DRM atomic state, which the
 #                    kernel keeps in debugfs (/sys/kernel/debug/dri/N/state),
-#                    one line of it a line of the answer, so the showcase
-#                    reads where the cursor plane shows the pointer without
-#                    typing on the console (t3_pointer.py); mounts debugfs
-#                    first if the guest has not
+#                    one line of it a line of the answer, which the clock's
+#                    check reads without typing on the console
+#                    (t3_clock.py); mounts debugfs first if the guest has
+#                    not
 # Any other request, spelled even one character differently, answers
 # "T3-AGENT N refused REQUEST" and runs nothing. T3_AGENT_PORT names another
 # port, as the harness's self-test does with a pty.
@@ -157,10 +266,13 @@ port=${T3_AGENT_PORT:-/dev/ttyS2}
 vt=tty2
 # vtium's unit on tty2 is the one the template link names, which guest/setup's
 # vtium console enable made: vtium@ in direct mode, vtium-seat@ in seat mode
-# (ADR-1400 D3). T3_AGENT_TEMPLATE names another link, for the self-test.
+# (ADR-1400 D3), or vtium-seat-split@, which setup links for the split in
+# seat mode under logind (ADR-1400 D4). T3_AGENT_TEMPLATE names another link,
+# for the self-test.
 vtium_unit=vtium@$vt.service
 case $(readlink "${T3_AGENT_TEMPLATE:-/etc/systemd/system/autovt@.service}" 2>/dev/null) in
 */vtium-seat@.service) vtium_unit=vtium-seat@$vt.service ;;
+*/vtium-seat-split@.service) vtium_unit=vtium-seat-split@$vt.service ;;
 esac
 units=("$vtium_unit" "vtium-getty@$vt.service" "getty@$vt.service")
 # The gettys the guest could start on tty2. autovt@tty2 is not one: in this
@@ -174,20 +286,56 @@ keys=/run/t3-agent/second.keys
 # The file the seat-hold client writes once seatd enables it.
 held=/run/t3-agent/seat.held
 # What `bare` removes: vtium's configuration directory, with vtium.conf, the
-# font sets and their built glyphs in it; the folders where guest/setup
-# installs font files for vtium; and the font helper. T3_AGENT_ROOT puts
-# them below another directory, for the self-test.
+# font sets and their built glyphs in it; the package's font folder, whose
+# files the built-in looks name; the folders where guest/setup installs
+# font files for vtium; and the font helper. T3_AGENT_ROOT puts them below
+# another directory, for the self-test.
 bare_root=${T3_AGENT_ROOT:-}
 # The kernel's debugfs, which `planes` reads, below T3_AGENT_ROOT too.
 debugfs=${T3_AGENT_ROOT:-}/sys/kernel/debug
-bare_paths=(/etc/vtium /usr/local/share/tier3-fonts /usr/local/share/fonts/vtium-tier3
-            /usr/local/share/fonts/vtium-showcase /usr/bin/vtium-config)
+bare_paths=(/etc/vtium /usr/share/vtium/fonts /usr/local/share/tier3-fonts
+            /usr/local/share/fonts/vtium-tier3 /usr/local/share/fonts/vtium-showcase
+            /usr/bin/vtium-font-helper)
 
 # The privileged step that apply-root runs, the console that runs its
 # check, and the folder for its bundles, below T3_AGENT_ROOT too.
 apply_program=$bare_root/usr/bin/vtium-config
 apply_console=$bare_root/usr/bin/vtium
 apply_home=$bare_root/root
+# How long one apply may run, its trial included, before the agent sends it
+# SIGINT, which ends a trial as Ctrl-C does: apply takes the candidate back
+# and installs nothing.
+apply_limit=100
+# The keyboard the agent presses k on, made through uinput, below
+# T3_AGENT_ROOT too.
+apply_uinput=$bare_root/dev/uinput
+# The keyboard, a Python program run with the uinput device as its argument
+# (linux/uinput.h). It holds the keys from Esc to S, which vtium needs to
+# count a device as a keyboard as udev does, and k among them. It says "made"
+# once the device is there, then presses and releases k for each line it
+# reads, and says "pressed k" after each press. At the end of its input it
+# takes the device away.
+apply_keyboard=$(cat <<'EOF'
+import fcntl, os, struct, sys, time
+EV_SYN, EV_KEY, KEY_K, BUS_VIRTUAL = 0, 1, 37, 6
+UI_SET_EVBIT, UI_SET_KEYBIT, UI_DEV_CREATE, UI_DEV_DESTROY = 0x40045564, 0x40045565, 0x5501, 0x5502
+fd = os.open(sys.argv[1], os.O_WRONLY)
+fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
+for code in range(1, 128):
+    fcntl.ioctl(fd, UI_SET_KEYBIT, code)
+os.write(fd, struct.pack("80sHHHHI256i", b"tier 3 agent keyboard", BUS_VIRTUAL, 0x7433, 1, 1, 0,
+                         *[0] * 256))
+fcntl.ioctl(fd, UI_DEV_CREATE)
+print("made", flush=True)
+for _ in sys.stdin:
+    for value in (1, 0):
+        os.write(fd, struct.pack("llHHi", 0, 0, EV_KEY, KEY_K, value))
+        os.write(fd, struct.pack("llHHi", 0, 0, EV_SYN, 0, 0))
+        time.sleep(0.05)
+    print("pressed k", flush=True)
+fcntl.ioctl(fd, UI_DEV_DESTROY)
+EOF
+)
 
 # The PID of vtium on tty2, its unit's main process, and its age in seconds,
 # from its start time in clock ticks against the guest's uptime; none when
@@ -202,20 +350,111 @@ vtium_age() {
     ' /proc/uptime "/proc/$pid/stat"
 }
 
+# Runs vtium reload --vt=tty2, which asks vtium over its control socket
+# and waits for the answer, and prints each line it printed and whether it
+# exited 0.
+reload_tty2() {
+    local said status
+    said=$(/usr/bin/vtium reload --vt=tty2 2>&1)
+    status=$?
+    printf '%s\n' "$said" | sed 's/^/said /'
+    if [ "$status" = 0 ]; then
+        echo "reloaded ${units[0]}"
+    else
+        echo "reload failed with status $status"
+    fi
+}
+
 # The PID of vtium's drawing process on tty2 under the privilege split: the
 # child of the unit's main process whose first argument is "drawer"
 # (ADR-1400 D4); none when the unit runs nothing or runs vtium as one
 # process.
-drawer_pid() {
+drawer_pid() { child_of_vtium drawer; }
+
+# The worker that leads the drawing process's greeter session under logind.
+greeter_pid() { child_of_vtium greeter-session; }
+
+# The child of vtium's root process on tty2 whose first argument is $1.
+child_of_vtium() {
     local main c
     main=$(systemctl show -P MainPID "${units[0]}")
     [ "${main:-0}" != 0 ] || return 0
     for c in $(ps -o pid= --ppid "$main"); do
-        if [ "$(tr '\0' '\n' < "/proc/$c/cmdline" 2>/dev/null | sed -n 2p)" = drawer ]; then
+        if [ "$(tr '\0' '\n' < "/proc/$c/cmdline" 2>/dev/null | sed -n 2p)" = "$1" ]; then
             echo "$c"
             return 0
         fi
     done
+}
+
+# vtium's unit on $1, tty2 or tty3, of the same template as tty2's.
+unit_on() { echo "${vtium_unit%"$vt.service"}$1.service"; }
+
+# The session process of vtium on $1, tty2 or tty3: the child of the unit's
+# main process whose first argument is "session" (ADR-1400 D4).
+session_pid() {
+    local main c
+    main=$(systemctl show -P MainPID "$(unit_on "$1")")
+    [ "${main:-0}" != 0 ] || return 0
+    for c in $(ps -o pid= --ppid "$main"); do
+        if [ "$(tr '\0' '\n' < "/proc/$c/cmdline" 2>/dev/null | sed -n 2p)" = session ]; then
+            echo "$c"
+            return 0
+        fi
+    done
+}
+
+# Every descendant of process $1, one PID a line.
+descendants() {
+    local c
+    for c in $(ps -o pid= --ppid "$1"); do
+        echo "$c"
+        descendants "$c"
+    done
+}
+
+# The request `sessions`: the facts of each session process and of each
+# console's pty, for vtium on tty2 and on tty3.
+sessions() {
+    local t unit main c role fd tty
+    for t in tty2 tty3; do
+        unit=$(unit_on "$t")
+        main=$(systemctl show -P MainPID "$unit")
+        echo "unit $t $unit ${main:-0}"
+        [ "${main:-0}" != 0 ] || continue
+        for c in $(ps -o pid= --ppid "$main"); do
+            role=$(tr '\0' '\n' < "/proc/$c/cmdline" 2>/dev/null | sed -n 2p)
+            if [ "$role" = session ]; then
+                echo "session $t $c parent $(awk '/^PPid:/ { print $2 }' "/proc/$c/status")"
+                grep -E '^(Uid|Gid|Groups|CapInh|CapPrm|CapEff|CapBnd|CapAmb|NoNewPrivs|Seccomp):' \
+                    "/proc/$c/status" | tr -s '\t ' '  ' | sed "s/^/status $c /"
+                echo "proc-owner $c $(stat -c %u:%g "/proc/$c/status")"
+                for fd in /proc/"$c"/fd/*; do
+                    case $(readlink "$fd") in
+                        */ptmx) echo "pty $c $(awk '/^tty-index:/ { print $2 }' \
+                                    "/proc/$c/fdinfo/${fd##*/}")" ;;
+                    esac
+                done
+            elif [ "$role" = drawer ]; then
+                # The drawing process must hold no pty: every console's
+                # master stays with its session process.
+                echo "drawer $t $c"
+                for fd in /proc/"$c"/fd/*; do
+                    case $(readlink "$fd") in
+                        */ptmx | /dev/pts/*) echo "drawer-pty $c $(readlink "$fd")" ;;
+                    esac
+                done
+            else
+                for tty in $( { echo "$c"; descendants "$c"; } | xargs -n1 ps -o tty= -p |
+                        sort -u); do
+                    case $tty in
+                        pts/*) echo "console $t $c /dev/$tty" ;;
+                    esac
+                done
+            fi
+        done
+    done
+    echo "account vtium-session $(id -u vtium-session 2>&1) $(id -g vtium-session 2>&1)"
 }
 
 # The drop-in that hold-vt adds: no restart, no fallback, and no reset of
@@ -245,8 +484,8 @@ state() {
     words=$(journalctl -b -q -o cat -u "${units[0]}" -u "${units[1]}" | sed -n \
         -e "s/^${units[0]}: Failed with result '\([a-z-]*\)'\.$/failed:\1/p" \
         -e "s/^${units[0]}: Scheduled restart job, restart counter is at \([0-9]*\)\.$/restart:\1/p" \
-        -e "s/^Started vtium\( in seat mode\)\{0,1\} on $vt\.$/started/p" \
-        -e "s/^Stopped vtium\( in seat mode\)\{0,1\} on $vt\.$/stopped/p" \
+        -e "s/^Started vtium\( in seat mode\(, split,\)\{0,1\}\)\{0,1\} on $vt\.$/started/p" \
+        -e "s/^Stopped vtium\( in seat mode\(, split,\)\{0,1\}\)\{0,1\} on $vt\.$/stopped/p" \
         -e "s/^getty in place of vtium on $vt skipped, unmet condition check .*$/skipped/p" \
         -e "s/^Finished getty in place of vtium on $vt\.$/fell-back/p" | tr '\n' ' ')
     echo "journal ${words% }"
@@ -385,7 +624,7 @@ bare() {
 apply_bundle() {
     local etc=$bare_root/etc/vtium
     mkdir -m 700 "$1" "$1/fonts"
-    printf '# tier 3 apply-root: the built-in Unscii-8 alone, in its 8x8 cell\nsource=builtin:unscii-8\ncell=8x8\n' \
+    printf '# tier 3 apply-root: vtium built-in'"'"'s 8x8 strike alone, in its 8x8 cell\nsource=builtin:unscii-8\ncell=8x8\n' \
         > "$1/fonts/$2.vtfrit"
     { cat "$etc/vtium.conf"; printf 'font-name=%s\n' "$2"; } > "$1/vtium.conf"
     printf 'write\tfonts/%s.vtfrit\tnew\nwrite\tvtium.conf\t%s\n' "$2" \
@@ -412,15 +651,61 @@ EOF
     chmod 0755 "$1"
 }
 
+# Runs apply on the bundle $1 and presses k on the trial's VT, as a person
+# keeps a trial: the agent's keyboard (apply_keyboard) is made before apply
+# starts, so vtium has it open by the time the trial shows. Once apply says
+# the trial shows, the agent presses k and waits up to 3 s for apply to say
+# the trial is kept, and presses again if not, up to 5 times, since a press
+# before vtium opened the keyboard is lost. Answers with the prefix $2 what
+# the keyboard said: "made" first, then "pressed k" for each press.
+apply_keyed() {
+    local said presses=0 from to pid
+    coproc keyboard { python3 -I -c "$apply_keyboard" "$apply_uinput" 2>&1; }
+    # bash sets keyboard_PID with the coproc, which shellcheck does not know
+    # shellcheck disable=SC2154
+    from=${keyboard[0]} to=${keyboard[1]} pid=$keyboard_PID
+    IFS= read -r -t 10 said <&"$from"
+    echo "$2 keyboard ${said:-none}"
+    { timeout -s INT "$apply_limit" "$apply_program" apply "$1"; echo $? > "$1.status"; } \
+        > "$1.out" 2>&1 &
+    while [ ! -e "$1.status" ] && [ "$presses" -lt 5 ] && [ "$said" = made ]; do
+        if grep -qs '^trial kept ' "$1.out"; then
+            break
+        elif grep -qs '^trial shown ' "$1.out"; then
+            echo k >&"$to"
+            IFS= read -r -t 5 said <&"$from" || said=none
+            echo "$2 keyboard $said"
+            [ "$said" = "pressed k" ] && said=made
+            presses=$((presses + 1))
+            for _ in $(seq 30); do
+                [ -e "$1.status" ] || grep -qs '^trial kept ' "$1.out" && break
+                sleep 0.1
+            done
+        else
+            sleep 0.1
+        fi
+    done
+    wait "$!"
+    exec {to}>&- 2>/dev/null
+    wait "$pid" 2>/dev/null
+}
+
 # Runs apply on the bundle $1, which writes the font set $2, and answers
 # with the prefix $3: apply's output, each copy its check read
 # (apply_recorder), its exit status, the set's owner and mode or none, how
 # many of apply's private folders /run still holds, and how many lines of
-# vtium.conf name the set.
+# vtium.conf name the set. With $4 "k", the agent presses k on the trial's
+# VT (apply_keyed); otherwise no key is pressed, and a trial goes back once
+# its count ends.
 apply_report() {
     local etc=$bare_root/etc/vtium status
-    "$apply_program" apply "$1" > "$1.out" 2>&1
-    status=$?
+    if [ "${4:-}" = k ]; then
+        apply_keyed "$1" "$3"
+    else
+        { timeout -s INT "$apply_limit" "$apply_program" apply "$1"; echo $? > "$1.status"; } \
+            > "$1.out" 2>&1
+    fi
+    status=$(cat "$1.status")
     sed "s/^/$3 said /" "$1.out"
     if [ -e "$1.checked" ]; then
         sed "s/^/$3 checked /" "$1.checked"
@@ -446,7 +731,7 @@ apply_root() {
     sum=$(sha256sum < "$apply_console")
     mv "$apply_console" "$d/console"
     apply_recorder "$apply_console" "$d/ok" "$d/console"
-    apply_report "$d/ok" t3-apply apply
+    apply_report "$d/ok" t3-apply apply k
     mv -f "$d/console" "$apply_console"
     if [ "$(sha256sum < "$apply_console")" = "$sum" ]; then
         echo "apply console kept"
@@ -468,6 +753,210 @@ apply_root() {
     systemctl start "${units[0]}" && echo "started ${units[0]}"
     echo "unit ${units[0]} $(systemctl show -P ActiveState "${units[0]}")"
     vtium_age
+}
+
+# Every file, folder and link below /etc/vtium, one a line, with its kind,
+# mode and owner, and each file's SHA-256.
+etc_state() {
+    (cd "$bare_root/etc/vtium" &&
+        find . -printf '%y %m %u %p\n' | sort &&
+        find . -type f -print0 | sort -z | xargs -0 -r sha256sum)
+}
+
+# A trial that no key answers: a bundle that writes the font set
+# t3-revert and a vtium.conf that names it, applied with no key pressed, so
+# the trial goes back once its count ends. Answers with the prefix "revert"
+# vtium's PID before, apply's output, status, the set, the folders left in
+# /run and the lines of vtium.conf that name the set, as apply_report does;
+# then "etc same" when /etc/vtium holds what it held before, file for file,
+# or "etc changed" with each line of etc_state that differs; and vtium's PID
+# after.
+apply_revert() {
+    local d before after
+    d=$(mktemp -d "$apply_home/t3-revert.XXXXXX") || return
+    apply_bundle "$d/revert" t3-revert
+    before=$(etc_state)
+    echo "revert before $(systemctl show -P MainPID "${units[0]}")"
+    apply_report "$d/revert" t3-revert revert
+    after=$(etc_state)
+    if [ "$before" = "$after" ]; then
+        echo "revert etc same"
+    else
+        diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") |
+            sed -n 's/^\([<>]\) /revert etc changed \1 /p'
+    fi
+    echo "revert after $(systemctl show -P MainPID "${units[0]}")"
+    rm -rf -- "$d"
+}
+
+# The trial variant's requests (t3_trial.py) run one trial of vtium-config
+# apply on the running vtium across several requests, so the driver can read
+# the screen while the trial runs. NAME names the trial, one of these, and
+# its folder $apply_home/t3-trial-NAME, which holds the bundle, apply's
+# output and exit status, and the keyboard.
+trial_names='kept|revert|killed|reload|restart'
+
+# A bundle in the new folder $1 that writes vtium.conf alone: the installed
+# vtium.conf changed as $2 says. nord and solarized drop any palette line
+# and put "palette = $2" at the top, above the head file's sections; closed
+# turns the line "policy = open" into "policy = closed". MANIFEST gives the
+# installed vtium.conf's SHA-256, as a draft made from it does.
+trial_bundle() {
+    local etc=$bare_root/etc/vtium
+    mkdir -m 700 "$1"
+    case $2 in
+        nord | solarized)
+            { printf 'palette = %s\n' "$2"; sed '/^palette[[:space:]]*=/d' "$etc/vtium.conf"; } \
+                > "$1/vtium.conf"
+            ;;
+        closed) sed 's/^policy = open$/policy = closed/' "$etc/vtium.conf" > "$1/vtium.conf" ;;
+    esac
+    printf 'write\tvtium.conf\t%s\n' "$(sha256sum < "$etc/vtium.conf" | cut -d' ' -f1)" \
+        > "$1/MANIFEST"
+}
+
+# apply's private folders in /run, one a line.
+apply_folders() {
+    find "$bare_root/run" -maxdepth 1 -name 'vtium-config-apply-*' | sort
+}
+
+# The request `trial-start NAME KIND`: a bundle that changes vtium.conf as
+# KIND says (trial_bundle), then apply run on it in the background, as root,
+# with no options. Before apply starts, the agent makes its keyboard
+# (apply_keyboard), which reads its presses from a pipe in the folder, so
+# vtium has it open when the trial shows. Waits up to 60 s for apply to say
+# that the trial shows, or to end. Answers each line the candidate changes,
+# vtium's PID before, what the keyboard said,
+# apply's output so far, and "shown", "ended STATUS" or "waiting".
+trial_start() {
+    local d=$apply_home/t3-trial-$1 etc=$bare_root/etc/vtium
+    rm -rf -- "$d"
+    mkdir -m 700 "$d" || return
+    trial_bundle "$d/bundle" "$2"
+    diff "$etc/vtium.conf" "$d/bundle/vtium.conf" | sed -n "s/^\([<>]\) /$1 candidate \1 /p"
+    etc_state > "$d/etc"
+    apply_folders > "$d/folders"
+    echo "$1 before $(systemctl show -P MainPID "${units[0]}")"
+    mkfifo "$d/keys"
+    python3 -I -c "$apply_keyboard" "$apply_uinput" <> "$d/keys" > "$d/keyboard" 2>&1 3>&- 4>&- &
+    echo $! > "$d/keyboard.pid"
+    for _ in $(seq 100); do
+        grep -qsx made "$d/keyboard" && break
+        sleep 0.1
+    done
+    echo "$1 keyboard $(head -n 1 "$d/keyboard" | grep . || echo none)"
+    # A command the shell starts in the background ignores SIGINT, so apply
+    # gets SIGINT's default back, as when a person runs it and presses
+    # Ctrl-C.
+    (
+        env --default-signal=INT "$apply_program" apply "$d/bundle" > "$d/out" 2>&1 &
+        echo $! > "$d/pid"
+        wait $!
+        echo $? > "$d/status.new"
+        mv "$d/status.new" "$d/status"
+    ) > /dev/null 2>&1 3>&- 4>&- &
+    for _ in $(seq 600); do
+        [ -e "$d/status" ] && break
+        grep -qs '^trial shown ' "$d/out" && break
+        sleep 0.1
+    done
+    sed "s/^/$1 said /" "$d/out"
+    if [ -e "$d/status" ]; then
+        echo "$1 ended $(cat "$d/status")"
+    elif grep -qs '^trial shown ' "$d/out"; then
+        echo "$1 shown"
+    else
+        echo "$1 waiting"
+    fi
+}
+
+# The request `trial-key NAME`: presses k on the agent's keyboard, as a
+# person keeps the trial, and waits up to 3 s for apply to say the trial is
+# kept; presses again if not, up to 5 times, since a press before vtium
+# opened the keyboard is lost. Answers what the keyboard said, and "kept"
+# or "not kept".
+trial_key() {
+    local d=$apply_home/t3-trial-$1 presses=0 seen
+    if [ ! -p "$d/keys" ]; then
+        echo "$1 refused: no keyboard"
+        return
+    fi
+    seen=$(wc -l < "$d/keyboard")
+    while [ ! -e "$d/status" ] && [ "$presses" -lt 5 ] && ! grep -qs '^trial kept ' "$d/out"; do
+        echo k > "$d/keys"
+        presses=$((presses + 1))
+        for _ in $(seq 30); do
+            [ -e "$d/status" ] || grep -qs '^trial kept ' "$d/out" && break
+            sleep 0.1
+        done
+    done
+    # vtium takes k as it goes down, so apply may say the trial is kept
+    # before the keyboard has let k go and said so
+    for _ in $(seq 20); do
+        [ "$(wc -l < "$d/keyboard")" -ge "$((seen + presses))" ] && break
+        sleep 0.1
+    done
+    tail -n "+$((seen + 1))" "$d/keyboard" | sed "s/^/$1 keyboard /"
+    if grep -qs '^trial kept ' "$d/out"; then echo "$1 kept"; else echo "$1 not kept"; fi
+}
+
+# The request `trial-reload NAME`: vtium reload --vt=tty2 while the trial
+# runs; answers each line it printed and its exit status.
+trial_reload() {
+    local said status
+    said=$("$apply_console" reload --vt="$vt" 2>&1)
+    status=$?
+    printf '%s\n' "$said" | sed "s/^/$1 reload said /"
+    echo "$1 reload status $status"
+}
+
+# The request `trial-signal NAME SIGNAL`: sends apply SIGKILL, which ends
+# it at once, or SIGINT, as Ctrl-C does.
+trial_signal() {
+    local d=$apply_home/t3-trial-$1 pid
+    pid=$(cat "$d/pid" 2>/dev/null)
+    if [ -z "$pid" ] || [ -e "$d/status" ]; then
+        echo "$1 refused: apply does not run"
+    else
+        kill -s "$2" "$pid" && echo "$1 sent $2"
+    fi
+}
+
+# The request `trial-end NAME`: waits up to 60 s for apply to end, then
+# sends it SIGINT and waits 10 s more, and takes the keyboard away. Answers
+# apply's whole output and exit status, "etc same" when /etc/vtium holds
+# what it held before the trial, file for file, or "etc changed" with each
+# line of etc_state that differs, each line of vtium.conf that sets palette
+# or policy, how many private folders apply left in /run, how many files
+# the trial's folder in vtium's run directory still holds, and vtium's PID
+# after. Then removes the folder.
+trial_end() {
+    local d=$apply_home/t3-trial-$1 etc=$bare_root/etc/vtium pid
+    for _ in $(seq 600); do
+        [ -e "$d/status" ] && break
+        sleep 0.1
+    done
+    if [ ! -e "$d/status" ]; then
+        pid=$(cat "$d/pid" 2>/dev/null)
+        [ -n "$pid" ] && kill -s INT "$pid" && echo "$1 interrupted apply after 60 s"
+        for _ in $(seq 100); do
+            [ -e "$d/status" ] && break
+            sleep 0.1
+        done
+    fi
+    [ -e "$d/keyboard.pid" ] && kill "$(cat "$d/keyboard.pid")" 2>/dev/null
+    sed "s/^/$1 said /" "$d/out"
+    echo "$1 status $(cat "$d/status" 2>/dev/null || echo none)"
+    if [ "$(etc_state)" = "$(cat "$d/etc")" ]; then
+        echo "$1 etc same"
+    else
+        diff "$d/etc" <(etc_state) | sed -n "s/^\([<>]\) /$1 etc changed \1 /p"
+    fi
+    sed -n -E "s/^(palette|policy)[[:space:]]*=[[:space:]]*/$1 conf \1 = /p" "$etc/vtium.conf"
+    echo "$1 left $(apply_folders | comm -13 "$d/folders" - | wc -l)"
+    echo "$1 staged $(find "$bare_root/run/vtium/$vt/trial" -type f 2>/dev/null | wc -l)"
+    echo "$1 after $(systemctl show -P MainPID "${units[0]}")"
+    rm -rf -- "$d"
 }
 
 # The images variants' pictures before login (ADR-1101 D2, D10): the
@@ -522,7 +1011,7 @@ answer() {
                         "$(awk '/^VmRSS:/ { print $2 }' "/proc/$p/status" 2>/dev/null)" \
                         "$(sed -n 's|^0::.*/||p' "/proc/$p/cgroup" 2>/dev/null)"
                 done
-                for u in "vtium@tty$n.service" "vtium-seat@tty$n.service"; do
+                for u in "vtium@tty$n.service" "vtium-seat@tty$n.service" "vtium-seat-split@tty$n.service"; do
                     echo "unit $n $u $(systemctl show -P ActiveState "$u")"
                 done
             done
@@ -552,9 +1041,41 @@ answer() {
         prelogin) prelogin ;;
         bare) bare ;;
         apply-root) apply_root ;;
+        apply-revert) apply_revert ;;
+        "trial-start "*)
+            read -r name kind extra <<< "${request#trial-start }"
+            if [ -n "$extra" ] || ! [[ $name =~ ^($trial_names)$ ]] \
+                || ! [[ $kind =~ ^(nord|solarized|closed)$ ]]; then
+                echo "refused $request"
+            else
+                trial_start "$name" "$kind"
+            fi
+            ;;
+        "trial-key "* | "trial-reload "* | "trial-end "*)
+            name=${request#* }
+            if ! [[ $name =~ ^($trial_names)$ ]]; then
+                echo "refused $request"
+            else
+                case ${request%% *} in
+                    trial-key) trial_key "$name" ;;
+                    trial-reload) trial_reload "$name" ;;
+                    trial-end) trial_end "$name" ;;
+                esac
+            fi
+            ;;
+        "trial-signal "*)
+            read -r name signal extra <<< "${request#trial-signal }"
+            if [ -n "$extra" ] || ! [[ $name =~ ^($trial_names)$ ]] \
+                || ! [[ $signal =~ ^(KILL|INT)$ ]]; then
+                echo "refused $request"
+            else
+                trial_signal "$name" "$signal"
+            fi
+            ;;
         panic) echo "crashing the kernel" ;;
         logins)
             echo "vtium $(systemctl show -P MainPID "${units[0]}")"
+            echo "greeter $(greeter_pid)"
             for s in $(loginctl list-sessions --no-legend | awk '{ print $1 }'); do
                 echo "session $s $(loginctl show-session "$s" -p User -p Seat -p VTNr -p Class -p Active -p TTY -p Leader | tr '\n' ' ')"
             done
@@ -767,6 +1288,56 @@ while True:
                 echo "proc-owner $(stat -c %u:%g "/proc/$pid/status")"
             fi
             echo "account vtium $(id -u vtium 2>&1) $(id -g vtium 2>&1)"
+            if [ -S /run/seatd.sock ]; then
+                echo "seatd-socket $(stat -c %g /run/seatd.sock)"
+            fi
+            ;;
+        greeter)
+            echo "unit ${units[0]}"
+            pid=$(systemctl show -P MainPID "${units[0]}")
+            [ "${pid:-0}" = 0 ] || echo "root $pid $(cut -d: -f3 "/proc/$pid/cgroup")"
+            pid=$(greeter_pid)
+            [ -z "$pid" ] || echo "worker $pid $(stat -c %u "/proc/$pid") $(cut -d: -f3 "/proc/$pid/cgroup")"
+            pid=$(drawer_pid)
+            [ -z "$pid" ] || echo "drawer $pid $(cut -d: -f3 "/proc/$pid/cgroup")" \
+                "$(tr '\0' '\n' < "/proc/$pid/environ" | grep -E '^(XDG_SESSION_ID|LIBSEAT_BACKEND)=' | tr '\n' ' ')"
+            for s in $(loginctl list-sessions --no-legend | awk '{ print $1 }'); do
+                echo "session $s $(loginctl show-session "$s" -p Name -p Class -p Seat -p VTNr -p Active -p Leader | tr '\n' ' ')"
+            done
+            ;;
+        seat-devices)
+            for who in "root $(systemctl show -P MainPID "${units[0]}")" "drawer $(drawer_pid)"; do
+                read -r name pid <<< "$who"
+                [ -n "${pid:-}" ] && [ "$pid" != 0 ] || continue
+                for fd in /proc/"$pid"/fd/*; do
+                    case $(readlink "$fd") in
+                        /dev/dri/* | /dev/input/* | /dev/fb*) echo "$name $(readlink "$fd")" ;;
+                    esac
+                done
+            done
+            echo "seatd $(systemctl show -P ActiveState seatd.service) $(systemctl show -P MainPID seatd.service)"
+            ;;
+        reload-look)
+            printf '\npalette = nord\n' >> /etc/vtium/vtium.conf
+            echo "conf $(tail -n1 /etc/vtium/vtium.conf)"
+            reload_tty2
+            ;;
+        reload-mode)
+            sed -i '1i mode = 1024x768' /etc/vtium/vtium.conf
+            echo "conf $(head -n1 /etc/vtium/vtium.conf)"
+            reload_tty2
+            ;;
+        reload-next)
+            printf '\nno-backspace-delete\n' >> /etc/vtium/vtium.conf
+            echo "conf $(tail -n1 /etc/vtium/vtium.conf)"
+            if timeout 60 systemctl reload "${units[0]}" 2>&1 | sed 's/^/said /'; [ "${PIPESTATUS[0]}" = 0 ]; then
+                echo "systemctl-reloaded ${units[0]}"
+            else
+                echo "systemctl reload failed"
+            fi
+            ;;
+        unit-state)
+            echo "unit $(systemctl show -P ActiveState "${units[0]}") $(systemctl show -P SubState "${units[0]}")"
             ;;
         "kill-drawer KILL")
             pid=$(drawer_pid)
@@ -803,6 +1374,85 @@ while True:
             timeout 20 /usr/local/sbin/t3-probe take-master --check split-switch \
                 --card /dev/dri/card0
             echo "shown $(fgconsole)"
+            ;;
+        sessions) sessions ;;
+        # session-screen's sixel: a red picture of 240×120 pixels, which
+        # the session's shell prints with cat.
+        sixel-file)
+            {
+                printf '\033Pq"1;1;240;120#1;2;100;0;0#1'
+                for _ in $(seq 20); do printf '!240~-'; done
+                printf '\033\\'
+            } > /tmp/t3-sixel.six
+            chmod 644 /tmp/t3-sixel.six
+            echo "sixel /tmp/t3-sixel.six $(stat -c %s /tmp/t3-sixel.six)"
+            ;;
+        # session-screen's kitty animation: a 16x16 square fitted into 20
+        # by 4 cells, red, then blue, 3 s each, for ever, which the
+        # session's shell prints with cat.
+        anim-file)
+            square() { for _ in $(seq 256); do printf '%b' "$1"; done | base64 -w0; }
+            {
+                printf '\033_Ga=T,i=31,q=2,f=24,s=16,v=16,c=20,r=4;%s\033\\' \
+                    "$(square '\xff\x00\x00')"
+                printf '\033_Ga=f,i=31,q=2,f=24,s=16,v=16,z=3000;%s\033\\' \
+                    "$(square '\x00\x00\xff')"
+                printf '\033_Ga=a,i=31,q=2,r=1,z=3000\033\\'
+                printf '\033_Ga=a,i=31,q=2,s=3,v=1\033\\'
+            } > /tmp/t3-anim.kitty
+            chmod 644 /tmp/t3-anim.kitty
+            echo "anim /tmp/t3-anim.kitty $(stat -c %s /tmp/t3-anim.kitty)"
+            ;;
+        # Kills tty2's session process and waits up to 5 s for the root
+        # process to start another.
+        kill-session)
+            pid=$(session_pid tty2)
+            if [ -z "$pid" ]; then
+                echo "refused: vtium on tty2 runs no session process"
+            else
+                kill -s KILL "$pid" && echo "killed $pid"
+                new=
+                for _ in $(seq 50); do
+                    new=$(session_pid tty2)
+                    [ -n "$new" ] && [ "$new" != "$pid" ] && break
+                    new=
+                    sleep 0.1
+                done
+                echo "replaced ${new:-none}"
+            fi
+            ;;
+        session-reach)
+            /usr/local/sbin/t3-probe session-reach --check session-reach \
+                --target "$(session_pid tty2)" --other "$(session_pid tty3)"
+            ;;
+        session-restart)
+            /usr/local/sbin/t3-probe session-restart --check session-restart --kills 7 \
+                --broker "$(systemctl show -P MainPID "${units[0]}")" \
+                --other "$(session_pid tty3)"
+            ;;
+        "clock-conf "*)
+            read -r look clock dpms extra <<< "${request#clock-conf }"
+            if [ -n "$extra" ] || ! [[ $look =~ ^[a-z0-9][a-z0-9-]*$ ]] \
+                || ! [[ $clock =~ ^(refresh|off|[0-9]+)$ ]] || ! [[ $dpms =~ ^[0-9]+$ ]]; then
+                echo "refused $request"
+            else
+                sed -i -E '/^[[:space:]]*(vtlook|look-clock|dpms-timeout)[[:space:]]*=/d' \
+                    /etc/vtium/vtium.conf
+                printf 'vtlook=%s\nlook-clock=%s\ndpms-timeout=%s\n' "$look" "$clock" "$dpms" \
+                    >> /etc/vtium/vtium.conf
+                grep -E '^(vtlook|look-clock|dpms-timeout)=' /etc/vtium/vtium.conf | sed 's/^/conf /'
+                reload_tty2
+            fi
+            ;;
+        clock-cpu)
+            echo "uptime $(cut -d' ' -f1 /proc/uptime)"
+            cgroup=$(systemctl show -P ControlGroup "${units[0]}")
+            for p in $(cat "/sys/fs/cgroup$cgroup/cgroup.procs" 2>/dev/null); do
+                for t in /proc/"$p"/task/*; do
+                    echo "thread $p ${t##*/} $(cut -d' ' -f1 "$t/schedstat" 2>/dev/null)" \
+                        "$(cat "$t/comm" 2>/dev/null)"
+                done
+            done
             ;;
         planes)
             [ -d "$debugfs/dri" ] || mount -t debugfs debugfs "$debugfs"

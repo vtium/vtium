@@ -19,7 +19,7 @@
 . "$(dirname "$(readlink -f "$0")")/common.inc"
 bdsm=$(ask "${esc}[8\$p" y)
 [[ $bdsm =~ \[8\;([0-4])\$$ ]] ||
-	cannot_show "The terminal does not answer DECRQM for mode 8, BDSM."
+	regression "The terminal does not answer DECRQM for mode 8, BDSM."
 [ "${BASH_REMATCH[1]}" != 0 ] ||
 	cannot_show "vtium was built without bidirectional text: DECRQM answers mode 8 with 0."
 # DEC mode 2501, the paragraph direction detected, as it was before the page.

@@ -29,6 +29,7 @@ use std::collections::BTreeSet;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
+use super::words;
 use vtium::survive::{Keeper, Kept, Name, describe, storable};
 use vtium_platform::pty;
 
@@ -111,14 +112,9 @@ impl Store {
             self.forget_name(name);
         }
         if Name::parse(name).is_some() {
-            log::warn!(
-                "{}: vtium hangs up its session, kept from the last vtium, because {why}",
-                describe(name)
-            );
+            words::hangs_up_session_kept(describe(name), why, vtium::log_to::warn(module_path!()));
         } else {
-            log::warn!(
-                "vtium hangs up a session kept from the last vtium under a name it does not know"
-            );
+            log::warn!("{}", words::HANGS_UP_SESSION_KEPT);
         }
         pty::hang_up(master.as_fd(), None);
     }
@@ -127,10 +123,7 @@ impl Store {
     /// warning, a request to drop what the keeper holds, and nothing kept
     /// after it.
     fn give_up(&mut self, e: &io::Error) {
-        log::warn!(
-            target: "broker",
-            "vtium's root process can no longer keep the sessions' ptys, so the sessions end if vtium restarts: {e}"
-        );
+        words::root_process_can_longer(e, vtium::log_to::warn("broker"));
         self.keeper = Keeper::Off;
         self.gave_up = true;
     }
@@ -190,14 +183,9 @@ impl Keep for Store {
                 // the name would drop the first too.
                 Some(n) if waiting.iter().any(|(h, c)| *h == n.head && *c == n.console) => {
                     self.rekeep.push(name.clone());
-                    self.hang_up(
-                        &name,
-                        master,
-                        "another session was kept for the same console",
-                        false,
-                    );
+                    self.hang_up(&name, master, words::ANOTHER_SESSION_KEPT_SAME, false);
                 }
-                Some(_) => self.hang_up(&name, master, "its head is not in vtium.conf", true),
+                Some(_) => self.hang_up(&name, master, words::HEAD_CONF, true),
                 None => self.hang_up(&name, master, "", true),
             }
         }

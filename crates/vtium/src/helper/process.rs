@@ -1,6 +1,7 @@
 //! The font helper's process, and the threads that write to it and read
 //! from it.
 
+use super::words;
 use std::fs::File;
 use std::io::Write;
 use std::os::fd::OwnedFd;
@@ -16,9 +17,11 @@ use rustix::process::{
     pidfd_send_signal, waitid,
 };
 
+use super::Load;
 use super::cells::Fill;
 use super::search::leave_out_request;
 use super::wire::Event;
+use super::wire::reading_request;
 use super::{Helper, after, frame};
 
 /// vtium's root process, which starts and stops the font helper's
@@ -77,7 +80,10 @@ impl Helper {
         }
         if self.running.is_none() {
             match self.start() {
-                Ok(r) => self.running = Some(r),
+                Ok(r) => {
+                    self.running = Some(r);
+                    self.load = Load::NotBegun;
+                }
                 Err(why) => return self.fail(&why),
             }
             if self.search.is_none() {
@@ -93,7 +99,7 @@ impl Helper {
             suspect.later = true;
         }
         if self.owes() {
-            self.due.get_or_insert(after(now, self.answer));
+            self.due.get_or_insert(after(now, self.answer_within()));
         }
     }
 
@@ -123,11 +129,15 @@ impl Helper {
             if let Some((root, id)) = &started_by_root {
                 root.stop(*id);
             }
-            format!("vtium cannot start the font helper's {what} thread: {e}")
+            words::cannot_start_font_helpers(what, &e)
         };
         let (requests, to_write) = mpsc::channel::<Vec<u8>>();
-        // the active fonts go first, before any request reads a frit, and
-        // then the sources the frit leaves out
+        // the request to be told as each source is read goes first, then
+        // the active fonts, before any request reads a frit, and then the
+        // sources the frit leaves out
+        if self.launcher.tells_reads {
+            let _ = requests.send(reading_request());
+        }
         if let Some(active) = &self.launcher.active {
             let _ = requests.send(active.to_vec());
         }
@@ -186,9 +196,8 @@ impl Helper {
     fn start_here(&self) -> Result<Started, String> {
         // a descriptor the console holds, the VT's and the display's among
         // them, would otherwise reach the helper
-        vtium_platform::cloexec_above_stdio().map_err(|e| {
-            format!("vtium cannot keep its own descriptors from the font helper: {e}")
-        })?;
+        vtium_platform::cloexec_above_stdio()
+            .map_err(|e| words::cannot_keep_own_descriptors(&e))?;
         let mut child = self
             .launcher
             .process()
@@ -223,9 +232,7 @@ impl Helper {
         }) {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(format!(
-                "vtium cannot start the font helper's reaper thread: {e}"
-            ));
+            return Err(words::cannot_start_font_helpers_2(&e));
         }
         let _ = give.send(child);
         Ok(Started {
@@ -259,7 +266,7 @@ impl Helper {
                 }
                 Ok((launched, input?))
             })
-            .map_err(|e| format!("vtium's root process cannot start the font helper: {e}"))?;
+            .map_err(|e| words::root_process_cannot_start(&e))?;
         Ok(Started {
             input: Some(File::from(input)),
             output: Some(File::from(socket)),
@@ -287,9 +294,7 @@ impl Helper {
         self.due = None;
         if self.failed.is_none() {
             if !self.pointers_only {
-                log::warn!(
-                    "the font helper could not draw the font ({why}), so vtium uses its built-in font, one character at a time with no combined characters"
-                );
+                words::font_helper_could_draw(why, crate::log_to::warn(module_path!()));
             }
             self.failed = Some(why.to_owned());
         }

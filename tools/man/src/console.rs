@@ -2,7 +2,7 @@
 //! console's usage table, and the options that only the command line
 //! takes from the key table.
 
-use vtium::notice::usage::{COMMANDS, SYNOPSIS};
+use vtium::notice::words::usage::{COMMANDS, SYNOPSIS};
 use vtium_settings::keys::{KEYS, Kind, Scope};
 
 use crate::Stamp;

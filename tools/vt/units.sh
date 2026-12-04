@@ -8,7 +8,7 @@
 # "Installing vtium on a VT").
 #
 #   units.sh --name NAME --exec PATH --by WHO [--conflicts UNIT]... [--note LINE]
-#            [--seat] [--source DIR] OUTDIR
+#            [--seat [--split]] [--source DIR] OUTDIR
 #
 # It writes OUTDIR/NAME@.service, which is vtium@.service with these
 # changes (ADR-1500 D3, D4): for a NAME other than vtium, its name and
@@ -45,9 +45,19 @@
 # NAME@%i.service, so a VT runs one mode at a time, and with the [Service]
 # lines of vtium-libseat.conf, User=root, PAMName=vtium and KillMode=mixed,
 # in place of KillMode=process. Its OnFailure= names NAME-getty@, the
-# fallback both modes share. --source reads the shipped units from DIR in
+# fallback both modes share. With --split as well it writes
+# OUTDIR/NAME-seat-split@.service, the second unit of seat mode, for vtium
+# under the privilege split (ADR-1400 D4, "Seat mode under the split"):
+# NAME@.service as generated above, under its own name and opening comment,
+# with Conflicts= and After= NAME@%i.service and NAME-seat@%i.service, and
+# with the [Service] lines of vtium-seat-split.conf, User=root and
+# Environment=LIBSEAT_BACKEND=logind, above the shipped KillMode=process,
+# which it keeps. A Conflicts= on one side reaches both units, and so does
+# an After= between a stop and a start, so NAME-seat@.service names
+# neither. --source reads the shipped units from DIR in
 # place of crates/vtium/install, for the tests. It fails, and writes nothing,
-# when the shipped unit no longer has the lines it changes.
+# when the shipped unit no longer has the lines it changes, or when a unit
+# it makes has ExecReload= beside TTYPath=.
 set -euo pipefail
 
 usage() {
@@ -68,6 +78,7 @@ by=
 note=
 conflicts=()
 seat=
+split=
 src=$checkout/crates/vtium/install
 out=
 while [ $# -gt 0 ]; do
@@ -78,6 +89,7 @@ while [ $# -gt 0 ]; do
 	--note) [ $# -ge 2 ] || usage; note=$2; shift ;;
 	--conflicts) [ $# -ge 2 ] || usage; conflicts+=("$2"); shift ;;
 	--seat) seat=1 ;;
+	--split) split=1 ;;
 	--source) [ $# -ge 2 ] || usage; src=$2; shift ;;
 	-h | --help) usage ;;
 	-*) usage ;;
@@ -86,6 +98,7 @@ while [ $# -gt 0 ]; do
 	shift
 done
 [ -n "$name" ] && [ -n "$exec_path" ] && [ -n "$by" ] && [ -n "$out" ] || usage
+[ -z "$split" ] || [ -n "$seat" ] || die "--split makes seat mode's second unit, so it needs --seat"
 # The name and the path go into the units and into sed's replacement, so each
 # holds only characters that mean nothing to either.
 [[ $name =~ ^[a-z][a-z0-9-]*$ ]] || die "--name '$name' is not a unit name of lowercase letters, digits and dashes"
@@ -96,6 +109,7 @@ for c in "${conflicts[@]}"; do
 done
 sources=(vtium@.service vtium-getty@.service)
 [ -z "$seat" ] || sources+=(vtium-libseat.conf)
+[ -z "$split" ] || sources+=(vtium-seat-split.conf)
 for f in "${sources[@]}"; do
 	[ -f "$src/$f" ] || die "no $src/$f, which the units are generated from"
 done
@@ -219,6 +233,7 @@ EOF
 } >"$tmp/$fallback"
 
 seat_unit=$name-seat@.service
+split_unit=$name-seat-split@.service
 if [ -n "$seat" ]; then
 	# The [Service] lines of vtium-libseat.conf, which make vtium's own PAM
 	# session, below a comment that says why KillMode= is not process.
@@ -263,6 +278,52 @@ EOF
 			sed 's/^Description=vtium on %I$/Description=vtium in seat mode on %I/'
 	} >"$tmp/$seat_unit"
 fi
+if [ -n "$split" ]; then
+	# The [Service] lines of vtium-seat-split.conf, above the shipped
+	# KillMode=process, which the split's seat unit keeps.
+	split_lines=$(awk '/^\[/ { s = ($0 == "[Service]"); next } s && !/^[[:space:]]*(#|$)/' "$src/vtium-seat-split.conf")
+	[ "$(printf '%s\n' "$split_lines" | sort)" = "$(printf '%s\n' Environment=LIBSEAT_BACKEND=logind User=root)" ] ||
+		die "the shipped vtium-seat-split.conf's [Service] lines are not User=root and Environment=LIBSEAT_BACKEND=logind"
+	split_service="# The split's seat mode, from vtium-seat-split.conf (ADR-1400 D3, D4).
+# The unit opens no PAM session: vtium's root process opens its drawing
+# process's greeter session through /etc/pam.d/vtium, and the drawing
+# process takes the seat from it through libseat's logind backend, which
+# LIBSEAT_BACKEND names. Without PAMName=, systemd keeps KillMode=process,
+# so a stop or a restart signals the root process alone.
+$split_lines
+KillMode=process"
+	{
+		header "crates/vtium/install/vtium@.service and vtium-seat-split.conf" "the name, $name-seat-split@" \
+			"Description=vtium in seat mode, split, on %I" "ExecStart runs $exec_path" "${changes[@]}" \
+			"Conflicts= and After= $name@%i.service $name-seat@%i.service" \
+			"User=root and Environment=LIBSEAT_BACKEND=logind from vtium-seat-split.conf above KillMode=process" \
+			"DefaultInstance=name-a-VT/$name-seat-split@ttyN, which is no VT"
+		cat <<EOF
+# vtium in seat mode on one VT of seat0, in place of its getty, as a root
+# process and a drawing process that runs as the account vtium (ADR-1400
+# D4). The root process opens a logind greeter session for the drawing
+# process, which takes the screen, the keyboards and VT switching from
+# logind through libseat, and starts each login in a systemd scope of its
+# own, where the login gets a logind session with no seat. It conflicts
+# with $unit and $seat_unit on the same VT, so a VT runs one unit at a
+# time. vtium console enable --seat turns this unit on where vtium can
+# split, and $seat_unit elsewhere. To turn it on with systemctl
+# instead, name the VT, here VT 3:
+#   systemctl disable --now $name-seat@tty3.service
+#   systemctl enable --now $name-seat-split@tty3.service
+# Enabling $split_unit with no VT named fails and links nothing,
+# because its DefaultInstance= names no VT.
+# It conflicts with getty@ on the same VT. When vtium fails, its OnFailure=
+# starts $name-getty@, which starts getty@ on the VT unless the head file's
+# policy is closed (ADR-1401 D9), and its Restart= line starts vtium again
+# first. The unit sets no sandboxing directive: the login session vtium
+# starts would inherit it (ADR-1400, D3).
+
+EOF
+		unit_body "$name-seat-split" "${conflicts[*]} $name@%i.service $name-seat@%i.service" "$split_service" |
+			sed 's/^Description=vtium on %I$/Description=vtium in seat mode, split, on %I/'
+	} >"$tmp/$split_unit"
+fi
 
 directives() { grep -v '^[[:space:]]*\(#\|$\)' "$1"; }
 [ "$(directives "$tmp/$unit" | grep -c '^ExecStart=')" = 1 ] &&
@@ -291,6 +352,31 @@ if [ -n "$seat" ]; then
 	[ "$(directives "$tmp/$seat_unit" | grep -c '^KillMode=')" = 1 ] ||
 		die "the shipped vtium@.service has no one KillMode= line for seat mode's lines to replace"
 fi
+if [ -n "$split" ]; then
+	made+=("$split_unit")
+	for d in User=root Environment=LIBSEAT_BACKEND=logind KillMode=process \
+		"Conflicts=$name@%i.service" "After=$name@%i.service" \
+		"Conflicts=$name-seat@%i.service" "After=$name-seat@%i.service" \
+		"Description=vtium in seat mode, split, on %I" \
+		"OnFailure=$name-getty@%i.service" "DefaultInstance=name-a-VT/$name-seat-split@ttyN"; do
+		directives "$tmp/$split_unit" | grep -qxF "$d" || die "the generated $split_unit has no $d line"
+	done
+	[ "$(directives "$tmp/$split_unit" | grep -c '^KillMode=')" = 1 ] &&
+		! directives "$tmp/$split_unit" | grep -q '^PAMName=' ||
+		die "the generated $split_unit has no one KillMode=process line, or has a PAMName= line"
+fi
+# systemd resets, hangs up and disallocates a unit's TTYPath= around every
+# process the unit starts, an ExecReload= command too (systemd.exec(5) on
+# TTYReset= and TTYVHangup=: "before and after execution"; exec_invoke calls
+# exec_context_tty_reset in systemd's src/core/exec-invoke.c). On a unit of
+# vtium's, an ExecReload= would hang up vtium's VT before its command ran,
+# and vtium would exit and end every session there. So no unit made here
+# carries both: systemctl reload sends SIGHUP under Type=notify-reload, which
+# starts no process (ADR-1406 D1, the notes of 2026-12-01 and 2026-12-03).
+for f in "${made[@]}"; do
+	! { directives "$tmp/$f" | grep -q '^TTYPath=' && directives "$tmp/$f" | grep -q '^ExecReload='; } ||
+		die "the generated $f has ExecReload= beside TTYPath=, and systemd would hang up the VT before the reload's command ran"
+done
 for f in "${made[@]}"; do
 	! directives "$tmp/$f" | grep -v '^\(Conflicts\|After\)=kmsconvt@%i\.service$' | grep -q 'kmsconvt' ||
 		die "the generated $f still names kmsconvt: the shipped unit changed shape"

@@ -1,6 +1,6 @@
 # Try vtium on one VT
 
-In this tutorial, you install vtium and give it one spare VT. You log in there and try what it renders. Then you go back to your desktop, and take vtium off again. A VT, or virtual terminal, is one of the full-screen text screens that the Linux kernel keeps beside your desktop. You switch between them with Ctrl+Alt and a function key. The package's install gives vtium every free VT, from the next boot. In step 3, you take those VTs back and give vtium only one. vtium never takes the VT that your desktop runs on, so your desktop keeps running the whole time. At the end, vtium is off the machine again.
+In this tutorial, you install vtium and give it one spare VT. You log in there and try what it renders. Then you go back to your desktop, and take vtium off again. A VT, or virtual terminal, is one of the full-screen text screens that the Linux kernel keeps beside your desktop. You switch between them with Ctrl+Alt and a function key. The package's install gives vtium every free VT, from the next boot. In step 3, you take those VTs back and give vtium only one. vtium never takes the VT that your desktop runs on, so your desktop keeps running the whole time. At the end, vtium is off the machine again. To see vtium before you install anything, [try it in your browser](try-in-browser.md) first.
 
 You need these things:
 
@@ -76,7 +76,7 @@ This starts vtium on VT 3, in place of the login prompt that was there. Nothing 
 
 Press Ctrl+Alt+F3.
 
-The desktop disappears, and you see a `login:` prompt, drawn by vtium. It is drawn in the machine's console font. Where the machine names no console font, it is drawn in Terminus, vtium's default font set. Log in with your user name and password, as you would on any text console.
+The desktop disappears, and you see a `login:` prompt, drawn by vtium. It is drawn in the machine's console font. Where the machine names no console font, it is drawn in Cullet Mono, vtium's default font set. Log in with your user name and password, as you would on any text console.
 
 You are now in a shell that vtium renders. Try a few things:
 

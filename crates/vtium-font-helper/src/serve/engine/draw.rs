@@ -14,6 +14,7 @@ use crate::font::Font;
 use crate::frit::Source;
 use crate::made::Made;
 use crate::outline::{OutlineRequest, Placed, rasterise};
+use crate::serve::words;
 use crate::shaping::ZWJ;
 
 #[cfg(doc)]
@@ -156,9 +157,16 @@ impl Engine {
                 }
                 let lowest = normal.div_ceil(2);
                 let highest = normal * 3 / 4;
-                notes.push(format!(
-                    "{}:{line}: script-source={spelling} gives no superscripts or subscripts in the font set's own {}x{} character cell. Its characters are {} pixels high, and there a smaller size must be from {lowest} to {highest} pixels high, from half to three quarters of the {normal}-pixel characters of the font above it.",
-                    self.name, cell.width, cell.height, small.font.cell.height
+                notes.push(words::line_script_source_spelling_gives_no(
+                    &self.name,
+                    line,
+                    spelling,
+                    cell.width,
+                    cell.height,
+                    small.font.cell.height,
+                    lowest,
+                    highest,
+                    normal,
                 ));
             }
         }
@@ -362,7 +370,7 @@ impl Engine {
                 .height
                 .checked_sub(band.added())
                 .filter(|&h| h > 0)
-                .ok_or("line spacing that leaves the cell no text band")?,
+                .ok_or(words::LINE_SPACING_LEAVES_CELL_NO_TEXT)?,
         };
         let (base, lines) = self.metrics_at(cell);
         // a bitmap source's glyphs stand on this baseline in the text band
@@ -387,14 +395,14 @@ impl Engine {
         // strikes report the normal cell's baseline and lines at that size;
         // the sources are measured at the normal cell all the same
         if doubled.is_some() && script != Script::Baseline {
-            return Err("a superscript or subscript at a double size".to_owned());
+            return Err(words::SUPERSCRIPT_SUBSCRIPT_DOUBLE_SIZE.to_owned());
         }
         let rows = doubled.map_or(1, Doubled::rows);
         let (drawn, drawn_whole, drawn_band) = match doubled {
             None => (cell, whole, band),
             Some(d) => (
-                d.cell(cell).ok_or("a double size past the largest cell")?,
-                d.cell(whole).ok_or("a double size past the largest cell")?,
+                d.cell(cell).ok_or(words::DOUBLE_SIZE_PAST_LARGEST_CELL)?,
+                d.cell(whole).ok_or(words::DOUBLE_SIZE_PAST_LARGEST_CELL)?,
                 d.band(band),
             ),
         };
@@ -1011,9 +1019,8 @@ fn tall_set(bytes: Vec<u8>, whole: Cell) -> Result<SetFace, String> {
     let set = Set::from_bytes(bytes).map_err(|e| format!("{e:?}"))?;
     let tall = Doubled::Height
         .cell(whole)
-        .ok_or("a double size past the largest cell")?;
-    SetFace::new(Arc::new(set), tall.height)
-        .ok_or_else(|| format!("no strike at {} pixels", tall.height))
+        .ok_or(words::DOUBLE_SIZE_PAST_LARGEST_CELL)?;
+    SetFace::new(Arc::new(set), tall.height).ok_or_else(|| words::no_strike_pixels(tall.height))
 }
 
 /// Adds to the strikes of a line of double width, `r8` for coverage and

@@ -9,6 +9,7 @@ use rustix::termios::{OptionalActions, QueueSelector, Termios};
 
 use super::{Console, DisplayMode, KbMode, Reldisp, Switching};
 use crate::ioctl;
+use crate::vt::words;
 
 /// `TTY_MAJOR`, `linux/major.h`: the VTs' character devices.
 const TTY_MAJOR: u32 = 4;
@@ -29,7 +30,7 @@ impl Tty {
             OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC,
             Mode::empty(),
         )
-        .inspect_err(|e| log::error!(target: "vt", "cannot open tty {}: {e}", path.display()))?;
+        .inspect_err(|e| words::cannot_open_tty_e(path.display(), e, crate::log_to::error("vt")))?;
         let stat = rustix::fs::fstat(&fd)?;
         let num = u16::try_from(rustix::fs::minor(stat.st_rdev))
             .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
@@ -55,11 +56,11 @@ impl Tty {
         let flags = OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::CLOEXEC;
         let fd = rustix::fs::open("/dev/tty0", flags, Mode::empty())
             .or_else(|_| rustix::fs::open("/dev/tty1", flags, Mode::empty()))
-            .inspect_err(|e| log::error!(target: "vt", "cannot find a parent tty: {e}"))?;
+            .inspect_err(|e| words::cannot_find_parent_tty_e(e, crate::log_to::error("vt")))?;
         let num = ioctl::vt_openqry(fd.as_fd())
-            .inspect_err(|e| log::error!(target: "vt", "cannot get an unused tty: {e}"))?;
+            .inspect_err(|e| words::cannot_get_unused_tty_e(e, crate::log_to::error("vt")))?;
         if num <= 0 {
-            log::error!(target: "vt", "no unused tty");
+            log::error!(target: "vt", "{}", words::NO_UNUSED_TTY);
             return Err(io::Error::from(io::ErrorKind::NotFound));
         }
         Ok(Some(PathBuf::from(format!("/dev/tty{num}"))))

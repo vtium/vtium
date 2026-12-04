@@ -7,13 +7,10 @@ use std::io;
 #[cfg(feature = "scroll-pan")]
 use vtium_platform::display::Tall;
 use vtium_platform::display::{
-    Buffers, Card, Density, DisplayId, Dpms, Drm2d, Event, Fb, Fbdev, Identity, Interrupt, Rect,
-    SwapError, Swapped, Token,
+    Buffers, Card, DarkPolicy, Density, DisplayId, Dpms, Drm2d, Event, Fb, Fbdev, Identity,
+    Interrupt, ModePolicy, Rect, SwapError, Swapped, Token,
 };
-use vtium_render::Arrow;
 use vtium_settings::keys::DISPLAY_BUFFERS_BUILD;
-
-use crate::pointer::Plane;
 
 /// How many buffers a DRM display keeps when vtium.conf does not say: the
 /// count the build names with `VTIUM_DISPLAY_BUFFERS` (ADR-1500 D8), else
@@ -43,7 +40,7 @@ pub const FEATURE_BUFFERS: Buffers = if any_on(&FEATURES_ON_TOP) {
 /// adds on top of minspec, and whether this build has it on. A test holds
 /// the names equal to Cargo.toml's, so a feature added there fails it
 /// until it is named here too.
-pub const FEATURES_ON_TOP: [(&str, bool); 9] = [
+pub const FEATURES_ON_TOP: [(&str, bool); 10] = [
     ("bidi", cfg!(feature = "bidi")),
     ("filters", cfg!(feature = "filters")),
     ("gpu", cfg!(feature = "gpu")),
@@ -51,6 +48,7 @@ pub const FEATURES_ON_TOP: [(&str, bool); 9] = [
     ("libseat", cfg!(feature = "libseat")),
     ("logind", cfg!(feature = "logind")),
     ("scroll-pan", cfg!(feature = "scroll-pan")),
+    ("session-processes", cfg!(feature = "session-processes")),
     ("smooth-scroll", cfg!(feature = "smooth-scroll")),
     ("split", cfg!(feature = "split")),
 ];
@@ -90,13 +88,12 @@ pub trait Video: Any {
     /// a token with its age while the display is ready for a frame.
     fn lend(&mut self, id: DisplayId) -> Option<Token>;
     /// The swap: takes the token back and presents the frame drawn into
-    /// its buffer with its damage, or a cursor change alone where the
-    /// damage is empty. A token back too late is dropped.
+    /// its buffer with its damage. A token back too late is dropped.
     fn swap(&mut self, token: Token, damage: &[Rect]) -> Result<Swapped, SwapError>;
     /// Takes a token back with nothing drawn into it.
     fn give_back(&mut self, token: Token);
     /// Presents what the display keeps with no new frame: a frame a swap
-    /// refused as busy, or else a cursor change, or else nothing. While
+    /// refused as busy, or else nothing. While
     /// the flip in flight lasts it is refused as busy again. A device
     /// that never refuses a swap as busy keeps nothing to send.
     fn commit(&mut self, _: DisplayId) -> Result<Swapped, SwapError> {
@@ -140,24 +137,6 @@ pub trait Video: Any {
     /// whose work cannot take long ignores it.
     fn set_interrupt(&mut self, _: Interrupt) {}
     fn as_any(&mut self) -> &mut dyn Any;
-    /// Puts the pointer's `arrow` on the display's cursor plane, hidden. A
-    /// device without one refuses it as unsupported, and a display not
-    /// online yet with `NotConnected` ([`Plane::set_up`]).
-    fn setup_cursor(&mut self, _: DisplayId, _: &Arrow) -> io::Result<()> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-    /// Shows the cursor plane's arrow with its hotspot on the pixel `at`,
-    /// from the next swap.
-    fn show_cursor(&mut self, _: DisplayId, _: (i32, i32)) -> io::Result<()> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-    /// Hides the cursor plane's arrow from the next swap.
-    fn hide_cursor(&mut self, _: DisplayId) {}
-    /// Whether the cursor plane holds the arrow set up: a device gives it
-    /// up when a commit with it fails and one without it takes.
-    fn hardware_cursor(&self, _: DisplayId) -> bool {
-        false
-    }
     /// The levels of a 1-bit or gray display, as the device says; `None`
     /// for color.
     fn levels(&self, _: DisplayId) -> Option<u8> {
@@ -173,8 +152,8 @@ pub trait Video: Any {
     fn buffer_bits(&self, _: DisplayId) -> Option<u8> {
         Some(32)
     }
-    /// Whether a swap with no damage has something to send, as a cursor
-    /// shown, moved or hidden.
+    /// Whether a swap with no damage has something to send, as a frame a
+    /// swap failed to send.
     fn need_commit(&self, _: DisplayId) -> bool {
         false
     }
@@ -233,25 +212,42 @@ pub trait Video: Any {
     fn set_tall(&mut self, _: DisplayId, _: Option<Tall>) -> io::Result<()> {
         Ok(())
     }
-}
-
-/// A video device's cursor plane, as the pointer drives it.
-impl Plane for dyn Video {
-    fn set_up(&mut self, id: DisplayId, arrow: &Arrow) -> io::Result<()> {
-        self.setup_cursor(id, arrow)
+    /// Asks display `id` for buffers the GPU draws into, which it lends as
+    /// dma-bufs, or with `false` for buffers in memory again, which the CPU
+    /// writes. The owner asks for them while the display's head draws on
+    /// the GPU path, so the head draws each frame straight into the buffer
+    /// the display shows. Where the buffers change, the device makes new
+    /// ones and asks for a redraw, and the next token is 0 frames old. A
+    /// device that cannot make them, as a framebuffer, keeps its buffers in
+    /// memory, and so does a card that refuses them.
+    ///
+    /// References:
+    /// - ADR-1401 D2, "The GPU path keeps no shadow either": the display's
+    ///   GBM buffer, which the render thread draws into.
+    /// - ADR-1303 D9: a head on the CPU path has its displays take dumb
+    ///   buffers through a modeset.
+    #[cfg(feature = "gpu")]
+    fn set_gpu_buffers(&mut self, _: DisplayId, _: bool) -> io::Result<()> {
+        Ok(())
     }
-    fn show(&mut self, id: DisplayId, at: (i32, i32)) -> io::Result<()> {
-        self.show_cursor(id, at)
+    /// Whether display `id` holds buffers the GPU draws into, so that each
+    /// token it lends carries a dma-buf and no memory.
+    #[cfg(feature = "gpu")]
+    fn gpu_buffers(&self, _: DisplayId) -> bool {
+        false
     }
-    fn hide(&mut self, id: DisplayId) {
-        self.hide_cursor(id);
-    }
-    fn holds(&self, id: DisplayId) -> bool {
-        self.hardware_cursor(id)
-    }
-    fn display_name(&self, id: DisplayId) -> String {
-        self.name(id)
-    }
+    /// Takes a new mode policy and count of buffers for every display, as a
+    /// reload that changes `mode`, `use-original-mode` or `display-buffers`
+    /// gives them. A DRM card chooses each display's mode again at the next
+    /// [`Video::hotplug`] and sets the displays up again under the DRM
+    /// master it holds. A device whose mode vtium does not set, as a
+    /// framebuffer, ignores them.
+    fn set_modes(&mut self, _: ModePolicy, _: Buffers) {}
+    /// Sets which displays the device leaves dark, asked of each connector
+    /// it binds from the next [`Video::hotplug`], as a reload that changes
+    /// the head file's rules gives it. A device that leaves no display
+    /// dark, as a framebuffer, ignores it.
+    fn set_dark(&mut self, _: Box<DarkPolicy>) {}
 }
 
 /// The video device a drm2d display is, forwarding each call to the
@@ -335,6 +331,12 @@ macro_rules! drm2d_video {
             fn hotplug(&mut self) -> io::Result<()> {
                 <$device>::poll(self)
             }
+            fn set_modes(&mut self, policy: ModePolicy, buffers: Buffers) {
+                <$device>::set_modes(self, policy, buffers)
+            }
+            fn set_dark(&mut self, dark: Box<DarkPolicy>) {
+                <$device>::set_dark(self, dark)
+            }
             fn set_interrupt(&mut self, interrupt: Interrupt) {
                 <$device>::set_interrupt(self, interrupt);
             }
@@ -350,30 +352,6 @@ macro_rules! drm2d_video {
             fn as_any(&mut self) -> &mut dyn Any {
                 self
             }
-            fn setup_cursor(&mut self, id: DisplayId, arrow: &Arrow) -> io::Result<()> {
-                let (hx, hy) = arrow.hot();
-                let hot = (
-                    i32::try_from(hx).unwrap_or(0),
-                    i32::try_from(hy).unwrap_or(0),
-                );
-                <$device>::setup_cursor(
-                    self,
-                    id,
-                    arrow.pixels(),
-                    arrow.width(),
-                    arrow.height(),
-                    hot,
-                )
-            }
-            fn show_cursor(&mut self, id: DisplayId, (x, y): (i32, i32)) -> io::Result<()> {
-                <$device>::show_cursor(self, id, x, y)
-            }
-            fn hide_cursor(&mut self, id: DisplayId) {
-                <$device>::hide_cursor(self, id);
-            }
-            fn hardware_cursor(&self, id: DisplayId) -> bool {
-                <$device>::hardware_cursor(self, id)
-            }
             fn need_commit(&self, id: DisplayId) -> bool {
                 <$device>::need_commit(self, id)
             }
@@ -383,6 +361,14 @@ macro_rules! drm2d_video {
             #[cfg(feature = "scroll-pan")]
             fn set_tall(&mut self, id: DisplayId, tall: Option<Tall>) -> io::Result<()> {
                 <$device>::set_tall(self, id, tall)
+            }
+            #[cfg(feature = "gpu")]
+            fn set_gpu_buffers(&mut self, id: DisplayId, on: bool) -> io::Result<()> {
+                <$device>::set_gpu_buffers(self, id, on)
+            }
+            #[cfg(feature = "gpu")]
+            fn gpu_buffers(&self, id: DisplayId) -> bool {
+                <$device>::gpu_buffers(self, id)
             }
         }
     };
@@ -472,6 +458,8 @@ mod tests {
         buffers: Buffers,
         #[cfg(feature = "scroll-pan")]
         tall: Vec<(DisplayId, Option<Tall>)>,
+        #[cfg(feature = "gpu")]
+        gpu: Vec<(DisplayId, bool)>,
     }
 
     #[expect(clippy::unused_self, reason = "drm2d's signatures")]
@@ -548,23 +536,6 @@ mod tests {
         fn park(&mut self, _: DisplayId) -> io::Result<()> {
             Ok(())
         }
-        fn setup_cursor(
-            &mut self,
-            _: DisplayId,
-            _: &[u32],
-            _: u32,
-            _: u32,
-            _: (i32, i32),
-        ) -> io::Result<()> {
-            Ok(())
-        }
-        fn show_cursor(&mut self, _: DisplayId, _: i32, _: i32) -> io::Result<()> {
-            Ok(())
-        }
-        fn hide_cursor(&mut self, _: DisplayId) {}
-        fn hardware_cursor(&self, _: DisplayId) -> bool {
-            false
-        }
         fn need_commit(&self, _: DisplayId) -> bool {
             false
         }
@@ -572,11 +543,26 @@ mod tests {
             self.gone
         }
         fn set_interrupt(&mut self, _: Interrupt) {}
+        fn set_modes(&mut self, _: ModePolicy, _: Buffers) {}
+        fn set_dark(&mut self, _: Box<DarkPolicy>) {}
         fn let_go_now(&mut self) {}
         #[cfg(feature = "scroll-pan")]
         fn set_tall(&mut self, id: DisplayId, tall: Option<Tall>) -> io::Result<()> {
             self.tall.push((id, tall));
             Ok(())
+        }
+        #[cfg(feature = "gpu")]
+        fn set_gpu_buffers(&mut self, id: DisplayId, on: bool) -> io::Result<()> {
+            self.gpu.push((id, on));
+            Ok(())
+        }
+        #[cfg(feature = "gpu")]
+        fn gpu_buffers(&self, id: DisplayId) -> bool {
+            self.gpu
+                .iter()
+                .rev()
+                .find(|(d, _)| *d == id)
+                .is_some_and(|(_, on)| *on)
         }
     }
 
@@ -619,6 +605,25 @@ mod tests {
         );
     }
 
+    // A drm2d display's ask for buffers the GPU draws into, and its answer
+    // of which buffers it holds, reach the display rather than the
+    // trait's defaults, which keep buffers in memory.
+    //
+    // References:
+    // - ADR-1401 D2, "The GPU path keeps no shadow either": the display's
+    //   half of drawing straight into the buffer shown.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn a_drm2d_device_forwards_the_ask_for_gpu_buffers() {
+        let mut probe = Probe::default();
+        let video: &mut dyn Video = &mut probe;
+        assert!(video.set_gpu_buffers(DisplayId(3), true).is_ok());
+        assert!(video.gpu_buffers(DisplayId(3)));
+        assert!(video.set_gpu_buffers(DisplayId(3), false).is_ok());
+        assert!(!video.gpu_buffers(DisplayId(3)));
+        assert_eq!(probe.gpu, [(DisplayId(3), true), (DisplayId(3), false)]);
+    }
+
     // ADR-1401 D2: a drm2d display with two or three buffers holds a paced
     // draw for its flip in flight; with one, vtium draws into the buffer
     // shown and no draw waits for a flip. A framebuffer has the trait's
@@ -652,6 +657,7 @@ mod tests {
         feature = "libseat",
         feature = "logind",
         feature = "scroll-pan",
+        feature = "session-processes",
         feature = "smooth-scroll",
         feature = "split"
     )))]

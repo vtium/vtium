@@ -5,8 +5,10 @@ minimal configuration, as 2d-potato-min does. Once vtium has drawn its login
 prompt, the agent (guest/t3-agent, request `bare`) takes from vtium what a
 machine with nothing installed lacks. It stops vtium's unit and removes
 /etc/vtium, which holds vtium.conf, the font sets and their built glyphs,
-the folders where guest/setup installs font files for vtium, and the font
-helper /usr/bin/vtium-config. Then it starts the unit again.
+the package's font folder /usr/share/vtium/fonts, whose files the built-in
+looks name, the folders where guest/setup installs font files for vtium,
+and the font helper /usr/bin/vtium-font-helper. Then it starts the unit
+again, so the case shows the vtium binary alone.
 
 The case builtin-login is the login prompt that the new vtium draws with no
 configuration, no font set, no font file and no font helper. The case
@@ -16,6 +18,8 @@ draws its notices in its built-in font, vtium built-in.
 
 References:
 - ADR-1204 D1: the built-in font, and the acceptance check this case runs.
+- ADR-1204 D16: with the binary alone, every built-in look draws as
+  `builtin` does.
 - ADR-1401 D15: the notice vtium shows for a kernel message.
 """
 
@@ -29,8 +33,9 @@ NOTICE = "builtin-notice"
 CASES = [LOGIN, NOTICE]
 
 # The paths the agent's `bare` removes, in the order it answers them.
-BARE_PATHS = ["/etc/vtium", "/usr/local/share/tier3-fonts", "/usr/local/share/fonts/vtium-tier3",
-              "/usr/local/share/fonts/vtium-showcase", "/usr/bin/vtium-config"]
+BARE_PATHS = ["/etc/vtium", "/usr/share/vtium/fonts", "/usr/local/share/tier3-fonts",
+              "/usr/local/share/fonts/vtium-tier3", "/usr/local/share/fonts/vtium-showcase",
+              "/usr/bin/vtium-font-helper"]
 # How long the agent may take to stop vtium, remove the paths and start
 # vtium again, which systemd counts as started once vtium has sent READY=1.
 BARE_TIMEOUT = 90
@@ -40,12 +45,13 @@ DISPLAY = "with backend ["
 
 CAPTIONS = {
     LOGIN: "The login prompt on tty2 after the agent stopped vtium, removed /etc/vtium "
-           "(vtium.conf, the font sets and their built glyphs), the font files tier 3 "
-           "installs for vtium and the font helper /usr/bin/vtium-config, and started vtium "
-           "again (ADR-1204 D1). Correct: the login prompt drawn in the font vtium draws "
-           "text in when nothing names one, which is still the compiled-in GNU Unifont at "
-           "8×16 (card 5b of ADR-1204 replaces it with vtium built-in); the cursor's "
-           "cell is masked, because with no vtium.conf the cursor blinks.",
+           "(vtium.conf, the font sets and their built glyphs), the package's font folder "
+           "/usr/share/vtium/fonts, the font files tier 3 installs for vtium and the font "
+           "helper /usr/bin/vtium-font-helper, and started vtium again (ADR-1204 D1). "
+           "Correct: the login prompt drawn in vtium built-in's 8×16 "
+           "strike, which is cut from Terminus, the font vtium draws text in when nothing "
+           "names one; the cursor's cell is masked, because with no vtium.conf the cursor "
+           "blinks.",
     NOTICE: "The same login prompt after the kernel logged an error of its own, tmpfs: "
             "Unknown parameter 'vtium_tier3_warning', at level err. Correct: the message in "
             "vtium's notice box at the top of the display, with the line Press Esc to "

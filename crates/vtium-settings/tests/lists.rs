@@ -48,6 +48,8 @@ impl Machine {
             cmdline: PathBuf::from("/dev/null"),
             fonts: root.join("share/vtium/fonts"),
             palettes: root.join("share/vtium/palettes"),
+            #[cfg(feature = "filters")]
+            shaders: root.join("share/vtium/shaders"),
             pointers: root.join("share/vtium/pointers.svg"),
             console_font_folders: Vec::new(),
         };
@@ -292,7 +294,10 @@ fn any_entry_of_the_name_in_roots_folder_turns_the_package_list_off() {
             },
         ]
     );
-    assert_eq!(read.list_files[0].state.to_string(), "turned off");
+    assert_eq!(
+        read.list_files[0].state.to_string(),
+        vtium_settings::batch::words::TURNED_OFF
+    );
 
     // so does a folder of that name
     fs::remove_file(&link).expect("the link goes");

@@ -73,7 +73,7 @@ const POINTER_SIDE: Bound = bound! {
     value: 64,
     what: "Pixels on the longest side of the pointer's arrow, which is a cell tall",
     past: "The arrow stays this tall over taller cells",
-    cite: "64 by 64 is the cursor size DRM reports for `DRM_CAP_CURSOR_WIDTH` and `DRM_CAP_CURSOR_HEIGHT` when a driver sets none, so the arrow fits a cursor plane",
+    cite: "64 by 64 is the cursor size DRM reports for `DRM_CAP_CURSOR_WIDTH` and `DRM_CAP_CURSOR_HEIGHT` when a driver sets none, the size a cursor theme's pictures are made for",
 };
 
 const XCURSOR_FILE: Bound = bound! {
@@ -124,6 +124,15 @@ const PRESENT_FRAMES: Bound = bound! {
     what: "Frames whose composed rectangles the GPU path's present keeps, to draw what a buffer of that age lacks, in a build with `gpu`",
     past: "A buffer older than the history is presented whole",
     cite: "`display-buffers`, at most 3 buffers a display (ADR-1401 D2); ADR-1303 D6",
+};
+
+#[cfg(any(test, feature = "gpu"))]
+const DAMAGE_RECTS_MAX: Bound = bound! {
+    name: "DAMAGE_RECTS",
+    value: 20,
+    what: "Rectangles that the GPU path's present draws, reads back and commits for one buffer, once the damage over the buffer's age is cut into rectangles that do not overlap, in a build with `gpu`",
+    past: "The damage is the bounding box of its rectangles; a pixel present draws that was not damaged is copied from the upright frame, which the buffer already matches",
+    cite: "wlroots' damage ring takes the bounding box past 20 rectangles (`WLR_DAMAGE_RING_MAX_RECTS`); ADR-1303 D6",
 };
 
 const FAILED: Bound = bound! {
@@ -178,6 +187,69 @@ const COLOR_TABLE: Bound = bound! {
     cite: "ADR-1304 D2: 33 is the size `.cube` files most often hold, it keeps the table under half a megabyte, and a gamma of 1.2 stays within one level of the exact curve",
 };
 
+#[cfg(any(test, all(feature = "gpu", feature = "filters")))]
+const SPATIAL_REACH: Bound = bound! {
+    name: "SPATIAL_REACH_MAX",
+    value: 256,
+    what: "Pixels from the pixel they write that a vtlook's spatial filters read, their reaches together, in a build with `gpu` and `filters`",
+    past: "The chain is refused, and the head draws the built-in vtlook",
+    cite: "ADR-1304 D3: a hard limit, so that the upright frame's tiles, which overlap by twice the reach, keep 1536 of OpenGL ES 3.0's least 2048 pixels for their own",
+};
+
+#[cfg(any(test, all(feature = "gpu", feature = "filters")))]
+const SPATIAL_READS: Bound = bound! {
+    name: "SPATIAL_READS_MAX",
+    value: 25,
+    what: "Pixels of its input that one pass of a vtlook's spatial filters reads for each pixel it writes, its filters' reads multiplied, in a build with `gpu` and `filters`",
+    past: "The chain is refused, and the head draws the built-in vtlook",
+    cite: "ADR-1304 D3 and D18: a starting value, which the maintainer revisits once real shaders have run",
+};
+
+#[cfg(any(test, all(feature = "gpu", feature = "filters")))]
+const SPATIAL_FRAMES_ROW: Bound = bound! {
+    name: "SPATIAL_FRAMES",
+    value: 2,
+    what: "Intermediate frames a display holds while a vtlook's spatial filters run in more than one pass, each RGBA8, the size of the upright frame and tiled as it is: 7.9 MiB at 1920×1080 and 31.6 MiB at 3840×2160, outside the glyph and picture budgets, in a build with `gpu` and `filters`",
+    past: "A chain of three passes or more writes the two in turn, each pass reading the frame the pass before it drew",
+    cite: "ADR-1304 D3: a chain of two passes needs one intermediate frame, a longer chain two, and vtium makes them only while such a chain is in force",
+};
+
+#[cfg(any(test, all(feature = "gpu", feature = "filters")))]
+const HISTORY: Bound = bound! {
+    name: "HISTORY_TEXTURES",
+    value: 2,
+    what: "Textures of a display's history for each tile of the upright frame, held while the display draws on the frame clock under a vtlook with a spatial filter that reads its previous frame, each RGBA8 and the tile's size: 15.8 MiB at 1920×1080 and 63.3 MiB at 3840×2160 in one tile, outside the glyph and picture budgets, in a build with `gpu` and `filters`",
+    past: "One texture is read and the other written, and they swap after each frame that succeeds, since GL ES 3.0 leaves undefined a draw that reads the texture it writes",
+    cite: "ADR-1305 D2: two RGBA8 textures for each tile of the upright frame, made only while a feedback look draws on the clock, in no budget, with a bounds row of their own",
+};
+
+#[cfg(any(test, all(feature = "gpu", feature = "filters")))]
+const TIME_WRAP: Bound = bound! {
+    name: "TIME_WRAP_SECONDS",
+    value: 3600,
+    what: "Seconds after which `vtTime`, the time a spatial shader that reads the time gets, wraps back to 0, in a build with `gpu` and `filters`",
+    past: "The time starts again from 0, worked out from whole nanoseconds, so it is exact after any length of run; a shader whose cycle does not divide an hour jumps once an hour",
+    cite: "ADR-1305 D1: below 4096 s a `highp float` resolves a quarter of a millisecond, and an hour divides evenly by many periods",
+};
+
+#[cfg(any(test, all(feature = "gpu", feature = "filters")))]
+const FLOOR_RUN: Bound = bound! {
+    name: "FLOOR_RUN_FRAMES",
+    value: 8,
+    what: "Frames of the run that measures a vtlook's filters against a display's frame-rate floor, drawn off-screen at the display's size and each timed between two `glFinish` calls, when a vtlook loads or a display changes, in a build with `gpu` and `filters`",
+    past: "The run draws no more; one second over the median frame's time is the measured rate",
+    cite: "ADR-1304 D16: a run of 8 frames, a row of vtium-render's bounds table, costs a few tens of milliseconds on a desktop GPU and up to 1.7 s on the slowest GPU measured, once for each change",
+};
+
+#[cfg(any(test, all(feature = "gpu", feature = "filters")))]
+const COMPILE_LOG: Bound = bound! {
+    name: "COMPILE_LOG_MAX",
+    value: 4096,
+    what: "Bytes of a driver's compile log that the log line about a refused vtlook carries, its line breaks written as `\\n`, in a build with `gpu` and `filters`",
+    past: "The log is cut there, and the cut is marked",
+    cite: "ADR-1304 D6: a compile log can run to many lines, and the log line is written once for each set-up",
+};
+
 #[cfg(any(test, feature = "scroll-pan"))]
 const TWINS: Bound = bound! {
     name: "TWIN_BUFFERS",
@@ -196,7 +268,6 @@ const COPY_LOG: Bound = bound! {
     cite: "ADR-1310 D6 and ADR-1401 D2: the copy keeps its ring in system memory; `display-buffers` allows at most 3 buffers a display",
 };
 
-#[cfg(any(test, feature = "scroll-pan"))]
 const OVERSCAN: Bound = bound! {
     name: "OVERSCAN_ROWS",
     value: 4,
@@ -207,7 +278,7 @@ const OVERSCAN: Bound = bound! {
 
 /// Every bound, in the README table's order.
 #[cfg(test)]
-pub(crate) const BOUNDS: [Bound; 19] = [
+pub(crate) const BOUNDS: [Bound; 27] = [
     POOL_BYTES,
     ROW_SCRATCH,
     TIMER_SAMPLES,
@@ -218,28 +289,68 @@ pub(crate) const BOUNDS: [Bound; 19] = [
     POINTER_THEME_PIXELS,
     PICTURE_SCREENS,
     PRESENT_FRAMES,
+    DAMAGE_RECTS_MAX,
     FAILED,
     MISSING,
     GLYPH_TEXTURE,
     GLYPH_CEILING,
     IDLE,
     COLOR_TABLE,
+    SPATIAL_REACH,
+    SPATIAL_READS,
+    SPATIAL_FRAMES_ROW,
+    HISTORY,
+    TIME_WRAP,
+    FLOOR_RUN,
+    COMPILE_LOG,
     TWINS,
     COPY_LOG,
     OVERSCAN,
 ];
 
 /// Rows of the scrollback above the screen that a frame asks for at
-/// least.
+/// least, and the rows a display's slide may lag behind the text before
+/// the text jumps by whole rows: the overscan's K rows on each side.
 ///
 /// References:
 /// - ADR-1310 D2: this bound is K, 4 rows on each side, fixed.
-#[cfg(feature = "scroll-pan")]
-pub(crate) const OVERSCAN_ROWS: usize = OVERSCAN.value;
+/// - ADR-1310 D3, rule 3: the lag never passes K rows.
+pub const OVERSCAN_ROWS: usize = OVERSCAN.value;
 
 /// Nodes on each side of a look's color table.
 #[cfg(feature = "filters")]
 pub const COLOR_TABLE_SIDE: usize = COLOR_TABLE.value;
+
+/// Pixels a vtlook's spatial filters reach together.
+#[cfg(all(feature = "gpu", feature = "filters"))]
+#[expect(clippy::cast_possible_truncation, reason = "the bound is 256")]
+pub const SPATIAL_REACH_MAX: u32 = SPATIAL_REACH.value as u32;
+
+/// Pixels one pass of a vtlook's spatial filters reads for each pixel.
+#[cfg(all(feature = "gpu", feature = "filters"))]
+#[expect(clippy::cast_possible_truncation, reason = "the bound is 25")]
+pub const SPATIAL_READS_MAX: u32 = SPATIAL_READS.value as u32;
+
+/// Intermediate frames a display holds for a chain of spatial filters in
+/// several passes.
+#[cfg(all(feature = "gpu", feature = "filters"))]
+pub(crate) const SPATIAL_FRAMES: usize = SPATIAL_FRAMES_ROW.value;
+
+/// Textures of a display's history for each tile of the upright frame.
+#[cfg(all(feature = "gpu", feature = "filters"))]
+pub(crate) const HISTORY_TEXTURES: usize = HISTORY.value;
+
+/// Seconds after which the time a spatial shader reads wraps back to 0.
+#[cfg(all(feature = "gpu", feature = "filters"))]
+pub(crate) const TIME_WRAP_SECONDS: u64 = TIME_WRAP.value as u64;
+
+/// Frames of the frame-rate floor's run.
+#[cfg(all(feature = "gpu", feature = "filters"))]
+pub(crate) const FLOOR_RUN_FRAMES: usize = FLOOR_RUN.value;
+
+/// Bytes of a driver's compile log that a log line carries.
+#[cfg(all(feature = "gpu", feature = "filters"))]
+pub(crate) const COMPILE_LOG_MAX: usize = COMPILE_LOG.value;
 
 /// Bytes each glyph pool may hold in the performance profile.
 pub const POOL_BYTES_PERFORMANCE: u64 = POOL_BYTES.value as u64;
@@ -257,6 +368,11 @@ pub const PICTURE_CACHE_SCREENS: usize = PICTURE_SCREENS.value;
 /// Frames of composed rectangles the GPU path's present keeps.
 #[cfg(feature = "gpu")]
 pub const PRESENT_HISTORY: usize = PRESENT_FRAMES.value;
+
+/// Rectangles the GPU path's present gives for one buffer before it gives
+/// their bounding box.
+#[cfg(feature = "gpu")]
+pub(crate) const DAMAGE_RECTS: usize = DAMAGE_RECTS_MAX.value;
 
 /// Glyphs the font drew nothing for that the cache remembers.
 pub(crate) const FAILED_GLYPHS: usize = FAILED.value;

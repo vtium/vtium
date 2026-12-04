@@ -33,7 +33,18 @@
 //! consoles. Each closed session counts until its process exits and the
 //! root process reaps it.
 //!
+//! In seat mode under logind, the drawing process's greeter session holds
+//! seat0 and the VT, so each session starts with no seat and none of that
+//! session's variables, as vtium in one process starts it in seat mode.
+//! The root process moves each session's child into a systemd scope of its
+//! own before the child runs `login`, so `pam_systemd` gives each login a
+//! logind session of its own, whether or not the root process is in a
+//! logind session.
+//!
 //! References:
+//! - ADR-1400 D4, "Seat mode under the split": the broker makes each
+//!   login's scope.
+//! - ADR-1400 D3, the note on each login's own session.
 //! - ADR-1400 D4, "What the broker does": the pty, `login`, the checks of
 //!   the grid and the two hints, the command from the broker's own reading
 //!   of vtium.conf, reaping, exits and `SIGWINCH`.
@@ -61,6 +72,7 @@ use super::protocol::{
 };
 use super::store::Keep;
 use super::watch::Seen;
+use super::words;
 
 /// The most consoles one head and every head together may have open, as
 /// vtium.conf's `head-consoles-max` and `consoles-max` set them.
@@ -90,6 +102,9 @@ pub struct Conf {
     /// The root process's own environment, without systemd's variables,
     /// which a session inherits with `reset-env` off.
     pub env: Vec<(OsString, OsString)>,
+    /// logind serves the seat, through the drawing process's greeter
+    /// session: each session starts with no seat, in a scope of its own.
+    pub logind_seat: bool,
 }
 
 impl Conf {
@@ -98,34 +113,14 @@ impl Conf {
     pub fn read(loaded: &Loaded, vt: Option<u16>, env: Vec<(OsString, OsString)>) -> Conf {
         let top = loaded.config.clone();
         let rules = vtium::head::rules(&loaded.path, &loaded.file).rules;
-        let path = vtium::config::path(&top);
-        let mut own = BTreeMap::new();
-        for head in rules.heads.iter().filter(|h| h.login.is_some()) {
-            let settings: Vec<vtium_settings::Setting> = rules
-                .settings(head)
-                .into_iter()
-                .map(|(_, s)| s.clone())
-                .collect();
-            let (config, _) = top.for_head(&path, &settings);
-            own.insert(head.name.clone(), config);
-        }
+        let own = own(&top, &rules);
         let known = rules
             .heads
             .iter()
             .chain(vtium_settings::Config::builtin().heads.iter())
             .map(|h| h.name.clone())
             .collect();
-        let count = |key, default: u32| {
-            let n = top.number(key).unwrap_or(u64::from(default));
-            usize::try_from(n).unwrap_or(usize::MAX)
-        };
-        let caps = Caps {
-            head: count(
-                &keys::HEAD_CONSOLES_MAX,
-                vtium_settings::HEAD_CONSOLES_DEFAULT,
-            ),
-            total: count(&keys::CONSOLES_MAX, vtium_settings::CONSOLES_TOTAL_DEFAULT),
-        };
+        let caps = caps(&top);
         Conf {
             top,
             own,
@@ -134,6 +129,68 @@ impl Conf {
             seat: "seat0".to_owned(),
             vtnr: vt.map(u32::from),
             env: vtium::survive::session_env(env),
+            logind_seat: false,
+        }
+    }
+
+    /// Takes what a session reads at its start from `config` and `rules`,
+    /// the top level and the sections of the root process's reading of
+    /// vtium.conf at a reload that applies: the top
+    /// level's `login` and the rest of the keys a console takes at its next
+    /// session, and each head's own `login`. A key that waits for a
+    /// restart keeps its running value, as the drawing process keeps it.
+    /// The caps take their new values, as the drawing process starts its
+    /// heads again under them: a lowered cap ends no session, and no new
+    /// one starts past it. The drawing process may name each head of the
+    /// file from now on, and still each head it ran, since a head the file
+    /// removed keeps running while it holds sessions. The seat, the VT and
+    /// the environment stay.
+    ///
+    /// References:
+    /// - ADR-1406 D3: the class of each key, and the keys a reload leaves running.
+    /// - ADR-1406 D6: a head kept for its sessions, and a lowered cap.
+    /// - ADR-1406 D8: the root process reads the keys of the next session again for its own configuration.
+    pub fn reload(&mut self, config: &Config, rules: &vtium_settings::Config) {
+        use vtium_settings::keys::reload::Reload;
+        let running: Vec<&'static keys::Key> = vtium::config::KEYS
+            .iter()
+            .filter(|k| k.reload == Reload::Restart)
+            .collect();
+        let mut top = config.clone();
+        top.take_keys(&self.top, &running);
+        self.own = own(&top, rules);
+        self.caps = caps(&top);
+        self.known
+            .extend(rules.heads.iter().map(|h| h.name.clone()));
+        self.top = top;
+    }
+
+    /// What a session reads at its start, as it is now: the top level, each
+    /// head's own configuration and the caps, which a trial saves before
+    /// its candidate applies.
+    fn keys(&self) -> SessionKeys {
+        SessionKeys {
+            top: self.top.clone(),
+            own: self.own.clone(),
+            caps: self.caps,
+        }
+    }
+
+    /// Puts `keys`, which [`Conf::keys`] saved, back, as a trial that goes
+    /// back does. The heads the candidate added stay known, since a head
+    /// that runs keeps running while it holds sessions.
+    fn put_keys(&mut self, keys: SessionKeys) {
+        self.top = keys.top;
+        self.own = keys.own;
+        self.caps = keys.caps;
+    }
+
+    /// Takes the configuration directory back from `before`, as a trial
+    /// whose candidate is kept does: the candidate was read from the trial's
+    /// own directory, and its keys now stand in the installed one.
+    fn configdir_from(&mut self, before: &SessionKeys) {
+        for config in std::iter::once(&mut self.top).chain(self.own.values_mut()) {
+            config.take_keys(&before.top, &[&keys::CONFIGDIR]);
         }
     }
 
@@ -142,6 +199,46 @@ impl Conf {
     /// one process chooses it.
     fn config(&self, head: &str) -> &Config {
         self.own.get(head).unwrap_or(&self.top)
+    }
+}
+
+/// The configuration of each head of `rules` that has a `login` line of
+/// its own, by the head's name, from the top level `top`.
+fn own(top: &Config, rules: &vtium_settings::Config) -> BTreeMap<String, Config> {
+    let path = vtium::config::path(top);
+    let mut own = BTreeMap::new();
+    for head in rules.heads.iter().filter(|h| h.login.is_some()) {
+        let settings: Vec<vtium_settings::Setting> = rules
+            .settings(head)
+            .into_iter()
+            .map(|(_, s)| s.clone())
+            .collect();
+        let (config, _) = top.for_head(&path, &settings);
+        own.insert(head.name.clone(), config);
+    }
+    own
+}
+
+/// What a session reads at its start, saved while a trial's candidate
+/// applies, so going back puts it back.
+pub struct SessionKeys {
+    top: Config,
+    own: BTreeMap<String, Config>,
+    caps: Caps,
+}
+
+/// The caps on consoles that the top level `top` sets.
+fn caps(top: &Config) -> Caps {
+    let count = |key, default: u32| {
+        let n = top.number(key).unwrap_or(u64::from(default));
+        usize::try_from(n).unwrap_or(usize::MAX)
+    };
+    Caps {
+        head: count(
+            &keys::HEAD_CONSOLES_MAX,
+            vtium_settings::HEAD_CONSOLES_DEFAULT,
+        ),
+        total: count(&keys::CONSOLES_MAX, vtium_settings::CONSOLES_TOTAL_DEFAULT),
     }
 }
 
@@ -217,10 +314,7 @@ pub fn wake_at_exit(handle: &LoopHandle<'static, Seen>, pidfd: BorrowedFd<'_>) {
             .map_err(|e| io::Error::other(e.error))
     });
     if let Err(e) = watched {
-        log::warn!(
-            target: "broker",
-            "vtium's root process cannot watch a process it started, so it learns of the exit only at its next event: {e}"
-        );
+        words::root_process_cannot_watch(&e, vtium::log_to::warn("broker"));
     }
 }
 
@@ -229,6 +323,9 @@ pub struct Sessions {
     conf: Conf,
     store: Box<dyn Keep>,
     wake: Wake,
+    /// How a session's child gets a systemd scope of its own, on the seat
+    /// that logind serves.
+    scope: vtium::app::LoginScope,
     open: BTreeMap<ConsoleRef, Running>,
     /// Sessions whose console closed, until their process exits. Their
     /// exits are not reported, since the drawing process has let the
@@ -242,9 +339,44 @@ impl Sessions {
             conf,
             store,
             wake,
+            scope: Box::new(vtium::app::login_scope),
             open: BTreeMap::new(),
             closing: Vec::new(),
         }
+    }
+
+    /// Takes the keys a session reads at its start from a reload's reading
+    /// of vtium.conf, its top level `config` and its sections `rules`, as
+    /// [`Conf::reload`] says. The sessions that run keep what they started
+    /// with.
+    pub fn reload(&mut self, config: &Config, rules: &vtium_settings::Config) {
+        self.conf.reload(config, rules);
+    }
+
+    /// What the next session reads at its start, saved before a trial's
+    /// candidate applies.
+    pub fn keys(&self) -> SessionKeys {
+        self.conf.keys()
+    }
+
+    /// Puts what the next session reads back to `keys`, as a trial that
+    /// goes back does. The sessions that run keep what they started with.
+    pub fn put_keys(&mut self, keys: SessionKeys) {
+        self.conf.put_keys(keys);
+    }
+
+    /// Keeps the candidate's keys for the next session, with the
+    /// configuration directory of `before`, as a trial whose candidate is
+    /// kept does.
+    pub fn keep_keys(&mut self, before: &SessionKeys) {
+        self.conf.configdir_from(before);
+    }
+
+    /// Starts each later session as logind's seat needs it: with no seat,
+    /// in a systemd scope of its own that `scope` makes.
+    pub fn on_logind_seat(&mut self, scope: vtium::app::LoginScope) {
+        self.conf.logind_seat = true;
+        self.scope = scope;
     }
 
     /// Opens `console`'s session at `grid`, with the two hints, and gives
@@ -318,11 +450,7 @@ impl Sessions {
             None => self.start(console, size, display, truecolor),
         }
         .map_err(|e| {
-            log::warn!(
-                target: "broker",
-                "head {head}: console {}: vtium's root process cannot start the session: {e}",
-                console.console
-            );
+            words::head_console_root_process(head, console.console, &e, vtium::log_to::warn("broker"));
             io_errno(&e)
         })?;
         let theirs = running.master.try_clone().map_err(|e| io_errno(&e))?;
@@ -333,9 +461,10 @@ impl Sessions {
         Ok(theirs)
     }
 
-    /// Starts a new session's program on a new pty.
+    /// Starts a new session's program on a new pty. On logind's seat, the
+    /// child waits before its exec until the scope call has returned.
     fn start(
-        &self,
+        &mut self,
         console: &ConsoleRef,
         size: Size,
         display: Display,
@@ -351,19 +480,33 @@ impl Sessions {
                 Display::Fbdev => SessionDisplay::Fbdev,
             },
             console: Some((head, console.console)),
-            logind_seat: false,
+            logind_seat: self.conf.logind_seat,
             truecolor,
         };
         let spec = child::child(config, &place, self.conf.env.clone());
         let command = spec
             .command()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no command to run"))?;
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, words::COMMAND_RUN))?;
         let erase = if self.conf.top.switch(&keys::BACKSPACE_DELETE) {
             Erase::Delete
         } else {
             Erase::Backspace
         };
-        let started = pty::open_session(command, size, erase)?;
+        let started = if self.conf.logind_seat {
+            let place = self
+                .conf
+                .vtnr
+                .map_or_else(|| self.conf.seat.clone(), |n| format!("tty{n}"));
+            let scope = &mut self.scope;
+            pty::open_session_gated(command, size, erase, |pid| match scope(&place, pid) {
+                Ok(unit) => {
+                    log::debug!(target: "login", "{}", super::words::in_scope(&place, &unit))
+                }
+                Err(why) => log::warn!(target: "login", "{}", super::words::no_scope(&place, &why)),
+            })?
+        } else {
+            pty::open_session(command, size, erase)?
+        };
         Ok(Running {
             master: started.master,
             child: Some(started.child),
@@ -478,6 +621,15 @@ impl Sessions {
         self.open.get(console).map(|r| r.master.as_fd())
     }
 
+    /// The numbers of the open sessions' ptys, `/dev/pts/N`, whose users
+    /// may use the control socket.
+    pub fn ptys(&self) -> Vec<u32> {
+        self.open
+            .values()
+            .filter_map(|r| vtium::control::pts_number(r.master.as_fd()))
+            .collect()
+    }
+
     /// The process id of the program the root process started for
     /// `console`'s session, while it runs; `None` for a kept session.
     pub fn child(&self, console: &ConsoleRef) -> Option<u32> {
@@ -513,29 +665,25 @@ impl Sessions {
     }
 }
 
-/// Takes back `master`, kept through a restart, for `console`, as vtium
-/// in one process does: it watches the process that leads the pty's
-/// session, sets the pty to the console's grid, and sends `SIGWINCH` when
-/// the pty already has that size, so the program redraws. Gives `None`
-/// when the session has ended.
+/// Takes back `master`, kept through a restart, for `console`: it watches
+/// the process that leads the pty's session and sets the pty to the
+/// console's grid. Gives `None` when the session has ended. The drawing
+/// process makes the program redraw, as vtium in one process does, since
+/// it times the two changes of size that a redraw at an unchanged size
+/// takes ([`vtium_platform::pty::Pty::redraw`]).
 ///
-/// A resize or a redraw that fails leaves the session with its console,
-/// with a warning, as vtium in one process keeps it. The `SIGWINCH` fails,
-/// for example, when the process group in the pty's foreground has just
-/// ended. Were the take-back to fail there, the session would run on with
-/// no console, and the next open of the console would start a second
-/// session under the same name.
+/// A resize that fails leaves the session with its console, with a
+/// warning, as vtium in one process keeps it. Were the take-back to fail
+/// there, the session would run on with no console, and the next open of
+/// the console would start a second session under the same name.
 fn adopt(master: OwnedFd, size: Size, console: &ConsoleRef) -> Option<Running> {
     let pidfd = pty::leader(master.as_fd())?;
-    let redrawn = match pty::size(master.as_fd()) {
-        Ok(held) if held == size => pty::winch(master.as_fd()),
-        _ => pty::set_size(master.as_fd(), size),
-    };
-    if let Err(e) = redrawn {
-        log::warn!(
-            "head {}: console {}: cannot size the recovered session: {e}",
+    if let Err(e) = pty::set_size(master.as_fd(), size) {
+        words::head_console_cannot_size(
             console.head.as_str(),
-            console.console
+            console.console,
+            &e,
+            vtium::log_to::warn(module_path!()),
         );
     }
     Some(Running {
@@ -640,6 +788,7 @@ pub(super) mod tests {
             seat: "seat0".to_owned(),
             vtnr: Some(7),
             env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            logind_seat: false,
         }
     }
 
@@ -761,6 +910,82 @@ pub(super) mod tests {
         ]
     }
 
+    /// What the stand-in for the scope call saw: the place and the child's
+    /// process id.
+    type Asked = Rc<RefCell<Vec<(String, u32)>>>;
+
+    /// The scope call stood in for: it records what it was asked, and
+    /// answers `answer`.
+    fn scope(asked: &Asked, answer: Result<(), &'static str>) -> vtium::app::LoginScope {
+        let asked = Rc::clone(asked);
+        Box::new(move |place: &str, pid: u32| {
+            asked.borrow_mut().push((place.to_owned(), pid));
+            answer
+                .map(|()| format!("vtium-login-{place}-{pid}.scope"))
+                .map_err(str::to_owned)
+        })
+    }
+
+    /// The session's line that names the seat, the VT and the session
+    /// variables it got, and its own process id.
+    const SAYS: &str = "echo \"pid:$$:end env:$XDG_SEAT:$XDG_VTNR:$XDG_SESSION_ID:$XDG_SESSION_CLASS:end\"; sleep 1000";
+
+    /// A vtium.conf whose login runs [`SAYS`] with `reset-env` off, so the
+    /// session inherits the root process's environment, which holds the
+    /// variables of a logind session that must not reach a login on
+    /// logind's seat.
+    fn with_session_vars(mut conf: Conf) -> Conf {
+        conf.top = config(&["--no-reset-env", "--login", "--", "/bin/sh", "-c", SAYS]);
+        conf.env.extend([
+            ("XDG_SESSION_ID".into(), "c4".into()),
+            ("XDG_SESSION_CLASS".into(), "greeter".into()),
+            ("XDG_SEAT".into(), "seat0".into()),
+            ("XDG_VTNR".into(), "7".into()),
+        ]);
+        conf
+    }
+
+    /// On logind's seat, the root process moves each session's child into
+    /// a scope of its own by the child's process id, before the child runs
+    /// its program, and the session starts with no seat, no VT number and
+    /// none of a logind session's variables, so `pam_systemd` gives the
+    /// login a logind session of its own with no seat. A failed scope call
+    /// starts the session all the same. Off logind's seat, nothing asks
+    /// for a scope, and the session gets the seat and the VT's number.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "Seat mode under the split": the broker makes each
+    ///   login's scope.
+    #[test]
+    fn on_logind_seat_each_session_gets_a_scope_and_no_seat() {
+        for answer in [Ok(()), Err("systemd does not run here")] {
+            let asked = Asked::default();
+            let (mut s, watched) = sessions(with_session_vars(conf(SAYS, "exit 0", WIDE)));
+            s.on_logind_seat(scope(&asked, answer));
+            let master = s
+                .open(&console("left", 1), &GRID, Display::Kms, true)
+                .unwrap();
+            let said = read_until(&master, ":end\r\n");
+            let child = s.child(&console("left", 1)).unwrap();
+            assert_eq!(*asked.borrow(), [("tty7".to_owned(), child)], "{answer:?}");
+            assert!(said.contains("env:::::end"), "{said}");
+            assert!(said.contains(&format!("pid:{child}:end")), "{said}");
+            s.close(&console("left", 1));
+            wait_for_exits(&watched);
+        }
+        let asked = Asked::default();
+        let (mut s, watched) = sessions(with_session_vars(conf(SAYS, "exit 0", WIDE)));
+        s.scope = scope(&asked, Ok(()));
+        let master = s
+            .open(&console("left", 1), &GRID, Display::Kms, true)
+            .unwrap();
+        let said = read_until(&master, ":end\r\n");
+        assert!(said.contains("env:seat0:7:c4:greeter:end"), "{said}");
+        assert!(asked.borrow().is_empty());
+        s.close(&console("left", 1));
+        wait_for_exits(&watched);
+    }
+
     #[test]
     fn a_session_outside_the_allowed_values_is_refused() {
         let (mut s, watched) = sessions(conf("echo ran; sleep 1000", "exit 0", WIDE));
@@ -823,6 +1048,7 @@ pub(super) mod tests {
                         Order::Pty {
                             console: console("left", 1),
                             opened: Err(errno(libc::EINVAL)),
+                            master: false,
                         }
                     );
                     assert!(fd.is_none());
@@ -1204,8 +1430,10 @@ pub(super) mod tests {
         );
     }
 
+    /// A kept session goes back to its console at the console's grid; the
+    /// drawing process makes it redraw.
     #[test]
-    fn a_kept_session_goes_back_to_its_console_and_redraws() {
+    fn a_kept_session_goes_back_to_its_console_at_its_grid() {
         // The session an earlier vtium started, at another size.
         let mut command = std::process::Command::new("/bin/sh");
         command.args([
@@ -1233,7 +1461,7 @@ pub(super) mod tests {
         let master = s
             .open(&console("left", 3), &GRID, Display::Kms, true)
             .unwrap();
-        // the kept session, now at the console's grid, redraws
+        // the kept session, now at the console's grid, sees the change
         read_until(&master, "30 100");
         assert_eq!(
             rustix::termios::tcgetsid(&master).unwrap(),
@@ -1241,60 +1469,6 @@ pub(super) mod tests {
             "the console did not get the kept session"
         );
         s.close(&console("left", 3));
-        let mut child = earlier.child;
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-
-    /// A kept session whose redraw fails still goes back to its console,
-    /// as vtium in one process keeps it, so it never runs on unseen
-    /// beside a new session under the same name. The earlier session's
-    /// program puts a process group of its own in the foreground, and
-    /// that group's only process then exits, so the `SIGWINCH` that asks
-    /// for the redraw finds nobody to signal. The earlier session already
-    /// has the console's grid, which is when the root process sends that
-    /// signal.
-    #[test]
-    fn a_kept_session_whose_redraw_fails_still_goes_back_to_its_console() {
-        let mut command = std::process::Command::new("python3");
-        command.args([
-            "-c",
-            "import os, signal\n\
-             signal.signal(signal.SIGTTOU, signal.SIG_IGN)\n\
-             pid = os.fork()\n\
-             if pid == 0:\n    \
-                 os.setpgid(0, 0)\n    \
-                 os.tcsetpgrp(0, os.getpgrp())\n    \
-                 os._exit(0)\n\
-             os.waitpid(pid, 0)\n\
-             print('ready', flush=True)\n\
-             signal.pause()\n",
-        ]);
-        let size = Size {
-            cols: GRID.cols,
-            rows: GRID.rows,
-            cell_width: GRID.cell_width,
-            cell_height: GRID.cell_height,
-        };
-        let earlier = pty::open_session(command, size, Erase::Delete).unwrap();
-        read_until(&earlier.master, "ready");
-        assert!(
-            pty::winch(earlier.master.as_fd()).is_err(),
-            "the earlier session's foreground group still has a process"
-        );
-        let (mut s, _) = sessions_kept(
-            conf("echo NEW; sleep 1000", "exit 0", WIDE),
-            vec![(name("left", 1), earlier.master.try_clone().unwrap())],
-        );
-        let master = s
-            .open(&console("left", 1), &GRID, Display::Kms, true)
-            .unwrap();
-        assert_eq!(
-            rustix::termios::tcgetsid(&master).unwrap(),
-            rustix::termios::tcgetsid(&earlier.master).unwrap(),
-            "the console did not get the kept session"
-        );
-        s.close(&console("left", 1));
         let mut child = earlier.child;
         let _ = child.kill();
         let _ = child.wait();

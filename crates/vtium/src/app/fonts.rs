@@ -15,8 +15,10 @@ use crate::head::{Frit, Head};
 use crate::helper::{self, FritText};
 use crate::layout::{self, Zoom};
 use crate::ordered;
+use crate::term::requests::Answer;
 
 use super::window_ops::NoStep;
+use super::words;
 use super::{App, after, logged_name};
 
 impl App {
@@ -33,10 +35,11 @@ impl App {
         if self.heads.get(h).is_none_or(|head| head.font.is_some()) {
             return;
         }
-        let (chosen, made) = self.configured_font(h, adding);
+        let configured = self.configured_font(h, adding);
         if let Some(head) = self.heads.get_mut(h) {
-            head.font = Some(chosen);
-            head.made = made;
+            head.font = Some(configured.chosen);
+            head.made = configured.made;
+            head.chain = configured.chain;
         }
         self.share(h);
     }
@@ -55,78 +58,231 @@ impl App {
     }
 
     /// The font the configuration gives head `h` (ADR-1200 D9, ADR-1401
-    /// D3): the head's own font, else the frit `font-name` or vconsole
-    /// names, or the one-source frit made on the fly for a kbd name, a
-    /// path or vconsole's font, generated at run time (ADR-1301 D2); else
-    /// the built-in font, with one line naming the font and why. The font
-    /// draws in the cell the head's look states, the built-in font as a
-    /// frit does (ADR-1200 D7, ADR-1403 D5). With it comes the frit made
-    /// on the fly, where no frit bears the name, which OSC 50 switches
-    /// back to by that name ([`font::by_name`]). With no font named, a head
-    /// on a small display, its views' sizes and `adding` among them, draws
-    /// the built-in font in place of the default set, but only at the
-    /// automatic height, where the head's rows are 8 pixels high. A
-    /// configured `font-size`, or a cell the head's look states, sets the
-    /// height itself, and the default set draws there.
+    /// D3), with the chain of text fonts it comes from. The head draws its
+    /// look's chain ([`font::chain`]): a font the look's section names
+    /// heads it, and for `default` and a look a person wrote the top
+    /// level's `font-name` does where the section names none; the chain's
+    /// first font whose files are there draws, where vtium can start the
+    /// font helper that reads them, and [`App::chain_font`]
+    /// moves on from a font whose cell misses its `min-cell` once the head
+    /// is laid out. The font draws in the cell the head's look states, the
+    /// built-in font as a frit does (ADR-1200 D7, ADR-1403 D5). With it
+    /// comes the frit vtium made, where no file holds it, which OSC 50
+    /// switches back to by that name ([`font::by_name`]). Where the head
+    /// already draws a font of the same chain, that font stays, with what
+    /// vtium judged of the chain's cells.
+    ///
+    /// A head that draws `default`'s own chain on a small display, its
+    /// views' sizes and `adding` among them, draws the built-in font
+    /// instead, but only at the automatic height, where the head's rows are
+    /// 8 pixels high. A configured `font-size`, or a cell the head's look
+    /// states, sets the height itself, and the chain draws there.
     ///
     /// References:
-    /// - ADR-1204 D2: the default set, and the built-in font's 8×8 strike
-    ///   where the small-display rule picks 8-pixel rows.
-    fn configured_font(&self, h: usize, adding: Option<(u32, u32)>) -> (Chosen, Option<FritText>) {
+    /// - ADR-1204 D16: which look a head draws, its chain, and where a font
+    ///   a person chose falls.
+    /// - ADR-1204 D2: the built-in font's 8×8 strike where the
+    ///   small-display rule picks 8-pixel rows.
+    fn configured_font(&self, h: usize, adding: Option<(u32, u32)>) -> Configured {
         let Some(head) = self.heads.get(h) else {
-            return (Chosen::BUILTINS, None);
+            return Configured::builtins(None);
         };
         let look = head.look_cell();
         let s = &self.font_sources;
+        let config = self.head_config(h);
+        // `font-engine` naming a built-in font draws it, whatever the look
+        let Some(top) = font::wanted(&config) else {
+            return Configured::builtins(look);
+        };
+        let from_section = head.font_name.is_some();
         let wanted = match &head.font_name {
-            Some(name) => Some(font::Wanted {
+            Some(name) => font::Wanted {
                 name: name.clone(),
                 came: font::Came::Config,
-            }),
-            None => font::wanted(
-                &self.head_config(h),
-                &font::read_text(&s.vconsole_conf),
-                &font::read_text(&s.kernel_cmdline),
-            ),
+            },
+            None if head.drawing.takes_top_level() => top,
+            None => font::Wanted {
+                name: head.drawing.name().to_owned(),
+                came: font::Came::Default,
+            },
         };
         let sizes = head.views.values().map(|v| v.size).chain(adding);
         let automatic = !head.sized() && look.is_none();
-        let Some(wanted) = wanted.filter(|w| {
-            w.came != font::Came::Default || !automatic || font::default_set_fits(sizes)
-        }) else {
-            return (Chosen::builtins(look), None);
-        };
-        if let Some(builtin) = font::builtin_named(&wanted.name, look) {
-            return (builtin, None);
+        if wanted.came == font::Came::Default
+            && head.drawing.draws_default()
+            && automatic
+            && !font::default_set_fits(sizes)
+        {
+            return Configured::builtins(look);
         }
-        // The frit's cell is read as text before the first frame; its fonts
-        // are the helper's to parse (#145).
-        let on_the_fly = font::frit(&s.frits, &wanted.name).is_none();
-        let frit = match font::frit_named(s, &wanted) {
-            Ok(frit) => frit,
-            // the one line a frit vtium does not read gets at the start: the
-            // start's warnings leave it to this read
-            Err(refusal) => {
-                log::warn!("{refusal} vtium draws its built-in font instead.");
-                return (Chosen::builtins(look), None);
-            }
+        // a configured name that differs from a frit's only in case: the
+        // journal names that frit, since names match case-sensitively
+        if wanted.came == font::Came::Config
+            && font::frit(&s.frits, &wanted.name).is_none()
+            && let Some(line) = font::other_case_warning(&s.frits, &wanted.name)
+        {
+            log::warn!("{line}");
+        }
+        let min_cell = config
+            .text(&keys::MIN_CELL)
+            .and_then(vtium_settings::looks::MinCell::parse);
+        let gate = font::gate();
+        // a console that cannot start the font helper reads no font file,
+        // so the built-in font draws alone
+        let helper = self.launcher.as_ref().map(|_| ()).map_err(String::as_str);
+        let chain = font::chain_with_helper(
+            s,
+            &head.drawing,
+            Some(&wanted),
+            from_section,
+            min_cell,
+            &|path| path.is_file() && gate.holds(path),
+            helper,
+        )
+        .keeping(head.chain.clone());
+        let at = chain.link_of(head.chosen()).unwrap_or(0);
+        let Some(chosen) = chain.chosen(at, head.sized(), look) else {
+            return Configured::builtins(look);
         };
-        let made = on_the_fly.then(|| frit.clone());
-        match Chosen::frit(frit, head.sized(), look).map(|chosen| (chosen, made)) {
-            Ok((chosen, made)) => {
-                log::info!(
-                    "the font is the frit {}, drawn in the built-in font until its glyphs are generated",
-                    chosen.name(0, &self.locale)
-                );
-                (chosen, made)
+        if let Chosen::Frit { .. } = chosen {
+            log::info!(
+                "the font is the frit {}, drawn in the built-in font until its glyphs are generated",
+                chosen.name(0, &self.locale)
+            );
+        }
+        Configured {
+            made: chain.made(at),
+            chosen,
+            chain: Some(chain),
+        }
+    }
+
+    /// Head `h` draws the first font of its chain whose cell meets that
+    /// font's `min-cell`, at the height it draws at with that font. vtium
+    /// judges the chain from its first font each time it lays the head
+    /// out: at the start, at each change of size, such as a zoom or a
+    /// display that joins, and when the font helper reports a cell, as a
+    /// late answer lays the head out again. The cell of a font is asked of
+    /// the font helper and waited for as [`App::own_cell`] does; a cell
+    /// still to come leaves the font drawing until its answer lays the head
+    /// out again. A font whose cell misses moves the head on to the next
+    /// font, with one log line, and the built-in font ends every chain.
+    /// Each verdict is kept with the chain for its font and height, so a
+    /// head laid out again asks for no cell judged before. A head that
+    /// draws no font of its chain, as after an OSC 50 switch or during a
+    /// trial, takes its font's cell alone.
+    ///
+    /// References:
+    /// - ADR-1304 D7: when vtium judges `min-cell`, the next font on a miss,
+    ///   a zoom judging again from the first font, and one log line for
+    ///   each miss.
+    /// - ADR-1204 D16: the chain, and every display of a head sharing its
+    ///   cell.
+    pub(super) fn chain_font(&mut self, h: usize, dpi: f64) {
+        let Some(head) = self.heads.get(h) else {
+            return;
+        };
+        let Some(was) = head.chain.as_ref().and_then(|c| c.link_of(head.chosen())) else {
+            let height = draw_height(head, dpi, &self.locale);
+            self.own_cell(h, height);
+            return;
+        };
+        let mut at = 0;
+        loop {
+            let Some(head) = self.heads.get(h) else {
+                return;
+            };
+            let Some(chain) = head.chain.as_ref() else {
+                return;
+            };
+            let Some(link) = chain.links.get(at) else {
+                return;
+            };
+            let next = chain
+                .links
+                .get(at.saturating_add(1))
+                .map(|l| l.name.clone());
+            let (min, name) = (link.min_cell, link.name.clone());
+            // the height the link draws at, worked out without drawing it,
+            // so that a verdict vtium already holds changes nothing
+            let candidate = match chain.link_of(head.chosen()) == Some(at) {
+                true => None,
+                false => chain.chosen(at, head.sized(), head.look_cell()),
+            };
+            let height = height_of(
+                head,
+                candidate.as_ref().unwrap_or(head.chosen()),
+                (head.points, head.auto_size),
+                dpi,
+                &self.locale,
+            );
+            let met = match (next, chain.judged(at, height)) {
+                (None, _) | (_, Some(true)) => true,
+                (Some(_), Some(false)) => false,
+                _ if min == vtium_settings::looks::MinCell::Any => true,
+                (Some(next), None) => {
+                    self.put_link(h, at);
+                    self.own_cell(h, height);
+                    let Some(head) = self.heads.get_mut(h) else {
+                        return;
+                    };
+                    match head.chosen().known_cell(height) {
+                        // the helper's answer comes later, and lays the
+                        // head out again
+                        None => true,
+                        Some(cell) => {
+                            let met = min.met_by(cell.width, cell.height);
+                            if let Some(chain) = head.chain.as_mut() {
+                                chain.judge(at, height, met);
+                                if !met {
+                                    crate::words::chain_font_under_min_cell(
+                                        &chain.look,
+                                        &name,
+                                        format_args!("{}x{}", cell.width, cell.height),
+                                        min,
+                                        &next,
+                                        crate::log_to::at(log::Level::Info, module_path!()),
+                                    );
+                                }
+                            }
+                            met
+                        }
+                    }
+                }
+            };
+            if met {
+                break;
             }
-            Err(why) => {
-                log::warn!(
-                    "the font {} is not drawn ({why}): vtium draws its built-in font",
-                    wanted.name
-                );
-                (Chosen::builtins(look), None)
-            }
+            at = at.saturating_add(1);
+        }
+        self.put_link(h, at);
+        if at != was {
+            self.prune();
+        }
+        if let Some(head) = self.heads.get(h) {
+            let height = draw_height(head, dpi, &self.locale);
+            self.own_cell(h, height);
+        }
+    }
+
+    /// Head `h` draws link `at` of its chain, where it draws another, and
+    /// redraws in it, the link's frit joining the frits in use with its
+    /// helper and store.
+    fn put_link(&mut self, h: usize, at: usize) {
+        let Some(head) = self.heads.get_mut(h) else {
+            return;
+        };
+        let Some(chain) = head.chain.as_ref() else {
+            return;
+        };
+        if chain.link_of(head.chosen()) == Some(at) {
+            return;
+        }
+        if let Some(chosen) = chain.chosen(at, head.sized(), head.look_cell()) {
+            head.made = chain.made(at);
+            head.font = Some(chosen);
+            head.refont = true;
+            self.share(h);
         }
     }
 
@@ -204,11 +360,16 @@ impl App {
                         cell.width,
                         cell.height
                     ),
-                    (Err(why), false) => log::warn!(
-                        "the frit {name}'s own cell is not known ({why}): it draws in the display's cell"
+                    (Err(why), false) => words::font_set_own_cell_known(
+                        &name,
+                        why,
+                        crate::log_to::warn(module_path!()),
                     ),
-                    (Err(why), true) => log::warn!(
-                        "the frit {name}'s cell at {height} pixels is not known ({why}): it draws as wide as the built-in font"
+                    (Err(why), true) => words::font_set_cell_pixels_known(
+                        &name,
+                        height,
+                        why,
+                        crate::log_to::warn(module_path!()),
                     ),
                 }
                 if let Some(frit) = self.frits.get_mut(&name) {
@@ -265,7 +426,7 @@ impl App {
     /// The name of the font set the shown head draws, as OSC 50's query
     /// reports it.
     pub fn font_name(&self) -> &str {
-        self.shown().map_or("unifont", |head| {
+        self.shown().map_or(font::BUILTIN_NAME, |head| {
             head.chosen().name(head.font_size, &self.locale)
         })
     }
@@ -325,7 +486,7 @@ impl App {
             head.refont = true;
             let size = head.font_size;
             self.relayout(h);
-            Err(format!("it draws nothing at {size} pixels"))
+            Err(words::draws_nothing_pixels(size))
         });
         self.prune();
         // The frit the head left, where another head still draws it, keeps
@@ -346,7 +507,7 @@ impl App {
             Ok(()) => {
                 head.switched = Some(head.console.id);
                 if wait {
-                    head.console.term.terminal.hold_replies();
+                    head.console.session.answer(Answer::HoldReplies);
                 }
                 let refused = std::mem::take(&mut head.font_refused);
                 if refused > 1 {
@@ -359,11 +520,11 @@ impl App {
             }
             Err(why) => {
                 if head.font_refused == 0 {
-                    log::warn!(
-                        "OSC 50 asked for the font {}: {}; the font stays {}, and OSC 50's further refusals are counted until a switch",
+                    words::osc_asked_font_font(
                         logged_name(name),
                         why.trim_end_matches('.'),
-                        logged_name(&current)
+                        logged_name(&current),
+                        crate::log_to::warn(module_path!()),
                     );
                 }
                 head.font_refused = head.font_refused.saturating_add(1);
@@ -473,9 +634,12 @@ impl App {
                 "head {}: the font set {name} draws no smaller than {size} pixels, so a zoom out stops there",
                 head.name()
             ),
-            Some(why) => log::warn!(
-                "head {}: the font helper could not say which strike of the font set {name} draws below {size} pixels ({why}), so a zoom out stops there",
-                head.name()
+            Some(why) => words::head_font_helper_could(
+                head.name(),
+                name,
+                size,
+                why,
+                crate::log_to::warn(module_path!()),
             ),
         }
     }
@@ -569,14 +733,16 @@ impl App {
         let was_sized = head.sized();
         head.reconfigure(&config);
         let shown = head.console.id == id;
-        // The frit made on the fly for the configured font, the head's
-        // once the return holds.
+        // The frit made on the fly for the configured font, and the chain
+        // the font comes from, the head's once the return holds.
         let mut made = None;
+        let mut chain = None;
         let new = if due.font {
             head.switched = None;
-            let (chosen, configured) = self.configured_font(h, None);
-            made = Some(configured);
-            Some(chosen)
+            let configured = self.configured_font(h, None);
+            made = Some(configured.made);
+            chain = Some(configured.chain);
+            Some(configured.chosen)
         } else if head.sized() != was_sized || rebatched {
             // The frit drawn, with its own cell or without it as the
             // `font-size` read again now says, and with its own cell asked
@@ -599,6 +765,9 @@ impl App {
             let Some(head) = self.heads.get_mut(h) else {
                 return;
             };
+            if let Some(chain) = chain.take() {
+                head.chain = chain;
+            }
             if !same_font(head.chosen(), &new) || head.sized() != was_sized || rebatched {
                 left = Some(head.frit().map(str::to_owned));
                 kept.font = Some(head.font.replace(new));
@@ -612,21 +781,7 @@ impl App {
             head.configured_size(id, fresh);
         }
         if (shown || left.is_some()) && !self.relayout(h) {
-            let Some(head) = self.heads.get_mut(h) else {
-                return;
-            };
-            let tried = head.font_size;
-            head.put_back(kept);
-            self.relayout(h);
-            self.prune();
-            if let Some(head) = self.heads.get(h) {
-                log::warn!(
-                    "head {}: the configured font draws nothing at {tried} pixels: the font and the size stay {} at {}",
-                    head.name(),
-                    head.chosen().name(head.font_size, &self.locale),
-                    head.font_size
-                );
-            }
+            self.font_stays(h, kept);
             return;
         }
         if let Some(made) = made
@@ -664,6 +819,125 @@ impl App {
                     head.chosen().name(head.font_size, &self.locale)
                 );
             }
+        }
+    }
+
+    /// Head `h` could not lay out the configured font: it takes back what
+    /// `kept` kept, lays out again, and logs one line naming the font and
+    /// the size that stay.
+    fn font_stays(&mut self, h: usize, kept: crate::head::session::Kept) {
+        let Some(head) = self.heads.get_mut(h) else {
+            return;
+        };
+        let tried = head.font_size;
+        head.put_back(kept);
+        self.relayout(h);
+        self.prune();
+        if let Some(head) = self.heads.get(h) {
+            words::head_configured_font_draws(
+                head.name(),
+                tried,
+                head.chosen().name(head.font_size, &self.locale),
+                head.font_size,
+                crate::log_to::warn(module_path!()),
+            );
+        }
+    }
+
+    /// Brings head `h`'s font and size to the configuration a reload
+    /// applied, on every console of the head. A head that chose no font
+    /// yet takes the configured size and chooses its font at its first
+    /// display. Where a program switched the head's font with OSC 50, the
+    /// switch stays, and the end of its session returns the head to the
+    /// reloaded font. A reload that configures the font and the size the
+    /// switch shows ends the switch, and nothing on screen changes. A font
+    /// trial that runs is left as it is. Otherwise the head takes the
+    /// configured font where it differs, or wherever the batch changed
+    /// since the head's font was resolved, with `rebatched`. Where the
+    /// configured size changed, every console of the head, the shown one
+    /// and the hidden ones, takes it, and a zoom ends there. A configured
+    /// font that draws nothing at that size leaves the font and the size
+    /// as they were, with one line saying why.
+    ///
+    /// References:
+    /// - ADR-1406 D3: the font keys apply at once on every console.
+    /// - ADR-1406 D5: a font a program switched stays until its session ends.
+    /// - ADR-1201 D11: what the end of a session returns.
+    pub(super) fn reload_font(&mut self, h: usize, rebatched: bool) {
+        let config = self.head_config(h);
+        let Some(head) = self.heads.get_mut(h) else {
+            return;
+        };
+        if head.trial.is_some() {
+            return;
+        }
+        let shown = head.console.id;
+        let kept = head.keep(shown);
+        let before = head.fresh_fit();
+        let was_sized = head.sized();
+        head.reconfigure(&config);
+        let fresh = head.fresh_fit();
+        let resized = (fresh.points, fresh.auto_size) != (before.points, before.auto_size);
+        if head.font.is_none() {
+            head.configured_size(shown, fresh);
+            return;
+        }
+        let Configured {
+            chosen,
+            made,
+            chain,
+        } = self.configured_font(h, None);
+        let Some(head) = self.heads.get_mut(h) else {
+            return;
+        };
+        if head.switched.is_some() {
+            if same_font(head.chosen(), &chosen)
+                && (head.points, head.auto_size) == (fresh.points, fresh.auto_size)
+            {
+                head.switched = None;
+                head.made = made;
+                head.chain = chain;
+            }
+            return;
+        }
+        head.chain = chain;
+        let mut kept = kept;
+        let mut left = None;
+        if rebatched || head.sized() != was_sized || !same_font(head.chosen(), &chosen) {
+            left = head.frit().map(str::to_owned);
+            kept.font = Some(head.font.replace(chosen));
+            head.made = made;
+            head.refont = true;
+            self.share(h);
+            self.retry_late_cell(h);
+        }
+        if resized {
+            let ids: Vec<u64> = self
+                .heads
+                .get(h)
+                .map(|head| head.hidden.iter().map(|c| c.id).collect())
+                .unwrap_or_default();
+            if let Some(head) = self.heads.get_mut(h) {
+                head.configured_size(shown, fresh);
+            }
+            let hidden = self.configured_fit(h).unwrap_or(fresh);
+            if let Some(head) = self.heads.get_mut(h) {
+                for id in ids {
+                    head.configured_size(id, hidden);
+                }
+            }
+        }
+        if !self.relayout(h) {
+            self.font_stays(h, kept);
+            return;
+        }
+        self.prune();
+        if let Some(other) = left.and_then(|was| {
+            self.heads
+                .iter()
+                .position(|head| head.frit() == Some(was.as_str()))
+        }) {
+            self.ask_glyphs(other);
         }
     }
 
@@ -764,6 +1038,18 @@ pub(super) fn draw_height(head: &Head, dpi: f64, locale: &str) -> u32 {
 /// size `(points, auto_size)`, a console's [`crate::head::console::Fit`]:
 /// as [`draw_height`] has it.
 fn height_at(head: &Head, size: (Option<u32>, bool), dpi: f64, locale: &str) -> u32 {
+    height_of(head, head.chosen(), size, dpi, locale)
+}
+
+/// The height `head` would draw at in the font `chosen`, as
+/// [`height_at`] has it for the font the head draws.
+fn height_of(
+    head: &Head,
+    chosen: &Chosen,
+    size: (Option<u32>, bool),
+    dpi: f64,
+    locale: &str,
+) -> u32 {
     let (points, auto_size) = size;
     let height = if let Some(points) = points {
         font::points_to_pixels(points, dpi)
@@ -771,11 +1057,32 @@ fn height_at(head: &Head, size: (Option<u32>, bool), dpi: f64, locale: &str) -> 
         let sizes = head.views.values().map(|v| v.size);
         let w = sizes.clone().map(|s| s.0).min().unwrap_or(0);
         let ht = sizes.map(|s| s.1).min().unwrap_or(0);
-        head.chosen().auto_height(w, ht, locale, dpi)
+        chosen.auto_height(w, ht, locale, dpi)
     } else {
         head.font_size
     };
-    head.chosen().snap(height)
+    chosen.snap(height)
+}
+
+/// The font the configuration gives a head ([`App::configured_font`]):
+/// the font, the frit vtium made for it, where no file holds it, and the
+/// chain the font comes from.
+struct Configured {
+    chosen: Chosen,
+    made: Option<FritText>,
+    chain: Option<font::Chain>,
+}
+
+impl Configured {
+    /// The built-in font in `look`, the cell the head's look states, with
+    /// no chain.
+    fn builtins(look: Option<vtium_font::Cell>) -> Configured {
+        Configured {
+            chosen: Chosen::builtins(look),
+            made: None,
+            chain: None,
+        }
+    }
 }
 
 /// Whether `a` and `b` are the same font: the same built-in by name, or

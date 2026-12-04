@@ -53,10 +53,12 @@ use vtium_settings::cullet;
 use vtium_term::{FontRequest, FontTrial};
 
 use super::App;
+use super::words;
 use crate::font::Chosen;
 use crate::head::Head;
 use crate::head::console::Fit;
 use crate::helper::Launcher;
+use crate::term::requests::Answer;
 use crate::trial_grant;
 
 /// The longest a trial runs on the console, the recovery limit.
@@ -213,7 +215,10 @@ impl App {
         }
         if let Some(head) = self.heads.get_mut(h) {
             let drawn = if head.auto_size { Some(0) } else { head.points };
-            head.console.term.terminal.set_font_trial(name, drawn);
+            head.console.session.answer(Answer::Trial {
+                name,
+                points: drawn,
+            });
         }
     }
 
@@ -228,7 +233,7 @@ impl App {
         // the console shown may have changed since the trial began, so
         // every console of the head says no trial runs
         for console in head.consoles_mut() {
-            console.term.terminal.clear_font_trial();
+            console.session.answer(Answer::NoTrial);
         }
         let Some(grant) = trial.grant.clone() else {
             return Some(trial);
@@ -485,9 +490,7 @@ impl App {
             return;
         }
         self.give_size(h, before);
-        log::warn!(
-            "Try live asked for {points} pt, which the font draws nothing at, so the size stays"
-        );
+        words::try_live_asked_pt(points, crate::log_to::warn(module_path!()));
     }
 
     /// Head `h` fits the displays as `fit` says again: its size in points

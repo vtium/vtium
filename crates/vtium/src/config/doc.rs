@@ -4,8 +4,8 @@
 use std::fmt::Write as _;
 
 use super::keys::{
-    Default, FRIT_CELL_MAX, FRIT_CELL_MIN, KEYS, Key, Kind, OSD_BORDER, OVERLAY_COLORS, SB_MEMORY,
-    SCHEMES, SECTIONS, Scope, Section, TEXT_MAX, notes,
+    Default, FRIT_CELL_MAX, FRIT_CELL_MIN, KEYS, Key, Kind, OSD_BORDER, OVERLAY_COLORS, Reload,
+    SB_MEMORY, SCHEMES, SECTIONS, Scope, Section, TEXT_MAX, notes,
 };
 use super::{FILE_MAX, LINE_MAX};
 
@@ -15,7 +15,7 @@ const BLESS: &str = "VTIUM_BLESS=1 cargo test -p vtium generated_files";
 fn kind(k: &Key) -> String {
     match k.kind {
         Kind::Switch => "switch".to_owned(),
-        Kind::Number { unit, word, .. } => format!("number ({unit}){}", or(word)),
+        Kind::Number { unit, words, .. } => format!("number ({unit}){}", or(words)),
         Kind::Text => "text".to_owned(),
         Kind::Path => "path".to_owned(),
         Kind::Paths => "paths, separated by `:`".to_owned(),
@@ -32,15 +32,22 @@ fn kind(k: &Key) -> String {
     }
 }
 
-/// A number key's word, as the tables give it after the number.
-fn or(word: Option<&str>) -> String {
-    word.map(|w| format!(", or `{w}`")).unwrap_or_default()
+/// A number key's words, as the tables give them after the number:
+/// ", or `auto`" for one, ", `refresh`, or `off`" for more.
+fn or(words: &[&str]) -> String {
+    match words {
+        [] => String::new(),
+        [one] => format!(", or `{one}`"),
+        [rest @ .., last] => format!(", `{}`, or `{last}`", rest.join("`, `")),
+    }
 }
 
 fn bound(k: &Key) -> String {
     match k.kind {
         Kind::Switch => "on or off".to_owned(),
-        Kind::Number { min, max, word, .. } => format!("{min} to {max}, clamped{}", or(word)),
+        Kind::Number {
+            min, max, words, ..
+        } => format!("{min} to {max}, clamped{}", or(words)),
         Kind::Text => format!("{TEXT_MAX} bytes, no control character"),
         Kind::Path => format!("absolute, {TEXT_MAX} bytes, no control character"),
         Kind::Paths => format!("each absolute, {TEXT_MAX} bytes in all, no control character"),
@@ -56,6 +63,19 @@ fn bound(k: &Key) -> String {
         Kind::Char => "one character, no control character or space".to_owned(),
         Kind::Size { max } => format!("each side 1 to {max}"),
         Kind::Cell => format!("each side {FRIT_CELL_MIN} to {FRIT_CELL_MAX}, no leading zero"),
+    }
+}
+
+/// When a reload applies a change to `k`, in a few words: the Reload
+/// column of `docs/config.md`, and in the example the parentheses after a
+/// group's heading or a key's name. [`Reload::sentence`] says it in full.
+fn reload(k: &Key) -> &'static str {
+    match k.reload {
+        Reload::InPlace => "at once",
+        Reload::RaisedInPlace => "raised: at once; lowered: next session",
+        Reload::NextSession => "next session",
+        Reload::HeadRebuilt => "head restarts",
+        Reload::Restart => "vtium restarts",
     }
 }
 
@@ -121,7 +141,15 @@ pub(super) fn markdown() -> String {
          \n\
          vtium never reads `/etc/kmscon`, or a seat file such as `seat0.seat.conf`. To use a `kmscon.conf` from kmscon, you copy it to `/etc/vtium/vtium.conf` by hand. vtium reads the keys that `kmscon` takes, in the ways that the vtium crate's README sets out in \"Reading the configuration\". With no file, vtium runs its defaults and its compiled-in heads and rules.\n\
          \n\
-         vtium reads the file when it starts. Most changes apply when vtium starts again, for example when its service restarts. The four font keys at the top level, `font-name`, `font-size`, `font-engine` and `font-line-spacing`, are read again at the end of each session.\n\
+         vtium reads the file when it starts, and again each time it reloads, on SIGHUP or `vtium reload`. The Reload column says when a reload applies a change to each key, as ADR-1406 decides:\n\
+         \n\
+         - **at once**: on every console, while the sessions keep running,\n\
+         - **raised: at once; lowered: next session**: a raised scrollback limit applies at once, and a lowered one at each console's next session, so that a reload never drops lines from a screen,\n\
+         - **next session**: each console takes the change when its next session starts, and the running sessions keep the old value,\n\
+         - **head restarts**: the reload starts the head again in place, and its consoles keep their sessions, screens and scrollback, and\n\
+         - **vtium restarts**: only a restart of vtium applies the change.\n\
+         \n\
+         The four font keys at the top level, `font-name`, `font-size`, `font-engine` and `font-line-spacing`, are also read again at the end of each session.\n\
          \n\
          The file has two parts. Every line above the first section heading is the top level. The top level holds vtium's own keys, the defaults that every head inherits, and the two keys of the sections, `version` and `policy`. The sections start at the first section heading:\n\
          \n\
@@ -133,7 +161,7 @@ pub(super) fn markdown() -> String {
          \n\
          vtium reads vtium.conf only when root owns it. For a vtium that runs as another user, that user may own it instead. Neither the file's group nor other users may be able to write to the file, or to a directory above it. vtium reads none of a file that fails this check, and runs its compiled-in configuration instead. It says which path fails, and gives the command that fixes it, `chown root:root PATH` or `chmod go-w PATH`.\n\
          \n\
-         `vtium check-config [--no-devices] [--with-frit FILE]... [--without-frit NAME]... [--with-palette FILE]... [--without-palette NAME]... [FILE]` checks vtium.conf. Given FILE, it checks that file in place of vtium.conf, so that you can check a file before it is installed. It checks both parts of the file in one run. It reads them the way vtium does at start, through the same parser and evaluator. It applies nothing.\n\
+         `vtium check-config [--no-devices] [--with-frit FILE]... [--without-frit NAME]... [--with-palette FILE]... [--without-palette NAME]... [--with-active PATH]... [FILE]` checks vtium.conf. Given FILE, it checks that file in place of vtium.conf, so that you can check a file before it is installed. It checks both parts of the file in one run. It reads them the way vtium does at start, through the same parser and evaluator. It applies nothing.\n\
          \n\
          `vtium check-config` exits 1 in three cases, and names each problem with its line:\n\
          \n\
@@ -148,6 +176,8 @@ pub(super) fn markdown() -> String {
          `--with-frit FILE` counts the font set file FILE, named `NAME.vtfrit`, as the installed font set NAME. `--without-frit NAME` counts the font set NAME as not installed. vtium-config passes one of them for each font set that a draft adds, replaces or removes, so that the check judges the draft with the font sets it brings. A look that names a font set the draft adds then gets no warning, and a look that names a font set the draft removes gets one.\n\
          \n\
          `--with-palette FILE` counts the color scheme file FILE, named `NAME.palette`, as the active color scheme NAME in `/etc/vtium/palettes`. `--without-palette NAME` counts the color scheme NAME as removed from there. vtium-config passes them for each color scheme that a draft adds, replaces or removes. A look that names a color scheme the draft adds then gets no warning.\n\
+         \n\
+         `--with-active PATH` counts the resource at PATH as active, as if the batch file listed it. vtium-config passes one for each font, color scheme, effect or pointer theme that a draft activates. A look whose shader the draft activates is then checked as it will draw after the install.\n\
          \n\
          `vtium check-config` also prints notes on standard output. A note does not count toward the exit status. One note gives the density at which vtium converts font points to pixels. For the sections, it notes each of these:\n\
          \n\
@@ -168,6 +198,8 @@ pub(super) fn markdown() -> String {
          - that every keyboard is ignored, and\n\
          - a head whose only keyboard is one device.\n\
          \n\
+         Given FILE, it notes each key whose value FILE changes from the installed vtium.conf, with when a reload applies the change.\n\
+         \n\
          `vtium check-config` reads the devices from sysfs and from udev's database, `/run/udev/data`. It reads which VTs have vtium enabled from systemd's unit links under `/etc/systemd`. It opens nothing under `/dev`. With `--no-devices`, or on a machine not started with systemd, it says that it did not check the heads' VTs. It checks a FILE that root does not own, or that others can write, all the same, and adds a note, because installing the file makes it root's.\n\
          \n\
          A top-level line holds one key. It is `key=value`, or for a switch, `key` to turn it on and `no-key` to turn it off. A section's line is `key = value`. `#` starts a comment at the start of a line, or after a blank, which is a space or a tab. A `#` inside a word is part of the value, and so is a `#` that opens a `#rrggbb` value. `\\#` after a blank is a literal `#`. vtium drops the spaces and tabs around the key and the value. On the command line, a key is `--key=VALUE` or `--key VALUE`, and a switch is `--key` or `--no-key`.\n\
@@ -184,8 +216,8 @@ pub(super) fn markdown() -> String {
         let _ = write!(
             out,
             "\n## {}\n\n{}\n\n\
-             | Key | Option | Type | Default | Bound | Read by | Set in | What | Source |\n\
-             |---|---|---|---|---|---|---|---|---|\n",
+             | Key | Option | Type | Default | Bound | Read by | Set in | Reload | What | Source |\n\
+             |---|---|---|---|---|---|---|---|---|---|\n",
             section.title, section.about
         );
         for k in section.groups.iter().flat_map(|g| g.keys) {
@@ -235,13 +267,14 @@ fn row(out: &mut String, k: &Key) {
         .unwrap_or_else(|| panic!("the key {} has no note in keys::notes::NOTES", k.name));
     let _ = writeln!(
         out,
-        "| `{}` | {} | {} | {} | {} | {} | {set_in} | {} | {} |",
+        "| `{}` | {} | {} | {} | {} | {} | {set_in} | {} | {} | {} |",
         k.name,
         option(k),
         kind(k),
         default(k),
         bound(k),
         note.reader,
+        reload(k),
         k.what_line(),
         note.cite
     );
@@ -323,14 +356,37 @@ fn section_heading(title: &str, about: &str) -> String {
     format!("{}\n#\n{}", rule('=', title), paragraphs("#", [about]))
 }
 
+/// A group's heading in the example, `# -- TITLE (WHEN) ---`, where WHEN
+/// is [`reload`]'s words for the class that more than half of its keys
+/// share. A group with no such class has none, and its [`description`]
+/// gives the class of each key that does not take the heading's.
+fn group_heading(title: &str, keys: &[&Key]) -> String {
+    match shared_class(keys) {
+        Some(when) => heading(&format!("{title} ({when})")),
+        None => heading(title),
+    }
+}
+
+/// [`reload`]'s words for the class that more than half of `keys` share,
+/// or `None` when no class does.
+fn shared_class(keys: &[&Key]) -> Option<&'static str> {
+    keys.iter().map(|k| reload(k)).find(|when| {
+        let sharing = keys.iter().filter(|k| reload(k) == *when).count();
+        sharing.saturating_mul(2) > keys.len()
+    })
+}
+
 /// A group's description. A group of one key has the key's own
 /// paragraphs. In a group of several, each key's first paragraph starts
-/// with its name, a line of `##` alone separates one key's paragraphs, and
+/// with its name, followed in parentheses by when a reload applies a
+/// change to it where the group's heading does not say that, a line of `##`
+/// alone separates one key's paragraphs, and
 /// a line of `#` alone separates two keys, so a paragraph reads as part of
 /// the key above it. Two keys whose descriptions each fit on one line
 /// stand on adjacent lines, as a list does.
 fn description(keys: &[&Key]) -> String {
     let [only] = keys else {
+        let shared = shared_class(keys);
         let mut out = String::new();
         let mut short_before = false;
         for (i, k) in keys.iter().enumerate() {
@@ -338,7 +394,9 @@ fn description(keys: &[&Key]) -> String {
                 .example_paragraphs()
                 .enumerate()
                 .map(|(n, p)| {
-                    if n == 0 {
+                    if n == 0 && shared != Some(reload(k)) {
+                        format!("{} ({}): {p}", k.name, reload(k))
+                    } else if n == 0 {
                         format!("{}: {p}", k.name)
                     } else {
                         p.to_owned()
@@ -437,6 +495,7 @@ pub(super) fn example() -> String {
             format!("An example of vtium's configuration file. Copy it to /etc/vtium/vtium.conf and edit it. It is generated from {SOURCE}.").as_str(),
             "The settings come first, one per line: key=value. For an on/off setting, write its key to turn it on and no-key to turn it off. Each setting is shown commented out, at its default. An option on vtium's command line overrides these lines, and a [look] or [head] section below overrides both.",
             "A comment may leave out details that docs/config.md gives for each setting.",
+            "A heading, or a setting's name, says in parentheses when a reload applies a change.",
         ],
     );
     for section in &SECTIONS {
@@ -446,7 +505,12 @@ pub(super) fn example() -> String {
         }
         let _ = write!(out, "\n{}", section_heading(section.title, section.about));
         for (title, keys) in groups {
-            let _ = write!(out, "\n{}\n\n{}\n", heading(title), description(&keys));
+            let _ = write!(
+                out,
+                "\n{}\n\n{}\n",
+                group_heading(title, &keys),
+                description(&keys)
+            );
             for k in &keys {
                 out.push_str(&key_line(k));
             }
@@ -500,7 +564,21 @@ pub(super) const EXAMPLE_MAX: usize = 49_152;
 /// D6) used 529 bytes, which leaves 780. `smooth-scroll` and `partial-row`
 /// (ADR-1310 D7 and D12) used 249 bytes, which leaves 531.
 /// `allow-macro-live` (ADR-1208 D5) used 249 bytes, which leaves 282.
-const EXAMPLE_ROOM: usize = 282;
+/// Saying when a reload applies a change to each key (ADR-1406 D3) used 99
+/// bytes, which leaves 183: the class goes into the padding of a group's
+/// heading, which costs nothing, and only a key whose class is not its
+/// heading's names it beside its name. `mouse` in the head rebuilt class,
+/// beside the pointer keys that apply at once, used 17 bytes, which leaves
+/// 166. `look-clock` and `look-min-fps` (ADR-1305 D4, ADR-1304 D16) took
+/// 468 bytes, and two paragraphs that only elaborate, one of
+/// `allow-window-ops` and one of `font-ligatures`, moved to docs/config.md
+/// alone and gave back 512, so the room stays 166. The three keys of
+/// smooth scrolling's pacing (ADR-1310 D7) took 107 bytes, after their
+/// first lines were cut to one short line each and the sentence of
+/// `scroll-draw` on the GPU path and the clause of `smooth-scroll` on the
+/// feature moved to docs/config.md alone, which leaves 6 bytes below
+/// [`EXAMPLE_MAX`] past this room.
+const EXAMPLE_ROOM: usize = 166;
 
 #[cfg(test)]
 #[expect(
@@ -655,7 +733,7 @@ mod tests {
             })
             .collect();
         assert_ne!(old, example);
-        assert!(old.contains("# ── Font ─") && old.contains("# ══ Fonts and text ═"));
+        assert!(old.contains("# ── Font (at once) ─") && old.contains("# ══ Fonts and text ═"));
         let flow = vtium_settings::parse_sections(&old)
             .expect("the sections read whole")
             .expect("the file holds a flow");
@@ -705,8 +783,8 @@ mod tests {
             });
             assert_eq!(loaded.reports, [], "{}", scheme.name);
             assert_eq!(
-                crate::term::OverlayColors::configured(&loaded.config),
-                crate::term::OverlayColors::scheme(scheme),
+                crate::head::view::OverlayColors::configured(&loaded.config),
+                crate::head::view::OverlayColors::scheme(scheme),
                 "{}",
                 scheme.name
             );
@@ -809,7 +887,10 @@ mod tests {
                 .filter(|l| l.starts_with("# -- "))
                 .copied()
                 .collect();
-            let mut want: Vec<String> = groups.iter().map(|(g, _)| heading(g)).collect();
+            let mut want: Vec<String> = groups
+                .iter()
+                .map(|(g, keys)| group_heading(g, keys))
+                .collect();
             if groups
                 .iter()
                 .any(|(_, keys)| keys.iter().any(|k| k.name == OSD_BORDER.name))
@@ -829,7 +910,7 @@ mod tests {
         for (title, keys) in shown().into_iter().flat_map(|(_, groups)| groups) {
             let at = lines
                 .iter()
-                .position(|l| l.starts_with(&format!("# -- {title} -")))
+                .position(|l| *l == group_heading(title, &keys))
                 .unwrap_or_else(|| panic!("no heading for {title}"));
             assert_eq!(lines[at].chars().count(), 78, "{title}");
             assert!(lines[at].ends_with("--"), "{title}");
@@ -859,9 +940,10 @@ mod tests {
             // a key's paragraphs are separated by `##`, and two keys by `#`
             // before the line that names the next key
             for (n, l) in rest[..said].iter().enumerate().skip(1) {
-                let names = keys
-                    .iter()
-                    .any(|k| l.starts_with(&format!("## {}: ", k.name)));
+                let names = keys.iter().any(|k| {
+                    l.starts_with(&format!("## {}: ", k.name))
+                        || l.starts_with(&format!("## {} ({}): ", k.name, reload(k)))
+                });
                 if keys.len() > 1 && names {
                     let before = rest[n - 1];
                     assert!(before == "#" || before.starts_with("## "), "{title}: {l}");
@@ -907,12 +989,51 @@ mod tests {
         }
     }
 
+    // Each key's class shows in the example: in its group's heading when
+    // more than half of the group's keys share it, else beside the key's
+    // name; and in the Reload column of docs/config.md.
+    //
+    // References:
+    // - ADR-1406 D3: the docs read each key's class from the key table.
+    #[test]
+    fn each_key_says_when_a_reload_applies_a_change() {
+        let example = example();
+        for (title, keys) in shown().into_iter().flat_map(|(_, groups)| groups) {
+            let head = group_heading(title, &keys);
+            assert!(example.lines().any(|l| l == head), "{title}");
+            let shared = shared_class(&keys);
+            match shared {
+                Some(when) => assert!(head.starts_with(&format!("# -- {title} ({when}) -"))),
+                None => assert_eq!(head, heading(title)),
+            }
+            for k in keys.iter().filter(|k| shared != Some(reload(k))) {
+                let named = format!("## {} ({}): ", k.name, reload(k));
+                assert!(example.lines().any(|l| l.starts_with(&named)), "{}", k.name);
+            }
+        }
+        // the group of display-depth and display-dpi differs in class
+        let mixed = shown()
+            .into_iter()
+            .flat_map(|(_, groups)| groups)
+            .filter(|(_, keys)| shared_class(keys).is_none())
+            .count();
+        assert!(mixed > 0, "no group's keys differ in class");
+        let md = markdown();
+        for k in &KEYS {
+            let row = md
+                .lines()
+                .find(|l| l.starts_with(&format!("| `{}` |", k.name)))
+                .unwrap_or_default();
+            assert_eq!(row.split(" | ").nth(7), Some(reload(k)), "{}", k.name);
+        }
+    }
+
     #[test]
     fn a_group_of_several_keys_names_each_key_in_its_description() {
         let example = example();
         let osd: Vec<&str> = example
             .lines()
-            .skip_while(|l| !l.starts_with("# -- On-screen display -"))
+            .skip_while(|l| !l.starts_with("# -- On-screen display (at once) -"))
             .skip(2)
             .take_while(|l| !l.is_empty())
             .collect();
@@ -939,7 +1060,7 @@ mod tests {
         }
         // descriptions that fit a line each stand on adjacent lines
         let keyboard = example
-            .split("# -- Keyboard -")
+            .split("# -- Keyboard (at once) -")
             .nth(1)
             .expect("a keyboard section");
         assert!(keyboard.contains(

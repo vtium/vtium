@@ -3,12 +3,12 @@ element	file	symbol
 the unit starts vtium as root, and sets no sandboxing	crates/vtium/install/vtium@.service	ExecStart=/usr/bin/vtium --vt=%I --no-switchvt
 a packaged vtium runs its drawing process as the account vtium	crates/vtium/src/broker/start.rs	ACCOUNT
 the account vtium, which the package creates	crates/vtium/install/vtium-split.conf	u vtium
-without root or without the account, vtium runs as one process and names the missing account	crates/vtium/src/broker/mod.rs	plan
-the drawing process holds no capabilities and gains none by starting a program	crates/vtium/src/broker/start.rs	clear_capabilities
-the drawing process's bounding set is empty	crates/vtium/src/broker/start.rs	drop_bounding_set
+without root or without the account, vtium runs as one process and names the missing account	crates/vtium/src/broker/split_plan.rs	plan
+the drawing process holds no capabilities and gains none by starting a program	crates/vtium-platform/src/drawer.rs	clear_capabilities
+the drawing process's bounding set is empty	crates/vtium-platform/src/drawer.rs	drop_bounding_set
 no other process of its account can trace the drawing process, which is not dumpable	crates/vtium/src/broker/start.rs	begin
 the root process puts the VT back in text mode after any end of the drawing process	crates/vtium-platform/src/vt/kernel.rs	give_back
-the root process takes the command each console runs and the power keys from its own reading of vtium.conf	crates/vtium/src/broker/mod.rs	Begun
+the root process takes the command each console runs and the power keys from its own reading of vtium.conf	crates/vtium/src/broker/begun.rs	Begun
 check-config warns when the account vtium cannot read vtium.conf	crates/vtium/src/check/drawer.rs	finding
 the parser's bounds, with no input-reachable panic	crates/vtium-parse/src/bounds.rs	PARAMS
 the parser is fuzzed	crates/vtium-parse/fuzz/Cargo.toml	name = "parse"
@@ -36,7 +36,7 @@ a root helper has every capability removed	crates/vtium-platform/src/image_helpe
 the image helper's seccomp allow-list	crates/vtium-image-helper/src/sandbox.rs	filter
 the worker's landlock domain	crates/vtium-image-helper/src/sandbox.rs	lock_in
 the image helper decodes PNG, JPEG and GIF	crates/vtium-image-helper/src/decode.rs	any
-a decode that takes 2 seconds fails	crates/vtium/src/head/images.rs	REPLY_TIMEOUT
+a decode that takes 2 seconds fails	crates/vtium/src/term/pictures.rs	REPLY_TIMEOUT
 3 crashes a session, then no more image helpers	crates/vtium-platform/src/bounds.rs	IMAGE_CRASHES
 the file rules: no /proc, /sys or /dev but /dev/shm	crates/vtium-image-helper/src/files.rs	location_ok
 the file rules: regular files only	crates/vtium-image-helper/src/files.rs	open_regular
@@ -47,13 +47,13 @@ allow-font-ops, on by default	crates/vtium-settings/src/keys.rs	key allow-font-o
 OSC 50 names only installed frits or built-in fonts	crates/vtium/src/font/named.rs	by_name
 a frit name is a name, never a path	crates/vtium/src/font/frits.rs	frit_name
 allow-window-ops, off by default	crates/vtium-settings/src/keys.rs	key allow-window-ops
-a link is copied, never opened	crates/vtium/src/head.rs	copy_link
+a link is copied, never opened	crates/vtium/src/head/pointer.rs	copy_link
 clipboard-write, on by default, with no system clipboard	crates/vtium-settings/src/keys.rs	key clipboard-write
 a program hands the display over with setBackground and setForeground, behind allow-display-ops, on by default	crates/vtium-settings/src/keys.rs	key allow-display-ops
 vtium.conf is trusted only when root owns it and its directories	crates/vtium-settings/src/file.rs	Trust::check
 the trust check covers every folder above the file, through each link, on descriptors	crates/vtium-settings/src/file.rs	walk
 the console reads vtium.conf through the trust check	crates/vtium/src/config/mod.rs	read_file
-an untrusted vtium.conf: the compiled-in configuration and a notice	crates/vtium/src/head.rs	rules
+an untrusted vtium.conf: the compiled-in configuration and a notice	crates/vtium/src/head/start.rs	rules
 the login key runs as root	crates/vtium-settings/src/keys.rs	key login
 vtium-config installs through sudo, with no path or program option	crates/vtium-config-core/src/apply/mod.rs	route
 check-config opens nothing under /dev and writes nothing	crates/vtium/src/check.rs	main
@@ -71,3 +71,12 @@ a restart ends no session	crates/vtium/install/vtium@.service	KillMode=process
 the holder's socket, which only root may open	crates/vtium/src/survive/hold.rs	socket_path
 vtium.enable=0 exits before vtium.conf	crates/vtium/src/kernel.rs	off_at_start
 a shared-memory object is removed by any program in the session	crates/vtium-image-helper/src/files.rs	Identity
+each console's session process runs as the account vtium-session	crates/vtium/src/broker/start.rs	SESSION_ACCOUNT
+the account vtium-session, which the package creates	crates/vtium/install/vtium-split.conf	u vtium-session
+a session process locks itself into a sandbox that opens no file and keeps its signals inside it	crates/vtium/src/session_process.rs	confine
+the root process starts a crashed session process again, and the program keeps running	crates/vtium/src/broker/session_processes.rs	SessionProcesses::reap
+the drawing process checks each screen a session process sends before it draws it	crates/vtium/src/head/remote.rs	Remote
+the session processes need landlock ABI 6, of Linux 6.12	crates/vtium-platform/src/landlock.rs	FLOOR_ABI
+below the floor a packaged vtium runs as one process and logs the line that names the landlock version	crates/vtium/src/broker/words.rs	below_floor
+under the split, the drawing process reads every keyboard, through the devices the root process opens for it	crates/vtium/src/broker/devices.rs	Devices::serve
+a panic ends the whole process, so output that crashes the drawing process stops every head on its VT	Cargo.toml	panic = "abort"

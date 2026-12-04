@@ -1052,3 +1052,56 @@ void main() {
     gl.free_program(copy_program).unwrap();
     gl.check().unwrap();
 }
+
+// A uniform of each type a spatial filter's parameter takes reaches the
+// program as that type: an `int` set by glUniform1i, a `bool` set by
+// glUniform1i as 1 or 0, and a `vec3` set by glUniform3f, each channel
+// where it was put. The shader writes them back as the pixel it draws.
+#[test]
+fn an_int_a_bool_and_a_vec3_reach_the_program_as_set() {
+    const KINDS: &str = "#version 300 es
+precision highp float;
+precision highp int;
+uniform int whole;
+uniform bool lit;
+uniform vec3 tint;
+in vec2 src_at;
+out vec4 color;
+void main() {
+    float b = lit ? tint.b : 1.0 - tint.b;
+    color = vec4(tint.r, tint.g, b, float(whole) / 255.0);
+}
+";
+    let mut gl = software();
+    let program = gl.compile(VERT, KINDS).unwrap();
+    let (frame_tex, fb) = gl.create_frame(1, 1).unwrap();
+    let drawn = |gl: &mut Context, whole: i32, lit: bool, tint: [f32; 3]| {
+        let at = |gl: &mut Context, n: &str| gl.uniform_location(program, n).unwrap();
+        let uniforms = [
+            (at(gl, "target_size"), Uniform::Vec2([1.0, 1.0])),
+            (at(gl, "whole"), Uniform::Int(whole)),
+            (at(gl, "lit"), Uniform::Bool(lit)),
+            (at(gl, "tint"), Uniform::Vec3(tint)),
+        ];
+        gl.draw(&DrawCall {
+            framebuffer: fb,
+            size: (1, 1),
+            program,
+            uniforms: &uniforms,
+            instances: &[quad([0, 0, 1, 1], [0, 0, 1, 1])],
+            blend: Blend::Replace,
+            scissor: None,
+        })
+        .unwrap();
+        let mut out = [0u8; 4];
+        gl.read(fb, rect(0, 0, 1, 1), &mut out).unwrap();
+        out
+    };
+    let tint = [20.0 / 255.0, 140.0 / 255.0, 60.0 / 255.0];
+    assert_eq!(drawn(&mut gl, 77, true, tint), [20, 140, 60, 77]);
+    assert_eq!(drawn(&mut gl, 200, false, tint), [20, 140, 195, 200]);
+    assert_eq!(drawn(&mut gl, 0, true, [1.0, 0.0, 0.5]), [255, 0, 128, 0]);
+    gl.check().unwrap();
+    gl.free_frame(fb, frame_tex).unwrap();
+    gl.free_program(program).unwrap();
+}

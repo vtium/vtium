@@ -23,14 +23,23 @@
 //! out to start a new vtlook. A `cube` filter takes its table from a
 //! `.cube` file in [`LOOKS`], which `read_cube` reads once the file has
 //! passed the [`crate::cullet::Gate`]: the batch must hold it, and it must pass the trust
-//! rule.
+//! rule. A `[spatial NAME]` section names a shader file, `NAME.vtshader`,
+//! which `find_with` looks up in the administrator's shader folder and
+//! then the package's, through the same gate. The shader's header
+//! declares the filter's parameters, and the reader checks the section
+//! against it. A shader file that is installed and not active is an
+//! error that names the file and the command that activates it. A name
+//! with no shader file in either folder that is one of the planned spatial
+//! filters reads as planned, as it does when the reader is given no shader
+//! folders.
 //!
 //! References:
 //! - ADR-1304 D4: the vtlook file and the built-in default, and its note of 2026-11-19: the presets in the package's folder, and the administrator's folder winning on a name.
 //! - ADR-1304 D5: how a head chooses its vtlook through its look section.
 //! - ADR-1304 D9: the `.cube` file a `cube` filter reads, beside the administrator's vtlooks.
 //! - ADR-1304 D10: the reader sits behind the `filters` feature, and the key is in every build.
-//! - ADR-1205 D4: a `.cube` file counts as missing unless the batch holds it and it passes the trust rule.
+//! - ADR-1205 D4: a `.cube` file or a shader counts as missing unless the batch holds it and it passes the trust rule.
+//! - ADR-1304 D15: a spatial filter is a shader file, found in the administrator's folder and then the package's.
 
 #[cfg(feature = "filters")]
 mod cube;
@@ -41,20 +50,28 @@ mod report;
 #[cfg(feature = "filters")]
 mod requires;
 #[cfg(feature = "filters")]
+mod shader;
+#[cfg(feature = "filters")]
 mod table;
 #[cfg(feature = "filters")]
 mod template;
+#[cfg(feature = "filters")]
+mod words;
 
 #[cfg(feature = "filters")]
-pub use crate::bounds::CUBE_FILE_MAX;
+pub use crate::bounds::{CUBE_FILE_MAX, SHADER_FILE_MAX};
 #[cfg(feature = "filters")]
 pub use cube::{Cubes, Fault, Faults, read_cube};
 #[cfg(feature = "filters")]
-pub use read::{Filter, Value, Vtlook, find, read, read_text, read_text_with};
+pub use read::{Filter, Value, Vtlook, find, find_with, read, read_text, read_text_with};
 #[cfg(feature = "filters")]
 pub use report::{Failure, Part, Report, Stage, log_line, planned_line, planned_notes};
 #[cfg(feature = "filters")]
 pub use requires::{Depth, Fps, Gpu, Requires, Size};
+#[cfg(feature = "filters")]
+pub use shader::{
+    ParamDefault, ParamKind, Reach, SHADER_SUFFIX, Shader, ShaderParam, Shaders, read_shader,
+};
 #[cfg(feature = "filters")]
 pub use table::{table, table_with};
 #[cfg(feature = "filters")]
@@ -62,10 +79,6 @@ pub use template::{TEMPLATE, template};
 
 /// The name of the built-in vtlook.
 pub const DEFAULT: &str = "default";
-
-/// How vtium-config's listing names the built-in vtlook. vtium's log and
-/// `vtium check-config` call it the built-in vtlook.
-pub const BUILT_IN: &str = "default (built in)";
 
 /// The administrator's vtlooks folder, which vtium looks in first: set at
 /// build time with `VTIUM_LOOKS`, as the font sets' folder is set with
@@ -82,6 +95,23 @@ pub const LOOKS: &str = match option_env!("VTIUM_LOOKS") {
 pub const PACKAGE_LOOKS: &str = match option_env!("VTIUM_PACKAGE_LOOKS") {
     Some(dir) => dir,
     None => "/usr/share/vtium/looks",
+};
+
+/// The administrator's shader folder, which vtium looks in first: set at
+/// build time with `VTIUM_SHADERS`, as the vtlooks' folder is set with
+/// `VTIUM_LOOKS`.
+pub const SHADERS: &str = match option_env!("VTIUM_SHADERS") {
+    Some(dir) => dir,
+    None => "/etc/vtium/shaders",
+};
+
+/// The package's shader folder, which holds the shaders vtium ships and
+/// which vtium looks in after [`SHADERS`]: set at build time with
+/// `VTIUM_PACKAGE_SHADERS`. A fresh install activates every file in it,
+/// so the presets that name its shaders draw as shipped.
+pub const PACKAGE_SHADERS: &str = match option_env!("VTIUM_PACKAGE_SHADERS") {
+    Some(dir) => dir,
+    None => "/usr/share/vtium/shaders",
 };
 
 /// The folders vtium reads vtlooks from, in the order it looks in them:
@@ -112,9 +142,7 @@ pub fn named(name: &str) -> bool {
 /// head with the built-in vtlook by design, so this is a note and not an
 /// error of the vtlook.
 pub fn no_filters(head: &str, vtlook: &str) -> String {
-    format!(
-        "This build of vtium has no frame filters, so head {head} draws the built-in vtlook instead of vtlook {vtlook}."
-    )
+    crate::words::no_filters_build(head, vtlook)
 }
 
 #[cfg(test)]

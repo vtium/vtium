@@ -204,9 +204,18 @@ const CUBE_FILE: Bound = bound! {
     cite: "ADR-1304 D9: enough for a 3D table of 65 a side, the largest vtium reads, which is 274,625 lines of three numbers, at up to 61 bytes a line",
 };
 
+#[cfg(any(test, feature = "filters"))]
+const SHADER_FILE: Bound = bound! {
+    name: "SHADER_FILE_MAX",
+    value: 256 * 1024,
+    what: "Bytes of a shader file, a spatial filter a vtlook names",
+    past: "The file counts as missing: the vtlook fails at its reading stage, and the head draws the built-in vtlook",
+    cite: "ADR-1304 D14",
+};
+
 /// Every bound, in the README table's order.
 #[cfg(test)]
-pub(crate) const BOUNDS: [Bound; 18] = [
+pub(crate) const BOUNDS: [Bound; 19] = [
     FILE,
     LINE,
     NAME,
@@ -225,6 +234,7 @@ pub(crate) const BOUNDS: [Bound; 18] = [
     MERGED_BATCH,
     PALETTE_FILE,
     CUBE_FILE,
+    SHADER_FILE,
 ];
 
 /// Bytes of vtium.conf; past them every section is dropped but for the
@@ -321,6 +331,13 @@ pub const PALETTE_FILE_MAX: usize = PALETTE_FILE.value as usize;
 /// - ADR-1304 D9: the bound of 16 MiB on a `.cube` file.
 #[cfg(feature = "filters")]
 pub const CUBE_FILE_MAX: usize = CUBE_FILE.value as usize;
+
+/// Bytes of a shader file.
+///
+/// References:
+/// - ADR-1304 D14: the bound of 256 KiB on a shader file.
+#[cfg(feature = "filters")]
+pub const SHADER_FILE_MAX: usize = SHADER_FILE.value as usize;
 
 #[cfg(test)]
 #[expect(clippy::panic, reason = "a test fails by panicking")]

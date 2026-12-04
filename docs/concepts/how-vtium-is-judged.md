@@ -37,7 +37,7 @@ Tier 2 fails the case, so `make tier2` fails. Its output names the case in one l
 
 Tier 3 compares its screenshots with the same rules and the same verdicts. For each case that differs, it writes a full-size diff image beside the screenshot, as `target/tier3/run/VARIANT/CASE.diff.png`. It also writes a thumbnail in which each block that holds a differing pixel is red, so that a single pixel stays visible at thumbnail size. Its report is `target/tier3/report.json`.
 
-To make these pictures again, change `notes.txt` to `notas.txt` in the `ls` line of `SMALL_40` in `tools/tier2/src/screens.rs`, run `make tier2`, and crop the images it writes as [the figures' notes](https://github.com/vtium/vtium/blob/main/docs/figures/README.md) describe.
+To make these pictures again, change `notes.txt` to `notas.txt` in the `ls` line of `SMALL_40` in `tools/tier2/src/screens/small.rs`, run `make tier2`, and crop the images it writes as [the figures' notes](https://github.com/vtium/vtium/blob/main/docs/figures/README.md) describe.
 
 A table in the decision records lists each mode and feature vtium supports, ignores or refuses, and [modes.md](../modes.md) lists the modes with their tests. A test that drives a row's behaviour carries the row's id in a tag. A script checks that the tags and the tables agree. So each row shows the tests that judge it, and a row with no test shows that nothing judges it yet.
 

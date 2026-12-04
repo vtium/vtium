@@ -22,6 +22,7 @@ use std::time::Duration;
 use vtium_platform::pty::Pty;
 
 use super::App;
+use super::words;
 use crate::head::session::AfterExit;
 use crate::respawn::Respawn;
 use crate::survive::{Keeper, Kept, Ledger, Name, describe};
@@ -48,6 +49,11 @@ pub(crate) struct Survival {
     /// for any other, which the root process answers with the kept master.
     #[cfg(feature = "split")]
     elsewhere: Vec<Name>,
+    /// Under the privilege split, the consoles of a started head whose
+    /// kept sessions the root process passes back, until each one's pty
+    /// comes and is asked to redraw.
+    #[cfg(feature = "split")]
+    from_root: Vec<Name>,
 }
 
 /// What became of a console's kept master at its start.
@@ -86,14 +92,9 @@ impl App {
                 // dropping the name would drop the first too.
                 Some(n) if heads.contains(&n.head) => {
                     self.survival.rekeep.push(name.clone());
-                    self.hang_up_kept(
-                        &name,
-                        master,
-                        "another session was kept for the same console",
-                        false,
-                    );
+                    self.hang_up_kept(&name, master, words::ANOTHER_SESSION_KEPT_SAME, false);
                 }
-                Some(_) => self.hang_up_kept(&name, master, "its head is not in vtium.conf", true),
+                Some(_) => self.hang_up_kept(&name, master, words::HEAD_CONF, true),
                 None => self.hang_up_kept(&name, master, "", true),
             }
         }
@@ -119,7 +120,7 @@ impl App {
             if heads.contains(&name.head) {
                 self.survival.elsewhere.push(name);
             } else {
-                self.let_go_kept(&name, "its head is not in vtium.conf");
+                self.let_go_kept(&name, words::HEAD_CONF);
             }
         }
     }
@@ -129,15 +130,16 @@ impl App {
     /// which is logged as [`App::hang_up_kept`] logs it.
     #[cfg(feature = "split")]
     fn let_go_kept(&mut self, name: &Name, why: &str) {
-        log::warn!(
-            "{}: vtium hangs up its session, kept from the last vtium, because {why}",
-            describe(&name.encode())
+        words::hangs_up_session_kept(
+            describe(&name.encode()),
+            why,
+            crate::log_to::warn(module_path!()),
         );
         if let Some(console) = super::broker::console_ref(&name.head, name.console).ok()
             && let Some(courier) = &self.broker
             && let Err(e) = courier.send(&vtium_broker_protocol::Request::CloseSession { console })
         {
-            log::warn!(target: "broker", "vtium cannot ask its root process to hang up a kept session: {e}");
+            words::cannot_ask_root_process_6(&e, crate::log_to::warn("broker"));
         }
     }
 
@@ -162,14 +164,9 @@ impl App {
             return;
         };
         if Name::parse(name).is_some() {
-            log::warn!(
-                "{}: vtium hangs up its session, kept from the last vtium, because {why}",
-                describe(name)
-            );
+            words::hangs_up_session_kept(describe(name), why, crate::log_to::warn(module_path!()));
         } else {
-            log::warn!(
-                "vtium hangs up a session kept from the last vtium under a name it does not know"
-            );
+            log::warn!("{}", words::HANGS_UP_SESSION_KEPT);
         }
         drop(pty);
     }
@@ -196,7 +193,14 @@ impl App {
                 .into_iter()
                 .partition(|n| n.head == name);
             self.survival.elsewhere = rest;
-            let mine: Vec<u64> = mine.into_iter().map(|n| n.console).collect();
+            let mine: Vec<u64> = mine
+                .into_iter()
+                .map(|n| {
+                    let id = n.console;
+                    self.survival.from_root.push(n);
+                    id
+                })
+                .collect();
             for id in &mine {
                 let at = ids.binary_search(id).unwrap_or_else(|at| at);
                 if ids.get(at) != Some(id) {
@@ -240,14 +244,13 @@ impl App {
         for id in left {
             if let Some(master) = self.survival.kept.take(&name, id) {
                 let key = Name::new(&name, id).encode();
-                self.hang_up_kept(&key, master, "the console caps leave no room for it", true);
+                self.hang_up_kept(&key, master, words::CONSOLE_CAPS_LEAVE_ROOM, true);
             }
             #[cfg(feature = "split")]
             if theirs.contains(&id) {
-                self.let_go_kept(
-                    &Name::new(&name, id),
-                    "the console caps leave no room for it",
-                );
+                let kept = Name::new(&name, id);
+                self.survival.from_root.retain(|n| *n != kept);
+                self.let_go_kept(&kept, words::CONSOLE_CAPS_LEAVE_ROOM);
             }
         }
         true
@@ -272,7 +275,48 @@ impl App {
                     self.request_exit(exit);
                 }
             }
-            Taken::None => self.spawn(h, id),
+            Taken::None => {
+                self.spawn(h, id);
+                #[cfg(feature = "split")]
+                self.redraw_from_root(h, id);
+            }
+        }
+    }
+
+    /// Under the privilege split, makes the program on head `h`'s console
+    /// `id` redraw, when the root process passed back the session an
+    /// earlier vtium kept for it. The root process sets the pty to the
+    /// console's grid; the redraw is the drawing process's, as in one
+    /// process, since it holds the pty in its loop. A console whose
+    /// session runs in its session process holds no pty here: the
+    /// session process redraws the program as it starts on the pty, as
+    /// it does at every start.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "The third slice's design": a restart keeps each
+    ///   console's session and asks its program to redraw.
+    #[cfg(feature = "split")]
+    fn redraw_from_root(&mut self, h: usize, id: u64) {
+        let Some(head) = self.heads.get_mut(h) else {
+            return;
+        };
+        let name = Name::new(head.name(), id);
+        let Some(at) = self.survival.from_root.iter().position(|n| *n == name) else {
+            return;
+        };
+        self.survival.from_root.swap_remove(at);
+        let Some(size) = head.console_pty_size(id) else {
+            return;
+        };
+        if let Some(pty) = head.console_mut(id).and_then(|c| c.session.pty_mut())
+            && let Err(e) = pty.redraw(size)
+        {
+            words::head_console_cannot_size(
+                &name.head,
+                id,
+                &e,
+                crate::log_to::warn(module_path!()),
+            );
         }
     }
 
@@ -305,10 +349,20 @@ impl App {
         if let Some(size) = self.heads.get(h).and_then(|head| head.console_pty_size(id))
             && let Err(e) = pty.redraw(size)
         {
-            log::warn!("head {head_name}: console {id}: cannot size the recovered session: {e}");
+            words::head_console_cannot_size_2(
+                &head_name,
+                id,
+                &e,
+                crate::log_to::warn(module_path!()),
+            );
         }
         if let Err(e) = self.watch(h, id, &mut pty) {
-            log::warn!("head {head_name}: console {id}: cannot watch the recovered session: {e}");
+            words::head_console_cannot_watch(
+                &head_name,
+                id,
+                &e,
+                crate::log_to::warn(module_path!()),
+            );
             let Survival { keeper, ledger, .. } = &mut self.survival;
             ledger.forget(keeper, &name);
             return Taken::None;
@@ -325,7 +379,7 @@ impl App {
         let Some(console) = self.heads.get_mut(h).and_then(|head| head.console_mut(id)) else {
             return Taken::None;
         };
-        console.pty = Some(pty);
+        console.session.set_pty(Some(pty));
         console.pty_id = Some(pty_id);
         console.respawn = Some(Respawn::recovered(since));
         log::info!(
@@ -348,7 +402,7 @@ impl App {
             .filter(|head| !head.notice_only)
             .flat_map(|head| {
                 head.consoles().filter_map(|c| {
-                    let pty = c.pty.as_ref()?;
+                    let pty = c.session.pty()?;
                     Some((
                         Name::new(head.name(), c.id).encode(),
                         c.pty_id?,
@@ -390,13 +444,19 @@ impl App {
         for head in heads.iter_mut() {
             let name = head.name().to_owned();
             for console in head.consoles_mut() {
-                let elsewhere = split && console.pty.as_ref().is_some_and(Pty::started_elsewhere);
+                // A session in its session process: the root process
+                // holds its pty, and keeps it as for any other.
+                #[cfg(feature = "session-processes")]
+                if console.session.let_go_elsewhere() {
+                    continue;
+                }
+                let elsewhere = split && console.session.pty().is_some_and(Pty::started_elsewhere);
                 let held = keeps
                     && survival
                         .ledger
                         .holds(&Name::new(&name, console.id).encode());
                 if (elsewhere || held)
-                    && let Some(pty) = console.pty.take()
+                    && let Some(pty) = console.session.take_pty()
                 {
                     pty.release();
                 }
@@ -561,11 +621,82 @@ mod tests {
             (size.cols, size.rows),
             "the kept pty has the console's size"
         );
-        if let Some(pty) = app.heads.get_mut(0).and_then(|h| h.console.pty.as_mut()) {
+        if let Some(pty) = app
+            .heads
+            .get_mut(0)
+            .and_then(|h| h.console.session.pty_mut())
+        {
             pty.write(b"on\r");
         }
         assert!(until(&mut lp, &mut app, |a| shows(a, "got:on")));
         assert!(!shows(&app, "fresh"), "no new session started");
+        drop(app);
+        end(leader);
+    }
+
+    /// A program that redraws only when the size it reads differs from
+    /// the one it had, as zsh and bash do: at each `SIGWINCH` it reads the
+    /// size, and prints `redrawn ROWSxCOLS` when the size changed.
+    const REDRAWS_ON_A_NEW_SIZE: &str = "import fcntl, signal, struct, termios
+def size():
+    return struct.unpack('HHHH', fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8)))[:2]
+last = size()
+def winch(*_):
+    global last
+    now = size()
+    if now != last:
+        print('redrawn %dx%d' % now, flush=True)
+    last = now
+signal.signal(signal.SIGWINCH, winch)
+print('ready', flush=True)
+while True:
+    signal.pause()
+";
+
+    /// Reads `master` until its program has printed `ready`, at most 10 s.
+    fn ready(master: &OwnedFd) {
+        let mut seen = Vec::new();
+        let timeout = rustix::time::Timespec {
+            tv_sec: 10,
+            tv_nsec: 0,
+        };
+        while !String::from_utf8_lossy(&seen).contains("ready") {
+            let mut fds = [PollFd::new(master, PollFlags::IN)];
+            assert_eq!(poll(&mut fds, Some(&timeout)).unwrap(), 1, "never ready");
+            let mut buf = [0; 256];
+            let n = rustix::io::read(master, &mut buf).unwrap();
+            seen.extend_from_slice(&buf[..n]);
+        }
+    }
+
+    // ADR-1401 D13, item 5: a kept session that already has the console's
+    // size redraws all the same. Setting the size the pty holds sends no
+    // SIGWINCH, and zsh and bash ignore a SIGWINCH that brings no new
+    // size, so the program sees one row fewer first, and then the
+    // console's size.
+    #[test]
+    fn a_kept_session_at_the_consoles_size_redraws() {
+        let size = {
+            let (_lp, app) = seat(&[], FRESH, |_| {});
+            app.heads()[0].console_pty_size(1).unwrap()
+        };
+        let mut python = Command::new("python3");
+        python.args(["-c", REDRAWS_ON_A_NEW_SIZE]);
+        let pty = Pty::spawn(python, size, Erase::Delete).unwrap();
+        let leader = pty.child_id().unwrap();
+        let master = pty.master().try_clone_to_owned().unwrap();
+        pty.release();
+        ready(&master);
+        let (mut lp, mut app) = seat(&[], FRESH, |app| {
+            app.set_survival(Keeper::Off, vec![("pty.1.console".into(), master)]);
+        });
+        assert!(app.heads()[0].pty().unwrap().adopted());
+        let redrawn = format!("redrawn {}x{}", size.rows, size.cols);
+        assert!(
+            until(&mut lp, &mut app, |a| shows(a, &redrawn)),
+            "{:?}",
+            app.screen_text()
+        );
         drop(app);
         end(leader);
     }
@@ -699,7 +830,7 @@ mod tests {
             let pty = head
                 .consoles()
                 .find(|c| c.id == *id)
-                .and_then(|c| c.pty.as_ref());
+                .and_then(|c| c.session.pty());
             assert_eq!(pty.and_then(Pty::child_id), Some(*leader), "console {id}");
             assert!(runs(*leader), "console {id}'s session runs");
         }

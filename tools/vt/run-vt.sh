@@ -8,8 +8,8 @@
 # that logind starts no console there when the VT is switched to. See
 # docs/vt-review.md.
 #
-#   sudo tools/vt/run-vt.sh --bin=PATH [--helper=PATH] [--image=PATH] [--dry-run] [--label=TEXT] [--features=TEXT]
-#        [--render-path=gpu|cpu] [--pages=LIST] [--passes=DIR] [--debug=DIR] [--login |
+#   sudo tools/vt/run-vt.sh --bin=PATH [--helper=PATH] [--config-tool=PATH] [--image=PATH] [--dry-run] [--label=TEXT] [--features=TEXT]
+#        [--render-path=gpu|cpu] [--look=NAME] [--pages=LIST] [--passes=DIR] [--shots=DIR] [--debug=DIR] [--login |
 #        --guide=FILE [--steps=LIST] | --shell [--transcript=FILE]] [--config=FILE] [N] [-- vtium-option...]
 #
 # --bin names the vtium binary, which runs as root: a regular file owned by
@@ -24,10 +24,19 @@
 # --render-path chooses the path the acceptance pass judges: gpu runs vtium
 # with --hwaccel and cpu with --no-hwaccel, the pass's record names it, and
 # the vtium options after -- then name neither.
+# --look=NAME runs the acceptance pass with the vtlook NAME: the run writes
+# the line vtlook = NAME into its copy of the review's vtium.conf, above the
+# file's own lines, and the pass's record names the vtlook. A name is 1 to
+# 64 letters, digits and ._+-, as vtium takes it.
 # --pages="51 56-glyph-fit" makes the acceptance pass walk only those pages:
 # page numbers or file names of tools/vt/sections without .sh, separated by
 # spaces. The list reaches accept.sh as ACCEPT_ONLY, one word of its own, never
 # as shell code, and accept.sh refuses a name that matches no page.
+# --shots=DIR names the directory of a capture server's FIFOs, which vt.sh
+# makes and serves as the user (tools/vt/shot.sh --serve). It reaches the
+# acceptance pass as ACCEPT_SHOTS, one word of its own, and the pass asks
+# the server for a PNG of each page's screen. The run itself opens nothing
+# in DIR.
 # --login runs vtium's login prompt (/bin/login, through PAM) in place of the
 # acceptance pass, so the session is a logind session. The first logout ends the run; so
 # do Ctrl-C, a vtium crash and vtium ending on its own, the last two as
@@ -48,11 +57,16 @@
 # after its modeset is done, as NNN-modeset-<N>.state, and as end-<N>.state once
 # vtium has stopped. Each copy is written as the user, who must be able to write DIR; a
 # line in vtium's log names it.
-# --helper names the glyph helper vtium-config built with the binary, held
+# --helper names the font helper vtium-font-helper built with the binary, held
 # to the binary's rules. The run copies it, owned by root and mode 0755, into
 # /run/vtium-vt/, a directory only root can write, and runs vtium with
 # --font-helper naming the copy, so a review run starts the helper built with
 # it and never the packaged one or the development install's (ADR-1500 D4).
+# --config-tool names vtium-config, the configuration tool built with the
+# binary, held to the same rules and copied beside the helper as
+# /run/vtium-vt/vtium-config. vtium never starts it: the acceptance pass's
+# pages that walk vtium-config's TUI run that copy, as the user, with the
+# staged vtium and frits (tools/vt/sections/common.inc's looks_tui).
 # --image names the image helper vtium-image built with a binary that has
 # pictures, held to the same rules and copied beside it, and the run gives
 # vtium --image-helper naming the copy, so the acceptance pass's helper pages
@@ -101,7 +115,7 @@ set -euo pipefail
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
 usage() {
-	sed -n '8,9s/^# \{0,1\}//p' "$0" >&2
+	sed -n '11,13s/^# \{0,1\}//p' "$0" >&2
 	exit 2
 }
 
@@ -114,12 +128,15 @@ dry=
 vt=
 bin=
 helper=
+config_tool=
 image=
 label=
 features=
 render_path=
+look=
 pages=
 passes=
+shots=
 extra=()
 login=
 guide=
@@ -133,12 +150,15 @@ while [ $# -gt 0 ]; do
 	--dry-run) dry=1 ;;
 	--bin=*) bin=${1#*=} ;;
 	--helper=*) helper=${1#*=}; [ -n "$helper" ] || die "--helper needs the glyph helper's path" ;;
+	--config-tool=*) config_tool=${1#*=}; [ -n "$config_tool" ] || die "--config-tool needs vtium-config's path" ;;
 	--image=*) image=${1#*=}; [ -n "$image" ] || die "--image needs the image helper's path" ;;
 	--label=*) label=${1#*=} ;;
 	--features=*) features=${1#*=} ;;
 	--render-path=*) render_path=${1#*=} ;;
+	--look=*) look=${1#*=} ;;
 	--pages=*) pages=${1#*=} ;;
 	--passes=*) passes=${1#*=} ;;
+	--shots=*) shots=${1#*=}; [ -n "$shots" ] || die "--shots needs the directory of the capture server's FIFOs" ;;
 	--login) login=1 ;;
 	--guide=*) guide=${1#*=}; [ -n "$guide" ] || die "--guide needs the guide's path: --guide=tools/vt/checks/NAME.guide" ;;
 	--steps=*) steps=${1#*=} ;;
@@ -297,6 +317,11 @@ gpu | cpu)
 	;;
 *) die "--render-path takes gpu or cpu, not '$render_path'" ;;
 esac
+# The vtlook, which reaches the session as one word of its own and vtium's
+# configuration as one line.
+[[ -z $look || $look =~ ^[A-Za-z0-9._+-]{1,64}$ ]] ||
+	die "--look takes a vtlook's name, 1 to 64 letters, digits and ._+-, not '$look'"
+[ -z "$look" ] || [ -z "$login$guide$shell" ] || die "--look goes with the acceptance pass"
 # The pages, like the path below, reach the session as one word of their own.
 [[ -z $pages || ( $pages =~ ^[A-Za-z0-9-]+( [A-Za-z0-9-]+)*$ && ${#pages} -le 4000 ) ]] ||
 	die "--pages takes page names of letters, digits and dashes separated by spaces, not '$pages'"
@@ -306,6 +331,9 @@ esac
 # all, is refused because it would garble the lines the run prints.
 [[ -z $passes || ( $passes == /* && $passes != *[[:cntrl:]]* && ${#passes} -le 4000 ) ]] ||
 	die "--passes takes an absolute path without control characters, not '$passes'"
+[[ -z $shots || ( $shots == /* && $shots != *[[:cntrl:]]* && ${#shots} -le 4000 ) ]] ||
+	die "--shots takes an absolute path without control characters, not '$shots'"
+[ -z "$shots" ] || [ -z "$login$guide$shell" ] || die "--shots goes with the acceptance pass"
 [ -z "$login" ] || [ -z "$guide" ] || die "--guide runs the guided checks, with no login"
 [ -z "$shell" ] || [ -z "$login$guide" ] || die "--shell runs your shell, with no login and no guide"
 [ -z "$transcript" ] || [ -n "$shell" ] || die "--transcript goes with --shell"
@@ -385,7 +413,7 @@ fi
 # bounding set and no-new-privs are left alone: sudo works in the shell.
 drop=("$setpriv" --reuid="$uid" --regid="$gid" --init-groups --inh-caps=-all --reset-env)
 
-# vtium, the glyph helper, the image helper, the frits, the review's
+# vtium, the glyph helper, vtium-config, the image helper, the frits, the review's
 # vtium.conf and the terminfo source that root runs, copies or compiles are
 # first read as the user, so the user's own permissions decide what is read:
 # a symlink to a file the user may not read, or a second hard link to one,
@@ -460,6 +488,16 @@ if [ -n "$helper" ]; then
 	check_file "$helper" "vtium, as root, would start it"
 	helper_src=$fetched
 fi
+# So is vtium-config, which the acceptance pass's pages run as the user from
+# the copy in root's directory.
+if [ -n "$config_tool" ]; then
+	config_tool=$(readlink -m -- "$config_tool")
+	[ -f "$config_tool" ] && [ -x "$config_tool" ] || die "no vtium-config at $config_tool: build it first (make config-release)"
+	fetch "$config_tool" || die "$user cannot read vtium-config $config_tool"
+	[ "$fkind" = file ] || die "$config_tool is a symlink; the run copies only the file it checked"
+	check_file "$config_tool" "the acceptance pass would run it"
+	config_tool_src=$fetched
+fi
 # So is the image helper, which vtium, as root, starts as the session's user.
 if [ -n "$image" ]; then
 	image=$(readlink -m -- "$image")
@@ -478,10 +516,16 @@ fi
 # which could name a file the user may not read, such as /etc/shadow. OSC 50
 # names a frit by its file name, so a system frit with the name of one of the
 # acceptance pass's is refused: the walk would judge whichever was copied last.
+# The system's sets sit at the top of its frits directory and in the
+# category folders under it, and its layers in layers/ (ADR-1204 D3, D5).
+# The run keeps each one's place under the staged directory, so a set's
+# layer= lines and the default set (cullet-mono, terminus) read as they do
+# from /etc/vtium/fonts.
 frit_files=()
 frit_srcs=()
+frit_dests=()
 declare -A frit_from=()
-for f in "$system_frits"/*.vtfrit "$here"/sections/frits/*.vtfrit; do
+for f in "$system_frits"/*.vtfrit "$system_frits"/*/*.vtfrit "$system_frits"/layers/*.vtlayer "$here"/sections/frits/*.vtfrit; do
 	[ -e "$f" ] || [ -L "$f" ] || continue
 	[ ! -L "$f" ] || die "$f is a symlink; the run copies only a frit that is a file of its own"
 	[ -f "$f" ] || die "$f is not a regular file; the run copies only a frit that is a file of its own"
@@ -499,6 +543,10 @@ for f in "$system_frits"/*.vtfrit "$here"/sections/frits/*.vtfrit; do
 	frit_from[${f##*/}]=$f
 	frit_files+=("$f")
 	frit_srcs+=("$fetched")
+	case $f in
+	"$system_frits"/*) frit_dests+=("${f#"$system_frits"/}") ;;
+	*) frit_dests+=("${f##*/}") ;;
+	esac
 done
 # The review's vtium.conf, which root copies into a directory of root's for
 # vtium to read, is held to the frits' rules: a regular file of root's or the
@@ -578,6 +626,18 @@ else
 			config_copy=$read_dir/staged.conf
 		fi
 	fi
+fi
+# With --look, the run writes the vtlook into the staged copy, above the
+# lines before it, so it is a key of the file's top level, and vtium draws
+# every head with it (ADR-1304 D5). The review's own file names no vtlook.
+if [ -n "$look" ]; then
+	{
+		printf '%s\n' "# The vtlook make vt-accept LOOK= names, which run-vt.sh writes into the run's configuration."
+		printf 'vtlook = %s\n' "$look"
+		cat -- "$config_copy"
+	} >"$read_dir/look.conf" || die "cannot write the run's configuration with the vtlook $look"
+	config_copy=$read_dir/look.conf
+	echo "run-vt: vtium draws the vtlook $look: the run writes vtlook = $look into its configuration"
 fi
 # vtium names itself TERM=xterm-vtium; the run compiles that entry from the
 # checkout, as the package does, for the sessions it starts itself.
@@ -875,7 +935,7 @@ term_note=
 "
 cat <<EOF
 
-vtium $label on VT $vt${login:+, with a login prompt}${guide:+, with guided checks}${shell:+, with $users_shell}$config_note
+vtium $label on VT $vt${look:+, with the vtlook $look}${login:+, with a login prompt}${guide:+, with guided checks}${shell:+, with $users_shell}$config_note
   1. switch with Ctrl-Alt-F$vt
   2. $what
   $last. $after;
@@ -905,7 +965,9 @@ terminfo=(TERMINFO="$stage/terminfo")
 accept=(ACCEPT_LABEL="vtium $label" ACCEPT_VT="$vt" ACCEPT_BINARY="$bin" ACCEPT_FEATURES="${features:-none}")
 [ -z "$passes" ] || accept+=(ACCEPT_DIR="$passes")
 [ -z "$render_path" ] || accept+=(ACCEPT_RENDER_PATH="$render_path")
+[ -z "$look" ] || accept+=(ACCEPT_LOOK="$look")
 [ -z "$pages" ] || accept+=(ACCEPT_ONLY="$pages")
+[ -z "$shots" ] || accept+=(ACCEPT_SHOTS="$shots")
 # The pages that blink text name the style vtium draws it in (blink.inc): from
 # the config this run gives vtium, the copy --configdir names, and from the
 # blink options given to vtium, the last of each winning as it does in vtium.
@@ -941,7 +1003,7 @@ carry=(/bin/sh -c 'h=$1 c=$2; shift 2; exec /usr/bin/env VTIUM_HEAD="$h" VTIUM_C
 	sh '$VTIUM_HEAD' '$VTIUM_CONSOLE')
 once=(--oneshot)
 helper_opt=()
-[ -z "$helper" ] || helper_opt=(--font-helper="$stage/vtium-config")
+[ -z "$helper" ] || helper_opt=(--font-helper="$stage/vtium-font-helper")
 [ -z "$image" ] || helper_opt+=(--image-helper="$stage/vtium-image")
 helper_opt+=(--font-frits="$stage/frits")
 debug_opt=()
@@ -953,7 +1015,7 @@ if [ -n "$login" ]; then
 fi
 cmd=("$stage/vtium" --vt="tty$vt" --no-switchvt --configdir "$stage/config" "${once[@]}" "${helper_opt[@]}"
 	"${term_opt[@]}" "${debug_opt[@]}" "${extra[@]}" --login -- "${login_argv[@]}")
-# The helper's copy, the terminfo entry, the frits and the configuration, in
+# The helpers' copies, vtium-config's, the terminfo entry, the frits and the configuration, in
 # a directory of root's alone, made fresh for this run and removed when it
 # ends. tic makes the entry's directory and file under the umask, and the
 # caller's may be 077, which would leave the entry unreadable to the session
@@ -965,10 +1027,15 @@ stage_made=1
 	act install -d -m 0755 "${own[@]}" -- "$stage" "$stage/terminfo" "$stage/frits" "$stage/config"
 	copy "$config_mode" "$config_copy" "$config_src" "$stage/config/vtium.conf"
 	for i in "${!frit_files[@]}"; do
-		copy 0644 "${frit_srcs[i]}" "${frit_files[i]}" "$stage/frits/${frit_files[i]##*/}"
+		case ${frit_dests[i]} in
+		*/*) [ -d "$stage/frits/${frit_dests[i]%/*}" ] ||
+			act install -d -m 0755 "${own[@]}" -- "$stage/frits/${frit_dests[i]%/*}" ;;
+		esac
+		copy 0644 "${frit_srcs[i]}" "${frit_files[i]}" "$stage/frits/${frit_dests[i]}"
 	done
 	copy 0755 "$bin_src" "$bin" "$stage/vtium"
-	[ -z "$helper" ] || copy 0755 "$helper_src" "$helper" "$stage/vtium-config"
+	[ -z "$helper" ] || copy 0755 "$helper_src" "$helper" "$stage/vtium-font-helper"
+	[ -z "$config_tool" ] || copy 0755 "$config_tool_src" "$config_tool" "$stage/vtium-config"
 	[ -z "$image" ] || copy 0755 "$image_src" "$image" "$stage/vtium-image"
 	show tic -x -e xterm-vtium -o "$stage/terminfo" "$terminfo_src"
 	[ -n "$dry" ] || tic -x -e xterm-vtium -o "$stage/terminfo" "$terminfo_copy"

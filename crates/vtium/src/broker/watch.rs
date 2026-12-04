@@ -20,6 +20,13 @@ use vtium_platform::event_loop::Loop;
 /// The unit's exit status for a failure.
 pub const FAILURE: u8 = 1;
 
+/// The unit's exit status once a trial went back by a restart, which asks
+/// the supervisor to start vtium again, as vtium in one process exits.
+///
+/// References:
+/// - ADR-1401 D12, "A closed candidate tried under an open policy goes back by a restart": the exit status 100.
+pub const RESTART: u8 = 100;
+
 /// How the drawer ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ended {
@@ -128,10 +135,19 @@ impl Watched {
         Ok(())
     }
 
-    /// Stops watching the socket.
+    /// Stops watching the socket. calloop's removal asks the poller to
+    /// forget the descriptor whether or not the source is disabled, and
+    /// the poller refuses a descriptor it does not watch with `ENOENT`,
+    /// which calloop logs as a warning. So a disabled source, such as the
+    /// room while no order waits, is enabled again before it leaves.
     pub fn unwatch(self, lp: &Loop<Seen>) {
-        lp.handle().remove(self.messages);
-        lp.handle().remove(self.room);
+        for (token, on) in [(self.messages, self.reading), (self.room, self.writing)] {
+            // A source the poller cannot take back leaves all the same.
+            if !on {
+                let _ = lp.handle().enable(&token);
+            }
+            lp.handle().remove(token);
+        }
     }
 }
 

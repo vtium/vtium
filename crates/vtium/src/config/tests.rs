@@ -51,13 +51,8 @@ fn tier3_guest_configurations() {
         (TIER3_2D, None, Some("tier3-text"), 16, false),
         (TIER3_FONT32, None, Some("tier3-text"), 32, false),
         (TIER3_GL, None, Some("tier3-text"), 16, true),
-        (
-            TIER3_MIN_PSF,
-            Some("psf"),
-            Some("/usr/share/kbd/consolefonts/default8x16.psfu.gz"),
-            0,
-            false,
-        ),
+        // the frit frits/default8x16.vtfrit, which the variant installs
+        (TIER3_MIN_PSF, Some("psf"), Some("default8x16"), 0, false),
         // no font-name: vconsole's font, else the built-ins (ADR-1200 D9)
         (TIER3_MIN, None, None, 0, false),
     ];
@@ -596,9 +591,12 @@ fn login_commands() {
         )
     );
     for (text, why) in [
-        ("login='/bin/sh\n", "a quote is not closed"),
-        ("login=/bin/sh \\\n", "the command ends with a backslash"),
-        ("login=\"\"\n", "no command"),
+        ("login='/bin/sh\n", crate::config::words::QUOTE_CLOSED),
+        (
+            "login=/bin/sh \\\n",
+            crate::config::words::COMMAND_ENDS_BACKSLASH,
+        ),
+        ("login=\"\"\n", crate::config::words::NO_COMMAND),
     ] {
         let l = main_file(text);
         assert_eq!(
@@ -862,10 +860,10 @@ fn colors() {
     assert_eq!(
         whys,
         [
-            "each value must be 255 or less",
-            "a color is three values, r,g,b",
-            "each value must be a whole number",
-            "a color is three values, r,g,b"
+            crate::config::words::EACH_VALUE_MUST_LESS,
+            crate::config::words::COLOR_THREE_VALUES_R,
+            crate::config::words::EACH_VALUE_MUST_WHOLE,
+            crate::config::words::COLOR_THREE_VALUES_R
         ]
     );
 }
@@ -914,20 +912,20 @@ fn mode_lines_add_up_and_the_command_line_replaces_them() {
 #[test]
 fn a_mode_that_does_not_read_is_reported() {
     for (text, why) in [
-        ("mode=0x768\n", "a resolution is WxH, each from 1 to 65535"),
-        ("mode=1366\n", "a resolution is WxH, each from 1 to 65535"),
-        ("mode=[HDMI-A-1 1366x768\n", "a '[' has no ']'"),
+        ("mode=0x768\n", crate::config::words::RESOLUTION_WXH_EACH),
+        ("mode=1366\n", crate::config::words::RESOLUTION_WXH_EACH),
+        ("mode=[HDMI-A-1 1366x768\n", crate::config::words::A_HAS_NO),
         (
             "mode=[]1366x768\n",
-            "the connector name in brackets is empty",
+            crate::config::words::CONNECTOR_NAME_BRACKETS_EMPTY,
         ),
         (
             "mode=1366x768@x\n",
-            "a refresh rate is a whole number of Hz",
+            crate::config::words::REFRESH_RATE_WHOLE_NUMBER,
         ),
         (
             "mode=70000x768\n",
-            "a resolution is WxH, each from 1 to 65535",
+            crate::config::words::RESOLUTION_WXH_EACH,
         ),
     ] {
         let l = main_file(text);
@@ -1035,7 +1033,7 @@ fn a_chord_that_does_not_read_is_reported_and_leaves_the_value_below() {
         [&Problem::BadValue {
             key: "key-reboot",
             value: "<Ctrl><Alt>delete".into(),
-            why: "a key name in the wrong case; key names are case-sensitive",
+            why: crate::words::KEY_NAME_WRONG_CASE,
         }]
     );
     assert_eq!(
@@ -1175,10 +1173,13 @@ fn the_key_table_keeps_its_rules() {
         if let Some(c) = k.short {
             assert!(shorts.insert(c), "-{c} twice");
         }
-        if let Kind::Number { min, max, word, .. } = k.kind {
+        if let Kind::Number {
+            min, max, words, ..
+        } = k.kind
+        {
             assert!(min <= max, "{}: {min} > {max}", k.name);
             assert!(
-                word.is_none_or(|w| w.parse::<u64>().is_err()),
+                words.iter().all(|w| w.parse::<u64>().is_err()),
                 "{}: a word that reads as a number",
                 k.name
             );
@@ -1510,7 +1511,7 @@ fn decoration_colors_read_fg_an_index_or_rgb() {
             [&Problem::BadValue {
                 key: "underline-color",
                 value: bad.into(),
-                why: "use fg, a palette number from 0 to 255, or #rrggbb",
+                why: crate::config::words::USE_FG_PALETTE_NUMBER,
             }],
             "{bad:?}"
         );
@@ -1531,7 +1532,7 @@ fn pointer_char_takes_one_character() {
             [&Problem::BadValue {
                 key: "pointer-char",
                 value: bad.into(),
-                why: "give one character that is not a control character or a space",
+                why: crate::config::words::GIVE_ONE_CHARACTER_CONTROL,
             }],
             "{bad:?}"
         );
@@ -1705,19 +1706,20 @@ fn display_buffers_takes_one_two_or_three() {
     assert_eq!(l.reports.len(), 1);
 }
 
-/// `font-ligatures` is off unless a source sets it `on`, and a look's
+/// `font-ligatures` is on unless a source sets it `off`, and a look's
 /// value wins over the top level's in the configuration of a head that
 /// uses the look.
 ///
 /// References:
-/// - ADR-1308 D8: the programming ligatures and their setting.
+/// - ADR-1308 D8: the programming ligatures and their setting, on by
+///   default since 2026-12-02.
 #[test]
 #[expect(clippy::expect_used, reason = "a test's set-up fails loudly")]
-fn font_ligatures_is_off_unless_set_on_and_a_look_wins() {
-    assert!(!Config::default().font_ligatures());
+fn font_ligatures_is_on_unless_set_off_and_a_look_wins() {
+    assert!(Config::default().font_ligatures());
     assert!(main_file("font-ligatures=on\n").config.font_ligatures());
     assert!(!main_file("font-ligatures=off\n").config.font_ligatures());
-    let text = "version = 1\nfont-ligatures=on\n[look plain]\nfont-ligatures = off\n\
+    let text = "version = 1\nfont-ligatures=off\n[look plain]\nfont-ligatures = on\n\
                 [head a]\nlook = plain\n[head b]\n";
     let rules = vtium_settings::sections(text.as_bytes())
         .expect("a flow")
@@ -1735,8 +1737,8 @@ fn font_ligatures_is_off_unless_set_on_and_a_look_wins() {
         assert_eq!(reports, []);
         config
     };
-    assert!(!own("a").font_ligatures(), "the look's off");
-    assert!(own("b").font_ligatures(), "the top level's on");
+    assert!(own("a").font_ligatures(), "the look's on");
+    assert!(!own("b").font_ligatures(), "the top level's off");
 }
 
 /// `font-hinting` takes `light` or `full` as written, any other value
@@ -2020,7 +2022,7 @@ fn a_vtlook_name_that_could_hold_a_path_is_reported_at_its_line() {
                 problem: Problem::BadValue {
                     key: "vtlook",
                     value: value.into(),
-                    why: "a vtlook's name is 1 to 64 of the characters A-Z a-z 0-9 . _ + -, with no path",
+                    why: crate::config::words::VTLOOKS_NAME_CHARACTERS_Z,
                 },
             }],
             "{text:?}"
@@ -2030,4 +2032,155 @@ fn a_vtlook_name_that_could_hold_a_path_is_reported_at_its_line() {
     let l = main_file("vtlook = amber.v2\n");
     assert_eq!(l.reports, []);
     assert_eq!(l.config.text(&VTLOOK), Some("amber.v2"));
+}
+
+// `look-clock` reads `refresh`, `off` and each number from 1 to 1000, and
+// is `refresh` when no source sets it. A number out of the bound is
+// clamped and reported, and a word it does not take, `any` among them, is
+// reported in words that name what it takes, and leaves the value the
+// sources before it set.
+//
+// References:
+// - ADR-1305 D4: the key's three kinds of value and its default.
+#[test]
+fn look_clock_reads_each_value_and_refuses_a_bad_one() {
+    use std::num::NonZeroU16;
+    let rate = |n| LookClock::PerSecond(NonZeroU16::new(n).unwrap_or(NonZeroU16::MIN));
+    assert_eq!(Config::default().look_clock(), LookClock::Refresh);
+    for (text, want) in [
+        ("refresh", LookClock::Refresh),
+        ("off", LookClock::Off),
+        ("1", rate(1)),
+        ("30", rate(30)),
+        ("1000", rate(1000)),
+    ] {
+        let l = main_file(&format!("look-clock={text}\n"));
+        assert_eq!(l.reports, [], "{text}");
+        assert_eq!(l.config.look_clock(), want, "{text}");
+    }
+    for (text, used) in [("0", 1), ("1001", 1000), ("99999999999999999999999", 1000)] {
+        let l = main_file(&format!("look-clock={text}\n"));
+        assert_eq!(l.config.look_clock(), rate(used), "{text}");
+        assert_eq!(
+            problems(&l),
+            [&Problem::Clamped {
+                key: "look-clock",
+                value: text.into(),
+                used: u64::from(used),
+            }]
+        );
+    }
+    for text in ["fast", "any", "Off", "-1", "30fps", "1K", ""] {
+        let l = main_file(&format!("look-clock=off\nlook-clock={text}\n"));
+        assert_eq!(l.config.look_clock(), LookClock::Off, "{text:?} keeps off");
+        assert_eq!(
+            problems(&l),
+            [&Problem::NotANumber {
+                key: "look-clock",
+                value: text.into()
+            }],
+            "{text:?}"
+        );
+    }
+    let l = main_file("look-clock=fast\n");
+    assert_eq!(
+        problems(&l).first().map(ToString::to_string).as_deref(),
+        Some("look-clock=\"fast\" is not a whole number, refresh, or off, ignored")
+    );
+    let l = load_with(&["--look-clock=off"], &[]);
+    assert_eq!(l.config.look_clock(), LookClock::Off, "the command line");
+}
+
+// `look-min-fps` reads `any`, `refresh` and each number from 1 to 1000,
+// and is `refresh` when no source sets it. A number out of the bound is
+// clamped and reported, and a word it does not take, `off` among them, is
+// reported in words that name what it takes.
+//
+// References:
+// - ADR-1304 D16: the floor's values and its default.
+#[test]
+fn look_min_fps_reads_each_value_and_refuses_a_bad_one() {
+    use std::num::NonZeroU16;
+    let rate = |n| MinFps::PerSecond(NonZeroU16::new(n).unwrap_or(NonZeroU16::MIN));
+    assert_eq!(Config::default().look_min_fps(), MinFps::Refresh);
+    for (text, want) in [
+        ("any", MinFps::Any),
+        ("refresh", MinFps::Refresh),
+        ("1", rate(1)),
+        ("60", rate(60)),
+        ("1000", rate(1000)),
+    ] {
+        let l = main_file(&format!("look-min-fps={text}\n"));
+        assert_eq!(l.reports, [], "{text}");
+        assert_eq!(l.config.look_min_fps(), want, "{text}");
+    }
+    for (text, used) in [("0", 1), ("1001", 1000)] {
+        let l = main_file(&format!("look-min-fps={text}\n"));
+        assert_eq!(l.config.look_min_fps(), rate(used), "{text}");
+        assert_eq!(
+            problems(&l),
+            [&Problem::Clamped {
+                key: "look-min-fps",
+                value: text.into(),
+                used: u64::from(used),
+            }]
+        );
+    }
+    for text in ["off", "slow", "Any", "60.5", ""] {
+        let l = main_file(&format!("look-min-fps=any\nlook-min-fps={text}\n"));
+        assert_eq!(l.config.look_min_fps(), MinFps::Any, "{text:?} keeps any");
+        assert_eq!(
+            problems(&l),
+            [&Problem::NotANumber {
+                key: "look-min-fps",
+                value: text.into()
+            }],
+            "{text:?}"
+        );
+    }
+    let l = main_file("look-min-fps=off\n");
+    assert_eq!(
+        problems(&l).first().map(ToString::to_string).as_deref(),
+        Some("look-min-fps=\"off\" is not a whole number, any, or refresh, ignored")
+    );
+}
+
+// A head's section sets `look-clock` and `look-min-fps` for itself over
+// the top level's, and a head that sets neither takes the top level's.
+//
+// References:
+// - ADR-1305 D4: a head sets `look-clock` for itself.
+// - ADR-1304 D16: a head sets `look-min-fps` for itself.
+#[test]
+#[expect(clippy::expect_used, reason = "a test's set-up fails loudly")]
+fn a_head_sets_its_own_look_clock_and_floor() {
+    use std::num::NonZeroU16;
+    let text = "look-clock = 30\nlook-min-fps = any\nversion = 1\n\
+                [head own]\nlook-clock = off\nlook-min-fps = 50\n\
+                [head inherits]\n";
+    let rules = vtium_settings::sections(text.as_bytes())
+        .expect("a flow")
+        .parsed
+        .config;
+    let top = main_file(text);
+    assert_eq!(top.reports, []);
+    let own = |head: &str| {
+        let h = rules.head(head).expect("the head");
+        let settings: Vec<vtium_settings::Setting> = rules
+            .settings(h)
+            .into_iter()
+            .map(|(_, s)| s.clone())
+            .collect();
+        let (config, reports) = top
+            .config
+            .for_head(Path::new("/etc/vtium/vtium.conf"), &settings);
+        assert_eq!(reports, []);
+        config
+    };
+    let fifty = NonZeroU16::new(50).expect("not zero");
+    let thirty = NonZeroU16::new(30).expect("not zero");
+    assert_eq!(own("own").look_clock(), LookClock::Off);
+    assert_eq!(own("own").look_min_fps(), MinFps::PerSecond(fifty));
+    assert_eq!(own("inherits").look_clock(), LookClock::PerSecond(thirty));
+    assert_eq!(own("inherits").look_min_fps(), MinFps::Any);
 }

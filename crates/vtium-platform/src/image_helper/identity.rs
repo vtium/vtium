@@ -15,8 +15,10 @@
 //! when the session's user is its own user; holding group 0 in any form,
 //! it refuses every request.
 
-use std::collections::BTreeSet;
 use std::ffi::CString;
+
+use crate::account;
+use crate::image_helper::words;
 
 /// The session classes `pam_systemd(8)` gives a fully logged-in user.
 pub const LOGIN_CLASSES: [&str; 4] = ["user", "user-early", "user-light", "user-early-light"];
@@ -120,9 +122,7 @@ pub fn resolve(
         return (before_login(facts, prelogin, file), None);
     }
     let answer = match &session.pty_owner {
-        Err(why) => Err(Refusal::NoAccount(format!(
-            "the pty's owner cannot be read: {why}"
-        ))),
+        Err(why) => Err(Refusal::NoAccount(words::pty_owner_cannot_read_why(why))),
         // never root by fallback: a root pty is a login prompt's
         Ok(0) => before_login(facts, prelogin, file),
         Ok(owner) => user(facts, *owner),
@@ -135,7 +135,7 @@ pub fn resolve(
 fn user(facts: &dyn Facts, uid: u32) -> Result<Account, Refusal> {
     let (gid, groups) = facts
         .groups(uid)
-        .ok_or_else(|| Refusal::NoAccount(format!("no account has uid {uid}")))?;
+        .ok_or_else(|| Refusal::NoAccount(words::no_account_uid_uid(uid)))?;
     Ok(Account {
         uid,
         gid,
@@ -152,9 +152,9 @@ fn before_login(
     if file {
         return Err(Refusal::BeforeLogin);
     }
-    let (uid, gid) = prelogin
-        .get(facts)
-        .ok_or_else(|| Refusal::NoAccount("neither vtium-image nor nobody exists".to_owned()))?;
+    let (uid, gid) = prelogin.get(facts).ok_or_else(|| {
+        Refusal::NoAccount(words::NEITHER_VTIUM_IMAGE_NOR_NOBODY_EXISTS.to_owned())
+    })?;
     Ok(Account {
         uid,
         gid,
@@ -167,7 +167,7 @@ fn before_login(
 fn as_me(facts: &dyn Facts, me: &Me, session: &Session) -> Result<Account, Refusal> {
     if me.group_zero {
         return Err(Refusal::NoAccount(
-            "vtium is not root but holds group 0".to_owned(),
+            words::VTIUM_ROOT_BUT_HOLDS_GROUP_0.to_owned(),
         ));
     }
     let session_user = session
@@ -177,10 +177,9 @@ fn as_me(facts: &dyn Facts, me: &Me, session: &Session) -> Result<Account, Refus
         .map(|s| s.uid)
         .or_else(|| session.pty_owner.as_ref().ok().copied());
     if session_user != Some(me.uid) {
-        return Err(Refusal::NoAccount(format!(
-            "vtium runs as uid {} and cannot start a helper as the session's user",
-            me.uid
-        )));
+        return Err(Refusal::NoAccount(
+            words::vtium_runs_uid_cannot_start_helper(me.uid),
+        ));
     }
     Ok(Account {
         uid: me.uid,
@@ -255,84 +254,15 @@ impl Facts for System {
 
     fn account(&self, name: &str) -> Option<(u32, u32)> {
         let name = CString::new(name).ok()?;
-        passwd(|pw, buf, res| {
-            #[expect(
-                unsafe_code,
-                reason = "getpwnam_r(3), the name service's account lookup"
-            )]
-            // SAFETY: every pointer is a live local or the caller's buffer
-            // of the length given; the answer points into that buffer.
-            unsafe {
-                libc::getpwnam_r(name.as_ptr(), pw, buf.as_mut_ptr(), buf.len(), res)
-            }
-        })
-        .map(|(uid, gid, _)| (uid, gid))
+        account::by_name(&name)
+            .filter(|entry| entry.name.is_some())
+            .map(|entry| (entry.uid, entry.gid))
     }
 
     fn groups(&self, uid: u32) -> Option<(u32, Vec<u32>)> {
-        let (_, gid, name) = passwd(|pw, buf, res| {
-            #[expect(
-                unsafe_code,
-                reason = "getpwuid_r(3), the name service's account lookup"
-            )]
-            // SAFETY: as in `account`.
-            unsafe {
-                libc::getpwuid_r(uid, pw, buf.as_mut_ptr(), buf.len(), res)
-            }
-        })?;
-        let name = CString::new(name).ok()?;
-        let mut n: libc::c_int = 32;
-        loop {
-            let mut list = vec![0 as libc::gid_t; usize::try_from(n).ok()?];
-            let mut got = n;
-            #[expect(
-                unsafe_code,
-                reason = "getgrouplist(3), the name service's group lookup"
-            )]
-            // SAFETY: `list` holds `got` gids, which getgrouplist writes at
-            // most, and it writes the count it needs through `got`.
-            let r = unsafe { libc::getgrouplist(name.as_ptr(), gid, list.as_mut_ptr(), &mut got) };
-            if r >= 0 {
-                list.truncate(usize::try_from(got).ok()?);
-                let unique: BTreeSet<u32> = list.into_iter().collect();
-                return Some((gid, unique.into_iter().collect()));
-            }
-            if got <= n || got > 65_536 {
-                return None;
-            }
-            n = got;
-        }
-    }
-}
-
-/// One `passwd` lookup through `call`, its buffer grown until the entry
-/// fits: the entry's uid, gid and name.
-fn passwd(
-    call: impl Fn(*mut libc::passwd, &mut Vec<libc::c_char>, *mut *mut libc::passwd) -> libc::c_int,
-) -> Option<(u32, u32, Vec<u8>)> {
-    let mut size = 16_384usize;
-    loop {
-        let mut buf: Vec<libc::c_char> = vec![0; size];
-        #[expect(unsafe_code, reason = "a zeroed passwd, which getpw*_r fills")]
-        // SAFETY: `passwd` is plain old data, for which all zeroes is a
-        // valid value of every field.
-        let mut pw: libc::passwd = unsafe { std::mem::zeroed() };
-        let mut res: *mut libc::passwd = std::ptr::null_mut();
-        let r = call(&mut pw, &mut buf, &mut res);
-        if r == libc::ERANGE && size < 1 << 22 {
-            size = size.saturating_mul(2);
-            continue;
-        }
-        if r != 0 || res.is_null() || pw.pw_name.is_null() {
-            return None;
-        }
-        #[expect(unsafe_code, reason = "the name getpw*_r wrote into the buffer")]
-        // SAFETY: on success pw_name points at a NUL-terminated string in
-        // `buf`, which lives to the end of this block.
-        let name = unsafe { std::ffi::CStr::from_ptr(pw.pw_name) }
-            .to_bytes()
-            .to_vec();
-        return Some((pw.pw_uid, pw.pw_gid, name));
+        let entry = account::by_uid(uid)?;
+        let name = CString::new(entry.name?).ok()?;
+        Some((entry.gid, account::groups(&name, entry.gid)?))
     }
 }
 
