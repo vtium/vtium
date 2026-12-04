@@ -22,9 +22,10 @@
 
 use super::Case;
 use crate::draw::{Feed, Screen};
-use crate::pictures::{self, Kitty};
+use crate::pictures;
 
 /// The layer a kitty picture draws in, which its z picks.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Layer {
     BelowBackgrounds,
@@ -33,6 +34,7 @@ pub(super) enum Layer {
 }
 
 /// The one interaction an isolated screen shows.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Shows {
     /// One picture at its own size in a layer, over the layer screens'
@@ -52,19 +54,14 @@ pub(super) enum Shows {
     Stacked,
 }
 
-/// An isolated screen, the pictures it feeds and what it shows.
+/// An isolated screen, and for the tests, the pictures it feeds and what
+/// it shows.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Isolated {
     pub(super) screen: Screen,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the tests read each screen's pictures")
-    )]
-    pub(super) pictures: &'static [Kitty],
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the tests read what each screen shows")
-    )]
+    #[cfg(test)]
+    pub(super) pictures: &'static [pictures::Kitty],
+    #[cfg(test)]
     pub(super) shows: Shows,
 }
 
@@ -81,7 +78,9 @@ macro_rules! isolated {
                 selection: $selection,
                 ..Screen::new($name, $desc, $text, $grid.0, $grid.1)
             },
+            #[cfg(test)]
             pictures: $pictures,
+            #[cfg(test)]
             shows: $shows,
         }
     }};

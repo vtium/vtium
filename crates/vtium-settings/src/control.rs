@@ -208,7 +208,9 @@ pub enum Answer {
 }
 
 /// One line of each answer this reader knows, with no item after `ok`,
-/// so that each reader can check that it says every one in words.
+/// so that each reader's tests can check that it says every one in
+/// words.
+#[cfg(any(test, feature = "test-hooks"))]
 pub const ANSWERS: &[&str] = &[
     "ok",
     "kept",

@@ -1191,8 +1191,8 @@ impl<F: Face> Renderer<F> {
 
     /// The part of the slide's lag that the frame [`Renderer::draw_pan`]
     /// or [`Renderer::draw_copy`] drew last shows, in the display's pixels
-    /// along the rows.
-    #[cfg(feature = "smooth-scroll")]
+    /// along the rows. The tests read it.
+    #[cfg(all(test, feature = "smooth-scroll"))]
     pub fn ring_lag_shown(&self) -> i64 {
         self.ring.shown
     }

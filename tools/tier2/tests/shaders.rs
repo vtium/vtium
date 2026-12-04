@@ -169,7 +169,7 @@ fn each_screen_only_the_gpu_path_draws_has_its_judge_s_files() {
             "{name} draws a vtlook, or its clock's shader, or a slide"
         );
         assert_eq!(golden.exists(), c.judge.by_golden(), "{name}: its golden");
-        if c.judge.by_sidecar() {
+        if c.judge != Judge::Golden {
             gpu::sidecar(&root(), name).unwrap_or_else(|e| panic!("{name}: {e}"));
         } else {
             assert!(!sidecar.exists(), "{name}: a sidecar judges nothing");

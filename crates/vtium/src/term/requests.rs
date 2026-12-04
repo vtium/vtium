@@ -108,9 +108,7 @@ pub enum Answer<'a> {
 mod fold {
     use super::super::words;
     use vtium_session_protocol as protocol;
-    use vtium_term::{
-        BlankRequest, BlankTimeout, DisplayRequest, Extent, FontRequest, FontTrial, GridRequest,
-    };
+    use vtium_term::{BlankTimeout, DisplayRequest, Extent, FontTrial};
 
     use super::{Answer, Request};
 
@@ -122,6 +120,7 @@ mod fold {
         })
     }
 
+    #[cfg(test)]
     fn extent_from(e: protocol::Extent) -> Extent {
         match e {
             protocol::Extent::Keep => Extent::Keep,
@@ -138,6 +137,7 @@ mod fold {
         }
     }
 
+    #[cfg(test)]
     fn trial_from(t: protocol::FontTrial) -> FontTrial {
         match t {
             protocol::FontTrial::Start { points } => FontTrial::Start { points },
@@ -153,6 +153,7 @@ mod fold {
         }
     }
 
+    #[cfg(test)]
     fn display_from(d: protocol::DisplayRequest) -> DisplayRequest {
         match d {
             protocol::DisplayRequest::Background => DisplayRequest::Background,
@@ -215,9 +216,12 @@ mod fold {
         /// The request that `message`, from a session process, carries,
         /// with `text`, the bytes of the sealed memory file that came with
         /// it. `None` for a message that carries no request, and for a
-        /// font's name that is not UTF-8.
+        /// font's name that is not UTF-8. The tests read a request back
+        /// with it; the compositor reads each message itself.
+        #[cfg(test)]
         pub fn from_message(message: &protocol::FromSession, text: &[u8]) -> Option<Request> {
             use protocol::FromSession as M;
+            use vtium_term::{BlankRequest, FontRequest, GridRequest};
             Some(match *message {
                 M::Bell => Request::Bell,
                 M::Text {
