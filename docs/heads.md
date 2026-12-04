@@ -1,6 +1,6 @@
 # Heads, by scenario
 
-This page shows the sections of vtium's configuration file, `/etc/vtium/vtium.conf`, in the setups they are made for. The sections come below vtium's settings in vtium.conf. They declare the heads, their looks and the rules. A head is a terminal for one or more displays. A look is what a head draws with: its font set, size and other font settings, its color scheme, and its vtlook (a file of frame filters). [Looks and effects](concepts/looks.md#what-a-look-holds) lists what a look holds, and [A color scheme for each display](palettes.md#a-color-scheme-for-each-display) gives an example with two heads. The rules place each display and each input device in a head.
+This page shows the sections of vtium's configuration file, `/etc/vtium/vtium.conf`, in the setups they are made for. The sections come below vtium's settings in vtium.conf. They declare the heads, their looks and the rules. A head is a terminal for one or more displays. A look is what a head draws with: its font set, size and other font settings, its color scheme, and its vtlook (a file of frame filters). [Looks and effects](concepts/looks.md#what-a-look-holds) lists what a look holds, and [A color scheme for each display](palettes.md#a-color-scheme-for-each-display) gives an example with two heads. vtium has three looks built in, which need no section: `default`, `vt-console` for bitmap Terminus, and `builtin` for vtium's own font. A head that names no look, or a look with no section, renders `default`. See [The built-in looks](fonts.md#the-built-in-looks) for their fonts. The rules place each display and each input device in a head.
 
 Each scenario gives its purpose and the sections it needs. It then says what to expect, such as what happens when you unplug something and what stays shared. Each scenario's text is also a whole vtium.conf on its own, which leaves every setting at its default. So you can check it with `vtium check-config FILE`, or add your settings above its `version` line. Each scenario's file is also a file of its own under [heads/](heads/). The `edid:` and `path:` values in the files are illustrative.
 
@@ -43,6 +43,7 @@ input * -> ignore          # joysticks, tablets, switches: nothing they send is 
 **What to expect.**
 
 - Every display lights as one head, and every keyboard, pointer and other key device types into it.
+- The head renders the built-in look `default`. Its text is in Cullet Mono where the character cell is at least 8×16 pixels, and in bitmap Terminus in smaller cells, as on a 640×480 display. The minspec build renders Terminus first.
 - The classes are udev's, read from udev's tags. Where no udev daemon runs, vtium derives the same classes itself, so this file means the same either way.
 - When you unplug a display, the session keeps running. It comes back when a display returns. With every display gone, vtium keeps running and waits for one.
 - `Ctrl-Alt-F<n>` on any keyboard switches the VT, and with it every display.

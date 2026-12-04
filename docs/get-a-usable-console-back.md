@@ -78,7 +78,7 @@ When none of the earlier files gives a usable console, or the history is empty, 
 $ vtium-config restore --default
 ```
 
-vtium's default configuration sets no setting, so vtium runs one terminal on every display, in its default font set, `cullet-mono` or, in the minspec build, `terminus`. Before it installs, the command shows what it changes in `/etc/vtium/vtium.conf`, and asks `Install vtium's default configuration? [y/N]`. After `y`, it makes a new draft named `default` and installs that draft with sudo. Your other drafts stay as they were. The file it replaces joins the installed history, so `vtium-config restore 1 --apply` brings that file back if you need it. Then it asks whether to restart vtium, as above.
+vtium's default configuration sets no setting, so vtium runs one terminal on every display, in its built-in look `default`. That look renders Cullet Mono where the character cell is at least 8×16 pixels, and bitmap Terminus in smaller cells or in the minspec build. Before it installs, the command shows what it changes in `/etc/vtium/vtium.conf`, and asks `Install vtium's default configuration? [y/N]`. After `y`, it makes a new draft named `default` and installs that draft with sudo. Your other drafts stay as they were. The file it replaces joins the installed history, so `vtium-config restore 1 --apply` brings that file back if you need it. Then it asks whether to restart vtium, as above.
 
 Run `vtium check-config` afterwards. The default configuration always passes the check, so it exits 0.
 
@@ -90,6 +90,15 @@ You can also change the lines yourself. Open the file as root, and change or del
 $ sudoedit /etc/vtium/vtium.conf
 $ vtium check-config
 ```
+
+A built-in look always loads, because it reads no font set file. So you can also point the head at one. In the head's section, set `look = vt-console` for bitmap Terminus, or `look = builtin` for vtium's own font:
+
+```
+[head console]
+look = vt-console
+```
+
+A built-in look takes its size from the top of the file, so delete a `font-size` line there too if the text is too large.
 
 To go back to the file the last install replaced, copy it back instead:
 
@@ -128,7 +137,7 @@ When no other VT and no other machine is at hand, you can type the recovery on t
 4. Type your password and press Enter.
 5. Type `y` and press Enter, to answer the question whether to restart vtium.
 
-The screen clears for a moment. vtium then starts again on this VT in its default font set, and your shell's prompt comes back, readable. The session's scrollback is gone. If the screen does not change, a step went wrong, such as a mistyped password. Start again from step 1.
+The screen clears for a moment. vtium then starts again on this VT in its built-in look `default`, and your shell's prompt comes back, readable. The session's scrollback is gone. If the screen does not change, a step went wrong, such as a mistyped password. Start again from step 1.
 
 ## From another VT or over ssh
 
