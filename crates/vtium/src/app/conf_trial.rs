@@ -33,34 +33,47 @@
 //! `error no-candidate`; one that would not apply as a reload, `error
 //! candidate-invalid`.
 //!
-//! A trial answers its first `ok` once the candidate applies, with each
-//! changed key that waits, as a reload's `ok` gives them. `k` from a
-//! person at the machine answers `kept`, and any other key goes back and
-//! answers `error reverted`. After `kept`, `installed` on the same
-//! connection ends the trial with the candidate kept. `revert` on that
-//! connection goes back and answers `ok`. A connection that closes before
-//! `installed` goes back, and so does a trial that has not ended 30 s
-//! after its first `ok`, which then answers `error reverted`.
+//! Once the candidate applies, every head shows the countdown's notice
+//! above everything else on its displays, and the trial wakes every
+//! display and holds off the blank until it ends, so no key is spent
+//! waking a display. The count starts at the turn whose frames first draw
+//! the notice, which needs vtium's VT shown: a trial asked for while
+//! another VT is shown waits for the switch back. The notice counts down
+//! the 10 s vtium-config counts, then the rest of vtium's own 30 s limit,
+//! and goes once `k` is pressed or the trial ends.
 //!
-//! A preview answers once, at its end. vtium counts 10 s itself and
-//! always goes back: `k` answers `ok`, and any other key, the end of the
-//! count or a `revert` answers `error reverted`. A preview whose
+//! A trial answers its first `ok` once its notice is drawn, with each
+//! changed key that waits, as a reload's `ok` gives them. While its count
+//! runs, every key pressed on every keyboard vtium has open is the
+//! person's answer, and none reaches a session (`input.rs`): `k`, read as
+//! a keysym in the layout that runs, which is the candidate's, so
+//! Shift+k counts too, answers `kept`, and any other key goes back and
+//! answers `error reverted`. A modifier pressed alone, or a key's repeat,
+//! answers nothing, and the VT's keys and the rescue key act as they
+//! always do and answer nothing. After `kept`, the keys reach the
+//! sessions again, and `installed` on the same connection ends the trial
+//! with the candidate kept. `revert` on that connection goes back and
+//! answers `ok`. A connection that closes before `installed` goes back,
+//! and so does a trial that has not ended 30 s after its notice was
+//! drawn, which then answers `error reverted`.
+//!
+//! A preview answers once, at its end. It shows the same notice and takes
+//! the same keys, and vtium counts its 10 s itself from the drawn notice
+//! and always goes back: `k` answers `ok`, and any other key, the end of
+//! the count or a `revert` answers `error reverted`. A preview whose
 //! connection closes goes back at once.
 //!
 //! `revert` on any other connection, from anyone who may reload, goes
 //! back and answers `ok`; the trial's own connection then gets `error
 //! reverted`. With no trial running, `revert` answers `error no-trial`.
 //!
-//! The 10 s and the 30 s count from the candidate's application until the
-//! notice of the countdown is drawn, and the keys reach the trial through
-//! `App::trial_answered` until the keyboards send them.
-//!
 //! References:
 //! - ADR-1401 D12, "A candidate is tried before it is kept": the candidate applies live through the reload, as a reload applies it, and the configuration that ran stays in memory.
 //! - ADR-1401 D12, "A closed candidate tried under an open policy goes back by a restart".
 //! - ADR-1406 D2, D7: during a trial a reload answers `trial-running` and changes nothing.
 //! - ADR-1401 D12, the control socket's table: `trial`, `preview` and `revert`, their answers, and the trial's connection.
-//! - ADR-1401 D12, "The countdown starts when the person can see it": vtium goes back by itself 30 s after the notice.
+//! - ADR-1401 D12, "The countdown starts when the person can see it": the notice on every lit display, the first `ok` once it is drawn, vtium going back by itself 30 s after it, and the displays woken with the blank held off.
+//! - ADR-1401 D12, "Only a key at the machine confirms": every keyboard, `k` as a keysym in the candidate's layout, a modifier alone, and the VT's and the rescue keys.
 //! - ADR-1401 D12, "A preview is a trial that always goes back": vtium counts 10 s itself, and `k` answers `ok`.
 //! - ADR-1401 D12, "After `k`, the candidate runs until `/etc/vtium` holds it": `installed`, and the close before it.
 
@@ -75,9 +88,13 @@ use super::{App, Reread, words};
 use crate::config::{Config, File, Loaded, keys};
 use crate::control::{Asked, Heard, Held, Request};
 
-/// How long a trial runs at most once vtium has answered its first `ok`,
-/// before vtium goes back by itself: the font trial's recovery limit.
+/// How long a trial runs at most once its notice is drawn, before vtium
+/// goes back by itself: the font trial's recovery limit.
 pub const TRIAL_LIMIT: Duration = Duration::from_secs(30);
+
+/// How long vtium-config counts down a trial from its first `ok`, the
+/// length of the font trial, which the notice counts first.
+pub const TRIAL_COUNT: Duration = Duration::from_secs(10);
 
 /// How long vtium shows a preview before it goes back.
 pub const PREVIEW_COUNT: Duration = Duration::from_secs(10);
@@ -114,15 +131,84 @@ pub enum Kind {
     Preview,
 }
 
+impl Kind {
+    /// How long the notice counts down first: vtium-config's count for a
+    /// trial, vtium's own for a preview.
+    fn count(self) -> Duration {
+        match self {
+            Kind::Trial => TRIAL_COUNT,
+            Kind::Preview => PREVIEW_COUNT,
+        }
+    }
+
+    /// How long the trial runs at most once its notice is drawn.
+    fn limit(self) -> Duration {
+        match self {
+            Kind::Trial => TRIAL_LIMIT,
+            Kind::Preview => PREVIEW_COUNT,
+        }
+    }
+}
+
 /// A trial that a request on the control socket runs: its connection,
-/// held while the trial runs, and when vtium goes back by itself.
+/// held while the trial runs, and its count once its notice is drawn.
 pub(super) struct Serving {
     kind: Kind,
     held: Held<App>,
+    /// The trial's first answer, which waits until its notice is drawn.
+    first: Option<String>,
+    /// When the displays first drew the notice, from which the count runs.
+    shown: Option<Instant>,
     /// `k` kept the trial, and vtium answered `kept`.
     kept: bool,
-    /// When vtium goes back by itself.
-    until: Instant,
+}
+
+impl Serving {
+    /// When vtium goes back by itself, once the notice is drawn.
+    fn until(&self) -> Option<Instant> {
+        self.shown.map(|at| super::after(at, self.kind.limit()))
+    }
+
+    /// When the count that the notice shows at `now` ends: vtium-config's
+    /// 10 s for a trial, then vtium's own limit.
+    fn count_end(&self, now: Instant) -> Option<Instant> {
+        let shown = self.shown?;
+        let count = super::after(shown, self.kind.count());
+        Some(if now < count { count } else { self.until()? })
+    }
+
+    /// The whole seconds the notice shows at `now`, a part of a second
+    /// counting as a whole one, so it reads 10 for the first second and
+    /// 1 for the last. Until the notice is drawn, the whole count.
+    fn left(&self, now: Instant) -> u64 {
+        let Some(end) = self.count_end(now) else {
+            return self.kind.count().as_secs();
+        };
+        let left = end.saturating_duration_since(now);
+        left.as_secs()
+            .saturating_add(u64::from(left.subsec_nanos() > 0))
+    }
+
+    /// When the seconds the notice shows next change, or the trial goes
+    /// back by itself, whichever comes first.
+    fn due(&self, now: Instant) -> Option<Instant> {
+        let end = self.count_end(now)?;
+        let ahead = Duration::from_secs(self.left(now).saturating_sub(1));
+        let tick = end.checked_sub(ahead).unwrap_or(end);
+        Some(self.until().map_or(tick, |until| until.min(tick)))
+    }
+
+    /// The countdown's notice at `now`, while the person may answer it.
+    fn notice(&self, now: Instant) -> Option<String> {
+        if self.kept {
+            return None;
+        }
+        let left = self.left(now);
+        Some(match self.kind {
+            Kind::Trial => crate::notice::trial(left),
+            Kind::Preview => crate::notice::preview(left),
+        })
+    }
 }
 
 /// Why a candidate was not tried.
@@ -271,9 +357,61 @@ impl App {
         self.ran.as_mut()?.serving.as_mut()
     }
 
-    /// When the trial that the control socket runs goes back by itself.
-    pub(super) fn trial_due(&self) -> Option<Instant> {
-        self.ran.as_ref()?.serving.as_ref().map(|s| s.until)
+    /// The trial that a request on the control socket runs, where one
+    /// does, to read.
+    fn served(&self) -> Option<&Serving> {
+        self.ran.as_ref()?.serving.as_ref()
+    }
+
+    /// When the loop wakes for the trial that the control socket runs: the
+    /// next change of the seconds its notice shows, or its going back by
+    /// itself.
+    pub(super) fn trial_due(&self, now: Instant) -> Option<Instant> {
+        self.served()?.due(now)
+    }
+
+    /// Whether the countdown of the trial that the control socket runs is
+    /// on screen and waits for the person's key.
+    pub(crate) fn trial_counts(&self) -> bool {
+        self.served().is_some_and(|s| s.shown.is_some() && !s.kept)
+    }
+
+    /// The trial's notice, the displays and the blank at `now`, before the
+    /// turn draws: each head shows the countdown's notice while the
+    /// person may answer it, and none once the trial is kept or ended.
+    /// While a trial runs, every display wakes, a parked notice's display
+    /// included, and the blank's countdown starts again at each turn, so
+    /// the displays stay lit until the trial ends.
+    pub(super) fn trial_turn(&mut self, now: Instant) {
+        let text = self.served().and_then(|s| s.notice(now));
+        for head in &mut self.heads {
+            head.set_trial_notice(text.as_deref());
+        }
+        if self.served().is_some() {
+            self.wake(now);
+            self.wake_notices();
+        }
+    }
+
+    /// Starts the count of the trial that the control socket runs at
+    /// `now`, once the turn's frames draw its notice: vtium's VT is shown,
+    /// the terminals are awake, and a head with a display shows the
+    /// notice. A trial then answers its first `ok`.
+    pub(super) fn trial_drawn(&mut self, now: Instant) {
+        let drawn = self.awake
+            && self.vt.is_active()
+            && self.heads.iter().any(crate::head::Head::shows_trial_notice);
+        let Some(serving) = self.serving().filter(|s| s.shown.is_none()) else {
+            return;
+        };
+        if !drawn {
+            return;
+        }
+        serving.shown = Some(now);
+        if let Some(first) = serving.first.take() {
+            serving.held.say(&first);
+        }
+        log::info!("{}", words::TRIAL_SHOWN);
     }
 
     /// Serves the control socket's trial at the end of a turn: what came
@@ -298,7 +436,8 @@ impl App {
                 }
             }
         }
-        if self.trial_due().is_some_and(|until| until <= now) {
+        let until = self.served().and_then(Serving::until);
+        if until.is_some_and(|until| until <= now) {
             log::warn!("{}", words::TRIAL_TIMED_OUT);
             self.go_back_and_say(Some(&Answer::Reverted.to_string()));
         }
@@ -359,22 +498,22 @@ impl App {
         };
         let answer = match self.try_candidate(loaded, candidate.batch) {
             Ok(waits) => {
-                let held = Held::watch(asked, &self.handle);
-                let limit = match kind {
-                    Kind::Trial => {
-                        held.say(&crate::control::answer(&Ok(waits)));
-                        TRIAL_LIMIT
-                    }
-                    Kind::Preview => PREVIEW_COUNT,
+                let first = match kind {
+                    Kind::Trial => Some(crate::control::answer(&Ok(waits))),
+                    Kind::Preview => None,
                 };
+                let held = Held::watch(asked, &self.handle);
                 if let Some(ran) = self.ran.as_mut() {
                     ran.serving = Some(Serving {
                         kind,
                         held,
+                        first,
+                        shown: None,
                         kept: false,
-                        until: super::after(now, limit),
                     });
                 }
+                // the displays wake at once, as a key would wake them
+                self.activity(now);
                 return;
             }
             Err(NotTried::Running) => Answer::TrialRunning,
@@ -397,15 +536,12 @@ impl App {
     }
 
     /// The answer of a person at the machine to the trial or the preview
-    /// that the control socket runs: `k` when `keep`, any other key
-    /// otherwise. In a trial `k` answers `kept`, and the candidate runs
-    /// until `installed`; in a preview it goes back and answers `ok`. Any
-    /// other key goes back and answers `error reverted`. Returns whether a
-    /// trial took the key, which is not so once `k` has kept it.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the keyboards send no key to the trial yet")
-    )]
+    /// that the control socket runs, a key from a keyboard (`input.rs`):
+    /// `k` when `keep`, any other key otherwise. In a trial `k` answers
+    /// `kept`, and the candidate runs until `installed`; in a preview it
+    /// goes back and answers `ok`. Any other key goes back and answers
+    /// `error reverted`. Returns whether a trial took the key, which is
+    /// not so once `k` has kept it.
     pub(crate) fn trial_answered(&mut self, keep: bool) -> bool {
         let Some(serving) = self.serving() else {
             return false;

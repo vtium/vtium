@@ -94,6 +94,12 @@ pub fn no_console_opened() -> Result<String, String> {
     Ok(notice::NO_CONSOLE_OPENED.to_owned())
 }
 
+/// The countdown's notice of a trial of a new configuration (ADR-1401
+/// D12), 7 seconds before it goes back.
+pub fn trial() -> Result<String, String> {
+    Ok(notice::trial(7))
+}
+
 pub fn oneshot() -> Result<String, String> {
     Ok(notice::session_ended(&vtium::grab::Bindings::default()))
 }

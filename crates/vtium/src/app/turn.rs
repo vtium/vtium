@@ -124,8 +124,14 @@ impl App {
         }
         #[cfg(all(feature = "images", feature = "session-processes"))]
         self.image_helper_asks();
-        if let Some(order) = self.order.take() {
-            self.outside_order(order, now);
+        // A blank from outside waits for no trial: the trial holds the
+        // blank off until it ends (ADR-1401 D12).
+        match self.order.take() {
+            Some(crate::blank::Order::Blank) if self.trial_runs() => {
+                log::info!("{}", super::words::BLANK_IN_TRIAL);
+            }
+            Some(order) => self.outside_order(order, now),
+            None => {}
         }
         // A reload SIGHUP asked for, after the sessions' turns and before
         // the draw, so the draw shows what it applied.
@@ -133,6 +139,10 @@ impl App {
         // A start of the heads again that waited for the VT, or for the end
         // of a kept head's last session.
         self.reheads_turn();
+        // After the reload and the start of the heads again, so each head
+        // the trial's candidate gave shows its notice, and before the
+        // timers, whose blank the trial holds off.
+        self.trial_turn(now);
         self.timers(now);
         // after the timers, whose blank stops the clock, and before the
         // draw, which takes the frames the clock asks for
@@ -145,6 +155,8 @@ impl App {
             // after the draw, so a display that sent a frame makes none
             self.start_glyphs();
         }
+        // after the draw, whose frames may first show the trial's notice
+        self.trial_drawn(now);
         // The draw's commits and the timers' power changes may find a card
         // removed after its events were drained.
         self.let_go_of_gone_cards();
@@ -429,8 +441,9 @@ impl App {
         for frit in self.frits.values() {
             due.extend(frit.helper.as_ref().and_then(Helper::deadline));
         }
-        // a trial of a configuration goes back by itself at its bound
-        due.extend(self.trial_due());
+        // a trial of a configuration counts down on screen, and goes back
+        // by itself at its bound
+        due.extend(self.trial_due(now));
         due.extend(self.pointer_deadlines());
         // A notice's time runs out while the displays draw, and its screen
         // has no other timer, since its cursor is hidden (ADR-1401 D3).

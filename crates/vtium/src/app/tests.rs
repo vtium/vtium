@@ -38,7 +38,7 @@ pub(super) struct Still {
     /// displays powered down.
     inputs: u32,
     unblanks: u32,
-    powered_down: u32,
+    pub(super) powered_down: u32,
     /// The kernel removed it, as drm2d finds a card gone at its first
     /// ENODEV.
     gone: bool,

@@ -177,6 +177,25 @@ pub fn esc_dismisses(shown: usize, left: u64) -> String {
     format!("Press Esc to dismiss {what} ({left})")
 }
 
+/// The countdown's notice of a trial of a new vtium.conf (ADR-1401 D12),
+/// with the whole seconds `left` before the trial goes back. `k` keeps
+/// the new configuration, and any other key goes back at once.
+pub fn trial(left: u64) -> String {
+    format!(
+        "Trying a new configuration. Press k to keep it, or any other key to go back. Going back in {left} s."
+    )
+}
+
+/// The countdown's notice of a preview of a change to vtium.conf
+/// (ADR-1401 D12, ADR-1403 D7), with the whole seconds `left` before the
+/// preview ends. The preview always goes back: `k` keeps the change among
+/// the unsaved changes in vtium config, and any other key drops it.
+pub fn preview(left: u64) -> String {
+    format!(
+        "Previewing a change. Press k to keep it in vtium config, or any other key to drop it. The preview ends in {left} s."
+    )
+}
+
 /// What the boot display shows once a crash loop stopped every head under
 /// the closed policy, for as long as vtium runs (ADR-1401 D1).
 pub fn stopped() -> String {
