@@ -17,7 +17,9 @@ mod common;
 
 use common::unifont;
 use vtium_font::Unifont;
-use vtium_render::gpu::{Call, Config as GpuConfig, DrawTarget, Gl, Pipeline, Size, StandIn};
+use vtium_render::gpu::{
+    Call, Config as GpuConfig, DrawTarget, Gl, Limits, Pipeline, Size, StandIn,
+};
 use vtium_render::{Config, DrawState, PartialRow, Placement, Renderer};
 use vtium_term::{Age, Terminal};
 
@@ -49,7 +51,12 @@ struct Gpu {
 
 impl Gpu {
     fn new() -> Gpu {
-        let mut gl = StandIn::with_limits(StandIn::LIMITS);
+        Gpu::with_limits(StandIn::LIMITS)
+    }
+
+    /// A display on a stand-in GL that reports `limits`.
+    fn with_limits(limits: Limits) -> Gpu {
+        let mut gl = StandIn::with_limits(limits);
         let pipeline = Pipeline::new(&mut gl, DISPLAY, GpuConfig::default()).unwrap();
         let buffer = gl.import_buffer(&DISPLAY).unwrap();
         let config = Config {
@@ -321,5 +328,33 @@ fn a_slide_turned_off_midway_shows_the_grid_at_rest() {
             today.upright() == slid.upright(),
             "{input:?}: the frame after the slide turned off is at rest"
         );
+    }
+}
+
+// A GPU whose largest texture holds the upright frame and not the ring,
+// whose slots keep the K rows on each side of the screen: the display
+// does not slide, and draws each frame as a display with smooth scrolling
+// off does, where making the ring would fail every frame.
+//
+// References:
+// - ADR-1310 D5, "Memory": the ring is a frame of GL, which the GPU's limits bound.
+#[test]
+fn a_ring_past_the_largest_texture_leaves_the_display_unslid() {
+    // the ring holds 6 rows and 4 on each side, 16 lines each: 224 lines
+    let limits = Limits {
+        texture: 223,
+        ..StandIn::LIMITS
+    };
+    let mut today = Gpu::with_limits(limits);
+    let mut slid = Gpu::with_limits(limits);
+    today.frame(None);
+    slid.frame(Some(0));
+    for (n, lag) in [(1, 11), (0, 0)] {
+        for gpu in [&mut today, &mut slid] {
+            gpu.lines(n);
+        }
+        today.frame(None);
+        slid.frame(Some(lag));
+        assert!(today.upright() == slid.upright(), "lag {lag}");
     }
 }
