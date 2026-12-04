@@ -5137,8 +5137,14 @@ esac
         # RestartForceExitStatus=), every StartLimit*= (StartLimitInterval=
         # is the older spelling of StartLimitIntervalSec=, which systemd
         # still reads), and every *ExitStatus=, as SuccessExitStatus= turns a
-        # failure into a success that starts nothing.
-        for key in (k for k, _ in settings):
+        # failure into a success that starts nothing. The one exception is
+        # exit status 100 (ADR-1401 D12): a trial of a closed vtium.conf
+        # under an open policy goes back by a restart, so the unit restarts
+        # on 100 and does not count it as a failure, and nothing else.
+        self.assertEqual([v for k, v in settings if k == "RestartForceExitStatus"], ["100"])
+        self.assertEqual([v for k, v in settings if k == "SuccessExitStatus"], ["100"])
+        for key in (k for k, _ in settings
+                    if k not in ("RestartForceExitStatus", "SuccessExitStatus")):
             with self.subTest(key):
                 self.assertFalse(key.startswith("Restart") and key != "Restart", key)
                 self.assertFalse(key.startswith("StartLimit"), key)
