@@ -161,6 +161,50 @@ fn a_reload_during_a_trial_answers_trial_running_and_changes_nothing() {
     assert_eq!(app.config.text(&keys::PALETTE), Some("solarized"));
 }
 
+// SIGHUP during a trial changes nothing, and systemd still hears the
+// reload begin and end, as for any other reload: `RELOADING=1` with the
+// time, then `READY=1`, so a `Type=notify-reload` unit's reload ends at
+// once rather than at its timeout. The candidate goes on running.
+#[test]
+fn sighup_during_a_trial_tells_systemd_the_reload_began_and_ended() {
+    use std::os::unix::net::UnixDatagram;
+    let dir = Scratch::new("conf-trial-sighup");
+    let (_lp, mut app) = seat_on(&dir, &running(), &[(1, "A"), (2, "B")]);
+    let path = dir.join("notify");
+    let systemd = UnixDatagram::bind(&path).unwrap();
+    systemd.set_nonblocking(true).unwrap();
+    let env = [(OsString::from("NOTIFY_SOCKET"), path.into_os_string())];
+    app.set_notifier(crate::survive::notify::Notifier::from_env(&env).unwrap());
+    let trial = stage(&mut app, &dir, &candidate());
+    let loaded = app.read_candidate(&trial).unwrap();
+    assert!(app.try_candidate(loaded, None).is_ok());
+    let monotonic = || {
+        let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+        let secs = u64::try_from(now.tv_sec).unwrap();
+        let nanos = u64::try_from(now.tv_nsec).unwrap();
+        secs.saturating_mul(1_000_000).saturating_add(nanos / 1_000)
+    };
+    let asked = monotonic();
+    app.ask_reload();
+    app.reload_turn(Instant::now());
+    let mut words = Vec::new();
+    let mut buf = [0_u8; 256];
+    while let Ok(n) = systemd.recv(&mut buf) {
+        words.push(String::from_utf8_lossy(&buf[..n]).into_owned());
+    }
+    let [begun, ended] = words.as_slice() else {
+        panic!("two words: {words:?}");
+    };
+    let usec = begun
+        .strip_prefix("RELOADING=1\nMONOTONIC_USEC=")
+        .and_then(|t| t.strip_suffix('\n'))
+        .and_then(|t| t.parse::<u64>().ok());
+    assert!(usec.is_some_and(|u| u >= asked), "{words:?}");
+    assert_eq!(ended, "READY=1\n");
+    assert!(app.trial_runs(), "the trial still runs");
+    assert_eq!(app.config.text(&keys::PALETTE), Some("nord"));
+}
+
 /// A seat with the configuration [`running`] and a candidate staged in
 /// `dir`'s `trial/`, `dir` standing in for the VT's run directory, which
 /// the test's user owns in root's place. Its control socket counts the
