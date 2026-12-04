@@ -125,14 +125,29 @@ impl Way {
 
 /// How much longer than the screen the ring that the pan's buffers hold
 /// may be, in pixels along the rows. The ring is one row more than the
-/// screen holds, so it is longer than the screen by at most one cell. A
-/// buffer made for this margin holds the ring of every cell up to 256
-/// pixels long, taller than the cell of the largest height a zoom in
-/// reaches (`ZOOM_IN_MAX`, 150 pixels), so a change
-/// of the font's size asks the display for no new buffers, and drm2d sets
-/// no mode for it. Only a taller cell asks for longer buffers.
+/// screen holds, and in a build with `smooth-scroll` also the overscan's
+/// K rows more, so it is longer than the screen by at most one cell, or
+/// by at most K + 1 cells. A buffer made for this margin holds the ring of
+/// every cell up to 256 pixels long, taller than the cell of the largest
+/// height a zoom in reaches (`ZOOM_IN_MAX`, 150 pixels), so a change of
+/// the font's size asks the display for no new buffers, and drm2d sets no
+/// mode for it. Only a taller cell asks for longer buffers.
+///
+/// References:
+/// - ADR-1310 D6, "The ring inside the buffer": the margin, and the K slots the ring keeps for a slide.
 #[cfg(feature = "scroll-pan")]
-pub(super) const RING_MARGIN: u32 = 256;
+pub(super) const RING_MARGIN: u32 = 256 * (1 + SLIDE_ROWS);
+
+/// The rows the ring keeps beyond the screen for a slide: the overscan's
+/// K rows in a build with `smooth-scroll`, none without it.
+#[cfg(all(feature = "scroll-pan", feature = "smooth-scroll"))]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the overscan's bound is a few rows, and a const takes no `try_from`"
+)]
+const SLIDE_ROWS: u32 = vtium_render::OVERSCAN_ROWS as u32;
+#[cfg(all(feature = "scroll-pan", not(feature = "smooth-scroll")))]
+const SLIDE_ROWS: u32 = 0;
 
 /// The buffer `view` asks its display for: under `auto` and `pan` on the
 /// CPU path, one longer than the screen by the ring that `renderer` draws
