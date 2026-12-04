@@ -211,6 +211,17 @@ pub struct Head {
     /// The frit the head's look names with `font-name` (ADR-1403 D5),
     /// `None` for the top level's own choice.
     pub(crate) font_name: Option<String>,
+    /// The look the head draws, built in or written, which gives the head
+    /// its chain of text fonts: `default` for a head made otherwise than
+    /// from vtium.conf's heads.
+    ///
+    /// References:
+    /// - ADR-1204 D16: which look a head draws.
+    pub(crate) drawing: crate::font::Drawing,
+    /// The chain of text fonts the head draws from, built when the head's
+    /// font is chosen ([`crate::font::chain`]); `None` while no font is
+    /// chosen, and where the head draws the built-in font with no chain.
+    pub(crate) chain: Option<crate::font::Chain>,
     /// The keys the head's sections set over the top level, each once at
     /// the most specific level that sets it (ADR-1403 D5), which
     /// [`Config::for_head`] lays over the configuration wherever the
@@ -705,6 +716,8 @@ impl Head {
             focused: false,
             tracking: MouseTracking::Off,
             font_name,
+            drawing: crate::font::Drawing::default(),
+            chain: None,
             vtlook: look::Chosen::default(),
             batch: 0,
             term_settings,

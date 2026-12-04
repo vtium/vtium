@@ -11,8 +11,6 @@ use vtium_settings::{Trust, batch};
 use crate::config::Config;
 use crate::helper;
 
-#[cfg(doc)]
-use super::DEFAULT_SET;
 use super::{FRITS, frits, trust};
 
 /// Where vtium finds frits: the frits' directory and the helper that
@@ -62,10 +60,9 @@ pub enum Came {
     /// `font-name` under `font-engine=freetype` or `pango`: an outline
     /// font's family, a `font:` source.
     Family,
-    /// No font is named, so the name is the first default set's,
-    /// [`DEFAULT_SET`]. vtium draws the first of the
-    /// [`super::DEFAULT_SETS`] it can use, each only where a set of that
-    /// name is installed, and never makes a set on the fly for one.
+    /// No font is named, so the head draws its look's own chain of text
+    /// fonts ([`super::chain`]), and vtium never makes a set on the fly
+    /// for the name, the look's.
     Default,
 }
 
@@ -83,9 +80,9 @@ impl Wanted {
     /// `font-engine=freetype` or `pango`, takes `font:`, and any other name
     /// `kbd:`. A path takes the path's source under every `font-engine`,
     /// because `font:` names a family alone and the font helper refuses a
-    /// `/` in it. A default set's name never reaches this, because
-    /// [`frit_named`] makes no frit on the fly for one; it reads as a kbd
-    /// name.
+    /// `/` in it. A look's name, with no font named, never reaches this,
+    /// because [`super::chain`] draws the look's own chain for it; it reads
+    /// as a kbd name.
     ///
     /// References:
     /// - ADR-1200 D9: the frit made on the fly for a name no frit bears.

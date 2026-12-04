@@ -175,6 +175,7 @@ fn made(
             if vtlooks {
                 head.vtlook = crate::head::look::choose(&h.name, &own);
             }
+            head.drawing = crate::font::Drawing::of(rules.drawn(h));
             head.wanted = wanted;
             head.when_display_lost = h.when_display_lost;
             head.login = h.login.is_some().then_some(own);
@@ -200,6 +201,7 @@ impl Head {
     /// - ADR-1401 D13, item 6: each console goes to the head of the same name and the console of the same id, and no fresh console opens.
     pub(crate) fn rebuilt_from(&mut self, fresh: Head) {
         self.settings = fresh.settings;
+        self.drawing = fresh.drawing;
         self.wanted = fresh.wanted;
         self.login = fresh.login;
         self.when_display_lost = fresh.when_display_lost;

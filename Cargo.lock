@@ -1710,6 +1710,7 @@ dependencies = [
  "vtium-session-protocol",
  "vtium-settings",
  "vtium-term",
+ "vtium-testfont",
  "vtium-testscript",
  "xkbcommon",
 ]

@@ -7,6 +7,7 @@ use vtium_font::Cell;
 use vtium_settings::batch;
 use vtium_settings::cullet::{self, Rule};
 use vtium_settings::fontpath::{self, path_source};
+use vtium_settings::looks::BuiltinLook;
 use vtium_settings::mounts::Mounts;
 
 use crate::config::keys::{FONT_ENGINE, FONT_NAME, FONT_PATHS};
@@ -15,9 +16,7 @@ use crate::helper::FritText;
 
 use super::frits::{frit_line, layer_present, with_layers};
 use super::words;
-use super::{
-    Came, Chosen, DEFAULT_SET, DEFAULT_SETS, Sources, Wanted, frit, frit_text, gate, log_layer_note,
-};
+use super::{Came, Chosen, Sources, Wanted, frit, log_layer_note};
 
 /// The layer that ends every font set vtium makes on the fly: GNU
 /// Unifont, which every build installs as a file and which draws most of
@@ -29,29 +28,19 @@ use super::{
 /// - ADR-1204 D5: the `unifont` layer and its file.
 pub const FALLBACK_LAYER: &str = "unifont";
 
-/// The name of the font set vtium makes when no font is named and it can
-/// use none of the [`DEFAULT_SETS`]: the [`FALLBACK_LAYER`] alone, so the
-/// built-in font draws the text in its own cell, and GNU Unifont each
-/// character the built-in font lacks. The name is not the built-in font's,
-/// [`super::BUILTIN_NAME`], which names the font compiled into vtium
-/// alone.
-///
-/// References:
-/// - ADR-1204 D2, amended 2026-12-02: the set's name, and Unifont before
-///   the built-in font where no default set can be used.
-pub const BUILTIN_WITH_UNIFONT: &str = "vtium-builtin+unifont";
-
 /// The font the configuration asks for (ADR-1200 D9): `font-name`, set in
-/// a file or on the command line; unset, the first default set,
-/// [`DEFAULT_SET`], which [`frit_named`] follows with the rest of the
-/// [`DEFAULT_SETS`]. vconsole's font is not read here: a kbd font is
-/// reached by its name in `font-name`. When `font-engine` names the
+/// a file or on the command line; unset, the look's own chain, a
+/// [`Came::Default`] named for the look `default`, whose chain
+/// [`super::chain`] builds. vconsole's font is not read here: a kbd font
+/// is reached by its name in `font-name`. When `font-engine` names the
 /// built-in unifont or the 8x16 font, none, and vtium draws its built-in
 /// font.
 ///
 /// References:
-/// - ADR-1204 D2, amended 2026-12-02: the default sets come straight
-///   after `font-name`, and vconsole's `FONT=` is not in the order.
+/// - ADR-1204 D16: a head that draws `default` takes the top level's
+///   `font-name` where one is set, and `default`'s chain otherwise.
+/// - ADR-1204 D2, amended 2026-12-02: vconsole's `FONT=` is not in the
+///   order.
 pub fn wanted(config: &Config) -> Option<Wanted> {
     if matches!(config.text(&FONT_ENGINE), Some("unifont" | "8x16")) {
         return None;
@@ -66,7 +55,7 @@ pub fn wanted(config: &Config) -> Option<Wanted> {
             },
         }),
         _ => Some(Wanted {
-            name: DEFAULT_SET.to_owned(),
+            name: BuiltinLook::Default.name().to_owned(),
             came: Came::Default,
         }),
     }
@@ -76,124 +65,19 @@ pub fn wanted(config: &Config) -> Option<Wanted> {
 /// frits' directory, read under the sources' ownership check; else a kbd
 /// name, a path or an outline family as a frit made on the fly, named as
 /// it was named, which holds that one font and then the
-/// [`FALLBACK_LAYER`] where its file is installed. With no font named, it
-/// is the first of the [`DEFAULT_SETS`] that vtium can use
-/// ([`default_frit`]), where a font file counts as active when it is there
-/// and the console's gate holds it. When none can be used, it is the
-/// [`FALLBACK_LAYER`] alone, named [`BUILTIN_WITH_UNIFONT`], where the
-/// layer's file is installed: the built-in font draws the text, and
-/// Unifont each character the built-in font lacks. The error is why the
-/// frit of that name cannot be read, or why the last default set cannot be
-/// used with no [`FALLBACK_LAYER`] installed: vtium then draws its
-/// built-in font.
+/// [`FALLBACK_LAYER`] where its file is installed. The error is why the
+/// frit of that name cannot be read. A name with no font named,
+/// [`Came::Default`], reaches no frit here: [`super::chain`] draws the
+/// look's own chain for it.
 ///
 /// References:
-/// - ADR-1204 D2: a set vtium makes on the fly, and the fallback when no
-///   default set can be used, keep the order of the set's own sources,
-///   then Unifont, then the built-in font.
+/// - ADR-1204 D2: a set vtium makes on the fly keeps the order of the
+///   set's own sources, then Unifont, then the built-in font.
 pub fn frit_named(sources: &Sources, wanted: &Wanted) -> Result<FritText, String> {
-    if wanted.came == Came::Default {
-        let gate = gate();
-        let found = default_frit(sources, DEFAULT_SETS, &|path| {
-            path.is_file() && gate.holds(path)
-        });
-        return found.or_else(
-            |why| match with_fallback_layer(BUILTIN_WITH_UNIFONT, "", sources) {
-                Some(text) => {
-                    log::warn!(
-                        "{}",
-                        crate::words::default_set_fallback_layer(&why, BUILTIN_WITH_UNIFONT)
-                    );
-                    Ok(FritText {
-                        name: BUILTIN_WITH_UNIFONT.to_owned(),
-                        text,
-                    })
-                }
-                None => Err(why),
-            },
-        );
-    }
     if let Some(path) = frit(&sources.frits, &wanted.name) {
         return FritText::read(&path, &sources.frits, &sources.trust);
     }
     Ok(wanted.on_the_fly(sources))
-}
-
-/// The first of the default sets `sets` that vtium can use when no font is
-/// named, read from the frits' directory of `sources`. vtium moves on to
-/// the next set, with one journal line that says why, when a set is not
-/// installed, when its file cannot be read, or when a font file that the
-/// set's own `source=` lines name by its path is not `active`: missing, or
-/// not an active font. The fonts of the set's layers do not count, since a
-/// set draws without a layer's missing font. The last set is drawn when
-/// its file reads, whatever its fonts, and its character cells that no
-/// font fills draw in the built-in font. The error is why the last set
-/// cannot be read, and vtium then draws its built-in font.
-///
-/// References:
-/// - ADR-1204 D2, amended 2026-12-02: which failures move vtium from
-///   `cullet-mono` on to `terminus`.
-/// - ADR-1204 D7: a set draws without the fonts it names that are missing.
-pub fn default_frit(
-    sources: &Sources,
-    sets: &[&str],
-    active: &dyn Fn(&Path) -> bool,
-) -> Result<FritText, String> {
-    let mut why = crate::words::default_set_missing(DEFAULT_SET);
-    let mut rest = sets.iter().peekable();
-    while let Some(set) = rest.next() {
-        let next = rest.peek();
-        let tried = match frit(&sources.frits, set) {
-            None => Err(crate::words::default_set_missing(set)),
-            Some(path) => usable(set, &path, sources, next.is_some(), active),
-        };
-        match (tried, next) {
-            (Ok(frit), _) => return Ok(frit),
-            (Err(skipped), Some(next)) => {
-                log::warn!("{}", crate::words::default_set_next(&skipped, next));
-            }
-            (Err(last), None) => why = last,
-        }
-    }
-    Err(why)
-}
-
-/// The default set `set` at `path`, read under the ownership check of
-/// `sources`, when vtium can use it. Where vtium would move on to another
-/// set, `checked`, each font file that the set's own `source=` lines name
-/// by its path must be `active`.
-fn usable(
-    set: &str,
-    path: &Path,
-    sources: &Sources,
-    checked: bool,
-    active: &dyn Fn(&Path) -> bool,
-) -> Result<FritText, String> {
-    if checked {
-        let text =
-            frit_text(path, &sources.trust).map_err(|why| super::refusal(set, path, &why))?;
-        if let Some(file) = own_files(&text).find(|file| !active(file)) {
-            let shown = file.display().to_string();
-            return Err(if file.is_file() {
-                crate::words::default_set_file_inactive(set, &shown)
-            } else {
-                crate::words::default_set_file_missing(set, &shown)
-            });
-        }
-    }
-    FritText::read(path, &sources.frits, &sources.trust)
-}
-
-/// The font files a frit's `text` names by their paths on its own
-/// `source=` lines, such as `outline:/usr/share/vtium/fonts/X.ttf`: a
-/// family, a built-in font, a kbd name or vconsole's font names no path,
-/// and a layer's sources are in the layer's file.
-fn own_files(text: &str) -> impl Iterator<Item = &Path> {
-    text.lines().filter_map(|line| {
-        let (key, value) = line.split('#').next()?.split_once('=')?;
-        let (_, path) = value.trim().split_once(':')?;
-        (key.trim() == "source" && path.starts_with('/')).then(|| Path::new(path))
-    })
 }
 
 impl Wanted {

@@ -714,27 +714,6 @@ pub fn enter_keyboard_switches_nowhere_3<R>(
     ))
 }
 
-/// A warning that `App::configured_font` logs.
-pub fn draws_built_font_instead<R>(
-    refusal: impl fmt::Display,
-    out: impl FnOnce(fmt::Arguments<'_>) -> R,
-) -> R {
-    out(format_args!(
-        "{refusal} vtium draws its built-in font instead."
-    ))
-}
-
-/// A warning that `App::configured_font` logs.
-pub fn font_drawn_draws_built<R>(
-    name: impl fmt::Display,
-    why: impl fmt::Display,
-    out: impl FnOnce(fmt::Arguments<'_>) -> R,
-) -> R {
-    out(format_args!(
-        "the font {name} is not drawn ({why}): vtium draws its built-in font"
-    ))
-}
-
 /// A warning that `App::own_cell_within` logs.
 pub fn font_set_own_cell_known<R>(
     name: impl fmt::Display,

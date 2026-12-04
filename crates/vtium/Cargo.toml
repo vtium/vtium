@@ -221,3 +221,6 @@ vtium-config-core.workspace = true
 # The stand-in programs the tests write and copy, put in place so that
 # the kernel never refuses to run one as busy.
 vtium-testscript = { path = "../../tools/testscript" }
+# The TrueType test font writer, whose outline font stands in for Cullet
+# Mono in the test of the look default's chain on a 640x480 display.
+vtium-testfont = { path = "../../tools/testfont" }

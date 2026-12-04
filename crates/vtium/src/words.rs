@@ -1,8 +1,8 @@
 //! Words the console shows that live in no catalog of their own yet: the
 //! notice of a console whose output waits for the font helper, the start's
 //! journal line for a font name that differs from a font set's only in
-//! case, the start's journal lines for a default font set vtium cannot
-//! use, and the journal's warnings about a display the GPU path draws
+//! case, the journal lines for a font of a look's chain that vtium moves
+//! past, and the journal's warnings about a display the GPU path draws
 //! into its own buffers. The rest of the console's notices are in
 //! [`crate::notice::words`].
 
@@ -26,43 +26,85 @@ pub fn font_set_in_other_case(name: &str, set: &str) -> String {
     )
 }
 
-/// Why vtium cannot use the default font set `set` when no font is named:
-/// no set of that name is installed.
-pub fn default_set_missing(set: &str) -> String {
-    format!("No font is named, and the default font set {set} is not installed.")
+/// The name the log gives the built-in font where it ends a look's chain
+/// of text fonts.
+pub const BUILTIN_FONT: &str = "the built-in font";
+
+/// The journal line for a font of the look `look`'s chain, `font`, whose
+/// font file `path` is not there, so the next font of the chain, `next`,
+/// draws in its place.
+///
+/// References:
+/// - ADR-1204 D16: a missing font file moves to the next font of the
+///   chain, and the built-in font ends every chain.
+pub fn chain_font_missing<R>(
+    look: impl fmt::Display,
+    font: impl fmt::Display,
+    path: impl fmt::Display,
+    next: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "look {look}: {font} cannot draw, because its font file {path} is missing; {next} draws."
+    ))
 }
 
-/// Why vtium cannot use the default font set `set` when no font is named:
-/// the set names the font file `path`, which is not there.
-pub fn default_set_file_missing(set: &str, path: &str) -> String {
-    format!(
-        "No font is named, and the default font set {set} cannot be used: its font file {path} is missing."
-    )
+/// The journal line for a font of the look `look`'s chain, `font`, whose
+/// font file `path` is there but not an active font, so the next font of
+/// the chain, `next`, draws in its place. `vtium config active` lists the
+/// active fonts.
+///
+/// References:
+/// - ADR-1204 D16: each look's fonts must be active to draw.
+pub fn chain_font_inactive<R>(
+    look: impl fmt::Display,
+    font: impl fmt::Display,
+    path: impl fmt::Display,
+    next: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "look {look}: {font} cannot draw, because its font file {path} is not an active font; {next} draws."
+    ))
 }
 
-/// Why vtium cannot use the default font set `set` when no font is named:
-/// the set names the font file `path`, which the list of active fonts does
-/// not hold. `vtium config active` lists the active fonts.
-pub fn default_set_file_inactive(set: &str, path: &str) -> String {
-    format!(
-        "No font is named, and the default font set {set} cannot be used: its font file {path} is not an active font."
-    )
+/// The journal line for the font a person chose for the look `look`,
+/// `font`, whose font set vtium cannot read, so the next font of the
+/// chain, `next`, draws in its place. `why`, one sentence or more, says
+/// why, and may tell the person how to mend it.
+///
+/// References:
+/// - ADR-1204 D16: a font a person chose falls to the end of the default
+///   look's chain.
+pub fn chain_font_unread<R>(
+    look: impl fmt::Display,
+    font: impl fmt::Display,
+    why: impl fmt::Display,
+    next: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "look {look}: {font} cannot draw, so {next} draws in its place. {why}"
+    ))
 }
 
-/// The start's journal line when vtium cannot use the last default font
-/// set, for `why`, and the `unifont` layer is installed: the built-in font
-/// draws the text, and GNU Unifont each character the built-in font
-/// lacks, as the font set `set`, the name OSC 50's query reports.
-pub fn default_set_fallback_layer(why: &str, set: &str) -> String {
-    format!(
-        "{why} vtium draws its built-in font instead, and GNU Unifont for the characters the built-in font lacks, as the font set {set}."
-    )
-}
-
-/// The start's journal line when vtium cannot use one default font set,
-/// for `why`, and tries the next one, `next`.
-pub fn default_set_next(why: &str, next: &str) -> String {
-    format!("{why} vtium uses the font set {next} instead.")
+/// The journal line for a font of the look `look`'s chain, `font`, whose
+/// cell on the head, `cell`, is under its `min-cell`, `min`, so the next
+/// font of the chain, `next`, draws in its place.
+///
+/// References:
+/// - ADR-1304 D7: vtium logs one line each time a miss moves the font.
+pub fn chain_font_under_min_cell<R>(
+    look: impl fmt::Display,
+    font: impl fmt::Display,
+    cell: impl fmt::Display,
+    min: impl fmt::Display,
+    next: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "look {look}: {font} takes a {cell} cell, under its min-cell {min}; {next} draws."
+    ))
 }
 
 /// The journal's warning for display `display`, whose own buffers the GPU
