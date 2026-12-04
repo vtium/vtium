@@ -200,7 +200,7 @@ impl Chain {
 
 /// The folder the built-in looks' font files sit in: the package's font
 /// folder, [`PACKAGE_FONTS`]. A test build names a folder that does not
-/// exist unless the test puts one in place with [`put_package_fonts`], so
+/// exist unless the test puts one in place with `put_package_fonts`, so
 /// a test draws the same on every machine, whatever the machine has
 /// installed.
 pub fn package_fonts() -> PathBuf {
