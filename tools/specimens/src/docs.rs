@@ -139,10 +139,12 @@ pub fn files(provisional: &[String], sources: &Sources) -> Result<Drawn, String>
 fn font_cell(p: &Profile) -> String {
     match p.glyphs {
         Glyphs::Builtin { set, .. } => format!("`{set}`, built in"),
-        Glyphs::Default { .. } => {
-            "`cullet-mono`, the default font set [`console/cullet-mono.vtfrit`](https://github.com/vtium/vtium/blob/main/crates/vtium-config/frits/console/cullet-mono.vtfrit), as a default install has it"
-                .to_owned()
-        }
+        Glyphs::Default { font, .. } => format!(
+            "`{}`, a text font of the built-in look `default` [`{}.vtfrit`](https://github.com/vtium/vtium/blob/main/crates/vtium-settings/templates/looks/{}.vtfrit), with the look's [layers](https://github.com/vtium/vtium/blob/main/crates/vtium-settings/templates/looks/default.stack), as a default install has it",
+            font.name(),
+            font.name(),
+            font.name()
+        ),
         Glyphs::Desktop { .. } => {
             "`jetbrains-mono`, the font set [`code/jetbrains-mono.vtfrit`](https://github.com/vtium/vtium/blob/main/crates/vtium-config/frits/code/jetbrains-mono.vtfrit)"
                 .to_owned()
@@ -195,7 +197,7 @@ fn profile_readme(p: &Profile, names: &[String]) -> Result<String, String> {
             "The console chooses this font by itself. The screens here draw vtium-font's built-in font directly."
         }
         Glyphs::Default { .. } => {
-            "With no font named, the console loads the font set cullet-mono from vtium's catalog. The screens here draw the glyphs that the font helper, vtium-config, generates in the profile's character cell. It generates them from the font set and from the fonts every vtium build installs, Cullet Mono and GNU Unifont, and leaves out the layers whose fonts a default install lacks. `make specimens-fonts` keeps those fonts in its cache, each pinned by its SHA-256, and copies Cullet Mono from `make cullet-mono`. `tools/specimens/README.md` describes how. Where those fonts are missing, the check skips this profile while it is provisional, and fails it once it is accepted."
+            "With no font named, the console draws its built-in look `default`, which is compiled into vtium and reads no font set file. The specimens choose the look's font with the console's own code, and the screens here draw the glyphs that the font helper, vtium-config, generates in the profile's character cell. It generates them from the fonts every vtium build installs, Cullet Mono, Terminus and GNU Unifont, and leaves out the layers whose fonts a default install lacks. `make specimens-fonts` keeps those fonts in its cache, each pinned by its SHA-256. It copies Cullet Mono from `make cullet-mono` and Terminus from `make font-files`. `tools/specimens/README.md` describes how. Where those fonts are missing, the check skips this profile while it is provisional, and fails it once it is accepted."
         }
         Glyphs::Desktop { .. } => {
             "The console loads the font set that `font-name` names from `/etc/vtium/fonts`. See [the issue that loads the configured font set](https://github.com/vtium/vtium/issues/126). The screens here draw the glyphs that the font helper, vtium-config, generates in the profile's character cell. It generates them from the font set and from the fonts that `make specimens-fonts` fetches, each pinned by its SHA-256. `tools/specimens/README.md` describes how. Where those fonts are missing, the check skips this profile while it is provisional, and fails it once it is accepted."
@@ -274,7 +276,7 @@ fn index(rows: &[String], simulated: &[String]) -> String {
     format!(
         "# VTium specimens\n\n\
          vtium's test card, drawn by vtium's renderer in memory for each display profile, from a 1-bit 320×240 panel up to a 2560×1440 monitor. See [the specimens issue](https://github.com/vtium/vtium/issues/142). Each profile's directory holds the screens and their collage, the font and configuration vtium uses there and why, and its vtium.conf.\n\n\
-         A profile whose vtium.conf names no font shows what vtium draws on that display on a default install, with nothing configured. A default install has the fonts vtium's package installs: Cullet Mono, Terminus and GNU Unifont. With no font named, vtium draws the font set cullet-mono, or terminus in the minspec build. On a display too small for 80×25 cells of 16 pixels, vtium draws its built-in font's 8×8 strike instead. The profiles `1920x1080`, `2560x1440` and `320x240-tiny5` name a font set in their vtium.conf, and show that set.\n\n\
+         A profile whose vtium.conf names no font shows what vtium draws on that display on a default install, with nothing configured. A default install has the fonts vtium's package installs: Cullet Mono, Terminus and GNU Unifont. With no font named, vtium draws its built-in look `default`, whose fonts are Cullet Mono, then Terminus, then its built-in font. vtium draws the first of them whose cell meets the cell the look asks of it, so Terminus draws at 16 pixels and Cullet Mono from 18. See [the issue about the built-in looks](https://github.com/vtium/vtium/issues/485). On a display too small for 80×25 cells of 16 pixels, vtium draws its built-in font's 8×8 strike instead. The profiles `1920x1080`, `2560x1440` and `320x240-tiny5` name a font set in their vtium.conf, and show that set.\n\n\
          | Profile | Depth | Cell | Grid | Font | Screens | Status | Preview |\n\
          |---|---|---|---|---|---|---|---|\n\
          {rows}\n\n\

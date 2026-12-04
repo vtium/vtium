@@ -4,8 +4,8 @@
 //! nothing.
 //!
 //! `cargo test` fetches no fonts, so it generates no glyphs for the
-//! profiles drawn from them: those a default install draws in the font set
-//! cullet-mono, 640x480, 640x480-gray16, 800x480 and 1366x768; the outline
+//! profiles drawn from them: those a default install draws in the built-in
+//! look default, 640x480, 640x480-gray16, 800x480 and 1366x768; the outline
 //! profiles 1920x1080 and 2560x1440; and 320x240-tiny5. It names CI's
 //! specimens job, which runs `make specimens-fonts` and then `make
 //! specimens-check`, as the job that draws and judges those seven, and

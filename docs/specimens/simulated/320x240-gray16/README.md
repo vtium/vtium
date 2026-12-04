@@ -21,7 +21,7 @@ vtium draws a gray panel exactly as it draws a color display, and the panel's dr
 ```ini
 # vtium's defaults, with no font named: font-size=0 picks 8 pixels
 # here, and on so small a display vtium draws the built-in font's
-# 8x8 strike in place of the default font set. The panel converts.
+# 8x8 strike in place of the look default's fonts. The panel converts.
 font-size=0
 ```
 
