@@ -575,7 +575,7 @@ struct Starter(Rc<std::cell::Cell<u32>>);
 
 impl vtium_platform::pty::Remote for Starter {
     fn hang_up(&self) {
-        self.0.set(self.0.get() + 1);
+        self.0.set(self.0.get().saturating_add(1));
     }
 }
 
