@@ -848,6 +848,8 @@ The maintainer accepted these rules on 2026-11-04 as this record drafted them (`
 
 > Note 2026-11-20: the maintainer decided on 2026-11-20 that a look also takes `pointer-theme`, with the top level's values (ADR-1205 D6). Under this decision's rule the look's value wins over the top level's, and a look with none takes the top-level `pointer-theme`.
 
+> Note 2026-12-04: ADR-1204 D16, which the maintainer decided on 2026-12-03, amends two bullets. A look also takes `min-cell`, `any` or `WxH`, the smallest character cell its font may draw in (ADR-1304 D7). It is a look's key only, and a bad value drops the look's section, as the bullet on a value out of bounds in a section says. vtium also compiles in three looks, `default`, `vt-console` and `builtin`, whose names always reach the built-in looks. So a head that names `vt-console` or `builtin` with no section draws that built-in look, and `vtium check-config` gives no warning for it. A head that names any other look with no section still draws `default` with a warning. A section with one of the three names adjusts its built-in look and never replaces it, and an error that drops such a section leaves the built-in look as vtium compiles it.
+
 The other way is to let every key be set in a head's section. It would give each head its own palette or keyboard layout, but many keys belong to the process, the seat or an input device rather than a head, and each would need a rule for what a head's value means. A key can move into the head's list later, one row at a time, when someone needs it.
 
 ### D6: no migration
