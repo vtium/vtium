@@ -8173,11 +8173,14 @@ esac
         bin_dir, unit, root = (os.path.join(d.name, n) for n in ("bin", "unit", "root"))
         for path in (bin_dir, unit, os.path.join(root, "etc/vtium/fonts"),
                      os.path.join(root, "usr/local/share/fonts/vtium-tier3"),
+                     os.path.join(root, "usr/share/vtium/fonts"),
+                     os.path.join(root, "usr/share/vtium/palettes"),
                      os.path.join(root, "usr/bin")):
             os.makedirs(path)
         for path in ("etc/vtium/vtium.conf", "etc/vtium/fonts/minspec-16.vtfrit",
                      "usr/local/share/fonts/vtium-tier3/a.otf", "usr/bin/vtium-font-helper",
-                     "usr/bin/vtium"):
+                     "usr/share/vtium/fonts/ter-u16n.bdf.gz",
+                     "usr/share/vtium/palettes/nord.vtpalette", "usr/bin/vtium"):
             with open(os.path.join(root, path), "w") as f:
                 f.write("x\n")
         with open(os.path.join(bin_dir, "systemctl"), "w") as f:
@@ -8203,6 +8206,9 @@ esac
         self.assertEqual(os.listdir(os.path.join(root, "etc")), [])
         self.assertEqual(os.listdir(os.path.join(root, "usr/bin")), ["vtium"])
         self.assertEqual(os.listdir(os.path.join(root, "usr/local/share/fonts")), [])
+        # the package's font folder goes, so no font file of the package is
+        # left, and the rest of the package's data stays
+        self.assertEqual(os.listdir(os.path.join(root, "usr/share/vtium")), ["palettes"])
 
     class FakeVm:
         """A guest whose agent answers `bare` with `answer`."""
