@@ -12,7 +12,7 @@
 # (f=24) in 4x2 cells, sent as raw pixels, which vtium decodes itself.
 # shellcheck source=tools/vt/sections/common.inc
 . "$(dirname "$(readlink -f "$0")")/common.inc"
-kitty_shown || cannot_show "vtium was built without pictures: it does not answer a kitty query."
+kitty_shown || no_pictures "it does not answer a kitty query."
 top_row
 square() {
 	local px='' i

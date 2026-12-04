@@ -31,7 +31,7 @@
 # lower id draws below, so the red one stays on top.
 # shellcheck source=tools/vt/sections/common.inc
 . "$(dirname "$(readlink -f "$0")")/common.inc"
-kitty_shown || cannot_show "vtium was built without pictures: it does not answer a kitty query."
+kitty_shown || no_pictures "it does not answer a kitty query."
 top_row
 bar='AQIDBAUG+Pk='
 printf '  kitty f=8 pictures in the terminal'"'"'s colors (indices 1 to 6, 248, 249):\n'

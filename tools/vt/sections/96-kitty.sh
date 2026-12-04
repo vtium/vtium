@@ -18,7 +18,7 @@
 # printed.
 # shellcheck source=tools/vt/sections/common.inc
 . "$(dirname "$(readlink -f "$0")")/common.inc"
-kitty_shown || cannot_show "vtium was built without pictures: it does not answer a kitty query."
+kitty_shown || no_pictures "it does not answer a kitty query."
 top_row
 # The pixels, each a \xNN escape, then base64.
 pixels() { printf '%b' "$1" | base64 -w0; }
