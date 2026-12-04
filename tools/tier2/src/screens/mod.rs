@@ -158,12 +158,6 @@ impl Judge {
         matches!(self, Judge::Golden | Judge::Clock(_) | Judge::Slide(_))
     }
 
-    /// Whether the screen has a sidecar of its own in `gpu/`, for a
-    /// judgement against a picture the run draws.
-    pub fn by_sidecar(self) -> bool {
-        !matches!(self, Judge::Golden)
-    }
-
     /// How the report and the lists' check name it.
     pub fn name(self) -> &'static str {
         match self {

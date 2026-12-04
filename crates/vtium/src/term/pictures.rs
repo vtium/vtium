@@ -518,34 +518,6 @@ mod fold {
     }
 
     impl PictureInput<'_> {
-        /// The login picture's message, and its pixels' bytes for the sealed
-        /// memory file that goes with it: each premultiplied ARGB pixel as
-        /// four bytes, little-endian. `None` for a picture past the
-        /// protocol's bounds, whose place no screen holds.
-        pub fn login_message(made: &Made) -> Option<(protocol::ToSession, Vec<u8>)> {
-            let n16 = |n: u32| u16::try_from(n).ok();
-            let picture = protocol::LoginPicture {
-                width: made.width,
-                height: made.height,
-                opaque: made.opaque,
-                col: n16(made.place.col)?,
-                row: n16(made.place.row)?,
-                cols: n16(made.place.cols)?,
-                rows: n16(made.place.rows)?,
-                prompt_row: match made.prompt_row {
-                    Some(row) => Some(n16(row)?),
-                    None => None,
-                },
-            };
-            let bytes = made
-                .pixels
-                .as_slice()
-                .iter()
-                .flat_map(|p| p.to_le_bytes())
-                .collect();
-            Some((protocol::ToSession::LoginPicture(picture), bytes))
-        }
-
         /// Folds `message`, from the compositor, onto the picture input it
         /// carries, and passes it to `take`. `bytes` holds the sealed
         /// memory file's bytes that came with it, and `helper` makes the

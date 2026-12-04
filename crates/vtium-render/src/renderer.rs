@@ -739,7 +739,7 @@ impl<F: Face> Renderer<F> {
     /// Sets the head's color table, the look's color filters merged, or
     /// `None` for a look with no color filter. Every pixel the CPU path
     /// writes afterwards, the pointer's and those that
-    /// [`Renderer::colored`] writes included, is looked up in it, and on
+    /// [`Renderer::colored_with_font`] writes included, is looked up in it, and on
     /// the GPU path present's color step samples it. A change of table
     /// changes every pixel, so the next frame draws whole, as does the
     /// first frame into each other buffer. A turned renderer keeps the
@@ -774,7 +774,7 @@ impl<F: Face> Renderer<F> {
     /// Sets the head's spatial filters that the CPU path draws, the
     /// package's scanlines and mask in the look's order, or none. Every
     /// pixel the CPU path writes afterwards, the pointer's and those that
-    /// [`Renderer::colored`] writes included, runs through them before the
+    /// [`Renderer::colored_with_font`] writes included, runs through them before the
     /// color table's lookup, at its place in the upright frame and on the
     /// panel. A change of filters changes every pixel, so the next frame
     /// draws whole, as does the first frame into each other buffer; the
@@ -801,20 +801,12 @@ impl<F: Face> Renderer<F> {
         self.spatial_cpu.filters()
     }
 
-    /// `target` with the filter slot in front of it: vtium's notices and
-    /// the focus mark, which reach the display's buffer beside the
-    /// renderer's frame, write through it so that the look's spatial
-    /// filters on the CPU path and its color filters reach them too. With
-    /// neither it writes through unchanged.
-    #[cfg(feature = "filters")]
-    pub fn colored<'a, T: Target + ?Sized>(&'a mut self, target: &'a mut T) -> impl Target + 'a {
-        let spatial = spatial_slot(&self.spatial_cpu, &self.layout, &self.config);
-        crate::filter::Colored::new(target, self.color.as_mut(), spatial, &mut self.color_line)
-    }
-
-    /// [`Renderer::colored`] beside the renderer's font and depth, which
-    /// vtium's notices are drawn with while they write through the color
-    /// slot.
+    /// `target` with the filter slot in front of it, beside the renderer's
+    /// font and depth, which vtium's notices are drawn with: vtium's
+    /// notices and the focus mark, which reach the display's buffer beside
+    /// the renderer's frame, write through the slot so that the look's
+    /// spatial filters on the CPU path and its color filters reach them
+    /// too. With neither it writes through unchanged.
     #[cfg(feature = "filters")]
     pub fn colored_with_font<'a, T: Target + ?Sized>(
         &'a mut self,

@@ -182,13 +182,15 @@ impl Harness {
                 Some(file.as_fd()),
             )
             .unwrap();
-        for message in Input::size_messages(
-            (usize::from(GRID.cols), usize::from(GRID.rows)),
-            (GRID.cell_width, GRID.cell_height),
-            (192, 96),
-        )
-        .unwrap()
-        {
+        // the size in pixels, then the grid and the cell, as the
+        // compositor sends them
+        for message in [
+            ToSession::DisplaySize {
+                width: 192,
+                height: 96,
+            },
+            ToSession::Size(GRID),
+        ] {
             harness.link.send_to_session(&message, None).unwrap();
         }
         harness.send(&ToSession::Shown(true));

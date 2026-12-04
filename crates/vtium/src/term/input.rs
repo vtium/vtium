@@ -449,20 +449,6 @@ mod fold {
     pub(super) type Message = (protocol::ToSession, Option<Vec<u8>>);
 
     impl super::Copy {
-        /// What the message `Copy` names for this copy. `None` for
-        /// [`super::Copy::LinkAt`], which no message carries: a Ctrl+click
-        /// copies the link the newest frame names as hovered, by its
-        /// number. `None` too for a link number past the row's tables.
-        pub fn what(&self) -> Option<protocol::CopyWhat> {
-            match self {
-                super::Copy::Selection => Some(protocol::CopyWhat::Selection),
-                super::Copy::Link(link) => {
-                    u16::try_from(link.get()).ok().map(protocol::CopyWhat::Link)
-                }
-                super::Copy::LinkAt(..) => None,
-            }
-        }
-
         /// The copy that the message `Copy` names.
         pub fn from_what(what: protocol::CopyWhat) -> super::Copy {
             match what {
@@ -479,7 +465,7 @@ mod fold {
         /// process, with the text of the sealed memory file that goes with
         /// it. `None` for a value past the protocol's bounds, which no
         /// console reaches, and for [`Input::Resize`], whose grid crosses
-        /// with the cell in the message `Size` ([`Input::size_messages`]).
+        /// with the cell in the message `Size`.
         /// [`Input::Size`] gives `DisplaySize`, the size in pixels, which
         /// the compositor sends before that `Size`.
         pub fn message(&self) -> Option<Message> {
@@ -532,6 +518,8 @@ mod fold {
         /// process, in the order the compositor sends them: the size in
         /// pixels of the display the grid fills, then the grid and the
         /// character cell. `None` for a value past the protocol's bounds.
+        /// The tests send a console's size with it, as `Remote` sends it.
+        #[cfg(test)]
         pub fn size_messages(
             grid: (usize, usize),
             cell: (u32, u32),
@@ -838,12 +826,15 @@ mod tests {
         ]
         .map(|i| format!("{i:?}"));
         assert_eq!(got, want);
-        // a copy names the selection or a link's number, and a link by
-        // its cell crosses in no message
-        for copy in [Copy::Selection, Copy::Link(vtium_term::LinkId::new(9))] {
-            assert_eq!(Copy::from_what(copy.what().unwrap()), copy);
-        }
-        assert_eq!(Copy::LinkAt(1, 1).what(), None);
+        // a copy names the selection or a link's number
+        assert_eq!(
+            Copy::from_what(vtium_session_protocol::CopyWhat::Selection),
+            Copy::Selection
+        );
+        assert_eq!(
+            Copy::from_what(vtium_session_protocol::CopyWhat::Link(9)),
+            Copy::Link(vtium_term::LinkId::new(9))
+        );
     }
 
     /// The files of the compositor whose reach into a console's terminal

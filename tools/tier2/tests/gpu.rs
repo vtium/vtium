@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use vtium_render::gpu::StandIn;
 use vtium_tier2::compare::Verdict;
 use vtium_tier2::gpu;
-use vtium_tier2::screens::{CASES, GPU_ONLY};
+use vtium_tier2::screens::{CASES, GPU_ONLY, Judge};
 use vtium_tier2::tol::Tolerance;
 
 fn root() -> PathBuf {
@@ -61,7 +61,7 @@ fn every_screen_the_gpu_path_draws_has_its_own_exact_sidecar() {
         // has a sidecar too, which tests/shaders.rs holds to its judge
         if GPU_ONLY
             .iter()
-            .any(|c| c.screen.name == name && c.judge.by_sidecar())
+            .any(|c| c.screen.name == name && c.judge != Judge::Golden)
         {
             continue;
         }

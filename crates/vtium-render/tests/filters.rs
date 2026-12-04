@@ -129,13 +129,13 @@ fn a_notice_writes_through_the_same_slot() {
     let mut r = Renderer::new(unifont(), W, H, Config::default());
     let run = [0x00ff_ffff, 0x0000_0000, 0x0012_3456];
     let mut out = Runs::default();
-    r.colored(&mut out).write(3, 4, &run);
+    r.colored_with_font(&mut out).2.write(3, 4, &run);
     assert_eq!(out.0, [(3, 4, run.to_vec())]);
     let t = amber();
     r.set_color_table(Some(&t)).unwrap();
     let mut lookup = Lookup::new(&t).unwrap();
     let mut out = Runs::default();
-    r.colored(&mut out).write(3, 4, &run);
+    r.colored_with_font(&mut out).2.write(3, 4, &run);
     assert_eq!(out.0, [(3, 4, run.map(|p| lookup.map(p)).to_vec())]);
 }
 
@@ -373,7 +373,7 @@ fn a_notice_writes_through_the_spatial_filters() {
     r.set_spatial_cpu(&filters);
     let run = [0x00ff_ffff, 0x00c8_c8c8, 0x0012_3456];
     let mut out = Runs::default();
-    r.colored(&mut out).write(3, 5, &run);
+    r.colored_with_font(&mut out).2.write(3, 5, &run);
     let want: Vec<u32> = (0..3)
         .map(|i| through(&filters, run[i as usize], (0, 5), (3 + i, 5)))
         .collect();
