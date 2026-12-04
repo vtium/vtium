@@ -1055,6 +1055,7 @@ test-tools: ## Test the VT review tools and the screen capture with stand-ins fo
 	cargo test -q -p vtium-tier1-shots --features draw
 	cargo test -q -p vtium-site
 	cargo test -q -p vtium-tui-review
+	cargo test -q -p vtium-picture-sheet
 	$(call build-dir,$(CULLET_MONO_TARGET)) cargo test -q --manifest-path tools/cullet-mono/Cargo.toml --target-dir $(CULLET_MONO_TARGET)
 	$(call build-dir,$(SHADER_TIMING_TARGET)) cargo test -q --locked --manifest-path tools/shader-timing/Cargo.toml --target-dir $(SHADER_TIMING_TARGET)
 	$(call build-dir,$(SCROLL_TIMING_TARGET)) cargo test -q --locked --manifest-path tools/scroll-timing/Cargo.toml --target-dir $(SCROLL_TIMING_TARGET)
@@ -1473,6 +1474,33 @@ STRINGS_REVIEW := $(or $(OUT),target/strings-review)
 .PHONY: strings-review
 strings-review: ## Write a page of every words item, with its text, its file and line, and where it shows, to target/strings-review/index.html, to find a text to edit (OUT=DIR)
 	cargo run -q --release -p vtium-strings -- review --out $(STRINGS_REVIEW)/index.html
+
+# make picture-sheet writes the picture sheet that the maintainer judges at
+# V3: a card for every pixel golden of tier 2 and the specimens that moved
+# or was added between BASE and HEAD. A moved golden shows its picture at
+# BASE, its picture at HEAD, and a picture of the pixels that changed, in
+# red on black, with their count in its heading. Every picture is at 1:1,
+# and each card has Accepted and Not accepted radios and a note box. The page's Copy verdicts
+# button puts the picks on the clipboard as text for the session. The text
+# under a card is the golden's row in NOTES, a TSV of a golden's path and
+# the text, or else the subject of the last commit that touched the golden.
+# The tool, tools/picture-sheet, reads the goldens through git, so the
+# working tree does not matter. It writes OUT/index.html, the pictures under
+# OUT/img/, and OUT/files.json, the list of files that the steering session
+# publishes as the sheet. The values reach the tool through the environment,
+# never as recipe text.
+#
+# References:
+# - ADR-1505: V3, the maintainer's verdict on the picture sheet.
+.PHONY: picture-sheet
+picture-sheet: export PICTURE_SHEET_BASE = $(value BASE)
+picture-sheet: export PICTURE_SHEET_HEAD = $(or $(value HEAD),HEAD)
+picture-sheet: export PICTURE_SHEET_NOTES = $(value NOTES)
+picture-sheet: export PICTURE_SHEET_OUT = $(or $(value OUT),target/picture-sheet)
+picture-sheet: ## Write the V3 picture sheet of every tier 2 golden and specimen that moved or was added between BASE and HEAD, each at 1:1 with a verdict form, to target/picture-sheet/index.html, and the files to publish to files.json beside it (BASE=COMMIT, HEAD=COMMIT, NOTES=TSV, OUT=DIR)
+	@test -n "$$PICTURE_SHEET_BASE" || { echo "make picture-sheet needs BASE=<commit>" >&2; exit 2; }
+	cargo build -q --release -p vtium-picture-sheet
+	$(or $(CARGO_TARGET_DIR),target)/release/picture-sheet --base "$$PICTURE_SHEET_BASE" --head "$$PICTURE_SHEET_HEAD" --out "$$PICTURE_SHEET_OUT" $${PICTURE_SHEET_NOTES:+--notes "$$PICTURE_SHEET_NOTES"}
 
 # make unused runs the unused-code check of ADR-1515, tools/unused. It
 # lists, as path:line: kind: name, every pub item of a workspace library
