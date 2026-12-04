@@ -411,7 +411,8 @@ fn a_trial_nothing_ends_goes_back_after_thirty_seconds() {
 }
 
 // A preview answers once, at its end, and always goes back: after 10 s
-// with `error reverted`, and on `k` with `ok`. It shows the preview's
+// with `error reverted`, on `k` with `ok`, and at a `revert` on its own
+// connection with `error reverted`. It shows the preview's
 // countdown and takes the keyboards' keys as a trial does.
 #[test]
 fn a_preview_always_goes_back_and_k_answers_ok() {
@@ -451,6 +452,13 @@ fn a_preview_always_goes_back_and_k_answers_ok() {
     assert_eq!(heard(&mut lp, &mut app, &preview, start), "ok");
     assert!(!app.trial_runs());
     assert_eq!(app.config.text(&keys::PALETTE), Some("legacy"));
+    // `revert` on the preview's own connection: the preview's one line is
+    // its answer, so it says the preview went back
+    let preview = ask(&path, "preview");
+    turns(&mut lp, &mut app, start);
+    say(&preview, "revert");
+    assert_eq!(heard(&mut lp, &mut app, &preview, start), "error reverted");
+    assert!(!app.trial_runs());
 }
 
 // vtium tries a candidate only where root owns it and no one else can

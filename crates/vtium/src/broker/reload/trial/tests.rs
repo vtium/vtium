@@ -423,6 +423,39 @@ fn a_reload_during_a_trial_gets_trial_running_and_revert_goes_back() {
     assert_eq!(answer_on(&reload), None);
 }
 
+// `revert` on a trial's own connection orders the drawing process to go
+// back and answers `ok`. On a preview's own connection it answers `error
+// reverted`, since a preview's one line is its answer, and `ok` there
+// would read as `k` keeping the path the preview showed.
+//
+// References:
+// - ADR-1401 D12, the control socket's table: `revert`, and a preview's one answer.
+#[test]
+fn revert_on_its_own_connection_answers_ok_for_a_trial_and_reverted_for_a_preview() {
+    for (request, line) in [("trial", "ok"), ("preview", "error reverted")] {
+        let scratch = Scratch::new(&format!("trial-own-revert-{request}"));
+        let (mut jobs, broker, drawer) = started(&scratch, "", "sleep 1000");
+        let mut lp: Loop<Seen> = Loop::new().unwrap();
+        let mut out = Outbox::new(&broker);
+        let path = listen(&mut jobs, &scratch, &lp);
+        stage(&scratch, "palette = nord\n");
+        let conn = ask_for(&path, request);
+        turn(&mut jobs, &mut lp, &mut out);
+        assert!(matches!(next(&drawer), Some((Order::Trial(_), Some(_)))));
+        say(&conn, "revert");
+        assert_eq!(
+            heard(&mut jobs, &mut lp, &mut out, &conn).as_deref(),
+            Some(line),
+            "{request}"
+        );
+        assert!(
+            matches!(next(&drawer), Some((Order::GoBack, None))),
+            "{request}"
+        );
+        assert!(!reloads(&mut jobs).trial_runs(), "{request}");
+    }
+}
+
 // The drawing process ends a trial by itself: another key goes back and
 // the trial's connection hears `error reverted`, a candidate it did not
 // try gets the drawing process's code, and a preview's `k` goes back and

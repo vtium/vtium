@@ -29,7 +29,8 @@
 //! 30 s limits count in the drawing process, from its drawn notice.
 //!
 //! The trial's connection decides the rest, as in one process: `revert`
-//! on it goes back and answers `ok`, `installed` after `kept` keeps the
+//! on it goes back and answers `ok`, or `error reverted` for a preview,
+//! whose one line is its answer, `installed` after `kept` keeps the
 //! candidate, and a close before `installed` goes back. `revert` on any
 //! other connection goes back too, answers `ok`, and the trial's
 //! connection hears `error reverted`. The root process then orders the
@@ -478,7 +479,8 @@ impl Reloads {
     }
 
     /// Takes what came on the trial's connection: `revert` goes back and
-    /// answers `ok`, `installed` after `kept` keeps the candidate, and a
+    /// answers `ok`, or `error reverted` for a preview, whose one line is
+    /// its answer; `installed` after `kept` keeps the candidate, and a
     /// close before `installed` goes back. Any other line gets `error
     /// unknown-request`, and the trial goes on.
     pub(super) fn trial_heard(&mut self, sessions: &mut Sessions) {
@@ -487,7 +489,7 @@ impl Reloads {
             None => return,
         };
         for line in heard {
-            let Some(kept) = self.trials.running.as_ref().map(|r| r.kept) else {
+            let Some((kind, kept)) = self.trials.running.as_ref().map(|r| (r.kind, r.kept)) else {
                 return;
             };
             match line {
@@ -504,12 +506,16 @@ impl Reloads {
                 }
                 Heard::Line(Some(Request::Revert)) => {
                     log::info!(target: "broker", "{}", words::REVERT_ASKED);
+                    let answer = match kind {
+                        Kind::Trial => Answer::Ok(Vec::new()),
+                        Kind::Preview => Answer::Reverted,
+                    };
                     self.end_trial(
                         End::Back {
                             order: true,
                             tried: true,
                         },
-                        Some(&Answer::Ok(Vec::new()).to_string()),
+                        Some(&answer.to_string()),
                         sessions,
                     );
                 }
