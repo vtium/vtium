@@ -8637,6 +8637,12 @@ done
     # A line the console logged before the request: an earlier trial's.
     EARLIER = (b"[    7.0] vtium[765]: vtium went back to the configuration it ran "
                b"before the trial.\n")
+    # What vtium logs while the agent works: apply asked it to revert, and
+    # it went back; or its own time limit ran out.
+    ASKED = "[   20.0] vtium[765]: %s\r\n" % t3_apply.REVERT_ASKED
+    BACK = ("[   20.1] vtium[765]: \x1b[0mvtium went back to the configuration it "
+            "ran before the trial.\n")
+    TIMED_OUT = "[   40.0] vtium[765]: \x1b[33m%s\x1b[0m\n" % t3_apply.TRIAL_TIMED_OUT
 
     def drive_revert(self, answer=None, logged=None, echo=True):
         """check_apply_revert on a TypingVm, each screen capture the login
@@ -8647,8 +8653,7 @@ done
         with open(serial, "wb") as f:
             f.write(self.EARLIER)
         if logged is None:
-            logged = ("[   20.1] vtium[765]: \x1b[0mvtium went back to the configuration it "
-                      "ran before the trial.\n")
+            logged = self.ASKED + self.BACK
         vm = self.TypingVm(serial, answer or self.REVERTED, logged.encode(), echo)
 
         def stable(vm_, path, settle=1.0, timeout=60, want=None, output=None):
@@ -8667,7 +8672,8 @@ done
         self.assertEqual(vm.asked, [t3_apply.REVERT_CASE])
         # the line counts from the vtium that ran before the trial, logged
         # after the request
-        self.assertEqual(vm.waited, [("vtium[765]: " + t3_apply.WENT_BACK, len(self.EARLIER))])
+        self.assertEqual(vm.waited, [("vtium[765]: " + t3_apply.WENT_BACK, len(self.EARLIER)),
+                                     ("vtium[765]: " + t3_apply.REVERT_ASKED, len(self.EARLIER))])
         self.assertEqual(vm.pressed, [t3_apply.TYPED, ("backspace",)])
         self.assertEqual(caps, {t3_apply.REVERT_CASE: os.path.join(work, "apply-revert.ppm")})
 
@@ -8685,6 +8691,21 @@ done
         # another vtium's line does not count
         caps, errors, vm, _ = self.drive_revert(
             logged="[   20.1] vtium[832]: %s\n" % t3_apply.WENT_BACK)
+        self.assertEqual(caps, {})
+        self.assertIn("vtium[765]", errors[t3_apply.REVERT_CASE])
+        # a vtium that went back only by the trial's own time limit, as
+        # apply's way back did not reach it
+        caps, errors, vm, _ = self.drive_revert(logged=self.TIMED_OUT + self.BACK)
+        self.assertEqual((caps, vm.pressed), ({}, []))
+        self.assertTrue(errors[t3_apply.REVERT_CASE].startswith(
+            "vtium did not log that apply asked it to revert"), errors)
+        caps, errors, vm, _ = self.drive_revert(logged=self.ASKED + self.TIMED_OUT + self.BACK)
+        self.assertEqual((caps, vm.pressed), ({}, []))
+        self.assertTrue(errors[t3_apply.REVERT_CASE].startswith(
+            "vtium logged that the trial's time ran out"), errors)
+        # another vtium's line does not count
+        caps, errors, vm, _ = self.drive_revert(
+            logged=self.ASKED.replace("765", "832") + self.BACK)
         self.assertEqual(caps, {})
         self.assertIn("vtium[765]", errors[t3_apply.REVERT_CASE])
         # a prompt the keys do not reach
@@ -9061,21 +9082,62 @@ class TrialTest(unittest.TestCase):
         self.assertIn("no session process", judge(self.sessions(parent=5)))
         self.assertIn("runs no process", judge(["unit tty2 vtium@tty2.service 0"]))
 
+    # The journal's words once systemd restarted vtium's unit after the
+    # trial: the boot's start, then the restart and the new start.
+    RESTARTED = ("started", "restart:1", "started")
+
     def state(self, pid=798, restarts=0, marker=False, journal=("started",)):
+        """The agent's answer to `state`, parsed; with `journal` None the
+        answer has no journal line."""
         return t3_heads.parse_state([
             "unit vtium@tty2.service active success - 0",
             "restarts vtium@tty2.service running %d" % restarts,
-            "vtium %d 5.0" % pid, "fgconsole 2", "marker %s" % ("yes" if marker else "no"),
-            "journal " + " ".join(journal)])
+            "vtium %d 5.0" % pid, "fgconsole 2", "marker %s" % ("yes" if marker else "no")]
+            + ([] if journal is None else ["journal " + " ".join(journal)]))
 
     def test_the_restart_is_one_systemd_made_and_counts_no_failure(self):
         first = self.state()
-        self.assertIsNone(t3_trial.judge_restart(first, self.state(812, 1)))
+        self.assertIsNone(t3_trial.judge_restart(first, self.state(812, 1, journal=self.RESTARTED)))
         self.assertIn("counted 0 restarts", t3_trial.judge_restart(first, self.state(812, 0)))
         self.assertIn("counted 2 restarts", t3_trial.judge_restart(first, self.state(812, 2)))
         self.assertIn("logged a failure of vtium's unit after the trial: failed:exit-code",
                       t3_trial.judge_restart(first, self.state(
                           812, 1, journal=("started", "failed:exit-code", "restart:1"))))
+
+    def test_no_failure_counts_only_where_the_journal_shows_the_restart(self):
+        # a journal that reads empty, or not at all, or shows nothing new
+        # since the trial, names no failure because it names nothing
+        for was, now in (((), ()), (None, None), (("started",), ("started",))):
+            with self.subTest(was=was, now=now):
+                got = t3_trial.judge_restart(self.state(journal=was),
+                                             self.state(812, 1, journal=now))
+                self.assertTrue(got and got.startswith(
+                    "the journal of vtium's unit shows no restart or start after the trial"), got)
+        # one that lost the words it read before the trial
+        got = t3_trial.judge_restart(self.state(), self.state(812, 1, journal=()))
+        self.assertTrue(got and got.startswith(
+            "the journal of vtium's unit after the trial does not begin with its journal "
+            "before"), got)
+        # a restart or a start logged since the trial is enough
+        for now in (("started", "restart:1"), ("started", "started")):
+            with self.subTest(now=now):
+                self.assertIsNone(t3_trial.judge_restart(self.state(),
+                                                         self.state(812, 1, journal=now)))
+
+    def test_the_trial_lines_are_the_ones_vtium_logs(self):
+        # Each line the trial checks read in the console log is a string of
+        # vtium's words, the root process's under the privilege split too,
+        # so a reworded line fails here and not in a VM.
+        def words(*path):
+            with open(os.path.join(t3_common.ROOT, "crates", "vtium", "src", *path,
+                                   "words.rs")) as f:
+                return " ".join(f.read().split())
+        app, broker = words("app"), words("broker")
+        for line in (t3_apply.WENT_BACK, t3_apply.REVERT_ASKED, t3_apply.TRIAL_CLOSED,
+                     t3_apply.TRIAL_TIMED_OUT, t3_trial.BY_RESTART):
+            self.assertIn(line, app)
+        for line in (t3_apply.REVERT_ASKED, t3_apply.TRIAL_CLOSED, t3_trial.BY_RESTART):
+            self.assertIn(line, broker)
 
     def test_the_background_is_the_color_most_of_the_screen_shows(self):
         img = types.SimpleNamespace(data=bytes((46, 52, 64)) * 5 + bytes((255, 255, 255)) * 2)
@@ -9085,16 +9147,18 @@ class TrialTest(unittest.TestCase):
         """A guest that runs one trial for the driver: the agent answers
         each request from `answers`, the screen's background is
         `backgrounds`[phase], "before", "trial" or "after" the trial, and a
-        line typed in the shell (900) answers it. With `restart` a new vtium,
-        812, runs once the trial ends, which logs that it went back by a
-        restart and took back the session."""
+        line typed in the shell (900) answers it. vtium's root process, 798,
+        and its drawing process, 799, log `ended` once the trial ends. With
+        `restart` a new vtium, 812, runs once the trial ends, which logs that
+        it went back by a restart and took back the session."""
 
-        def __init__(self, work, answers, backgrounds, restart=False, answering=True):
+        def __init__(self, work, answers, backgrounds, restart=False, answering=True,
+                     ended=""):
             self.serial = os.path.join(work, "serial.log")
             with open(self.serial, "wb") as f:
                 f.write(b"[    7.0] vtium[798]: vt: using tty /dev/tty2\n")
             self.answers, self.backgrounds, self.restart = answers, backgrounds, restart
-            self.answering = answering
+            self.answering, self.ended = answering, ended
             self.phase, self.pid, self.restarts = "before", 798, 0
             self.asked, self.typed, self.answered = [], [], {}
 
@@ -9104,6 +9168,8 @@ class TrialTest(unittest.TestCase):
                 self.phase = "trial"
             elif request.startswith("trial-end ") and self.phase == "trial":
                 self.phase = "after"
+                with open(self.serial, "ab") as f:
+                    f.write(self.ended.encode())
                 if self.restart:
                     self.pid, self.restarts = 812, 1
                     with open(self.serial, "ab") as f:
@@ -9119,7 +9185,8 @@ class TrialTest(unittest.TestCase):
                         "restarts vtium@tty2.service running %d" % self.restarts,
                         "vtium %d 5.0" % self.pid, "fgconsole 2",
                         "marker %s" % ("yes" if self.restart and self.phase == "trial" else "no"),
-                        "journal started"]
+                        "journal " + " ".join(TrialTest.RESTARTED if self.restarts
+                                              else ("started",))]
             if request == "sessions":
                 return TrialTest.sessions(None, self.pid)
             return self.answers.get(request, [])
@@ -9127,6 +9194,14 @@ class TrialTest(unittest.TestCase):
         def screendump(self, path, output=None):
             return types.SimpleNamespace(
                 data=bytes(self.backgrounds[self.phase]) * 8 + bytes((255, 255, 255)))
+
+        def wait_serial(self, marker, timeout, since=0, fail=None):
+            # as the driver's does, escape sequences left out
+            with open(self.serial, "rb") as f:
+                f.seek(since)
+                if marker not in t3_apply.ESCAPES.sub("", f.read().decode()):
+                    raise RuntimeError("no %r within %d s" % (marker, timeout))
+            return marker
 
         def type(self, text):
             self.typed.append(text)
@@ -9136,9 +9211,23 @@ class TrialTest(unittest.TestCase):
 
     BLACK, NORD, SOLARIZED = (0, 0, 0), (46, 52, 64), (7, 54, 66)
 
-    def drive(self, name, answers=None, backgrounds=None, answering=True):
+    # What vtium logs as each trial ends the way its check wants: its root
+    # process why the trial goes back, and its drawing process that it went
+    # back, as in tier 3's console log.
+    WENT_BACK = "[   20.1] vtium[799]: %s\n" % t3_apply.WENT_BACK
+    ENDED = {"kept": "[   20.0] vtium[799]: vtium keeps the configuration it tried.\n",
+             "revert": "[   20.0] vtium[798]: broker: %s\r\n" % t3_apply.REVERT_ASKED + WENT_BACK,
+             "killed": "[   20.0] vtium[798]: broker: %s\r\n" % t3_apply.TRIAL_CLOSED + WENT_BACK,
+             "reload": "[   20.0] vtium[798]: broker: %s\r\n" % t3_apply.REVERT_ASKED + WENT_BACK,
+             "restart": "[   20.0] vtium[798]: broker: %s\r\n" % t3_apply.REVERT_ASKED}
+    # What vtium logs when it goes back only by the trial's own time limit.
+    TIMED_OUT = "[   41.0] vtium[799]: %s\n" % t3_apply.TRIAL_TIMED_OUT + WENT_BACK
+
+    def drive(self, name, answers=None, backgrounds=None, answering=True, ended=None):
         """The check of trial `name` on a TrialVm with its good answers, or
-        `answers` in their place: (caps, errors, the vm, the work folder)."""
+        `answers` in their place, whose vtium logs `ended` in place of
+        ENDED[name] once the trial ends: (caps, errors, the vm, the work
+        folder)."""
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         good = self.GOOD[name]
@@ -9155,7 +9244,8 @@ class TrialTest(unittest.TestCase):
             backgrounds = {"before": self.BLACK, "trial": during,
                            "after": during if name == "kept" else self.BLACK}
         vm = self.TrialVm(d.name, answers, backgrounds, restart=name == "restart",
-                          answering=answering)
+                          answering=answering,
+                          ended=self.ENDED[name] if ended is None else ended)
 
         def stable(vm_, path, settle=1.0, timeout=60, want=None, output=None):
             img = vm_.screendump(path)
@@ -9168,6 +9258,7 @@ class TrialTest(unittest.TestCase):
                 mock.patch.object(t3_trial, "BACK_TIMEOUT", 0.3), \
                 mock.patch.object(t3_trial, "ANSWER_TIMEOUT", 0.5), \
                 mock.patch.object(t3_trial, "RESTART_TIMEOUT", 0.5), \
+                mock.patch.object(t3_apply, "LOG_TIMEOUT", 0.3), \
                 mock.patch.object(t3_heads, "STATE_TIMEOUT", 0.5):
             t3_trial.CHECK_RUNS[case]({}, vm, d.name, caps, errors, LOG)
         return caps, errors, vm, d.name
@@ -9218,6 +9309,67 @@ class TrialTest(unittest.TestCase):
             "before": self.SOLARIZED, "trial": self.SOLARIZED, "after": self.BLACK})
         self.assertIn("before the trial, so the trial's palette cannot be told from it",
                       errors["trial-killed"])
+
+    def test_a_trial_that_went_back_by_its_own_time_limit_fails(self):
+        # vtium goes back 30 s after the notice whatever apply did, and the
+        # screen shows the old palette again in time for the check
+        for name, want in (("killed", "vtium did not log that the connection closed"),
+                           ("revert", "vtium did not log that apply asked it to revert"),
+                           ("reload", "vtium did not log that apply asked it to revert")):
+            case = self.CASE_OF[name]
+            with self.subTest(name):
+                caps, errors, _, _ = self.drive(name, ended=self.TIMED_OUT)
+                self.assertEqual(caps, {})
+                self.assertTrue(errors.get(case, "").startswith(want), errors)
+                # the drawing process's line is not the root process's
+                drawer = self.ENDED[name].replace("vtium[798]: broker: ", "vtium[799]: ")
+                caps, errors, _, _ = self.drive(name, ended=drawer)
+                self.assertTrue(errors.get(case, "").startswith(want), errors)
+        # the line apply's way back asks for, then the limit's as well
+        for name in ("kept", "killed", "revert", "reload"):
+            case = self.CASE_OF[name]
+            with self.subTest(name):
+                caps, errors, _, _ = self.drive(name, ended=self.ENDED[name] + self.TIMED_OUT)
+                self.assertEqual(caps, {})
+                self.assertTrue(errors.get(case, "").startswith(
+                    "vtium logged that the trial's time ran out"), errors)
+
+    def test_a_check_that_fails_while_the_trial_runs_still_ends_it(self):
+        # the trial's palette never shows, so the check stops before its
+        # own trial-end
+        caps, errors, vm, _ = self.drive("kept", backgrounds={
+            "before": self.BLACK, "trial": self.BLACK, "after": self.BLACK})
+        self.assertEqual(caps, {})
+        self.assertIn("while the trial of palette = nord shows", errors["trial-kept"])
+        self.assertEqual(vm.asked[-1], "trial-end kept")
+        # the reload changed the palette while the trial runs
+        backgrounds = {"before": self.BLACK, "trial": self.SOLARIZED, "after": self.BLACK}
+        original = self.TrialVm.screendump
+
+        def reloaded(self_, path, output=None):
+            if os.path.basename(path) == "trial-reload-reload.ppm":
+                return types.SimpleNamespace(data=bytes(TrialTest.BLACK) * 9)
+            return original(self_, path, output)
+        with mock.patch.object(self.TrialVm, "screendump", reloaded):
+            caps, errors, vm, _ = self.drive("reload", backgrounds=backgrounds)
+        self.assertIn("after a reload during the trial", errors["trial-reload"])
+        self.assertEqual(vm.asked[-1], "trial-end reload")
+        # the agent's port fails during the trial
+        ask = self.TrialVm.ask
+
+        def broken(self_, request, timeout=30):
+            if request == "trial-key kept":
+                raise OSError("the agent's port closed")
+            return ask(self_, request, timeout)
+        with mock.patch.object(self.TrialVm, "ask", broken):
+            caps, errors, vm, _ = self.drive("kept")
+        self.assertEqual(errors["trial-kept"], "the agent's port closed")
+        self.assertEqual(vm.asked[-1], "trial-end kept")
+        # apply that had already ended when the signal was to be sent: the
+        # trial is ended once, and the check fails
+        caps, errors, vm, _ = self.drive("killed", {"trial-signal killed KILL": []})
+        self.assertIn("could not send apply SIGKILL", errors["trial-killed"])
+        self.assertEqual(vm.asked.count("trial-end killed"), 1)
 
     def test_a_shell_that_does_not_answer_or_a_failed_verdict_fails(self):
         caps, errors, vm, _ = self.drive("revert", answering=False)
