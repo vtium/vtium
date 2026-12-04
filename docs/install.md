@@ -24,7 +24,7 @@ Each of those six depends on a terminfo package. A build from the release tag de
 
 Sessions in vtium run with `TERM=xterm-vtium`, the entry that the terminfo package installs. ssh passes `TERM` on to the remote host, and most hosts have no `xterm-vtium` entry, so programs there misbehave. [ssh from vtium](https://github.com/vtium/vtium/blob/main/crates/vtium/README.md#ssh-from-vtium) gives two fixes: a wrapper that makes ssh send `xterm-256color`, or the entry installed on a host you own.
 
-A recipe builds vtium with the features that `VTIUM_FEATURES` names in makepkg's environment. There are eight features:
+A recipe builds vtium with the features that `VTIUM_FEATURES` names in makepkg's environment. There are nine features:
 
 - The `images` feature renders sixel, kitty graphics and iTerm2 inline images.
 - The `logind` feature lets the suspend key ask logind, systemd's login manager, to suspend the machine.

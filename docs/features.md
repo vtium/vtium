@@ -7,8 +7,7 @@ This page lists what vtium renders and does, and what is still to come. [Concept
 This page describes vtium's `main` branch, which may be ahead of [the latest release](https://github.com/vtium/vtium/releases). A checkout of `main` builds and runs everything on this page. These parts are not built yet, and each has an issue that tracks it:
 
 - An input method for composing Chinese, Japanese, or Korean text. See [the input method issue](https://github.com/vtium/vtium/issues/45).
-- Two parts of vtium-config, vtium's setup tool: identifying a device from a keypress on it, and trying a whole configuration on the console before installing it. See [the vtium-config issue](https://github.com/vtium/vtium/issues/367).
-- Reading a changed vtium.conf without a restart, apart from the font keys that [The file](configure.md#the-file) names. See [the reload issue](https://github.com/vtium/vtium/issues/86).
+- A part of vtium-config, vtium's setup tool: identifying a device from a keypress on it. See [the vtium-config issue](https://github.com/vtium/vtium/issues/367).
 
 The plan and its order are in [the tracker issue](https://github.com/vtium/vtium/issues/47).
 

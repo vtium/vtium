@@ -187,4 +187,4 @@ Where the screen has room, vtium also shows a drawing of Tux, the Linux penguin,
 
 The screen stays for as long as vtium runs. `check-config` rebuilds the full report from the file itself. You can run it over ssh, or from a live USB with the disk mounted.
 
-That failure is final by design. vtium keeps no copy of the file and no last-known-good version of it. So check a closed file before you rely on it, with `vtium check-config FILE` or `vtium config check FILE`. A trial that applies a candidate and reverts it unless you confirm it is not built yet. See [the issue that tracks it](https://github.com/vtium/vtium/issues/331).
+That failure is final by design. vtium keeps no copy of the file and no last-known-good version of it. So check a closed file before you rely on it, with `vtium check-config FILE` or `vtium config check FILE`. Where vtium runs, `vtium config install` first runs a new file on trial, and puts back the file that ran before unless you press `k` at the machine. See [the trial issue](https://github.com/vtium/vtium/issues/331).
