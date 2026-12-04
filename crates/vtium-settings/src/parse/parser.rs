@@ -4,7 +4,7 @@
 
 use super::lines::{
     CONF_HEAD_KEYS, RESERVED, VTLOOK, YES_NO, blanks, content, decimal, good_name, key_value,
-    policy_line, section_words, table_value, trim, vts, when_display_lost,
+    policy_line, section_words, table_value, trim, version_value, vts, when_display_lost,
 };
 use super::{
     Aim, Declared, DeclaredLook, Parsed, Parser, Read, Reading, Section, Seen, findings, of,
@@ -102,7 +102,7 @@ impl Parser {
             Err(_) => {}
             Ok(text) => {
                 let line = content(text);
-                let version = matches!(key_value(&line), Some((VERSION_KEY, _)));
+                let version = version_value(&line).is_some();
                 if policy || version {
                     self.section.get_or_insert(Section::Top);
                     if policy {
@@ -182,9 +182,9 @@ impl Parser {
             self.error(Some(n), Problem::PolicyInSection, self.within());
             return;
         }
-        // `version` is the top line misplaced, never the command line's
-        // option of that name
-        if readable_section && matches!(key_value(&line), Some((VERSION_KEY, _))) {
+        // `version`, bare or with a value, is the top line misplaced, never
+        // the command line's option of that name
+        if readable_section && version_value(&line).is_some() {
             self.error(Some(n), Problem::VersionInSection, self.within());
             return;
         }
@@ -222,7 +222,7 @@ impl Parser {
     /// one of vtium's own keys, which the console reads and this reader
     /// skips (ADR-1403 D3).
     fn top_key(&mut self, n: usize, line: &str) {
-        let Some((VERSION_KEY, value)) = key_value(line) else {
+        let Some(value) = version_value(line) else {
             return;
         };
         if self.once(n, Seen::Top, VERSION_KEY) {
