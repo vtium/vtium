@@ -1,0 +1,56 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>__TITLE__</title>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a reviewer's light table, calm, every picture at 1:1.
+   IDEA: a contact sheet: before beside after, a verdict tick under each.
+   PICTURE: the goldens themselves, unscaled, on black.
+   COLOUR and TYPE: white, emerald #00a86b, pale pink #ffd6e0, black; night #04140d. Schibsted Grotesk.
+   LAYOUT: one column of cards, each with its before and after side by side where they fit, stacked otherwise. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#04140d);--ink:light-dark(#111,#eef6f1);--soft:light-dark(#5b6560,#a6b8ae);--line:light-dark(#d9dfdc,#1f3a2d);--em:#00a86b;--pink:light-dark(#ffd6e0,#5a2a37);--card:light-dark(#f6faf8,#0a2118)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,48px) max(4vw,16px)}.wrap{max-width:1500px;margin:0 auto}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0 0 10px;font-weight:800}h2{font-size:22px;margin:28px 0 12px}
+.lede{color:var(--soft);max-width:70ch;margin:0}
+.c{border:2px solid var(--ink);border-radius:10px;margin:0 0 22px;background:var(--card);overflow:hidden}
+.c>header{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;padding:10px 14px;background:var(--pink)}
+.c>header b{font-size:18px}.tag{font-size:13px;font-weight:600;color:#fff;background:var(--em);border-radius:4px;padding:0 6px}.tag.p{background:var(--ink);color:var(--bg)}
+.c .why{padding:10px 14px 0;margin:0;color:var(--soft)}
+.pair{display:flex;flex-wrap:wrap;gap:14px;padding:12px 14px}
+figure{margin:0;max-width:100%}figcaption{font-size:13px;color:var(--soft)}
+.sc{overflow:auto;max-width:100%;background:#000;border:1px solid var(--line);border-radius:6px;padding:4px}
+.sc img{display:block;image-rendering:pixelated;max-width:none}
+.v{display:flex;flex-wrap:wrap;gap:8px;padding:0 14px 14px;align-items:center}
+.v label{display:flex;gap:6px;align-items:center;padding:6px 12px;border:1px solid var(--line);border-radius:8px;min-height:44px;background:var(--bg);cursor:pointer}
+.v label:has(input:checked){border-color:var(--em);box-shadow:inset 0 0 0 1px var(--em)}.v input{accent-color:var(--em);width:18px;height:18px}
+.v textarea{flex:1 1 260px;min-height:44px;font:15px/1.4 inherit;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.out{position:sticky;bottom:0;background:var(--bg);border-top:2px solid var(--ink);padding:10px max(4vw,16px)}
+.out .wrap{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+button{font:600 16px inherit;padding:10px 18px;min-height:44px;border-radius:8px;border:2px solid var(--em);background:var(--em);color:#fff;cursor:pointer}
+button.g{background:transparent;color:var(--ink);border-color:var(--line)}#msg{color:var(--soft);font-size:14px}
+pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;font-size:14px}
+textarea:focus,input:focus-visible,button:focus-visible{outline:3px solid var(--em);outline-offset:2px}
+</style></head><body>
+<section class="band"><div class="wrap"><h1>__TITLE__</h1>
+<p class="lede">Every golden that moved or was added between __RANGE__, at 1:1 with no scaling. Moved pictures show before beside after; new ones show alone. A golden tagged provisional is still on its tier's provisional list, and accepting it takes it off. Scroll a picture sideways if it is wider than your window. Mark each accepted or not, add a note where something looks wrong, then press Copy verdicts and paste the text into the session. Your picks stay in this browser until you copy them.</p></div></section>
+<main class="band" style="padding-top:0"><div class="wrap" id="qs">
+__CARDS__
+</div></main>
+<div class="out"><div class="wrap"><button id="all" type="button" class="g">Accept all not yet marked</button><button id="copy" type="button">Copy verdicts</button><span id="msg"></span></div><div class="wrap"><pre id="text" hidden></pre></div></div>
+<script>
+{
+const C=__LIST__;
+const K=__KEY__;let S={};try{S=JSON.parse(localStorage.getItem(K)||"{}")}catch(e){S={}}
+const save=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}};
+const q=document.getElementById("qs");
+for(const e of q.querySelectorAll("input[type=radio]"))if(S[e.name]===e.value)e.checked=true;
+for(const e of q.querySelectorAll("textarea"))e.value=S["n:"+e.dataset.n]||"";
+q.addEventListener("change",e=>{if(e.target.type==="radio"){S[e.target.name]=e.target.value;save()}});
+q.addEventListener("input",e=>{if(e.target.dataset.n){S["n:"+e.target.dataset.n]=e.target.value;save()}});
+document.getElementById("all").addEventListener("click",()=>{for(const c of C)if(!S[c.id])S[c.id]="ok";save();for(const e of q.querySelectorAll("input[value=ok]"))if(S[e.name]==="ok")e.checked=true});
+const text=()=>{const a=[],n=[],u=[],notes=[];for(const c of C){const v=S[c.id],t=(S["n:"+c.id]||"").trim();(v==="ok"?a:v==="no"?n:u).push(c.name);if(t)notes.push(`${c.name}: ${t}`)}
+ return `accepted: ${a.join(", ")||"none"}\nnot accepted: ${n.join(", ")||"none"}\nnot marked: ${u.join(", ")||"none"}`+(notes.length?`\nnotes:\n- ${notes.join("\n- ")}`:"")};
+const pre=document.getElementById("text"),msg=document.getElementById("msg");
+document.getElementById("copy").addEventListener("click",async()=>{pre.textContent=text();try{await navigator.clipboard.writeText(pre.textContent);msg.textContent="Copied. Paste it into the session."}catch(e){pre.hidden=false;msg.textContent="Copy was blocked; select the text below."}});
+}
+</script></body></html>
