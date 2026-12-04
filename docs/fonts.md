@@ -8,9 +8,47 @@ vtium takes its fonts from font set files, called frits. A frit is a short text 
 
 The console does not read any font file itself. Instead, it starts the font helper, `vtium-font-helper`. The font helper reads the frit's sources and turns them into ready-made glyphs, the images of the characters. It sends the console glyphs at the size of the console's character cell, the box on the screen that holds one character.
 
-When `font-name` is not set, vtium uses the outline font set `cullet-mono`, which scales to any size and adds Nerd Fonts icons and color emoji. vtium cannot use `cullet-mono` when the set or its font files are missing, or when its fonts are not active. It then uses the font set `terminus`, bitmap Terminus in nine sizes from 12 to 32 pixels. The minspec build tries `terminus` first, because bitmap fonts render fastest, and `cullet-mono` after it. Every build installs both sets, with GNU Unifont for the characters that Terminus lacks. Only when vtium can use neither set does it fall back to its built-in font.
+When `font-name` is not set, vtium renders text in Cullet Mono, an outline font with Nerd Fonts icons. Where the character cells are too small for Cullet Mono, as on a 640×480 display, it renders bitmap Terminus instead. [The built-in looks](#the-built-in-looks) gives the details.
 
 vtium does not use the console font that `FONT=` in `/etc/vconsole.conf` names. To keep that font, name it in vtium.conf, for example `font-name=ter-v16n`.
+
+## The built-in looks
+
+A look is what a terminal renders with: its fonts, its size, its color scheme and its vtlook (a file of frame filters). vtium has three looks compiled in. Each one names its fonts by the paths where vtium's packages install them, and reads no frit or layer file from `/etc/vtium/fonts`. So a built-in look always loads, even from the vtium binary alone, where it renders everything in vtium's built-in font.
+
+A look's text fonts form a list that vtium tries in order. vtium renders the text in the first font whose files are installed and active, and whose cell is large enough. The fonts after the list fill in the characters that the text font lacks:
+
+| Look | Its text fonts, in order | The fonts behind them |
+|---|---|---|
+| `default` | Cullet Mono, where the cell is at least 8×16 pixels; then bitmap Terminus; then the built-in font | Cullet Mono's icons, Symbols Nerd Font Mono, Noto Color Emoji, and GNU Unifont |
+| `vt-console` | bitmap Terminus, in nine sizes from 12 to 32 pixels; then the built-in font | GNU Unifont |
+| `builtin` | vtium's built-in font | none |
+
+Every build installs Cullet Mono, Terminus and Unifont in `/usr/share/vtium/fonts`. Noto Color Emoji and Symbols Nerd Font Mono render once you install and activate them, as [Install a missing font](#install-a-missing-font) shows.
+
+Cullet Mono needs a cell of 8×16 because Unifont's narrow glyphs are 8 pixels wide and 16 high. Unifont is the one font for Chinese, Japanese and Korean that every build installs. Cullet Mono's cell is narrow: at 16 pixels high it is 7 pixels wide, and it reaches 8×16 at 18 pixels. So on a 640×480 or 800×480 display, where vtium picks 16-pixel rows, `default` renders text in Terminus, with Chinese, Japanese and Korean from Unifont. Zoom to 18 pixels and Cullet Mono comes back. Below 16 pixels, no installed font draws those scripts, so they show as hollow boxes in every look.
+
+The minspec build puts Terminus first in `default`, because bitmap fonts render fastest. Cullet Mono then renders the text only where Terminus's files are missing, and its icons fill in behind Terminus.
+
+A head is one terminal of vtium. A head that names no look renders `default`, and so does a head whose look has no `[look NAME]` section. A head names another built-in look with `look = vt-console` or `look = builtin`, and needs no section for it. See [Heads, by scenario](heads.md) for the sections.
+
+`default` names no font of its own, so the `font-name` key at the top of vtium.conf wins over its list. `vt-console` and `builtin` name their fonts, so they win over the top level's `font-name`, as any look that names a font does.
+
+A section named after a built-in look adjusts that look and never replaces it. For example, a `[look default]` section with `font-size = 9` gives the default look that size. A `font-name` in such a section goes first in the look's list, with the built-in fonts behind it. When the section has an error, vtium ignores the section and renders the built-in look as compiled.
+
+## When a font cannot render
+
+A font you choose falls back the same way. Say the font that `font-name` names, at the top of vtium.conf or in a look of your own, is missing or cannot be read. vtium then renders the text in bitmap Terminus, and in the built-in font where no Terminus size fits the cell. The font set's own layers stay behind Terminus, with Unifont after them. The look keeps its color scheme, its vtlook and its other keys. vtium logs one line that names the font and the reason.
+
+A look can also state the smallest cell its font may render in, with `min-cell`. This look renders JetBrains Mono where its cell is at least 8×16 pixels, and Terminus in smaller cells:
+
+```
+[look mine]
+font-name = jetbrains-mono
+min-cell = 8x16
+```
+
+vtium checks the cell when it starts, at each zoom, and when a display joins the head. So the look's own font comes back once a zoom makes the cell large enough. vtium logs one line each time a font misses its `min-cell`, for example `look default: cullet-mono takes a 7x16 cell, under its min-cell 8x16; terminus draws.` The value `any`, which is also the default, accepts every cell. [The configuration reference](config.md) describes the key.
 
 ## An outline font
 
@@ -64,7 +102,7 @@ vtium renders only the fonts that are active. A font is active when `/etc/vtium/
 
 A package can activate the fonts it ships with a list of its own, `NAME.conf` in `/usr/share/vtium/batch.d`. The `vtium-fonts` package installs `/usr/share/vtium/batch.d/vtium-fonts.conf`, which names the fonts that vtium's font sets use. Upgrading the package activates the fonts it newly ships, and removing it deactivates them. Root keeps lists of its own in `/etc/vtium/batch.d`. An entry there with the name of a package's list turns that list off, and a file there with paths of its own replaces it. A line of `-` followed by a path in `batch.conf` turns that one path off, whichever list names it. `vtium config active` shows which file activates each path.
 
-A fresh install activates the fonts that vtium ships in `/usr/share/vtium/fonts`: Terminus, GNU Unifont and Cullet Mono. It also activates the console font that `FONT=` names in `/etc/vconsole.conf`, the color schemes in `/usr/share/vtium/palettes`, the shaders in `/usr/share/vtium/shaders`, and vtium's pointer file, `/usr/share/vtium/pointers.svg`. vtium uses this list while `batch.conf` does not exist, so the default font sets `cullet-mono` and `terminus` work with no setup. The built-in fonts are always active.
+A fresh install activates the fonts that vtium ships in `/usr/share/vtium/fonts`: Terminus, GNU Unifont and Cullet Mono. It also activates the console font that `FONT=` names in `/etc/vconsole.conf`, the color schemes in `/usr/share/vtium/palettes`, the shaders in `/usr/share/vtium/shaders`, and vtium's pointer file, `/usr/share/vtium/pointers.svg`. vtium uses this list while `batch.conf` does not exist, so the built-in looks work with no setup. The built-in fonts are always active.
 
 vtium-config's Fonts tab and `vtium config activate` write `batch.conf` for you, as [Choosing a font with vtium config](#choosing-a-font-with-vtium-config) shows. To deactivate a font that a package's list names, vtium-config writes a `-` line for it. [Change vtium's configuration](change-the-configuration.md) shows each change both ways. To activate another font by hand, add the path of each of its files to `batch.conf`. Once the file exists, vtium uses the paths it lists and the lists in the `batch.d` folders, and no longer the list of a fresh install. So when you create the file, list the fonts, color schemes and pointer file that vtium ships too:
 
@@ -117,6 +155,8 @@ layer=noto-emoji
 ```
 
 A layer holds sources alone. A frit's own lines, such as `cell=` and `size=`, apply to the layer's sources too, and a layer cannot hold them. A frit holds one `symbols`, one `emoji` and one `fallback` layer at most, and as many `script` layers as you need. vtium reads a layer under the same ownership check as a frit. When a layer is missing or vtium does not read it, vtium draws the frit without that layer and logs why. `vtium check-config` reports it too.
+
+A layer for Chinese, Japanese or Korean, such as `cjk-jp`, renders only where its font is installed and its glyphs fit the cell. So add the `unifont` layer after it, which every build installs. Unifont then draws those characters wherever the first layer cannot, in cells from 16 pixels high. A font set that names such a layer without `unifont` after it is partial. `vtium check-config` notes each partial font set that vtium.conf uses, and vtium-config marks the look that uses it, for example with `cjk-jp without unifont`. The note is advice, not an error: the look still loads, and its Chinese, Japanese and Korean characters show as hollow boxes where the layer cannot draw them.
 
 `vtium-config new-frit` adds layers with `--layer`. It writes them in the order of their roles, whatever order you give them in: scripts, then symbols, then emoji, then the fallback.
 
@@ -282,7 +322,7 @@ The command writes xterm's font sequence, OSC 50, to its own terminal. vtium act
 
 `vtium config use-frit` first asks the terminal what it is. It sends nothing to a terminal that is not vtium, such as a desktop terminal, and prints `failed` there. Run it inside a vtium console.
 
-Ctrl+= zooms the console on screen in, and Ctrl+- zooms it out. Ctrl with the mouse wheel zooms too.
+Ctrl+= zooms the console on screen in, and Ctrl+- zooms it out. Ctrl with the mouse wheel zooms too. Outside the minspec build, a zoom in the built-in look `default` can also change the text font: Cullet Mono renders from 18 pixels up, and Terminus below that. See [The built-in looks](#the-built-in-looks) for details.
 
 A font switch and a zoom last until you log out. When the session in a console ends, vtium reads `font-name`, `font-size`, `font-engine` and `font-line-spacing` from `vtium.conf` again. It returns that console to the font, size and line spacing those keys give, before the next login prompt appears. So the next login sees the font you installed with `vtium config`, and a font you only tried is gone.
 
