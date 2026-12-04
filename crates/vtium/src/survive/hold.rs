@@ -59,6 +59,26 @@ const ANSWER_WAIT: Duration = Duration::from_secs(5);
 /// The longest packet either side sends: a word, a space and a name.
 const PACKET_MAX: usize = NAME_MAX + 16;
 
+/// The word of the packet that asks the holder to keep the master it
+/// carries under the name after the word. No one sees the holder's
+/// protocol, so its words stay here rather than in a words module, and
+/// the side that sends each word and the side that reads it share one
+/// constant.
+const KEEP: &str = "keep";
+
+/// The word of the packet that asks the holder to close its copy of the
+/// master kept under the name after the word.
+const FORGET: &str = "forget";
+
+/// The word of each packet that answers `take`: the name after it, and a
+/// copy of the master kept under that name.
+const KEPT: &str = "kept";
+
+/// The packet of `word` and `name`, with a space between them.
+fn packet(word: &str, name: &str) -> String {
+    format!("{word} {name}") // not on screen: a packet of the holder's protocol
+}
+
 /// The holder's socket in the VT's run directory `dir`.
 pub fn socket_path(dir: &Path) -> PathBuf {
     dir.join("hold")
@@ -170,7 +190,7 @@ fn serve_one(conn: BorrowedFd<'_>, held: &mut Vec<(String, OwnedFd)>) {
         };
         let (word, name) = text.split_once(' ').unwrap_or((text.as_str(), ""));
         match word {
-            "keep" if fds.len() == 1 && Name::parse(name).is_some() => {
+            KEEP if fds.len() == 1 && Name::parse(name).is_some() => {
                 held.retain(|(n, _)| n != name);
                 if held.len() < MAX_KEPT
                     && let Some(fd) = fds.pop()
@@ -178,10 +198,10 @@ fn serve_one(conn: BorrowedFd<'_>, held: &mut Vec<(String, OwnedFd)>) {
                     held.push((name.to_owned(), fd));
                 }
             }
-            "forget" => held.retain(|(n, _)| n != name),
+            FORGET => held.retain(|(n, _)| n != name),
             "take" => {
                 for (name, fd) in held.iter() {
-                    if send(conn, &words::kept_name(name), Some(fd.as_fd())).is_err() {
+                    if send(conn, &packet(KEPT, name), Some(fd.as_fd())).is_err() {
                         return;
                     }
                 }
@@ -234,7 +254,8 @@ impl Client {
             if text == "end" {
                 break;
             }
-            if let (Some(name), Some(fd)) = (text.strip_prefix("kept "), fds.pop())
+            let name = text.split_once(' ').filter(|(word, _)| *word == KEPT);
+            if let (Some((_, name)), Some(fd)) = (name, fds.pop())
                 && kept.len() < MAX_KEPT
             {
                 kept.push((name.to_owned(), fd));
@@ -246,12 +267,12 @@ impl Client {
 
     /// Gives the holder a copy of `fd` under `name`.
     pub fn keep(&self, name: &str, fd: BorrowedFd<'_>) -> io::Result<()> {
-        send(self.conn.as_fd(), &words::keep_name(name), Some(fd))
+        send(self.conn.as_fd(), &packet(KEEP, name), Some(fd))
     }
 
     /// Tells the holder to close its copy kept under `name`.
     pub fn forget(&self, name: &str) -> io::Result<()> {
-        send(self.conn.as_fd(), &words::forget_name(name), None)
+        send(self.conn.as_fd(), &packet(FORGET, name), None)
     }
 }
 

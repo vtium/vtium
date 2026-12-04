@@ -513,7 +513,7 @@ fn a_request_from_a_refused_user_reloads_nothing() {
     );
     assert_eq!(
         ask_over_socket(&mut lp, &mut app, &path),
-        crate::control::words::ERROR_ALLOWED
+        "error not-allowed"
     );
     let legacy = Palette::named("legacy").unwrap();
     assert_eq!(color(&app, 1), legacy.color(1), "the color scheme moved");

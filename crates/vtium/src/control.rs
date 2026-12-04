@@ -485,7 +485,7 @@ impl Listener {
                     "vtium refuses a request on its control socket from user {}, who is neither root, its own user nor logged in on one of its consoles",
                     c.uid
                 );
-                say(c.conn.as_fd(), words::ERROR_ALLOWED);
+                say(c.conn.as_fd(), &Answer::NotAllowed.to_string());
                 continue;
             }
             match c.request {
@@ -494,10 +494,10 @@ impl Listener {
                         "vtium refuses a trial on its control socket from user {}, since it takes a trial from root alone",
                         c.uid
                     );
-                    say(c.conn.as_fd(), words::ERROR_ALLOWED);
+                    say(c.conn.as_fd(), &Answer::NotAllowed.to_string());
                 }
                 Some(Request::Installed) | None => {
-                    say(c.conn.as_fd(), words::ERROR_UNKNOWN_REQUEST)
+                    say(c.conn.as_fd(), &Answer::UnknownRequest.to_string())
                 }
                 Some(request) => asked.push((request, Asked { conn: c.conn })),
             }

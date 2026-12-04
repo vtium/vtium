@@ -123,14 +123,14 @@ fn a_refused_user_gets_not_allowed_and_nothing_reloads() {
     send(&conn, b"reload", SendFlags::empty()).unwrap();
     served.turn();
     assert_eq!(served.reloads().len(), 0, "a refused user's reload");
-    assert_eq!(heard(&conn), crate::control::words::ERROR_ALLOWED);
+    assert_eq!(heard(&conn), "error not-allowed");
     // a request vtium does not know gets the same refusal, so a refused
     // user learns nothing of what vtium takes
     let conn = served.connect();
     send(&conn, b"frobnicate", SendFlags::empty()).unwrap();
     served.turn();
     assert_eq!(served.reloads().len(), 0);
-    assert_eq!(heard(&conn), crate::control::words::ERROR_ALLOWED);
+    assert_eq!(heard(&conn), "error not-allowed");
 }
 
 // Requests that are not `reload` get `error unknown-request`: a word
@@ -154,11 +154,7 @@ fn a_malformed_request_gets_its_code_and_the_listener_keeps_serving() {
         send(&conn, bytes, SendFlags::empty()).unwrap();
         served.turn();
         assert_eq!(served.reloads().len(), 0, "{bytes:?}");
-        assert_eq!(
-            heard(&conn),
-            crate::control::words::ERROR_UNKNOWN_REQUEST,
-            "{bytes:?}"
-        );
+        assert_eq!(heard(&conn), "error unknown-request", "{bytes:?}");
     }
     let conn = served.connect();
     send(&conn, b"reload\n", SendFlags::empty()).unwrap();
@@ -379,16 +375,13 @@ fn vtium_reload_says_each_answer_in_words() {
         ]
     );
     for (answer, want) in [
-        (crate::control::words::ERROR_ALLOWED, words::not_allowed(5)),
+        ("error not-allowed", words::not_allowed(5)),
         ("error not-applied invalid", words::invalid(5)),
         ("error not-applied untrusted", words::untrusted(5)),
         ("error not-applied missing", words::missing(5)),
         ("error not-applied closed-policy", words::closed_policy(5)),
         ("error trial-running", words::trial_running(5)),
-        (
-            crate::control::words::ERROR_UNKNOWN_REQUEST,
-            words::unknown_request(5),
-        ),
+        ("error unknown-request", words::unknown_request(5)),
         (
             "error no-such-thing",
             words::answered(5, "error no-such-thing"),
@@ -468,7 +461,7 @@ fn vtium_reloads_exit_status_follows_the_answer() {
     let path = dir.join("control");
     for (answer, status) in [
         (Some("ok restart=cluster-width"), 0),
-        (Some(crate::control::words::ERROR_ALLOWED), 1),
+        (Some("error not-allowed"), 1),
         (Some("error not-applied invalid"), 1),
         (None, 1),
     ] {

@@ -161,7 +161,7 @@ fn a_trial_orders_the_candidates_bytes_and_the_drawers_kept_reaches_the_socket()
     say(&conn, "installed");
     assert_eq!(
         heard(&mut jobs, &mut lp, &mut out, &conn).as_deref(),
-        Some(vtium::control::words::ERROR_UNKNOWN_REQUEST)
+        Some("error unknown-request")
     );
     tell(&mut jobs, &mut out, c.trial, TrialAnswer::Kept);
     assert_eq!(answer_on(&conn).as_deref(), Some("kept"));
