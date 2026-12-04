@@ -31,7 +31,9 @@
 //!    over slides under rule 1 once the output slows.
 //! 3. The bounded delay. When the picture shows a state of the terminal
 //!    older than the maximum delay, or the lag passes the overscan's rows,
-//!    the picture moves by all the whole rows of the lag at once.
+//!    the picture moves by all the whole rows of the lag at once. Rule 3
+//!    moves whole rows only, so it does not apply to a lag of less than a
+//!    row: that fraction slides to its end under rule 1.
 //!
 //! More rows than the screen holds arriving between two frames skip the
 //! slide: the display shows the newest frame with the lag at zero. So do
@@ -305,7 +307,7 @@ impl Slide {
         let rule = if self.outruns(t) {
             self.whole_rows();
             Rule::Rows
-        } else if self.too_far(now) {
+        } else if self.too_far(now) && self.lag.saturating_abs() >= self.row {
             self.whole_rows();
             Rule::Delay
         } else {
