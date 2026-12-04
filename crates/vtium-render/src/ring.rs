@@ -75,6 +75,7 @@ use std::time::Instant;
 use vtium_font::Face;
 use vtium_term::{Frame, LineSize, Move};
 
+use super::pass::Plan;
 use super::{DrawState, Drawn, Grid, Layout, PartialRow, Placement, Renderer};
 use crate::bounds::{COPY_FRAMES, OVERSCAN_ROWS, TWIN_BUFFERS};
 use crate::compose::{Area, int};
@@ -391,10 +392,6 @@ pub(crate) struct Ring {
     /// Where the window the pan showed last starts in its buffer.
     #[cfg(feature = "smooth-scroll")]
     src_shown: Option<u32>,
-    /// The key of the buffer the pan drew last, under which its record of
-    /// held lines lies.
-    #[cfg(feature = "smooth-scroll")]
-    last_key: Option<u64>,
 }
 
 impl Ring {
@@ -480,7 +477,7 @@ impl Ring {
     /// frame shows it: none in a new buffer or one the ring does not
     /// remember, since only what a window showed in that buffer is there.
     #[cfg(feature = "smooth-scroll")]
-    fn take_held(&mut self, held: Option<u64>, beyond: (u32, u32)) -> Held {
+    fn take_held(&mut self, held: Option<u64>, beyond: u32) -> Held {
         let travel = self.travel;
         let fresh = Held {
             at: travel,
@@ -535,11 +532,11 @@ fn slide_slots(_: &Layout) -> u32 {
 /// can show beyond the screen. Lines leave the window on one side as a
 /// scroll moves it, and keep their pixels until the ring draws over them.
 ///
-/// Lines that left the window under something drawn over the rows, the
-/// arrow or a notice, keep its pixels, and a slide would show them where
-/// it no longer is. So the lines held stop short of them.
+/// A line that left the window under the arrow or a notice keeps their
+/// pixels, which are drawn into the picture as the rows are, so it is held
+/// as any other line is: the slide moves it with the rows.
 #[cfg(feature = "smooth-scroll")]
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Held {
     /// The lines before the window's start.
     pub(super) before: u32,
@@ -548,26 +545,18 @@ pub(super) struct Held {
     /// The renderer's travel ([`Ring::travel`]) when the lines were
     /// counted.
     pub(super) at: i64,
-    /// The lines the buffer's last frame drew something over, by where
-    /// they lie in the travel's terms: the window then started at `at`.
-    /// A frame that follows draws them again where they still lie in its
-    /// window.
-    pub(super) over: Vec<(i64, i64)>,
 }
 
 #[cfg(feature = "smooth-scroll")]
 impl Held {
     /// The lines held once the window moved on to `travel`, in a ring whose
-    /// lines beyond the window number `beyond`, on a screen `screen` lines
-    /// long. The lines the window leaves behind join one side, the lines it
-    /// moves over leave the other, and the lines it draws at its far end
-    /// come off the far end of the first. The lines the last frame drew
-    /// something over that now lie beyond the window are not held, nor any
-    /// line past them.
-    pub(super) fn moved(self, travel: i64, (beyond, screen): (u32, u32)) -> Held {
+    /// lines beyond the window number `beyond`. The lines the window leaves
+    /// behind join one side, the lines it moves over leave the other, and
+    /// the lines it draws at its far end come off the far end of the first.
+    pub(super) fn moved(self, travel: i64, beyond: u32) -> Held {
         let by = travel.saturating_sub(self.at);
         let n = u32::try_from(by.unsigned_abs()).unwrap_or(u32::MAX);
-        let (mut before, mut after) = match by >= 0 {
+        let (before, after) = match by >= 0 {
             true => {
                 let after = self.after.saturating_sub(n);
                 let before = self
@@ -585,21 +574,10 @@ impl Held {
                 (before, after)
             }
         };
-        let end = travel.saturating_add(i64::from(screen));
-        let lines = |v: i64| u32::try_from(v.max(0)).unwrap_or(u32::MAX);
-        for &(x0, x1) in &self.over {
-            if x0 < travel {
-                before = before.min(lines(travel.saturating_sub(x1)));
-            }
-            if x1 > end {
-                after = after.min(lines(x0.saturating_sub(end)));
-            }
-        }
         Held {
             before,
             after,
             at: travel,
-            over: Vec::new(),
         }
     }
 
@@ -762,15 +740,14 @@ impl<T: Target + ?Sized> Target for Pan<'_, T> {
 /// holds, whichever copy a later window shows.
 ///
 /// While a slide shows a window other than the one the rows are drawn for,
-/// only the display's places whose lines lie in that window are written:
-/// the lines beyond it hold rows that left the screen, which the ring
-/// cannot draw again, so nothing is drawn over them.
+/// the notices are drawn over the lines beyond the window at rest too, so
+/// that they stand whole at their places. Those lines hold rows that left
+/// the screen, and keep the notices' pixels as they slide on, as the lines
+/// that left the screen under a notice do.
 struct Over<'a, T: Target + ?Sized> {
     inner: &'a mut T,
     g: Geometry,
     src: u32,
-    /// The display's places along the axis that are written.
-    keep: (u32, u32),
 }
 
 impl<T: Target + ?Sized> Target for Over<'_, T> {
@@ -785,22 +762,7 @@ impl<T: Target + ?Sized> Target for Over<'_, T> {
             stale: &mut [],
             both: true,
         };
-        let (k0, k1) = self.keep;
-        if !self.g.turned {
-            if (k0..k1).contains(&y) {
-                pan.write(x, y, pixels);
-            }
-            return;
-        }
-        let len = u32::try_from(pixels.len()).unwrap_or(u32::MAX);
-        let (a, b) = (x.max(k0), x.saturating_add(len).min(k1));
-        if a < b {
-            let from = to_usize(a.saturating_sub(x));
-            let to = to_usize(b.saturating_sub(x));
-            if let Some(run) = pixels.get(from..to) {
-                pan.write(a, y, run);
-            }
-        }
+        pan.write(x, y, pixels);
     }
 }
 
@@ -1052,25 +1014,65 @@ impl<F: Face> Renderer<F> {
     }
 
     /// `state` for a frame drawn for the window at rest while a slide shows
-    /// the window moved by the lag: the arrow drawn in software goes where
-    /// that window shows its place, so it stays still while the rows slide.
-    /// An arrow whose place lies beyond the rows drawn hides for the frame.
-    /// A frame drawn `whole` shows no lag, since no line beside its window
-    /// holds a row. The arrow is placed before the frame knows how much of
-    /// the lag the lines beside the window can show, so in a frame that
-    /// shows less of it than asked, as after a count the scroll record does
-    /// not state, the arrow stands off its place by the rest for that frame.
+    /// the window moved by `lag` lines, on a screen of `rows` rows: the
+    /// arrow drawn in software goes where that window shows its place, so
+    /// it stays still while the rows slide. An arrow whose place lies
+    /// beyond the screen's rows in that window, over the lines that left
+    /// the screen, hides for the frame, since its cells are not drawn.
     ///
     /// References:
     /// - ADR-1310 D4: the mouse arrow stays where it is while the text slides.
     #[cfg(feature = "smooth-scroll")]
-    fn slid_state(&self, state: &DrawState, whole: bool) -> DrawState {
-        let lag = if whole { 0 } else { self.ring.lag };
+    fn slid_state(&self, state: &DrawState, lag: i64, rows: usize) -> DrawState {
+        if lag == 0 {
+            return *state;
+        }
+        let end = int(rows).saturating_mul(self.layout.ch);
         let pointer = state.pointer.and_then(|(x, y)| {
-            let y = u32::try_from(i64::from(y).checked_sub(lag)?).ok()?;
-            Some((x, y))
+            let y = i64::from(y).checked_sub(lag).filter(|&y| y < end)?;
+            Some((x, u32::try_from(y).ok()?))
         });
         DrawState { pointer, ..*state }
+    }
+
+    /// The lag a frame asks to show before it knows how much the lines
+    /// beside its window can show: none in a frame drawn `whole`, beside
+    /// whose window no line holds a row.
+    #[cfg(feature = "smooth-scroll")]
+    fn asked_lag(&self, whole: bool) -> i64 {
+        if whole { 0 } else { self.ring.lag }
+    }
+
+    /// Moves the arrow that `plan` placed for the lag asked to where the
+    /// window shows its place once the frame shows `shown` lines of the
+    /// lag, as after a frame drawn whole or a count the scroll record does
+    /// not state, where the lines beside the window show less of it than
+    /// asked. The cells under both places are drawn again, and the border
+    /// where the arrow reaches into it. Gives `given`, the frame's state,
+    /// for the window shown.
+    ///
+    /// References:
+    /// - ADR-1310 D4: the mouse arrow stays where it is while the text slides.
+    #[cfg(feature = "smooth-scroll")]
+    fn arrow_at_shown(&mut self, plan: &mut Plan, given: &DrawState, shown: i64) -> DrawState {
+        let rows = self.layout.screen_of(&plan.grid).rows;
+        let state = self.slid_state(given, shown, rows);
+        let pointer = state
+            .pointer
+            .and_then(|p| self.place_pointer(&plan.grid, p));
+        if pointer != plan.pointer {
+            for p in [plan.pointer, pointer].into_iter().flatten() {
+                self.stamp_pointer(&p);
+            }
+            self.pointer = pointer;
+            plan.pointer = pointer;
+            plan.full = self.cells.border_stale();
+            plan.border = match plan.full {
+                true => Vec::new(),
+                false => self.cells.stale_border_areas().collect(),
+            };
+        }
+        state
     }
 
     /// The part of the slide's lag that the frame [`Renderer::draw_pan`]
@@ -1142,11 +1144,17 @@ impl<F: Face> Renderer<F> {
         self.ring.draw_above();
         #[cfg(feature = "smooth-scroll")]
         self.rest_after_slide();
+        // the arrow goes where the window the slide asks for shows its
+        // place, and moves once the frame knows how much of the lag it shows
         #[cfg(feature = "smooth-scroll")]
-        let slid = self.slid_state(state, whole);
+        let asked = self.slid_state(state, self.asked_lag(whole), frame.rows());
         #[cfg(feature = "smooth-scroll")]
-        let state = &slid;
-        let plan = self.plan(frame, age, state);
+        let (state, given) = (&asked, state);
+        #[cfg_attr(
+            not(feature = "smooth-scroll"),
+            expect(unused_mut, reason = "no slide moves the arrow")
+        )]
+        let mut plan = self.plan(frame, age, state);
         let g = Geometry::new(&self.layout, &plan.grid);
         let base = self.ring.base;
         let held = self.cells.held();
@@ -1156,7 +1164,7 @@ impl<F: Face> Renderer<F> {
         #[cfg(feature = "smooth-scroll")]
         let (lines, shown) = {
             let beyond = g.period().saturating_sub(g.screen);
-            let lines = self.ring.take_held(held, (beyond, g.screen));
+            let lines = self.ring.take_held(held, beyond);
             let shown = lines.shows(self.ring.lag);
             let w = g.window_shown(base, shown);
             match shown != 0 && self.beyond_stale(&g, &plan.grid, &stale, w) {
@@ -1166,6 +1174,10 @@ impl<F: Face> Renderer<F> {
         };
         #[cfg(not(feature = "smooth-scroll"))]
         let shown = 0i64;
+        #[cfg(feature = "smooth-scroll")]
+        let placed = self.arrow_at_shown(&mut plan, given, shown);
+        #[cfg(feature = "smooth-scroll")]
+        let state = &placed;
         let w = g.window_shown(base, shown);
         #[cfg(feature = "smooth-scroll")]
         let both = self.ring.slides || shown != 0;
@@ -1215,12 +1227,7 @@ impl<F: Face> Renderer<F> {
         #[cfg(feature = "smooth-scroll")]
         {
             self.ring.shown = shown;
-            self.ring.last_key = key;
             if let Some(key) = key {
-                let lines = Held {
-                    over: self.arrow_over(&g),
-                    ..lines
-                };
                 self.ring.helds.retain(|&(k, _)| k != key);
                 self.ring.helds.push((key, lines));
             }
@@ -1244,7 +1251,8 @@ impl<F: Face> Renderer<F> {
     /// other copy too, so whichever copy a later window shows holds it.
     ///
     /// The pixels stay on their lines in the ring, and a scroll moves them
-    /// with the lines. So pass each area drawn through this target to
+    /// with the lines. So pass the cells under each area drawn through this
+    /// target, which [`Renderer::pan_rows_under`] gives, to
     /// [`Renderer::redraw_area`] after every frame it is drawn over, not
     /// only when the overlay changes or goes: the renderer then stamps the
     /// cells under it, moves those stamps with the lines on a scroll, and
@@ -1265,7 +1273,6 @@ impl<F: Face> Renderer<F> {
             inner: target,
             g,
             src: self.shown_src(&g),
-            keep: self.kept(&g),
         }
     }
 
@@ -1283,41 +1290,6 @@ impl<F: Face> Renderer<F> {
         return self.ring.shown;
         #[cfg(not(feature = "smooth-scroll"))]
         0
-    }
-
-    /// Where the arrow the frame drawn last drew over the rows lies along
-    /// them, in the travel's terms: none where it drew none.
-    #[cfg(feature = "smooth-scroll")]
-    fn arrow_over(&self, g: &Geometry) -> Vec<(i64, i64)> {
-        self.pointer
-            .as_ref()
-            .and_then(|p| self.layout.on_display(p.at))
-            .map(|r| self.over_band(g, r))
-            .into_iter()
-            .collect()
-    }
-
-    /// Where the display area `r` of the window at rest lies along the
-    /// rows, in the travel's terms: the lines from the first to the one
-    /// past the last.
-    #[cfg(feature = "smooth-scroll")]
-    fn over_band(&self, g: &Geometry, r: Rect) -> (i64, i64) {
-        let (a, n) = match g.turned {
-            true => (r.x, r.width),
-            false => (r.y, r.height),
-        };
-        let (a, b) = match g.forward {
-            true => (a, a.saturating_add(n)),
-            false => (
-                g.screen.saturating_sub(a.saturating_add(n)),
-                g.screen.saturating_sub(a),
-            ),
-        };
-        let t = self.ring.travel;
-        (
-            t.saturating_add(i64::from(a)),
-            t.saturating_add(i64::from(b)),
-        )
     }
 
     /// How far a place on the display lies, along the axis, from the place
@@ -1388,18 +1360,8 @@ impl<F: Face> Renderer<F> {
             height: area.height.min(h.saturating_sub(y)),
         };
         let mut out = Vec::new();
-        if let Some(area) = cut_along(&g, area, self.kept(&g)) {
+        if area.area() > 0 {
             buffer_rects(&g, self.shown_src(&g), area, &mut out);
-        }
-        // the lines drawn over leave the lines held of the buffer short of
-        // them once they leave the window
-        #[cfg(feature = "smooth-scroll")]
-        if let Some(under) = self.pan_rows_under(area) {
-            let band = self.over_band(&g, under);
-            let key = self.ring.last_key;
-            if let Some((_, h)) = self.ring.helds.iter_mut().find(|(k, _)| Some(*k) == key) {
-                h.over.push(band);
-            }
         }
         if !out.is_empty()
             && let Some(held) = self.ring.uncounted.take()
@@ -1416,11 +1378,8 @@ impl<F: Face> Renderer<F> {
                 entry.0 = serial;
             }
             #[cfg(feature = "smooth-scroll")]
-            {
-                if let Some(entry) = self.ring.helds.iter_mut().find(|(k, _)| *k == held) {
-                    entry.0 = serial;
-                }
-                self.ring.last_key = Some(serial);
+            if let Some(entry) = self.ring.helds.iter_mut().find(|(k, _)| *k == held) {
+                entry.0 = serial;
             }
         }
         out
@@ -1477,10 +1436,14 @@ impl<F: Face> Renderer<F> {
         #[cfg(feature = "smooth-scroll")]
         self.rest_after_slide();
         #[cfg(feature = "smooth-scroll")]
-        let moved_state = self.slid_state(state, whole);
+        let asked = self.slid_state(state, self.asked_lag(whole), frame.rows());
         #[cfg(feature = "smooth-scroll")]
-        let state = &moved_state;
-        let plan = self.plan(frame, ring_age, state);
+        let (state, given) = (&asked, state);
+        #[cfg_attr(
+            not(feature = "smooth-scroll"),
+            expect(unused_mut, reason = "no slide moves the arrow")
+        )]
+        let mut plan = self.plan(frame, ring_age, state);
         let g = Geometry::new(&self.layout, &plan.grid);
         let base = self.ring.base;
         // the part of the slide's lag that the lines beside the window can
@@ -1493,8 +1456,7 @@ impl<F: Face> Renderer<F> {
                     at: self.ring.travel,
                     ..Held::default()
                 },
-                false => core::mem::take(&mut self.ring.copy_held)
-                    .moved(self.ring.travel, (beyond, g.screen)),
+                false => core::mem::take(&mut self.ring.copy_held).moved(self.ring.travel, beyond),
             };
             let shown = lines.shows(self.ring.lag);
             self.ring.copy_held = lines;
@@ -1502,6 +1464,10 @@ impl<F: Face> Renderer<F> {
         };
         #[cfg(not(feature = "smooth-scroll"))]
         let shown = 0i64;
+        #[cfg(feature = "smooth-scroll")]
+        let placed = self.arrow_at_shown(&mut plan, given, shown);
+        #[cfg(feature = "smooth-scroll")]
+        let state = &placed;
         let w = g.window_shown(base, shown);
         // the window shown moved when the rows did, or when the part of the
         // lag it shows changed
@@ -1529,10 +1495,6 @@ impl<F: Face> Renderer<F> {
         };
         let ((cells, rows), missing) = painted;
         let stats = self.finish(&plan, (cells, rows), missing, start).stats;
-        #[cfg(feature = "smooth-scroll")]
-        {
-            self.ring.copy_held.over = self.arrow_over(&g);
-        }
         let screen = Rect {
             x: 0,
             y: 0,
