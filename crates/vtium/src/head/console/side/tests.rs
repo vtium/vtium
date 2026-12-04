@@ -663,3 +663,47 @@ fn a_hidden_console_s_frames_take_no_copy() {
     remote.turn_end(false);
     assert_eq!(snapshots(&mut remote), 0, "no display drew a frame");
 }
+
+// A link copy whose answer comes after the person switched to another
+// console clears the selection of the console it was asked on, which is
+// hidden now, and leaves the shown console's selection and overlay row
+// alone: vtium's note belongs to the console shown, and a switch ends it.
+// The selection buffer takes the address.
+//
+// References:
+// - ADR-1400 D4, "One process for each session": a copy crosses as `Copy`, and its text comes back.
+#[test]
+#[expect(clippy::disallowed_methods, reason = "a test's clock is the host's")]
+fn a_link_copy_answered_for_a_hidden_console_clears_that_console_s_selection() {
+    let (mut head, first) = remote_head();
+    let config = crate::config::load(&[], &mut |_: &std::path::Path| Ok(None)).config;
+    let term = crate::head::terminal(&config, GRID, 0, Rc::new(Instant::now));
+    let mut other = crate::head::console::Console::new(2, term, head.fresh_fit());
+    let (second, link) = stand(GRID.0, GRID.1, 0);
+    other.session.attach(Remote::new(link));
+    head.hidden.push(other);
+    head.console
+        .session
+        .copy(Copy::Link(vtium_term::LinkId::new(1)));
+    let Some(ToSession::Copy { id, .. }) = first.told().into_iter().last() else {
+        panic!("the copy crosses");
+    };
+    head.show(1, false);
+    let _ = (first.told(), second.told());
+    first.text(protocol::TextKind::Copied(id), b"x:a");
+    head.hidden[0].session.read_remote();
+    let mut selection = None;
+    head.session_answers(&mut selection);
+    assert_eq!(
+        selection.as_deref(),
+        Some(&b"x:a"[..]),
+        "the buffer takes it"
+    );
+    assert_eq!(
+        first.told(),
+        [ToSession::Select(protocol::Select::Clear)],
+        "the console it was asked on"
+    );
+    assert_eq!(second.told(), [], "the shown console keeps its selection");
+    assert!(!head.note_shows, "no note for a console that is not shown");
+}

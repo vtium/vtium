@@ -854,7 +854,11 @@ impl crate::head::Head {
     /// Takes what each console's session process answered since the last
     /// turn: the notices of what the compositor refused, the copies,
     /// which go to the seat's `selection` buffer, and whether link hints
-    /// found a link to label.
+    /// found a link to label. A link's copy clears the selection of the
+    /// console it was asked on. A link hint's copy notes the address on
+    /// the overlay row while that console shows; vtium's note belongs to
+    /// the console shown and a switch ends it, so a console switched away
+    /// from before the answer came gets no note.
     pub(crate) fn session_answers(&mut self, selection: &mut Option<Vec<u8>>) {
         let mut notices = Vec::new();
         for console in self.consoles_mut() {
@@ -863,17 +867,36 @@ impl crate::head::Head {
         for text in notices {
             self.add_notice(text);
         }
-        let mut copied = self.console.session.take_copied();
-        for console in &mut self.hidden {
-            copied.extend(console.session.take_copied());
+        // each answer with the console it came from: none for the shown
+        // one, else its place among the hidden
+        let mut copied: Vec<_> = self
+            .console
+            .session
+            .take_copied()
+            .into_iter()
+            .map(|(copying, text)| (None, copying, text))
+            .collect();
+        for (k, console) in self.hidden.iter_mut().enumerate() {
+            let answers = console.session.take_copied().into_iter();
+            copied.extend(answers.map(|(copying, text)| (Some(k), copying, text)));
         }
-        for (copying, text) in copied {
+        for (from, copying, text) in copied {
             if let Copying::Link { picked } = copying {
-                let session = &mut self.console.session;
-                session.input(Input::Select(Select::Clear));
-                if picked {
-                    session.input(Input::Note(Some(crate::notice::words::link_copied(&text))));
-                    self.note_shows = true;
+                match from {
+                    None => {
+                        let session = &mut self.console.session;
+                        session.input(Input::Select(Select::Clear));
+                        if picked {
+                            let note = crate::notice::words::link_copied(&text);
+                            session.input(Input::Note(Some(note)));
+                            self.note_shows = true;
+                        }
+                    }
+                    Some(k) => {
+                        if let Some(console) = self.hidden.get_mut(k) {
+                            console.session.input(Input::Select(Select::Clear));
+                        }
+                    }
                 }
             }
             *selection = Some(text.into_bytes());
