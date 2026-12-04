@@ -291,3 +291,35 @@ fn the_rows_beyond_the_screen_reach_the_slot() {
         "the newest screen, where it was"
     );
 }
+
+// Smooth scrolling turns off for the display in the middle of a slide, as
+// a program's reset of DECSCLM does: the next frame shows the grid at
+// rest, with no band left where the slide put it, whether or not a cell
+// changed with it.
+//
+// References:
+// - ADR-1310 D5, "Memory": the ring is freed when smooth scrolling turns off for the display.
+#[test]
+fn a_slide_turned_off_midway_shows_the_grid_at_rest() {
+    for input in ["", "\x1b[3;4H\x1b[41mXYZ"] {
+        let mut today = Gpu::new();
+        let mut slid = Gpu::new();
+        today.frame(None);
+        slid.frame(Some(0));
+        for gpu in [&mut today, &mut slid] {
+            gpu.lines(1);
+        }
+        today.frame(None);
+        slid.frame(Some(5));
+        assert!(today.upright() != slid.upright(), "{input:?}: the frame slides");
+        for gpu in [&mut today, &mut slid] {
+            gpu.term.input(input.as_bytes());
+        }
+        today.frame(None);
+        slid.frame(None);
+        assert!(
+            today.upright() == slid.upright(),
+            "{input:?}: the frame after the slide turned off is at rest"
+        );
+    }
+}

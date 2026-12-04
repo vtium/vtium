@@ -513,12 +513,18 @@ impl Composition {
 
     /// Readies the ring for `slot`, the row slot's work of the frame about
     /// to be planned: a ring made for another grid, or none yet, makes the
-    /// frame draw whole, so the ring takes every row of the screen.
+    /// frame draw whole, so the ring takes every row of the screen. With no
+    /// slot, a ring whose last frame showed a lag makes the frame draw
+    /// whole too, since the upright frame still holds the grid's band
+    /// where the slide put it.
     #[cfg(feature = "smooth-scroll")]
     pub(crate) fn ready_slot(&mut self, slot: Option<&Slot>) {
-        if let Some(s) = slot
-            && self.ring.as_ref().map(Ring::key) != Some(s.key())
-        {
+        let held = self.ring.as_ref();
+        let whole = match slot {
+            Some(s) => held.map(Ring::key) != Some(s.key()),
+            None => held.is_some_and(Ring::shown),
+        };
+        if whole {
             self.redraw_whole();
         }
     }
