@@ -2,7 +2,7 @@
 
 vtium's test card, drawn by vtium's renderer in memory for each display profile, from a 1-bit 320×240 panel up to a 2560×1440 monitor. See [the specimens issue](https://github.com/vtium/vtium/issues/142). Each profile's directory holds the screens and their collage, the font and configuration vtium uses there and why, and its vtium.conf.
 
-A profile whose vtium.conf names no font shows what vtium draws on that display on a default install, with nothing configured. A default install has the fonts vtium's package installs: Cullet Mono, Terminus and GNU Unifont. With no font named, vtium draws the font set cullet-mono, or terminus in the minspec build. On a display too small for 80×25 cells of 16 pixels, vtium draws its built-in font's 8×8 strike instead. The profiles `1920x1080`, `2560x1440` and `320x240-tiny5` name a font set in their vtium.conf, and show that set.
+A profile whose vtium.conf names no font shows what vtium draws on that display on a default install, with nothing configured. A default install has the fonts vtium's package installs: Cullet Mono, Terminus and GNU Unifont. With no font named, vtium draws its built-in look `default`, whose fonts are Cullet Mono, then Terminus, then its built-in font. vtium draws the first of them whose cell meets the cell the look asks of it, so Terminus draws at 16 pixels and Cullet Mono from 18. See [the issue about the built-in looks](https://github.com/vtium/vtium/issues/485). On a display too small for 80×25 cells of 16 pixels, vtium draws its built-in font's 8×8 strike instead. The profiles `1920x1080`, `2560x1440` and `320x240-tiny5` name a font set in their vtium.conf, and show that set.
 
 | Profile | Depth | Cell | Grid | Font | Screens | Status | Preview |
 |---|---|---|---|---|---|---|---|
@@ -10,8 +10,8 @@ A profile whose vtium.conf names no font shows what vtium draws on that display 
 | [320x240](320x240/) | 24-bit color | 8×8 | 40×30 | `vtium-builtin` | 7 | accepted | [<img src="320x240/collage.png" width="160">](320x240/collage.png) |
 | [320x240-tiny5](320x240-tiny5/) | 24-bit color | 6×9 | 53×26 | `tiny5` | 12 | provisional | [<img src="320x240-tiny5/collage.png" width="160">](320x240-tiny5/collage.png) |
 | [480x320](480x320/) | 24-bit color | 8×8 | 60×40 | `vtium-builtin` | 6 | accepted | [<img src="480x320/collage.png" width="160">](480x320/collage.png) |
-| [640x480](640x480/) | 24-bit color | 7×16 | 91×30 | `cullet-mono` | 4 | accepted | [<img src="640x480/collage.png" width="160">](640x480/collage.png) |
-| [800x480](800x480/) | 24-bit color | 7×16 | 114×30 | `cullet-mono` | 4 | accepted | [<img src="800x480/collage.png" width="160">](800x480/collage.png) |
+| [640x480](640x480/) | 24-bit color | 8×16 | 80×30 | `terminus` | 4 | provisional | [<img src="640x480/collage.png" width="160">](640x480/collage.png) |
+| [800x480](800x480/) | 24-bit color | 8×16 | 100×30 | `terminus` | 4 | provisional | [<img src="800x480/collage.png" width="160">](800x480/collage.png) |
 | [1366x768](1366x768/) | 24-bit color | 8×19 | 170×40 | `cullet-mono` | 3 | accepted | [<img src="1366x768/collage.png" width="160">](1366x768/collage.png) |
 | [1920x1080](1920x1080/) | 24-bit color | 11×24 | 174×45 | `jetbrains-mono` | 3 | accepted | [<img src="1920x1080/collage.png" width="160">](1920x1080/collage.png) |
 | [2560x1440](2560x1440/) | 24-bit color | 14×32 | 182×45 | `jetbrains-mono` | 3 | accepted | [<img src="2560x1440/collage.png" width="160">](2560x1440/collage.png) |
@@ -28,7 +28,7 @@ vtium draws a gray panel exactly as it draws a color display, and the panel's dr
 |---|---|---|---|---|---|---|---|
 | [320x240-gray4](simulated/320x240-gray4/) | gray4, simulated | 8×8 | 40×30 | `vtium-builtin` | 7 | simulation | [<img src="simulated/320x240-gray4/collage.png" width="160">](simulated/320x240-gray4/collage.png) |
 | [320x240-gray16](simulated/320x240-gray16/) | gray16, simulated | 8×8 | 40×30 | `vtium-builtin` | 7 | simulation | [<img src="simulated/320x240-gray16/collage.png" width="160">](simulated/320x240-gray16/collage.png) |
-| [640x480-gray16](simulated/640x480-gray16/) | gray16, simulated | 7×16 | 91×30 | `cullet-mono` | 4 | simulation | [<img src="simulated/640x480-gray16/collage.png" width="160">](simulated/640x480-gray16/collage.png) |
+| [640x480-gray16](simulated/640x480-gray16/) | gray16, simulated | 8×16 | 80×30 | `terminus` | 4 | simulation, provisional | [<img src="simulated/640x480-gray16/collage.png" width="160">](simulated/640x480-gray16/collage.png) |
 
 ## The card
 
