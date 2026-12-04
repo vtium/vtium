@@ -3,8 +3,9 @@
 //! compile, a word to systemd that did not go out, and a control socket
 //! the loop cannot watch. Words it logs for a trial of a new
 //! configuration: the trial's start, a candidate not tried or not found,
-//! its countdown shown, a blank it holds off, the person's `k`, going back
-//! and why, and keeping.
+//! one refused because nothing would start vtium again, its countdown
+//! shown, a blank it holds off, the person's `k`, going back and why, by a
+//! restart included, and keeping.
 
 /// The log line of a reload that changed nothing because vtium.conf has
 /// an error that drops something. The lines before it name the error.
@@ -83,9 +84,24 @@ pub const TRIAL_TIMED_OUT: &str =
 /// The log line of a trial that ended with the new configuration kept.
 pub const TRIAL_KEPT: &str = "vtium keeps the configuration it tried.";
 
-/// The log line of a trial that cannot go back while vtium runs, because
-/// the new configuration closed the policy that was open.
-pub const BACK_NEEDS_RESTART: &str = "vtium cannot go back to the configuration it ran before the trial while it runs, because the new configuration closed the policy. Only a restart of vtium goes back.";
+/// The log line of a trial that goes back by a restart, because the new
+/// configuration closed the policy that was open, with `supervisor`, the
+/// name of what starts vtium again.
+pub fn back_by_restart(supervisor: &str) -> String {
+    format!(
+        "vtium goes back to the configuration it ran before the trial by a restart, because the new configuration closed the policy, which stays closed while vtium runs. vtium exits with status 100, the sessions keep running, and {supervisor} starts vtium again with the installed vtium.conf."
+    )
+}
+
+/// The log line of a trial vtium did not begin, with `path`, the
+/// vtium.conf it was given, which would close the open policy while no
+/// supervisor starts vtium again after it exits.
+pub fn no_supervisor(path: &std::path::Path) -> String {
+    let path = path.display();
+    format!(
+        "vtium did not try the configuration in {path}, because it closes the open policy, and only a restart of vtium could go back from it. No supervisor that vtium knows starts vtium again: systemd, runsv, s6-supervise, supervise-daemon or init."
+    )
+}
 
 /// The log line of a reload under the privilege split whose vtium.conf
 /// the drawing process cannot read from the sealed file its root process

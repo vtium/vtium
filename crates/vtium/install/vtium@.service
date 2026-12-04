@@ -87,6 +87,18 @@ TTYReset=yes
 TTYVHangup=yes
 TTYVTDisallocate=yes
 Restart=on-failure
+# A trial of a vtium.conf that closes an open policy goes back by a
+# restart, since a closed policy stays closed while vtium runs. vtium then
+# keeps its sessions in the store below and exits with status 100, which
+# no exit status that systemd or a shell gives a meaning to uses.
+# RestartForceExitStatus=100 starts vtium again at once whatever Restart=
+# says, and the new vtium reads the installed vtium.conf, which the trial
+# never changed. SuccessExitStatus=100 makes the exit no failure, so it
+# starts no OnFailure= getty, whose Conflicts= would stop this unit and
+# close the store. The restart counts against the start limit, as every
+# start does (ADR-1401 D12).
+RestartForceExitStatus=100
+SuccessExitStatus=100
 # OnFailure= and Restart= act when vtium exits, and a vtium whose loop
 # hangs never exits. It keeps the VT in graphics mode with the keyboard off,
 # and reads Ctrl+Alt+Fn itself, so no key reaches another VT. So systemd

@@ -263,13 +263,24 @@ pub enum Exit {
     Spawn,
     /// No display came within `display-wait` of the start.
     NoDisplay,
+    /// A trial of a configuration that closed an open policy went back,
+    /// which only a restart does: vtium asks its supervisor to start it
+    /// again, and the next vtium reads the installed file afresh.
+    Restart,
 }
 
 impl Exit {
+    /// The exit status of each end. 100 asks the supervisor to start vtium
+    /// again, and no exit status that systemd or a shell gives a meaning to
+    /// is 100.
+    ///
+    /// References:
+    /// - ADR-1401 D12, "A closed candidate tried under an open policy goes back by a restart": the restart exit code, 100, and why it is 100.
     pub fn status(self) -> i32 {
         match self {
             Exit::Signal | Exit::Oneshot => 0,
             Exit::TooQuick | Exit::Hangup | Exit::Spawn | Exit::NoDisplay => 1,
+            Exit::Restart => 100,
         }
     }
 }
@@ -544,6 +555,9 @@ pub struct App {
     /// What ran before the trial of a candidate that runs, which going
     /// back applies again; `None` while no trial runs.
     ran: Option<conf_trial::Ran>,
+    /// What starts vtium again after it exits, which `main` finds at the
+    /// start; a trial that only a restart can end goes back by it.
+    supervisor: crate::survive::supervisor::Supervisor,
     /// A reload was asked for, which the turn's end runs.
     reload_due: bool,
     /// The control socket and who may use it, where vtium listens on one:
@@ -786,6 +800,7 @@ impl App {
             running_file: Vec::new(),
             read_at: None,
             ran: None,
+            supervisor: crate::survive::supervisor::Supervisor::Unwatched,
             reload_due: false,
             control: None,
             asking: Vec::new(),

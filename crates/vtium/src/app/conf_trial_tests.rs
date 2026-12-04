@@ -11,6 +11,7 @@
 //! - ADR-1401 D12: the candidate applies live, and vtium goes back to the configuration it ran before.
 //! - ADR-1401 D12, the control socket's table: `trial`, `preview` and `revert` and their answers, from root alone.
 //! - ADR-1406 D2, D7: a reload during a trial answers `trial-running` and changes nothing.
+//! - ADR-1401 D12, "A closed candidate tried under an open policy goes back by a restart": exit status 100, and `no-supervisor` before anything applies.
 #![expect(
     clippy::disallowed_methods,
     clippy::unwrap_used,
@@ -29,13 +30,14 @@ use vtium_platform::event_loop::Loop;
 use vtium_platform::input::{InputEvent, KeyEvent, Mods};
 use vtium_term::Palette;
 
-use super::App;
 use super::conf_trial::{Back, TRIAL_LIMIT};
 use super::reload_tests::{TWO, ask_over_socket, both, color, conf, ids, seat_on};
+use super::{App, Exit};
 use crate::config;
 use crate::config::keys;
 use crate::control::Who;
 use crate::scratch::Scratch;
+use crate::survive::supervisor::Supervisor;
 
 /// The configuration that runs before each trial: two heads, each on its
 /// own display, and the legacy color scheme.
@@ -776,4 +778,125 @@ fn a_trial_wakes_the_displays_and_holds_off_the_blank() {
     );
     turns(&mut lp, &mut app, t + Duration::from_secs(28));
     assert!(app.blank.blanked(), "the blank after the trial");
+}
+
+/// A candidate that closes the policy: [`candidate`] under `policy =
+/// closed`.
+fn closed() -> String {
+    candidate().replace("version = 1\n", "version = 1\npolicy = closed\n")
+}
+
+// A trial or a preview of a candidate that closes the open policy, asked
+// for where vtium found no supervisor at its start, gets `error
+// no-supervisor` before anything applies: the color scheme and the policy
+// that ran stay, and no trial runs. Under init, the same trial applies.
+#[test]
+fn a_closed_candidate_under_open_with_no_supervisor_gets_no_supervisor() {
+    let dir = Scratch::new("conf-trial-no-supervisor");
+    let (mut lp, mut app, path) = served_with(&dir, &running(), &closed());
+    let legacy = Palette::named("legacy").unwrap();
+    for request in ["trial", "preview"] {
+        let conn = ask(&path, request);
+        assert_eq!(
+            heard(&mut lp, &mut app, &conn, Instant::now()),
+            "error no-supervisor",
+            "{request}"
+        );
+        assert!(!app.trial_runs(), "{request}");
+        assert_eq!(drawn(&app), legacy.color(1), "{request}");
+        assert_eq!(app.outcome.policy, vtium_settings::Policy::Open);
+        assert_eq!(app.exit, None);
+    }
+    app.set_supervisor(Supervisor::Init);
+    let trial = ask(&path, "trial");
+    assert_eq!(heard(&mut lp, &mut app, &trial, Instant::now()), "ok");
+    assert_eq!(drawn(&app), Palette::named("nord").unwrap().color(1));
+    assert_eq!(app.outcome.policy, vtium_settings::Policy::Closed);
+}
+
+// A trial of a candidate that closes the open policy, which nothing ends,
+// goes back after 30 s by a restart: the trial's connection hears `error
+// reverted`, and vtium exits with the status 100, for its supervisor to
+// start it again. Until it has left, no reload or other trial begins. It
+// leaves as at a stop: each session its keeper holds, here vtium's holder,
+// runs on for the next vtium.
+#[test]
+fn a_closed_candidate_under_open_with_no_k_goes_back_by_exit_100() {
+    use crate::survive::{Keeper, hold};
+    let dir = Scratch::new("conf-trial-restart");
+    let (mut lp, mut app, path) = served_with(&dir, &running(), &closed());
+    app.set_supervisor(Supervisor::Systemd);
+    let socket = hold::socket_path(&dir);
+    let listener = rustix::net::socket_with(
+        rustix::net::AddressFamily::UNIX,
+        rustix::net::SocketType::SEQPACKET,
+        rustix::net::SocketFlags::CLOEXEC,
+        None,
+    )
+    .unwrap();
+    rustix::net::bind(&listener, &SocketAddrUnix::new(&socket).unwrap()).unwrap();
+    rustix::net::listen(&listener, 4).unwrap();
+    let holder = std::thread::spawn(move || hold::serve(listener));
+    app.set_survival(
+        Keeper::Hold(hold::Client::connect(&socket).unwrap()),
+        Vec::new(),
+    );
+    let start = Instant::now();
+    turns(&mut lp, &mut app, start);
+    let leaders: Vec<u32> = both(&mut app)
+        .into_iter()
+        .map(|(_, (pid, _))| pid.unwrap())
+        .collect();
+    let trial = ask(&path, "trial");
+    assert_eq!(heard(&mut lp, &mut app, &trial, start), "ok");
+    assert_eq!(app.outcome.policy, vtium_settings::Policy::Closed);
+    assert_eq!(app.exit, None, "the trial runs");
+    let limit = start + TRIAL_LIMIT;
+    assert_eq!(heard(&mut lp, &mut app, &trial, limit), "error reverted");
+    assert_eq!(app.exit, Some(Exit::Restart));
+    assert_eq!(Exit::Restart.status(), 100);
+    assert_eq!(
+        app.go_back(),
+        Some(Back::Restart),
+        "only a restart goes back"
+    );
+    let reload = ask(&path, "reload");
+    assert_eq!(
+        heard(&mut lp, &mut app, &reload, limit),
+        "error trial-running"
+    );
+    let left = limit + Duration::from_secs(1);
+    turns(&mut lp, &mut app, left);
+    assert_eq!(app.finished(), Some(Exit::Restart));
+    app.release_sessions();
+    drop(app);
+    drop(lp);
+    let alive = |raw: u32| {
+        let pid = rustix::process::Pid::from_raw(raw.cast_signed()).unwrap();
+        rustix::process::test_kill_process(pid).is_ok()
+            && rustix::process::waitpid(Some(pid), rustix::process::WaitOptions::NOHANG)
+                .unwrap()
+                .is_none()
+    };
+    for &leader in &leaders {
+        assert!(alive(leader), "session {leader} runs on after vtium's exit");
+    }
+    let next = hold::Client::connect(&socket).unwrap();
+    let kept = crate::survive::Kept::new(next.take().unwrap());
+    assert_eq!(
+        (kept.consoles("a"), kept.consoles("b")),
+        (vec![1], vec![1]),
+        "the holder keeps each session for the next vtium"
+    );
+    for head in ["a", "b"] {
+        next.forget(&crate::survive::Name::new(head, 1).encode())
+            .unwrap();
+    }
+    drop(next);
+    assert!(holder.join().unwrap().is_ok());
+    for leader in leaders {
+        let pid = rustix::process::Pid::from_raw(leader.cast_signed()).unwrap();
+        let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+        let _ = rustix::process::waitpid(Some(pid), rustix::process::WaitOptions::empty());
+    }
 }
