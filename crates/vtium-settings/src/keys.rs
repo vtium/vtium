@@ -179,6 +179,21 @@ pub fn parse_cell(text: &str) -> Option<(u32, u32)> {
     Some((side(w)?, side(h)?))
 }
 
+/// A size as a vtlook's `min-size` and a look's `min-cell` write it,
+/// `WxH` in pixels: each side a whole number from 1 to 65535, in digits
+/// alone. The width and the height; `None` for any other text.
+pub fn parse_wxh(text: &str) -> Option<(u32, u32)> {
+    let side = |s: &str| {
+        s.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| s.parse::<u32>().ok())
+            .flatten()
+            .filter(|n| (1..=u32::from(u16::MAX)).contains(n))
+    };
+    let (w, h) = text.split_once('x')?;
+    Some((side(w)?, side(h)?))
+}
+
 /// What a key holds, and its bound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -1545,8 +1560,8 @@ pub const FONT_NAME: Key = Key {
     reload: Reload::InPlace,
     what: "The console's font.\n\n\
            The value is the name of a font set (a frit file, `NAME.vtfrit` in `/etc/vtium/fonts`). It can also be the name of a kbd console font, or the absolute path of a font file, such as a PSF, BDF or TrueType font; vtium then uses that one font.\n\n\
-           When unset, vtium uses the font set `cullet-mono` (outline), else `terminus` (bitmap). If vtium cannot find the font, it uses its built-in font and logs why.\n\n\
-           [docs] vtium does not read the console font that vconsole.conf names. To use that font, name it here. The minspec build, the smallest build, tries `terminus` first and `cullet-mono` after it. Where vtium can use neither set and GNU Unifont is installed, Unifont draws the characters the built-in font lacks, and the font is named `vtium-builtin+unifont`.",
+           When unset, the built-in look `default` decides: Cullet Mono where the character cell is at least 8x16 pixels, else bitmap Terminus, else vtium's built-in font, with icons, emoji and GNU Unifont behind them. Where the font named here is missing, or its cell is smaller than its look's `min-cell`, vtium draws the text in bitmap Terminus, else its built-in font, with the font set's own layers and then Unifont behind them, and logs why.\n\n\
+           [docs] A look's own `font-name` wins over this one, and so do the built-in looks `vt-console` and `builtin`, which name their own fonts. vtium does not read the console font that vconsole.conf names. To use that font, name it here. The minspec build, the smallest build, tries Terminus first and Cullet Mono after it. The built-in looks are compiled into vtium and read no font set file, so they draw where no font set is installed.",
 };
 
 pub const FONT_FRITS: Key = Key {
@@ -1673,6 +1688,19 @@ pub const CELL: Key = Key {
     reload: Reload::InPlace,
     what: "The size of a look's character cell, written as in a font set's `cell=` line (WIDTHxHEIGHT).\n\n\
            It overrides the `cell=` and `size=` lines of the look's font set, and the top-level `font-size`. A `font-size` other than 0 in the same look overrides `cell`. When unset, the font set's `cell=` decides.",
+};
+
+pub const MIN_CELL: Key = Key {
+    name: "min-cell",
+    short: None,
+    kind: Kind::Text,
+    default: Default::Unset,
+    scope: Scope::Section,
+    levels: LOOK,
+    reload: Reload::InPlace,
+    what: "The smallest character cell a look's font may draw in: `any`, or `WIDTHxHEIGHT` in pixels, such as `8x16`.\n\n\
+           Where the font's cell on the head is narrower or lower, vtium draws the look's text in the next font: in the built-in look `default`, Terminus after Cullet Mono; in a look you write, bitmap Terminus, then the built-in font. The look keeps its colors, its vtlook and its other keys. When unset, it is `any`, which every cell meets.\n\n\
+           [docs] vtium judges the cell at the head's size, and again at each zoom, so the look's own font comes back once the cell is large enough. It logs one line each time a font misses its `min-cell`. A value other than `any` or a size drops the look's section, as any bad value in a look does.",
 };
 
 pub const ALLOW_FONT_OPS: Key = Key {
@@ -2415,7 +2443,7 @@ pub const LOGIN_IMAGE_SCALE: Key = Key {
 
 /// Every key, in the order the generated files list them. A static, so
 /// each use reads the one table instead of a copy of it.
-pub static KEYS: [Key; 149] = [
+pub static KEYS: [Key; 150] = [
     CONFIGDIR,
     HELP,
     VERSION,
@@ -2532,6 +2560,7 @@ pub static KEYS: [Key; 149] = [
     FONT_LINE_SPACING,
     FONT_LIGATURES,
     CELL,
+    MIN_CELL,
     ALLOW_FONT_OPS,
     ALLOW_WINDOW_OPS,
     ALLOW_DISPLAY_OPS,
@@ -2608,7 +2637,13 @@ pub const SECTIONS: [Section; 11] = [
             },
             Group {
                 title: "Font size and spacing",
-                keys: &[&FONT_SIZE, &CELL, &FONT_HINTING, &FONT_LINE_SPACING],
+                keys: &[
+                    &FONT_SIZE,
+                    &CELL,
+                    &MIN_CELL,
+                    &FONT_HINTING,
+                    &FONT_LINE_SPACING,
+                ],
             },
             Group {
                 title: "Box drawing and block characters",
@@ -3054,6 +3089,10 @@ mod tests {
         let raised = ["sb-size", "sb-memory", "sb-size-cap"];
         let in_place = [
             "cell",
+            // not yet in the record's list: a look's `min-cell` takes effect
+            // as its `cell` does, and the record gains it with ADR-1204 D16's
+            // other notes
+            "min-cell",
             "missing",
             "display-dpi",
             "glyph-cache",
@@ -3323,6 +3362,7 @@ mod tests {
                 "font-line-spacing",
                 "font-ligatures",
                 "cell",
+                "min-cell",
                 "display-depth",
                 "display-dpi",
                 "login-image",

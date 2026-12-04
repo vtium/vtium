@@ -61,18 +61,8 @@ pub struct Size {
 
 impl Size {
     fn of(value: &str) -> Option<Size> {
-        let (w, h) = value.split_once('x')?;
-        let side = |s: &str| {
-            s.bytes()
-                .all(|b| b.is_ascii_digit())
-                .then(|| s.parse::<u32>().ok())
-                .flatten()
-                .filter(|n| (1..=u32::from(u16::MAX)).contains(n))
-        };
-        Some(Size {
-            width: side(w)?,
-            height: side(h)?,
-        })
+        let (width, height) = crate::keys::parse_wxh(value)?;
+        Some(Size { width, height })
     }
 }
 

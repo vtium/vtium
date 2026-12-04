@@ -1,8 +1,11 @@
 //! A parsed head file, or the sections of vtium.conf: the policy, the
-//! looks, the heads and the rules (ADR-1401 D3, D9; ADR-1403 D1, D5).
+//! looks, the heads and the rules (ADR-1401 D3, D9; ADR-1403 D1, D5), and
+//! the look each head draws, a built-in look or one a person wrote
+//! (ADR-1204 D16).
 
 use crate::identity::{Identity, Kind};
-use crate::keys::{Key, Level};
+use crate::keys::{Key, Level, MIN_CELL};
+use crate::looks::{BuiltinLook, MinCell};
 use crate::matching::Match;
 use crate::outcome::Policy;
 use crate::parse::parse;
@@ -55,6 +58,54 @@ pub struct Look {
     pub vtlook: Option<String>,
     /// The line of its `vtlook`, 0 for none.
     pub vtlook_line: usize,
+}
+
+impl Look {
+    /// The cell the look's text font needs, its `min-cell`: `any` where the
+    /// look leaves the key out. The section reader drops a look whose
+    /// `min-cell` is malformed, so a look that survives holds a good one.
+    ///
+    /// References:
+    /// - ADR-1304 D7: `min-cell`, and `any` when left out.
+    pub fn min_cell(&self) -> MinCell {
+        self.settings
+            .iter()
+            .find(|s| s.key.name == MIN_CELL.name)
+            .and_then(|s| MinCell::parse(&s.value))
+            .unwrap_or_default()
+    }
+}
+
+/// The look a head draws ([`Config::drawn`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drawn<'a> {
+    /// A built-in look, with the `[look NAME]` section of its name that
+    /// sets keys on top of it, where vtium.conf has one.
+    Builtin {
+        look: BuiltinLook,
+        section: Option<&'a Look>,
+    },
+    /// A look a person wrote, by its section.
+    Written(&'a Look),
+}
+
+impl<'a> Drawn<'a> {
+    /// The built-in look drawn, `None` for a look a person wrote.
+    pub fn builtin(self) -> Option<BuiltinLook> {
+        match self {
+            Drawn::Builtin { look, .. } => Some(look),
+            Drawn::Written(_) => None,
+        }
+    }
+
+    /// The section whose keys sit over the top level for the head: the
+    /// written look's, or the one that adjusts a built-in look.
+    pub fn section(self) -> Option<&'a Look> {
+        match self {
+            Drawn::Builtin { section, .. } => section,
+            Drawn::Written(look) => Some(look),
+        }
+    }
 }
 
 /// One `[head NAME]` section.
@@ -208,14 +259,41 @@ impl Config {
         self.heads.iter().find(|h| h.name == name)
     }
 
-    /// The look `head` draws with: the `[look NAME]` section its `look =`
-    /// names, `default` when it names none. `None` is the built-in default
-    /// look, which sets nothing: for a head that names `default` with no
-    /// `[look default]` section, and for one whose look has no section or
-    /// was dropped by an error, which `vtium check-config` warns of (ADR-1403
-    /// D5; ADR-1200 D16).
+    /// The `[look NAME]` section that `head`'s `look =` names, `default`
+    /// when it names none; `None` where vtium.conf has no such section, or
+    /// an error dropped it. A section with a built-in look's name adjusts
+    /// that look, so this is the section whose keys sit over the top level
+    /// for the head, whichever look it draws. [`Config::drawn`] says which
+    /// look that is.
+    ///
+    /// References:
+    /// - ADR-1403 D5: a look's keys sit over the top level's.
+    /// - ADR-1204 D16: a section with a built-in look's name adjusts it.
     pub fn look(&self, head: &Head) -> Option<&Look> {
         self.looks.iter().find(|l| l.name == head.look)
+    }
+
+    /// The look `head` draws: the built-in look its `look =` names, with
+    /// the section of the same name that adjusts it where vtium.conf has
+    /// one; the look a person wrote, where its section names it; and the
+    /// built-in look `default` for a head whose look has no section, or
+    /// whose section an error dropped, which `vtium check-config` warns of.
+    /// A built-in look's section that an error drops leaves that built-in
+    /// look as vtium compiles it, so a built-in look never fails to load.
+    ///
+    /// References:
+    /// - ADR-1204 D16: the protected names, and which look a head draws.
+    /// - ADR-1403 D5: a head whose look has no section draws `default`.
+    pub fn drawn(&self, head: &Head) -> Drawn<'_> {
+        let section = self.look(head);
+        match (BuiltinLook::named(&head.look), section) {
+            (Some(look), section) => Drawn::Builtin { look, section },
+            (None, Some(section)) => Drawn::Written(section),
+            (None, None) => Drawn::Builtin {
+                look: BuiltinLook::Default,
+                section: None,
+            },
+        }
     }
 
     /// The keys a head's sections set over the top level, each key once,

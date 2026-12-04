@@ -14,6 +14,7 @@ use crate::config::{Config, Head, LABEL_MAX, Label, Look, Rule, Setting, Target}
 use crate::error::{Drops, Error, PolicyFault, Problem, Quoted, Renamed, Syntax, Warning};
 use crate::identity::Kind;
 use crate::keys::{self, Level};
+use crate::looks::BuiltinLook;
 use crate::matching::{Match, Token, TokenError};
 use crate::outcome::{PolicyLine, Scope, Within, scope};
 use crate::split::{POLICY_KEY, VERSION_KEY, begins_policy, heading};
@@ -758,10 +759,11 @@ impl Parser {
                 looks.push(declared.look);
             }
         }
-        // a head naming a look with no section draws with the default look
+        // a head naming a look with no section draws with the default look;
+        // a built-in look's name needs no section (ADR-1204 D16)
         {
             for head in &heads {
-                let named = head.look != "default"
+                let named = BuiltinLook::named(&head.look).is_none()
                     && !looks.iter().any(|l| l.name == head.look)
                     && !self.dropped_looks.contains(&head.look);
                 if named {

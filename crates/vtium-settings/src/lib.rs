@@ -82,6 +82,7 @@ pub mod fontpath;
 pub mod grant;
 mod identity;
 pub mod keys;
+pub mod looks;
 mod matching;
 pub mod messages;
 pub mod mounts;
@@ -108,7 +109,7 @@ pub use conf::{ConfEdit, Edit, KeyLine, edit_conf, key_line, setting, switch};
 #[cfg(any(test, feature = "test-hooks"))]
 pub use config::value_for;
 pub use config::{
-    Config, Head, LABEL_MAX, Label, Look, Rule, Setting, TEMPLATE, Target, WhenDisplayLost,
+    Config, Drawn, Head, LABEL_MAX, Label, Look, Rule, Setting, TEMPLATE, Target, WhenDisplayLost,
 };
 pub use error::{
     At, AtStart, Drops, Error, Fate, Mend, Note, PolicyFault, Problem, Quoted, Reason, Refusal,
