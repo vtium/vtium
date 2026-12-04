@@ -1097,8 +1097,15 @@ impl App {
             Order::GoBack => {
                 self.go_back();
             }
+            // The trial went back at its limit before the order came; the
+            // root process, which kept the candidate, reloads at that answer.
             Order::Keep => {
-                self.keep();
+                if !self.keep() {
+                    log::info!(
+                        target: "broker",
+                        "vtium's drawing process went back from the trial before the order to keep it came, and waits for the root process's reload"
+                    );
+                }
             }
             Order::Stop => self.request_exit(Exit::Signal),
             Order::SessionExit { console, status } => self.session_exit(&console, status),
@@ -3020,6 +3027,81 @@ mod tests {
             }]
         );
         assert!(!app.trial_runs());
+    }
+
+    // Under the split, the drawing process counts the trial's 30 s from
+    // its drawn notice, and goes back at the limit though `k` kept the
+    // candidate, when vtium-config's `installed` has not reached the root
+    // process by then. The root process can still take `installed` first
+    // and order the keep, which comes too late: the candidate is gone. The
+    // root process then reloads at the drawing process's `error reverted`
+    // for the trial it kept, and the reload's order, with what the
+    // installed folder holds, the candidate, brings the drawing process
+    // back onto it.
+    //
+    // References:
+    // - ADR-1401 D12, "After `k`, the candidate runs until `/etc/vtium` holds it": vtium never runs a configuration that `/etc/vtium` does not hold.
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test's seat reads the host's clock, as the seat tests' do"
+    )]
+    fn under_the_split_a_keep_after_the_limit_ends_on_the_installed_candidate() {
+        use crate::app::reload_tests::TWO;
+        use crate::config::keys::PALETTE;
+        use std::time::{Duration, Instant};
+        let dir = crate::scratch::Scratch::new("split-conf-trial-late-keep");
+        let legacy = format!("palette = legacy\n{TWO}");
+        let nord = format!("palette = nord\n{TWO}");
+        let (mut lp, mut app, root) = split_trial_seat(&dir, &legacy, &nord);
+        let node = Path::new("/dev/input/event7");
+        let start = Instant::now();
+        order_trial(&root, 7, TrialKind::Trial, &nord, false);
+        trial_steps(&mut lp, &mut app, &root, start);
+        app.device_input(node, press(0x6b), start);
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, start),
+            [Request::TrialAnswer {
+                trial: 7,
+                answer: TrialAnswer::Kept
+            }]
+        );
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, start + Duration::from_secs(30)),
+            [Request::TrialAnswer {
+                trial: 7,
+                answer: TrialAnswer::Reverted
+            }],
+            "the limit, though kept"
+        );
+        assert_eq!(app.config.text(&PALETTE), Some("legacy"));
+        root.order(&Order::Keep, None).unwrap();
+        trial_steps(&mut lp, &mut app, &root, start);
+        assert!(!app.trial_runs());
+        assert_eq!(
+            app.config.text(&PALETTE),
+            Some("legacy"),
+            "the keep came late"
+        );
+        // the root process's reload, with the installed folder's bytes,
+        // which this seat's reader reads from its folder
+        crate::app::reload_tests::conf(&dir, &nord);
+        let (conf, file) = ConfFile::file(nord.as_bytes()).unwrap().unwrap();
+        root.order(&Order::Reload(conf), Some(file.as_fd()))
+            .unwrap();
+        for _ in 0..100 {
+            if app.config.text(&PALETTE) == Some("nord") {
+                break;
+            }
+            lp.dispatch(Some(Duration::from_millis(10)), &mut app)
+                .unwrap();
+            app.turn(start);
+        }
+        assert_eq!(
+            app.config.text(&PALETTE),
+            Some("nord"),
+            "the installed candidate"
+        );
     }
 
     // Under the split, the root process, which the supervisor starts and

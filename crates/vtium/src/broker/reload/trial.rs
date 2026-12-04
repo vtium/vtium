@@ -54,7 +54,12 @@
 //! `trial-running`.
 //!
 //! Each trial has an id, so an answer the drawing process sent for a trial
-//! that the root process has already ended reaches no later one. A trial
+//! that the root process has already ended reaches no later one. One such
+//! answer still counts: the drawing process can go back at its 30 s limit
+//! after `k`, while `installed` reaches the root process, which keeps the
+//! candidate. The root process then logs it and reloads, since the
+//! installed folder holds the candidate now, so the two processes run the
+//! same configuration again. A trial
 //! asked for while a reload waits for the drawing process's answer begins
 //! once that answer has come. The drawing process logs each step of the
 //! trial it runs, and the root process logs only what the drawing process
@@ -136,6 +141,9 @@ pub(super) struct Trials {
     /// A trial went back by a restart, so the root process leaves with
     /// the status 100.
     restart: bool,
+    /// The id of the last trial that ended with its candidate kept, until
+    /// an answer for it comes.
+    kept: Option<u32>,
 }
 
 impl Trials {
@@ -150,6 +158,7 @@ impl Trials {
             next: 1,
             supervisor: Supervisor::Unwatched,
             restart: false,
+            kept: None,
         }
     }
 
@@ -361,9 +370,20 @@ impl Reloads {
 
     /// Takes the drawing process's `answer` about trial `trial`, as the
     /// module's comment says. An answer about another trial, or one that
-    /// does not fit the trial's step, is ignored.
+    /// does not fit the trial's step, is ignored, but for one case: the
+    /// drawing process went back at its limit from the trial the root
+    /// process has just kept, as `installed` and the limit crossed. The
+    /// installed folder holds the candidate now, so the root process
+    /// reloads, and the drawing process runs what that folder holds again.
     pub fn trial_answered(&mut self, trial: u32, answer: TrialAnswer, sessions: &mut Sessions) {
         let Some(running) = self.trials.running.as_mut().filter(|r| r.trial == trial) else {
+            if answer == TrialAnswer::Reverted
+                && self.trials.kept.take_if(|k| *k == trial).is_some()
+            {
+                log::warn!(target: "broker", "{}", words::KEPT_TRIAL_REVERTED);
+                self.asked.set(true);
+                return;
+            }
             log::debug!(target: "broker", "vtium's root process ignores an answer about a trial that does not run");
             return;
         };
@@ -513,6 +533,7 @@ impl Reloads {
         let Some(running) = self.trials.running.take() else {
             return;
         };
+        self.trials.kept = (end == End::Keep).then_some(running.trial);
         match end {
             End::Back { order, tried } => {
                 if order {

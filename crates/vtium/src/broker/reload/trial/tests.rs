@@ -175,6 +175,64 @@ fn a_trial_orders_the_candidates_bytes_and_the_drawers_kept_reaches_the_socket()
     assert!(!reloads(&mut jobs).trial_runs());
 }
 
+// The drawing process went back at its 30 s limit after `k`, while
+// vtium-config wrote the candidate to the installed folder and sent
+// `installed`, which reached the root process first, so the root process
+// kept the candidate. The drawing process's `error reverted` for that
+// trial then comes too late to end it. The installed folder holds the
+// candidate now, so the root process reloads, and the order brings the
+// drawing process back onto what the installed folder holds. An answer
+// about another trial that ended starts nothing.
+//
+// References:
+// - ADR-1401 D12, "After `k`, the candidate runs until `/etc/vtium` holds it": vtium never runs a configuration that `/etc/vtium` does not hold.
+#[test]
+fn a_revert_after_the_kept_trial_ended_reloads_what_the_installed_folder_holds() {
+    let scratch = Scratch::new("trial-kept-late-revert");
+    let (mut jobs, broker, drawer) = started(&scratch, "palette = legacy\n", "sleep 1000");
+    let mut lp: Loop<Seen> = Loop::new().unwrap();
+    let mut out = Outbox::new(&broker);
+    let path = listen(&mut jobs, &scratch, &lp);
+    let candidate = "palette = nord\n";
+    stage(&scratch, candidate);
+    let conn = ask_for(&path, "trial");
+    turn(&mut jobs, &mut lp, &mut out);
+    let Some((Order::Trial(c), Some(_))) = next(&drawer) else {
+        panic!("no trial order");
+    };
+    tell(&mut jobs, &mut out, c.trial, shown(KeySet::default()));
+    assert_eq!(answer_on(&conn).as_deref(), Some("ok"));
+    tell(&mut jobs, &mut out, c.trial, TrialAnswer::Kept);
+    assert_eq!(answer_on(&conn).as_deref(), Some("kept"));
+    scratch.conf(candidate);
+    say(&conn, "installed");
+    assert_eq!(
+        heard(&mut jobs, &mut lp, &mut out, &conn).as_deref(),
+        Some(""),
+        "closed"
+    );
+    assert!(matches!(next(&drawer), Some((Order::Keep, None))));
+    // the drawing process's own end of an older trial starts nothing
+    tell(
+        &mut jobs,
+        &mut out,
+        c.trial.wrapping_sub(1),
+        TrialAnswer::Reverted,
+    );
+    turn(&mut jobs, &mut lp, &mut out);
+    assert!(next(&drawer).is_none(), "an older trial's answer");
+    tell(&mut jobs, &mut out, c.trial, TrialAnswer::Reverted);
+    turn(&mut jobs, &mut lp, &mut out);
+    let Some((Order::Reload(_), Some(bytes))) = next(&drawer) else {
+        panic!("no reload after the drawing process went back");
+    };
+    assert_eq!(bytes, candidate.as_bytes(), "the installed folder's bytes");
+    // a second answer for the same trial starts no second reload
+    tell(&mut jobs, &mut out, c.trial, TrialAnswer::Reverted);
+    turn(&mut jobs, &mut lp, &mut out);
+    assert!(next(&drawer).is_none(), "a second reload");
+}
+
 // A trial's connection that closes before `installed` makes the root
 // process order the drawing process to go back, and the root process
 // puts back what it runs itself: the candidate's closed policy wrote the

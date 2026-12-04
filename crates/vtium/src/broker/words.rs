@@ -203,6 +203,11 @@ pub const REVERT_ASKED: &str = "vtium was asked to revert the new configuration 
 /// vtium-config installed the new configuration.
 pub const TRIAL_CLOSED: &str = "The connection that asked for the trial of a new configuration closed before the configuration was installed, so vtium goes back.";
 
+/// The journal line when vtium's drawing process went back from a trial
+/// at its own limit after the root process had kept the new
+/// configuration, which is installed now, so the root process reloads it.
+pub const KEPT_TRIAL_REVERTED: &str = "vtium's drawing process went back from the new configuration after it was installed, so vtium reloads the installed configuration.";
+
 /// The log line of a root process whose loop cannot watch its control
 /// socket, with `why`.
 pub fn control_unwatched(why: &std::io::Error) -> String {
