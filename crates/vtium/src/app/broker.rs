@@ -581,6 +581,13 @@ thread_local! {
     static FROM_ROOT: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The next socket pair a trial is relayed over fails, as one does
+    /// when the process has no file descriptor left: a test's seam.
+    static RELAY_FAILS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// A reader of vtium.conf for the drawing process, which gives the bytes
 /// its root process passed while it applies the root process's reload or
 /// trial order, and reads through `read` otherwise, as at a session's end. The
@@ -1230,8 +1237,9 @@ impl App {
             Ok(ours) => ours,
             Err(e) => {
                 log::warn!(target: "broker", "{}", words::trial_not_served(&e));
-                // nothing was tried, so the trial ends as one that went back
-                self.tell_trial(trial, TrialAnswer::Reverted);
+                // the candidate never applied, so it was not tried, and the
+                // root process restarts for none
+                self.tell_trial(trial, TrialAnswer::NotTried(NotTried::NoCandidate));
                 return;
             }
         };
@@ -1252,6 +1260,10 @@ impl App {
     /// closes it. Returns the near end, the trial's connection.
     fn relay_trial(&mut self, trial: u32) -> Result<OwnedFd, String> {
         use rustix::net::{AddressFamily, SocketFlags, SocketType};
+        #[cfg(test)]
+        if RELAY_FAILS.with(std::cell::Cell::take) {
+            return Err(io::Error::from_raw_os_error(libc::EMFILE).to_string());
+        }
         let (ours, theirs) = rustix::net::socketpair(
             AddressFamily::UNIX,
             SocketType::SEQPACKET,
@@ -3102,6 +3114,35 @@ mod tests {
             Some("nord"),
             "the installed candidate"
         );
+    }
+
+    // Under the split, a trial this process cannot relay to the root
+    // process, as when it has no file descriptor left for the socket pair,
+    // is not tried: the candidate never applies, and the answer says the
+    // candidate was not tried, so the root process restarts for none.
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test's seat reads the host's clock, as the seat tests' do"
+    )]
+    fn under_the_split_a_trial_that_cannot_be_relayed_is_not_tried() {
+        use crate::app::reload_tests::TWO;
+        use crate::config::keys::PALETTE;
+        let dir = crate::scratch::Scratch::new("split-conf-trial-unrelayed");
+        let legacy = format!("palette = legacy\n{TWO}");
+        let nord = format!("palette = nord\n{TWO}");
+        let (mut lp, mut app, root) = split_trial_seat(&dir, &legacy, &nord);
+        RELAY_FAILS.with(|f| f.set(true));
+        order_trial(&root, 7, TrialKind::Trial, &nord, false);
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, std::time::Instant::now()),
+            [Request::TrialAnswer {
+                trial: 7,
+                answer: TrialAnswer::NotTried(NotTried::NoCandidate)
+            }]
+        );
+        assert!(!app.trial_runs());
+        assert_eq!(app.config.text(&PALETTE), Some("legacy"));
     }
 
     // Under the split, the root process, which the supervisor starts and

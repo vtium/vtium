@@ -474,6 +474,13 @@ fn the_drawers_own_ends_reach_the_socket_without_an_order() {
             "error no-supervisor",
             false,
         ),
+        // a trial the drawing process could not relay
+        (
+            "trial",
+            TrialAnswer::NotTried(NotTried::NoCandidate),
+            "error no-candidate",
+            false,
+        ),
         ("preview", shown(KeySet::default()), "ok", true),
     ];
     for (n, (request, answer, line, restarts)) in cases.into_iter().enumerate() {
