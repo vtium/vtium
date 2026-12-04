@@ -210,13 +210,54 @@ considered:
   - operator: aaronsb
     said: "terminus on minspec only … (if it's available)"
     via: the maintainer's answer in conversation, 2026-12-02, asked after saying they meant terminus as the default for performance (the steering session's decision 244)
+  - operator: aaronsb
+    said: "No hard-coded size rule. vtium gets a small set of built-in looks, compiled in like `default`, that load with the binary alone and degrade layer by layer where a font file is missing, never failing to load: `builtin` (the built-in font), `classic` (terminus, then the CJK layers, then the built-in font) and `default` (cullet-mono, which needs an 8x16 cell, then terminus, the icon, emoji and CJK layers, then the built-in font). A built-in look that names a CJK layer names every layer that goes with it, enforced by a test per install tier (the binary alone, the minspec package, the full package). A look states the cell its font needs, `min-cell`, beside ADR-1304 D7's `[requires]` keys; a miss moves only the font on to the next in the look's chain and keeps the look's colors and filters. Looks people write get a warning for a partial layer stack, never a refusal. A small-CJK layer, bitmap CJK and Hangul fonts at 8 to 15 px with their licenses to check, is surveyed so that cells under 16 px draw fewer hollow boxes."
+    via: the steering session's record of the maintainer's decision of 2026-12-03 on the hollow boxes that a default install draws for CJK, Hangul and emoji on a 640x480 or 800x480 display (its decision 261)
+    paraphrase: true
+  - operator: aaronsb
+    said: "Into alpha.14"
+    via: the maintainer's answer through the question tool, 2026-12-03, on whether the built-in looks are built before alpha.14 ships (the steering session's decision 278)
+  - operator: aaronsb
+    said: "I'm nearly leaning to putting it into alpha 14 as a last card because of how much it breaks the rendering"
+    via: the maintainer's note on the V3 picture sheet of 2026-12-03, beside the small-display specimens (the steering session's decision 278)
+  - operator: aaronsb
+    said: "keep them [Cullet Mono's icons behind Terminus in the built-in look `default`] - an extra layer won't mean much in total resource usage"
+    via: the maintainer's answer through the question tool, 2026-12-03, on the calls that the draft of D16 put to them in its author's report (the steering session's decision 280)
+    covers: [icons behind Terminus]
+  - operator: aaronsb
+    said: "A `[look default]`, `[look vt-console]` or `[look builtin]` section adjusts the built-in look and never replaces it."
+    via: the maintainer's answer through the question tool, 2026-12-03, on the calls that the draft of D16 put to them in its author's report (the steering session's decision 280)
+    paraphrase: true
+    covers: [a section with a built-in look's name]
+  - operator: aaronsb
+    said: "A look a person writes whose font misses `min-cell` falls to the default look's chain, Terminus and then the built-in font, with Unifont for CJK, and keeps the look's colors and filters; it does not fall straight to the built-in font."
+    via: the maintainer's answer through the question tool, 2026-12-03, on the calls that the draft of D16 put to them in its author's report (the steering session's decision 280)
+    paraphrase: true
+  - operator: aaronsb
+    said: "Instead of Classic, VT_Console? [as the name of the built-in Terminus look]"
+    via: the maintainer's answer through the question tool, 2026-12-03, on the calls that the draft of D16 put to them in its author's report (the steering session's decision 280)
+  - operator: aaronsb
+    said: "vt-console"
+    via: the maintainer's follow-up answer through the question tool, 2026-12-03, giving the spelling of the built-in Terminus look's name (the steering session's decision 280)
+  - operator: aaronsb
+    said: "A look a person writes whose font is missing falls as a miss of `min-cell` does: to the end of the default look's chain, Terminus and then the built-in font (\"Same as min-cell\")."
+    via: the maintainer's answer through the question tool, 2026-12-03, on the calls that the fix of D16 put to them in its author's report (the steering session's decision 281)
+    paraphrase: true
+  - operator: aaronsb
+    said: "Behind that fallback serve the look's own layers, then Unifont, not the default look's stack (\"The look's own, then Unifont\")."
+    via: the maintainer's answer through the question tool, 2026-12-03, on the calls that the fix of D16 put to them in its author's report (the steering session's decision 281)
+    paraphrase: true
 observable:
   - "Every catalog frit passes the catalog check: its text font first, then its layers in the order script, symbols, emoji, each source supplying only characters of its role, each font named with its upstream name, version and page, and its license line naming every source's license"
   - "On a machine with every font of a catalog frit installed, its specimen draws Latin text from its text font, box drawing from vtium's sprites, a Powerline separator and a Nerd Fonts icon from its symbols source, and an emoji in color, apart from terminus, which draws emoji from Unifont in 1 bit"
-  - "With fira-code chosen and Fira Code absent, the console draws text in the built-in font with the frit's symbols and emoji, logs one line that names Fira Code and its version, and vtium config fonts names Fira Code, its version and its upstream page"
+  - "With a look a person writes that names fira-code, and Fira Code absent, the console draws text in bitmap Terminus from 12 pixels up and in the built-in font below, with the frit's symbols and emoji and then Unifont behind it, logs one line that names Fira Code and its version, and vtium config fonts names Fira Code, its version and its upstream page"
   - "The frit that vtium makes for font-name=DejaVu Sans Mono holds that one source"
   - "With no vtium.conf, no font sets, no font files and no font helper, vtium reaches a login prompt drawn in the built-in font, and its notices draw in the built-in font"
   - "On a tier 3 guest with no other font installed and no font named, the full package draws a letter and a Nerd Fonts icon from Cullet Mono and a Han character from Unifont, and the minspec build draws a letter from bitmap Terminus; with cullet-mono's set removed, it draws a letter from bitmap Terminus; with font-name=terminus, it draws a letter from bitmap Terminus and a Han character and U+20000 from Unifont"
+  - "For each built-in look, `builtin`, `vt-console` and `default`, and each install tier, the binary alone, the minspec package and the full package, a test draws D16's sample line at cell heights of 8, 12, 14, 16, 18, 24 and 32 pixels and passes: no character draws as a hollow box where D16's table promises a glyph"
+  - "On a 640x480 display with no vtium.conf and no font named, the full package draws a letter from bitmap Terminus's 16-pixel strike and a Han character, a kana and a Hangul syllable from Unifont, and logs one line that Cullet Mono's 7x16 cell is under its min-cell of 8x16"
+  - "vtium-config's Looks tab lists `builtin`, `vt-console` and `default` as built-in looks, which it neither deletes nor renames"
+  - "`vtium check-config` notes a look whose font set names a CJK layer and leaves out the `unifont` layer after it, and the file still passes"
 status: accepted
 date: 2026-11-14
 deciders:
@@ -227,17 +268,20 @@ related:
   - ADR-1402
   - ADR-1500
   - ADR-1503
+  - ADR-1304
 ---
 
 # ADR-1204: vtium draws its own messages in one small built-in font and ships a catalog of font sets built from layers, with Terminus working out of the box
 
 ## Summary
 
-- **Decided:** vtium has one built-in font. It is the font vtium draws with when every other font, font set and configuration file is missing or unusable, and vtium's own notices, on-screen display and panic screen always use it. It is small: three bitmap strikes that hold just the characters vtium's messages, a login prompt and a shell's basic output need, compiled into the console binary and drawn without the font helper. Every other font is an ordinary file that the font helper loads. vtium ships a catalog of font sets in six categories: console fonts, classic hardware fonts, code-friendly fonts, Nerd Fonts, scripts and regions, and small panels. Each set is named after the font it is based on, and each is ready to use: it draws text, box drawing, Powerline and Nerd Fonts icons, color emoji and every other character. The console category also holds sets for the Linux kernel's own fonts, which vtium loads from the person's system and never ships. vtium ships two sets for text. `terminus` is bitmap Terminus at every strike from 12 to 32 pixels, then all of GNU Unifont, with no outline rendering. Every build, minspec included, installs it and its files. `cullet-mono` draws Cullet Mono, vtium's own outline Terminus with Nerd Fonts' icons, with color emoji and Unifont, and suits a HiDPI display. Every build installs it too. `cullet-mono` is the default, which vtium draws when no font is named. The minspec builds keep `terminus` as their default, through a build-time setting. Where the default set or the font helper is missing, `terminus` or the built-in font draws. A set is built from parts: its own first source is the text font, and `layer=` lines add shared layers for a script, for symbols, for emoji and for every other character, in that order. A person composes a set from the same parts. Each set names every font it needs precisely, and vtium-config names a missing one with its version and its upstream page. A font set holds exactly the sources its file and its layers name, with the built-in font at the end.
+- **Decided:** vtium has one built-in font. It is the font vtium draws with when every other font, font set and configuration file is missing or unusable, and vtium's own notices, on-screen display and panic screen always use it. It is small: three bitmap strikes that hold just the characters vtium's messages, a login prompt and a shell's basic output need, compiled into the console binary and drawn without the font helper. Every other font is an ordinary file that the font helper loads. vtium ships a catalog of font sets in six categories: console fonts, classic hardware fonts, code-friendly fonts, Nerd Fonts, scripts and regions, and small panels. Each set is named after the font it is based on, and each is ready to use: it draws text, box drawing, Powerline and Nerd Fonts icons, color emoji and every other character. The console category also holds sets for the Linux kernel's own fonts, which vtium loads from the person's system and never ships. vtium ships two sets for text. `terminus` is bitmap Terminus at every strike from 12 to 32 pixels, then all of GNU Unifont, with no outline rendering. Every build, minspec included, installs it and its files. `cullet-mono` draws Cullet Mono, vtium's own outline Terminus with Nerd Fonts' icons, with color emoji and Unifont, and suits a HiDPI display. Every build installs it too. `cullet-mono` is the default, which vtium draws when no font is named. The minspec builds keep `terminus` as their default, through a build-time setting. Where the default set or the font helper is missing, `terminus` or the built-in font draws. A set is built from parts: its own first source is the text font, and `layer=` lines add shared layers for a script, for symbols, for emoji and for every other character, in that order. A person composes a set from the same parts. Each set names every font it needs precisely, and vtium-config names a missing one with its version and its upstream page. A font set holds exactly the sources its file and its layers name, with the built-in font at the end. vtium compiles in three looks, `builtin`, `vt-console` and `default`, which load with the binary alone and fall back font by font where a file is missing. A head that names no look draws `default`, which draws Cullet Mono only where its cell is at least 8×16, and bitmap Terminus otherwise (D16).
 - **Trades away:** The built-in font draws only its short list of characters. On a machine where the font helper or every font file is missing, a CJK or emoji character draws as a hollow box, where today the compiled-in Unifont draws it. A translated notice in a script beyond that list shows in English. Every build installs about 13.9 MB of font files, its own outline Terminus with Nerd Fonts' icons among them. The full package depends on the distribution's emoji package where one exists. `terminus` draws emoji in 1 bit from Unifont and no Nerd Fonts icons, so a person who wants them chooses `cullet-mono`. The default draws through the outline rasteriser, which costs drawing time that `terminus` does not, so the minspec builds keep `terminus`. Several shipped sets change name, so a vtium.conf that names `desktop`, `minspec-16`, `minspec-8` or a script set changes too. The frit format grows a layer file and five keys that describe a source.
 - **One-way?** No. Font sets and layers are text files, and the new keys describe fonts without changing how a glyph draws. The renames are the costly part, so this record makes them once.
-- **Probes:** *Confident (exact sources):* a font set holds exactly the sources its file and its layers name, so a person who wants color emoji with their own font picks a catalog set or composes one. *Not confident (renames):* the record renames `desktop` to `jetbrains-mono`, the smallest-build sets to `unifont-icons` and `unscii-icons`, and the script sets to `noto-` names, so that every catalog set is named after its font. Should the old names go now? *Not confident (minspec default):* every build installs Cullet Mono and the font helper, the minspec builds included. So a minspec console now draws `cullet-mono` when no font is named. On 2026-11-17 you made `terminus` the default "for minspec performance reason", and your decision of 2026-11-27 expects the smallest builds to draw `terminus`. Should the minspec builds keep `terminus` as their default through a build setting? The lean is yes. (Answered 2026-12-02; see `considered`.)
+- **Probes:** *Confident (exact sources):* a font set holds exactly the sources its file and its layers name, so a person who wants color emoji with their own font picks a catalog set or composes one. *Not confident (renames):* the record renames `desktop` to `jetbrains-mono`, the smallest-build sets to `unifont-icons` and `unscii-icons`, and the script sets to `noto-` names, so that every catalog set is named after its font. Should the old names go now? *Not confident (minspec default):* every build installs Cullet Mono and the font helper, the minspec builds included. So a minspec console now draws `cullet-mono` when no font is named. On 2026-11-17 you made `terminus` the default "for minspec performance reason", and your decision of 2026-11-27 expects the smallest builds to draw `terminus`. Should the minspec builds keep `terminus` as their default through a build setting? The lean is yes. (Answered 2026-12-02; see `considered`.) *Not confident (icons behind Terminus):* added 2026-12-03. Where `default` draws Terminus because Cullet Mono's cell is too small, the Nerd Fonts icons still come from Cullet Mono's own faces, in 1 bit, so a prompt keeps its icons on a 640×480 display. Is that what you want, rather than icons only where Symbols Nerd Font Mono is installed? The lean is yes (D16). (Answered 2026-12-03; see `considered`.) *Not confident (a section with a built-in look's name):* added 2026-12-03. A `[look default]` section, which vtium-config's New writes today, sets keys on top of the built-in look `default` and cannot replace it, so the look always loads. Is that the protection you meant, rather than refusing such a section? The lean is yes (D16). (Answered 2026-12-03; see `considered`.)
 - **Inversion:** The choice sits between two ends. At one end each set is a single font, and the built-in font draws every other character. At the other a set gathers whatever installed fonts reach the most characters, which is the collage the maintainer named. vtium builds each set from a text font and a few shared layers, and each layer has one named role.
+
+> Amended 2026-12-03: the maintainer decided that vtium compiles in three looks that always load and fall back font by font (`considered`, 2026-12-03). The Decided bullet's last two sentences and the two probes of this date are new, and D16 holds the decision. The maintainer answered both probes the same day and named the Terminus look `vt-console`; it was `classic`.
 
 ## Context
 
@@ -376,6 +420,8 @@ Cullet Mono sits in `console/` beside `terminus`, because both draw the Terminus
 
 > Amended 2026-11-18: the maintainer decided that `cullet-mono` draws CJK through Unifont from 18 pixels up (`considered`, 2026-11-18). Cullet Mono's glyphs are half an em wide and its line is 1.09 em tall, so its cell is 0.46 times as wide as it is high: 7×16 at 16 pixels, 8×18 at 18 and 11×24 at 24. The tier 3 check of this decision found the 7-pixel cell. The table said that Unifont drew in `cullet-mono` from 16 pixels. The other choices were to round an outline font's cell width up, which widens every outline font's spacing, or to let Unifont's glyphs overhang the cell and lose a column. The maintainer: "it's not really practical for cjk below 16 pixels I think anyway". A console that needs CJK at 16 or 17 pixels draws `terminus`.
 
+> Note 2026-12-03: the table describes each set as `font-name` or a look's font set draws it, and that does not change. A head that names no font draws the built-in look `default` (D16), which draws Cullet Mono only in a cell of at least 8×16. At 16 and 17 pixels it draws bitmap Terminus's 16-pixel strike instead, and Unifont draws Han, kana and Hangul. So with no font named, the hollow boxes this amendment describes no longer appear at 16 and 17 pixels.
+
 **What each build installs.** vtium installs its font files in `/usr/share/vtium/fonts/`, which is in the build's list of font folders (ADR-1200 D25). Each set names its files by path with their `sha256=` lines (D7), and `make install` writes the package's prefix into the paths.
 
 | Characters | Drawn from | How the font reaches the machine |
@@ -402,6 +448,8 @@ The check is a tier 3 case on a guest with no other font package installed. With
 > Amended 2026-12-02, after the acceptance pass: the maintainer took vconsole's font out of the order (`considered`, 2026-12-02). The acceptance pass of that day started in `ter-124n`, because the machine's vconsole.conf sets `FONT=ter-124n` and vtium drew that font before the default sets. The maintainer: "the /only/ time we should see rendering like card 5b is if we remove all font files from the host system … in every other instance, the default configuration (that is, no configuration file at all) should be able to use cullet-mono … with zero configuration", then "terminus is the other choice … terminus being bitmap cullet being outline". For the smallest builds: "terminus on minspec only … (if it's available)". So the order is the set a head's look names, `font-name`, `cullet-mono`, `terminus`, then the built-in font, and the minspec builds swap the two sets. Where no default set can be used and Unifont's layer is installed, the set that draws is named `vtium-builtin+unifont`, because `vtium-builtin` names the font compiled into vtium alone. The order paragraph read: "vtium chooses a font in this order: the set a head's look names, `font-name`, vconsole's font, `cullet-mono`, `terminus`, and last the built-in font (ADR-1200 D9, D11). A minspec build leaves `cullet-mono` out of that order." The note of 2026-12-02 under D2's first paragraph named "vconsole's `FONT=`" among the sets made on the fly, and said vtium drew the Unifont layer alone "under the built-in font's name".
 
 > Edited 2026-12-02, later: the maintainer answered the probe *minspec default* as the record leaned (`considered`, 2026-12-02). In their words, "terminus is the bitmap font and should use less resources on a minspec build". So the minspec builds keep `terminus` as their default, through a build-time setting, and a person there chooses `cullet-mono` by name. The maintainer asked whether Terminus is always available. It is: every build installs `terminus` and its files, as this section says. Before this edit, the order paragraph ended at "(ADR-1200 D9, D11)." The install paragraph ended at "which draws with no outline rendering." The check began "With each build's install tree and no font named" and had no sentence on the minspec tree. The Summary's "Decided" read "Where it or the font helper is missing" and did not name the minspec builds. Its "Trades away" read "which costs drawing time on a minspec machine that `terminus` does not." The last observable read "each build draws a letter and a Nerd Fonts icon from Cullet Mono and a Han character from Unifont". The Consequences read "A fresh install of every build draws text in Cullet Mono", and "draws through the outline rasteriser." ended there.
+
+> Amended 2026-12-03: the order with no font named becomes the chain of the built-in look `default` (D16). A head draws the set its look names, else `font-name`, else `default`'s chain: Cullet Mono where its cell is at least 8×16, else bitmap Terminus, with the icon, emoji and CJK layers behind either, and last the built-in font. The minspec builds put Terminus first, as above. The chain is text compiled into vtium, so it reads no `cullet-mono.vtfrit` or `terminus.vtfrit` file, and vtium no longer moves on from Cullet Mono because a set's file is missing. The set `vtium-builtin+unifont` is what `default` draws when every text font of its chain is missing and Unifont's file is there. The paragraphs above still describe the sets `cullet-mono` and `terminus` as `font-name` draws them.
 
 > Note 2026-11-18: the tier 3 case `font-sources` checks less than this paragraph describes, in two places. It draws `terminus` with no font named only on the minspec build's install tree, and it runs the full package's tree only with `font-name=cullet-mono`. Both trees install the same `terminus` set and the same font files, and they differ only in the console's features, so the case runs the default set once. The case also leaves out the step that installs Symbols Nerd Font Mono and restarts vtium. It checks that the Font Logos icon draws as a hollow box, but not that the icon draws once the font is installed. The guest image holds no Symbols Nerd Font Mono, and adding it would change the base image that every tier 3 variant boots.
 
@@ -452,7 +500,9 @@ A kernel font is a required font that depends on the system, for three reasons:
 - **The fonts exist only while the kernel has a text console.** A kernel built without `CONFIG_VT` has no VTs (`drivers/tty/Kconfig`), and the framebuffer console is an option of its own, `CONFIG_FRAMEBUFFER_CONSOLE` (`drivers/video/console/Kconfig`). Tier 3 already runs vtium as on a machine without kernel VTs, with `/dev/tty0` hidden (`NOVT_VARIANTS` in `tools/tier3/t3_scenario.py`).
 - **The kernel hands out the font a VT holds now.** `KD_FONT_OP_GET` returns the VT's current font, which may be one a person loaded with `setfont`. `KD_FONT_OP_SET_DEFAULT` loads a built-in font by name, and doing so changes the console's font (`include/uapi/linux/kd.h`). vtium leaves each VT's font as its owner set it.
 
-So each kernel-font set draws with its font when the system offers it, and with the built-in font when it does not, by the missing-font rule of D7. The kernel-font sets sit beside the two out-of-the-box sets and the built-in font, which D1 and D2 guarantee.
+So each kernel-font set draws with its font when the system offers it, and with the font that the missing-font rule of D7 puts in its place when it does not. The kernel-font sets sit beside the two out-of-the-box sets and the built-in font, which D1 and D2 guarantee.
+
+> Edited 2026-12-03: the first sentence ended "and with the built-in font when it does not, by the missing-font rule of D7." A look that a person writes now falls from a missing font to bitmap Terminus, then the built-in font (D16).
 
 The fonts reach vtium in two ways. `linux-console` reads the font the VT holds when vtium starts, through the `console:` source (ADR-1200 D8), whichever font that is. So it reaches every kernel font, and also a font the person loaded, and it draws exactly what the console showed before vtium took the VT. The other sets name a file of kbd or of Terminus whose glyphs match a kernel font, so they draw the same font on every machine that has the file, whatever the console holds. On 2026-11-14 each kernel font's 222 glyphs from U+0021 to U+00FF, as code page 437 places them, were compared with every console font file on an Arch machine:
 
@@ -479,7 +529,9 @@ Each catalog set draws every kind of character that a terminal shows. The table 
 
 `terminus` is the one exception. The set names no symbols or emoji layer, so drawing it needs no outline rendering, and Unifont draws its emoji in 1 bit (D2).
 
-Behind a bitmap text font, the icons of an outline symbols font draw 1-bit, so they match the bitmap font around them (ADR-1200 D1, `render=`). A color emoji keeps its color behind every text font. A Nerd Fonts set works without its Nerd font, degraded: its text draws from the `unifont` layer and its icons as hollow boxes, and vtium-config names the font that completes it and its upstream page (D8). Where a font of the set is missing, the built-in font draws the characters of its list in that font's place (D1).
+Behind a bitmap text font, the icons of an outline symbols font draw 1-bit, so they match the bitmap font around them (ADR-1200 D1, `render=`). A color emoji keeps its color behind every text font. A Nerd Fonts set works without its Nerd font, degraded: its text draws from bitmap Terminus, as D7 has it for a missing text font, and its icons as hollow boxes, and vtium-config names the font that completes it and its upstream page (D8). Where a font of the set is missing, the built-in font draws the characters of its list in that font's place (D1).
+
+> Edited 2026-12-03: the third sentence said "its text draws from the `unifont` layer". A look that a person writes now falls from a missing text font to bitmap Terminus, then the built-in font (D16).
 
 ### D5: a font set is built from a text font and layers
 
@@ -489,7 +541,9 @@ A **layer** is a file that adds sources for one role. It lives in the `layers/` 
 
 A font set adds a layer with a `layer=NAME` line. vtium reads the set's lines in order and puts the layer's sources in place of that line. A layer holds sources alone. The set's own keys, such as `cell=`, `size=` and `line-spacing=`, apply to every source, the layers' included.
 
-The set's own first source is its text font, and it sets the character cell (ADR-1200 D17). When the text font is on the machine, the rule is the one that ADR-1200 D17 gives. When the text font is missing, the built-in font takes its place: the cell is the set's `cell=`, else the cell for the configured size, as for a console with no font named. So a layer's font never sets the cell.
+The set's own first source is its text font, and it sets the character cell (ADR-1200 D17). When the text font is on the machine, the rule is the one that ADR-1200 D17 gives. When the text font is missing, the font that D7 puts in its place draws the text: the cell is the set's `cell=`, else the cell for the configured size, as for a console with no font named. So a layer's font never sets the cell.
+
+> Edited 2026-12-03: the second sentence began "When the text font is missing, the built-in font takes its place". A look that a person writes now falls from a missing font to bitmap Terminus, then the built-in font (D16).
 
 The console reads each layer with the same ownership check it gives a frit, and sends the helper the set with its layers in place. The helper sees one list of sources, as it does now. `vtium config check` reads a set's layers too.
 
@@ -548,7 +602,9 @@ Four keys follow a `source=` line, in a set or in a layer, and describe the font
 | `sha256=` | for a source named by its path, the file's SHA-256 | A file with another hash still draws, and vtium-config reports the difference. |
 | `url=` | the font's upstream page, with the version | vtium-config names it beside the font's name. |
 
-vtium draws a set with every named font that it finds and that passes its `check=`. Each other font is missing, and its characters draw from the next source that has them, as for any missing source (ADR-1200 D1). When the text font is missing, the built-in font draws the text (D5). The console logs one line for each missing font, once a boot. The line names the set, the font and its version.
+vtium draws a set with every named font that it finds and that passes its `check=`. Each other font is missing, and its characters draw from the next source that has them, as for any missing source (ADR-1200 D1). When the text font is missing, the next font of the head's look's chain draws the text, and the built-in font ends every chain (D5, D16). The console logs one line for each missing font, once a boot. The line names the set, the font and its version.
+
+> Edited 2026-12-03: the paragraph's third sentence read "When the text font is missing, the built-in font draws the text (D5)." A look that a person writes now falls from a missing font to bitmap Terminus, then the built-in font, as on a miss of `min-cell` (D16, `considered`, 2026-12-03).
 
 vtium-config tells the person before they meet a gap. `vtium config fonts` lists each set's missing fonts, each by its name, its version and its upstream page. The TUI's Fonts and Looks views mark a set with a missing font, and name the missing fonts when the person chooses that set. `vtium check-config` prints the same lines for each set that vtium.conf names.
 
@@ -706,6 +762,69 @@ The maintainer decided every choice this record put to them on 2026-11-14, each 
 
 > Note 2026-11-17: Unifont and bitmap Terminus's strikes from 12 to 32 pixels now ship in every build, and Cullet Mono has a set of its own. D2's note of that date says so.
 
+### D16: built-in looks that always load and fall back font by font
+
+> Amended 2026-12-03: the maintainer decided this on 2026-12-03, and moved its build into alpha.14 the same day (`considered`, 2026-12-03). It answers the hollow boxes that a default install drew for Han, kana, Hangul and emoji on a 640×480 or 800×480 display. There the automatic size gives 16-pixel rows, Cullet Mono's cell is 7×16, and Unifont's 8-pixel glyphs do not fit it (D2's amendment of 2026-11-18). The maintainer chose built-in looks over a rule written into the code for one size. This section is new.
+
+> Edited 2026-12-03, after the maintainer's read of this section: the look `vt-console` was named `classic`. A look that a person writes fell from its font to the built-in font on a miss of `min-cell`, "as ADR-1200 D9 has it for a font that cannot draw", and now falls to the end of `default`'s chain. The maintainer chose both, and confirmed Cullet Mono's icons behind Terminus and the reading of the protected names as this section gave them (`considered`, 2026-12-03).
+
+> Edited 2026-12-03, after the maintainer's second read: the paragraph on a look that a person writes was headed "`min-cell` in a look a person writes". It said "`default`'s layers serve behind either: Cullet Mono's icons, Symbols Nerd Font Mono, Noto Color Emoji and Unifont." and ended "A font of the look whose file is missing still draws as D7 says: the built-in font draws the text, with the set's other sources." The maintainer chose the same fall for a missing font as for a miss of `min-cell`, with the look's own layers and then Unifont behind it (`considered`, 2026-12-03). The observable for `fira-code` without Fira Code read "the console draws text in the built-in font with the frit's symbols and emoji".
+
+A look is a `[look NAME]` section of vtium.conf: a font set, a size, a vtlook and the look's other keys (ADR-1403 D1, D5). vtium compiles in three looks, as it compiles in the vtlook `default` (ADR-1304 D4). Each is text built into the console binary, so each loads with the binary alone. None ever fails to load: where a font file is missing, the next layer or the built-in font draws in its place.
+
+A look's **chain** is its list of text fonts, in order. vtium draws the text with the first font of the chain whose files are there and whose cell meets the cell that font needs, its `min-cell` (below). The layers after the chain serve whichever text font draws.
+
+| Look | Its chain | Its layers, after the chain |
+|---|---|---|
+| `builtin` | the built-in font (D1) | none |
+| `vt-console` | bitmap Terminus at its nine strikes, then the built-in font | Unifont, through the `unifont` layer's source and `cover=` lines |
+| `default` | Cullet Mono, with a `min-cell` of 8×16; then bitmap Terminus at its nine strikes; then the built-in font | Cullet Mono's icons, then Symbols Nerd Font Mono, then Noto Color Emoji, then Unifont, each through the source and `cover=` lines of its catalog layer |
+
+`vt-console` holds the sources of the set `terminus` (D2). `default` keeps the order of D2: Cullet Mono for text where it fits, then Terminus, then the built-in font. Cullet Mono needs a cell of 8×16 because Unifont's narrow glyphs are 8 pixels wide and 16 high, and Unifont is the one CJK layer that every build installs. Cullet Mono's cell is 0.46 times as wide as it is high, so it meets 8×16 from 18 pixels up (D2's table).
+
+**Cullet Mono's icons.** Where `default` draws Terminus, the Nerd Fonts icons still come from Cullet Mono's faces. They are a source with `cover=` lines for the private-use ranges that `nerd-symbols` covers, U+E000 to U+F8FF and U+F0001 to U+F1AF0. Behind Terminus, a bitmap font, they draw in 1 bit (D4). Symbols Nerd Font Mono follows for the Font Logos icons that Cullet Mono leaves out (D8). Where Cullet Mono draws the text, its own faces already draw its icons, so this source adds nothing there. The maintainer decided to keep them there (`considered`, 2026-12-03).
+
+**What is compiled in.** Each built-in look names its fonts by the paths the build installs them at, under the build's prefix in `share/vtium/fonts/`, with D7's keys. It reads no font set or layer file from `/etc/vtium/fonts`. So a missing or edited `terminus.vtfrit` changes no built-in look, and a built-in look loads where no catalog file is installed. Each look's fonts must still be active to draw, as every font must (ADR-1205 D4), and every build activates the files it installs.
+
+**The minspec builds.** Their build setting puts Terminus first (D2). There `default`'s chain is bitmap Terminus, then Cullet Mono, then the built-in font, with the same layers. Terminus draws every cell from 12 pixels up, so Cullet Mono draws the text only where Terminus's files are missing.
+
+**Which look a head draws.** A head that names no look draws `default`, and so does a head whose look has no section (ADR-1403 D5). A head names another built-in look with `look = vt-console` or `look = builtin`. `default` names no font of its own. A head that draws it takes the top level's `font-name` where vtium.conf or the command line sets one, as before, and `default`'s chain otherwise. Where the font that the top level's `font-name` names misses its `min-cell` or its files are missing, its text falls as a written look's does (below): to the end of `default`'s chain, with that font's own layers and then Unifont behind it. (Edited 2026-12-03: added; every font a person chooses falls the same way.) `vt-console` and `builtin` name their fonts as a look's `font-name` does, so they win over the top level's `font-name`, as any look's does. A built-in look sets no other key, so its palette, vtlook and size come from the top level.
+
+**The names are protected.** The names `builtin`, `vt-console` and `default` always reach the built-in looks. A `[look NAME]` section with one of those names sets keys on top of that look, as the top level's keys sit under every look. For example, a `[look default]` section with `font-size = 9` gives the default look that size. A `font-name` in such a section puts that font at the head of the look's chain, and the built-in chain stays behind it. An error that drops the section leaves the built-in look as vtium compiles it, so a built-in look never fails to load. vtium-config neither deletes nor renames a built-in look, and it can copy one into a look of the person's own. The maintainer decided this reading of "protected": such a section adjusts the built-in look and never replaces it (`considered`, 2026-12-03).
+
+**`min-cell`.** A look states the cell its text font needs with `min-cell`, which ADR-1304 D7 defines beside a vtlook's `[requires]` keys. When the font's cell on the head misses it, vtium moves only the font on to the next in the look's chain. The look's colors, its vtlook and its other keys stay.
+
+**Where a look that a person writes falls.** A look that a person writes states `min-cell` in its section. Where its font misses that `min-cell`, or its font is missing as D7 counts one missing, vtium draws the look's text from the end of `default`'s chain: bitmap Terminus at its nine strikes, then the built-in font. The look's own layers serve behind either, and Unifont after them. So a look that names `cjk-jp` keeps that layer behind Terminus, Unifont draws what the look's layers lack from 16 pixels up, and the look keeps its colors, its vtlook and its other keys. The maintainer decided this on 2026-12-03 (`considered`).
+
+ADR-1200 D9 sends a font that cannot draw to the built-in font. For a look that a person writes, this section decides instead, both where its font misses `min-cell` and where its font is missing, and ADR-1200 D9 gains a dated note that says so.
+
+**Complete layer stacks.** A layer for a script draws only where its font is installed and its glyphs fit the cell. Unifont's glyphs fit only a cell at least 8 pixels wide and 16 high. So a look that names a CJK layer, a layer for Han, kana or Hangul such as `cjk-jp`, also names the layers that draw those scripts where it cannot. That is the `unifont` layer after it, which every build installs. A look's stack is partial when it names a CJK layer and leaves out the `unifont` layer after it. Each built-in look that draws CJK names `unifont` last among its layers, and the test below holds each built-in look to its promise at every cell height.
+
+**Looks people write.** `vtium check-config` notes each look whose font set has a partial stack, names the CJK layer, and says that adding the `unifont` layer after it completes the stack. A partial stack is a choice, not a fault, so the note goes to standard output and leaves the exit status as it is. vtium-config marks such a look with the same words and installs the draft. The look still loads and draws, and its CJK characters draw as hollow boxes wherever its CJK layer cannot draw them.
+
+**What each built-in look promises.** An install tier is what a machine holds of vtium: the vtium binary alone; the minspec package's install tree; or the full package's install tree. vtium's sprites draw box drawing, blocks, Braille and the legacy computing shapes in every look, at every tier. With the binary alone, every look draws as `builtin` does, because no font file is there. On the two packages, with no emoji font active, the looks promise these:
+
+| Look | Cell height | A letter and code page 437 | A Powerline separator and a Nerd Fonts icon | An emoji | Han, kana, Hangul and U+20000 |
+|---|---|---|---|---|---|
+| `builtin` | every height | the built-in font | hollow boxes | a hollow box | hollow boxes |
+| `vt-console` | 8 | the built-in font's 8×8 strike | hollow boxes | a hollow box | hollow boxes |
+| `vt-console` | 12 to 15 | Terminus | the separator from Terminus; the icon a hollow box | a hollow box | hollow boxes |
+| `vt-console` | 16 and up | Terminus | as from 12 | Unifont, in 1 bit | Unifont |
+| `default` | 8 | the built-in font's 8×8 strike, because neither Cullet Mono's cell nor a Terminus strike fits | Cullet Mono's icons | a hollow box | hollow boxes |
+| `default` | 12 to 15 | Terminus, because Cullet Mono's cell is under 8×16 | Cullet Mono's icons | a hollow box | hollow boxes |
+| `default` | 16 and 17 | Terminus's 16-pixel strike, for the same reason | Cullet Mono's icons | Unifont, in 1 bit | Unifont |
+| `default` | 18 and up | Cullet Mono | Cullet Mono | Unifont, in 1 bit | Unifont |
+
+On the minspec package, `default` draws Terminus at every height from 12 pixels, and Cullet Mono's icons at every height. Its other columns are as above. On a display where the small-display rule gives 8-pixel rows, such as a 320×240 panel, a head with no font named and no size draws the built-in font alone, as D2 says, so its icons draw as hollow boxes too. Where Noto Color Emoji is active, `default` draws each emoji in color from 12 pixels up. A Font Logos icon draws as a hollow box until Symbols Nerd Font Mono is installed and active (D8).
+
+So on a 640×480 or 800×480 display, where the automatic size gives 16-pixel rows, a head with no font named draws text in Terminus and Han, kana and Hangul from Unifont. Cullet Mono draws once the size reaches 18 pixels. vtium logs one line when Cullet Mono misses its `min-cell`, as ADR-1304 D7 shows.
+
+**The test for each install tier.** For each built-in look and each install tier, a test draws a fixed sample line at cell heights of 8, 12, 14, 16, 18, 24 and 32 pixels. The line holds a Latin letter, a code page 437 symbol, a box-drawing character, a Powerline separator, a Nerd Fonts icon, an emoji, a Han character, a kana, a Hangul syllable and U+20000. The test asks which font drew each character. It fails where a character draws as a hollow box although the table above promises a glyph, and where a character draws from another font than the table names. The tiers are built as `make install` lays them out, with the font files that `make font-files` and `make cullet-mono` stage. Where the test machine has Noto Color Emoji, the test also runs the full package's tier with it active. The table moves into a TSV beside this record, which the test reads, so the record and the test cannot disagree.
+
+**Under 16 pixels.** No layer that vtium installs draws Han, kana or Hangul in a cell under 16 pixels high. So every look draws them there as hollow boxes, as on a 320×240 or 480×320 panel, where the small-display rule gives 8-pixel rows. A survey of small bitmap CJK and Hangul fonts, from 8 to 15 pixels, is later work. It weighs fonts such as Misaki, Shinonome, Fusion Pixel, Ark Pixel and Galmuri by their licenses, their sizes and what they cover. A font it chooses would join the built-in looks as a CJK layer for small cells, before `unifont`.
+
+**vtium-config.** The Looks tab lists the three built-in looks first, each marked built in, and so does `vtium-config`'s list of looks. Every place where a head chooses its look offers them.
+
 ## Consequences
 
 ### Positive
@@ -716,20 +835,27 @@ The maintainer decided every choice this record put to them on 2026-11-14, each 
 - Each source in a set has a named role, and a check holds the catalog to it, so each added font has a stated reason.
 - A person composes a set from the same layers the catalog uses, with one command.
 - A missing font is named, with its version and its upstream page.
+- A head with no look and no font named draws Han, kana and Hangul from 16 pixels up on every vtium package, and three built-in looks load with the binary alone (D16).
 - The vtium-fonts package has a reason for each dependency.
 
 ### Negative
 
 - With no font helper or font files, a CJK or emoji character draws as a hollow box.
 - `terminus` draws emoji in 1 bit and no Nerd Fonts icons. A person who wants them chooses `cullet-mono`.
-- The default, `cullet-mono`, draws through the outline rasteriser, outside the minspec builds. At 16 and 17 pixels its cell is 7 pixels wide, so Han, kana and Hangul draw as hollow boxes there.
+- The default, `cullet-mono`, draws through the outline rasteriser, outside the minspec builds. At 16 and 17 pixels its cell is 7 pixels wide, so the default look draws bitmap Terminus there instead (D16), and the text changes font when a zoom crosses 18 pixels.
+
+  > Edited 2026-12-03: the bullet ended "so Han, kana and Hangul draw as hollow boxes there." The built-in look `default` now draws Terminus where Cullet Mono's cell is under 8×16 (D16).
+- Under 16 pixels every look draws Han, kana and Hangul as hollow boxes, until a CJK font for small cells joins the built-in looks (D16).
+- Each built-in look is compiled into the console binary, so a change to one needs a new build, as a change to the built-in font does.
 - Every build installs about 13.9 MB of font files, which most minspec machines have the storage for.
 - Until card 5b of D14 lands, every build carries Unifont twice: compiled into the console and as the installed file.
 
   > Note 2026-12-02: card 5b has landed, and Unifont is carried once, as the installed file.
 - vtium.conf files that name a renamed set need the new name.
 - The frit format gains a file kind and five keys, which vtium-config's template, its check and its TUI learn.
-- A required font that the person has not installed leaves the set's text in the built-in font.
+- A required font that the person has not installed leaves the set's text in bitmap Terminus, and in the built-in font under 12 pixels (D16).
+
+  > Edited 2026-12-03: the bullet ended "leaves the set's text in the built-in font." A look that a person writes now falls from a missing font to the end of `default`'s chain (D16).
 - The catalog check's font half needs the pinned fonts, so it runs where tier 2's and the specimens' fonts are fetched.
 
 ### Neutral
