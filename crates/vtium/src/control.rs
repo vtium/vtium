@@ -29,9 +29,8 @@
 //!
 //! The console that holds the session listens: vtium itself in one
 //! process, and under the privilege split the root process, which runs as
-//! root. The root process serves `reload` alone so far, and answers each
-//! other request `error unknown-request`. A vtium that runs as an
-//! ordinary user has no run directory under `/run/vtium`, so it does not
+//! root and serves every request as vtium in one process does. A vtium
+//! that runs as an ordinary user has no run directory under `/run/vtium`, so it does not
 //! listen, and SIGHUP is its only trigger. A crashed vtium leaves its
 //! socket behind, and the vtium that starts next on that VT replaces it,
 //! unless a vtium still answers there.
@@ -312,6 +311,14 @@ pub struct Asked {
 }
 
 impl Asked {
+    /// The request that came on `conn`, for the drawing process under the
+    /// privilege split, which serves a trial over a connection of its own
+    /// whose other end stands for the root process's connection.
+    #[cfg(feature = "split")]
+    pub(crate) fn on(conn: OwnedFd) -> Asked {
+        Asked { conn }
+    }
+
     /// Sends `line`, the answer, and closes the connection. A peer that has
     /// gone gets nothing, and that is no error of vtium's.
     pub fn answer(self, line: &str) {
@@ -493,22 +500,6 @@ impl Listener {
             }
         }
         asked
-    }
-
-    /// [`Listener::requests`] for a console that serves `reload` alone,
-    /// as the root process under the privilege split does so far: each
-    /// other request gets `error unknown-request`. The requests to reload
-    /// are returned, to be answered once the reload has applied.
-    pub fn reloads(&self, who: &Who, consoles: &[u32]) -> Vec<Asked> {
-        let mut reloads = Vec::new();
-        for (request, asked) in self.requests(who, consoles) {
-            if request == Request::Reload {
-                reloads.push(asked);
-            } else {
-                asked.answer("error unknown-request");
-            }
-        }
-        reloads
     }
 }
 

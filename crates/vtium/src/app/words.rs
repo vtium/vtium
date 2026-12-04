@@ -122,6 +122,42 @@ pub fn reload_not_answered(error: &std::io::Error) -> String {
     )
 }
 
+/// The log line of a trial under the privilege split whose vtium.conf the
+/// drawing process cannot read from the sealed file its root process
+/// passed, with `error`, why. Nothing changes.
+#[cfg(feature = "split")]
+pub fn trial_not_read(error: &std::io::Error) -> String {
+    format!(
+        "vtium did not try a new configuration: vtium's drawing process cannot read the file its root process passed: {error}"
+    )
+}
+
+/// The log line of a trial under the privilege split whose staged files
+/// the drawing process does not find as its root process found them: a
+/// batch file staged or not, or files that fail the check. Nothing
+/// changes.
+#[cfg(feature = "split")]
+pub const TRIAL_NOT_AS_STAGED: &str = "vtium did not try a new configuration, because its drawing process does not find the staged files as its root process found them.";
+
+/// The log line of a trial under the privilege split that the drawing
+/// process cannot serve, because it cannot make or watch the connection
+/// that carries the trial's answers, with `error`, why. Nothing changes.
+#[cfg(feature = "split")]
+pub fn trial_not_served(error: &str) -> String {
+    format!(
+        "vtium did not try a new configuration, because its drawing process cannot carry the trial's answers to its root process: {error}"
+    )
+}
+
+/// The log line of a trial under the privilege split whose step the
+/// drawing process cannot tell its root process, with `error`, why.
+#[cfg(feature = "split")]
+pub fn trial_not_answered(error: &std::io::Error) -> String {
+    format!(
+        "vtium's drawing process cannot tell its root process how the trial of a new configuration goes: {error}"
+    )
+}
+
 /// The log line of a reload whose `xkb-*` keys name a keymap that does
 /// not compile.
 pub const KEYMAP_KEPT: &str = "The keyboard layout stays as it was: the xkb keys in vtium.conf name a keymap that does not compile.";

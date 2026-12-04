@@ -46,8 +46,14 @@ impl Served {
         self.lp.dispatch(Some(Duration::ZERO), &mut ()).unwrap();
     }
 
+    /// The requests to reload taken since the last call.
     fn reloads(&self) -> Vec<Asked> {
-        self.listener.reloads(&self.who, &[])
+        self.listener
+            .requests(&self.who, &[])
+            .into_iter()
+            .filter(|(request, _)| *request == Request::Reload)
+            .map(|(_, asked)| asked)
+            .collect()
     }
 
     /// A connection to the socket, as `vtium reload` makes one.

@@ -174,6 +174,7 @@ impl Serve for Jobs {
             | Request::Power { .. }
             | Request::Reloaded(_)
             | Request::SessionsEnd { .. }
+            | Request::TrialAnswer { .. }
             | Request::StartSessionProcess { .. } => self.processes.serve(request, out),
             other => Unserved.serve(other, out),
         }
@@ -199,7 +200,7 @@ impl Serve for Jobs {
 /// because the broker holds the VT open, and the reload, which SIGHUP
 /// asks for because systemd signals the unit's main process, and which a
 /// request on the control socket asks for because the broker holds the
-/// session.
+/// session, as it asks for a trial of a candidate configuration.
 ///
 /// References:
 /// - ADR-1400 D4, "What the broker does": the sessions, the helpers, the
@@ -211,9 +212,10 @@ pub struct Processes {
     pub helpers: helpers::Helpers,
     pub power: power::PowerKeys,
     /// The orders no request asked for, in the order they came: the exits
-    /// of sessions and helpers, and blank and wake. They are at most as
-    /// many as the sessions and helpers that can end, and one blank or
-    /// wake.
+    /// of sessions and helpers, blank and wake, and the end of a trial.
+    /// They are at most as many as the sessions and helpers that can end,
+    /// one blank or wake, and the ends of the trials of one turn, each of
+    /// which a request on the control socket asked for.
     pub(super) unasked: std::collections::VecDeque<Order>,
     /// The blanks and wakes that signals asked for since the last turn.
     pub(super) signalled: std::rc::Rc<std::cell::RefCell<Vec<vtium::blank::Order>>>,
@@ -417,11 +419,27 @@ impl Processes {
                 }
                 Ok(())
             }
+            Request::TrialAnswer { trial, answer } => {
+                match &mut self.reloads {
+                    Some(reloads) => reloads.trial_answered(trial, answer, &mut self.sessions),
+                    None => {
+                        log::debug!(target: "broker", "vtium's root process ignores an answer about a trial it did not order")
+                    }
+                }
+                Ok(())
+            }
             other => Unserved.serve(other, out),
         }
     }
 
     fn tick(&mut self, out: &mut Outbox<'_>) {
+        // The control socket's requests first, so a trial they end goes to
+        // the drawer with the other orders no request asked for, ahead of
+        // any trial that begins at this turn.
+        if let Some(reloads) = &mut self.reloads {
+            reloads.take_requests(&mut self.sessions);
+            self.unasked.extend(reloads.trial_orders());
+        }
         for (console, status) in self.sessions.reap() {
             self.helpers.stop_console(&console);
             #[cfg(feature = "session-processes")]
@@ -472,12 +490,9 @@ impl Processes {
                 }
             }
         }
-        // A reload begins only once the drawer's socket has room for its
-        // order, so the order never waits behind a full queue while the
-        // marker and the sessions' keys have changed already.
-        if let Some(reloads) = &mut self.reloads {
-            reloads.take_requests(&self.sessions);
-        }
+        // A reload or a trial begins only once the drawer's socket has room
+        // for its order, so the order never waits behind a full queue while
+        // the marker and the sessions' keys have changed already.
         if !out.full()
             && let Some(reloads) = &mut self.reloads
             && let Some(reload::Began::Ordered(order, fd)) = reloads.begin(&mut self.sessions)
@@ -485,6 +500,14 @@ impl Processes {
         {
             log::warn!(target: "broker", "vtium's root process cannot tell its drawing process: {e}");
             reloads.not_sent();
+        }
+        if !out.full()
+            && let Some(reloads) = &mut self.reloads
+            && let Some((order, fd)) = reloads.begin_trial(&mut self.sessions)
+            && let Err(e) = out.order(order, Some(fd))
+        {
+            log::warn!(target: "broker", "vtium's root process cannot tell its drawing process: {e}");
+            reloads.trial_not_sent(&mut self.sessions);
         }
     }
 }

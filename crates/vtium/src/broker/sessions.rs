@@ -164,6 +164,35 @@ impl Conf {
         self.top = top;
     }
 
+    /// What a session reads at its start, as it is now: the top level, each
+    /// head's own configuration and the caps, which a trial saves before
+    /// its candidate applies.
+    fn keys(&self) -> SessionKeys {
+        SessionKeys {
+            top: self.top.clone(),
+            own: self.own.clone(),
+            caps: self.caps,
+        }
+    }
+
+    /// Puts `keys`, which [`Conf::keys`] saved, back, as a trial that goes
+    /// back does. The heads the candidate added stay known, since a head
+    /// that runs keeps running while it holds sessions.
+    fn put_keys(&mut self, keys: SessionKeys) {
+        self.top = keys.top;
+        self.own = keys.own;
+        self.caps = keys.caps;
+    }
+
+    /// Takes the configuration directory back from `before`, as a trial
+    /// whose candidate is kept does: the candidate was read from the trial's
+    /// own directory, and its keys now stand in the installed one.
+    fn configdir_from(&mut self, before: &SessionKeys) {
+        for config in std::iter::once(&mut self.top).chain(self.own.values_mut()) {
+            config.take_keys(&before.top, &[&keys::CONFIGDIR]);
+        }
+    }
+
     /// The configuration a session of `head` runs by: the head's own where
     /// it has a `login` line, and the top level's otherwise, as vtium in
     /// one process chooses it.
@@ -187,6 +216,14 @@ fn own(top: &Config, rules: &vtium_settings::Config) -> BTreeMap<String, Config>
         own.insert(head.name.clone(), config);
     }
     own
+}
+
+/// What a session reads at its start, saved while a trial's candidate
+/// applies, so going back puts it back.
+pub struct SessionKeys {
+    top: Config,
+    own: BTreeMap<String, Config>,
+    caps: Caps,
 }
 
 /// The caps on consoles that the top level `top` sets.
@@ -316,6 +353,25 @@ impl Sessions {
     /// with.
     pub fn reload(&mut self, config: &Config, rules: &vtium_settings::Config) {
         self.conf.reload(config, rules);
+    }
+
+    /// What the next session reads at its start, saved before a trial's
+    /// candidate applies.
+    pub fn keys(&self) -> SessionKeys {
+        self.conf.keys()
+    }
+
+    /// Puts what the next session reads back to `keys`, as a trial that
+    /// goes back does. The sessions that run keep what they started with.
+    pub fn put_keys(&mut self, keys: SessionKeys) {
+        self.conf.put_keys(keys);
+    }
+
+    /// Keeps the candidate's keys for the next session, with the
+    /// configuration directory of `before`, as a trial whose candidate is
+    /// kept does.
+    pub fn keep_keys(&mut self, before: &SessionKeys) {
+        self.conf.configdir_from(before);
     }
 
     /// Starts each later session as logind's seat needs it: with no seat,

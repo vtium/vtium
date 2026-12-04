@@ -7,6 +7,7 @@
 //! - ADR-1400 D4, "The device protocol": the requests and orders, and the checks before the broker acts.
 
 use crate::reload::{KEY_SET_BYTES, KeySet};
+use crate::trial::{Candidate, NotTried, TrialAnswer, TrialKind};
 use crate::wire::{In, Out};
 use crate::words;
 use crate::{
@@ -65,6 +66,10 @@ pub enum Request {
     /// Start the session process of a console whose session is open; the
     /// broker answers [`Order::SessionProcess`].
     StartSessionProcess { console: ConsoleRef },
+    /// The drawer's word on the trial `trial` that [`Order::Trial`] began:
+    /// its notice is drawn, a person kept or rejected it, it went back by
+    /// itself, or the drawer did not try it.
+    TrialAnswer { trial: u32, answer: TrialAnswer },
 }
 
 /// What the broker tells the drawer. The four kinds that answer with a
@@ -141,6 +146,17 @@ pub enum Order {
     /// it again: it died too soon after its start too many times running,
     /// or its next start failed. `status` is its last exit.
     SessionProcessEnd { console: ConsoleRef, status: Status },
+    /// Try the candidate whose vtium.conf is in the sealed memory file that
+    /// comes with the order, which the broker read and found to apply, show
+    /// the countdown's notice, and answer each step of the trial with
+    /// [`Request::TrialAnswer`].
+    Trial(Candidate),
+    /// Go back from the trial that runs to the configuration that ran
+    /// before it. A drawer that runs no trial does nothing.
+    GoBack,
+    /// End the trial that runs with its candidate kept, which vtium-config
+    /// has now installed. A drawer that runs no trial does nothing.
+    Keep,
 }
 
 impl Order {
@@ -152,7 +168,7 @@ impl Order {
             Order::Helper { started, .. } | Order::SessionProcess { started, .. } => {
                 started.is_ok()
             }
-            Order::Kmsg | Order::Font(_) | Order::Reload(_) => true,
+            Order::Kmsg | Order::Font(_) | Order::Reload(_) | Order::Trial(_) => true,
             _ => false,
         }
     }
@@ -177,6 +193,7 @@ const READY: u16 = 14;
 const RELOADED: u16 = 15;
 const SESSIONS_END: u16 = 16;
 const START_SESSION_PROCESS: u16 = 17;
+const TRIAL_ANSWER: u16 = 18;
 
 const DEVICE: u16 = 0x101;
 const MASTER: u16 = 0x102;
@@ -196,6 +213,9 @@ const KEPT_END: u16 = 0x10f;
 const RELOAD: u16 = 0x110;
 const SESSION_PROCESS: u16 = 0x111;
 const SESSION_PROCESS_END: u16 = 0x112;
+const TRIAL: u16 = 0x113;
+const GO_BACK: u16 = 0x114;
+const KEEP: u16 = 0x115;
 
 impl Request {
     /// The request's bytes.
@@ -303,6 +323,31 @@ impl Request {
             Request::StartSessionProcess { console } => {
                 console_only(START_SESSION_PROCESS, console)
             }
+            Request::TrialAnswer { trial, answer } => {
+                let mut o = Out::new(TRIAL_ANSWER);
+                o.u32(*trial);
+                match answer {
+                    TrialAnswer::Ok {
+                        next_session,
+                        restart,
+                        sessions_end,
+                    } => {
+                        o.u8(0);
+                        o.put(&next_session.0);
+                        o.put(&restart.0);
+                        o.u8(*sessions_end);
+                    }
+                    TrialAnswer::Kept => o.u8(1),
+                    TrialAnswer::Reverted => o.u8(2),
+                    TrialAnswer::NotTried(why) => o.u8(match why {
+                        NotTried::NoCandidate => 3,
+                        NotTried::CandidateInvalid => 4,
+                        NotTried::TrialRunning => 5,
+                        NotTried::NoSupervisor => 6,
+                    }),
+                }
+                o
+            }
         };
         out.bytes
     }
@@ -408,6 +453,26 @@ impl Request {
             },
             START_SESSION_PROCESS => Request::StartSessionProcess {
                 console: r.console()?,
+            },
+            TRIAL_ANSWER => Request::TrialAnswer {
+                trial: r.id(words::TRIAL)?,
+                answer: match r.u8(words::TRIAL_ANSWER)? {
+                    0 => TrialAnswer::Ok {
+                        next_session: KeySet(r.array::<KEY_SET_BYTES>(words::KEYS_THAT_WAIT)?),
+                        restart: KeySet(r.array::<KEY_SET_BYTES>(words::KEYS_THAT_WAIT)?),
+                        sessions_end: match r.u8(words::HEADS_KEPT)? {
+                            n @ 0..=SESSIONS_END_MAX => n,
+                            _ => return Err(Refusal::Field(words::HEADS_KEPT)),
+                        },
+                    },
+                    1 => TrialAnswer::Kept,
+                    2 => TrialAnswer::Reverted,
+                    3 => TrialAnswer::NotTried(NotTried::NoCandidate),
+                    4 => TrialAnswer::NotTried(NotTried::CandidateInvalid),
+                    5 => TrialAnswer::NotTried(NotTried::TrialRunning),
+                    6 => TrialAnswer::NotTried(NotTried::NoSupervisor),
+                    _ => return Err(Refusal::Field(words::TRIAL_ANSWER)),
+                },
             },
             other => return Err(Refusal::Kind(other)),
         };
@@ -530,6 +595,19 @@ impl Order {
                 o.status(*status);
                 o
             }
+            Order::Trial(candidate) => {
+                let mut o = Out::new(TRIAL);
+                o.u32(candidate.trial);
+                o.u8(match candidate.kind {
+                    TrialKind::Trial => 1,
+                    TrialKind::Preview => 2,
+                });
+                o.u32(candidate.conf.bytes);
+                o.u8(u8::from(candidate.batch));
+                o
+            }
+            Order::GoBack => Out::new(GO_BACK),
+            Order::Keep => Out::new(KEEP),
         };
         out.bytes
     }
@@ -615,6 +693,21 @@ impl Order {
                 console: r.console()?,
                 status: r.status()?,
             },
+            TRIAL => Order::Trial(Candidate {
+                trial: r.id(words::TRIAL)?,
+                kind: match r.u8(words::TRIAL_KIND)? {
+                    1 => TrialKind::Trial,
+                    2 => TrialKind::Preview,
+                    _ => return Err(Refusal::Field(words::TRIAL_KIND)),
+                },
+                conf: match r.u32(words::CONF_BYTES)? {
+                    bytes @ 0..=CONF_BYTES_MAX => ConfFile { bytes },
+                    _ => return Err(Refusal::Field(words::CONF_BYTES)),
+                },
+                batch: r.bool("batch")?,
+            }),
+            GO_BACK => Order::GoBack,
+            KEEP => Order::Keep,
             other => return Err(Refusal::Kind(other)),
         };
         r.end(order)

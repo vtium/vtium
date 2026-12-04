@@ -18,7 +18,10 @@
 //! the session, and a request to reload there does the same work as
 //! SIGHUP. Each request gets the answer of the reload it asked for, once
 //! the drawing process has answered, or at once when the root process
-//! refuses the file.
+//! refuses the file. The socket's other requests run a trial of a
+//! candidate configuration (`reload/trial.rs`). While a trial runs,
+//! nothing reloads: SIGHUP changes nothing and logs why, and each request
+//! to reload gets `error trial-running`, as in one process.
 //!
 //! systemd learns that a reload began, with `RELOADING=1`, and that it
 //! ended, with `READY=1`, once the drawing process has answered or the
@@ -33,6 +36,9 @@
 //! - ADR-1406 D7: the answer's codes, which the log carries for a reload a signal started.
 //! - ADR-1406 D8: the root process reads, decides, marks and orders, and the drawing process applies.
 //! - ADR-1401 D9: the closed policy's marker.
+//! - ADR-1406 D2, D7: during a trial a reload answers `trial-running` and changes nothing.
+
+mod trial;
 
 use std::cell::Cell;
 use std::ffi::OsString;
@@ -44,10 +50,12 @@ use std::rc::Rc;
 use vtium::app::App;
 use vtium::app::reload::{Refused, Waits};
 use vtium::config::File;
-use vtium::control::{Asked, Listener, Who};
+use vtium::control::{Asked, Listener, Request, Who};
 use vtium::survive::notify::Notifier;
+use vtium_platform::calloop::LoopHandle;
 use vtium_platform::event_loop::{Loop, Signal};
 use vtium_settings::Outcome;
+use vtium_settings::control::Answer;
 
 use super::protocol::{ConfFile, Head, KeySet, NotApplied, Order, Reloaded, SESSIONS_END_MAX};
 use super::sessions::Sessions;
@@ -70,8 +78,9 @@ pub struct Reloads {
     /// The heads kept for their sessions that the drawing process named
     /// for the reload that waits, at most [`SESSIONS_END_MAX`].
     kept: Vec<Head>,
-    /// The control socket and who may use it, once the loop listens.
-    control: Option<(Listener, Who)>,
+    /// The control socket, who may use it, and the loop's handle, which
+    /// watches a trial's connection, once the loop listens.
+    control: Option<(Listener, Who, LoopHandle<'static, Seen>)>,
     /// The requests for the next reload, and those the reload that runs
     /// answers.
     asking: Vec<Asked>,
@@ -86,6 +95,9 @@ pub struct Reloads {
     /// file a reload accepts.
     outcome: Outcome,
     notifier: Option<Notifier>,
+    /// The trials of a candidate configuration that the control socket
+    /// asks for.
+    trials: trial::Trials,
 }
 
 /// What a reload that began did at once.
@@ -109,6 +121,7 @@ impl Reloads {
         outcome: Outcome,
         notifier: Option<Notifier>,
     ) -> Reloads {
+        let trials = trial::Trials::new(vt.map(|n| dir.join(format!("tty{n}"))));
         Reloads {
             asked: Rc::default(),
             waiting: false,
@@ -122,6 +135,7 @@ impl Reloads {
             vt,
             outcome,
             notifier,
+            trials,
         }
     }
 
@@ -146,22 +160,35 @@ impl Reloads {
     /// from whoever `who` allows.
     pub(super) fn listen_control(&mut self, socket: OwnedFd, who: Who, lp: &Loop<Seen>) {
         match Listener::watch(socket, &lp.handle()) {
-            Ok(listener) => self.control = Some((listener, who)),
+            Ok(listener) => self.control = Some((listener, who, lp.handle())),
             Err(e) => log::warn!(target: "broker", "{}", words::control_unwatched(&e)),
         }
     }
 
-    /// Takes the requests to reload that came on the control socket, from
-    /// whoever may ask while `sessions` run, and asks for a reload that
-    /// answers them.
-    pub fn take_requests(&mut self, sessions: &Sessions) {
-        if let Some((listener, who)) = &self.control {
-            let asked = listener.reloads(who, &sessions.ptys());
-            if !asked.is_empty() {
-                self.asked.set(true);
-                self.asking.extend(asked);
+    /// Takes the requests that came on the control socket, from whoever may
+    /// ask while `sessions` run: a request to reload asks for a reload that
+    /// answers it, and the others go to the trial (`reload/trial.rs`),
+    /// which also takes what came on its own connection.
+    pub fn take_requests(&mut self, sessions: &mut Sessions) {
+        let taken = match &self.control {
+            Some((listener, who, _)) => listener.requests(who, &sessions.ptys()),
+            None => Vec::new(),
+        };
+        for (request, asked) in taken {
+            match request {
+                Request::Reload => {
+                    self.asked.set(true);
+                    self.asking.push(asked);
+                }
+                Request::Trial => self.trials.ask(trial::Kind::Trial, asked),
+                Request::Preview => self.trials.ask(trial::Kind::Preview, asked),
+                Request::Revert => self.revert(asked, sessions),
+                // the listener answers `installed` itself, as a line of a
+                // trial's connection and no request of its own
+                Request::Installed => asked.answer(&Answer::UnknownRequest.to_string()),
             }
         }
+        self.trial_heard(sessions);
     }
 
     /// Asks for a reload, as SIGHUP does.
@@ -180,7 +207,10 @@ impl Reloads {
     /// decides whether it applies. For a file that applies, it writes or
     /// removes the marker, gives `sessions` the keys of their next start,
     /// and gives the order that passes the file to the drawing process,
-    /// whose answer it then waits for. `None` when no reload is due.
+    /// whose answer it then waits for. `None` when no reload is due, and
+    /// when a trial runs: the reload then changes nothing, its requests
+    /// get `error trial-running`, and systemd hears that it began and
+    /// ended.
     pub fn begin(&mut self, sessions: &mut Sessions) -> Option<Began> {
         if !self.due() {
             return None;
@@ -188,6 +218,14 @@ impl Reloads {
         self.asked.set(false);
         self.answering = std::mem::take(&mut self.asking);
         self.tell_systemd(&reloading());
+        // A trial's candidate runs, and the configuration to go back to
+        // waits in memory, so a reload would replace one or the other.
+        if self.trial_runs() {
+            log::warn!(target: "broker", "{}", words::RELOAD_TRIAL_RUNNING);
+            self.answer(&Answer::TrialRunning.to_string());
+            self.tell_systemd("READY=1\n");
+            return None;
+        }
         let began = self.read_and_decide(sessions);
         match &began {
             Began::Ordered(..) => self.waiting = true,
@@ -242,11 +280,15 @@ impl Reloads {
     }
 
     /// Takes a head the drawing process kept for its sessions, which it
-    /// names just before its answer to the reload order. A name while no
-    /// order waits for an answer is ignored, as is one past
-    /// [`SESSIONS_END_MAX`].
+    /// names just before its answer to the reload order, or just before a
+    /// trial's first answer. A name while no order waits for an answer is
+    /// ignored, as is one past [`SESSIONS_END_MAX`].
     pub fn kept_head(&mut self, head: Head) {
-        if !self.waiting || self.kept.len() >= usize::from(SESSIONS_END_MAX) {
+        if !self.waiting {
+            self.trials.kept_head(head);
+            return;
+        }
+        if self.kept.len() >= usize::from(SESSIONS_END_MAX) {
             log::debug!(target: "broker", "vtium's root process ignores a kept head it cannot place in a reload's answer");
             return;
         }
@@ -393,14 +435,14 @@ mod tests {
     use super::*;
 
     /// The VT the tests mark.
-    const VT: u16 = 5;
+    pub(super) const VT: u16 = 5;
 
     /// A scratch folder, which holds vtium.conf and the folder of the
     /// marker, removed at its drop.
-    struct Scratch(PathBuf);
+    pub(super) struct Scratch(pub(super) PathBuf);
 
     impl Scratch {
-        fn new(name: &str) -> Scratch {
+        pub(super) fn new(name: &str) -> Scratch {
             let dir = std::env::temp_dir()
                 .join(format!("vtium-broker-reload-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
@@ -409,20 +451,20 @@ mod tests {
         }
 
         /// Writes `text` as vtium.conf.
-        fn conf(&self, text: &str) {
+        pub(super) fn conf(&self, text: &str) {
             std::fs::write(self.0.join("vtium.conf"), text).unwrap();
         }
 
-        fn args(&self) -> Vec<OsString> {
+        pub(super) fn args(&self) -> Vec<OsString> {
             vec![OsString::from(format!("--configdir={}", self.0.display()))]
         }
 
         /// The folder the marker goes in.
-        fn run(&self) -> PathBuf {
+        pub(super) fn run(&self) -> PathBuf {
             self.0.join("run")
         }
 
-        fn marker(&self) -> PathBuf {
+        pub(super) fn marker(&self) -> PathBuf {
             vtium::getty::path(&self.run(), VT)
         }
     }
@@ -437,7 +479,7 @@ mod tests {
     /// vtium.conf, whose sessions run `login` until a reload names
     /// another, with its reloads, and the drawing process's end of their
     /// socket.
-    fn started(scratch: &Scratch, text: &str, login: &str) -> (Jobs, Link, Link) {
+    pub(super) fn started(scratch: &Scratch, text: &str, login: &str) -> (Jobs, Link, Link) {
         scratch.conf(text);
         let loaded = vtium::config::load(&scratch.args(), &mut vtium::config::read_bytes);
         let outcome = vtium::head::rules(&loaded.path, &loaded.file)
@@ -457,11 +499,11 @@ mod tests {
 
     /// A vtium.conf of `policy` with one head, `left`, which takes every
     /// display.
-    fn heads(policy: &str) -> String {
+    pub(super) fn heads(policy: &str) -> String {
         format!("version = 1\npolicy = {policy}\n[head left]\n[rules]\ndisplay * -> left\n")
     }
 
-    fn reloads(jobs: &mut Jobs) -> &mut Reloads {
+    pub(super) fn reloads(jobs: &mut Jobs) -> &mut Reloads {
         jobs.processes.reloads.as_mut().unwrap()
     }
 
@@ -474,7 +516,7 @@ mod tests {
     /// The order the drawing process's end has, with vtium.conf's bytes
     /// read from the sealed file that came with it; `None` when no order
     /// waits.
-    fn order(drawer: &Link) -> Option<Vec<u8>> {
+    pub(super) fn order(drawer: &Link) -> Option<Vec<u8>> {
         match drawer.next_order().unwrap() {
             Got::Message(Ok((Order::Reload(conf), Some(file)))) => Some(conf.read(&file).unwrap()),
             Got::Nothing => None,
@@ -814,7 +856,12 @@ mod tests {
     /// The root process's reloads in `jobs` listen on a control socket in
     /// `scratch` through `lp`, taking requests from the test's user, or
     /// with `refused`, from no one but root.
-    fn control(jobs: &mut Jobs, scratch: &Scratch, lp: &Loop<Seen>, refused: bool) -> PathBuf {
+    pub(super) fn control(
+        jobs: &mut Jobs,
+        scratch: &Scratch,
+        lp: &Loop<Seen>,
+        refused: bool,
+    ) -> PathBuf {
         let path = scratch.0.join("control");
         let me = rustix::process::geteuid().as_raw();
         let who = Who::with(
@@ -827,16 +874,26 @@ mod tests {
 
     /// A connection to the control socket at `path` that has sent
     /// `reload`.
-    fn ask(path: &Path) -> OwnedFd {
-        use rustix::net::{AddressFamily, SendFlags, SocketAddrUnix, SocketType};
+    pub(super) fn ask(path: &Path) -> OwnedFd {
+        ask_for(path, "reload")
+    }
+
+    /// A connection to the control socket at `path` that has sent `line`.
+    pub(super) fn ask_for(path: &Path, line: &str) -> OwnedFd {
+        use rustix::net::{AddressFamily, SocketAddrUnix, SocketType};
         let conn = rustix::net::socket(AddressFamily::UNIX, SocketType::SEQPACKET, None).unwrap();
         rustix::net::connect(&conn, &SocketAddrUnix::new(path).unwrap()).unwrap();
-        rustix::net::send(&conn, b"reload", SendFlags::empty()).unwrap();
+        say(&conn, line);
         conn
     }
 
+    /// Sends `line` on `conn`.
+    pub(super) fn say(conn: &OwnedFd, line: &str) {
+        rustix::net::send(conn, line.as_bytes(), rustix::net::SendFlags::empty()).unwrap();
+    }
+
     /// The answer waiting on `conn`, `None` while none has come.
-    fn answer_on(conn: &OwnedFd) -> Option<String> {
+    pub(super) fn answer_on(conn: &OwnedFd) -> Option<String> {
         let mut bytes = [0_u8; 256];
         match rustix::net::recv(conn, &mut bytes, rustix::net::RecvFlags::DONTWAIT) {
             Ok((got, _)) => Some(String::from_utf8_lossy(&bytes[..got]).into_owned()),
@@ -847,7 +904,7 @@ mod tests {
 
     /// Turns the root process's loop until the control socket's pending
     /// connections are taken, then its jobs once.
-    fn turn(jobs: &mut Jobs, lp: &mut Loop<Seen>, out: &mut Outbox<'_>) {
+    pub(super) fn turn(jobs: &mut Jobs, lp: &mut Loop<Seen>, out: &mut Outbox<'_>) {
         lp.dispatch(Some(std::time::Duration::ZERO), &mut Seen::default())
             .unwrap();
         jobs.tick(out);

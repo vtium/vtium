@@ -140,6 +140,46 @@ pub fn systemd_not_told(why: &std::io::Error) -> String {
     )
 }
 
+/// The journal line of a reload that SIGHUP or a request asked for while
+/// a trial of a new configuration runs, so nothing changes.
+pub const RELOAD_TRIAL_RUNNING: &str = "vtium.conf was not reloaded, because vtium is trying a new configuration. Reload again once the trial has ended.";
+
+/// The journal line of a trial asked for when no candidate is staged in
+/// the VT's run directory, or the staged files fail the check.
+pub const NO_CANDIDATE: &str = "vtium did not try a new configuration, because none is staged in its run directory's trial folder, or the staged files are not owned by root alone.";
+
+/// The journal line of a trial whose candidate, the vtium.conf at `path`,
+/// would not apply as a reload, so nothing changes.
+pub fn not_tried(path: &std::path::Path) -> String {
+    let path = path.display();
+    format!(
+        "vtium did not try the configuration in {path}, because it would not apply as a reload of vtium.conf. vtium check-config {path} says why."
+    )
+}
+
+/// The journal line of a trial whose candidate the root process cannot
+/// hand to the drawing process, because of `why`, so nothing changes.
+pub fn trial_not_passed(why: &std::io::Error) -> String {
+    format!(
+        "vtium did not try a new configuration: vtium's root process cannot hand the file to its drawing process: {why}"
+    )
+}
+
+/// The journal line of a trial that the drawing process did not start,
+/// with its answer, `answer`, so nothing changes.
+pub fn drawer_not_tried(answer: &str) -> String {
+    format!(
+        "vtium's drawing process did not try the new configuration, so nothing changed. Its answer is: {answer}"
+    )
+}
+
+/// The log line of a `revert` that ends a trial.
+pub const REVERT_ASKED: &str = "vtium was asked to revert the new configuration it is trying.";
+
+/// The journal line of a trial whose connection closed before
+/// vtium-config installed the new configuration.
+pub const TRIAL_CLOSED: &str = "The connection that asked for the trial of a new configuration closed before the configuration was installed, so vtium goes back.";
+
 /// The log line of a root process whose loop cannot watch its control
 /// socket, with `why`.
 pub fn control_unwatched(why: &std::io::Error) -> String {

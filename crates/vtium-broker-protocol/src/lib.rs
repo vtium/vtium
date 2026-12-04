@@ -53,6 +53,7 @@ mod link;
 mod messages;
 mod reload;
 mod sealed;
+mod trial;
 mod wire;
 
 pub use courier::{Arrived, CALL_BOUND_MS, Courier};
@@ -63,6 +64,7 @@ pub use messages::{Order, Request};
 pub use reload::{
     CONF_BYTES_MAX, ConfFile, KEYS_MAX, KeySet, NotApplied, Reloaded, SESSIONS_END_MAX,
 };
+pub use trial::{Candidate, NotTried, TrialAnswer, TrialKind};
 
 /// The size of every message, in bytes.
 pub const SIZE: usize = 128;
