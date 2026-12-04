@@ -3,10 +3,11 @@
 //! sends and shows through [`Session`] once its remote is attached.
 
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Instant;
 
 use vtium_session_protocol::{self as protocol, FromSession, ToSession};
-use vtium_term::{Key, KeyEvent, Mods};
+use vtium_term::{Age, Key, KeyEvent, Mods};
 
 use super::*;
 use crate::head::Head;
@@ -611,4 +612,54 @@ fn a_session_whose_session_process_the_root_gave_up_on_ends() {
         head.console.session.remote().is_none(),
         "keys still go to the session process that is gone"
     );
+}
+
+/// How many times `session`'s mirror copied its screen.
+fn snapshots(session: &mut Session) -> usize {
+    session.remote.as_mut().unwrap().mirror().snapshots
+}
+
+// A frame the session process sends is copied out of the mirror once,
+// by the pass that draws it, and not again by the read that took it:
+// every display of the pass draws that one copy, and the glyph asks read
+// the mirror in place.
+//
+// References:
+// - ADR-1400 D4, the later note of 2026-12-02 on the routing: the displays draw the mirror.
+#[test]
+fn a_read_and_its_pass_copy_the_screen_once() {
+    let (_, mut remote, _stand) = both("one\r\ntwo");
+    let shown = remote.frame_shown().cells(1).count();
+    let mut pass = remote.present();
+    let (first, _) = pass.frame();
+    let (second, _) = pass.frame();
+    pass.finish(false);
+    remote.turn_end(true);
+    assert!(
+        Arc::ptr_eq(&first, &second),
+        "each display draws the pass's copy"
+    );
+    assert_eq!(
+        snapshots(&mut remote),
+        1,
+        "one copy for the read and its pass"
+    );
+    assert_eq!(
+        shown,
+        first.frame(Age::NEVER).cells(1).count(),
+        "the glyph asks read what the pass draws"
+    );
+}
+
+// A hidden console's session process goes on sending frames, which the
+// compositor reads into the mirror and copies nowhere until a display
+// draws them.
+#[test]
+fn a_hidden_console_s_frames_take_no_copy() {
+    let (_, mut remote, mut stand) = both("one");
+    remote.turn_end(false);
+    feed(&mut stand.terminal, "\r\ntwo");
+    sends_frame(&mut stand, &mut remote, 0);
+    remote.turn_end(false);
+    assert_eq!(snapshots(&mut remote), 0, "no display drew a frame");
 }
