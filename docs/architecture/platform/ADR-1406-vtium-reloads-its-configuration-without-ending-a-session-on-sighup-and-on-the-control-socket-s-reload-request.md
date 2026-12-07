@@ -4,7 +4,7 @@ kind: decision
 verb: add
 capability: platform
 amends:
-  - 'ADR-1401#D12: vtium-config, the configuration tool'
+  - 'ADR-1401#D12: vtium-config for the configuration, and `vtium` for the running console'
 basis:
   - operator: aaronsb
     level: directed
@@ -208,9 +208,11 @@ A head rebuilt sets modes on a DRM master that vtium already holds while its VT 
 - **The heads that hold sessions keep running.** A head that the file removes or renames keeps its displays, its inputs and its consoles, with the configuration it ran, until its last session ends or vtium restarts. Then its displays and inputs walk the reloaded rules, as a hotplugged device does (ADR-1401 D8). A renamed head's new name takes those devices then.
 - **A head that a reload leaves with no display stays alive.** When the reloaded rules take every display away from a head that holds sessions, the head keeps running. Its `when-display-lost` does not act, so no session ends. `when-display-lost` acts only when a display is unplugged.
 - **A lowered cap closes no console.** The consoles above a lowered cap keep running, and no new console opens past the new cap. Each console closes as its session ends, until the count is within the cap.
-- **The answer says what waits,** with the code `sessions-end` and the head's name (D7), and `vtium config status` shows each such head as kept for its sessions.
+- **The answer says what waits,** with the code `sessions-end` and the head's name (D7), and `vtium status` shows each such head as kept for its sessions.
 
 > Added 2026-12-02: the bullet on a head left with no display follows the maintainer's answer, "keep alive" (`considered`, 2026-12-02). The work that rebuilds a head in place found the case. The head stayed by name with no display, and its `when-display-lost` acted as on an unplug, so under `hangup` its sessions would have ended after the timeout.
+
+> Edited 2026-12-07: `vtium status`, a subcommand of `vtium`, reads the running console's state (ADR-1401 D12). The bullet above and the negative consequence on a head kept for its sessions named `vtium config status`.
 
 ### D7: who may ask for a reload, and what vtium answers
 
@@ -267,7 +269,7 @@ Once this record is accepted:
 - A reload is a second way into the configuration while vtium runs, and each key's class must be right. A key in the wrong class either waits needlessly or changes something under a running program.
 - Rebuilding a head while it holds sessions is the riskiest part: it moves consoles and sets modes again.
 - vtium-term keeps a mark for each palette entry and dynamic color a program set.
-- A head kept for its sessions runs an older configuration than the file, which `vtium config status` and the answer must make visible.
+- A head kept for its sessions runs an older configuration than the file, which `vtium status` and the answer must make visible.
 - `systemctl reload` sends SIGHUP to a vtium from before this record too, which ends it and its sessions, and it reports success for a file that vtium refuses.
 
 ### Neutral
