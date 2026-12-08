@@ -44,6 +44,9 @@ PACKAGE_FONTS = "/usr/share/vtium/fonts"
 PACKAGE_PALETTES = "usr/share/vtium/palettes"
 PACKAGE_SHADERS = "usr/share/vtium/shaders"
 POINTERS = "usr/share/vtium/pointers.svg"
+# The administrator's shader folder, where a variant installs the shaders
+# written for Ghostty that it draws ("ghostty_shaders", t3_ghostty).
+ADMIN_SHADERS = "/etc/vtium/shaders"
 # The source that holds the fresh-install list's font names, FRESH_FONTS.
 BATCH_RS = os.path.join(ROOT, "crates", "vtium-settings", "src", "batch.rs")
 # The frits and layers vtium ships, which a configuration names by name.
@@ -220,6 +223,7 @@ def batch(variant, conf_text, tar_path, tree_features=()):
     which guest/setup would refuse."""
     fresh = fresh_list(tar_path)
     extra = [f for f in variant_fonts(variant, conf_text, tree_features) if f not in fresh]
+    extra += [ADMIN_SHADERS + "/" + name + ".glsl" for name in variant.get("ghostty_shaders", [])]
     if not extra:
         return None
     if variant.get("vconsole_font"):
@@ -228,5 +232,5 @@ def batch(variant, conf_text, tar_path, tree_features=()):
                          "beyond the list of a fresh install"
                          % (variant["vconsole_font"], ", ".join(extra)))
     lines = ["# Written by tier 3 (tools/tier3/t3_batch.py): the list of a fresh install,",
-             "# then the fonts this variant draws beyond it."]
+             "# then the files this variant draws beyond it."]
     return "\n".join(lines + fresh + extra) + "\n"

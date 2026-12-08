@@ -14,7 +14,7 @@
 mod arrow_tests;
 mod flap;
 #[cfg(feature = "filters")]
-mod ghostty;
+pub mod ghostty;
 #[cfg(all(test, feature = "filters"))]
 mod ghostty_tests;
 pub mod head;

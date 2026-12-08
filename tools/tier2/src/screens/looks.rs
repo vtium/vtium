@@ -162,7 +162,11 @@ macro_rules! card {
 }
 
 /// A screen of the shader card under the vtlook `look`, with the pointer.
-const fn card(name: &'static str, desc: &'static str, look: Option<&'static [u8]>) -> Screen {
+pub(super) const fn card(
+    name: &'static str,
+    desc: &'static str,
+    look: Option<&'static [u8]>,
+) -> Screen {
     Screen {
         arrow: Some(CARD_TIP),
         vtlook: look,

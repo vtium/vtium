@@ -6,7 +6,16 @@
 //! tier2 render [--out DIR] [--wire]
 //! tier2 compare GOLDEN ACTUAL [--tol FILE] [--diff OUT.ppm]
 //! tier2 fetch-fonts
+//! tier2 ghostty FILE.glsl... [--out DIR]
 //! ```
+//!
+//! `ghostty` draws each shader written for Ghostty's `custom-shader` over
+//! the shader card on Mesa's llvmpipe, as the Ghostty screens draw theirs,
+//! at time 0, through the console's own set-up of such a shader. It prints
+//! whether each file loaded and the lines of its translation report, and
+//! writes each drawing to `out/ghostty/NAME.ppm`, or under `--out`. It
+//! judges nothing, and exits 0 when every file loaded and drew and 1 when
+//! one did not. It needs the `gpu` feature.
 //!
 //! `fetch-fonts` fetches the outline fonts the outline screens draw with
 //! into their cache and checks each against its SHA-256 (`fonts`). It also
@@ -47,7 +56,7 @@ fn usage() -> ExitCode {
     eprintln!(
         "usage: tier2 run [--out DIR] [--wire]\n       tier2 render [--out DIR] [--wire]\n       \
          tier2 compare GOLDEN ACTUAL [--tol FILE] [--diff OUT.ppm]\n       \
-         tier2 fetch-fonts"
+         tier2 fetch-fonts\n       tier2 ghostty FILE.glsl... [--out DIR]"
     );
     ExitCode::from(2)
 }
@@ -276,6 +285,80 @@ fn render_gpu_only(out: &Path) -> Result<(), String> {
     }
 }
 
+/// Draws each shader in Ghostty's dialect `files` names over the shader
+/// card on Mesa's llvmpipe, printing whether it loaded and its translation
+/// report, and writes each drawing under `--out`.
+#[cfg(feature = "gpu")]
+fn ghostty(opts: &[(String, String)], files: &[String]) -> ExitCode {
+    use vtium_tier2::gpu;
+    use vtium_tier2::screens::{Ghostty, GpuOnly, Judge, ghostty};
+    // a name and a file live as long as the command, as the screens' do
+    fn kept(text: String) -> &'static str {
+        Box::leak(text.into_boxed_str())
+    }
+    let out = opt(opts, "--out").unwrap_or_else(|| Path::new(HERE).join("out").join("ghostty"));
+    if let Err(e) = std::fs::create_dir_all(&out) {
+        return refuse(format!("{}: {e}", out.display()));
+    }
+    let mut gl = match gpu::llvmpipe() {
+        Ok(gl) => gl,
+        Err(e) => return refuse(e),
+    };
+    let mut failed = false;
+    for file in files {
+        let mut drawn = || -> Result<PathBuf, String> {
+            let path = Path::new(file);
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|n| n.strip_suffix(".glsl"))
+                .ok_or("not a .glsl file")?;
+            let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+            let mut shader = Ghostty {
+                name: kept(name.to_owned()),
+                code: kept(String::from_utf8_lossy(&bytes).into_owned()),
+                ticks: None,
+                report: &[],
+            };
+            let report = gpu::ghostty_report(&mut gl, &shader)?;
+            println!(
+                "{file}: loaded, {} line(s) in its translation report",
+                report.len()
+            );
+            for line in &report {
+                println!("  {line}");
+            }
+            let report: Vec<&'static str> = report.into_iter().map(kept).collect();
+            shader.report = Box::leak(report.into_boxed_slice());
+            let case = GpuOnly {
+                screen: ghostty::screen(shader.name),
+                judge: Judge::Ghostty(Box::leak(Box::new(shader))),
+            };
+            let img = gpu::draw_only(&case, &mut gl, gpu::SHADERS, None)?;
+            let to = out.join(format!("{}.ppm", case.screen.name));
+            std::fs::write(&to, img.to_ppm()).map_err(|e| format!("{}: {e}", to.display()))?;
+            Ok(to)
+        };
+        match drawn() {
+            Ok(to) => println!("  drawn: {}", to.display()),
+            Err(e) => {
+                println!("{file}: {e}");
+                failed = true;
+            }
+        }
+    }
+    if failed {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+#[cfg(not(feature = "gpu"))]
+fn ghostty(_opts: &[(String, String)], _files: &[String]) -> ExitCode {
+    refuse("tier 2 is built without its gpu feature, which draws on Mesa's llvmpipe")
+}
+
 fn compare_cmd(opts: &[(String, String)], files: &[String]) -> ExitCode {
     let [golden, actual] = files else {
         return usage();
@@ -374,6 +457,7 @@ fn main() -> ExitCode {
         "render" => &["--out"],
         "compare" => &["--tol", "--diff"],
         "fetch-fonts" => &[],
+        "ghostty" => &["--out"],
         _ => return usage(),
     };
     let Some((opts, files)) = split(&rest, flags) else {
@@ -384,6 +468,7 @@ fn main() -> ExitCode {
         "render" if files.is_empty() => render(&opts),
         "compare" => compare_cmd(&opts, &files),
         "fetch-fonts" if files.is_empty() => fetch_fonts(),
+        "ghostty" if !files.is_empty() => ghostty(&opts, &files),
         _ => usage(),
     }
 }
