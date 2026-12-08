@@ -27,9 +27,11 @@ use glow::HasContext;
 use khronos_egl as egl;
 use rustix::fs::{Mode, OFlags};
 
+mod desktop;
 mod draw;
 mod objects;
 
+pub use desktop::{Active, ActiveKind, DesktopCall};
 pub use draw::{Blend, DrawCall, Filter, Instance, Location, Uniform};
 
 use super::egl::Egl;
@@ -216,6 +218,11 @@ pub struct Context {
     limits: Limits,
     renderer: String,
     version: String,
+    /// The second, desktop OpenGL context, made at the first compile of a
+    /// shader in Ghostty's dialect, or why it could not be made. Boxed: its
+    /// GL function table is as large as the context's own, and a context
+    /// that never makes it stays its old size wherever it is moved.
+    desktop: Option<Result<Box<desktop::Desktop>, String>>,
     /// Last, so GL's objects go before the context.
     egl: Egl,
     /// Not [`Send`]: the context is current on the thread that made it.
@@ -407,6 +414,7 @@ impl Context {
             limits,
             renderer,
             version,
+            desktop: None,
             egl,
             _thread: PhantomData,
         })
@@ -515,6 +523,7 @@ pub(super) fn bound(errors: &[u32], reset: u32) -> Result<(), Error> {
 
 impl Drop for Context {
     fn drop(&mut self) {
+        self.drop_desktop();
         for sync in std::mem::take(&mut self.fences).into_values().flatten() {
             self.egl.destroy_sync(sync);
         }

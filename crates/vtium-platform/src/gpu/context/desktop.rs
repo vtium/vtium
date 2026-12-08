@@ -1,0 +1,841 @@
+//! The second, desktop OpenGL context, which compiles and draws a shader in
+//! Ghostty's dialect beside the ES context.
+//!
+//! A Ghostty shader is desktop GLSL, which an OpenGL ES 3.0 context refuses
+//! in 11 of 37 surveyed shaders, so the context's display gets a second
+//! context of desktop OpenGL 3.3 core or later, made only at the first
+//! compile of such a shader. The two share no objects. The ES context's
+//! textures reach the desktop context as EGL images, each made once while
+//! the ES context is current and kept until the ES context frees the
+//! texture, and the desktop context binds each image to a texture of its
+//! own. A draw hands over in two fences: the ES context makes one after the
+//! commands that drew the input, and the desktop context's commands wait
+//! for it on the GPU; the desktop context makes one after its draw, and the
+//! ES context's next commands wait for it.
+//!
+//! The draw reads its input as linear light. It copies the input's bytes
+//! into an SRGB8_ALPHA8 texture of its own with a blit, which converts
+//! nothing while `GL_FRAMEBUFFER_SRGB` is off, and the program samples that
+//! texture, so the GPU decodes each pixel before it blends four. The
+//! program's output is written into the output's bytes as it is: the
+//! shader encodes its color itself.
+//!
+//! References:
+//! - ADR-1304 D20, "desktop GL syntax compiled as desktop GLSL": the second context and its version lines.
+//! - ADR-1304 D20, "the handoff between the two contexts": EGL images of the renderer's textures made while the ES context is current, and a fence each way waited on with `eglWaitSync`.
+//! - ADR-1304 D20, "where the decode happens": the shader reads an SRGB8_ALPHA8 copy of its input, so the GPU decodes before it blends.
+
+use std::collections::BTreeMap;
+use std::ffi::c_void;
+
+use glow::HasContext;
+use khronos_egl as egl;
+
+use super::{Context, Egl, Filter, Uniform, int, misuse, param};
+use crate::gpu::words;
+use crate::gpu::{Error, ErrorKind};
+
+type ImageTargetTexture = unsafe extern "system" fn(u32, *const c_void);
+
+/// The texture unit of the input's sRGB copy.
+const INPUT_UNIT: u32 = 0;
+/// The texture unit of a texture of one black pixel, (0, 0, 0, 1), which
+/// every other sampler the program reads samples: `texture` reads it
+/// anywhere, and `texelFetch` at (0, 0). Mesa's desktop GL reads an
+/// incomplete texture as (0, 0, 0, 0) through `texelFetch`, so the unit
+/// holds a whole texture instead. A `texelFetch` past the one pixel reads
+/// what the driver gives for a read out of range, 0 under robust access.
+const EMPTY_UNIT: u32 = 1;
+/// The one pixel of that texture.
+const BLACK: [u8; 4] = [0, 0, 0, 255];
+
+/// The kind of a uniform a desktop program reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActiveKind {
+    /// A `sampler2D`.
+    Sampler2D,
+    Float,
+    Vec2,
+    Vec3,
+    Vec4,
+    Int,
+    Bool,
+    IVec4,
+    UVec4,
+    /// Any other type, such as a matrix or another kind of sampler, which
+    /// vtium never sets.
+    Other,
+}
+
+impl ActiveKind {
+    fn of(ty: u32) -> ActiveKind {
+        match ty {
+            glow::SAMPLER_2D => ActiveKind::Sampler2D,
+            glow::FLOAT => ActiveKind::Float,
+            glow::FLOAT_VEC2 => ActiveKind::Vec2,
+            glow::FLOAT_VEC3 => ActiveKind::Vec3,
+            glow::FLOAT_VEC4 => ActiveKind::Vec4,
+            glow::INT => ActiveKind::Int,
+            glow::BOOL => ActiveKind::Bool,
+            glow::INT_VEC4 => ActiveKind::IVec4,
+            glow::UNSIGNED_INT_VEC4 => ActiveKind::UVec4,
+            _ => ActiveKind::Other,
+        }
+    }
+
+    /// Whether `value` is of this kind.
+    fn takes(self, value: &Uniform) -> bool {
+        matches!(
+            (self, value),
+            (ActiveKind::Float, Uniform::Float(_))
+                | (ActiveKind::Vec2, Uniform::Vec2(_))
+                | (ActiveKind::Vec3, Uniform::Vec3(_))
+                | (ActiveKind::Vec4, Uniform::Vec4(_))
+                | (ActiveKind::Int, Uniform::Int(_))
+                | (ActiveKind::Bool, Uniform::Bool(_))
+                | (ActiveKind::IVec4, Uniform::IVec4(_))
+                | (ActiveKind::UVec4, Uniform::UVec4(_))
+        )
+    }
+}
+
+/// A uniform a desktop program reads, as its linked program lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Active {
+    /// Its name, without the `[0]` GL adds to an array's.
+    pub name: String,
+    pub kind: ActiveKind,
+    /// 1, or an array's length.
+    pub count: u32,
+}
+
+/// One draw of a desktop program over the whole of an ES texture.
+#[derive(Clone, Copy, Debug)]
+pub struct DesktopCall<'a> {
+    pub program: u32,
+    /// The ES context's texture drawn into, and its size.
+    pub output: (u32, (u32, u32)),
+    /// The sampler that reads the input, the ES context's texture, and its
+    /// filter.
+    pub input: (&'a str, u32, Filter),
+    /// The other uniforms' values; a texture among them is refused.
+    pub values: &'a [(&'a str, Uniform)],
+}
+
+/// A desktop program and where each uniform it reads is.
+struct Program {
+    program: glow::NativeProgram,
+    uniforms: Vec<(Active, Option<glow::NativeUniformLocation>)>,
+}
+
+/// A draw's program and what it sets, found before the draw reaches GL:
+/// each value at its uniform's place, and each sampler the program reads
+/// with whether it is the input's.
+struct Prepared {
+    program: glow::NativeProgram,
+    values: Vec<(Option<glow::NativeUniformLocation>, Uniform)>,
+    samplers: Vec<(bool, Option<glow::NativeUniformLocation>)>,
+}
+
+/// The desktop context: its GL, what it made, and the images of the ES
+/// context's textures it reads and draws into.
+pub(super) struct Desktop {
+    context: egl::Context,
+    gl: glow::Context,
+    version: String,
+    /// The lines before each shader's text: `#version` and, for a 3.3
+    /// context, the extension that gives 4.2's syntax.
+    header: &'static str,
+    image_target: ImageTargetTexture,
+    vao: glow::NativeVertexArray,
+    /// The framebuffer a draw and the copy's blit draw into, and the one
+    /// the blit reads.
+    draw_fb: glow::NativeFramebuffer,
+    read_fb: glow::NativeFramebuffer,
+    /// The samplers for [`Filter::Nearest`] and [`Filter::Linear`].
+    samplers: [glow::NativeSampler; 2],
+    /// A texture of one black pixel, which reads black wherever a draw
+    /// reads it.
+    empty: glow::NativeTexture,
+    /// Each ES texture shared with this context, by its name: its image and
+    /// this context's texture over it.
+    images: BTreeMap<u32, (egl::Image, glow::NativeTexture)>,
+    /// The input's sRGB copy, and its size.
+    srgb: Option<(glow::NativeTexture, (u32, u32))>,
+    programs: BTreeMap<u32, Program>,
+}
+
+/// The lines a context of `major`.`minor` puts before a shader, where its
+/// GLSL takes Ghostty's: 4.3 or later as Ghostty's own preamble writes it,
+/// 4.2, and 3.3 with the 4.2 syntax's extension.
+///
+/// References:
+/// - ADR-1304 D20, "desktop GL syntax compiled as desktop GLSL": `#version 430 core`, `#version 420 core`, or `#version 330 core` with `GL_ARB_shading_language_420pack`; a GPU that meets none counts as one that offers OpenGL ES alone.
+pub(super) fn header(major: u32, minor: u32, pack: bool) -> Option<&'static str> {
+    match (major, minor) {
+        (4.., 3..) | (5.., _) => Some("#version 430 core\n"),
+        (4, 2) => Some("#version 420 core\n"),
+        (3, 3..) | (4, 0..=1) if pack => Some(
+            "#version 330 core\n#extension GL_ARB_shading_language_420pack : require\n", // not on screen: GLSL source that the GPU compiles
+        ),
+        _ => None,
+    }
+}
+
+/// The major and minor version of a desktop `GL_VERSION`, which reads
+/// "4.6 (Core Profile) Mesa 26.2.6".
+pub(super) fn desktop_version(version: &str) -> Option<(u32, u32)> {
+    let number = version.split(' ').next()?;
+    let mut parts = number.split('.');
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+}
+
+fn compile_error(detail: impl Into<String>) -> Error {
+    Error::new(ErrorKind::Compile, detail)
+}
+
+impl Context {
+    /// Makes the desktop context at the first call, and gives it current
+    /// with the display. A display that offers no desktop OpenGL, or lacks
+    /// what the handoff needs, refuses it as a compile error, at every
+    /// call: the refusal is kept.
+    fn desktop(&mut self) -> Result<(&Egl, &mut Desktop), Error> {
+        if self.desktop.is_none() {
+            let made = Desktop::new(self).map(Box::new);
+            self.desktop = Some(made);
+        }
+        match &mut self.desktop {
+            Some(Ok(d)) => {
+                self.egl
+                    .make_current(d.context)
+                    .map_err(|e| Error::new(ErrorKind::ContextLost, e))?;
+                Ok((&self.egl, d))
+            }
+            Some(Err(e)) => Err(compile_error(e.clone())),
+            None => Err(compile_error(words::NO_DESKTOP_CONTEXT)),
+        }
+    }
+
+    /// The desktop context's `GL_VERSION`, once a compile has made it.
+    pub fn desktop_version(&self) -> Option<&str> {
+        match &self.desktop {
+            Some(Ok(d)) => Some(&d.version),
+            _ => None,
+        }
+    }
+
+    /// Compiles `vertex` and `fragment`, each without its `#version` line,
+    /// in the desktop context, and links them. Gives the program and the
+    /// uniforms it reads. A GPU without the desktop context, a shader that
+    /// does not compile and a program that does not link are errors of kind
+    /// [`ErrorKind::Compile`], the last two with the driver's log.
+    pub fn desktop_compile(
+        &mut self,
+        vertex: &str,
+        fragment: &str,
+    ) -> Result<(u32, Vec<Active>), Error> {
+        let (_, d) = self.desktop()?;
+        let vertex = [d.header, vertex].concat();
+        let fragment = [d.header, fragment].concat();
+        // SAFETY: GL calls on the current desktop context, each string
+        // passed with its length.
+        #[expect(
+            unsafe_code,
+            reason = "compiling, linking and listing a desktop program"
+        )]
+        unsafe {
+            let gl = &d.gl;
+            let mut shaders = Vec::new();
+            let mut logs = Vec::new();
+            for (kind, label, text) in [
+                (glow::VERTEX_SHADER, "vertex", vertex.as_str()),
+                (glow::FRAGMENT_SHADER, "fragment", fragment.as_str()),
+            ] {
+                let shader = match gl.create_shader(kind) {
+                    Ok(shader) => shader,
+                    Err(e) => {
+                        logs.push(words::label_shader_cannot_made_e(label, &e));
+                        break;
+                    }
+                };
+                gl.shader_source(shader, text);
+                gl.compile_shader(shader);
+                if !gl.get_shader_compile_status(shader) {
+                    logs.push(words::label_shader_does_compile(
+                        label,
+                        gl.get_shader_info_log(shader).trim_end(),
+                    ));
+                }
+                shaders.push(shader);
+            }
+            let program = if logs.is_empty() {
+                gl.create_program().map_err(compile_error)
+            } else {
+                Err(compile_error(logs.join("; ")))
+            };
+            if let Ok(p) = program {
+                for &s in &shaders {
+                    gl.attach_shader(p, s);
+                }
+                gl.link_program(p);
+                for &s in &shaders {
+                    gl.detach_shader(p, s);
+                }
+            }
+            for s in shaders {
+                gl.delete_shader(s);
+            }
+            let p = program?;
+            if !gl.get_program_link_status(p) {
+                let log = gl.get_program_info_log(p);
+                gl.delete_program(p);
+                return Err(compile_error(words::program_does_link(log.trim_end())));
+            }
+            let mut uniforms = Vec::new();
+            for index in 0..gl.get_active_uniforms(p) {
+                let Some(u) = gl.get_active_uniform(p, index) else {
+                    continue;
+                };
+                let name = u.name.strip_suffix("[0]").unwrap_or(&u.name).to_owned();
+                // a member of a block has no location, and vtium sets none
+                let location = gl.get_uniform_location(p, &name);
+                let active = Active {
+                    name,
+                    kind: ActiveKind::of(u.utype),
+                    count: u32::try_from(u.size).unwrap_or(0),
+                };
+                uniforms.push((active, location));
+            }
+            let actives = uniforms.iter().map(|(a, _)| a.clone()).collect();
+            d.programs.insert(
+                p.0.get(),
+                Program {
+                    program: p,
+                    uniforms,
+                },
+            );
+            Ok((p.0.get(), actives))
+        }
+    }
+
+    /// Frees `program`, a desktop program.
+    pub fn free_desktop_program(&mut self, program: u32) -> Result<(), Error> {
+        let refused = || misuse(words::program_program_desktop(program));
+        if !matches!(&self.desktop, Some(Ok(d)) if d.programs.contains_key(&program)) {
+            return Err(refused());
+        }
+        let (_, d) = self.desktop()?;
+        let p = d.programs.remove(&program).ok_or_else(refused)?;
+        // SAFETY: a GL call on the current desktop context with no pointer.
+        #[expect(unsafe_code, reason = "glDeleteProgram")]
+        unsafe {
+            d.gl.delete_program(p.program);
+        }
+        Ok(())
+    }
+
+    /// Draws `call` in the desktop context: the input's sRGB copy, then the
+    /// program over the whole output, between the two fences of the
+    /// handoff. Refused, reaching no GL, unless the program is the desktop
+    /// context's, both textures are 2D textures this context made and
+    /// keeps, two and not one, of the format the frame takes, and each value
+    /// is of the kind of the uniform it sets. A value of a name the program
+    /// does not read is skipped. GL errors of the desktop context are read
+    /// once the draw is queued, and given as the draw's error; the ES
+    /// context's wait is queued either way.
+    pub fn desktop_draw(&mut self, call: &DesktopCall<'_>) -> Result<(), Error> {
+        let (sampler, input, filter) = call.input;
+        let (output, size) = call.output;
+        if input == output {
+            return Err(misuse(words::DESKTOP_READS_ITS_OUTPUT));
+        }
+        for texture in [input, output] {
+            match self.textures.get(&texture) {
+                Some(t) if t.format == super::TextureFormat::Rgba8 => {}
+                _ => return Err(misuse(words::texture_texture_context(texture))),
+            }
+        }
+        let input_size = self
+            .textures
+            .get(&input)
+            .map(|t| (t.width, t.height))
+            .unwrap_or_default();
+        if self.textures.get(&output).map(|t| (t.width, t.height)) != Some(size) {
+            return Err(misuse(words::texture_texture_context(output)));
+        }
+        let program = {
+            if !matches!(&self.desktop, Some(Ok(_))) {
+                return Err(misuse(words::NO_DESKTOP_CONTEXT));
+            }
+            let (_, d) = self.desktop()?;
+            let Some(p) = d.programs.get(&call.program) else {
+                return Err(misuse(words::program_program_desktop(call.program)));
+            };
+            let mut set = Vec::with_capacity(call.values.len());
+            for (n, value) in call.values {
+                if matches!(value, Uniform::Texture(..) | Uniform::Volume(..)) {
+                    return Err(misuse(words::desktop_value_texture(n)));
+                }
+                let Some((active, location)) = p.uniforms.iter().find(|(a, _)| a.name == *n) else {
+                    continue;
+                };
+                if !active.kind.takes(value) {
+                    return Err(misuse(words::desktop_value_kind(n)));
+                }
+                set.push((*location, *value));
+            }
+            let samplers: Vec<(bool, Option<glow::NativeUniformLocation>)> = p
+                .uniforms
+                .iter()
+                .filter(|(a, _)| a.kind == ActiveKind::Sampler2D)
+                .map(|(a, l)| (a.name == sampler, *l))
+                .collect();
+            Prepared {
+                program: p.program,
+                values: set,
+                samplers,
+            }
+        };
+        // the ES context: an image of each texture, and a fence after the
+        // commands that drew the input
+        self.current()?;
+        let inputs = self.share(input)?;
+        let outputs = self.share(output)?;
+        let fence = self.handoff()?;
+        let (egl, d) = self.desktop()?;
+        egl.wait_on(fence)
+            .map_err(|e| Error::new(ErrorKind::Gl(0), e.to_string()))?;
+        let drawn = d.draw(inputs, input_size, outputs, size, filter, &program);
+        // the desktop context: a fence after the draw, which the ES
+        // context's next commands wait for
+        let back = egl
+            .fence()
+            .map_err(|e| Error::new(ErrorKind::Gl(0), e.to_string()));
+        // SAFETY: glFlush, which takes no argument, on the current context.
+        #[expect(unsafe_code, reason = "glFlush")]
+        unsafe {
+            d.gl.flush();
+        }
+        self.current()?;
+        let back = back?;
+        self.egl
+            .wait_on(back)
+            .map_err(|e| Error::new(ErrorKind::Gl(0), e.to_string()))?;
+        drawn
+    }
+
+    /// Shares `texture`, the ES context's, with the desktop context: an EGL
+    /// image of it, made while the ES context is current, and a texture of
+    /// the desktop context bound to the image. Made once, and kept until
+    /// the ES context frees the texture. Gives the desktop context's
+    /// texture.
+    fn share(&mut self, texture: u32) -> Result<glow::NativeTexture, Error> {
+        if let Some(Ok(d)) = &self.desktop
+            && let Some((_, t)) = d.images.get(&texture)
+        {
+            return Ok(*t);
+        }
+        let image = self
+            .egl
+            .texture_image(texture)
+            .map_err(|e| Error::new(ErrorKind::Gl(0), e))?;
+        let egl = &self.egl;
+        let Some(Ok(d)) = &mut self.desktop else {
+            egl.destroy_image(image);
+            return Err(compile_error(words::NO_DESKTOP_CONTEXT));
+        };
+        let bound = egl
+            .make_current(d.context)
+            .map_err(|e| Error::new(ErrorKind::ContextLost, e))
+            .and_then(|()| {
+                // SAFETY: GL calls on the current desktop context; the
+                // image target is glEGLImageTargetTexture2DOES, given an
+                // image of this display.
+                #[expect(unsafe_code, reason = "a desktop texture over an EGL image")]
+                unsafe {
+                    let t =
+                        d.gl.create_texture()
+                            .map_err(|e| Error::new(ErrorKind::Gl(0), e))?;
+                    d.gl.bind_texture(glow::TEXTURE_2D, Some(t));
+                    (d.image_target)(glow::TEXTURE_2D, image.as_ptr());
+                    for (p, v) in [
+                        (glow::TEXTURE_MIN_FILTER, glow::NEAREST),
+                        (glow::TEXTURE_MAG_FILTER, glow::NEAREST),
+                    ] {
+                        d.gl.tex_parameter_i32(glow::TEXTURE_2D, p, param(v));
+                    }
+                    d.gl.bind_texture(glow::TEXTURE_2D, None);
+                    match d.gl.get_error() {
+                        glow::NO_ERROR => Ok(t),
+                        e => {
+                            d.gl.delete_texture(t);
+                            Err(Error::new(ErrorKind::Gl(e), words::desktop_image_bind(e)))
+                        }
+                    }
+                }
+            });
+        match bound {
+            Ok(t) => {
+                d.images.insert(texture, (image, t));
+                Ok(t)
+            }
+            Err(e) => {
+                egl.destroy_image(image);
+                Err(e)
+            }
+        }
+    }
+
+    /// A fence after the ES context's commands, which it flushes so that the
+    /// desktop context's wait can end.
+    fn handoff(&mut self) -> Result<egl::Sync, Error> {
+        let fence = self
+            .egl
+            .fence()
+            .map_err(|e| Error::new(ErrorKind::Gl(0), e.to_string()))?;
+        // SAFETY: glFlush, which takes no argument, on the current context.
+        #[expect(unsafe_code, reason = "glFlush")]
+        unsafe {
+            self.gl.flush();
+        }
+        Ok(fence)
+    }
+
+    /// Forgets the image of `texture`, which the ES context is about to
+    /// free, and the desktop context's texture over it.
+    pub(super) fn unshare(&mut self, texture: u32) {
+        let egl = &self.egl;
+        let Some(Ok(d)) = &mut self.desktop else {
+            return;
+        };
+        let Some((image, t)) = d.images.remove(&texture) else {
+            return;
+        };
+        if egl.make_current(d.context).is_ok() {
+            // SAFETY: a GL call on the current desktop context with no
+            // pointer.
+            #[expect(unsafe_code, reason = "glDeleteTextures")]
+            unsafe {
+                d.gl.delete_texture(t);
+            }
+        }
+        egl.destroy_image(image);
+    }
+
+    /// Frees the desktop context and all it holds: at the ES context's own
+    /// end.
+    pub(super) fn drop_desktop(&mut self) {
+        if let Some(Ok(d)) = self.desktop.take() {
+            d.free(&self.egl);
+        }
+    }
+}
+
+impl Desktop {
+    /// Makes the desktop context on `es`'s display, and makes the ES
+    /// context current again before it returns.
+    fn new(es: &Context) -> Result<Desktop, String> {
+        let context = es.egl.desktop()?;
+        let made = Desktop::set_up(es, context);
+        if made.is_err() {
+            es.egl.destroy_context(context);
+        }
+        let _ = es.egl.current();
+        made
+    }
+
+    fn set_up(es: &Context, context: egl::Context) -> Result<Desktop, String> {
+        es.egl.make_current(context)?;
+        // SAFETY: the context is current on this thread, and each name
+        // eglGetProcAddress resolves is the GL function of that name.
+        #[expect(unsafe_code, reason = "loading the desktop context's function table")]
+        let gl = unsafe {
+            glow::Context::from_loader_function(|name| {
+                es.egl
+                    .proc_address(name)
+                    .map_or(std::ptr::null(), |f| f as *const c_void)
+            })
+        };
+        // SAFETY: glGetString on the current context.
+        #[expect(unsafe_code, reason = "GL_VERSION")]
+        let version = unsafe { gl.get_parameter_string(glow::VERSION) };
+        let extensions = gl.supported_extensions();
+        let (major, minor) =
+            desktop_version(&version).ok_or_else(|| words::desktop_too_old(&version))?;
+        let header = header(
+            major,
+            minor,
+            extensions.contains("GL_ARB_shading_language_420pack"),
+        )
+        .ok_or_else(|| words::desktop_too_old(&version))?;
+        if !extensions.contains("GL_OES_EGL_image") {
+            return Err(words::DESKTOP_LACKS_OES_EGL_IMAGE.to_owned());
+        }
+        let image_target = es
+            .egl
+            .proc_address("glEGLImageTargetTexture2DOES")
+            .ok_or_else(|| words::DESKTOP_LACKS_OES_EGL_IMAGE.to_owned())?;
+        // SAFETY: the pointer is glEGLImageTargetTexture2DOES, which
+        // GL_OES_EGL_image declares with this signature.
+        #[expect(unsafe_code, reason = "a GL extension function loaded by name")]
+        let image_target = unsafe {
+            std::mem::transmute::<extern "system" fn(), ImageTargetTexture>(image_target)
+        };
+        // SAFETY: GL calls on the current desktop context; the one upload
+        // reads `BLACK`, a whole pixel, with no buffer bound for pixel
+        // transfers.
+        #[expect(unsafe_code, reason = "the desktop context's objects for every draw")]
+        let objects = unsafe {
+            (|| -> Result<_, String> {
+                let vao = gl.create_vertex_array()?;
+                let draw_fb = gl.create_framebuffer()?;
+                let read_fb = gl.create_framebuffer()?;
+                // the desktop context binds no buffer for pixel transfers,
+                // so the upload reads its four bytes from `BLACK`
+                let empty = gl.create_texture()?;
+                gl.bind_texture(glow::TEXTURE_2D, Some(empty));
+                gl.tex_image_2d(
+                    glow::TEXTURE_2D,
+                    0,
+                    param(glow::RGBA8),
+                    1,
+                    1,
+                    0,
+                    glow::RGBA,
+                    glow::UNSIGNED_BYTE,
+                    glow::PixelUnpackData::Slice(Some(&BLACK)),
+                );
+                for p in [glow::TEXTURE_MIN_FILTER, glow::TEXTURE_MAG_FILTER] {
+                    gl.tex_parameter_i32(glow::TEXTURE_2D, p, param(glow::NEAREST));
+                }
+                gl.bind_texture(glow::TEXTURE_2D, None);
+                let mut samplers = Vec::new();
+                for filter in [glow::NEAREST, glow::LINEAR] {
+                    let s = gl.create_sampler()?;
+                    gl.sampler_parameter_i32(s, glow::TEXTURE_MIN_FILTER, param(filter));
+                    gl.sampler_parameter_i32(s, glow::TEXTURE_MAG_FILTER, param(filter));
+                    gl.sampler_parameter_i32(s, glow::TEXTURE_WRAP_S, param(glow::CLAMP_TO_EDGE));
+                    gl.sampler_parameter_i32(s, glow::TEXTURE_WRAP_T, param(glow::CLAMP_TO_EDGE));
+                    samplers.push(s);
+                }
+                gl.disable(glow::FRAMEBUFFER_SRGB);
+                gl.disable(glow::DITHER);
+                Ok((vao, draw_fb, read_fb, empty, samplers))
+            })()
+        }?;
+        let (vao, draw_fb, read_fb, empty, samplers) = objects;
+        let [nearest, linear] =
+            <[_; 2]>::try_from(samplers).map_err(|_| words::TWO_SAMPLERS.to_owned())?;
+        Ok(Desktop {
+            context,
+            gl,
+            version,
+            header,
+            image_target,
+            vao,
+            draw_fb,
+            read_fb,
+            samplers: [nearest, linear],
+            empty,
+            images: BTreeMap::new(),
+            srgb: None,
+            programs: BTreeMap::new(),
+        })
+    }
+
+    /// The sRGB copy of the input, of `size`, made anew when the size
+    /// changes.
+    fn srgb(&mut self, (width, height): (u32, u32)) -> Result<glow::NativeTexture, Error> {
+        if let Some((t, s)) = self.srgb
+            && s == (width, height)
+        {
+            return Ok(t);
+        }
+        let (w, h) = (int(width)?, int(height)?);
+        // SAFETY: GL calls on the current desktop context with no pointer.
+        #[expect(unsafe_code, reason = "glTexStorage2D of the sRGB copy")]
+        unsafe {
+            if let Some((t, _)) = self.srgb.take() {
+                self.gl.delete_texture(t);
+            }
+            let t = self
+                .gl
+                .create_texture()
+                .map_err(|e| Error::new(ErrorKind::Gl(0), e))?;
+            self.gl.bind_texture(glow::TEXTURE_2D, Some(t));
+            self.gl
+                .tex_storage_2d(glow::TEXTURE_2D, 1, glow::SRGB8_ALPHA8, w, h);
+            self.gl.bind_texture(glow::TEXTURE_2D, None);
+            self.srgb = Some((t, (width, height)));
+            Ok(t)
+        }
+    }
+
+    /// The draw itself, on the current desktop context: the input's bytes
+    /// blitted into the sRGB copy, then the program's one triangle over the
+    /// output, the input's sampler on the copy and every other sampler on
+    /// the unit with no texture. Gives the first GL error it raised.
+    fn draw(
+        &mut self,
+        input: glow::NativeTexture,
+        input_size: (u32, u32),
+        output: glow::NativeTexture,
+        (width, height): (u32, u32),
+        filter: Filter,
+        prepared: &Prepared,
+    ) -> Result<(), Error> {
+        let Prepared {
+            program,
+            values,
+            samplers,
+        } = prepared;
+        let copy = self.srgb(input_size)?;
+        let (iw, ih) = (int(input_size.0)?, int(input_size.1)?);
+        let (w, h) = (int(width)?, int(height)?);
+        let unit = |u: u32| i32::try_from(u).unwrap_or(0);
+        let sampler = match filter {
+            Filter::Nearest => self.samplers[0],
+            Filter::Linear => self.samplers[1],
+        };
+        let gl = &self.gl;
+        // SAFETY: GL calls on the current desktop context; each uniform is
+        // set at a location the program gave, with a value of its kind.
+        #[expect(unsafe_code, reason = "the desktop context's copy and draw")]
+        unsafe {
+            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.read_fb));
+            gl.framebuffer_texture_2d(
+                glow::READ_FRAMEBUFFER,
+                glow::COLOR_ATTACHMENT0,
+                glow::TEXTURE_2D,
+                Some(input),
+                0,
+            );
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(self.draw_fb));
+            gl.framebuffer_texture_2d(
+                glow::DRAW_FRAMEBUFFER,
+                glow::COLOR_ATTACHMENT0,
+                glow::TEXTURE_2D,
+                Some(copy),
+                0,
+            );
+            gl.blit_framebuffer(
+                0,
+                0,
+                iw,
+                ih,
+                0,
+                0,
+                iw,
+                ih,
+                glow::COLOR_BUFFER_BIT,
+                glow::NEAREST,
+            );
+            gl.framebuffer_texture_2d(
+                glow::DRAW_FRAMEBUFFER,
+                glow::COLOR_ATTACHMENT0,
+                glow::TEXTURE_2D,
+                Some(output),
+                0,
+            );
+            gl.viewport(0, 0, w, h);
+            gl.disable(glow::BLEND);
+            gl.disable(glow::SCISSOR_TEST);
+            gl.use_program(Some(*program));
+            gl.active_texture(glow::TEXTURE0 + INPUT_UNIT);
+            gl.bind_texture(glow::TEXTURE_2D, Some(copy));
+            gl.bind_sampler(INPUT_UNIT, Some(sampler));
+            gl.active_texture(glow::TEXTURE0 + EMPTY_UNIT);
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.empty));
+            gl.bind_sampler(EMPTY_UNIT, None);
+            for (input, location) in samplers {
+                let u = if *input { INPUT_UNIT } else { EMPTY_UNIT };
+                gl.uniform_1_i32(location.as_ref(), unit(u));
+            }
+            for (location, value) in values {
+                let l = location.as_ref();
+                match *value {
+                    Uniform::Float(v) => gl.uniform_1_f32(l, v),
+                    Uniform::Vec2([x, y]) => gl.uniform_2_f32(l, x, y),
+                    Uniform::Vec3([x, y, z]) => gl.uniform_3_f32(l, x, y, z),
+                    Uniform::Vec4([x, y, z, a]) => gl.uniform_4_f32(l, x, y, z, a),
+                    Uniform::Int(v) => gl.uniform_1_i32(l, v),
+                    Uniform::Bool(v) => gl.uniform_1_i32(l, i32::from(v)),
+                    Uniform::IVec4([x, y, z, a]) => gl.uniform_4_i32(l, x, y, z, a),
+                    Uniform::UVec4([x, y, z, a]) => gl.uniform_4_u32(l, x, y, z, a),
+                    Uniform::Texture(..) | Uniform::Volume(..) => {}
+                }
+            }
+            gl.bind_vertex_array(Some(self.vao));
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            gl.bind_vertex_array(None);
+            gl.use_program(None);
+            let mut errors = Vec::new();
+            for _ in 0..super::ERRORS_MAX {
+                match gl.get_error() {
+                    glow::NO_ERROR => break,
+                    e => errors.push(e),
+                }
+            }
+            super::sort(&errors, glow::NO_ERROR)
+        }
+    }
+
+    /// Frees what the context holds, the images included, and the context.
+    fn free(self, egl: &Egl) {
+        if egl.make_current(self.context).is_ok() {
+            // SAFETY: GL calls on the current desktop context with no
+            // pointer.
+            #[expect(unsafe_code, reason = "deleting the desktop context's objects")]
+            unsafe {
+                for p in self.programs.values() {
+                    self.gl.delete_program(p.program);
+                }
+                for (_, t) in self.images.values() {
+                    self.gl.delete_texture(*t);
+                }
+                if let Some((t, _)) = self.srgb {
+                    self.gl.delete_texture(t);
+                }
+                self.gl.delete_texture(self.empty);
+                self.gl.delete_vertex_array(self.vao);
+                self.gl.delete_framebuffer(self.draw_fb);
+                self.gl.delete_framebuffer(self.read_fb);
+                for s in self.samplers {
+                    self.gl.delete_sampler(s);
+                }
+            }
+        }
+        for (image, _) in self.images.into_values() {
+            egl.destroy_image(image);
+        }
+        egl.destroy_context(self.context);
+        let _ = egl.current();
+    }
+}
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_desktop_version_takes_the_lines_ghosttys_syntax_needs() {
+        assert_eq!(
+            desktop_version("4.6 (Core Profile) Mesa 26.2.6"),
+            Some((4, 6))
+        );
+        assert_eq!(desktop_version("3.3.0 NVIDIA 620.73.04"), Some((3, 3)));
+        assert_eq!(desktop_version("OpenGL ES 3.2 Mesa"), None);
+        assert_eq!(header(4, 6, false), Some("#version 430 core\n"));
+        assert_eq!(header(4, 3, false), Some("#version 430 core\n"));
+        assert_eq!(header(4, 2, false), Some("#version 420 core\n"));
+        assert!(
+            header(3, 3, true)
+                .unwrap()
+                .contains("GL_ARB_shading_language_420pack")
+        );
+        assert_eq!(header(3, 3, false), None);
+        assert_eq!(header(4, 1, false), None);
+        assert_eq!(header(3, 2, true), None);
+    }
+}
