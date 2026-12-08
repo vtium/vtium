@@ -28,6 +28,9 @@
 //! a file. A reader keeps a word it does not know as it came, so a later
 //! vtium may add a value or a key; a new meaning takes a new version.
 //!
+//! A reader reads no state file longer than [`BYTES_MAX`], and under the
+//! split the root process writes none.
+//!
 //! This module holds the file's form, its writer and its reader, and the
 //! small JSON reader they need. It holds no file: vtium writes the file and
 //! `vtium status` reads it, each with its own.
@@ -48,7 +51,11 @@ pub const FILE: &str = "state";
 pub const VERSION: i64 = 1;
 
 /// The longest state file a reader reads: 16 heads, and hundreds of
-/// devices with their keys, with room to spare.
+/// devices with their keys, with room to spare. Under the split, the root
+/// process writes no file longer than this: it reads the drawing
+/// process's text, which a key left out or a name written raw can make
+/// shorter than the file it gives, and refuses a text whose file would be
+/// longer.
 pub const BYTES_MAX: usize = 256 * 1024;
 
 /// How deep the reader follows arrays and objects. The file nests three
@@ -249,13 +256,13 @@ impl State {
             active_head: optional_text(&value, "active-head"),
             displays: devices(&value, "displays"),
             inputs: devices(&value, "inputs"),
-            guards: list(&value, "guards")
+            guards: objects(&value, "guards")
                 .map(|g| Guard {
                     guard: optional_text(g, "guard").unwrap_or_default(),
                     devices: words(g, "devices"),
                 })
                 .collect(),
-            heads: list(&value, "heads")
+            heads: objects(&value, "heads")
                 .map(|h| Head {
                     name: optional_text(h, "name").unwrap_or_default(),
                     displays: words(h, "displays"),
@@ -281,6 +288,13 @@ fn list<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
     }
 }
 
+/// The items of the list `key` that are objects, as a device, a guard or
+/// a head is. An item of another kind is passed over, so it never reads
+/// as an entry whose every key is empty.
+fn objects<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+    list(value, key).filter(|v| matches!(v, Value::Object(_)))
+}
+
 fn words(value: &Value, key: &str) -> Vec<String> {
     list(value, key)
         .filter_map(Value::as_str)
@@ -289,7 +303,7 @@ fn words(value: &Value, key: &str) -> Vec<String> {
 }
 
 fn devices(value: &Value, key: &str) -> Vec<Device> {
-    list(value, key)
+    objects(value, key)
         .map(|d| Device {
             name: optional_text(d, "name").unwrap_or_default(),
             keys: words(d, "keys"),

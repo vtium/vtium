@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use vtium::control::Who;
 use vtium_platform::event_loop::Loop;
-use vtium_settings::state::{self, State};
+use vtium_settings::state::{self, Device, State};
 
 use super::super::super::Jobs;
 use super::super::super::watch::Seen;
@@ -61,4 +61,33 @@ fn the_root_process_writes_its_own_policy_runs_and_line() {
     assert_eq!(written.line, None);
     assert_eq!(written.tty, format!("tty{VT}"));
     assert_eq!(written.pid, std::process::id());
+}
+
+// A text within the file's bound whose file would be far past it once
+// read and written again, a list of empty devices that each grow to every
+// key of a device, writes nothing, and the last file stays.
+#[test]
+fn the_root_process_writes_no_file_past_the_bound() {
+    let scratch = Scratch::new("state-bound");
+    let lp: Loop<Seen> = Loop::new().unwrap();
+    let (mut jobs, path) = listening(&scratch, "open", &lp);
+    let small = State {
+        displays: vec![Device {
+            name: "DP-1".into(),
+            ..Device::default()
+        }],
+        ..State::default()
+    };
+    send(&mut jobs, &small.json());
+    let first = std::fs::read_to_string(&path).unwrap();
+    let empty = vec!["{}"; 20_000].join(",");
+    let grows = format!(
+        "{{\"version\":1,\"tty\":\"\",\"pid\":0,\"supervisor\":\"\",\"policy\":\"\",\"runs\":\"\",\"displays\":[{empty}]}}"
+    );
+    assert!(grows.len() <= state::BYTES_MAX, "{}", grows.len());
+    assert!(State::read(&grows).unwrap().json().len() > state::BYTES_MAX);
+    send(&mut jobs, &grows);
+    let after = std::fs::read_to_string(&path).unwrap();
+    assert!(after.len() <= state::BYTES_MAX, "{}", after.len());
+    assert_eq!(after, first, "the last file stays");
 }

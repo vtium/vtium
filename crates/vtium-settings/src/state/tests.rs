@@ -225,3 +225,32 @@ fn a_format_character_shows_as_a_question_mark() {
     assert_eq!(printable("a\u{200d}b\u{200c}c"), "a\u{200d}b\u{200c}c");
     assert_eq!(printable("Äé 键盘"), "Äé 键盘");
 }
+
+// A list of devices, guards or heads holds objects: an item that is not
+// one is passed over, so a file of bare numbers in a list reads as no
+// devices instead of a device with every key empty.
+#[test]
+fn a_list_item_that_is_not_an_object_is_passed_over() {
+    let text = "{\"version\":1,\"tty\":\"tty2\",\"pid\":1,\"supervisor\":\"none\",\
+        \"policy\":\"open\",\"runs\":\"file\",\"displays\":[0,\"DP-1\",null,{\"name\":\"DP-2\"}],\
+        \"inputs\":[[]],\"guards\":[true],\"heads\":[1,{\"name\":\"desk\"}]}";
+    let state = State::read(text).unwrap();
+    assert_eq!(
+        state
+            .displays
+            .iter()
+            .map(|d| d.name.as_str())
+            .collect::<Vec<_>>(),
+        ["DP-2"]
+    );
+    assert!(state.inputs.is_empty());
+    assert!(state.guards.is_empty());
+    assert_eq!(
+        state
+            .heads
+            .iter()
+            .map(|h| h.name.as_str())
+            .collect::<Vec<_>>(),
+        ["desk"]
+    );
+}

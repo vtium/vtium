@@ -19,7 +19,7 @@
 //! - ADR-1500 D7: the table of the program each VT runs.
 
 use std::ffi::OsString;
-use std::io::{self, Write};
+use std::io::{self, Read as _, Write};
 use std::path::{Path, PathBuf};
 
 use vtium_settings::state::{self, Device, State, Unread, Value};
@@ -86,7 +86,7 @@ pub fn found(run: &Path, proc: &Path) -> Vec<Found> {
     vts.into_iter()
         .filter_map(|vt| {
             let path = state::path(run, vt);
-            let text = match std::fs::read(&path) {
+            let text = match read_bounded(&path) {
                 Ok(bytes) if bytes.len() > state::BYTES_MAX => Err(words::unread(&Unread::NotJson)),
                 Ok(bytes) => String::from_utf8(bytes).map_err(|_| words::unread(&Unread::NotJson)),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
@@ -97,6 +97,17 @@ pub fn found(run: &Path, proc: &Path) -> Vec<Found> {
             Some(Found { vt, read, running })
         })
         .collect()
+}
+
+/// The bytes of the file at `path`, at most one past the state file's
+/// bound, so a file past the bound reads as one, and a file that never
+/// ends is never read whole.
+fn read_bounded(path: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take((state::BYTES_MAX as u64).saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 /// Whether the process `pid` listed under `proc` is a vtium: its name,

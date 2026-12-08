@@ -277,3 +277,17 @@ fn status_shows_no_control_from_the_file() {
         "{json:?}"
     );
 }
+
+// `vtium status` reads at most one byte past the state file's bound, so a
+// file that never ends, here /dev/zero in the file's place, reads as no
+// state file instead of filling the memory.
+#[test]
+fn status_reads_no_more_than_the_bound() {
+    let dir = Scratch::new("status-endless");
+    let (run, proc) = host(&dir);
+    std::fs::create_dir_all(run.join("tty6")).unwrap();
+    std::os::unix::fs::symlink("/dev/zero", state::path(&run, 6)).unwrap();
+    let found = found(&run, &proc);
+    let endless = found.iter().find(|f| f.vt == 6).unwrap();
+    assert_eq!(endless.read, Err(words::unread(&Unread::NotJson)));
+}
