@@ -691,8 +691,8 @@ fn vtiums_own_frits_name_no_built_in_font() {
         "console", "classic", "code", "nerd", "scripts", "small", "layers",
     ]
     .map(count);
-    assert_eq!(counts, [8, 3, 8, 7, 9, 3, 13], "{seen:?}");
-    assert_eq!(seen.len(), 51, "no file outside the folders: {seen:?}");
+    assert_eq!(counts, [8, 4, 8, 7, 9, 3, 13], "{seen:?}");
+    assert_eq!(seen.len(), 52, "no file outside the folders: {seen:?}");
 }
 
 /// Each shipped small panel set, drawn here from stand-ins of the fonts it
