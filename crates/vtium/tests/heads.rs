@@ -10106,6 +10106,40 @@ input * -> roaming
     }
 }
 
+/// The directory a test's control socket goes in: `vtium-<name>-<pid>`
+/// under the system's temporary directory, removed when the test ends.
+/// [`Scratch`] sits under the build's own temporary directory, which can
+/// sit deep enough that the socket's path, with the name `bind_at` binds
+/// before it renames the socket into place, passes the 108 bytes a Unix
+/// socket's address holds, as it does under the gates' target
+/// directories. vtium's own run directory, `/run/vtium`, is short.
+struct ShortDir(PathBuf);
+
+impl ShortDir {
+    fn new(name: &str) -> ShortDir {
+        let dir = std::env::temp_dir().join(format!("vtium-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("the test's short directory");
+        ShortDir(dir)
+    }
+}
+
+impl std::ops::Deref for ShortDir {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for ShortDir {
+    /// Renames the directory away before removing it, as [`Scratch`]
+    /// does, since the seat can still be writing the state file there.
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(scratch::retire(&self.0));
+    }
+}
+
 /// Sends `line` on vtium's control socket at `path`, as `vtium head
 /// active` does, and turns the seat until the answer comes.
 fn ask_control(s: &mut Seat, path: &Path, line: &str) -> String {
@@ -10144,7 +10178,7 @@ fn head_active_on_the_control_socket_moves_the_active_head() {
     s.app.add_input(Path::new(KBD_FOCUS), keyboard("elsewhere"));
     assert!(s.until(BOUND, |a| a.cells().len() == 2));
     assert_eq!(s.app.focus_head(), Some("large"));
-    let dir = Scratch::new("head-active");
+    let dir = ShortDir::new("head-active");
     let path = dir.join("control");
     s.app
         .listen_control(vtium::control::bind_at(&path).unwrap());
@@ -10175,7 +10209,7 @@ fn head_active_refuses_an_isolated_head() {
     let mut s = Seat::with_heads(&[], Some(&heads), displays, "read x");
     s.app.add_input(Path::new(KBD_FOCUS), keyboard("elsewhere"));
     assert!(s.until(BOUND, |a| a.cells().len() == 2));
-    let dir = Scratch::new("head-active-isolated");
+    let dir = ShortDir::new("head-active-isolated");
     let path = dir.join("control");
     s.app
         .listen_control(vtium::control::bind_at(&path).unwrap());
@@ -10201,7 +10235,7 @@ fn the_state_file_names_each_device_where_it_went_and_the_active_head() {
         Path::new(KBD_FOCUS),
         named_keyboard("kbd-roams", "Roaming keyboard"),
     );
-    let dir = Scratch::new("state-file");
+    let dir = ShortDir::new("state-file");
     let path = dir.join("state");
     s.app.write_state(path.clone());
     let read = |path: &Path| {

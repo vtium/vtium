@@ -514,31 +514,34 @@ pub fn printable(text: &str) -> String {
 }
 
 /// The format characters, Unicode's general category Cf, as of Unicode
-/// 16.0, each range from its first to its last character. They include
+/// 16.0, each range from its first to its last code point. They include
 /// the direction marks, embeddings, overrides and isolates, which make a
-/// terminal draw the text around them in another order.
-const FORMAT: [(char, char); 21] = [
-    ('\u{00ad}', '\u{00ad}'),
-    ('\u{0600}', '\u{0605}'),
-    ('\u{061c}', '\u{061c}'),
-    ('\u{06dd}', '\u{06dd}'),
-    ('\u{070f}', '\u{070f}'),
-    ('\u{0890}', '\u{0891}'),
-    ('\u{08e2}', '\u{08e2}'),
-    ('\u{180e}', '\u{180e}'),
-    ('\u{200b}', '\u{200f}'),
-    ('\u{202a}', '\u{202e}'),
-    ('\u{2060}', '\u{2064}'),
-    ('\u{2066}', '\u{206f}'),
-    ('\u{feff}', '\u{feff}'),
-    ('\u{fff9}', '\u{fffb}'),
-    ('\u{110bd}', '\u{110bd}'),
-    ('\u{110cd}', '\u{110cd}'),
-    ('\u{13430}', '\u{1343f}'),
-    ('\u{1bca0}', '\u{1bca3}'),
-    ('\u{1d173}', '\u{1d17a}'),
-    ('\u{e0001}', '\u{e0001}'),
-    ('\u{e0020}', '\u{e007f}'),
+/// terminal draw the text around them in another order. The table holds
+/// numbers, not characters: vtium-font's scan of vtium's own text reads
+/// each character literal as text vtium may draw, and vtium never draws
+/// these.
+const FORMAT: [(u32, u32); 21] = [
+    (0x00ad, 0x00ad),
+    (0x0600, 0x0605),
+    (0x061c, 0x061c),
+    (0x06dd, 0x06dd),
+    (0x070f, 0x070f),
+    (0x0890, 0x0891),
+    (0x08e2, 0x08e2),
+    (0x180e, 0x180e),
+    (0x200b, 0x200f),
+    (0x202a, 0x202e),
+    (0x2060, 0x2064),
+    (0x2066, 0x206f),
+    (0xfeff, 0xfeff),
+    (0xfff9, 0xfffb),
+    (0x110bd, 0x110bd),
+    (0x110cd, 0x110cd),
+    (0x13430, 0x1343f),
+    (0x1bca0, 0x1bca3),
+    (0x1d173, 0x1d17a),
+    (0xe0001, 0xe0001),
+    (0xe0020, 0xe007f),
 ];
 
 /// Whether `c` is a format character that [`printable`] shows as `?`. The
@@ -547,8 +550,9 @@ const FORMAT: [(char, char); 21] = [
 /// and change no order. No ASCII character is one, so most text costs
 /// one comparison a character.
 fn format(c: char) -> bool {
-    !c.is_ascii()
-        && !matches!(c, '\u{200c}' | '\u{200d}')
+    let c = u32::from(c);
+    c >= 0x80
+        && !matches!(c, 0x200c | 0x200d)
         && FORMAT.iter().any(|(from, to)| (*from..=*to).contains(&c))
 }
 
