@@ -85,6 +85,9 @@ class Qemu:
         # a VNC server of its own, through which the size is set.
         heads = [(dev, head, size, os.path.join(self.sockets, "vnc%d.sock" % n))
                  for n, (dev, head, size) in enumerate(heads, 1)]
+        # each head's VNC server by (device, head), through which a check may
+        # ask the head for another size later (vnc_set_size)
+        self.vnc_heads = {(dev, head): path for dev, head, _, path in heads}
         # ttyS0 is the guest's console. ttyS1 carries the scenario's events
         # (guest/setup), so the driver can wait for a login or a drawn screen.
         self.serial = os.path.join(workdir, "serial.log")

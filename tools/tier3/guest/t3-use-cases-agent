@@ -1,0 +1,190 @@
+#!/bin/bash
+# The agent's requests for tier 3's runner of vtium-config's use cases
+# (t3_use_cases.py), run as root by guest/t3-agent for a request that
+# begins with `uc-`, with the words after it. Each request names at most a
+# case and a step's number, which this script checks against the plans on
+# the run's disc, so a request runs no text the driver sends:
+#   machine CASE   installs the case's machine as root: empties /etc/vtium
+#                  and the case's font folder, writes each file of the
+#                  case's plan at its full path, root's with mode 644,
+#                  clears the person's drafts and makes the draft `mine`
+#                  as the person, its text the case's own when the case
+#                  gives one, then restarts vtium's unit on the case's VT;
+#                  answers the new vtium's PID
+#   step CASE N    hands step N of the case to the session (guest/t3-use-cases)
+#                  through the pipe only root can write; answers `handed`
+#   wait CASE N    answers `running` until the session has played the step,
+#                  then what the step left: `played ok` or `played failed`
+#                  and why, the screen vtium-config drew, vtium-config's
+#                  exit status as it is now, and what the case's commands
+#                  printed and their statuses, each line behind a word that
+#                  names it
+#   end CASE       asks the session to end vtium-config if it still runs,
+#                  and answers once it has
+#   restart        restarts vtium's unit on the case's VT, as `Restart
+#                  vtium.` asks; answers the new vtium's PID
+#   files          the files the checks read: /etc/vtium as etc/ and the
+#                  person's current draft as draft, a tar archive in base64,
+#                  each line behind the word `files`
+#   evidence CASE  the session's folder of the case: the player's step
+#                  files and live.log for each run of vtium-config, its
+#                  standard error, what the commands printed and their
+#                  statuses, as `files` sends them
+#   devices        the guest's connected displays, each with its EDID in
+#                  hex, and its keyboards and mice, each with its id and
+#                  name, as the kernel and udev report them
+#
+# References:
+# - ADR-1516 D6: the agent installs a case's machine as root, clears the
+#   person's drafts, restarts vtium's unit and hands the session one step at
+#   a time by its number.
+# - ADR-1516 D4: the agent copies out the files the plan tool judges, and
+#   reports the guest's devices from sysfs.
+set -u
+
+plans=${T3_UC_PLANS:-/usr/local/share/tier3/use-cases}
+run=${T3_UC_RUN:-/run/t3-use-cases}
+ctl=$run/steps
+person=${T3_UC_PERSON:-tester}
+home=$(getent passwd "$person" | cut -d: -f6)
+out=$home/t3-use-cases
+etc=${T3_UC_ETC:-/etc/vtium}
+fonts=${T3_UC_FONTS:-/usr/local/share/fonts/vtium-use-cases}
+vt=${T3_UC_VT:-tty5}
+unit=vtium@$vt.service
+# The draft the case's machine starts with, as the stand-in runner names it.
+draft=mine
+
+refuse() { echo "refused uc-$*"; exit 0; }
+
+# The case $1, refused unless it is one of the plans' folders.
+case_of() {
+    [[ $1 =~ ^[a-z0-9-]+/[a-z0-9-]+$ ]] && [ -f "$plans/$1/plan.tsv" ] || return 1
+}
+
+id_of() { printf '%s\n' "${1//\//--}"; }
+
+# Writes the request $1 into the session's pipe, waiting up to 10 s for the
+# session to read it.
+tell() {
+    mkdir -p "$run"
+    chmod 755 "$run"
+    if [ ! -p "$ctl" ]; then
+        rm -f "$ctl"
+        mkfifo -m 644 "$ctl"
+    fi
+    if ! timeout 10 sh -c 'printf "%s\n" "$1" > "$2"' sh "$1" "$ctl"; then
+        echo "the session did not read the request within 10 s"
+        return 1
+    fi
+}
+
+as_person() {
+    runuser -u "$person" -- env -i HOME="$home" PATH=/usr/local/bin:/usr/bin LANG=C.UTF-8 "$@"
+}
+
+restart() {
+    if ! systemctl restart "$unit"; then
+        echo "systemctl restart $unit failed"
+        systemctl status --no-pager "$unit" | head -n 20
+        return 1
+    fi
+    echo "vtium $(systemctl show -P MainPID "$unit")"
+}
+
+verb=${1:-}
+case $verb in
+machine)
+    [ $# = 2 ] && case_of "$2" || refuse "$*"
+    plan=$plans/$2
+    find "$etc" -mindepth 1 -delete 2>/dev/null
+    rm -rf "$fonts"
+    mkdir -p "$etc"
+    (cd "$plan/machine" && find . -type f) | while IFS= read -r f; do
+        install -Dm644 -o root -g root "$plan/machine/$f" "/${f#./}"
+    done
+    rm -rf "${home:?}/.config/vtium" "${home:?}/.local/state/vtium" "${out:?}/$(id_of "$2")"
+    if ! said=$(as_person vtium-config draft new "$draft" 2>&1); then
+        echo "vtium-config cannot make the draft $draft:"
+        printf '%s\n' "$said"
+        exit 0
+    fi
+    if [ -f "$plan/draft" ]; then
+        install -m644 -o "$person" -g "$(id -gn "$person")" "$plan/draft" \
+            "$home/.config/vtium/drafts/$draft.conf"
+    fi
+    restart
+    ;;
+step)
+    [ $# = 3 ] && case_of "$2" && [[ $3 =~ ^[0-9]{1,3}$ ]] || refuse "$*"
+    rm -rf "$out/$(id_of "$2")/step-$3"
+    tell "step $2 $3" && echo handed
+    ;;
+wait)
+    [ $# = 3 ] && case_of "$2" && [[ $3 =~ ^[0-9]{1,3}$ ]] || refuse "$*"
+    c=$out/$(id_of "$2")
+    s=$c/step-$3
+    if [ ! -f "$s/done" ]; then
+        echo running
+        exit 0
+    fi
+    sed 's/^/played /' "$s/played"
+    sed 's/^/screen /' "$s/screen"
+    echo "exited $(cat "$c/exited" 2>/dev/null || echo no)"
+    [ ! -f "$c/said" ] || sed 's/^/said /' "$c/said"
+    [ ! -f "$c/commands" ] || sed 's/^/command /' "$c/commands"
+    ;;
+end)
+    [ $# = 2 ] && case_of "$2" || refuse "$*"
+    c=$out/$(id_of "$2")
+    rm -f "$c/ended"
+    tell "end $2" || exit 0
+    for _ in $(seq 100); do
+        [ -f "$c/ended" ] && { echo ended; exit 0; }
+        sleep 0.1
+    done
+    echo "the session did not end the case within 10 s"
+    ;;
+restart)
+    [ $# = 1 ] || refuse "$*"
+    restart
+    ;;
+files)
+    [ $# = 1 ] || refuse "$*"
+    tmp=$(mktemp -d)
+    cp -a "$etc" "$tmp/etc" 2>/dev/null
+    name=$(sed -n 's/^[[:space:]]*draft[[:space:]]*=[[:space:]]*//p' \
+        "$home/.config/vtium/vtium-config.conf" 2>/dev/null | tail -n 1)
+    if [ -n "$name" ] && [ -f "$home/.config/vtium/drafts/$name.conf" ]; then
+        cp "$home/.config/vtium/drafts/$name.conf" "$tmp/draft"
+    fi
+    tar -C "$tmp" -czf - . | base64 -w 76 | sed 's/^/files /'
+    rm -rf "$tmp"
+    ;;
+evidence)
+    [ $# = 2 ] && case_of "$2" || refuse "$*"
+    c=$out/$(id_of "$2")
+    [ -d "$c" ] || { echo "the session has no folder for $2"; exit 0; }
+    tar -C "$c" --exclude=macro -czf - . | base64 -w 76 | sed 's/^/files /'
+    ;;
+devices)
+    [ $# = 1 ] || refuse "$*"
+    for c in /sys/class/drm/card*-*; do
+        [ "$(cat "$c/status" 2>/dev/null)" = connected ] || continue
+        name=${c##*/}
+        echo "display ${name#card*-} $(od -An -v -tx1 "$c/edid" 2>/dev/null | tr -d ' \n')"
+    done
+    for e in /sys/class/input/event*; do
+        props=$(udevadm info -q property -p "$e" 2>/dev/null)
+        kind=
+        if grep -qx 'ID_INPUT_KEYBOARD=1' <<< "$props"; then
+            kind=keyboard
+        elif grep -qx 'ID_INPUT_MOUSE=1' <<< "$props"; then
+            kind=mouse
+        fi
+        [ -n "$kind" ] || continue
+        echo "$kind $(cat "$e/device/id/vendor"):$(cat "$e/device/id/product") $(cat "$e/device/name")"
+    done
+    ;;
+*) refuse "$*" ;;
+esac
