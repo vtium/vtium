@@ -223,8 +223,9 @@ fn a_file_the_driver_refuses_draws_the_built_in_vtlook_with_one_warning() {
 
 // A GPU that offers OpenGL ES alone, as the stand-in GL does, refuses the
 // desktop context: the display draws the built-in vtlook, and the one
-// warning names the shader and says why, with no hint about `mainImage`,
-// since the file was never compiled.
+// warning says that the shader needs a desktop context and gives the GPU's
+// reason, with no hint about `mainImage`, since the file was never
+// compiled.
 #[test]
 fn a_gpu_that_offers_opengl_es_alone_draws_the_built_in_vtlook() {
     let mut gl = StandIn::new();
@@ -235,11 +236,10 @@ fn a_gpu_that_offers_opengl_es_alone_draws_the_built_in_vtlook() {
     let spatial = ghostty("halves", HALVES);
     let (p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial).unwrap();
     assert_eq!(p.spatial(), &Spatial::None);
-    let warned = texts(&lines, "halves", log::Level::Warn);
     let why = gl.desktop_version().unwrap_err().detail;
-    assert!(
-        warned.len() == 1 && warned[0].contains(&why) && !warned[0].contains("mainImage"),
-        "{warned:?}"
+    assert_eq!(
+        texts(&lines, "halves", log::Level::Warn),
+        [words::ghostty_needs_desktop(&why)]
     );
     assert!(texts(&lines, "halves", log::Level::Info).is_empty());
     p.free(&mut gl).unwrap();

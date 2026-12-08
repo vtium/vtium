@@ -64,6 +64,18 @@ pub fn ghostty_refused(note: impl fmt::Display) -> String {
     )
 }
 
+/// The warning that a display draws the built-in vtlook because its chain
+/// holds a shader in Ghostty's dialect and the GPU gives no desktop OpenGL
+/// context that compiles it, `why` the GPU's reason. `ghostty::pipeline`
+/// gives it, and the loop logs it with the shader's vtlook and file
+/// before it.
+#[cfg(feature = "filters")]
+pub fn ghostty_needs_desktop(why: impl fmt::Display) -> String {
+    format!(
+        "vtium draws this display without the vtlook's filters, because a shader in Ghostty's dialect needs a desktop OpenGL context, which this GPU does not give: {why}"
+    )
+}
+
 /// The reason a GPU's desktop OpenGL context, `version` as the driver
 /// names it, cannot compile a shader in Ghostty's dialect. The warning
 /// that the display draws the built-in vtlook carries it.

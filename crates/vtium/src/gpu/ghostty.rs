@@ -77,23 +77,25 @@ pub fn pipeline<G: Gl>(
     // a GL that refuses the version refuses the pipeline's desktop
     // compile too, which drops the vtlook's filters
     let (translated, context) = match translated(gl, chain) {
-        Ok((t, c)) => (t, Some(c)),
-        Err(_) => (spatial.clone(), None),
+        Ok((t, c)) => (t, Ok(c)),
+        Err(e) => (spatial.clone(), Err(e)),
     };
     let mut pipeline = set_up(gl, translated)?;
     if *pipeline.spatial() == Spatial::None {
-        let lines = pipeline
-            .take_notes()
-            .into_iter()
-            .map(|note| Line {
-                shader: first.clone(),
-                level: log::Level::Warn,
-                text: match context {
-                    Some(_) => words::ghostty_refused(&note),
-                    None => note,
-                },
-            })
-            .collect();
+        let warn = |text| Line {
+            shader: first.clone(),
+            level: log::Level::Warn,
+            text,
+        };
+        let notes = pipeline.take_notes();
+        let lines = match &context {
+            Ok(_) => notes
+                .iter()
+                .map(|note| warn(words::ghostty_refused(note)))
+                .collect(),
+            // the pipeline's note gives the same refusal at one remove
+            Err(e) => vec![warn(words::ghostty_needs_desktop(&e.detail))],
+        };
         return Ok((pipeline, lines));
     }
     let version = context.map(|c| c.version).unwrap_or_default();
