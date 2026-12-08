@@ -135,6 +135,9 @@ mod tests {
     use super::super::words;
     use super::App;
     use crate::getty::tests::logged;
+    use crate::layout::Zoom;
+    use crate::scratch::Scratch;
+    use crate::{font, helper};
 
     const ONE_HEAD: &str = "version = 1\n[head a]\n[rules]\ndisplay connector:mem/A -> a\n";
 
@@ -208,6 +211,73 @@ mod tests {
         still.events.push(Event::Redraw(DisplayId(1)));
         app.turn(Instant::now());
         assert_eq!(head_lines(), [line((25, 6), "legacy")]);
+    }
+
+    // A zoom doubles the head's cell, and a display of twice the size
+    // keeps its grid, so the cell is the only fact of the line that
+    // changes. The head logs the line once, with the new cell. A turn
+    // after it logs nothing more.
+    //
+    // References:
+    // - ADR-1516 D5: the line, when vtium logs it: a change of the cell.
+    #[test]
+    fn a_head_logs_its_line_again_when_only_its_cell_changes() {
+        let (_lp, mut app) = seat(Some(ONE_HEAD), no_fonts());
+        let _ = logged();
+        with_display(&mut app);
+        assert_eq!(head_lines(), [line((40, 10), "legacy")]);
+        // no turn between the zoom and the display's new size, so the
+        // zoom's own grid is never logged
+        app.zoom(0, Zoom::In);
+        let video = app.videos.get_mut(Path::new("/dev/mem0")).unwrap();
+        let still = video.as_any().downcast_mut::<Still>().unwrap();
+        still.size = (640, 320);
+        still.events.push(Event::Redraw(DisplayId(1)));
+        app.turn(Instant::now());
+        let head = app.heads.first().unwrap();
+        let (cell, grid) = (head.cell, head.grid);
+        assert_ne!(cell, (8, 16), "the zoom changed the cell");
+        assert_eq!(grid, (40, 10), "the grid is as it was");
+        let want = words::head_line("a", crate::font::BUILTIN_NAME, cell, grid, "legacy");
+        assert_eq!(head_lines(), [want], "the new cell, once");
+        app.turn(Instant::now());
+        assert_eq!(head_lines(), Vec::<String>::new(), "nothing changed");
+    }
+
+    // A program's OSC 50 switches the head to another font set, and the
+    // head logs the line again with the set's name. A turn after it logs
+    // nothing more.
+    //
+    // References:
+    // - ADR-1516 D5: the line, when vtium logs it: a change of the font set.
+    #[test]
+    fn a_head_logs_its_line_again_when_its_font_set_changes() {
+        let dir = Scratch::new("head-line-font-set");
+        std::fs::write(dir.join("t.vtfrit"), "source=kbd:x\n").unwrap();
+        let fonts = font::Sources {
+            frits: dir.to_path_buf(),
+            trust: font::trust().below(&dir),
+            helper: Some(helper::Command {
+                program: helper::stand_in_shell().to_path_buf(),
+                args: vec!["-c".into(), "exec sleep 30".into()],
+                account: None,
+            }),
+        };
+        let (_lp, mut app) = seat_with(
+            &["--font-size=16", "--allow-font-ops"],
+            Some(ONE_HEAD),
+            fonts,
+        );
+        let _ = logged();
+        with_display(&mut app);
+        assert_eq!(head_lines(), [line((40, 10), "legacy")]);
+        output(&mut app, b"\x1b]50;t\x07");
+        let head = app.heads.first().unwrap();
+        let (cell, grid) = (head.cell, head.grid);
+        let want = words::head_line("a", "t", cell, grid, "legacy");
+        assert_eq!(head_lines(), [want], "the new font set, once");
+        app.turn(Instant::now());
+        assert_eq!(head_lines(), Vec::<String>::new(), "nothing changed");
     }
 
     // The palette is named as the `palette` key names it, and a palette
