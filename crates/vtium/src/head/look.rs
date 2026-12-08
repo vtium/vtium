@@ -1390,6 +1390,42 @@ mod tests {
             .collect()
     }
 
+    // A vtlook that mixes shaders in vtium's own dialect with one in
+    // Ghostty's gets one chain whose pieces keep the vtlook's order: the
+    // Ghostty piece stands between the pieces of its neighbours, not before
+    // them.
+    //
+    // References:
+    // - ADR-1304 D20: a shader in Ghostty's dialect runs as a pass of its own, in the place its filter holds among the vtlook's spatial filters.
+    #[cfg(all(feature = "filters", feature = "gpu"))]
+    #[test]
+    fn a_ghostty_shader_keeps_its_place_among_the_pieces_in_vtium_s_own_dialect() {
+        use vtium_render::gpu::Spatial;
+        let dir = shader_folder("ghostty-order");
+        write_0644(
+            &dir.join("halves.glsl"),
+            "void mainImage(out vec4 fragColor, in vec2 fragCoord) {\n    fragColor = texture(iChannel0, fragCoord / iResolution.xy);\n}\n",
+        );
+        write_0644(
+            &dir.join("mixed.vtlook"),
+            "version = 1\n[spatial scanlines]\nperiod = 4\n[spatial halves]\n[spatial mask]\nkind = slot\n",
+        );
+        let active = listed(
+            &dir,
+            &["scanlines.vtshader", "halves.glsl", "mask.vtshader"],
+        );
+        let (chosen, said) =
+            read_test_vtlook("console", "mixed", (&[&dir], &[&dir]), &dir, &active);
+        assert_eq!(said, None);
+        assert_eq!(spatial_names(&chosen), ["scanlines", "halves", "mask"]);
+        let pieces: Vec<String> = match chosen.chain_at(400, 300) {
+            Ok(Spatial::Chain(c)) => c.pieces().iter().map(|p| p.name().to_owned()).collect(),
+            _ => Vec::new(),
+        };
+        assert_eq!(pieces, ["scanlines", "halves", "mask"], "the chain's order");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     // A vtlook's spatial filters read from their shader files. On the
     // GPU path a display gets the chain of their pieces, built at its size
     // with the vtlook's values, beside the color table. On the CPU path
