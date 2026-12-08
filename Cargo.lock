@@ -2195,6 +2195,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vtium-use-cases"
+version = "0.1.0-alpha.14"
+dependencies = [
+ "vtium-config-macro",
+ "vtium-font-helper",
+ "vtium-settings",
+]
+
+[[package]]
 name = "wait-timeout"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
