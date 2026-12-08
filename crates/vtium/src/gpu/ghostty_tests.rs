@@ -21,7 +21,7 @@
 use std::sync::Arc;
 
 use vtium_render::Orientation;
-use vtium_render::gpu::{Chain, Gl, Piece, Pipeline, Size, Spatial, StandIn, Work};
+use vtium_render::gpu::{Chain, Config, Gl, Piece, Pipeline, Size, Spatial, StandIn, Work};
 
 use super::ghostty::{Line, pipeline};
 use super::{PlatformGl, platform, words};
@@ -115,7 +115,7 @@ fn a_ghostty_shader_is_translated_at_set_up_and_draws_on_the_desktop_context() {
         let version = gl.desktop_version().unwrap().version;
         assert_eq!(
             texts(&lines, "halves", log::Level::Info),
-            [words::ghostty_loaded(&version, 0)],
+            [words::ghostty_loaded(&version, 0, 0)],
             "{renderer}"
         );
         assert!(texts(&lines, "halves", log::Level::Warn).is_empty());
@@ -155,8 +155,10 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 // reads that Ghostty gives a value and vtium leaves at 0, iBackgroundColor,
 // for the shader's own uniform and for its own sampler, and none for
 // iMouse, which Ghostty leaves at 0 too, nor for the time, which vtium
-// gives. Each reads 0, so the frame is black, and the line that the shader
-// loaded counts the report's three lines.
+// gives. Each reads 0, so the frame is black. The head logs one line at
+// information, which counts the report's lines by kind, two uniforms set
+// to 0 and one sampler that reads black, and carries the report's lines
+// for the debug log.
 #[test]
 fn the_translation_report_names_each_uniform_vtium_leaves_at_zero() {
     for (renderer, mut gl) in contexts() {
@@ -167,13 +169,12 @@ fn the_translation_report_names_each_uniform_vtium_leaves_at_zero() {
             "{renderer}: {lines:?}"
         );
         let version = gl.desktop_version().unwrap().version;
-        let mut got = texts(&lines, "unsupported", log::Level::Info);
         assert_eq!(
-            got.first(),
-            Some(&words::ghostty_loaded(&version, 3)),
+            texts(&lines, "unsupported", log::Level::Info),
+            [words::ghostty_loaded(&version, 2, 1)],
             "{renderer}"
         );
-        got.remove(0);
+        let mut got = lines[0].report.clone();
         got.sort();
         assert_eq!(
             got,
@@ -216,6 +217,73 @@ fn a_file_the_driver_refuses_draws_the_built_in_vtlook_with_one_warning() {
             out.iter().all(|&c| c == [0x20, 0x40, 0x80, 255]),
             "{renderer}: {:?}",
             out[0]
+        );
+        p.free(&mut gl).unwrap();
+    }
+}
+
+// A display whose upright frame needs more than one tile cannot run a
+// shader in Ghostty's dialect, which reads the whole frame. The display
+// draws the built-in vtlook, and the one warning names the shader and
+// gives the pipeline's own reason, which says that a tuned .vtshader with
+// a smaller reach can run there. The file itself is fine, so the warning
+// says nothing about `mainImage`.
+#[test]
+fn a_display_of_more_than_one_tile_draws_the_built_in_vtlook_with_the_vtshader_advice() {
+    let size = Size::new(96, 16);
+    let llvmpipe = || platform::Context::software().unwrap();
+    let mut gl = PlatformGl::with_largest_texture(llvmpipe(), 64);
+    let spatial = ghostty("halves", HALVES);
+    let (p, lines) = pipeline(&mut gl, size, Orientation::Normal, &spatial).unwrap();
+    assert_eq!(p.spatial(), &Spatial::None);
+    p.free(&mut gl).unwrap();
+    // the pipeline's own reason, from a set-up of the same chain alone
+    let config = Config {
+        spatial: spatial.clone(),
+        ..Config::default()
+    };
+    let mut alone = Pipeline::turned(&mut gl, size, Orientation::Normal, config).unwrap();
+    let why = alone.take_notes();
+    alone.free(&mut gl).unwrap();
+    assert_eq!(why.len(), 1, "{why:?}");
+    assert!(why[0].contains(".vtshader"), "{why:?}");
+    assert_eq!(texts(&lines, "halves", log::Level::Warn), why);
+    let hint = &words::ghostty_refused("")[2..];
+    assert!(!why[0].contains(hint), "{why:?}");
+    assert!(texts(&lines, "halves", log::Level::Info).is_empty());
+}
+
+// A chain that holds a shader in Ghostty's dialect and, after it, a piece
+// in vtium's own dialect that the driver refuses: the display draws the
+// built-in vtlook, and the warning is the pipeline's, about the piece the
+// driver refused, as for a chain in vtium's own dialect alone. It names
+// that piece by its place, the place the compiler's log numbers its lines
+// with, names no shader in Ghostty's dialect and says nothing about
+// `mainImage`. No line says the Ghostty shader loaded.
+#[test]
+fn a_refused_piece_in_vtium_s_dialect_beside_a_ghostty_shader_is_the_warning_s_subject() {
+    for (renderer, mut gl) in contexts() {
+        let broken = Piece::new(
+            "broken",
+            Arc::from("vec4 apply(vec2 at) { return nowhere; }"),
+            0,
+            1,
+            Vec::new(),
+        )
+        .unwrap();
+        let halves = Piece::ghostty("halves", Arc::from(HALVES)).unwrap();
+        let spatial = Spatial::Chain(Chain::new(vec![halves, broken]).unwrap());
+        let (mut p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial).unwrap();
+        assert_eq!(p.spatial(), &Spatial::None, "{renderer}");
+        assert!(lines.is_empty(), "{renderer}: {lines:?}");
+        let notes = p.take_notes();
+        let hint = &words::ghostty_refused("")[2..];
+        assert!(
+            notes.len() == 1
+                && notes[0].contains("2 broken")
+                && !notes[0].contains("halves")
+                && !notes[0].contains(hint),
+            "{renderer}: {notes:?}"
         );
         p.free(&mut gl).unwrap();
     }

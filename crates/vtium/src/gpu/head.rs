@@ -507,6 +507,7 @@ impl HeadGpu {
                     text,
                     level: log::Level::Warn,
                     shader: None,
+                    detail: Vec::new(),
                 }));
         }
     }
@@ -879,6 +880,7 @@ impl HeadGpu {
             text: line.text,
             level: line.level,
             shader: Some(line.shader),
+            detail: line.report,
         }));
         self.displays.insert(
             key.clone(),

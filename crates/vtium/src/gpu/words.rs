@@ -72,7 +72,7 @@ pub fn ghostty_refused(note: impl fmt::Display) -> String {
 #[cfg(feature = "filters")]
 pub fn ghostty_needs_desktop(why: impl fmt::Display) -> String {
     format!(
-        "vtium draws this display without the vtlook's filters, because a shader in Ghostty's dialect needs a desktop OpenGL context, which this GPU does not give: {why}"
+        "vtium draws this display without the vtlook's filters, because a shader in Ghostty's dialect cannot run on this GPU: {why}"
     )
 }
 
@@ -87,21 +87,54 @@ pub fn desktop_gl_too_old(version: impl fmt::Display) -> String {
 }
 
 /// The line, at info, that a shader in Ghostty's dialect loaded on the
-/// desktop OpenGL context `version`, followed by its translation report
-/// of `lines` lines. `ghostty::pipeline` gives it once at each set-up of
-/// a display's pipeline.
+/// desktop OpenGL context `version`, with the count of each kind of line
+/// in its translation report: `uniforms` lines about a uniform that reads
+/// 0, and `samplers` about a sampler that reads black. vtium logs the
+/// report's lines at debug. `ghostty::pipeline` gives it once at each
+/// set-up of a display's pipeline.
 #[cfg(feature = "filters")]
-pub fn ghostty_loaded(version: impl fmt::Display, lines: usize) -> String {
-    match lines {
-        0 => format!(
-            "loaded in Ghostty's dialect on the desktop OpenGL context {version}, and its translation report is empty"
+pub fn ghostty_loaded(version: impl fmt::Display, uniforms: usize, samplers: usize) -> String {
+    let counts = match (uniforms, samplers) {
+        (0, 0) => {
+            return format!(
+                "loaded in Ghostty's dialect on the desktop OpenGL context {version}, and its translation report is empty"
+            );
+        }
+        (u, 0) => uniforms_set_to_0(u),
+        (0, s) => samplers_read_black(s),
+        (u, s) => format!(
+            "{uniforms}, {samplers}",
+            uniforms = uniforms_set_to_0(u),
+            samplers = samplers_read_black(s)
         ),
+    };
+    match uniforms.saturating_add(samplers) {
         1 => format!(
-            "loaded in Ghostty's dialect on the desktop OpenGL context {version}, and its translation report holds 1 line, which follows"
+            "loaded in Ghostty's dialect on the desktop OpenGL context {version}, 1 line in its translation report: {counts}; vtium's debug log lists it"
         ),
         n => format!(
-            "loaded in Ghostty's dialect on the desktop OpenGL context {version}, and its translation report holds {n} lines, which follow"
+            "loaded in Ghostty's dialect on the desktop OpenGL context {version}, {n} lines in its translation report: {counts}; vtium's debug log lists them"
         ),
+    }
+}
+
+/// How [`ghostty_loaded`] counts `n` lines of a translation report about a
+/// uniform that reads 0.
+#[cfg(feature = "filters")]
+fn uniforms_set_to_0(n: usize) -> String {
+    match n {
+        1 => "1 uniform set to 0".to_owned(),
+        n => format!("{n} uniforms set to 0"),
+    }
+}
+
+/// How [`ghostty_loaded`] counts `n` lines of a translation report about a
+/// sampler that reads black.
+#[cfg(feature = "filters")]
+fn samplers_read_black(n: usize) -> String {
+    match n {
+        1 => "1 sampler that reads black".to_owned(),
+        n => format!("{n} samplers that read black"),
     }
 }
 
