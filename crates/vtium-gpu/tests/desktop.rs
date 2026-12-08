@@ -1,14 +1,19 @@
 //! The second, desktop OpenGL context on a real GL: Mesa's llvmpipe through
 //! EGL's software device, and the machine's GPU through each render node
-//! that opens. A desktop program compiles from desktop GLSL with no
-//! `#version` line, lists the uniforms it reads, and draws over a frame of
-//! the ES context that it reads through an EGL image, decoded to linear
-//! light, into another frame that the ES context then reads back. A shader
-//! the driver refuses is a compile error, and a chain that holds it draws
-//! without the vtlook's filters. Where llvmpipe or Mesa's EGL is missing,
-//! each test fails and names the packages.
+//! that opens. A desktop program compiles from desktop GLSL that starts
+//! with the `#version` line the context's version calls for, lists the
+//! uniforms it reads, and draws over a frame of the ES context that it reads
+//! through an EGL image, decoded to linear light, into another frame that
+//! the ES context then reads back. A shader in Ghostty's dialect, as the
+//! translation gives it, sees Ghostty's contract: its input bottom row
+//! first and `gl_FragCoord` from the bottom left, while the frame it draws
+//! comes back top row first. A shader the driver refuses is a compile error,
+//! and a chain that holds it draws without the vtlook's filters. Where
+//! llvmpipe or Mesa's EGL is missing, each test fails and names the
+//! packages.
 //!
 //! References:
+//! - ADR-1304 D20, its note of 2026-12-08: vtium intercepts nothing of a Ghostty shader's code, and the GL side turns the frame over and back.
 //! - ADR-1304 D20, "desktop GL syntax compiled as desktop GLSL", "the handoff between the two contexts", "what the linked program says the shader uses" and "where the decode happens".
 //! - ADR-1304 D6: a refused compile puts the display on the built-in vtlook.
 #![allow(
@@ -72,14 +77,15 @@ fn rect(x: u32, y: u32, width: u32, height: u32) -> Rect {
 }
 
 /// A frame of [`SIZE`]: black on the left third, gray 0x80 in the middle,
-/// white on the right, and a red top row, so that a draw that turns the
-/// frame shows.
+/// white on the right, a red top row and a green bottom row, so that a
+/// draw that turns the frame shows.
 fn input<G: Gl>(gl: &mut G) -> DrawTarget {
     let frame = gl.create_frame(SIZE).unwrap();
     gl.clear(&frame, rect(0, 0, 8, 8), 0x0000_0000).unwrap();
     gl.clear(&frame, rect(8, 0, 8, 8), 0x0080_8080).unwrap();
     gl.clear(&frame, rect(16, 0, 8, 8), 0x00ff_ffff).unwrap();
     gl.clear(&frame, rect(0, 0, 24, 1), 0x00ff_0000).unwrap();
+    gl.clear(&frame, rect(0, 7, 24, 1), 0x0000_ff00).unwrap();
     frame
 }
 
@@ -115,29 +121,47 @@ fn drawn(gl: &mut PlatformGl, fragment: &str, filter: Filter) -> (Vec<[u8; 4]>, 
     (out, active)
 }
 
+/// The lines that start a shader in `gl`'s desktop context, as
+/// vtium-settings' `Version::for_context` chooses them.
+fn version_lines(gl: &mut PlatformGl) -> &'static str {
+    let v = gl.desktop_version().unwrap();
+    match (v.major, v.minor) {
+        (5.., _) | (4, 3..) => "#version 430 core\n",
+        (4, 2) => "#version 420 core\n",
+        _ if v.pack_420 => {
+            "#version 330 core\n#extension GL_ARB_shading_language_420pack : enable\n"
+        }
+        _ => panic!("the desktop context compiles no Ghostty GLSL: {v:?}"),
+    }
+}
+
+/// `code`, a whole shader but for its `#version` line, with the line `gl`'s
+/// desktop context calls for.
+fn versioned(gl: &mut PlatformGl, code: &str) -> String {
+    [version_lines(gl), code].concat()
+}
+
+/// The text a translation puts between its version lines and the author's
+/// file: Ghostty's uniforms and the prelude.
+const HEAD: &str = include_str!("ghostty/head.glsl");
+/// The `main()` that a translation with an encoded output ends with.
+const MAIN: &str = include_str!("ghostty/main-encoded.glsl");
+
+/// `code`, a file in Ghostty's dialect, translated for `gl`'s desktop
+/// context as vtium-settings' `translate` joins it, with an encoded output:
+/// the version lines, the head, `#line 1`, the file and `main()`.
+fn translated(gl: &mut PlatformGl, code: &str) -> String {
+    [version_lines(gl), HEAD, "#line 1\n", code, "\n", MAIN].concat()
+}
+
 /// Desktop GLSL that ES refuses: an int literal where a float is needed,
 /// and a `{}` initializer.
-const INVERT: &str = r"
-uniform sampler2D iChannel0;
+const INVERT: &str = r"uniform sampler2D iChannel0;
 out vec4 fragColor;
 void main() {
     vec3 one[1] = { vec3(1) };
     vec4 c = texelFetch(iChannel0, ivec2(gl_FragCoord.xy), 0);
     fragColor = vec4(one[0] - c.rgb, 1);
-}
-";
-
-/// The sRGB encoding of linear light, as vtium's shaders write it.
-const IDENTITY: &str = r"
-uniform sampler2D iChannel0;
-uniform vec3 iResolution;
-out vec4 fragColor;
-vec3 encode(vec3 c) {
-    return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
-}
-void main() {
-    vec4 c = texture(iChannel0, gl_FragCoord.xy / iResolution.xy);
-    fragColor = vec4(encode(c.rgb), c.a);
 }
 ";
 
@@ -148,10 +172,11 @@ void main() {
 #[test]
 fn a_desktop_shader_that_inverts_changes_the_pixels_read_back() {
     for mut gl in contexts() {
-        assert_eq!(gl.desktop_version(), None);
-        let (p, active) = drawn(&mut gl, INVERT, Filter::Nearest);
-        let version = gl.desktop_version().unwrap();
+        let desktop = gl.desktop_version().unwrap();
+        let version = desktop.version;
         eprintln!("{}: desktop {version}", gl.context().renderer());
+        let invert = versioned(&mut gl, INVERT);
+        let (p, active) = drawn(&mut gl, &invert, Filter::Nearest);
         assert_eq!(at(&p, 0, 4), [255, 255, 255, 255], "{version}");
         assert_eq!(at(&p, 20, 4), [0, 0, 0, 255], "{version}");
         let gray = at(&p, 12, 4);
@@ -164,25 +189,95 @@ fn a_desktop_shader_that_inverts_changes_the_pixels_read_back() {
     }
 }
 
-// The input reaches the shader as linear light, decoded before the GPU's
-// blend: a shader that encodes what it reads gives the frame back within a
-// level, where an undecoded read would brighten gray 0x80 to 0xbc.
+/// A file in Ghostty's dialect that writes its pixel as `READ` reads it.
+const READS: &str =
+    "void mainImage(out vec4 c, in vec2 f) { vec2 uv = f / iResolution.xy; c = READ; }";
+
+// A shader in Ghostty's dialect that writes what
+// `texture(iChannel0, f / iResolution.xy)` reads gives the frame back
+// within a level, not turned over: the draw hands the frame over bottom row
+// first and turns the output back. The input reaches the shader as linear
+// light, decoded before the GPU's blend, and the translation's `main()`
+// encodes what the shader writes; an undecoded read would brighten gray
+// 0x80 to 0xbc.
 #[test]
-fn a_desktop_shader_reads_its_input_as_linear_light() {
+fn a_pass_through_shader_gives_the_frame_back_unflipped() {
     for mut gl in contexts() {
-        let (p, active) = drawn(&mut gl, IDENTITY, Filter::Linear);
-        let want = [[0, 0, 0, 255], [128, 128, 128, 255], [255, 255, 255, 255]];
-        for (x, want) in [4, 12, 20].into_iter().zip(want) {
-            let got = at(&p, x, 4);
+        let from = {
+            let from = input(&mut gl);
+            let p = pixels(&mut gl, &from);
+            gl.free_target(from).unwrap();
+            p
+        };
+        let shader = translated(&mut gl, &READS.replace("READ", "texture(iChannel0, uv)"));
+        let (p, active) = drawn(&mut gl, &shader, Filter::Linear);
+        for (k, (got, want)) in p.iter().zip(&from).enumerate() {
             assert!(
-                got.iter().zip(want).all(|(&g, w)| g.abs_diff(w) <= 1),
-                "{x}: {got:?}"
+                got.iter().zip(want).all(|(&g, &w)| g.abs_diff(w) <= 1),
+                "pixel {k}: {got:?}, the frame holds {want:?}"
             );
         }
+        assert_eq!(at(&p, 12, 4)[..3], [128, 128, 128]);
         let kinds: Vec<(&str, Option<InputKind>)> =
             active.iter().map(|a| (a.name.as_str(), a.kind)).collect();
         assert!(kinds.contains(&("iResolution", Some(InputKind::Vec3))));
         assert!(kinds.contains(&("iChannel0", Some(InputKind::Texture))));
+    }
+}
+
+// `texelFetch` at the fragment's pixel, `textureGrad` at its center with
+// gradients of a pixel and of a tenth of the frame, and `textureLod` at
+// level 3 read what `texture` reads: the input holds one level and its
+// filter reads no mipmap, so no read finds another level, and all agree
+// pixel for pixel.
+#[test]
+fn texel_fetch_and_texture_grad_read_what_texture_reads() {
+    let reads = [
+        "texture(iChannel0, uv)",
+        "texelFetch(iChannel0, ivec2(f), 0)",
+        "textureGrad(iChannel0, uv, vec2(1.0 / iResolution.x, 0), vec2(0, 1.0 / iResolution.y))",
+        "textureGrad(iChannel0, uv, vec2(0.1, 0), vec2(0, 0.1))",
+        "textureLod(iChannel0, uv, 3.0)",
+    ];
+    for mut gl in contexts() {
+        let drawn: Vec<Vec<[u8; 4]>> = reads
+            .iter()
+            .map(|r| {
+                let shader = translated(&mut gl, &READS.replace("READ", r));
+                drawn(&mut gl, &shader, Filter::Linear).0
+            })
+            .collect();
+        for (r, p) in reads.iter().zip(&drawn).skip(1) {
+            assert_eq!(p, &drawn[0], "{r}");
+        }
+    }
+}
+
+// The shader sees Ghostty's contract: `iChannel0` holds the frame's bottom
+// row first, and `gl_FragCoord` counts from the bottom left. A shader that
+// writes row 0 of its input everywhere writes the frame's bottom row,
+// green. One that writes `f.y / iResolution.y` comes out brightest at the
+// top of vtium's frame and darkest at its bottom, each row darker than the
+// one above it.
+#[test]
+fn the_shader_sees_the_frame_bottom_row_first() {
+    let row_0 =
+        "void mainImage(out vec4 c, in vec2 f) { c = texelFetch(iChannel0, ivec2(f.x, 0), 0); }";
+    let rising = "void mainImage(out vec4 c, in vec2 f) { c = vec4(f.y / iResolution.y); }";
+    for mut gl in contexts() {
+        let shader = translated(&mut gl, row_0);
+        let (p, _) = drawn(&mut gl, &shader, Filter::Nearest);
+        assert!(
+            p.iter().all(|&c| c == [0, 255, 0, 255]),
+            "{:?}",
+            at(&p, 0, 0)
+        );
+        let shader = translated(&mut gl, rising);
+        let (p, _) = drawn(&mut gl, &shader, Filter::Nearest);
+        let rows: Vec<u8> = (0..8).map(|y| at(&p, 5, y)[0]).collect();
+        assert!(rows.windows(2).all(|w| w[0] > w[1]), "{rows:?}");
+        // row 0, the top, is 7.5 / 8 of the way up, encoded
+        assert!(rows[0].abs_diff(248) <= 1, "{rows:?}");
     }
 }
 
@@ -192,8 +287,7 @@ fn a_desktop_shader_reads_its_input_as_linear_light() {
 // input's reads black, (0, 0, 0, 1), through `texture` and `texelFetch`.
 #[test]
 fn the_linked_program_lists_what_the_shader_reads_and_another_sampler_reads_black() {
-    let shader = r"
-uniform sampler2D iChannel0;
+    let shader = r"uniform sampler2D iChannel0;
 uniform sampler2D iChannel1;
 uniform float iTime;
 uniform vec3 iPalette[256];
@@ -212,7 +306,8 @@ void main() {
 }
 ";
     for mut gl in contexts() {
-        let (p, mut active) = drawn(&mut gl, shader, Filter::Nearest);
+        let shader = versioned(&mut gl, shader);
+        let (p, mut active) = drawn(&mut gl, &shader, Filter::Nearest);
         assert!(
             p.iter().all(|&c| c == [0, 0, 0, 255]),
             "{:?}",
@@ -241,17 +336,17 @@ void main() {
 #[test]
 fn a_refused_desktop_shader_is_a_compile_error_with_the_drivers_log() {
     for mut gl in contexts() {
-        let e = gl
-            .desktop_compile(
-                VERT,
-                "out vec4 fragColor;\nvoid main() { fragColor = nope; }\n",
-            )
-            .unwrap_err();
+        let refused = versioned(
+            &mut gl,
+            "out vec4 fragColor;\nvoid main() { fragColor = nope; }\n",
+        );
+        let e = gl.desktop_compile(VERT, &refused).unwrap_err();
         assert_eq!(e.kind, ErrorKind::Compile);
         assert!(e.detail.contains("nope"), "{}", e.detail);
         let from = input(&mut gl);
         let to = gl.create_frame(SIZE).unwrap();
-        let (program, _) = gl.desktop_compile(VERT, IDENTITY).unwrap();
+        let shader = translated(&mut gl, &READS.replace("READ", "texture(iChannel0, uv)"));
+        let (program, _) = gl.desktop_compile(VERT, &shader).unwrap();
         let e = gl
             .desktop_draw(&DesktopDraw {
                 target: &to,
@@ -299,7 +394,10 @@ mod pipeline {
         p[0]
     }
 
-    fn ghostty(code: &str) -> Config {
+    /// A vtlook whose one filter, `invert`, is `code`, a file in Ghostty's
+    /// dialect, translated for `gl`'s desktop context.
+    fn ghostty(gl: &mut PlatformGl, code: &str) -> Config {
+        let code = translated(gl, code);
         Config {
             spatial: Spatial::Chain(
                 Chain::new(vec![Piece::ghostty("invert", Arc::from(code)).unwrap()]).unwrap(),
@@ -318,7 +416,9 @@ mod pipeline {
             assert_eq!(presented(&mut gl, &mut p), [0, 0, 0, 255]);
             p.free(&mut gl).unwrap();
 
-            let mut p = Pipeline::new(&mut gl, SIZE, ghostty(INVERT)).unwrap();
+            let invert = "void mainImage(out vec4 c, in vec2 f) {\n    c = vec4(1.0 - texelFetch(iChannel0, ivec2(f), 0).rgb, 1.0);\n}";
+            let config = ghostty(&mut gl, invert);
+            let mut p = Pipeline::new(&mut gl, SIZE, config).unwrap();
             assert!(p.take_notes().is_empty());
             assert!(matches!(p.spatial(), Spatial::Chain(_)));
             assert_eq!(presented(&mut gl, &mut p), [255, 255, 255, 255]);
@@ -331,8 +431,11 @@ mod pipeline {
             assert!(!p.clocked());
             p.free(&mut gl).unwrap();
 
-            let refused = "out vec4 fragColor;\nvoid main() { fragColor = nope; }\n";
-            let mut p = Pipeline::new(&mut gl, SIZE, ghostty(refused)).unwrap();
+            let config = ghostty(
+                &mut gl,
+                "void mainImage(out vec4 c, in vec2 f) { c = nope; }",
+            );
+            let mut p = Pipeline::new(&mut gl, SIZE, config).unwrap();
             assert_eq!(p.spatial(), &Spatial::None);
             let notes = p.take_notes();
             assert!(
@@ -351,15 +454,14 @@ mod pipeline {
     #[test]
     fn the_linked_program_decides_whether_a_ghostty_pass_draws_on_the_clock() {
         let reads = |read: &str| {
-            format!(
-                "uniform float iTime;\nout vec4 fragColor;\nvoid main() {{\n{read}\n    fragColor = vec4(t);\n}}\n"
-            )
+            format!("void mainImage(out vec4 c, in vec2 f) {{\n{read}\n    c = vec4(t);\n}}")
         };
         let time = reads("    float t = fract(iTime);");
         let removed = reads("    float t = 0.0;\n#if 0\n    t = iTime;\n#endif");
         for mut gl in contexts() {
             for (code, clocked) in [(&time, true), (&removed, false)] {
-                let p = Pipeline::new(&mut gl, SIZE, ghostty(code)).unwrap();
+                let config = ghostty(&mut gl, code);
+                let p = Pipeline::new(&mut gl, SIZE, config).unwrap();
                 assert!(matches!(p.spatial(), Spatial::Chain(_)));
                 assert_eq!(p.clocked(), clocked, "{code}");
                 p.free(&mut gl).unwrap();

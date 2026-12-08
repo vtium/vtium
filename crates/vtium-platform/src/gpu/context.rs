@@ -31,7 +31,7 @@ mod desktop;
 mod draw;
 mod objects;
 
-pub use desktop::{Active, ActiveKind, DesktopCall};
+pub use desktop::{Active, ActiveKind, DesktopCall, DesktopGl};
 pub use draw::{Blend, DrawCall, Filter, Instance, Location, Uniform};
 
 use super::egl::Egl;

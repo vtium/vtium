@@ -28,8 +28,9 @@ use vtium_platform::display::{DmaBuf, Rect as PlatformRect};
 use vtium_platform::gpu as platform;
 use vtium_render::Rect;
 use vtium_render::gpu::{
-    Active, Batch, Blend, COPY, DesktopDraw, DesktopProgram, Draw, DrawTarget, Error, ErrorKind,
-    Fence, Filter, Format, Gl, InputKind, Ledger, Limits, Program, Resolved, Size, Source, Texture,
+    Active, Batch, Blend, COPY, DesktopDraw, DesktopGl, DesktopProgram, Draw, DrawTarget, Error,
+    ErrorKind, Fence, Filter, Format, Gl, InputKind, Ledger, Limits, Program, Resolved, Size,
+    Source, Texture,
 };
 
 use crate::words;
@@ -553,8 +554,17 @@ impl Gl for PlatformGl {
         self.settle(freed, met)
     }
 
-    fn desktop_version(&self) -> Option<String> {
-        self.gl.desktop_version().map(str::to_owned)
+    /// The desktop context's OpenGL (`Context::desktop_version`), which the
+    /// first call makes.
+    fn desktop_version(&mut self) -> Result<DesktopGl, Error> {
+        self.ledger.alive()?;
+        let gl = self.gl.desktop_version().map_err(|e| self.fail(e))?;
+        Ok(DesktopGl {
+            version: gl.version,
+            major: gl.major,
+            minor: gl.minor,
+            pack_420: gl.pack_420,
+        })
     }
 
     fn check(&mut self, batch: Batch) -> Result<(), Error> {

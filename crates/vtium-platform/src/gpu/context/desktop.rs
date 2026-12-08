@@ -13,17 +13,34 @@
 //! for it on the GPU; the desktop context makes one after its draw, and the
 //! ES context's next commands wait for it.
 //!
-//! The draw reads its input as linear light. It copies the input's bytes
-//! into an SRGB8_ALPHA8 texture of its own with a blit, which converts
-//! nothing while `GL_FRAMEBUFFER_SRGB` is off, and the program samples that
-//! texture, so the GPU decodes each pixel before it blends four. The
-//! program's output is written into the output's bytes as it is: the
-//! shader encodes its color itself.
+//! The shader runs as its author wrote it for OpenGL, and the draw turns
+//! vtium's frames to OpenGL's order and back around it: vtium's frames hold
+//! their top row first, while OpenGL counts a texture's rows and
+//! `gl_FragCoord` from the bottom. A draw takes three steps:
+//!
+//! 1. A blit copies the input into an SRGB8_ALPHA8 texture of its own,
+//!    with the source's rows reversed, so the copy holds the frame's bottom
+//!    row first. The blit converts nothing while `GL_FRAMEBUFFER_SRGB` is
+//!    off, and the program samples the copy with a filter that reads no
+//!    mipmap, so the GPU decodes each pixel to linear light before it
+//!    blends four.
+//! 2. The program's one triangle covers an RGBA8 texture of the output's
+//!    size, one fragment a pixel, with `gl_FragCoord` counted from the
+//!    bottom left. What the program writes lands in that texture as it is,
+//!    since `GL_FRAMEBUFFER_SRGB` is off: the shader encodes its color
+//!    itself.
+//! 3. A second blit copies that texture into the output with its rows
+//!    reversed again, so the output holds its top row first, as every other
+//!    frame of vtium's does.
+//!
+//! The reversed rows cost nothing in the first blit, which the decode
+//! needs anyway. The second blit is the one step the orientation adds.
 //!
 //! References:
-//! - ADR-1304 D20, "desktop GL syntax compiled as desktop GLSL": the second context and its version lines.
+//! - ADR-1304 D20, "desktop GL syntax compiled as desktop GLSL": the second context, and the versions whose GLSL takes Ghostty's.
 //! - ADR-1304 D20, "the handoff between the two contexts": EGL images of the renderer's textures made while the ES context is current, and a fence each way waited on with `eglWaitSync`.
 //! - ADR-1304 D20, "where the decode happens": the shader reads an SRGB8_ALPHA8 copy of its input, so the GPU decodes before it blends.
+//! - ADR-1304 D20, its note of 2026-12-08: vtium does not intercept the shader's reads, so the GL side hands the input over bottom row first and turns the output upright.
 
 use std::collections::BTreeMap;
 use std::ffi::c_void;
@@ -109,6 +126,20 @@ pub struct Active {
     pub count: u32,
 }
 
+/// The desktop context's OpenGL, from which a translation chooses its
+/// `#version` line. A context that [`Context::desktop_version`] gives
+/// always compiles one of the versions Ghostty's GLSL needs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DesktopGl {
+    /// `GL_VERSION`, such as "4.6 (Core Profile) Mesa 26.2.6".
+    pub version: String,
+    pub major: u32,
+    pub minor: u32,
+    /// Whether the context offers `GL_ARB_shading_language_420pack`, which
+    /// brings GLSL 4.20's syntax to a context of 3.3 to 4.1.
+    pub pack_420: bool,
+}
+
 /// One draw of a desktop program over the whole of an ES texture.
 #[derive(Clone, Copy, Debug)]
 pub struct DesktopCall<'a> {
@@ -142,10 +173,7 @@ struct Prepared {
 pub(super) struct Desktop {
     context: egl::Context,
     gl: glow::Context,
-    version: String,
-    /// The lines before each shader's text: `#version` and, for a 3.3
-    /// context, the extension that gives 4.2's syntax.
-    header: &'static str,
+    info: DesktopGl,
     image_target: ImageTargetTexture,
     vao: glow::NativeVertexArray,
     /// The framebuffer a draw and the copy's blit draw into, and the one
@@ -160,25 +188,25 @@ pub(super) struct Desktop {
     /// Each ES texture shared with this context, by its name: its image and
     /// this context's texture over it.
     images: BTreeMap<u32, (egl::Image, glow::NativeTexture)>,
-    /// The input's sRGB copy, and its size.
+    /// The input's sRGB copy, bottom row first, and its size.
     srgb: Option<(glow::NativeTexture, (u32, u32))>,
+    /// The texture the program draws into, bottom row first, and its size.
+    drawn: Option<(glow::NativeTexture, (u32, u32))>,
     programs: BTreeMap<u32, Program>,
 }
 
-/// The lines a context of `major`.`minor` puts before a shader, where its
-/// GLSL takes Ghostty's: 4.3 or later as Ghostty's own preamble writes it,
-/// 4.2, and 3.3 with the 4.2 syntax's extension.
+/// Whether a desktop context of `major`.`minor` compiles Ghostty's GLSL:
+/// 4.2 or later, or 3.3 to 4.1 with `GL_ARB_shading_language_420pack` when
+/// `pack` holds. A context that does not is of no use, and the GPU counts
+/// as one that offers OpenGL ES alone.
 ///
 /// References:
-/// - ADR-1304 D20, "desktop GL syntax compiled as desktop GLSL": `#version 430 core`, `#version 420 core`, or `#version 330 core` with `GL_ARB_shading_language_420pack`; a GPU that meets none counts as one that offers OpenGL ES alone.
-pub(super) fn header(major: u32, minor: u32, pack: bool) -> Option<&'static str> {
+/// - ADR-1304 D20, "desktop GL syntax compiled as desktop GLSL": `#version 430 core` from 4.3, `#version 420 core` at 4.2, or `#version 330 core` with `GL_ARB_shading_language_420pack`; a GPU that meets none counts as one that offers OpenGL ES alone.
+pub(super) fn fits(major: u32, minor: u32, pack: bool) -> bool {
     match (major, minor) {
-        (4.., 3..) | (5.., _) => Some("#version 430 core\n"),
-        (4, 2) => Some("#version 420 core\n"),
-        (3, 3..) | (4, 0..=1) if pack => Some(
-            "#version 330 core\n#extension GL_ARB_shading_language_420pack : require\n", // not on screen: GLSL source that the GPU compiles
-        ),
-        _ => None,
+        (5.., _) | (4, 2..) => true,
+        (4, _) | (3, 3..) => pack,
+        _ => false,
     }
 }
 
@@ -216,27 +244,28 @@ impl Context {
         }
     }
 
-    /// The desktop context's `GL_VERSION`, once a compile has made it.
-    pub fn desktop_version(&self) -> Option<&str> {
-        match &self.desktop {
-            Some(Ok(d)) => Some(&d.version),
-            _ => None,
-        }
+    /// The desktop context's version, from which a caller chooses the
+    /// `#version` line of each shader it compiles there. The first call
+    /// makes the context. A display that offers no desktop OpenGL, or one
+    /// whose GLSL does not take Ghostty's, or that lacks what the handoff
+    /// needs, refuses it as a compile error, at every call.
+    pub fn desktop_version(&mut self) -> Result<DesktopGl, Error> {
+        let (_, d) = self.desktop()?;
+        Ok(d.info.clone())
     }
 
-    /// Compiles `vertex` and `fragment`, each without its `#version` line,
-    /// in the desktop context, and links them. Gives the program and the
-    /// uniforms it reads. A GPU without the desktop context, a shader that
-    /// does not compile and a program that does not link are errors of kind
-    /// [`ErrorKind::Compile`], the last two with the driver's log.
+    /// Compiles `vertex` and `fragment`, each a whole shader with its
+    /// `#version` line, in the desktop context, and links them. Gives the
+    /// program and the uniforms it reads. A GPU without the desktop
+    /// context, a shader that does not compile and a program that does not
+    /// link are errors of kind [`ErrorKind::Compile`], the last two with
+    /// the driver's log.
     pub fn desktop_compile(
         &mut self,
         vertex: &str,
         fragment: &str,
     ) -> Result<(u32, Vec<Active>), Error> {
         let (_, d) = self.desktop()?;
-        let vertex = [d.header, vertex].concat();
-        let fragment = [d.header, fragment].concat();
         // SAFETY: GL calls on the current desktop context, each string
         // passed with its length.
         #[expect(
@@ -248,8 +277,8 @@ impl Context {
             let mut shaders = Vec::new();
             let mut logs = Vec::new();
             for (kind, label, text) in [
-                (glow::VERTEX_SHADER, "vertex", vertex.as_str()),
-                (glow::FRAGMENT_SHADER, "fragment", fragment.as_str()),
+                (glow::VERTEX_SHADER, "vertex", vertex),
+                (glow::FRAGMENT_SHADER, "fragment", fragment),
             ] {
                 let shader = match gl.create_shader(kind) {
                     Ok(shader) => shader,
@@ -560,14 +589,16 @@ impl Desktop {
         #[expect(unsafe_code, reason = "GL_VERSION")]
         let version = unsafe { gl.get_parameter_string(glow::VERSION) };
         let extensions = gl.supported_extensions();
-        let (major, minor) =
-            desktop_version(&version).ok_or_else(|| words::desktop_too_old(&version))?;
-        let header = header(
+        let pack_420 = extensions.contains("GL_ARB_shading_language_420pack");
+        let (major, minor) = desktop_version(&version)
+            .filter(|&(major, minor)| fits(major, minor, pack_420))
+            .ok_or_else(|| words::desktop_too_old(&version))?;
+        let info = DesktopGl {
+            version,
             major,
             minor,
-            extensions.contains("GL_ARB_shading_language_420pack"),
-        )
-        .ok_or_else(|| words::desktop_too_old(&version))?;
+            pack_420,
+        };
         if !extensions.contains("GL_OES_EGL_image") {
             return Err(words::DESKTOP_LACKS_OES_EGL_IMAGE.to_owned());
         }
@@ -629,8 +660,7 @@ impl Desktop {
         Ok(Desktop {
             context,
             gl,
-            version,
-            header,
+            info,
             image_target,
             vao,
             draw_fb,
@@ -639,42 +669,69 @@ impl Desktop {
             empty,
             images: BTreeMap::new(),
             srgb: None,
+            drawn: None,
             programs: BTreeMap::new(),
         })
     }
 
-    /// The sRGB copy of the input, of `size`, made anew when the size
-    /// changes.
-    fn srgb(&mut self, (width, height): (u32, u32)) -> Result<glow::NativeTexture, Error> {
-        if let Some((t, s)) = self.srgb
+    /// The texture `slot` holds, of `format` and `size` with one level,
+    /// made anew when the size changes: the input's sRGB copy, or the
+    /// texture the program draws into.
+    fn sized(
+        gl: &glow::Context,
+        slot: &mut Option<(glow::NativeTexture, (u32, u32))>,
+        format: u32,
+        (width, height): (u32, u32),
+    ) -> Result<glow::NativeTexture, Error> {
+        if let Some((t, s)) = *slot
             && s == (width, height)
         {
             return Ok(t);
         }
         let (w, h) = (int(width)?, int(height)?);
         // SAFETY: GL calls on the current desktop context with no pointer.
-        #[expect(unsafe_code, reason = "glTexStorage2D of the sRGB copy")]
+        #[expect(unsafe_code, reason = "glTexStorage2D of a texture of the draw's own")]
         unsafe {
-            if let Some((t, _)) = self.srgb.take() {
-                self.gl.delete_texture(t);
+            if let Some((t, _)) = slot.take() {
+                gl.delete_texture(t);
             }
-            let t = self
-                .gl
+            let t = gl
                 .create_texture()
                 .map_err(|e| Error::new(ErrorKind::Gl(0), e))?;
-            self.gl.bind_texture(glow::TEXTURE_2D, Some(t));
-            self.gl
-                .tex_storage_2d(glow::TEXTURE_2D, 1, glow::SRGB8_ALPHA8, w, h);
-            self.gl.bind_texture(glow::TEXTURE_2D, None);
-            self.srgb = Some((t, (width, height)));
+            gl.bind_texture(glow::TEXTURE_2D, Some(t));
+            gl.tex_storage_2d(glow::TEXTURE_2D, 1, format, w, h);
+            gl.bind_texture(glow::TEXTURE_2D, None);
+            *slot = Some((t, (width, height)));
             Ok(t)
         }
     }
 
+    /// Attaches `texture` to the framebuffer bound at `target`.
+    ///
+    /// # Safety
+    ///
+    /// The desktop context is current, and `target` is a framebuffer
+    /// target with a framebuffer of this context bound.
+    #[expect(unsafe_code, reason = "glFramebufferTexture2D")]
+    unsafe fn attach(gl: &glow::Context, target: u32, texture: glow::NativeTexture) {
+        // SAFETY: the caller's promise, and a call with no pointer.
+        unsafe {
+            gl.framebuffer_texture_2d(
+                target,
+                glow::COLOR_ATTACHMENT0,
+                glow::TEXTURE_2D,
+                Some(texture),
+                0,
+            );
+        }
+    }
+
     /// The draw itself, on the current desktop context: the input's bytes
-    /// blitted into the sRGB copy, then the program's one triangle over the
-    /// output, the input's sampler on the copy and every other sampler on
-    /// the unit with no texture. Gives the first GL error it raised.
+    /// blitted into the sRGB copy, turned over so its bottom row comes
+    /// first; the program's one triangle over the texture it draws into,
+    /// the input's sampler on the copy and every other sampler on the black
+    /// pixel; and that texture blitted into the output, turned back. Gives
+    /// the first GL error it raised.
     fn draw(
         &mut self,
         input: glow::NativeTexture,
@@ -689,7 +746,8 @@ impl Desktop {
             values,
             samplers,
         } = prepared;
-        let copy = self.srgb(input_size)?;
+        let copy = Desktop::sized(&self.gl, &mut self.srgb, glow::SRGB8_ALPHA8, input_size)?;
+        let drawn = Desktop::sized(&self.gl, &mut self.drawn, glow::RGBA8, (width, height))?;
         let (iw, ih) = (int(input_size.0)?, int(input_size.1)?);
         let (w, h) = (int(width)?, int(height)?);
         let unit = |u: u32| i32::try_from(u).unwrap_or(0);
@@ -698,45 +756,30 @@ impl Desktop {
             Filter::Linear => self.samplers[1],
         };
         let gl = &self.gl;
-        // SAFETY: GL calls on the current desktop context; each uniform is
-        // set at a location the program gave, with a value of its kind.
-        #[expect(unsafe_code, reason = "the desktop context's copy and draw")]
+        // SAFETY: GL calls on the current desktop context, with its own
+        // framebuffers bound before each attach; each uniform is set at a
+        // location the program gave, with a value of its kind.
+        #[expect(unsafe_code, reason = "the desktop context's copies and draw")]
         unsafe {
+            // the input, turned over: a blit whose destination runs from
+            // row ih to row 0 writes the source's first row last
             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.read_fb));
-            gl.framebuffer_texture_2d(
-                glow::READ_FRAMEBUFFER,
-                glow::COLOR_ATTACHMENT0,
-                glow::TEXTURE_2D,
-                Some(input),
-                0,
-            );
+            Desktop::attach(gl, glow::READ_FRAMEBUFFER, input);
             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(self.draw_fb));
-            gl.framebuffer_texture_2d(
-                glow::DRAW_FRAMEBUFFER,
-                glow::COLOR_ATTACHMENT0,
-                glow::TEXTURE_2D,
-                Some(copy),
-                0,
-            );
+            Desktop::attach(gl, glow::DRAW_FRAMEBUFFER, copy);
             gl.blit_framebuffer(
                 0,
                 0,
                 iw,
                 ih,
                 0,
-                0,
-                iw,
                 ih,
+                iw,
+                0,
                 glow::COLOR_BUFFER_BIT,
                 glow::NEAREST,
             );
-            gl.framebuffer_texture_2d(
-                glow::DRAW_FRAMEBUFFER,
-                glow::COLOR_ATTACHMENT0,
-                glow::TEXTURE_2D,
-                Some(output),
-                0,
-            );
+            Desktop::attach(gl, glow::DRAW_FRAMEBUFFER, drawn);
             gl.viewport(0, 0, w, h);
             gl.disable(glow::BLEND);
             gl.disable(glow::SCISSOR_TEST);
@@ -769,6 +812,21 @@ impl Desktop {
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
             gl.bind_vertex_array(None);
             gl.use_program(None);
+            // the program's output, turned back into vtium's order
+            Desktop::attach(gl, glow::READ_FRAMEBUFFER, drawn);
+            Desktop::attach(gl, glow::DRAW_FRAMEBUFFER, output);
+            gl.blit_framebuffer(
+                0,
+                0,
+                w,
+                h,
+                0,
+                h,
+                w,
+                0,
+                glow::COLOR_BUFFER_BIT,
+                glow::NEAREST,
+            );
             let mut errors = Vec::new();
             for _ in 0..super::ERRORS_MAX {
                 match gl.get_error() {
@@ -793,7 +851,7 @@ impl Desktop {
                 for (_, t) in self.images.values() {
                     self.gl.delete_texture(*t);
                 }
-                if let Some((t, _)) = self.srgb {
+                for (t, _) in self.srgb.into_iter().chain(self.drawn) {
                     self.gl.delete_texture(t);
                 }
                 self.gl.delete_texture(self.empty);
@@ -814,28 +872,29 @@ impl Desktop {
 }
 
 #[cfg(test)]
-#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 mod tests {
     use super::*;
 
     #[test]
-    fn each_desktop_version_takes_the_lines_ghosttys_syntax_needs() {
+    fn a_desktop_version_reads_its_major_and_minor_and_fits_ghosttys_glsl() {
         assert_eq!(
             desktop_version("4.6 (Core Profile) Mesa 26.2.6"),
             Some((4, 6))
         );
         assert_eq!(desktop_version("3.3.0 NVIDIA 620.73.04"), Some((3, 3)));
         assert_eq!(desktop_version("OpenGL ES 3.2 Mesa"), None);
-        assert_eq!(header(4, 6, false), Some("#version 430 core\n"));
-        assert_eq!(header(4, 3, false), Some("#version 430 core\n"));
-        assert_eq!(header(4, 2, false), Some("#version 420 core\n"));
-        assert!(
-            header(3, 3, true)
-                .unwrap()
-                .contains("GL_ARB_shading_language_420pack")
-        );
-        assert_eq!(header(3, 3, false), None);
-        assert_eq!(header(4, 1, false), None);
-        assert_eq!(header(3, 2, true), None);
+        for (major, minor, pack, fit) in [
+            (4, 6, false, true),
+            (4, 3, false, true),
+            (4, 2, false, true),
+            (5, 0, false, true),
+            (4, 1, false, false),
+            (4, 1, true, true),
+            (3, 3, true, true),
+            (3, 3, false, false),
+            (3, 2, true, false),
+        ] {
+            assert_eq!(fits(major, minor, pack), fit, "{major}.{minor} {pack}");
+        }
     }
 }

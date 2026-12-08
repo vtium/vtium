@@ -214,18 +214,38 @@ pub struct Active {
     pub count: u32,
 }
 
+/// The desktop context's OpenGL, from which a shader's translation chooses
+/// its `#version` line. The context compiles one of the versions Ghostty's
+/// GLSL needs: OpenGL 4.2 or later, or 3.3 to 4.1 with `pack_420`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DesktopGl {
+    /// `GL_VERSION`, such as "4.6 (Core Profile) Mesa 26.2.6", for the log.
+    pub version: String,
+    pub major: u32,
+    pub minor: u32,
+    /// Whether the context offers `GL_ARB_shading_language_420pack`.
+    pub pack_420: bool,
+}
+
 /// One draw of a desktop program over the whole of an upright or
 /// intermediate frame, `target`, reading the texture `input`.
 ///
-/// The program reads `input` through the sampler named `input.0`, as
-/// linear light: the desktop context reads an sRGB copy of it, so the GPU
-/// decodes each pixel before it blends four of them. Each value of
+/// The program sees Ghostty's contract: it reads `input` through the
+/// sampler named `input.0` with its bottom row first, as OpenGL orders a
+/// texture, and `gl_FragCoord` counts from the bottom left. vtium's frames
+/// hold their top row first, so the draw hands the input over turned and
+/// turns the program's output back. The program reads the input as linear
+/// light: the desktop context reads an sRGB copy of it, so the GPU decodes
+/// each pixel before it blends four of them, and the copy has one level,
+/// so a filter reads no mipmap whatever level a read asks for. The program
+/// draws encoded color, which the frame holds as it is. Each value of
 /// `values` is set on the uniform of its name when the program reads that
 /// uniform, and is skipped when it does not. Every other sampler the
-/// program reads samples a texture unit that holds no texture, which reads
-/// black.
+/// program reads samples a texture of one black pixel.
 ///
 /// References:
+/// - ADR-1304 D20, its note of 2026-12-08: vtium intercepts nothing of a Ghostty shader's code, so the draw, not the shader, turns the frame over and back.
+/// - ADR-1304 D20, "the handoff between the two contexts": the desktop context reads and draws the ES context's textures through EGL images.
 /// - ADR-1304 D20, "the color" and "where the decode happens": a shader in Ghostty's dialect reads an SRGB8_ALPHA8 copy of its input.
 /// - ADR-1304 D20, "the names": vtium sets each name it supports, leaves the rest at 0, and a sampler other than `iChannel0` reads black.
 #[derive(Clone, Copy, Debug)]
@@ -576,12 +596,21 @@ pub trait Gl {
         ))
     }
 
+    /// The second, desktop OpenGL context's version, making the context at
+    /// the first call; while no look holds a Ghostty shader, no call is
+    /// made and no second context exists. A shader's translation chooses
+    /// its `#version` line from it. A GPU that offers no desktop OpenGL, or
+    /// none whose GLSL takes Ghostty's, or that lacks what the handoff
+    /// needs, refuses the call as a compile error; the default refuses
+    /// every call.
+    fn desktop_version(&mut self) -> Result<DesktopGl, Error> {
+        Err(Error::new(ErrorKind::Compile, words::NO_DESKTOP_GL))
+    }
+
     /// Compiles and links a program in the second, desktop OpenGL context,
-    /// and gives it with the uniforms it reads. The first call makes that
-    /// context; while no look holds a Ghostty shader, no call is made and
-    /// no second context exists. `vertex` and `fragment` are the shaders'
-    /// text without a `#version` line: the context puts the version and
-    /// extension lines its GLSL needs before each.
+    /// and gives it with the uniforms it reads, making the context at the
+    /// first call as [`Gl::desktop_version`] does. `vertex` and `fragment`
+    /// are whole shaders, each with its `#version` line.
     ///
     /// A GPU that offers no desktop OpenGL, or lacks what the handoff
     /// needs, refuses the call as a compile error, which puts the display
@@ -613,11 +642,6 @@ pub trait Gl {
     fn free_desktop_program(&mut self, program: DesktopProgram) -> Result<(), Error> {
         let _ = program;
         Err(Error::new(ErrorKind::Handle, words::NO_DESKTOP_GL))
-    }
-
-    /// The desktop context's `GL_VERSION`, once a compile has made it.
-    fn desktop_version(&self) -> Option<String> {
-        None
     }
 
     /// Reads GL's errors since the last check, for the batch that just

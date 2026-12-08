@@ -124,7 +124,7 @@ The crate denies `unsafe_code`. Each site that needs unsafe code carries an `#[e
 | `src/gpu/context.rs` | With `gpu`: `Context`, the safe GL type: its set-up on a render node or on Mesa's llvmpipe, its version and highp checks, its limits, its error check and the check's order of kinds (`sort`). |
 | `src/gpu/context/objects.rs` | With `gpu`: a context's textures, upright frames, buffers and programs, made, filled and freed. |
 | `src/gpu/context/draw.rs` | With `gpu`: a context's instanced draw of quads, its clear, its flush and its read-back, and the draw's types. |
-| `src/gpu/context/desktop.rs` | With `gpu`: the second, desktop OpenGL context, made at the first compile of a shader in Ghostty's dialect (ADR-1304 D20): its version lines, its programs and the uniforms each reads, the EGL images of the ES context's textures, the sRGB copy of the input, and the draw between the handoff's two fences. |
+| `src/gpu/context/desktop.rs` | With `gpu`: the second, desktop OpenGL context, made at the first compile of a shader in Ghostty's dialect (ADR-1304 D20): its version, which a translation chooses its `#version` line from, its programs and the uniforms each reads, the EGL images of the ES context's textures, and the draw between the handoff's two fences, whose two blits turn the frame over into an sRGB copy for the shader, bottom row first, and turn the shader's output back. |
 | `src/gpu/egl.rs` | With `gpu`: libEGL, opened at run time: a display on a GBM device or on Mesa's software device, its context, a refusal of a render node that gives the software renderer, the import of a dma-buf as an EGL image, and the desktop OpenGL context on the same display with the handoff's images of a texture and its waits on a fence. |
 | `src/gpu/gbm.rs` | With `gpu`: libgbm, opened at run time: `Gbm`, a device over a DRM descriptor, and `Bo`, a buffer it allocates, exported as a `DmaBuf`. |
 | `src/gpu/tests.rs` | With `gpu`: the safe GL type on llvmpipe, and, when asked with `--ignored`, a GBM buffer imported on the machine's render node. |
@@ -469,7 +469,7 @@ The unsafe sites, each with an `#[expect(unsafe_code)]` and its reason:
   - the desktop context's function table, its `GL_VERSION`, and `glEGLImageTargetTexture2DOES` loaded by name;
   - the objects every desktop draw uses, among them a texture of one black pixel uploaded from a constant, and their deletion;
   - compiling, linking and listing a desktop program's active uniforms, and deleting it;
-  - a desktop texture bound to an EGL image, the sRGB copy's storage, the blit into it, the draw with its uniforms, and `glFlush` after each fence.
+  - a desktop texture bound to an EGL image, the storage of the sRGB copy and of the texture the program draws into, the attach of a texture to a framebuffer (an `unsafe fn`, whose callers bind the context's own framebuffer first), the blits that turn the frame over and back, the draw with its uniforms, and `glFlush` after each fence.
 - `src/gpu/context/draw.rs`: binding a target and its viewport; the scissored clear; the instanced draw of the instances it uploads; `glFinish`; the read into a checked slice.
 
 ### What only tier 3 proves of the GPU path

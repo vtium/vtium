@@ -281,8 +281,21 @@ impl Piece {
     }
 
     /// The shader `name` in Ghostty's dialect, `code` its translation: a
-    /// whole fragment shader of desktop GLSL without its `#version` line,
-    /// which the desktop context compiles and draws as a pass of its own.
+    /// whole fragment shader of desktop GLSL, which the desktop context
+    /// compiles and draws as a pass of its own. Its `#version` line is
+    /// the one the desktop context's version calls for, which
+    /// [`Gl::desktop_version`](super::Gl::desktop_version) gives.
+    ///
+    /// The pass keeps Ghostty's contract, so the translation adds nothing
+    /// to the author's code: `iChannel0` holds the pass's input with its
+    /// bottom row first and reads it as linear light, through a linear
+    /// filter that reads no mipmap, and `gl_FragCoord` counts from the
+    /// bottom left, one fragment a pixel. The pass turns its output upright
+    /// before the next pass reads it. The pass draws into an RGBA8 texture
+    /// and stores what the program writes as it is, so the translation's
+    /// `main()` must encode the shader's linear light as sRGB: vtium-settings'
+    /// `Options::encode` is true.
+    ///
     /// It reaches the whole frame, so every present under it is whole, and
     /// it runs only on a display whose upright frame is one tile. Its
     /// reach counts 0 toward the chain's cap and its reads 1, since vtium
@@ -292,6 +305,8 @@ impl Piece {
     ///
     /// References:
     /// - ADR-1304 D20, "the translation": the shader reaches the whole frame and runs as a pass of its own.
+    /// - ADR-1304 D20, "the names": the output is encoded before the pass writes it.
+    /// - ADR-1304 D20, its note of 2026-12-08: vtium does not intercept the shader's reads, so the pass hands the input over bottom row first and turns the output upright.
     /// - ADR-1304 D20, "the reach on a tiled frame": a display whose upright frame needs more than one tile draws the built-in vtlook.
     /// - ADR-1304 D20, "no count of reads": vtium counts no reads for a shader in Ghostty's dialect.
     pub fn ghostty(name: &str, code: Arc<str>) -> Result<Piece, Refused> {
