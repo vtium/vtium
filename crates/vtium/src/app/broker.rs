@@ -1680,6 +1680,12 @@ mod tests {
         // the loop holds its own copy of the socket
         drop((app, lp));
         let seen = seen.join().unwrap();
+        // The drawing process sends its state, in parts and an end, for the
+        // root process to write as the state file.
+        let (state, seen): (Vec<_>, Vec<_>) = seen
+            .into_iter()
+            .partition(|r| matches!(r, Request::StatePart { .. } | Request::StateEnd));
+        assert_eq!(state.last(), Some(&Request::StateEnd), "{state:?}");
         let console = console_ref("console", id).unwrap();
         // With session processes, the drawing process asks for the
         // console's session process once the console's session is open.
