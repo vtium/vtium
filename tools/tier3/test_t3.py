@@ -3991,12 +3991,22 @@ class DevicesTest(unittest.TestCase):
         stale = {"vt": 2, "running": False, "state": dict(self.STATE, tty="tty2")}
         self.assertIsNone(judge(self.status_lines(
             consoles=[{"vt": 1, "running": True, "state": self.STATE}, stale])))
-        # the state file: one, mode 644, owned by root:root
-        for files in ([], ["/run/vtium/tty1/state 644 root root",
-                           "/run/vtium/tty2/state 644 root root"],
-                      ["/run/vtium/tty1/state 600 root root"],
+        # two running vtiums, as usb-keyboards' vt-switch case leaves a second
+        # one on tty3, each with its own state file
+        second = {"vt": 3, "running": True, "state": dict(self.STATE, tty="tty3")}
+        two_files = ["/run/vtium/tty2/state 644 root root",
+                     "/run/vtium/tty3/state 644 root root"]
+        self.assertIsNone(judge(self.status_lines(
+            consoles=[{"vt": 2, "running": True, "state": self.STATE}, second],
+            files=two_files)))
+        # at least one state file, each mode 644 and owned by root:root
+        for files in ([], ["/run/vtium/tty1/state 600 root root"],
                       ["/run/vtium/tty1/state 644 tester root"],
-                      ["/run/vtium/tty1/state 644 root tester"]):
+                      ["/run/vtium/tty1/state 644 root tester"],
+                      ["/run/vtium/tty2/state 644 root root",
+                       "/run/vtium/tty3/state 600 root root"],
+                      ["/run/vtium/tty2/state 644 root root",
+                       "/run/vtium/tty3/state 644 tester root"]):
             with self.subTest(files=files):
                 self.assertTrue(judge(self.status_lines(files=files)).startswith(
                     "state files: "))
@@ -4013,12 +4023,17 @@ class DevicesTest(unittest.TestCase):
             with self.subTest(json=text):
                 self.assertTrue(judge(self.status_lines(json_text=text)).startswith(
                     "vtium status --json printed no status: "))
-        # exactly one running console
-        for consoles in ([], [stale], [{"vt": 1, "running": True, "state": self.STATE},
-                                       dict(stale, running=True)]):
-            with self.subTest(consoles=consoles):
-                self.assertTrue(judge(self.status_lines(consoles=consoles)).startswith(
-                    "running consoles: "))
+        # one running console for each state file
+        for consoles, files in (
+                ([], None), ([stale], None),
+                ([{"vt": 1, "running": True, "state": self.STATE},
+                  dict(stale, running=True)], None),
+                ([{"vt": 2, "running": True, "state": self.STATE}], two_files),
+                ([{"vt": 2, "running": True, "state": self.STATE}, second,
+                  dict(second, vt=4)], two_files)):
+            with self.subTest(consoles=consoles, files=files):
+                self.assertTrue(judge(self.status_lines(consoles=consoles, files=files))
+                                .startswith("running consoles: "))
         # a display sent to a head a keyboard reaches
         no_keyboard = dict(self.STATE, heads=[{"name": "main", "displays": ["Virtual-1"],
                                                "keyboards": []}])
@@ -4030,6 +4045,26 @@ class DevicesTest(unittest.TestCase):
                 self.assertTrue(judge(self.status_lines(
                     consoles=[{"vt": 1, "running": True, "state": state}])).startswith(
                     "no display goes to a head that a keyboard reaches: "))
+            # every running console's, not only the first one's
+            with self.subTest(state=state, second=True):
+                self.assertTrue(judge(self.status_lines(
+                    consoles=[{"vt": 2, "running": True, "state": self.STATE},
+                              dict(second, state=dict(state, tty="tty3"))],
+                    files=two_files)).startswith(
+                    "no display goes to a head that a keyboard reaches: "))
+
+    def test_vtium_status_run(self):
+        # The case keeps no capture, so it passes the evaluation only as a
+        # check with its capture set to None.
+        for lines, want_caps, want_errors in (
+                (self.status_lines(), {"vtium-status": None}, {}),
+                (self.status_lines(files=[]), {}, {"vtium-status": "state files: []"})):
+            caps, errors = {}, {}
+            with self.subTest(want_caps=want_caps), \
+                    mock.patch.object(t3_devices, "run_screen", return_value=lines):
+                t3_scenario.check_vtium_status("usb-keyboards", None, None, caps, errors,
+                                               lambda _: None)
+                self.assertEqual((caps, errors), (want_caps, want_errors))
 
     # The guest's account of the examples (screens/udev-examples.sh), as it
     # prints it on a guest whose udev reads them as the record writes them.

@@ -1916,15 +1916,16 @@ def check_udev_examples(_variant, vm, work, caps, errors, log):
 
 def check_vtium_status(_variant, vm, work, caps, errors, log):
     """The vtium-status check (t3_devices.CHECKS): the session's user lists
-    the state file and runs vtium status (screens/vtium-status.sh), and the
+    the state files and runs vtium status (screens/vtium-status.sh), and the
     account it prints is judged. It keeps no capture, since vtium status
-    names process ids."""
+    names process ids, so a pass sets its capture to None."""
     case = "vtium-status"
     try:
         why = t3_devices.judge_status(t3_devices.run_screen(vm, case, SCREEN_TIMEOUT))
         log("%s: %s" % (case, why or "as wanted"))
         if why:
             raise RuntimeError(why)
+        caps[case] = None
     except RuntimeError as e:
         errors[case] = str(e)
 
