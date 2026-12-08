@@ -26,7 +26,7 @@ use crate::head::Head;
 /// font's cell in pixels, the grid in columns and rows, the head's
 /// configured palette, and whether the shown console draws other colors
 /// than that palette.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(crate) struct Said {
     font: String,
     cell: (u32, u32),
@@ -46,6 +46,17 @@ impl Said {
             palette: palette.clone(),
             custom: head.console.session.palette() != palette,
         }
+    }
+
+    /// Whether head `head` still draws what `self` holds, read without
+    /// copying the name or the palette, since vtium asks at every turn.
+    fn holds(&self, head: &Head, locale: &str) -> bool {
+        let palette = head.palette();
+        self.cell == head.cell
+            && self.grid == head.grid
+            && self.font == head.chosen().name(head.font_size, locale)
+            && self.palette == *palette
+            && self.custom == (head.console.session.palette() != palette)
     }
 }
 
@@ -82,10 +93,14 @@ impl App {
             let Some(head) = self.heads.get(h).filter(|head| !head.name().is_empty()) else {
                 continue;
             };
-            let now = Said::of(head, &self.locale);
-            if head.said.as_ref() == Some(&now) {
+            if head
+                .said
+                .as_ref()
+                .is_some_and(|said| said.holds(head, &self.locale))
+            {
                 continue;
             }
+            let now = Said::of(head, &self.locale);
             let palette = match now.custom {
                 true => vtium_settings::palette::CUSTOM.to_owned(),
                 false => {
