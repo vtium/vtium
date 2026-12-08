@@ -16,7 +16,10 @@
 //!
 //! The root process also listens on the control socket, since it holds
 //! the session, and a request to reload there does the same work as
-//! SIGHUP. Each request gets the answer of the reload it asked for, once
+//! SIGHUP. `head active NAME` goes to the drawing process, which holds the
+//! heads, and its answer goes back on the request's connection. The root
+//! process also writes the state file that the drawing process sends,
+//! since only root writes the run directory (`reload/state.rs`). Each request gets the answer of the reload it asked for, once
 //! the drawing process has answered, or at once when the root process
 //! refuses the file. The socket's other requests run a trial of a
 //! candidate configuration (`reload/trial.rs`). While a trial runs,
@@ -37,7 +40,9 @@
 //! - ADR-1406 D8: the root process reads, decides, marks and orders, and the drawing process applies.
 //! - ADR-1401 D9: the closed policy's marker.
 //! - ADR-1406 D2, D7: during a trial a reload answers `trial-running` and changes nothing.
+//! - ADR-1401 D12: `head active NAME` and its answer.
 
+mod state;
 mod trial;
 
 use std::cell::Cell;
@@ -55,9 +60,11 @@ use vtium::survive::notify::Notifier;
 use vtium_platform::calloop::LoopHandle;
 use vtium_platform::event_loop::{Loop, Signal};
 use vtium_settings::Outcome;
-use vtium_settings::control::Answer;
+use vtium_settings::control::{Answer, HeadAnswer};
 
-use super::protocol::{ConfFile, Head, KeySet, NotApplied, Order, Reloaded, SESSIONS_END_MAX};
+use super::protocol::{
+    ConfFile, Head, HeadActive, KeySet, NotApplied, Order, Reloaded, SESSIONS_END_MAX,
+};
 use super::sessions::Sessions;
 use super::watch::Seen;
 use super::words;
@@ -101,6 +108,13 @@ pub struct Reloads {
     /// The trials of a candidate configuration that the control socket
     /// asks for.
     trials: trial::Trials,
+    /// The `head active` requests the drawing process has not answered,
+    /// oldest first, each with the head's name, and the orders that pass
+    /// the newest of them to the drawing process.
+    heads_asked: std::collections::VecDeque<(String, Asked)>,
+    head_orders: Vec<Order>,
+    /// The state file's text the drawing process has sent so far.
+    state: state::Gathered,
 }
 
 /// What a reload that began did at once.
@@ -141,6 +155,9 @@ impl Reloads {
             image_limit,
             notifier,
             trials,
+            heads_asked: std::collections::VecDeque::new(),
+            head_orders: Vec::new(),
+            state: state::Gathered::default(),
         }
     }
 
@@ -191,9 +208,40 @@ impl Reloads {
                 // the listener answers `installed` itself, as a line of a
                 // trial's connection and no request of its own
                 Request::Installed => asked.answer(&Answer::UnknownRequest.to_string()),
+                // A name vtium.conf would not allow names no head.
+                Request::HeadActive(name) => match Head::new(&name) {
+                    Some(head) => {
+                        self.head_orders.push(Order::HeadActive { head });
+                        self.heads_asked.push_back((name, asked));
+                    }
+                    None => asked.answer(&HeadAnswer::NoSuchHead(name).to_string()),
+                },
             }
         }
         self.trial_heard(sessions);
+    }
+
+    /// The orders that pass `head active` to the drawing process, which
+    /// answers each in turn.
+    pub fn head_orders(&mut self) -> Vec<Order> {
+        std::mem::take(&mut self.head_orders)
+    }
+
+    /// The drawing process's answer to the oldest `head active` it has not
+    /// answered, which goes back on that request's connection.
+    pub fn head_answered(&mut self, answer: HeadActive) {
+        let Some((name, asked)) = self.heads_asked.pop_front() else {
+            log::debug!(target: "broker", "vtium's root process ignores an answer to a head active it did not order");
+            return;
+        };
+        asked.answer(
+            &match answer {
+                HeadActive::Ok => HeadAnswer::Ok,
+                HeadActive::NoSuchHead => HeadAnswer::NoSuchHead(name),
+                HeadActive::Isolated => HeadAnswer::Isolated,
+            }
+            .to_string(),
+        );
     }
 
     /// Asks for a reload, as SIGHUP does.

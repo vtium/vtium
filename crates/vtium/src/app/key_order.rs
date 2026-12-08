@@ -292,16 +292,8 @@ impl App {
             }
         };
         self.focus_settled = true;
-        // only to a lit head that can be the active head (D5), and never
-        // to one a program holds every display of (ADR-1401 D16)
-        let paused = self.paused_heads();
-        let (heads, rules, vt_heads) = (self.heads(), &self.rules, &self.vt_heads);
-        let lit = |h: usize| {
-            heads.get(h).is_some_and(|head| !head.views.is_empty())
-                && !vt_heads.isolated(rules, h)
-                && !paused.contains(&h)
-        };
-        if let Some(to) = chord::step(self.focus, heads.len(), back, lit) {
+        let lit = |h: usize| self.can_be_active(h);
+        if let Some(to) = chord::step(self.focus, self.heads.len(), back, lit) {
             self.move_focus(to);
             // The keyboard that pressed the chord follows the focus, with
             // the Ctrl it holds for the chord.

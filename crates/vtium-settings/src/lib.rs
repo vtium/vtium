@@ -95,6 +95,7 @@ mod route;
 #[cfg(test)]
 mod scratch;
 mod split;
+pub mod state;
 pub mod translation;
 pub mod vtlook;
 pub mod words;

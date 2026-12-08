@@ -187,6 +187,9 @@ impl Serve for Jobs {
             | Request::Reloaded(_)
             | Request::SessionsEnd { .. }
             | Request::TrialAnswer { .. }
+            | Request::HeadActive { .. }
+            | Request::StatePart { .. }
+            | Request::StateEnd
             | Request::StartSessionProcess { .. } => self.processes.serve(request, out),
             other => Unserved.serve(other, out),
         }
@@ -233,8 +236,9 @@ pub struct Processes {
     /// The orders no request asked for, in the order they came: the exits
     /// of sessions and helpers, blank and wake, and the end of a trial.
     /// They are at most as many as the sessions and helpers that can end,
-    /// one blank or wake, and the ends of the trials of one turn, each of
-    /// which a request on the control socket asked for.
+    /// one blank or wake, and the ends of the trials and the `head active`
+    /// orders of one turn, each of which a request on the control socket
+    /// asked for.
     pub(super) unasked: std::collections::VecDeque<Order>,
     /// The blanks and wakes that signals asked for since the last turn.
     pub(super) signalled: std::rc::Rc<std::cell::RefCell<Vec<vtium::blank::Order>>>,
@@ -450,6 +454,24 @@ impl Processes {
                 }
                 Ok(())
             }
+            Request::HeadActive { answer } => {
+                if let Some(reloads) = &mut self.reloads {
+                    reloads.head_answered(answer);
+                }
+                Ok(())
+            }
+            Request::StatePart { bytes } => {
+                if let Some(reloads) = &mut self.reloads {
+                    reloads.state_part(&bytes);
+                }
+                Ok(())
+            }
+            Request::StateEnd => {
+                if let Some(reloads) = &mut self.reloads {
+                    reloads.state_end();
+                }
+                Ok(())
+            }
             other => Unserved.serve(other, out),
         }
     }
@@ -461,6 +483,7 @@ impl Processes {
         if let Some(reloads) = &mut self.reloads {
             reloads.take_requests(&mut self.sessions);
             self.unasked.extend(reloads.trial_orders());
+            self.unasked.extend(reloads.head_orders());
         }
         for (console, status) in self.sessions.reap() {
             self.helpers.stop_console(&console);

@@ -1,0 +1,179 @@
+use super::*;
+
+fn sample() -> State {
+    State {
+        tty: "tty2".into(),
+        pid: 812,
+        supervisor: "systemd".into(),
+        policy: "open".into(),
+        runs: "survivors".into(),
+        line: Some("vtium.conf has errors on lines 4 and 9.".into()),
+        active_head: Some("desk".into()),
+        displays: vec![Device {
+            name: "DP-1".into(),
+            keys: vec!["connector:card0/DP-1".into(), "card:card0".into()],
+            by: "rule".into(),
+            rule_line: Some(12),
+            went: "head".into(),
+            head: Some("desk".into()),
+        }],
+        inputs: vec![Device {
+            name: "AT \"Translated\" keyboard\t\u{1}".into(),
+            keys: vec!["class:keyboard".into()],
+            by: "anti-lockout".into(),
+            rule_line: None,
+            went: "roaming".into(),
+            head: None,
+        }],
+        guards: vec![Guard {
+            guard: "anti-lockout".into(),
+            devices: vec!["AT \"Translated\" keyboard\t\u{1}".into()],
+        }],
+        heads: vec![Head {
+            name: "desk".into(),
+            displays: vec!["DP-1".into()],
+            keyboards: vec!["AT \"Translated\" keyboard\t\u{1}".into()],
+        }],
+    }
+}
+
+// The file vtium writes reads back as the state it wrote, quotes and
+// control characters in a device's name included, on one line.
+#[test]
+fn a_state_file_reads_back_as_the_state_vtium_wrote() {
+    let state = sample();
+    let json = state.json();
+    assert!(json.ends_with('\n'));
+    assert_eq!(json.lines().count(), 1, "{json}");
+    assert!(
+        json.contains("\\\"Translated\\\" keyboard\\t\\u0001"),
+        "{json}"
+    );
+    assert_eq!(State::read(&json), Ok(state));
+    assert_eq!(State::read(&State::default().json()), Ok(State::default()));
+}
+
+// A later vtium may add keys and words: a reader passes over a key it does
+// not know and keeps a word as it came, but refuses a version it does not
+// know, a file that is no JSON, and one that lacks what it must have.
+#[test]
+fn a_reader_keeps_what_a_later_vtium_adds_and_refuses_another_version() {
+    let mut value = sample().value();
+    value.set("later", Value::Array(vec![Value::Bool(true)]));
+    value.set("runs", Value::Str("someday".into()));
+    let read = State::read(&value.to_string()).unwrap();
+    assert_eq!(read.runs, "someday");
+    assert_eq!(read.displays, sample().displays);
+
+    let mut two = sample().value();
+    two.set("version", Value::Number(2));
+    assert_eq!(
+        State::read(&two.to_string()),
+        Err(Unread::Version("2".into()))
+    );
+    let mut no_pid = sample().value();
+    no_pid.set("pid", Value::Str("812".into()));
+    assert_eq!(
+        State::read(&no_pid.to_string()),
+        Err(Unread::Missing("pid"))
+    );
+    assert_eq!(
+        State::read("{\"tty\":\"tty2\"}"),
+        Err(Unread::Missing("version"))
+    );
+    for bad in ["", "{", "{\"version\":1", "[1,]", "{\"version\":1}x"] {
+        assert_eq!(State::read(bad), Err(Unread::NotJson), "{bad:?}");
+    }
+    let long = format!("{{\"version\":1,\"pad\":\"{}\"}}", "x".repeat(BYTES_MAX));
+    assert_eq!(State::read(&long), Err(Unread::NotJson));
+}
+
+// The JSON reader takes what JSON allows and nothing else: escapes and
+// surrogate pairs, whole numbers, white space between tokens, and no
+// leading zero, fraction, raw control character or nesting past its
+// bound.
+#[test]
+fn the_json_reader_takes_json_and_refuses_the_rest() {
+    assert_eq!(
+        Value::parse(
+            " { \"a\" : [ null , true , false , -12 , \"\\u00e9\\ud83d\\ude00\\/\\n\" ] } "
+        ),
+        Some(Value::Object(vec![(
+            "a".into(),
+            Value::Array(vec![
+                Value::Null,
+                Value::Bool(true),
+                Value::Bool(false),
+                Value::Number(-12),
+                Value::Str("é😀/\n".into()),
+            ])
+        )]))
+    );
+    assert_eq!(Value::parse("0"), Some(Value::Number(0)));
+    for bad in [
+        "01",
+        "1.5",
+        "1e3",
+        "-",
+        "\"\u{1}\"",
+        "\"\\x\"",
+        "\"\\ud83d\"",
+        "\"\\ud83dx\"",
+        "{a:1}",
+        "{\"a\" 1}",
+        "nul",
+        "99999999999999999999",
+    ] {
+        assert_eq!(Value::parse(bad), None, "{bad:?}");
+    }
+    let deep = |n: usize| format!("{}{}", "[".repeat(n), "]".repeat(n));
+    assert!(Value::parse(&deep(DEPTH_MAX)).is_some());
+    assert_eq!(Value::parse(&deep(DEPTH_MAX + 1)), None);
+}
+
+// set replaces every member of its name with one, in the first one's
+// place, and adds a member that is not there at the end.
+#[test]
+fn set_replaces_a_member_or_adds_it() {
+    let mut v = Value::parse("{\"a\":1,\"b\":2,\"a\":3}").unwrap();
+    v.set("a", Value::Number(9));
+    v.set("c", Value::Null);
+    assert_eq!(v.to_string(), "{\"a\":9,\"b\":2,\"c\":null}");
+    assert_eq!(v.get("a"), Some(&Value::Number(9)));
+}
+
+// A display's keys and an input's keys come the strongest first.
+#[test]
+fn a_device_s_match_keys_come_the_strongest_first() {
+    let mut display = Identity::display();
+    display.card = Some("card0".into());
+    display.connector = Some("DP-1".into());
+    display.connector_path = Some("pci-0000:00:02.0-card0-DP-1".into());
+    assert_eq!(
+        match_keys(&display),
+        [
+            "connector-path:pci-0000:00:02.0-card0-DP-1",
+            "connector:card0/DP-1",
+            "card:card0"
+        ]
+    );
+    let mut input = Identity::input().with_class(Class::Keyboard);
+    input.path = Some("platform-i8042-serio-0".into());
+    input.id = Some((0x1, 0x1));
+    assert_eq!(
+        match_keys(&input),
+        [
+            "path:platform-i8042-serio-0",
+            "id:0001:0001",
+            "class:keyboard"
+        ]
+    );
+}
+
+#[test]
+fn a_vt_s_state_file_is_in_its_run_directory() {
+    assert_eq!(
+        path(Path::new(crate::grant::RUN_DIR), 3),
+        Path::new("/run/vtium/tty3/state")
+    );
+}

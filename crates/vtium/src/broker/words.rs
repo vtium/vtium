@@ -4,7 +4,8 @@
 //! drawing process stops when its seat manager does not answer it, why
 //! the drawing process's greeter session does not open under logind, why
 //! a reload changed nothing or did not reach systemd, and why a trial of a
-//! new configuration was refused or goes back by a restart.
+//! new configuration was refused or goes back by a restart, and why the
+//! state file was not written.
 
 use std::fmt;
 
@@ -663,4 +664,16 @@ pub fn drawing_process_did_stop<R>(
     out(format_args!(
         "vtium's drawing process did not stop within {as_millis} ms, so vtium kills it"
     ))
+}
+
+/// The journal line of a state file the drawing process sent that the root
+/// process could not read as one, so it wrote nothing.
+pub const STATE_NOT_READ: &str = "vtium's root process did not write the state file, because what the drawing process sent is not a state file it can read. vtium status shows the state of the last write.";
+
+/// The journal line of a state file the root process could not write, with
+/// `path`, the file, and `error`, why.
+pub fn state_not_written(path: &str, error: &dyn fmt::Display) -> String {
+    format!(
+        "vtium's root process cannot write the state file {path}: {error}. vtium status shows the state of the last write."
+    )
 }
