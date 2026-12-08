@@ -1,0 +1,18 @@
+element	file	symbol
+a .glsl file is a shader written for Ghostty, by its suffix	crates/vtium-settings/src/vtlook/ghostty.rs	GHOSTTY_SUFFIX
+each shader folder: NAME.vtshader first, then NAME.glsl; /etc before /usr/share	crates/vtium-settings/src/vtlook/shader.rs	find_shader
+a file in a folder takes the place of a filter vtium declares with no file, such as crt	crates/vtium-settings/src/vtlook/read.rs	filter_section
+vtium translates the file at each set-up, and the log line or warning for each shader on each display	crates/vtium/src/gpu/ghostty.rs	pipeline
+desktop OpenGL 4.2 or later, or 3.3 with GL_ARB_shading_language_420pack	crates/vtium-settings/src/vtlook/ghostty.rs	Version::for_context
+the line that says the shader loaded, with its report's counts	crates/vtium/src/gpu/words.rs	ghostty_loaded
+a report line for a uniform Ghostty provides and vtium does not	crates/vtium/src/gpu/words.rs	uniform_not_provided
+a report line for the shader's own uniform	crates/vtium/src/gpu/words.rs	uniform_of_its_own
+a report line for a sampler other than iChannel0	crates/vtium/src/gpu/words.rs	sampler_reads_black
+the report comes from what the linked program reads	crates/vtium-settings/src/vtlook/ghostty.rs	active_uniform
+the warning for a file the driver refused names mainImage	crates/vtium/src/gpu/words.rs	ghostty_refused
+the warning for a GPU without desktop OpenGL	crates/vtium/src/gpu/words.rs	ghostty_needs_desktop
+the warning for desktop OpenGL older than 4.2 without the 420pack extension	crates/vtium/src/gpu/words.rs	desktop_gl_too_old
+the names vtium gives a shader, and which read 0	crates/vtium-settings/src/vtlook/ghostty.rs	UNIFORMS
+the debug key shows the report's lines	crates/vtium-settings/src/keys.rs	key debug
+the unit sets CacheDirectory=vtium	crates/vtium/install/vtium@.service	CacheDirectory=vtium
+the root process makes the gpu cache folder at each start	crates/vtium/src/broker/start.rs	gpu_cache

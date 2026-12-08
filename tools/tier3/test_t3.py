@@ -12216,10 +12216,11 @@ class GhosttyTest(unittest.TestCase):
     root's, listed in the batch file and named by the variant's vtlook, and
     the check of the console's log."""
 
-    LOADED = ("vtium[778]: head tty2 display Virtual-1: vtlook t3-ghostty-crt "
+    LOADED = ("[    8.165475] vtium[840]: vtlook t3-ghostty-crt "
               "(/etc/vtium/looks/t3-ghostty-crt.vtlook:7): spatial filter 1 of 1, crt "
-              "(/etc/vtium/shaders/crt.glsl): loaded in Ghostty's dialect on the desktop "
-              "OpenGL context 4.5 (Core Profile) Mesa, and its translation report is empty")
+              "(/etc/vtium/shaders/crt.glsl), on head console, display Virtual-1: loaded in "
+              "Ghostty's dialect on the desktop OpenGL context 4.3 (Core Profile) Mesa "
+              "26.2.5-arch1.1, and its translation report is empty")
 
     def test_the_variant(self):
         v = t3_scenario.VARIANTS["gl-1280x800-ghostty"]
