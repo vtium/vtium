@@ -61,7 +61,9 @@ const INPUT_UNIT: u32 = 0;
 /// anywhere, and `texelFetch` at (0, 0). Mesa's desktop GL reads an
 /// incomplete texture as (0, 0, 0, 0) through `texelFetch`, so the unit
 /// holds a whole texture instead. A `texelFetch` past the one pixel reads
-/// what the driver gives for a read out of range, 0 under robust access.
+/// what the driver gives for a read out of range: 0 where the desktop
+/// context has robust access, which vtium asks for, and whatever the
+/// driver gives where it was made without.
 const EMPTY_UNIT: u32 = 1;
 /// The one pixel of that texture.
 const BLACK: [u8; 4] = [0, 0, 0, 255];
@@ -232,6 +234,9 @@ impl Context {
             let made = Desktop::new(self).map(Box::new);
             self.desktop = Some(made);
         }
+        if matches!(self.desktop, Some(Ok(_))) {
+            self.fault()?;
+        }
         match &mut self.desktop {
             Some(Ok(d)) => {
                 self.egl
@@ -369,9 +374,11 @@ impl Context {
     /// context's, both textures are 2D textures this context made and
     /// keeps, two and not one, of the format the frame takes, and each value
     /// is of the kind of the uniform it sets. A value of a name the program
-    /// does not read is skipped. GL errors of the desktop context are read
-    /// once the draw is queued, and given as the draw's error; the ES
-    /// context's wait is queued either way.
+    /// does not read is skipped. The GL errors the draw raises in the
+    /// desktop context are read once the draw is queued, and given as the
+    /// draw's error, while those an earlier call left are dropped; the ES
+    /// context's wait is queued either way, and each fence of the handoff
+    /// is destroyed whatever the outcome.
     pub fn desktop_draw(&mut self, call: &DesktopCall<'_>) -> Result<(), Error> {
         let (sampler, input, filter) = call.input;
         let (output, size) = call.output;
@@ -393,10 +400,9 @@ impl Context {
             return Err(misuse(words::texture_texture_context(output)));
         }
         let program = {
-            if !matches!(&self.desktop, Some(Ok(_))) {
+            let Some(Ok(d)) = &self.desktop else {
                 return Err(misuse(words::NO_DESKTOP_CONTEXT));
-            }
-            let (_, d) = self.desktop()?;
+            };
             let Some(p) = d.programs.get(&call.program) else {
                 return Err(misuse(words::program_program_desktop(call.program)));
             };
@@ -427,11 +433,18 @@ impl Context {
         };
         // the ES context: an image of each texture, and a fence after the
         // commands that drew the input
-        self.current()?;
         let inputs = self.share(input)?;
         let outputs = self.share(output)?;
         let fence = self.handoff()?;
-        let (egl, d) = self.desktop()?;
+        // from here on, each fence is waited on or destroyed on every path,
+        // since nothing else holds it
+        let (egl, d) = match self.desktop() {
+            Ok(both) => both,
+            Err(e) => {
+                self.egl.destroy_sync(fence);
+                return Err(e);
+            }
+        };
         egl.wait_on(fence)
             .map_err(|e| Error::new(ErrorKind::Gl(0), e.to_string()))?;
         let drawn = d.draw(inputs, input_size, outputs, size, filter, &program);
@@ -445,8 +458,11 @@ impl Context {
         unsafe {
             d.gl.flush();
         }
-        self.current()?;
         let back = back?;
+        if let Err(e) = self.current() {
+            self.egl.destroy_sync(back);
+            return Err(e);
+        }
         self.egl
             .wait_on(back)
             .map_err(|e| Error::new(ErrorKind::Gl(0), e.to_string()))?;
@@ -457,8 +473,24 @@ impl Context {
     /// image of it, made while the ES context is current, and a texture of
     /// the desktop context bound to the image. Made once, and kept until
     /// the ES context frees the texture. Gives the desktop context's
-    /// texture.
+    /// texture, and leaves the ES context current, whether it made the
+    /// image now or found it made, so that the handoff's fence that follows
+    /// goes into the ES context's commands.
     fn share(&mut self, texture: u32) -> Result<glow::NativeTexture, Error> {
+        let shared = self.image_of(texture);
+        let es = self
+            .egl
+            .current()
+            .map_err(|e| Error::new(ErrorKind::ContextLost, e));
+        let t = shared?;
+        es?;
+        Ok(t)
+    }
+
+    /// The desktop context's texture over the image of `texture`, made at
+    /// the first call. A call that makes it leaves the desktop context
+    /// current.
+    fn image_of(&mut self, texture: u32) -> Result<glow::NativeTexture, Error> {
         if let Some(Ok(d)) = &self.desktop
             && let Some((_, t)) = d.images.get(&texture)
         {
@@ -482,6 +514,7 @@ impl Context {
                 // image of this display.
                 #[expect(unsafe_code, reason = "a desktop texture over an EGL image")]
                 unsafe {
+                    Desktop::drain(&d.gl);
                     let t =
                         d.gl.create_texture()
                             .map_err(|e| Error::new(ErrorKind::Gl(0), e))?;
@@ -515,9 +548,10 @@ impl Context {
         }
     }
 
-    /// A fence after the ES context's commands, which it flushes so that the
-    /// desktop context's wait can end.
+    /// A fence after the ES context's commands, which it makes current
+    /// first, and flushes so that the desktop context's wait can end.
     fn handoff(&mut self) -> Result<egl::Sync, Error> {
+        self.current()?;
         let fence = self
             .egl
             .fence()
@@ -706,6 +740,23 @@ impl Desktop {
         }
     }
 
+    /// Reads and drops the error flags the desktop context holds, which an
+    /// earlier call raised, such as a compile, so the call about to read its
+    /// own reads no other. The desktop context has no check of its own to
+    /// set them aside for, unlike the ES context. Its callers make the
+    /// desktop context current first.
+    fn drain(gl: &glow::Context) {
+        // SAFETY: glGetError, which takes no argument.
+        #[expect(unsafe_code, reason = "glGetError")]
+        unsafe {
+            for _ in 0..super::ERRORS_MAX {
+                if gl.get_error() == glow::NO_ERROR {
+                    break;
+                }
+            }
+        }
+    }
+
     /// Attaches `texture` to the framebuffer bound at `target`.
     ///
     /// # Safety
@@ -746,6 +797,7 @@ impl Desktop {
             values,
             samplers,
         } = prepared;
+        Desktop::drain(&self.gl);
         let copy = Desktop::sized(&self.gl, &mut self.srgb, glow::SRGB8_ALPHA8, input_size)?;
         let drawn = Desktop::sized(&self.gl, &mut self.drawn, glow::RGBA8, (width, height))?;
         let (iw, ih) = (int(input_size.0)?, int(input_size.1)?);
@@ -872,8 +924,55 @@ impl Desktop {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "a test fails by panicking"
+)]
 mod tests {
     use super::*;
+
+    fn software() -> Context {
+        Context::software().unwrap_or_else(|e| panic!("{e}: Mesa's llvmpipe and EGL are needed"))
+    }
+
+    // A display older than EGL 1.5, whose core holds the handoff's fence,
+    // wait and image calls, offers OpenGL ES alone: the desktop context is
+    // refused as a compile error, at every call, before any is made.
+    #[test]
+    fn a_display_older_than_egl_1_5_offers_opengl_es_alone() {
+        let mut gl = software();
+        gl.egl.pretend_version((1, 4));
+        for _ in 0..2 {
+            let e = gl.desktop_version().unwrap_err();
+            assert_eq!(e.kind, ErrorKind::Compile);
+            assert_eq!(e.detail, words::egl_too_old_handoff(1, 4));
+        }
+    }
+
+    // The desktop context runs shaders a person wrote, so it has robust
+    // access and is lost on a GPU reset, as the ES context is, where the
+    // driver gives both, as llvmpipe does.
+    #[test]
+    fn the_desktop_context_has_robust_access_on_llvmpipe() {
+        let mut gl = software();
+        let (_, d) = gl.desktop().unwrap();
+        // SAFETY: glGetIntegerv of two integers on the current desktop
+        // context.
+        #[expect(unsafe_code, reason = "GL_CONTEXT_FLAGS and the reset strategy")]
+        let (flags, strategy) = unsafe {
+            (
+                d.gl.get_parameter_i32(glow::CONTEXT_FLAGS),
+                d.gl.get_parameter_i32(glow::RESET_NOTIFICATION_STRATEGY),
+            )
+        };
+        let robust = u32::try_from(flags).unwrap_or(0) & glow::CONTEXT_FLAG_ROBUST_ACCESS_BIT;
+        assert_ne!(robust, 0, "{flags:#x}");
+        assert_eq!(
+            u32::try_from(strategy).ok(),
+            Some(glow::LOSE_CONTEXT_ON_RESET)
+        );
+    }
 
     #[test]
     fn a_desktop_version_reads_its_major_and_minor_and_fits_ghosttys_glsl() {

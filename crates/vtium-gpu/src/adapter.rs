@@ -198,6 +198,15 @@ impl PlatformGl {
         self.gl.raise(kind);
     }
 
+    /// Lets `calls` steps that make one of the context's two GL contexts
+    /// current go through, and makes the one after fail with `kind`: for
+    /// the tests of a call that fails part way.
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn raise_after(&mut self, calls: u32, kind: platform::ErrorKind) {
+        self.gl.raise_after(calls, kind);
+    }
+
     /// The ledger of what the context holds, for the tests of what a head
     /// gives back at a VT release and of the fences a frame leaves. Only
     /// tests read it, so the shipped build leaves it out.

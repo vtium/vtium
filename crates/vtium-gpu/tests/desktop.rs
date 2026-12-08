@@ -189,6 +189,110 @@ fn a_desktop_shader_that_inverts_changes_the_pixels_read_back() {
     }
 }
 
+/// Draws `program` from `from` into `to`.
+fn draw_into(
+    gl: &mut PlatformGl,
+    program: &vtium_render::gpu::DesktopProgram,
+    from: &DrawTarget,
+    to: &DrawTarget,
+) -> Result<(), vtium_render::gpu::Error> {
+    gl.desktop_draw(&DesktopDraw {
+        target: to,
+        program,
+        input: ("iChannel0", from.texture().unwrap(), Filter::Nearest),
+        values: &[],
+    })
+}
+
+// Each fence of a desktop draw's handoff goes into the commands of the
+// context it follows: the first into the ES context's, after the commands
+// that drew the input, and the second into the desktop context's, after
+// its draw. That holds for a draw that shares new textures with the
+// desktop context, as the first draw and each after a resize do, and for
+// one that finds them shared already. The desktop context sees the input
+// as the ES context last drew it, and each draw leaves no fence behind.
+#[test]
+fn each_fence_of_the_handoff_follows_the_context_it_is_made_for() {
+    for mut gl in contexts() {
+        let live = gl.context().live_syncs();
+        let start = live.get();
+        let invert = versioned(&mut gl, INVERT);
+        let (program, _) = gl.desktop_compile(VERT, &invert).unwrap();
+        let first = (input(&mut gl), gl.create_frame(SIZE).unwrap());
+        let second = (input(&mut gl), gl.create_frame(SIZE).unwrap());
+        for (k, (from, to)) in [&first, &second].into_iter().enumerate() {
+            let _ = gl.context().fences_in_es();
+            draw_into(&mut gl, &program, from, to).unwrap();
+            assert_eq!(gl.context().fences_in_es(), [true, false], "draw {k}");
+            assert_eq!(live.get(), start, "draw {k}");
+            let p = pixels(&mut gl, to);
+            assert_eq!(at(&p, 0, 4), [255, 255, 255, 255], "draw {k}");
+            assert_eq!(at(&p, 20, 4), [0, 0, 0, 255], "draw {k}");
+        }
+        // the first pair again, already shared, the input drawn white and
+        // the output red since the last draw
+        let (from, to) = &first;
+        gl.clear(from, SIZE.rect(), 0x00ff_ffff).unwrap();
+        gl.clear(to, SIZE.rect(), 0x00ff_0000).unwrap();
+        let _ = gl.context().fences_in_es();
+        draw_into(&mut gl, &program, from, to).unwrap();
+        assert_eq!(gl.context().fences_in_es(), [true, false]);
+        assert_eq!(live.get(), start);
+        let p = pixels(&mut gl, to);
+        assert!(p.iter().all(|&c| c == [0, 0, 0, 255]), "{:?}", at(&p, 0, 0));
+        gl.free_desktop_program(program).unwrap();
+        for (from, to) in [first, second] {
+            gl.free_target(from).unwrap();
+            gl.free_target(to).unwrap();
+        }
+        holds_nothing(&gl);
+    }
+}
+
+// A desktop draw that fails part way, at any step that makes one of the
+// two contexts current, leaves no fence behind: one that fails after the
+// ES context's fence, or after the desktop context's, destroys it. The
+// draw that then goes through draws as any other.
+#[cfg(feature = "test-hooks")]
+#[test]
+fn a_desktop_draw_that_fails_part_way_leaves_no_fence_behind() {
+    let raised = vtium_platform::gpu::ErrorKind::Gl(0x0502);
+    for mut gl in contexts() {
+        let live = gl.context().live_syncs();
+        let start = live.get();
+        let invert = versioned(&mut gl, INVERT);
+        let (program, _) = gl.desktop_compile(VERT, &invert).unwrap();
+        let (from, to) = (input(&mut gl), gl.create_frame(SIZE).unwrap());
+        // how many fences each failed draw made before it failed
+        let mut fenced = Vec::new();
+        let mut calls = 0;
+        loop {
+            assert!(calls < 16, "no draw went past the raised error");
+            gl.raise_after(calls, raised);
+            let _ = gl.context().fences_in_es();
+            let drawn = draw_into(&mut gl, &program, &from, &to);
+            let made = gl.context().fences_in_es().len();
+            if drawn.is_ok() {
+                break;
+            }
+            assert_eq!(live.get(), start, "a draw failed after {calls} steps");
+            fenced.push(made);
+            calls += 1;
+        }
+        assert!(fenced.contains(&1) && fenced.contains(&2), "{fenced:?}");
+        assert_eq!(live.get(), start);
+        // the draw that went through let every step it took through, so
+        // the raised error waits for the next call
+        assert!(gl.finish().is_err());
+        let p = pixels(&mut gl, &to);
+        assert_eq!(at(&p, 0, 4), [255, 255, 255, 255]);
+        gl.free_desktop_program(program).unwrap();
+        gl.free_target(from).unwrap();
+        gl.free_target(to).unwrap();
+        holds_nothing(&gl);
+    }
+}
+
 /// A file in Ghostty's dialect that writes its pixel as `READ` reads it.
 const READS: &str =
     "void mainImage(out vec4 c, in vec2 f) { vec2 uv = f / iResolution.xy; c = READ; }";
