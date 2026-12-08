@@ -18,9 +18,12 @@
 //! being read wrong.
 //!
 //! The crate also checks the two index pages ADR-1508 adds, in `api` for
-//! the crates' interfaces and in [`release`] for the releases. The checks
-//! are tests, so `cargo test -p vtium-site` runs them, and their code is
-//! built only for the tests. [`release::for_github`] writes a release's
+//! the crates' interfaces and in [`release`] for the releases, and, in
+//! `social`, the social card in each built page's head, the preview a
+//! shared link to the site shows. The checks are tests, so
+//! `cargo test -p vtium-site` runs them, and their code is built only for
+//! the tests. The social card's check reads the built site, so its test is
+//! ignored by default and `make docs` runs it after the build. [`release::for_github`] writes a release's
 //! GitHub notes from its page, which the `release-notes` command runs.
 
 #[cfg(test)]
@@ -28,6 +31,8 @@ mod api;
 #[cfg(test)]
 mod menu;
 pub mod release;
+#[cfg(test)]
+mod social;
 
 /// One line of `exclude_docs` or `not_in_nav`.
 #[derive(Debug, Clone, PartialEq, Eq)]

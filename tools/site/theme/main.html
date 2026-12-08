@@ -1,0 +1,44 @@
+{#-
+  The theme's main.html, overridden to add the social card to every page's
+  head. When someone shares a link to the site, a chat program or a social
+  network reads these Open Graph and Twitter tags and shows a preview: the
+  page's title and description and the image that zensical.toml's
+  [project.extra.social_image] names, by its full address under site_url.
+  The title and description fall back to the site's own, as the theme's
+  <title> and description tags do. tools/site/src/social.rs checks the tags
+  in the built site, and make docs runs that check.
+-#}
+{% extends "base.html" %}
+{% block extrahead %}
+  {%- set card = config.extra.social_image %}
+  {%- if page.meta and page.meta.title %}
+    {%- set title = page.meta.title %}
+  {%- elif page.title and not page.is_homepage %}
+    {%- set title = page.title | striptags %}
+  {%- else %}
+    {%- set title = config.site_name %}
+  {%- endif %}
+  {%- if page.meta and page.meta.description %}
+    {%- set description = page.meta.description %}
+  {%- else %}
+    {%- set description = config.site_description %}
+  {%- endif %}
+  {%- set image = config.site_url ~ card.path %}
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="{{ config.site_name | e }}">
+  <meta property="og:title" content="{{ title | e }}">
+  <meta property="og:description" content="{{ description | e }}">
+  {%- if page.canonical_url %}
+  <meta property="og:url" content="{{ page.canonical_url }}">
+  {%- endif %}
+  <meta property="og:image" content="{{ image }}">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="{{ card.width }}">
+  <meta property="og:image:height" content="{{ card.height }}">
+  <meta property="og:image:alt" content="{{ card.alt | e }}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ title | e }}">
+  <meta name="twitter:description" content="{{ description | e }}">
+  <meta name="twitter:image" content="{{ image }}">
+  <meta name="twitter:image:alt" content="{{ card.alt | e }}">
+{% endblock %}
