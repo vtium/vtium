@@ -5,6 +5,7 @@ verb: change
 capability: platform
 amends:
   - 'ADR-1201#D2: one tool, and its commands'
+  - 'ADR-1514#D3: which strings are in'
 basis:
   - operator: aaronsb
     level: guided
@@ -15,9 +16,14 @@ basis:
     said: "vtium-config is long to type … run bare, it prints several pages of help. It should list only the top commands … a hierarchical command tree should give tab completion in shells such as zsh"
     via: "the maintainer in the steering session on 2026-12-08, as the steering session wrote it into the GitHub issue that asks for help by command depth"
     paraphrase: true
+  - operator: aaronsb
+    level: guided
+    said: "by using the same command tree that the tui I think uses 'behind the scenes' this will make the cli and tui relatively consistent"
+    via: "the maintainer in the steering session on 2026-12-08, relayed by the steering session as an addition to this record"
   - evidence: "Read by this record's agent on 2026-12-08 at integration 554742a26, with vtium-config built from that commit. The commands are one flat list, `Command` in crates/vtium-config-core/src/help/mod.rs: 29 top-level words, whose 56 usage forms (`Form`, `TOPICS`) are written as flat strings such as `library take look|head NAME`. `run` in crates/vtium-config/src/cli.rs dispatches the first word, and each command parses the words after it by hand, as `FlowCli`'s library arm in crates/vtium-config-core/src/flowcli/mod.rs matches `(\"take\", [kind @ (\"look\" | \"head\"), name])`. Bare `vtium-config` and `vtium-config --help` print the same usage (`usage` in help/mod.rs): 121 lines, 161 rows when wrapped at 80 columns, 37 lines wider than 80 columns, the widest 383. `--help TOPIC` prints one command's topic. `vtium-config help` and `vtium-config library help` fail as usage errors that say `Try vtium-config --help.`, and `-h` is an unknown option. The usage lists `library rm look|head|rule NAME` but not `library add rule N` or `library take rule N`, which the parser accepts, and `LIBRARY_DETAIL` says rules in the library and removing an item do not work yet, though the parser runs both. tools/man/src/config.rs builds vtium-config(1), 511 lines, from `help::SYNOPSIS`, `help::DESCRIPTION`, `help::topics()`, `help::EXIT_STATUS` and `options::VALUE_OPTIONS`, and the Help tab's Commands (crates/vtium-config-tab-help/src/topics.rs) read `help::topics()` too. No shell completion exists anywhere in the tree."
   - evidence: "Read at the same commit: what vtium-config knows of the terminal it runs in is found in five places. `is_vtium` and `ask` in crates/vtium-config-core/src/switch.rs send XTVERSION and DA1 to /dev/tty in raw mode (`Raw`, which holds SIGTERM, SIGHUP, SIGINT and SIGQUIT and drops unread input when it ends) and read until DA1's reply or `WAIT`, one second. The TUI's start batch (`start` in crates/vtium-config-tui/src/live/mod.rs, `Query` and `Askers` in crates/vtium-config-core/src/ui/shared.rs) asks XTVERSION, OSC 50's query, the kitty graphics query and XTWINOPS 14, ended by DA1, and `decide` calls the terminal a vtium console when XTVERSION's text starts with `vtium(`. `draws_pictures` in crates/vtium-config/src/preview.rs asks the kitty graphics query through `switch::ask`. `plan` in crates/vtium-config-core/src/banner.rs picks the banner's color depth from TERM and COLORTERM and refuses a non-empty NO_COLOR, TERM unset or `dumb`, `vtNNN`, `-m` and `-mono` names and a CJK locale. `enabled` in crates/vtium-config-widgets/src/color.rs turns the TUI's color off under a non-empty NO_COLOR and with TERM unset or `dumb`. The reply decoder (`Reply` in crates/vtium-config-widgets/src/input.rs) keeps DA1's reply as `Reply::Attributes` and drops its parameters. Nothing sends DA2, DECRQM or XTGETTCAP."
   - evidence: "Read in ADR-1000's features table and vtium's code at the same commit: vtium supports `query.da1`, `query.da2`, `query.decrqm`, `query.xtversion` and `query.xtgettcap`, and the SGR rows `sgr.bold`, `sgr.dim`, `sgr.italic`, `sgr.underline`, `sgr.underline-style` (SGR 4:0 to 4:5, curly is 4:3), `sgr.underline-color` (SGR 58 and 59), `sgr.extended-color` (256 colors and direct color), `sgr.strike` and `sgr.overline`, and `text.line-size` (DECDWL, DECDHL and DECSWL), all with status supported. vtium answers DA1 with `CSI ? 62 ; 22 c`, and 4 more when built with sixel (crates/vtium-term/src/terminal/reply.rs), and XTVERSION with `vtium(VERSION)` (`DEFAULT_VERSION`). Its XTGETTCAP table, generated from install/xterm-vtium.ti (crates/vtium/src/termcap/table.rs), answers `Smulx`, `Setulc`, `Su`, `Tc` and `colors`. vtium starts each session with TERM=xterm-vtium and COLORTERM=truecolor (crates/vtium/src/child.rs)."
+  - evidence: "Read at the same commit: the TUI dispatches through ADR-1403's two tables, the interface tree (ADR-1403-tree.tsv, 75 nodes, one for each screen, layer and menu) and the key table (ADR-1403-keys.tsv, 333 rows, each one key's meaning in one state, with its `means` text and its `label`). The test `the_compiled_tables_match_the_tsvs` compiles both into crates/vtium-config-widgets/src/contract/text.rs (`Node`, `Row`). The navigation module turns a key or a menu item into an `Action` naming a row (crates/vtium-config-core/src/ui/action.rs), and a tab answers with `Command`s: effects, changes and requests (crates/vtium-config-core/src/ui/command.rs). An edit is a `document::Change`, which `ConfEdit::apply` in crates/vtium-config-core/src/document/conf.rs turns into a call of `ops::rule_add`, `ops::head_add`, `ops::look_add` and the rest. `FlowCli` calls the same `ops` functions directly. The File and Actions menus' items are named in crates/vtium-config-tui/src/menus/file.rs and menus/words.rs. No row of the key table, no node of the tree and no menu item names a command of the command line, and `help::Command` names no row."
   - evidence: "Checked by this record's agent on 2026-12-08: no package in Arch Linux's core and extra file lists (pacman -F) and none in Debian trixie (the contents search on packages.debian.org) installs a file named `vtc`, `vtcfg` or `vtconf` in a bin folder."
   - precedent: ADR-1201
   - precedent: ADR-1403
@@ -35,6 +41,7 @@ observable:
   - "`vtium-config library take look help | cat` holds no escape byte, and under `NO_COLOR=1` on a vtium console the card keeps bold, underline and the double-size title and sends no color"
   - "On a vtium console, the card's title is a double-size line and each placeholder such as NAME has a curly underline; with the escape sequences removed, its text is the plain card's"
   - "On a terminal that answers no query, `vtium-config help` prints the plain card within about one second, and the shell's next prompt shows no stray bytes"
+  - "`vtium-config install help` and the TUI's F1 entry for [Ctrl+S] Save show the same one-line summary, and each names the other: the card says Save in the TUI does this, and F1 names `vtium-config install`"
   - "In zsh, bash and fish, Tab after `vtium-config ` lists the top commands, and Tab after `vtium-config look set ` lists the draft's looks"
 agent:
   name: Claude
@@ -43,6 +50,9 @@ considered:
   - operator: aaronsb
     said: "every command gets a help, so if I type vtium-config library help or vtium-config library list help, or vtium-config library take look help those would all print consistent help cards. we should take advantage of our own formatting (colors, underlines, wavy, bold, double size, etc) when we detect vtium terminal. (essentially, we should support vtxx modes by probing the terminal)"
     via: the maintainer in the steering session on 2026-12-08, about using vtium-config in a terminal; the request that this record answers
+  - operator: aaronsb
+    said: "by using the same command tree that the tui I think uses 'behind the scenes' this will make the cli and tui relatively consistent"
+    via: the maintainer in the steering session on 2026-12-08, relayed by the steering session as an addition to this record
 status: proposed
 date: 2026-12-08
 deciders:
@@ -57,19 +67,20 @@ related:
 ## Summary
 
 - **Asked by the maintainer (2026-12-08):** every command and subcommand of vtium-config has a help card of its own, printed the same way at every depth, as in `vtium-config library help`, `vtium-config library list help` and `vtium-config library take look help`. Run bare, vtium-config lists only the top commands. On a vtium console, and on another terminal that supports them, help uses colors, underlines (curly included), bold and double-size lines, which vtium-config finds by probing the terminal. The command tree gives tab completion in the shell, and vtium-config's name is long to type.
-- **This record decides:** vtium-config's commands become one tree of nodes, held as data, from which dispatch, every help card, the man page, the Help tab's Commands and shell completion all come, so no help text is written twice (D1). `help` after any command at any depth prints that node's card, as do `--help`, `-h` and `help` before the path; `--help TOPIC` keeps working (D2). A card has a title, a one-line summary, a usage line, then the node's subcommands or its arguments and options, an example and related commands, in that order. Bare `vtium-config` prints the root card, which lists the top commands in groups (D3). A new crate, `vtium-config-terminal`, finds the terminal's level of support: bare, partial or native (D4, D6). It probes the terminal only when standard output is that terminal and the process is in its foreground. It asks XTVERSION and DA1 in one batch, and XTGETTCAP in a second batch only when the first shows the terminal parses DCS strings. It waits at most one second, and always ends a batch with DA1 (D5). The card's text is the same at every level, and only its styling differs: plain on bare, bold, underline and the sixteen colors on partial, and on native a double-size title and curly underlines too (D7). vtium-config prints completion scripts for zsh, bash and fish, which ask vtium-config itself for each word, look and font set names included, and the packages install them (D8). A second name for vtium-config is the maintainer's choice (D9). No command, option, exit status or configuration key changes (D10).
-- **Trades away:** Today's help text splits into one text per node, about 65 of them where 29 topics stand now, and every command's words move once. The usage that prints every form on one page goes; that view moves to the man page. vtium-config gains a crate and about a second's worst-case wait before help prints on a terminal that never answers DA1. Keys typed while the probe runs are dropped, as `use-frit` drops them today. Completion runs vtium-config once for each Tab. The cards on native are drawn with sequences that only a picture can check, so they come to the maintainer as pictures.
+- **This record decides:** vtium-config's commands become one tree of nodes, held as a table in the TUI's own contract, beside ADR-1403's interface tree and key table, and compiled into the same module. Dispatch, every help card, the man page, the Help tab's Commands and shell completion all come from it, so no help text is written twice. A key-table row that does what a command does names that command, so the TUI's F1 list and Help tab show the command's own summary and help, and the two run the same change function (D1). `help` after any command at any depth prints that node's card, as do `--help`, `-h` and `help` before the path; `--help TOPIC` keeps working (D2). A card has a title, a one-line summary, a usage line, then the node's subcommands or its arguments and options, an example and related commands, in that order. Bare `vtium-config` prints the root card, which lists the top commands in groups (D3). A new crate, `vtium-config-terminal`, finds the terminal's level of support: bare, partial or native (D4, D6). It probes the terminal only when standard output is that terminal and the process is in its foreground. It asks XTVERSION and DA1 in one batch, and XTGETTCAP in a second batch only when the first shows the terminal parses DCS strings. It waits at most one second, and always ends a batch with DA1 (D5). The card's text is the same at every level, and only its styling differs: plain on bare, bold, underline and the sixteen colors on partial, and on native a double-size title and curly underlines too (D7). vtium-config prints completion scripts for zsh, bash and fish, which ask vtium-config itself for each word, look and font set names included, and the packages install them (D8). A second name for vtium-config is the maintainer's choice (D9). No command, option, exit status or configuration key changes (D10).
+- **Trades away:** Today's help text splits into one text per node, about 65 of them where 29 topics stand now, and every command's words move once, out of words.rs into the table, as the key table's words already live in theirs. That widens ADR-1514 D3's exception for tables to this one. Where the TUI and the command line name one operation differently, as Save and `install` do, both names stay and each side names the other, unless the maintainer chooses otherwise. The usage that prints every form on one page goes; that view moves to the man page. vtium-config gains a crate and about a second's worst-case wait before help prints on a terminal that never answers DA1. Keys typed while the probe runs are dropped, as `use-frit` drops them today. Completion runs vtium-config once for each Tab. The cards on native are drawn with sequences that only a picture can check, so they come to the maintainer as pictures.
 - **One-way?** No. The tree, the cards and the probe are code. The completion scripts' install paths, and a second name if the maintainer picks one, are what packages and people's habits hold once a release ships them.
 - **Probes:**
   - *Not confident (the short name):* the packages install a second name, `vtcfg`, a symbolic link to vtium-config, and every card, page and message keeps saying vtium-config. Do you want `vtcfg`? For: five letters where vtium-config has twelve, and no package in Arch Linux or Debian installs a file of that name. Against: it is one more name in `/usr/bin` to keep free, and a person who learns `vtcfg` meets `vtium-config` in every text. The other ways are `vtc`, which is shorter and more likely to collide with a later package, or no second name, leaving a shell alias to each person. Lean: yes, `vtcfg`.
   - *Not confident (the levels):* three levels, bare, partial and native. Bare sends no escape sequence. Partial uses what the terminal says it supports, through TERM, COLORTERM and its answers. Native is a vtium console, found by its answer to XTVERSION, and uses everything ADR-1000 lists as supported. Is that the split you want? For: native is decided by the terminal's own name, so vtium-config never guesses that another terminal draws double-size lines. Against: a terminal that draws double-size lines but is not vtium gets partial. Lean: yes.
   - *Not confident (the shells):* zsh, bash and fish. Lean: all three, because each script is a few lines that ask vtium-config for the words, and bash is the login shell most distributions give a new account.
+  - *Not confident (one name or two):* some operations have one name in the TUI and another on the command line: Save and `install`, Show changes and `diff`, Edit as text and `edit`, Revert to saved and `revert`, and a configuration in the TUI where the command line says a draft (the table under "The TUI's model, and where it meets the command line"). Keep both names, with each side naming the other? For: you chose `install` for the command line and Save for the TUI, and renaming either changes what people and scripts type, or every TUI snapshot. Against: a person who learns Save in the TUI looks for `vtium-config save`. Lean: keep both, with the shared summary and each naming the other.
   - *Not confident (the root card):* bare `vtium-config` lists every top command with its one-line summary, in five groups, which takes 41 rows at 80 columns (D3's figure). The other way lists the commands by name only, in the same groups, in about 18 rows, which fits one 80×25 screen. Do you want the summaries? For: every card at every depth then lists its subcommands the same way, and a newcomer learns from the list what `flow` or `diff` does. Against: on an 80×25 console the list scrolls past its first screen. Lean: the summaries.
-- **Inversion:** The decision sits between a parser library that owns the command line, its help and its completion, and today's hand parser with one flat page of help. vtium-config keeps its own parser and holds the command tree as data, so the tree gives the help, the man page and completion, and the words stay in words.rs. Help's styling sits between no styling and styling by guesswork from TERM. vtium-config asks the terminal, and uses double size and curly underlines only where the terminal says it is vtium.
+- **Inversion:** The decision sits between a parser library that owns the command line, its help and its completion, and today's hand parser with one flat page of help. vtium-config keeps its own parser and holds the command tree as data in the TUI's contract, so the tree gives the help, the man page and completion, and the TUI reads the same words. Help's styling sits between no styling and styling by guesswork from TERM. vtium-config asks the terminal, and uses double size and curly underlines only where the terminal says it is vtium.
 
 ## Context
 
-vtium-config is the command-line tool that sets up the vtium console's displays, keyboards, fonts and settings, and opens a full-screen tool, its TUI, with `vtium-config tui` (ADR-1201). People type its commands often, and on 2026-12-08 the maintainer asked for its command line to be easier to learn and to type. The maintainer named four things (`basis`). Bare `vtium-config` prints several pages, where it should list the top commands. Help should follow the commands' own structure, with a consistent card at every depth. Help should use vtium's own formatting on a vtium console, found by probing the terminal. And the command tree should give tab completion. vtium-config's name is long to type, too. The maintainer also wants vtium-config to stay stable: this changes how the command line presents itself, and adds no configuration capability.
+vtium-config is the command-line tool that sets up the vtium console's displays, keyboards, fonts and settings, and opens a full-screen tool, its TUI, with `vtium-config tui` (ADR-1201). People type its commands often, and on 2026-12-08 the maintainer asked for its command line to be easier to learn and to type. The maintainer named four things (`basis`). Bare `vtium-config` prints several pages, where it should list the top commands. Help should follow the commands' own structure, with a consistent card at every depth. Help should use vtium's own formatting on a vtium console, found by probing the terminal. And the command tree should give tab completion. vtium-config's name is long to type, too. The maintainer then added that the command line should use "the same command tree that the tui I think uses 'behind the scenes'", so that the command line and the TUI read consistently. The maintainer also wants vtium-config to stay stable: this changes how the command line presents itself, and adds no configuration capability.
 
 The section that follows records what exists today. The Decision then fits the request to the records that already govern vtium-config: ADR-1201 for its commands and its name, ADR-1403 D8 for the flow's commands, ADR-1206 for the TUI's terminal layer, ADR-1507 for the man page, ADR-1514 for where words live, and ADR-1402 for translation.
 
@@ -103,11 +114,38 @@ The help's words live in `crates/vtium-config-core/src/help/words.rs`, as ADR-15
 - `vtium-config help` and `vtium-config library help` are usage errors that end `Try vtium-config --help.`, and `-h` is an unknown option.
 - Nothing is styled except the banner. The help prints the same bytes on a terminal and into a pipe.
 
-ADR-1201 D2's table says bare `vtium config` at a terminal opens the TUI. The code prints the usage instead, and `NO_COMMAND` says so ("With no command, vtium-config prints its usage. To open the full-screen tool, run vtium-config tui."). This record settles the difference in the code's direction (D3, D10).
+ADR-1201 D2's table says bare `vtium config` at a terminal opens the TUI, and so does the reach column of the interface tree's `tui` node. The code prints the usage instead, and `NO_COMMAND` says so ("With no command, vtium-config prints its usage. To open the full-screen tool, run vtium-config tui."). This record settles the difference in the code's direction (D3, D10).
 
 ### The man page and the Help tab
 
 ADR-1507 D5 and D6 decide that vtium-config(1) is generated from the same tables as `--help`. `tools/man/src/config.rs` builds it from `help::SYNOPSIS`, `help::DESCRIPTION`, `help::words::DRAFTS`, `help::EXIT_STATUS`, `help::topics()` and `options::VALUE_OPTIONS`, and `make man-check` fails when the committed `man/vtium-config.1`, 511 lines, is stale. The TUI's Help tab lists the commands from `help::topics()` too (`crates/vtium-config-tab-help/src/topics.rs`).
+
+### The TUI's model, and where it meets the command line
+
+The TUI and the command line are two models that share their lowest layer, the functions that change a draft's text.
+
+- **What the TUI dispatches through.** ADR-1403's two tables are the TUI's contract. The interface tree, `ADR-1403-tree.tsv`, has 75 nodes, one for each tab, layer, menu and question. The key table, `ADR-1403-keys.tsv`, has 333 rows, each one key's meaning in one state, with the text F1 shows (`means`) and the button's name (`label`). A test compiles both into `crates/vtium-config-widgets/src/contract/text.rs`. The navigation module turns a key, a click or a menu item into an `Action` that names a row (`crates/vtium-config-core/src/ui/action.rs`). The tab answers with `Command`s, which are effects, changes and requests (`crates/vtium-config-core/src/ui/command.rs`). The menus' items are named in `crates/vtium-config-tui/src/menus/file.rs` and `menus/words.rs`.
+- **Where the two meet.** An edit in the TUI is a `document::Change`, which `ConfEdit::apply` in `crates/vtium-config-core/src/document/conf.rs` turns into a call of `ops::rule_add`, `ops::head_add`, `ops::look_add` and the rest. `FlowCli` calls the same `ops` functions directly. Install and Save build the same install bundle for `apply`, and `activate` and the Fonts tab's Space both change the batch through `crate::batch`.
+- **Where they part.** Nothing links a command to a row. No row, node or menu item names a command, `help::Command` names no row, and each side writes its own words for what is often one operation.
+
+The operations that both sides offer, and their names on each:
+
+| Operation | Command line | TUI |
+|---|---|---|
+| install the draft as /etc/vtium/vtium.conf | `install` | Save… (Ctrl+S) |
+| show what differs from the installed file | `diff` | Show changes |
+| open the draft in an editor | `edit` | Edit as text… |
+| throw away the changes | `revert` | Revert to saved… |
+| the user's copies of vtium.conf | `draft list`, `new`, `switch`, `rename`, `rm` | a configuration: File › New…, Open, Manage configurations… |
+| earlier installed files | `history`, `restore` | File › History, Use this version |
+| what the check finds | the problems `flow` lists | Problems (Alt+P) |
+| a new look | `look add` | [n] new, on the Looks tab |
+| a new font set | `new-frit` | [n] among the font sets, then the form |
+| remove a font set | `remove-frit` | [r], which marks it for removal at the next save |
+| let vtium use a resource | `activate`, `deactivate` | [Space] activate |
+| a user's font as a system font | `fonts --install-system` | Install as a system font… |
+
+The same word means different things in places. `use-frit` switches the console to a font set and keeps it, while the TUI's Use tries a look for 10 seconds and asks whether to keep it. `new` starts the draft over from the defaults, File › New… makes a new configuration, and [n] makes a new look or font set. Some operations exist on one side only. The TUI alone has Undo and Redo, Use with its countdown, Find and Read devices again. The command line alone has `library`, `report`, `preview` as a command, `apply` and `activate-shipped`.
 
 ### What vtium-config knows of the terminal
 
@@ -131,14 +169,21 @@ None exists. No file under `crates/`, `tools/`, `packaging/` or the Makefile wri
 
 ## Decision
 
-### D1: one command tree
+### D1: one command tree, in the TUI's contract
 
-- **The tree.** vtium-config's command line is one tree, held as data in `vtium-config-core`, where `help/mod.rs` holds the flat list today. The root is vtium-config itself, and each node is a word a person types: `library`, then `take`, then `look`. A node holds its word, its group (D3), its one-line summary, its paragraph of detail, its example, its arguments with what kind of value each takes, its own options, and either its children or the function that runs it. Every text is a `words::` item in a words.rs beside the tree, as ADR-1514 decides.
+- **The tree.** vtium-config's command line is one tree. The root is vtium-config itself, and each node is a word a person types: `library`, then `take`, then `look`. A node holds its word, its group (D3), its one-line summary, its paragraph of detail, its example, its arguments with what kind of value each takes, its own options, the key-table rows that do the same operation in the TUI, and either its children or the function that runs it.
+- **Where it lives.** The tree is a third table of the TUI's contract, `ADR-1407-commands.tsv`, with the command-specific options in `ADR-1407-options.tsv`, both beside this record. The test that compiles ADR-1403's interface tree and key table into `vtium-config-widgets`' contract module compiles these two as well, and fails when the compiled module is stale, so all three tables reach the code the same way. Each node's function is bound in `vtium-config-core`, in a match on the node's path that a test checks covers every leaf. The text of each node lives in its row, as the key table keeps its `means` and `label` in its rows. This widens ADR-1514 D3's exception for tables to the command table, for the same reason: several readers show one entry, and splitting its text from the row would make two files say one thing. The card's fixed words, such as `Usage:`, stay in a words.rs.
+- **The same operation reads the same in both.** The maintainer asked for the command line to use the same tree as the TUI, so that the two read consistently (`basis`). The TUI has no command tree of its own. Its interface tree arranges screens, and its key table names what each key does on each screen. So the command table becomes the one place that names an operation, and the TUI points into it:
+  - A key-table row, or a menu item, that does what a command does names that command in a new column, `command`, such as `install` for [Ctrl+S] Save. A navigation key names none.
+  - F1's list of keys and the Help tab show the command's summary under the row's own `means`, and add the line `On the command line: vtium-config install`.
+  - The command's card adds the line `In the TUI: [Ctrl+S] Save, on any tab`, built from the rows that name it.
+  - A test fails when a row names a command the table lacks, and when a command and a row that pair up do not change a draft the same way. For each pair, it applies the command and the row's `document::Change` to the same draft and compares the results. Both already end in the same `ops` functions.
+  - Where the two sides name one operation differently, as Save and `install` do, both names stay and each names the other (the probe on one name or two). The table's `command` column then shows every such pair in one place.
+  - An operation that one side alone offers, such as the TUI's Undo or the command line's `report`, stays on that side.
 - **What the tree gives.** Dispatch walks the tree word by word and runs the node it ends on. Each help card (D3), the man page vtium-config(1), the Help tab's Commands and completion (D8) read the same tree. A usage line is built from the node's path, arguments and options, never written as a string, so the help names exactly the forms the parser takes.
 - **Kinds become nodes.** Where a word picks what a command acts on, that word becomes a node, so it gets a card of its own. `library add`, `library take` and `library rm` gain the children `look`, `head` and `rule`, and `library take look NAME` is a path of four nodes. The words a person types do not change.
 - **The global options** of `options::VALUE_OPTIONS`, such as `--configdir`, stay one table that every node takes before its words, as today.
 - **The checks.** A test walks the tree and fails on a node without a summary, a detail or an example, on a node with neither children nor a function, on two children with one word, and on a line of any card wider than 80 columns. A second test runs every usage form that today's help lists through the new parser, and fails where one parses differently from today, so no command line changes meaning. The two library forms the help omits today are added to it.
-- **A different tree from the TUI's.** ADR-1403 D10's tree of use describes the TUI's screens. The command tree describes the command line, and neither reads the other.
 
 ### D2: help at every depth
 
@@ -162,8 +207,9 @@ None exists. No file under `crates/`, `tools/`, `packaging/` or the Makefile wri
   5. for a leaf, `Arguments:` and `Options:`, one entry each, the name in a column and what it is beside it;
   6. the paragraph of detail;
   7. `Example:` and one command line;
-  8. `See also:` and the related nodes, by path without `vtium-config`;
-  9. for a node with children, the line `vtium-config PATH COMMAND help shows a command's help card.`
+  8. `In the TUI:` and the key and screen where the TUI does the same, from the key-table rows that name the node (D1);
+  9. `See also:` and the related nodes, by path without `vtium-config`;
+  10. for a node with children, the line `vtium-config PATH COMMAND help shows a command's help card.`
 - **Width.** A card wraps its text to the terminal's width, up to 80 columns, and to 78 columns when standard output is not a terminal, as the usage does today. A usage line too long for the width breaks before an option, and its later lines are indented under the command's first argument. vtium-config never starts a pager.
 - **The root card.** Bare `vtium-config`, `vtium-config help` and `vtium-config --help` print the root card. It lists the top commands in five groups, each with its summary, then two lines on getting more. `apply` and `activate-shipped` stay out of the list, because a person does not type them: `install` runs `apply` under sudo, and packages run `activate-shipped`. Each has a card, `vtium-config apply help`, and the man page lists both. Bare `vtium-config` exits 0, as today.
 - **At 80 columns.** The root card, as the probe on the root card leans:
@@ -332,20 +378,23 @@ vtium-config-terminal (D6) gives the terminal one of three levels. Each level sa
 - **The commands.** Every word, option and form a person types today runs as it does today. Only `help`, `-h` and the paths of D2 gain a meaning, and each was a usage error before.
 - **The exit statuses** of `help::EXIT_STATUS` stay as they are.
 - **vtium-config.conf** gains no key, and no environment variable or option sets the level.
-- **ADR-1201 D2** says bare `vtium config` at a terminal opens the TUI. When this record is accepted, that row gains a dated note: bare `vtium-config` prints the root card, and `vtium-config tui` opens the TUI, as the code already does.
-- **Translation.** The cards' words sit in words.rs like every other string, so ADR-1402's later slice for vtium-config translates them with the rest.
+- **The TUI's keys and labels.** No key, label, screen or menu item of the TUI changes. F1 and the Help tab gain the command's summary and the line that names it.
+- **ADR-1201 D2** says bare `vtium config` at a terminal opens the TUI, and so does the interface tree's `tui` node in its reach column. When this record is accepted, that row of ADR-1201 gains a dated note, and the `tui` node's reach column is corrected: bare `vtium-config` prints the root card, and `vtium-config tui` opens the TUI, as the code already does.
+- **ADR-1514 D3** gains the command table beside the key table among the tables that keep their own text, with a dated note, when this record is accepted.
+- **Translation.** The command table's text is translated as the key table's is, in ADR-1402's later slice for vtium-config.
 
 ### D11: the build
 
-Each card proves the capability it names. They come in this order, and C4 can run beside C1 to C3, since it owns other files:
+Each card proves the capability it names. They come in this order, and C5 can run beside C1 to C4, since it owns other files:
 
-- **C1, the tree.** The node type and the tree of every command, with today's words on the nodes they belong to, and the parser and dispatch walking it. It proves that every form today's help lists parses as it does today, and that the tree's test of D1 holds.
+- **C1, the tree.** `ADR-1407-commands.tsv` and `ADR-1407-options.tsv` with every command, today's words on the nodes they belong to, their compilation into the contract module, and the parser and dispatch walking the compiled tree. It proves that every form today's help lists parses as it does today, and that the tree's test of D1 holds.
 - **C2, the cards.** Bare cards at every depth, the root card, the ways to ask of D2, the topics, the usage errors that name a card, and the man page and the Help tab reading the tree. It proves the three cards of D3 and the paths of D2 as snapshots, and that `--help TOPIC` still prints each topic.
 - **C3, the words.** A summary, a detail and an example for every node that C1 left with its parent's words. It proves the tree's test with no node borrowing its parent's text, and the man page regenerated.
-- **C4, the terminal crate.** `vtium-config-terminal`, its levels and its probe, with `use-frit`, `preview`, the banner and the TUI moved onto it. It proves D5 against the test terminal, and that the TUI's and `use-frit`'s own tests pass unchanged.
-- **C5, the styled cards.** D7's styling at each level. It proves the text-equality test of D7, and a picture of the three cards of D3 on a vtium console for the maintainer.
-- **C6, completion.** `complete`, the three scripts, the staleness test and the install paths. It proves each shell completing the root, a three-level path and a look's name, in a pseudo-terminal with each shell.
-- **C7, the second name,** if the maintainer chooses one. It proves the link in the install tree and in the packages, and completion under that name.
+- **C4, the TUI pointing into the tree.** The key table's `command` column for every row that does a command's operation, F1's and the Help tab's summary and `On the command line:` line, the card's `In the TUI:` line, and the test that applies each pair to one draft. It proves each pair in the gap-check's table changing a draft the same way, and F1 and the card naming each other for Save and `install`. It follows C2.
+- **C5, the terminal crate.** `vtium-config-terminal`, its levels and its probe, with `use-frit`, `preview`, the banner and the TUI moved onto it. It proves D5 against the test terminal, and that the TUI's and `use-frit`'s own tests pass unchanged.
+- **C6, the styled cards.** D7's styling at each level. It proves the text-equality test of D7, and a picture of the three cards of D3 on a vtium console for the maintainer.
+- **C7, completion.** `complete`, the three scripts, the staleness test and the install paths. It proves each shell completing the root, a three-level path and a look's name, in a pseudo-terminal with each shell.
+- **C8, the second name,** if the maintainer chooses one. It proves the link in the install tree and in the packages, and completion under that name.
 
 ## Consequences
 
@@ -356,6 +405,7 @@ Each card proves the capability it names. They come in this order, and C4 can ru
 - Help on a vtium console shows what vtium draws: double-size lines and curly underlines.
 - The terminal's answers are read in one crate, so a later feature that depends on the terminal asks the crate.
 - Tab completes commands, options and the draft's own names in three shells.
+- An operation the TUI and the command line share has one summary and one help text, and each side names the other, so a person who knows one finds the other.
 
 ### Negative
 
@@ -363,7 +413,7 @@ Each card proves the capability it names. They come in this order, and C4 can ru
 - On a terminal that never answers DA1, help waits up to a second before it prints, and keys typed during the probe are lost.
 - `help` becomes a reserved word after a node's path, so a look or head named help needs `--`.
 - Each Tab starts vtium-config once, which reads the draft. On a slow disk a Tab after `look set ` takes as long as `vtium-config flow` takes to start.
-- The native styling can only be judged in a picture, so C5 adds pictures for the maintainer.
+- The native styling can only be judged in a picture, so C6 adds pictures for the maintainer.
 
 ### Neutral
 
@@ -372,6 +422,10 @@ Each card proves the capability it names. They come in this order, and C4 can ru
 - The use cases that the TUI's help is generated from are a different help, of tasks rather than commands, and this record does not change them.
 
 ## Alternatives Considered
+
+- **The tree as Rust data with its words in words.rs, apart from the TUI.** This record's first draft kept the tree in `vtium-config-core` beside the flat list it replaces, with every text in a words.rs. It keeps ADR-1514 D3 as it is, but the TUI would still say what an operation does in its own words, and nothing would show where the two sides drift. The maintainer asked for the two to share one tree, so the tree joins the TUI's contract.
+- **One tree for screens and commands.** The interface tree and the command tree could merge into one, each node a screen and a command at once. They arrange different things: a screen holds many operations behind many keys, and a command path names one operation. A merged tree would force a screen for every command and a command for every screen, and change every TUI snapshot. The command table and the key table's `command` column join them where they meet, and nowhere else.
+- **Rename one side, so each operation has one name.** The command line could gain `save` for `install`, or the TUI could say Install for Save. The maintainer chose both names on 2026-11-05 and 2026-11-27, and either rename breaks what people type or every snapshot. The probe on one name or two asks the maintainer.
 
 - **A parser library, such as clap, with its completion generator.** clap would parse, print help and generate completion scripts from one definition. It was not chosen for four reasons. Its help is printed in its own layout, so the cards' styling at three levels would be written around it anyway. Its strings live in its attributes or builder calls, where ADR-1514 wants each in a words.rs. vtium-config's parser has rules of its own that would need rewriting: root's refusals, options before the command, and the internal steps. And the library and its dependencies would add to a binary that every install ships. The tree in D1 is a small table, and the parser that walks it is the one vtium-config already has.
 - **Keep the flat list and add `help` as an alias of `--help`.** This is the smallest change, but the cards would stop at the first word, and the help and parser would keep drifting apart.
