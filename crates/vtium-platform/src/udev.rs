@@ -699,7 +699,7 @@ impl std::fmt::Debug for Udev {
 impl Udev {
     /// Listens for the `drm` (`drm_minor`), `graphics` and `input`
     /// subsystems on behalf of `seat`: to udev while a udev daemon runs,
-    /// else to the kernel ([`monitor`]). Nothing is reported until
+    /// else to the kernel's own events. Nothing is reported until
     /// [`Udev::scan`].
     pub fn new(seat: &str) -> io::Result<Udev> {
         Udev::listening(seat, udev_daemon_runs())

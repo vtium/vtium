@@ -4,7 +4,7 @@
 //! name from the netlink socket and opens no device node, unlike
 //! [`crate::udev::Udev`], which opens a card to learn its driver. It
 //! listens where the console's monitor listens: to udev while a udev
-//! daemon runs, else to the kernel's own events ([`crate::udev::monitor`]).
+//! daemon runs, else to the kernel's own events.
 //!
 //! References:
 //! - ADR-1403 D7: the Flow view that the watch tells of a device.
