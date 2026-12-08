@@ -12170,7 +12170,7 @@ done
         self.assertIn("the console's grid is 50x15 in a 8x16 cell", why)
         # a display larger than the largest is never asked for
         asked, why = self.fitted(["64x137", "8x16"])
-        self.assertEqual(asked, [("a", 800, 480), ("b", 800, 480)])
+        self.assertEqual(asked, [])
         self.assertIn("in a 64x137 cell", why)
 
     def test_the_guest_s_devices_read_as_a_case_names_them(self):
