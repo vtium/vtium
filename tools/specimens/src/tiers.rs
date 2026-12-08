@@ -37,6 +37,13 @@
 //! neither variable set, such as `cargo test` in the workspace, prints
 //! that it skipped the test and names `make test-tools`.
 //!
+//! A second test draws the same line with the catalog's set `dec-vt420`,
+//! named by a look a person writes, on the full package's tier. No vtium
+//! package carries the VT420 font, whose glyph designs have no published
+//! license, so that test runs only where `VTIUM_VT420_FONTS` names a
+//! folder that holds `VT420-Regular.ttf` and `VT420-Bold.ttf`, beside the
+//! two variables above.
+//!
 //! References:
 //! - ADR-1204 D16: the built-in looks, their chains and layers, what each
 //!   look promises at each tier and cell height, and this test.
@@ -691,6 +698,175 @@ mod tests {
         assert!(
             faults.is_empty(),
             "{} characters draw otherwise than the table promises:\n{}",
+            faults.len(),
+            faults.join("\n")
+        );
+    }
+
+    /// Where Arch installs Symbols Nerd Font Mono, which the catalog's
+    /// `nerd-symbols` layer names; the specimens' cache holds a copy too.
+    const NERD_SYMBOLS: &str = "/usr/share/fonts/TTF/SymbolsNerdFontMono-Regular.ttf";
+
+    /// The catalog's sets and layers, as `make install` and
+    /// `make install-fonts` stage them in `/etc/vtium/fonts`, copied into
+    /// `frits` with each path into the package's font folder moved to
+    /// `fonts`, where the test laid the folder out.
+    fn lay_out_catalog(frits: &Path, fonts: &Path) {
+        let catalog = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/vtium-config/frits");
+        let from = format!("{}/", PACKAGE_FONTS.trim_end_matches('/'));
+        let to = format!("{}/", fonts.display());
+        for folder in std::fs::read_dir(&catalog).unwrap() {
+            let folder = folder.unwrap().path();
+            let into = frits.join(folder.file_name().unwrap());
+            std::fs::create_dir_all(&into).unwrap();
+            for file in std::fs::read_dir(&folder).unwrap() {
+                let file = file.unwrap().path();
+                let text = std::fs::read_to_string(&file).unwrap();
+                std::fs::write(
+                    into.join(file.file_name().unwrap()),
+                    text.replace(&from, &to),
+                )
+                .unwrap();
+            }
+        }
+    }
+
+    /// What the set `dec-vt420` promises for `class` at `height` in a look
+    /// whose `min-cell` is 8x16, with the VT420 faces installed and with
+    /// Symbols Nerd Font Mono and Noto Color Emoji active where `icons` and
+    /// `emoji` say. The VT420 font meets 8x16 from 20 pixels up; under
+    /// that the look's text falls to bitmap Terminus, with the set's
+    /// layers behind it, and the built-in font's 8x8 strike at 8 pixels.
+    fn vt420_promise(height: u32, class: &str, c: char, icons: bool, emoji: bool) -> &'static str {
+        let vt420 = height >= 20;
+        // Unifont's glyphs are 8x16 and 16x16, so they fit from 16 pixels
+        let unifont = height >= 16;
+        match class {
+            "text" if c == 'A' && vt420 => "source=font:VT420",
+            "text" if height < 12 => "builtin",
+            "text" if !vt420 => "terminus",
+            // the VT420 lacks code page 437's symbols; Noto Color Emoji
+            // holds the heart, and Unifont every other one
+            "text" if emoji => "noto-emoji",
+            "text" => "unifont",
+            "box" => "sprite",
+            // Terminus holds the Powerline separator and comes before the
+            // layers where it draws the text
+            "powerline" if (12..20).contains(&height) => "terminus",
+            "powerline" | "icon" if icons => "nerd-symbols",
+            "emoji" if emoji => "noto-emoji",
+            "emoji" | "cjk" if unifont => "unifont",
+            _ => "none",
+        }
+    }
+
+    // #490: the catalog set dec-vt420, named by a look a person writes
+    // with a min-cell of 8x16, draws on the full package's tier with the
+    // VT420 faces installed: each character of the sample line comes from
+    // the font the set promises at each cell height, and draws as a hollow
+    // box only where the set promises no glyph. No vtium package carries
+    // the VT420 faces, so the test runs where VTIUM_VT420_FONTS names a
+    // folder that holds them, beside the staged files the test above
+    // needs.
+    //
+    // References:
+    // - ADR-1204 D16: a look's min-cell, the fall to Terminus, and a
+    //   complete layer stack.
+    // - ADR-1500 D8: the VT420 font's package, apart from vtium's.
+    #[test]
+    fn the_dec_vt420_set_draws_what_it_promises() {
+        let (Some(files), cullet, Some(vt420)) = (
+            std::env::var_os("VTIUM_FONT_FILES"),
+            std::env::var_os("VTIUM_CULLET_MONO"),
+            std::env::var_os("VTIUM_VT420_FONTS"),
+        ) else {
+            println!(
+                "skipped: VTIUM_VT420_FONTS names no folder that holds VT420-Regular.ttf and VT420-Bold.ttf, or VTIUM_FONT_FILES no folder of staged font files"
+            );
+            return;
+        };
+        let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut staged = vec![workspace.join(files)];
+        staged.extend(cullet.map(|c| workspace.join(c)));
+        staged.push(crate::fonts::cache_dir());
+        let root =
+            Scratch(std::env::temp_dir().join(format!("vtium-vt420-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(&root.0);
+        let fonts = lay_out(Tier::Full, &root.0, &staged).unwrap();
+        vtium::font::put_package_fonts(&fonts);
+        let frits = root.0.join("frits");
+        lay_out_catalog(&frits, &fonts);
+        let mut dirs = vec![fonts.clone(), workspace.join(vt420)];
+        let extra = root.0.join("extra");
+        std::fs::create_dir_all(&extra).unwrap();
+        let found = |name: &str, at: &[PathBuf]| {
+            let from = at.iter().find(|p| p.is_file());
+            if let Some(from) = from {
+                std::fs::copy(from, extra.join(name)).unwrap();
+            }
+            from.is_some()
+        };
+        let cache = crate::fonts::cache_dir();
+        let icons = found(
+            "SymbolsNerdFontMono-Regular.ttf",
+            &[
+                PathBuf::from(NERD_SYMBOLS),
+                cache.join("SymbolsNerdFontMono-Regular.ttf"),
+            ],
+        );
+        let emoji = found(
+            "NotoColorEmoji.ttf",
+            &NOTO_EMOJI
+                .iter()
+                .map(PathBuf::from)
+                .chain([cache.join("NotoColorEmoji.ttf")])
+                .collect::<Vec<_>>(),
+        );
+        dirs.push(extra.clone());
+        let sources = vtium::font::Sources {
+            frits: frits.clone(),
+            trust: vtium::font::trust().below(&root.0),
+            helper: None,
+        };
+        let wanted = vtium::font::Wanted {
+            name: "dec-vt420".to_owned(),
+            came: vtium::font::Came::Config,
+        };
+        let active = |p: &Path| p.is_file();
+        let chain = vtium::font::chain(
+            &sources,
+            &Drawing::Written("vt420".to_owned()),
+            Some(&wanted),
+            false,
+            MinCell::parse("8x16"),
+            &active,
+        );
+        let dirs: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
+        let mut engines = Engines::new(&dirs);
+        let mut faults = Vec::new();
+        let mut seen = Vec::new();
+        for height in HEIGHTS.iter().copied().chain([20]) {
+            let drawn = draw_sample(&chain, height, &mut engines).unwrap();
+            for ((c, class), d) in SAMPLE.iter().zip(&drawn) {
+                let want = vt420_promise(height, class, *c, icons, emoji);
+                let line = format!(
+                    "dec-vt420 {height} px U+{:04X} {class}: {} ({} in {}x{})",
+                    u32::from(*c),
+                    d.font,
+                    d.link,
+                    d.cell.width,
+                    d.cell.height
+                );
+                if d.font != want {
+                    faults.push(format!("{line}, but the set promises {want}"));
+                }
+                seen.push(line);
+            }
+        }
+        println!("{}", seen.join("\n"));
+        assert!(
+            faults.is_empty(),
+            "{} characters draw otherwise than the set promises:\n{}",
             faults.len(),
             faults.join("\n")
         );
