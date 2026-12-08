@@ -626,6 +626,72 @@ fn a_refused_pass_compiles_present_again_without_the_filters() {
     assert_eq!(gl.live(), (0, 0, 0));
 }
 
+/// A chain of a shader in Ghostty's dialect between two pieces of vtium's
+/// own.
+fn ghostty() -> Spatial {
+    let code = Arc::from("void mainImage(out vec4 c, in vec2 p) { c = vec4(1.0); }\n");
+    Spatial::Chain(
+        Chain::new(vec![
+            piece("scanlines", 0, Vec::new()),
+            Piece::ghostty("bloom", code).unwrap(),
+            piece("mask", 0, Vec::new()),
+        ])
+        .unwrap(),
+    )
+}
+
+/// The notes a pipeline set up with `config` on `gl` leaves, and what `gl`
+/// holds once the pipeline is freed.
+fn notes_of(gl: &mut StandIn, config: Config) -> (Spatial, Vec<String>) {
+    let mut p = Pipeline::new(gl, DISPLAY, config).unwrap();
+    let spatial = p.spatial().clone();
+    let notes = p.take_notes();
+    p.free(gl).unwrap();
+    assert_eq!(gl.live(), (0, 0, 0));
+    (spatial, notes)
+}
+
+// A GL with no desktop context, such as the stand-in, refuses a shader in
+// Ghostty's dialect as a refused compile: present is compiled again
+// without the filters, and one note says that the GPU offers no desktop
+// OpenGL.
+#[test]
+fn a_ghostty_shader_on_a_gl_without_a_desktop_context_draws_without_the_filters() {
+    let mut gl = StandIn::new();
+    let (spatial, notes) = notes_of(&mut gl, with(ghostty()));
+    assert_eq!(spatial, Spatial::None);
+    assert_eq!(last_compiled(&gl), [HEAD, MAIN].concat());
+    assert!(
+        notes.len() == 1 && notes[0].contains("offers no desktop OpenGL"),
+        "{notes:?}"
+    );
+}
+
+// A shader in Ghostty's dialect reads the whole frame, which tiles cannot
+// give it: a display whose upright frame needs more than one tile draws
+// without the filters, and the note says why before any compile is tried.
+#[test]
+fn a_ghostty_shader_on_a_frame_of_several_tiles_draws_without_the_filters() {
+    let mut gl = StandIn::with_limits(Limits {
+        texture: 48,
+        ..StandIn::LIMITS
+    });
+    let (spatial, notes) = notes_of(&mut gl, with(ghostty()));
+    assert_eq!(spatial, Spatial::None);
+    assert!(
+        notes.len() == 1 && notes[0].contains("64x32 is larger than the GPU's largest texture"),
+        "{notes:?}"
+    );
+    // a chain of vtium's own dialect draws on the same tiles
+    let mut gl = StandIn::with_limits(Limits {
+        texture: 48,
+        ..StandIn::LIMITS
+    });
+    let own = Chain::new(vec![piece("mask", 0, Vec::new())]).unwrap();
+    let (spatial, notes) = notes_of(&mut gl, with(Spatial::Chain(own.clone())));
+    assert_eq!((spatial, notes), (Spatial::Chain(own), Vec::new()));
+}
+
 // A color table that fails under a chain of passes drops the passes with
 // the chain: their programs and intermediate frames are freed, and the
 // next frame presents straight from the upright frame.

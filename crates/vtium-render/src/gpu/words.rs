@@ -43,6 +43,18 @@ pub(crate) fn compiling_spatial(places: &str, log: &str) -> String {
     )
 }
 
+/// The reason a display draws without a shader in Ghostty's dialect
+/// because its upright frame, `size`, needs more than one tile: the
+/// shader reads the whole frame, which tiles cannot give it.
+#[cfg(feature = "filters")]
+pub(crate) fn desktop_tiles(size: super::Size) -> String {
+    format!(
+        "a shader in Ghostty's dialect reads the whole frame, and this display's frame of {width}x{height} is larger than the GPU's largest texture; a tuned .vtshader with a smaller reach can run here",
+        width = size.width,
+        height = size.height
+    )
+}
+
 /// The end of the log line about a display that draws the built-in vtlook
 /// because its filters missed its frame-rate floor: `fps` the measured
 /// rate, `size` the display's size such as `3840x2160`, and `needs` the
@@ -319,6 +331,12 @@ pub const ARROW_UPLOADED: &str = "the arrow is not uploaded";
 pub const GL_CANNOT_WAIT_GPU_FINISH_COMMANDS: &str =
     "this GL cannot wait for the GPU to finish its commands";
 
+/// Why a GL that has no second, desktop OpenGL context refuses a shader
+/// in Ghostty's dialect. The note that puts the display on the built-in
+/// vtlook carries it to the log.
+pub const NO_DESKTOP_GL: &str =
+    "this GPU offers no desktop OpenGL context, which a shader in Ghostty's dialect needs";
+
 /// An error of the GPU path, which the console logs when the GPU path
 /// cannot draw a frame.
 pub const NO_TEXTURE_BOXES: &str = "no texture of boxes";
@@ -528,3 +546,16 @@ pub const BUFFER_SIZE_DISPLAY: &str = "the buffer's size is not the display's";
 /// cannot draw a frame.
 pub const SCRATCH_STRIP_NARROWER_THAN_BAND_MOVES: &str =
     "the scratch strip is narrower than the band it moves";
+
+/// Why the ledger refuses a desktop draw into a display buffer or a buffer
+/// in GL's memory: the desktop context draws into a frame's texture. The
+/// GPU path's error carries it.
+pub const DESKTOP_DRAWS_INTO_FRAME: &str =
+    "a draw in the desktop context goes into an upright or intermediate frame";
+
+/// Why the ledger refuses a texture among a desktop draw's other values,
+/// `name` the uniform: the draw reads one texture, its input. The GPU
+/// path's error carries it.
+pub(crate) fn desktop_texture_value(name: &str) -> String {
+    format!("{name}: a draw in the desktop context reads one texture, its input")
+}

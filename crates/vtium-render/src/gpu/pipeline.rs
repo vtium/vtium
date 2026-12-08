@@ -262,10 +262,18 @@ impl Spatial {
     /// pipeline draws on the clock, which [`Pipeline::presents_whole`]
     /// adds.
     ///
+    /// A shader in Ghostty's dialect reaches the whole frame, so a chain
+    /// that holds one makes every present whole too.
+    ///
     /// References:
     /// - ADR-1304 D3: a filter that reads only the pixel it writes keeps damage tracking, and one that reads any other makes every present whole.
+    /// - ADR-1304 D20, "a chain": a translated shader reaches the whole frame, so every present under it is whole.
     pub fn presents_whole(&self) -> bool {
-        self.reach() > 0
+        match self {
+            Spatial::None => false,
+            #[cfg(feature = "filters")]
+            Spatial::Chain(c) => c.reach() > 0 || c.desktop(),
+        }
     }
 
     /// Whether the step holds a filter that reads the time or its previous
@@ -612,7 +620,10 @@ impl Pipeline {
     /// filters joined, or the ledger finds a piece's uniforms unlike its
     /// parameters, the vtlook's filters fail: present is compiled again
     /// with neither step, the display draws the built-in vtlook, and a note
-    /// for the log carries the driver's log on one line. The set-up fails
+    /// for the log carries the driver's log on one line. So does a chain
+    /// with a shader in Ghostty's dialect where the GL has no desktop
+    /// context, or where the upright frame needs more than one tile, which
+    /// the shader's reach of the whole frame cannot span. The set-up fails
     /// only when present does not compile even without the steps, as a
     /// failure of the GPU path itself. The upright frame keeps the overlap
     /// it was made with.
@@ -629,13 +640,31 @@ impl Pipeline {
         let turn = Turn::new(orientation, size);
         let composition = Composition::new(gl, turn.upright(), overlap)?;
         let Config { color, spatial } = config;
+        // a shader in Ghostty's dialect reads the whole frame, which only
+        // an upright frame of one tile holds
+        #[cfg(feature = "filters")]
+        let spans = match &spatial {
+            Spatial::Chain(c) if c.desktop() && composition.tiles().nth(1).is_some() => Err(
+                Error::new(ErrorKind::Compile, words::desktop_tiles(turn.upright())),
+            ),
+            _ => Ok(()),
+        };
+        #[cfg(not(feature = "filters"))]
+        let spans: Result<(), Error> = Ok(());
+        #[cfg(feature = "filters")]
+        let unspanned = spans.is_err();
         // the notes for the log: why the vtlook's filters were dropped
-        let (steps, color, spatial, notes) = match Steps::new(gl, color, &spatial) {
+        let compiled = spans.and_then(|()| Steps::new(gl, color, &spatial));
+        let (steps, color, spatial, notes) = match compiled {
             Ok(p) => (p, color, spatial, Vec::new()),
             #[cfg(feature = "filters")]
             Err(e) if spatial.refused(&e) => match Steps::new(gl, Color::None, &Spatial::None) {
                 Ok(p) => {
-                    let why = words::compiling_spatial(&places(&spatial), &one_line(&e.detail));
+                    let why = if unspanned {
+                        e.detail
+                    } else {
+                        words::compiling_spatial(&places(&spatial), &one_line(&e.detail))
+                    };
                     (p, Color::None, Spatial::None, vec![words::dropped(&why)])
                 }
                 Err(e) => {
@@ -1055,6 +1084,34 @@ impl Pipeline {
         &self.spatial
     }
 
+    /// Whether the display draws on the frame clock while the head gives
+    /// it ticks: the spatial slot's chain holds a filter that declares the
+    /// time or its previous frame, or a shader in Ghostty's dialect whose
+    /// linked program reads `iTime`, `iTimeDelta`, `iFrame` or
+    /// `iTimeCursorChange`.
+    ///
+    /// References:
+    /// - ADR-1304 D20, "what the linked program says the shader uses": the linked program, not a search of the code, puts a Ghostty shader's display on the clock.
+    #[cfg(feature = "filters")]
+    pub fn clocked(&self) -> bool {
+        self.spatial.clocked() || self.passes.reads_time()
+    }
+
+    /// Each shader in Ghostty's dialect in the spatial slot's chain, by its
+    /// filter's name, with the uniforms its linked program reads, from
+    /// which the head writes the shader's translation report. Empty once
+    /// the vtlook's filters failed on this display.
+    ///
+    /// References:
+    /// - ADR-1304 D20, "the translation report": its lines for the uniforms come from the linked program's active uniforms.
+    #[cfg(feature = "filters")]
+    pub fn desktop_uniforms(&self) -> Vec<(&str, &[super::Active])> {
+        match &self.spatial {
+            Spatial::Chain(c) => self.passes.desktop(c),
+            Spatial::None => Vec::new(),
+        }
+    }
+
     /// Gives the pipeline the tick of the next frame while its display
     /// draws on the frame clock, or `None` once it stops. While the
     /// spatial slot holds a chain that reads the time or its previous
@@ -1159,7 +1216,7 @@ impl Pipeline {
     /// frame.
     fn on_clock(&self) -> bool {
         #[cfg(feature = "filters")]
-        return self.tick.is_some() && self.spatial.clocked();
+        return self.tick.is_some() && self.clocked();
         #[cfg(not(feature = "filters"))]
         false
     }
