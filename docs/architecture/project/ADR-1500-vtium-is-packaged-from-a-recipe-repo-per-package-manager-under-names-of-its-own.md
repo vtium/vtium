@@ -243,6 +243,14 @@ considered:
   - operator: aaronsb
     said: "I think your lean is reasonable."
     via: "decision 168, 2026-11-29, in conversation in the steering session, after its recap of Elio's architecture review, finding 1 (a hung main loop strands the keyboard), with its lean: WatchdogSec on the units, WATCHDOG=1 from the main loop, a bound on the one-process VT release, and the broker ending a drawer that misses RELEASE_BOUND"
+  - operator: aaronsb
+    said: "Yes, before alpha 15 is tagged"
+    via: the maintainer's answer on the steering session's question page for alpha.15, 2026-12-07, on whether GitHub's immutable releases are turned on before alpha.15 is tagged (D9); the option's wording is the steering session's
+    paraphrase: true
+  - operator: aaronsb
+    said: "Standalone AUR package, licence note in ADR-1500 D8"
+    via: the maintainer's answer on the steering session's question page for alpha.15, 2026-12-07, on how the VT420 fonts are packaged and where their license status is recorded (D8); the option's wording is the steering session's
+    paraphrase: true
 observable:
   - "Installing vtium-git on this machine beside kmscon and kmscon-terminfo reports no conflicting file, and `pacman -Qo` on each file the package lists names vtium-git alone"
   - "Following vtium-arch's README for every VT on a machine with no C reference console gives vtium on VT 1 and on each VT logind spawns, and its way back leaves autovt@.service linked to getty@.service and getty@tty1 enabled, as the preset made them"
@@ -611,6 +619,8 @@ The minspec build is vtium's smallest console, the one tier 3 judges. It draws n
 
 > Note 2026-11-25: the maintainer decided that the main package builds `split` too, as ADR-1400 D4's note on the build of the same day records (`considered`, 2026-11-25). `split` builds the privilege split: a root process that holds the VT, opens the devices and starts the sessions, and a drawing process that runs everything else as the account `vtium`. The bullet on the main package and the notes above name the features without `split`. The `vtium` and `vtium-git` recipes in vtium-arch add `split` to their default features with the release that first has the feature, as they did for `filters` and `scroll-pan`. The minspec builds leave it out, so they run as one process.
 
+> Note 2026-12-07: the maintainer decided how the VT420 fonts are packaged (`considered`, 2026-12-07). The two faces, VT420-Regular.ttf and VT420-Bold.ttf, come from the repository mrq1911/vt420 at commit 7b57cc44c4cd09f6da01581b195fbe1e5a8a7925 and draw the DEC VT420's own character generator. Their license status has two parts. The conversion, which is the tooling, the outlines and the file structure, is under the MIT license. The glyph designs are DEC's, and no holder of DEC's rights has published a license for them. In the United States a typeface design as such is not protected by copyright (37 CFR 202.1(e)), but other countries protect typeface designs. So the fonts are packaged completely apart from vtium, as a standalone AUR font package that holds both faces and serves any use. The package lives in a repository outside vtium's own. vtium's packages carry only a frit that names the VT420 font and falls back to the fonts behind it where the font is not installed, so no vtium package ships DEC's designs. The maintainer's direction of 2026-12-03 left two places open for the fonts, `vtium-fonts` or a package of their own, and this answer chose the package of their own.
+
 ### The maintainer's answers
 
 The record asked the maintainer three questions, and each answer is written into the decision above (`considered`, 2026-11-01).
@@ -624,6 +634,8 @@ The record asked the maintainer three questions, and each answer is written into
 > Added 2026-11-06 by the maintainer's decision (the `considered` entry of that date).
 
 vtium's repository references its outside crates through `Cargo.lock`, which pins each one and its checksum, and keeps no copy of their source. The Arch recipes fetch the crates with `cargo fetch --locked` and then build offline (D2). A package manager that builds with no network at all, as Debian's does, needs the crates' source beside vtium's. So each GitHub release carries it: when a release is published, a CI workflow checks out its tag, runs `cargo vendor --locked`, packs the vendored crates as `vtium-VERSION-vendor.tar.zst` with the `.cargo/config.toml` lines that point Cargo at them, and attaches the archive and its SHA-256 to the release. The repository itself stays free of vendored code, so a crate update stays a change to `Cargo.lock` alone. The workflow can also run by hand on any tag, branch or commit that has it, which builds the archive as a workflow artifact and attaches nothing, so it can be checked before a real release depends on it. A release runs the workflow from its own tagged commit, so the first release that carries the archive is the first whose tag contains the workflow.
+
+> Note 2026-12-07: the maintainer decided to turn on GitHub's immutable releases for vtium's repository before v0.1.0-alpha.15 is tagged (`considered`, 2026-12-07). Once the setting is on, a published release's files and its tag never change. With the setting on, GitHub also makes an attestation for each release it publishes, and anyone can check it: `gh release verify TAG` checks the release, and `gh release verify-asset TAG FILE` checks that a downloaded file is one the release carries. The release workflow, `.github/workflows/release-vendor.yml`, already puts the files on the release before it is published. The person who makes a release pushes the signed tag, saves a draft release for it, and runs the workflow on the tag with `draft` set. The workflow checks that the tag is signed and still names the commit the run started on. It then builds the files from that commit, makes a build provenance attestation for each, and attaches them to the draft. The person looks over the draft and publishes it. When the release is published, the workflow checks the tag and the release's files again. The paragraph above says that the workflow attaches the files when a release is published, which was its order until it gained the draft step on 2026-11-22.
 
 ## C notes: the C reference's packaging
 
