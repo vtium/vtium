@@ -51,7 +51,7 @@ vtium ships a catalog of font sets, each named after the font it is based on. Yo
 | Category | What its sets are for | Examples |
 |---|---|---|
 | Console fonts | The bitmap fonts of the Linux console: kbd's, Terminus, and the Linux kernel's own | `terminus`, `default8x16`, `linux-vga-8x16` |
-| Classic hardware fonts | The look of a historic terminal or workstation | `ibm-vga`, `sun-gallant`, `dec-vt220` |
+| Classic hardware fonts | The look of a historic terminal or workstation | `ibm-vga`, `sun-gallant`, `dec-vt220`, `dec-vt420` |
 | Code-friendly fonts | Outline fonts designed for code | `jetbrains-mono`, `fira-code`, `hack` |
 | Nerd Fonts | Code fonts in their Nerd Fonts build, with the icons inside the font | `jetbrains-mono-nerd`, `caskaydia-cove` |
 | Scripts and regions | A writing system beside Latin text | `noto-arabic`, `noto-cjk-jp` |
