@@ -290,9 +290,15 @@ pub fn bad_shader_name(found: impl fmt::Display) -> String {
 /// [`no_shader_file`].
 pub const NO_FOLDER: &str = "no folder";
 
-/// A shader file `file` that is in none of the folders `within` names.
-pub fn no_shader_file(file: impl fmt::Display, within: impl fmt::Display) -> String {
-    format!("There is no shader file {file} in {within}.")
+/// A shader that is in none of the folders `within` names, neither in
+/// vtium's dialect, the file `vtshader`, nor in Ghostty's, the file
+/// `glsl`.
+pub fn no_shader_file(
+    vtshader: impl fmt::Display,
+    glsl: impl fmt::Display,
+    within: impl fmt::Display,
+) -> String {
+    format!("There is no shader file {vtshader} or {glsl} in {within}.")
 }
 
 /// Why vtium treats a shader file as missing: `why`.
