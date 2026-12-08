@@ -28,6 +28,9 @@
 //! a file. A reader keeps a word it does not know as it came, so a later
 //! vtium may add a value or a key; a new meaning takes a new version.
 //!
+//! A reader reads no state file longer than [`BYTES_MAX`], and under the
+//! split the root process writes none.
+//!
 //! This module holds the file's form, its writer and its reader, and the
 //! small JSON reader they need. It holds no file: vtium writes the file and
 //! `vtium status` reads it, each with its own.
@@ -48,7 +51,11 @@ pub const FILE: &str = "state";
 pub const VERSION: i64 = 1;
 
 /// The longest state file a reader reads: 16 heads, and hundreds of
-/// devices with their keys, with room to spare.
+/// devices with their keys, with room to spare. Under the split, the root
+/// process writes no file longer than this: it reads the drawing
+/// process's text, which a key left out or a name written raw can make
+/// shorter than the file it gives, and refuses a text whose file would be
+/// longer.
 pub const BYTES_MAX: usize = 256 * 1024;
 
 /// How deep the reader follows arrays and objects. The file nests three
@@ -249,13 +256,13 @@ impl State {
             active_head: optional_text(&value, "active-head"),
             displays: devices(&value, "displays"),
             inputs: devices(&value, "inputs"),
-            guards: list(&value, "guards")
+            guards: objects(&value, "guards")
                 .map(|g| Guard {
                     guard: optional_text(g, "guard").unwrap_or_default(),
                     devices: words(g, "devices"),
                 })
                 .collect(),
-            heads: list(&value, "heads")
+            heads: objects(&value, "heads")
                 .map(|h| Head {
                     name: optional_text(h, "name").unwrap_or_default(),
                     displays: words(h, "displays"),
@@ -281,6 +288,13 @@ fn list<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
     }
 }
 
+/// The items of the list `key` that are objects, as a device, a guard or
+/// a head is. An item of another kind is passed over, so it never reads
+/// as an entry whose every key is empty.
+fn objects<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+    list(value, key).filter(|v| matches!(v, Value::Object(_)))
+}
+
 fn words(value: &Value, key: &str) -> Vec<String> {
     list(value, key)
         .filter_map(Value::as_str)
@@ -289,7 +303,7 @@ fn words(value: &Value, key: &str) -> Vec<String> {
 }
 
 fn devices(value: &Value, key: &str) -> Vec<Device> {
-    list(value, key)
+    objects(value, key)
         .map(|d| Device {
             name: optional_text(d, "name").unwrap_or_default(),
             keys: words(d, "keys"),
@@ -465,7 +479,10 @@ impl fmt::Display for Value {
 }
 
 /// `s` as a JSON string, with `"`, `\` and every control character
-/// escaped.
+/// escaped, C1 controls included, and every format character that
+/// [`printable`] shows as `?`, so the text carries no raw control or
+/// direction override to a terminal that prints it. A character past the
+/// Basic Multilingual Plane is escaped as its surrogate pair.
 fn quote(s: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.write_char('"')?;
     for c in s.chars() {
@@ -475,11 +492,64 @@ fn quote(s: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             '\n' => f.write_str("\\n")?,
             '\r' => f.write_str("\\r")?,
             '\t' => f.write_str("\\t")?,
-            c if u32::from(c) < 0x20 || c == '\u{7f}' => write!(f, "\\u{:04x}", u32::from(c))?,
+            c if c.is_control() || format(c) => {
+                for unit in c.encode_utf16(&mut [0; 2]) {
+                    write!(f, "\\u{unit:04x}")?;
+                }
+            }
             c => f.write_char(c)?,
         }
     }
     f.write_char('"')
+}
+
+/// `text` with each control character and each format character shown as
+/// `?`, so a name read from a file never carries a control or a direction
+/// override onto a terminal: the TUI's screens and `vtium status` show
+/// every name through it.
+pub fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() || format(c) { '?' } else { c })
+        .collect()
+}
+
+/// The format characters, Unicode's general category Cf, as of Unicode
+/// 16.0, each range from its first to its last character. They include
+/// the direction marks, embeddings, overrides and isolates, which make a
+/// terminal draw the text around them in another order.
+const FORMAT: [(char, char); 21] = [
+    ('\u{00ad}', '\u{00ad}'),
+    ('\u{0600}', '\u{0605}'),
+    ('\u{061c}', '\u{061c}'),
+    ('\u{06dd}', '\u{06dd}'),
+    ('\u{070f}', '\u{070f}'),
+    ('\u{0890}', '\u{0891}'),
+    ('\u{08e2}', '\u{08e2}'),
+    ('\u{180e}', '\u{180e}'),
+    ('\u{200b}', '\u{200f}'),
+    ('\u{202a}', '\u{202e}'),
+    ('\u{2060}', '\u{2064}'),
+    ('\u{2066}', '\u{206f}'),
+    ('\u{feff}', '\u{feff}'),
+    ('\u{fff9}', '\u{fffb}'),
+    ('\u{110bd}', '\u{110bd}'),
+    ('\u{110cd}', '\u{110cd}'),
+    ('\u{13430}', '\u{1343f}'),
+    ('\u{1bca0}', '\u{1bca3}'),
+    ('\u{1d173}', '\u{1d17a}'),
+    ('\u{e0001}', '\u{e0001}'),
+    ('\u{e0020}', '\u{e007f}'),
+];
+
+/// Whether `c` is a format character that [`printable`] shows as `?`. The
+/// zero-width joiner and non-joiner stay: they join or part the
+/// characters on either side, as in an emoji sequence or a Persian word,
+/// and change no order. No ASCII character is one, so most text costs
+/// one comparison a character.
+fn format(c: char) -> bool {
+    !c.is_ascii()
+        && !matches!(c, '\u{200c}' | '\u{200d}')
+        && FORMAT.iter().any(|(from, to)| (*from..=*to).contains(&c))
 }
 
 /// A JSON reader over `bytes`, at `at`.
@@ -627,7 +697,9 @@ impl Reader<'_> {
             // both lie in their ranges, so neither subtraction wraps
             let high = first.wrapping_sub(0xd800) << 10;
             let low = second.wrapping_sub(0xdc00);
-            return char::from_u32(0x10000 | high | low);
+            // the pair counts from U+10000, so the sum is added, not
+            // or-ed: U+E0001 is 0x10000 + 0xD0001
+            return char::from_u32((high | low).checked_add(0x10000)?);
         }
         char::from_u32(first)
     }

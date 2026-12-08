@@ -64,11 +64,24 @@ fn host(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
         std::fs::write(state::path(&run, vt), text).unwrap();
     }
     std::fs::create_dir_all(run.join("tty5")).unwrap();
-    for (pid, comm) in [(812, "vtium\n"), (813, "bash\n")] {
-        std::fs::create_dir_all(proc.join(pid.to_string())).unwrap();
-        std::fs::write(proc.join(pid.to_string()).join("comm"), comm).unwrap();
+    for (pid, comm, uid) in [(812, "vtium", 0), (813, "bash", 0)] {
+        process(&proc, pid, comm, uid);
     }
     (run, proc)
+}
+
+/// Lists the process `pid` under `proc`, named `comm` and run by the user
+/// `uid`, as `/proc/PID/comm` and the `Uid:` line of `/proc/PID/status`
+/// give them.
+fn process(proc: &Path, pid: u32, comm: &str, uid: u32) {
+    let dir = proc.join(pid.to_string());
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("comm"), format!("{comm}\n")).unwrap();
+    std::fs::write(
+        dir.join("status"),
+        format!("Name:\t{comm}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n"),
+    )
+    .unwrap();
 }
 
 // ADR-1401 D12: `vtium status` prints each running vtium's state file as
@@ -209,4 +222,111 @@ fn status_takes_json_and_help_and_refuses_the_rest() {
     assert!(matches!(parse(&args(&["status", "--vt"])), Some(Err(_))));
     assert_eq!(parse(&args(&["reload"])), None);
     assert_eq!(parse(&args(&[])), None);
+}
+
+/// A name that would set the clipboard through OSC 52, clear the screen
+/// through a one-byte CSI, and turn the rest of the line around through a
+/// direction override, were a terminal to receive it raw.
+const HOSTILE: &str = "\u{1b}]52;c;aGk=\u{7}\u{9b}2J\u{202e}x";
+
+/// Whether `text` holds a control character other than a line's end, or
+/// a direction override.
+fn holds_a_control(text: &str) -> bool {
+    text.chars()
+        .any(|c| (c.is_control() && c != '\n') || c == '\u{202e}')
+}
+
+// A state file's names come from devices, which a USB, uinput or
+// Bluetooth device names itself, and from the drawing process. `vtium
+// status` shows each control and direction override in them as `?` in
+// its text, and escapes them in its JSON, so nothing in the file reaches
+// root's terminal as a control.
+#[test]
+fn status_shows_no_control_from_the_file() {
+    let dir = Scratch::new("status-hostile");
+    let (run, proc) = host(&dir);
+    let hostile = || HOSTILE.to_owned();
+    let device = Device {
+        name: hostile(),
+        keys: vec![hostile()],
+        by: hostile(),
+        rule_line: None,
+        went: hostile(),
+        head: Some(hostile()),
+    };
+    let file = State {
+        supervisor: hostile(),
+        policy: hostile(),
+        runs: hostile(),
+        line: Some(hostile()),
+        active_head: Some(hostile()),
+        displays: vec![device.clone()],
+        inputs: vec![Device {
+            went: "head".into(),
+            ..device
+        }],
+        guards: vec![Guard {
+            guard: hostile(),
+            devices: vec![hostile()],
+        }],
+        heads: vec![Head {
+            name: hostile(),
+            displays: vec![hostile()],
+            keyboards: vec![hostile()],
+        }],
+        ..state(812)
+    };
+    std::fs::write(state::path(&run, 2), file.json()).unwrap();
+    let found = found(&run, &proc);
+    assert_eq!(found[0].read, Ok(file), "the file reads as written");
+    assert!(found[0].running);
+    let text = text(&found);
+    assert!(!holds_a_control(&text), "{text:?}");
+    assert!(text.contains("?]52;c;aGk=??2J?x"), "{text:?}");
+    let json = json(&found);
+    assert!(!holds_a_control(&json), "{json:?}");
+    assert!(
+        json.contains("\\u001b]52;c;aGk=\\u0007\\u009b2J\\u202ex"),
+        "{json:?}"
+    );
+}
+
+// `vtium status` reads at most one byte past the state file's bound, so a
+// file that never ends, here /dev/zero in the file's place, reads as no
+// state file instead of filling the memory.
+#[test]
+fn status_reads_no_more_than_the_bound() {
+    let dir = Scratch::new("status-endless");
+    let (run, proc) = host(&dir);
+    std::fs::create_dir_all(run.join("tty6")).unwrap();
+    std::os::unix::fs::symlink("/dev/zero", state::path(&run, 6)).unwrap();
+    let found = found(&run, &proc);
+    let endless = found.iter().find(|f| f.vt == 6).unwrap();
+    assert_eq!(endless.read, Err(words::unread(&Unread::NotJson)));
+}
+
+// Any user may name a process of theirs vtium, by its file's name or by
+// writing its `comm`, and only root's vtium has a run directory. A state
+// file whose process is named vtium but is run by another user, or by a
+// user who runs a program that is root's through a set-user-ID bit, is
+// from no running vtium, and shows nothing of the file as current.
+#[test]
+fn status_counts_only_roots_vtium_as_running() {
+    let dir = Scratch::new("status-owner");
+    let (run, proc) = host(&dir);
+    for (vt, pid) in [(6, 814), (7, 815)] {
+        std::fs::create_dir_all(run.join(format!("tty{vt}"))).unwrap();
+        std::fs::write(state::path(&run, vt), state(pid).json()).unwrap();
+    }
+    process(&proc, 814, "vtium", 1000);
+    // real user 1000, effective user root
+    let setuid = proc.join("815");
+    std::fs::create_dir_all(&setuid).unwrap();
+    std::fs::write(setuid.join("comm"), "vtium\n").unwrap();
+    std::fs::write(setuid.join("status"), "Name:\tvtium\nUid:\t1000\t0\t0\t0\n").unwrap();
+    let found = found(&run, &proc);
+    let running = |vt: u16| found.iter().find(|f| f.vt == vt).unwrap().running;
+    assert!(running(2), "root's vtium runs");
+    assert!(!running(6), "another user's vtium");
+    assert!(!running(7), "a set-user-ID program run by another user");
 }

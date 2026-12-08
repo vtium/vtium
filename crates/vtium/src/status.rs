@@ -19,7 +19,7 @@
 //! - ADR-1500 D7: the table of the program each VT runs.
 
 use std::ffi::OsString;
-use std::io::{self, Write};
+use std::io::{self, Read as _, Write};
 use std::path::{Path, PathBuf};
 
 use vtium_settings::state::{self, Device, State, Unread, Value};
@@ -86,7 +86,7 @@ pub fn found(run: &Path, proc: &Path) -> Vec<Found> {
     vts.into_iter()
         .filter_map(|vt| {
             let path = state::path(run, vt);
-            let text = match std::fs::read(&path) {
+            let text = match read_bounded(&path) {
                 Ok(bytes) if bytes.len() > state::BYTES_MAX => Err(words::unread(&Unread::NotJson)),
                 Ok(bytes) => String::from_utf8(bytes).map_err(|_| words::unread(&Unread::NotJson)),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
@@ -99,15 +99,36 @@ pub fn found(run: &Path, proc: &Path) -> Vec<Found> {
         .collect()
 }
 
-/// Whether the process `pid` listed under `proc` is a vtium: its name,
-/// which any user may read, is `vtium`.
-fn runs_vtium(proc: &Path, pid: u32) -> bool {
-    pid != 0
-        && std::fs::read_to_string(proc.join(pid.to_string()).join("comm"))
-            .is_ok_and(|comm| comm.trim_end() == "vtium")
+/// The bytes of the file at `path`, at most one past the state file's
+/// bound, so a file past the bound reads as one, and a file that never
+/// ends is never read whole.
+fn read_bounded(path: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take((state::BYTES_MAX as u64).saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
-/// The state files in `found` as text, a block for each VT.
+/// Whether the process `pid` listed under `proc` is a running vtium: its
+/// name, which any user may read, is `vtium`, and its real user is root.
+/// Any user may name a process of theirs vtium, but only root's vtium has
+/// a run directory, under the split and in one process alike. The real
+/// user is the one a program that is root's through a set-user-ID bit
+/// keeps, and the one no process can change but root's; the owner of
+/// `/proc/PID` would not do, since a process that makes itself not
+/// dumpable hands it to root.
+fn runs_vtium(proc: &Path, pid: u32) -> bool {
+    let dir = proc.join(pid.to_string());
+    pid != 0
+        && std::fs::read_to_string(dir.join("comm")).is_ok_and(|comm| comm.trim_end() == "vtium")
+        && crate::control::real_uid(&dir) == Some(0)
+}
+
+/// The state files in `found` as text, a block for each VT. Each line
+/// passes through [`state::printable`], so a control character or a
+/// direction override that a device's name or the drawing process put in
+/// the file shows as `?`, and never reaches the terminal as a control.
 pub fn text(found: &[Found]) -> String {
     if found.is_empty() {
         return format!("{}\n", words::NO_STATE_FILES);
@@ -117,12 +138,12 @@ pub fn text(found: &[Found]) -> String {
         out.push('\n');
         let state = match (&f.read, f.running) {
             (Err(why), _) => {
-                out.push_str(&words::state_unread(f.vt, why));
+                out.push_str(&state::printable(&words::state_unread(f.vt, why)));
                 out.push('\n');
                 continue;
             }
             (Ok(state), false) => {
-                out.push_str(&words::not_running(f.vt, state.pid));
+                out.push_str(&state::printable(&words::not_running(f.vt, state.pid)));
                 out.push('\n');
                 continue;
             }
@@ -163,7 +184,7 @@ pub fn text(found: &[Found]) -> String {
             if i > 0 {
                 out.push_str("  ");
             }
-            out.push_str(&line);
+            out.push_str(&state::printable(&line));
             out.push('\n');
         }
     }
