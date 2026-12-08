@@ -12106,7 +12106,7 @@ done
         self.assertFalse(ok)
         self.assertIn("take out its line waits-for a decision", why)
 
-    def fitted(self, cells):
+    def fitted(self, cells, sizes=None):
         """Run.fit on a stand-in guest whose console draws, after each size
         the displays are asked for, the next of `cells` at that size; returns
         the sizes asked for and the error, or None."""
@@ -12118,6 +12118,8 @@ done
             f.write(line % (cells[0], "50x15"))
         vm = types.SimpleNamespace(serial=serial, vnc_heads={("video0", 0): "a",
                                                              ("video0", 1): "b"})
+        if sizes is not None:
+            vm.use_cases_sizes = dict(sizes)
         run = t3_use_cases.Run.__new__(t3_use_cases.Run)
         run.vm, run.name, run.log, run.since = vm, "looks/x", lambda _: None, 0
         run.plan = {"terminal": (100, 30), "head": "console"}
@@ -12153,6 +12155,11 @@ done
         self.assertEqual(asked[-2:], [("a", 800, 480), ("b", 800, 480)])
         self.assertIn("the console's grid is ", why)
         self.assertIn("not the case's terminal 100x30", why)
+        # displays at the size asked already cannot change the grid
+        asked, why = self.fitted(["8x16"], sizes={("video0", 0): (800, 480),
+                                                  ("video0", 1): (800, 480)})
+        self.assertEqual(asked, [])
+        self.assertIn("the console's grid is 50x15 in a 8x16 cell", why)
         # a display larger than the largest is never asked for
         asked, why = self.fitted(["64x137", "8x16"])
         self.assertEqual(asked, [("a", 800, 480), ("b", 800, 480)])

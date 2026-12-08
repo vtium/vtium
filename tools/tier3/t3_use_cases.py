@@ -633,7 +633,9 @@ class Run:
             if size[0] > LARGEST[0] or size[1] > LARGEST[1]:
                 break
             mark = t3_heads.serial_size(self.vm)
-            self.resize(size)
+            if not self.resize(size):
+                # the displays have that size already, so the grid stays
+                break
             self.log("%s: the displays at %dx%d, for a grid of %s in a %s cell"
                      % (self.name, size[0], size[1], want, line.group(3)))
             deadline = time.time() + HEAD_TIMEOUT
@@ -658,12 +660,14 @@ class Run:
         follows another too closely can go unread. Each request but for a
         display at that size already waits, up to RESIZE_TIMEOUT, for vtium
         to log that the display lists the new mode, and is asked once more
-        when it does not."""
+        when it does not. Returns whether it asked any display."""
         sizes = self.vm.__dict__.setdefault("use_cases_sizes", {})
         new = "lists new modes: setting %dx%d" % size
+        asked = False
         for head, path in sorted(self.vm.vnc_heads.items()):
             if sizes.get(head) == size:
                 continue
+            asked = True
             for _ in range(2):
                 mark = t3_heads.serial_size(self.vm)
                 vnc_set_size(path, *size)
@@ -674,6 +678,7 @@ class Run:
                 if new in t3_heads.serial_after(self.vm, mark):
                     sizes[head] = size
                     break
+        return asked
 
     def play(self, step):
         self.step = step["number"]
