@@ -30,7 +30,11 @@
 //! shader's formula ([`crate::clock`]). A screen drawn while the grid
 //! slides sets each frame's lag on the renderer through
 //! `Renderer::set_slide`, as the head sets it, and is judged against its
-//! golden and against tier 2's model of the slide ([`crate::slide`]).
+//! golden and against tier 2's model of the slide ([`crate::slide`]). A
+//! screen of a shader in Ghostty's dialect sets its display's pipeline up
+//! through the console's own set-up of such a shader
+//! (`vtium::gpu::ghostty::pipeline`), which translates the author's file
+//! for the desktop OpenGL context, and is judged against its golden.
 //!
 //! References:
 //! - ADR-1304 D3: the spatial filters' chain, and scanlines and the mask on the CPU path.
@@ -38,6 +42,7 @@
 //! - ADR-1305 D5: the head sets each frame's tick on the pipeline.
 //! - ADR-1305, Verification, "Tier 2": roll at fixed ticks and afterglow through a fixed sequence of frames.
 //! - ADR-1310 D5: the row slot on the GPU path, and the lag the head hands the renderer each frame.
+//! - ADR-1304 D20: a shader in Ghostty's dialect, translated at every set-up and drawn on the desktop OpenGL context.
 
 use std::fs;
 use std::path::Path;
@@ -45,8 +50,8 @@ use std::sync::Arc;
 
 use vtium_font::{Face, Font};
 use vtium_render::gpu::{
-    Batch, Config as GpuConfig, Draw, DrawTarget, Error, Fence, Format, Gl, Limits, PictureStep,
-    Pipeline, Program, Size, Source, Spatial, Texture, Tick,
+    Batch, Chain, Config as GpuConfig, Draw, DrawTarget, Error, Fence, Format, Gl, Limits,
+    PictureStep, Piece, Pipeline, Program, Size, Source, Spatial, Texture, Tick,
 };
 use vtium_render::{Canvas, Config, Depth, Orientation, Picture, Placed, Rect, Renderer, Surface};
 use vtium_term::Age;
@@ -56,7 +61,9 @@ use crate::draw::{self, Paint, Screen};
 use crate::ppm::Image;
 use crate::report::{CaseReport, Status};
 use crate::runner::{self, Judged as GoldenJudged};
-use crate::screens::{Clock, GpuOnly, Judge, Slide, formula_name, gpu_only_name, model_name};
+use crate::screens::{
+    Clock, ClockTick, Ghostty, GpuOnly, Judge, Slide, formula_name, gpu_only_name, model_name,
+};
 use crate::tol::Tolerance;
 
 /// The shader files vtium ships, in `crates/vtium/install/shaders`, by
@@ -145,6 +152,74 @@ pub fn clock_spatial(
         .map_err(|failure| format!("the clock's chain at {width}x{height}: {failure:?}"))
 }
 
+/// The chain of a display that draws the shader in Ghostty's dialect
+/// `ghostty`: one piece that holds the author's file as it was read, as
+/// the console's vtlook gives such a shader to the render thread.
+pub fn ghostty_spatial(ghostty: &Ghostty) -> Result<Spatial, String> {
+    let piece = Piece::ghostty(ghostty.name, Arc::from(ghostty.code))
+        .map_err(|e| format!("{}.glsl: {e}", ghostty.name))?;
+    Chain::new(vec![piece])
+        .map(Spatial::Chain)
+        .map_err(|e| format!("{}.glsl: {e}", ghostty.name))
+}
+
+/// A display's pipeline at `size`, turned as `orientation` says, whose
+/// chain `chain` holds the shader in Ghostty's dialect `ghostty`, set up
+/// as the console sets it up: translated for `gl`'s desktop OpenGL
+/// context and linked; with the lines of the shader's translation report.
+/// An error, with the pipeline freed, when the set-up logs a warning,
+/// which means the display draws the built-in vtlook, or when it logs no
+/// line that the shader loaded.
+fn ghostty_pipeline<G: Gl>(
+    gl: &mut G,
+    ghostty: &Ghostty,
+    (size, orientation): (Size, Orientation),
+    chain: &Spatial,
+) -> Result<(Pipeline, Vec<String>), String> {
+    let (pipeline, lines) = vtium::gpu::ghostty::pipeline(gl, size, orientation, chain)
+        .map_err(|e| format!("the GPU path: {e}"))?;
+    let loaded: Vec<_> = lines
+        .iter()
+        .filter(|l| l.shader == ghostty.name && l.level == log::Level::Info)
+        .collect();
+    let report = match loaded.as_slice() {
+        _ if lines.iter().any(|l| l.level != log::Level::Info) => Err(format!(
+            "the set-up warned: {}",
+            lines
+                .iter()
+                .map(|l| l.text.as_str())
+                .collect::<Vec<_>>()
+                .join("; ")
+        )),
+        [line] => Ok(line.report.clone()),
+        _ => Err(format!(
+            "{}.glsl logged {} lines that it loaded, not one",
+            ghostty.name,
+            loaded.len()
+        )),
+    };
+    match report {
+        Ok(report) => Ok((pipeline, report)),
+        Err(fault) => {
+            let _ = pipeline.free(gl);
+            Err(fault)
+        }
+    }
+}
+
+/// The translation report of the shader in Ghostty's dialect `ghostty` on
+/// `gl`, set up as the console sets it up on a display of the shader
+/// card's size, 432x224; an error when the set-up warns.
+pub fn ghostty_report<G: Gl>(gl: &mut G, ghostty: &Ghostty) -> Result<Vec<String>, String> {
+    let chain = ghostty_spatial(ghostty)?;
+    let size = (Size::new(432, 224), Orientation::Normal);
+    let (pipeline, report) = ghostty_pipeline(gl, ghostty, size, &chain)?;
+    pipeline
+        .free(gl)
+        .map_err(|e| format!("the GPU path: {e}"))?;
+    Ok(report)
+}
+
 /// The size of the upright frame of a display of `width` by `height`
 /// turned as `orientation` says: its sides swap at a quarter turn.
 fn upright(orientation: Orientation, (width, height): (u32, u32)) -> (u32, u32) {
@@ -175,12 +250,16 @@ pub fn waits(screen: &Screen) -> Option<&'static str> {
 /// With a `clock`, it draws the screen's frames on the frame clock instead,
 /// through the clock's shader, and gives them stacked. With a `slide`, it
 /// draws the screen's frames at the slide's lags, and gives them stacked.
+/// With a `ghostty`, it draws the screen through that shader in Ghostty's
+/// dialect, set up as the console sets it up, at its ticks when it has
+/// them, and gives them stacked.
 pub struct Gpu<'g, G: Gl> {
     pub gl: &'g mut G,
     pub step: PictureStep,
     pub shaders: &'g [(&'static str, &'static str)],
     pub clock: Option<&'static Clock>,
     pub slide: Option<&'static Slide>,
+    pub ghostty: Option<&'static Ghostty>,
 }
 
 /// A display of two buffers the GL made, each knowing the frame it holds,
@@ -346,8 +425,12 @@ impl<G: Gl> Gpu<'_, G> {
         pipeline: &mut Pipeline,
         buffers: &mut Buffers,
     ) -> Result<Image, String> {
-        if let Some(clock) = self.clock {
-            return self.draw_clock(screen, clock, make_font, config, pipeline, buffers);
+        let ticks = self
+            .clock
+            .map(|c| c.ticks)
+            .or(self.ghostty.and_then(|g| g.ticks));
+        if let Some(ticks) = ticks {
+            return self.draw_clock(screen, ticks, make_font, config, pipeline, buffers);
         }
         if let Some(slide) = self.slide.or(screen.slide) {
             return self.draw_slide(screen, slide, make_font, config, pipeline, buffers);
@@ -398,14 +481,14 @@ impl<G: Gl> Gpu<'_, G> {
     }
 
     /// Draws `screen`'s frames on the frame clock, one at each of
-    /// `clock`'s ticks, set on the pipeline before the frame as the head
+    /// `ticks`, set on the pipeline before the frame as the head
     /// sets them, and gives the picture shown after each, stacked from the
     /// top by `clock::stack`. The screen's second part is fed before the frame that says so.
     /// The clock stops after the last frame, which frees the history.
     fn draw_clock<F: Face>(
         &mut self,
         screen: &Screen,
-        clock: &Clock,
+        ticks: &[ClockTick],
         make_font: &impl Fn() -> Font<F>,
         config: Config,
         pipeline: &mut Pipeline,
@@ -419,8 +502,8 @@ impl<G: Gl> Gpu<'_, G> {
         r.set_spatial_cpu(&[]);
         let mut since = Age::NEVER;
         let mut before: Option<u64> = None;
-        let mut drawn = Vec::with_capacity(clock.ticks.len());
-        for t in clock.ticks {
+        let mut drawn = Vec::with_capacity(ticks.len());
+        for t in ticks {
             if t.next {
                 let next = screen.next.ok_or("a frame feeds a second part, and none")?;
                 draw::feed_next(&mut term.term, next)?;
@@ -516,17 +599,33 @@ impl<G: Gl> Paint for Gpu<'_, G> {
         };
         let size = Size::new(w, h);
         let size_upright = upright(screen.orientation, (w, h));
-        let chain = match self.clock {
-            Some(clock) => clock_spatial(clock, self.shaders, size_upright)?,
-            None => spatial(screen, self.shaders, size_upright)?,
+        let chain = match (self.ghostty, self.clock) {
+            (Some(ghostty), _) => ghostty_spatial(ghostty)?,
+            (None, Some(clock)) => clock_spatial(clock, self.shaders, size_upright)?,
+            (None, None) => spatial(screen, self.shaders, size_upright)?,
         };
         let gl = &mut *self.gl;
-        let slots = GpuConfig {
-            spatial: chain.clone(),
-            ..GpuConfig::default()
+        let mut pipeline = match self.ghostty {
+            Some(ghostty) => {
+                let (pipeline, report) =
+                    ghostty_pipeline(gl, ghostty, (size, screen.orientation), &chain)?;
+                if report != ghostty.report {
+                    let _ = pipeline.free(gl);
+                    return Err(format!(
+                        "{}.glsl's translation report is {report:?}, not {:?}",
+                        ghostty.name, ghostty.report
+                    ));
+                }
+                pipeline
+            }
+            None => {
+                let slots = GpuConfig {
+                    spatial: chain.clone(),
+                    ..GpuConfig::default()
+                };
+                Pipeline::new(gl, size, slots).map_err(|e| format!("the GPU path: {e}"))?
+            }
         };
-        let mut pipeline =
-            Pipeline::new(gl, size, slots).map_err(|e| format!("the GPU path: {e}"))?;
         pipeline.set_picture_step(self.step);
         pipeline.limit_picture_textures(screen.largest_texture);
         let made = (gl.create_frame(size), gl.create_frame(size));
@@ -550,9 +649,14 @@ impl<G: Gl> Paint for Gpu<'_, G> {
             .draw(screen, make_font, config, &mut pipeline, &mut buffers)
             .and_then(|img| {
                 // a vtlook whose filters the driver refused draws the
-                // built-in vtlook, which no screen of a vtlook may pass as
+                // built-in vtlook, which no screen of a vtlook may pass as;
+                // a Ghostty shader's chain is its translation
                 let notes = pipeline.take_notes();
-                if pipeline.spatial() != &chain || !notes.is_empty() {
+                let kept = match self.ghostty {
+                    Some(_) => matches!(pipeline.spatial(), Spatial::Chain(_)),
+                    None => pipeline.spatial() == &chain,
+                };
+                if !kept || !notes.is_empty() {
                     return Err(format!(
                         "the pipeline dropped the vtlook's filters: {}",
                         notes.join("; ")
@@ -637,6 +741,7 @@ fn judge_by<G: Gl>(
             shaders: SHADERS,
             clock: None,
             slide: None,
+            ghostty: None,
         },
     )?;
     let comparison = compare(&cpu, &image, &tolerance)?;
@@ -874,10 +979,11 @@ pub fn draw_only<G: Gl>(
 ) -> Result<Image, String> {
     let step = PictureStep::Scale;
     let screen = &case.screen;
-    let (clock, slide) = match case.judge {
-        Judge::Clock(clock) => (Some(clock), None),
-        Judge::Slide(slide) => (None, Some(slide)),
-        Judge::Reference | Judge::Golden | Judge::OneTile { .. } => (None, None),
+    let (clock, slide, ghostty) = match case.judge {
+        Judge::Clock(clock) => (Some(clock), None, None),
+        Judge::Slide(slide) => (None, Some(slide), None),
+        Judge::Ghostty(ghostty) => (None, None, Some(ghostty)),
+        Judge::Reference | Judge::Golden | Judge::OneTile { .. } => (None, None, None),
     };
     match largest {
         None => draw::draw_on(
@@ -888,6 +994,7 @@ pub fn draw_only<G: Gl>(
                 shaders,
                 clock,
                 slide,
+                ghostty,
             },
         ),
         Some(texture) => {
@@ -900,6 +1007,7 @@ pub fn draw_only<G: Gl>(
                     shaders,
                     clock,
                     slide,
+                    ghostty,
                 },
             )
         }
@@ -936,7 +1044,9 @@ pub fn judge_only<G: Gl>(
 ) -> Result<OnlyJudged, String> {
     let screen = &case.screen;
     let (want, largest) = match case.judge {
-        Judge::Golden => return draw_only(case, gl, shaders, None).map(OnlyJudged::Golden),
+        Judge::Golden | Judge::Ghostty(_) => {
+            return draw_only(case, gl, shaders, None).map(OnlyJudged::Golden);
+        }
         Judge::Clock(clock) => {
             if screen.orientation != Orientation::Normal {
                 return Err("a Rust reference of a turned display".to_owned());

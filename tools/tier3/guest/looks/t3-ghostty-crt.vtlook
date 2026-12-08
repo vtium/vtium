@@ -1,0 +1,7 @@
+# t3-ghostty-crt.vtlook: Ghostty's CRT shader, crt.glsl as its author wrote
+# it, which gl-1280x800-ghostty installs in /etc/vtium/shaders
+# (t3_ghostty.py). vtium finds the file in place of the crt filter it
+# declares itself, and reads it in Ghostty's dialect by its suffix.
+version = 1
+
+[spatial crt]

@@ -50,14 +50,18 @@ vtium-platform = { path = "../../crates/vtium-platform", optional = true }
 # a vtlook's spatial filters as the GPU pipeline's chain, built as the
 # console builds each display's chain, for the screens drawn with shaders
 vtium-gpu = { path = "../../crates/vtium-gpu", optional = true, features = ["filters"] }
+# the level of each line the console's set-up of a Ghostty shader gives
+log = { version = "0.4", optional = true }
 
 [features]
 # the GPU path's screens, drawn on Mesa's llvmpipe and judged against the
 # CPU path's (ADR-1303 D1), and with vtium-render's `smooth-scroll` the
 # row slot, which the slide's screens draw through (ADR-1310 D5); off by
 # default, so a workspace build keeps vtium-render without its GPU path,
-# as the minspec build has it. `make tier2` turns it on
-gpu = ["vtium-render/gpu", "vtium-render/smooth-scroll", "vtium/gpu", "vtium-platform/gpu", "dep:vtium-platform", "dep:vtium-gpu", "wire"]
+# as the minspec build has it. `make tier2` turns it on. With vtium's
+# `filters`, the console's own set-up of a display whose chain holds a
+# shader in Ghostty's dialect, which the Ghostty screens draw through
+gpu = ["vtium-render/gpu", "vtium-render/smooth-scroll", "vtium/gpu", "vtium/filters", "vtium-platform/gpu", "dep:vtium-platform", "dep:vtium-gpu", "dep:log", "wire"]
 # the wire option, which draws each screen from the frames the session
 # process's encoder writes and the compositor's mirror reads back: vtium's
 # codec, which `session-processes` builds, and the console's pictures and

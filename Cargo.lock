@@ -2166,6 +2166,7 @@ dependencies = [
 name = "vtium-tier2"
 version = "0.1.0-alpha.14"
 dependencies = [
+ "log",
  "vtium",
  "vtium-font",
  "vtium-font-helper",

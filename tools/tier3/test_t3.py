@@ -53,6 +53,7 @@ import t3_builtin  # noqa: E402
 import t3_clock  # noqa: E402
 import t3_devices  # noqa: E402
 import t3_fonts  # noqa: E402
+import t3_ghostty  # noqa: E402
 import t3_evaluate  # noqa: E402
 import t3_heads  # noqa: E402
 import t3_images  # noqa: E402
@@ -657,7 +658,8 @@ class ImplementationTest(unittest.TestCase):
         impl = dict(t3_impl.tree(self.tree, self.tar), text_fonts=cache)
         disc = os.path.join(self.dir.name, "disc")
         drawn = ["2d-1280x800", "2d-1366x768-potato", "2d-7680x2160", "2d-7680x2160-font32",
-                 "gl-1280x800", "gpu-1280x800", *t3_scenario.CLOCK_VARIANTS]
+                 "gl-1280x800", "gpu-1280x800", *t3_scenario.CLOCK_VARIANTS,
+                 "gl-1280x800-ghostty"]
         self.assertEqual(sorted(v for v, conf in t3_scenario.VARIANTS.items()
                                 if conf.get("text_fonts")), sorted(drawn))
         self.assertLessEqual(set(t3_scenario.DEFAULT_VARIANTS), set(drawn))
@@ -1515,6 +1517,9 @@ class VtiumGoldenTest(unittest.TestCase):
         # - 2026-12-04: the two policy-panic goldens of heads-policy-typo,
         #   redrawn after the panic text gained its "Did you mean" sentence,
         #   are provisional until the maintainer reviews the redraw.
+        # - 2026-12-08: the two goldens of gl-1280x800-ghostty, sgr and cjk
+        #   under Ghostty's crt.glsl (card G4 of vtium/vtium#497), are new and
+        #   provisional until the maintainer reviews them.
         moving = ("2d-1280x800", "2d-1366x768-potato", "2d-7680x2160",
                   "2d-7680x2160-font32", "2d-potato-min")
         new = ["gl-1280x800-clock/clock-off"]
@@ -1527,14 +1532,16 @@ class VtiumGoldenTest(unittest.TestCase):
                    + ["2d-640x480-frit/cjk", "2d-640x480-frit-held/small-console",
                       "2d-640x480-frit-held/cjk"])
         redrawn = ["heads-policy-typo/policy-panic", "heads-policy-typo/policy-panic+images"]
+        ghostty = ["gl-1280x800-ghostty/" + s for s in t3_ghostty.SCREENS]
         expected = sorted(
             ["%s/%s" % (v, os.path.splitext(n)[0]) for v in moving
              for n in os.listdir(os.path.join(t3_evaluate.GOLDEN, v))
-             if n.endswith(".png")] + new + builtin + redrawn)
+             if n.endswith(".png")] + new + builtin + redrawn + ghostty)
         prov = t3_evaluate.read_provisional()
         self.assertEqual(sorted(prov), expected)
         self.assertTrue(all("ADR-1310 D10" in prov[g] for g in prov
-                            if g not in new and g not in builtin and g not in redrawn))
+                            if g not in new + builtin + redrawn + ghostty))
+        self.assertTrue(all("card G4" in prov[g] for g in ghostty))
         self.assertTrue(all("card T3" in prov[g] for g in new))
         self.assertTrue(all("Did you mean" in prov[g] for g in redrawn))
         self.assertTrue(all("card 5b of ADR-1204 D14" in prov[g] for g in builtin))
@@ -11717,7 +11724,8 @@ class ClockTest(unittest.TestCase):
         # one the bar's place is read with
         looks = os.path.join(t3_common.GUEST, "looks")
         self.assertEqual(sorted(os.listdir(looks)),
-                         sorted([t3_clock.ROLL + ".vtlook", t3_clock.ROLL_AFTERGLOW + ".vtlook"]))
+                         sorted([t3_clock.ROLL + ".vtlook", t3_clock.ROLL_AFTERGLOW + ".vtlook",
+                                 t3_ghostty.LOOK + ".vtlook"]))
         with open(os.path.join(looks, t3_clock.ROLL + ".vtlook")) as f:
             roll = f.read()
         self.assertIn("[spatial roll]\nperiod = %d\n" % t3_clock.ROLL_PERIOD, roll)
@@ -12335,6 +12343,64 @@ done
                     capture_output=True, text=True, timeout=10)
                 self.assertEqual(out.stdout, "refused uc-%s\n" % " ".join(words))
 
+
+
+class GhosttyTest(unittest.TestCase):
+    """gl-1280x800-ghostty (t3_ghostty): the author's crt.glsl installed as
+    root's, listed in the batch file and named by the variant's vtlook, and
+    the check of the console's log."""
+
+    LOADED = ("[    8.165475] vtium[840]: vtlook t3-ghostty-crt "
+              "(/etc/vtium/looks/t3-ghostty-crt.vtlook:7): spatial filter 1 of 1, crt "
+              "(/etc/vtium/shaders/crt.glsl), on head console, display Virtual-1: loaded in "
+              "Ghostty's dialect on the desktop OpenGL context 4.3 (Core Profile) Mesa "
+              "26.2.5-arch1.1, and its translation report is empty")
+
+    def test_the_variant(self):
+        v = t3_scenario.VARIANTS["gl-1280x800-ghostty"]
+        self.assertIn("filters", v["tree_features"])
+        self.assertTrue(t3_scenario.uses_virgl("gl-1280x800-ghostty"))
+        self.assertEqual(v["renderer"], "gpu")
+        self.assertNotIn("gl-1280x800-ghostty", t3_scenario.DEFAULT_VARIANTS)
+        self.assertIn(t3_ghostty.CASE, t3_scenario.variant_cases("gl-1280x800-ghostty"))
+        self.assertIn(t3_ghostty.CASE, t3_evaluate.NO_GOLDEN)
+        with open(os.path.join(t3_common.GUEST, v["conf"])) as f:
+            self.assertIn("\nvtlook=%s\n" % t3_ghostty.LOOK, f.read())
+        with open(os.path.join(t3_common.GUEST, "looks", t3_ghostty.LOOK + ".vtlook")) as f:
+            self.assertIn("\n[spatial %s]\n" % t3_ghostty.SHADER, f.read())
+        with open(os.path.join(t3_common.GUEST, "setup")) as f:
+            self.assertIn('install -Dm644 -t /etc/vtium/shaders "$disc"/ghostty-shaders/*.glsl',
+                          f.read())
+
+    def test_the_disc_carries_the_author_s_file_and_the_batch_lists_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            tar = os.path.join(d, "tree.tar")
+            with tarfile.open(tar, "w"):
+                pass
+            impl = {"tar": tar, "features": {}}
+            with mock.patch.object(t3_scenario, "make_iso"), \
+                    mock.patch.object(t3_scenario, "TEXT_FONTS", []):
+                t3_scenario.build_disc("gl-1280x800-ghostty", d, impl)
+            disc = os.path.join(d, "disc")
+            with open(os.path.join(disc, "ghostty-shaders", "crt.glsl"), "rb") as f:
+                got = f.read()
+            with open(t3_ghostty.SOURCE, "rb") as f:
+                self.assertEqual(got, f.read())
+            with open(os.path.join(disc, "batch.conf")) as f:
+                self.assertIn("\n%s\n" % t3_ghostty.GUEST_FILE, f.read())
+            self.assertIn(t3_ghostty.LOOK + ".vtlook", os.listdir(os.path.join(disc, "looks")))
+
+    def test_the_check_passes_on_the_loaded_line(self):
+        self.assertIsNone(t3_ghostty.verdict("boot\n%s\n%s\n" % (self.LOADED, self.LOADED)))
+
+    def test_the_check_fails_on_a_warning_or_no_line(self):
+        refused = self.LOADED.split(": loaded")[0] + (
+            ": the driver refused it: 0:12(3): error. A shader in Ghostty's dialect must "
+            "define Ghostty's function mainImage(out vec4 fragColor, in vec2 fragCoord).")
+        why = t3_ghostty.verdict("%s\n%s\n" % (self.LOADED, refused))
+        self.assertIn("warned", why)
+        self.assertIn("mainImage", why)
+        self.assertIn("never names", t3_ghostty.verdict("vt: using tty /dev/tty2\n"))
 
 if __name__ == "__main__":
     # A skipped test says why, so a skip is never read as a pass.

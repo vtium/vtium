@@ -10,6 +10,7 @@ import t3_bench
 import t3_builtin
 import t3_clock
 import t3_fonts
+import t3_ghostty
 import t3_devices
 import t3_handover
 import t3_heads
@@ -291,6 +292,7 @@ CHECKS = {
     **t3_builtin.CAPTIONS,
     **t3_fonts.CHECKS,
     **t3_use_cases.CHECKS,
+    **t3_ghostty.CHECKS,
 }
 # The checks without a golden: each passes when its capture was taken, or,
 # on a guest with no display to capture, when the scenario reports it
@@ -301,7 +303,7 @@ NO_GOLDEN = {"vt-switch", "sync-clock", *t3_power.CHECKS, *t3_pointer.CHECKS, *t
              *t3_images.CHECKS, *t3_seat.CHECKS, *t3_handover.CHECKS, *t3_keyecho.CHECKS,
              *t3_heads.CHECKS, *t3_fonts.CHECKS, *t3_apply.CHECKS, *t3_trial.CHECKS,
              *t3_split.CHECKS, *t3_sessions.CHECKS, *(set(t3_clock.CHECKS) - {t3_clock.OFF}),
-             *t3_use_cases.CHECKS}
+             *t3_use_cases.CHECKS, *t3_ghostty.CHECKS}
 
 PROVISIONAL_FILE = os.path.join(HERE, "provisional.tsv")
 

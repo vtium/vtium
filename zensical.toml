@@ -43,6 +43,7 @@ nav = [
       { "Get a usable console back" = "get-a-usable-console-back.md" },
       { "Choose a font" = "fonts.md" },
       { "Fonts for other scripts" = "fonts-for-scripts.md" },
+      { "Use a shader written for Ghostty" = "ghostty-shaders.md" },
       { "Set up heads" = "heads.md" },
       { "Find out what went wrong" = "troubleshooting.md" },
   ] },

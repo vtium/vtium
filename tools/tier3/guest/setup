@@ -145,6 +145,12 @@ fi
 if [ -d "$disc"/looks ]; then
     install -Dm644 -t /etc/vtium/looks "$disc"/looks/*.vtlook
 fi
+# A variant that draws a shader written for Ghostty (t3_ghostty.py) installs
+# the author's file, owned by root, where vtium reads the administrator's
+# shaders, as an administrator would.
+if [ -d "$disc"/ghostty-shaders ]; then
+    install -Dm644 -t /etc/vtium/shaders "$disc"/ghostty-shaders/*.glsl
+fi
 # A variant that checks vtium without a shipped frit removes it from the
 # install tree's frits, so it shows that the built-in looks read none
 # (t3_fonts.py).

@@ -110,6 +110,8 @@ The table holds 33 steps in each of red, green and blue, and vtium blends betwee
 
 A spatial filter reads the pixels around each pixel, as scanlines or sharpening do. Each one is a shader file, `NAME.vtshader`, which vtium looks for first in `/etc/vtium/shaders` and then in `/usr/share/vtium/shaders`. vtium reads a shader only while it is active, as [Active resources](concepts/resources.md) describes, and a fresh install activates the seven shaders vtium ships. A vtlook names a filter in a `[spatial FILTER]` section. vtium checks the section's values against the parameters that the shader file's header declares. It runs the filters in the order of their sections, before it turns the picture for a rotated display.
 
+A spatial filter can also be a shader written for Ghostty's `custom-shader`, a `NAME.glsl` file that vtium runs as its author wrote it, on the GPU path. See [Use a shader written for Ghostty](ghostty-shaders.md).
+
 vtium has two drawing paths. The GPU path draws every spatial filter. The CPU path draws only `scanlines` and `mask`, because each reads only the pixel it writes, and only from the shader files vtium ships. A head on the CPU path draws the vtlook's color filters and those two, and leaves the other spatial filters out. vtium logs that once for the head:
 
 ```text
