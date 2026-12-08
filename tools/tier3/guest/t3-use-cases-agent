@@ -83,7 +83,10 @@ as_person() {
     runuser -u "$person" -- env -i HOME="$home" PATH=/usr/local/bin:/usr/bin LANG=C.UTF-8 "$@"
 }
 
+# Restarts vtium's unit. The cases restart it faster than systemd's start
+# limit of 5 starts in 10 s allows, so its count of starts is cleared first.
 restart() {
+    systemctl reset-failed "$unit" 2>/dev/null
     if ! systemctl restart "$unit"; then
         echo "systemctl restart $unit failed"
         systemctl status --no-pager "$unit" | head -n 20
