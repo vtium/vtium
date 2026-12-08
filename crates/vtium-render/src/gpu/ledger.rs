@@ -15,8 +15,8 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::gl::{
-    ContextId, Draw, DrawTarget, Error, ErrorKind, Fence, Filter, Format, Handle, InputKind,
-    Limits, Program, Size, Source, Texture, VOLUME_SIDE_MAX, Value,
+    ContextId, DesktopDraw, DesktopProgram, Draw, DrawTarget, Error, ErrorKind, Fence, Filter,
+    Format, Handle, InputKind, Limits, Program, Size, Source, Texture, VOLUME_SIDE_MAX, Value,
 };
 use crate::gpu::words;
 use crate::target::Rect;
@@ -80,6 +80,22 @@ pub struct Checked<'a> {
     pub inputs: Vec<(&'a str, Resolved)>,
 }
 
+/// A desktop draw whose handles have all passed, with the
+/// implementation's names.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DesktopChecked<'a> {
+    /// The frame drawn into.
+    pub target: TargetInfo,
+    /// The name of the texture the frame draws into.
+    pub output: u32,
+    pub program: u32,
+    /// The input's sampler, the name of its texture, and its filter.
+    pub input: (&'a str, u32, Filter),
+    /// Each other uniform's name and value, in the order the draw gave
+    /// them.
+    pub values: Vec<(&'a str, Resolved)>,
+}
+
 /// One context's live handles and limits.
 #[derive(Debug)]
 pub struct Ledger {
@@ -90,6 +106,8 @@ pub struct Ledger {
     textures: BTreeMap<u64, TextureInfo>,
     targets: BTreeMap<u64, TargetInfo>,
     programs: BTreeMap<u64, ProgramInfo>,
+    /// The desktop context's programs, with the implementation's names.
+    desktop: BTreeMap<u64, u32>,
     /// Each fence not yet waited on, with the implementation's name for it.
     fences: BTreeMap<u64, u32>,
 }
@@ -109,6 +127,7 @@ impl Ledger {
             textures: BTreeMap::new(),
             targets: BTreeMap::new(),
             programs: BTreeMap::new(),
+            desktop: BTreeMap::new(),
             fences: BTreeMap::new(),
         }
     }
@@ -128,9 +147,14 @@ impl Ledger {
         self.lost = true;
     }
 
-    /// How many textures, targets and programs are live.
+    /// How many textures, targets and programs are live, the desktop
+    /// context's programs among the programs.
     pub fn live(&self) -> (usize, usize, usize) {
-        (self.textures.len(), self.targets.len(), self.programs.len())
+        (
+            self.textures.len(),
+            self.targets.len(),
+            self.programs.len().saturating_add(self.desktop.len()),
+        )
     }
 
     /// How many fences are given out and not yet waited on.
@@ -585,6 +609,82 @@ impl Ledger {
             Value::Bool(v) => Resolved::Bool(v),
             Value::IVec4(v) => Resolved::IVec4(v),
             Value::UVec4(v) => Resolved::UVec4(v),
+        })
+    }
+
+    /// Runs `compile`, which compiles a program in the desktop context and
+    /// gives its name with what the linked program reads, and records the
+    /// program.
+    pub fn desktop_compile<T>(
+        &mut self,
+        compile: impl FnOnce() -> Result<(u32, T), Error>,
+    ) -> Result<(DesktopProgram, T), Error> {
+        self.alive()?;
+        let (name, reads) = compile()?;
+        let h = self.handle();
+        self.desktop.insert(h.serial, name);
+        Ok((DesktopProgram(h), reads))
+    }
+
+    fn desktop_name(&self, program: &DesktopProgram) -> Result<u32, Error> {
+        let serial = self.own(&program.0, "program")?;
+        self.desktop
+            .get(&serial)
+            .copied()
+            .ok_or_else(|| Error::new(ErrorKind::Handle, words::PROGRAM_FREED))
+    }
+
+    /// Checks `program`, a desktop program, and on success runs `free` with
+    /// its name and forgets it.
+    pub fn free_desktop_program(
+        &mut self,
+        program: DesktopProgram,
+        free: impl FnOnce(u32) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let name = self.desktop_name(&program)?;
+        free(name)?;
+        self.desktop.remove(&program.0.serial);
+        Ok(())
+    }
+
+    /// Checks `draw`: its program live and this context's, its target an
+    /// upright or intermediate frame, which holds a texture, its input a
+    /// live 2D texture that is not the one the target draws into, and each
+    /// other value neither a texture nor a volume and named once. On
+    /// success it gives the draw with each handle resolved.
+    pub fn desktop_draw<'a>(&self, draw: &DesktopDraw<'a>) -> Result<DesktopChecked<'a>, Error> {
+        let program = self.desktop_name(draw.program)?;
+        let target = self.target(draw.target)?;
+        let output = match &draw.target.texture {
+            Some(t) => self.texture_info(t)?.name,
+            None => return Err(misuse(words::DESKTOP_DRAWS_INTO_FRAME)),
+        };
+        let (sampler, texture, filter) = draw.input;
+        let input = match self.resolve(&Value::Texture(texture, filter), &target)? {
+            Resolved::Texture(name, filter) => (sampler, name, filter),
+            _ => return Err(misuse(words::N2D_SAMPLER_GIVEN_3D_TEXTURE)),
+        };
+        let mut values = Vec::with_capacity(draw.values.len());
+        for (i, (name, value)) in draw.values.iter().enumerate() {
+            if matches!(value, Value::Texture(..) | Value::Volume(..)) {
+                return Err(misuse(words::desktop_texture_value(name)));
+            }
+            let twice = *name == sampler
+                || draw
+                    .values
+                    .get(..i)
+                    .is_some_and(|before| before.iter().any(|(b, _)| b == name));
+            if twice {
+                return Err(misuse(words::name_given_twice(name)));
+            }
+            values.push((*name, self.resolve(value, &target)?));
+        }
+        Ok(DesktopChecked {
+            target,
+            output,
+            program,
+            input,
+            values,
         })
     }
 

@@ -31,15 +31,23 @@
 //! history the pass draws into an intermediate frame as any other does,
 //! and is told that the history is empty.
 //!
+//! A pass of a shader in Ghostty's dialect is the desktop context's draw.
+//! It reads its input as the other passes do, from the same tile, and
+//! draws into an intermediate frame, which the next pass reads; only an
+//! upright frame of one tile runs such a pass. Before each draw it gets
+//! the values of Ghostty's names that vtium supports, and the program
+//! sets those it reads.
+//!
 //! References:
+//! - ADR-1304 D20, "the names": the values vtium gives Ghostty's names, and `iFocus` always 1.
 //! - ADR-1304 D3: a pass for each filter that reads others, RGBA8 intermediate frames tiled as the upright frame, one or two of them, and the overlap at twice the chain's reach.
 //! - ADR-1304 D18: a pass whose first piece reads smoothly samples its input with GL_LINEAR.
 //! - ADR-1305 D2: a draw for each tile before present writes the history, the filters after the feedback shader read it, and the overlap of twice the reach serves it unchanged.
 
 use super::compose::{CELL_VERT, TARGET_SIZE};
 use super::gl::{
-    Blend, Draw, DrawTarget, Error, ErrorKind, Filter, Gl, Input, InputKind, Program, Quad, Size,
-    Source, Texture, Value,
+    Active, Blend, DesktopDraw, DesktopProgram, Draw, DrawTarget, Error, ErrorKind, Filter, Gl,
+    Input, InputKind, Program, Quad, Size, Source, Texture, Value,
 };
 use super::spatial::{Chain, Pass};
 use super::tick::Tick;
@@ -53,6 +61,58 @@ use crate::target::Rect;
 pub(super) const SPATIAL_PRELUDE: &str = include_str!("glsl/spatial_prelude.frag");
 const PASS_HEAD: &str = include_str!("glsl/spatial_pass_head.frag");
 const PASS_MAIN: &str = include_str!("glsl/spatial_pass_main.frag");
+/// The vertex shader of a pass in the desktop context.
+const DESKTOP_VERT: &str = include_str!("glsl/desktop.vert");
+
+/// The sampler through which a shader in Ghostty's dialect reads its input.
+const CHANNEL: &str = "iChannel0";
+
+/// The names of Ghostty's that read the time: a shader whose linked program
+/// reads one of them draws on the frame clock.
+///
+/// References:
+/// - ADR-1304 D20, "what the linked program says the shader uses": `iTime`, `iTimeDelta`, `iFrame` and `iTimeCursorChange` put the display on the clock.
+const GHOSTTY_TIME: [&str; 4] = ["iTime", "iTimeDelta", "iFrame", "iTimeCursorChange"];
+
+/// The values of Ghostty's names that vtium gives a pass of a frame of
+/// `size` at `tick`. `iFrame` keeps the frame count's bits, so it turns
+/// negative after 2^31 frames. Every other name keeps the 0 that linking
+/// gives it.
+///
+/// References:
+/// - ADR-1304 D20, "the names": `iResolution`, `iTime`, `iTimeDelta`, `iFrame`, and `iFocus` always 1 since a console draws only while its VT is shown.
+fn ghostty_values(size: Size, tick: Tick) -> [(&'static str, Value<'static>); 5] {
+    [
+        (
+            "iResolution",
+            Value::Vec3([size.width as f32, size.height as f32, 1.0]),
+        ),
+        ("iTime", Value::Float(tick.time())),
+        ("iTimeDelta", Value::Float(tick.delta())),
+        (
+            "iFrame",
+            Value::Int(i32::from_ne_bytes(tick.frame().to_ne_bytes())),
+        ),
+        ("iFocus", Value::Int(1)),
+    ]
+}
+
+/// A pass's program: the ES context's, compiled from the chain's GLSL, or
+/// the desktop context's, with the uniforms its linked program reads.
+#[derive(Debug)]
+enum Step {
+    Own(Program),
+    Desktop(DesktopProgram, Vec<Active>),
+}
+
+impl Step {
+    fn free<G: Gl>(self, gl: &mut G) -> Result<(), Error> {
+        match self {
+            Step::Own(p) => gl.free_program(p),
+            Step::Desktop(p, _) => gl.free_desktop_program(p),
+        }
+    }
+}
 
 /// A pass's own input: the place of the tile a draw reads, and the
 /// upright frame's size.
@@ -94,7 +154,7 @@ pub(super) fn tile_place(tile: &Tile, size: Size) -> Value<'static> {
 /// intermediate frames of each tile.
 #[derive(Debug, Default)]
 pub(crate) struct Passes {
-    programs: Vec<Program>,
+    programs: Vec<Step>,
     /// Whether one of the passes ends at a piece that reads its previous
     /// frame, which draws into the history while the display holds one.
     feedback: bool,
@@ -109,26 +169,37 @@ pub(crate) struct Passes {
 pub(crate) type Past<'a> = (&'a Texture, &'a DrawTarget, bool);
 
 impl Passes {
-    /// Compiles a program for each pass of `chain` before present's. A
-    /// compile that fails frees the programs compiled before it.
+    /// Compiles a program for each pass of `chain` before present's: in
+    /// the desktop context for a pass in Ghostty's dialect, and in the ES
+    /// context for every other. A compile that fails frees the programs
+    /// compiled before it.
     pub(crate) fn compile<G: Gl>(gl: &mut G, chain: &Chain) -> Result<Passes, Error> {
         let mut programs = Vec::with_capacity(chain.before().len());
         for pass in chain.before() {
-            let fragment = [PASS_HEAD, SPATIAL_PRELUDE, pass.glsl(), PASS_MAIN];
-            let inputs: Vec<Input<'_>> = [TARGET_SIZE, FRAME, SPATIAL_TILE]
-                .into_iter()
-                .chain(pass.inputs())
-                .collect();
-            match gl.compile(&Source {
-                vertex: &[CELL_VERT],
-                fragment: &fragment,
-                inputs: &inputs,
-            }) {
+            let compiled = match pass.desktop() {
+                Some(code) => gl
+                    .desktop_compile(DESKTOP_VERT, code)
+                    .map(|(p, active)| Step::Desktop(p, active)),
+                None => {
+                    let fragment = [PASS_HEAD, SPATIAL_PRELUDE, pass.glsl(), PASS_MAIN];
+                    let inputs: Vec<Input<'_>> = [TARGET_SIZE, FRAME, SPATIAL_TILE]
+                        .into_iter()
+                        .chain(pass.inputs())
+                        .collect();
+                    gl.compile(&Source {
+                        vertex: &[CELL_VERT],
+                        fragment: &fragment,
+                        inputs: &inputs,
+                    })
+                    .map(Step::Own)
+                }
+            };
+            match compiled {
                 Ok(p) => programs.push(p),
                 Err(e) => {
                     // the error that matters is the compile's
                     for p in programs {
-                        let _ = gl.free_program(p);
+                        let _ = p.free(gl);
                     }
                     return Err(e);
                 }
@@ -138,6 +209,34 @@ impl Passes {
             programs,
             feedback: chain.before().iter().any(Pass::feedback),
             frames: Vec::new(),
+        })
+    }
+
+    /// Each pass in Ghostty's dialect, by its piece's name in `chain`, with
+    /// the uniforms its linked program reads: what the translation report
+    /// lists and the clock reads.
+    pub(crate) fn desktop<'a>(&'a self, chain: &'a Chain) -> Vec<(&'a str, &'a [Active])> {
+        let names = chain
+            .pieces()
+            .iter()
+            .filter(|p| p.desktop())
+            .map(|p| p.name());
+        let actives = self.programs.iter().filter_map(|s| match s {
+            Step::Desktop(_, a) => Some(a.as_slice()),
+            Step::Own(_) => None,
+        });
+        names.zip(actives).collect()
+    }
+
+    /// Whether a pass in Ghostty's dialect reads the time, as its linked
+    /// program lists it, so that its display draws on the frame clock. A
+    /// name in a branch the preprocessor removes is not read.
+    pub(crate) fn reads_time(&self) -> bool {
+        self.programs.iter().any(|s| match s {
+            Step::Desktop(_, active) => active
+                .iter()
+                .any(|a| GHOSTTY_TIME.contains(&a.name.as_str())),
+            Step::Own(_) => false,
         })
     }
 
@@ -217,7 +316,7 @@ impl Passes {
     pub(crate) fn free<G: Gl>(mut self, gl: &mut G) -> Result<(), Error> {
         let mut out = self.release(gl);
         for p in self.programs {
-            out = out.and(gl.free_program(p));
+            out = out.and(p.free(gl));
         }
         out
     }
@@ -278,6 +377,21 @@ impl Passes {
                     drawn = drawn.saturating_add(1);
                     // without a history the pass reads its own input there
                     (target, pass.feedback().then_some((input, true)))
+                }
+            };
+            let program = match program {
+                Step::Own(p) => p,
+                Step::Desktop(p, _) => {
+                    gl.desktop_draw(&DesktopDraw {
+                        target,
+                        program: p,
+                        input: (CHANNEL, input, Filter::Linear),
+                        values: &ghostty_values(Size::new(w, h), tick),
+                    })?;
+                    input = target.texture().ok_or_else(|| {
+                        Error::new(ErrorKind::Misuse, words::PASS_FRAME_NO_TEXTURE)
+                    })?;
+                    continue;
                 }
             };
             let mut inputs: Vec<(&str, Value<'_>)> = vec![

@@ -40,6 +40,21 @@ const OPENGL_ES3_BIT: egl::Int = 0x40;
 const CONTEXT_OPENGL_ROBUST_ACCESS_EXT: egl::Int = 0x30BF;
 const CONTEXT_OPENGL_RESET_NOTIFICATION_STRATEGY_EXT: egl::Int = 0x3138;
 const LOSE_CONTEXT_ON_RESET_EXT: egl::Int = 0x31BF;
+/// `EGL_OPENGL_BIT`, a config that renders desktop OpenGL.
+const OPENGL_BIT: egl::Int = 0x08;
+const CONTEXT_OPENGL_PROFILE_MASK: egl::Int = 0x30FD;
+const CONTEXT_OPENGL_CORE_PROFILE_BIT: egl::Int = 0x01;
+/// `EGL_GL_TEXTURE_2D`, an image of a GL texture's level.
+const GL_TEXTURE_2D: egl::Enum = 0x30B1;
+const GL_TEXTURE_LEVEL: egl::Attrib = 0x30BC;
+/// The extensions the handoff between the ES context and the desktop
+/// context needs of the display: images of a GL texture, fences, and a wait
+/// on a fence inside a context's commands.
+const HANDOFF: [&str; 3] = [
+    "EGL_KHR_gl_texture_2D_image",
+    "EGL_KHR_fence_sync",
+    "EGL_KHR_wait_sync",
+];
 /// `EGL_TRUE` as an attribute's value.
 const ATTRIB_TRUE: egl::Int = 1;
 const LINUX_DMA_BUF_EXT: egl::Enum = 0x3270;
@@ -310,12 +325,125 @@ impl Egl {
     /// Makes the context current on this thread where it is not, so a call
     /// never reaches another context the thread made current since.
     pub(super) fn current(&self) -> Result<(), String> {
-        if self.api.get_current_context() == Some(self.context) {
+        self.make_current(self.context)
+    }
+
+    /// Makes `context`, the display's ES context or its desktop context,
+    /// current on this thread where it is not. EGL counts OpenGL and
+    /// OpenGL ES as one API here, so one of the two is current at a time.
+    pub(super) fn make_current(&self, context: egl::Context) -> Result<(), String> {
+        if self.api.get_current_context() == Some(context) {
             return Ok(());
         }
         self.api
-            .make_current(self.display, None, None, Some(self.context))
+            .make_current(self.display, None, None, Some(context))
             .map_err(words::eglmakecurrent_e)
+    }
+
+    /// A second context on the display, of desktop OpenGL 3.3 core or
+    /// later, which shares nothing with the ES context: the two exchange
+    /// textures only as EGL images. Refused where the display offers no
+    /// desktop OpenGL or lacks what the handoff needs. The thread's API is
+    /// OpenGL ES again afterwards, whatever the outcome.
+    ///
+    /// References:
+    /// - ADR-1304 D20, "the handoff between the two contexts": the extensions it needs, and a GPU that lacks one counts as one that offers OpenGL ES alone.
+    pub(super) fn desktop(&self) -> Result<egl::Context, String> {
+        let apis = self
+            .api
+            .query_string(Some(self.display), egl::CLIENT_APIS)
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if !names(&apis, "OpenGL") {
+            return Err(words::egl_no_desktop_gl(&apis));
+        }
+        if let Some(missing) = HANDOFF.iter().find(|e| !self.has(e)) {
+            return Err(words::egl_lacks_handoff(missing));
+        }
+        let config = if self.has("EGL_KHR_no_config_context") {
+            // SAFETY: EGL_NO_CONFIG_KHR, the null config, is what
+            // EGL_KHR_no_config_context asks for.
+            #[expect(unsafe_code, reason = "EGL_NO_CONFIG_KHR")]
+            unsafe {
+                egl::Config::from_ptr(std::ptr::null_mut())
+            }
+        } else {
+            self.api
+                .choose_first_config(self.display, &[egl::RENDERABLE_TYPE, OPENGL_BIT, egl::NONE])
+                .ok()
+                .flatten()
+                .ok_or_else(|| words::egl_no_desktop_gl(&apis))?
+        };
+        self.api
+            .bind_api(egl::OPENGL_API)
+            .map_err(words::egl_no_desktop_gl)?;
+        let made = self.api.create_context(
+            self.display,
+            config,
+            None,
+            &[
+                CONTEXT_MAJOR_VERSION,
+                3,
+                CONTEXT_MINOR_VERSION,
+                3,
+                CONTEXT_OPENGL_PROFILE_MASK,
+                CONTEXT_OPENGL_CORE_PROFILE_BIT,
+                egl::NONE,
+            ],
+        );
+        let es = self.api.bind_api(egl::OPENGL_ES_API);
+        let context = made.map_err(words::egl_no_desktop_gl)?;
+        if let Err(e) = es {
+            self.destroy_context(context);
+            return Err(words::eglbindapi_opengl_es_e(e));
+        }
+        Ok(context)
+    }
+
+    /// Destroys `context`, a desktop context [`Egl::desktop`] made,
+    /// releasing it first where it is current; the ES context's next call
+    /// makes that one current again.
+    pub(super) fn destroy_context(&self, context: egl::Context) {
+        if self.api.get_current_context() == Some(context) {
+            let _ = self.api.make_current(self.display, None, None, None);
+        }
+        let _ = self.api.destroy_context(self.display, context);
+    }
+
+    /// An EGL image of level 0 of `texture`, a 2D texture of the ES
+    /// context, which the desktop context then reads or draws into. It is
+    /// made while the ES context is current: NVIDIA refuses an image of a
+    /// texture whose context is not.
+    ///
+    /// References:
+    /// - ADR-1304 D20, "the handoff between the two contexts": each image made while the ES context is current.
+    pub(super) fn texture_image(&self, texture: u32) -> Result<egl::Image, String> {
+        self.current()?;
+        let buffer = usize::try_from(texture).map_err(|e| e.to_string())?;
+        // SAFETY: EGL_GL_TEXTURE_2D takes the texture's name in place of a
+        // client buffer, a number EGL never reads as a pointer; the texture
+        // is the ES context's, which is current.
+        #[expect(unsafe_code, reason = "a GL texture's name as EGL's client buffer")]
+        let client =
+            unsafe { egl::ClientBuffer::from_ptr(std::ptr::without_provenance_mut(buffer)) };
+        self.api
+            .create_image(
+                self.display,
+                self.context,
+                GL_TEXTURE_2D,
+                client,
+                &[GL_TEXTURE_LEVEL, 0, egl::ATTRIB_NONE],
+            )
+            .map_err(words::eglcreateimage_gl_texture_2d)
+    }
+
+    /// Makes the current context's next commands wait, on the GPU, until it
+    /// passes `sync`, a fence another context of the display made, and
+    /// destroys the fence. The CPU does not wait.
+    pub(super) fn wait_on(&self, sync: egl::Sync) -> Result<(), egl::Error> {
+        let waited = self.api.wait_sync(self.display, sync, 0);
+        self.destroy_sync(sync);
+        waited
     }
 
     /// Whether the display makes fence syncs through EGL 1.5's

@@ -124,7 +124,8 @@ The crate denies `unsafe_code`. Each site that needs unsafe code carries an `#[e
 | `src/gpu/context.rs` | With `gpu`: `Context`, the safe GL type: its set-up on a render node or on Mesa's llvmpipe, its version and highp checks, its limits, its error check and the check's order of kinds (`sort`). |
 | `src/gpu/context/objects.rs` | With `gpu`: a context's textures, upright frames, buffers and programs, made, filled and freed. |
 | `src/gpu/context/draw.rs` | With `gpu`: a context's instanced draw of quads, its clear, its flush and its read-back, and the draw's types. |
-| `src/gpu/egl.rs` | With `gpu`: libEGL, opened at run time: a display on a GBM device or on Mesa's software device, its context, a refusal of a render node that gives the software renderer, and the import of a dma-buf as an EGL image. |
+| `src/gpu/context/desktop.rs` | With `gpu`: the second, desktop OpenGL context, made at the first call for its version or for a compile of a shader in Ghostty's dialect (ADR-1304 D20): its version, which a translation chooses its `#version` line from and which must compile Ghostty's GLSL, its programs and the uniforms each reads, the EGL images of the ES context's textures, and the draw between the handoff's two fences, whose two blits turn the frame over into an sRGB copy for the shader, bottom row first, and turn the shader's output back. |
+| `src/gpu/egl.rs` | With `gpu`: libEGL, opened at run time: a display on a GBM device or on Mesa's software device, its context, a refusal of a render node that gives the software renderer, the import of a dma-buf as an EGL image, and the desktop OpenGL context on the same display with the handoff's images of a texture and its waits on a fence. |
 | `src/gpu/gbm.rs` | With `gpu`: libgbm, opened at run time: `Gbm`, a device over a DRM descriptor, and `Bo`, a buffer it allocates, exported as a `DmaBuf`. |
 | `src/gpu/tests.rs` | With `gpu`: the safe GL type on llvmpipe, and, when asked with `--ignored`, a GBM buffer imported on the machine's render node. |
 | `src/bounds.rs` | Every bound, with its value, what happens past it and its source: the one source for the constants and for the table below. |
@@ -453,7 +454,8 @@ The unsafe sites, each with an `#[expect(unsafe_code)]` and its reason:
   - opening libEGL, and `eglGetPlatformDisplay` over a live GBM device and over an EGL device;
   - the null config that `EGL_KHR_no_config_context` asks for, and `EGL_NO_CONTEXT` and the null client buffer that a dma-buf import takes;
   - `eglQueryDevicesEXT`, `eglQueryDeviceStringEXT` and `eglQueryDisplayAttribEXT`, loaded by name;
-  - `eglCreateSync`, `eglClientWaitSync` and `eglDestroySync` on the display's own fences.
+  - `eglCreateSync`, `eglClientWaitSync` and `eglDestroySync` on the display's own fences;
+  - a GL texture's name as the client buffer of an `EGL_GL_TEXTURE_2D` image.
 - `src/gpu/context.rs`, in four groups:
   - `glGetString` loaded by name, to read `GL_VERSION` before glow, and GL's function table loaded through `eglGetProcAddress`;
   - the new context's queries;
@@ -463,6 +465,11 @@ The unsafe sites, each with an `#[expect(unsafe_code)]` and its reason:
   - a texture's storage and parameters, and the upload from a checked slice;
   - a framebuffer over a frame's texture, an EGL image bound as a renderbuffer's storage, and the completeness query;
   - compiling and linking a program, a uniform's location, and deleting textures, framebuffers, renderbuffers and programs.
+- `src/gpu/context/desktop.rs`, in four groups:
+  - the desktop context's function table, its `GL_VERSION`, and `glEGLImageTargetTexture2DOES` loaded by name;
+  - the objects every desktop draw uses, among them a texture of one black pixel uploaded from a constant, and their deletion;
+  - compiling, linking and listing a desktop program's active uniforms, and deleting it;
+  - a desktop texture bound to an EGL image, the storage of the sRGB copy and of the texture the program draws into, the attach of a texture to a framebuffer (an `unsafe fn`, whose callers bind the context's own framebuffer first), the blits that turn the frame over and back, the draw with its uniforms, and `glFlush` after each fence.
 - `src/gpu/context/draw.rs`: binding a target and its viewport; the scissored clear; the instanced draw of the instances it uploads; `glFinish`; the read into a checked slice.
 
 ### What only tier 3 proves of the GPU path
