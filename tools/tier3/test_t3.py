@@ -11862,6 +11862,39 @@ class UseCasesTest(unittest.TestCase):
         self.assertEqual(t3_use_cases.console_qcodes("Esc"), ["esc"])
         self.assertEqual(t3_use_cases.console_qcodes("Enter"), ["ret"])
 
+    def test_a_case_the_guest_cannot_play_fails_alone_at_its_start(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        # a stand-in for the use-case reader, which cannot map one case's
+        # devices onto the guest's
+        program = os.path.join(d.name, "use-cases")
+        with open(program, "w") as f:
+            f.write("#!/bin/sh\nfor a; do last=$a; done\n"
+                    "case $last in *no-edid) echo \"use-cases: the guest has 0 displays on a card "
+                    "with no path\" >&2; exit 2;; esac\n"
+                    "mkdir -p \"$3/$last\" && : > \"$3/$last/plan.tsv\"\n")
+        os.chmod(program, 0o755)
+        plans = os.path.join(d.name, "plans")
+        names = ["heads/no-edid", "looks/new"]
+        unplanned = t3_use_cases.plan_cases(program, plans, "guest.devices", names)
+        self.assertEqual(list(unplanned), ["heads/no-edid"])
+        self.assertIn("0 displays on a card with no path", unplanned["heads/no-edid"])
+        self.assertTrue(os.path.isfile(os.path.join(plans, "looks", "new", "plan.tsv")))
+        # the case fails at its start, with the reader's reason, and keeps
+        # its evidence as any case does
+        work = os.path.join(d.name, "work")
+        os.makedirs(os.path.join(work, "use-cases"))
+        t3_use_cases.save_unplanned(work, unplanned)
+        vm = types.SimpleNamespace(serial=os.path.join(d.name, "serial.log"))
+        open(vm.serial, "w").close()
+        with mock.patch.object(t3_use_cases.t3_heads, "serial_size", lambda _vm: 0):
+            run = t3_use_cases.Run(vm, work, "heads/no-edid", lambda _: None)
+        with self.assertRaises(RuntimeError) as e:
+            run.machine()
+        self.assertIn("the use-case reader cannot plan the case on this guest", str(e.exception))
+        self.assertIn("0 displays on a card with no path", str(e.exception))
+        self.assertEqual(t3_use_cases.keys_so_far(run.plan, 0), ["Set Live"])
+
     def played(self, steps, shows_trial=True):
         """Run.play over `steps` against a stand-in guest whose session
         plays each step it is handed at once, except a step that saves,

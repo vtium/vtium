@@ -564,10 +564,49 @@ def write_disc(disc, work, log=lambda _line: None):
     with open(guest, "w") as f:
         f.write("".join(d + "\n" for d in GUEST))
     out = os.path.join(disc, "use-cases")
-    subprocess.run([program, "plan", "--out", os.path.join(out, "plans"), "--guest", guest],
-                   check=True, stdout=subprocess.DEVNULL)
+    unplanned = plan_cases(program, os.path.join(out, "plans"), guest, case_names())
+    for name, why in unplanned.items():
+        log("%s: no plan on this guest: %s" % (name, why))
+    save_unplanned(work, unplanned)
     for name in ("t3-use-cases", "t3-use-cases-agent"):
         shutil.copy(os.path.join(GUEST_DIR, name), out)
+
+
+def plan_cases(program, plans, guest, names):
+    """Writes the plan of each case of `names` under `plans`, its devices
+    mapped onto the guest's in the file `guest`, one case at a time, so a
+    case whose devices the guest lacks fails alone. Returns {name: why} for
+    each case the use-case reader could not plan."""
+    unplanned = {}
+    for name in names:
+        done = subprocess.run([program, "plan", "--out", plans, "--guest", guest, name],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        if done.returncode != 0:
+            unplanned[name] = done.stderr.strip().splitlines()[0] if done.stderr.strip() \
+                else "use-cases plan exited %d" % done.returncode
+    return unplanned
+
+
+def save_unplanned(work, unplanned):
+    """Keeps why each case has no plan, {name: why}, in the run's folder,
+    where each case's run reads it."""
+    with open(os.path.join(work, "use-cases", "unplanned.tsv"), "w") as f:
+        f.write("".join("%s\t%s\n" % (name, " ".join(why.split()))
+                        for name, why in sorted(unplanned.items())))
+
+
+def unplanned_why(work, name):
+    """Why the use-case reader wrote no plan of the case `name` for this
+    guest, or None."""
+    try:
+        with open(os.path.join(work, "use-cases", "unplanned.tsv")) as f:
+            for line in f:
+                case, _, why = line.rstrip("\n").partition("\t")
+                if case == name:
+                    return why
+    except FileNotFoundError:
+        pass
+    return None
 
 
 class Run:
@@ -580,7 +619,15 @@ class Run:
         self.dir = os.path.join(self.here, case_id(name))
         shutil.rmtree(self.dir, ignore_errors=True)
         os.makedirs(self.dir)
-        self.plan = read_plan(os.path.join(work, "disc", "use-cases", "plans", name, "plan.tsv"))
+        # a case whose devices the guest lacks has no plan, and fails at
+        # its start with the reader's reason
+        self.unplanned = unplanned_why(work, name)
+        if self.unplanned is None:
+            self.plan = read_plan(os.path.join(work, "disc", "use-cases", "plans", name,
+                                               "plan.tsv"))
+        else:
+            self.plan = {"case": name, "waits_for": None, "terminal": (100, 30),
+                         "head": "console", "devices": [], "start": [], "steps": []}
         self.since = t3_heads.serial_size(vm)
         self.trial_seen = 0
         self.kept = 0
@@ -640,6 +687,9 @@ class Run:
             raise RuntimeError(self.wait["why"])
 
     def machine(self):
+        if self.unplanned is not None:
+            raise RuntimeError("the use-case reader cannot plan the case on this guest: %s"
+                               % self.unplanned)
         missing = [d for d in self.plan["devices"]
                    if d not in getattr(self.vm, "use_cases_devices", [])]
         if missing:
