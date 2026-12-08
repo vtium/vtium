@@ -465,11 +465,13 @@ The unsafe sites, each with an `#[expect(unsafe_code)]` and its reason:
   - a texture's storage and parameters, and the upload from a checked slice;
   - a framebuffer over a frame's texture, an EGL image bound as a renderbuffer's storage, and the completeness query;
   - compiling and linking a program, a uniform's location, and deleting textures, framebuffers, renderbuffers and programs.
-- `src/gpu/context/desktop.rs`, in four groups:
+- `src/gpu/context/desktop.rs`, in six groups:
   - the desktop context's function table, its `GL_VERSION`, and `glEGLImageTargetTexture2DOES` loaded by name;
   - the objects every desktop draw uses, among them a texture of one black pixel uploaded from a constant, and their deletion;
   - compiling, linking and listing a desktop program's active uniforms, and deleting it;
-  - a desktop texture bound to an EGL image, the storage of the sRGB copy and of the texture the program draws into, the attach of a texture to a framebuffer (an `unsafe fn`, whose callers bind the context's own framebuffer first), the blits that turn the frame over and back, the draw with its uniforms, and `glFlush` after each fence.
+  - a desktop texture bound to an EGL image, and the storage of the sRGB copy and of the texture the program draws into;
+  - the attach of a texture to a framebuffer, an `unsafe fn` whose callers bind the context's own framebuffer first;
+  - the blits that turn the frame over and back, the draw with its uniforms, and `glFlush` after each fence.
 - `src/gpu/context/draw.rs`: binding a target and its viewport; the scissored clear; the instanced draw of the instances it uploads; `glFinish`; the read into a checked slice.
 
 ### What only tier 3 proves of the GPU path
