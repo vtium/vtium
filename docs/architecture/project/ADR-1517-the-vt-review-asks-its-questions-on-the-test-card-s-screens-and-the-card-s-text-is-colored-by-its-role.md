@@ -41,7 +41,26 @@ considered:
     said: "Yes [yellow headings, gray explanations, the test in its own colors]"
     via: the steering session, question tool, 2026-12-03
     covers: [the colors]
-status: proposed
+  - operator: aaronsb
+    said: "Whole screen (Recommended)"
+    via: the maintainer, through the question tool in the steering session on 2026-12-08; the option's wording is the steering session's, on what a question shows
+    paraphrase: true
+    covers: [what a question shows]
+  - operator: aaronsb
+    said: "Card only (Recommended)"
+    via: the maintainer, through the question tool in the steering session on 2026-12-08; the option's wording is the steering session's, on tier 2
+    paraphrase: true
+    covers: [tier 2]
+  - operator: aaronsb
+    said: "Yes, that split (Recommended)"
+    via: the maintainer, through the question tool in the steering session on 2026-12-08; the option's wording is the steering session's, on the role colors
+    paraphrase: true
+    covers: [the colors]
+  - operator: aaronsb
+    said: "In alpha 15, last and alone"
+    via: the maintainer's answer on the steering session's question page for alpha.15, 2026-12-07; the option's wording is the steering session's
+    paraphrase: true
+status: accepted
 date: 2026-12-03
 deciders:
   - aaronsb
