@@ -40,8 +40,9 @@ pub(super) const CONSOLE_PACKAGE_SETS: [&str; 5] = [
 ///
 /// References:
 /// - ADR-1204 D9: vtium-fonts ships the catalog beside the fonts it names.
-pub(super) const FONTS_PACKAGE_SETS: [&str; 33] = [
+pub(super) const FONTS_PACKAGE_SETS: [&str; 34] = [
     "dec-vt220",
+    "dec-vt420",
     "ibm-vga",
     "sun-gallant",
     "cascadia-code",

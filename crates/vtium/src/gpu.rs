@@ -13,12 +13,16 @@
 #[cfg(all(test, feature = "filters"))]
 mod arrow_tests;
 mod flap;
+#[cfg(feature = "filters")]
+mod ghostty;
+#[cfg(all(test, feature = "filters"))]
+mod ghostty_tests;
 pub mod head;
 #[cfg(all(test, feature = "filters"))]
 mod shader_file_tests;
 #[cfg(all(test, feature = "filters"))]
 mod spatial_tests;
-mod words;
+pub(crate) mod words;
 
 pub use vtium_gpu::PlatformGl;
 #[cfg(test)]

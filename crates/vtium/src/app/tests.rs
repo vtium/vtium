@@ -905,7 +905,7 @@ fn a_display_on_the_gpu_path_draws_through_its_chain() {
 
 /// The display's pixels, as its buffer holds them.
 #[cfg(feature = "filters")]
-fn pixels(app: &mut App) -> Vec<u8> {
+pub(super) fn pixels(app: &mut App) -> Vec<u8> {
     still(app).pixels.lock().unwrap().clone()
 }
 

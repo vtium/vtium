@@ -370,12 +370,11 @@ impl App {
                 if let Some(straight) = composed.straight {
                     tell_straight(view, video.as_ref(), composed.key.1, straight);
                 }
-                // A display whose pipeline dropped its chain draws the
-                // built-in vtlook, and stops asking for clock frames.
+                // The display's pipeline says whether it draws on the
+                // clock: a chain it dropped draws the built-in vtlook and
+                // stops asking for clock frames.
                 #[cfg(all(feature = "gpu", feature = "filters"))]
-                if composed.chain_dropped {
-                    view.spatial_dropped();
-                }
+                view.set_clocked(composed.clocked);
                 // A display that missed its frame-rate floor draws the
                 // built-in vtlook from its next frame.
                 #[cfg(all(feature = "gpu", feature = "filters"))]
@@ -729,17 +728,30 @@ fn tell_straight(view: &mut View, video: &dyn Video, id: DisplayId, straight: bo
 
 /// Logs the GPU path's `notes` about the displays of `head`, each under
 /// its display's connector, so that on a head of several displays the log
-/// says which display a note is about.
+/// says which display a note is about, and at the note's level, followed
+/// by its detail at debug. A note about a shader in Ghostty's dialect
+/// starts with the shader's vtlook, its place among the vtlook's spatial
+/// filters and its file.
 fn gpu_notes(head: &Head, videos: &BTreeMap<PathBuf, Box<dyn Video>>, notes: Vec<Note>) {
     for note in notes {
         let (node, id) = &note.display;
         let name = videos.get(node).map(|v| v.name(*id)).unwrap_or_default();
-        words::head_display(
-            head.name(),
-            &name,
-            &note.text,
-            crate::log_to::warn(module_path!()),
-        );
+        #[cfg(feature = "filters")]
+        let about = note
+            .shader
+            .as_deref()
+            .and_then(|shader| head.vtlook.about_shader(shader));
+        #[cfg(not(feature = "filters"))]
+        let about: Option<String> = None;
+        let lines = std::iter::once((note.level, &note.text))
+            .chain(note.detail.iter().map(|text| (log::Level::Debug, text)));
+        for (level, text) in lines {
+            let out = crate::log_to::at(level, module_path!());
+            match &about {
+                Some(about) => words::shader_on_display(about, head.name(), &name, text, out),
+                None => words::head_display(head.name(), &name, text, out),
+            }
+        }
     }
 }
 

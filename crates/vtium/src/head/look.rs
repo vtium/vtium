@@ -326,24 +326,106 @@ pub(crate) fn drawn_on_cpu(look: &vtlook::Vtlook, package: &std::path::Path) -> 
 #[cfg(all(feature = "filters", feature = "gpu"))]
 impl Chosen {
     /// The chain of spatial filters a display on the GPU path draws with,
-    /// built at the size of its upright frame, `width` by `height`, as
-    /// vtium-gpu's `chain` builds it. `Spatial::None` for the built-in
-    /// vtlook. A chain vtium cannot build at that size is an error of the
-    /// vtlook's checking stage, which `Err` reports as the vtlook reader
-    /// reports its errors.
+    /// built at the size of its upright frame, `width` by `height`.
+    /// `Spatial::None` for the built-in vtlook. A chain vtium cannot build
+    /// at that size is an error of the vtlook's checking stage, which `Err`
+    /// reports as the vtlook reader reports its errors.
+    ///
+    /// vtium-gpu's `chain` builds the pieces of shaders in vtium's own
+    /// dialect, each with its reach at that size. A shader in Ghostty's
+    /// dialect is a piece of its own, which holds the author's file as it
+    /// was read: the render thread translates it at each set-up of the
+    /// display's pipeline, once the GPU's desktop context says which
+    /// version it compiles, and keeps no translation.
     ///
     /// References:
     /// - ADR-1304 D3: the reach is worked out for each display when vtium sets that display's pipeline up.
     /// - ADR-1304 D6: a chain past a cap at the size of one of the head's displays is an error of the checking stage.
+    /// - ADR-1304 D20: a shader in Ghostty's dialect loads as its author wrote it, runs as a pass of its own, and is translated at every load with no cache of translations.
     pub(crate) fn chain_at(
         &self,
         width: u32,
         height: u32,
     ) -> Result<vtium_render::gpu::Spatial, vtlook::Failure> {
-        match &self.vtlook {
-            Some(look) => vtium_gpu::chain(look, width, height),
-            None => Ok(vtium_render::gpu::Spatial::None),
+        use vtium_render::gpu::{Chain, Piece, Spatial};
+        let Some(look) = &self.vtlook else {
+            return Ok(Spatial::None);
+        };
+        let ghostty = |f: &vtlook::Filter| {
+            f.shader
+                .as_ref()
+                .is_some_and(|s| s.dialect == vtlook::Dialect::Ghostty)
+        };
+        if !look.spatial.iter().any(ghostty) {
+            return vtium_gpu::chain(look, width, height);
         }
+        // vtium-gpu builds the pieces in vtium's own dialect, which keep
+        // their order among the Ghostty pieces below
+        let mut own = look.clone();
+        for filter in &mut own.spatial {
+            if ghostty(filter) {
+                filter.shader = None;
+            }
+        }
+        let own = vtium_gpu::chain(&own, width, height)?;
+        let mut own = match &own {
+            Spatial::Chain(c) => c.pieces(),
+            _ => &[],
+        }
+        .iter()
+        .cloned();
+        let refused = |e: vtium_render::gpu::Refused| vtlook::Failure {
+            reports: vec![vtlook::Report {
+                vtlook: look.name.clone(),
+                file: look.file.clone(),
+                line: None,
+                part: None,
+                stage: vtlook::Stage::Checking,
+                message: words::chain_refused_at(width, height, &e),
+            }],
+            more: 0,
+        };
+        let mut pieces = Vec::with_capacity(look.spatial.len());
+        for filter in &look.spatial {
+            match &filter.shader {
+                Some(shader) if shader.dialect == vtlook::Dialect::Ghostty => pieces.push(
+                    Piece::ghostty(&shader.name, std::sync::Arc::from(shader.source.as_str()))
+                        .map_err(refused)?,
+                ),
+                Some(_) => pieces.extend(own.next()),
+                None => {}
+            }
+        }
+        Chain::new(pieces).map(Spatial::Chain).map_err(refused)
+    }
+}
+
+#[cfg(feature = "filters")]
+impl Chosen {
+    /// The vtlook, the place among its spatial filters and the file of the
+    /// shader `name`, as a log line about that shader starts, such as
+    /// `vtlook film (/etc/vtium/looks/film.vtlook:9): spatial filter 1 of
+    /// 1, example (/etc/vtium/shaders/example.glsl)`. `None` when the
+    /// vtlook holds no shader of that name.
+    ///
+    /// References:
+    /// - ADR-1304 D20, "the translation report": the line logged at each load names the vtlook, the filter's place and the shader's file.
+    pub(crate) fn about_shader(&self, name: &str) -> Option<String> {
+        let look = self.vtlook.as_ref()?;
+        let of = look.spatial.len();
+        let (i, filter, shader) = look.spatial.iter().enumerate().find_map(|(i, f)| {
+            let shader = f.shader.as_ref().filter(|s| s.name == name)?;
+            Some((i, f, shader))
+        })?;
+        Some(words::vtlook_spatial_shader(
+            &look.name,
+            look.file.display(),
+            filter.line,
+            i.saturating_add(1),
+            of,
+            name,
+            shader.file.display(),
+        ))
     }
 }
 
@@ -1306,6 +1388,42 @@ mod tests {
             .flat_map(|l| &l.spatial)
             .map(|f| f.declaration.name)
             .collect()
+    }
+
+    // A vtlook that mixes shaders in vtium's own dialect with one in
+    // Ghostty's gets one chain whose pieces keep the vtlook's order: the
+    // Ghostty piece stands between the pieces of its neighbours, not before
+    // them.
+    //
+    // References:
+    // - ADR-1304 D20: a shader in Ghostty's dialect runs as a pass of its own, in the place its filter holds among the vtlook's spatial filters.
+    #[cfg(all(feature = "filters", feature = "gpu"))]
+    #[test]
+    fn a_ghostty_shader_keeps_its_place_among_the_pieces_in_vtium_s_own_dialect() {
+        use vtium_render::gpu::Spatial;
+        let dir = shader_folder("ghostty-order");
+        write_0644(
+            &dir.join("halves.glsl"),
+            "void mainImage(out vec4 fragColor, in vec2 fragCoord) {\n    fragColor = texture(iChannel0, fragCoord / iResolution.xy);\n}\n",
+        );
+        write_0644(
+            &dir.join("mixed.vtlook"),
+            "version = 1\n[spatial scanlines]\nperiod = 4\n[spatial halves]\n[spatial mask]\nkind = slot\n",
+        );
+        let active = listed(
+            &dir,
+            &["scanlines.vtshader", "halves.glsl", "mask.vtshader"],
+        );
+        let (chosen, said) =
+            read_test_vtlook("console", "mixed", (&[&dir], &[&dir]), &dir, &active);
+        assert_eq!(said, None);
+        assert_eq!(spatial_names(&chosen), ["scanlines", "halves", "mask"]);
+        let pieces: Vec<String> = match chosen.chain_at(400, 300) {
+            Ok(Spatial::Chain(c)) => c.pieces().iter().map(|p| p.name().to_owned()).collect(),
+            _ => Vec::new(),
+        };
+        assert_eq!(pieces, ["scanlines", "halves", "mask"], "the chain's order");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     // A vtlook's spatial filters read from their shader files. On the

@@ -69,11 +69,11 @@ use std::time::Duration;
 
 use vtium_platform::display::{DisplayId, DmaBuf};
 use vtium_platform::gpu as platform;
+#[cfg(not(feature = "filters"))]
+use vtium_render::gpu::Config;
 #[cfg(feature = "filters")]
 use vtium_render::gpu::measure::{self, Floor, Judged, Ticks};
-use vtium_render::gpu::{
-    Config, DrawTarget, Error, ErrorKind, Gl, Limits, Pipeline, Size, Spatial,
-};
+use vtium_render::gpu::{DrawTarget, Error, ErrorKind, Gl, Limits, Pipeline, Size, Spatial};
 use vtium_render::{Depth, DrawState, Mapped, Orientation, Placed, Rect, Renderer, Stats, Target};
 use vtium_term::Frame;
 
@@ -480,14 +480,17 @@ impl HeadGpu {
         self.count();
     }
 
-    /// Whether the pipeline of the display `key` dropped the chain of
-    /// spatial filters it was set up with, as when the driver refused to
-    /// compile it, so that the display draws the built-in vtlook's frame.
+    /// Whether the display `key` draws on the frame clock while the head
+    /// gives it ticks, as its pipeline says: its chain holds a filter that
+    /// declares the time or its previous frame, or a shader in Ghostty's
+    /// dialect whose linked program reads the time. A display the GPU path
+    /// has not set up does not.
+    ///
+    /// References:
+    /// - ADR-1304 D20, "what the linked program says the shader uses": the linked program, not a search of the code, puts a Ghostty shader's display on the clock.
     #[cfg(feature = "filters")]
-    pub fn dropped_chain(&self, key: &(PathBuf, DisplayId)) -> bool {
-        self.displays
-            .get(key)
-            .is_some_and(|d| *d.spatial != Spatial::None && *d.pipeline.spatial() == Spatial::None)
+    pub fn clocked(&self, key: &(PathBuf, DisplayId)) -> bool {
+        self.displays.get(key).is_some_and(|d| d.pipeline.clocked())
     }
 
     /// The notes for the log since the last call: the pipelines' notes,
@@ -502,6 +505,9 @@ impl HeadGpu {
                 .extend(display.pipeline.take_notes().into_iter().map(|text| Note {
                     display: key.clone(),
                     text,
+                    level: log::Level::Warn,
+                    shader: None,
+                    detail: Vec::new(),
                 }));
         }
     }
@@ -851,11 +857,16 @@ impl HeadGpu {
         #[cfg(any(test, feature = "test-hooks"))]
         self.raise_a_set_up_fault(key)?;
         let gl = &mut self.gl;
-        let config = Config {
-            spatial: Spatial::clone(spatial),
-            ..Config::default()
+        #[cfg(feature = "filters")]
+        let (pipeline, lines) = super::ghostty::pipeline(gl, size, orientation, spatial)?;
+        #[cfg(not(feature = "filters"))]
+        let pipeline = {
+            let config = Config {
+                spatial: Spatial::clone(spatial),
+                ..Config::default()
+            };
+            Pipeline::turned(gl, size, orientation, config)?
         };
-        let pipeline = Pipeline::turned(gl, size, orientation, config)?;
         let staging = match staging.then(|| gl.create_buffer(size)).transpose() {
             Ok(t) => t,
             Err(err) => {
@@ -863,6 +874,14 @@ impl HeadGpu {
                 return Err(err);
             }
         };
+        #[cfg(feature = "filters")]
+        self.notes.extend(lines.into_iter().map(|line| Note {
+            display: key.clone(),
+            text: line.text,
+            level: line.level,
+            shader: Some(line.shader),
+            detail: line.report,
+        }));
         self.displays.insert(
             key.clone(),
             Display {

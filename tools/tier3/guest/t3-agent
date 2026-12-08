@@ -258,6 +258,9 @@
 #                    check reads without typing on the console
 #                    (t3_clock.py); mounts debugfs first if the guest has
 #                    not
+#   uc-WORDS         the use cases' requests (t3_use_cases.py), which
+#                    t3-use-cases-agent runs with WORDS once it has checked
+#                    each word against the plans on the run's disc
 # Any other request, spelled even one character differently, answers
 # "T3-AGENT N refused REQUEST" and runs nothing. T3_AGENT_PORT names another
 # port, as the harness's self-test does with a pty.
@@ -1461,6 +1464,16 @@ while True:
                 [ -r "$f" ] && { state=$f; break; }
             done
             if [ -n "$state" ]; then cat "$state"; else echo "no readable $debugfs/dri/*/state"; fi
+            ;;
+        # The use cases' requests (t3_use_cases.py), which t3-use-cases-agent
+        # checks word by word against the plans on the run's disc.
+        "uc-"*)
+            if [ -x /usr/local/sbin/t3-use-cases-agent ]; then
+                read -ra words <<< "${request#uc-}"
+                /usr/local/sbin/t3-use-cases-agent "${words[@]}"
+            else
+                echo "refused $request"
+            fi
             ;;
         *) echo "refused $request" ;;
     esac 2>&1 | while IFS= read -r line; do echo "T3-AGENT $n $line"; done

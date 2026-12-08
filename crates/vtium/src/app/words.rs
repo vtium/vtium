@@ -631,6 +631,22 @@ pub fn display_frame_failed_gpu<R>(
     ))
 }
 
+/// A line that `gpu_notes` logs about a shader in Ghostty's dialect on a
+/// display of a head: a warning that it did not load, or the information
+/// that it loaded and each line of its translation report. `about` names
+/// the shader's vtlook, its place among the spatial filters and its file.
+pub fn shader_on_display<R>(
+    about: impl fmt::Display,
+    head: impl fmt::Display,
+    name: impl fmt::Display,
+    text: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "{about}, on head {head}, display {name}: {text}"
+    ))
+}
+
 /// A warning that `gpu_notes` logs.
 pub fn head_display<R>(
     head: impl fmt::Display,

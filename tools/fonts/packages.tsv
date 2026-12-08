@@ -250,6 +250,8 @@ font:Terminess Nerd Font Mono	ttf-terminus-nerd	/usr/share/fonts/TTF/TerminessNe
 font:Terminess Nerd Font Mono	ttf-terminus-nerd	/usr/share/fonts/TTF/TerminessNerdFontMono-BoldItalic.ttf
 font:Terminess Nerd Font Mono	ttf-terminus-nerd	/usr/share/fonts/TTF/TerminessNerdFontMono-Italic.ttf
 font:Terminess Nerd Font Mono	ttf-terminus-nerd	/usr/share/fonts/TTF/TerminessNerdFontMono-Regular.ttf
+font:VT420	ttf-vt420	/usr/share/fonts/TTF/VT420-Bold.ttf
+font:VT420	ttf-vt420	/usr/share/fonts/TTF/VT420-Regular.ttf
 kbd:cp865-8x16	kbd	/usr/share/kbd/consolefonts/cp865-8x16.psfu.gz
 kbd:cp865-8x8	kbd	/usr/share/kbd/consolefonts/cp865-8x8.psfu.gz
 kbd:default8x16	kbd	/usr/share/kbd/consolefonts/default8x16.psfu.gz
