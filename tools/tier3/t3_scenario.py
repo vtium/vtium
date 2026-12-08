@@ -594,7 +594,7 @@ VARIANTS.update({
                                      outputs=[{"suffix": "@card1", "device": "video1"}],
                                      mirror=True, checks=["display-unplug", "display-replug"]),
     "usb-keyboards": dict(DEVICES, qemu=t3_devices.USB, screens=["cjk"],
-                          checks=["udev-examples", "keyboard-hotplug"]),
+                          checks=["vtium-status", "udev-examples", "keyboard-hotplug"]),
 })
 DEVICE_VARIANTS = ["two-outputs-mirror", "two-cards-mirror", "two-cards-mirror-hotplug",
                    "usb-keyboards"]
@@ -1914,6 +1914,20 @@ def check_udev_examples(_variant, vm, work, caps, errors, log):
         errors[case] = str(e)
 
 
+def check_vtium_status(_variant, vm, work, caps, errors, log):
+    """The vtium-status check (t3_devices.CHECKS): the session's user lists
+    the state file and runs vtium status (screens/vtium-status.sh), and the
+    account it prints is judged. It keeps no capture, since vtium status
+    names process ids."""
+    case = "vtium-status"
+    try:
+        why = t3_devices.judge_status(t3_devices.run_screen(vm, case, SCREEN_TIMEOUT))
+        log("%s: %s" % (case, why or "as wanted"))
+        if why:
+            raise RuntimeError(why)
+    except RuntimeError as e:
+        errors[case] = str(e)
+
 def check_keyboard_hotplug(_variant, vm, work, caps, errors, log):
     """The keyboard-hotplug check (t3_devices.CHECKS), after udev-examples,
     which reads the boot's USB keyboard. That keyboard is pulled out, so the
@@ -2082,7 +2096,8 @@ def check_display_replug(variant, vm, work, caps, errors, log):
 # The checks a variant names ("checks"), each run after the VT switch, or
 # after the first screen when the console gives no login; each takes the
 # variant's entry in VARIANTS first.
-CHECK_RUNS = {"udev-examples": check_udev_examples,
+CHECK_RUNS = {"vtium-status": check_vtium_status,
+              "udev-examples": check_udev_examples,
               "keyboard-hotplug": check_keyboard_hotplug,
               "display-unplug": check_display_unplug,
               "display-replug": check_display_replug,

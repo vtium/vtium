@@ -15,6 +15,7 @@ two-cards-mirror-hotplug's second card is pulled out and plugged back in
 through QMP while vtium runs (display-unplug, display-replug).
 """
 
+import json
 import re
 import time
 
@@ -96,6 +97,11 @@ CHECKS = {
                       "the first shows, exactly, before any key; and a screen typed next "
                       "is drawn on both displays exactly as the run drew it before the "
                       "unplug.",
+    "vtium-status": "What the running vtium wrote into /run/vtium/ttyN/state, read by vtium "
+                    "status as the session's user, who is not root. Correct: one state file, "
+                    "mode 644, owned by root:root; vtium status --json and vtium status exit 0; "
+                    "the JSON holds one running console, whose state sends a display to a head "
+                    "that a keyboard reaches.",
 }
 
 # The boot's USB keyboard, which keyboard-hotplug pulls out first: QEMU
@@ -217,6 +223,32 @@ def run_screen(vm, name, timeout, type_line=None):
             raise RuntimeError("no T3-DONE %s within %d s; see %s" % (name, timeout,
                                                                         rel(vm.events)))
         time.sleep(0.2)
+
+
+def judge_status(lines):
+    """None when the guest's account of the state file and vtium status
+    (screens/vtium-status.sh) is right, else why."""
+    files = [l.split()[1:] for l in lines if l.startswith("T3-STATE-FILE ")]
+    if len(files) != 1 or files[0][1:] != ["644", "root", "root"]:
+        return "state files: %r" % files
+    exits = {l.split()[0]: l.split()[1:] for l in lines
+             if l.startswith(("T3-STATUS-EXIT ", "T3-STATUS-TEXT-EXIT "))}
+    if exits != {"T3-STATUS-EXIT": ["0"], "T3-STATUS-TEXT-EXIT": ["0"]}:
+        return "vtium status exited: %r" % exits
+    text = next((l[len("T3-STATUS-JSON "):] for l in lines if l.startswith("T3-STATUS-JSON ")), "")
+    try:
+        consoles = json.loads(text)["consoles"]
+    except (ValueError, KeyError, TypeError) as e:
+        return "vtium status --json printed no status: %s" % e
+    running = [c for c in consoles if c.get("running")]
+    if len(running) != 1:
+        return "running consoles: %r" % consoles
+    state = running[0]["state"]
+    heads = {h["name"]: h for h in state["heads"]}
+    shown = [d for d in state["displays"] if d["went"] == "head" and d["head"] in heads]
+    if not any(heads[d["head"]]["keyboards"] for d in shown):
+        return "no display goes to a head that a keyboard reaches: %r" % state
+    return None
 
 
 def parse_udev(lines):
