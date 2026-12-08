@@ -104,7 +104,7 @@ input class:mouse -> roaming
 input * -> ignore
 ```
 
-Each `edid:` value names one monitor by the identity it reports, and `vtium config flow --json` lists the values of the monitors connected now. The keyboard and the mouse roam: they type into one head at a time, and `Ctrl-Super-Up` and `Ctrl-Super-Down` move them to the other head. Each look can also set its own font and vtlook. [Heads, by scenario](heads.md) gives more setups, such as a keyboard for each head.
+Each `edid:` value names one monitor by the identity it reports, and `vtium config flow` prints the values of the monitors connected now. The keyboard and the mouse roam: they type into one head at a time, and `Ctrl-Super-Up` and `Ctrl-Super-Down` move them to the other head. Each look can also set its own font and vtlook. [Heads, by scenario](heads.md) gives more setups, such as a keyboard for each head.
 
 ## Programs that change the colors
 

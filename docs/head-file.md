@@ -79,7 +79,7 @@ A card's `ID_PATH` is the name udev's `path_id` gives it from where the card sit
 
 A monitor's EDID is the identity data it reports. Two monitors with the same EDID both match one `edid:` rule, and they show the same head. Two monitors of one model that both report serial 0 are an example. Tell them apart with `connector:`, or with `card:` where they hang off different graphics cards.
 
-`vtium config flow --json` lists the values for every device present. To find them by hand:
+`vtium config flow` prints the match keys of every device connected now, the strongest first, and you can give each one to `vtium config rule add` as it is printed. To find the values by hand:
 
 - `path:` is udev's `ID_PATH` up to the port. For example, `udevadm info -q property -n /dev/input/event5 | grep ID_PATH=` prints `ID_PATH=pci-0000:15:00.0-usb-0:3.3:1.0`, and the rule takes `path:pci-0000:15:00.0-usb-0:3.3`. `ls -l /dev/input/by-path/` maps the ports to event nodes.
 - `edid:` is `MAKER:PRODUCT:SERIAL` from the monitor's EDID, which `/sys/class/drm/card*-*/edid` holds. A decoder such as `edid-decode /sys/class/drm/card1-DP-8/edid` prints the manufacturer, the product code and the serial.
