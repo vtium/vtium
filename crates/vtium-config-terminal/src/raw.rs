@@ -110,18 +110,21 @@ pub fn deadline() -> Instant {
     after(WAIT)
 }
 
-/// A terminal read until a deadline. A read waits until the terminal has
-/// input, and reads it, or until the deadline, and then reads nothing. A
+/// A terminal read until a deadline, which [`ask`] reads through. A read
+/// waits until the terminal has input, and reads it, or until the
+/// deadline, and then reads nothing, so no read runs past the deadline. A
 /// terminal that hung up reads as empty at once and every time after, so
 /// a read that finds it empty fails, and the reading ends there instead
 /// of reading empty again until the deadline.
-pub(crate) struct Timed<'a> {
+pub struct Timed<'a> {
     tty: BorrowedFd<'a>,
     deadline: Instant,
 }
 
 impl<'a> Timed<'a> {
-    pub(crate) fn new(tty: BorrowedFd<'a>, deadline: Instant) -> Timed<'a> {
+    /// A read of `tty` that ends at `deadline`, and writes that go to
+    /// `tty` as they are.
+    pub fn new(tty: BorrowedFd<'a>, deadline: Instant) -> Timed<'a> {
         Timed { tty, deadline }
     }
 }
@@ -160,8 +163,9 @@ impl Write for Timed<'_> {
     }
 }
 
-/// A terminal in raw mode, each read waiting at most a tenth of a second,
-/// until it drops: the input left unread is dropped and the mode before
+/// A terminal in raw mode, each plain read waiting at most a tenth of a
+/// second (a read through [`Timed`] waits for input by itself), until it
+/// drops: the input left unread is dropped and the mode before
 /// put back, so no late reply and no key typed meanwhile reaches the
 /// shell's prompt. Input that was waiting when the mode was set, typed
 /// before the queries, is kept for the shell when the probe found it. Meanwhile SIGTERM, SIGHUP, SIGINT, SIGQUIT and SIGTSTP are

@@ -519,6 +519,31 @@ fn no_color_keeps_the_level_and_turns_color_off() {
     );
 }
 
+// With NO_COLOR set, a terminal other than vtium stays partial, and color
+// is off, the underline's color included, though DA1 says color.
+#[test]
+fn no_color_turns_color_off_on_another_terminal() {
+    let (master, slave, _) = pair();
+    let player = play(master, Other::Xterm);
+    let env = Env::from_fn(&|name| match name {
+        "TERM" => Some("xterm".into()),
+        "NO_COLOR" => Some("1".into()),
+        _ => None,
+    });
+    let support = ask_terminal(&slave, &env, WAIT);
+    drop(slave);
+    player.join().expect("the terminal's thread");
+    assert_eq!(
+        support,
+        Support {
+            level: Level::Partial,
+            color: false,
+            curly: true,
+            underline_color: false,
+        }
+    );
+}
+
 // Output that goes to a pipe gets no probe and the bare level, whatever
 // the terminal is.
 #[test]
