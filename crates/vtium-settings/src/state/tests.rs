@@ -177,3 +177,51 @@ fn a_vt_s_state_file_is_in_its_run_directory() {
         Path::new("/run/vtium/tty3/state")
     );
 }
+
+// A name that holds a C1 control or a format character, such as a
+// direction override or a tag character past the Basic Multilingual
+// Plane, is written escaped, as a surrogate pair past that plane, so the
+// file and `vtium status --json` carry no raw control. It reads back as
+// it was.
+#[test]
+fn a_c1_control_and_a_format_character_are_written_escaped() {
+    let name = "a\u{1b}[2Jb\u{9b}31mc\u{202e}d\u{e0001}e\u{85}f\u{200d}g";
+    let json = Value::Str(name.to_owned()).to_string();
+    assert_eq!(
+        json,
+        "\"a\\u001b[2Jb\\u009b31mc\\u202ed\\udb40\\udc01e\\u0085f\u{200d}g\""
+    );
+    assert_eq!(Value::parse(&json), Some(Value::Str(name.to_owned())));
+}
+
+// A name read from a file, such as a pointer theme's folder, shows a
+// direction override, an isolate or another format character as `?`,
+// as it shows a control character, so the screen never draws text in
+// another order than the name holds. The joiners stay, since they
+// only join the characters around them into one.
+#[test]
+fn a_format_character_shows_as_a_question_mark() {
+    assert_eq!(printable("evil\u{202e}txt.exe"), "evil?txt.exe");
+    for c in [
+        '\u{202a}',
+        '\u{202b}',
+        '\u{202c}',
+        '\u{202d}',
+        '\u{202e}',
+        '\u{2066}',
+        '\u{2067}',
+        '\u{2068}',
+        '\u{2069}',
+        '\u{200e}',
+        '\u{200f}',
+        '\u{061c}',
+        '\u{feff}',
+        '\u{00ad}',
+        '\u{e0001}',
+    ] {
+        assert_eq!(printable(&format!("a{c}b")), "a?b", "{:04X}", u32::from(c));
+    }
+    assert_eq!(printable("a\u{7}b"), "a?b");
+    assert_eq!(printable("a\u{200d}b\u{200c}c"), "a\u{200d}b\u{200c}c");
+    assert_eq!(printable("Äé 键盘"), "Äé 键盘");
+}

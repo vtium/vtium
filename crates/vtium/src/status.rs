@@ -107,7 +107,10 @@ fn runs_vtium(proc: &Path, pid: u32) -> bool {
             .is_ok_and(|comm| comm.trim_end() == "vtium")
 }
 
-/// The state files in `found` as text, a block for each VT.
+/// The state files in `found` as text, a block for each VT. Each line
+/// passes through [`state::printable`], so a control character or a
+/// direction override that a device's name or the drawing process put in
+/// the file shows as `?`, and never reaches the terminal as a control.
 pub fn text(found: &[Found]) -> String {
     if found.is_empty() {
         return format!("{}\n", words::NO_STATE_FILES);
@@ -117,12 +120,12 @@ pub fn text(found: &[Found]) -> String {
         out.push('\n');
         let state = match (&f.read, f.running) {
             (Err(why), _) => {
-                out.push_str(&words::state_unread(f.vt, why));
+                out.push_str(&state::printable(&words::state_unread(f.vt, why)));
                 out.push('\n');
                 continue;
             }
             (Ok(state), false) => {
-                out.push_str(&words::not_running(f.vt, state.pid));
+                out.push_str(&state::printable(&words::not_running(f.vt, state.pid)));
                 out.push('\n');
                 continue;
             }
@@ -163,7 +166,7 @@ pub fn text(found: &[Found]) -> String {
             if i > 0 {
                 out.push_str("  ");
             }
-            out.push_str(&line);
+            out.push_str(&state::printable(&line));
             out.push('\n');
         }
     }

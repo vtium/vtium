@@ -210,3 +210,70 @@ fn status_takes_json_and_help_and_refuses_the_rest() {
     assert_eq!(parse(&args(&["reload"])), None);
     assert_eq!(parse(&args(&[])), None);
 }
+
+/// A name that would set the clipboard through OSC 52, clear the screen
+/// through a one-byte CSI, and turn the rest of the line around through a
+/// direction override, were a terminal to receive it raw.
+const HOSTILE: &str = "\u{1b}]52;c;aGk=\u{7}\u{9b}2J\u{202e}x";
+
+/// Whether `text` holds a control character other than a line's end, or
+/// a direction override.
+fn holds_a_control(text: &str) -> bool {
+    text.chars()
+        .any(|c| (c.is_control() && c != '\n') || c == '\u{202e}')
+}
+
+// A state file's names come from devices, which a USB, uinput or
+// Bluetooth device names itself, and from the drawing process. `vtium
+// status` shows each control and direction override in them as `?` in
+// its text, and escapes them in its JSON, so nothing in the file reaches
+// root's terminal as a control.
+#[test]
+fn status_shows_no_control_from_the_file() {
+    let dir = Scratch::new("status-hostile");
+    let (run, proc) = host(&dir);
+    let hostile = || HOSTILE.to_owned();
+    let device = Device {
+        name: hostile(),
+        keys: vec![hostile()],
+        by: hostile(),
+        rule_line: None,
+        went: hostile(),
+        head: Some(hostile()),
+    };
+    let file = State {
+        supervisor: hostile(),
+        policy: hostile(),
+        runs: hostile(),
+        line: Some(hostile()),
+        active_head: Some(hostile()),
+        displays: vec![device.clone()],
+        inputs: vec![Device {
+            went: "head".into(),
+            ..device
+        }],
+        guards: vec![Guard {
+            guard: hostile(),
+            devices: vec![hostile()],
+        }],
+        heads: vec![Head {
+            name: hostile(),
+            displays: vec![hostile()],
+            keyboards: vec![hostile()],
+        }],
+        ..state(812)
+    };
+    std::fs::write(state::path(&run, 2), file.json()).unwrap();
+    let found = found(&run, &proc);
+    assert_eq!(found[0].read, Ok(file), "the file reads as written");
+    assert!(found[0].running);
+    let text = text(&found);
+    assert!(!holds_a_control(&text), "{text:?}");
+    assert!(text.contains("?]52;c;aGk=??2J?x"), "{text:?}");
+    let json = json(&found);
+    assert!(!holds_a_control(&json), "{json:?}");
+    assert!(
+        json.contains("\\u001b]52;c;aGk=\\u0007\\u009b2J\\u202ex"),
+        "{json:?}"
+    );
+}

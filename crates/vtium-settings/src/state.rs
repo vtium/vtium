@@ -465,7 +465,10 @@ impl fmt::Display for Value {
 }
 
 /// `s` as a JSON string, with `"`, `\` and every control character
-/// escaped.
+/// escaped, C1 controls included, and every format character that
+/// [`printable`] shows as `?`, so the text carries no raw control or
+/// direction override to a terminal that prints it. A character past the
+/// Basic Multilingual Plane is escaped as its surrogate pair.
 fn quote(s: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.write_char('"')?;
     for c in s.chars() {
@@ -475,11 +478,64 @@ fn quote(s: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             '\n' => f.write_str("\\n")?,
             '\r' => f.write_str("\\r")?,
             '\t' => f.write_str("\\t")?,
-            c if u32::from(c) < 0x20 || c == '\u{7f}' => write!(f, "\\u{:04x}", u32::from(c))?,
+            c if c.is_control() || format(c) => {
+                for unit in c.encode_utf16(&mut [0; 2]) {
+                    write!(f, "\\u{unit:04x}")?;
+                }
+            }
             c => f.write_char(c)?,
         }
     }
     f.write_char('"')
+}
+
+/// `text` with each control character and each format character shown as
+/// `?`, so a name read from a file never carries a control or a direction
+/// override onto a terminal: the TUI's screens and `vtium status` show
+/// every name through it.
+pub fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() || format(c) { '?' } else { c })
+        .collect()
+}
+
+/// The format characters, Unicode's general category Cf, as of Unicode
+/// 16.0, each range from its first to its last character. They include
+/// the direction marks, embeddings, overrides and isolates, which make a
+/// terminal draw the text around them in another order.
+const FORMAT: [(char, char); 21] = [
+    ('\u{00ad}', '\u{00ad}'),
+    ('\u{0600}', '\u{0605}'),
+    ('\u{061c}', '\u{061c}'),
+    ('\u{06dd}', '\u{06dd}'),
+    ('\u{070f}', '\u{070f}'),
+    ('\u{0890}', '\u{0891}'),
+    ('\u{08e2}', '\u{08e2}'),
+    ('\u{180e}', '\u{180e}'),
+    ('\u{200b}', '\u{200f}'),
+    ('\u{202a}', '\u{202e}'),
+    ('\u{2060}', '\u{2064}'),
+    ('\u{2066}', '\u{206f}'),
+    ('\u{feff}', '\u{feff}'),
+    ('\u{fff9}', '\u{fffb}'),
+    ('\u{110bd}', '\u{110bd}'),
+    ('\u{110cd}', '\u{110cd}'),
+    ('\u{13430}', '\u{1343f}'),
+    ('\u{1bca0}', '\u{1bca3}'),
+    ('\u{1d173}', '\u{1d17a}'),
+    ('\u{e0001}', '\u{e0001}'),
+    ('\u{e0020}', '\u{e007f}'),
+];
+
+/// Whether `c` is a format character that [`printable`] shows as `?`. The
+/// zero-width joiner and non-joiner stay: they join or part the
+/// characters on either side, as in an emoji sequence or a Persian word,
+/// and change no order. No ASCII character is one, so most text costs
+/// one comparison a character.
+fn format(c: char) -> bool {
+    !c.is_ascii()
+        && !matches!(c, '\u{200c}' | '\u{200d}')
+        && FORMAT.iter().any(|(from, to)| (*from..=*to).contains(&c))
 }
 
 /// A JSON reader over `bytes`, at `at`.
@@ -627,7 +683,9 @@ impl Reader<'_> {
             // both lie in their ranges, so neither subtraction wraps
             let high = first.wrapping_sub(0xd800) << 10;
             let low = second.wrapping_sub(0xdc00);
-            return char::from_u32(0x10000 | high | low);
+            // the pair counts from U+10000, so the sum is added, not
+            // or-ed: U+E0001 is 0x10000 + 0xD0001
+            return char::from_u32((high | low).checked_add(0x10000)?);
         }
         char::from_u32(first)
     }
