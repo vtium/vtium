@@ -57,6 +57,10 @@ considered:
   - operator: aaronsb
     said: "let's strip back the adr where it advises the work to make this the canonical view for those boxes."
     via: the maintainer in conversation with the steering session on 2026-12-07, after the day's sessions found that the stacked windows would touch about 17 screens, every snapshot, the navigation state of four tabs and how pictures are drawn
+  - operator: aaronsb
+    said: "good I like it."
+    via: the maintainer in the steering session on 2026-12-07, after reading the rewritten record on its branch
+    covers: [when a box]
 status: accepted
 date: 2026-11-25
 deciders:
