@@ -294,7 +294,6 @@ fn run_command(
 mod tests {
     use super::*;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -309,15 +308,12 @@ mod tests {
     /// A stand-in for a program: `--version` prints `name version 1`, and
     /// every other call, such as `info`, ends with `status`.
     fn stand_in(dir: &Path, name: &str, status: u8) {
-        let path = dir.join(name);
-        fs::write(
-            &path,
-            format!(
+        crate::stand_in::executable(
+            &dir.join(name),
+            &format!(
                 "#!/bin/sh\n[ \"$1\" = --version ] && {{ echo '{name} version 1'; exit 0; }}\nexit {status}\n"
             ),
-        )
-        .unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        );
     }
 
     #[test]
@@ -363,11 +359,10 @@ mod tests {
         });
         assert_eq!(choose(Mode::Auto, Some(&path)).unwrap(), docker);
         // a docker that is podman's stand-in runs as podman
-        fs::write(
-            first.join("docker"),
+        crate::stand_in::executable(
+            &first.join("docker"),
             "#!/bin/sh\n[ \"$1\" = --version ] && echo 'podman version 5.0.0'\nexit 0\n",
-        )
-        .unwrap();
+        );
         assert_eq!(
             choose(Mode::Auto, Some(&path)).unwrap(),
             Run::Container(Runtime {
