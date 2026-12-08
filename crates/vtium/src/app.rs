@@ -160,6 +160,14 @@ mod enter_switch;
 )]
 mod floor_tests;
 mod fonts;
+#[cfg(all(test, feature = "gpu", feature = "filters"))]
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::disallowed_methods,
+    reason = "a test's clock starts at the host's, and a test fails by panicking"
+)]
+mod ghostty_tests;
 mod glyph_asks;
 mod guard;
 mod hand_over;

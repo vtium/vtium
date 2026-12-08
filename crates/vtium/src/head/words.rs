@@ -73,6 +73,39 @@ pub fn vtlook_display_draws_built_2(
     format!("vtlook {name}: display {described} draws the built-in vtlook: measuring: ")
 }
 
+/// The message of a vtlook's checking stage when its spatial filters,
+/// with a shader in Ghostty's dialect among them, make no chain on a
+/// display whose upright frame is `width` by `height` pixels, for the
+/// reason `why`. `Chosen::chain_at` gives it, and the head's log line
+/// carries it.
+#[cfg(all(feature = "filters", feature = "gpu"))]
+pub fn chain_refused_at(
+    width: impl fmt::Display,
+    height: impl fmt::Display,
+    why: impl fmt::Display,
+) -> String {
+    format!("at {width}x{height}: {why}")
+}
+
+/// How a log line about a shader names it: its vtlook `name` in `file`
+/// at the filter's `line`, the filter's `place` among the vtlook's `of`
+/// spatial filters, and the shader's own name and file. `Chosen::about_shader`
+/// gives it.
+#[cfg(feature = "filters")]
+pub fn vtlook_spatial_shader(
+    name: impl fmt::Display,
+    file: impl fmt::Display,
+    line: impl fmt::Display,
+    place: impl fmt::Display,
+    of: impl fmt::Display,
+    shader: impl fmt::Display,
+    shader_file: impl fmt::Display,
+) -> String {
+    format!(
+        "vtlook {name} ({file}:{line}): spatial filter {place} of {of}, {shader} ({shader_file})"
+    )
+}
+
 /// Text that `described` shows or passes on.
 #[cfg(feature = "filters")]
 pub const BIT_GRAY: &str = "8-bit gray";

@@ -915,6 +915,31 @@ mod tests {
         }
     }
 
+    /// The VT unit asks systemd for the cache folder that vtium makes
+    /// itself where systemd is absent: systemd makes a system unit's
+    /// `CacheDirectory=` under `/var/cache` and names it in
+    /// `CACHE_DIRECTORY`, and the broker then uses the same folder.
+    ///
+    /// References:
+    /// - ADR-1304 D20, "the cache folder": with systemd the unit sets `CacheDirectory=vtium`, and without it vtium makes `/var/cache/vtium` itself.
+    #[test]
+    fn the_unit_s_cache_folder_is_the_one_vtium_makes_without_systemd() {
+        let unit = include_str!("../../install/vtium@.service");
+        let named: Vec<&str> = unit
+            .lines()
+            .filter_map(|l| l.strip_prefix("CacheDirectory="))
+            .collect();
+        let [name] = named.as_slice() else {
+            panic!("one CacheDirectory= in the unit: {named:?}");
+        };
+        let env = [(
+            OsString::from("CACHE_DIRECTORY"),
+            OsString::from(format!("/var/cache/{name}")),
+        )];
+        assert_eq!(cache_root(&env), Path::new(CACHE));
+        assert_eq!(cache_root(&[]), Path::new(CACHE));
+    }
+
     /// The broker makes the folder for the GPU driver's shader cache inside
     /// vtium's cache folder, which it makes first where it is missing. The
     /// folder belongs to the account that draws, and only that account

@@ -264,6 +264,11 @@ fn no_session_inherits_systemds_word_to_vtium() {
         "WATCHDOG_PID",
         "MEMORY_PRESSURE_WATCH",
         "MEMORY_PRESSURE_WRITE",
+        "CACHE_DIRECTORY",
+        "MESA_SHADER_CACHE_DIR",
+        "MESA_SHADER_CACHE_DISABLE",
+        "__GL_SHADER_DISK_CACHE_PATH",
+        "__GL_SHADER_DISK_CACHE",
         "HOME",
     ]
     .iter()

@@ -1,0 +1,266 @@
+//! A shader in Ghostty's dialect set up on a display's pipeline, as the
+//! head's render thread sets it up: on Mesa's llvmpipe and on each render
+//! node of the machine that opens, the author's file is translated for the
+//! desktop context and draws, and the translation report names what the
+//! linked program reads that vtium leaves at 0. On the stand-in GL, which
+//! offers no desktop context, and for a file the driver refuses, the
+//! display draws the built-in vtlook with one warning.
+//!
+//! References:
+//! - ADR-1304 D20: the translation at every load, the translation report, Ghostty's coordinates from the bottom left, and the desktop context.
+//! - ADR-1304 D6: a refused compile drops the vtlook's filters, with one log line.
+
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "a test fails by panicking"
+)]
+
+use std::sync::Arc;
+
+use vtium_render::Orientation;
+use vtium_render::gpu::{Chain, Gl, Piece, Pipeline, Size, Spatial, StandIn, Work};
+
+use super::ghostty::{Line, pipeline};
+use super::{PlatformGl, platform, words};
+
+const SIZE: Size = Size::new(16, 8);
+
+/// The color of the frame's border, which fills the upright frame the
+/// tests present: 0x20, 0x40, 0x80.
+const BORDER: u32 = 0x20_4080;
+
+/// The contexts the tests run on, each with the driver's name for its GPU:
+/// llvmpipe first, then one on each render node of the machine that sets a
+/// context up.
+fn contexts() -> Vec<(String, PlatformGl)> {
+    let named = |gl: platform::Context| (gl.renderer().to_owned(), PlatformGl::new(gl));
+    let soft = match platform::Context::software() {
+        Ok(gl) => {
+            assert!(gl.renderer().contains("llvmpipe"), "{}", gl.renderer());
+            named(gl)
+        }
+        Err(e) => panic!(
+            "{e}. The GPU path's tests draw on Mesa's llvmpipe through EGL: install \
+             libegl1, libegl-mesa0 and libgl1-mesa-dri (Debian, Ubuntu) or mesa (Arch)"
+        ),
+    };
+    let mut out = vec![soft];
+    for n in 128..136 {
+        let node = format!("/dev/dri/renderD{n}");
+        if let Ok(gl) = platform::Context::on_render_node(node.as_ref()) {
+            out.push(named(gl));
+        }
+    }
+    out
+}
+
+/// A chain of one shader in Ghostty's dialect, `name`, whose file is
+/// `code`, as the head's vtlook gives it to the render thread.
+fn ghostty(name: &str, code: &str) -> Spatial {
+    Spatial::Chain(Chain::new(vec![Piece::ghostty(name, Arc::from(code)).unwrap()]).unwrap())
+}
+
+/// The pixels `pipeline` presents over an upright frame of the border
+/// alone, RGBA rows from the top.
+fn presented<G: Gl>(gl: &mut G, pipeline: &mut Pipeline) -> Vec<[u8; 4]> {
+    let target = gl.create_buffer(SIZE).unwrap();
+    pipeline
+        .frame(gl, &Work::new(BORDER, &[], &[]), &target, 0)
+        .unwrap();
+    let mut out = vec![0u8; (SIZE.width * SIZE.height * 4) as usize];
+    gl.read(&target, SIZE.rect(), &mut out).unwrap();
+    gl.free_target(target).unwrap();
+    out.chunks(4).map(|p| [p[0], p[1], p[2], p[3]]).collect()
+}
+
+/// The pixel at `x`, `y` of `p`.
+fn at(p: &[[u8; 4]], x: u32, y: u32) -> [u8; 4] {
+    p[(y * SIZE.width + x) as usize]
+}
+
+/// The texts of `lines` about `shader` at `level`.
+fn texts(lines: &[Line], shader: &str, level: log::Level) -> Vec<String> {
+    lines
+        .iter()
+        .filter(|l| l.shader == shader && l.level == level)
+        .map(|l| l.text.clone())
+        .collect()
+}
+
+/// A file in Ghostty's dialect that paints the bottom half of the frame
+/// white and passes the top half through, as Ghostty counts places from
+/// the bottom left and reads `iChannel0` bottom row first.
+const HALVES: &str = "void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = fragCoord / iResolution.xy;
+    fragColor = uv.y < 0.5 ? vec4(1.0) : texture(iChannel0, uv);
+}";
+
+// The author's file, as the vtlook gives it, is translated for the desktop
+// context at the set-up and draws: the frame's bottom half white, its top
+// half the border, which comes back within a level of where it was. The
+// head logs at information that it loaded on the desktop context, with an
+// empty translation report, and no warning.
+#[test]
+fn a_ghostty_shader_is_translated_at_set_up_and_draws_on_the_desktop_context() {
+    for (renderer, mut gl) in contexts() {
+        let spatial = ghostty("halves", HALVES);
+        let (mut p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial).unwrap();
+        assert!(
+            matches!(p.spatial(), Spatial::Chain(_)),
+            "{renderer}: {lines:?}"
+        );
+        let version = gl.desktop_version().unwrap().version;
+        assert_eq!(
+            texts(&lines, "halves", log::Level::Info),
+            [words::ghostty_loaded(&version, 0)],
+            "{renderer}"
+        );
+        assert!(texts(&lines, "halves", log::Level::Warn).is_empty());
+        let out = presented(&mut gl, &mut p);
+        let near = |got: [u8; 4], want: [u8; 3]| {
+            got[..3].iter().zip(want).all(|(&g, w)| g.abs_diff(w) <= 1)
+        };
+        for x in 0..SIZE.width {
+            assert!(
+                near(at(&out, x, 0), [0x20, 0x40, 0x80]),
+                "{renderer}: top {:?}",
+                at(&out, x, 0)
+            );
+            assert!(
+                near(at(&out, x, 3), [0x20, 0x40, 0x80]),
+                "{renderer}: row 3 {:?}",
+                at(&out, x, 3)
+            );
+            assert_eq!(at(&out, x, 4), [255, 255, 255, 255], "{renderer}: row 4");
+            assert_eq!(at(&out, x, 7), [255, 255, 255, 255], "{renderer}: bottom");
+        }
+        p.free(&mut gl).unwrap();
+    }
+}
+
+/// A file in Ghostty's dialect that reads a name vtium does not provide,
+/// a uniform and a sampler of its own, a name Ghostty itself leaves at 0,
+/// and the time, all of which read 0, so it draws black.
+const UNSUPPORTED: &str = "uniform float glowAmount;
+uniform sampler2D iChannel1;
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec3 c = iBackgroundColor + vec3(glowAmount) + texture(iChannel1, fragCoord).rgb;
+    fragColor = vec4(c + vec3(iMouse.x + iTime), 1.0);
+}";
+
+// The translation report holds a line for each name the linked program
+// reads that Ghostty gives a value and vtium leaves at 0, iBackgroundColor,
+// for the shader's own uniform and for its own sampler, and none for
+// iMouse, which Ghostty leaves at 0 too, nor for the time, which vtium
+// gives. Each reads 0, so the frame is black, and the line that the shader
+// loaded counts the report's three lines.
+#[test]
+fn the_translation_report_names_each_uniform_vtium_leaves_at_zero() {
+    for (renderer, mut gl) in contexts() {
+        let spatial = ghostty("unsupported", UNSUPPORTED);
+        let (mut p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial).unwrap();
+        assert!(
+            matches!(p.spatial(), Spatial::Chain(_)),
+            "{renderer}: {lines:?}"
+        );
+        let version = gl.desktop_version().unwrap().version;
+        let mut got = texts(&lines, "unsupported", log::Level::Info);
+        assert_eq!(
+            got.first(),
+            Some(&words::ghostty_loaded(&version, 3)),
+            "{renderer}"
+        );
+        got.remove(0);
+        got.sort();
+        assert_eq!(
+            got,
+            [
+                words::sampler_reads_black("iChannel1"),
+                words::uniform_of_its_own("glowAmount"),
+                words::uniform_not_provided("iBackgroundColor"),
+            ],
+            "{renderer}"
+        );
+        assert!(p.clocked(), "{renderer}: the program reads the time");
+        let out = presented(&mut gl, &mut p);
+        assert!(
+            out.iter().all(|&c| c == [0, 0, 0, 255]),
+            "{renderer}: {:?}",
+            out[0]
+        );
+        p.free(&mut gl).unwrap();
+    }
+}
+
+// A file without Ghostty's `mainImage` fails to compile: the display
+// draws the built-in vtlook, the border alone, and the one warning
+// carries the driver's log and says that the file must define
+// `mainImage`. No line says the shader loaded.
+#[test]
+fn a_file_the_driver_refuses_draws_the_built_in_vtlook_with_one_warning() {
+    for (renderer, mut gl) in contexts() {
+        let spatial = ghostty("libretro", "void main() { }");
+        let (mut p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial).unwrap();
+        assert_eq!(p.spatial(), &Spatial::None, "{renderer}");
+        let warned = texts(&lines, "libretro", log::Level::Warn);
+        assert!(
+            warned.len() == 1 && warned[0].ends_with(&words::ghostty_refused("")[1..]),
+            "{renderer}: {warned:?}"
+        );
+        assert!(texts(&lines, "libretro", log::Level::Info).is_empty());
+        let out = presented(&mut gl, &mut p);
+        assert!(
+            out.iter().all(|&c| c == [0x20, 0x40, 0x80, 255]),
+            "{renderer}: {:?}",
+            out[0]
+        );
+        p.free(&mut gl).unwrap();
+    }
+}
+
+// A GPU that offers OpenGL ES alone, as the stand-in GL does, refuses the
+// desktop context: the display draws the built-in vtlook, and the one
+// warning says that the shader needs a desktop context and gives the GPU's
+// reason, with no hint about `mainImage`, since the file was never
+// compiled.
+#[test]
+fn a_gpu_that_offers_opengl_es_alone_draws_the_built_in_vtlook() {
+    let mut gl = StandIn::new();
+    assert!(
+        gl.desktop_version().is_err(),
+        "the stand-in offers no desktop context"
+    );
+    let spatial = ghostty("halves", HALVES);
+    let (p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial).unwrap();
+    assert_eq!(p.spatial(), &Spatial::None);
+    let why = gl.desktop_version().unwrap_err().detail;
+    assert_eq!(
+        texts(&lines, "halves", log::Level::Warn),
+        [words::ghostty_needs_desktop(&why)]
+    );
+    assert!(texts(&lines, "halves", log::Level::Info).is_empty());
+    p.free(&mut gl).unwrap();
+}
+
+// A chain with no shader in Ghostty's dialect sets up as it is, with no
+// line about a shader.
+#[test]
+fn a_chain_without_a_ghostty_shader_sets_up_as_it_is() {
+    let mut gl = StandIn::new();
+    let piece = Piece::new(
+        "plain",
+        Arc::from("vec4 apply(vec2 at) { return SPATIAL_IN(at); }"),
+        0,
+        1,
+        Vec::new(),
+    )
+    .unwrap();
+    let spatial = Spatial::Chain(Chain::new(vec![piece]).unwrap());
+    let (p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial).unwrap();
+    assert_eq!(p.spatial(), &spatial);
+    assert!(lines.is_empty(), "{lines:?}");
+    p.free(&mut gl).unwrap();
+}

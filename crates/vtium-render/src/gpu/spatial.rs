@@ -364,6 +364,14 @@ impl Piece {
         &self.name
     }
 
+    /// The piece's code, as it was given: its piece of GLSL, or for a
+    /// shader in Ghostty's dialect the whole fragment shader. A caller that
+    /// gives a Ghostty piece the author's file reads it back here to
+    /// translate it once the desktop context's version is known.
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+
     /// How many pixels from the pixel it writes the piece reads.
     pub fn reach(&self) -> u32 {
         self.reach

@@ -86,9 +86,16 @@ pub fn storable(name: &str) -> bool {
 /// The variables systemd sets for the service that vtium is, which no
 /// session inherits: the descriptors passed at a restart, the
 /// notification socket, the size of the file-descriptor store, the id of
-/// the unit's run, the stream of its journal and its main process, and
-/// the watchdog's interval and the process it watches.
-const SYSTEMD_ONLY: [&str; 10] = [
+/// the unit's run, the stream of its journal and its main process, the
+/// watchdog's interval and the process it watches, and the cache folder
+/// that the unit's `CacheDirectory=` makes. With them go the GPU driver's
+/// variables that point the driver at vtium's shader cache or turn the
+/// cache off, which vtium sets for its drawing process: Mesa's and
+/// NVIDIA's. A session's programs keep their own caches.
+///
+/// References:
+/// - ADR-1304 D20, "the cache folder": vtium never passes the driver's cache variables, or systemd's `CACHE_DIRECTORY`, to the sessions it starts.
+const NOT_FOR_SESSIONS: [&str; 15] = [
     "LISTEN_FDS",
     "LISTEN_PID",
     "LISTEN_FDNAMES",
@@ -99,6 +106,11 @@ const SYSTEMD_ONLY: [&str; 10] = [
     "INVOCATION_ID",
     "JOURNAL_STREAM",
     "SYSTEMD_EXEC_PID",
+    "CACHE_DIRECTORY",
+    "MESA_SHADER_CACHE_DIR",
+    "MESA_SHADER_CACHE_DISABLE",
+    "__GL_SHADER_DISK_CACHE_PATH",
+    "__GL_SHADER_DISK_CACHE",
 ];
 
 /// The start of the names of the variables that tell the service how to
@@ -107,11 +119,12 @@ const SYSTEMD_ONLY: [&str; 10] = [
 const SYSTEMD_ONLY_PREFIX: &str = "MEMORY_PRESSURE_";
 
 /// vtium's environment without the variables that are systemd's word to
-/// vtium alone, as the sessions inherit it with `reset-env` off.
+/// vtium alone or that point the GPU driver at vtium's shader cache, as
+/// the sessions inherit it with `reset-env` off.
 pub fn session_env(env: Vec<(OsString, OsString)>) -> Vec<(OsString, OsString)> {
     env.into_iter()
         .filter(|(k, _)| {
-            !SYSTEMD_ONLY.iter().any(|v| k == v)
+            !NOT_FOR_SESSIONS.iter().any(|v| k == v)
                 && !k
                     .as_encoded_bytes()
                     .starts_with(SYSTEMD_ONLY_PREFIX.as_bytes())

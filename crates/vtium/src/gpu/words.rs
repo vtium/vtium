@@ -51,3 +51,77 @@ pub fn x_buffer_passes_gpus(
 
 /// An error that `HeadGpu::draw_through` gives.
 pub const DISPLAY_DRAWN_BEFORE_SET: &str = "a display drawn before its set-up";
+
+/// The warning that a display draws the built-in vtlook because the
+/// shader in Ghostty's dialect that its chain holds did not load on the
+/// desktop context, `note` the pipeline's own reason, which carries the
+/// driver's log. `ghostty::pipeline` gives it, and the loop logs it with
+/// the shader's vtlook and file before it.
+#[cfg(feature = "filters")]
+pub fn ghostty_refused(note: impl fmt::Display) -> String {
+    format!(
+        "{note}. A shader in Ghostty's dialect must define Ghostty's function mainImage(out vec4 fragColor, in vec2 fragCoord)."
+    )
+}
+
+/// The warning that a display draws the built-in vtlook because its chain
+/// holds a shader in Ghostty's dialect and the GPU gives no desktop OpenGL
+/// context that compiles it, `why` the GPU's reason. `ghostty::pipeline`
+/// gives it, and the loop logs it with the shader's vtlook and file
+/// before it.
+#[cfg(feature = "filters")]
+pub fn ghostty_needs_desktop(why: impl fmt::Display) -> String {
+    format!(
+        "vtium draws this display without the vtlook's filters, because a shader in Ghostty's dialect needs a desktop OpenGL context, which this GPU does not give: {why}"
+    )
+}
+
+/// The reason a GPU's desktop OpenGL context, `version` as the driver
+/// names it, cannot compile a shader in Ghostty's dialect. The warning
+/// that the display draws the built-in vtlook carries it.
+#[cfg(feature = "filters")]
+pub fn desktop_gl_too_old(version: impl fmt::Display) -> String {
+    format!(
+        "the GPU's desktop OpenGL, {version}, is older than 4.2 and lacks GL_ARB_shading_language_420pack, so it cannot compile Ghostty's GLSL"
+    )
+}
+
+/// The line, at info, that a shader in Ghostty's dialect loaded on the
+/// desktop OpenGL context `version`, followed by its translation report
+/// of `lines` lines. `ghostty::pipeline` gives it once at each set-up of
+/// a display's pipeline.
+#[cfg(feature = "filters")]
+pub fn ghostty_loaded(version: impl fmt::Display, lines: usize) -> String {
+    match lines {
+        0 => format!(
+            "loaded in Ghostty's dialect on the desktop OpenGL context {version}, and its translation report is empty"
+        ),
+        1 => format!(
+            "loaded in Ghostty's dialect on the desktop OpenGL context {version}, and its translation report holds 1 line, which follows"
+        ),
+        n => format!(
+            "loaded in Ghostty's dialect on the desktop OpenGL context {version}, and its translation report holds {n} lines, which follow"
+        ),
+    }
+}
+
+/// A line of a translation report: the shader reads `name`, which Ghostty
+/// gives a value and vtium does not yet.
+#[cfg(feature = "filters")]
+pub fn uniform_not_provided(name: impl fmt::Display) -> String {
+    format!("uniform {name}: vtium does not provide it, so it reads as 0")
+}
+
+/// A line of a translation report: the shader reads `name`, a uniform it
+/// declares itself, which nothing sets.
+#[cfg(feature = "filters")]
+pub fn uniform_of_its_own(name: impl fmt::Display) -> String {
+    format!("uniform {name}: the shader's own uniform, which vtium does not set, so it reads as 0")
+}
+
+/// A line of a translation report: the shader reads the sampler `name`,
+/// which is not `iChannel0` and samples a texture of one black pixel.
+#[cfg(feature = "filters")]
+pub fn sampler_reads_black(name: impl fmt::Display) -> String {
+    format!("sampler {name}: vtium provides only iChannel0, so each read of it returns black")
+}
