@@ -27,7 +27,7 @@ pub const WORD: &str = "head";
 
 /// `vtium head active`'s usage as one text, the lines of
 /// [`words::HEAD_USAGE`].
-const USAGE: &str = crate::joined!(words::HEAD_USAGE);
+pub(crate) const USAGE: &str = crate::joined!(words::HEAD_USAGE);
 
 /// What `vtium head active`'s words ask.
 #[derive(Clone, Debug, PartialEq, Eq)]

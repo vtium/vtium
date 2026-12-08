@@ -32,7 +32,7 @@ pub mod words;
 pub const WORD: &str = "status";
 
 /// `vtium status`'s usage as one text, the lines of [`words::USAGE`].
-const USAGE: &str = crate::joined!(words::USAGE);
+pub(crate) const USAGE: &str = crate::joined!(words::USAGE);
 
 /// What `vtium status`'s words ask.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
