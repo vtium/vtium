@@ -464,7 +464,7 @@ vtium ships a catalog of font sets. Each set is named after the font it is based
 | Category | Folder | What its sets are for | First members |
 |---|---|---|---|
 | Console fonts | `console/` | The bitmap fonts of the Linux console: kbd's, Terminus, and the Linux kernel's own, and Cullet Mono, vtium's outline Terminus. | `terminus`, `cullet-mono`, `default8x16`, `linux-console`, `linux-vga-8x16`, `linux-vga-8x8`, `linux-sun-8x16`, `linux-sun-12x22`, `linux-ter-16x32` |
-| Classic hardware fonts | `classic/` | The look of a historic terminal or workstation, from re-creations of its font. | `ibm-vga`, `sun-gallant`, `dec-vt220` |
+| Classic hardware fonts | `classic/` | The look of a historic terminal or workstation, from re-creations of its font. | `ibm-vga`, `sun-gallant`, `dec-vt220`, `dec-vt420` |
 | Code-friendly fonts | `code/` | Outline fonts designed for code, on a display of ordinary size. | `jetbrains-mono`, `fira-code`, `cascadia-code`, `hack`, `ibm-plex-mono`, `source-code-pro`, `monoid`, `dejavu-sans-mono` |
 | Nerd Fonts | `nerd/` | Code fonts in their Nerd Fonts build, which carries the icons inside the font. | `jetbrains-mono-nerd`, `caskaydia-cove`, `sauce-code-pro`, `hack-nerd`, `fira-code-nerd`, `monoid-nerd`, `terminess` |
 | Scripts and regions | `scripts/` | A writing system beside Latin text. Noto Sans Mono draws the Latin text, and the script's Noto font draws the script. | `noto-arabic`, `noto-hebrew`, `noto-indic`, `noto-thai-lao`, `noto-vietnamese`, `noto-cjk-sc`, `noto-cjk-tc`, `noto-cjk-jp`, `noto-cjk-kr` |
@@ -482,6 +482,7 @@ The members, their fonts and their sources:
 | `ibm-vga` | Px437 IBM VGA 9x16, of the Ultimate Oldschool PC Font Pack | Px437 IBM VGA 9x16; `nerd-symbols`; `noto-emoji` | required |
 | `sun-gallant` | kbd's `sun12x22`, Sun's Gallant console font | kbd's `sun12x22`; `nerd-symbols`; `noto-emoji` | required |
 | `dec-vt220` | Glass TTY VT220 | Glass TTY VT220; `nerd-symbols`; `noto-emoji` | required |
+| `dec-vt420` | VT420, the DEC VT420's font read dot for dot from the terminal's firmware | VT420; `nerd-symbols`; `noto-emoji` | required, from the package `ttf-vt420`, which is apart from vtium's own (ADR-1500 D8) |
 | `jetbrains-mono` | JetBrains Mono | JetBrains Mono; `nerd-symbols`; `noto-emoji` | required |
 | `fira-code`, `cascadia-code`, `hack`, `ibm-plex-mono`, `source-code-pro`, `monoid`, `dejavu-sans-mono` | the font of the same name | that font; `nerd-symbols`; `noto-emoji` | required |
 | `jetbrains-mono-nerd`, `caskaydia-cove`, `sauce-code-pro`, `hack-nerd`, `fira-code-nerd`, `monoid-nerd`, `terminess` | the font's Nerd Font Mono build | that build; `noto-emoji` | required |
@@ -491,6 +492,8 @@ The members, their fonts and their sources:
 | `tiny5` | Tiny5 Mono | Tiny5 Mono's BDF file; `nerd-symbols-small`; `noto-emoji-small` | required |
 
 The last column says how the font reaches a machine without vtium-fonts. Once vtium-fonts is installed, every font of the catalog is there, apart from a Nerd Fonts build on a distribution that packages none (D8). Every vtium build installs the Terminus and Unifont files of `terminus` itself, so that set works out of the box, and Cullet Mono's faces for `cullet-mono` (D2). Every set ends with the `unifont` layer, which the table leaves out. The script sets keep the line spacing they have now (ADR-1302 D13). Each set states its starting `size=` or its `cell=`, as the set it replaces does.
+
+> Note 2026-12-08: the catalog's classic category gains `dec-vt420`, which `crates/vtium-config/frits/classic/dec-vt420.vtfrit` holds. Its text font is the VT420 font, whose glyphs are 16 rows of 10 dots and whose cell is 0.4 times as wide as it is high, so a look that names the set states `min-cell = 8x16` for Unifont's narrow glyphs (D16). Like every set, it ends with the `unifont` layer, which draws the scripts the VT420 font lacks. The font comes from a package of its own, `ttf-vt420`, apart from every vtium package, since the glyph designs have no published license (ADR-1500 D8). Until that package is installed and active, vtium draws the set without the font.
 
 #### The Linux kernel's own fonts
 
