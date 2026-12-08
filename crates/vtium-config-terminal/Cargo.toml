@@ -12,10 +12,11 @@ authors.workspace = true
 workspace = true
 
 [dependencies]
-# The terminal's mode, the foreground process group and the flush of
-# unread input, for the probe and its raw-mode guard; the version and
-# features vtium-platform already builds.
-rustix = { version = "=1.1.6", default-features = false, features = ["std", "fs", "process", "termios"] }
+# The terminal's mode, the foreground process group, the count and the
+# flush of unread input, and the wait for input until a deadline, for the
+# probe and its raw-mode guard; the version vtium-platform already builds,
+# with features other crates of vtium build.
+rustix = { version = "=1.1.6", default-features = false, features = ["std", "event", "fs", "process", "termios"] }
 # The thread's signal mask, which the raw-mode guard holds the signals that
 # end the process in and puts back when it ends; the version and feature
 # vtium-config-core already builds.
@@ -24,7 +25,7 @@ nix = { version = "=0.31.3", default-features = false, features = ["signal"] }
 [dev-dependencies]
 # A pty for the probe's tests, whose other end plays the terminal; the
 # version vtium-platform already builds, with its `pty` feature.
-rustix = { version = "=1.1.6", default-features = false, features = ["std", "fs", "process", "pty", "termios"] }
+rustix = { version = "=1.1.6", default-features = false, features = ["std", "event", "fs", "process", "pty", "termios"] }
 # vtium's own terminal, which answers the probe on a pty as a vtium console
 # answers it.
 vtium-term.workspace = true

@@ -5,6 +5,8 @@
 //! Every terminal of the VT100 line answers DA1, and replies come in the
 //! order of the queries, so a reply that has not come before DA1's will
 //! not come. The wait matters only on a terminal that answers nothing.
+//! [`Timed`] reads the terminal only once it has input or hung up, and
+//! never past the deadline.
 //!
 //! References:
 //! - ADR-1407 D5: every batch ends with DA1, and the wait is one second.
@@ -12,10 +14,12 @@
 
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, BorrowedFd};
 use std::time::{Duration, Instant};
 
 use nix::sys::signal::{SigSet, SigmaskHow, Signal};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::io::{Errno, ioctl_fionread};
 use rustix::termios::{
     OptionalActions, QueueSelector, SpecialCodeIndex, Termios, tcflush, tcgetattr, tcsetattr,
 };
@@ -106,17 +110,72 @@ pub fn deadline() -> Instant {
     after(WAIT)
 }
 
+/// A terminal read until a deadline. A read waits until the terminal has
+/// input, and reads it, or until the deadline, and then reads nothing. A
+/// terminal that hung up reads as empty at once and every time after, so
+/// a read that finds it empty fails, and the reading ends there instead
+/// of reading empty again until the deadline.
+pub(crate) struct Timed<'a> {
+    tty: BorrowedFd<'a>,
+    deadline: Instant,
+}
+
+impl<'a> Timed<'a> {
+    pub(crate) fn new(tty: BorrowedFd<'a>, deadline: Instant) -> Timed<'a> {
+        Timed { tty, deadline }
+    }
+}
+
+impl Read for Timed<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        loop {
+            let left = self.deadline.saturating_duration_since(now());
+            if left.is_zero() {
+                return Ok(0);
+            }
+            let left = Timespec::try_from(left).map_err(|_| io::ErrorKind::InvalidInput)?;
+            let mut fds = [PollFd::new(&self.tty, PollFlags::IN)];
+            match poll(&mut fds, Some(&left)) {
+                Ok(0) => return Ok(0),
+                Ok(_) => {}
+                Err(Errno::INTR) => continue,
+                Err(e) => return Err(e.into()),
+            }
+            return match rustix::io::read(self.tty, &mut *buf) {
+                Ok(0) if !buf.is_empty() => Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(n) => Ok(n),
+                Err(Errno::INTR | Errno::AGAIN) => continue,
+                Err(e) => Err(e.into()),
+            };
+        }
+    }
+}
+
+impl Write for Timed<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        Ok(rustix::io::write(self.tty, buf)?)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 /// A terminal in raw mode, each read waiting at most a tenth of a second,
 /// until it drops: the input left unread is dropped and the mode before
 /// put back, so no late reply and no key typed meanwhile reaches the
-/// shell's prompt. Meanwhile SIGTERM, SIGHUP, SIGINT and SIGQUIT are held
-/// in the thread's signal mask, and one that comes acts once the mask is
-/// put back, after the mode.
+/// shell's prompt. Input that was waiting when the mode was set, typed
+/// before the queries, is kept for the shell when [`Raw::typed_ahead`]
+/// found it. Meanwhile SIGTERM, SIGHUP, SIGINT, SIGQUIT and SIGTSTP are
+/// held in the thread's signal mask, and one that comes acts once the mask
+/// is put back, after the mode, so the shell never gets the terminal back
+/// raw.
 pub struct Raw<'a> {
     tty: &'a File,
     saved: Termios,
     /// The thread's signal mask before, which drop puts back.
     mask: SigSet,
+    /// Whether drop keeps the input left unread, for the shell.
+    keep: bool,
 }
 
 impl<'a> Raw<'a> {
@@ -127,6 +186,7 @@ impl<'a> Raw<'a> {
             Signal::SIGHUP,
             Signal::SIGINT,
             Signal::SIGQUIT,
+            Signal::SIGTSTP,
         ] {
             held.add(signal);
         }
@@ -141,18 +201,36 @@ impl<'a> Raw<'a> {
             tcsetattr(tty.as_fd(), OptionalActions::Now, &raw).map(|()| saved)
         });
         match raw {
-            Ok(saved) => Ok(Raw { tty, saved, mask }),
+            Ok(saved) => Ok(Raw {
+                tty,
+                saved,
+                mask,
+                keep: false,
+            }),
             Err(e) => {
                 let _ = mask.thread_set_mask();
                 Err(e.into())
             }
         }
     }
+
+    /// Whether input is waiting unread: keys typed before anything was
+    /// asked, such as the rest of a pasted line. They are the shell's, so
+    /// when they are there, the guard keeps the input for the shell when
+    /// it drops. The raw mode counts keys that the line mode before held
+    /// back until a newline, so this asks after the mode is set. When the
+    /// terminal cannot say, the input counts as waiting.
+    pub(crate) fn typed_ahead(&mut self) -> bool {
+        self.keep = !matches!(ioctl_fionread(self.tty), Ok(0));
+        self.keep
+    }
 }
 
 impl Drop for Raw<'_> {
     fn drop(&mut self) {
-        let _ = tcflush(self.tty.as_fd(), QueueSelector::IFlush);
+        if !self.keep {
+            let _ = tcflush(self.tty.as_fd(), QueueSelector::IFlush);
+        }
         let _ = tcsetattr(self.tty.as_fd(), OptionalActions::Now, &self.saved);
         let _ = self.mask.thread_set_mask();
     }
@@ -207,6 +285,20 @@ mod tests {
         assert_eq!(answers.version(), Some("vtium(0.1.0)"));
         assert_eq!(answers.attributes, Some(vec![62, 22]));
         assert_eq!(t.replies.len(), 1, "the reply after DA1's is not read");
+    }
+
+    // A terminal that hangs up reads as empty at once, every time, so the
+    // read reports the hangup and the reading ends, where reading again
+    // until the deadline would keep a core busy for the whole wait. A pipe
+    // whose writer has closed stands in for the terminal: it reads empty
+    // at once and polls as hung up, as a terminal that hung up does.
+    #[test]
+    fn a_terminal_that_hangs_up_ends_the_reading() {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(writer);
+        let mut tty = Timed::new(reader.as_fd(), after(Duration::from_secs(30)));
+        let read = tty.read(&mut [0u8; 16]).map_err(|e| e.kind());
+        assert_eq!(read, Err(io::ErrorKind::UnexpectedEof));
     }
 
     #[test]

@@ -11,7 +11,7 @@
 //! References:
 //! - ADR-1407 D4: the three levels, and when each applies.
 //! - ADR-1407 D5: when the probe runs, its two batches, each ended by DA1,
-//!   and its wait of at most one second.
+//!   its wait of at most one second, and the keys it drops.
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
@@ -21,14 +21,15 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use nix::sys::signal::{SigSet, Signal};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{LocalModes, tcgetattr};
 use vtium_config_terminal::env::Env;
 use vtium_config_terminal::probe::{Level, Support, ask_terminal, probe_at};
 use vtium_config_terminal::query::{DA1, UNDERLINES, XTVERSION};
-use vtium_config_terminal::raw::WAIT;
+use vtium_config_terminal::raw::{Raw, WAIT};
 use vtium_term::Terminal;
 
 /// A pty: its master, its slave opened without becoming this process's
@@ -66,6 +67,10 @@ enum Other {
     /// vtium, while the person types `ls` before its answers come and
     /// pastes a kilobyte of text after them, more than one read takes.
     Typing,
+    /// A terminal on a slow link, which answers the first batch as
+    /// another terminal that has color, its name and DA1, after the
+    /// delay, and never answers a second batch.
+    Late(Duration),
 }
 
 /// Plays `other` on `master` until the slave closes, and returns every
@@ -75,6 +80,7 @@ fn play(mut master: File, other: Other) -> JoinHandle<Vec<u8>> {
         let mut vtium = Terminal::new(80, 24, 0);
         let mut written = Vec::new();
         let mut seen = 0;
+        let mut answered = false;
         let mut buf = [0u8; 1024];
         while let Ok(n @ 1..) = master.read(&mut buf) {
             written.extend_from_slice(&buf[..n]);
@@ -93,6 +99,15 @@ fn play(mut master: File, other: Other) -> JoinHandle<Vec<u8>> {
                     }
                 }
                 Other::Silent => Vec::new(),
+                Other::Late(delay) => {
+                    if answered || !written.starts_with(&batch(XTVERSION)) {
+                        Vec::new()
+                    } else {
+                        answered = true;
+                        slow_link(delay);
+                        b"\x1bP>|xterm(390)\x1b\\\x1b[?64;1;2;22c".to_vec()
+                    }
+                }
                 Other::Xterm | Other::Vt100 | Other::NoDa1 => {
                     let (reply, used) = scripted(other, &written[seen..]);
                     seen += used;
@@ -105,6 +120,16 @@ fn play(mut master: File, other: Other) -> JoinHandle<Vec<u8>> {
         }
         written
     })
+}
+
+/// The delay of a slow link between the terminal and the probe, which the
+/// tests of the probe's wait set out to play.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a slow link is time passing, which the tests of the wait play"
+)]
+fn slow_link(delay: Duration) {
+    thread::sleep(delay);
 }
 
 /// The answers a scripted terminal gives to the whole queries in `new`,
@@ -163,19 +188,44 @@ struct Run {
     back: bool,
     /// The input left for the shell after it.
     left: Vec<u8>,
+    /// How long the probe took.
+    took: Duration,
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the tests of the probe's wait measure how long it took"
+)]
+fn now() -> Instant {
+    Instant::now()
 }
 
 /// Probes a pty that `other` plays, with `TERM` set to `term`, waiting
 /// at most `wait`. The probe ends on its own; the bound on the channel
 /// only keeps a broken probe from hanging the test.
 fn run(other: Other, term: &str, wait: Duration) -> Run {
-    let (master, slave, _) = pair();
+    run_typed(other, term, wait, b"")
+}
+
+/// [`run`] after the person typed `typed` at the terminal, before the
+/// probe starts. The terminal echoes it back, which tells the test that
+/// the terminal holds it as input.
+fn run_typed(other: Other, term: &str, wait: Duration, typed: &[u8]) -> Run {
+    let (mut master, slave, _) = pair();
+    master.write_all(typed).expect("typing");
+    let mut echo = vec![0u8; typed.len()];
+    master.read_exact(&mut echo).expect("the echo");
+    assert_eq!(echo, typed);
     let player = play(master, other);
     let env = env(Some(term));
     let (tx, rx) = mpsc::channel();
     let tty = slave.try_clone().expect("dup");
-    thread::spawn(move || tx.send(ask_terminal(&tty, &env, wait)));
-    let support = rx
+    thread::spawn(move || {
+        let start = now();
+        let support = ask_terminal(&tty, &env, wait);
+        tx.send((support, now().saturating_duration_since(start)))
+    });
+    let (support, took) = rx
         .recv_timeout(Duration::from_secs(30))
         .expect("the probe ends");
     let modes = tcgetattr(&slave).expect("tcgetattr").local_modes;
@@ -188,6 +238,7 @@ fn run(other: Other, term: &str, wait: Duration) -> Run {
         written,
         back,
         left,
+        took,
     }
 }
 
@@ -304,23 +355,137 @@ fn a_silent_terminal_ends_the_wait_and_takes_its_level_from_term() {
 // XTVERSION but never DA1 uses the whole wait in the first batch, so no
 // second batch follows, and the probe ends with the level from TERM.
 #[test]
-fn the_probe_waits_at_most_one_second_in_all() {
+fn a_terminal_that_never_answers_da1_gets_one_batch() {
     assert_eq!(WAIT, Duration::from_secs(1));
-    let (tx, rx) = mpsc::channel();
-    thread::spawn(move || tx.send(run(Other::NoDa1, "xterm", WAIT)));
-    // the probe ends at its own wait; the bound only keeps a broken probe
-    // from hanging the test
-    let run = rx
-        .recv_timeout(Duration::from_secs(30))
-        .expect("the probe ends");
+    let run = run(Other::NoDa1, "xterm", WAIT);
     assert_eq!(run.support.level, Level::Partial);
     assert!(!run.support.curly);
     assert_eq!(run.written, batch(XTVERSION), "no second batch");
 }
 
-// Keys typed while the probe runs are dropped: those before DA1's reply as
-// the probe reads them, and those after it when the probe puts the mode
-// back, so nothing reaches the shell's prompt, as use-frit drops them.
+// One deadline covers both batches. The terminal answers the first batch
+// after 800 ms of a wait of two seconds, which leaves time for a second
+// batch, and never answers that one: the probe ends when the first wait
+// ends, not a whole wait after the second batch began.
+//
+// The test measures time, since the wait is what it checks. A wait of two
+// seconds and a link of 800 ms let the second batch go out with time to
+// spare, and keep 500 ms between the bound and the end of the wait, for a
+// loaded machine. A second batch with a wait of its own would end 800 ms
+// after the wait, past the bound however fast the machine is.
+#[test]
+fn both_batches_end_within_the_one_wait() {
+    let wait = Duration::from_secs(2);
+    let run = run(Other::Late(Duration::from_millis(800)), "xterm", wait);
+    assert_eq!(
+        run.written,
+        [batch(XTVERSION), batch(UNDERLINES)].concat(),
+        "the second batch goes out"
+    );
+    let bound = wait + Duration::from_millis(500);
+    assert!(run.took < bound, "the probe took {:?}", run.took);
+    assert_eq!(
+        run.support,
+        Support {
+            level: Level::Partial,
+            color: true,
+            curly: false,
+            underline_color: false,
+        }
+    );
+    assert!(run.back);
+}
+
+// A first batch whose round trip is longer than the time left gets no
+// second batch: its replies would come after the wait, once the mode is
+// back, and reach the shell. The terminal answers the first batch after
+// 600 ms of the one second, so the probe asks no more, and takes the level
+// from the first batch's answers and TERM.
+#[test]
+fn a_slow_round_trip_leaves_no_second_batch() {
+    let run = run(Other::Late(Duration::from_millis(600)), "xterm", WAIT);
+    assert_eq!(run.written, batch(XTVERSION), "no second batch");
+    assert_eq!(
+        run.support,
+        Support {
+            level: Level::Partial,
+            color: true,
+            curly: false,
+            underline_color: false,
+        }
+    );
+    assert!(run.back);
+    assert_eq!(run.left, b"");
+}
+
+// Keys typed before the probe starts are the shell's, such as the rest of
+// a pasted line: the probe finds them waiting, asks the terminal nothing,
+// takes the level from TERM, partial with color for xterm-vtium, and
+// leaves the keys for the shell.
+#[test]
+fn keys_typed_before_the_probe_are_kept_for_the_shell() {
+    let run = run_typed(Other::Vtium, "xterm-vtium", WAIT, b"ls");
+    assert_eq!(run.written, b"", "no query");
+    assert_eq!(
+        run.support,
+        Support {
+            level: Level::Partial,
+            color: true,
+            curly: false,
+            underline_color: false,
+        }
+    );
+    assert!(run.back);
+    assert_eq!(run.left, b"ls");
+}
+
+/// The signals the probe holds while the terminal is raw.
+const HELD: [Signal; 5] = [
+    Signal::SIGTERM,
+    Signal::SIGHUP,
+    Signal::SIGINT,
+    Signal::SIGQUIT,
+    Signal::SIGTSTP,
+];
+
+fn mask() -> SigSet {
+    SigSet::thread_get_mask().expect("the thread's signal mask")
+}
+
+// While the terminal is raw, the signals that end or stop the process are
+// held, so the mode always comes back before one acts. The thread's mask
+// before, which holds SIGUSR1 here, comes back after the raw mode, after a
+// whole probe, and after a file that is no terminal refuses the mode.
+#[test]
+fn the_signal_mask_comes_back_after_the_probe() {
+    SigSet::from(Signal::SIGUSR1)
+        .thread_block()
+        .expect("SIGUSR1 held");
+    let before = mask();
+    let (master, slave, _) = pair();
+    let raw = Raw::new(&slave).expect("the raw mode");
+    let during = mask();
+    for signal in HELD {
+        assert!(during.contains(signal), "{signal:?} is held");
+    }
+    assert!(during.contains(Signal::SIGUSR1));
+    drop(raw);
+    assert_eq!(mask(), before, "after the raw mode");
+    let player = play(master, Other::Vtium);
+    let support = ask_terminal(&slave, &env(Some("xterm-vtium")), WAIT);
+    drop(slave);
+    player.join().expect("the terminal's thread");
+    assert_eq!(support.level, Level::Native);
+    assert_eq!(mask(), before, "after a probe");
+    let null = File::open("/dev/null").expect("/dev/null");
+    assert!(Raw::new(&null).is_err(), "/dev/null is no terminal");
+    assert_eq!(mask(), before, "after the mode was refused");
+}
+
+// Keys typed once the probe has begun are dropped: those before DA1's
+// reply as the probe reads them, and those after it when the probe puts
+// the mode back, so nothing reaches the shell's prompt, as use-frit drops
+// them.
 #[test]
 fn keys_typed_during_the_probe_are_dropped() {
     let run = run(Other::Typing, "xterm-vtium", WAIT);

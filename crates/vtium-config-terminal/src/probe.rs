@@ -20,7 +20,14 @@
 //! and only such a terminal is asked XTGETTCAP, in a second batch. A
 //! terminal that does not parse DCS strings could show one as text. Every
 //! batch ends with DA1, and the whole probe waits at most [`WAIT`]: a
-//! terminal that answers nothing gets its level from `TERM`.
+//! terminal that answers nothing gets its level from `TERM`. The second
+//! batch goes only when the time left is longer than the first batch took,
+//! so that its replies, which take about as long, come before the wait
+//! ends and not at the shell's prompt.
+//!
+//! Keys that wait unread when the probe starts were typed before it, such
+//! as the rest of a pasted line, and are the shell's. Then the probe asks
+//! nothing, takes the level from `TERM` and leaves the keys where they are.
 //!
 //! References:
 //! - ADR-1407 D4: the three levels, and color as a switch of its own.
@@ -35,7 +42,7 @@ use rustix::termios::{isatty, tcgetpgrp};
 
 use crate::env::Env;
 use crate::query::{SETULC, SMULX, UNDERLINES, XTVERSION};
-use crate::raw::{Answers, Raw, WAIT, after, ask, now};
+use crate::raw::{Answers, Raw, Timed, WAIT, after, ask, now};
 use crate::reply::is_vtium;
 
 /// The terminal's level of support.
@@ -149,23 +156,31 @@ fn controlling(out: BorrowedFd<'_>, path: &Path) -> Option<File> {
 
 /// Asks the terminal `tty` what it is, in raw mode, waiting at most `wait`
 /// in all: XTVERSION and DA1, then XTGETTCAP and DA1 when the terminal
-/// answered XTVERSION with another name than vtium's. When the mode cannot
-/// be set or the terminal fails a read or a write, the level comes from
-/// `TERM`.
+/// answered XTVERSION with another name than vtium's and the time left is
+/// longer than the first batch took. When keys wait unread before it asks,
+/// when the mode cannot be set, or when the terminal fails a read or a
+/// write, the level comes from `TERM`.
 pub fn ask_terminal(tty: &File, env: &Env, wait: Duration) -> Support {
     let deadline = after(wait);
-    let asked = Raw::new(tty).and_then(|_raw| {
-        let first = ask(&mut &*tty, XTVERSION, deadline)?;
+    let asked = Raw::new(tty).and_then(|mut raw| {
+        if raw.typed_ahead() {
+            return Ok(None);
+        }
+        let mut tty = Timed::new(tty.as_fd(), deadline);
+        let sent = now();
+        let first = ask(&mut tty, XTVERSION, deadline)?;
+        let took = now().saturating_duration_since(sent);
+        let left = deadline.saturating_duration_since(now());
         let parses_dcs = first.version().is_some_and(|v| !is_vtium(v));
-        let second = if parses_dcs && first.attributes.is_some() && now() < deadline {
-            Some(ask(&mut &*tty, UNDERLINES, deadline)?)
+        let second = if parses_dcs && first.attributes.is_some() && left > took {
+            Some(ask(&mut tty, UNDERLINES, deadline)?)
         } else {
             None
         };
-        Ok((first, second))
+        Ok(Some((first, second)))
     });
     match asked {
-        Ok((first, second)) => Support::from_answers(env, &first, second.as_ref()),
-        Err(_) => Support::from_term(env),
+        Ok(Some((first, second))) => Support::from_answers(env, &first, second.as_ref()),
+        Ok(None) | Err(_) => Support::from_term(env),
     }
 }
