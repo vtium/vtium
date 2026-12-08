@@ -67,6 +67,7 @@ mod scratch;
 #[cfg(feature = "smooth-scroll")]
 pub mod slide;
 pub mod start;
+pub mod status;
 pub mod survive;
 pub mod sync;
 pub mod term;

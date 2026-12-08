@@ -44,7 +44,7 @@
 
 use std::ffi::OsString;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 mod advice;
 mod fallback;
@@ -371,6 +371,27 @@ pub fn subcommand(args: &[OsString], splits: fn() -> bool) -> Option<i32> {
             2
         }
     })
+}
+
+/// Whether the host under `root` was booted with systemd, as sd_booted(3)
+/// judges it: `run/systemd/system` is a directory.
+pub fn systemd_booted(root: &Path) -> bool {
+    root.join(BOOTED).is_dir()
+}
+
+/// The table of the program each VT runs, which `vtium console status`
+/// prints and `vtium status` prints too, written to `out`, with errors to
+/// `err`; its exit status, as `status` gives it.
+pub fn status_table(splits: fn() -> bool, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
+    let mut systemd = RunningSystemd;
+    let mut host = Host {
+        root: PathBuf::from("/"),
+        root_user: rustix::process::geteuid().is_root(),
+        seat_build: cfg!(all(feature = "libseat", feature = "logind")),
+        split: splits(),
+        systemd: &mut systemd,
+    };
+    run(Verb::Status, &mut host, out, err)
 }
 
 #[cfg(test)]

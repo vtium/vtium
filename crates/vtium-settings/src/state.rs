@@ -624,8 +624,10 @@ impl Reader<'_> {
             if !(0xdc00..0xe000).contains(&second) {
                 return None;
             }
-            let code = 0x10000 + ((first - 0xd800) << 10) + (second - 0xdc00);
-            return char::from_u32(code);
+            // both lie in their ranges, so neither subtraction wraps
+            let high = first.wrapping_sub(0xd800) << 10;
+            let low = second.wrapping_sub(0xdc00);
+            return char::from_u32(0x10000 | high | low);
         }
         char::from_u32(first)
     }
@@ -642,5 +644,10 @@ impl Reader<'_> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "a test fails by panicking")]
+#[allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "a test fails by panicking"
+)]
 mod tests;

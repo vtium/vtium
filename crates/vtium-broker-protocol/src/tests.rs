@@ -862,7 +862,7 @@ fn a_state_part_and_a_head_active_answer_are_refused_out_of_range() {
     for (at, value) in [(4, 0), (4, max + 1), (4, u8::MAX), (6, b'y'), (SIZE - 1, 1)] {
         assert_eq!(
             Request::decode(&with(part, at, &[value])),
-            Err(Refusal::Field("state file part")),
+            Err(Refusal::Field(words::STATE_PART)),
             "{at} {value}"
         );
     }
@@ -877,14 +877,14 @@ fn a_state_part_and_a_head_active_answer_are_refused_out_of_range() {
     .encode();
     assert_eq!(
         Request::decode(&with(answer, 4, &[3])),
-        Err(Refusal::Field("head active answer"))
+        Err(Refusal::Field(words::HEAD_ACTIVE))
     );
     let order = Order::HeadActive {
         head: Head::new("desk").unwrap(),
     }
     .encode();
     assert_eq!(
-        Order::decode(&with(order, 6, &[b' '])),
+        Order::decode(&with(order, 6, b" ")),
         Err(Refusal::Field("head"))
     );
 }
