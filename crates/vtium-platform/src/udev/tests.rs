@@ -553,9 +553,13 @@ fn without_a_udev_daemon_an_event_node_is_classed_from_its_bitmaps() {
 /// event and sysfs describe it: the kernel's own properties alone, and no
 /// udev setup. The monitor adds it at once, and its identity holds what
 /// `class`, `id`, `name` and `bluetooth` match. `path`, `serial` and
-/// `udev:` find nothing of udev's.
+/// `udev:` find nothing of udev's. The monitor and the identity read such
+/// an event this way from before the monitor listened to the kernel, so
+/// this test pins that behaviour for an event shaped like the kernel's.
+/// The switch to the kernel's events is guarded by
+/// `without_a_udev_daemon_the_monitor_listens_to_the_kernel`.
 #[test]
-fn without_a_udev_daemon_a_device_the_kernel_announces_matches_by_sysfs() {
+fn an_event_shaped_like_the_kernels_add_matches_by_sysfs() {
     let kernel = map(&[
         ("ACTION", "add"),
         ("DEVPATH", "/devices/virtual/input/input24/event24"),
@@ -725,8 +729,9 @@ fn a_card_the_scan_finds_before_udev_set_it_up_comes_with_its_add_event() {
     assert_eq!(monitor.events().collect::<Vec<_>>(), [nvidia_added()]);
 }
 
-// Without a udev daemon nothing sets a device up and no add event comes,
-// so the scan reports every device it finds.
+// Without a udev daemon nothing sets a device up, and the kernel's own add
+// event brings only a device plugged in later, so the scan reports every
+// device it finds.
 #[test]
 fn without_a_udev_daemon_the_scan_reports_a_card_udev_never_set_up() {
     let mut monitor = Monitor::new("seat0").with_udev_daemon(false);

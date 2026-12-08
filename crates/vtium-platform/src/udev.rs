@@ -332,14 +332,28 @@ pub(crate) fn udev_daemon_runs() -> bool {
 ///
 /// Without a udev daemon nobody sends udev's events, so the monitor
 /// listens to the kernel's own uevents, and a keyboard, pointer or card
-/// plugged in after vtium starts still reaches it. The kernel creates the
-/// device's node in devtmpfs before it sends the add event, so the node is
-/// there when the event arrives. libudev takes a message on the kernel's
-/// group only from the kernel: it drops one whose sender's netlink port is
-/// not 0, which is the kernel's, and one that carries no sender
-/// credentials or another user's, so another process cannot announce a
-/// device. libudev applies the monitor's subsystems in its own code then,
-/// because its socket filter reads only the header of udev's messages.
+/// plugged in after vtium starts still reaches it. Where `/dev` is
+/// devtmpfs, `device_add` creates the device's node (`devtmpfs_create_node`)
+/// before it sends the add event (`kobject_uevent`), so the node is there
+/// when the event arrives. Where `/dev` is a tmpfs that mdev fills, the
+/// open can come before the node does. `Input` then logs a warning and
+/// drops the device, and does not try it again.
+///
+/// Only the kernel can send on its group. The kernel creates its uevent
+/// socket with `NL_CFG_F_NONROOT_RECV` alone (`uevent_net_init`), so
+/// `netlink_sendmsg` refuses with `EPERM` a sender aimed at that group,
+/// unless the sender has `CAP_NET_ADMIN` in the user namespace that owns
+/// the network namespace. Port 0 belongs to the kernel alone. A process
+/// can also hand the kernel a uevent to send, which needs `CAP_SYS_ADMIN`.
+/// The kernel then sends it only in that process's own network namespace,
+/// so from another namespace it never reaches vtium's socket in the
+/// initial one. An unprivileged process therefore cannot inject an event.
+/// systemd's libudev checks too: it drops a message on the kernel's group
+/// whose sender's port is not 0. Its check of the sender's credentials
+/// accepts the process's own uid as well as root's. libudev-zero, which
+/// distributions without udev may use, checks only the group and the port.
+/// libudev applies the monitor's subsystems in its own code, because its
+/// socket filter reads only the header of udev's messages.
 ///
 /// An event from the kernel carries only the kernel's own properties of
 /// the device, such as `DEVNAME`, `MAJOR` and `MINOR`, as the scan reads
@@ -354,7 +368,12 @@ pub(crate) fn udev_daemon_runs() -> bool {
 ///
 /// The monitor picks its source once, when it starts. Where a udev daemon
 /// starts later, the monitor goes on listening to the kernel, so a device
-/// plugged in then still arrives, without the properties udev gives it.
+/// plugged in then still arrives, without the properties udev gives it,
+/// and `Monitor::add` reports a device it already knows by its syspath no
+/// second time. Where the daemon stops later, or a killed daemon leaves
+/// `/run/udev/control` behind, the monitor stays on udev's group, which
+/// nobody sends to, so a device plugged in after that is lost until vtium
+/// restarts.
 ///
 /// References:
 /// - ADR-1401 D4, "Keys that need udev's database": the keys that match
