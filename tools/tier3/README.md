@@ -395,7 +395,7 @@ On every guest the login must report a pty (`T3-LOGIN /dev/pts/N`): vtium's sess
 | Variant | Machine | Cases |
 |---|---|---|
 | `sysvinit-640x480` | 1 vCPU, 512 MB, `virtio-vga` with EDID 640x480, `vtium-small-8x16.conf` | `sgr` and `cjk` against vtium's goldens, `vt-switch` to tty3's getty, `vt-restore` |
-| `sysvinit-no-udev` | the same, with the udev daemon stopped and `/run/udev` removed before vtium starts | the same: vtium finds its card and its keyboard in sysfs alone, with no `ID_SEAT`, `ID_PATH` or hotplug; the boot's coldplug ran before the daemon stopped, so the device nodes are udev's |
+| `sysvinit-no-udev` | the same, with `usb-keyboards`' USB controller, hub and keyboard, its display's id `video0`, and the udev daemon stopped and `/run/udev` removed before vtium starts | the same, then `keyboard-hotplug`: vtium finds its card and keyboards in sysfs alone, with no `ID_SEAT` or `ID_PATH`, and hears the keyboard plugged in later from the kernel's own events; the boot's coldplug ran before the daemon stopped, so the boot's device nodes are udev's, and the guest's script names the plugged-in keyboard from sysfs |
 | `sysvinit-two-vts` | the same, with a second vtium on tty3 from the boot | `cjk`, `vt-switch` to tty3's vtium, `vt-restore` |
 | `sysvinit-reboot` | 1 vCPU, 512 MB, as the power variants, `vtium-power.conf` | `reboot-sysvinit` |
 | `sysvinit-restart` | the same, `kernel.ctrl-alt-del` at 1 | `reboot-hard` |

@@ -2610,10 +2610,19 @@ class SysvinitTest(unittest.TestCase):
         for name in ("sysvinit-640x480", "sysvinit-no-udev"):
             with self.subTest(name):
                 v = t3_scenario.VARIANTS[name]
-                for key in ("device", "conf", "renderer", "images", "fonts"):
+                for key in ("conf", "renderer", "images", "fonts"):
                     self.assertEqual(v[key], small[key])
-                self.assertEqual(t3_scenario.variant_cases(name),
-                                 ["sgr", "cjk", "vt-switch", "vt-restore"])
+        self.assertEqual(t3_scenario.VARIANTS["sysvinit-640x480"]["device"], small["device"])
+        self.assertEqual(t3_scenario.variant_cases("sysvinit-640x480"),
+                         ["sgr", "cjk", "vt-switch", "vt-restore"])
+        # Without udev, a keyboard plugged in later must still reach vtium:
+        # the variant plugs one in through QMP, which types on the display
+        # by its id, into the USB hub usb-keyboards boots with.
+        no_udev = t3_scenario.VARIANTS["sysvinit-no-udev"]
+        self.assertEqual(no_udev["device"], "virtio-vga,id=video0,xres=640,yres=480,edid=on")
+        self.assertEqual(no_udev["qemu"], t3_devices.USB)
+        self.assertEqual(t3_scenario.variant_cases("sysvinit-no-udev"),
+                         ["sgr", "cjk", "vt-switch", "vt-restore", "keyboard-hotplug"])
         self.assertTrue(t3_scenario.VARIANTS["sysvinit-640x480"].get("udev", True))
         self.assertFalse(t3_scenario.VARIANTS["sysvinit-no-udev"]["udev"])
         two = t3_scenario.VARIANTS["sysvinit-two-vts"]

@@ -505,7 +505,10 @@ SEAT_VARIANTS.append("boot-claim")
 # keeps its getty, but for a variant with "two_vts", whose guest runs a
 # second vtium there from the boot, as an inittab does for each VT it runs
 # vtium on. Its udev daemon runs unless the variant says "udev": False,
-# whose guest stops it and removes its database before vtium starts. The
+# whose guest stops it and removes its database before vtium starts.
+# sysvinit-no-udev also plugs a USB keyboard in and pulls it out
+# (keyboard-hotplug), which vtium hears from the kernel's own events, so its
+# display has the id QMP types on and it has usb-keyboards' USB devices. The
 # drawing variants draw at 640x480 in the 8x16 test font, cjk last for
 # vt-restore, judged by vtium's own goldens. sysvinit-two-vts starts
 # two consoles at the boot that open the card at the same time, and
@@ -529,7 +532,9 @@ SYSVINIT = {
 }
 VARIANTS.update({
     "sysvinit-640x480": SYSVINIT,
-    "sysvinit-no-udev": dict(SYSVINIT, udev=False),
+    "sysvinit-no-udev": dict(SYSVINIT, udev=False,
+                             device="virtio-vga,id=video0,xres=640,yres=480,edid=on",
+                             qemu=t3_devices.USB, checks=["keyboard-hotplug"]),
     "sysvinit-two-vts": dict(SYSVINIT, two_vts=True, screens=["cjk"]),
     "sysvinit-reboot": dict(POWER, guest="sysvinit", power=["reboot-sysvinit"]),
     "sysvinit-restart": dict(POWER, guest="sysvinit", power=["reboot-hard"],

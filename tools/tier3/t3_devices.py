@@ -104,7 +104,7 @@ CHECKS = {
 # count tells its keys from a USB keyboard's.
 BOOT_ID = "kbd32"
 # The keyboard plugged in and pulled out: its QMP id, its port, and the name
-# the guest's udev gives it, which the guest lists (screens/keyboard-hotplug.sh).
+# udev's path_id gives it, which the guest lists (screens/keyboard-hotplug.sh).
 HOT_ID = "kbd33"
 HOT_PORT = "3.3"
 HOT_NAME = "pci-0000:15:00.0-usb-0:3.3:1.0-event-kbd"
