@@ -64,11 +64,24 @@ fn host(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
         std::fs::write(state::path(&run, vt), text).unwrap();
     }
     std::fs::create_dir_all(run.join("tty5")).unwrap();
-    for (pid, comm) in [(812, "vtium\n"), (813, "bash\n")] {
-        std::fs::create_dir_all(proc.join(pid.to_string())).unwrap();
-        std::fs::write(proc.join(pid.to_string()).join("comm"), comm).unwrap();
+    for (pid, comm, uid) in [(812, "vtium", 0), (813, "bash", 0)] {
+        process(&proc, pid, comm, uid);
     }
     (run, proc)
+}
+
+/// Lists the process `pid` under `proc`, named `comm` and run by the user
+/// `uid`, as `/proc/PID/comm` and the `Uid:` line of `/proc/PID/status`
+/// give them.
+fn process(proc: &Path, pid: u32, comm: &str, uid: u32) {
+    let dir = proc.join(pid.to_string());
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("comm"), format!("{comm}\n")).unwrap();
+    std::fs::write(
+        dir.join("status"),
+        format!("Name:\t{comm}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n"),
+    )
+    .unwrap();
 }
 
 // ADR-1401 D12: `vtium status` prints each running vtium's state file as
@@ -290,4 +303,30 @@ fn status_reads_no_more_than_the_bound() {
     let found = found(&run, &proc);
     let endless = found.iter().find(|f| f.vt == 6).unwrap();
     assert_eq!(endless.read, Err(words::unread(&Unread::NotJson)));
+}
+
+// Any user may name a process of theirs vtium, by its file's name or by
+// writing its `comm`, and only root's vtium has a run directory. A state
+// file whose process is named vtium but is run by another user, or by a
+// user who runs a program that is root's through a set-user-ID bit, is
+// from no running vtium, and shows nothing of the file as current.
+#[test]
+fn status_counts_only_roots_vtium_as_running() {
+    let dir = Scratch::new("status-owner");
+    let (run, proc) = host(&dir);
+    for (vt, pid) in [(6, 814), (7, 815)] {
+        std::fs::create_dir_all(run.join(format!("tty{vt}"))).unwrap();
+        std::fs::write(state::path(&run, vt), state(pid).json()).unwrap();
+    }
+    process(&proc, 814, "vtium", 1000);
+    // real user 1000, effective user root
+    let setuid = proc.join("815");
+    std::fs::create_dir_all(&setuid).unwrap();
+    std::fs::write(setuid.join("comm"), "vtium\n").unwrap();
+    std::fs::write(setuid.join("status"), "Name:\tvtium\nUid:\t1000\t0\t0\t0\n").unwrap();
+    let found = found(&run, &proc);
+    let running = |vt: u16| found.iter().find(|f| f.vt == vt).unwrap().running;
+    assert!(running(2), "root's vtium runs");
+    assert!(!running(6), "another user's vtium");
+    assert!(!running(7), "a set-user-ID program run by another user");
 }

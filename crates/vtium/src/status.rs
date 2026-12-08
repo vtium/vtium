@@ -110,12 +110,19 @@ fn read_bounded(path: &Path) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Whether the process `pid` listed under `proc` is a vtium: its name,
-/// which any user may read, is `vtium`.
+/// Whether the process `pid` listed under `proc` is a running vtium: its
+/// name, which any user may read, is `vtium`, and its real user is root.
+/// Any user may name a process of theirs vtium, but only root's vtium has
+/// a run directory, under the split and in one process alike. The real
+/// user is the one a program that is root's through a set-user-ID bit
+/// keeps, and the one no process can change but root's; the owner of
+/// `/proc/PID` would not do, since a process that makes itself not
+/// dumpable hands it to root.
 fn runs_vtium(proc: &Path, pid: u32) -> bool {
+    let dir = proc.join(pid.to_string());
     pid != 0
-        && std::fs::read_to_string(proc.join(pid.to_string()).join("comm"))
-            .is_ok_and(|comm| comm.trim_end() == "vtium")
+        && std::fs::read_to_string(dir.join("comm")).is_ok_and(|comm| comm.trim_end() == "vtium")
+        && crate::control::real_uid(&dir) == Some(0)
 }
 
 /// The state files in `found` as text, a block for each VT. Each line

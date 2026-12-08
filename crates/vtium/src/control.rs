@@ -289,7 +289,7 @@ fn controlling_pts(stat: &str) -> Option<u32> {
 
 /// The real user of the process whose directory under `/proc` is `dir`,
 /// from the `Uid:` line of its `status`.
-fn real_uid(dir: &Path) -> Option<u32> {
+pub(crate) fn real_uid(dir: &Path) -> Option<u32> {
     let status = std::fs::read_to_string(dir.join("status")).ok()?;
     status
         .lines()
