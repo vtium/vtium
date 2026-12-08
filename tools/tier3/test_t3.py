@@ -12106,7 +12106,7 @@ done
         self.assertFalse(ok)
         self.assertIn("take out its line waits-for a decision", why)
 
-    def fitted(self, cells, sizes=None):
+    def fitted(self, cells, sizes=None, off=False):
         """Run.fit on a stand-in guest whose console draws, after each size
         the displays are asked for, the next of `cells` at that size; returns
         the sizes asked for and the error, or None."""
@@ -12116,12 +12116,16 @@ done
         line = "[ 1.0] vtium[9]: head console: font set mono, cell %s, grid %s, palette legacy\n"
         with open(serial, "w") as f:
             f.write(line % (cells[0], "50x15"))
+            if off:
+                f.write("[ 1.1] vtium[9]: display Virtual-1 stays off: no rule in vtium.conf "
+                        "matches it\n")
         vm = types.SimpleNamespace(serial=serial, vnc_heads={("video0", 0): "a",
                                                              ("video0", 1): "b"})
         if sizes is not None:
             vm.use_cases_sizes = dict(sizes)
         run = t3_use_cases.Run.__new__(t3_use_cases.Run)
         run.vm, run.name, run.log, run.since = vm, "looks/x", lambda _: None, 0
+        run.log_text = lambda: t3_use_cases.t3_heads.serial_after(vm, 0)
         run.plan = {"terminal": (100, 30), "head": "console"}
         asked = []
         left = list(cells[1:])
@@ -12155,6 +12159,10 @@ done
         self.assertEqual(asked[-2:], [("a", 800, 480), ("b", 800, 480)])
         self.assertIn("the console's grid is ", why)
         self.assertIn("not the case's terminal 100x30", why)
+        # a head no display reaches gets no size from them
+        asked, why = self.fitted(["8x16"], off=True)
+        self.assertEqual(asked, [])
+        self.assertIn("vtium logged: display Virtual-1 stays off: no rule", why)
         # displays at the size asked already cannot change the grid
         asked, why = self.fitted(["8x16"], sizes={("video0", 0): (800, 480),
                                                   ("video0", 1): (800, 480)})

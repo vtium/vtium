@@ -382,6 +382,8 @@ def judged(lines):
     return out
 
 
+# What vtium logs for a display no rule gives a head (crates/vtium/src).
+OFF = re.compile(r"display \S+ stays off: [^\n]*")
 HEAD_LINE = re.compile(r"head (\S+): font set (.+?), cell (\d+x\d+), grid (\d+x\d+), "
                        r"palette (\S+)\s*$")
 SWITCHED = re.compile(r"OSC 50: the font is now (\S+)")
@@ -622,12 +624,16 @@ class Run:
         cols, rows = self.plan["terminal"]
         want = "%dx%d" % (cols, rows)
         line = self.head_line(self.since)
+        resized = False
         for _ in range(FIT_TRIES):
             if line is None:
                 raise RuntimeError("vtium logged no head line for the head %s"
                                    % self.plan["head"])
             if line.group(4) == want:
                 return
+            if OFF.search(self.log_text()):
+                # a display the head lacks takes no size the head could use
+                break
             w, h = (int(n) for n in line.group(3).split("x"))
             size = (cols * w, rows * h)
             if size[0] > LARGEST[0] or size[1] > LARGEST[1]:
@@ -636,6 +642,7 @@ class Run:
             if not self.resize(size):
                 # the displays have that size already, so the grid stays
                 break
+            resized = True
             self.log("%s: the displays at %dx%d, for a grid of %s in a %s cell"
                      % (self.name, size[0], size[1], want, line.group(3)))
             deadline = time.time() + HEAD_TIMEOUT
@@ -646,9 +653,9 @@ class Run:
                 time.sleep(0.2)
         if line.group(4) != want:
             # the next case starts from the displays' first size
-            self.resize(FIRST)
-            off = [m.group(0) for m in re.finditer(r"display \S+ stays off: [^\n]*",
-                                                    self.log_text())]
+            if resized:
+                self.resize(FIRST)
+            off = [m.group(0) for m in OFF.finditer(self.log_text())]
             raise RuntimeError("the console's grid is %s in a %s cell, not the case's terminal "
                                "%s, whatever size the displays take%s" % (
                                    line.group(4), line.group(3), want,
