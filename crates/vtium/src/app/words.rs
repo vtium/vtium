@@ -6,7 +6,8 @@
 //! one refused because nothing would start vtium again, its countdown
 //! shown, a blank it holds off, the person's `k`, going back and why, by a
 //! restart included, and keeping. The line of a request that moved the
-//! active head.
+//! active head. The head line, with each head's font set, cell, grid and
+//! palette.
 
 use std::fmt;
 
@@ -1210,6 +1211,20 @@ pub fn font_covers_part<R>(
 /// type into.
 pub fn head_active_asked(head: &str) -> String {
     format!("Head {head} is the active head now, as a request on the control socket asked.")
+}
+
+/// The head line ([`super::head_line`]): head `head` draws the font set
+/// `font` in a character cell of `w` by `h` pixels, at a grid of `cols`
+/// columns and `rows` rows, in the palette `palette`. Tier 3's runner of
+/// vtium-config's use cases reads the line, so its form stays as it is.
+pub fn head_line(
+    head: &str,
+    font: &str,
+    (w, h): (u32, u32),
+    (cols, rows): (usize, usize),
+    palette: &str,
+) -> String {
+    format!("head {head}: font set {font}, cell {w}x{h}, grid {cols}x{rows}, palette {palette}")
 }
 
 /// The log line of a state file vtium could not write, with `path`, the
