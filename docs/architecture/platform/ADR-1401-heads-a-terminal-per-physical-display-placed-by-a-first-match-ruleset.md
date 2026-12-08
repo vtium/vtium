@@ -544,6 +544,9 @@ considered:
   - operator: aaronsb
     said: "maybe 'technically superior' is kind of one dimensional. fbcon is good because it's reviewed by the whole planet, vtium is not"
     via: the maintainer in the steering session on 2026-12-07, on the passage about a console without fbcon
+  - operator: aaronsb
+    said: "I think it does. [the maintainer's reading covers the whole D12 amendment and the notes in the other records]"
+    via: the maintainer in the steering session on 2026-12-07, after reading the D12 amendment on its branch
 observable:
   - "With no head file, every display lights and mirrors one grid, and every keyboard types into it, as before this record"
   - "With a head file naming two heads, each display shows its own grid at its own density, each head's claimed keyboard types only into it, and a roaming keyboard types into whichever head the roaming chord makes active"
