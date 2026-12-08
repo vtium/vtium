@@ -393,6 +393,10 @@ pub struct Head {
     pub(crate) kept_for_sessions: bool,
     /// The report the notice screen shows, the panic screen's.
     report: Option<vtium_render::NoticeReport>,
+    /// The font set, cell, grid and palette that vtium last logged for
+    /// the head ([`crate::app::head_line`]); `None` until the head's first
+    /// line.
+    pub(crate) said: Option<crate::app::head_line::Said>,
     /// What the image keys give the head's consoles (ADR-1100 D11).
     #[cfg(feature = "images")]
     pub(crate) image_settings: images::Settings,
@@ -768,6 +772,7 @@ impl Head {
             look_changed: false,
             notice_only: false,
             report: None,
+            said: None,
             #[cfg(feature = "images")]
             image_settings: images::Settings::read(config),
             #[cfg(feature = "images")]

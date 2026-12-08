@@ -302,6 +302,8 @@ The 23 relative links that leave `docs/` today change to full addresses in the w
 
 ### D6: the showcase screens
 
+> Note 2026-12-08: the docs site carries Open Graph and Twitter card tags on every page, through the Zensical theme override `tools/site/theme/main.html`, and the hero picture of the showcase is the preview a shared link shows. The docs workflow checks every built page for the tags.
+
 > Edited 2026-11-04: the maintainer chose Iosevka in place of JetBrains Mono, and asked for a scene that shows several fonts side by side, bitmap and outline (`considered`). It read: "JetBrains Mono, Noto Sans CJK, Noto Sans Devanagari, Noto Naskh Arabic, Noto Color Emoji, and Symbols Nerd Font Mono for the prompt's symbols", and seven scenes, without the fonts scene.
 
 > Edited 2026-11-14: the maintainer decided that the showcase is sorted by category, with a hero screen for each category in place of one long list, and that a card which draws something new adds a screen to its category (`considered`). The bullets "The categories", "The header lines", "The page" and "The hero rule" are new. The edited bullets below each carry a note with what they read before.

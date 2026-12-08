@@ -774,6 +774,15 @@ impl Session {
         }
     }
 
+    /// The colors the screen draws in now, from the newest frame of the
+    /// session process once one came, else from the local terminal.
+    pub fn palette(&self) -> &vtium_term::Palette {
+        match self.framed_mirror() {
+            Some(mirror) => mirror.palette(),
+            None => self.local.palette(),
+        }
+    }
+
     /// The pty and the terminal its output feeds, for the loop's watch on
     /// the pty: none once the session process reads the pty.
     pub(crate) fn watched(&mut self) -> Option<(&mut Pty, &mut Term)> {

@@ -412,3 +412,92 @@ pub fn gpu_path_set_up_failed(
 pub fn no_render_node(card: impl fmt::Display) -> String {
     format!("{card} has no render node")
 }
+
+/// Why the GPU path draws without a shader in Ghostty's dialect: the EGL
+/// display offers no desktop OpenGL context, `apis` the client APIs it
+/// names or the error that refused the context. The note that puts the
+/// display on the built-in vtlook carries it to the log.
+pub fn egl_no_desktop_gl(apis: impl fmt::Display) -> String {
+    format!(
+        "the EGL display offers no desktop OpenGL context, which a shader in Ghostty's dialect needs ({apis})"
+    )
+}
+
+/// Why the GPU path draws without a shader in Ghostty's dialect: the EGL
+/// display lacks `extension`, which hands the frame between its two
+/// contexts. The note that puts the display on the built-in vtlook carries
+/// it to the log.
+pub fn egl_lacks_handoff(extension: impl fmt::Display) -> String {
+    format!(
+        "the EGL display lacks {extension}, which hands the frame to a shader in Ghostty's dialect"
+    )
+}
+
+/// An error of the desktop context's draw, which the console logs when the
+/// GPU path cannot draw: EGL refused an image of a texture, `e` its error.
+pub fn eglcreateimage_gl_texture_2d(e: impl fmt::Display) -> String {
+    format!("eglCreateImage(EGL_GL_TEXTURE_2D): {e}")
+}
+
+/// Why the GPU path draws without a shader in Ghostty's dialect: the EGL
+/// display is of version `major`.`minor`, older than the EGL 1.5 whose
+/// fences, waits and images hand the frame to the desktop context. The
+/// note that puts the display on the built-in vtlook carries it to the log.
+pub fn egl_too_old_handoff(major: impl fmt::Display, minor: impl fmt::Display) -> String {
+    format!(
+        "the EGL display is version {major}.{minor}, and handing the frame to a shader in Ghostty's dialect needs EGL 1.5"
+    )
+}
+
+/// Why the GPU path draws without a shader in Ghostty's dialect: the
+/// desktop context's OpenGL, `version`, gives none of the GLSL versions a
+/// Ghostty shader compiles in. The note that puts the display on the
+/// built-in vtlook carries it to the log.
+pub fn desktop_too_old(version: impl fmt::Display) -> String {
+    format!(
+        "the desktop OpenGL context is {version}, and a shader in Ghostty's dialect needs OpenGL 4.2, or 3.3 with GL_ARB_shading_language_420pack"
+    )
+}
+
+/// Why the GPU path draws without a shader in Ghostty's dialect: the
+/// desktop context cannot bind an EGL image to a texture. The note that
+/// puts the display on the built-in vtlook carries it to the log.
+pub const DESKTOP_LACKS_OES_EGL_IMAGE: &str =
+    "the desktop OpenGL context lacks GL_OES_EGL_image, which hands it the frame";
+
+/// Why a desktop draw or free is refused before it reaches GL: the
+/// context has no desktop context, as when it could not be made. The GPU
+/// path's error carries it.
+pub const NO_DESKTOP_CONTEXT: &str = "this context has no desktop OpenGL context";
+
+/// Why a desktop draw or free is refused before it reaches GL: `program`
+/// is no program of the desktop context. The GPU path's error carries it.
+pub fn program_program_desktop(program: impl fmt::Display) -> String {
+    format!("program {program} is no program of the desktop context")
+}
+
+/// Why a desktop draw is refused before it reaches GL: it would read the
+/// texture it draws into. The GPU path's error carries it.
+pub const DESKTOP_READS_ITS_OUTPUT: &str =
+    "a draw in the desktop context reads the texture it draws into";
+
+/// Why a desktop draw is refused before it reaches GL: `name` is given a
+/// texture, and the draw reads one texture, its input. The GPU path's
+/// error carries it.
+pub fn desktop_value_texture(name: impl fmt::Display) -> String {
+    format!("{name}: a draw in the desktop context reads one texture, its input")
+}
+
+/// Why a desktop draw is refused before it reaches GL: the value given
+/// `name` is of another kind than the uniform the program reads. The GPU
+/// path's error carries it.
+pub fn desktop_value_kind(name: impl fmt::Display) -> String {
+    format!("{name}: the value is of another kind than the uniform the shader reads")
+}
+
+/// An error of the desktop context's draw, which the console logs when the
+/// GPU path cannot draw: binding an EGL image to the desktop context's
+/// texture raised the GL error `e`.
+pub fn desktop_image_bind(e: impl fmt::LowerHex) -> String {
+    format!("binding an EGL image to the desktop context's texture raised GL error {e:#06x}")
+}

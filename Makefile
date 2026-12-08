@@ -1396,7 +1396,9 @@ tui-macro: ## Play MACRO=FILE with no terminal on the design notes book's laptop
 # tools/site/requirements.txt, installed into a virtual environment under
 # target/ and run from there. Its first run needs Python 3.11 or later and the
 # network. None of these targets is a gate; CI's docs job runs the same strict
-# build.
+# build. After the build, make docs runs tools/site's ignored test of the built
+# site, which checks that every page carries the social card, the preview a
+# shared link shows, with the home page's hero as its image.
 SITE_VENV := target/site-venv
 $(SITE_VENV)/installed: tools/site/requirements.txt
 	python3 -m venv $(SITE_VENV)
@@ -1404,8 +1406,9 @@ $(SITE_VENV)/installed: tools/site/requirements.txt
 	touch $@
 
 .PHONY: docs docs-serve showcase showcase-grid
-docs: $(SITE_VENV)/installed ## Build the documentation site into target/site in strict mode, which fails on a broken link or anchor
+docs: $(SITE_VENV)/installed ## Build the documentation site into target/site in strict mode, which fails on a broken link or anchor, and check each page's social card
 	$(SITE_VENV)/bin/zensical build --strict --clean
+	cargo test -q -p vtium-site --lib -- --ignored the_built_site
 
 docs-serve: $(SITE_VENV)/installed ## Serve the documentation site at http://localhost:8000 and rebuild it as you edit; it checks no links, so run make docs too
 	$(SITE_VENV)/bin/zensical serve

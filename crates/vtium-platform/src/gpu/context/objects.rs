@@ -265,6 +265,7 @@ impl Context {
             return Err(misuse(words::texture_texture_context(texture)));
         }
         let gl_texture = glow::NativeTexture(name(texture)?);
+        self.unshare(texture);
         self.current()?;
         self.textures.remove(&texture);
         self.volumes.remove(&texture);

@@ -370,7 +370,8 @@ vtium-render forbids unsafe code, so it never calls GL itself. It draws through 
 - a batch of quads drawn through a program;
 - a frame's end, which gives a fence that the render thread waits on before the display shows the buffer;
 - the GPU's limits;
-- a read of a rectangle back to memory, for tests.
+- a read of a rectangle back to memory, for tests;
+- a second, desktop OpenGL context for a shader in Ghostty's dialect (ADR-1304 D20), made at the first call that needs it. It reports its version, from which the shader's translation chooses its `#version` line. It compiles programs from whole shaders, each with the uniforms its linked program reads, and draws such a program over an upright or intermediate frame. The draw hands the shader its input bottom row first, with `gl_FragCoord` counted from the bottom left, as OpenGL orders them. It then turns the output upright, so the shader runs as its author wrote it. The program's output is stored as it is written, so the translation encodes it as sRGB. A GL without a second context, such as the stand-in, refuses these calls as a failed compile.
 
 The binary implements the trait with an adapter over vtium-platform's safe GL type. That type holds the unsafe calls to GL, EGL and GBM (ADR-1303 D7).
 
@@ -384,6 +385,8 @@ Every handle that the trait gives out is an owned value that names the context t
 - any program on a GPU without `highp` in fragment shaders;
 - a draw that gives one of its program's inputs no value, a value twice, a value of the wrong kind, or a value for an input the program lacks;
 - a draw that reads the texture it draws into;
+- a desktop draw into a display buffer or a buffer in GL's memory, or one whose input is not a 2D texture;
+- a desktop draw that names a value twice or gives a texture as a value;
 - a copy of a rectangle that does not go from one upright frame to another, or that passes either frame;
 - a read outside its target, or into a buffer of the wrong length;
 - every call once the context is lost.

@@ -8,6 +8,12 @@ use std::fmt;
 #[cfg(feature = "session-processes")]
 pub const NOTE_UTF: &str = "a note that is not UTF-8";
 
+/// An error that `Input::fold` gives, for a pointer report, a hovered
+/// cell or a change to the selection at a cell past the console's grid.
+/// The session process logs it at debug level.
+#[cfg(feature = "session-processes")]
+pub const CELL_PAST_GRID: &str = "a character cell outside the console's grid";
+
 /// An error that `session` gives.
 #[cfg(feature = "images")]
 pub const CONSOLE_HAS_PTY: &str = "the console has no pty";

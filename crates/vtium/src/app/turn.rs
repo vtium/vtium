@@ -162,6 +162,9 @@ impl App {
         // removed after its events were drained.
         self.let_go_of_gone_cards();
         self.report(now);
+        // After the layouts, the reload and the sessions' output, which
+        // change what a head draws.
+        self.head_lines();
         // After the guards, the reload and the input, which change what the
         // state file reports.
         self.state_turn();
