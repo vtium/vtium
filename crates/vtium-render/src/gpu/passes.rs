@@ -172,10 +172,12 @@ impl Passes {
     /// Compiles a program for each pass of `chain` before present's: in
     /// the desktop context for a pass in Ghostty's dialect, and in the ES
     /// context for every other. A compile that fails frees the programs
-    /// compiled before it.
-    pub(crate) fn compile<G: Gl>(gl: &mut G, chain: &Chain) -> Result<Passes, Error> {
+    /// compiled before it, and its error comes with the failed pass's place
+    /// among the passes before present's, counted from 0, so that the
+    /// pipeline can say which filter the driver refused.
+    pub(crate) fn compile<G: Gl>(gl: &mut G, chain: &Chain) -> Result<Passes, (usize, Error)> {
         let mut programs = Vec::with_capacity(chain.before().len());
-        for pass in chain.before() {
+        for (i, pass) in chain.before().iter().enumerate() {
             let compiled = match pass.desktop() {
                 Some(code) => gl
                     .desktop_compile(DESKTOP_VERT, code)
@@ -201,7 +203,7 @@ impl Passes {
                     for p in programs {
                         let _ = p.free(gl);
                     }
-                    return Err(e);
+                    return Err((i, e));
                 }
             }
         }

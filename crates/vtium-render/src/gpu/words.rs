@@ -43,6 +43,17 @@ pub(crate) fn compiling_spatial(places: &str, log: &str) -> String {
     )
 }
 
+/// The reason the desktop context refused the shader in Ghostty's dialect
+/// `name`, `log` the compile log, on one line and cut to its bound. The
+/// translation numbers the log's lines as the lines of the shader's own
+/// file.
+#[cfg(feature = "filters")]
+pub(crate) fn compiling_ghostty(name: &str, log: &str) -> String {
+    format!(
+        "compiling the shader {name} in Ghostty's dialect failed, and the line numbers in the compiler's log are the lines of the shader's own file: {log}"
+    )
+}
+
 /// The reason a display draws without a shader in Ghostty's dialect
 /// because its upright frame, `size`, needs more than one tile: the
 /// shader reads the whole frame, which tiles cannot give it.

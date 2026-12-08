@@ -543,7 +543,7 @@ mod pipeline {
             assert_eq!(p.spatial(), &Spatial::None);
             let notes = p.take_notes();
             assert!(
-                notes.len() == 1 && notes[0].contains("1 invert") && notes[0].contains("nope"),
+                notes.len() == 1 && notes[0].contains("invert") && notes[0].contains("nope"),
                 "{notes:?}"
             );
             assert_eq!(presented(&mut gl, &mut p), [0, 0, 0, 255]);
