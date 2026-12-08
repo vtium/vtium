@@ -374,6 +374,10 @@ considered:
     said: "Behind that fallback serve the look's own layers, then Unifont, not the default look's stack (\"The look's own, then Unifont\")."
     via: the maintainer's answer through the question tool, 2026-12-03, on the built-in looks that ADR-1204 D16 records (the steering session's decision 281)
     paraphrase: true
+  - operator: aaronsb
+    said: "Desktop path only, iFocus = 1"
+    via: the maintainer's answer on the steering session's question page for alpha.15, 2026-12-07, on which of D20's paths alpha.15 builds for shaders in Ghostty's dialect, and on the open question on iFocus; the option's wording is the steering session's
+    paraphrase: true
 status: accepted
 date: 2026-11-03
 deciders:
@@ -1503,6 +1507,10 @@ The styles are numbered as Ghostty numbers them (`basis`), so Ghostty's dialect 
 
 > Accepted 2026-11-25: the maintainer read the amendment of 2026-11-24 on a reading page and accepted it on this date (`considered`). Each paragraph of D20 marked proposed now decides what it says: among them the translation, the translation report, desktop GL syntax compiled in a second, desktop OpenGL context or through naga, and the cache folder. The notes of 2026-11-17 and 2026-11-24 elsewhere in this record that call these parts proposed tell their history. The question on `iFocus` stays open, so `iFocus` reads 1, as the table says, until the maintainer answers it.
 
+> Note 2026-12-07: the maintainer answered the question on `iFocus` (`considered`, 2026-12-07). `iFocus` is always 1 and `iTimeFocus` always 0, as the table below says, because a console draws only while its VT is shown. The question asked whether `iFocus` follows the focus-in and focus-out events that vtium reports to programs instead.
+
+> Note 2026-12-07: the maintainer decided that alpha.15 builds only the desktop path (`considered`, 2026-12-07). Where the GPU offers desktop OpenGL, a second, desktop OpenGL context compiles and draws a Ghostty shader, as the paragraphs on desktop GL syntax and on the handoff between the two contexts say. Four parts wait for a later alpha: the naga route for a GPU that offers OpenGL ES alone, `vtium-config shader-check` and `vtium-config shader-import`, the cursor uniforms, which wait for D19's cursor input, and recovery from a GPU reset in the second context. The question on a GPU reset stays open, and ADR-1303 D9's guard holds until a test answers it.
+
 **Decided by the maintainer (2026-11-16):** the spatial slot runs Ghostty's custom shaders with as little change as possible. A shader file whose header says `#pragma vtium dialect ghostty` gets Ghostty's names from vtium. `mainImage` is wrapped as the filter's function, and `iChannel0` reads the frame. `iResolution`, `iTime`, `iTimeDelta` and `iFrame` map onto vtium's values, and the inputs Ghostty leaves at 0 are 0. The file must still be GLSL ES 3.00, because the GPU path is OpenGL ES 3.0 so that it runs on small hardware. 11 of the 37 surveyed shaders need small fixes for that: int literals, `{}` initializers and one `mod()` overload. Root installs a Ghostty shader as any shader file (D15): the shader goes into `/etc/vtium/shaders`, copied there by root or by vtium-config. A shader runs in the console's own process, and one that hangs the GPU can disturb every session on the card.
 
 **Decided by the maintainer (2026-11-24):** a Ghostty shader loads without modification, as its author wrote it. What the shader uses that vtium does not support is ignored, "at the risk of breaking the shader", in the maintainer's words (`considered`). vtium translates the shader as it loads the file. Translation takes milliseconds a shader, so vtium translates at every load and keeps no cache of translations.
@@ -1760,6 +1768,8 @@ None remain. The maintainer answered every open question of the drafts on 2026-1
 > Note 2026-11-30: the maintainer's decisions of this date leave six points for the maintainer to confirm, which the Summary's probes ask with this record's leans: D17 as written, the packaged folder alone for shaders, tier 2's goldens for curvature and glow, what choosing in the Effects tab means, the floor's run of 8 frames now, and the `levels` filter for the night light and dim presets.
 
 > Note 2026-11-30, later: the maintainer answered the six points in an interview through the question tool (`considered`). Five take the lean. Local shaders go against it: vtium reads `/etc/vtium/shaders` now, under the trust rule a font passes (D15).
+
+> Note 2026-12-07: the maintainer answered the question on `iFocus`, as D20's note of this date records (`considered`). One question stays open: whether a GPU reset in the second context takes the renderer's OpenGL ES context with it.
 
 ## Consequences
 
