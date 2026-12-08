@@ -439,6 +439,16 @@ pub fn eglcreateimage_gl_texture_2d(e: impl fmt::Display) -> String {
     format!("eglCreateImage(EGL_GL_TEXTURE_2D): {e}")
 }
 
+/// Why the GPU path draws without a shader in Ghostty's dialect: the EGL
+/// display is of version `major`.`minor`, older than the EGL 1.5 whose
+/// fences, waits and images hand the frame to the desktop context. The
+/// note that puts the display on the built-in vtlook carries it to the log.
+pub fn egl_too_old_handoff(major: impl fmt::Display, minor: impl fmt::Display) -> String {
+    format!(
+        "the EGL display is version {major}.{minor}, and handing the frame to a shader in Ghostty's dialect needs EGL 1.5"
+    )
+}
+
 /// Why the GPU path draws without a shader in Ghostty's dialect: the
 /// desktop context's OpenGL, `version`, gives none of the GLSL versions a
 /// Ghostty shader compiles in. The note that puts the display on the

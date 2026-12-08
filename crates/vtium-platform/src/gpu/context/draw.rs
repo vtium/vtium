@@ -390,9 +390,19 @@ impl Context {
     // The count of EGL fences made and not destroyed, which outlives the
     // context: for the tests that each fence is destroyed.
     #[doc(hidden)]
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn live_syncs(&self) -> std::rc::Rc<std::cell::Cell<usize>> {
         self.egl.syncs()
+    }
+
+    // For each EGL fence made since the last call, whether the ES context
+    // was current when it was made, as opposed to the desktop context: for
+    // the test that each fence of a desktop draw's handoff goes into the
+    // commands of the context it follows.
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn fences_in_es(&self) -> Vec<bool> {
+        self.egl.fenced()
     }
 
     // Makes the next wait find its fence not passed within the bound, after

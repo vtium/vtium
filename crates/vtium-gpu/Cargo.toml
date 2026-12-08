@@ -42,8 +42,9 @@ name = "boing_bench"
 # vtium-render's pieces of a chain (ADR-1304 D10).
 filters = ["dep:vtium-settings", "vtium-render/filters"]
 # `PlatformGl::ledger`, the count of what the context holds, which the
-# console's tests read. Only [dev-dependencies] lines turn it on.
+# console's tests read, and `PlatformGl::raise_after`, which needs
+# vtium-platform's own hooks. Only [dev-dependencies] lines turn it on.
 #
 # References:
 # - ADR-1515: code that only tests name stays out of the shipped build.
-test-hooks = []
+test-hooks = ["vtium-platform/test-hooks"]
