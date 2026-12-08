@@ -88,7 +88,7 @@ The cases under `crates/vtium-config/tests/scenarios/cases/` are the source. Two
 - **The stand-in runner** plays each case in the scenario tests, with the stand-in machine and console of `sim.rs`. It is the fast check, which an author runs while working and at the end of a card (ADR-1505).
 - **Tier 3's runner** plays each case in the variant `use-cases`, against a real vtium console in the guest. The variant runs when named, as `make tier3 VARIANTS=use-cases`, and on the schedule. ADR-1505's levels decide when else it runs.
 
-The scenarios' README describes the case format again, as the old runner's README did, with the `look-for` line of D8. A case that fails today on a known defect keeps its `waits-for` line, and both runners report it as expected to fail until the defect is fixed.
+The use-case reader's README describes the case format, with the `look-for` line of D8, and the scenarios' README links to it. A case that fails today on a known defect keeps its `waits-for` line, and both runners report it as expected to fail until the defect is fixed.
 
 ### D2: a case becomes a plan
 
