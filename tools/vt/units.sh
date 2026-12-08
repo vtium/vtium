@@ -327,11 +327,11 @@ fi
 
 directives() { grep -v '^[[:space:]]*\(#\|$\)' "$1"; }
 [ "$(directives "$tmp/$unit" | grep -c '^ExecStart=')" = 1 ] &&
-	directives "$tmp/$unit" | grep -qF "ExecStart=$exec_path " &&
+	grep -qF "ExecStart=$exec_path " < <(directives "$tmp/$unit") &&
 	grep -q '^ExecStart=/usr/bin/vtium ' "$src/vtium@.service" ||
 	die "the shipped vtium@.service has no one ExecStart=/usr/bin/vtium line to change"
 for c in "${conflicts[@]}"; do
-	directives "$tmp/$unit" | grep -qxF "Conflicts=$c" && directives "$tmp/$unit" | grep -qxF "After=$c" ||
+	grep -qxF "Conflicts=$c" < <(directives "$tmp/$unit") && grep -qxF "After=$c" < <(directives "$tmp/$unit") ||
 		die "the generated $unit has no Conflicts= and After= line for $c"
 done
 [ "$(directives "$tmp/$unit" | grep '^DefaultInstance=')" = "DefaultInstance=name-a-VT/$name@ttyN" ] &&
@@ -339,7 +339,7 @@ done
 	die "the generated $unit has no one refused DefaultInstance= at the end of its [Install] section"
 [ "$(directives "$tmp/$fallback" | grep '^ExecStart=')" = "ExecStart=$exec_path console fallback %i" ] ||
 	die "the shipped vtium-getty@.service has no one ExecStart=/usr/bin/vtium console fallback %i line to change"
-directives "$tmp/$unit" | grep -qxF "OnFailure=$name-getty@%i.service" ||
+grep -qxF "OnFailure=$name-getty@%i.service" < <(directives "$tmp/$unit") ||
 	die "the shipped vtium@.service has no OnFailure=vtium-getty@%i.service line to change"
 made=("$unit" "$fallback")
 if [ -n "$seat" ]; then
@@ -347,7 +347,7 @@ if [ -n "$seat" ]; then
 	for d in User=root PAMName=vtium KillMode=mixed "Conflicts=$name@%i.service" "After=$name@%i.service" \
 		"Description=vtium in seat mode on %I" \
 		"OnFailure=$name-getty@%i.service" "DefaultInstance=name-a-VT/$name-seat@ttyN"; do
-		directives "$tmp/$seat_unit" | grep -qxF "$d" || die "the generated $seat_unit has no $d line"
+		grep -qxF "$d" < <(directives "$tmp/$seat_unit") || die "the generated $seat_unit has no $d line"
 	done
 	[ "$(directives "$tmp/$seat_unit" | grep -c '^KillMode=')" = 1 ] ||
 		die "the shipped vtium@.service has no one KillMode= line for seat mode's lines to replace"
@@ -359,10 +359,10 @@ if [ -n "$split" ]; then
 		"Conflicts=$name-seat@%i.service" "After=$name-seat@%i.service" \
 		"Description=vtium in seat mode, split, on %I" \
 		"OnFailure=$name-getty@%i.service" "DefaultInstance=name-a-VT/$name-seat-split@ttyN"; do
-		directives "$tmp/$split_unit" | grep -qxF "$d" || die "the generated $split_unit has no $d line"
+		grep -qxF "$d" < <(directives "$tmp/$split_unit") || die "the generated $split_unit has no $d line"
 	done
 	[ "$(directives "$tmp/$split_unit" | grep -c '^KillMode=')" = 1 ] &&
-		! directives "$tmp/$split_unit" | grep -q '^PAMName=' ||
+		! grep -q '^PAMName=' < <(directives "$tmp/$split_unit") ||
 		die "the generated $split_unit has no one KillMode=process line, or has a PAMName= line"
 fi
 # systemd resets, hangs up and disallocates a unit's TTYPath= around every
@@ -374,11 +374,11 @@ fi
 # carries both: systemctl reload sends SIGHUP under Type=notify-reload, which
 # starts no process (ADR-1406 D1, the notes of 2026-12-01 and 2026-12-03).
 for f in "${made[@]}"; do
-	! { directives "$tmp/$f" | grep -q '^TTYPath=' && directives "$tmp/$f" | grep -q '^ExecReload='; } ||
+	! { grep -q '^TTYPath=' < <(directives "$tmp/$f") && grep -q '^ExecReload=' < <(directives "$tmp/$f"); } ||
 		die "the generated $f has ExecReload= beside TTYPath=, and systemd would hang up the VT before the reload's command ran"
 done
 for f in "${made[@]}"; do
-	! directives "$tmp/$f" | grep -v '^\(Conflicts\|After\)=kmsconvt@%i\.service$' | grep -q 'kmsconvt' ||
+	! grep -q 'kmsconvt' < <(directives "$tmp/$f" | grep -v '^\(Conflicts\|After\)=kmsconvt@%i\.service$') ||
 		die "the generated $f still names kmsconvt: the shipped unit changed shape"
 done
 
