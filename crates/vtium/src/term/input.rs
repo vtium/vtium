@@ -543,21 +543,39 @@ mod fold {
         /// it carries, and passes each to `take`. `text` holds the sealed
         /// memory file's bytes that came with it, and `display` the size
         /// in pixels the last `DisplaySize` gave, which the next `Size`
-        /// carries to the terminal. Gives whether `message` carries an
-        /// input, or why the session refuses it: a note that is not
-        /// UTF-8.
+        /// carries to the terminal. `grid` is the console's grid, as the
+        /// last `Size` set it, or the pty's grid before any `Size`. Gives
+        /// whether `message` carries an input, or why the session refuses
+        /// it: a note that is not UTF-8, or a pointer report, a hovered
+        /// cell or a change to the selection at a cell outside `grid`.
         ///
         /// The message `Size` gives two inputs: [`Input::Size`] with the
         /// cell and the size in pixels, and [`Input::Resize`] with the
         /// grid. Before any `DisplaySize`, the size in pixels is the grid
         /// at the cell. `DisplaySize` gives none itself.
+        ///
+        /// The protocol's reader holds a cell only to the largest grid any
+        /// console can have, so a cell can lie past a smaller console's
+        /// grid. The session refuses such a message whole, instead of
+        /// moving its cell to the grid's edge: a program would otherwise
+        /// get a mouse report at a cell the pointer never reached.
         pub fn fold(
             message: &protocol::ToSession,
             text: &[u8],
             display: &mut Option<(u32, u32)>,
+            grid: &protocol::Grid,
             take: &mut dyn FnMut(Input<'_>),
         ) -> Result<bool, &'static str> {
             use protocol::ToSession as M;
+            let within = match *message {
+                M::Pointer(ref pointer) => pointer.within(grid),
+                M::Hover(ref hover) => hover.within(grid),
+                M::Select(ref select) => select.within(grid),
+                _ => true,
+            };
+            if !within {
+                return Err(words::CELL_PAST_GRID);
+            }
             match *message {
                 M::Key(ref key) => take(Input::Key(&key_from(key))),
                 M::Paste { .. } => take(Input::Paste(text)),
@@ -802,7 +820,7 @@ mod tests {
             };
             let mut got = Vec::new();
             let text = text.unwrap_or_default();
-            let folded = Input::fold(&message, &text, &mut None, &mut |i| {
+            let folded = Input::fold(&message, &text, &mut None, &GRID, &mut |i| {
                 got.push(format!("{i:?}"));
             });
             assert_eq!(folded, Ok(true), "{input:?}");
@@ -812,7 +830,7 @@ mod tests {
         let mut sizes = None;
         let mut got = Vec::new();
         for message in [display, size] {
-            Input::fold(&message, &[], &mut sizes, &mut |i| {
+            Input::fold(&message, &[], &mut sizes, &GRID, &mut |i| {
                 got.push(format!("{i:?}"))
             })
             .unwrap();
@@ -835,6 +853,86 @@ mod tests {
             Copy::from_what(vtium_session_protocol::CopyWhat::Link(9)),
             Copy::Link(vtium_term::LinkId::new(9))
         );
+    }
+
+    /// A grid of 80 columns and 24 rows of 8x16 cells, the grid the
+    /// round trip folds its inputs at.
+    #[cfg(feature = "session-processes")]
+    const GRID: vtium_session_protocol::Grid = vtium_session_protocol::Grid {
+        cols: 80,
+        rows: 24,
+        cell_width: 8,
+        cell_height: 16,
+    };
+
+    // A pointer report, a hovered cell or a change to the selection at a
+    // cell past the console's grid is refused whole, and the same message
+    // at the grid's last cell is kept. The protocol's reader holds a cell
+    // only to the largest grid, so a smaller console's session checks its
+    // own. A hover over no cell and a clear name no cell, so they are kept.
+    #[cfg(feature = "session-processes")]
+    #[test]
+    fn a_cell_past_the_grid_is_refused_and_one_inside_is_kept() {
+        use vtium_session_protocol::{
+            Hover, Pointer, PointerAction, PointerButton, Select as S, ToSession as M,
+        };
+
+        use super::super::words;
+        let grid = vtium_session_protocol::Grid {
+            cols: 10,
+            rows: 2,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        let pointer = |col, row| {
+            M::Pointer(Pointer {
+                action: PointerAction::Press,
+                button: PointerButton::Left,
+                col,
+                row,
+                x: 0,
+                y: 0,
+                mods: 0,
+            })
+        };
+        let hover = |at| M::Hover(Hover { at, ctrl: false });
+        let fold = |message: &M| {
+            let mut took = 0;
+            let folded = Input::fold(message, &[], &mut None, &grid, &mut |_| took += 1);
+            (folded, took)
+        };
+        let past = [
+            pointer(10, 0),
+            pointer(0, 2),
+            hover(Some((10, 1))),
+            hover(Some((9, 2))),
+            M::Select(S::Start(10, 0)),
+            M::Select(S::To(0, 2)),
+            M::Select(S::Word(10, 1)),
+            M::Select(S::Line(0, 2)),
+            M::Select(S::Output(10, 2)),
+        ];
+        for message in &past {
+            assert_eq!(
+                fold(message),
+                (Err(words::CELL_PAST_GRID), 0),
+                "{message:?}"
+            );
+        }
+        let inside = [
+            pointer(9, 1),
+            hover(Some((9, 1))),
+            hover(None),
+            M::Select(S::Start(9, 1)),
+            M::Select(S::To(0, 0)),
+            M::Select(S::Word(9, 0)),
+            M::Select(S::Line(0, 1)),
+            M::Select(S::Output(9, 1)),
+            M::Select(S::Clear),
+        ];
+        for message in &inside {
+            assert_eq!(fold(message), (Ok(true), 1), "{message:?}");
+        }
     }
 
     /// The files of the compositor whose reach into a console's terminal
