@@ -53,7 +53,11 @@ considered:
   - operator: aaronsb
     said: "by using the same command tree that the tui I think uses 'behind the scenes' this will make the cli and tui relatively consistent"
     via: the maintainer in the steering session on 2026-12-08, relayed by the steering session as an addition to this record
-status: proposed
+  - operator: aaronsb
+    said: "I accept all leans [the short name vtcfg; the levels bare, partial and native; completion for zsh, bash and fish; Save and install keep both names, each naming the other; the root card lists each command with its summary]"
+    via: the maintainer in the steering session on 2026-12-08, after reading the steering session's decision page for alpha.15's three open calls, which showed the root card at 80 columns both ways
+    covers: [the short name, the levels, the shells, one name or two, the root card]
+status: accepted
 date: 2026-12-08
 deciders:
   - aaronsb
