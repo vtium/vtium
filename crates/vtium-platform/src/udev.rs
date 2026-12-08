@@ -316,6 +316,72 @@ pub(crate) trait Probe {
 /// each device and then announces it.
 const UDEV_CONTROL: &str = "/run/udev/control";
 
+/// Whether a udev daemon runs: its control socket is present.
+pub(crate) fn udev_daemon_runs() -> bool {
+    Path::new(UDEV_CONTROL).exists()
+}
+
+/// A monitor socket's builder, for a machine where a udev daemon runs or
+/// not.
+///
+/// While a udev daemon runs, the monitor listens to udev's events. udev
+/// sends a device's event once its rules have run and its database entry
+/// is written, so the event carries the device's `ID_SEAT` and `ID_PATH`.
+/// The kernel sends its own event for the device before that, so the
+/// monitor does not listen to both, which would report each device twice.
+///
+/// Without a udev daemon nobody sends udev's events, so the monitor
+/// listens to the kernel's own uevents, and a keyboard, pointer or card
+/// plugged in after vtium starts still reaches it. The kernel creates the
+/// device's node in devtmpfs before it sends the add event, so the node is
+/// there when the event arrives. libudev takes a message on the kernel's
+/// group only from the kernel: it drops one whose sender's netlink port is
+/// not 0, which is the kernel's, and one that carries no sender
+/// credentials or another user's, so another process cannot announce a
+/// device. libudev applies the monitor's subsystems in its own code then,
+/// because its socket filter reads only the header of udev's messages.
+///
+/// An event from the kernel carries only the kernel's own properties of
+/// the device, such as `DEVNAME`, `MAJOR` and `MINOR`, as the scan reads
+/// them without a daemon. So the rules of a head file match a device
+/// plugged in later by what sysfs shows, as they match one found at the
+/// start. `class`, from udev's `input_id` rule applied to the device's
+/// capability bitmaps, `id`, `name` and `bluetooth` match as they would
+/// with a daemon, and so do `card` and `connector`, which read a card's
+/// path from sysfs. `path` and `serial` read properties that udev writes,
+/// so they match nothing, and `udev:` sees only the kernel's properties.
+/// Every device is on `seat0`, as no daemon gives one an `ID_SEAT`.
+///
+/// The monitor picks its source once, when it starts. Where a udev daemon
+/// starts later, the monitor goes on listening to the kernel, so a device
+/// plugged in then still arrives, without the properties udev gives it.
+///
+/// References:
+/// - ADR-1401 D4, "Keys that need udev's database": the keys that match
+///   without a daemon.
+/// - ADR-1401 D8: a keyboard plugged in later walks the rules.
+pub(crate) fn monitor(udev_daemon: bool) -> io::Result<udev::MonitorBuilder> {
+    if udev_daemon {
+        udev::MonitorBuilder::new()
+    } else {
+        udev::MonitorBuilder::new_kernel()
+    }
+}
+
+/// The netlink multicast group of the kernel's own uevents, the group a
+/// monitor of the kernel's source joins. A monitor of udev's events joins
+/// group 2.
+#[cfg(test)]
+pub(crate) const KERNEL_GROUP: u32 = 1;
+
+/// The netlink multicast groups that a monitor's `socket` joined, as a
+/// mask.
+#[cfg(test)]
+pub(crate) fn netlink_groups(socket: impl AsFd) -> io::Result<u32> {
+    let address = rustix::net::getsockname(socket)?;
+    Ok(rustix::net::netlink::SocketAddrNetlink::try_from(address)?.groups())
+}
+
 /// Where the kernel shows sysfs, under which a card's path is read where
 /// udev gave the card none.
 const SYSFS: &str = "/sys";
@@ -631,11 +697,17 @@ impl std::fmt::Debug for Udev {
 }
 
 impl Udev {
-    /// Listens to udev for the `drm` (`drm_minor`), `graphics` and `input`
-    /// subsystems on behalf of `seat`. Nothing is
-    /// reported until [`Udev::scan`].
+    /// Listens for the `drm` (`drm_minor`), `graphics` and `input`
+    /// subsystems on behalf of `seat`: to udev while a udev daemon runs,
+    /// else to the kernel ([`monitor`]). Nothing is reported until
+    /// [`Udev::scan`].
     pub fn new(seat: &str) -> io::Result<Udev> {
-        let socket = udev::MonitorBuilder::new()?
+        Udev::listening(seat, udev_daemon_runs())
+    }
+
+    /// [`Udev::new`] on a machine where a udev daemon runs or not.
+    pub(crate) fn listening(seat: &str, udev_daemon: bool) -> io::Result<Udev> {
+        let socket = monitor(udev_daemon)?
             .match_subsystem_devtype("drm", "drm_minor")?
             .match_subsystem("graphics")?
             .match_subsystem("input")?
@@ -644,7 +716,7 @@ impl Udev {
         rustix::fs::fcntl_setfl(&socket, flags | OFlags::NONBLOCK)?;
         Ok(Udev {
             socket,
-            monitor: Monitor::new(seat).with_udev_daemon(Path::new(UDEV_CONTROL).exists()),
+            monitor: Monitor::new(seat).with_udev_daemon(udev_daemon),
             #[cfg(feature = "split")]
             sysfs: false,
         })
