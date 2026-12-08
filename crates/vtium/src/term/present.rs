@@ -404,6 +404,12 @@ impl Local {
         return screen.frame(palette, Age::NEVER);
     }
 
+    /// The colors the terminal draws in now: the palette the session was
+    /// configured with, with each color a program set since.
+    pub fn palette(&self) -> &vtium_term::Palette {
+        self.term.terminal.palette()
+    }
+
     /// How wide the terminal makes a cluster: the cells the font helper
     /// places it in.
     pub fn cluster_width(&self) -> vtium_term::ClusterWidth {
