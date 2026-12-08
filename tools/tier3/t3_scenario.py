@@ -505,7 +505,10 @@ SEAT_VARIANTS.append("boot-claim")
 # keeps its getty, but for a variant with "two_vts", whose guest runs a
 # second vtium there from the boot, as an inittab does for each VT it runs
 # vtium on. Its udev daemon runs unless the variant says "udev": False,
-# whose guest stops it and removes its database before vtium starts. The
+# whose guest stops it and removes its database before vtium starts.
+# sysvinit-no-udev also plugs a USB keyboard in and pulls it out
+# (keyboard-hotplug), which vtium hears from the kernel's own events, so its
+# display has the id QMP types on and it has usb-keyboards' USB devices. The
 # drawing variants draw at 640x480 in the 8x16 test font, cjk last for
 # vt-restore, judged by vtium's own goldens. sysvinit-two-vts starts
 # two consoles at the boot that open the card at the same time, and
@@ -529,7 +532,9 @@ SYSVINIT = {
 }
 VARIANTS.update({
     "sysvinit-640x480": SYSVINIT,
-    "sysvinit-no-udev": dict(SYSVINIT, udev=False),
+    "sysvinit-no-udev": dict(SYSVINIT, udev=False,
+                             device="virtio-vga,id=video0,xres=640,yres=480,edid=on",
+                             qemu=t3_devices.USB, checks=["keyboard-hotplug"]),
     "sysvinit-two-vts": dict(SYSVINIT, two_vts=True, screens=["cjk"]),
     "sysvinit-reboot": dict(POWER, guest="sysvinit", power=["reboot-sysvinit"]),
     "sysvinit-restart": dict(POWER, guest="sysvinit", power=["reboot-hard"],
@@ -589,7 +594,7 @@ VARIANTS.update({
                                      outputs=[{"suffix": "@card1", "device": "video1"}],
                                      mirror=True, checks=["display-unplug", "display-replug"]),
     "usb-keyboards": dict(DEVICES, qemu=t3_devices.USB, screens=["cjk"],
-                          checks=["udev-examples", "keyboard-hotplug"]),
+                          checks=["vtium-status", "udev-examples", "keyboard-hotplug"]),
 })
 DEVICE_VARIANTS = ["two-outputs-mirror", "two-cards-mirror", "two-cards-mirror-hotplug",
                    "usb-keyboards"]
@@ -1909,6 +1914,21 @@ def check_udev_examples(_variant, vm, work, caps, errors, log):
         errors[case] = str(e)
 
 
+def check_vtium_status(_variant, vm, work, caps, errors, log):
+    """The vtium-status check (t3_devices.CHECKS): the session's user lists
+    the state files and runs vtium status (screens/vtium-status.sh), and the
+    account it prints is judged. It keeps no capture, since vtium status
+    names process ids, so a pass sets its capture to None."""
+    case = "vtium-status"
+    try:
+        why = t3_devices.judge_status(t3_devices.run_screen(vm, case, SCREEN_TIMEOUT))
+        log("%s: %s" % (case, why or "as wanted"))
+        if why:
+            raise RuntimeError(why)
+        caps[case] = None
+    except RuntimeError as e:
+        errors[case] = str(e)
+
 def check_keyboard_hotplug(_variant, vm, work, caps, errors, log):
     """The keyboard-hotplug check (t3_devices.CHECKS), after udev-examples,
     which reads the boot's USB keyboard. That keyboard is pulled out, so the
@@ -2077,7 +2097,8 @@ def check_display_replug(variant, vm, work, caps, errors, log):
 # The checks a variant names ("checks"), each run after the VT switch, or
 # after the first screen when the console gives no login; each takes the
 # variant's entry in VARIANTS first.
-CHECK_RUNS = {"udev-examples": check_udev_examples,
+CHECK_RUNS = {"vtium-status": check_vtium_status,
+              "udev-examples": check_udev_examples,
               "keyboard-hotplug": check_keyboard_hotplug,
               "display-unplug": check_display_unplug,
               "display-replug": check_display_replug,

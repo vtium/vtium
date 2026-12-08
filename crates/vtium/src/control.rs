@@ -58,11 +58,12 @@ use rustix::net::{
 use vtium_platform::calloop::generic::Generic;
 use vtium_platform::calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken};
 pub use vtium_settings::control::Request;
-use vtium_settings::control::{Answer, RELOAD, Reason, Wait};
+use vtium_settings::control::{Answer, Reason, Wait};
 
 use crate::app::reload::{Refused, Reloaded, Waits};
 use crate::notice::words::blank as option_words;
 
+pub mod head;
 pub mod words;
 
 /// `vtium reload`'s usage as one text, the lines of [`words::USAGE`].
@@ -71,9 +72,9 @@ pub(crate) const USAGE: &str = crate::joined!(words::USAGE);
 /// The subcommand's word, `vtium reload`.
 pub const WORD: &str = "reload";
 
-/// The longest request vtium reads. A request is a word, so a longer
-/// packet is no request vtium knows.
-const REQUEST_MAX: usize = 64;
+/// The longest request vtium reads: a word, or `head active` and a head's
+/// name, so a longer packet is no request vtium knows.
+const REQUEST_MAX: usize = 128;
 
 /// The longest answer `vtium reload` reads: `ok` and an item for each key
 /// of vtium's key table, with room to spare.
@@ -84,11 +85,11 @@ const ANSWER_MAX: usize = 16 * 1024;
 /// process that connects and never asks cannot keep others out.
 const SILENT_MAX: usize = 16;
 
-/// How long `vtium reload` waits for the answer. A reload answers as soon
+/// How long `vtium reload` and `vtium head active` wait for the answer. A reload answers as soon
 /// as it has applied, which takes well under a second; the bound only
 /// ends a wait on a vtium that has stopped answering, and it stays below
 /// systemd's default 90 s for `ExecReload=`.
-const ANSWER_WAIT: Duration = Duration::from_secs(60);
+pub(crate) const ANSWER_WAIT: Duration = Duration::from_secs(60);
 
 /// The control socket in the run directory of VT `vt` under `dir`,
 /// `/run/vtium/ttyN/control`.
@@ -288,7 +289,7 @@ fn controlling_pts(stat: &str) -> Option<u32> {
 
 /// The real user of the process whose directory under `/proc` is `dir`,
 /// from the `Uid:` line of its `status`.
-fn real_uid(dir: &Path) -> Option<u32> {
+pub(crate) fn real_uid(dir: &Path) -> Option<u32> {
     let status = std::fs::read_to_string(dir.join("status")).ok()?;
     status
         .lines()
@@ -328,7 +329,7 @@ impl Asked {
 }
 
 /// What came on a connection vtium holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Heard {
     /// A line, with the request it holds where vtium knows it.
     Line(Option<Request>),
@@ -367,8 +368,9 @@ impl<D: 'static> Held<D> {
                                 Read::Request(request) => Heard::Line(request),
                                 Read::Closed => Heard::Closed,
                             };
+                            let closed = got == Heard::Closed;
                             theirs.borrow_mut().push(got);
-                            Ok(if got == Heard::Closed {
+                            Ok(if closed {
                                 PostAction::Remove
                             } else {
                                 PostAction::Continue
@@ -693,9 +695,10 @@ pub enum Unanswered {
     Late,
 }
 
-/// Asks the vtium whose control socket is at `path` to reload, and waits
-/// at most `wait` for its answer, which it returns as the line it sent.
-pub fn ask(path: &Path, wait: Duration) -> Result<String, Unanswered> {
+/// Sends `request` to the vtium whose control socket is at `path`, and
+/// waits at most `wait` for its answer, which it returns as the line it
+/// sent.
+pub fn ask(path: &Path, request: &Request, wait: Duration) -> Result<String, Unanswered> {
     let conn = seqpacket(SocketFlags::CLOEXEC).map_err(Unanswered::Unreachable)?;
     let addr = SocketAddrUnix::new(path).map_err(|e| Unanswered::Unreachable(e.into()))?;
     match connect(&conn, &addr) {
@@ -705,7 +708,7 @@ pub fn ask(path: &Path, wait: Duration) -> Result<String, Unanswered> {
     }
     sockopt::set_socket_timeout(&conn, sockopt::Timeout::Recv, Some(wait))
         .map_err(|e| Unanswered::Unreachable(e.into()))?;
-    send(&conn, RELOAD.as_bytes(), SendFlags::NOSIGNAL)
+    send(&conn, request.to_string().as_bytes(), SendFlags::NOSIGNAL)
         .map_err(|e| Unanswered::Unreachable(e.into()))?;
     let mut bytes = vec![0_u8; ANSWER_MAX];
     let got = loop {
@@ -794,7 +797,7 @@ pub fn subcommand(args: &[OsString]) -> Option<i32> {
 /// status, as [`subcommand`] says.
 pub fn run(path: &Path, vt: u16, wait: Duration) -> i32 {
     let shown = path.display().to_string();
-    match ask(path, wait) {
+    match ask(path, &Request::Reload, wait) {
         Ok(answer) => {
             let (lines, applied) = said(vt, &answer);
             if applied {

@@ -150,6 +150,10 @@ considered:
     said: "A head with no screen counts as full color under display-depth=auto, as written."
     via: the steering session's questions on 2026-11-14, on the small records
     paraphrase: true
+  - operator: aaronsb
+    said: "Hold all three, build the console halves"
+    via: the maintainer's answer on the steering session's question page for alpha.15, 2026-12-07, on the rule checker of D8 and vtium-config's part in it, under the decision that alpha.15 adds no new capabilities to vtium-config; the option's wording is the steering session's
+    paraphrase: true
 observable:
   - Tier 2 draws its screens in 1-bit mode with every pixel black or white, a red-on-black line lit, and the curly underline unbroken
   - A profile whose frit asks for subpixel strikes on a 1-bit display is linted by `vtium-vitrify`, naming the rule
@@ -398,6 +402,8 @@ One table of rules, each with an id, its reason, a severity (note or warning) an
 A combination never refuses a frit: vtium draws it as the table says and logs the finding.
 
 > Edited 2026-10-28: the operator's decisions on the target-display work, that a mismatched set falls back to the same frit generated at run time and that `antialias=no` is a choice, not a poor combination. The mismatch row read: "warning; [the target-display work's] second question decides what is drawn". Two rows are gone: "Antialiased strikes on a 1-bit display, or with `font-antialias=no`", which read "warning" and "note; thresholded at half, and a set rebuilt with `antialias=no` draws better", and "A strike crisp or antialiased against the boundary".
+
+> Note 2026-12-07: the tool this section names `vtium-vitrify` is vtium-config, as the rename note of 2026-11-02 under the Summary says. The maintainer decided that alpha.15 builds the one table of rules for the console's two places: `vtium check-config`, which prints the findings, and vtium's log, where the console writes them (`considered`, 2026-12-07). The card that builds the table chooses the crate that holds it, and adds a note here that names the crate. vtium-config does not show the findings in alpha.15. That part is held, because the maintainer decided that alpha.15 adds no new capabilities to vtium-config.
 
 ### D9: profiles
 

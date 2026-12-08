@@ -15,7 +15,9 @@ use vtium_term::{Key, KeyEvent as TermKeyEvent, Mods};
 use crate::head::Attached;
 use crate::term::Input;
 
-use super::{App, held};
+use vtium_settings::control::HeadAnswer;
+
+use super::{App, held, words};
 
 impl App {
     /// Mode 1004's focus (ADR-1401 D5): the shown console of each head a
@@ -469,11 +471,48 @@ impl App {
         }
     }
 
-    /// The focus moves to head `h`, by the focus chord or the anti-lockout
-    /// guard, the only moves after its start (ADR-1401 D5): every head's
-    /// on-screen display shows.
+    /// Whether head `h` can be the active head now, which the roaming
+    /// chord and `head active` move it only to: a head with a lit display
+    /// that is not isolated, and whose displays no program holds all of.
+    ///
+    /// References:
+    /// - ADR-1401 D5: the roaming chord moves the active head only to a lit head that can be the active head.
+    /// - ADR-1401 D16: a head a program holds every display of takes no input.
+    pub(super) fn can_be_active(&self, h: usize) -> bool {
+        self.heads.get(h).is_some_and(|head| !head.views.is_empty())
+            && !self.vt_heads.isolated(&self.rules, h)
+            && !self.wholly_paused(h)
+    }
+
+    /// The control socket's `head active NAME`: makes the head named
+    /// `name` the active head, as the roaming chord does, when it can be
+    /// the active head now. A head that already is the active head stays
+    /// so, and the on-screen display shows only when the active head
+    /// moves.
+    ///
+    /// References:
+    /// - ADR-1401 D12: the request `head active NAME` and its answer.
+    pub(crate) fn head_active(&mut self, name: &str) -> HeadAnswer {
+        let Some(h) = self.heads.iter().position(|head| head.name() == name) else {
+            return HeadAnswer::NoSuchHead(name.to_owned());
+        };
+        if !self.can_be_active(h) {
+            return HeadAnswer::Isolated;
+        }
+        self.focus_settled = true;
+        if self.focus != Some(h) {
+            log::info!("{}", words::head_active_asked(name));
+            self.move_focus(h);
+        }
+        HeadAnswer::Ok
+    }
+
+    /// The focus moves to head `h`, by the focus chord, the anti-lockout
+    /// guard or `head active`, the only moves after its start (ADR-1401
+    /// D5): every head's on-screen display shows.
     pub(super) fn move_focus(&mut self, h: usize) {
         self.focus = Some(h);
+        self.state_due = true;
         // The keyboards following the focus now reach head `h`, and no
         // longer the head that lost it, which keeps the hover its pointer
         // shows with Ctrl as its own keyboards hold it.

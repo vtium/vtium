@@ -1,7 +1,8 @@
 //! Words of the control socket: what `vtium reload` prints, its usage and
 //! the answer of the vtium it asked, said in sentences, including the
 //! answers of a trial of a configuration, and the log lines of a console
-//! that cannot listen on its control socket.
+//! that cannot listen on its control socket. The words of `vtium head
+//! active`: its usage, and the answer of the vtium it asked.
 
 /// `vtium reload`'s usage, which `vtium reload --help` and vtium(8) show.
 pub const USAGE: &[&str] = &[
@@ -175,3 +176,72 @@ pub fn not_listening(path: &str, why: &std::io::Error) -> String {
 
 /// An error that `bind_at` gives.
 pub const ANSWERS_THERE_ALREADY: &str = "a vtium answers there already";
+
+/// `vtium head active`'s usage, which `vtium head --help` and vtium(8)
+/// show.
+pub const HEAD_USAGE: &[&str] = &[
+    "Usage: vtium head active NAME [--vt N]",
+    "Asks a running vtium to make the head NAME the active head, the one that roaming keyboards type into, as the roaming chord does. Without --vt it asks the vtium whose state file names the head. It exits 0 when the head is active and 1 otherwise. Run it as root, as the user vtium runs as, or as a user logged in on one of that vtium's consoles.",
+    "",
+];
+
+/// Why `vtium head` refused its words: it needs `active` and a head's
+/// name.
+pub const HEAD_NAME_MISSING: &str = "vtium head takes the word active and the name of a head.";
+
+/// The answer `ok` to `head active`: the head `head` on VT `vt` is the
+/// active head now.
+pub fn head_active(vt: u16, head: &str) -> String {
+    format!("Head {head} is the active head of the vtium on VT {vt}.")
+}
+
+/// The answer `error no-such-head`: the vtium on VT `vt` has no head
+/// `head`.
+pub fn no_such_head(vt: u16, head: &str) -> String {
+    format!(
+        "The vtium on VT {vt} has no head named {head}. vtium status lists the heads of each running vtium."
+    )
+}
+
+/// The answer `error isolated`: the head `head` on VT `vt` cannot be the
+/// active head now.
+pub fn head_isolated(vt: u16, head: &str) -> String {
+    format!(
+        "Head {head} on VT {vt} cannot be the active head now: it is isolated, it shows no display, or a program holds all its displays. The active head stays where it was."
+    )
+}
+
+/// No running vtium's state file names a head `head`, so `vtium head
+/// active` has no VT to ask.
+pub fn head_nowhere(head: &str) -> String {
+    format!(
+        "No running vtium has a head named {head}. vtium status lists the heads of each running vtium, and --vt N asks the vtium on VT N."
+    )
+}
+
+/// No vtium answers on VT `vt`'s control socket at `path`.
+pub fn head_no_socket(vt: u16, path: &str) -> String {
+    format!(
+        "No vtium on VT {vt} answers at {path}, so the active head did not change. Either no vtium runs on VT {vt}, or it is a vtium that does not take this request."
+    )
+}
+
+/// vtium head active cannot reach VT `vt`'s control socket at `path`,
+/// for `why`.
+pub fn head_unreachable(vt: u16, path: &str, why: &std::io::Error) -> String {
+    format!("vtium head active cannot reach the vtium on VT {vt} at {path}: {why}")
+}
+
+/// The vtium on VT `vt` closed the connection without an answer.
+pub fn head_closed(vt: u16) -> String {
+    format!(
+        "The vtium on VT {vt} closed the connection without an answer, so vtium head active cannot say whether the active head changed. vtium's log says what happened."
+    )
+}
+
+/// No answer came from the vtium on VT `vt` within `secs` seconds.
+pub fn head_no_answer(vt: u16, secs: u64) -> String {
+    format!(
+        "The vtium on VT {vt} did not answer within {secs} seconds, so vtium head active cannot say whether the active head changed."
+    )
+}

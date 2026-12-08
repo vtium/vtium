@@ -130,6 +130,6 @@
 <text x="506" y="801" font-size="12">the kernel</text>
 <rect x="612" y="788" width="22" height="16" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="6 4"/>
 <text x="642" y="801" font-size="12">later, not built</text>
-<text x="16" y="830" font-size="12">The running console's state in /run/vtium/&lt;tty&gt; and vtium status, which reads it, are not yet built (ADR-1401 D12).</text>
+<text x="16" y="830" font-size="12">vtium status, which any user may run, reads the running console's state in /run/vtium/&lt;tty&gt; (ADR-1401 D12).</text>
 </g>
 </svg>
