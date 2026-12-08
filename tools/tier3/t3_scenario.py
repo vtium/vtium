@@ -28,6 +28,7 @@ import t3_sessions
 import t3_showcase
 import t3_split
 import t3_trial
+import t3_use_cases
 import t3img
 from t3_common import BASE, BASE_SYSVINIT, GUEST, GUEST_SYSVINIT, ROOT, RUNDIR, rel
 from t3_evaluate import (BENCHMARKS, CASES, DRAWS_PICTURES, IMAGE_SCREENS, KEYED, KEYS_AFTER,
@@ -810,6 +811,13 @@ VARIANTS["split-survive"] = dict(VARIANTS["heads-survive"], tree_features=["spli
 VARIANTS["trial"] = dict(HEAD_VARIANT, tree_features=["split", "session-processes"],
                          heads="tools/tier3/guest/heads/trial.conf", policy="open",
                          vt_switch=False, checks=list(t3_trial.CASES))
+# use-cases plays every use case of vtium-config against the real console
+# on VT 5, and checks what really happened after each step (t3_use_cases).
+# It runs only when named.
+#
+# References:
+# - ADR-1516: the use cases as live macros in tier 3's VM.
+VARIANTS[t3_use_cases.VARIANT] = t3_use_cases.variant()
 VARIANTS["seat-logind-two"] = dict(VARIANTS["seat-logind-survive"],
                                    checks=["seat", "login-session", "two-logins"])
 # seat-logind-survive's checks under the split in seat mode under logind, on
@@ -1178,8 +1186,9 @@ def build_disc(variant, work, impl):
     fragment, a `soft-reboot` file if its guest starts its userspace again
     once the claim is made, the agent and its unit if it runs it,
     t3-novt, the script that hides /dev/tty0 from vtium, if vtium runs as on
-    a machine without kernel VTs, and the probe t3-probe if the agent runs
-    it (t3_handover)."""
+    a machine without kernel VTs, the probe t3-probe if the agent runs
+    it (t3_handover), and the use cases' plans and scripts in use-cases if
+    it plays them (t3_use_cases)."""
     disc = os.path.join(work, "disc")
     shutil.rmtree(disc, ignore_errors=True)
     os.makedirs(disc)
@@ -1275,6 +1284,8 @@ def build_disc(variant, work, impl):
         shutil.copy(os.path.join(GUEST, "t3-novt"), disc)
     if VARIANTS[variant].get("probe"):
         shutil.copy(t3_handover.build_probe(), os.path.join(disc, "t3-probe"))
+    if VARIANTS[variant].get("use_cases"):
+        t3_use_cases.write_disc(disc, work)
     iso = os.path.join(work, "t3pkg.iso")
     make_iso(disc, "T3PKG", iso)
     return iso
@@ -1509,7 +1520,7 @@ def run_variant(variant, timing, impl, log):
               capture=v.get("capture", "screendump"), cpus=v["cpus"], memory_mb=v["memory_mb"],
               extra=v.get("qemu", ()),
               heads=t3_devices.heads(v.get("outputs", []) + ([v["second"]] if "second" in v
-                                                              else [])),
+                                                              else []) + v.get("sized", [])),
               agent=v.get("agent", False))
     caps, errors, notes, error, installed = {}, {}, {}, None, None
     try:
@@ -2117,6 +2128,7 @@ CHECK_RUNS = {"vtium-status": check_vtium_status,
               **t3_sessions.CHECK_RUNS,
               **t3_apply.CHECK_RUNS,
               **t3_trial.CHECK_RUNS,
+              **t3_use_cases.CHECK_RUNS,
               **t3_keyecho.CHECK_RUNS,
               **t3_heads.CHECK_RUNS,
               **t3_images.CHECK_RUNS,

@@ -61,6 +61,7 @@ import t3_pictures  # noqa: E402
 import t3_sessions  # noqa: E402
 import t3_split  # noqa: E402
 import t3_trial  # noqa: E402
+import t3_use_cases  # noqa: E402
 import t3_pointer  # noqa: E402
 import t3_power  # noqa: E402
 import t3_rootchecks  # noqa: E402
@@ -11757,6 +11758,453 @@ class ClockTest(unittest.TestCase):
             with self.subTest(request):
                 self.assertEqual(ask(n, request), ["refused %s" % request])
         self.assertEqual(os.listdir(d.name), [])
+
+
+class UseCasesTest(unittest.TestCase):
+    """Tier 3's runner of vtium-config's use cases (t3_use_cases): the
+    variant and its cases, the plan read back, the session's script playing
+    a plan's steps against a stand-in for vtium-config, the agent's answers
+    read back, and the judge of each check over the console's log, the
+    screen, the commands' output and vtium-config's exit status."""
+
+    PLAN = "\n".join([
+        "plan\t1", "case\tlooks/use-it", "kind\thow-do-i", "title\tHow do I use it?",
+        "waits-for\ta decision", "terminal\t100x40", "head\tconsole",
+        "file\t/etc/vtium/vtium.conf", "device\tdisplay Virtual-1 RHT:0x1234:",
+        "draft\tfrom-installed",
+        "check\t0\t12\tthe start\tconsole draws vtium-builtin",
+        "step\t1\t14\tGo to the Looks tab.", "macro\t1\tClick \"Looks\"",
+        "check\t1\t15\tafter step 1\tscreen shows \"Font sets\"",
+        "step\t2\t16\tPress q to quit.", "macro\t2\tExpect \"[q] Quit\"", "macro\t2\tq",
+        "step\t3\t17\tRun `vtium-config install`.", "command\t3\tvtium-config install",
+        "step\t4\t18\tRestart vtium.", "restart\t4",
+        "check\t4\t20\tthe restart\tconsole draws mono",
+        "check\t4\t21\tthe restart\tinstalled has \"mono\"",
+        "look-for\t4\tthe console in mono",
+        ""])
+
+    def plan(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        path = os.path.join(d.name, "plan.tsv")
+        with open(path, "w") as f:
+            f.write(self.PLAN)
+        return t3_use_cases.read_plan(path)
+
+    def test_the_variant_plays_every_case_once_each_with_a_caption(self):
+        names = t3_use_cases.case_names()
+        self.assertGreaterEqual(len(names), 26)
+        self.assertIn("looks/create-a-new-look", names)
+        self.assertEqual(t3_scenario.variant_cases(t3_use_cases.VARIANT),
+                         [t3_use_cases.case_id(n) for n in names])
+        self.assertEqual(t3_use_cases.case_id("looks/create-a-new-look"),
+                         "looks--create-a-new-look")
+        for case in t3_scenario.variant_cases(t3_use_cases.VARIANT):
+            self.assertIn(case, t3_evaluate.NO_GOLDEN)
+            self.assertIn(t3_use_cases.title_of(t3_use_cases.NAMES[case]),
+                          t3_evaluate.CHECKS[case])
+            self.assertIs(t3_scenario.CHECK_RUNS[case], t3_use_cases.CHECK_RUNS[case])
+        v = t3_scenario.VARIANTS[t3_use_cases.VARIANT]
+        self.assertTrue(v["agent"])
+        self.assertFalse(v["login"])
+        self.assertFalse(v.get("first_switch", True))
+
+    def test_a_plan_reads_back_its_steps_actions_and_checks(self):
+        plan = self.plan()
+        self.assertEqual(plan["case"], "looks/use-it")
+        self.assertEqual(plan["waits_for"], "a decision")
+        self.assertEqual(plan["terminal"], (100, 40))
+        self.assertEqual(plan["head"], "console")
+        self.assertEqual(plan["start"], [{"line": 12, "at": "the start",
+                                          "text": "console draws vtium-builtin"}])
+        self.assertEqual([s["number"] for s in plan["steps"]], [1, 2, 3, 4])
+        one, two, three, four = plan["steps"]
+        self.assertEqual(one["sentence"], "Go to the Looks tab.")
+        self.assertEqual(one["line"], 14)
+        self.assertEqual(one["actions"], [("macro", "Click \"Looks\"")])
+        self.assertEqual(two["actions"], [("macro", "Expect \"[q] Quit\""), ("macro", "q")])
+        self.assertEqual(three["actions"], [("command", "vtium-config install")])
+        self.assertEqual(four["actions"], [("restart", None)])
+        self.assertEqual([c["text"] for c in four["checks"]],
+                         ["console draws mono", "installed has \"mono\""])
+        self.assertEqual(four["look_for"], ["the console in mono"])
+        # the session plays the macro lines and commands, the agent the restart
+        self.assertTrue(t3_use_cases.for_session(one))
+        self.assertTrue(t3_use_cases.for_session(three))
+        self.assertFalse(t3_use_cases.for_session(four))
+        # the keys from the start up to a step, which played as a macro
+        # reach the same screen
+        self.assertEqual(t3_use_cases.keys_so_far(plan, 3),
+                         ["Set Live", "Click \"Looks\"", "Expect \"[q] Quit\"", "q",
+                          "$ vtium-config install"])
+
+    @staticmethod
+    def read(path):
+        with open(path) as f:
+            return f.read()
+
+    def session(self, plan_text, config):
+        """Starts guest/t3-use-cases on the plan `plan_text` of the case
+        looks/use-it, with `config` as vtium-config's stand-in; returns
+        (tell, out) where tell(request) hands it a request through its pipe
+        and waits for the step's done file, and out is its folder."""
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        plans = os.path.join(d.name, "plans")
+        os.makedirs(os.path.join(plans, "looks", "use-it"))
+        with open(os.path.join(plans, "looks", "use-it", "plan.tsv"), "w") as f:
+            f.write(plan_text)
+        fake = os.path.join(d.name, "vtium-config")
+        with open(fake, "w") as f:
+            f.write(config)
+        os.chmod(fake, 0o755)
+        ctl = os.path.join(d.name, "steps")
+        os.mkfifo(ctl)
+        out = os.path.join(d.name, "out")
+        events = os.path.join(d.name, "events")
+        proc = subprocess.Popen(
+            ["bash", os.path.join(t3_common.GUEST, "t3-use-cases")],
+            env=dict(os.environ, HOME=d.name, T3_UC_PLANS=plans, T3_UC_CTL=ctl,
+                     T3_UC_OUT=out, T3_UC_CONFIG=fake, T3_EVENTS=events,
+                     T3_UC_LINE_LIMIT="10", T3_UC_LEAVE_LIMIT="2"),
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True)
+
+        def stop():
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+        self.addCleanup(stop)
+        deadline = time.time() + 10
+        while not (os.path.exists(events) and "T3-USE-CASES ready" in self.read(events)):
+            self.assertLess(time.time(), deadline, "the session never said it was ready")
+            time.sleep(0.05)
+        case = os.path.join(out, "looks--use-it")
+
+        def tell(request, done=None):
+            with open(ctl, "w") as f:
+                f.write(request + "\n")
+            if done is None:
+                return
+            deadline = time.time() + 20
+            while not os.path.exists(os.path.join(case, done)):
+                self.assertLess(time.time(), deadline, "no %s after %s" % (done, request))
+                time.sleep(0.05)
+        return tell, case
+
+    # vtium-config's stand-in: it records each macro line it reads, writes
+    # each line's step file as the player does, writes failure.txt for the
+    # line Fail, and leaves with status 0 at the line q.
+    FAKE = """#!/bin/bash
+while [ $# -gt 0 ]; do [ "$1" = --macro-debug ] && dbg=$2; shift; done
+# the player refuses a debug folder that exists, and makes it
+[ -e "$dbg" ] && { echo "$dbg exists already" >&2; exit 1; }
+mkdir "$dbg"
+n=0
+while IFS= read -r line; do
+    n=$((n + 1))
+    echo "$line" >> "$dbg/../lines"
+    if [ "$line" = Fail ]; then echo "no such label" > "$dbg/failure.txt"; continue; fi
+    printf 'screen after %s\\n' "$line" > "$(printf '%s/step-%04d.txt' "$dbg" "$n")"
+    [ "$line" = q ] && exit 0
+done
+"""
+
+    def test_the_session_plays_a_step_s_macro_lines_and_commands_in_order(self):
+        tell, case = self.session(self.PLAN, self.FAKE)
+        tell("step looks/use-it 1", "step-1/done")
+        with open(os.path.join(case, "lines")) as f:
+            self.assertEqual(f.read().splitlines(), ["Set Live", "Click \"Looks\""])
+        with open(os.path.join(case, "step-1", "played")) as f:
+            self.assertEqual(f.read(), "ok\n")
+        with open(os.path.join(case, "step-1", "screen")) as f:
+            self.assertEqual(f.read(), "screen after Click \"Looks\"\n")
+        with open(os.path.join(case, "exited")) as f:
+            self.assertEqual(f.read(), "no\n")
+        tell("step looks/use-it 2", "step-2/done")
+        with open(os.path.join(case, "lines")) as f:
+            self.assertEqual(f.read().splitlines()[2:], ["Expect \"[q] Quit\"", "q"])
+        with open(os.path.join(case, "step-2", "screen")) as f:
+            self.assertEqual(f.read(), "screen after q\n")
+        deadline = time.time() + 5
+        while self.read(os.path.join(case, "exited")) == "no\n":
+            self.assertLess(time.time(), deadline)
+            time.sleep(0.05)
+        self.assertEqual(self.read(os.path.join(case, "exited")), "0\n")
+        # the command runs at the session's shell once vtium-config left;
+        # the restart is the agent's, so the session's step 4 plays nothing
+        plan = self.PLAN.replace("command\t3\tvtium-config install",
+                                 "command\t3\techo installed; exit 3")
+        tell2, case2 = self.session(plan, self.FAKE)
+        tell2("step looks/use-it 3", "step-3/done")
+        with open(os.path.join(case2, "said")) as f:
+            self.assertEqual(f.read(), "installed\n")
+        with open(os.path.join(case2, "commands")) as f:
+            self.assertEqual(f.read(), "status 3 of `echo installed; exit 3`\n")
+        tell2("step looks/use-it 4", "step-4/done")
+        self.assertFalse(os.path.exists(os.path.join(case2, "lines")))
+
+    def test_the_session_stops_a_step_at_a_macro_line_that_fails(self):
+        plan = self.PLAN.replace("macro\t1\tClick \"Looks\"", "macro\t1\tFail\nmacro\t1\tq")
+        tell, case = self.session(plan, self.FAKE)
+        tell("step looks/use-it 1", "step-1/done")
+        with open(os.path.join(case, "step-1", "played")) as f:
+            played = f.read()
+        self.assertTrue(played.startswith("failed\nthe macro line Fail failed:\n"), played)
+        self.assertIn("no such label", played)
+        with open(os.path.join(case, "lines")) as f:
+            self.assertEqual(f.read().splitlines(), ["Set Live", "Fail"])
+        # a command while vtium-config still runs fails its step
+        plan = self.PLAN.replace("macro\t2\tq", "macro\t2\tx")
+        tell, case = self.session(plan, self.FAKE)
+        tell("step looks/use-it 2", "step-2/done")
+        tell("step looks/use-it 3", "step-3/done")
+        with open(os.path.join(case, "step-3", "played")) as f:
+            self.assertIn("comes while vtium-config still runs", f.read())
+        tell("end looks/use-it", "ended")
+
+    def test_the_agent_s_answer_to_wait_reads_back(self):
+        self.assertEqual(t3_use_cases.parse_wait(["running"]), {"done": False})
+        got = t3_use_cases.parse_wait([
+            "played failed", "played the macro line Fail failed:", "played no such label",
+            "screen  Looks  Fonts", "screen ", "screen [q] Quit", "exited 0",
+            "said wrote /etc/vtium/vtium.conf", "command status 0 of `vtium-config install`"])
+        self.assertEqual(got, {"done": True, "ok": False,
+                               "why": "the macro line Fail failed:\nno such label",
+                               "screen": " Looks  Fonts\n\n[q] Quit\n", "exited": "0",
+                               "said": "wrote /etc/vtium/vtium.conf\n",
+                               "commands": ["status 0 of `vtium-config install`"]})
+        self.assertTrue(t3_use_cases.parse_wait(["played ok", "exited no"])["ok"])
+
+    LOG = "\n".join([
+        "[    9.1] vtium[700]: app: head console: font set vtium-builtin, cell 8x16, grid 100x30, palette legacy",
+        "[    9.2] vtium[700]: app: head other: font set mono, cell 8x16, grid 80x25, palette vga",
+        "[   12.0] vtium[700]: app: OSC 50: the font is now mono",
+        "[   12.1] vtium[700]: app: head console: font set mono, cell 16x32, grid 50x15, palette vga",
+        ""])
+
+    def test_the_console_s_facts_come_from_its_last_lines(self):
+        facts = t3_use_cases.facts(self.LOG, "console")
+        self.assertEqual(facts, {"font": "mono", "draws": "mono", "fell-back": "no",
+                                 "cell": "16x32", "grid": "50x15", "palette": "vga"})
+        before = t3_use_cases.facts(self.LOG.split("[   12.0]")[0], "console")
+        self.assertEqual(before["font"], "vtium-builtin")
+        self.assertEqual(before["grid"], "100x30")
+        self.assertEqual(t3_use_cases.facts("", "console")["cell"], None)
+        # a refused switch names the font asked for, its trial's size taken off
+        refused = self.LOG + ("[   13.0] vtium[700]: app: OSC 50 asked for the font trial:24:wide: "
+                              "the font is not active; the font stays mono, and OSC 50's "
+                              "further refusals are counted until a switch\n")
+        self.assertEqual(t3_use_cases.facts(refused, "console")["font"], "wide")
+        # a font set whose font is not active draws the built-in font
+        inactive = ("[ 1.0] vtium[700]: log: vtium Revision v1\n"
+                    "[ 1.1] vtium[700]: the font helper could not draw the font (the font helper "
+                    "failed: source=bdf:/f/wide.bdf: vtium treats this file as missing, because it "
+                    "is not among the active fonts.), so vtium uses its built-in font, one "
+                    "character at a time with no combined characters\n"
+                    "[ 1.2] vtium[700]: head console: font set wide, cell 8x16, grid 100x30, "
+                    "palette legacy\n")
+        facts = t3_use_cases.facts(inactive, "console")
+        self.assertEqual((facts["font"], facts["draws"], facts["fell-back"]),
+                         ("wide", "vtium-builtin", "yes"))
+        # a vtium started since, or a switch since, draws its font again
+        for since in ("[ 2.0] vtium[701]: log: vtium Revision v1\n",
+                      "[ 2.0] vtium[700]: app: OSC 50: the font is now wide\n"):
+            facts = t3_use_cases.facts(inactive + since + inactive.splitlines()[-1] + "\n",
+                                       "console")
+            self.assertEqual((facts["draws"], facts["fell-back"]), ("wide", "no"))
+
+    def state(self, **over):
+        state = {"screen": "Looks  Font sets\n[q] Quit\n", "said": "Nothing was saved.\n",
+                 "exited": "no", "log": self.LOG, "head": "console", "grid": "50x15"}
+        state.update(over)
+        return state
+
+    def test_each_runner_check_holds_or_fails_with_what_it_found(self):
+        judge = t3_use_cases.judge
+        holds = ["screen shows \"Font sets [q] Quit\"", "screen lacks \"Keep\"",
+                 "said shows \"Nothing was saved.\"", "said lacks \"error\"",
+                 "console draws mono", "console font mono", "console cell 16x32",
+                 "console grid 50x15", "console palette vga", "console fell-back no",
+                 "exited no"]
+        for check in holds:
+            with self.subTest(check):
+                self.assertIsNone(judge(check, self.state()))
+        fails = {"screen shows \"Keep\"": "the screen does not show \"Keep\"",
+                 "screen lacks \"Font sets\"": "the screen shows \"Font sets\"",
+                 "said shows \"error\"": "the commands never said \"error\"",
+                 "said lacks \"saved\"": "the commands said \"saved\"",
+                 "console draws vtium-builtin": "the console's draws is mono, not vtium-builtin",
+                 "console cell 8x16": "the console's cell is 16x32, not 8x16",
+                 "console palette nord": "the console's palette is vga, not nord",
+                 "exited 0": "vtium-config exited no, not 0"}
+        for check, says in fails.items():
+            with self.subTest(check):
+                why = judge(check, self.state())
+                self.assertIsNotNone(why)
+                self.assertIn(says, why)
+        # the grid is the session's pty, and the head line must agree
+        why = judge("console grid 50x15", self.state(grid="100x30"))
+        self.assertIn("the session's pty is 100x30", why)
+        self.assertIsNone(judge("exited 0", self.state(exited="0")))
+        self.assertIn("has drawn no screen", judge("screen shows \"Looks\"", self.state(screen="")))
+        self.assertIn("logged no line", judge("console cell 8x16", self.state(log="")))
+
+    def test_each_check_is_the_runner_s_the_files_judge_s_or_the_stand_in_s(self):
+        kind = t3_use_cases.kind_of
+        self.assertEqual(kind("screen shows \"x\""), "runner")
+        self.assertEqual(kind("console grid 100x30"), "runner")
+        self.assertEqual(kind("exited 0"), "runner")
+        self.assertEqual(kind("draft look big font-name mono"), "files")
+        self.assertEqual(kind("installed has \"x\""), "files")
+        self.assertEqual(kind("batch lacks \"x\""), "files")
+        self.assertEqual(kind("nothing changed"), "files")
+        self.assertEqual(kind("console received \"\\e]50;mono\""), "stand-in")
+        self.assertEqual(kind("console never-received \"x\""), "stand-in")
+        # a check that something is absent reads once
+        self.assertTrue(t3_use_cases.reads_once("screen lacks \"x\""))
+        self.assertTrue(t3_use_cases.reads_once("said lacks \"x\""))
+        self.assertFalse(t3_use_cases.reads_once("console draws mono"))
+        self.assertFalse(t3_use_cases.reads_once("installed has \"x\""))
+
+    def test_the_judge_s_lines_read_back_by_the_check_s_line(self):
+        got = t3_use_cases.judged([
+            "ok looks/x:27 at the new look: draft look big font-name mono",
+            "FAIL looks/x:29 at the new look: installed lacks \"big\"",
+            "    the installed vtium.conf has \"big\"",
+            "runner looks/x:26 at the new look: screen shows \"big\"",
+            "ok looks/x at the end, against the start: nothing changed"])
+        self.assertEqual(got, {27: None, 29: "the installed vtium.conf has \"big\"",
+                               0: None})
+
+    def test_the_files_copied_out_unpack_as_the_judge_reads_them(self):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            for name, text in (("./etc/vtium.conf", b"version = 1\n"), ("./draft", b"d\n")):
+                info = tarfile.TarInfo(name)
+                info.size = len(text)
+                tar.addfile(info, io.BytesIO(text))
+        lines = ["files " + chunk for chunk in
+                 re.findall(".{1,76}", base64.b64encode(buf.getvalue()).decode())]
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        t3_use_cases.unpack(lines, d.name)
+        with open(os.path.join(d.name, "etc", "vtium.conf")) as f:
+            self.assertEqual(f.read(), "version = 1\n")
+        with open(os.path.join(d.name, "draft")) as f:
+            self.assertEqual(f.read(), "d\n")
+        with self.assertRaises(RuntimeError):
+            t3_use_cases.unpack(["refused uc-files"], d.name)
+
+    def test_a_case_that_waits_for_a_fix_passes_while_it_fails(self):
+        verdict = t3_use_cases.verdict
+        self.assertEqual(verdict(None, None), (True, None))
+        self.assertEqual(verdict(None, "step 2: wrong"), (False, "step 2: wrong"))
+        ok, why = verdict("a decision", "step 2: wrong")
+        self.assertTrue(ok)
+        self.assertIn("fails as expected, waiting for a decision", why)
+        ok, why = verdict("a decision", None)
+        self.assertFalse(ok)
+        self.assertIn("take out its line waits-for a decision", why)
+
+    def fitted(self, cells, sizes=None, off=False):
+        """Run.fit on a stand-in guest whose console draws, after each size
+        the displays are asked for, the next of `cells` at that size; returns
+        the sizes asked for and the error, or None."""
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        serial = os.path.join(d.name, "serial.log")
+        line = "[ 1.0] vtium[9]: head console: font set mono, cell %s, grid %s, palette legacy\n"
+        with open(serial, "w") as f:
+            f.write(line % (cells[0], "50x15"))
+            if off:
+                f.write("[ 1.1] vtium[9]: display Virtual-1 stays off: no rule in vtium.conf "
+                        "matches it\n")
+        vm = types.SimpleNamespace(serial=serial, vnc_heads={("video0", 0): "a",
+                                                             ("video0", 1): "b"})
+        if sizes is not None:
+            vm.use_cases_sizes = dict(sizes)
+        run = t3_use_cases.Run.__new__(t3_use_cases.Run)
+        run.vm, run.name, run.log, run.since = vm, "looks/x", lambda _: None, 0
+        run.log_text = lambda: t3_use_cases.t3_heads.serial_after(vm, 0)
+        run.plan = {"terminal": (100, 30), "head": "console"}
+        asked = []
+        left = list(cells[1:])
+
+        def ask(path, w, h):
+            asked.append((path, w, h))
+            with open(serial, "a") as f:
+                f.write("[ 2.0] vtium[9]: display Virtual-%s lists new modes: setting %dx%d\n"
+                        % (path, w, h))
+            if path == "b":
+                cell = left.pop(0)
+                cw, ch = (int(n) for n in cell.split("x"))
+                with open(serial, "a") as f:
+                    f.write(line % (cell, "%dx%d" % (w // cw, h // ch)))
+        with mock.patch.object(t3_use_cases, "vnc_set_size", ask), \
+                mock.patch.object(t3_use_cases, "HEAD_TIMEOUT", 0.5):
+            try:
+                run.fit()
+            except RuntimeError as e:
+                return asked, str(e)
+        return asked, None
+
+    def test_a_case_s_displays_take_the_size_of_its_terminal_in_its_cell(self):
+        asked, why = self.fitted(["16x32", "16x32"])
+        self.assertIsNone(why)
+        self.assertEqual(asked, [("a", 1600, 960), ("b", 1600, 960)])
+        # a cell in points grows with the display, so the grid never fits,
+        # and the displays go back to their first size for the next case
+        asked, why = self.fitted(["16x34", "21x43", "26x54", "33x68", "8x16"])
+        self.assertEqual(len(asked), 2 * t3_use_cases.FIT_TRIES + 2)
+        self.assertEqual(asked[-2:], [("a", 800, 480), ("b", 800, 480)])
+        self.assertIn("the console's grid is ", why)
+        self.assertIn("not the case's terminal 100x30", why)
+        # a head no display reaches gets no size from them
+        asked, why = self.fitted(["8x16"], off=True)
+        self.assertEqual(asked, [])
+        self.assertIn("vtium logged: display Virtual-1 stays off: no rule", why)
+        # displays at the size asked already cannot change the grid
+        asked, why = self.fitted(["8x16"], sizes={("video0", 0): (800, 480),
+                                                  ("video0", 1): (800, 480)})
+        self.assertEqual(asked, [])
+        self.assertIn("the console's grid is 50x15 in a 8x16 cell", why)
+        # a display larger than the largest is never asked for
+        asked, why = self.fitted(["64x137", "8x16"])
+        self.assertEqual(asked, [])
+        self.assertIn("in a 64x137 cell", why)
+
+    def test_the_guest_s_devices_read_as_a_case_names_them(self):
+        edid = bytearray(128)
+        edid[0:8] = bytes([0, 255, 255, 255, 255, 255, 255, 0])
+        edid[8:10] = (0x4914).to_bytes(2, "big")  # RHT: 18, 8 and 20, five bits each
+        edid[10:12] = (0x1234).to_bytes(2, "little")
+        lines = ["display Virtual-1 " + edid.hex(), "display Virtual-2 ",
+                 "keyboard 0001:0001 AT Translated Set 2 keyboard", "pointer x y"]
+        self.assertEqual(t3_use_cases.guest_devices(lines),
+                         ["display Virtual-1 RHT:0x1234:", "display Virtual-2",
+                          "keyboard 0001:0001 AT Translated Set 2 keyboard"])
+        edid[12:16] = (7).to_bytes(4, "little")
+        self.assertEqual(t3_use_cases.edid_id(bytes(edid)), "RHT:0x1234:0x00000007")
+        # a serial string wins over the serial number
+        edid[90:108] = bytes([0, 0, 0, 0xff, 0]) + b"LEFT0001\n    "
+        self.assertEqual(t3_use_cases.edid_id(bytes(edid)), "RHT:0x1234:LEFT0001")
+
+    def test_the_agent_refuses_requests_that_name_no_plan(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        os.makedirs(os.path.join(d.name, "looks", "use-it"))
+        open(os.path.join(d.name, "looks", "use-it", "plan.tsv"), "w").close()
+        for words in (["machine", "looks/nope"], ["machine", "../etc"],
+                      ["step", "looks/use-it", "x"], ["step", "looks/use-it", "1;id"],
+                      ["wait", "looks/use-it"], ["files", "now"], ["rm", "-rf"],
+                      ["machine", "looks/use-it", "extra"]):
+            with self.subTest(words):
+                out = subprocess.run(
+                    ["bash", os.path.join(t3_common.GUEST, "t3-use-cases-agent"), *words],
+                    env=dict(os.environ, T3_UC_PLANS=d.name, T3_UC_RUN=d.name,
+                             T3_UC_PERSON=pwd.getpwuid(os.getuid()).pw_name),
+                    capture_output=True, text=True, timeout=10)
+                self.assertEqual(out.stdout, "refused uc-%s\n" % " ".join(words))
 
 
 if __name__ == "__main__":
