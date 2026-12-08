@@ -71,9 +71,9 @@ pub(crate) const USAGE: &str = crate::joined!(words::USAGE);
 /// The subcommand's word, `vtium reload`.
 pub const WORD: &str = "reload";
 
-/// The longest request vtium reads. A request is a word, so a longer
-/// packet is no request vtium knows.
-const REQUEST_MAX: usize = 64;
+/// The longest request vtium reads: a word, or `head active` and a head's
+/// name, so a longer packet is no request vtium knows.
+const REQUEST_MAX: usize = 128;
 
 /// The longest answer `vtium reload` reads: `ok` and an item for each key
 /// of vtium's key table, with room to spare.
@@ -328,7 +328,7 @@ impl Asked {
 }
 
 /// What came on a connection vtium holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Heard {
     /// A line, with the request it holds where vtium knows it.
     Line(Option<Request>),
@@ -367,8 +367,9 @@ impl<D: 'static> Held<D> {
                                 Read::Request(request) => Heard::Line(request),
                                 Read::Closed => Heard::Closed,
                             };
+                            let closed = got == Heard::Closed;
                             theirs.borrow_mut().push(got);
-                            Ok(if got == Heard::Closed {
+                            Ok(if closed {
                                 PostAction::Remove
                             } else {
                                 PostAction::Continue

@@ -162,6 +162,9 @@ impl App {
         // removed after its events were drained.
         self.let_go_of_gone_cards();
         self.report(now);
+        // After the guards, the reload and the input, which change what the
+        // state file reports.
+        self.state_turn();
         // A synchronized update's end stops the terminal only until the
         // displays take the finished frame. No display draws a hidden
         // console, nor any console while the VT is not shown or the

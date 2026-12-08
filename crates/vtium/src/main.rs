@@ -498,8 +498,9 @@ fn run_kernel(
     // References:
     // - ADR-1406 D1: the control socket's `reload`, which `vtium reload` sends.
     // - ADR-1406 D8: in one process, vtium itself listens.
-    let control = vtium::getty::vt_number(path)
-        .and_then(|vt| vtium::control::bind_for(Path::new(vtium::getty::DIR), vt));
+    let control = vtium::getty::vt_number(path).and_then(|vt| {
+        vtium::control::bind_for(Path::new(vtium::getty::DIR), vt).map(|socket| (socket, vt))
+    });
     let path = path.to_owned();
     // The VT opens once the loop blocks its signals: `vtium blank` finds a
     // vtium by its open VT, and its signal at the default disposition
@@ -587,7 +588,7 @@ enum Role {
         kept: Vec<(String, OwnedFd)>,
         console: Option<ConsoleFont>,
         open: Open,
-        control: Option<OwnedFd>,
+        control: Option<(OwnedFd, u16)>,
     },
     /// The drawing process under the privilege split, on VT `vt`, which
     /// its root process at the other end of `link` holds, reaching its
@@ -704,8 +705,14 @@ fn run(
     if let Some(font) = console {
         app.set_console_font(font);
     }
-    if let Some(socket) = control {
+    // The state file sits beside the control socket, in the run directory
+    // that only a vtium running as root has (ADR-1401 D10, D12).
+    if let Some((socket, vt)) = control {
         app.listen_control(socket);
+        app.write_state(vtium_settings::state::path(
+            Path::new(vtium::getty::DIR),
+            vt,
+        ));
     }
     if let Some(supervisor) = supervisor {
         app.set_supervisor(supervisor);

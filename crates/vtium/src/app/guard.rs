@@ -62,6 +62,16 @@ impl App {
         let placement = self
             .vt_heads
             .placement(&self.rules, &devices, &rescued, self.focus);
+        // what the state file reports of this placement
+        self.state_placement = super::state::Placement {
+            placed: devices
+                .iter()
+                .cloned()
+                .zip(placement.placed.iter().copied())
+                .collect(),
+            rescued: rescued.clone(),
+        };
+        self.state_due = true;
         // Under open, each display no path catches shows its own notice
         // (ADR-1401 D3).
         let on_screens = displays.len().saturating_add(held.len());

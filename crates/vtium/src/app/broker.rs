@@ -51,9 +51,9 @@ use std::rc::Rc;
 use std::sync::mpsc;
 
 use vtium_broker_protocol::{
-    Candidate, ConfFile, ConsoleRef, Courier, Display, Got, Grid, Head, Helper, KeySet, Link,
-    NotApplied, NotTried, Order, PowerKey, Reloaded, Request, SESSIONS_END_MAX, Status,
-    TrialAnswer, TrialKind,
+    Candidate, ConfFile, ConsoleRef, Courier, Display, Got, Grid, Head, HeadActive, Helper, KeySet,
+    Link, NotApplied, NotTried, Order, PowerKey, Reloaded, Request, SESSIONS_END_MAX,
+    STATE_PART_MAX, Status, TrialAnswer, TrialKind,
 };
 use vtium_platform::calloop::generic::Generic;
 use vtium_platform::calloop::ping::make_ping;
@@ -62,6 +62,7 @@ use vtium_platform::calloop::{Interest, Mode, PostAction};
 use vtium_platform::image_helper;
 use vtium_platform::pty::{Pty, Remote, Size};
 use vtium_platform::vt::BrokerVt;
+use vtium_settings::control::HeadAnswer;
 
 use super::reload::{Refused, Waits};
 use super::{App, Exit, words};
@@ -733,6 +734,9 @@ impl App {
             .clone()
             .map(|l| l.with_active(0, &crate::font::gate().batch));
         self.broker = Some(courier);
+        // The root process writes the state file the drawing process sends.
+        self.state_out = super::state::Out::Broker;
+        self.state_due = true;
         Ok(())
     }
 
@@ -1114,6 +1118,18 @@ impl App {
                     );
                 }
             }
+            Order::HeadActive { head } => {
+                let answer = match self.head_active(head.as_str()) {
+                    HeadAnswer::Ok => HeadActive::Ok,
+                    HeadAnswer::NoSuchHead(_) => HeadActive::NoSuchHead,
+                    HeadAnswer::Isolated | HeadAnswer::Other(_) => HeadActive::Isolated,
+                };
+                if let Some(courier) = &self.broker
+                    && let Err(e) = courier.send(&Request::HeadActive { answer })
+                {
+                    log::warn!(target: "broker", "{}", words::head_active_not_answered(&e));
+                }
+            }
             Order::Stop => self.request_exit(Exit::Signal),
             Order::SessionExit { console, status } => self.session_exit(&console, status),
             Order::HelperExit { helper, status } => {
@@ -1347,6 +1363,28 @@ impl App {
             }
         };
         self.tell_trial(trial, answer);
+    }
+
+    /// Sends the state file's text `json` to the root process, which owns
+    /// the run directory and writes the file: in parts of at most
+    /// [`STATE_PART_MAX`] bytes, then the end. A send that fails is
+    /// logged, and the next change sends the whole text again.
+    ///
+    /// References:
+    /// - ADR-1401 D12: the state file.
+    /// - ADR-1400 D4: the drawing process asks the root process for what needs root.
+    pub(super) fn send_state(&self, json: &str) -> Result<(), ()> {
+        let Some(courier) = &self.broker else {
+            return Err(());
+        };
+        json.as_bytes()
+            .chunks(STATE_PART_MAX)
+            .map(|part| Request::StatePart {
+                bytes: part.to_vec(),
+            })
+            .chain([Request::StateEnd])
+            .try_for_each(|request| courier.send(&request))
+            .map_err(|e| log::warn!(target: "broker", "{}", words::state_not_sent(&e)))
     }
 
     /// Tells the root process `answer` about trial `trial`.
