@@ -17,7 +17,7 @@ the session's script guest/t3-use-cases at the shell. Then, for each case:
    (`uc-machine`). The logged-in session outlives the restart (ADR-1401
    D13). The stand-in runner runs vtium-config on a pty of the case's
    terminal size; on the real console the displays decide the grid, so the
-   driver asks both displays, over VNC, for the size at which the console's
+   driver asks every display, over VNC, for the size at which the console's
    grid is the case's terminal in the cell it draws (Run.fit). The agent
    then copies out /etc/vtium and the draft as they are at the start
    (`uc-files`).
@@ -27,11 +27,14 @@ the session's script guest/t3-use-cases at the shell. Then, for each case:
    whose first line is `Set Live`, and runs its commands at the shell as
    the person. The driver asks `uc-wait` until the step has played. A
    restart of vtium is the agent's (`uc-restart`).
-3. While a step plays, a Save or an Install tries the new configuration on
-   the console first, and writes /etc/vtium only once k is pressed on the
-   console (ADR-1401 D12). A person who saves keeps it, so the driver
-   presses k on the console's keyboard each time vtium logs that the
-   trial's countdown shows, and logs that it did.
+3. A Save or an Install tries the new configuration on the console first,
+   and writes /etc/vtium only once k is pressed on the console (ADR-1401
+   D12). The case keeps the trial through a step of its own, `Press k on the
+   console to keep the new configuration.`: the step that saves plays on,
+   and the driver waits until vtium logs that the trial's countdown shows,
+   presses the case's key on the console's keyboard, and waits for the save
+   to end. The driver presses no key of its own, so a trial that no step
+   answers goes back, as it does for a person who presses nothing.
 4. After the step, each check reads its fact (ADR-1516 D4): the console's
    font set, cell, grid and palette from the lines vtium logs since the
    case began, the head line of ADR-1516 D5 among them; the grid also from
@@ -68,6 +71,8 @@ References:
 - ADR-1516 D8: the `look-for` line, which keeps the real screen.
 - ADR-1516, the second probe: the cases' devices map onto the guest's.
 - ADR-1401 D12: the trial of a saved configuration, which k keeps.
+- ADR-1516, its note of 2026-12-08: the cases name their console's display
+  by its connector, and keep a trial through a step of their own.
 """
 
 import base64
@@ -83,7 +88,7 @@ import time
 import t3_heads
 import t3img
 from t3_common import ROOT, rel
-from t3_qemu import not_blank, vnc_set_size, wait_stable
+from t3_qemu import char_qcodes as t3_qemu_char_qcodes, not_blank, vnc_set_size, wait_stable
 
 VARIANT = "use-cases"
 CASES_DIR = os.path.join(ROOT, "crates", "vtium-config", "tests", "scenarios", "cases")
@@ -94,11 +99,16 @@ UNIT_READY = "Started vtium on tty%d." % VT
 # The guest's devices as the guest reports them (`uc-devices`), in the form
 # of a case's `device` lines. Each device a case names maps onto one of these
 # of its kind, in order (`use-cases plan --guest`). The machine is the
-# variant's: virtio-vga's two outputs, the PS/2 keyboard, the USB keyboard in
-# the hub's port 3.2 (t3_devices.USB), the virtio keyboard and the PS/2 mice.
+# variant's: virtio-vga's three outputs, on the card at PCI 0000:00:01.0 that
+# the cases' rules name (vtium_use_cases::CARD), the PS/2 keyboard, the USB
+# keyboard in the hub's port 3.2 (t3_devices.USB), the virtio keyboard and the
+# PS/2 mice. A case names its console's own display last, so the displays a
+# case sets up come first; the guest offers three, for a case with two of
+# its own. It offers no display on a card with no path.
 GUEST = [
     "display Virtual-1 RHT:0x1234:",
     "display Virtual-2 RHT:0x1234:",
+    "display Virtual-3 RHT:0x1234:",
     "keyboard 0001:0001 AT Translated Set 2 keyboard",
     "keyboard 0627:0001 QEMU QEMU USB Keyboard",
     "keyboard 0627:0001 QEMU Virtio Keyboard",
@@ -120,6 +130,9 @@ RESIZE_TIMEOUT = 5
 FIT_TRIES = 3
 # How long one step may take to play, a Save's trial of 10 s included.
 STEP_TIMEOUT = 180
+# How long a key on the console waits for vtium to show the trial it
+# answers, once the step before started the Save or the Install.
+TRIAL_TIMEOUT = 60
 # How long vtium may take to log its head line once its unit restarted.
 HEAD_TIMEOUT = 30
 # What vtium logs once the trial's countdown shows on the console
@@ -164,12 +177,12 @@ CHECKS = {case: ("Use case %s: %s Correct: each step plays in vtium-config on th
 
 
 def variant():
-    """The variant: one guest at 800x480 on two outputs, so the cases' 100 by
-    30 cells of the built-in font's 8x16 fill the first, with three
-    keyboards, the agent, and no login on VT 2: the cases run on VT 5."""
+    """The variant: one guest at 800x480 on three outputs, so the cases' 100
+    by 30 cells of the built-in font's 8x16 fill one, with three keyboards,
+    the agent, and no login on VT 2: the cases run on VT 5."""
     import t3_devices
     return {
-        "device": "virtio-vga,id=video0,max_outputs=2,xres=%d,yres=%d,edid=on" % FIRST,
+        "device": "virtio-vga,id=video0,max_outputs=3,xres=%d,yres=%d,edid=on" % FIRST,
         "display": "none",
         "conf": "vtium-use-cases.conf",
         "renderer": "cpu",
@@ -184,7 +197,8 @@ def variant():
         "first_switch": False,
         "use_cases": True,
         "qemu": t3_devices.USB + ["-device", "virtio-keyboard-pci"],
-        "outputs": [{"suffix": "@1", "device": "video0", "head": 1, "size": FIRST}],
+        "outputs": [{"suffix": "@1", "device": "video0", "head": 1, "size": FIRST},
+                    {"suffix": "@2", "device": "video0", "head": 2, "size": FIRST}],
         # the first output's size too is asked over a VNC server of its own,
         # so each case can ask both for the size of its terminal (Run.fit)
         "sized": [{"device": "video0", "head": 0, "size": FIRST}],
@@ -226,6 +240,10 @@ def read_plan(path):
                 steps[int(fields[1])]["actions"].append((kind, fields[2]))
             elif kind == "restart":
                 steps[int(fields[1])]["actions"].append(("restart", None))
+            elif kind == "trial":
+                steps[int(fields[1])]["actions"].append(("trial", None))
+            elif kind == "console":
+                steps[int(fields[1])]["actions"].append(("console", fields[2]))
             elif kind == "check":
                 check = {"line": int(fields[2]), "at": fields[3], "text": fields[4]}
                 if fields[1] == "0":
@@ -278,8 +296,28 @@ def guest_devices(lines):
 
 def for_session(step):
     """Whether the session plays something of `step`: a macro line or a
-    command. A restart of vtium is the agent's."""
-    return any(kind != "restart" for kind, _ in step["actions"])
+    command. A restart of vtium is the agent's, and a key on the console the
+    driver's."""
+    return any(kind in ("macro", "command") for kind, _ in step["actions"])
+
+
+def on_console(step):
+    """Whether `step` is a key on the console's keyboard, which answers the
+    trial of the new configuration that a Save or an Install in the step
+    before started: the step before goes on until the key ends the trial."""
+    return any(kind in ("trial", "console") for kind, _ in step["actions"])
+
+
+# The qcodes of the keys a case names on the console beyond a letter.
+CONSOLE_KEYS = {"Esc": "esc", "Enter": "ret", "Space": "spc", "Tab": "tab"}
+
+
+def console_qcodes(key):
+    """The QEMU qcodes that press `key`, as a case names a key on the
+    console: a letter or digit as it is, or a key by its name."""
+    if key in CONSOLE_KEYS:
+        return [CONSOLE_KEYS[key]]
+    return list(t3_qemu_char_qcodes(key))
 
 
 def keys_so_far(plan, number):
@@ -295,7 +333,9 @@ def keys_so_far(plan, number):
                 out.append(text)
             elif kind == "command":
                 out.append("$ " + text)
-            else:
+            elif kind == "console":
+                out.append("# %s on the console" % text)
+            elif kind == "restart":
                 out.append("# restart vtium")
     return out
 
@@ -545,6 +585,8 @@ class Run:
         self.trial_seen = 0
         self.kept = 0
         self.step = 0
+        # the step a key on the console ends, which plays on until it does
+        self.left = None
         self.wait = {"done": True, "ok": True, "screen": "", "said": "", "exited": "no",
                      "commands": []}
         self.start_facts = None
@@ -558,16 +600,44 @@ class Run:
             raise RuntimeError("the agent refused %s" % request)
         return lines
 
-    def keep_trials(self):
-        """Presses k on the console once for each trial whose countdown
-        vtium logged since the last look, as the person who saved does."""
-        shown = self.log_text().count(TRIAL_SHOWN)
-        while self.trial_seen < shown:
-            self.trial_seen += 1
-            self.vm.keys("k")
-            self.kept += 1
-            self.log("%s: step %d: pressed k on the console to keep the trial of the saved "
-                     "configuration" % (self.name, self.step))
+    def answer(self, step):
+        """Plays the step `step` on the console's keyboard: waits until
+        vtium shows the trial that the step before started, then presses the
+        case's key there, as the person does, and waits for the step before
+        to end. The driver presses no key of its own: a trial no step
+        answers runs out and goes back, as it does for a person who presses
+        nothing (ADR-1401 D12)."""
+        for kind, key in step["actions"]:
+            if kind == "trial":
+                deadline = time.time() + TRIAL_TIMEOUT
+                while self.log_text().count(TRIAL_SHOWN) <= self.trial_seen:
+                    if time.time() > deadline:
+                        raise RuntimeError(
+                            "the console shows no trial of the new configuration within %d s "
+                            "of step %s" % (TRIAL_TIMEOUT, self.left))
+                    time.sleep(0.2)
+                self.trial_seen = self.log_text().count(TRIAL_SHOWN)
+            elif kind == "console":
+                self.vm.keys(*console_qcodes(key))
+                self.kept += key == "k"
+                self.log("%s: step %d: pressed %s on the console" % (self.name, self.step, key))
+        if self.left is not None:
+            self.wait_step(self.left)
+            self.left = None
+
+    def wait_step(self, number):
+        """Waits until the session has played step `number`, and keeps its
+        account of it."""
+        deadline = time.time() + STEP_TIMEOUT
+        while True:
+            self.wait = parse_wait(self.ask("uc-wait %s %d" % (self.name, number)))
+            if self.wait["done"]:
+                break
+            if time.time() > deadline:
+                raise RuntimeError("the step did not play within %d s" % STEP_TIMEOUT)
+            time.sleep(0.3)
+        if not self.wait["ok"]:
+            raise RuntimeError(self.wait["why"])
 
     def machine(self):
         missing = [d for d in self.plan["devices"]
@@ -631,8 +701,10 @@ class Run:
                                    % self.plan["head"])
             if line.group(4) == want:
                 return
-            if OFF.search(self.log_text()):
-                # a display the head lacks takes no size the head could use
+            off = set(re.findall(r"display (\S+) stays off: ", self.log_text()))
+            if len(off) >= max(len(self.vm.vnc_heads), 1):
+                # with every display off, no size the displays take reaches
+                # the head
                 break
             w, h = (int(n) for n in line.group(3).split("x"))
             size = (cols * w, rows * h)
@@ -687,33 +759,30 @@ class Run:
                     break
         return asked
 
-    def play(self, step):
+    def play(self, step, after=None):
+        """Plays `step`, `after` being the step that follows it, if any. A
+        step that a key on the console follows plays on while that key
+        answers the trial it started, so the runner moves on to the key."""
         self.step = step["number"]
-        if for_session(step):
+        if on_console(step):
+            self.answer(step)
+        elif for_session(step):
+            self.trial_seen = self.log_text().count(TRIAL_SHOWN)
             answer = self.ask("uc-step %s %d" % (self.name, step["number"]))
             if answer != ["handed"]:
                 raise RuntimeError("the session did not take step %d: %s"
                                    % (step["number"], "; ".join(answer)))
-            deadline = time.time() + STEP_TIMEOUT
-            while True:
-                self.keep_trials()
-                self.wait = parse_wait(self.ask("uc-wait %s %d" % (self.name, step["number"])))
-                if self.wait["done"]:
-                    break
-                if time.time() > deadline:
-                    raise RuntimeError("the step did not play within %d s" % STEP_TIMEOUT)
-                time.sleep(0.3)
-            self.keep_trials()
-            if not self.wait["ok"]:
-                raise RuntimeError(self.wait["why"])
+            if after is not None and on_console(after):
+                self.left = step["number"]
+                return
+            self.wait_step(step["number"])
         if any(kind == "restart" for kind, _ in step["actions"]):
             self.since_restart(self.ask("uc-restart", timeout=60))
 
     def refresh(self):
         """The session's account of the step, read again, for vtium-config's
         exit status."""
-        if self.step and any(kind != "restart" for kind, _ in
-                             self.plan["steps"][self.step - 1]["actions"]):
+        if self.step and for_session(self.plan["steps"][self.step - 1]):
             self.wait = parse_wait(self.ask("uc-wait %s %d" % (self.name, self.step)))
 
     def state(self, text):
@@ -879,8 +948,8 @@ def run_case(name, v, vm, work, caps, errors, log):
         except (RuntimeError, OSError) as e:
             log("%s: uc-end: %s" % (name, e))
     if run.kept:
-        log("%s: the driver pressed k to keep %d trial(s) of a saved configuration"
-            % (name, run.kept))
+        log("%s: the case pressed k on the console to keep %d trial(s) of a saved "
+            "configuration" % (name, run.kept))
     passes, said = verdict(run.plan["waits_for"], why)
     log("%s: %s" % (name, said or "passes"))
     if not passes:
@@ -906,9 +975,10 @@ def play_case(run):
         why = run.check(0, check)
         if why is not None:
             return run.evidence(None, check, why)
-    for step in run.plan["steps"]:
+    steps = run.plan["steps"]
+    for n, step in enumerate(steps):
         try:
-            run.play(step)
+            run.play(step, steps[n + 1] if n + 1 < len(steps) else None)
         except (RuntimeError, OSError) as e:
             return run.evidence(step, None, str(e))
         for check in step["checks"]:

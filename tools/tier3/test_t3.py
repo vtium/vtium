@@ -11838,6 +11838,97 @@ class UseCasesTest(unittest.TestCase):
                          ["Set Live", "Click \"Looks\"", "Expect \"[q] Quit\"", "q",
                           "$ vtium-config install"])
 
+    def test_a_key_on_the_console_reads_back_as_the_trial_and_its_key(self):
+        path = os.path.join(tempfile.mkdtemp(), "plan.tsv")
+        self.addCleanup(shutil.rmtree, os.path.dirname(path))
+        with open(path, "w") as f:
+            f.write("\n".join([
+                "plan\t1", "case\tlooks/save", "step\t1\t10\tPress Ctrl-S to save.",
+                "macro\t1\tCtrl+S",
+                "step\t2\t11\tPress k on the console to keep the new configuration.",
+                "trial\t2", "console\t2\tk",
+                "check\t2\t12\tafter step 2\tinstalled has \"mono\"", ""]))
+        plan = t3_use_cases.read_plan(path)
+        one, two = plan["steps"]
+        self.assertEqual(two["actions"], [("trial", None), ("console", "k")])
+        # the session plays the save, and the driver presses the key
+        self.assertTrue(t3_use_cases.for_session(one))
+        self.assertFalse(t3_use_cases.for_session(two))
+        self.assertTrue(t3_use_cases.on_console(two))
+        self.assertFalse(t3_use_cases.on_console(one))
+        self.assertEqual(t3_use_cases.keys_so_far(plan, 2),
+                         ["Set Live", "Ctrl+S", "# k on the console"])
+        self.assertEqual(t3_use_cases.console_qcodes("k"), ["k"])
+        self.assertEqual(t3_use_cases.console_qcodes("Esc"), ["esc"])
+        self.assertEqual(t3_use_cases.console_qcodes("Enter"), ["ret"])
+
+    def played(self, steps, shows_trial=True):
+        """Run.play over `steps` against a stand-in guest whose session
+        plays each step it is handed at once, except a step that saves,
+        which plays until a key on the console answers its trial; the
+        console logs TRIAL_SHOWN as the save begins when `shows_trial`.
+        Returns the keys pressed on the console, the requests the agent
+        got, and the error, or None."""
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        serial = os.path.join(d.name, "serial.log")
+        open(serial, "w").close()
+        keys, asked, state = [], [], {"saving": None}
+
+        def ask(request, timeout=30):
+            asked.append(request)
+            words = request.split()
+            if words[0] == "uc-step":
+                if words[2] == "1":
+                    state["saving"] = 1
+                    if shows_trial:
+                        with open(serial, "a") as f:
+                            f.write("[ 3.0] vtium[9]: %s\n" % t3_use_cases.TRIAL_SHOWN)
+                return ["handed"]
+            if words[0] == "uc-wait":
+                if words[2] == str(state["saving"]):
+                    return ["running"]
+                return ["played ok", "exited no"]
+            return []
+
+        def press(*qcodes):
+            keys.append(qcodes)
+            state["saving"] = None
+        vm = types.SimpleNamespace(serial=serial, ask=ask, keys=press)
+        run = t3_use_cases.Run.__new__(t3_use_cases.Run)
+        run.vm, run.name, run.log, run.since = vm, "looks/save", lambda _: None, 0
+        run.plan = {"steps": steps}
+        run.trial_seen, run.kept, run.step, run.left = 0, 0, 0, None
+        run.wait = {"done": True}
+        with mock.patch.object(t3_use_cases, "STEP_TIMEOUT", 2), \
+                mock.patch.object(t3_use_cases, "TRIAL_TIMEOUT", 1):
+            try:
+                for n, step in enumerate(steps):
+                    run.play(step, steps[n + 1] if n + 1 < len(steps) else None)
+            except RuntimeError as e:
+                return keys, asked, str(e)
+        return keys, asked, None
+
+    def test_a_trial_is_kept_by_the_case_s_key_on_the_console_and_by_nothing_else(self):
+        save = {"number": 1, "line": 10, "sentence": "Press Ctrl-S to save.",
+                "actions": [("macro", "Ctrl+S")], "checks": [], "look_for": []}
+        keep = {"number": 2, "line": 11, "sentence": "Press k on the console.",
+                "actions": [("trial", None), ("console", "k")], "checks": [], "look_for": []}
+        # the save plays on while the case's key answers its trial
+        keys, asked, why = self.played([save, keep])
+        self.assertIsNone(why)
+        self.assertEqual(keys, [("k",)])
+        self.assertEqual(asked[-1], "uc-wait looks/save 1")
+        # a save that no key on the console follows keeps no trial: the
+        # driver presses nothing, and the save's trial runs out
+        keys, asked, why = self.played([save])
+        self.assertEqual(keys, [])
+        self.assertIn("did not play within", why)
+        # a key on the console waits for the trial it answers
+        keys, asked, why = self.played([save, keep], shows_trial=False)
+        self.assertEqual(keys, [])
+        self.assertIn("the console shows no trial", why)
+
     @staticmethod
     def read(path):
         with open(path) as f:
@@ -12106,7 +12197,7 @@ done
         self.assertFalse(ok)
         self.assertIn("take out its line waits-for a decision", why)
 
-    def fitted(self, cells, sizes=None, off=False):
+    def fitted(self, cells, sizes=None, off=0):
         """Run.fit on a stand-in guest whose console draws, after each size
         the displays are asked for, the next of `cells` at that size; returns
         the sizes asked for and the error, or None."""
@@ -12116,9 +12207,9 @@ done
         line = "[ 1.0] vtium[9]: head console: font set mono, cell %s, grid %s, palette legacy\n"
         with open(serial, "w") as f:
             f.write(line % (cells[0], "50x15"))
-            if off:
-                f.write("[ 1.1] vtium[9]: display Virtual-1 stays off: no rule in vtium.conf "
-                        "matches it\n")
+            for n in range(1, off + 1):
+                f.write("[ 1.1] vtium[9]: display Virtual-%d stays off: no rule in vtium.conf "
+                        "matches it\n" % n)
         vm = types.SimpleNamespace(serial=serial, vnc_heads={("video0", 0): "a",
                                                              ("video0", 1): "b"})
         if sizes is not None:
@@ -12160,9 +12251,14 @@ done
         self.assertIn("the console's grid is ", why)
         self.assertIn("not the case's terminal 100x30", why)
         # a head no display reaches gets no size from them
-        asked, why = self.fitted(["8x16"], off=True)
+        asked, why = self.fitted(["8x16"], off=2)
         self.assertEqual(asked, [])
         self.assertIn("vtium logged: display Virtual-1 stays off: no rule", why)
+        # a display no rule names stays off beside the head's own, which
+        # takes the case's size
+        asked, why = self.fitted(["16x32", "16x32"], off=1)
+        self.assertIsNone(why)
+        self.assertEqual(asked, [("a", 1600, 960), ("b", 1600, 960)])
         # displays at the size asked already cannot change the grid
         asked, why = self.fitted(["8x16"], sizes={("video0", 0): (800, 480),
                                                   ("video0", 1): (800, 480)})
