@@ -275,6 +275,11 @@ pub struct Note {
     /// dialect, which the loop turns into the vtlook, the filter's place
     /// and the shader's file before the text.
     pub shader: Option<String>,
+    /// The lines the loop logs at debug after the note, each with the same
+    /// start: the lines of a shader's translation report. One note carries
+    /// them all, so that a long report cannot fill the channel to the loop
+    /// and crowd out a later warning.
+    pub detail: Vec<String>,
 }
 
 /// A head's render thread, and the channels to it and back.

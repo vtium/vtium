@@ -1295,6 +1295,13 @@ impl View {
     /// frame. A chain the view gave since does not, until a frame drawn
     /// with it comes back.
     ///
+    /// So a new chain draws its first frame before the clock starts, at
+    /// time 0 and frame 0, as a pipeline draws without a tick. That holds
+    /// for a chain in vtium's own dialect too, whose filter declares the
+    /// time in its header: the clock starts with the frame after the render
+    /// thread says that the chain reads the time, because only the linked
+    /// program of a shader in Ghostty's dialect can say so.
+    ///
     /// References:
     /// - ADR-1305 D3: a display draws on the clock only while the look in force on it holds such a filter.
     /// - ADR-1304 D20, "what the linked program says the shader uses": a Ghostty shader's display draws on the clock only when its linked program reads `iTime`, `iTimeDelta`, `iFrame` or `iTimeCursorChange`.

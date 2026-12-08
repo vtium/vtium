@@ -728,14 +728,14 @@ fn tell_straight(view: &mut View, video: &dyn Video, id: DisplayId, straight: bo
 
 /// Logs the GPU path's `notes` about the displays of `head`, each under
 /// its display's connector, so that on a head of several displays the log
-/// says which display a note is about, and at the note's level. A note
-/// about a shader in Ghostty's dialect starts with the shader's vtlook,
-/// its place among the vtlook's spatial filters and its file.
+/// says which display a note is about, and at the note's level, followed
+/// by its detail at debug. A note about a shader in Ghostty's dialect
+/// starts with the shader's vtlook, its place among the vtlook's spatial
+/// filters and its file.
 fn gpu_notes(head: &Head, videos: &BTreeMap<PathBuf, Box<dyn Video>>, notes: Vec<Note>) {
     for note in notes {
         let (node, id) = &note.display;
         let name = videos.get(node).map(|v| v.name(*id)).unwrap_or_default();
-        let out = crate::log_to::at(note.level, module_path!());
         #[cfg(feature = "filters")]
         let about = note
             .shader
@@ -743,9 +743,14 @@ fn gpu_notes(head: &Head, videos: &BTreeMap<PathBuf, Box<dyn Video>>, notes: Vec
             .and_then(|shader| head.vtlook.about_shader(shader));
         #[cfg(not(feature = "filters"))]
         let about: Option<String> = None;
-        match about {
-            Some(about) => words::shader_on_display(about, head.name(), &name, &note.text, out),
-            None => words::head_display(head.name(), &name, &note.text, out),
+        let lines = std::iter::once((note.level, &note.text))
+            .chain(note.detail.iter().map(|text| (log::Level::Debug, text)));
+        for (level, text) in lines {
+            let out = crate::log_to::at(level, module_path!());
+            match &about {
+                Some(about) => words::shader_on_display(about, head.name(), &name, text, out),
+                None => words::head_display(head.name(), &name, text, out),
+            }
         }
     }
 }

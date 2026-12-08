@@ -100,9 +100,10 @@ fn about_halves() -> Vec<String> {
 
 // The display draws the shader as its author wrote it: its bottom half
 // white, its top half what the built-in vtlook draws there, within a
-// level. The log says once, under the vtlook, the filter's place and the
-// file, that the shader loaded on the desktop context, and gives its
-// translation report's one line, for iBackgroundColor.
+// level. The log says once at information, under the vtlook, the
+// filter's place and the file, that the shader loaded on the desktop
+// context, and that its translation report holds one line, about a
+// uniform set to 0, iBackgroundColor; that line goes to the debug log.
 #[test]
 fn a_vtlook_s_ghostty_shader_draws_on_the_gpu_path_and_logs_its_report() {
     let t0 = Instant::now();
@@ -151,13 +152,10 @@ fn a_vtlook_s_ghostty_shader_draws_on_the_gpu_path_and_logs_its_report() {
     );
     assert_eq!(
         about_halves(),
-        [
-            format!("{about}{}", crate::gpu::words::ghostty_loaded(&version, 1)),
-            format!(
-                "{about}{}",
-                crate::gpu::words::uniform_not_provided("iBackgroundColor")
-            ),
-        ]
+        [format!(
+            "{about}{}",
+            crate::gpu::words::ghostty_loaded(&version, 1, 0)
+        )]
     );
     assert!(!runs(&app), "the program reads no time");
 }
