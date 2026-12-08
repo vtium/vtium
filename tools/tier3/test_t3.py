@@ -1517,6 +1517,9 @@ class VtiumGoldenTest(unittest.TestCase):
         # - 2026-12-04: the two policy-panic goldens of heads-policy-typo,
         #   redrawn after the panic text gained its "Did you mean" sentence,
         #   are provisional until the maintainer reviews the redraw.
+        # - 2026-12-08: the two goldens of gl-1280x800-ghostty, sgr and cjk
+        #   under Ghostty's crt.glsl (card G4 of vtium/vtium#497), are new and
+        #   provisional until the maintainer reviews them.
         moving = ("2d-1280x800", "2d-1366x768-potato", "2d-7680x2160",
                   "2d-7680x2160-font32", "2d-potato-min")
         new = ["gl-1280x800-clock/clock-off"]
@@ -1529,14 +1532,16 @@ class VtiumGoldenTest(unittest.TestCase):
                    + ["2d-640x480-frit/cjk", "2d-640x480-frit-held/small-console",
                       "2d-640x480-frit-held/cjk"])
         redrawn = ["heads-policy-typo/policy-panic", "heads-policy-typo/policy-panic+images"]
+        ghostty = ["gl-1280x800-ghostty/" + s for s in t3_ghostty.SCREENS]
         expected = sorted(
             ["%s/%s" % (v, os.path.splitext(n)[0]) for v in moving
              for n in os.listdir(os.path.join(t3_evaluate.GOLDEN, v))
-             if n.endswith(".png")] + new + builtin + redrawn)
+             if n.endswith(".png")] + new + builtin + redrawn + ghostty)
         prov = t3_evaluate.read_provisional()
         self.assertEqual(sorted(prov), expected)
         self.assertTrue(all("ADR-1310 D10" in prov[g] for g in prov
-                            if g not in new and g not in builtin and g not in redrawn))
+                            if g not in new + builtin + redrawn + ghostty))
+        self.assertTrue(all("card G4" in prov[g] for g in ghostty))
         self.assertTrue(all("card T3" in prov[g] for g in new))
         self.assertTrue(all("Did you mean" in prov[g] for g in redrawn))
         self.assertTrue(all("card 5b of ADR-1204 D14" in prov[g] for g in builtin))
