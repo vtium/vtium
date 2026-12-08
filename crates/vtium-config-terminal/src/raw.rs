@@ -5,7 +5,7 @@
 //! Every terminal of the VT100 line answers DA1, and replies come in the
 //! order of the queries, so a reply that has not come before DA1's will
 //! not come. The wait matters only on a terminal that answers nothing.
-//! [`Timed`] reads the terminal only once it has input or hung up, and
+//! The probe reads the terminal only once it has input or hung up, and
 //! never past the deadline.
 //!
 //! References:
@@ -164,8 +164,7 @@ impl Write for Timed<'_> {
 /// until it drops: the input left unread is dropped and the mode before
 /// put back, so no late reply and no key typed meanwhile reaches the
 /// shell's prompt. Input that was waiting when the mode was set, typed
-/// before the queries, is kept for the shell when [`Raw::typed_ahead`]
-/// found it. Meanwhile SIGTERM, SIGHUP, SIGINT, SIGQUIT and SIGTSTP are
+/// before the queries, is kept for the shell when the probe found it. Meanwhile SIGTERM, SIGHUP, SIGINT, SIGQUIT and SIGTSTP are
 /// held in the thread's signal mask, and one that comes acts once the mask
 /// is put back, after the mode, so the shell never gets the terminal back
 /// raw.
