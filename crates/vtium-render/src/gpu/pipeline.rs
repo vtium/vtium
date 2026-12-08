@@ -635,8 +635,9 @@ impl Pipeline {
     /// context, or where the upright frame needs more than one tile, which
     /// the shader's reach of the whole frame cannot span. The pipeline
     /// remembers which of these dropped the filters, which
-    /// [`Pipeline::refused_ghostty`] and [`Pipeline::unspanned`] give, so
-    /// that the head can word its warning for the cause. The set-up fails
+    /// `Pipeline::refused_ghostty` and `Pipeline::unspanned` give with the
+    /// `filters` feature, so that the head can word its warning for the
+    /// cause. The set-up fails
     /// only when present does not compile even without the steps, as a
     /// failure of the GPU path itself. The upright frame keeps the overlap
     /// it was made with.
