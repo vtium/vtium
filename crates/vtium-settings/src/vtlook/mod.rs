@@ -27,7 +27,10 @@
 //! which `find_with` looks up in the administrator's shader folder and
 //! then the package's, through the same gate. The shader's header
 //! declares the filter's parameters, and the reader checks the section
-//! against it. A shader file that is installed and not active is an
+//! against it. In each folder a `NAME.glsl` file comes after
+//! `NAME.vtshader`: a shader written for the terminal Ghostty, which
+//! vtium reads as its author wrote it, and which `translate` puts
+//! Ghostty's names around for the GPU's compiler. A shader file that is installed and not active is an
 //! error that names the file and the command that activates it. A name
 //! with no shader file in either folder that is one of the planned spatial
 //! filters reads as planned, as it does when the reader is given no shader
@@ -40,9 +43,12 @@
 //! - ADR-1304 D10: the reader sits behind the `filters` feature, and the key is in every build.
 //! - ADR-1205 D4: a `.cube` file or a shader counts as missing unless the batch holds it and it passes the trust rule.
 //! - ADR-1304 D15: a spatial filter is a shader file, found in the administrator's folder and then the package's.
+//! - ADR-1304 D20: a shader in Ghostty's dialect, its `.glsl` file after the `.vtshader` in each folder, and its translation.
 
 #[cfg(feature = "filters")]
 mod cube;
+#[cfg(feature = "filters")]
+mod ghostty;
 #[cfg(feature = "filters")]
 mod read;
 #[cfg(feature = "filters")]
@@ -63,6 +69,11 @@ pub use crate::bounds::{CUBE_FILE_MAX, SHADER_FILE_MAX};
 #[cfg(feature = "filters")]
 pub use cube::{Cubes, Fault, Faults, read_cube};
 #[cfg(feature = "filters")]
+pub use ghostty::{
+    Active, GHOSTTY_SUFFIX, Given, Options, Translation, UNIFORMS, Uniform, Version,
+    active_uniform, translate,
+};
+#[cfg(feature = "filters")]
 pub use read::{Filter, Value, Vtlook, find, find_with, read, read_text, read_text_with};
 #[cfg(feature = "filters")]
 pub use report::{Failure, Part, Report, Stage, log_line, planned_line, planned_notes};
@@ -70,7 +81,8 @@ pub use report::{Failure, Part, Report, Stage, log_line, planned_line, planned_n
 pub use requires::{Depth, Fps, Gpu, Requires, Size};
 #[cfg(feature = "filters")]
 pub use shader::{
-    ParamDefault, ParamKind, Reach, SHADER_SUFFIX, Shader, ShaderParam, Shaders, read_shader,
+    Dialect, ParamDefault, ParamKind, Reach, SHADER_SUFFIX, Shader, ShaderParam, Shaders,
+    read_shader,
 };
 #[cfg(feature = "filters")]
 pub use table::{table, table_with};
