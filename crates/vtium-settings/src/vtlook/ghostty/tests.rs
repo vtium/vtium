@@ -5,6 +5,7 @@ use super::*;
 const GRADIENT: &str = include_str!("fixtures/gradient.glsl");
 const IDENTITY: &str = include_str!("fixtures/identity.glsl");
 const DESKTOP: &str = include_str!("fixtures/desktop.glsl");
+const READS: &str = include_str!("fixtures/reads.glsl");
 
 const OPTIONS: Options = Options {
     version: Version::Core430,
@@ -32,7 +33,7 @@ fn uses(text: &str, word: &str) -> usize {
 // driver numbers its lines from 1, and main() comes after it.
 #[test]
 fn the_file_follows_line_1_unchanged_and_main_comes_after() {
-    for code in [GRADIENT, IDENTITY, DESKTOP] {
+    for code in [GRADIENT, IDENTITY, DESKTOP, READS] {
         let t = translate(code, OPTIONS);
         let lines: Vec<&str> = t.source.lines().collect();
         let first = t.first_line - 1;
@@ -44,18 +45,17 @@ fn the_file_follows_line_1_unchanged_and_main_comes_after() {
         );
         assert!(!t.newline_added);
         let rest = lines[first + t.file_lines..].join("\n");
-        assert!(rest.starts_with("void main() {"), "{rest}");
-        assert!(rest.contains("mainImage(vtium_out, "), "{rest}");
+        assert_eq!(rest, MAIN_ENCODED.trim_end_matches('\n'));
+        assert!(rest.contains("\nvoid main() {\n"), "{rest}");
         assert!(t.source.contains(code));
     }
 }
 
 // The prelude declares each of Ghostty's names once, as a uniform of its
-// type, and its own code reads none of them but iResolution, which main()
-// reads to flip the pixel. So only the author's code can make a time or
-// cursor name active.
+// type, and neither the prelude nor main() reads any of them. So only the
+// author's code can make a name active.
 #[test]
-fn each_name_is_one_uniform_and_the_prelude_reads_only_the_resolution() {
+fn each_name_is_one_uniform_and_vtium_s_code_reads_none() {
     let t = translate("", OPTIONS);
     let code = code_of(&t.source);
     for u in UNIFORMS {
@@ -68,8 +68,7 @@ fn each_name_is_one_uniform_and_the_prelude_reads_only_the_resolution() {
             1,
             "{declared}"
         );
-        let reads = if u.name == "iResolution" { 2 } else { 1 };
-        assert_eq!(uses(&code, u.name), reads, "{}", u.name);
+        assert_eq!(uses(&code, u.name), 1, "{}", u.name);
     }
     assert_eq!(
         t.source
@@ -279,27 +278,100 @@ fn a_last_line_without_a_line_end_gets_one() {
     let t = translate(code, OPTIONS);
     assert!(t.newline_added);
     assert_eq!(t.file_lines, 3);
-    assert!(
-        t.source.contains("} // the end\nvoid main() {\n"),
-        "{}",
-        t.source
-    );
+    let after = format!("}} // the end\n{MAIN_ENCODED}");
+    assert!(t.source.ends_with(&after), "{}", t.source);
     let t = translate(&format!("{code}\n"), OPTIONS);
     assert!(!t.newline_added);
-    assert!(t.source.contains("} // the end\nvoid main() {\n"));
+    assert!(t.source.ends_with(&after));
     let t = translate("", OPTIONS);
     assert!(!t.newline_added);
     assert_eq!(t.file_lines, 0);
-    assert!(t.source.contains("#line 1\nvoid main() {\n"));
+    assert!(t.source.ends_with(&format!("#line 1\n{MAIN_ENCODED}")));
 }
 
-// main() hands mainImage the pixel's center counted from the bottom, and
-// encodes what it returns only for a pass that draws encoded color.
+/// GLSL's built-in functions that read a texture, as the OpenGL Shading
+/// Language 4.60 specification lists them in section 8.9, and the names of
+/// the older profile that a compatibility context still knows.
+const READ_FUNCTIONS: &[&str] = &[
+    "texture",
+    "textureProj",
+    "textureLod",
+    "textureOffset",
+    "texelFetch",
+    "texelFetchOffset",
+    "textureProjOffset",
+    "textureLodOffset",
+    "textureProjLod",
+    "textureProjLodOffset",
+    "textureGrad",
+    "textureGradOffset",
+    "textureProjGrad",
+    "textureProjGradOffset",
+    "textureGather",
+    "textureGatherOffset",
+    "textureGatherOffsets",
+    "textureSize",
+    "textureQueryLod",
+    "textureQueryLevels",
+    "textureSamples",
+    "texture1D",
+    "texture2D",
+    "texture3D",
+    "textureCube",
+    "texture2DLod",
+    "texture2DProj",
+];
+
+/// The source that vtium writes around a file: every line of a
+/// translation of an empty file, for each version and each output.
+fn vtium_s_lines() -> Vec<String> {
+    let mut lines = Vec::new();
+    for version in [Version::Core430, Version::Core420, Version::Core330] {
+        for encode in [true, false] {
+            let t = translate("", Options { version, encode });
+            lines.extend(code_of(&t.source).lines().map(str::to_owned));
+        }
+    }
+    lines
+}
+
+// vtium intercepts none of the author's reads: the only macros it defines
+// are Ghostty's cursor styles, and no name of vtium's stands in for a
+// read function, so each read the author writes is GLSL's own.
 #[test]
-fn main_flips_the_pixel_and_encodes_when_asked() {
-    let flip = "mainImage(vtium_out, vec2(gl_FragCoord.x, iResolution.y - gl_FragCoord.y));";
+fn no_read_of_the_author_s_is_intercepted() {
+    let lines = vtium_s_lines();
+    for line in &lines {
+        if let Some(defined) = line.trim_start().strip_prefix("#define") {
+            let name = defined.split_whitespace().next().unwrap_or("");
+            assert!(name.starts_with("CURSORSTYLE_"), "{line}");
+            assert!(!READ_FUNCTIONS.contains(&name), "{line}");
+        }
+    }
+    let code = lines.join("\n");
+    for read in READ_FUNCTIONS {
+        assert_eq!(uses(&code, read), 0, "{read}");
+    }
+    assert_eq!(uses(&code, "vtium_texture"), 0);
+    assert!(!code.contains("vtium_texture"));
+    assert!(!code.contains("vtium_flip"));
+}
+
+// main() hands mainImage gl_FragCoord.xy as OpenGL gives it, counted from
+// the bottom left, and encodes what it returns only for a pass that draws
+// encoded color.
+#[test]
+fn main_passes_gl_frag_coord_unchanged_and_encodes_when_asked() {
+    let call = "    mainImage(vtium_out, gl_FragCoord.xy);";
+    for encode in [true, false] {
+        let t = translate(GRADIENT, Options { encode, ..OPTIONS });
+        let code = code_of(&t.source);
+        let calls: Vec<&str> = code.lines().filter(|l| l.contains("mainImage(")).collect();
+        let defined = "void mainImage(out vec4 fragColor, in vec2 fragCoord) {";
+        assert_eq!(calls, [defined, call], "{encode}");
+        assert_eq!(uses(&code, "gl_FragCoord"), 1, "{encode}");
+    }
     let encoded = translate(GRADIENT, OPTIONS).source;
-    assert!(encoded.contains(flip));
     assert!(encoded.contains("vtium_color = vec4(vtium_to_encoded(vtium_out.rgb), vtium_out.a);"));
     let linear = translate(
         GRADIENT,
@@ -309,45 +381,8 @@ fn main_flips_the_pixel_and_encodes_when_asked() {
         },
     )
     .source;
-    assert!(linear.contains(flip));
     assert!(linear.contains("vtium_color = vtium_out;"));
-    assert!(!code_of(&linear).contains("vtium_to_encoded(vtium_out"));
-}
-
-// Each read of D20's list reaches a function of the prelude that flips
-// the place: the macros come after the functions, so the functions call
-// the built-in reads and the author's calls reach the functions.
-#[test]
-fn the_reads_of_the_input_reach_the_prelude_s_flip() {
-    let t = translate(IDENTITY, OPTIONS);
-    let code = code_of(&t.source);
-    let line_of = |text: &str| {
-        code.lines()
-            .position(|l| l == text)
-            .unwrap_or_else(|| panic!("no line {text}"))
-    };
-    let last_function = code
-        .lines()
-        .collect::<Vec<_>>()
-        .iter()
-        .rposition(|l| l.starts_with("vec4 vtium_"))
-        .unwrap_or_else(|| panic!("no read"));
-    let file = line_of("#line 1");
-    for (read, function) in [
-        ("texture", "vtium_texture"),
-        ("texture2D", "vtium_texture"),
-        ("textureLod", "vtium_textureLod"),
-        ("texelFetch", "vtium_texelFetch"),
-    ] {
-        let at = line_of(&format!("#define {read} {function}"));
-        assert!(last_function < at && at < file, "{read}");
-    }
-    assert!(code.contains("return texture(s, vtium_flip(uv));"));
-    assert!(code.contains("return textureLod(s, vtium_flip(uv), 0.0);"));
-    assert!(
-        code.contains("return texelFetch(s, ivec2(p.x, textureSize(s, lod).y - 1 - p.y), lod);")
-    );
-    assert!(code.contains("return vec2(uv.x, 1.0 - uv.y);"));
+    assert_eq!(uses(&code_of(&linear), "vtium_to_encoded"), 0);
 }
 
 // A `.glsl` file reads as its author wrote it, less a byte-order mark: in

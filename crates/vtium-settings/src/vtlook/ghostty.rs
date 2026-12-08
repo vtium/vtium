@@ -21,6 +21,16 @@
 //! compile error names the line of the `.glsl` file. A file that defines
 //! no `mainImage` fails to compile, because `main()` calls it.
 //!
+//! The author's code runs with nothing intercepted. The prelude defines
+//! no function or macro that the code calls, so `texture`, `texelFetch`,
+//! `textureLod`, `textureGrad` and every other read is GLSL's own, and
+//! `main()` hands `mainImage` the pixel's `gl_FragCoord` unchanged. The
+//! shader therefore sees Ghostty's contract: `iChannel0` in OpenGL's own
+//! order, bottom row first, and places counted from the bottom left. The
+//! GL side that draws the pass keeps that contract. It hands the frame
+//! over with its bottom row first, and turns the pass's output upright
+//! again, because vtium's frames hold their top row first.
+//!
 //! The names are a table, [`UNIFORMS`], which says for each name what
 //! vtium gives it: a value vtium sets before each draw, or 0, the value
 //! every uniform holds once its program links. After linking, the
@@ -29,7 +39,8 @@
 //! report and for the decision to draw on the clock.
 //!
 //! References:
-//! - ADR-1304 D20: the file and its lookup, the translation, the names and their table, the flip of every place, the reads of `iChannel0`, the encoding of the output, the version line of each desktop context, and the active uniforms that say what the shader uses.
+//! - ADR-1304 D20: the file and its lookup, the translation, the names and their table, the encoding of the output, the version line of each desktop context, and the active uniforms that say what the shader uses.
+//! - ADR-1304 D20, its note of 2026-12-08: vtium does not intercept the shader's reads, and the GL side supplies `iChannel0` bottom row first and turns the output upright.
 //! - ADR-1304 D20, its notes of 2026-12-07: `iFocus` is always 1 and `iTimeFocus` always 0, and the cursor's names wait for the cursor input.
 //! - ADR-1304 D15: a shader file's name, its folders and its gate.
 
@@ -44,8 +55,7 @@ use crate::split::BOM;
 pub const GHOSTTY_SUFFIX: &str = ".glsl";
 
 /// The part of the prelude that the table does not write: the cursor
-/// styles, `iChannel0`, the output, the encoding, and the reads of
-/// `iChannel0` in Ghostty's coordinates.
+/// styles, `iChannel0` and the output.
 const PRELUDE: &str = include_str!("ghostty/prelude.glsl");
 
 /// The GLSL version a translated shader declares, which follows from the
@@ -114,13 +124,15 @@ pub struct Options {
 /// A translated shader: the source a desktop OpenGL context compiles as a
 /// fragment shader, and what the translation did to get it.
 ///
-/// The source expects its draw to cover the upright frame one fragment a
-/// pixel, into a texture that holds the frame's top row first, so that
-/// `gl_FragCoord` is the pixel's center counted from the top left, as
-/// vtium's other passes count it. `iChannel0` is the pass's input, a
-/// texture of the same size and the same order, read with linear
-/// filtering. Each name of [`UNIFORMS`] is a uniform of the default block
-/// under its own name, which the caller sets as [`Uniform::given`] says.
+/// The source expects its draw to cover the frame one fragment a pixel,
+/// and `gl_FragCoord` is then the pixel's center counted from the bottom
+/// left, as Ghostty counts it. `iChannel0` is the pass's input, a texture
+/// of the same size that holds the frame's bottom row first, as OpenGL
+/// orders a texture, read with linear filtering. vtium's frames hold their
+/// top row first, so the caller hands the input over flipped and flips
+/// the output back. Each name of [`UNIFORMS`] is a uniform of the default
+/// block under its own name, which the caller sets as [`Uniform::given`]
+/// says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Translation {
     /// The whole source, ready for `glShaderSource`.
@@ -146,14 +158,20 @@ pub struct Translation {
 ///
 /// The source holds, in order: the version line; a uniform for each name
 /// of [`UNIFORMS`]; the prelude, which defines the cursor styles,
-/// `iChannel0`, the output and the reads; `#line 1`; `code` unchanged,
-/// with a line end added after its last line when it has none; and a
-/// `main()` that calls `mainImage` with the pixel's center in Ghostty's
-/// coordinates, from the bottom left, and writes what it returns.
+/// `iChannel0` and the output; `#line 1`; `code` unchanged, with a line
+/// end added after its last line when it has none; and a `main()` that
+/// calls `mainImage` with `gl_FragCoord.xy` and writes what it returns,
+/// encoded as sRGB when `options.encode` asks.
+///
+/// The author's code runs unchanged, with nothing intercepted: every read
+/// it writes is GLSL's own, and `gl_FragCoord` is OpenGL's. So the caller
+/// must supply `iChannel0` with the frame's bottom row first, and flip
+/// the pass's output back to vtium's order, top row first.
 ///
 /// References:
 /// - ADR-1304 D20: the translation joins strings and parses nothing, and the prelude's own code reads none of the time and cursor names.
-/// - ADR-1304 D20, "the names": `mainImage` gets (at.x, height − at.y), and `fragColor` is encoded before the pass writes it.
+/// - ADR-1304 D20, "the names": `fragColor` is encoded before the pass writes it.
+/// - ADR-1304 D20, its note of 2026-12-08: vtium does not intercept the shader's reads, and the GL side flips the input and the output.
 pub fn translate(code: &str, options: Options) -> Translation {
     let mut source = String::from(options.version.lines());
     for u in UNIFORMS {
@@ -185,12 +203,14 @@ pub fn translate(code: &str, options: Options) -> Translation {
     }
 }
 
-/// The `main()` of a pass that draws into a texture of encoded color.
-const MAIN_ENCODED: &str = "void main() {\n    vec4 vtium_out;\n    mainImage(vtium_out, vec2(gl_FragCoord.x, iResolution.y - gl_FragCoord.y));\n    vtium_color = vec4(vtium_to_encoded(vtium_out.rgb), vtium_out.a);\n}\n"; // not on screen: GLSL source that the GPU compiles
+/// The `main()` of a pass that draws into a texture of encoded color,
+/// after the sRGB standard's encoding from linear light, which only it
+/// calls.
+const MAIN_ENCODED: &str = include_str!("ghostty/main-encoded.glsl");
 
 /// The `main()` of a pass that draws into an sRGB texture, which the GPU
 /// encodes as it writes.
-const MAIN_LINEAR: &str = "void main() {\n    vec4 vtium_out;\n    mainImage(vtium_out, vec2(gl_FragCoord.x, iResolution.y - gl_FragCoord.y));\n    vtium_color = vtium_out;\n}\n"; // not on screen: GLSL source that the GPU compiles
+const MAIN_LINEAR: &str = include_str!("ghostty/main-linear.glsl");
 
 /// What vtium gives one of Ghostty's names.
 ///
