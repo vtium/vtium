@@ -6,7 +6,21 @@
 
 use vtium_font::{Sha256, sha256_hex};
 use vtium_tier2::gpu::{self, SHADERS};
-use vtium_tier2::screens::{GPU_ONLY, Ghostty, GpuOnly, Judge, ghostty};
+use vtium_tier2::screens::{GPU_ONLY, Ghostty, GpuOnly, Judge};
+
+/// The SHA-256 of each Ghostty file the screens draw, by its shader's
+/// name: the author's file in hackrdotsh/ghostty-shaders at
+/// 6b3e4d1c88e62989e5fa626a9fa59b4a8664ce6f, byte for byte.
+const SHA256: &[(&str, &str)] = &[
+    (
+        "crt",
+        "a963689b984b204bf300db7b3b66e79be7d174d2860b42e800e4399c202c07dd",
+    ),
+    (
+        "vhs",
+        "bf0f3e4ecfc32c733dc4fb6faf06e1cf433cae8972150e3637de1ae27b17bbe8",
+    ),
+];
 
 /// Each Ghostty screen with its shader.
 fn cases() -> Vec<(&'static GpuOnly, &'static Ghostty)> {
@@ -30,8 +44,8 @@ fn with(case: &GpuOnly, shader: Ghostty) -> GpuOnly {
 #[test]
 fn each_ghostty_screen_draws_its_author_s_file_unchanged() {
     let cases = cases();
-    assert_eq!(cases.len(), ghostty::SHA256.len());
-    for (name, sha) in ghostty::SHA256 {
+    assert_eq!(cases.len(), SHA256.len());
+    for (name, sha) in SHA256 {
         let (_, g) = cases
             .iter()
             .find(|(_, g)| g.name == *name)

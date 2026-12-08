@@ -10,7 +10,7 @@
 //! names. They are the only files of that collection whose licenses let
 //! vtium's tree hold them: crt's Unlicense and vhs's MIT, each stated in
 //! the file's own header. Each is the author's file byte for byte, which
-//! [`SHA256`] pins, so `vhs.glsl` keeps the int literal that
+//! tier 2's test of these screens pins by SHA-256, so `vhs.glsl` keeps the int literal that
 //! tools/shader-timing changes for OpenGL ES.
 //!
 //! crt reads no time, so its screen is one frame. vhs reads `iTime`, so
@@ -29,20 +29,6 @@
 use super::looks::card;
 use super::{ClockTick, Ghostty, GpuOnly, Judge};
 use crate::draw::Screen;
-
-/// The SHA-256 of each Ghostty file the screens draw, by its shader's
-/// name: the author's file in hackrdotsh/ghostty-shaders at
-/// 6b3e4d1c88e62989e5fa626a9fa59b4a8664ce6f, byte for byte.
-pub const SHA256: &[(&str, &str)] = &[
-    (
-        "crt",
-        "a963689b984b204bf300db7b3b66e79be7d174d2860b42e800e4399c202c07dd",
-    ),
-    (
-        "vhs",
-        "bf0f3e4ecfc32c733dc4fb6faf06e1cf433cae8972150e3637de1ae27b17bbe8",
-    ),
-];
 
 /// crt.glsl, Timothy Lottes's CRTS as Qwerasd adapted it for Ghostty.
 const CRT: Ghostty = Ghostty {
