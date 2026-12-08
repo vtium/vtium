@@ -851,6 +851,8 @@ The console already opens its VT as root, and it reads the kernel's font once at
 
 > Added 2026-12-02: the maintainer raised the budget to 4,521,984 bytes (4 MiB + 320 KiB) (`considered`, 2026-12-02). The compiled-in Unifont comes out later, in card 5b of ADR-1204 D14. The card that carries the terminal's settings to a session as one record measured the minspec binary at 4,542,352 bytes on 2026-12-02, 85,904 bytes over 4 MiB + 256 KiB. So the raise alone leaves the binary 20,368 bytes over, and card 5b brings it under. The figure is tier 3's `BINARY_BUDGET` (tools/tier3/README.md).
 
+> Note 2026-12-08: this corrects the note of 2026-12-02, whose figures no longer describe the binary. Card 5b took the compiled-in Unifont out, and the minspec binary is now far under the budget. With the state file and `vtium status` built, the binary measured 3,285,176 bytes on 2026-12-08, 1,236,808 bytes under the budget of 4,521,984 bytes. Before that card it was 3,234,384 bytes. Tier 3's own build of the wave that carries the card, with hotplug without a udev daemon beside it, measured 3,285,336 bytes the same day. The budget stays as it is.
+
 ### D20: keys
 
 - A glyph is keyed by its cluster's text (its codepoints), bold, italic and its width in cells, at a cell, as the renderer's cache keys a drawn glyph (ADR-1300, `crates/vtium-render/src/cache.rs`). The store uses the same key, so a glyph found in one is found in the other. On `feat/deferred`, which generates regular glyphs one codepoint at a time (D21), a key's text is one codepoint and its style is regular.
