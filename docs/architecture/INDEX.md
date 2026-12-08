@@ -85,6 +85,7 @@ _The Linux VT - DRM/KMS, input, ptys, seats and the unsafe boundary_
 | [ADR-1404](./platform/ADR-1404-a-head-can-join-its-displays-into-one-larger-terminal-stacked-or-side-by-side-and-mirroring-stays-the-default.md) | A head can join its displays into one larger terminal, stacked or side by side, and mirroring stays the default | accepted |
 | [ADR-1405](./platform/ADR-1405-vtium-config-draws-a-box-over-the-screen-only-to-ask-for-a-decision.md) | vtium-config draws a box over the screen only to ask for a decision | accepted |
 | [ADR-1406](./platform/ADR-1406-vtium-reloads-its-configuration-without-ending-a-session-on-sighup-and-on-the-control-socket-s-reload-request.md) | vtium reloads its configuration without ending a session, on SIGHUP and on the control socket's reload request | accepted |
+| [ADR-1407](./platform/ADR-1407-vtium-config-s-commands-form-one-tree-that-gives-every-command-a-help-card-styles-help-by-what-the-terminal-answers-and-completes-in-the-shell.md) | vtium-config's commands form one tree that gives every command a help card, styles help by what the terminal answers, and completes in the shell | proposed |
 
 ## Project
 _Process, harness and contributions - how vtium is built, tested and judged_
