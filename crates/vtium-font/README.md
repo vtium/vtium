@@ -247,15 +247,18 @@ Scale does not change what a source keeps, only what a draw returns. For example
 
 `Fit::default_for` gives a character's fit when the set in the character's frit names none:
 
-- Box drawing, block elements, Braille, Powerline (U+E0A0 to U+E0D7) and the two Legacy Computing blocks are `fill`.
+- The 80 parts of pictures that the two Legacy Computing blocks split across cells are `stretch` (ADR-1209 D5): the top and bottom halves U+1CC5A to U+1CC5F, U+1CDE6 to U+1CDF4, U+1CDF6 and U+1CDF7, the parts side by side U+1FBB2, U+1FBB3, U+1FBB9, U+1FBBA, U+1FBC1 to U+1FBC3, U+1CCA4 and U+1CCA5, and the quadrant pictures U+1CCA6 to U+1CCD5.
+- Box drawing, block elements, Braille, Powerline (U+E0A0 to U+E0D7) and the rest of the two Legacy Computing blocks are `fill`, apart from the segmented digits U+1FBF0 to U+1FBF9, which are `natural`, as the digits they stand for are (ADR-1209 D4).
 - Hebrew, Arabic, Syriac, Thaana, N'Ko and any combining mark are `room`.
 - The rest is `natural`.
 
 `marks::is_mark` says whether a character is a combining mark: General_Category Mn, Mc or Me, less the default ignorables. The table in `marks/data.rs` is generated from the Unicode Character Database. `Fit::default_for` reads it, and so does the console when it builds a cluster from its parts. The console and the glyph helper both take a character's default fit from `Fit::default_for`, so the two agree on every character.
 
-`Font` draws a sprite at the whole cell's height when the sprite's fit is `fill`. Otherwise it draws the sprite at the text band's height and places it with `place`. A face gives each character's fit through `Face::fit`, which is `Fit::default_for` unless the face knows a font set's `fit=`.
+`Font` draws a sprite at the whole cell's height when the sprite's fit is `fill` or `stretch`. Otherwise it draws the sprite at the text band's height and places it with `place`. A face gives each character's fit through `Face::fit`, which is `Fit::default_for` unless the face knows a font set's `fit=`.
 
-`place` puts a glyph drawn at the text band's height into the taller cell. A `fill` mask stretches. A bitmap's mask stretches by repeating its top and bottom rows, and an outline's mask stretches by scaling vertically. Everything else gets blank rows above and below, every color glyph included.
+`place` puts a glyph drawn at the text band's height into the taller cell. A `fill` mask stretches. A bitmap's mask stretches by repeating its top and bottom rows, and an outline's mask stretches by scaling vertically. A `stretch` mask scales to the taller cell: a bitmap's by the pixel under each centre, and an outline's vertically. Everything else gets blank rows above and below, every color glyph included.
+
+`stretch` also scales a glyph across. The font helper draws a `stretch` glyph from its font's own box, the font's cell for a bitmap font and the advance by the descent to the ascent for an outline font, scaled to the whole cell across and down, so the parts of a split picture meet at the cells' edges. `stretch_rows` scales a 1-bit glyph: each pixel of the cell takes the glyph's pixel under its centre, so the glyph stays 1-bit. At 11×24, Unifont's 8×16 glyph draws three of its columns and eight of its rows twice. An outline is scaled before it is rasterised. A color glyph stays `natural`.
 
 A glyph's ink box goes with the glyph. A stretched glyph's box is cut to the text band's rows and stretched with the glyph. A padded glyph may have ink above or below the text band. That ink now lies in the rows that the band adds, and so in the glyph's own cell, so the ink joins the glyph's own pixels. The box keeps only what still passes the taller cell (ADR-1306 D8). A face reports the rows that its cell adds through `Face::band`, which reports none by default.
 
