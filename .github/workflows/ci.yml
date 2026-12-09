@@ -356,6 +356,16 @@ jobs:
       # key follows Cargo.lock, the toolchain and this job, so every job still
       # builds and tests everything it did.
       - uses: Swatinem/rust-cache@v2
+      # rust-cache cleans target/ before it saves, and again when it restores
+      # a cache whose key differs from this run's. In each folder under
+      # target/ that holds no cargo build, it deletes the files and keeps the
+      # folders. So a run that built Cullet Mono leaves the next run a
+      # target/cullet-mono with empty folders and without the build's
+      # marker or build.tsv. The Cullet Mono build refuses to write into such
+      # a folder, because it cannot tell it from a folder of the user's.
+      # Nothing in it is of use, so the job removes it before
+      # specimens-fonts can build into it.
+      - run: rm -rf target/cullet-mono
       # The pinned fonts, which tools/specimens/src/fonts.rs names by URL
       # and SHA-256. `make specimens-fonts` checks each cached font against
       # its SHA-256 and fetches only those the cache lacks.

@@ -181,6 +181,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: tier3
+      # rust-cache cleans target/ before it saves, and again when it restores
+      # a cache whose key differs from this run's. In each folder under
+      # target/ that holds no cargo build, it deletes the files and keeps the
+      # folders, so the target/cullet-mono it restores has empty folders and
+      # neither the build's marker nor build.tsv. When the cache of Cullet
+      # Mono's faces below misses, the Cullet Mono build refuses to write
+      # into that folder, because it cannot tell it from a folder of the
+      # user's. Nothing in it is of use, so the job removes it before the
+      # faces' cache restores or the build writes the folder.
+      - run: rm -rf target/cullet-mono
       # The Debian packages of the install tree's sysroot, which every
       # extraction checks against pin.tsv, kept as ci.yml's jobs keep them.
       - id: tier3-debs
