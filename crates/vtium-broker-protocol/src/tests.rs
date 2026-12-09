@@ -907,7 +907,7 @@ fn an_identify_answer_is_refused_out_of_range() {
     for value in [2, u8::MAX] {
         assert_eq!(
             Request::decode(&with(answer, 4, &[value])),
-            Err(Refusal::Field("identify answer")),
+            Err(Refusal::Field(words::IDENTIFY)),
             "{value}"
         );
     }
