@@ -904,13 +904,17 @@ def card_map():
     return out
 
 
-def newest_committed():
-    """The committed pass that started last, in docs/acceptance."""
+def newest_committed_before_the_card():
+    """The committed pass in docs/acceptance that started last among those
+    that answer a page which became tests on the card."""
+    retired = {page for page, _ in card_map()}
     started = {}
     for n in os.listdir(ACCEPTANCE):
         if n.endswith(".md") and n != "README.md":
-            m = re.search(r"^- started: (\S+)$", read(os.path.join(ACCEPTANCE, n)), re.M)
-            if m:
+            text = read(os.path.join(ACCEPTANCE, n))
+            m = re.search(r"^- started: (\S+)$", text, re.M)
+            pages = re.findall(r"^\| (\S+) \| ", text, re.M)
+            if m and retired.intersection(pages):
                 started[n] = m.group(1)
     return os.path.join(ACCEPTANCE, max(started, key=started.get))
 
@@ -1070,9 +1074,9 @@ class Feedback(Case):
         self.assertIn("(every page has the same answer in both)", p.stdout)
 
     def test_compare_pairs_the_newest_committed_pass_with_a_pass_of_the_new_walk(self):
-        # The newest pass committed before the card took the pages over,
+        # The newest committed pass that answers pages the card took over,
         # beside a pass of the walk on the card's screens, on a pty.
-        before = newest_committed()
+        before = newest_committed_before_the_card()
         d = self.walk(self.env(ACCEPT_NOCARD=None), "card", size=(50, 200))
         d.wait_for(b"press a key to start the pass")
         d.send(b" ")
