@@ -54,6 +54,7 @@ _Font loading, glyph rasterisation, color glyphs and fallback_
 | [ADR-1206](./font/ADR-1206-vtium-config-s-tui-draws-through-ratatui-s-core-and-widgets-over-its-own-terminal-layer-and-each-tab-is-a-module-that-one-navigation-module-and-one-update-loop-connect.md) | vtium-config's TUI draws through ratatui's core and widgets over its own terminal layer, and each tab is a module that one navigation module and one update loop connect | accepted |
 | [ADR-1207](./font/ADR-1207-vtium-config-reads-outline-fonts-with-skrifa-and-read-fonts-and-no-longer-builds-swash.md) | vtium-config reads outline fonts with skrifa and read-fonts and no longer builds swash | accepted |
 | [ADR-1208](./font/ADR-1208-vtium-config-s-tui-plays-macros-short-scripts-of-keys-and-checks-in-a-subset-of-vhs-s-tape-format-on-a-scratch-copy-unless-a-live-run-is-asked-for-and-allowed.md) | vtium-config's TUI plays macros, short scripts of keys and checks in a subset of VHS's tape format, on a scratch copy unless a live run is asked for and allowed | proposed |
+| [ADR-1209](./font/ADR-1209-vtium-s-sprites-draw-every-legacy-computing-character-that-joins-a-neighbouring-cell-and-the-parts-of-a-picture-split-across-cells-stretch-to-fill-them.md) | vtium's sprites draw every legacy computing character that joins a neighbouring cell, and the parts of a picture split across cells stretch to fill them | proposed |
 
 ## Render
 _Cells and images to pixels - the renderer and its display interface_
