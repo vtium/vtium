@@ -186,4 +186,4 @@ pub const REPLY_UNKNOWN_POOLED_FLAG: &str = "a reply with an unknown pooled flag
 /// Why the console or the image helper refuses a packet on the socket
 /// between them. The log line of the refusal shows it.
 pub const REPLY_UNKNOWN_ENDS_FLAG: &str =
-    "a reply with an unknown flag for whether the helper ends";
+    "a reply with an unknown flag for whether the image helper ends";

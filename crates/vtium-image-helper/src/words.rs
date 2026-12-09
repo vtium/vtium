@@ -108,7 +108,7 @@ pub const JPEG_FIRST_COMPONENT_NARROWER: &str = "a JPEG whose first component is
 /// helper's check of its sampling did not find, so the helper cannot tell
 /// whether the decoder would lay it out wrongly.
 pub const JPEG_FRAME_HEADER_NOT_FOUND: &str =
-    "a JPEG whose frame header the helper could not find to check its sampling";
+    "a JPEG whose frame header the image helper could not find to check its sampling";
 
 /// The reason for a GIF the decoder refuses, with the decoder's words in
 /// `e`.
