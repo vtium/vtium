@@ -1,6 +1,6 @@
 # Cullet Mono
 
-Cullet Mono is vtium's outline version of the Terminus font, with Nerd Fonts' icons added. It draws vtium's outline font set, `cullet-mono`, which suits a HiDPI display and can be chosen in place of the default bitmap set, `terminus`. Every build installs both sets, with GNU Unifont. This tool builds it from two pinned sources: Terminus (TTF) 4.49.3 by Tilman Blumenbach, and Nerd Fonts' font patcher 3.4.0. The patcher adds every icon set it offers apart from Font Logos, whose icons carry no license. Terminus (TTF)'s license reserves the names "Terminus Font" and "Terminus (TTF)", so the result has a name of its own. vtium treats the bare word "Terminus" as reserved too: the faces use it only where they state where Cullet Mono comes from. A cullet is the broken glass that a glassmaker melts down again with new glass.
+Cullet Mono is vtium's outline version of the Terminus font, with Nerd Fonts' icons and segmented digits of vtium's own added. It draws vtium's outline font set, `cullet-mono`, which suits a HiDPI display and can be chosen in place of the default bitmap set, `terminus`. Every build installs both sets, with GNU Unifont. This tool builds it from two pinned sources: Terminus (TTF) 4.49.3 by Tilman Blumenbach, and Nerd Fonts' font patcher 3.4.0. The patcher adds every icon set it offers apart from Font Logos, whose icons carry no license. Terminus (TTF)'s license reserves the names "Terminus Font" and "Terminus (TTF)", so the result has a name of its own. vtium treats the bare word "Terminus" as reserved too: the faces use it only where they state where Cullet Mono comes from. A cullet is the broken glass that a glassmaker melts down again with new glass.
 
 ## Building it
 
@@ -60,7 +60,7 @@ The image build reaches the archive each time a runner has no copy of the image.
 
 ## After the patcher
 
-The patcher renames the font in the `name` table, but FontForge copies each bitmap strike's properties from Terminus (TTF) unchanged. Those properties live in FontForge's `BDF ` table, and FreeType hands them to programs. So the build finishes each face in two steps:
+The patcher renames the font in the `name` table, but FontForge copies each bitmap strike's properties from Terminus (TTF) unchanged. Those properties live in FontForge's `BDF ` table, and FreeType hands them to programs. So the build finishes each face in three steps:
 
 - It renames the family of the bitmap strikes to "Cullet Mono", in the FAMILY_NAME property and in each strike's XLFD name, such as `-xos4-Cullet Mono-Medium-R-Normal--12-120-72-72-C-60-ISO10646-1`. The table's other properties, such as each strike's ascent and default character, stay as they are.
 - It writes a description into the `name` table that credits the fonts Cullet Mono is derived from, and their authors.
@@ -69,7 +69,19 @@ The description reads:
 
 > Cullet Mono is derived from Terminus Font by Dimitar Toshkov Zhekov and Terminus (TTF) by Tilman Blumenbach, under the SIL Open Font License, Version 1.1. It adds icons from Nerd Fonts.
 
+- It adds the ten segmented digits, U+1FBF0 to U+1FBF9, after the face's last glyph. `src/digits.rs` draws them and `src/glyphs.rs` writes them in, as the next section explains.
+
 Every other table keeps the bytes the patcher wrote.
+
+## The segmented digits
+
+Unicode's SEGMENTED DIGIT ZERO to NINE, U+1FBF0 to U+1FBF9, are the digits of a seven-segment display. vtium draws them itself, from their names: no outline comes from a chart or from another font. Each digit lights the segments of the common seven-segment form of that digit, with the top bar on the 6, the bottom bar on the 9, and the 7 as the top bar and the right side alone.
+
+Terminus (TTF) draws its outlines from Terminus's 32-pixel bitmaps: each pixel is a square of 31.25 units, and each edge lies on that grid, rounded to whole units with a half to the even unit. The digits are drawn on the same grid, in the box of the face's own figures, the box of U+0038. They are 20 pixels high on the figures' baseline, their bars 2 pixels high, and their stems 2 pixels wide in the regular face and 3 in the bold, as the figures' are. The middle bar lies one pixel above the middle of the box, where Terminus's 16-pixel figures draw theirs. Each segment has its inner corners cut where it meets another segment, so that no two segments touch, even at a corner. Every cut takes one pixel of a 2×2 square, so at 16 pixels, where a pixel draws when the glyph covers at least half of it, each segment still draws whole, as in Terminus's 16-pixel figures.
+
+The digits have no bitmap in the face's strikes, as the patcher's icons have none, so they draw from their outlines at every size. vtium draws Cullet Mono from its outlines at every size anyway.
+
+The build writes the digits into the face's tables itself, rather than through FontForge: FontForge would read and write the patched face again, and a second pass rounds the boxes of hundreds of the patcher's glyphs anew. So the face's own glyphs keep every byte the patcher wrote, and only the tables that list glyphs change: `glyf`, `loca`, `hmtx`, `maxp`, `cmap`, `post` and the checksum in `head`.
 
 ## What the build checks
 
@@ -78,7 +90,8 @@ The build stops on a source whose size or SHA-256 differs from its pin, and remo
 - The family name is "Cullet Mono", and the style and full name are the face's own.
 - The copyright notice is Terminus (TTF)'s, and the description is the one above.
 - The word "Terminus", in any letter case, appears only in the copyright notice, the description and the license strings of the `name` table. Any other name, or any other table, that holds the word fails the build.
-- Each face maps 11,638 characters, and none of them lies in U+F300 to U+F385, the Font Logos icons.
+- Each face maps 11,648 characters, and none of them lies in U+F300 to U+F385, the Font Logos icons.
+- Each face maps the ten segmented digits. Each is as wide as the face's eight, U+0038, and lies inside the eight's box, and the segmented eight has exactly the eight's box, so the digits sit on the figures' baseline with their height.
 - The patcher reports adding exactly the glyph sets that `NOTICES.txt` lists.
 - Each license file in `notices/` that comes from a source archive still matches the archive's copy.
 - Each face has the size and SHA-256 that `pins.tsv` pins.
@@ -130,8 +143,10 @@ Another version of FontForge may give other bytes, and so may the same version b
 | `src/recipe.rs` | the patcher's options, the faces' names, and what the checks expect |
 | `src/build.rs` | fetching, unpacking, patching and recording the build |
 | `src/container.rs` | choosing the host or the image, building the image, and the command that runs a program in it |
-| `src/finish.rs` | the description and the bitmap strikes' family, written after the patcher |
+| `src/finish.rs` | the description, the bitmap strikes' family and the segmented digits, written after the patcher |
+| `src/digits.rs` | the segmented digits' design: the segments each digit lights, and their outlines on the grid of the face's figures |
+| `src/glyphs.rs` | adds glyphs after a face's last glyph, in the tables that list glyphs |
 | `src/check.rs` | the checks on each face |
-| `src/sfnt.rs` | reads the font file's table directory, `name` table and `cmap` table, and writes the file again with tables replaced |
+| `src/sfnt.rs` | reads the font file's table directory, its `name` table, the glyph its `cmap` table maps each character to, and each glyph's width and box, and writes the file again with tables replaced |
 
 The tool is its own Cargo workspace with no dependencies, so the main workspace and CI do not build it. It hashes with vtium-font's SHA-256 code, which it includes by path.

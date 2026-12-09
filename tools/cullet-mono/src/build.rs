@@ -338,7 +338,8 @@ fn patch(
         ));
     }
     let bytes = fs::read(&built).map_err(|e| io(&built, e))?;
-    let finished = finish::face(&bytes).map_err(|why| format!("{}: {why}", built.display()))?;
+    let finished =
+        finish::face(face, &bytes).map_err(|why| format!("{}: {why}", built.display()))?;
     Ok((text, finished))
 }
 

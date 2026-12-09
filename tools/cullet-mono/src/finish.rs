@@ -1,6 +1,7 @@
 //! The step that finishes each face after the patcher: it writes the
-//! description that credits Terminus into the `name` table, and renames the
-//! family of the bitmap strikes in FontForge's `BDF ` table.
+//! description that credits Terminus into the `name` table, renames the
+//! family of the bitmap strikes in FontForge's `BDF ` table, and adds the
+//! segmented digits that vtium draws itself.
 //!
 //! The patcher renames the font in the `name` table, but FontForge copies
 //! each bitmap strike's BDF properties from the source font unchanged. So
@@ -11,30 +12,58 @@
 //! name, "Cullet Mono", so that every name the font gives itself agrees.
 //! It keeps the table and every other property, because the table also
 //! tells programs each strike's ascent, descent, spacing and default
-//! character. It writes every other table byte for byte as the patcher
-//! wrote it.
+//! character.
+//!
+//! The segmented digits, U+1FBF0 to U+1FBF9, join the face as outlines
+//! after its last glyph, as wide as its eight, which `digits.rs` draws and
+//! `glyphs.rs` writes in. They have no bitmap in the strikes, as the
+//! patcher's icons have none, so a program draws them from their outlines
+//! at every size. Every table that neither step changes keeps the bytes
+//! the patcher wrote.
 //!
 //! References:
 //! - ADR-1204 D2, its note of 2026-11-15: the bare word "Terminus" is
 //!   reserved as the font's name, and the attribution states the source.
+//! - ADR-1209 D4: Cullet Mono's build adds the segmented digits.
 
-use crate::recipe;
+use crate::digits;
+use crate::glyphs::{self, Added};
+use crate::recipe::{self, Face};
 use crate::sfnt::Font;
 
-/// Finishes the face in `bytes`, as the module's comment describes.
-pub fn face(bytes: &[u8]) -> Result<Vec<u8>, String> {
+/// Finishes `face`, whose bytes the patcher wrote, as the module's
+/// comment describes.
+pub fn face(face: &Face, bytes: &[u8]) -> Result<Vec<u8>, String> {
     let font = Font::parse(bytes)?;
     let name = font.table(b"name").ok_or("the font has no name table")?;
     let name = with_description(name, recipe::DESCRIPTION)?;
-    let mut replace: Vec<([u8; 4], &[u8])> = vec![(*b"name", &name)];
-    let bdf = match font.table(b"BDF ") {
-        Some(table) => Some(rename_strikes(table, recipe::FAMILY)?),
-        None => None,
-    };
-    if let Some(bdf) = &bdf {
-        replace.push((*b"BDF ", bdf));
+    let mut replace: Vec<([u8; 4], Vec<u8>)> = vec![(*b"name", name)];
+    if let Some(table) = font.table(b"BDF ") {
+        replace.push((*b"BDF ", rename_strikes(table, recipe::FAMILY)?));
     }
+    replace.extend(glyphs::add(&font, &segmented_digits(face, &font)?)?);
+    let replace: Vec<([u8; 4], &[u8])> = replace.iter().map(|(t, b)| (*t, b.as_slice())).collect();
     Ok(font.rewrite(&replace))
+}
+
+/// The ten segmented digits of `face`, each as wide as `font`'s eight.
+fn segmented_digits(face: &Face, font: &Font) -> Result<Vec<Added>, String> {
+    let eight = *font
+        .mapping()?
+        .get(&recipe::EIGHT)
+        .ok_or("the face maps no eight, U+0038")?;
+    let advance = font.advance(eight)?;
+    recipe::SEGMENTED_DIGITS
+        .zip(0..)
+        .map(|(character, d)| {
+            Ok(Added {
+                character,
+                name: format!("u{character:04X}"),
+                glyph: digits::glyph(d, face.figures)?,
+                advance,
+            })
+        })
+        .collect()
 }
 
 fn u16_at(bytes: &[u8], at: usize) -> Result<u16, String> {
@@ -278,6 +307,7 @@ fn xlfd_with_family(xlfd: &[u8], family: &str) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
     use crate::sfnt::tests::{font_with, name_table};
+    use std::collections::BTreeMap;
 
     /// A property for [`bdf_table`]: its name, its type, and its value, a
     /// string or a number.
@@ -409,25 +439,27 @@ mod tests {
             (3, 1, recipe::FAMILY),
             (1, 1, recipe::FAMILY),
         ];
-        let head = [7u8; 54];
+        let mut post = vec![0u8; 32];
+        post[0..4].copy_from_slice(&0x0003_0000u32.to_be_bytes());
         let before = font_with(
             &names,
-            &[0x41],
-            &[(*b"BDF ", &bdf_table("Terminus")), (*b"head", &head)],
+            &[0x38, 0x41],
+            &[
+                (*b"BDF ", &bdf_table("Terminus")),
+                (*b"OS/2", b"untouched"),
+                (*b"post", &post),
+            ],
         );
-        let after = face(&before).unwrap();
+        let regular = &recipe::FACES[0];
+        let after = face(regular, &before).unwrap();
         let (old, new) = (Font::parse(&before).unwrap(), Font::parse(&after).unwrap());
-        for tag in [b"cmap", b"head"] {
-            let (mut a, mut b) = (
-                old.table(tag).unwrap().to_vec(),
-                new.table(tag).unwrap().to_vec(),
+        for tag in [b"OS/2", b"post"] {
+            assert_eq!(
+                old.table(tag),
+                new.table(tag),
+                "{}",
+                String::from_utf8_lossy(tag)
             );
-            if tag == b"head" {
-                // checkSumAdjustment covers the whole file, so it moves
-                a[8..12].fill(0);
-                b[8..12].fill(0);
-            }
-            assert_eq!(a, b, "{}", String::from_utf8_lossy(tag));
         }
         assert_eq!(new.table(b"BDF ").unwrap(), bdf_table("Cullet Mono"));
         let described: Vec<_> = new
@@ -444,10 +476,17 @@ mod tests {
                 (3, recipe::DESCRIPTION.to_owned())
             ]
         );
-        assert_eq!(
-            face(&after).unwrap(),
-            after,
-            "finishing a finished face changes it"
+        // the digits follow the face's three glyphs, as wide as its eight
+        let digits: BTreeMap<u32, u16> = recipe::SEGMENTED_DIGITS.zip(3..).collect();
+        let mut expected: BTreeMap<u32, u16> = [(0x38, 1), (0x41, 2)].into();
+        expected.extend(digits);
+        assert_eq!(new.mapping().unwrap(), expected);
+        assert_eq!(new.bounds(11).unwrap(), Some((62, 20, 438, 646)));
+        assert_eq!(new.advance(11).unwrap(), 500);
+        let again = face(regular, &after).unwrap_err();
+        assert!(
+            again.contains("already maps U+1FBF0"),
+            "finishing a finished face: {again}"
         );
     }
 }
