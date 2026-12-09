@@ -2,11 +2,19 @@
 """A demonstration video of one of vtium-config's use cases, recorded on a
 real vtium console in tier 3's guest.
 
-`make demo-video CASE=NAME MODE=steps|live OUT=DIR` runs this script. It
-takes tier 3's run lock, builds the install tree as the use-cases variant
-needs it, boots that variant once and plays the one case NAME, such as
-looks/make-a-look-and-use-it-on-the-console, as t3_use_cases plays every
-case. The recorder captures the case's displays with QMP's screendump, the
+`make demo-video CASE=NAME MODE=steps|live OUT=DIR SIZE=WxH` runs this
+script. It takes tier 3's run lock, builds the install tree as the
+use-cases variant needs it, boots that variant once and plays the one case
+NAME, such as looks/make-a-look-and-use-it-on-the-console, as t3_use_cases
+plays every case.
+
+The guest's displays boot at SIZE, 1280x800 by default, where the 16x32
+cell of a look such as the one that case makes gives a grid of 80x25,
+vtium-config's smallest. --size asks for another, such as 1920x1080. The
+displays keep that size through the case: the recording does not fit them
+to the case's terminal, as the ordinary run does (t3_use_cases.Run.fit), so
+the console's grid is the one the size gives in the cell the console
+draws. The recorder captures the case's displays with QMP's screendump, the
 way tier 3 captures its screens, one display at a time by its device and
 head. The console's display is the last display the case's plan names, or
 the guest's first display when the plan names none.
@@ -53,8 +61,8 @@ draws, its cell, its grid and its palette. A test font whose cell no
 strike has stays a test font. The ordinary run of the use cases keeps
 every test font.
 
-    t3_demo.py --case NAME [--mode steps|live] [--rate N] [--out DIR] [--name NAME]
-               [--tree-target TARGET | --tree DIR]
+    t3_demo.py --case NAME [--mode steps|live] [--rate N] [--size WxH] [--out DIR]
+               [--name NAME] [--tree-target TARGET | --tree DIR]
 
 References:
 - ADR-1516 D6: how tier 3 plays a case.
@@ -63,6 +71,7 @@ References:
 
 import argparse
 import collections
+import contextlib
 import glob
 import gzip
 import hashlib
@@ -81,6 +90,10 @@ from t3_common import RUNDIR, Logger, rel  # noqa: E402
 from t3_qemu import wait_stable  # noqa: E402
 
 MODES = ("steps", "live")
+# The guest's displays' size while a video records, by default: a 16x32 cell
+# gives 80 by 25 cells there, vtium-config's smallest terminal. --size asks
+# for another.
+SIZE = (1280, 800)
 # How long each frame of the steps mode shows, and the rate its video plays
 # at: one frame a second.
 STEP_SECONDS = 1
@@ -112,6 +125,23 @@ TEST_FONT = "FONT -vtium-usecase-"
 # Where an install tree carries Terminus's BDF files, gzipped, each regular
 # strike ter-uNNn.bdf.gz.
 TERMINUS = os.path.join("usr", "share", "vtium", "fonts", "ter-u*n.bdf.gz")
+
+
+def parse_size(text):
+    """The size `text`, such as 1920x1080, as (width, height). A width and a
+    height each even, which VP9 in 4:2:0 needs, and at most
+    t3_use_cases.LARGEST, which the guest's displays take."""
+    try:
+        w, h = (int(n) for n in text.lower().split("x"))
+    except ValueError:
+        raise ValueError("%r is not a size such as 1920x1080" % text) from None
+    most = t3_use_cases.LARGEST
+    if not (0 < w <= most[0] and 0 < h <= most[1]):
+        raise ValueError("%dx%d is outside the displays' sizes, 2x2 to %dx%d"
+                         % (w, h, most[0], most[1]))
+    if w % 2 or h % 2:
+        raise ValueError("%dx%d is odd; VP9 in 4:2:0 takes an even width and height" % (w, h))
+    return (w, h)
 
 
 def displays(devices, guest=t3_use_cases.GUEST):
@@ -241,11 +271,13 @@ class Recorder:
     at the start, after_step() after each step's checks, and end() when the
     case stops; then it sets `result`, None for a case that passed or why it
     failed. `tree` is the install tree whose Terminus draws the case's test
-    fonts; with none, they stay test fonts."""
+    fonts; with none, they stay test fonts. `size` is the guest's displays'
+    size while the case plays (t3_use_cases.first_size)."""
 
-    def __init__(self, case, mode, work, log, rate=RATE, tree=None):
+    def __init__(self, case, mode, work, log, rate=RATE, tree=None, size=SIZE):
         self.case, self.mode, self.rate, self.log = case, mode, rate, log
         self.tree = tree
+        self.size = size
         self.dir = work
         self.heads = []
         # each display's frames by connector, each (seconds, path)
@@ -450,6 +482,22 @@ def shown(path):
     return rel(path) if inside else path
 
 
+@contextlib.contextmanager
+def recording(rec, variants):
+    """While the block runs, `rec` records the use cases' run, and the
+    use-cases variant among `variants`, t3_scenario.VARIANTS, boots its
+    guest's displays at the recorder's size. Both are as they were after."""
+    name = t3_use_cases.VARIANT
+    plain = variants[name]
+    variants[name] = t3_use_cases.variant(rec.size)
+    t3_use_cases.RECORDER = rec
+    try:
+        yield
+    finally:
+        t3_use_cases.RECORDER = None
+        variants[name] = plain
+
+
 def run(args, log):
     """Plays the case with a recorder and writes its videos."""
     import t3
@@ -468,7 +516,7 @@ def run(args, log):
     name = args.name or args.case.rsplit("/", 1)[-1]
     tree = args.tree or t3_common.TREE
     rec = Recorder(args.case, args.mode, os.path.join(RUNDIR, variant, "demo-video"), log,
-                   rate=args.rate, tree=tree)
+                   rate=args.rate, tree=tree, size=args.size)
     t3_runner.raise_on_sigterm(log)
     with t3_runner.run_lock():
         if args.tree:
@@ -481,11 +529,9 @@ def run(args, log):
         impl["features"] = t3.build_features([variant], impl["tree_features"], log)
         impl["fonts"] = t3.build_fonts([variant], log)
         impl["text_fonts"] = t3.text_fonts([variant], log)
-        t3_use_cases.RECORDER = rec
-        try:
+        log("demo: the guest's displays at %dx%d" % args.size)
+        with recording(rec, t3_scenario.VARIANTS):
             t3_scenario.variant_job(variant, impl, log)
-        finally:
-            t3_use_cases.RECORDER = None
     if rec.result is not None:
         log("demo: %s did not pass, so no video is written: %s" % (args.case, rec.result))
         return 1
@@ -502,7 +548,8 @@ def run(args, log):
     return 0
 
 
-def main(argv=None):
+def parse_args(argv=None):
+    """The command line `argv`, parsed."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--case", required=True,
                     help="the use case, such as looks/make-a-look-and-use-it-on-the-console")
@@ -510,6 +557,8 @@ def main(argv=None):
                     help="steps: a settled frame after each step; live: frames at --rate")
     ap.add_argument("--rate", type=int, default=RATE, metavar="N",
                     help="the live mode's frames a second (default %d)" % RATE)
+    ap.add_argument("--size", default="%dx%d" % SIZE, metavar="WxH",
+                    help="the guest's displays' size (default %dx%d)" % SIZE)
     ap.add_argument("--out", default=os.path.join(t3_common.ROOT, "target", "demo-video"),
                     metavar="DIR", help="where NAME.webm and NAME.png go")
     ap.add_argument("--name", help="the files' name (default the case's last part)")
@@ -519,7 +568,15 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.rate < 1:
         ap.error("--rate must be at least 1")
-    return run(args, Logger())
+    try:
+        args.size = parse_size(args.size)
+    except ValueError as e:
+        ap.error("--size: %s" % e)
+    return args
+
+
+def main(argv=None):
+    return run(parse_args(argv), Logger())
 
 
 if __name__ == "__main__":

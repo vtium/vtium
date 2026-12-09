@@ -12529,6 +12529,17 @@ done
         self.assertEqual(asked, [])
         self.assertIn("in a 64x137 cell", why)
 
+    def test_a_recording_keeps_its_displays_at_its_own_size(self):
+        # the grid the recording's size gives stands, whatever the case's
+        # terminal, and the displays are asked for no size
+        rec = types.SimpleNamespace(size=(1280, 800))
+        with mock.patch.object(t3_use_cases, "RECORDER", rec):
+            self.assertEqual(t3_use_cases.first_size(), (1280, 800))
+            asked, why = self.fitted(["16x32", "16x32"])
+        self.assertIsNone(why)
+        self.assertEqual(asked, [])
+        self.assertEqual(t3_use_cases.first_size(), t3_use_cases.FIRST)
+
     def test_the_guest_s_devices_read_as_a_case_names_them(self):
         edid = bytearray(128)
         edid[0:8] = bytes([0, 255, 255, 255, 255, 255, 255, 0])
@@ -12614,6 +12625,36 @@ class DemoTest(unittest.TestCase):
         self.assertEqual(cmd[-1], "o/case.webm")
         self.assertEqual(t3_demo.ffmpeg_command("f", 1, (8, 8), "o")[
             t3_demo.ffmpeg_command("f", 1, (8, 8), "o").index("-g") + 1], "10")
+
+    def test_a_recording_is_1280x800_by_default(self):
+        args = t3_demo.parse_args(["--case", "looks/use-it"])
+        self.assertEqual(args.size, (1280, 800))
+        self.assertEqual(t3_demo.Recorder("looks/use-it", "steps", "w", print).size,
+                         (1280, 800))
+        # a look's 16x32 cell gives vtium-config's smallest terminal, 80x25
+        self.assertEqual((args.size[0] // 16, args.size[1] // 32), (80, 25))
+
+    def test_size_asks_for_another_size(self):
+        args = t3_demo.parse_args(["--case", "looks/use-it", "--size", "1920x1080"])
+        self.assertEqual(args.size, (1920, 1080))
+        for size in ("1921x1080", "1920x", "big", "4000x2000", "0x480"):
+            with self.subTest(size), mock.patch("sys.stderr", io.StringIO()), \
+                    self.assertRaises(SystemExit):
+                t3_demo.parse_args(["--case", "looks/use-it", "--size", size])
+
+    def test_the_recording_s_guest_boots_its_displays_at_its_size(self):
+        variants = {t3_use_cases.VARIANT: t3_use_cases.variant()}
+        plain = variants[t3_use_cases.VARIANT]
+        self.assertIn("xres=800,yres=480,", plain["device"])
+        rec = t3_demo.Recorder("looks/use-it", "steps", "w", print, size=(1920, 1080))
+        with t3_demo.recording(rec, variants):
+            v = variants[t3_use_cases.VARIANT]
+            self.assertIn("xres=1920,yres=1080,", v["device"])
+            self.assertEqual({o["size"] for o in v["outputs"] + v["sized"]}, {(1920, 1080)})
+            self.assertIs(t3_use_cases.RECORDER, rec)
+            self.assertEqual(t3_use_cases.first_size(), (1920, 1080))
+        self.assertIs(variants[t3_use_cases.VARIANT], plain)
+        self.assertIsNone(t3_use_cases.RECORDER)
 
     def recorder(self, mode="steps", rate=15):
         d = tempfile.TemporaryDirectory()
