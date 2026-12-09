@@ -641,10 +641,10 @@ fn cursor_to(c: vtium_term::Cursor, rows: usize) -> io::Result<protocol::Cursor>
         },
         blink: c.blink,
         color: c.color.map(rgb_to),
-        #[cfg(feature = "bidi")]
-        rtl: c.rtl,
-        #[cfg(not(feature = "bidi"))]
-        rtl: false,
+        // vtium-term marks the cursor whenever any crate of the build turns
+        // on its `bidi`, which this crate's own `bidi` may not, so the mark
+        // crosses as the terminal's frame holds it
+        rtl: c.right_to_left(),
     })
 }
 
