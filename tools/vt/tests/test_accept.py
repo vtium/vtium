@@ -13,6 +13,7 @@ does not.
 import base64
 import fcntl
 import hashlib
+import json
 import math
 import os
 import pty
@@ -51,6 +52,24 @@ SECTIONS = os.path.join(VT, "sections")
 KEYS = os.path.join(ROOT, "crates", "vtium-settings", "src", "keys.rs")
 
 DA1_TEXT = b"\x1b[?62;22c"
+
+
+def built_specimens():
+    """The specimens binary, which draws the walk's title card and the test
+    card's screens and names the card's questions, built as cargo builds it
+    here."""
+    p = subprocess.run(["cargo", "build", "-q", "-p", "vtium-specimens", "--bin", "specimens",
+                        "--message-format=json"], cwd=ROOT, capture_output=True, text=True, timeout=1800)
+    if p.returncode != 0:
+        raise RuntimeError(f"cargo cannot build specimens:\n{p.stderr}")
+    for line in p.stdout.splitlines():
+        m = json.loads(line)
+        if m.get("reason") == "compiler-artifact" and m.get("executable") and m["target"]["name"] == "specimens":
+            return m["executable"]
+    raise RuntimeError("cargo built no specimens binary")
+
+
+SPECIMENS = built_specimens()
 DA1_PICTURES = b"\x1b[?62;4;22c"
 
 # The stand-in pages: two plain ones, one this build cannot show, and one
@@ -244,6 +263,9 @@ class Case(unittest.TestCase):
         env = {"PATH": os.environ["PATH"], "TERM": "linux", "HOME": self.tmp,
                "ACCEPT_SYSFS": self.sysfs, "ACCEPT_PROC": self.proc,
                "ACCEPT_DIR": self.passes, "ACCEPT_PAGES": self.pages, "ACCEPT_LABEL": label,
+               # the stand-in pages alone; the tests of the card's questions
+               # set ACCEPT_NOCARD to None
+               "ACCEPT_SPECIMENS": SPECIMENS, "ACCEPT_NOCARD": "1",
                # as a review run gives them, so no pass reads the machine's
                # own /etc/vtium/vtium.conf; None leaves one out
                "ACCEPT_MODES": "", "ACCEPT_MODE_FROM": ""}
@@ -2833,20 +2855,192 @@ class Reflow(Case):
         self.assertIn(b"The font set acceptance-large left the grid at 80 columns, so nothing rewrapped.", seen)
 
 
+def card_questions():
+    """The card's questions as `specimens questions` names them: (id, heading,
+    look-for, wrong-looks-like), in the card's order."""
+    p = subprocess.run([SPECIMENS, "questions"], capture_output=True, text=True, timeout=WAIT_BOUND)
+    assert p.returncode == 0, p.stderr
+    return [tuple(line.split("\t")) for line in p.stdout.splitlines()]
+
+
+# The prompts of a walk with the card: a question, the key that leads from a
+# card's screen to its question's screen, a page that cannot show, the end.
+FOOTER_KEY = b"press a key for the question on this test"
+SKIPPED = b"recorded as skip  any key: next page"
+CARD_PROMPTS = (ASK, FOOTER_KEY, SKIPPED, b"q exit")
+
+
+class CardWalk(Case):
+    """The walk asks its questions on the test card's screens (ADR-1517 D1,
+    D4 slice 4): one for each of the card's tests, as the specimens binary
+    names them, on the card's screen that shows the test, then each page of
+    its own. A test added to the card is asked with no change here."""
+
+    # 80x25, where the card shows in slices and each footer takes a screen
+    # of its own, and a wide grid, where whole blocks share a screen with
+    # the footer below them
+    SIZES = ((25, 80), (50, 200))
+
+    def until(self, d, texts):
+        """Reads D up to the first of TEXTS to appear; returns it and how
+        much of d.seen came before its end."""
+        end = time.monotonic() + WAIT_BOUND
+        while True:
+            hits = sorted((d.out.find(t), t) for t in texts if t in d.out)
+            if hits:
+                at, t = hits[0]
+                d.out = d.out[at + len(t):]
+                return t, len(d.seen) - len(d.out)
+            if time.monotonic() > end or not d.pump(end - time.monotonic()):
+                raise AssertionError(f"none of {texts!r} in:\n{d.out[-2000:].decode(errors='replace')}")
+
+    def full_pass(self, size, *argv, answers=b"ynus"):
+        """A pass at SIZE, of the card and the pages, or of what ARGV names,
+        each question answered in turn from ANSWERS. Returns the walk and,
+        for each entry asked, in order: its name on the title card's bar;
+        the screen the walk showed it on, from the last clear of the screen
+        before it; that clear's place in d.seen; and the screen its
+        question was asked on. A page that cannot show has no screens."""
+        d = self.walk(self.env(ACCEPT_NOCARD=None), *argv, size=size)
+        d.wait_for(b"press a key to start the pass")
+        d.send(b" ")
+        asked, shown, k = [], None, 0
+        while True:
+            t, at = self.until(d, CARD_PROMPTS)
+            seen = d.seen[:at]
+            if t == b"q exit":
+                break
+            name = re.findall(rb" \[\d+/\d+\] (\S+)", seen)[-1].rstrip(b":").decode()
+            clear = seen.rindex(b"\x1b[2J")
+            screen = seen[clear:]
+            if t == FOOTER_KEY:
+                shown = (screen, clear)
+                d.send(b" ")
+                continue
+            if t == SKIPPED:
+                asked.append((name, None, None, None))
+                d.send(b" ")
+                continue
+            card, place = shown or (screen, clear)
+            shown = None
+            asked.append((name, card, place, screen))
+            d.send(answers[k % len(answers):][:1])
+            k += 1
+        d.send(b"q")
+        self.assertEqual(d.finish(), 0)
+        return d, asked
+
+    def test_every_card_test_is_asked_once_and_every_page_once(self):
+        ids = [q[0] for q in card_questions()]
+        self.assertGreater(len(ids), 1)
+        for size in self.SIZES:
+            with self.subTest(size=size):
+                _, asked = self.full_pass(size)
+                self.assertEqual([a[0] for a in asked], ids + ["one", "two", "unshown", "reverse"])
+                os.unlink(self.record()[0])
+
+    def test_each_questions_heading_is_on_the_screen_the_walk_shows(self):
+        questions = card_questions()
+        for size in self.SIZES:
+            with self.subTest(size=size):
+                _, asked = self.full_pass(size)
+                os.unlink(self.record()[0])
+                for (id, heading, right, _), (name, card, _, screen) in zip(questions, asked):
+                    self.assertEqual(name, id)
+                    h = re.escape(heading.encode())
+                    # the card draws the heading in its heading color, at a
+                    # place of its own on the screen
+                    self.assertRegex(card, rb"\x1b\[\d+;\d+H\x1b\[33m" + h + rb"\x1b\[m", id)
+                    # and the footer names the test by it, with its guidance
+                    self.assertRegex(screen, rb"test:     \x1b\[33m" + h + rb"\x1b\[m", id)
+                    self.assertIn(right.split()[0].encode(), screen.rsplit(b"test:", 1)[1])
+                places = [a[2] for a in asked[:len(questions)]]
+                if size == (50, 200):
+                    # questions on one screen share it: it is drawn once
+                    self.assertLess(len(set(places)), len(places))
+                    self.assertEqual(sorted(places), places)
+                else:
+                    # each footer took a screen of its own
+                    self.assertEqual(len(set(places)), len(places))
+
+    def test_the_record_keeps_one_answer_for_each_question(self):
+        ids = [q[0] for q in card_questions()]
+        _, asked = self.full_pass((50, 200))
+        _, text = self.record()
+        answers = ["yes", "no", "unsure", "skip"]
+        want = [(id, answers[k % 4]) for k, id in enumerate(ids)]
+        want += [("10-one", answers[len(ids) % 4]), ("20-two", answers[(len(ids) + 1) % 4]),
+                 ("30-unshown", "skip"), ("40-reverse", answers[(len(ids) + 2) % 4])]
+        self.assertEqual([r[:2] for r in self.rows(text)], want)
+        self.assertIn(f"- answered: {len(want)} of {len(want)}\n", text)
+        # the record's guidance for a card question is its test's look-for
+        for id, _, right, _ in card_questions():
+            self.assertIn(f"\n- {id}: {right}\n", text)
+
+    def test_back_answers_a_card_question_again_and_its_one_answer_stands(self):
+        ids = [q[0] for q in card_questions()]
+        d = self.walk(self.env(ACCEPT_NOCARD=None), "card", size=(50, 200))
+        d.wait_for(b"press a key to start the pass")
+        d.send(b" ")
+        for key in (b"y", b"b", b"n", b"u"):
+            d.wait_for(ASK)
+            d.send(key)
+        d.wait_for(ASK)
+        d.send(b"q")
+        d.wait_for(b"q exit")
+        d.send(b"q")
+        self.assertEqual(d.finish(), 0)
+        _, text = self.record()
+        rows = [r[:2] for r in self.rows(text)]
+        self.assertEqual(rows, [(ids[0], "no"), (ids[1], "unsure")] + [(id, "-") for id in ids[2:]])
+        self.assertIn(f"\n- pages: only card, of the 4 pages; this is not a full pass\n", text)
+
+    def test_a_terminal_too_small_for_the_card_skips_each_question_and_says_why(self):
+        ids = [q[0] for q in card_questions()]
+        _, asked = self.full_pass((25, 39), "card")
+        self.assertEqual([a[0] for a in asked], ids)
+        self.assertTrue(all(a[1] is None for a in asked))
+        _, text = self.record()
+        for page, answer, comment in self.rows(text):
+            self.assertEqual(answer, "skip")
+            self.assertIn("do not fit a terminal of 39x25", comment)
+
+    def test_without_prompts_the_walk_shows_each_question_on_the_card(self):
+        # ACCEPT_NOPAGE, which checks the screens outside a VT, at 80x25,
+        # where each footer takes a screen of its own
+        d = self.walk(self.env(ACCEPT_NOCARD=None, ACCEPT_NOPAGE="1"), "card")
+        self.assertEqual(d.finish(), 0)
+        for _, heading, right, _ in card_questions():
+            h = re.escape(heading.encode())
+            self.assertRegex(d.seen, rb"\x1b\[\d+;\d+H\x1b\[33m" + h + rb"\x1b\[m")
+            self.assertRegex(d.seen, rb"test:     \x1b\[33m" + h + rb"\x1b\[m\r?\nright:    "
+                             + re.escape(right.split()[0].encode()))
+
+    def test_without_the_specimens_binary_the_walk_refuses_and_says_how_to_build_it(self):
+        env = self.env(ACCEPT_SPECIMENS=os.path.join(self.tmp, "no-such-specimens"))
+        p = subprocess.run(["bash", ACCEPT_SH], env=env, capture_output=True, text=True, timeout=WAIT_BOUND,
+                           stdin=subprocess.DEVNULL)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("no specimens binary at", p.stderr)
+        self.assertIn("cargo build --release -p vtium-specimens --bin specimens", p.stderr)
+
+
 SGR = re.compile(rb"\x1b\[[0-9;]*m")
 
 
 def card(seen, title):
-    """The last title card drawn for TITLE in SEEN: its bar as the screen
+    """The last title card drawn for TITLE in SEEN, as the specimens' title
+    card writes it (tools/specimens/src/title.rs): its bar as the screen
     shows it, without its SGR codes; its facts row with them, or None when
     the card has none; whether its rule spans the bar's width; and the row
     the screen below it starts on."""
     at = seen.rindex(b" " + title)
     start = seen.rindex(b"\x1b[1;7m", 0, at)
-    end = seen.index(b"\x1b[0m", at)
+    end = seen.index(b"\x1b[m", at)
     bar = SGR.sub(b"", seen[start:end]).decode()
-    rest = seen[end + len(b"\x1b[0m"):]
-    m = re.match(rb"\x1b\[2;1H(?:((?:[^\x1b]|\x1b\[[0-9;]*m)*)\x1b\[3;1H)?((?:\xe2\x94\x80)+)\x1b\[(\d+);1H", rest)
+    rest = seen[end + len(b"\x1b[m"):]
+    m = re.match(rb"\x1b\[2;1H(?:((?:[^\x1b]|\x1b\[[0-9;]*m)*)\x1b\[3;1H)?((?:\xe2\x94\x80)+)\x1b\[m\x1b\[(\d+);1H",
+                 rest)
     assert m, rest[:300]
     rule = m.group(2).decode()
     return bar, m.group(1), len(rule) == len(bar), int(m.group(3))
@@ -2891,8 +3085,8 @@ class TitleCard(Case):
         self.assertEqual(SGR.sub(b"", facts),
                          b" terminal vtium dev build v1-test  set unifont  cell 8x16  area 640x400")
         # each label plain and each value bold
-        self.assertIn(b"terminal \x1b[1mvtium dev build v1-test\x1b[0m", facts)
-        self.assertIn(b"cell \x1b[1m8x16\x1b[0m", facts)
+        self.assertIn(b"terminal \x1b[1mvtium dev build v1-test\x1b[22m", facts)
+        self.assertIn(b"cell \x1b[1m8x16\x1b[22m", facts)
         # the title page and the closing page open with the card too
         self.assertIsNotNone(card(d.seen[:d.seen.index(b"press a key to start")], b"vtium acceptance pass")[1])
         self.assertIsNotNone(card(d.seen, b"vtium acceptance pass")[1])
