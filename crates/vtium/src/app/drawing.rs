@@ -886,6 +886,12 @@ pub fn render_timer_line(report: &vtium_render::Report, node: &Path, id: Display
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::disallowed_methods,
+    clippy::unwrap_used,
+    reason = "a test's clock is the host's, and a test fails by panicking"
+)]
 mod rule_tests;
 
 #[cfg(test)]

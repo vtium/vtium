@@ -30,7 +30,6 @@ use crate::video::Video;
 /// layer takes the name of the built-in `noto-emoji` layer, whose role the
 /// head knows without its file; the font set's own text still carries the
 /// file's `cover=` line.
-#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn emoji_seat(test: &str) -> (Loop<App>, App, Scratch) {
     let dir = Scratch::new(&format!("app-rules-{test}"));
     let font_file = dir.join("16.bdf");
@@ -227,7 +226,6 @@ impl Video for Mode {
 // References:
 // - ADR-1301 D8: a cell size that leaves fewer than 80x25 cells is a note.
 #[test]
-#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn a_mode_change_below_80_by_25_is_noted() {
     let _ = logged();
     let (_lp, mut app, _dir) = emoji_seat("mode");
