@@ -32,8 +32,10 @@ jobs:
       # tests draw on (vtium-platform loads libEGL and libgbm at run time and
       # links neither). The default build links neither libsystemd nor
       # libseat; one install line serves both builds. mandoc lints the man
-      # pages in make man-check.
-      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libxkbcommon-dev libsystemd-dev libseat-dev libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1 mandoc
+      # pages in make man-check. zsh and fish, beside the runner's bash, are
+      # the shells vtium-config's completion test types in, and the test
+      # fails on CI when one is missing.
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libxkbcommon-dev libsystemd-dev libseat-dev libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1 mandoc zsh fish
       # The toolchain rust-toolchain.toml pins.
       - id: toolchain
         run: echo "channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
@@ -84,8 +86,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # As the check job's, libseat and Mesa's EGL and llvmpipe included:
-      # the gpu feature's tests draw on llvmpipe here too
-      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libxkbcommon-dev libsystemd-dev libseat-dev libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1
+      # the gpu feature's tests draw on llvmpipe here too, and the
+      # completion test types in zsh and fish
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libxkbcommon-dev libsystemd-dev libseat-dev libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1 zsh fish
       # The toolchain rust-toolchain.toml pins.
       - id: toolchain
         run: echo "channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
