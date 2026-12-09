@@ -345,6 +345,9 @@ esac
 [ -z "$shell" ] || [ -z "$login$guide" ] || die "--shell runs your shell, with no login and no guide"
 [ -z "$transcript" ] || [ -n "$shell" ] || die "--transcript goes with --shell"
 [ -z "$config" ] || [ -n "$login$shell$guide" ] || die "--config goes with --login, --shell or --guide"
+# The acceptance pass draws the card with the specimens binary, which the run checks and stages.
+[ -n "$login$shell$guide" ] || [ -n "$specimens" ] ||
+	die "the acceptance pass needs the specimens binary: --specimens=PATH (make vt-accept builds it with make specimens-release)"
 # Absolute, and not resolved: a symlink is refused below.
 [ -z "$config" ] || [[ $config == /* ]] || config=$PWD/$config
 if [ -n "$guide" ]; then

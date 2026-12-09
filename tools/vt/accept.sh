@@ -56,8 +56,9 @@
 # It runs in any terminal as any user and needs nothing from vtium but the
 # specimens binary, so the same card and pages can be compared in vtium and in
 # another terminal. ACCEPT_SPECIMENS names the binary, which a review run
-# stages; without it the walk takes the specimens on PATH, and refuses to
-# start when there is none.
+# stages; without it a walk by hand takes the specimens on PATH, and a review
+# run (one that names ACCEPT_VTIUM_CONF) never does. The walk refuses to start
+# when there is none.
 #
 #   accept.sh [--check | --frits] [PAGE...]
 #
@@ -1491,8 +1492,13 @@ done
 
 # The specimens binary draws the title card and the card's screens, and
 # names the card's questions: ACCEPT_SPECIMENS names it, which a review run
-# stages, else the specimens on PATH.
-specimens=${ACCEPT_SPECIMENS:-$(command -v specimens || true)}
+# stages, else the specimens on PATH. A review run, which names its vtium.conf,
+# runs only the binary it staged, so it never takes one from PATH.
+if [ -n "${ACCEPT_SPECIMENS:-}" ] || [ -n "${ACCEPT_VTIUM_CONF:-}" ]; then
+	specimens=${ACCEPT_SPECIMENS:-}
+else
+	specimens=$(command -v specimens || true)
+fi
 if [ -z "$specimens" ] || [ ! -f "$specimens" ] || [ ! -x "$specimens" ]; then
 	printf 'accept: no specimens binary%s: build it with cargo build --release -p vtium-specimens --bin specimens, and name it in ACCEPT_SPECIMENS\n' \
 		"${specimens:+ at $specimens}" >&2

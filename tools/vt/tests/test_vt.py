@@ -680,7 +680,12 @@ class Case(unittest.TestCase):
         self.assertEqual(self.s.calls_of("chvt") + self.s.calls_of("fgconsole"), [])
         self._tmp.cleanup()
 
-    def run_vt(self, *args, timeout=WAIT_BOUND, **env):
+    def run_vt(self, *args, timeout=WAIT_BOUND, specimens=True, **env):
+        # The acceptance pass needs the specimens binary, so a run of it gets the stand-in unless
+        # a test says otherwise; a login, a guide and a shell need none.
+        if specimens and not any(a == "--login" or a == "--shell" or a.startswith("--guide=") or a.startswith("--specimens=")
+                                 for a in args):
+            args = (f"--specimens={self.s.specimens}", *args)
         return subprocess.run(["bash", RUN_VT, f"--bin={self.s.bin}", *args], env=self.s.env(**env),
                               capture_output=True, text=True, timeout=timeout, cwd=self.s.tmp,
                               start_new_session=True)
@@ -716,6 +721,15 @@ class RunVt(Case):
         self.assertIn(" start kmsconvt@tty8.service", p.stdout)
         self.assertEqual(self.s.changes(), [])
         self.assertFalse(os.path.exists(self.s.bin_args), "the dry run ran vtium")
+
+    def test_the_acceptance_pass_without_the_specimens_binary_is_refused_before_any_change(self):
+        p = self.run_vt("--dry-run", "8", specimens=False)
+        self.refused(p, "--specimens=PATH")
+        self.assertEqual(self.s.changes(), [])
+        self.assertFalse(os.path.exists(self.s.bin_args))
+        # A login, a guide and a shell have no card to draw, so they need none.
+        p = self.run_vt("--dry-run", "--login", "8")
+        self.assertEqual(p.returncode, 0, p.stderr)
 
     def test_a_vt_a_session_is_on_is_refused(self):
         for seq in ("8", "8:online", "5,8:closing"):
@@ -850,7 +864,7 @@ class RunVt(Case):
         self.assertEqual(self.s.changes(), ["stop kmsconvt@tty8.service", "start kmsconvt@tty8.service"])
 
     def interrupted(self, sig, status):
-        proc = subprocess.Popen(["bash", RUN_VT, f"--bin={self.s.bin}", "8"], env=self.s.env(BIN_MODE="wait"),
+        proc = subprocess.Popen(["bash", RUN_VT, f"--bin={self.s.bin}", f"--specimens={self.s.specimens}", "8"], env=self.s.env(BIN_MODE="wait"),
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=self.s.tmp)
         self.wait_ready()
         proc.send_signal(sig)
@@ -863,7 +877,7 @@ class RunVt(Case):
         # The terminal the run was started from closes, then hangs up: every
         # write the restore makes fails.
         errors = open(os.path.join(self.s.tmp, "stderr"), "w")
-        proc = subprocess.Popen(["bash", RUN_VT, f"--bin={self.s.bin}", "8"], env=self.s.env(BIN_MODE="wait"),
+        proc = subprocess.Popen(["bash", RUN_VT, f"--bin={self.s.bin}", f"--specimens={self.s.specimens}", "8"], env=self.s.env(BIN_MODE="wait"),
                                 stdout=subprocess.PIPE, stderr=errors, cwd=self.s.tmp)
         errors.close()
         self.wait_ready()
@@ -876,7 +890,7 @@ class RunVt(Case):
         self.assertEqual(self.s.changes(), ["stop kmsconvt@tty8.service", "start kmsconvt@tty8.service"])
 
     def test_one_run_at_a_time(self):
-        first = subprocess.Popen(["bash", RUN_VT, f"--bin={self.s.bin}", "8"], env=self.s.env(BIN_MODE="wait"),
+        first = subprocess.Popen(["bash", RUN_VT, f"--bin={self.s.bin}", f"--specimens={self.s.specimens}", "8"], env=self.s.env(BIN_MODE="wait"),
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=self.s.tmp)
         try:
             self.wait_ready()
@@ -989,10 +1003,10 @@ class RunVt(Case):
         os.chmod(self.s.bin, 0o757)
         self.refused(self.run_vt("8"), "writable by group or others")
         os.chmod(self.s.bin, 0o755)
-        p = subprocess.run(["bash", RUN_VT, "--bin=" + os.path.join(self.s.tmp, "none"), "8"],
+        p = subprocess.run(["bash", RUN_VT, "--bin=" + os.path.join(self.s.tmp, "none"), f"--specimens={self.s.specimens}", "8"],
                            env=self.s.env(), capture_output=True, text=True, timeout=WAIT_BOUND)
         self.refused(p, "no vtium binary at")
-        p = subprocess.run(["bash", RUN_VT, "8"], env=self.s.env(), capture_output=True, text=True, timeout=WAIT_BOUND)
+        p = subprocess.run(["bash", RUN_VT, f"--specimens={self.s.specimens}", "8"], env=self.s.env(), capture_output=True, text=True, timeout=WAIT_BOUND)
         self.refused(p, "--bin=PATH names the vtium binary")
         self.assertEqual(self.s.changes(), [])
 
@@ -1008,7 +1022,7 @@ class RunVt(Case):
                 env = self.s.env(PATH=plant + os.pathsep + os.environ["PATH"])
                 if not standins:
                     del env["VTIUM_VT_STANDINS"]
-                p = subprocess.run(["bash", RUN_VT, f"--bin={self.s.bin}", "--dry-run", "13"], env=env,
+                p = subprocess.run(["bash", RUN_VT, f"--bin={self.s.bin}", f"--specimens={self.s.specimens}", "--dry-run", "13"], env=env,
                                    capture_output=True, text=True, timeout=WAIT_BOUND, start_new_session=True)
                 self.refused(p, "VT must be a number from 2 to 12")
                 self.assertFalse(os.path.exists(os.path.join(self.s.tmp, "planted")))
@@ -1034,7 +1048,8 @@ class RunVt(Case):
                                          "--init-groups", "--inh-caps=-all", "--reset-env", "--", *CARRY,
                                          "/usr/bin/env", f"TERMINFO={self.s.standins}/run-vtium-vt/terminfo",
                                          "ACCEPT_LABEL=vtium dev build abc", "ACCEPT_VT=8", f"ACCEPT_BINARY={self.s.bin}",
-                                         "ACCEPT_FEATURES=none", f"ACCEPT_VTIUM_CONF={self.s.standins}/run-vtium-vt/config/vtium.conf",
+                                         "ACCEPT_FEATURES=none", f"ACCEPT_SPECIMENS={self.s.standins}/run-vtium-vt/specimens",
+                                         f"ACCEPT_VTIUM_CONF={self.s.standins}/run-vtium-vt/config/vtium.conf",
                                          "ACCEPT_MODES=", "ACCEPT_MODE_FROM=",
                                          "/bin/bash", os.path.join(VT, "accept.sh")])
 
@@ -1568,7 +1583,7 @@ class RunVt(Case):
         typed = os.path.join(self.s.tmp, "typed")
         write(typed, "\n", 0o644)
         env = self.s.env(BIN_MODE="session", BIN_STDIN=typed, LOGIN_SHELL=self.s.login_shell)
-        p = subprocess.run(["bash", "-c", 'umask 077; exec bash "$@"', "bash", RUN_VT, f"--bin={self.s.bin}",
+        p = subprocess.run(["bash", "-c", 'umask 077; exec bash "$@"', "bash", RUN_VT, f"--bin={self.s.bin}", f"--specimens={self.s.specimens}",
                             f"--helper={self.s.helper}", "--shell", f"--transcript={t}", "8"],
                            env=env, capture_output=True, text=True, timeout=WAIT_BOUND, cwd=self.s.tmp, start_new_session=True)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -1814,7 +1829,7 @@ class RunVt(Case):
         self.s.cards()
         drm = os.path.join(self.s.tmp, "drm")
         os.mkdir(drm, 0o700)
-        proc = subprocess.Popen(["bash", RUN_VT, f"--bin={self.s.bin}", f"--debug={drm}", "8"],
+        proc = subprocess.Popen(["bash", RUN_VT, f"--bin={self.s.bin}", f"--specimens={self.s.specimens}", f"--debug={drm}", "8"],
                                 env=self.s.env(BIN_MODE="linger", BIN_LOG="display HDMI-A-2 is gone\\n"),
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=self.s.tmp,
                                 start_new_session=True)
@@ -1850,7 +1865,7 @@ class RunVt(Case):
         self.s.cards()
         drm = os.path.join(self.s.tmp, "drm")
         os.mkdir(drm, 0o700)
-        proc = subprocess.Popen(["bash", RUN_VT, f"--bin={self.s.bin}", f"--debug={drm}", "8"],
+        proc = subprocess.Popen(["bash", RUN_VT, f"--bin={self.s.bin}", f"--specimens={self.s.specimens}", f"--debug={drm}", "8"],
                                 env=self.s.env(BIN_MODE="wait", BIN_LOG="display HDMI-A-2 is gone\\n"),
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=self.s.tmp)
         end = time.monotonic() + WAIT_BOUND

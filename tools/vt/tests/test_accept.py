@@ -19,6 +19,7 @@ import os
 import pty
 import re
 import select
+import shutil
 import signal
 import struct
 import subprocess
@@ -1103,6 +1104,18 @@ class Feedback(Case):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual([r for r in self.pair_rows(p.stdout) if r[4]], [])
         self.assertTrue(p.stdout.endswith("\nno page went from yes to no\n"), p.stdout[-300:])
+
+    def test_compare_without_the_cards_page_map_is_refused(self):
+        self.put("20261101T100000-1", "v1", [("10-sgr", "yes", "")])
+        self.put("20261103T100000-2", "v2", [("10-sgr", "no", "")])
+        bare = os.path.join(self.tmp, "bare")
+        os.makedirs(bare)
+        script = os.path.join(bare, "feedback.sh")
+        shutil.copy(FEEDBACK_SH, script)
+        p = subprocess.run(["bash", script, "--compare"], env=self.env(), capture_output=True, text=True,
+                           timeout=WAIT_BOUND)
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertIn(os.path.join(bare, "card.map"), p.stderr)
 
     def test_compare_of_one_pass_is_refused(self):
         self.put("20261101T100000-1", "v1", [("10-sgr", "yes", "")])
@@ -3217,6 +3230,25 @@ class CardWalk(Case):
         self.assertEqual(p.returncode, 2)
         self.assertIn("no specimens binary at", p.stderr)
         self.assertIn("cargo build --release -p vtium-specimens --bin specimens", p.stderr)
+
+    def test_a_review_run_never_takes_the_specimens_binary_from_path(self):
+        # A run that run-vt.sh starts names its vtium.conf and the binary it staged.
+        bindir = os.path.join(self.tmp, "pathbin")
+        os.makedirs(bindir, exist_ok=True)
+        if not os.path.lexists(os.path.join(bindir, "specimens")):
+            os.symlink(SPECIMENS, os.path.join(bindir, "specimens"))
+        conf = os.path.join(self.tmp, "review.conf")
+        write(conf, "")
+        base = self.env(ACCEPT_SPECIMENS=None, PATH=bindir + os.pathsep + os.environ["PATH"])
+        p = subprocess.run(["bash", ACCEPT_SH], env=dict(base, ACCEPT_VTIUM_CONF=conf), capture_output=True,
+                           text=True, timeout=WAIT_BOUND, stdin=subprocess.DEVNULL)
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertIn("no specimens binary", p.stderr)
+        self.assertIn("ACCEPT_SPECIMENS", p.stderr)
+        # A walk by hand still finds it on PATH.
+        p = subprocess.run(["bash", ACCEPT_SH], env=base, capture_output=True, text=True,
+                           timeout=WAIT_BOUND, stdin=subprocess.DEVNULL)
+        self.assertNotIn("no specimens binary", p.stderr)
 
 
 SGR = re.compile(rb"\x1b\[[0-9;]*m")

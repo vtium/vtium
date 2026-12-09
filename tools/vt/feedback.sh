@@ -279,8 +279,9 @@ compare)
 	esac
 	# card.map's lines as "M PAGE TEST", one for each test
 	map=$here/card.map
+	[ -f "$map" ] || die "--compare needs the card's page map, and $map is missing"
 	{
-		[ ! -f "$map" ] || awk '!/^#/ && NF > 1 { for (i = 2; i <= NF; i++) printf "M\t%s\t%s\n", $1, $i }' "$map"
+		awk '!/^#/ && NF > 1 { for (i = 2; i <= NF; i++) printf "M\t%s\t%s\n", $1, $i }' "$map"
 		tsv "$a" | sed 's/^/A\t/'
 		tsv "$b" | sed 's/^/B\t/'
 	} | awk -F'\t' "$lines"'
