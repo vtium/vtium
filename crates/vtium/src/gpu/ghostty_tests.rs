@@ -208,11 +208,9 @@ const UNINITIALIZED: &str = "void mainImage(out vec4 fragColor, in vec2 fragCoor
 /// compile a test needs to run: Mesa skips the compile of a text its disk
 /// cache of shaders already holds, and gives an empty log.
 fn unseen(renderer: &str) -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or_default();
-    format!("\n// {renderer} {} {nanos}", std::process::id())
+    use std::hash::BuildHasher;
+    let random = std::hash::RandomState::new().hash_one(renderer);
+    format!("\n// {renderer} {random:016x}")
 }
 
 // The shader compiles with a warning, so it loads and draws, and its

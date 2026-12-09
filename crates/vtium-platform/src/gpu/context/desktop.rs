@@ -1007,11 +1007,9 @@ void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }
     /// whose compile a test needs to run: Mesa skips the compile of a text
     /// its disk cache of shaders already holds, and gives an empty log.
     fn unseen(context: &str) -> String {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or_default();
-        format!("// {context} {} {nanos}\n", std::process::id())
+        use std::hash::BuildHasher;
+        let random = std::hash::RandomState::new().hash_one(context);
+        format!("// {context} {random:016x}\n")
     }
 
     // A fragment shader that asks with `warn` for an extension no driver
