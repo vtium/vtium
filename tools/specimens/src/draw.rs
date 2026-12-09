@@ -709,8 +709,8 @@ mod tests {
     // its own, 40x30, and in the place each profile's layout gives it, and
     // the walk's grids, so no line overflows its block. The title card's
     // facts, which name the grid, and the tests that reach the grid's
-    // right edge are the exceptions: the wide characters at the margin,
-    // whose dots run to the edge and whose wrap lands in the first two
+    // right edge are the exceptions: the wide characters at the margin
+    // and in the last column, whose dots run to the edge and whose wrap lands in the first two
     // columns of the row below, a right-to-left paragraph, and the cursor
     // stopped at the end of a double-width line.
     #[test]
