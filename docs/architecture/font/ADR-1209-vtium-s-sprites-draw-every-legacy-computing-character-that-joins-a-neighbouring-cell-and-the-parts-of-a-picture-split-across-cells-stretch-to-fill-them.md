@@ -35,7 +35,16 @@ basis:
 agent:
   name: Claude
   model: claude-opus-5-5
-status: proposed
+considered:
+  - operator: aaron
+    said: "Stretch them"
+    via: the steering session's question tool, 2026-12-08, asked whether the split pictures are stretched from the font rather than drawn
+    covers: [stretch the pictures]
+  - operator: aaron
+    said: "Keep as sprites"
+    via: the steering session's question tool, 2026-12-08, asked whether the schematic symbols, ladders, U+1CC8A-8F, U+1FBBB and U+1FBBC stay sprites
+    covers: [borderline sprites]
+status: accepted
 date: 2026-12-08
 deciders:
   - aaronsb
