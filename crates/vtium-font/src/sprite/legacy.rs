@@ -5,8 +5,8 @@
 //! Supplement's other shapes that join their neighbours, the arrows with
 //! one eighth blocks, U+1FBB5-U+1FBB8, the voided Greek cross U+1FBBB and
 //! the right open squared dot U+1FBBC are vtium's own geometry in
-//! `supplement`, `wires` and `large_type`, which draw with this file's
-//! shapes. The block's pictographs, U+1FBB0-U+1FBB4, U+1FBB9, U+1FBBA,
+//! `supplement`, `wires`, `large_type` and `circles`, which draw with this
+//! file's shapes. The block's pictographs, U+1FBB0-U+1FBB4, U+1FBB9, U+1FBBA,
 //! U+1FBC0-U+1FBCD and U+1FBF0-U+1FBFA, are left to the face.
 //!
 //! Adapted from Ghostty's sprite font, src/font/sprite/draw/ at 9ee02ae6:
@@ -68,7 +68,7 @@
 //! - slanted and curved edges are supersampled, as in `sprite.rs`, where
 //!   Ghostty filled paths with z2d.
 
-use super::{Pt, SS, centre, frac_max, frac_min, large_type, supplement, wires};
+use super::{Pt, SS, centre, circles, frac_max, frac_min, large_type, supplement, wires};
 use crate::glyph::Glyph;
 
 /// Draws `cp` into the empty `buf` with light lines `t` wide.
@@ -90,6 +90,7 @@ pub(super) fn draw(buf: &mut Glyph, cp: u32, t: u32) {
         | 0x1ce0d..=0x1ce19
         | 0x1fbbb..=0x1fbbc => wires::draw(buf, cp, t),
         0x1ce1a..=0x1ce50 => large_type::draw(buf, cp),
+        0x1cc30..=0x1cc3f | 0x1ce00..=0x1ce01 | 0x1ce0b..=0x1ce0c => circles::draw(buf, cp, t),
         0x1cea0..=0x1ceaf => {
             if let Some(&[x0, x1, y0, y1]) = QUARTER_BLOCKS.get(index(0x1cea0)) {
                 rect(buf, [x0, x1, 4], [y0, y1, 4], 0xff);
@@ -549,7 +550,7 @@ impl Points {
 /// centred on the top, right, bottom and left edges, U+1FBEC-U+1FBEF black
 /// quarter circles centred on the top right, bottom left, bottom right and
 /// top left corners, all as wide as the cell's shorter side.
-fn circle(buf: &mut Glyph, cp: u32, t: u32) {
+pub(super) fn circle(buf: &mut Glyph, cp: u32, t: u32) {
     let (w, h) = (f64::from(buf.width()), f64::from(buf.height()));
     let at = match cp & 0xf {
         0x0 | 0x8 => pt(w / 2.0, 0.0),
