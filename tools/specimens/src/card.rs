@@ -2103,7 +2103,7 @@ mod tests {
                     let first = start(placed.block, i) + 1;
                     let row = placed.top + l.row(placed.block, placed.slice, first).unwrap();
                     return Drawn {
-                        term: terminal(&l, &page(p, &l, n)).unwrap(),
+                        term: terminal(l, &page(p, l, n)).unwrap(),
                         row,
                         col: placed.left,
                         at: format!("{profile} {id}"),
