@@ -218,23 +218,49 @@ fn palette_whole(info: &png::Info<'_>) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Whether a frame header in `data` gives its first component a smaller
-/// horizontal sampling factor than another component. `zune-jpeg` 0.5.15
-/// sizes each component's rows from the largest factor among the
-/// components up to that one, not among all of them, so in such a frame
-/// an earlier component's rows come out longer than the buffer that holds
-/// them, and the decoder slices past the buffer's end and panics
-/// (`src/idct/scalar.rs` line 36). Every frame header the decoder can
-/// read is checked, wherever it sits: each `FF C0`, `FF C1` or `FF C2`
-/// whose length matches its count of components, since the decoder
-/// refuses a header whose length does not.
-fn first_component_narrower(data: &[u8]) -> bool {
-    data.windows(2).enumerate().any(|(at, pair)| {
-        matches!(pair, [0xff, 0xc0..=0xc2])
-            && data
-                .get(at.saturating_add(2)..)
-                .is_some_and(frame_narrows_first)
-    })
+/// The frame header `zune-jpeg` 0.5.15 lays the picture out from, from
+/// its length field on, found as the decoder finds it, or `None` when the
+/// headers end without one. The decoder reads the bytes after the
+/// start-of-image marker one at a time: a byte after `FF` is a marker, a
+/// run of `FF` and `00` after `FF` is fill before one, and any other byte
+/// is skipped. It skips every segment but the start of scan by its
+/// length, the EXIF data, color profiles and thumbnails of the `APPn`
+/// segments among them, so a frame header's bytes inside one of those are
+/// never read as the frame's. It reads one frame header, `FF C0`, `FF C1`
+/// or `FF C2`, and refuses a second, and its headers end at the first
+/// start of scan, `FF DA`, or with an error at `FF D9`, `FF CC` or
+/// `FF DC`.
+fn frame_header(data: &[u8]) -> Option<&[u8]> {
+    let rest = data.strip_prefix(&[0xff, 0xd8])?;
+    let mut bytes = rest.iter().enumerate();
+    let mut last = 0u8;
+    loop {
+        let (mut at, mut byte) = bytes.next().map(|(at, &b)| (at, b))?;
+        if last == 0xff {
+            while byte == 0xff || byte == 0 {
+                last = byte;
+                (at, byte) = bytes.next().map(|(at, &b)| (at, b))?;
+            }
+        }
+        if last == 0xff {
+            if matches!(byte, 0xda | 0xd9 | 0xcc | 0xdc) {
+                return None;
+            }
+            let segment = rest.get(at.saturating_add(1)..)?;
+            if matches!(byte, 0xc0..=0xc2) {
+                return Some(segment);
+            }
+            let &[hi, lo] = segment.get(..2)? else {
+                return None;
+            };
+            let len = usize::from(u16::from_be_bytes([hi, lo]));
+            if len < 2 {
+                return None;
+            }
+            bytes.nth(len.saturating_sub(1))?;
+        }
+        last = byte;
+    }
 }
 
 /// A frame header's segment from its length field on: whether its length
@@ -271,15 +297,40 @@ pub fn jpeg(data: &[u8], bounds: Bounds, _: &Locked) -> Result<Picture, Failure>
     let corrupt =
         |e: zune_jpeg::errors::DecodeErrors| Failure::new(Status::Corrupt, words::corrupt_jpeg(&e));
     in_decoder(|| decoder.decode_headers()).map_err(corrupt)?;
-    if first_component_narrower(data) {
-        return Err(Failure::new(
-            Status::Corrupt,
-            words::JPEG_FIRST_COMPONENT_NARROWER,
-        ));
-    }
     let (w, h) = decoder
         .dimensions()
         .ok_or_else(|| Failure::new(Status::Corrupt, words::JPEG_NO_SIZE))?;
+    // `zune-jpeg` 0.5.15 sizes each component's rows from the largest
+    // horizontal sampling factor among the components up to that one, not
+    // among all of them, so where the first component is sampled less
+    // finely across than another, its rows come out longer than the buffer
+    // that holds them, and the scalar IDCT slices past the buffer's end
+    // and panics (`src/idct/scalar.rs` line 36); such a frame is refused
+    // before the decoder lays it out. The headers decoded, so the decoder
+    // read a frame header, and the check must find the same one.
+    match frame_header(data).map(frame_narrows_first) {
+        Some(false) => {}
+        Some(true) => {
+            return Err(Failure::new(
+                Status::Corrupt,
+                words::JPEG_FIRST_COMPONENT_NARROWER,
+            ));
+        }
+        None => {
+            // a fuzz run fails on a file whose frame header the decoder
+            // read and the check did not find
+            #[cfg(fuzzing)]
+            #[allow(clippy::panic, reason = "a fuzz target fails by panicking")]
+            {
+                panic!("the decoder read a frame header that frame_header did not find");
+            }
+            #[cfg(not(fuzzing))]
+            return Err(Failure::new(
+                Status::Corrupt,
+                words::JPEG_FRAME_HEADER_NOT_FOUND,
+            ));
+        }
+    }
     let width = u32::try_from(w).unwrap_or(u32::MAX);
     let height = u32::try_from(h).unwrap_or(u32::MAX);
     let len = bounds.check(width, height)?;
@@ -1086,6 +1137,12 @@ pub(crate) mod tests {
         }
     }
 
+    /// Whether the sampling check refuses `data`: its frame header gives
+    /// the first component a smaller horizontal factor than another.
+    fn first_component_narrower(data: &[u8]) -> bool {
+        frame_header(data).is_some_and(frame_narrows_first)
+    }
+
     /// A frame header in `file` at `at`, given the horizontal and vertical
     /// sampling factors `hv` of each component.
     fn with_sampling(file: &[u8], at: usize, hv: &[u8]) -> Vec<u8> {
@@ -1127,6 +1184,100 @@ pub(crate) mod tests {
         let mut bad_len = file.to_vec();
         bad_len[sof + 3] += 1;
         assert!(!first_component_narrower(&bad_len));
+    }
+
+    /// The valid JPEGs among the jpeg target's seeds, baseline, subsampled
+    /// 4:2:0, progressive, and grey of an odd size, with the width and
+    /// height of each.
+    const SEED_JPEGS: [(&[u8], u32, u32); 4] = [
+        (include_bytes!("../fuzz/seeds/jpeg/rgb-baseline.jpg"), 8, 8),
+        (include_bytes!("../fuzz/seeds/jpeg/rgb-420.jpg"), 16, 8),
+        (
+            include_bytes!("../fuzz/seeds/jpeg/rgb-progressive.jpg"),
+            16,
+            16,
+        ),
+        (include_bytes!("../fuzz/seeds/jpeg/grey-odd.jpg"), 9, 7),
+    ];
+
+    /// Every seed JPEG decodes to a picture of its size: the sampling
+    /// check finds the frame header the decoder read in each, and passes
+    /// it.
+    #[test]
+    fn the_seed_jpegs_decode_to_pictures() {
+        for (n, &(file, width, height)) in SEED_JPEGS.iter().enumerate() {
+            let p = jpeg(file, FUZZ, &Locked::unsandboxed())
+                .unwrap_or_else(|f| panic!("seed {n}: {}", f.reason));
+            assert_eq!((p.width, p.height), (width, height), "seed {n}");
+        }
+    }
+
+    /// `file` with a segment `marker` holding `payload` put in after its
+    /// start-of-image marker, as an encoder puts EXIF data or a color
+    /// profile.
+    fn with_segment(file: &[u8], marker: u8, payload: &[u8]) -> Vec<u8> {
+        let len = u16::try_from(payload.len() + 2).unwrap();
+        let mut out = file[..2].to_vec();
+        out.extend_from_slice(&[0xff, marker]);
+        out.extend_from_slice(&len.to_be_bytes());
+        out.extend_from_slice(payload);
+        out.extend_from_slice(&file[2..]);
+        out
+    }
+
+    /// Bytes that read as a frame header whose first component is sampled
+    /// less finely across than its third, `FF C0` and its fields, as an
+    /// EXIF thumbnail or a color profile can hold them.
+    const NARROW_FRAME: [u8; 19] = [
+        0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x10, 0x00, 0x10, 0x03, 0x01, 0x11, 0x00, 0x02, 0x11,
+        0x01, 0x03, 0x22, 0x01,
+    ];
+
+    /// The sampling check reads only the frame header the decoder lays the
+    /// picture out from: a frame header's bytes inside EXIF data or a color
+    /// profile are part of that segment, which the decoder skips by its
+    /// length, so a picture whose own frame header passes still decodes.
+    #[test]
+    fn frame_header_bytes_inside_exif_or_a_color_profile_are_not_read_as_the_frame() {
+        let file = SEED_JPEGS[1].0;
+        let exif = [&b"Exif\0\0"[..], &NARROW_FRAME].concat();
+        let icc = [&b"ICC_PROFILE\0\x01\x01"[..], &NARROW_FRAME].concat();
+        for (name, data) in [
+            ("EXIF", with_segment(file, 0xe1, &exif)),
+            ("color profile", with_segment(file, 0xe2, &icc)),
+        ] {
+            assert!(!first_component_narrower(&data), "{name}");
+            let p = jpeg(&data, FUZZ, &Locked::unsandboxed())
+                .unwrap_or_else(|f| panic!("{name}: {}", f.reason));
+            assert_eq!((p.width, p.height), (16, 8), "{name}");
+        }
+    }
+
+    /// The decoder takes fill bytes before a marker and skips other bytes
+    /// between segments, so the check finds a frame header past either,
+    /// and refuses it when its first component is sampled less finely
+    /// across than another.
+    #[test]
+    fn the_sampling_check_finds_the_frame_header_past_fill_and_stray_bytes() {
+        let (file, sof) = (SEED_JPEGS[1].0, 158);
+        let narrow = with_sampling(file, sof, &[0x11, 0x11, 0x22]);
+        assert!(first_component_narrower(&narrow));
+        for between in [
+            &[0xff, 0xff][..],
+            &[0x00, 0x01, 0x02][..],
+            &[0x07, 0xff, 0x00][..],
+        ] {
+            let mut data = narrow[..sof].to_vec();
+            data.extend_from_slice(between);
+            data.extend_from_slice(&narrow[sof..]);
+            assert!(first_component_narrower(&data), "{between:x?}");
+            let failure = jpeg(&data, FUZZ, &Locked::unsandboxed()).unwrap_err();
+            assert_eq!(
+                failure.reason,
+                words::JPEG_FIRST_COMPONENT_NARROWER,
+                "{between:x?}"
+            );
+        }
     }
 
     /// `png` 0.18.1 builds its palette table by copying the palette three

@@ -34,6 +34,8 @@ libc = "=0.2.191"
 png = "=0.18.1"
 # zlib (kitty's o=z), the inflater already in vtium's tree.
 miniz_oxide = "0.8.9"
+# Without its default x86 and neon features, so zune-jpeg leaves out its
+# SIMD paths and builds under forbid(unsafe_code).
 zune-jpeg = { version = "=0.5.15", default-features = false, features = ["std"] }
 gif = { version = "=0.13.3", default-features = false, features = ["std"] }
 # Each worker's landlock domain and the kernel's reasons for a missing

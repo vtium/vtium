@@ -104,6 +104,12 @@ pub fn decoder_panicked(what: &str) -> String {
 /// out wrongly.
 pub const JPEG_FIRST_COMPONENT_NARROWER: &str = "a JPEG whose first component is sampled less finely across than another, which the decoder cannot lay out";
 
+/// The reason for a JPEG whose frame header the decoder read but the
+/// helper's check of its sampling did not find, so the helper cannot tell
+/// whether the decoder would lay it out wrongly.
+pub const JPEG_FRAME_HEADER_NOT_FOUND: &str =
+    "a JPEG whose frame header the helper could not find to check its sampling";
+
 /// The reason for a GIF the decoder refuses, with the decoder's words in
 /// `e`.
 pub fn corrupt_gif(e: impl fmt::Display) -> String {
