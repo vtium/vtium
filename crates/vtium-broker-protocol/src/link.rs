@@ -203,10 +203,18 @@ impl Link {
     }
 
     /// Reads one message and the descriptors that came with it, into
-    /// `space`. A longer message, or more descriptors than `space` holds,
-    /// sets a truncation flag; the kernel closes the descriptors that did
-    /// not fit.
+    /// `space`, and reads again where the read reports the end, so that a
+    /// message waiting in front of the end is not lost; [`past_the_end`]
+    /// says why.
     fn receive(&self, space: &mut [MaybeUninit<u8>]) -> io::Result<Received> {
+        past_the_end(&mut || self.look(space))
+    }
+
+    /// One read of one message and the descriptors that came with it,
+    /// into `space`, without waiting. A longer message, or more
+    /// descriptors than `space` holds, sets a truncation flag; the kernel
+    /// closes the descriptors that did not fit.
+    fn look(&self, space: &mut [MaybeUninit<u8>]) -> io::Result<Received> {
         let mut bytes = [0u8; SIZE];
         let mut control = RecvAncillaryBuffer::new(space);
         let got = match rustix::net::recvmsg(
@@ -282,5 +290,106 @@ impl Link {
 impl AsFd for Link {
     fn as_fd(&self) -> BorrowedFd<'_> {
         self.0.as_fd()
+    }
+}
+
+/// What the reads of the socket find, where `look` makes one read without
+/// waiting: the first read's result, unless that read reported the end of
+/// the socket while a message still waited in front of the end.
+///
+/// Linux can report the end too soon. A read that does not wait checks in
+/// turn for an error that the other end's close left, for a waiting
+/// message, and whether the other end has closed. The other end can send
+/// its last message and close between those checks, and the read then
+/// reports the end with the message still waiting. Where the other end
+/// closed with messages of this end unread, its close also leaves a reset
+/// error, which one read reports once, in front of any waiting message.
+/// The end is final, since the other end can send nothing after it, so the
+/// reads after it see everything the other end sent: after an end, a
+/// second read finds the waiting message, and where that read reports the
+/// reset instead, a third read finds it. Where they find no message, the
+/// first read's end stands.
+fn past_the_end(look: &mut dyn FnMut() -> io::Result<Received>) -> io::Result<Received> {
+    let first = look();
+    if !(matches!(first, Ok(Received::Closed)) || is_reset(&first)) {
+        return first;
+    }
+    let mut again = look();
+    if is_reset(&again) {
+        again = look();
+    }
+    match again {
+        Ok(Received::Message(_)) => again,
+        _ => first,
+    }
+}
+
+/// Whether a read reported the reset that the other end's close leaves
+/// where it closed with messages of this end unread.
+fn is_reset(read: &io::Result<Received>) -> bool {
+    matches!(read, Err(e) if e.kind() == io::ErrorKind::ConnectionReset)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a test fails by panicking")]
+mod tests {
+    use super::*;
+
+    /// What a read gave, as a test compares it.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Saw {
+        /// A message of [`SIZE`] bytes that all hold this byte.
+        Message(u8),
+        Nothing,
+        Closed,
+        Error(io::ErrorKind),
+    }
+
+    /// What [`past_the_end`] finds where the reads give `reads` in turn,
+    /// and how many of them it made.
+    fn found(reads: &[Saw]) -> (Saw, usize) {
+        let mut made = 0;
+        let got = past_the_end(&mut || {
+            let read = reads.get(made).unwrap();
+            made = made.saturating_add(1);
+            match read {
+                Saw::Message(byte) => Ok(Received::Message(Raw {
+                    bytes: [*byte; SIZE],
+                    len: SIZE,
+                    truncated: false,
+                    fds: Vec::new(),
+                })),
+                Saw::Nothing => Ok(Received::Nothing),
+                Saw::Closed => Ok(Received::Closed),
+                Saw::Error(kind) => Err((*kind).into()),
+            }
+        });
+        let saw = match got {
+            Ok(Received::Message(raw)) => Saw::Message(raw.bytes.first().copied().unwrap()),
+            Ok(Received::Nothing) => Saw::Nothing,
+            Ok(Received::Closed) => Saw::Closed,
+            Err(e) => Saw::Error(e.kind()),
+        };
+        (saw, made)
+    }
+
+    // The other end's last message, which Linux can report behind the end
+    // when the other end sends it and closes at once, or behind the reset
+    // that a close with messages unread leaves, or behind both, is still
+    // read. An end with no message behind it stays the end it was.
+    #[test]
+    fn a_message_queued_in_front_of_the_end_is_read() {
+        use Saw::{Closed, Message, Nothing};
+        let reset = Saw::Error(io::ErrorKind::ConnectionReset);
+        assert_eq!(found(&[Closed, Message(7)]), (Message(7), 2));
+        assert_eq!(found(&[reset, Message(7)]), (Message(7), 2));
+        assert_eq!(found(&[Closed, reset, Message(7)]), (Message(7), 3));
+        assert_eq!(found(&[Message(1)]), (Message(1), 1));
+        assert_eq!(found(&[Nothing]), (Nothing, 1));
+        assert_eq!(found(&[Closed, Closed]), (Closed, 2));
+        assert_eq!(found(&[Closed, reset, Closed]), (Closed, 3));
+        assert_eq!(found(&[reset, Closed]), (reset, 2));
+        let denied = Saw::Error(io::ErrorKind::PermissionDenied);
+        assert_eq!(found(&[denied]), (denied, 1));
     }
 }

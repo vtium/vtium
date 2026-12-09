@@ -874,7 +874,7 @@ struct Packet {
 }
 
 /// Why no packet could be read.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Broken {
     Closed,
     Failed,
@@ -893,9 +893,51 @@ impl Broken {
     }
 }
 
-/// The next packet, `None` while none is waiting. Every descriptor that
-/// arrives is received, so any it should not carry is closed with it.
+/// The next packet, `None` while none is waiting. Where the read reports
+/// that the helper closed its end, the host reads again, so that a packet
+/// waiting in front of the end is not lost; [`past_the_end`] says why.
 fn receive(socket: impl AsFd) -> Result<Option<Packet>, Broken> {
+    past_the_end(&mut || look(socket.as_fd()))
+}
+
+/// What the reads of the helper's socket find, where `look` makes one read
+/// without waiting: the first read's result, unless that read reported the
+/// end of the socket while a packet still waited in front of the end.
+///
+/// Linux can report the end too soon. A read that does not wait checks in
+/// turn for an error that the helper's close left, for a waiting packet,
+/// and whether the helper has closed its end. The helper can send its last
+/// packet and close between those checks, and the read then reports the
+/// end with the packet still waiting. Where the helper closed with a
+/// request unread, its close also leaves a reset error, which one read
+/// reports once, in front of any waiting packet. The end is final, since
+/// the helper can send nothing after it, so the reads after it see
+/// everything the helper sent: after an end, a second read finds the
+/// waiting packet, and where that read reports the reset instead, a third
+/// read finds it. Here the reset and the end both read as
+/// [`Broken::Closed`], so the host makes the third read where the second
+/// reports either. Where they find no packet, the end stands.
+fn past_the_end(
+    look: &mut dyn FnMut() -> Result<Option<Packet>, Broken>,
+) -> Result<Option<Packet>, Broken> {
+    let first = look();
+    if !matches!(first, Err(Broken::Closed)) {
+        return first;
+    }
+    for _ in 0..2 {
+        match look() {
+            Err(Broken::Closed) => {}
+            found @ (Ok(Some(_)) | Err(Broken::Truncated | Broken::Foreign)) => return found,
+            Ok(None) | Err(Broken::Failed) => break,
+        }
+    }
+    first
+}
+
+/// One read of the next packet, without waiting, `None` while none is
+/// waiting. Every descriptor that arrives is received, so any it should
+/// not carry is closed with it.
+fn look(socket: BorrowedFd<'_>) -> Result<Option<Packet>, Broken> {
     let most = REPLY_FIXED
         .saturating_add(REPLY_FRAMES_MAX.saturating_mul(2))
         .saturating_add(REASON_MAX);
@@ -904,7 +946,7 @@ fn receive(socket: impl AsFd) -> Result<Option<Packet>, Broken> {
     let mut control = RecvAncillaryBuffer::new(&mut space);
     let got = loop {
         match rustix::net::recvmsg(
-            &socket,
+            socket,
             &mut [IoSliceMut::new(&mut bytes)],
             &mut control,
             RecvFlags::DONTWAIT | RecvFlags::CMSG_CLOEXEC,

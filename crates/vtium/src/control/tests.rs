@@ -506,3 +506,52 @@ fn vtium_reloads_exit_status_follows_the_answer() {
     assert!(matches!(late, Err(Unanswered::Late)), "{late:?}");
     assert_eq!(run(&dir.join("gone"), 5, BOUND), 1);
 }
+
+/// What [`past_the_end`] finds where the reads give `reads` in turn, and
+/// how many of them it made.
+fn found(reads: &[rustix::io::Result<usize>]) -> (rustix::io::Result<usize>, usize) {
+    let mut made = 0;
+    let got = past_the_end(&mut || {
+        let read = reads[made];
+        made = made.saturating_add(1);
+        read
+    });
+    (got, made)
+}
+
+// A client's last packet, which Linux can report behind the end when the
+// client sends it and closes at once, or behind the reset that a close
+// with vtium's packets unread leaves, or behind both, is still read; and
+// so is vtium's answer to `ask`. An end with no packet behind it stays the
+// end it was.
+#[test]
+fn a_packet_queued_in_front_of_the_end_is_read() {
+    let reset = Err(Errno::CONNRESET);
+    assert_eq!(found(&[Ok(0), Ok(6)]), (Ok(6), 2));
+    assert_eq!(found(&[reset, Ok(6)]), (Ok(6), 2));
+    assert_eq!(found(&[Ok(0), reset, Ok(6)]), (Ok(6), 3));
+    assert_eq!(found(&[Ok(6)]), (Ok(6), 1));
+    assert_eq!(found(&[Err(Errno::AGAIN)]), (Err(Errno::AGAIN), 1));
+    assert_eq!(found(&[Ok(0), Ok(0)]), (Ok(0), 2));
+    assert_eq!(found(&[Ok(0), reset, Ok(0)]), (Ok(0), 3));
+    assert_eq!(found(&[reset, Ok(0)]), (reset, 2));
+}
+
+// Over a real socket pair: a client that sends its request and closes
+// with an answer of vtium's unread leaves a reset, which Linux reports in
+// front of the request. The request is still read, and then the end.
+#[test]
+fn a_request_in_front_of_the_client_s_close_is_read() {
+    let (vtium, client) = rustix::net::socketpair(
+        rustix::net::AddressFamily::UNIX,
+        SocketType::SEQPACKET,
+        SocketFlags::CLOEXEC,
+        None,
+    )
+    .unwrap();
+    send(&vtium, b"ok", SendFlags::empty()).unwrap();
+    send(&client, b"reload", SendFlags::empty()).unwrap();
+    drop(client);
+    assert!(matches!(read(vtium.as_fd()), Read::Request(Some(_))));
+    assert!(matches!(read(vtium.as_fd()), Read::Closed));
+}
