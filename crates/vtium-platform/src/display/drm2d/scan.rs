@@ -139,6 +139,15 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             self.see_left_off(id);
             if let Some(o) = self.outputs.iter_mut().find(|o| o.id.0 == id) {
                 o.available = true;
+                // The same monitor can report another physical size, as a
+                // virtual machine's display does when its window is
+                // resized: its EDID then states the size of its new
+                // preferred mode, at the same density. The density follows
+                // the size the connector reports now. A connector that
+                // reports none keeps the size its EDID in sysfs gave.
+                if conn.mm.0 != 0 && conn.mm.1 != 0 {
+                    o.mm = conn.mm;
+                }
                 // A display the last legacy modeset could not set is set
                 // again at each scan, so a hotplug lights it where the card
                 // now takes it.

@@ -5770,6 +5770,29 @@ fn a_connector_that_lists_new_modes_takes_its_new_preferred_mode() {
     assert_eq!(age(&mut v, A), 0, "drawn whole");
 }
 
+// A virtual machine's display grows when its window does, as QEMU's
+// virtio-gpu output does: the connector lists a larger preferred mode and
+// reports the physical size of that mode at the same density. The density
+// follows the size the connector reports now, so a font in points keeps its
+// pixels; with the size read when the display was first seen, it doubles.
+#[test]
+fn a_connector_that_lists_new_modes_takes_its_new_physical_size() {
+    let card = FakeCard::new(&[(A, vec![mode(800, 480, 60, true)])]);
+    card.state().connectors.get_mut(&A).unwrap().mm = (203, 121);
+    let mut v = awake(Drm2d::with(card, ModePolicy::default()).unwrap());
+    let down = |v: &Drm2d<FakeCard>| v.density(DisplayId(A)).unwrap().dpi().1.round();
+    assert_eq!(down(&v), 101.0);
+    {
+        let mut s = v.card().state();
+        let c = s.connectors.get_mut(&A).unwrap();
+        c.modes = vec![mode(1600, 960, 60, true), mode(800, 480, 60, false)];
+        c.mm = (406, 243);
+    }
+    v.poll().unwrap();
+    assert_eq!(v.size(DisplayId(A)), Some((1600, 960)));
+    assert_eq!(down(&v), 100.0);
+}
+
 /// A directory of its own for a test's sysfs, named for the test, which
 /// the test removes when it ends.
 fn sysfs_dir(test: &str) -> Scratch {

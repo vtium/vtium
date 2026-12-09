@@ -1442,11 +1442,11 @@ class VerdictTest(unittest.TestCase):
     """The statuses that pass a run."""
 
     def test_the_statuses_that_pass_the_run(self):
-        # The run's verdict counts a near case, a provisional case and a
-        # showcase capture as a pass, and nothing else: a difference from a
-        # golden is a fail.
+        # The run's verdict counts a near case, a provisional case, a
+        # showcase capture and a case the guest cannot run as a pass, and
+        # nothing else: a difference from a golden is a fail.
         with open(os.path.join(t3_common.HERE, "t3.py")) as f:
-            self.assertIn('c["status"] in ("pass", "near", "provisional", "capture")',
+            self.assertIn('c["status"] in ("pass", "near", "provisional", "capture", "skip")',
                           f.read())
 
 
@@ -12310,37 +12310,59 @@ class UseCasesTest(unittest.TestCase):
         self.assertEqual(t3_use_cases.console_qcodes("Esc"), ["esc"])
         self.assertEqual(t3_use_cases.console_qcodes("Enter"), ["ret"])
 
-    def test_a_case_the_guest_cannot_play_fails_alone_at_its_start(self):
+    def test_a_case_the_guest_lacks_a_device_for_is_skipped_and_no_other(self):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         # a stand-in for the use-case reader, which cannot map one case's
-        # devices onto the guest's
+        # devices onto the guest's, and cannot plan another at all
         program = os.path.join(d.name, "use-cases")
         with open(program, "w") as f:
             f.write("#!/bin/sh\nfor a; do last=$a; done\n"
                     "case $last in *no-edid) echo \"use-cases: the guest has 0 displays on a card "
-                    "with no path\" >&2; exit 2;; esac\n"
+                    "with no path\" >&2; exit 3;; *broken) echo \"use-cases: a line that does "
+                    "not read\" >&2; exit 2;; esac\n"
                     "mkdir -p \"$3/$last\" && : > \"$3/$last/plan.tsv\"\n")
         os.chmod(program, 0o755)
         plans = os.path.join(d.name, "plans")
-        names = ["heads/no-edid", "looks/new"]
+        names = ["heads/no-edid", "heads/broken", "looks/new"]
         unplanned = t3_use_cases.plan_cases(program, plans, "guest.devices", names)
-        self.assertEqual(list(unplanned), ["heads/no-edid"])
-        self.assertIn("0 displays on a card with no path", unplanned["heads/no-edid"])
+        self.assertEqual(sorted(unplanned), ["heads/broken", "heads/no-edid"])
+        self.assertEqual(unplanned["heads/no-edid"][0], True)
+        self.assertIn("0 displays on a card with no path", unplanned["heads/no-edid"][1])
+        self.assertEqual(unplanned["heads/broken"], (False, "use-cases: a line that does not read"))
         self.assertTrue(os.path.isfile(os.path.join(plans, "looks", "new", "plan.tsv")))
-        # the case fails at its start, with the reader's reason, and keeps
-        # its evidence as any case does
         work = os.path.join(d.name, "work")
         os.makedirs(os.path.join(work, "use-cases"))
         t3_use_cases.save_unplanned(work, unplanned)
-        vm = types.SimpleNamespace(serial=os.path.join(d.name, "serial.log"))
+        # the case the guest lacks a device for is skipped with the reader's
+        # reason, and the guest is never asked anything for it
+        vm = types.SimpleNamespace(serial=os.path.join(d.name, "serial.log"), skipped={},
+                                   ask=mock.Mock(side_effect=AssertionError("asked")))
         open(vm.serial, "w").close()
+        caps, errors, said = {}, {}, []
+        t3_use_cases.run_case("heads/no-edid", {}, vm, work, caps, errors, said.append)
+        self.assertEqual((caps, errors), ({}, {}))
+        self.assertEqual(list(vm.skipped), ["heads--no-edid"])
+        self.assertIn("cannot run on this guest", vm.skipped["heads--no-edid"])
+        self.assertIn("0 displays on a card with no path", vm.skipped["heads--no-edid"])
+        # the status skip passes; a case that also has an error fails
+        case = "heads-and-rules--show-a-terminal-on-a-display-that-reports-no-edid"
+        meta = {"skipped": {case: vm.skipped["heads--no-edid"]}, "errors": {}}
+        entry = t3_evaluate.evaluate("use-cases", case, None, meta, LOG)
+        self.assertEqual(entry["status"], "skip")
+        self.assertIn("cannot run on this guest", entry["note"])
+        meta["errors"][case] = "the session could not start"
+        entry = t3_evaluate.evaluate("use-cases", case, None, meta, LOG)
+        self.assertEqual(entry["status"], "fail")
+        # the case the reader could not plan for another reason fails at its
+        # start, with the reader's reason, and keeps its evidence as any
+        # case does
         with mock.patch.object(t3_use_cases.t3_heads, "serial_size", lambda _vm: 0):
-            run = t3_use_cases.Run(vm, work, "heads/no-edid", lambda _: None)
+            run = t3_use_cases.Run(vm, work, "heads/broken", lambda _: None)
         with self.assertRaises(RuntimeError) as e:
             run.machine()
         self.assertIn("the use-case reader cannot plan the case on this guest", str(e.exception))
-        self.assertIn("0 displays on a card with no path", str(e.exception))
+        self.assertIn("a line that does not read", str(e.exception))
         self.assertEqual(t3_use_cases.keys_so_far(run.plan, 0), ["Set Live"])
 
     def played(self, steps, shows_trial=True):
@@ -12799,6 +12821,57 @@ done
         # a serial string wins over the serial number
         edid[90:108] = bytes([0, 0, 0, 0xff, 0]) + b"LEFT0001\n    "
         self.assertEqual(t3_use_cases.edid_id(bytes(edid)), "RHT:0x1234:LEFT0001")
+
+    def test_the_judge_places_the_guest_s_devices_by_the_keys_udev_gives_them(self):
+        # The guest's USB keyboard shares its id with the virtio keyboard,
+        # so vtium-config names it by its serial: the judge must read the
+        # devices as the guest reports them, with the keys udev gives them.
+        usb = ("keyboard 0627:0001 path:pci-0000:00:11.0-usb-0:3.2:1.0 "
+               "serial:0627:0001:68284-0000:00:11.0:00.0-3.2 QEMU QEMU USB Keyboard")
+        lines = ["keyboard 0001:0001 path:platform-i8042-serio-0 AT Translated Set 2 keyboard",
+                 usb]
+        self.assertEqual(t3_use_cases.guest_devices(lines), lines)
+        self.assertEqual([t3_use_cases.plain(d) for d in lines], t3_use_cases.GUEST[3:5])
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        work = d.name
+        plans = os.path.join(work, "disc", "use-cases", "plans", "heads", "kiosk")
+        os.makedirs(plans)
+        with open(os.path.join(plans, "plan.tsv"), "w") as f:
+            f.write("plan\t1\ncase\theads/kiosk\ndevice\t%s\n" % t3_use_cases.GUEST[4])
+        here = os.path.join(work, "use-cases")
+        os.makedirs(here)
+        with open(os.path.join(here, t3_use_cases.REPORTED), "w") as f:
+            f.write("".join(line + "\n" for line in lines))
+        # a stand-in for the use-case reader, which keeps its arguments
+        args = os.path.join(work, "args")
+        with open(os.path.join(here, "use-cases"), "w") as f:
+            f.write("#!/bin/sh\nprintf '%%s\\n' \"$@\" > %s\n"
+                    "echo 'ok heads/kiosk:46 at the policy: draft input x reaches y'\n"
+                    % shlex.quote(args))
+        os.chmod(os.path.join(here, "use-cases"), 0o755)
+        tar = io.BytesIO()
+        with tarfile.open(fileobj=tar, mode="w:gz") as t:
+            info = tarfile.TarInfo("draft")
+            t.addfile(info, io.BytesIO(b""))
+        files = ["files " + base64.b64encode(tar.getvalue()).decode()]
+        vm = types.SimpleNamespace(serial=os.path.join(work, "serial.log"),
+                                   use_cases_devices=lines,
+                                   ask=lambda request, timeout=30: files)
+        open(vm.serial, "w").close()
+        with mock.patch.object(t3_use_cases.t3_heads, "serial_size", lambda _vm: 0):
+            run = t3_use_cases.Run(vm, work, "heads/kiosk", lambda _: None)
+        self.assertEqual(run.files(14), {46: None})
+        with open(args) as f:
+            said = f.read().split("\n")
+        self.assertEqual(said[said.index("--devices") + 1],
+                         os.path.join(here, t3_use_cases.REPORTED))
+        # the plan names the USB keyboard as GUEST does, which the guest's
+        # report names with its keys: the guest reports it
+        with mock.patch.object(run, "ask", side_effect=RuntimeError("asked")):
+            with self.assertRaises(RuntimeError) as e:
+                run.machine()
+        self.assertEqual(str(e.exception), "asked")
 
     def test_the_agent_refuses_requests_that_name_no_plan(self):
         d = tempfile.TemporaryDirectory()

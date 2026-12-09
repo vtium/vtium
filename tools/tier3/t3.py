@@ -265,9 +265,10 @@ def run(args, log):
     if interrupted is not None:
         return 130 if isinstance(interrupted, KeyboardInterrupt) else 128 + signal.SIGTERM
     # "near" is a difference within the case's reviewed tolerance,
-    # "provisional" a case whose golden is not yet reviewed, and "capture" a
-    # showcase case, which no golden judges: all pass.
-    passed = all(c["status"] in ("pass", "near", "provisional", "capture")
+    # "provisional" a case whose golden is not yet reviewed, "capture" a
+    # showcase case, which no golden judges, and "skip" a case the guest
+    # lacks what it needs for: all pass.
+    passed = all(c["status"] in ("pass", "near", "provisional", "capture", "skip")
                  for c in cases)
     return 0 if passed and t3_impl.within_budget(impl) else 1
 

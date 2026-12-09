@@ -1585,7 +1585,8 @@ def run_variant(variant, timing, impl, log):
 
     Returns ({case: capture path}, metadata). A scenario that fails part way
     keeps the captures taken before the failure; metadata carries the error,
-    and per-case errors under "errors". If the console drew with a renderer
+    per-case errors under "errors", and the cases a check could not run on
+    this guest under "skipped", each with why. If the console drew with a renderer
     other than the one the variant tests, no capture is returned: they show
     the wrong path. `timing` gets the seconds from the start of the variant to the
     end of each phase.
@@ -1619,6 +1620,9 @@ def run_variant(variant, timing, impl, log):
                                                               else []) + v.get("sized", [])),
               agent=v.get("agent", False))
     caps, errors, notes, error, installed = {}, {}, {}, None, None
+    # the cases a check finds it cannot run on this guest, each with why
+    # (t3_use_cases.run_case)
+    vm.skipped = {}
     try:
         line = wait_install(vm)
         log(line)
@@ -1698,7 +1702,8 @@ def run_variant(variant, timing, impl, log):
     rss = resident_kb(vm)
     meta = {"installed": installed, "kernel": installed and installed["kernel"],
             "passed": passed,
-            "displays": displays, "errors": errors, "notes": notes, "device": v["device"],
+            "displays": displays, "errors": errors, "notes": notes, "skipped": vm.skipped,
+            "device": v["device"],
             "qemu": list(v.get("qemu", ())), "config": conf,
             "cell": console_cell(vm.serial), "cpus": v["cpus"], "memory_mb": v["memory_mb"],
             "bench": bench_figures(vm, caps, conf, v.get("images", True)),
