@@ -131,7 +131,7 @@ mod scroll;
 #[cfg(feature = "smooth-scroll")]
 mod slide;
 
-pub use overlay::{Overlay, OverlayColors};
+pub use overlay::{Overlay, OverlayColors, box_lines};
 pub use scroll::ScrollDraw;
 #[cfg(feature = "smooth-scroll")]
 pub use slide::{SlideInput, ViewMoves};

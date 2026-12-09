@@ -190,6 +190,12 @@ fn requests() -> Vec<Request> {
         Request::HeadActive {
             answer: HeadActive::Isolated,
         },
+        Request::Identify {
+            answer: Identified::Ok,
+        },
+        Request::Identify {
+            answer: Identified::OsdOff,
+        },
     ]
 }
 
@@ -333,6 +339,7 @@ fn orders() -> Vec<Order> {
         Order::HeadActive {
             head: Head::new("desk").unwrap(),
         },
+        Order::Identify,
     ]
 }
 
@@ -815,12 +822,12 @@ fn the_frame_around_the_fields_is_checked() {
         Err(Refusal::Kind(0))
     );
     assert_eq!(
-        Request::decode(&with(ready, 0, &[22, 0])),
-        Err(Refusal::Kind(22))
+        Request::decode(&with(ready, 0, &[23, 0])),
+        Err(Refusal::Kind(23))
     );
     assert_eq!(
-        Order::decode(&with(ready, 0, &[0x17, 1])),
-        Err(Refusal::Kind(0x117))
+        Order::decode(&with(ready, 0, &[0x18, 1])),
+        Err(Refusal::Kind(0x118))
     );
     assert_eq!(
         Request::decode(&with(ready, 2, &[1])),
@@ -887,6 +894,25 @@ fn a_state_part_and_a_head_active_answer_are_refused_out_of_range() {
         Order::decode(&with(order, 6, b" ")),
         Err(Refusal::Field("head"))
     );
+}
+
+/// An answer to `identify` is one of two, and the order to identify
+/// carries no field, so a byte after its kind is refused.
+#[test]
+fn an_identify_answer_is_refused_out_of_range() {
+    let answer = Request::Identify {
+        answer: Identified::OsdOff,
+    }
+    .encode();
+    for value in [2, u8::MAX] {
+        assert_eq!(
+            Request::decode(&with(answer, 4, &[value])),
+            Err(Refusal::Field(words::IDENTIFY)),
+            "{value}"
+        );
+    }
+    let order = Order::Identify.encode();
+    assert_eq!(Order::decode(&with(order, 4, &[1])), Err(Refusal::Padding));
 }
 
 /// Every descriptor that comes with a request reaches the broker, so
@@ -1377,7 +1403,7 @@ fn the_fuzz_seeds_are_accepted_messages() {
         );
         seen += 1;
     }
-    assert_eq!(seen, 48);
+    assert_eq!(seen, 50);
 }
 
 /// Each kind of message that either reader takes has a fuzz seed of its

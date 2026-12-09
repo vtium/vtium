@@ -6,7 +6,7 @@
 //! one refused because nothing would start vtium again, its countdown
 //! shown, a blank it holds off, the person's `k`, going back and why, by a
 //! restart included, and keeping. The line of a request that moved the
-//! active head. The head line, with each head's font set, cell, grid and
+//! active head, and the lines of a request to identify the displays. The head line, with each head's font set, cell, grid and
 //! palette.
 
 use std::fmt;
@@ -1229,6 +1229,31 @@ pub fn head_active_asked(head: &str) -> String {
     format!("Head {head} is the active head now, as a request on the control socket asked.")
 }
 
+/// The log line of a request on the control socket to identify the
+/// displays, which labels `n` displays with their names and their heads'
+/// names.
+pub fn identifying(n: usize) -> String {
+    match n {
+        1 => "vtium labels 1 display with its name and its head's name, as a request on the control socket asked.".to_owned(),
+        n => format!("vtium labels {n} displays with their names and their heads' names, as a request on the control socket asked."),
+    }
+}
+
+/// The log line of a request to identify the displays that labels none,
+/// because `osd = off` or `osd = silent` hides what vtium draws of its own.
+pub const IDENTIFY_OSD_OFF: &str =
+    "vtium labels no display, because osd = off or osd = silent in vtium.conf hides the labels.";
+
+/// The log line of a request to identify the displays that labels none,
+/// because no display that is on shows a head.
+pub const IDENTIFY_NO_DISPLAY: &str =
+    "vtium labels no display, because no display that is on shows a head.";
+
+/// The log line of a blank asked for from outside while the displays show
+/// their labels, which vtium drops, since the person has to see them.
+pub const BLANK_IN_IDENTIFY: &str =
+    "The displays were not blanked, because they show their labels.";
+
 /// The head line ([`super::head_line`]): head `head` draws the font set
 /// `font` in a character cell of `w` by `h` pixels, at a grid of `cols`
 /// columns and `rows` rows, in the palette `palette`. Tier 3's runner of
@@ -1258,6 +1283,16 @@ pub fn state_not_written(path: &str, error: &dyn fmt::Display) -> String {
 pub fn head_active_not_answered(error: &std::io::Error) -> String {
     format!(
         "vtium's drawing process cannot tell its root process the answer to a request to change the active head: {error}"
+    )
+}
+
+/// The log line of a request to identify the displays under the privilege
+/// split whose answer the drawing process cannot send its root process,
+/// with `error`, why.
+#[cfg(feature = "split")]
+pub fn identify_not_answered(error: &std::io::Error) -> String {
+    format!(
+        "vtium's drawing process cannot tell its root process the answer to a request to identify the displays: {error}"
     )
 }
 

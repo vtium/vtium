@@ -2,11 +2,12 @@
 //! U+1FBBD-U+1FBBF and U+1FBCE-U+1FBEF) and the one quarter blocks of its
 //! supplement (U+1CEA0-U+1CEAF): smooth mosaics, triangles, eighth, third
 //! and quarter blocks, shades, fills, light diagonals and circles. The
-//! Supplement's other shapes that join their neighbours, and the arrows
-//! with one eighth blocks, U+1FBB5-U+1FBB8, are vtium's own geometry in
-//! `supplement`, which draws with this file's shapes. The block's
-//! pictographs, U+1FBB0-U+1FBB4, U+1FBB9-U+1FBBC, U+1FBC0-U+1FBCD and
-//! U+1FBF0-U+1FBFA, are left to the face.
+//! Supplement's other shapes that join their neighbours, the arrows with
+//! one eighth blocks, U+1FBB5-U+1FBB8, the voided Greek cross U+1FBBB and
+//! the right open squared dot U+1FBBC are vtium's own geometry in
+//! `supplement`, `wires`, `large_type` and `circles`, which draw with this
+//! file's shapes. The block's pictographs, U+1FBB0-U+1FBB4, U+1FBB9, U+1FBBA,
+//! U+1FBC0-U+1FBCD and U+1FBF0-U+1FBFA, are left to the face.
 //!
 //! Adapted from Ghostty's sprite font, src/font/sprite/draw/ at 9ee02ae6:
 //!
@@ -67,7 +68,7 @@
 //! - slanted and curved edges are supersampled, as in `sprite.rs`, where
 //!   Ghostty filled paths with z2d.
 
-use super::{Pt, SS, centre, frac_max, frac_min, supplement};
+use super::{Pt, SS, centre, circles, frac_max, frac_min, large_type, supplement, wires};
 use crate::glyph::Glyph;
 
 /// Draws `cp` into the empty `buf` with light lines `t` wide.
@@ -81,6 +82,15 @@ pub(super) fn draw(buf: &mut Glyph, cp: u32, t: u32) {
         | 0x1cc8a..=0x1cc8f
         | 0x1ce51..=0x1ce9f
         | 0x1fbb5..=0x1fbb8 => supplement::draw(buf, cp, t),
+        0x1cc05..=0x1cc20
+        | 0x1cc84..=0x1cc85
+        | 0x1cc90..=0x1cc91
+        | 0x1ce03..=0x1ce04
+        | 0x1ce09..=0x1ce0a
+        | 0x1ce0d..=0x1ce19
+        | 0x1fbbb..=0x1fbbc => wires::draw(buf, cp, t),
+        0x1ce1a..=0x1ce50 => large_type::draw(buf, cp),
+        0x1cc30..=0x1cc3f | 0x1ce00..=0x1ce01 | 0x1ce0b..=0x1ce0c => circles::draw(buf, cp, t),
         0x1cea0..=0x1ceaf => {
             if let Some(&[x0, x1, y0, y1]) = QUARTER_BLOCKS.get(index(0x1cea0)) {
                 rect(buf, [x0, x1, 4], [y0, y1, 4], 0xff);
@@ -540,7 +550,7 @@ impl Points {
 /// centred on the top, right, bottom and left edges, U+1FBEC-U+1FBEF black
 /// quarter circles centred on the top right, bottom left, bottom right and
 /// top left corners, all as wide as the cell's shorter side.
-fn circle(buf: &mut Glyph, cp: u32, t: u32) {
+pub(super) fn circle(buf: &mut Glyph, cp: u32, t: u32) {
     let (w, h) = (f64::from(buf.width()), f64::from(buf.height()));
     let at = match cp & 0xf {
         0x0 | 0x8 => pt(w / 2.0, 0.0),
@@ -569,6 +579,10 @@ pub(super) enum Region {
     Line(Pt, Pt, f64),
     /// From the inner radius to the outer one round the centre.
     Ring(Pt, f64, f64),
+    /// Between two ellipses round the centre, each given by its radii
+    /// across and down: inside the outer and outside the inner. An inner
+    /// ellipse with a radius of 0 or less is empty.
+    Oval(Pt, (f64, f64), (f64, f64)),
     /// Within `r` of the lines x + slope y = k space for every whole k. A
     /// point's distance across the lines is its offset from the nearest
     /// along x, times sqrt(h2 / n2); the squares are compared, unscaled.
@@ -622,6 +636,24 @@ pub(super) fn poly(corners: &[Pt]) -> Region {
     )
 }
 
+/// The convex quadrilateral with these four corners, in any order: of the
+/// three ways round them, the one that encloses the most area, which is the
+/// one whose sides do not cross.
+pub(super) fn quad(a: Pt, b: Pt, c: Pt, d: Pt) -> Region {
+    let area = |p: [Pt; 4]| {
+        let pairs = p.iter().zip(p.iter().cycle().skip(1));
+        pairs.map(|(u, v)| u.x * v.y - v.x * u.y).sum::<f64>().abs()
+    };
+    let rounds = [[a, b, c, d], [a, b, d, c], [a, c, b, d]];
+    let mut best = rounds[0];
+    for r in rounds {
+        if area(r) > area(best) {
+            best = r;
+        }
+    }
+    poly(&best)
+}
+
 /// Past half a pixel's diagonal: a pixel whose centre is this much farther
 /// than a region's reach lies wholly outside it.
 const HALF_DIAGONAL: f64 = 0.7072;
@@ -648,6 +680,9 @@ impl Region {
             Region::Ring(o, r0, r1) => {
                 let d = point_dist2(p, o);
                 d >= r0 * r0 && d <= r1 * r1
+            }
+            Region::Oval(o, outer, inner) => {
+                oval2(p, o, outer) <= 1.0 && (empty(inner) || oval2(p, o, inner) >= 1.0)
             }
             Region::Hatch {
                 space,
@@ -699,6 +734,26 @@ impl Region {
                     d >= far(r0) && corners.iter().all(|&c| point_dist2(c, o) <= r1 * r1),
                 )
             }
+            // the square root of oval2 changes by at most 1 / r for each
+            // pixel of distance, r the ellipse's smaller radius, so a
+            // pixel whose middle is that far past half its diagonal from
+            // the curve lies wholly on one side of it
+            Region::Oval(o, outer, inner) => {
+                let side = |radii: (f64, f64)| {
+                    let reach = HALF_DIAGONAL / radii.0.min(radii.1);
+                    (oval2(mid, o, radii).sqrt(), reach)
+                };
+                let (n_out, k_out) = side(outer);
+                let (n_in, k_in) = if empty(inner) {
+                    (f64::INFINITY, 0.0)
+                } else {
+                    side(inner)
+                };
+                (
+                    n_out - k_out > 1.0 || n_in + k_in < 1.0,
+                    n_out + k_out <= 1.0 && n_in - k_in >= 1.0,
+                )
+            }
             // against the line nearest the pixel's middle
             Region::Hatch {
                 space,
@@ -726,6 +781,18 @@ impl Region {
             Class::Edge
         }
     }
+}
+
+/// `p`'s place against the ellipse round `o` with `radii` across and
+/// down: below 1 inside it, 1 on it and above 1 outside it.
+fn oval2(p: Pt, o: Pt, radii: (f64, f64)) -> f64 {
+    let (dx, dy) = ((p.x - o.x) / radii.0, (p.y - o.y) / radii.1);
+    dx * dx + dy * dy
+}
+
+/// Whether an ellipse with these radii holds nothing.
+fn empty(radii: (f64, f64)) -> bool {
+    radii.0 <= 0.0 || radii.1 <= 0.0
 }
 
 /// The hatching line nearest `u` along x: the multiple of `space` nearest

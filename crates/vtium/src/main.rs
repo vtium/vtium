@@ -155,6 +155,7 @@ fn main() -> ExitCode {
         .or_else(|| vtium::control::subcommand(&args))
         .or_else(|| vtium::status::subcommand(&args, splits_here))
         .or_else(|| vtium::control::head::subcommand(&args))
+        .or_else(|| vtium::control::identify::subcommand(&args))
         .or_else(|| vtium::console::subcommand(&args, splits_here))
         .or_else(|| vtium::survive::hold::subcommand(&args))
     {

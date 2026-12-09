@@ -131,6 +131,10 @@ impl App {
             Some(crate::blank::Order::Blank) if self.trial_runs() => {
                 log::info!("{}", super::words::BLANK_IN_TRIAL);
             }
+            // nor for the labels of `identify` (ADR-1401 D12)
+            Some(crate::blank::Order::Blank) if self.labels_show() => {
+                log::info!("{}", super::words::BLANK_IN_IDENTIFY);
+            }
             Some(order) => self.outside_order(order, now),
             None => {}
         }
@@ -144,6 +148,8 @@ impl App {
         // the trial's candidate gave shows its notice, and before the
         // timers, whose blank the trial holds off.
         self.trial_turn(now);
+        // as the trial's notice, the labels of `identify` hold the blank off
+        self.labels_turn(now);
         self.timers(now);
         // after the timers, whose blank stops the clock, and before the
         // draw, which takes the frames the clock asks for
@@ -451,6 +457,8 @@ impl App {
         // a trial of a configuration counts down on screen, and goes back
         // by itself at its bound
         due.extend(self.trial_due(now));
+        // a display's label of `identify` goes
+        due.extend(self.labels_due());
         due.extend(self.pointer_deadlines());
         // A notice's time runs out while the displays draw, and its screen
         // has no other timer, since its cursor is hidden (ADR-1401 D3).

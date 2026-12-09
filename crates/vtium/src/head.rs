@@ -194,6 +194,11 @@ pub struct Head {
     /// When its sessions hang up, while it has no display.
     pub(crate) hangup_due: Option<Instant>,
     pub(crate) views: BTreeMap<(PathBuf, DisplayId), View>,
+    /// The label `identify` shows on each display of the head, `Left
+    /// monitor · desk`, by the display, and when it goes, armed at the
+    /// first frame that draws it. A display whose view is made again, as
+    /// at a VT's acquire, keeps its label (`app/identify.rs`).
+    pub(crate) labels: BTreeMap<(PathBuf, DisplayId), (String, Option<Instant>)>,
     /// What each console's running program was told about 24-bit color
     /// when it started, which [`session::Colorterm`] keeps.
     colorterm: session::Colorterm,
@@ -715,6 +720,7 @@ impl Head {
             scroll_draw: view::ScrollDraw::configured(config),
             hangup_due: None,
             views: BTreeMap::new(),
+            labels: BTreeMap::new(),
             colorterm: session::Colorterm::default(),
             attached: Attached::NotYet,
             draw_now: false,

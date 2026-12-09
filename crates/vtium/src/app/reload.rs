@@ -219,7 +219,7 @@ impl App {
     /// Runs the reload asked for, at the end of a turn: by SIGHUP, or by
     /// requests on the control socket, which it answers once the reload
     /// has applied. Several requests before the turn's end share one
-    /// reload and its answer. `head active` is answered at once, and the
+    /// reload and its answer. `head active` and `identify` are answered at once, and the
     /// control socket's other requests, and the trial they run, are served
     /// first (`conf_trial.rs`). While a
     /// trial of a candidate runs, nothing reloads, each request gets
@@ -241,6 +241,9 @@ impl App {
                 }
                 crate::control::Request::HeadActive(name) => {
                     asked.answer(&self.head_active(&name).to_string());
+                }
+                crate::control::Request::Identify => {
+                    asked.answer(&self.identify(now).to_string());
                 }
                 request => trials.push((request, asked)),
             }

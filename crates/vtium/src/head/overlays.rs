@@ -32,6 +32,12 @@ impl Head {
         head
     }
 
+    /// Whether vtium.conf sets `osd = silent` for the head, which hides
+    /// what vtium draws of its own on it.
+    pub(crate) fn silent(&self) -> bool {
+        self.silent
+    }
+
     /// Shows `text` alone as the notice screen's notice.
     pub(crate) fn set_notice(&mut self, text: &str) {
         self.report = None;
@@ -323,12 +329,17 @@ impl Head {
     }
 
     /// What vtium draws over a display of the head: one box at the top
-    /// holding the on-screen display's line, the display's render timer
-    /// line `timer` under it, and the notices beneath them, a problem
-    /// while a notice is in it, and the on-screen display's dot, in the
-    /// colors vtium.conf sets. The notice screen draws its notice alone,
-    /// its report as a report.
-    pub(crate) fn overlay(&self, timer: Option<&str>) -> super::view::Overlay {
+    /// holding the display's label `label` while `identify` shows it, the
+    /// on-screen display's line, the display's render timer line `timer`,
+    /// and the notices beneath them, a problem while a notice is in it,
+    /// and the on-screen display's dot, in the colors vtium.conf sets.
+    /// While a trial's countdown shows with a label, the countdown is the
+    /// box's first line and the label comes next. The notice screen draws
+    /// its notice alone, its report as a report.
+    ///
+    /// References:
+    /// - ADR-1401 D12, "Where the label sits and what it says": the label first, above the on-screen display's line and the render timer's line, and a trial's countdown before it.
+    pub(crate) fn overlay(&self, label: Option<&str>, timer: Option<&str>) -> super::view::Overlay {
         if let Some(text) = self.notice().filter(|_| self.notice_only) {
             let notice = match &self.report {
                 Some(report) => vtium_render::Notice::report(report.clone()),
@@ -336,9 +347,21 @@ impl Head {
             };
             return super::view::Overlay::alone(notice, self.overlay_colors);
         }
+        let top = super::view::box_lines(label, self.status.as_deref(), timer);
+        if let (Some(top), Some(trial)) = (
+            top.as_deref().filter(|_| label.is_some()),
+            self.trial_notice.as_deref(),
+        ) {
+            // the countdown leads the head's notices, and the rest follow
+            let rest = self
+                .shown
+                .strip_prefix(trial)
+                .map(|r| r.trim_start_matches('\n'))
+                .filter(|r| !r.is_empty());
+            let lines: Vec<&str> = [trial, top].into_iter().chain(rest).collect();
+            return super::view::Overlay::new(None, &lines, self.mark, self.overlay_colors);
+        }
         let notices: Vec<&str> = self.notice().into_iter().collect();
-        let lines: Vec<&str> = self.status.as_deref().into_iter().chain(timer).collect();
-        let status = (!lines.is_empty()).then(|| lines.join("\n"));
-        super::view::Overlay::new(status.as_deref(), &notices, self.mark, self.overlay_colors)
+        super::view::Overlay::new(top.as_deref(), &notices, self.mark, self.overlay_colors)
     }
 }
