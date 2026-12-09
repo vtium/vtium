@@ -348,16 +348,16 @@ fn cover(value: &str) -> Vec<(u32, u32)> {
     }
 }
 
-/// The characters of `covers` the built-in font's list does not hold, as
+/// The characters of `ranges` the built-in font's list does not hold, as
 /// ranges in order.
-fn missing_ranges(covers: &[(u32, u32)]) -> Vec<(u32, u32)> {
-    let mut covers = covers.to_vec();
-    covers.sort_unstable();
+fn missing_ranges(ranges: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    let mut ranges = ranges.to_vec();
+    ranges.sort_unstable();
     let mut out: Vec<(u32, u32)> = Vec::new();
     // the first character no earlier range reaches, so ranges that
     // overlap visit each character once
     let mut next = 0u32;
-    for (first, last) in covers {
+    for (first, last) in ranges {
         for c in first.max(next)..=last {
             if char::from_u32(c).is_none_or(own::holds) {
                 continue;

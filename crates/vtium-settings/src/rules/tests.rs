@@ -355,11 +355,11 @@ fn a_cover_value_the_font_helper_refuses_names_no_characters() {
 // A note names at most eight ranges and counts the rest.
 #[test]
 fn a_long_list_of_characters_is_cut_with_a_count() {
-    let covers: Vec<(u32, u32)> = (0..10u32)
+    let ranges: Vec<(u32, u32)> = (0..10u32)
         .map(|i| 0x1F600 + 2 * i)
         .map(|c| (c, c))
         .collect();
-    let named = named(&missing_ranges(&covers));
+    let named = named(&missing_ranges(&ranges));
     assert!(named.starts_with("U+1F600, U+1F602,"), "{named}");
     assert!(named.ends_with(&words::ranges_more(2)), "{named}");
 }
