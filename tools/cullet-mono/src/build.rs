@@ -572,15 +572,12 @@ mod tests {
 
     #[test]
     fn a_fontforge_that_cannot_start_names_its_cause() {
-        use std::os::unix::fs::PermissionsExt;
         let work = scratch("fontforge-stderr");
         let stand_in = work.join("fontforge");
-        fs::write(
+        crate::stand_in::executable(
             &stand_in,
             "#!/bin/sh\necho 'fontforge: error while loading shared libraries: libwoff2enc.so.1.0.2: cannot open shared object file' >&2\nexit 127\n",
-        )
-        .unwrap();
-        fs::set_permissions(&stand_in, fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let err = version_of(sandboxed(stand_in.to_str().unwrap(), &work)).unwrap_err();
         assert!(err.contains("libwoff2enc.so.1.0.2"), "{err}");
         assert!(err.contains("127"), "{err}");

@@ -165,6 +165,16 @@ Card 5b of ADR-1204 D14 took the compiled-in GNU Unifont and Unscii-8 out of the
 - `2d-640x480-frit/cjk`: 1171 px. The CJK characters in Unifont from the layer, on DejaVu Sans Mono's baseline, 1 to 2 pixels from where the compiled-in Unifont drew them. The Latin text is as before.
 - `2d-640x480-frit-held/small-console` (4364 px) and `cjk` (2609 px): before the helper's first answer the screen draws in vtium built-in's 8×16 strike, and the CJK characters as its hollow boxes, where the compiled-in Unifont drew both.
 
+
+## A shader written for Ghostty (card G4 of #497)
+
+The goldens of `gl-1280x800-ghostty` (`../README.md`, A shader written for Ghostty) are vtium's captures from `make tier3 VARIANTS=gl-1280x800-ghostty`, with the console built at 2e19875bf. Each is provisional (`../provisional.tsv`) until the maintainer reviews it.
+
+| Golden | What it shows |
+|---|---|
+| `gl-1280x800-ghostty/sgr.png` | 1280x800 on the GPU path under virgl, the `sgr` screen under the vtlook `t3-ghostty-crt`: crt.glsl, Ghostty's CRT shader as its author wrote it, compiled on virgl's desktop OpenGL 4.3 context. The screen reads the right way up, from the top left. Each scanline is 3 pixels high, so the text blurs into blocks, and the colors keep their places. |
+| `gl-1280x800-ghostty/cjk.png` | The `cjk` screen under the same shader, white text blurred into blocks on black. `vt-restore` compares with it, and the run's restored screen matched it byte for byte. |
+
 ## The frame clock (card T3)
 
 The golden of `gl-1280x800-clock` (`../README.md`, The frame clock) is vtium's capture from `make tier3 VARIANTS="gl-1280x800-clock gl-1280x800-clock-1cpu"`, with the console built at 62000090c. It is provisional (`../provisional.tsv`) until the maintainer reviews it.

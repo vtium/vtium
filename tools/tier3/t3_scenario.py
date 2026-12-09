@@ -15,6 +15,7 @@ import t3_builtin
 import t3_clock
 import t3_devices
 import t3_fonts
+import t3_ghostty
 import t3_handover
 import t3_heads
 import t3_images
@@ -279,6 +280,20 @@ CLOCK = dict(VARIANTS["gl-1280x800"],
 VARIANTS["gl-1280x800-clock"] = CLOCK
 VARIANTS["gl-1280x800-clock-1cpu"] = dict(CLOCK, cpus=1, checks=[t3_clock.COST])
 CLOCK_VARIANTS = ["gl-1280x800-clock", "gl-1280x800-clock-1cpu"]
+
+# A shader written for Ghostty on the GPU path (ADR-1304 D20, t3_ghostty):
+# gl-1280x800's machine on a console built with filters too, whose
+# vtium.conf names the vtlook t3-ghostty-crt (guest/looks, "looks"). The
+# guest's /etc/vtium/shaders holds crt.glsl, the author's file, which the
+# batch file lists ("ghostty_shaders"). It draws two screens under the
+# shader, each judged by its own golden, switches VT and back, and reads
+# the console's log for the line that says the shader loaded. It runs only
+# when named.
+VARIANTS["gl-1280x800-ghostty"] = dict(
+    VARIANTS["gl-1280x800"], conf="vtium-gl-ghostty.conf",
+    tree_features=["filters", "gpu", "images", "scroll-pan", "split"],
+    looks=True, ghostty_shaders=[t3_ghostty.SHADER], screens=t3_ghostty.SCREENS,
+    checks=[t3_ghostty.CASE])
 
 # A variant judged by another's captures of the same run, case by case and
 # byte for byte, in place of goldens: the GPU path's console by the CPU
@@ -1181,7 +1196,9 @@ def build_disc(variant, work, impl):
     signals sent to PID 1 (t3_power), a `no-serial-getty` file if it
     presses the power keys on systemd's guest (guest/setup), the test pictures
     (t3_pictures) in screens/pictures if it draws them, a `two-vts` file
-    if it runs a second vtium on tty3 from the boot, a `udev-examples`
+    if it runs a second vtium on tty3 from the boot, the shaders written for
+    Ghostty that it installs in /etc/vtium/shaders in ghostty-shaders
+    (t3_ghostty), a `udev-examples`
     file if it runs that check, whose guest installs the example hwdb
     fragment, a `soft-reboot` file if its guest starts its userspace again
     once the claim is made, the agent and its unit if it runs it,
@@ -1255,6 +1272,11 @@ def build_disc(variant, work, impl):
                         os.path.join(disc, "deferred-frits"))
     if VARIANTS[variant].get("looks"):
         shutil.copytree(os.path.join(GUEST, "looks"), os.path.join(disc, "looks"))
+    if VARIANTS[variant].get("ghostty_shaders"):
+        os.makedirs(os.path.join(disc, "ghostty-shaders"))
+        for name in VARIANTS[variant]["ghostty_shaders"]:
+            shutil.copy(os.path.join(os.path.dirname(t3_ghostty.SOURCE), name + ".glsl"),
+                        os.path.join(disc, "ghostty-shaders"))
     if VARIANTS[variant].get("removed_frits"):
         with open(os.path.join(disc, "removed-frits"), "w") as f:
             f.write("".join(name + "\n" for name in VARIANTS[variant]["removed_frits"]))
@@ -2132,7 +2154,8 @@ CHECK_RUNS = {"vtium-status": check_vtium_status,
               **t3_keyecho.CHECK_RUNS,
               **t3_heads.CHECK_RUNS,
               **t3_images.CHECK_RUNS,
-              **t3_clock.CHECK_RUNS}
+              **t3_clock.CHECK_RUNS,
+              **t3_ghostty.CHECK_RUNS}
 
 
 def log_in(vm, tmp, prompt, log):

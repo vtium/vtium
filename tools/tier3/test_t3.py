@@ -53,6 +53,7 @@ import t3_builtin  # noqa: E402
 import t3_clock  # noqa: E402
 import t3_devices  # noqa: E402
 import t3_fonts  # noqa: E402
+import t3_ghostty  # noqa: E402
 import t3_evaluate  # noqa: E402
 import t3_heads  # noqa: E402
 import t3_images  # noqa: E402
@@ -657,7 +658,8 @@ class ImplementationTest(unittest.TestCase):
         impl = dict(t3_impl.tree(self.tree, self.tar), text_fonts=cache)
         disc = os.path.join(self.dir.name, "disc")
         drawn = ["2d-1280x800", "2d-1366x768-potato", "2d-7680x2160", "2d-7680x2160-font32",
-                 "gl-1280x800", "gpu-1280x800", *t3_scenario.CLOCK_VARIANTS]
+                 "gl-1280x800", "gpu-1280x800", *t3_scenario.CLOCK_VARIANTS,
+                 "gl-1280x800-ghostty"]
         self.assertEqual(sorted(v for v, conf in t3_scenario.VARIANTS.items()
                                 if conf.get("text_fonts")), sorted(drawn))
         self.assertLessEqual(set(t3_scenario.DEFAULT_VARIANTS), set(drawn))
@@ -1515,6 +1517,9 @@ class VtiumGoldenTest(unittest.TestCase):
         # - 2026-12-04: the two policy-panic goldens of heads-policy-typo,
         #   redrawn after the panic text gained its "Did you mean" sentence,
         #   are provisional until the maintainer reviews the redraw.
+        # - 2026-12-08: the two goldens of gl-1280x800-ghostty, sgr and cjk
+        #   under Ghostty's crt.glsl (card G4 of vtium/vtium#497), are new and
+        #   provisional until the maintainer reviews them.
         moving = ("2d-1280x800", "2d-1366x768-potato", "2d-7680x2160",
                   "2d-7680x2160-font32", "2d-potato-min")
         new = ["gl-1280x800-clock/clock-off"]
@@ -1527,14 +1532,16 @@ class VtiumGoldenTest(unittest.TestCase):
                    + ["2d-640x480-frit/cjk", "2d-640x480-frit-held/small-console",
                       "2d-640x480-frit-held/cjk"])
         redrawn = ["heads-policy-typo/policy-panic", "heads-policy-typo/policy-panic+images"]
+        ghostty = ["gl-1280x800-ghostty/" + s for s in t3_ghostty.SCREENS]
         expected = sorted(
             ["%s/%s" % (v, os.path.splitext(n)[0]) for v in moving
              for n in os.listdir(os.path.join(t3_evaluate.GOLDEN, v))
-             if n.endswith(".png")] + new + builtin + redrawn)
+             if n.endswith(".png")] + new + builtin + redrawn + ghostty)
         prov = t3_evaluate.read_provisional()
         self.assertEqual(sorted(prov), expected)
         self.assertTrue(all("ADR-1310 D10" in prov[g] for g in prov
-                            if g not in new and g not in builtin and g not in redrawn))
+                            if g not in new + builtin + redrawn + ghostty))
+        self.assertTrue(all("card G4" in prov[g] for g in ghostty))
         self.assertTrue(all("card T3" in prov[g] for g in new))
         self.assertTrue(all("Did you mean" in prov[g] for g in redrawn))
         self.assertTrue(all("card 5b of ADR-1204 D14" in prov[g] for g in builtin))
@@ -11717,7 +11724,8 @@ class ClockTest(unittest.TestCase):
         # one the bar's place is read with
         looks = os.path.join(t3_common.GUEST, "looks")
         self.assertEqual(sorted(os.listdir(looks)),
-                         sorted([t3_clock.ROLL + ".vtlook", t3_clock.ROLL_AFTERGLOW + ".vtlook"]))
+                         sorted([t3_clock.ROLL + ".vtlook", t3_clock.ROLL_AFTERGLOW + ".vtlook",
+                                 t3_ghostty.LOOK + ".vtlook"]))
         with open(os.path.join(looks, t3_clock.ROLL + ".vtlook")) as f:
             roll = f.read()
         self.assertIn("[spatial roll]\nperiod = %d\n" % t3_clock.ROLL_PERIOD, roll)
@@ -11837,6 +11845,130 @@ class UseCasesTest(unittest.TestCase):
         self.assertEqual(t3_use_cases.keys_so_far(plan, 3),
                          ["Set Live", "Click \"Looks\"", "Expect \"[q] Quit\"", "q",
                           "$ vtium-config install"])
+
+    def test_a_key_on_the_console_reads_back_as_the_trial_and_its_key(self):
+        path = os.path.join(tempfile.mkdtemp(), "plan.tsv")
+        self.addCleanup(shutil.rmtree, os.path.dirname(path))
+        with open(path, "w") as f:
+            f.write("\n".join([
+                "plan\t1", "case\tlooks/save", "step\t1\t10\tPress Ctrl-S to save.",
+                "macro\t1\tCtrl+S",
+                "step\t2\t11\tPress k on the console to keep the new configuration.",
+                "trial\t2", "console\t2\tk",
+                "check\t2\t12\tafter step 2\tinstalled has \"mono\"", ""]))
+        plan = t3_use_cases.read_plan(path)
+        one, two = plan["steps"]
+        self.assertEqual(two["actions"], [("trial", None), ("console", "k")])
+        # the session plays the save, and the driver presses the key
+        self.assertTrue(t3_use_cases.for_session(one))
+        self.assertFalse(t3_use_cases.for_session(two))
+        self.assertTrue(t3_use_cases.on_console(two))
+        self.assertFalse(t3_use_cases.on_console(one))
+        self.assertEqual(t3_use_cases.keys_so_far(plan, 2),
+                         ["Set Live", "Ctrl+S", "# k on the console"])
+        self.assertEqual(t3_use_cases.console_qcodes("k"), ["k"])
+        self.assertEqual(t3_use_cases.console_qcodes("Esc"), ["esc"])
+        self.assertEqual(t3_use_cases.console_qcodes("Enter"), ["ret"])
+
+    def test_a_case_the_guest_cannot_play_fails_alone_at_its_start(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        # a stand-in for the use-case reader, which cannot map one case's
+        # devices onto the guest's
+        program = os.path.join(d.name, "use-cases")
+        with open(program, "w") as f:
+            f.write("#!/bin/sh\nfor a; do last=$a; done\n"
+                    "case $last in *no-edid) echo \"use-cases: the guest has 0 displays on a card "
+                    "with no path\" >&2; exit 2;; esac\n"
+                    "mkdir -p \"$3/$last\" && : > \"$3/$last/plan.tsv\"\n")
+        os.chmod(program, 0o755)
+        plans = os.path.join(d.name, "plans")
+        names = ["heads/no-edid", "looks/new"]
+        unplanned = t3_use_cases.plan_cases(program, plans, "guest.devices", names)
+        self.assertEqual(list(unplanned), ["heads/no-edid"])
+        self.assertIn("0 displays on a card with no path", unplanned["heads/no-edid"])
+        self.assertTrue(os.path.isfile(os.path.join(plans, "looks", "new", "plan.tsv")))
+        # the case fails at its start, with the reader's reason, and keeps
+        # its evidence as any case does
+        work = os.path.join(d.name, "work")
+        os.makedirs(os.path.join(work, "use-cases"))
+        t3_use_cases.save_unplanned(work, unplanned)
+        vm = types.SimpleNamespace(serial=os.path.join(d.name, "serial.log"))
+        open(vm.serial, "w").close()
+        with mock.patch.object(t3_use_cases.t3_heads, "serial_size", lambda _vm: 0):
+            run = t3_use_cases.Run(vm, work, "heads/no-edid", lambda _: None)
+        with self.assertRaises(RuntimeError) as e:
+            run.machine()
+        self.assertIn("the use-case reader cannot plan the case on this guest", str(e.exception))
+        self.assertIn("0 displays on a card with no path", str(e.exception))
+        self.assertEqual(t3_use_cases.keys_so_far(run.plan, 0), ["Set Live"])
+
+    def played(self, steps, shows_trial=True):
+        """Run.play over `steps` against a stand-in guest whose session
+        plays each step it is handed at once, except a step that saves,
+        which plays until a key on the console answers its trial; the
+        console logs TRIAL_SHOWN as the save begins when `shows_trial`.
+        Returns the keys pressed on the console, the requests the agent
+        got, and the error, or None."""
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        serial = os.path.join(d.name, "serial.log")
+        open(serial, "w").close()
+        keys, asked, state = [], [], {"saving": None}
+
+        def ask(request, timeout=30):
+            asked.append(request)
+            words = request.split()
+            if words[0] == "uc-step":
+                if words[2] == "1":
+                    state["saving"] = 1
+                    if shows_trial:
+                        with open(serial, "a") as f:
+                            f.write("[ 3.0] vtium[9]: %s\n" % t3_use_cases.TRIAL_SHOWN)
+                return ["handed"]
+            if words[0] == "uc-wait":
+                if words[2] == str(state["saving"]):
+                    return ["running"]
+                return ["played ok", "exited no"]
+            return []
+
+        def press(*qcodes):
+            keys.append(qcodes)
+            state["saving"] = None
+        vm = types.SimpleNamespace(serial=serial, ask=ask, keys=press)
+        run = t3_use_cases.Run.__new__(t3_use_cases.Run)
+        run.vm, run.name, run.log, run.since = vm, "looks/save", lambda _: None, 0
+        run.plan = {"steps": steps}
+        run.trial_seen, run.kept, run.step, run.left = 0, 0, 0, None
+        run.wait = {"done": True}
+        with mock.patch.object(t3_use_cases, "STEP_TIMEOUT", 2), \
+                mock.patch.object(t3_use_cases, "TRIAL_TIMEOUT", 1):
+            try:
+                for n, step in enumerate(steps):
+                    run.play(step, steps[n + 1] if n + 1 < len(steps) else None)
+            except RuntimeError as e:
+                return keys, asked, str(e)
+        return keys, asked, None
+
+    def test_a_trial_is_kept_by_the_case_s_key_on_the_console_and_by_nothing_else(self):
+        save = {"number": 1, "line": 10, "sentence": "Press Ctrl-S to save.",
+                "actions": [("macro", "Ctrl+S")], "checks": [], "look_for": []}
+        keep = {"number": 2, "line": 11, "sentence": "Press k on the console.",
+                "actions": [("trial", None), ("console", "k")], "checks": [], "look_for": []}
+        # the save plays on while the case's key answers its trial
+        keys, asked, why = self.played([save, keep])
+        self.assertIsNone(why)
+        self.assertEqual(keys, [("k",)])
+        self.assertEqual(asked[-1], "uc-wait looks/save 1")
+        # a save that no key on the console follows keeps no trial: the
+        # driver presses nothing, and the save's trial runs out
+        keys, asked, why = self.played([save])
+        self.assertEqual(keys, [])
+        self.assertIn("did not play within", why)
+        # a key on the console waits for the trial it answers
+        keys, asked, why = self.played([save, keep], shows_trial=False)
+        self.assertEqual(keys, [])
+        self.assertIn("the console shows no trial", why)
 
     @staticmethod
     def read(path):
@@ -12106,7 +12238,7 @@ done
         self.assertFalse(ok)
         self.assertIn("take out its line waits-for a decision", why)
 
-    def fitted(self, cells, sizes=None, off=False):
+    def fitted(self, cells, sizes=None, off=0):
         """Run.fit on a stand-in guest whose console draws, after each size
         the displays are asked for, the next of `cells` at that size; returns
         the sizes asked for and the error, or None."""
@@ -12116,9 +12248,9 @@ done
         line = "[ 1.0] vtium[9]: head console: font set mono, cell %s, grid %s, palette legacy\n"
         with open(serial, "w") as f:
             f.write(line % (cells[0], "50x15"))
-            if off:
-                f.write("[ 1.1] vtium[9]: display Virtual-1 stays off: no rule in vtium.conf "
-                        "matches it\n")
+            for n in range(1, off + 1):
+                f.write("[ 1.1] vtium[9]: display Virtual-%d stays off: no rule in vtium.conf "
+                        "matches it\n" % n)
         vm = types.SimpleNamespace(serial=serial, vnc_heads={("video0", 0): "a",
                                                              ("video0", 1): "b"})
         if sizes is not None:
@@ -12160,9 +12292,14 @@ done
         self.assertIn("the console's grid is ", why)
         self.assertIn("not the case's terminal 100x30", why)
         # a head no display reaches gets no size from them
-        asked, why = self.fitted(["8x16"], off=True)
+        asked, why = self.fitted(["8x16"], off=2)
         self.assertEqual(asked, [])
         self.assertIn("vtium logged: display Virtual-1 stays off: no rule", why)
+        # a display no rule names stays off beside the head's own, which
+        # takes the case's size
+        asked, why = self.fitted(["16x32", "16x32"], off=1)
+        self.assertIsNone(why)
+        self.assertEqual(asked, [("a", 1600, 960), ("b", 1600, 960)])
         # displays at the size asked already cannot change the grid
         asked, why = self.fitted(["8x16"], sizes={("video0", 0): (800, 480),
                                                   ("video0", 1): (800, 480)})
@@ -12206,6 +12343,64 @@ done
                     capture_output=True, text=True, timeout=10)
                 self.assertEqual(out.stdout, "refused uc-%s\n" % " ".join(words))
 
+
+
+class GhosttyTest(unittest.TestCase):
+    """gl-1280x800-ghostty (t3_ghostty): the author's crt.glsl installed as
+    root's, listed in the batch file and named by the variant's vtlook, and
+    the check of the console's log."""
+
+    LOADED = ("[    8.165475] vtium[840]: vtlook t3-ghostty-crt "
+              "(/etc/vtium/looks/t3-ghostty-crt.vtlook:7): spatial filter 1 of 1, crt "
+              "(/etc/vtium/shaders/crt.glsl), on head console, display Virtual-1: loaded in "
+              "Ghostty's dialect on the desktop OpenGL context 4.3 (Core Profile) Mesa "
+              "26.2.5-arch1.1, and its translation report is empty")
+
+    def test_the_variant(self):
+        v = t3_scenario.VARIANTS["gl-1280x800-ghostty"]
+        self.assertIn("filters", v["tree_features"])
+        self.assertTrue(t3_scenario.uses_virgl("gl-1280x800-ghostty"))
+        self.assertEqual(v["renderer"], "gpu")
+        self.assertNotIn("gl-1280x800-ghostty", t3_scenario.DEFAULT_VARIANTS)
+        self.assertIn(t3_ghostty.CASE, t3_scenario.variant_cases("gl-1280x800-ghostty"))
+        self.assertIn(t3_ghostty.CASE, t3_evaluate.NO_GOLDEN)
+        with open(os.path.join(t3_common.GUEST, v["conf"])) as f:
+            self.assertIn("\nvtlook=%s\n" % t3_ghostty.LOOK, f.read())
+        with open(os.path.join(t3_common.GUEST, "looks", t3_ghostty.LOOK + ".vtlook")) as f:
+            self.assertIn("\n[spatial %s]\n" % t3_ghostty.SHADER, f.read())
+        with open(os.path.join(t3_common.GUEST, "setup")) as f:
+            self.assertIn('install -Dm644 -t /etc/vtium/shaders "$disc"/ghostty-shaders/*.glsl',
+                          f.read())
+
+    def test_the_disc_carries_the_author_s_file_and_the_batch_lists_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            tar = os.path.join(d, "tree.tar")
+            with tarfile.open(tar, "w"):
+                pass
+            impl = {"tar": tar, "features": {}}
+            with mock.patch.object(t3_scenario, "make_iso"), \
+                    mock.patch.object(t3_scenario, "TEXT_FONTS", []):
+                t3_scenario.build_disc("gl-1280x800-ghostty", d, impl)
+            disc = os.path.join(d, "disc")
+            with open(os.path.join(disc, "ghostty-shaders", "crt.glsl"), "rb") as f:
+                got = f.read()
+            with open(t3_ghostty.SOURCE, "rb") as f:
+                self.assertEqual(got, f.read())
+            with open(os.path.join(disc, "batch.conf")) as f:
+                self.assertIn("\n%s\n" % t3_ghostty.GUEST_FILE, f.read())
+            self.assertIn(t3_ghostty.LOOK + ".vtlook", os.listdir(os.path.join(disc, "looks")))
+
+    def test_the_check_passes_on_the_loaded_line(self):
+        self.assertIsNone(t3_ghostty.verdict("boot\n%s\n%s\n" % (self.LOADED, self.LOADED)))
+
+    def test_the_check_fails_on_a_warning_or_no_line(self):
+        refused = self.LOADED.split(": loaded")[0] + (
+            ": the driver refused it: 0:12(3): error. A shader in Ghostty's dialect must "
+            "define Ghostty's function mainImage(out vec4 fragColor, in vec2 fragCoord).")
+        why = t3_ghostty.verdict("%s\n%s\n" % (self.LOADED, refused))
+        self.assertIn("warned", why)
+        self.assertIn("mainImage", why)
+        self.assertIn("never names", t3_ghostty.verdict("vt: using tty /dev/tty2\n"))
 
 if __name__ == "__main__":
     # A skipped test says why, so a skip is never read as a pass.

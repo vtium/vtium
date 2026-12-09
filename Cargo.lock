@@ -1749,6 +1749,7 @@ dependencies = [
  "vtium-config-tab-help",
  "vtium-config-tab-looks",
  "vtium-config-tab-settings",
+ "vtium-config-terminal",
  "vtium-config-tui",
  "vtium-config-widgets",
  "vtium-devices",
@@ -1772,6 +1773,7 @@ dependencies = [
  "rustix",
  "vtium-config-core",
  "vtium-config-macro",
+ "vtium-config-terminal",
  "vtium-config-widgets",
  "vtium-devices",
  "vtium-font",
@@ -1834,7 +1836,9 @@ version = "0.1.0-alpha.14"
 dependencies = [
  "ratatui-core",
  "ratatui-widgets",
+ "rustix",
  "vtium-config-core",
+ "vtium-config-terminal",
  "vtium-config-widgets",
 ]
 
@@ -1865,6 +1869,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vtium-config-terminal"
+version = "0.1.0-alpha.14"
+dependencies = [
+ "nix",
+ "rustix",
+ "vtium-term",
+]
+
+[[package]]
 name = "vtium-config-tui"
 version = "0.1.0-alpha.14"
 dependencies = [
@@ -1873,6 +1886,7 @@ dependencies = [
  "rustix",
  "vtium-config-core",
  "vtium-config-macro",
+ "vtium-config-terminal",
  "vtium-config-tui",
  "vtium-config-widgets",
  "vtium-platform",
@@ -1885,6 +1899,7 @@ name = "vtium-config-widgets"
 version = "0.1.0-alpha.14"
 dependencies = [
  "ratatui-core",
+ "vtium-config-terminal",
  "vtium-font",
  "vtium-settings",
  "vtium-term",
@@ -2153,6 +2168,7 @@ dependencies = [
 name = "vtium-tier2"
 version = "0.1.0-alpha.14"
 dependencies = [
+ "log",
  "vtium",
  "vtium-font",
  "vtium-font-helper",
