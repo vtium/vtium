@@ -116,7 +116,7 @@ fn the_characters_left_out_are_all_sprites() {
             assert!(sprite::has(c), "U+{cp:04X} is left out but is no sprite");
         }
     }
-    assert_eq!(left_out, 386);
+    assert_eq!(left_out, 406);
 }
 
 /// The characters of `page` drawn through the font, less those the page
