@@ -226,7 +226,8 @@ pub struct Linked {
     /// The uniforms the linked program reads.
     pub actives: Vec<Active>,
     /// The driver's log of the fragment shader's compile, as the driver
-    /// gives it; empty when it gives none.
+    /// gives it; empty when it gives none, as when the driver's cache of
+    /// compiled shaders held the text and it skipped the compile.
     pub log: String,
 }
 

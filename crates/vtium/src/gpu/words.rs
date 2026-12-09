@@ -90,7 +90,9 @@ pub fn desktop_gl_too_old(version: impl fmt::Display) -> String {
 /// desktop OpenGL context `version`, with the count of each kind of line
 /// in its translation report: `uniforms` lines about a uniform that reads
 /// 0, `samplers` about a sampler that reads black, and `warnings` about a
-/// compiler warning. vtium logs the report's lines at debug.
+/// compiler warning. `warnings` is `None` when vtium does not log at
+/// debug, so that no compile gave the warnings: the line then counts the
+/// rest and says that the debug setting logs the whole report.
 /// `ghostty::pipeline` gives it once at each set-up of a display's
 /// pipeline.
 #[cfg(feature = "filters")]
@@ -98,26 +100,36 @@ pub fn ghostty_loaded(
     version: impl fmt::Display,
     uniforms: usize,
     samplers: usize,
-    warnings: usize,
+    warnings: Option<usize>,
 ) -> String {
     let counts = [
         (uniforms > 0).then(|| uniforms_set_to_0(uniforms)),
         (samplers > 0).then(|| samplers_read_black(samplers)),
-        (warnings > 0).then(|| compiler_warnings(warnings)),
+        warnings.filter(|&w| w > 0).map(compiler_warnings),
     ]
     .into_iter()
     .flatten()
     .collect::<Vec<_>>()
     .join(", ");
-    match uniforms.saturating_add(samplers).saturating_add(warnings) {
-        0 => format!(
+    let lines = uniforms.saturating_add(samplers);
+    match (warnings, lines.saturating_add(warnings.unwrap_or(0))) {
+        (Some(_), 0) => format!(
             "loaded in Ghostty's dialect on the desktop OpenGL context {version}, and its translation report is empty"
         ),
-        1 => format!(
+        (Some(_), 1) => format!(
             "loaded in Ghostty's dialect on the desktop OpenGL context {version}, 1 line in its translation report: {counts}; vtium's debug log lists it"
         ),
-        n => format!(
+        (Some(_), n) => format!(
             "loaded in Ghostty's dialect on the desktop OpenGL context {version}, {n} lines in its translation report: {counts}; vtium's debug log lists them"
+        ),
+        (None, 0) => format!(
+            "loaded in Ghostty's dialect on the desktop OpenGL context {version}, and its translation report names no uniform or sampler; with the debug setting on, vtium logs the whole report, the compiler's warnings included"
+        ),
+        (None, 1) => format!(
+            "loaded in Ghostty's dialect on the desktop OpenGL context {version}, 1 line in its translation report, not counting the compiler's warnings: {counts}; with the debug setting on, vtium logs the whole report, the compiler's warnings included"
+        ),
+        (None, n) => format!(
+            "loaded in Ghostty's dialect on the desktop OpenGL context {version}, {n} lines in its translation report, not counting the compiler's warnings: {counts}; with the debug setting on, vtium logs the whole report, the compiler's warnings included"
         ),
     }
 }

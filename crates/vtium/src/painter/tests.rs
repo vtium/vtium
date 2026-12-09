@@ -1218,7 +1218,7 @@ fn a_long_translation_report_crowds_out_no_warning() {
         ),
         "{warned:?}"
     );
-    let loaded = crate::gpu::words::ghostty_loaded(&version, 5, 2, 0);
+    let loaded = crate::gpu::words::ghostty_loaded(&version, 5, 2, None);
     for id in [0, 1] {
         assert_eq!(
             about(id),

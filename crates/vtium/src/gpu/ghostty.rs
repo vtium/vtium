@@ -34,15 +34,23 @@
 //! 0, each uniform of the shader's own, and each sampler other than
 //! `iChannel0`, which reads black, and a line for each warning the
 //! compiler gives, with the line of the shader's file it names. A name
-//! Ghostty itself leaves at 0 makes no line. The driver gives its warnings
-//! when it compiles the file: Mesa skips the compile of a text its disk
-//! cache of shaders already holds, so on Mesa the warnings come at the
-//! first load of a file's text, and a later load of the same text reports
-//! none.
+//! Ghostty itself leaves at 0 makes no line.
+//!
+//! The driver words its warnings only when it compiles a shader, and a
+//! driver with a disk cache of compiled shaders, as Mesa has, skips the
+//! compile of a text its cache already holds and gives no warning. So the
+//! program that draws, compiled through the cache to keep each load fast,
+//! cannot be trusted for the warnings. The whole report is asked for when
+//! vtium logs at debug, where its lines go: the head then compiles each
+//! shader once more, its text ended by a comment no cache has seen, takes
+//! the warnings from that compile and frees its program. A load at
+//! information compiles nothing more, and its line counts the uniforms
+//! and samplers and says that the debug log lists the compiler's warnings.
 //!
 //! References:
 //! - ADR-1304 D20, "the translation": vtium translates at every load and keeps no cache of translations.
 //! - ADR-1304 D20, "the translation report": its lines for the uniforms, the samplers and the compiler's warnings, and the short form, with the count of each kind of line, logged once each time vtium loads the shader.
+//! - ADR-1304 D20, its note of 2026-12-08: the report's own compile of the shader, as text no cache has seen, gives the warnings, and an ordinary load keeps the driver's cache.
 //! - ADR-1304 D20, "the reach on a tiled frame": a display whose frame needs more than one tile draws the built-in vtlook, with a log line that names the shader and the tuned `.vtshader`.
 //! - ADR-1304 D20, "desktop GL syntax compiled as desktop GLSL": the version line comes from the desktop context the driver gives, and only a look that holds a Ghostty shader makes that context.
 //! - ADR-1304 D20, its note of 2026-12-07: alpha.15 builds the desktop path alone, so a GPU that offers OpenGL ES alone draws the built-in vtlook.
@@ -52,7 +60,8 @@ use std::sync::Arc;
 
 use vtium_render::Orientation;
 use vtium_render::gpu::{
-    Chain, Config, DesktopGl, Error, ErrorKind, Gl, InputKind, Piece, Pipeline, Size, Spatial,
+    Chain, Config, DesktopGl, Error, ErrorKind, Gl, InputKind, Linked, Piece, Pipeline, Size,
+    Spatial,
 };
 use vtium_settings::vtlook::{self, Active, Options, Version};
 
@@ -74,13 +83,18 @@ pub struct Line {
 /// Sets up a pipeline at `size`, turned as `orientation` says, with the
 /// chain `spatial`, each shader in Ghostty's dialect in it translated for
 /// `gl`'s desktop context, and gives the lines the head logs about those
-/// shaders. A chain with no such shader sets up as it is, with no line.
-/// An error is the set-up's own, as [`Pipeline::turned`] gives it.
+/// shaders. With `whole_report`, each such shader that loaded is compiled
+/// once more as text no shader cache holds, so that its report lists the
+/// compiler's warnings; without it, nothing more is compiled and the
+/// report leaves the warnings out. A chain with no such shader sets up as
+/// it is, with no line. An error is the set-up's own, as
+/// [`Pipeline::turned`] gives it.
 pub fn pipeline<G: Gl>(
     gl: &mut G,
     size: Size,
     orientation: Orientation,
     spatial: &Spatial,
+    whole_report: bool,
 ) -> Result<(Pipeline, Vec<Line>), Error> {
     let set_up = |gl: &mut G, spatial: Spatial| {
         let config = Config {
@@ -134,7 +148,10 @@ pub fn pipeline<G: Gl>(
         return Ok((pipeline, lines));
     }
     let version = context.map(|c| c.version).unwrap_or_default();
-    let lines = report(&pipeline)
+    // a compile that fails here, as on a context lost since the set-up,
+    // leaves the report with the drawing program's log
+    let recompiled = whole_report.then(|| pipeline.desktop_recompiled(gl).unwrap_or_default());
+    let lines = report(&pipeline, recompiled.as_deref())
         .into_iter()
         .map(|(shader, report)| Line {
             shader,
@@ -196,12 +213,13 @@ fn translated<G: Gl>(gl: &mut G, chain: &Chain) -> Result<(Spatial, DesktopGl), 
 
 /// A shader's translation report: its lines, and how many of them are
 /// about a uniform that reads 0, about a sampler that reads black and
-/// about a compiler warning.
+/// about a compiler warning. The count of warnings is `None` when the
+/// report was not asked for whole, so that no compile gave the warnings.
 #[derive(Default)]
 struct Report {
     uniforms: usize,
     samplers: usize,
-    warnings: usize,
+    warnings: Option<usize>,
     lines: Vec<String>,
 }
 
@@ -209,16 +227,22 @@ struct Report {
 /// `pipeline` draws, by the filter's name. From the uniforms its linked
 /// program reads, a line for each name Ghostty gives a value and vtium
 /// leaves at 0, each uniform of the shader's own, and each sampler other
-/// than `iChannel0`; from the driver's log of its compile, a line for each
-/// compiler warning.
+/// than `iChannel0`. When the whole report is asked for, `recompiled`
+/// holds each shader compiled once more as text no shader cache holds,
+/// in the order of `pipeline`'s, and its driver's log gives a line for
+/// each compiler warning; a shader missing there takes the log of the
+/// program that draws. With `recompiled` `None`, the report holds no
+/// warning.
 ///
 /// References:
 /// - ADR-1304 D20, "the translation report": the lines come from the linked program's active uniforms and from the compiler's log, never from reading the code.
-fn report(pipeline: &Pipeline) -> Vec<(String, Report)> {
+/// - ADR-1304 D20, its note of 2026-12-08: the warnings come from the report's own compile, which no cache skips.
+fn report(pipeline: &Pipeline, recompiled: Option<&[(&str, Linked)]>) -> Vec<(String, Report)> {
     pipeline
         .desktop_linked()
         .into_iter()
-        .map(|(shader, linked)| {
+        .enumerate()
+        .map(|(i, (shader, linked))| {
             let mut report = Report::default();
             for a in &linked.actives {
                 let sampler = a.kind == Some(InputKind::Texture);
@@ -235,9 +259,14 @@ fn report(pipeline: &Pipeline) -> Vec<(String, Report)> {
                 *count = count.saturating_add(1);
                 report.lines.push(line);
             }
-            for (line, message) in warnings(&linked.log) {
-                report.warnings = report.warnings.saturating_add(1);
-                report.lines.push(words::compiler_warning(line, message));
+            if let Some(recompiled) = recompiled {
+                let log = recompiled.get(i).map_or(&linked.log, |(_, l)| &l.log);
+                let mut count = 0_usize;
+                for (line, message) in warnings(log) {
+                    count = count.saturating_add(1);
+                    report.lines.push(words::compiler_warning(line, message));
+                }
+                report.warnings = Some(count);
             }
             (shader.to_owned(), report)
         })

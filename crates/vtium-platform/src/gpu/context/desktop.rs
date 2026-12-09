@@ -141,8 +141,9 @@ pub struct Linked {
     /// compile that succeeds holds the compiler's warnings, as the driver
     /// words them; empty when the driver gives none. Mesa skips the
     /// compile of a text its disk cache of shaders already holds, and then
-    /// gives an empty log, so its warnings come at the first compile of a
-    /// text alone.
+    /// gives an empty log, so a caller that needs the warnings compiles a
+    /// text no earlier compile held: vtium's translation report ends the
+    /// shader's text in a comment no cache has seen.
     pub log: String,
 }
 
