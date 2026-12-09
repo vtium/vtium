@@ -37,9 +37,15 @@ const NO_BLANK: &str = "dpms-timeout = 0\ndisplay-wait = forever\n";
 /// The seat of `text` on displays A and B, with its control socket, which
 /// the test's user may use.
 fn seat(dir: &Path, text: &str) -> (Loop<App>, App, PathBuf) {
+    seat_for(dir, text, Path::new("/proc"))
+}
+
+/// [`seat`], where vtium finds the processes logged in on its consoles
+/// under `proc`.
+fn seat_for(dir: &Path, text: &str, proc: &Path) -> (Loop<App>, App, PathBuf) {
     let (lp, mut app) = seat_on(dir, text, &[(1, "A"), (2, "B")]);
     let me = rustix::process::geteuid().as_raw();
-    let who = Who::with(me.wrapping_add(1), Path::new("/proc"));
+    let who = Who::with(me.wrapping_add(1), proc);
     let path = dir.join("control");
     app.listen_control_for(crate::control::bind_at(&path).unwrap(), who);
     (lp, app, path)
@@ -141,6 +147,23 @@ fn identify_labels_every_lit_display_at_once_by_its_label_or_connector() {
     assert_eq!(identify(&mut lp, &mut app, &path, t), "ok");
     let want = labels("Left monitor · a", "B · b");
     assert_eq!(shows(&mut lp, &mut app, t, &want), want);
+}
+
+// vtium takes `identify` only from whoever may use its control socket:
+// a user who is neither root, vtium's own user nor logged in on one of its
+// consoles gets `error not-allowed`, and no display is labelled. Here
+// vtium finds no process logged in on its consoles, so the test's user is
+// such a user.
+#[test]
+fn identify_from_a_user_not_allowed_answers_not_allowed() {
+    let dir = Scratch::new("identify-who");
+    let nobody = dir.join("no-proc");
+    std::fs::create_dir_all(&nobody).unwrap();
+    let (mut lp, mut app, path) = seat_for(&dir, &format!("{TWO}{LABELLED}"), &nobody);
+    let t = Instant::now();
+    turns(&mut lp, &mut app, t);
+    assert_eq!(identify(&mut lp, &mut app, &path, t), "error not-allowed");
+    assert!(app.heads.iter().all(|h| h.labels.is_empty()));
 }
 
 // A head that spans two displays gives each display a label of its own.
