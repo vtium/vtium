@@ -8,10 +8,11 @@ FROM docker.io/library/ubuntu:24.04@sha256:73b999393d07f2bf65a40373778a44dc9a6d5
 # python3, curl, zip, X11's Compose tables that xkbcommon reads, the Noto
 # Color Emoji font and a few more. The runner image installs these before any
 # job runs. The runner's awk is gawk, and this image keeps Ubuntu's mawk: the
-# tests work with any POSIX awk.
+# tests work with any POSIX awk. zsh and fish, which the check jobs install
+# too, are the shells vtium-config's completion test types in.
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      libudev-dev libxkbcommon-dev libsystemd-dev libseat-dev libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1 \
+      libudev-dev libxkbcommon-dev libsystemd-dev libseat-dev libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1 zsh fish \
       build-essential pkg-config ca-certificates curl git python3 python-is-python3 zip unzip xz-utils file libx11-data fonts-noto-color-emoji \
  && rm -rf /var/lib/apt/lists/*
 

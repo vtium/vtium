@@ -67,6 +67,8 @@ The packages install these files:
 |---|---|
 | `/usr/bin/vtium` | vtium itself, with its subcommands `vtium console`, `vtium check-config`, `vtium config`, `vtium blank` and `vtium wake` |
 | `/usr/bin/vtium-config` | the configuration tool, which `vtium config` runs. It keeps your changes in a draft, and installs the draft as `/etc/vtium/vtium.conf`. `vtium config tui` opens its full-screen view, where Ctrl+S saves the draft and `u` uses a look on the live console. `vtium config use-frit` switches the font. See [Configure vtium](configure.md) for details. The same program is also the font helper, which renders a font's glyphs for vtium. |
+| `/usr/bin/vtcfg` | a short name for `vtium-config`, a link to it |
+| `/usr/share/zsh/site-functions/_vtium-config`, `/usr/share/bash-completion/completions/vtium-config` and `/usr/share/fish/vendor_completions.d/vtium-config.fish` | vtium-config's completion for zsh, bash and fish, which completes its commands, options and names when you press Tab, under both of its names. See [Complete the commands in your shell](change-the-configuration.md#complete-the-commands-in-your-shell) for details. |
 | `/usr/bin/vtium-font-helper` | the font helper, which vtium starts to read the fonts of a font set and draw their characters, in a sandbox and never as root. vtium-config starts it too, for its previews. Nobody runs it by hand. |
 | `/usr/lib/systemd/system/vtium@.service` | the unit that runs vtium on one VT in place of its getty |
 | `/usr/lib/systemd/system/vtium-getty@.service` | the fallback that starts a getty on the VT when vtium fails |

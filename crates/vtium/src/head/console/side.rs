@@ -752,7 +752,7 @@ impl Session {
             cursor_on: !mirror.cursor().blink || blink.cursor_shown(),
             blink_hidden: !blink.text_shown(),
             rapid_hidden: !blink.rapid_shown(),
-            background: mirror.palette().bg(),
+            background: mirror.blank_background(),
         }
     }
 

@@ -778,6 +778,13 @@ impl Terminal {
         &self.state.colors
     }
 
+    /// The background a blank cell takes on the screen now, which the
+    /// margin around the grid takes too. Under DECSCNM it is the
+    /// palette's foreground.
+    pub fn blank_background(&self) -> crate::style::Rgb {
+        crate::frame::blank_background(&self.state.colors, self.screen().reverse_video())
+    }
+
     /// The palette the host configured: a named one or a custom one
     /// ([`Palette::named`], [`Palette::custom`]). It replaces the colors
     /// the program set, and is what the color resets and RIS return to. A

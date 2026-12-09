@@ -352,11 +352,12 @@ make vt-check GUIDE=token FEATURES=gpu DEMO_ARGS='--hwaccel'
 | File | Target | What it is |
 |---|---|---|
 | `PREFIX/bin/vtium` | install | the console, built with the minspec profile and `FEATURES`, which starts its font helper at `PREFIX/bin/vtium-font-helper` and runs `PREFIX/bin/vtium-config` for `vtium config` |
-| `PREFIX/bin/vtium-config` | install | the font and settings tool, which `vtium config` runs |
+| `PREFIX/bin/vtium-config`, and `vtcfg`, a link to it | install | the font and settings tool, which `vtium config` runs |
+| `PREFIX/share/zsh/site-functions/_vtium-config`, `PREFIX/share/bash-completion/completions/vtium-config` and `PREFIX/share/fish/vendor_completions.d/vtium-config.fish`, with bash's and fish's linked under `vtcfg` | install | vtium-config's completion scripts |
 | `PREFIX/bin/vtium-font-helper` | install | the font helper, which the console and vtium-config start |
 | `PREFIX/bin/vtium-clipboard`, and `vticlip`, a link to it | install | the program that copies text to the console's clipboard from the command line |
 | `PREFIX/bin/vtium-image`, `PREFIX/lib/sysusers.d/vtium-image.conf`, `PREFIX/bin/vtium-gallery` | install, with `images` in `FEATURES` | the image helper, the file that creates its account for the login prompt, and the picture gallery tool |
-| `PREFIX/share/man/` | install | the man pages: `vtium(8)`, `vtium-config(1)`, `vtium-clipboard(1)` with `vticlip(1)`, and `vtium.conf(5)`, and `vtium-gallery(1)` with images |
+| `PREFIX/share/man/` | install | the man pages: `vtium(8)`, `vtium-config(1)` with `vtcfg(1)`, `vtium-clipboard(1)` with `vticlip(1)`, and `vtium.conf(5)`, and `vtium-gallery(1)` with images |
 | `/etc/vtium/fonts/` | install | the frits that `FRITS` names, with the layers they use |
 | `PREFIX/share/vtium/fonts/`, `palettes/`, `looks/`, `pointers.svg` | install | the font files that the frits name, the color schemes, the preset vtlooks, and vtium's own pointer file |
 | `PREFIX/lib/systemd/system/vtium-seat@.service`, `/etc/pam.d/vtium` | install, with `libseat` and `logind` in `FEATURES` | seat mode's unit, and the PAM service it opens its sessions through |

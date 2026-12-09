@@ -361,7 +361,9 @@ minspec: ## Build the minspec binary for INSTALL_TARGET (default x86_64-unknown-
 	$(call check-glibc,$(VTIUM_MINSPEC))
 
 # vtium as a system installs it, staged under DESTDIR: the console binary,
-# built with the minspec profile and FEATURES, vtium-config, the clipboard
+# built with the minspec profile and FEATURES, vtium-config with its short
+# name vtcfg, a link to it, and its completion scripts for zsh, bash and fish
+# in /usr/share (ADR-1407 D8, D9), the clipboard
 # program vtium-clipboard and its short name vticlip, a link to it
 # (ADR-1007 D1), with images in
 # FEATURES the image helper vtium-image and its sysusers file, which creates
@@ -565,12 +567,36 @@ endef
 
 # install-man,DIR installs the man pages every build ships under DIR, the
 # man directory, with vticlip.1 a link to vtium-clipboard.1 as vticlip is to
-# vtium-clipboard. The gallery's page goes with the gallery.
+# vtium-clipboard, and vtcfg.1 a link to vtium-config.1 as vtcfg is to
+# vtium-config. The gallery's page goes with the gallery.
 define install-man
 install -Dm644 -t $(1)/man8 $(MAN_DIR)/vtium.8
 install -Dm644 -t $(1)/man1 $(MAN_DIR)/vtium-config.1 $(MAN_DIR)/vtium-clipboard.1
 ln -sfn vtium-clipboard.1 $(1)/man1/vticlip.1
+ln -sfn vtium-config.1 $(1)/man1/vtcfg.1
 install -Dm644 -t $(1)/man5 $(MAN_DIR)/vtium.conf.5
+endef
+
+# install-completions,SHARE installs vtium-config's completion scripts under
+# SHARE, the data folder, /usr/share for a system, where zsh, bash and fish
+# look for the completions packages ship. The scripts are committed under
+# crates/vtium-config/completions/, because a cross-built package cannot
+# run the binary it builds, and a test fails when one differs from what
+# vtium-config completion SHELL prints. zsh reads every name a script
+# lists on its #compdef line, while bash and fish load a command's
+# completion from a file named after the command, so bash's and fish's
+# script is linked under vtcfg too.
+#
+# References:
+# - ADR-1407 D8, "Where the scripts go".
+# - ADR-1407 D9: the second name vtcfg, whose completion the scripts give.
+COMPLETIONS := crates/vtium-config/completions
+define install-completions
+install -Dm644 $(COMPLETIONS)/_vtium-config $(1)/zsh/site-functions/_vtium-config
+install -Dm644 $(COMPLETIONS)/vtium-config.bash $(1)/bash-completion/completions/vtium-config
+ln -sfn vtium-config $(1)/bash-completion/completions/vtcfg
+install -Dm644 $(COMPLETIONS)/vtium-config.fish $(1)/fish/vendor_completions.d/vtium-config.fish
+ln -sfn vtium-config.fish $(1)/fish/vendor_completions.d/vtcfg.fish
 endef
 
 .PHONY: install-tree
@@ -582,6 +608,8 @@ install-tree: font-files-check minspec config-release clipboard-release $(if $(I
 	install -Dm755 $(CONFIG_RELEASE) $(DESTDIR)/usr/bin/vtium-config
 	$(call check-machine,$(DESTDIR)/usr/bin/vtium-config)
 	$(call check-glibc,$(DESTDIR)/usr/bin/vtium-config)
+	ln -sfn vtium-config $(DESTDIR)/usr/bin/vtcfg
+	$(call install-completions,$(DESTDIR)/usr/share)
 	install -Dm755 $(FONT_HELPER_RELEASE) $(DESTDIR)/usr/bin/vtium-font-helper
 	$(call check-machine,$(DESTDIR)/usr/bin/vtium-font-helper)
 	$(call check-glibc,$(DESTDIR)/usr/bin/vtium-font-helper)
@@ -623,7 +651,9 @@ endif
 # recipe calls install-fonts. make install stages the console, built with the
 # minspec profile and FEATURES and made to start its font helper at
 # PREFIX/bin/vtium-font-helper and to run PREFIX/bin/vtium-config for
-# vtium config, the font helper, the configuration tool, the clipboard program
+# vtium config, the font helper, the configuration tool with its short name
+# PREFIX/bin/vtcfg, a link to it, and its completion scripts for zsh, bash
+# and fish in PREFIX/share (ADR-1407 D8, D9), the clipboard program
 # PREFIX/bin/vtium-clipboard and its short name PREFIX/bin/vticlip, a link to
 # it (ADR-1007 D1), with images in FEATURES the image helper, which the
 # console starts at PREFIX/bin/vtium-image, its sysusers file in
@@ -773,6 +803,8 @@ endif
 install: font-files-check install-build ## Stage what the vtium package ships under DESTDIR=DIR, for PREFIX (default /usr/local), PKGNAME (default vtium) and FRITS='...' (default terminus cullet-mono jetbrains-mono unifont-icons unscii-icons), with the font files make font-files and make cullet-mono stage: make install DESTDIR=DIR PREFIX=/usr
 	install -Dm755 $(INSTALL_TARGET_DIR)/minspec/vtium $(DESTDIR)$(PREFIX)/bin/vtium
 	install -Dm755 $(INSTALL_TARGET_DIR)/release/vtium-config $(DESTDIR)$(PREFIX)/bin/vtium-config
+	ln -sfn vtium-config $(DESTDIR)$(PREFIX)/bin/vtcfg
+	$(call install-completions,$(DESTDIR)$(PREFIX)/share)
 	install -Dm755 $(INSTALL_TARGET_DIR)/release/vtium-font-helper $(DESTDIR)$(PREFIX)/bin/vtium-font-helper
 	install -Dm755 $(INSTALL_TARGET_DIR)/release/vtium-clipboard $(DESTDIR)$(PREFIX)/bin/vtium-clipboard
 	ln -sfn vtium-clipboard $(DESTDIR)$(PREFIX)/bin/vticlip
