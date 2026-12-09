@@ -320,9 +320,10 @@ RECTANGLE_HEAD = """\
 # blocks; diamonds of light diagonals; boxes of the Supplement's corners
 # U+1CE16-U+1CE19 with light verticals; the Supplement's double diagonals;
 # and a ring of twelfth circles round a circle of quarters (vtium/vtium#521).
-# vtium's sprites draw the quadrants, sextants, box drawing, eighths and
-# diagonals; Unifont draws the Supplement's pieces, which vtium does not
-# draw itself yet.
+# vtium's sprites draw the quadrants and sextants, joined and separated, the
+# box drawing, eighths and diagonals; Unifont draws the Supplement's
+# corners, double diagonals and twelfths, which vtium does not draw itself
+# yet.
 # look-for: each rectangle's outline and bars unbroken across cells, the
 # look-for: separated pieces in an even lattice, the corners meeting the
 # look-for: verticals, the circles round.
