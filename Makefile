@@ -101,6 +101,10 @@ endef
 # With images in FEATURES, make vt-install's console also starts its image
 # helper at VTIUM_DEV_IMAGE, and the helper make vt-install installs there,
 # VTIUM_IMAGE_BIN, is the release build of vtium-image unless named.
+# make vt-accept's walk draws the test card's screens and its title cards with
+# the specimens binary, VTIUM_SPECIMENS_BIN, the release build of
+# tools/specimens' specimens unless named: the run copies it beside the
+# helpers as /run/vtium-vt/specimens (ADR-1517 D3).
 VTIUM_MINSPEC := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/minspec/vtium
 VTIUM_DEV_DIR := $(or $(CARGO_TARGET_DIR),target)/vt-dev
 VTIUM_DEV := $(VTIUM_DEV_DIR)/$(X86_TARGET)/minspec/vtium
@@ -113,6 +117,7 @@ CONFIG_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/release/vti
 FONT_HELPER_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/release/vtium-font-helper
 IMAGE_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/release/vtium-image
 CLIPBOARD_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/release/vtium-clipboard
+SPECIMENS_RELEASE := $(or $(CARGO_TARGET_DIR),target)/release/specimens
 VT_GOALS := vt-accept vt-login vt-check vt-shell
 VT_INSTALL_GOALS := vt-install vt-uninstall
 ifneq ($(filter $(VT_GOALS) $(VT_INSTALL_GOALS),$(MAKECMDGOALS)),)
@@ -127,6 +132,9 @@ $(error VTIUM_CONFIG_BIN is set in the environment; the vt targets copy it into 
 endif
 ifneq ($(filter environment%,$(origin VTIUM_IMAGE_BIN)),)
 $(error VTIUM_IMAGE_BIN is set in the environment; make vt-install installs it for vtium, which starts it from root, so name it on make's command line: make $(firstword $(MAKECMDGOALS)) VTIUM_IMAGE_BIN=PATH)
+endif
+ifneq ($(filter environment%,$(origin VTIUM_SPECIMENS_BIN)),)
+$(error VTIUM_SPECIMENS_BIN is set in the environment; the vt targets copy it into root's /run/vtium-vt, so name it on make's command line: make $(firstword $(MAKECMDGOALS)) VTIUM_SPECIMENS_BIN=PATH)
 endif
 endif
 # CONF names the vtium.conf that vtium, as root, reads in a review run, and
@@ -151,10 +159,14 @@ endif
 ifeq ($(origin VTIUM_IMAGE_BIN),undefined)
 VTIUM_IMAGE_BIN := $(IMAGE_RELEASE)
 endif
+ifeq ($(origin VTIUM_SPECIMENS_BIN),undefined)
+VTIUM_SPECIMENS_BIN := $(SPECIMENS_RELEASE)
+endif
 vt_build := $(if $(filter $(VTIUM_MINSPEC),$(VTIUM_BIN)),minspec)
 # config-release builds both vtium-font-helper and vtium-config.
 vt_helper_build := $(if $(filter $(FONT_HELPER_RELEASE),$(VTIUM_HELPER_BIN)),config-release)
 vt_config_build := $(if $(filter $(CONFIG_RELEASE),$(VTIUM_CONFIG_BIN)),config-release)
+vt_specimens_build := $(if $(filter $(SPECIMENS_RELEASE),$(VTIUM_SPECIMENS_BIN)),specimens-release)
 # These two read IMAGES, from FEATURES, below, so they expand where they are
 # used.
 vt_image_build = $(if $(and $(IMAGES),$(filter $(IMAGE_RELEASE),$(VTIUM_IMAGE_BIN))),image-release)
@@ -509,6 +521,10 @@ image-release: ## Build vtium-image, the image helper, for INSTALL_TARGET (defau
 	tools/arm/sysroot fetch $(INSTALL_ARCH)
 	$(build_settings)cargo build --release -p vtium-image-helper --target $(INSTALL_TARGET)
 	$(call check-glibc,$(IMAGE_RELEASE))
+
+.PHONY: specimens-release
+specimens-release: ## Build the specimens binary that make vt-accept stages for its walk, target/release/specimens, which draws the test card's screens and the title cards on the VT
+	cargo build --release -p vtium-specimens --bin specimens
 
 .PHONY: clipboard-release
 clipboard-release: ## Build vtium-clipboard, the program that copies text to the console's clipboard, for INSTALL_TARGET (default x86_64-unknown-linux-gnu) against its glibc 2.36 sysroot, target/INSTALL_TARGET/release/vtium-clipboard
@@ -1113,6 +1129,8 @@ $(VT_GOALS): export VTIUM_VT_RENDER_PATH =
 $(VT_GOALS): export VTIUM_VT_LOOK =
 # SHOTS is make vt-accept's.
 $(VT_GOALS): export VTIUM_VT_SHOTS =
+# The specimens binary is make vt-accept's, whose walk runs it.
+$(VT_GOALS): export VTIUM_VT_SPECIMENS =
 
 .PHONY: vt-accept
 vt-accept: export VTIUM_VT_SESSION = accept
@@ -1120,7 +1138,8 @@ vt-accept: export VTIUM_VT_RENDER_PATH = $(value RENDER_PATH)
 vt-accept: export VTIUM_VT_LOOK = $(value LOOK)
 vt-accept: export VTIUM_VT_PAGES = $(value PAGES)
 vt-accept: export VTIUM_VT_SHOTS = $(value SHOTS)
-vt-accept: $(vt_build) $(vt_helper_build) $(vt_config_build) $(vt_image_build) ## Run the acceptance pass on the development VT or a free VT, with pictures and bidi unless FEATURES is named, on the CPU path or the GPU path, every page answered and the pass recorded, then print the pass; LOOK runs it with that vtlook, which the record names; PAGES walks only those pages, and the record says the pass is not a full pass; SHOTS=1 saves a PNG of each page's screen beside the record (RENDER_PATH=cpu|gpu, LOOK=crt, PAGES='51 56-glyph-fit', SHOTS=1, VT=N, FEATURES='...', DEMO_ARGS='...', DRY_RUN=1, VT_DEBUG=1)
+vt-accept: export VTIUM_VT_SPECIMENS = $(value VTIUM_SPECIMENS_BIN)
+vt-accept: $(vt_build) $(vt_helper_build) $(vt_config_build) $(vt_image_build) $(vt_specimens_build) ## Run the acceptance pass on the development VT or a free VT, with pictures and bidi unless FEATURES is named, on the CPU path or the GPU path, every page answered and the pass recorded, then print the pass; LOOK runs it with that vtlook, which the record names; PAGES walks only those pages, and the record says the pass is not a full pass; SHOTS=1 saves a PNG of each page's screen beside the record (RENDER_PATH=cpu|gpu, LOOK=crt, PAGES='card 56-glyph-fit', SHOTS=1, VT=N, FEATURES='...', DEMO_ARGS='...', DRY_RUN=1, VT_DEBUG=1)
 	tools/vt/vt.sh
 
 .PHONY: vt-login

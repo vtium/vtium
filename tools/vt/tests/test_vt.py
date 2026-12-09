@@ -347,6 +347,23 @@ done
 # VTIUM_CONSOLE=1 in its environment, and a word that is $VTIUM_HEAD or
 # $VTIUM_CONSOLE replaced by its value). Asked check-config, it runs
 # CHECK_CONFIG instead.
+# The stand-in specimens binary (tools/specimens), as the acceptance pass
+# runs it: a card of one test, stand-in/one, on one screen, and a title card
+# of a bar, the facts when given, and a rule.
+SPECIMENS = r"""#!/bin/bash
+case $1 in
+questions) printf 'stand-in/one\tThe stand-in test\tthe stand-in card\tanything else\n' ;;
+screens) printf '1\tstand-in/one\n' ;;
+screen) printf 'the stand-in card\r\n' ;;
+title)
+	printf '\033[1;7m %s  %s \033[m\n' "$2" "$3"
+	[ $# -le 3 ] || printf 'facts\033[m\n'
+	printf -- '--\033[m\n' ;;
+reset) printf '\033]104\033\\' ;;
+*) exit 2 ;;
+esac
+"""
+
 BIN = """#!/bin/bash
 """ + CHECK_CONFIG + """# Built to start its glyph helper at /usr/local/bin/vtium-dev-font-helper, as make
 # vt-install builds it.
@@ -540,6 +557,10 @@ class Stage:
         # The stand-in image helper, which vt-install copies and never runs.
         self.image = os.path.join(tmp, "vtium-image")
         write(self.image, "#!/bin/sh\n# the stand-in vtium-image\n")
+        # The stand-in specimens binary, which make vt-accept stages and the
+        # acceptance pass runs: a card of one test on one screen.
+        self.specimens = os.path.join(tmp, "specimens")
+        write(self.specimens, SPECIMENS)
         self.dir = os.path.join(tmp, "vt")
         self.passes = os.path.join(tmp, "passes")
         self.caller_home = os.path.join(tmp, "caller-home")
@@ -2431,11 +2452,13 @@ class VtSh(Case):
         env = self.s.env(BIN_MODE="session", BIN_STDIN="/dev/null", TERM="linux", ACTIVE_UNITS="kmsconvt@tty5.service")
         d = Pty(["/usr/bin/env", "make", "--no-print-directory", "-C", ROOT, "vt-accept", f"VTIUM_BIN={self.s.bin}",
                  f"VTIUM_HELPER_BIN={self.s.helper}", f"VTIUM_CONFIG_BIN={self.s.config}",
-                 f"VTIUM_IMAGE_BIN={self.s.image}"], env)
+                 f"VTIUM_IMAGE_BIN={self.s.image}", f"VTIUM_SPECIMENS_BIN={self.s.specimens}"], env)
         d.wait_for(b"Switch to VT 5 now")
         d.wait_for(b"press a key to start the pass", timeout=WAIT_BOUND)
         d.send(b" ")
-        d.page()
+        # the card's one question, on the stand-in's screen, then the first
+        # page of its own
+        d.wait_for(b"the stand-in card")
         d.wait_for(b"y yes  n no")
         d.send(b"y")
         d.page()
@@ -2449,7 +2472,7 @@ class VtSh(Case):
         self.assertRegex(seen, r"label +vtium dev build ")
         self.assertRegex(seen, r"vt +5\r\n")
         self.assertRegex(seen, r"features +images\r\n")
-        self.assertIn("10-sgr                    yes", seen)
+        self.assertIn("stand-in/one              yes", seen)
         records = [n for n in os.listdir(self.s.passes) if n.endswith(".md")]
         self.assertEqual(len(records), 1)
         self.assertIn(f"- binary: {self.s.bin}\n", read(os.path.join(self.s.passes, records[0])))
@@ -2532,6 +2555,10 @@ class Make(Case):
             args = (*args, f"VTIUM_CONFIG_BIN={self.s.config}")
         if not any(a.startswith(("VTIUM_IMAGE_BIN=", "IMAGE_RELEASE=")) for a in args) and "VTIUM_IMAGE_BIN" not in env:
             args = (*args, f"VTIUM_IMAGE_BIN={self.s.image}")
+        # and the specimens binary, which make vt-accept stages for its walk
+        if not any(a.startswith(("VTIUM_SPECIMENS_BIN=", "SPECIMENS_RELEASE=")) for a in args) and \
+                "VTIUM_SPECIMENS_BIN" not in env:
+            args = (*args, f"VTIUM_SPECIMENS_BIN={self.s.specimens}")
         return subprocess.run(["make", "--no-print-directory", "-C", ROOT, *args], env=self.s.env(**env),
                               capture_output=True, text=True, timeout=BUILD_BOUND, start_new_session=True)
 
@@ -2603,6 +2630,40 @@ class Make(Case):
         p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", VTIUM_CONFIG_BIN=self.s.config)
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("VTIUM_CONFIG_BIN is set in the environment", p.stderr)
+
+    def test_vt_accept_stages_the_specimens_binary(self):
+        # The walk draws the test card's screens and its title cards with
+        # the specimens binary (ADR-1517 D3): make vt-accept builds it unless
+        # one is named, and the run stages it as /run/vtium-vt/specimens and
+        # names that copy in ACCEPT_SPECIMENS.
+        stage = f"{self.s.standins}/run-vtium-vt"
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", f"SPECIMENS_RELEASE={self.s.specimens}")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.s.calls_of("cargo"), ["build --release -p vtium-specimens --bin specimens"])
+        self.assertIn(f"--specimens={self.s.specimens} ", p.stdout)
+        self.assertIn(f"+ install -m 0755 -- {self.s.specimens} {stage}/specimens\n", p.stdout)
+        self.assertIn(f" ACCEPT_SPECIMENS={stage}/specimens ", p.stdout)
+        # one named is staged as it is
+        open(self.s.calls, "w").close()
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.s.calls_of("cargo"), [])
+        self.assertIn(f"+ install -m 0755 -- {self.s.specimens} {stage}/specimens\n", p.stdout)
+        # the other review runs run no walk, so they stage none
+        for target, extra in (("vt-login", ()), ("vt-shell", ()), ("vt-check", ("GUIDE=start",))):
+            with self.subTest(target=target):
+                p = self.make(target, *extra, "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}")
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                self.assertNotIn("specimens", p.stdout)
+        # a missing one is refused before sudo, and one from the
+        # environment is refused as the binary is
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", f"VTIUM_SPECIMENS_BIN={self.s.specimens}-missing")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn(f"no specimens binary at {self.s.specimens}-missing", p.stderr)
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", VTIUM_SPECIMENS_BIN=self.s.specimens)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("VTIUM_SPECIMENS_BIN is set in the environment", p.stderr)
+        self.assertEqual(self.s.calls_of("sudo"), [])
 
     def test_another_binary_is_run_as_it_is(self):
         p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}")

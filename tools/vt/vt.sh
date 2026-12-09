@@ -19,6 +19,10 @@
 #   VTIUM_VT_IMAGE    with a binary that has pictures, the image helper built
 #                     with it, which run-vt.sh copies beside the glyph helper
 #                     and names with --image-helper
+#   VTIUM_VT_SPECIMENS  for the acceptance pass: the specimens binary
+#                     (tools/specimens), which run-vt.sh copies beside the
+#                     glyph helper; the walk draws the test card's screens and
+#                     its title cards with it (ADR-1517 D3)
 #   VTIUM_VT_NR       the VT (VT=); without it, the development VT, the first
 #                     VT whose manifest make vt-install wrote and whose
 #                     vtium-dev@ttyN is enabled, which the run borrows and
@@ -190,6 +194,15 @@ if [ -n "$image" ]; then
 	image=$(readlink -m -- "$image")
 	[ -f "$image" ] && [ -x "$image" ] || die "no image helper at $image: build it first (make image-release)"
 	helper_arg+=(--image="$image")
+fi
+# The acceptance pass needs the specimens binary, so the run is refused
+# before sudo when it is missing.
+if [ "$mode" = accept ]; then
+	specimens=${VTIUM_VT_SPECIMENS:-}
+	[ -n "$specimens" ] || die "VTIUM_VT_SPECIMENS names the specimens binary the acceptance pass draws the test card with; make vt-accept sets it"
+	specimens=$(readlink -m -- "$specimens")
+	[ -f "$specimens" ] && [ -x "$specimens" ] || die "no specimens binary at $specimens: build it first (make specimens-release)"
+	helper_arg+=(--specimens="$specimens")
 fi
 
 # The acceptance pass judges each font page in the font sets that the page's
