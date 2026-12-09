@@ -1447,19 +1447,30 @@ tui-macro: ## Play MACRO=FILE with no terminal on the design notes book's laptop
 # tools/site/requirements.txt, installed into a virtual environment under
 # target/ and run from there. Its first run needs Python 3.11 or later and the
 # network. None of these targets is a gate; CI's docs job runs the same strict
-# build. After the build, make docs runs tools/site's ignored test of the built
-# site, which checks that every page carries the social card, the preview a
-# shared link shows, with the home page's hero as its image.
+# build. After the build, make docs runs make site-social, tools/site's ignored
+# test of the built site, which checks that every page carries the social card,
+# the preview a shared link shows, with the home page's hero as its image. CI's
+# docs job runs make site-social too. A filter that matches no test passes in
+# cargo, so make site-social names the test exactly and fails unless the run
+# reports that one test passed.
 SITE_VENV := target/site-venv
+SITE_SOCIAL_TEST := social::the_built_site_carries_the_social_card_on_every_page
 $(SITE_VENV)/installed: tools/site/requirements.txt
 	python3 -m venv $(SITE_VENV)
 	$(SITE_VENV)/bin/pip install --quiet --require-hashes -r tools/site/requirements.txt
 	touch $@
 
-.PHONY: docs docs-serve showcase showcase-grid
+.PHONY: docs docs-serve site-social showcase showcase-grid
 docs: $(SITE_VENV)/installed ## Build the documentation site into target/site in strict mode, which fails on a broken link or anchor, and check each page's social card
 	$(SITE_VENV)/bin/zensical build --strict --clean
-	cargo test -q -p vtium-site --lib -- --ignored the_built_site
+	$(MAKE) site-social
+
+site-social: ## Check that each page of the site in target/site carries the social card (run make docs first)
+	@out=$$(cargo test -q -p vtium-site --lib -- --ignored --exact $(SITE_SOCIAL_TEST) 2>&1); \
+	status=$$?; printf '%s\n' "$$out"; \
+	[ $$status -eq 0 ] || exit $$status; \
+	printf '%s\n' "$$out" | grep -q '^test result: ok\. 1 passed;' || \
+	  { echo "make site-social: no test named $(SITE_SOCIAL_TEST) ran" >&2; exit 1; }
 
 docs-serve: $(SITE_VENV)/installed ## Serve the documentation site at http://localhost:8000 and rebuild it as you edit; it checks no links, so run make docs too
 	$(SITE_VENV)/bin/zensical serve

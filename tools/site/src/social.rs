@@ -12,8 +12,10 @@
 //! full address under `site_url`, the image is in the built site, its width
 //! and height are the PNG's own, and its alt text is the hero's alt text in
 //! `docs/index.md`. Every other page names the same image, a title, and its
-//! own address. The check needs a built site, so the test that runs it on
-//! `target/site` is ignored by default, and `make docs` runs it after the
+//! own address, and a site with no other page to check is a fault. The
+//! check needs a built site, so the test that runs it on `target/site` is
+//! ignored by default. `make site-social` runs it by its exact name and
+//! fails unless it ran, and `make docs` runs `make site-social` after the
 //! build.
 //!
 //! References:
@@ -217,6 +219,15 @@ fn site_faults(site_dir: &Path, site_url: &str, home_md: &str) -> Result<Vec<Str
     };
     let mut pages = Vec::new();
     built_pages(site_dir, "", &mut pages)?;
+    // The walk finds pages by Zensical's generator tag, so a site whose tag
+    // reads otherwise leaves it nothing to check.
+    if pages.iter().all(|(page, _)| page == "index.html") {
+        out.push(
+            "no page besides the home page carries Zensical's generator tag, so no inner \
+             page's card was checked"
+                .to_owned(),
+        );
+    }
     pages.sort();
     for (page, html) in pages {
         out.extend(page_faults(&page, &html, &image));
@@ -340,6 +351,26 @@ fn each_planted_fault_is_found() {
     let found = site_faults(&dir, URL, HOME_MD).unwrap();
     assert!(
         found.len() == 1 && found[0].contains("is not in the built site"),
+        "{found:?}"
+    );
+}
+
+/// A site whose inner pages lack Zensical's generator tag leaves the walk
+/// no page to check, and that is a fault, not a pass.
+#[test]
+fn a_site_with_no_inner_page_to_check_is_a_fault() {
+    let alt = ALT;
+    let dir = fixture(
+        "generator",
+        &card(URL, "VTium", 3, alt),
+        &card(&format!("{URL}keys/"), "Keys", 3, alt),
+    );
+    let inner = dir.join("keys/index.html");
+    let html = std::fs::read_to_string(&inner).unwrap();
+    std::fs::write(&inner, html.replace(GENERATOR, "")).unwrap();
+    let found = site_faults(&dir, URL, HOME_MD).unwrap();
+    assert!(
+        found.len() == 1 && found[0].contains("no page besides the home page"),
         "{found:?}"
     );
 }
