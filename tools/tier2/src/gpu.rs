@@ -176,7 +176,7 @@ fn ghostty_pipeline<G: Gl>(
     (size, orientation): (Size, Orientation),
     chain: &Spatial,
 ) -> Result<(Pipeline, Vec<String>), String> {
-    let (pipeline, lines) = vtium::gpu::ghostty::pipeline(gl, size, orientation, chain)
+    let (pipeline, lines) = vtium::gpu::ghostty::pipeline(gl, size, orientation, chain, true)
         .map_err(|e| format!("the GPU path: {e}"))?;
     let loaded: Vec<_> = lines
         .iter()

@@ -14,6 +14,6 @@ the activations wait beside the draft, in NAME.batch	crates/vtium-config-core/sr
 Save writes batch.conf	crates/vtium-config-core/src/drafts.rs	install
 batch.conf, /etc/vtium/batch.conf	crates/vtium-settings/src/batch.rs	BATCH_FILE
 the trust rule: root owns the file and each folder above it, nobody else can write them, no symbolic link, a filesystem that stays mounted	crates/vtium-config-core/src/batch/resource.rs	rule_user
-vtium-config activate checks every path first and changes nothing if one fails	crates/vtium-config-core/src/help/mod.rs	TOPICS
+vtium-config activate checks every path first and changes nothing if one fails	crates/vtium-config-widgets/src/contract/text.rs	COMMANDS
 vtium-config active lists the resources vtium may use, with the draft's changes	crates/vtium-config-core/src/batch/command.rs	Resources::lines
 check-config names each line of batch.conf that vtium ignores	crates/vtium/src/check/resources.rs	batch_findings

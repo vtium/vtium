@@ -16,4 +16,4 @@ transition [Ctrl+Z] after the Save: Undid the version of ...	crates/vtium-config
 Undid ... [Ctrl+Y] redoes it.	crates/vtium-config-core/src/document/words.rs	undid
 Undo goes on past a Save, and what it brings back is a change not saved	crates/vtium-config-core/src/document/mod.rs	Document::undo
 a version holds vtium.conf alone	crates/vtium-config-core/src/versions/history.rs	use_version
-vtium-config history and restore N	crates/vtium-config-core/src/help/mod.rs	TOPICS
+vtium-config history and restore N	crates/vtium-config-widgets/src/contract/text.rs	COMMANDS
