@@ -1,6 +1,6 @@
 Cullet Mono: notices
 
-Cullet Mono is vtium's outline version of the Terminus font, with Nerd Fonts' icons added. vtium builds it from Terminus (TTF) 4.49.3 with Nerd Fonts' font patcher 3.4.0, as tools/cullet-mono/README.md in vtium's source describes. This file lists each part of Cullet Mono with its copyright, its license, and the attribution that license asks for. The other files in this folder hold the full license texts it names.
+Cullet Mono is vtium's outline version of the Terminus font, with Nerd Fonts' icons and segmented digits of vtium's own added. vtium builds it from Terminus (TTF) 4.49.3 with Nerd Fonts' font patcher 3.4.0, as tools/cullet-mono/README.md in vtium's source describes. This file lists each part of Cullet Mono with its copyright, its license, and the attribution that license asks for. The other files in this folder hold the full license texts it names.
 
 Cullet Mono as a whole is a Modified Version of Terminus (TTF) under the SIL Open Font License, Version 1.1 (OFL-1.1). Its full text is in terminus-ttf-COPYING.txt.
 
@@ -95,6 +95,16 @@ Codicons
   Version 0.0.35, with glyphs U+EB40 and U+EB41 repaired by Nerd Fonts. https://github.com/microsoft/vscode-codicons
   Copyright (c) Microsoft Corporation.
   License: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, in codicons-LICENSE.txt. The icons are changed: scaled and placed to fit one character cell. The licensor offers them as-is and makes no warranties, as section 5 of CC BY 4.0 states.
+
+
+Segmented digits
+================
+
+The ten segmented digits, SEGMENTED DIGIT ZERO to NINE at U+1FBF0 to U+1FBF9, which vtium's build draws into each face after the patcher: seven-segment digits on the grid of Terminus's 32-pixel bitmaps, at the height and stroke weight of the face's own figures. vtium drew them itself, from Unicode's character names, and they are part of Cullet Mono's Modified Version of Terminus (TTF).
+
+Copyright (c) 2026 Aaron Bockelie <aaron@bockelie.com>.
+
+License: OFL-1.1, as the rest of Cullet Mono, in terminus-ttf-COPYING.txt.
 
 
 Font Logos, left out

@@ -3,10 +3,11 @@
 #
 # Cullet Mono's icons come first. Where Terminus draws the text, the Nerd
 # Fonts icons still come from Cullet Mono's faces, through the cover= lines
-# below for the private-use ranges that the layer nerd-symbols covers.
-# Behind Terminus, a bitmap font, they draw in 1 bit. Where Cullet Mono
-# draws the text, its own faces already draw its icons, so these sources add
-# nothing there. Symbols Nerd Font Mono follows, for the Font Logos icons
+# below for the private-use ranges that the layer nerd-symbols covers, and
+# so do Cullet Mono's segmented digits, U+1FBF0 to U+1FBF9. Behind
+# Terminus, a bitmap font, they draw in 1 bit. Where Cullet Mono draws the
+# text, its own faces already draw its icons and digits, so these sources
+# add nothing there. Symbols Nerd Font Mono follows, for the Font Logos icons
 # that Cullet Mono leaves out, then Noto Color Emoji, then GNU Unifont, which
 # draws Han, kana, Hangul and every other character the sources before it
 # lack, in cells of 16 pixels and more.
@@ -18,18 +19,21 @@
 #
 # References:
 # - ADR-1204 D16: the look's layers, Cullet Mono's icons among them.
+# - ADR-1209 D4: Cullet Mono's icons cover the segmented digits too.
 
 source=outline:/usr/share/vtium/fonts/CulletMono-Regular.ttf
-sha256=33960495f6d42818f7ac9d00be2e46397c7b741b45b322beb42804d2ea9a0427
+sha256=3d1673cd2735315db087d451a97f6a99bb6ed92af4721f3e99feef7cad042cb3
 url=https://github.com/vtium/vtium/tree/main/tools/cullet-mono
 cover=U+E000-U+F8FF
 cover=U+F0001-U+F1AF0
+cover=U+1FBF0-U+1FBF9
 source=outline:/usr/share/vtium/fonts/CulletMono-Bold.ttf
 style=bold
-sha256=68d61b18df0ff98adcef79d8a68d4a15834083db66211cee80cb689b2cc1cd45
+sha256=3879e6b49972c71fb4ef7ee30ac9f0442879bfc29e18aee94096aedf2cb23ee2
 url=https://github.com/vtium/vtium/tree/main/tools/cullet-mono
 cover=U+E000-U+F8FF
 cover=U+F0001-U+F1AF0
+cover=U+1FBF0-U+1FBF9
 
 layer=nerd-symbols
 layer=noto-emoji

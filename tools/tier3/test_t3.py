@@ -11714,6 +11714,43 @@ class LegacyComputingTest(unittest.TestCase):
         self.assertEqual(sources, {})
         self.assertIn("is not a hollow box", faults[0])
 
+    # A chart of four cells of 11x24: U+10FFFD's hollow box, an ASCII
+    # eight, the segmented eight and the segmented one.
+    EIGHT, ONE = 0x1FBF8, 0x1FBF1
+
+    @staticmethod
+    def bars(top, bottom, x0=2, x1=8):
+        """Two upright bars of a digit from row `top` to row `bottom`."""
+        return {(x, y) for x in (x0, x1) for y in range(top, bottom + 1)}
+
+    def judge_digits(self, eight, one, unifont=None):
+        places = {t3_legacy.MISSING: (0, 0), self.EIGHT: (2, 0), self.ONE: (3, 0)}
+        cells = [self.box(), self.bars(4, 19) | {(4, 4), (4, 19)}, eight, one]
+        return t3_legacy.judge(self.chart(cells), places, self.CELL, (0, 0),
+                               unifont or {}, [(0x1FB00, 0x1FB3B)], figure=(1, 0))
+
+    def test_the_segmented_digits_draw_from_the_text_font_on_the_figures_rows(self):
+        sources, faults = self.judge_digits(self.bars(4, 19), self.bars(6, 17, 8, 8))
+        self.assertEqual(faults, [])
+        self.assertEqual(sources, {self.EIGHT: "Cullet Mono", self.ONE: "Cullet Mono"})
+        self.assertEqual(t3_legacy.SEGMENTED, range(0x1FBF0, 0x1FBFA))
+
+    def test_a_segmented_digit_off_the_figures_rows_or_from_unifont_fails(self):
+        sources, faults = self.judge_digits(self.bars(5, 20), self.bars(3, 17, 8, 8))
+        self.assertEqual(faults, [
+            "U+1FBF1's ink takes rows 3 to 17 of its cell, outside rows 4 to 19 of the 8's",
+            "U+1FBF8's ink takes rows 5 to 20 of its cell, not rows 4 to 19 as the 8's does"])
+        sources, faults = self.judge_digits(self.glyph(), self.bars(6, 17),
+                                            unifont={self.EIGHT: self.GLYPH})
+        self.assertEqual(sources[self.EIGHT], "Unifont")
+        self.assertEqual(faults, ["U+1FBF8 draws from Unifont, not Cullet Mono"])
+
+    def test_the_figure_is_the_first_eight_of_the_text(self):
+        lines = ["Symbols, U+1FB00", "1FB80-1FBBF  x", "1FBC0-1FBFF  " + chr(0x1FBF8)]
+        self.assertEqual(t3_legacy.figure_place(lines), (3, 1))
+        with self.assertRaises(ValueError):
+            t3_legacy.figure_place(["no figure here"])
+
     def test_ranges(self):
         self.assertEqual(t3_legacy.ranges([3, 1, 2, 7, 9, 10]),
                          "U+0001-U+0003, U+0007, U+0009-U+000A")
