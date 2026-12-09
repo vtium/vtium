@@ -313,22 +313,22 @@ fn the_same_inputs_give_the_same_bytes() {
     };
     // the format's bytes, pinned: a change to the layout moves this digest,
     // and so does a sprite range that grows, since POLY records each
-    // range's size; the digests last moved when ADR-1209's slice A grew
-    // Legacy Computing from 168 characters to 280.
+    // range's size; the digests last moved when ADR-1209's slice B grew
+    // Legacy Computing from 280 characters to 386.
     // Formats 2.2 and 2.3 changed only the version in a set of normal
     // strikes, whose script and overline fields hold the 0 that 2.1
     // reserved (ADR-1202 D8, D11): with the minor version set back to 1
     // the bytes are format 2.1's, whose digest this test pinned before
     assert_eq!(
         sha256_hex(&Sha256::digest(&as_minor(1))),
-        "2e88490524eb63b5dd9880a57efced56f9507c00078d08023964acb98a3a421f"
+        "b517fc3d6e2252007232dc71ad537028743fd70f17563604cff5c3e678bb36a6"
     );
     // format 2.1 changed only the version in a set with no ink box: with
     // the minor version set back to 0, the bytes are format 2.0's, whose
     // digest this test pinned before that
     assert_eq!(
         sha256_hex(&Sha256::digest(&as_minor(0))),
-        "4caec62188975fed31bf7cd0bd8e3e5c2af35e92cc2698f01e3da83747a046e1"
+        "c1c3e66c8dcf97fb26aa34cfdcfe8545d40d4e474fcf764204e0466898489ce1"
     );
 }
 
@@ -502,14 +502,17 @@ fn psf_digests_hold_through_vitrify() {
             // the Legacy Computing sprites the page digests leave out
             if matches!(
                 cp,
-                0x1cc21..=0x1cc2f
+                0x1cc05..=0x1cc2f
                     | 0x1cc40..=0x1cc47
-                    | 0x1cc8a..=0x1cc8f
-                    | 0x1ce51..=0x1ceaf
+                    | 0x1cc84..=0x1cc85
+                    | 0x1cc8a..=0x1cc91
+                    | 0x1ce03..=0x1ce04
+                    | 0x1ce09..=0x1ce0a
+                    | 0x1ce0d..=0x1ceaf
                     | 0x1fb3c..=0x1fb92
                     | 0x1fb94..=0x1fbaf
                     | 0x1fbb5..=0x1fbb8
-                    | 0x1fbbd..=0x1fbbf
+                    | 0x1fbbb..=0x1fbbf
                     | 0x1fbce..=0x1fbef
             ) {
                 continue;
