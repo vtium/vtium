@@ -50,7 +50,7 @@ A grid shorter than a block's 30 rows, such as the 53×26 that the tiny5 frit's 
    - **Reverse video for the screen:** DECSCNM, set once the rest is drawn, so every cell draws with its colors swapped.
    - **Palette change:** text in color 1, which OSC 4 then turns orange, beside text in color 9, which keeps its bright red.
 
-The ink scheme, reverse video and the palette change hold their state after their screen. On a VT the next screen would show it too. So each page of the card starts with `RESET` in `src/card.rs`: OSC 104, OSC 110 and OSC 111, CSI ? 5 l and CSI r. The VT review's walk sends the same bytes after each card screen. The screens drawn here start each on a terminal of their own, so `RESET` changes none of their pixels. The double lines go when the next screen erases the screen.
+The ink scheme, reverse video and the palette change hold their state after their screen. On a VT the next screen would show it too. So each page of the card starts with `RESET` in `src/card.rs`: OSC 104, OSC 110 and OSC 111, CSI ? 5 l and CSI r. The VT review's walk sends the same bytes before each question and each page, as `specimens reset` prints them. The screens drawn here start each on a terminal of their own, so `RESET` changes none of their pixels. The double lines go when the next screen erases the screen.
 
 After the card's pages, every profile draws one or two more screens, as the profile table's `bar_screens` says, of vtium's message bars: what the console draws of its own over a display's frame, its notices and its on-screen display (ADR-1401 D5, D7). A display shows one box, across its top, so the screens stack four bands, each the top of a drawing of its own: the display cleared, one overlay drawn over it by the console's own overlay code through tier 2's overlay screens (`tools/tier2/src/draw.rs`), whose notice words come from the console's own functions, and a line beneath the overlay, in the gray of an explanation, saying what it is. The bands are four notices at once, the most a head shows; the on-screen display's full line sharing the box with a notice; the full line alone; and the minimal dot in the top-right cell. Each band is as tall as the rows its overlay covers, the label's row and a blank row. A profile of one screen holds all four bands on it; a profile of two holds the four notices on the first and the other three bands on the second; a band that does not fit its screen is refused. The 320×240 profiles take two: at 8×8 the four notices wrap to 15 lines, and the four bands together need 248 of the 240 rows.
 
@@ -67,6 +67,18 @@ Every escape the card uses is one ADR-1000 lists as supported. What it leaves ou
 | kitty text sizing, OSC 66 | vtium supports it in part, and the card does not use it. See [the kitty text sizing issue](https://github.com/vtium/vtium/issues/60). |
 
 Conceal, SGR 8, is on the card, where a concealed cell draws its background alone. At 8×8 a double or curly underline draws as the single line (vtium-render's README). Those are what vtium draws today, and the card shows them.
+
+## The VT review
+
+The VT review's acceptance pass asks one question for each test on the card, on the card's screens drawn for the VT's grid (ADR-1517). `make vt-accept` builds this binary with `make specimens-release`, and the review run copies it beside vtium's helpers as `/run/vtium-vt/specimens`. The walk, `tools/vt/accept.sh`, runs it for everything it draws of the card:
+
+- `specimens questions` prints each test's id, heading and guidance, in the card's order;
+- `specimens screens COLS ROWS` prints the screen that shows each test on a grid of that size;
+- `specimens screen COLS ROWS SCREEN TOP` prints one of those screens below the rows the walk keeps for itself;
+- `specimens title WIDTH TITLE LABEL` prints the title card the walk opens each screen with;
+- `specimens reset` prints `RESET`.
+
+So a test added to the card is asked on the VT with no change to the walk. Twenty-three pages of the review became tests on the card. `tools/vt/card.map` names the tests that hold each of those pages' checks, so `feedback.sh --compare` can compare a pass from before that change with one after it. [The acceptance pass](../../docs/vt-review.md#the-acceptance-pass) describes the walk.
 
 ## The profiles
 
