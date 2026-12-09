@@ -311,14 +311,14 @@ mod tests {
         std::fs::write(dir.join("1920x1080/screen-1.png"), b"anything").unwrap();
         std::fs::write(dir.join("1920x1080/collage.png"), b"anything").unwrap();
         std::fs::write(dir.join("1920x1080/extra.png"), b"anything").unwrap();
-        std::fs::write(dir.join("1920x1080/screen-4.png"), b"anything").unwrap();
+        std::fs::write(dir.join("1920x1080/screen-99.png"), b"anything").unwrap();
         let faults = check(&dir, &sources()).unwrap();
         assert_eq!(faults.skipped, outline_skipped("not built in this test"));
         assert_eq!(
             faults.drift,
             [
                 "1920x1080/extra.png: not drawn by the profile table",
-                "1920x1080/screen-4.png: not drawn by the profile table",
+                "1920x1080/screen-99.png: not drawn by the profile table",
             ]
         );
         assert!(!faults.failed(), "{faults:?}");

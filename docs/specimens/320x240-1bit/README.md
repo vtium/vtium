@@ -1,12 +1,12 @@
 # 320x240-1bit
 
-A 1-bit 320×240 panel, such as an SSD130x OLED or a memory LCD: 320×240, 1-bit, drawn in `vtium-builtin` at 8×8, 40×30 cells, the card on 5 screens and vtium's message bars on two more, shown together in the collage.
+A 1-bit 320×240 panel, such as an SSD130x OLED or a memory LCD: 320×240, 1-bit, drawn in `vtium-builtin` at 8×8, 40×30 cells, the card on 16 screens and vtium's message bars on two more, shown together in the collage.
 
 ![320x240-1bit](collage.png)
 
 | Display | Class | Cell | Grid | Font | Screens |
 |---|---|---|---|---|---|
-| 320×240, 1-bit | 1-bit | 8×8 | 40×30 | `vtium-builtin`, built in | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png), [screen-4.png](screen-4.png), [screen-5.png](screen-5.png), [screen-6.png](screen-6.png), [screen-7.png](screen-7.png) |
+| 320×240, 1-bit | 1-bit | 8×8 | 40×30 | `vtium-builtin`, built in | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png), [screen-4.png](screen-4.png), [screen-5.png](screen-5.png), [screen-6.png](screen-6.png), [screen-7.png](screen-7.png), [screen-8.png](screen-8.png), [screen-9.png](screen-9.png), [screen-10.png](screen-10.png), [screen-11.png](screen-11.png), [screen-12.png](screen-12.png), [screen-13.png](screen-13.png), [screen-14.png](screen-14.png), [screen-15.png](screen-15.png), [screen-16.png](screen-16.png), [screen-17.png](screen-17.png), [screen-18.png](screen-18.png) |
 
 ## Why this font
 

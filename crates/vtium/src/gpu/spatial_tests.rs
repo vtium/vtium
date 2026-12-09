@@ -277,7 +277,7 @@ fn drawn(term: &Terminal, spatial: Spatial, size: Size, largest: Option<u32>) ->
     assert_eq!(pipeline.spatial(), &spatial, "{notes:?}");
     let target: DrawTarget = gl.create_buffer(size).unwrap();
     let state = DrawState {
-        background: term.palette().bg(),
+        background: term.blank_background(),
         ..DrawState::default()
     };
     let frame = term.screen().frame(term.palette(), Age::NEVER);

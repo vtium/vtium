@@ -2,6 +2,12 @@
 
 These are the tools of the VT review, where the maintainer checks a build of vtium by eye on a real VT. `vt.sh` and `run-vt.sh` run a build on a VT, `accept.sh` walks the acceptance pass, `checks/` holds the guides, and `vt-install.sh` installs a development build on a VT. [The VT review](../../docs/vt-review.md) describes how to run them, and each script's header describes its options.
 
+## The acceptance pass and the test card
+
+`accept.sh` asks one question for each test on vtium's test card, and then walks the pages in `sections/` (ADR-1517). The card holds every still picture the review judges. A page in `sections/` holds what a still picture cannot show: something that changes over time, keys or the pointer, a font set the walk switches to, or images. The walk draws the card's screens and its title cards with the `specimens` binary from [tools/specimens](../specimens/README.md#the-vt-review). `make vt-accept` builds that binary, and `run-vt.sh` copies it into `/run/vtium-vt/` and names the copy in `ACCEPT_SPECIMENS`.
+
+`card.map` lists each page that left `sections/` for the card, with the card's tests that hold its checks. `feedback.sh --compare` reads it, so a pass from before that change compares with a pass after it: each page's answer stands beside the answers of its tests.
+
 ## Capturing the screen
 
 `shot.sh` saves what the display shows at this moment as a PNG at the display's own size, such as 1920×1080. Tests and reviews use it to keep a picture of what a console really showed.

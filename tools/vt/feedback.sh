@@ -13,7 +13,9 @@
 #                                           ran on different hardware and naming a
 #                                           blink style, render path or vtlook
 #                                           that differs; exits 1 when a page went
-#                                           from yes to no
+#                                           from yes to no; a page that one pass
+#                                           has and the other has as tests on the
+#                                           card is paired with those tests
 #   feedback.sh [--dir DIR] --compare       the same for the two newest passes
 #   feedback.sh [--dir DIR] --save [--into OUT] [--dry-run] [PASS]
 #                                           copies the pass (default: the newest)
@@ -25,6 +27,13 @@
 #                                           line is TEXT, a full pass when TEXT
 #                                           is empty
 #   feedback.sh --tsv PASS                  the pass as tab-separated lines
+#
+# --compare reads card.map beside this script, which names each page that
+# became tests on the test card (ADR-1517 D1) and those tests. When one pass
+# has such a page and the other has not, the comparison sets the page's
+# answer beside each of its tests' answers in the other pass, as a row
+# "PAGE -> TEST", and marks a pair that went from yes to no. So a pass from
+# before the card took a page over compares with one from after.
 #
 # PASS is a pass's id in DIR, or the path of a record, such as one committed
 # under docs/acceptance/. DIR is ACCEPT_DIR, else
@@ -44,7 +53,7 @@
 set -euo pipefail
 
 usage() {
-	sed -n '6,27s/^# \{0,1\}//p' "$0" >&2
+	sed -n '6,29s/^# \{0,1\}//p' "$0" >&2
 	exit 2
 }
 
@@ -268,10 +277,15 @@ compare)
 	2) a=$(path_of "${args[0]}") b=$(path_of "${args[1]}") ;;
 	*) usage ;;
 	esac
+	# card.map's lines as "M PAGE TEST", one for each test
+	map=$here/card.map
+	[ -f "$map" ] || die "--compare needs the card's page map, and $map is missing"
 	{
+		awk '!/^#/ && NF > 1 { for (i = 2; i <= NF; i++) printf "M\t%s\t%s\n", $1, $i }' "$map"
 		tsv "$a" | sed 's/^/A\t/'
 		tsv "$b" | sed 's/^/B\t/'
 	} | awk -F'\t' "$lines"'
+	$1 == "M" { if (!($2 in tests_of)) map_order[++nm] = $2; tests_of[$2] = tests_of[$2] SUBSEP $3; next }
 	$2 == "#font" || $2 == "#frit" { fonts[$1, $3] = 1; order_f[++nf] = $1 SUBSEP $3; next }
 	$2 == "#machine" || $2 == "#kernel" || $2 == "#gpu" || $2 == "#display" {
 		hw[$1, substr($2, 2) ": " $3] = 1; order_h[++nh] = $1 SUBSEP substr($2, 2) ": " $3; next
@@ -282,6 +296,21 @@ compare)
 		answer[$1, $2] = $3
 		note[$1, $2] = $4
 		has[$1, $2] = 1
+	}
+	# One row of the comparison: NAME, with pass A answer of entry PA and
+	# pass B answer of entry PB, printed when the two differ.
+	function row(name, pa, pb,   ra, rb, mark) {
+		ra = has["A", pa] ? answer["A", pa] : "(none)"
+		rb = has["B", pb] ? answer["B", pb] : "(none)"
+		if (ra == rb) return
+		changed++
+		mark = ""
+		if (ra == "yes" && rb == "no") { mark = "  <- went from yes to no"; worse[++nw] = name }
+		if (!has["A", pa]) mark = "  (a page new in B)"
+		if (!has["B", pb]) mark = "  (a page B does not have)"
+		printf "%-24s  %-7s  %-7s%s\n", name, ra, rb, mark
+		if (note["A", pa] != "") lines("A: ", note["A", pa])
+		if (note["B", pb] != "") lines("B: ", note["B", pb])
 	}
 	END {
 		for (s = 1; s <= 2; s++) {
@@ -295,20 +324,40 @@ compare)
 			if (!hhead++) printf "\nWARNING: the two passes ran on different hardware, and each is evidence about its own only:\n"
 			printf "  %s: %s\n", k[1], k[2]
 		}
+		# A page that one pass has and the other has not, while card.map
+		# names its tests, is paired with those tests in the other pass;
+		# neither the page nor its tests then stand alone.
+		for (i = 1; i <= nm; i++) {
+			p = map_order[i]
+			if (has["A", p] == has["B", p]) continue
+			old = has["A", p] ? "A" : "B"
+			new = old == "A" ? "B" : "A"
+			paired[p] = old
+			npaired[old]++
+			nt = split(substr(tests_of[p], 2), t, SUBSEP)
+			for (j = 1; j <= nt; j++) taken[new, t[j]] = 1
+		}
+		for (s = 1; s <= 2; s++) {
+			side = s == 1 ? "A" : "B"
+			if (npaired[side])
+				printf "\n%d page%s of %s became tests on the card in %s, and each is paired with its tests (card.map)\n",
+					npaired[side], npaired[side] == 1 ? "" : "s", side, side == "A" ? "B" : "A"
+		}
 		printf "\n%-24s  %-7s  %-7s\n", "page", "A", "B"
 		for (i = 1; i <= n; i++) {
 			p = order[i]
-			ra = has["A", p] ? answer["A", p] : "(none)"
-			rb = has["B", p] ? answer["B", p] : "(none)"
-			if (ra == rb) continue
-			changed++
-			mark = ""
-			if (ra == "yes" && rb == "no") { mark = "  <- went from yes to no"; worse[++nw] = p }
-			if (!has["A", p]) mark = "  (a page new in B)"
-			if (!has["B", p]) mark = "  (a page B does not have)"
-			printf "%-24s  %-7s  %-7s%s\n", p, ra, rb, mark
-			if (note["A", p] != "") lines("A: ", note["A", p])
-			if (note["B", p] != "") lines("B: ", note["B", p])
+			if (p in paired) {
+				old = paired[p]
+				nt = split(substr(tests_of[p], 2), t, SUBSEP)
+				for (j = 1; j <= nt; j++) {
+					ta = old == "A" ? p : t[j]
+					tb = old == "A" ? t[j] : p
+					row(p " -> " t[j], ta, tb)
+				}
+				continue
+			}
+			if (("A", p) in taken || ("B", p) in taken) continue
+			row(p, p, p)
 		}
 		if (!changed) printf "(every page has the same answer in both)\n"
 		for (i = 1; i <= nf; i++) {
