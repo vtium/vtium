@@ -384,6 +384,21 @@ fn unread(text: &str) -> Vec<&str> {
         .collect()
 }
 
+/// Whether the top level of `text` holds a line that sets the key
+/// `version`, as the split and the writer count it.
+fn versioned(text: &str) -> bool {
+    split(text.as_bytes())
+        .top_lines()
+        .filter_map(|(_, l)| key_line(l.strip_suffix(b"\r").unwrap_or(l)))
+        .any(|k| k.key == b"version")
+}
+
+/// Whether `text`, read whole, is a flow that misses its version: it has a
+/// section heading and no `version` line above it.
+fn misses_version(text: &str) -> bool {
+    split(text.as_bytes()).first_section.is_some() && !versioned(text)
+}
+
 /// The result reads with no structural error the text before had not.
 ///
 /// An error on a line the text before held, with the same bytes and in a
@@ -395,6 +410,14 @@ fn unread(text: &str) -> Vec<&str> {
 /// heading or not, that the text before held past `FILE_MAX`: the reader
 /// never read it there, so the error it shows once an edit brings it
 /// within the bound was the text's own.
+///
+/// A missing version names no line, since it comes from the file's
+/// headings and its top level together. The writer reads the whole text,
+/// so it gives no `version` line to a text that has a heading already, and
+/// the reader names that text's missing version only when a heading lies
+/// within `FILE_MAX`. When the text before was longer than the bound and,
+/// read whole, missed its version, the error that shows once the edit puts
+/// a heading within the bound was the text's own.
 fn no_new_structure(before: &str, after: &str, op: &Op<'_>) {
     let was = reading(before.as_bytes());
     let now = reading(after.as_bytes());
@@ -405,6 +428,7 @@ fn no_new_structure(before: &str, after: &str, op: &Op<'_>) {
     let old = lines(before);
     let new = lines(after);
     let cut = unread(before);
+    let missed_version = !cut.is_empty() && misses_version(before);
     let own = |line: Option<usize>| {
         let Some(i) = line.and_then(|n| n.checked_sub(1)) else {
             return false;
@@ -433,6 +457,7 @@ fn no_new_structure(before: &str, after: &str, op: &Op<'_>) {
                 had.swap_remove(i);
             }
             None if own(e.line) => {}
+            None if e.problem == Problem::MissingVersion && missed_version => {}
             None => panic!("{op:?} adds the error {e:?}\nbefore:\n{before:?}\nafter:\n{after:?}"),
         }
     }
@@ -454,10 +479,7 @@ fn top_level_kept(before: &str, after: &str, op: &Op<'_>) {
     if was == now {
         return;
     }
-    let versioned = was
-        .iter()
-        .any(|l| key_line(l).is_some_and(|k| k.key == b"version"));
-    let gains_version = !versioned
+    let gains_version = !versioned(before)
         && now.len() == was.len() + 1
         && now.last().map(Vec::as_slice) == Some(b"version = 1".as_slice())
         && now[..was.len()] == was[..];
