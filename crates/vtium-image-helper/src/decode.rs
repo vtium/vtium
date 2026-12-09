@@ -238,10 +238,14 @@ fn palette_whole(info: &png::Info<'_>) -> Result<(), Failure> {
 /// is skipped. It skips every segment but the start of scan by its
 /// length, the EXIF data, color profiles and thumbnails of the `APPn`
 /// segments among them, so a frame header's bytes inside one of those are
-/// never read as the frame's. It reads one frame header, `FF C0`, `FF C1`
-/// or `FF C2`, and refuses a second, and its headers end at the first
-/// start of scan, `FF DA`, or with an error at `FF D9`, `FF CC` or
-/// `FF DC`.
+/// never read as the frame's. Every segment it reads is as long as its
+/// length field says, but one: an `APP0` segment of length 6, the two
+/// length bytes and four more, from which the decoder reads five bytes to
+/// look for a motion JPEG tag, so it goes on one byte later than the
+/// segment's end, and the walk does too. It reads one frame header,
+/// `FF C0`, `FF C1` or `FF C2`, and refuses a second, and its headers end
+/// at the first start of scan, `FF DA`, or with an error at `FF D9`,
+/// `FF CC` or `FF DC`.
 fn frame_header(data: &[u8]) -> Option<&[u8]> {
     let rest = data.strip_prefix(&[0xff, 0xd8])?;
     let mut bytes = rest.iter().enumerate();
@@ -269,7 +273,10 @@ fn frame_header(data: &[u8]) -> Option<&[u8]> {
             if len < 2 {
                 return None;
             }
-            bytes.nth(len.saturating_sub(1))?;
+            // after the length field of an APP0 of length 6, four bytes, the
+            // decoder reads five
+            let read = if byte == 0xe0 && len == 6 { 7 } else { len };
+            bytes.nth(read.saturating_sub(1))?;
         }
         last = byte;
     }
@@ -1291,6 +1298,35 @@ pub(crate) mod tests {
                 "{between:x?}"
             );
         }
+    }
+
+    /// An `APP0` segment of length 6 holds four bytes, but the decoder
+    /// reads five of them, so the byte after the segment is not read as
+    /// the start of a marker. The check reads the same bytes: here the
+    /// `FF` after the segment would otherwise start a comment whose length
+    /// runs past the end of the file, and the frame header after it would
+    /// not be found. The fuzz target's crash input from CI, kept as a seed,
+    /// has such segments ahead of its frame header.
+    #[test]
+    fn the_sampling_check_reads_an_app0_of_length_six_as_the_decoder_does() {
+        let (file, sof) = (SEED_JPEGS[1].0, 158);
+        let app0 = [0xff, 0xe0, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0xff];
+        let after = [0xfe, 0xff, 0xff];
+        let narrow = with_sampling(file, sof, &[0x11, 0x11, 0x22]);
+        for (source, refused) in [(file, false), (&narrow[..], true)] {
+            let data = [&source[..2], &app0, &after, &source[2..]].concat();
+            assert_eq!(first_component_narrower(&data), refused);
+            match jpeg(&data, FUZZ, &Locked::unsandboxed()) {
+                Ok(p) => assert!(!refused && (p.width, p.height) == (16, 8)),
+                Err(f) => {
+                    assert!(refused, "{}", f.reason);
+                    assert_eq!(f.reason, words::JPEG_FIRST_COMPONENT_NARROWER);
+                }
+            }
+        }
+        let crash = include_bytes!("../fuzz/seeds/jpeg/app0-of-length-six.jpg");
+        assert!(frame_header(crash).is_some());
+        decodes_or_refuses(crash);
     }
 
     /// `png` 0.18.1 builds its palette table by copying the palette three
