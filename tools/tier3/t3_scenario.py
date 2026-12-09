@@ -19,6 +19,7 @@ import t3_legacy
 import t3_ghostty
 import t3_handover
 import t3_heads
+import t3_identify
 import t3_images
 import t3_keyecho
 import t3_pointer
@@ -618,7 +619,8 @@ VARIANTS.update({
                                      outputs=[{"suffix": "@card1", "device": "video1"}],
                                      mirror=True, checks=["display-unplug", "display-replug"]),
     "usb-keyboards": dict(DEVICES, qemu=t3_devices.USB, screens=["cjk"],
-                          checks=["vtium-status", "udev-examples", "keyboard-hotplug"]),
+                          checks=["vtium-status", t3_identify.CASE, "udev-examples",
+                                  "keyboard-hotplug"]),
 })
 DEVICE_VARIANTS = ["two-outputs-mirror", "two-cards-mirror", "two-cards-mirror-hotplug",
                    "usb-keyboards"]
@@ -2139,6 +2141,7 @@ def check_display_replug(variant, vm, work, caps, errors, log):
 # after the first screen when the console gives no login; each takes the
 # variant's entry in VARIANTS first.
 CHECK_RUNS = {"vtium-status": check_vtium_status,
+              t3_identify.CASE: t3_identify.run,
               "udev-examples": check_udev_examples,
               "keyboard-hotplug": check_keyboard_hotplug,
               "display-unplug": check_display_unplug,

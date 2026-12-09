@@ -60,7 +60,7 @@ pub use courier::{Arrived, CALL_BOUND_MS, Courier};
 pub use fields::{ConsoleRef, DevicePath, Display, Errno, Grid, Head, Helper, PowerKey, Status};
 pub use kernel_font::{FontFile, KernelFont};
 pub use link::{Got, Link, Refused};
-pub use messages::{HeadActive, Order, Request, STATE_PART_MAX};
+pub use messages::{HeadActive, Identified, Order, Request, STATE_PART_MAX};
 pub use reload::{
     CONF_BYTES_MAX, ConfFile, KEYS_MAX, KeySet, NotApplied, Reloaded, SESSIONS_END_MAX,
 };

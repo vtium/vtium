@@ -188,6 +188,7 @@ impl Serve for Jobs {
             | Request::SessionsEnd { .. }
             | Request::TrialAnswer { .. }
             | Request::HeadActive { .. }
+            | Request::Identify { .. }
             | Request::StatePart { .. }
             | Request::StateEnd
             | Request::StartSessionProcess { .. } => self.processes.serve(request, out),
@@ -237,8 +238,8 @@ pub struct Processes {
     /// of sessions and helpers, blank and wake, and the end of a trial.
     /// They are at most as many as the sessions and helpers that can end,
     /// one blank or wake, and the ends of the trials and the `head active`
-    /// orders of one turn, each of which a request on the control socket
-    /// asked for.
+    /// and `identify` orders of one turn, each of which a request on the
+    /// control socket asked for.
     pub(super) unasked: std::collections::VecDeque<Order>,
     /// The blanks and wakes that signals asked for since the last turn.
     pub(super) signalled: std::rc::Rc<std::cell::RefCell<Vec<vtium::blank::Order>>>,
@@ -460,6 +461,12 @@ impl Processes {
                 }
                 Ok(())
             }
+            Request::Identify { answer } => {
+                if let Some(reloads) = &mut self.reloads {
+                    reloads.identify_answered(answer);
+                }
+                Ok(())
+            }
             Request::StatePart { bytes } => {
                 if let Some(reloads) = &mut self.reloads {
                     reloads.state_part(&bytes);
@@ -483,7 +490,7 @@ impl Processes {
         if let Some(reloads) = &mut self.reloads {
             reloads.take_requests(&mut self.sessions);
             self.unasked.extend(reloads.trial_orders());
-            self.unasked.extend(reloads.head_orders());
+            self.unasked.extend(reloads.control_orders());
         }
         for (console, status) in self.sessions.reap() {
             self.helpers.stop_console(&console);

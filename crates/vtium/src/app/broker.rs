@@ -51,9 +51,9 @@ use std::rc::Rc;
 use std::sync::mpsc;
 
 use vtium_broker_protocol::{
-    Candidate, ConfFile, ConsoleRef, Courier, Display, Got, Grid, Head, HeadActive, Helper, KeySet,
-    Link, NotApplied, NotTried, Order, PowerKey, Reloaded, Request, SESSIONS_END_MAX,
-    STATE_PART_MAX, Status, TrialAnswer, TrialKind,
+    Candidate, ConfFile, ConsoleRef, Courier, Display, Got, Grid, Head, HeadActive, Helper,
+    Identified, KeySet, Link, NotApplied, NotTried, Order, PowerKey, Reloaded, Request,
+    SESSIONS_END_MAX, STATE_PART_MAX, Status, TrialAnswer, TrialKind,
 };
 use vtium_platform::calloop::generic::Generic;
 use vtium_platform::calloop::ping::make_ping;
@@ -62,7 +62,7 @@ use vtium_platform::calloop::{Interest, Mode, PostAction};
 use vtium_platform::image_helper;
 use vtium_platform::pty::{Pty, Remote, Size};
 use vtium_platform::vt::BrokerVt;
-use vtium_settings::control::HeadAnswer;
+use vtium_settings::control::{HeadAnswer, IdentifyAnswer};
 
 use super::reload::{Refused, Waits};
 use super::{App, Exit, words};
@@ -1128,6 +1128,18 @@ impl App {
                     && let Err(e) = courier.send(&Request::HeadActive { answer })
                 {
                     log::warn!(target: "broker", "{}", words::head_active_not_answered(&e));
+                }
+            }
+            Order::Identify => {
+                let now = (self.clock)();
+                let answer = match self.identify(now) {
+                    IdentifyAnswer::Ok => Identified::Ok,
+                    IdentifyAnswer::OsdOff | IdentifyAnswer::Other(_) => Identified::OsdOff,
+                };
+                if let Some(courier) = &self.broker
+                    && let Err(e) = courier.send(&Request::Identify { answer })
+                {
+                    log::warn!(target: "broker", "{}", words::identify_not_answered(&e));
                 }
             }
             Order::Stop => self.request_exit(Exit::Signal),
@@ -3234,5 +3246,68 @@ mod tests {
         assert_eq!(trial_steps(&mut lp, &mut app, &root, start), []);
         assert_eq!(app.exit, Some(Exit::Restart), "went back by a restart");
         assert!(app.trial_runs(), "the trial stays until vtium has left");
+    }
+
+    /// Turns the seat's loop, each turn's end at `now`, until the stand-in
+    /// root process at `root` has an answer to `identify`, and returns it;
+    /// `None` when none came within a few turns.
+    fn identify_answer(
+        lp: &mut vtium_platform::event_loop::Loop<App>,
+        app: &mut App,
+        root: &Link,
+        now: std::time::Instant,
+    ) -> Option<Identified> {
+        for _ in 0..20 {
+            lp.dispatch(Some(std::time::Duration::from_millis(10)), app)
+                .unwrap();
+            app.turn(now);
+            while let Got::Message(Ok(request)) = root.next_request().unwrap() {
+                if let Request::Identify { answer } = request {
+                    return Some(answer);
+                }
+            }
+        }
+        None
+    }
+
+    // Under the split, the root process's order to identify labels every
+    // lit display in the drawing process, which answers that it labelled
+    // some; under `osd = off` it labels none and answers so.
+    //
+    // References:
+    // - ADR-1401 D12, "The request in code": the drawing process holds the heads and answers `identify`.
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test's seat reads the host's clock, as the seat tests' do"
+    )]
+    fn under_the_split_the_order_to_identify_labels_the_displays_and_is_answered() {
+        use crate::app::reload_tests::{TWO, seat_on};
+        for (osd, answer, labelled) in [("full", Identified::Ok, 2), ("off", Identified::OsdOff, 0)]
+        {
+            let dir = crate::scratch::Scratch::new(&format!("split-identify-{osd}"));
+            let (mut lp, mut app) =
+                seat_on(&dir, &format!("osd = {osd}\n{TWO}"), &[(1, "A"), (2, "B")]);
+            let (root, theirs) = Link::pair().unwrap();
+            app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+                .unwrap();
+            let now = std::time::Instant::now();
+            for _ in 0..5 {
+                lp.dispatch(Some(std::time::Duration::from_millis(10)), &mut app)
+                    .unwrap();
+                app.turn(now);
+            }
+            root.order(&Order::Identify, None).unwrap();
+            assert_eq!(
+                identify_answer(&mut lp, &mut app, &root, now),
+                Some(answer),
+                "{osd}"
+            );
+            assert_eq!(
+                app.heads.iter().map(|h| h.labels.len()).sum::<usize>(),
+                labelled,
+                "{osd}"
+            );
+        }
     }
 }

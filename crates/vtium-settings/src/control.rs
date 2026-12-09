@@ -6,11 +6,12 @@
 //! `reload` reads vtium.conf and the batch again; `trial` tries the
 //! candidate staged in the VT's `trial/` until a person keeps it with
 //! `k`; `preview` shows that candidate for a while and always goes back;
-//! `revert` ends a trial that runs; and `head active NAME` makes the head
-//! named NAME the active head, the one roaming keyboards type into. On a
-//! trial's connection, vtium-config sends one more line, `installed`, once
-//! it has written the kept candidate into `/etc/vtium`. Only `head active`
-//! takes an argument.
+//! `revert` ends a trial that runs; `head active NAME` makes the head
+//! named NAME the active head, the one roaming keyboards type into; and
+//! `identify` labels every lit display for a few seconds with its name and
+//! its head's. On a trial's connection, vtium-config sends one more line,
+//! `installed`, once it has written the kept candidate into `/etc/vtium`.
+//! Only `head active` takes an argument.
 //!
 //! An answer is one line of codes: `ok`, then an item
 //! `next-session=KEY`, `restart=KEY` or `sessions-end=head:NAME` for each
@@ -20,8 +21,10 @@
 //! `trial-running`, `no-trial`, `no-supervisor`, `reverted` or
 //! `unknown-request`. `head active` has codes of its own, which
 //! [`HeadAnswer`] reads: `ok`, `error no-such-head` and the name asked
-//! for, and `error isolated`. A code is never reused for another meaning once a
-//! release ships it, so a reader keeps an item or an answer it does not
+//! for, and `error isolated`. `identify` has codes of its own too, which
+//! [`IdentifyAnswer`] reads: `ok`, and `error osd-off` when the on-screen
+//! display's setting let vtium label no display. A code is never reused
+//! for another meaning once a release ships it, so a reader keeps an item or an answer it does not
 //! know as it came, and says it as it came. This module holds no socket:
 //! vtium serves the socket, and vtium-config asks it, each with its own.
 //!
@@ -30,6 +33,7 @@
 //!   preview, and answers that are codes.
 //! - ADR-1406 D7: the answer to `reload`, its codes, and that a code keeps its meaning.
 //! - ADR-1401 D5: which head can be the active head.
+//! - ADR-1401 D12, "The overlay" and the bullets after it: `identify`, its answer type and its codes.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -54,6 +58,10 @@ pub const REVERT: &str = "revert";
 /// The line vtium-config sends on a trial's connection once it has
 /// written the kept candidate into `/etc/vtium`, which ends the trial.
 pub const INSTALLED: &str = "installed";
+
+/// The request that asks vtium to label every lit display with its name
+/// and its head's.
+pub const IDENTIFY: &str = "identify";
 
 /// The words of the request that makes a head the active head, which the
 /// head's name follows.
@@ -89,6 +97,9 @@ pub enum Request {
     /// Make the head of this name the active head, as the roaming chord
     /// does.
     HeadActive(String),
+    /// Label every lit display with its name and its head's for a few
+    /// seconds, so a person can tell the displays apart.
+    Identify,
 }
 
 impl Request {
@@ -101,6 +112,7 @@ impl Request {
             PREVIEW => Some(Request::Preview),
             REVERT => Some(Request::Revert),
             INSTALLED => Some(Request::Installed),
+            IDENTIFY => Some(Request::Identify),
             line => {
                 let name = line.strip_prefix(HEAD_ACTIVE)?.strip_prefix(' ')?;
                 head_name(name).then(|| Request::HeadActive(name.to_owned()))
@@ -118,6 +130,7 @@ impl Request {
             Request::Revert => REVERT,
             Request::Installed => INSTALLED,
             Request::HeadActive(_) => HEAD_ACTIVE,
+            Request::Identify => IDENTIFY,
         }
     }
 }
@@ -354,6 +367,42 @@ impl fmt::Display for HeadAnswer {
     }
 }
 
+/// vtium's answer to `identify`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IdentifyAnswer {
+    /// vtium labelled at least one display.
+    Ok,
+    /// vtium labelled no display: `osd = off` or `osd = silent` keeps it
+    /// from drawing on every display it could label.
+    OsdOff,
+    /// Any other answer, `error not-allowed` among them, read as
+    /// [`Answer`] reads it.
+    Other(Answer),
+}
+
+impl IdentifyAnswer {
+    /// The answer that the line `line` holds, with a line's end allowed
+    /// after it.
+    pub fn parse(line: &str) -> IdentifyAnswer {
+        match line.strip_suffix('\n').unwrap_or(line) {
+            "ok" => IdentifyAnswer::Ok,
+            "error osd-off" => IdentifyAnswer::OsdOff, // not on screen: a reply of the control socket's protocol, which vtium identify reads
+            _ => IdentifyAnswer::Other(Answer::parse(line)),
+        }
+    }
+}
+
+/// The answer as the line vtium sends, with no line's end.
+impl fmt::Display for IdentifyAnswer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            IdentifyAnswer::Ok => f.write_str("ok"),
+            IdentifyAnswer::OsdOff => f.write_str("error osd-off"), // not on screen: a reply of the control socket's protocol, which vtium identify reads
+            IdentifyAnswer::Other(answer) => write!(f, "{answer}"),
+        }
+    }
+}
+
 impl fmt::Display for Wait {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -519,6 +568,41 @@ mod tests {
         assert_eq!(forms, (0..=13).map(Some).collect::<Vec<_>>());
     }
 
+    // Each answer to `identify` reads into its parts and writes back as
+    // the line that came; an answer of another form reads as the control
+    // socket's other answers do.
+    #[test]
+    fn each_answer_to_identify_reads_into_its_parts() {
+        for (line, answer) in [
+            ("ok", IdentifyAnswer::Ok),
+            ("error osd-off", IdentifyAnswer::OsdOff),
+            (
+                "error not-allowed",
+                IdentifyAnswer::Other(Answer::NotAllowed),
+            ),
+            (
+                "error unknown-request",
+                IdentifyAnswer::Other(Answer::UnknownRequest),
+            ),
+            (
+                "error osd-off now",
+                IdentifyAnswer::Other(Answer::Other("error osd-off now".into())),
+            ),
+            (
+                "ok restart=vt",
+                IdentifyAnswer::Other(Answer::Ok(vec![Wait::Restart("vt".into())])),
+            ),
+        ] {
+            assert_eq!(IdentifyAnswer::parse(line), answer, "{line}");
+            assert_eq!(
+                IdentifyAnswer::parse(&format!("{line}\n")),
+                answer,
+                "{line}"
+            );
+            assert_eq!(answer.to_string(), line);
+        }
+    }
+
     // Each request reads from its line, with or without the line's end,
     // and writes back as the same line; anything else is no request.
     #[test]
@@ -529,6 +613,7 @@ mod tests {
             ("preview", Request::Preview),
             ("revert", Request::Revert),
             ("installed", Request::Installed),
+            ("identify", Request::Identify),
             ("head active desk", Request::HeadActive("desk".into())),
             ("head active Left-2", Request::HeadActive("Left-2".into())),
         ] {
@@ -548,6 +633,8 @@ mod tests {
             "Trial",
             "revert\n\n",
             "kept",
+            "identify now",
+            "Identify",
             "head active",
             "head active ",
             "head active two words",

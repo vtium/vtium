@@ -2,7 +2,8 @@
 //! the answer of the vtium it asked, said in sentences, including the
 //! answers of a trial of a configuration, and the log lines of a console
 //! that cannot listen on its control socket. The words of `vtium head
-//! active`: its usage, and the answer of the vtium it asked.
+//! active` and of `vtium identify`: their usage, and the answer of the
+//! vtium each asked.
 
 /// `vtium reload`'s usage, which `vtium reload --help` and vtium(8) show.
 pub const USAGE: &[&str] = &[
@@ -243,5 +244,111 @@ pub fn head_closed(vt: u16) -> String {
 pub fn head_no_answer(vt: u16, secs: u64) -> String {
     format!(
         "The vtium on VT {vt} did not answer within {secs} seconds, so vtium head active cannot say whether the active head changed."
+    )
+}
+
+/// `vtium identify`'s usage, which `vtium identify --help` and vtium(8)
+/// show.
+pub const IDENTIFY_USAGE: &[&str] = &[
+    "Usage: vtium identify [--vt N]",
+    "Asks a running vtium to label each of its displays for 5 seconds with the display's name and the name of the head that shows it, so you can tell the displays apart. A display's name is its label in vtium.conf's [labels] section, or its connector. Without --vt it asks the vtium on the VT on screen. It exits 0 when vtium labelled a display and 1 otherwise. Run it as root, as the user vtium runs as, or as a user logged in on one of that vtium's consoles.",
+    "",
+];
+
+/// A VT by its number, `n`, as a list of the VTs that run vtium names
+/// it.
+pub fn vt_named(n: u16) -> String {
+    format!("VT {n}")
+}
+
+/// The answer `ok` to `identify` from the vtium on VT `vt`, the VT on
+/// screen.
+pub fn identified(vt: u16) -> String {
+    format!(
+        "The vtium on VT {vt} labels each of its displays for 5 seconds with the display's name and the name of its head."
+    )
+}
+
+/// The answer `ok` to `identify` from the vtium on VT `vt`, which is not
+/// on screen: VT `shown` is.
+pub fn identified_once_shown(vt: u16, shown: u16) -> String {
+    format!(
+        "The vtium on VT {vt} labels each of its displays for 5 seconds once VT {vt} is on screen. VT {shown} is on screen now."
+    )
+}
+
+/// The answer `error osd-off` to `identify` from the vtium on VT `vt`.
+pub fn identify_osd_off(vt: u16) -> String {
+    format!(
+        "The vtium on VT {vt} labelled no display, because its on-screen display is off: vtium.conf sets osd = off or osd = silent for every head that shows a display."
+    )
+}
+
+/// The answer `error not-allowed` to `identify` from the vtium on VT
+/// `vt`.
+pub fn identify_not_allowed(vt: u16) -> String {
+    format!(
+        "The vtium on VT {vt} refused to label its displays for this user. It takes the request from root, from the user it runs as, and from a user logged in on one of its consoles."
+    )
+}
+
+/// The answer `error unknown-request` to `identify` from the vtium on VT
+/// `vt`, a vtium from before the request.
+pub fn identify_unknown(vt: u16) -> String {
+    format!(
+        "The vtium on VT {vt} does not know the request to label its displays. It is an older vtium."
+    )
+}
+
+/// No vtium answers on VT `shown`, the VT on screen, and `others` run
+/// vtium, such as `VT 2, VT 5`.
+pub fn identify_none_on_screen(shown: u16, others: &str) -> String {
+    format!(
+        "No vtium runs on VT {shown}, the VT on screen, so no display was labelled. These VTs run vtium: {others}. Switch to one of them, or ask one with vtium identify --vt N."
+    )
+}
+
+/// No vtium answers on VT `shown`, the VT on screen, and no other VT runs
+/// one.
+pub fn identify_none_anywhere(shown: u16) -> String {
+    format!(
+        "No vtium runs on VT {shown}, the VT on screen, and no other VT runs one, so no display was labelled. vtium identify --vt N asks the vtium on VT N."
+    )
+}
+
+/// vtium identify cannot read which VT is on screen, for `why`.
+pub fn identify_shown_unknown(why: &std::io::Error) -> String {
+    format!(
+        "vtium identify cannot tell which VT is on screen: {why}. vtium identify --vt N asks the vtium on VT N."
+    )
+}
+
+/// No vtium answers on VT `vt`'s control socket at `path`, the VT that
+/// `--vt` named.
+pub fn identify_no_socket(vt: u16, path: &str) -> String {
+    format!(
+        "No vtium on VT {vt} answers at {path}, so no display was labelled. Either no vtium runs on VT {vt}, or it is a vtium that does not take this request."
+    )
+}
+
+/// vtium identify cannot reach VT `vt`'s control socket at `path`, for
+/// `why`.
+pub fn identify_unreachable(vt: u16, path: &str, why: &std::io::Error) -> String {
+    format!("vtium identify cannot reach the vtium on VT {vt} at {path}: {why}")
+}
+
+/// The vtium on VT `vt` closed the connection without an answer to
+/// `identify`.
+pub fn identify_closed(vt: u16) -> String {
+    format!(
+        "The vtium on VT {vt} closed the connection without an answer, so vtium identify cannot say whether it labelled its displays. vtium's log says what happened."
+    )
+}
+
+/// No answer to `identify` came from the vtium on VT `vt` within `secs`
+/// seconds.
+pub fn identify_no_answer(vt: u16, secs: u64) -> String {
+    format!(
+        "The vtium on VT {vt} did not answer within {secs} seconds, so vtium identify cannot say whether it labelled its displays."
     )
 }

@@ -69,7 +69,7 @@ The crate denies `unsafe_code`. Each site that needs unsafe code carries an `#[e
 | `src/display/blank.rs` | `Blank`: the DPMS blank after a time with no input. |
 | `src/vt.rs` | `Vt`: a seat's VT backend, its events and the switch it asks for; the kernel's VT calls as the `Console` trait. |
 | `src/vt/kernel.rs` | `KernelVt`: the kernel's VT behind the guard that restores it, its signals, its keys, its tty and the VT shown; `Restore` for a panic hook. |
-| `src/vt/shown.rs` | tty0's `active`: the VT the kernel shows, opened, read from its start and parsed. |
+| `src/vt/shown.rs` | tty0's `active`: the VT the kernel shows, opened, read from its start and parsed. It is the one reader of the attribute: `BrokerVt` and `BrokerTty` read it through it, and `vt::shown_vt` reads it once for `vtium identify`, which asks the vtium on the VT on screen. |
 | `src/vt/tty.rs` | `Tty`: a VT's tty through the VT and keyboard ioctls, and the VT to use when none is configured. |
 | `src/vt/font.rs` | The console font's ioctls, `KDFONTOP` and `GIO_UNIMAP`, behind a trait so vtium-config's `console:` source is tested against a stand-in kernel. |
 | `src/vt/fake_vt.rs` | `FakeVt`: the VT of a system without kernel VTs. |

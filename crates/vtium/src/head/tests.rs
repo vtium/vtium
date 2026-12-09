@@ -413,10 +413,10 @@ fn the_notice_screen_draws_its_notice_as_a_report() {
         0,
     );
     let mut screen = Head::notice_screen(&config, term());
-    assert_eq!(screen.overlay(None).notice, None, "nothing yet");
+    assert_eq!(screen.overlay(None, None).notice, None, "nothing yet");
     screen.set_report(report.clone());
     assert_eq!(screen.notice(), Some(report.text().as_str()));
-    let overlay = screen.overlay(None);
+    let overlay = screen.overlay(None, None);
     assert_eq!(
         overlay.notice,
         Some(vtium_render::Notice::report(report.clone()))
@@ -425,7 +425,7 @@ fn the_notice_screen_draws_its_notice_as_a_report() {
     // a notice that is no report draws as it is, and replaces the report
     screen.set_notice("No head has a connected display.");
     assert_eq!(
-        screen.overlay(None).notice,
+        screen.overlay(None, None).notice,
         Some(vtium_render::Notice::new(
             "No head has a connected display."
         ))
@@ -433,7 +433,7 @@ fn the_notice_screen_draws_its_notice_as_a_report() {
     let mut head = Head::new("h", &config, Vec::new(), term());
     head.add_notice(&report.text());
     assert_eq!(
-        head.overlay(None).notice,
+        head.overlay(None, None).notice,
         Some(vtium_render::Notice::new(report.text()))
     );
 }
@@ -637,6 +637,46 @@ fn a_head_keeps_each_notice_once_and_the_newest_few() {
     assert!(!head.has_notices());
 }
 
+// ADR-1401 D12: a display's label of `identify` is the first line of the
+// box, above the on-screen display's line and the render timer's line, in
+// the on-screen display's colors; alone, as under `osd = minimal`, it
+// makes the box. While a trial's countdown shows, the countdown comes
+// first, then the label, then the rest.
+#[test]
+#[expect(clippy::disallowed_methods, reason = "a test's clock is the host's")]
+fn a_displays_label_is_the_boxs_first_line_after_a_trials_countdown() {
+    let config = crate::config::load(&[], &mut |_: &std::path::Path| Ok(None)).config;
+    let term = terminal(&config, (0, 0), 0, std::rc::Rc::new(Instant::now));
+    let mut head = Head::new("desk", &config, Vec::new(), term);
+    let label = "Left monitor · desk";
+    let text = |o: super::view::Overlay| o.notice.map(|n| n.text().to_owned());
+    let alone = head.overlay(Some(label), None);
+    assert_eq!(text(alone.clone()).as_deref(), Some(label), "the box alone");
+    assert!(!alone.problem, "in the on-screen display's colors");
+    head.status = Some("● desk · console 1 of 1".to_owned());
+    assert_eq!(
+        text(head.overlay(Some(label), Some("60 fps"))).as_deref(),
+        Some("Left monitor · desk\n● desk · console 1 of 1\n60 fps")
+    );
+    head.add_notice("No keyboard was found.");
+    assert_eq!(
+        text(head.overlay(Some(label), None)).as_deref(),
+        Some("Left monitor · desk\n● desk · console 1 of 1\nNo keyboard was found.")
+    );
+    head.set_trial_notice(Some("Keep it? 9"));
+    let trial = head.overlay(Some(label), None);
+    assert_eq!(
+        text(trial.clone()).as_deref(),
+        Some("Keep it? 9\nLeft monitor · desk\n● desk · console 1 of 1\nNo keyboard was found.")
+    );
+    assert!(trial.problem, "in the notices' colors");
+    assert_eq!(
+        text(head.overlay(None, None)).as_deref(),
+        Some("● desk · console 1 of 1\nKeep it? 9\nNo keyboard was found."),
+        "with no label, the box is as it was"
+    );
+}
+
 /// The colors a head built from the command line `args` draws its
 /// overlay in, each read off a 320x96 display in unifont, 40 by 6
 /// cells: a notice's text, box and edge; the full line's text, box and
@@ -654,7 +694,7 @@ fn overlay_colors(args: &[&str]) -> [[u8; 3]; 8] {
         let renderer =
             vtium_render::Renderer::new(Font::new(face), 320, 96, RenderConfig::default());
         let mut canvas = vtium_render::Canvas::new(320, 96, 0);
-        head.overlay(None)
+        head.overlay(None, None)
             .draw(&renderer, (40, 6), Orientation::Normal, &mut canvas);
         canvas
     };

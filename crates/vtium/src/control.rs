@@ -64,6 +64,7 @@ use crate::app::reload::{Refused, Reloaded, Waits};
 use crate::notice::words::blank as option_words;
 
 pub mod head;
+pub mod identify;
 pub mod words;
 
 /// `vtium reload`'s usage as one text, the lines of [`words::USAGE`].
@@ -876,3 +877,12 @@ pub fn run(path: &Path, vt: u16, wait: Duration) -> i32 {
     reason = "a test fails by panicking"
 )]
 mod tests;
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "a test fails by panicking"
+)]
+mod identify_tests;

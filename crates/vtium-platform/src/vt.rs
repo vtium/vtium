@@ -50,6 +50,7 @@ pub use broker::{BrokerInput, BrokerTty, BrokerVt};
 pub use fake_vt::FakeVt;
 pub(crate) use kernel::switch_target;
 pub use kernel::{KernelVt, Restore};
+pub use shown::now as shown_vt;
 pub use tty::Tty;
 
 use std::io;

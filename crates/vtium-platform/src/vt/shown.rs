@@ -1,8 +1,12 @@
 //! tty0's `active` attribute: the VT the kernel shows, which every switch
-//! notifies (vt.c:945-946, 3712-3717).
+//! notifies (vt.c:945-946, 3712-3717). Every user may read it. This is the
+//! one reader of the attribute: the drawing process under the privilege
+//! split watches it, and `vtium identify` reads it once to find the VT on
+//! screen.
 
 use std::io;
-use std::os::fd::{BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::path::Path;
 
 use rustix::fs::{Mode, OFlags};
 
@@ -16,6 +20,19 @@ pub(super) fn open() -> io::Result<OwnedFd> {
         OFlags::RDONLY | OFlags::CLOEXEC,
         Mode::empty(),
     )?)
+}
+
+/// The VT the kernel shows now, read once from the attribute; an error on
+/// a seat with no kernel VTs, where the attribute does not exist.
+pub fn now() -> io::Result<u16> {
+    at(Path::new(ACTIVE))
+}
+
+/// The VT that the attribute, or a file standing in for it at `path`,
+/// names.
+fn at(path: &Path) -> io::Result<u16> {
+    let fd = rustix::fs::open(path, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())?;
+    read(fd.as_fd())
 }
 
 /// The VT the attribute names, read from its start as sysfs requires.
@@ -64,6 +81,23 @@ mod tests {
         ] {
             assert!(parse(bad).is_err(), "{bad:?}");
         }
+    }
+
+    // The VT on screen is read once from the attribute, as a file at a
+    // path: the VT it names, and an error where the file is missing, as on
+    // a seat with no kernel VTs, or names no VT.
+    #[test]
+    fn the_vt_on_screen_is_read_from_the_attribute_s_path() {
+        let dir = std::env::temp_dir().join(format!("vtium-shown-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("dir: {e}"));
+        let active = dir.join("active");
+        std::fs::write(&active, "tty4\n").unwrap_or_else(|e| panic!("write: {e}"));
+        assert_eq!(at(&active).ok(), Some(4));
+        std::fs::write(&active, "4\n").unwrap_or_else(|e| panic!("write: {e}"));
+        assert!(at(&active).is_err(), "no VT named");
+        let missing = at(&dir.join("missing")).map_err(|e| e.kind());
+        assert_eq!(missing, Err(io::ErrorKind::NotFound));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

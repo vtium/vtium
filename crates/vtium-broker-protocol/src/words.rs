@@ -152,3 +152,7 @@ pub const STATE_PART: &str = "state file part";
 /// The field "head active answer" of a message, which the log line of a
 /// refused one names.
 pub const HEAD_ACTIVE: &str = "head active answer";
+
+/// The field "identify answer" of a message, which the log line of a
+/// refused one names.
+pub const IDENTIFY: &str = "identify answer";
