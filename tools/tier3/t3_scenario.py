@@ -895,6 +895,30 @@ VARIANTS.update({
 })
 NOVT_VARIANTS = ["novt-closed-unmatched", "novt-closed-broken", "novt-open"]
 
+# The features a variant cannot run under ("tree_without"): one run builds
+# one tree with every feature any of its variants needs, and these variants'
+# checks rest on the console lacking the feature. A run whose tree has one of
+# them is refused before a VM boots (check_tree_without). Each entry has its
+# reason, which the refusal prints.
+SINGLE_PROCESS = ("split", "session-processes")
+TREE_WITHOUT = {
+    "reload-direct": (SINGLE_PROCESS, "vtium runs as one process and listens on its control "
+                      "socket itself"),
+    "hand-over": (SINGLE_PROCESS, "one process holds the card and hands it over"),
+    "boot-claim": (SINGLE_PROCESS, "it reads one vtium's resident memory and the VTs that one "
+                   "process holds, where the drawing process holds them under split"),
+    "heads-open-away": (SINGLE_PROCESS, "its check reads the root process's lines, which the "
+                        "drawing process logs under split"),
+    "use-cases": (SINGLE_PROCESS, "it judges one console process's state"),
+    "split-survive": (("session-processes",), "it checks the split's root process alone, "
+                      "which session processes change"),
+}
+TREE_WITHOUT.update({v: (SINGLE_PROCESS, "the broker refuses to start with no VT, and under "
+                         "split it logs through the drawing process")
+                     for v in NOVT_VARIANTS})
+for _name, (_features, _why) in TREE_WITHOUT.items():
+    VARIANTS[_name]["tree_without"] = list(_features)
+
 # Each guest's base image, the make target that provisions it, the console
 # lines its boot ends with before the driver presses Ctrl+Alt+F2, and the
 # line that shows the switch took, which no boot logs: under systemd, logind
@@ -1028,6 +1052,46 @@ def check_tree_features(variants, impl):
                           "built with %s; make tier3 and make tier3-images build one"
                           % (variant, " ".join(lacking),
                              " ".join(impl["tree_features"]) or "no features"))
+    return errors
+
+
+def forbidden(variant):
+    """The features `variant` cannot run under ("tree_without")."""
+    return set(VARIANTS[variant].get("tree_without", ()))
+
+
+def tree_groups(variants):
+    """`variants` in order as groups that can share one tree, each variant
+    in the first group whose features no member forbids and whose members'
+    features it does not forbid."""
+    groups = []
+    for v in variants:
+        need = set(VARIANTS[v].get("tree_features", ()))
+        for g in groups:
+            have = set().union(*(VARIANTS[m].get("tree_features", ()) for m in g))
+            if not (need & set().union(*(forbidden(m) for m in g))) and not (forbidden(v) & have):
+                g.append(v)
+                break
+        else:
+            groups.append([v])
+    return groups
+
+
+def check_tree_without(variants, features):
+    """Every reason a tree built with `features` cannot run `variants`: a
+    variant that names one of them in "tree_without". The message names the
+    variants that clash and the separate runs that avoid it."""
+    errors = []
+    for v in variants:
+        clash = sorted(forbidden(v) & set(features))
+        if clash:
+            reason = TREE_WITHOUT.get(v, ((), "its checks assume a console without them"))[1]
+            errors.append("%s cannot run on a tree built with %s (%s)"
+                          % (v, " ".join(clash), reason))
+    if errors:
+        errors.append("Run the variants that clash in separate make tier3 calls, such as: "
+                      + "; ".join('make tier3 VARIANTS="%s"' % " ".join(g)
+                                  for g in tree_groups(variants)))
     return errors
 
 

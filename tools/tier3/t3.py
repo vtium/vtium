@@ -236,6 +236,9 @@ def run(args, log):
         declared = None if args.features is None else feature_list(args.features)
         if args.tree_target:
             features = tree_features(declared, variants)
+            errors = t3_scenario.check_tree_without(variants, features)
+            if errors:
+                raise SystemExit("\n".join(errors))
             build_tree(args.tree_target, tree, features, log)
             impl = t3_impl.tree(tree, features=features)
             record_tree(impl)
@@ -243,7 +246,8 @@ def run(args, log):
             impl = t3_impl.tree(tree, features=declared or [])
         else:
             impl = recorded_tree(tree, declared)
-        errors = t3_scenario.check_tree_features(variants, impl)
+        errors = (t3_scenario.check_tree_features(variants, impl)
+                  or t3_scenario.check_tree_without(variants, impl["tree_features"]))
         if errors:
             raise SystemExit("\n".join(errors))
         impl["features"] = build_features(variants, impl["tree_features"], log)

@@ -13348,6 +13348,62 @@ class TestIdentify(unittest.TestCase):
                                                      identify_image(8, 40, rows=(30,))])
         self.assertIn("below the top quarter", errors[t3_identify.CASE])
 
+class TreeWithoutTest(unittest.TestCase):
+    """A run refuses a tree with a feature that a variant cannot run under
+    ("tree_without"), before any VM boots."""
+
+    def test_clashing_set_is_refused(self):
+        errors = t3_scenario.check_tree_without(["reload-direct", "split-survive"],
+                                                ["split"])
+        self.assertIn("reload-direct cannot run on a tree built with split", errors[0])
+        self.assertEqual(len(errors), 2)
+        self.assertIn('make tier3 VARIANTS="reload-direct"', errors[1])
+        self.assertIn('make tier3 VARIANTS="split-survive"', errors[1])
+
+    def test_compatible_set_passes(self):
+        self.assertEqual(t3_scenario.check_tree_without(
+            ["reload-direct", "novt-open", "use-cases"], ["filters"]), [])
+        self.assertEqual(t3_scenario.check_tree_without(
+            ["split-survive", "split-direct"], ["split"]), [])
+        self.assertEqual(t3_scenario.check_tree_without(
+            ["split-survive"], ["session-processes"])[0][:13], "split-survive")
+
+    def test_every_listed_variant_names_its_features(self):
+        for name in t3_scenario.TREE_WITHOUT:
+            with self.subTest(name):
+                v = t3_scenario.VARIANTS[name]
+                self.assertTrue(v["tree_without"])
+                # a variant never forbids what it needs
+                self.assertFalse(set(v["tree_without"]) & set(v.get("tree_features", ())))
+        self.assertTrue(set(t3_scenario.NOVT_VARIANTS) <= set(t3_scenario.TREE_WITHOUT))
+
+    def test_groups(self):
+        self.assertEqual(t3_scenario.tree_groups(["2d-1280x800", "reload-direct", "split-direct"]),
+                         [["2d-1280x800", "split-direct"], ["reload-direct"]])
+
+    def test_run_refuses_before_building(self):
+        for tree_target, tree in (("tier3-tree", None), (None, "given")):
+            with self.subTest(tree_target=tree_target), tempfile.TemporaryDirectory() as d:
+                if tree:
+                    tree = os.path.join(d, "tree")
+                    write_tree(tree, dict(ImplementationTest.TREE,
+                                          **{"usr/lib/sysusers.d/vtium-split.conf": "x"}))
+                args = t3.main.__globals__["argparse"].Namespace(
+                    variants=["reload-direct", "split-survive"], tree=tree,
+                    tree_target=tree_target, features="split", jobs=1, deadline=60)
+                with mock.patch.object(t3_scenario, "base_of", return_value=(d, "x")), \
+                        mock.patch.object(t3_impl, "RUNDIR", d), \
+                        mock.patch.object(t3, "preflight", return_value=[]), \
+                        mock.patch.object(t3, "build_tree") as build, \
+                        mock.patch.object(t3_runner, "run_variants") as run, \
+                        mock.patch.object(t3_runner, "run_lock", contextlib.nullcontext), \
+                        mock.patch.object(t3_runner, "raise_on_sigterm"):
+                    with self.assertRaisesRegex(SystemExit, "reload-direct cannot run"):
+                        t3.run(args, LOG)
+                    build.assert_not_called()
+                    run.assert_not_called()
+
+
 if __name__ == "__main__":
     # A skipped test says why, so a skip is never read as a pass.
     result = unittest.main(exit=False).result
