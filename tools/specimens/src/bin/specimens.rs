@@ -10,6 +10,7 @@
 //! specimens screens COLS ROWS
 //! specimens screen COLS ROWS SCREEN TOP [LABEL [NAME VALUE]...]
 //! specimens title WIDTH TITLE LABEL [NAME VALUE]...
+//! specimens reset
 //! ```
 //!
 //! `draw` writes `docs/specimens/` from the profile table, and with
@@ -29,7 +30,7 @@
 //! of that size.
 //!
 //! The VT review's walk (`tools/vt/accept.sh`) asks its questions on the
-//! card's screens through the last four. `questions` prints one line for
+//! card's screens through the last five. `questions` prints one line for
 //! each of the card's tests, in the card's order: its id, its heading, what
 //! it looks like right and what it looks like wrong, parted by tabs.
 //! `screens` prints, for a grid COLS by ROWS, the screen that shows each
@@ -41,12 +42,17 @@
 //! each a name and a value, fill the title card at the top of block 1, as a
 //! profile's display and cell fill it on the specimens. `title` prints the
 //! title card WIDTH columns wide, one row a line, with TITLE at the left of
-//! its bar, LABEL at the right, and the facts below it.
+//! its bar, LABEL at the right, and the facts below it. `reset` prints the
+//! bytes that put back what the card's screens of their own set
+//! ([`card::RESET`]), which the walk sends before each question and each
+//! page, so the walk and the card share one reset.
 //!
 //! References:
 //! - ADR-1517 D1 and D4: the walk asks one question for each test, on the
 //!   card's screens for the VT's grid less the rows it keeps.
 //! - ADR-1517 D3: one title card, which the card and the walk both draw.
+//! - ADR-1517 D1: the walk draws the card's screens, so it puts back what
+//!   they set with the card's own reset.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -67,7 +73,7 @@ fn usage() -> ExitCode {
          specimens fetch-fonts --cullet-mono DIR --font-files DIR\n       specimens card PROFILE [PAGE]\n       \
          specimens questions\n       specimens screens COLS ROWS\n       \
          specimens screen COLS ROWS SCREEN TOP [LABEL [NAME VALUE]...]\n       \
-         specimens title WIDTH TITLE LABEL [NAME VALUE]..."
+         specimens title WIDTH TITLE LABEL [NAME VALUE]...\n       specimens reset"
     );
     ExitCode::from(2)
 }
@@ -192,6 +198,7 @@ fn main() -> ExitCode {
         ("screens", [cols, rows]) => screens(cols, rows),
         ("screen", [cols, rows, n, top, head @ ..]) => screen(cols, rows, n, top, head),
         ("title", [width, title, label, facts @ ..]) => title_card(width, title, label, facts),
+        ("reset", []) => out(card::RESET),
         _ => usage(),
     }
 }

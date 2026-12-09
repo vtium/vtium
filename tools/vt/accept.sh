@@ -159,11 +159,15 @@ clear_screen() {
 	printf '\033[0m\033[H\033[2J\033[3J'
 }
 
-# What a page may have changed, put back before the next one: the pen, the
-# whole-screen reverse video, the cursor's shape and visibility, the palette,
-# the scroll region and kitty pictures.
+# What a page or a card screen may have changed, put back before the next
+# one: the pen; the card's own reset (`specimens reset`, the card's RESET),
+# which puts back the palette, the default colors, the whole-screen reverse
+# video and the scroll region; the cursor's shape and visibility; and kitty
+# pictures. card_reset holds the card's bytes once the specimens binary is
+# found.
+card_reset=
 reset_terminal() {
-	printf '\033[0m\033[?5l\033[0 q\033]104\033\\\033[?25h\033[r\033_Ga=d,d=A,q=2\033\\'
+	printf '\033[0m%s\033[0 q\033[?25h\033_Ga=d,d=A,q=2\033\\' "$card_reset"
 }
 
 read_size() {
@@ -1476,6 +1480,8 @@ if [ -z "$specimens" ] || [ ! -f "$specimens" ] || [ ! -x "$specimens" ]; then
 		"${specimens:+ at $specimens}" >&2
 	exit 2
 fi
+card_reset=$("$specimens" reset) && [ -n "$card_reset" ] ||
+	{ printf 'accept: %s reset prints no reset for the card'"'"'s screens\n' "$specimens" >&2; exit 2; }
 # The card's questions come first, in the card's order.
 if [ -n "$walk_card" ]; then
 	load_card

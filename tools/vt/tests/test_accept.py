@@ -373,6 +373,31 @@ class Walk(Case):
         for reset in (b"\x1b[?5l", b"\x1b[0 q", b"\x1b]104\x1b\\", b"\x1b[r", b"\x1b_Ga=d,d=A,q=2\x1b\\"):
             self.assertIn(reset, after)
 
+    def test_the_walk_puts_back_what_a_card_screen_set_with_the_cards_own_reset(self):
+        # The card's RESET (tools/specimens/src/card.rs): OSC 104, 110 and
+        # 111, reverse video for the screen off, and the scroll region
+        # whole. `specimens reset` prints it, and the walk sends it whole
+        # before each page, so the walk and the card share one reset
+        # (ADR-1517 D1).
+        card_reset = b"\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b[?5l\x1b[r"
+        p = subprocess.run([SPECIMENS, "reset"], capture_output=True, timeout=WAIT_BOUND)
+        self.assertEqual((p.returncode, p.stdout), (0, card_reset))
+        write(os.path.join(self.pages, "05-reverse.sh"), PAGES["40-reverse.sh"])
+        d = self.walk(self.env(), "reverse", "one")
+        d.wait_for(b"press a key to start the pass")
+        d.send(b" ")
+        d.wait_for(b"page four")
+        d.wait_for(ASK)
+        d.send(b"y")
+        d.wait_for(b"page one")
+        d.wait_for(ASK)
+        d.send(b"q")
+        d.wait_for(b"q exit")
+        d.send(b"q")
+        self.assertEqual(d.finish(), 0)
+        after = d.seen[d.seen.index(b"page four"):d.seen.index(b"page one")]
+        self.assertIn(card_reset, after)
+
     def test_back_answers_a_page_again_and_the_later_answer_stands(self):
         d = self.walk(self.env())
         d.wait_for(b"press a key to start the pass")
