@@ -133,6 +133,24 @@ fn a_built_in_source_that_does_not_fit_the_cell_is_found() {
             words::font_set_source_does_not_fit("f", 2, "builtin:unscii-8", 8, 8, 6, 6),
         ]
     );
+    // too narrow for the built-in font, each built-in source named on
+    // its own line
+    let narrow = Facts {
+        frit: Some(frit(
+            "source=outline:/f.ttf\nsource=builtin:unifont\nsource=builtin:unscii-8\ncell=6x12\n",
+            Some((6, 12)),
+            None,
+        )),
+        ..f
+    };
+    assert_eq!(
+        found(&narrow, CELL_FIT),
+        [
+            words::font_set_cell_below_builtin("f", 6, 12),
+            words::font_set_source_does_not_fit("f", 2, "builtin:unifont", 8, 16, 6, 12),
+            words::font_set_source_does_not_fit("f", 3, "builtin:unscii-8", 8, 8, 6, 12),
+        ]
+    );
     let fine = Facts {
         frit: Some(frit("source=builtin:unifont\n", Some((10, 20)), None)),
         ..f

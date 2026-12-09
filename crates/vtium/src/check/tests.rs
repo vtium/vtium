@@ -880,7 +880,12 @@ fn an_unbound_key_power_off_checks_nothing() {
 }
 
 // #145: a frit's cell that does not suit it, where no font need be
-// parsed to tell
+// parsed to tell. The rule checker's cell-fit rule finds it, as a warning
+// on the font-name frit, and a frit whose cell= vtium cannot read says so
+// on its own.
+//
+// References:
+// - ADR-1301 D8: check-config prints the rule checker's findings.
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn the_frit_font_name_names_is_checked() {
@@ -895,6 +900,7 @@ fn the_frit_font_name_names_is_checked() {
         "source=outline:/f.ttf\ncell=10x20\n",
     )
     .unwrap();
+    std::fs::write(dir.join("odd.vtfrit"), "source=outline:/f.ttf\ncell=wide\n").unwrap();
     let config = |name: &str| {
         let args: Vec<OsString> = [SUBCOMMAND, "--font-name", name]
             .iter()
@@ -903,17 +909,118 @@ fn the_frit_font_name_names_is_checked() {
         config::load(&args, &mut |_: &Path| Ok(None)).config
     };
     let trust = font::trust().below(&dir);
+    let rules = |name: &str| {
+        let config = config(name);
+        let settings = Settings::of(&config, &dir, trust.clone());
+        rules::font_name(&config, &settings)
+    };
     assert_eq!(
-        frit(&config("small"), &dir, &trust),
-        [
-            "font set small: line 1: the characters of source=builtin:unifont (8x16) do not fit the 8x12 character cell, so vtium does not use that source"
-        ]
+        rules("small"),
+        (
+            vec![
+                "font set small: line 1: the characters of source=builtin:unifont (8x16) do not fit the 8x12 character cell, so vtium does not use that source".to_owned()
+            ],
+            Vec::new()
+        )
     );
-    assert!(frit(&config("fine"), &dir, &trust).is_empty());
+    assert_eq!(rules("fine"), (Vec::new(), Vec::new()));
+    assert_eq!(rules("ter-v16n"), (Vec::new(), Vec::new()), "no frit");
+    assert!(frit(&config("small"), &dir, &trust).is_empty());
+    assert_eq!(frit(&config("odd"), &dir, &trust).len(), 1);
+}
+
+// check-config prints the rule checker's findings on a look's font set:
+// on displays display-depth makes black and white, the emoji its emoji
+// layer leaves without a stand-in, as a note; and as warnings, a font
+// helper that cannot start, and a font-size whose height the font helper
+// says the fonts have no size for. A warning counts against the file.
+//
+// References:
+// - ADR-1301 D8: check-config prints the rule checker's findings.
+// - ADR-1205 D7: check-config warns when a look's fonts cannot supply its font-size.
+#[test]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn check_config_prints_the_rule_checkers_findings_on_a_look() {
+    let text = "display-depth=1\nversion = 1\n[look big]\nfont-name = desk\nfont-size = 13\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n";
+    let (_dir, file, _) = heads_fixture("rule-findings", text, 0o644);
+    let frits = file.with_file_name("frits");
+    std::fs::create_dir_all(frits.join("layers")).unwrap();
+    std::fs::write(
+        frits.join("desk.vtfrit"),
+        "cell=8x16\nsource=bdf:/nonexistent/t.bdf\nlayer=smileys\n",
+    )
+    .unwrap();
+    std::fs::write(
+        frits.join("layers/smileys.vtlayer"),
+        "role=emoji\nsource=font:Noto Color Emoji\ncover=U+1F600-U+1F64F\n",
+    )
+    .unwrap();
+    let host = Host {
+        conf_file: file.with_file_name("absent.conf"),
+        udev_control: file.clone(),
+        roots: nowhere(),
+        frits: frits.clone(),
+        frit_trust: font::trust().below(file.parent().unwrap()),
+        systemd_root: PathBuf::from("/nonexistent/vtium/root"),
+        console_fonts: Vec::new(),
+        batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
+    };
+    let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", file.to_str().unwrap()]
+        .iter()
+        .map(OsString::from)
+        .collect();
+    // 13 points at 96 DPI are 17 pixels, and the fonts' strike there is 16
+    let asked = std::cell::RefCell::new(Vec::new());
+    let ask = |_: &helper::FritText, height: u32| {
+        asked.borrow_mut().push(height);
+        Ok(Ok(helper::OwnCell::Bitmap(vtium_font::Cell {
+            width: 8,
+            height: 16,
+        })))
+    };
+    let run = |starts: bool| {
+        outcome_with(
+            &config::load(&args, &mut config::read_bytes),
+            &host,
+            None,
+            None,
+            Some(Cells { starts, ask: &ask }),
+        )
+    };
+    use vtium_settings::rules::words as said;
+    let at = |line: usize, text: String| format!("{}:{line}: {text}", file.display());
+    let out = run(false);
+    let left = said::emoji_named("smileys", "U+1F600-U+1F64F");
     assert!(
-        frit(&config("ter-v16n"), &dir, &trust).is_empty(),
-        "no frit"
+        out.stdout.contains(&at(
+            4,
+            said::color_on_one_bit("desk", said::DISPLAYS_DEPTH_SETS, &left)
+        )),
+        "{:#?}",
+        out.stdout
     );
+    assert!(
+        out.stderr
+            .contains(&at(4, said::look_no_helper("big", "desk"))),
+        "{:#?}",
+        out.stderr
+    );
+    let size = at(
+        4,
+        said::look_size_not_supplied("big", "desk", 13, 17, &said::nearest_height(16)),
+    );
+    assert!(out.stderr.contains(&size), "{:#?}", out.stderr);
+    assert_eq!(out.status, 1);
+    assert_eq!(asked.borrow().first(), Some(&17));
+    let started = run(true);
+    assert!(
+        !started
+            .stderr
+            .contains(&at(4, said::look_no_helper("big", "desk")))
+    );
+    assert!(started.stderr.contains(&size));
 }
 
 // check-config reads a set's layers as the start reads them, and
@@ -1346,6 +1453,8 @@ fn caps(head_cap: u32) -> Settings<'static> {
         gate: None,
         draft: DraftFrits::default(),
         console_fonts: vec![PathBuf::from("/nonexistent/vtium/consolefonts")],
+        stated: super::rules::Stated::default(),
+        cells: None,
     }
 }
 
@@ -3544,6 +3653,7 @@ fn each_font_set_is_asked_each_question_once() {
             ask: &cover,
         }),
         Some(FontSources { ask: &sources }),
+        None,
     );
     let squeezed = out
         .stdout
@@ -3590,6 +3700,7 @@ fn a_font_file_line_is_said_once_for_a_set_the_top_level_and_looks_share() {
     let out = outcome_with(
         &config::load(&args, &mut config::read_bytes),
         &host,
+        None,
         None,
         None,
     );
@@ -3647,6 +3758,7 @@ fn a_missing_font_is_a_warning_and_an_older_one_a_note() {
             &host,
             None,
             Some(FontSources { ask: &ask }),
+            None,
         )
     };
     let page = "To install a font that a font set needs, see https://vtium.github.io/vtium/fonts/#install-a-missing-font.";
@@ -3757,6 +3869,7 @@ fn a_family_several_font_files_hold_is_a_note_naming_the_file_drawn() {
             &host,
             None,
             Some(FontSources { ask: &ask }),
+            None,
         )
     };
     let (basic, mono, more) = (
@@ -3832,6 +3945,7 @@ fn only_missing_fonts_exit_with_their_own_status() {
             &host,
             None,
             Some(FontSources { ask: &ask }),
+            None,
         );
         (out.status, out.stderr.len())
     };
@@ -3901,6 +4015,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
         let out = outcome_with(
             &config::load(&all, &mut config::read_bytes),
             &host,
+            None,
             None,
             None,
         );
@@ -4005,6 +4120,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
     let out = outcome_with(
         &config::load(&args, &mut config::read_bytes),
         &host,
+        None,
         None,
         None,
     );
