@@ -428,6 +428,13 @@ def judge_restart(answer, journal):
     other = got.get("other at the start", "")
     if not other.startswith("runs, pid "):
         return "the session process of vtium on tty3 did not run at the start: %s" % (other or None)
+    # The probe keeps a copy of the first session process's pty master, so
+    # the kernel gives no new pty that index: a session process on it holds
+    # that master, which is the old session started again, and a login that
+    # starts again after the root process gives up holds another pty.
+    if got.get("held master") != "pty %s" % pty:
+        return ("the probe did not keep the pty master of the session process on pty %s, so a "
+                "new login's pty may take the index again: %s" % (pty, got.get("held master")))
     for n in range(1, KILLS + 1):
         kill = re.fullmatch(r"pid (\d+) (\d+) ms after it was seen", got.get("kill %d" % n, ""))
         if not kill:
@@ -448,8 +455,9 @@ def judge_restart(answer, journal):
         elif not replaced.startswith("none"):
             # Once the root process gives up, the console's session ends and
             # its login starts again on a new pty with a new session process
-            # (ADR-1400, open question 5). Only a process on the same pty is
-            # the old session started again.
+            # (ADR-1400, open question 5). The probe holds the old master,
+            # so only a process on the same pty holds it: that one is the
+            # old session started again.
             m = re.fullmatch(r"pid (\d+) pty (\S+) after (\d+) ms", replaced)
             if not m or m.group(2) == pty:
                 return ("the session process killed by kill %d, after %d quick deaths running, "
