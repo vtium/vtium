@@ -16,8 +16,8 @@
 //! worker can tell a panic inside the decoder from one in vtium's own code
 //! and answer the first as a corrupt file (`serve`).
 
+use std::cell::Cell;
 use std::io::{Cursor, Seek};
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use vtium_image::decode::convert;
 use vtium_image::decode::wire::Status;
@@ -65,24 +65,28 @@ impl Bounds {
     }
 }
 
-/// Whether a call into a decoder crate is running, which a worker's panic
-/// hook reads.
-static IN_DECODER: AtomicBool = AtomicBool::new(false);
+thread_local! {
+    /// Whether this thread is inside a call into a decoder crate, which a
+    /// worker's panic hook reads on the thread that panicked.
+    static IN_DECODER: Cell<bool> = const { Cell::new(false) };
+}
 
 /// Runs `call`, a call into `png`, `zune-jpeg`, `gif` or `miniz_oxide`,
 /// marked as running inside a decoder. A hostile file can make one of
 /// these crates panic, and a worker turns such a panic into a corrupt-file
-/// outcome; a panic anywhere else in the worker stays a crash.
+/// outcome; a panic anywhere else in the worker stays a crash. The mark
+/// in force before the call comes back when it returns, so a call made
+/// inside another leaves the outer call marked.
 pub fn in_decoder<T>(call: impl FnOnce() -> T) -> T {
-    IN_DECODER.store(true, Ordering::Relaxed);
+    let outer = IN_DECODER.replace(true);
     let out = call();
-    IN_DECODER.store(false, Ordering::Relaxed);
+    IN_DECODER.set(outer);
     out
 }
 
 /// Whether the panic being handled happened inside [`in_decoder`].
 pub fn panicked_in_decoder() -> bool {
-    IN_DECODER.load(Ordering::Relaxed)
+    IN_DECODER.get()
 }
 
 /// A buffer of `len` zero bytes, or `OVER_BUDGET` when memory refuses.
@@ -583,6 +587,23 @@ fn clear(canvas: &mut [u8], width: u32, rect: Rect) {
 )]
 pub(crate) mod tests {
     use super::*;
+
+    /// A call into a decoder that makes another leaves the mark of the
+    /// outer call in place when the inner one returns, so a panic later in
+    /// the outer call is still answered as the decoder's.
+    #[test]
+    fn a_nested_decoder_call_keeps_the_outer_calls_mark() {
+        assert!(!panicked_in_decoder());
+        let after_inner = in_decoder(|| {
+            in_decoder(|| assert!(panicked_in_decoder()));
+            panicked_in_decoder()
+        });
+        assert!(after_inner, "the outer call is still marked");
+        assert!(
+            !panicked_in_decoder(),
+            "no mark once the outer call returns"
+        );
+    }
 
     /// A PNG of `width` by `height` in `color`, its rows given, written
     /// with the png crate's encoder.
