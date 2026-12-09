@@ -278,6 +278,12 @@ impl Mirror {
         &self.palette
     }
 
+    /// The background a blank cell takes on the newest frame's screen,
+    /// which the margin around the grid takes too.
+    pub fn blank_background(&self) -> vtium_term::Rgb {
+        vtium_term::blank_background(&self.palette, self.reverse)
+    }
+
     /// The screen as a display that draws all of it reads it, read in
     /// place, as [`Snapshot::frame`] reads a copy.
     pub fn frame(&self) -> vtium_term::Frame<'_> {

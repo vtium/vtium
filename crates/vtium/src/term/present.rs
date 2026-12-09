@@ -223,7 +223,7 @@ pub struct Tick {
 }
 
 /// The phases a display draws the session's screen in: the cursor's and
-/// the blinking text's, and the background color the palette sets.
+/// the blinking text's, and the background color of the margin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Phases {
     /// The cursor is drawn: it does not blink, or its blink is shown.
@@ -232,7 +232,8 @@ pub struct Phases {
     pub blink_hidden: bool,
     /// The text SGR 6 marks is in its hidden phase.
     pub rapid_hidden: bool,
-    /// The palette's background.
+    /// The background a blank cell takes now, which the margin around the
+    /// grid takes too: the palette's, or its foreground under DECSCNM.
     pub background: Rgb,
 }
 
@@ -360,7 +361,7 @@ impl Local {
             cursor_on: !term.terminal.cursor_blinks() || term.blink.cursor_shown(),
             blink_hidden: !term.blink.text_shown(),
             rapid_hidden: !term.blink.rapid_shown(),
-            background: term.terminal.palette().bg(),
+            background: term.terminal.blank_background(),
         }
     }
 

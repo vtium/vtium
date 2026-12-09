@@ -158,7 +158,7 @@ impl Display {
         pointer: Option<(u32, u32)>,
     ) -> Vec<u8> {
         let state = DrawState {
-            background: term.palette().bg(),
+            background: term.blank_background(),
             pointer,
             ..DrawState::default()
         };
