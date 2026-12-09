@@ -2,27 +2,3 @@
 # provisional profile that moves is reported as drift and fails nothing,
 # and may go undrawn where its set cannot be built; a row goes when the
 # operator accepts the profile, which then fails on a moved pixel.
-320x240-tiny5	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
-640x480	moves under #485 (2026-12-04): the built-in look default draws Terminus in 8x16 cells with Unifont's CJK, emoji and Cullet Mono's icons, where Cullet Mono drew 7x16 with hollow boxes; for the maintainer's picture sheet after the release
-800x480	moves under #485 (2026-12-04): Terminus in 8x16 cells with Unifont's CJK and emoji, as 640x480; for the maintainer's picture sheet after the release
-640x480-gray16	moves under #485 (2026-12-04): the simulation of 640x480's new drawing, Terminus in 8x16 cells; for the maintainer's picture sheet after the release
-320x240	moves under #501's card (2026-12-09): the roles colored, the 23 pages and the seven screens of their own; for the maintainer's verdict on the roles at V3
-320x240-1bit	moves under #501's card (2026-12-09): the roles colored, the 23 pages and the seven screens of their own; for the maintainer's verdict on the roles at V3
-480x320	moves under #501's card (2026-12-09): the roles colored, the 23 pages and the seven screens of their own; for the maintainer's verdict on the roles at V3
-1366x768	moves under #501's card (2026-12-09): the roles colored, the 23 pages and the seven screens of their own; for the maintainer's verdict on the roles at V3
-1920x1080	moves under #501's card (2026-12-09): the roles colored, the 23 pages and the seven screens of their own; for the maintainer's verdict on the roles at V3
-2560x1440	moves under #501's card (2026-12-09): the roles colored, the 23 pages and the seven screens of their own; for the maintainer's verdict on the roles at V3
-320x240-gray16	moves under #501's card (2026-12-09): the roles colored, the 23 pages and the seven screens of their own; for the maintainer's verdict on the roles at V3
-320x240-gray4	moves under #501's card (2026-12-09): the roles colored, the 23 pages and the seven screens of their own; for the maintainer's verdict on the roles at V3
-320x240	screen/wide-margin shows the run to the grid's edge (2026-12-09)
-320x240-1bit	screen/wide-margin shows the run to the grid's edge (2026-12-09)
-320x240-tiny5	screen/wide-margin shows the run to the grid's edge (2026-12-09)
-480x320	screen/wide-margin shows the run to the grid's edge (2026-12-09)
-640x480	screen/wide-margin shows the run to the grid's edge (2026-12-09)
-800x480	screen/wide-margin shows the run to the grid's edge (2026-12-09)
-1366x768	screen/wide-margin shows the run to the grid's edge (2026-12-09)
-1920x1080	screen/wide-margin shows the run to the grid's edge (2026-12-09)
-2560x1440	screen/wide-margin shows the run to the grid's edge (2026-12-09)
-320x240-gray4	screen/wide-margin shows the run to the grid's edge (2026-12-09)
-320x240-gray16	screen/wide-margin shows the run to the grid's edge (2026-12-09)
-640x480-gray16	screen/wide-margin shows the run to the grid's edge (2026-12-09)
