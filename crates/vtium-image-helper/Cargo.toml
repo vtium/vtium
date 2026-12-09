@@ -15,6 +15,14 @@ workspace = true
 name = "vtium-image"
 path = "src/main.rs"
 
+[features]
+# For tests alone: a PNG request whose bytes start with
+# decode::PLANTED_PANIC panics inside the PNG decoder's marked call, so
+# tests/helper.rs can drive the worker's panic hook through the real
+# program. No release build turns it on: the install and release targets
+# build this crate with its default features, and this is not one.
+planted-decoder-panic = []
+
 [dependencies]
 # The wire both ends link, the pixel description and the one conversion
 # into the store's premultiplied format (ADR-1101 D7).
@@ -34,6 +42,8 @@ libc = "=0.2.191"
 png = "=0.18.1"
 # zlib (kitty's o=z), the inflater already in vtium's tree.
 miniz_oxide = "0.8.9"
+# Without its default x86 and neon features, so zune-jpeg leaves out its
+# SIMD paths and builds under forbid(unsafe_code).
 zune-jpeg = { version = "=0.5.15", default-features = false, features = ["std"] }
 gif = { version = "=0.13.3", default-features = false, features = ["std"] }
 # Each worker's landlock domain and the kernel's reasons for a missing
@@ -57,4 +67,9 @@ vtium-testscript = { path = "../../tools/testscript" }
 # One process, one thread: the child the filter test runs is this binary.
 [[test]]
 name = "filter"
+harness = false
+
+# One thread, so the panic test can fork the worker it panics.
+[[test]]
+name = "panics"
 harness = false

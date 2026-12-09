@@ -120,6 +120,13 @@ fn read_request(helper: &OwnedFd) -> u64 {
 
 /// The stand-in answers request `id` that its PNG does not decode.
 fn corrupt(helper: &OwnedFd, id: u64) {
+    answer_corrupt(helper, id, false);
+}
+
+/// The stand-in answers request `id` that its PNG does not decode, and
+/// says that it ends once the reply is out when `ends`, as the real helper
+/// does after a decoder panicked on the file.
+fn answer_corrupt(helper: &OwnedFd, id: u64, ends: bool) {
     let reply = wire::encode_reply(&ReplyHeader {
         status: Status::Corrupt,
         id,
@@ -127,6 +134,7 @@ fn corrupt(helper: &OwnedFd, id: u64) {
         height: 0,
         ignored: 0,
         pooled: false,
+        ends,
         delays: Vec::new(),
         loops: None,
         reason: Vec::new(),
@@ -183,6 +191,39 @@ fn a_picture_decodes_through_a_passed_socket_to_the_real_helper() {
     .unwrap()
     .unwrap();
     assert_eq!(status.exit_status(), Some(0));
+}
+
+// A passed helper whose reply says it ends, as the real helper's does after
+// a decoder panicked on the file, is let go as soon as the reply is read,
+// before it has hung up: the host says it needs a socket, so the session
+// process asks for a new helper before its next request, which that helper
+// serves, and no crash is counted.
+//
+// References:
+// - ADR-1101 D8: a helper that ends after a decoder's panic counts no crash.
+#[test]
+fn a_helper_whose_reply_says_it_ends_leaves_the_host_asking_for_a_socket() {
+    let passed = Passed::new();
+    let mut host = passed.host();
+    let (ours, theirs) = pair();
+    passed.give(Some(ours));
+    hello(&theirs);
+    host.send(&png(), &session()).unwrap();
+    let id = read_request(&theirs);
+    answer_corrupt(&theirs, id, true);
+    assert_eq!(reply(&mut host), Reply::Corrupt);
+    assert!(passed.needs(), "the ending helper is let go");
+    assert_eq!(host.crashes(), 0);
+    drop(theirs);
+    let (ours, theirs) = pair();
+    passed.give(Some(ours));
+    hello(&theirs);
+    host.send(&png(), &session()).unwrap();
+    let id = read_request(&theirs);
+    corrupt(&theirs, id);
+    assert_eq!(reply(&mut host), Reply::Corrupt);
+    assert!(!passed.needs(), "the new helper serves");
+    assert_eq!(host.crashes(), 0);
 }
 
 // A passed helper serves each request while it runs, a larger one too. A

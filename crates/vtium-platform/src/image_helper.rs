@@ -43,6 +43,10 @@
 //!   out, the request fails either way. A helper that idles out just as
 //!   vtium sends a request exits 0 with the request unread, and counts no
 //!   crash, since an honest helper never exits 0 once it has read one.
+//!   A helper whose reply says it ends, as one does after a decoder
+//!   panicked on the file, is stopped as soon as the reply is read, with
+//!   no crash counted, so the next request starts a new helper instead of
+//!   reaching one that is exiting.
 //!   After
 //!   [`IMAGE_CRASHES_MAX`] the console starts no more helpers until its
 //!   session ends. The binary's timer stops the helper the same way but
@@ -645,8 +649,15 @@ impl ImageHost {
                 }
             }
             return Some(match self.check(packet) {
-                Ok(reply) => {
+                Ok((reply, ends)) => {
                     self.out = None;
+                    if ends {
+                        // the helper exits 0 once this reply is out; it is
+                        // stopped now, so the next request starts a new
+                        // helper instead of reaching one that is ending
+                        log::debug!("the image helper ends after its reply, as it said it would");
+                        self.kill();
+                    }
                     reply
                 }
                 Err(why) => self.crash(why),
@@ -655,8 +666,9 @@ impl ImageHost {
     }
 
     /// One reply packet checked against the request out, before any byte
-    /// of a picture is read; its picture stays in its file, unread.
-    fn check(&mut self, mut packet: Packet) -> Result<Reply, &'static str> {
+    /// of a picture is read, and whether the helper said it ends once the
+    /// reply is out; its picture stays in its file, unread.
+    fn check(&mut self, mut packet: Packet) -> Result<(Reply, bool), &'static str> {
         let out = self.out.as_ref().ok_or(words::REPLY_NO_REQUEST_OUT)?;
         let header = wire::decode_reply(&packet.bytes).map_err(|m| m.0)?;
         let request = &out.request;
@@ -695,11 +707,12 @@ impl ImageHost {
             return Err(words::REPLY_WHOSE_FRAME_COUNT_DOES_FIT);
         }
         log_reason(out.id, &header);
+        let ends = header.ends;
         if let Some(failure) = header.status.failure() {
-            return Ok(failure);
+            return Ok((failure, ends));
         }
         if request.discard {
-            return Ok(Reply::Ok(Payload::Discarded));
+            return Ok((Reply::Ok(Payload::Discarded), ends));
         }
         let fd = packet
             .fds
@@ -715,19 +728,25 @@ impl ImageHost {
             );
         }
         if count > 1 {
-            return Ok(Reply::Ok(Payload::Frames {
+            return Ok((
+                Reply::Ok(Payload::Frames {
+                    width: header.width,
+                    height: header.height,
+                    delays: header.delays,
+                    loops: header.loops,
+                    data: FrameData::File(file),
+                }),
+                ends,
+            ));
+        }
+        Ok((
+            Reply::Ok(Payload::File {
                 width: header.width,
                 height: header.height,
-                delays: header.delays,
-                loops: header.loops,
-                data: FrameData::File(file),
-            }));
-        }
-        Ok(Reply::Ok(Payload::File {
-            width: header.width,
-            height: header.height,
-            file,
-        }))
+                file,
+            }),
+            ends,
+        ))
     }
 }
 

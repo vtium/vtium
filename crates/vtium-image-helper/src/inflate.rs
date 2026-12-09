@@ -12,6 +12,7 @@ use miniz_oxide::inflate::stream::{InflateState, inflate};
 use miniz_oxide::{DataFormat, MZError, MZFlush, MZStatus};
 use vtium_image::decode::wire::Status;
 
+use crate::decode::in_decoder;
 use crate::job::Failure;
 use crate::sandbox::Locked;
 use crate::words;
@@ -81,12 +82,14 @@ pub fn inflate_bounded(input: &[u8], goal: Goal, _: &Locked) -> Result<Inflated,
             };
             grow(&mut out, next)?;
         }
-        let r = inflate(
-            &mut state,
-            input.get(used..).unwrap_or_default(),
-            out.get_mut(total..).unwrap_or_default(),
-            MZFlush::None,
-        );
+        let r = in_decoder(|| {
+            inflate(
+                &mut state,
+                input.get(used..).unwrap_or_default(),
+                out.get_mut(total..).unwrap_or_default(),
+                MZFlush::None,
+            )
+        });
         used = used.saturating_add(r.bytes_consumed);
         total = total.saturating_add(r.bytes_written);
         match r.status {
@@ -125,12 +128,14 @@ fn past_limit(
 ) -> Result<usize, Failure> {
     let mut probe = [0u8; 1];
     loop {
-        let r = inflate(
-            state,
-            input.get(used..).unwrap_or_default(),
-            &mut probe,
-            MZFlush::None,
-        );
+        let r = in_decoder(|| {
+            inflate(
+                state,
+                input.get(used..).unwrap_or_default(),
+                &mut probe,
+                MZFlush::None,
+            )
+        });
         if r.bytes_written > 0 {
             return match goal {
                 Goal::Stop(_) => Ok(used),

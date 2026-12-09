@@ -140,6 +140,7 @@ fn header(pooled: bool) -> ReplyHeader {
         height: 1,
         ignored: 0,
         pooled,
+        ends: false,
         delays: vec![0],
         loops: None,
         reason: Vec::new(),
