@@ -69,6 +69,31 @@ fn a_finding_is_shown_at_its_file_and_line_with_the_path_escaped() {
 /// A file, the line its one error names, and a test of the error.
 type Case = (&'static str, Option<usize>, fn(&Problem) -> bool);
 
+/// An `edid:` match with an empty serial is refused, since two monitors of
+/// one model would share it, and its message names the connector key to
+/// match the display by instead, which another bad `edid:` match's does
+/// not.
+#[test]
+fn an_edid_match_with_no_serial_is_refused_and_names_the_connector_key() {
+    let message = |token: &str| {
+        let text = format!("version = 1\n[head desk]\n[rules]\ndisplay {token} -> desk\n");
+        match parse(&text) {
+            Ok(p) => panic!("{text:?} parsed: {p:?}"),
+            Err(r) => {
+                assert_eq!(r.errors.len(), 1, "{text:?}: {:?}", r.errors);
+                assert!(matches!(r.errors[0].problem, Problem::BadToken(_)));
+                r.errors[0].problem.to_string()
+            }
+        }
+    };
+    let said = message("edid:RHT:0x1234:");
+    assert!(said.contains("edid:RHT:0x1234:"), "{said}");
+    assert!(said.contains("`connector:CARD/CONNECTOR`"), "{said}");
+    assert!(said.contains("vtium-config flow"), "{said}");
+    let other = message("edid:rht:0x1234:S");
+    assert!(!other.contains("connector:"), "{other}");
+}
+
 /// Each kind of error D7 names, and the line it names.
 #[test]
 fn each_kind_of_error_is_named_at_its_line() {

@@ -56,6 +56,37 @@ fn hex16(s: &str) -> Option<u16> {
     u16::from_str_radix(digits, 16).ok()
 }
 
+/// The parts of an `edid:` match's value, `MAKER:PRODUCT:SERIAL`, with
+/// the serial as written, which may be empty; `None` when the maker is not
+/// three capital letters or the product not a hex number of 16 bits.
+fn edid_parts(value: &str) -> Option<Edid> {
+    let mut parts = value.splitn(3, ':');
+    let maker = parts
+        .next()
+        .filter(|m| m.len() == 3 && m.bytes().all(|b| b.is_ascii_uppercase()))?;
+    let product = parts.next().and_then(hex16)?;
+    let serial = parts.next()?;
+    Some(Edid {
+        maker: maker.to_owned(),
+        product,
+        serial: serial.to_owned(),
+    })
+}
+
+/// Whether `token` is an `edid:` match whose maker and product read and
+/// whose serial is empty, as `edid:RHT:0x1234:`. The rule reader refuses
+/// it, since two monitors of one model would share it, and its error names
+/// the connector key to match such a display by.
+///
+/// References:
+/// - ADR-1401 D4: the `edid` key binds one monitor.
+pub(crate) fn edid_without_serial(token: &str) -> bool {
+    token
+        .strip_prefix("edid:")
+        .and_then(edid_parts)
+        .is_some_and(|e| e.serial.is_empty())
+}
+
 impl Token {
     /// Every key D4 names, as the file spells it.
     pub const KEYS: [&'static str; 11] = [
@@ -119,18 +150,11 @@ impl Token {
             "name" => Token::Name(value.to_owned()),
             "class" => Token::Class(Class::from_name(value).ok_or(bad)?),
             "edid" => {
-                let mut parts = value.splitn(3, ':');
-                let maker = parts
-                    .next()
-                    .filter(|m| m.len() == 3 && m.bytes().all(|b| b.is_ascii_uppercase()))
-                    .ok_or(bad)?;
-                let product = parts.next().and_then(hex16).ok_or(bad)?;
-                let serial = parts.next().filter(|s| !s.is_empty()).ok_or(bad)?;
-                Token::Edid(Edid {
-                    maker: maker.to_owned(),
-                    product,
-                    serial: serial.to_owned(),
-                })
+                let edid = edid_parts(value).ok_or(bad)?;
+                if edid.serial.is_empty() {
+                    return Err(bad);
+                }
+                Token::Edid(edid)
             }
             "connector" => {
                 let (card, connector) = value.rsplit_once('/').ok_or(bad)?;

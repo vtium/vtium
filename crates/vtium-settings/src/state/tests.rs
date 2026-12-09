@@ -170,6 +170,36 @@ fn a_device_s_match_keys_come_the_strongest_first() {
     );
 }
 
+// A display whose EDID has no serial offers no `edid:` key, since two
+// monitors of one model would share it and a rule cannot name one of
+// them; its connector names it in its place. One with a serial offers
+// the EDID key first.
+#[test]
+fn a_display_whose_edid_has_no_serial_offers_its_connector_and_no_edid_key() {
+    let mut display = Identity::display();
+    display.card = Some("pci-0000:00:01.0".into());
+    display.connector = Some("Virtual-1".into());
+    display.edid = Some(crate::Edid {
+        maker: "RHT".into(),
+        product: 0x1234,
+        serial: String::new(),
+    });
+    assert_eq!(
+        match_keys(&display),
+        [
+            "connector:pci-0000:00:01.0/Virtual-1",
+            "card:pci-0000:00:01.0"
+        ]
+    );
+    if let Some(e) = display.edid.as_mut() {
+        e.serial = "S1".into();
+    }
+    assert_eq!(
+        match_keys(&display).first().map(String::as_str),
+        Some("edid:RHT:0x1234:S1")
+    );
+}
+
 #[test]
 fn a_vt_s_state_file_is_in_its_run_directory() {
     assert_eq!(

@@ -321,16 +321,21 @@ fn devices(value: &Value, key: &str) -> Vec<Device> {
 /// Every match key `id` offers, the strongest first, as a rule of
 /// vtium.conf writes it: a display's EDID, connector path, connector and
 /// card; an input's path, USB serial, Bluetooth address, USB id and
-/// classes.
+/// classes. vtium's state file, `vtium config flow` and the Flow view all
+/// take a device's keys from here.
+///
+/// A display whose EDID has no serial offers no EDID key: two monitors of
+/// one model would share it, so the rule reader refuses an `edid:` match
+/// with an empty serial, and the display goes by its connector instead.
 ///
 /// References:
 /// - ADR-1401 D4: the match keys and their strength.
-/// - ADR-1401 D12: the state file and `vtium config flow --json` give each device's keys, the strongest first.
+/// - ADR-1401 D12: the state file and `vtium config flow --json` give each device's keys, the strongest first, from one function.
 pub fn match_keys(id: &Identity) -> Vec<String> {
     let mut out = Vec::new();
     match id.kind {
         Kind::Display => {
-            if let Some(e) = &id.edid {
+            if let Some(e) = id.edid.as_ref().filter(|e| !e.serial.is_empty()) {
                 out.push(format!("edid:{}:{:#06x}:{}", e.maker, e.product, e.serial));
             }
             if let Some(p) = &id.connector_path {
