@@ -1,12 +1,12 @@
 # 1366x768
 
-A common laptop panel: 1366×768, 24-bit color, drawn in `cullet-mono` at 8×19, 170×40 cells, the card on 2 screens and vtium's message bars on one more, shown together in the collage.
+A common laptop panel: 1366×768, 24-bit color, drawn in `cullet-mono` at 8×19, 170×40 cells, the card on 10 screens and vtium's message bars on one more, shown together in the collage.
 
 ![1366x768](collage.png)
 
 | Display | Class | Cell | Grid | Font | Screens |
 |---|---|---|---|---|---|
-| 1366×768, 24-bit color | order unknown | 8×19 | 170×40 | `cullet-mono`, a text font of the built-in look `default` [`cullet-mono.vtfrit`](https://github.com/vtium/vtium/blob/main/crates/vtium-settings/templates/looks/cullet-mono.vtfrit), with the look's [layers](https://github.com/vtium/vtium/blob/main/crates/vtium-settings/templates/looks/default.stack), as a default install has it | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png) |
+| 1366×768, 24-bit color | order unknown | 8×19 | 170×40 | `cullet-mono`, a text font of the built-in look `default` [`cullet-mono.vtfrit`](https://github.com/vtium/vtium/blob/main/crates/vtium-settings/templates/looks/cullet-mono.vtfrit), with the look's [layers](https://github.com/vtium/vtium/blob/main/crates/vtium-settings/templates/looks/default.stack), as a default install has it | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png), [screen-4.png](screen-4.png), [screen-5.png](screen-5.png), [screen-6.png](screen-6.png), [screen-7.png](screen-7.png), [screen-8.png](screen-8.png), [screen-9.png](screen-9.png), [screen-10.png](screen-10.png), [screen-11.png](screen-11.png) |
 
 ## Why this font
 

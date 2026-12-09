@@ -1,12 +1,12 @@
 # 320x240-tiny5
 
-minspec's display floor, a 320×240 SPI panel, in the example font set tiny5: 320×240, 24-bit color, drawn in `tiny5` at 6×9, 53×26 cells, the card on 10 screens, each block on 2, and vtium's message bars on two more, shown together in the collage.
+minspec's display floor, a 320×240 SPI panel, in the example font set tiny5: 320×240, 24-bit color, drawn in `tiny5` at 6×9, 53×26 cells, the card on 20 screens, its blocks cut between tests, and vtium's message bars on two more, shown together in the collage.
 
 ![320x240-tiny5](collage.png)
 
 | Display | Class | Cell | Grid | Font | Screens |
 |---|---|---|---|---|---|
-| 320×240, 24-bit color | small color LCD | 6×9 | 53×26 | `tiny5`, the font set [`small/tiny5.vtfrit`](https://github.com/vtium/vtium/blob/main/crates/vtium-config/frits/small/tiny5.vtfrit) | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png), [screen-4.png](screen-4.png), [screen-5.png](screen-5.png), [screen-6.png](screen-6.png), [screen-7.png](screen-7.png), [screen-8.png](screen-8.png), [screen-9.png](screen-9.png), [screen-10.png](screen-10.png), [screen-11.png](screen-11.png), [screen-12.png](screen-12.png) |
+| 320×240, 24-bit color | small color LCD | 6×9 | 53×26 | `tiny5`, the font set [`small/tiny5.vtfrit`](https://github.com/vtium/vtium/blob/main/crates/vtium-config/frits/small/tiny5.vtfrit) | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png), [screen-4.png](screen-4.png), [screen-5.png](screen-5.png), [screen-6.png](screen-6.png), [screen-7.png](screen-7.png), [screen-8.png](screen-8.png), [screen-9.png](screen-9.png), [screen-10.png](screen-10.png), [screen-11.png](screen-11.png), [screen-12.png](screen-12.png), [screen-13.png](screen-13.png), [screen-14.png](screen-14.png), [screen-15.png](screen-15.png), [screen-16.png](screen-16.png), [screen-17.png](screen-17.png), [screen-18.png](screen-18.png), [screen-19.png](screen-19.png), [screen-20.png](screen-20.png), [screen-21.png](screen-21.png), [screen-22.png](screen-22.png) |
 
 ## Why this font
 

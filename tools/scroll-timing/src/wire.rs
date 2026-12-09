@@ -165,7 +165,7 @@ impl Painter {
         let frame = snapshot.frame(since);
         let state = DrawState {
             cursor_on: true,
-            background: frame.palette().bg(),
+            background: frame.blank_background(),
             ..DrawState::default()
         };
         let mut target = Mapped::new(pixels, self.g.width, self.g.height, stride)

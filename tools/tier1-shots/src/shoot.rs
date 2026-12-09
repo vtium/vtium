@@ -173,7 +173,7 @@ fn draw_in<F: Face>(term: &Terminal, font: Font<F>) -> Result<Image, String> {
         cursor_on: true,
         blink_hidden: false,
         rapid_hidden: false,
-        background: term.palette().bg(),
+        background: term.blank_background(),
         ..DrawState::default()
     };
     r.draw(&frame, &mut canvas, 0, &state);
