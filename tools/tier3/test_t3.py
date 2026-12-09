@@ -7,8 +7,9 @@ boots, the console lines the driver waits for and the QEMU command line
 (t3_qemu.py), the power cases' verdicts (t3_power.py), the pointer case's
 reading of the arrow and the planes (t3_pointer.py), the outputs, keyboards and
 udev examples of the device variants (t3_devices.py), a benchmark screen's
-figures (t3_bench.py), the checks a run makes before it starts, and the
-image cache and the logger a worker process receives (t3_common.py).
+figures (t3_bench.py), the frames and the ffmpeg command line of a
+demonstration video (t3_demo.py), the checks a run makes before it starts,
+and the image cache and the logger a worker process receives (t3_common.py).
 
     python3 -I -B tools/tier3/test_t3.py
 """
@@ -51,6 +52,7 @@ import t3_bench  # noqa: E402
 import t3_apply  # noqa: E402
 import t3_builtin  # noqa: E402
 import t3_clock  # noqa: E402
+import t3_demo  # noqa: E402
 import t3_devices  # noqa: E402
 import t3_fonts  # noqa: E402
 import t3_ghostty  # noqa: E402
@@ -89,7 +91,7 @@ LOG = Logger()
 # module that took RUNDIR from t3_common when it was imported reads this
 # directory instead, and the directory is removed when the tests end.
 _RUN = tempfile.TemporaryDirectory(prefix="vtium-test-t3-run-")
-for _module in (t3_common, t3_evaluate, t3_impl, t3_runner, t3_scenario, t3_showcase):
+for _module in (t3_common, t3_demo, t3_evaluate, t3_impl, t3_runner, t3_scenario, t3_showcase):
     _module.RUNDIR = _RUN.name
 t3_common.TREE_RECORD = os.path.join(_RUN.name, "tree.json")
 
@@ -12023,6 +12025,29 @@ class UseCasesTest(unittest.TestCase):
                 time.sleep(0.05)
         return tell, case
 
+    def test_the_session_waits_quietly_for_its_pipe(self):
+        # the agent makes the pipe when it hands over the first step; until
+        # then the session's screen, which a demonstration video records,
+        # stays as it is
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        events, err = os.path.join(d.name, "events"), os.path.join(d.name, "stderr")
+        with open(err, "w") as stderr:
+            proc = subprocess.Popen(
+                ["bash", os.path.join(t3_common.GUEST, "t3-use-cases")],
+                env=dict(os.environ, HOME=d.name, T3_UC_PLANS=d.name,
+                         T3_UC_CTL=os.path.join(d.name, "run", "steps"),
+                         T3_UC_OUT=os.path.join(d.name, "out"), T3_EVENTS=events),
+                stdin=subprocess.DEVNULL, stdout=stderr, stderr=stderr,
+                start_new_session=True)
+        self.addCleanup(lambda: (os.killpg(proc.pid, signal.SIGKILL), proc.wait()))
+        deadline = time.time() + 10
+        while not (os.path.exists(events) and "T3-USE-CASES ready" in self.read(events)):
+            self.assertLess(time.time(), deadline, "the session never said it was ready")
+            time.sleep(0.05)
+        time.sleep(0.5)
+        self.assertEqual(self.read(err), "")
+
     # vtium-config's stand-in: it records each macro line it reads, writes
     # each line's step file as the player does, writes failure.txt for the
     # line Fail, and leaves with status 0 at the line q.
@@ -12343,6 +12368,221 @@ done
                     capture_output=True, text=True, timeout=10)
                 self.assertEqual(out.stdout, "refused uc-%s\n" % " ".join(words))
 
+
+
+class DemoTest(unittest.TestCase):
+    """A demonstration video of a use case (t3_demo): the displays it
+    records, the frame each slot of the video shows in the steps and the
+    live mode, the captures it keeps, the ffmpeg command line, and the case
+    it plays alone."""
+
+    def img(self, value, w=4, h=2):
+        return t3img.Image(w, h, bytes([value]) * (w * h * 3))
+
+    def test_the_console_s_display_comes_first(self):
+        self.assertEqual(t3_demo.displays([]),
+                         [("Virtual-1", {"device": "video0", "head": 0})])
+        devices = ["display Virtual-2 RHT:0x1234:", "keyboard 0001:0001 AT Translated Set 2 "
+                   "keyboard", "display Virtual-3 RHT:0x1234:", "display Virtual-1 RHT:0x1234:"]
+        self.assertEqual([(c, o["head"]) for c, o in t3_demo.displays(devices)],
+                         [("Virtual-1", 0), ("Virtual-2", 1), ("Virtual-3", 2)])
+        self.assertEqual([c for c, _ in t3_demo.displays(devices[:2])], ["Virtual-2"])
+
+    def test_steps_hold_each_frame_a_second_and_the_last_two(self):
+        self.assertEqual(t3_demo.steps_slots(3), [0, 1, 2, 2])
+        self.assertEqual(t3_demo.steps_slots(1), [0, 0])
+        self.assertEqual(t3_demo.steps_slots(2, rate=2), [0, 0, 1, 1, 1, 1])
+        self.assertEqual(t3_demo.steps_slots(0), [])
+
+    def test_live_keeps_the_case_s_pace(self):
+        # a capture that came late repeats the frame before; of two frames
+        # in one slot the later shows; the last frame shows END_SECONDS more
+        times = [0.0, 0.1, 0.35, 0.37, 0.4]
+        self.assertEqual(t3_demo.live_slots(times, 10, end=0.2),
+                         [0, 1, 1, 1, 4, 4, 4])
+        self.assertEqual(t3_demo.live_slots([0.0], 15), [0] * 31)
+        self.assertEqual(t3_demo.live_slots([], 15), [])
+        # the slots span the capture's time at the video's rate
+        times = [n / 15 for n in range(45)]
+        self.assertEqual(t3_demo.live_slots(times, 15, end=0), list(range(45)))
+
+    def test_ffmpeg_writes_vp9_in_webm_at_the_display_s_size(self):
+        cmd = t3_demo.ffmpeg_command("d/%06d.ppm", 15, (800, 480), "o/case.webm")
+        self.assertEqual(cmd[0], "ffmpeg")
+        self.assertEqual(cmd[cmd.index("-framerate") + 1], "15")
+        self.assertEqual(cmd[cmd.index("-i") + 1], "d/%06d.ppm")
+        self.assertIn("scale=800:480", cmd[cmd.index("-vf") + 1])
+        self.assertEqual(cmd[cmd.index("-c:v") + 1], "libvpx-vp9")
+        self.assertEqual(cmd[cmd.index("-pix_fmt") + 1], "yuv420p")
+        self.assertEqual(cmd[cmd.index("-b:v") + 1], "0")
+        self.assertIn("-an", cmd)
+        self.assertIn("-y", cmd)
+        self.assertEqual(cmd[-1], "o/case.webm")
+        self.assertEqual(t3_demo.ffmpeg_command("f", 1, (8, 8), "o")[
+            t3_demo.ffmpeg_command("f", 1, (8, 8), "o").index("-g") + 1], "10")
+
+    def recorder(self, mode="steps", rate=15):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        rec = t3_demo.Recorder("looks/use-it", mode, os.path.join(d.name, "work"),
+                               lambda _line: None, rate=rate)
+        return rec, d.name
+
+    def test_a_capture_equal_to_the_one_before_is_kept_once(self):
+        rec, _ = self.recorder()
+        os.makedirs(rec.dir)
+        paths = []
+        for at, value in ((0.0, 1), (0.5, 1), (1.0, 2)):
+            path = rec.path("Virtual-1")
+            t3_qemu.write_ppm(path, self.img(value))
+            rec.keep("Virtual-1", at, path, self.img(value))
+            paths.append(path)
+        frames = rec.frames["Virtual-1"]
+        self.assertEqual([p for _, p in frames], [paths[0], paths[0], paths[2]])
+        self.assertFalse(os.path.exists(paths[1]))
+        self.assertEqual([at for at, _ in frames], [0.0, 0.5, 1.0])
+
+    class FakeVM:
+        """A VM whose screen shows the next of `screens` at each capture."""
+
+        def __init__(self, screens, delay=0.0):
+            self.screens, self.delay, self.outputs = list(screens), delay, []
+
+        def cmd(self, name, **arguments):
+            return {}
+
+        def screendump(self, path, output=None):
+            time.sleep(self.delay)
+            self.outputs.append(output)
+            img = self.screens.pop(0) if len(self.screens) > 1 else self.screens[0]
+            t3_qemu.write_ppm(path, img)
+            return img
+
+    def run_of(self, vm, devices=()):
+        return types.SimpleNamespace(vm=vm, plan={"devices": list(devices)}, left=None)
+
+    def test_steps_keep_a_settled_frame_at_the_start_and_after_each_step(self):
+        rec, out = self.recorder()
+        vm = self.FakeVM([self.img(1), self.img(1), self.img(2), self.img(2),
+                          self.img(3), self.img(3)])
+        run = self.run_of(vm)
+        with mock.patch.object(t3_demo, "SETTLE", 0.0):
+            rec.begin(run)
+            rec.after_step(run, {"number": 1})
+            # a step that a key on the console ends keeps no frame of its own
+            run.left = 2
+            rec.after_step(run, {"number": 2})
+            run.left = None
+            rec.after_step(run, {"number": 3})
+            rec.end(run)
+        self.assertIsNone(rec.error)
+        self.assertEqual(len(rec.frames["Virtual-1"]), 3)
+        self.assertEqual(vm.outputs[0], {"device": "video0", "head": 0})
+        runs = []
+        with mock.patch.object(t3_demo.subprocess, "run",
+                               lambda cmd, check: runs.append(cmd)):
+            written = rec.encode(os.path.join(out, "videos"), "use-it")
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0][runs[0].index("-framerate") + 1], "1")
+        seq = os.path.dirname(runs[0][runs[0].index("-i") + 1])
+        self.assertEqual(len(os.listdir(seq)), 4)
+        self.assertEqual(written[0], (os.path.join(out, "videos", "use-it.webm"), 3, 4.0))
+        # the poster is the first settled frame that differs from the start's
+        poster = t3img.read(os.path.join(out, "videos", "use-it.png"))
+        self.assertEqual(poster.data, self.img(2).data)
+
+    def test_live_captures_while_the_case_plays_and_takes_turns_on_qmp(self):
+        rec, out = self.recorder(mode="live", rate=50)
+        vm = self.FakeVM([self.img(1), self.img(1)] + [self.img(n % 250) for n in range(2, 400)])
+        run = self.run_of(vm, ["display Virtual-1 RHT:0x1234:"])
+        with mock.patch.object(t3_demo, "SETTLE", 0.0):
+            rec.begin(run)
+            self.assertIn("cmd", vm.__dict__)
+            time.sleep(0.2)
+            rec.after_step(run, {"number": 1})
+            time.sleep(0.1)
+            rec.end(run)
+        self.assertEqual(rec.poster, os.path.join(rec.dir, "poster.ppm"))
+        self.assertNotIn("cmd", vm.__dict__)
+        self.assertIsNone(rec.error)
+        frames = rec.frames["Virtual-1"]
+        self.assertGreater(len(frames), 5)
+        times = [at for at, _ in frames]
+        self.assertEqual(times, sorted(times))
+        self.assertLess(times[0], 0.05)
+        self.assertGreater(rec.captured_rate(), 10)
+
+    def test_a_live_capture_behind_its_time_skips_the_ticks_it_missed(self):
+        rec, _ = self.recorder(mode="live", rate=100)
+        vm = self.FakeVM([self.img(1), self.img(1)] + [self.img(n % 250) for n in range(2, 400)])
+        # the first capture of the live thread takes 100 ms, ten ticks of 10 ms
+        delays = [0.0, 0.0, 0.1]
+        plain = vm.screendump
+
+        def slow(path, output=None):
+            time.sleep(delays.pop(0) if delays else 0.0)
+            return plain(path, output)
+        vm.screendump = slow
+        with mock.patch.object(t3_demo, "SETTLE", 0.0):
+            rec.begin(run := self.run_of(vm))
+            time.sleep(0.3)
+            rec.end(run)
+        times = [at for at, _ in rec.frames["Virtual-1"]][1:]
+        # the thread skips the ticks it missed instead of capturing them late
+        # and at once
+        gaps = [b - a for a, b in zip(times, times[1:])]
+        self.assertTrue(gaps, times)
+        self.assertLessEqual(sum(g < 0.002 for g in gaps), 1, gaps)
+
+    def test_a_screen_that_keeps_changing_is_kept_as_its_last_capture(self):
+        rec, out = self.recorder()
+        vm = self.FakeVM([self.img(n) for n in range(1, 200)])
+        with mock.patch.object(t3_demo, "SETTLE", 0.01), \
+                mock.patch.object(t3_demo, "SETTLE_TIMEOUT", 0.05):
+            rec.begin(self.run_of(vm))
+        self.assertLess(len(vm.outputs), 100)
+        self.assertIsNone(rec.error)
+        (at, path), = rec.frames["Virtual-1"]
+        self.assertEqual(t3img.read(path).data, self.img(len(vm.outputs)).data)
+
+    def test_a_display_that_cannot_be_captured_stops_the_recording_not_the_case(self):
+        rec, out = self.recorder()
+
+        def broken(*_args, **_kwargs):
+            raise RuntimeError("QMP screendump: no such head")
+        with mock.patch.object(t3_demo, "wait_stable", broken):
+            rec.begin(self.run_of(self.FakeVM([self.img(1)])))
+        self.assertIn("no such head", rec.error)
+        with self.assertRaisesRegex(RuntimeError, "no such head"):
+            rec.encode(out, "use-it")
+
+    def test_the_recorder_s_case_plays_alone(self):
+        rec, _ = self.recorder()
+        with mock.patch.object(t3_use_cases, "RECORDER", rec):
+            self.assertTrue(t3_use_cases.chosen("looks/use-it"))
+            self.assertFalse(t3_use_cases.chosen("looks/use-it-twice"))
+            self.assertFalse(t3_use_cases.chosen("looks/use", only=""))
+            self.assertIn("plays only looks/use-it", t3_use_cases.not_played())
+        self.assertTrue(t3_use_cases.chosen("looks/use-it-twice", only="looks/use"))
+
+    def test_play_case_tells_the_recorder_each_step(self):
+        calls = []
+        rec = types.SimpleNamespace(begin=lambda run: calls.append("begin"),
+                                    after_step=lambda run, step: calls.append(step["number"]),
+                                    end=lambda run: calls.append("end"))
+        steps = [{"number": n, "checks": [], "look_for": []} for n in (1, 2)]
+        run = types.SimpleNamespace(plan={"start": [], "steps": steps}, machine=lambda: None,
+                                    play=lambda step, after: None)
+        self.assertIsNone(t3_use_cases.play_case(run, rec))
+        self.assertEqual(calls, ["begin", 1, 2, "end"])
+        calls.clear()
+
+        def broken():
+            raise RuntimeError("no machine")
+        run.machine = broken
+        run.evidence = lambda step, check, why: why
+        self.assertIn("no machine", t3_use_cases.play_case(run, rec))
+        self.assertEqual(calls, ["end"])
 
 
 class GhosttyTest(unittest.TestCase):
