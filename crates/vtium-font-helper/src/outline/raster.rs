@@ -629,7 +629,7 @@ pub fn rasterise(request: &OutlineRequest) -> Result<Outline, String> {
         let mut index: Vec<(u16, Placing, u32)> = Vec::new();
         let mut map = Vec::new();
         for &(c, g) in &wanted {
-            let how = Placing::of(c);
+            let how = Placing::of(c, request.stretches(c));
             let at = match index.iter().find(|&&(id, h, _)| id == g && h == how) {
                 Some(&(_, _, i)) => i,
                 None => {

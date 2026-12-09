@@ -11714,6 +11714,62 @@ class LegacyComputingTest(unittest.TestCase):
         self.assertEqual(sources, {})
         self.assertIn("is not a hollow box", faults[0])
 
+    def test_the_stretch_spans_are_the_font_s(self):
+        with open(t3_legacy.SPACING) as f:
+            stretch = t3_legacy.stretch_spans(f.read())
+        cps = [c for a, b in stretch for c in range(a, b + 1)]
+        # ADR-1209 D2's three stretched rows: 23, 9 and 48 characters.
+        self.assertEqual(len(cps), 80)
+        self.assertIn((0x1CCA4, 0x1CCD5), stretch)
+        self.assertTrue(all(t3_legacy.in_blocks(c) for c in cps))
+        with open(t3_legacy.SPANS) as f:
+            spans = t3_legacy.sprite_spans(f.read())
+        self.assertFalse([c for c in cps if any(a <= c <= b for a, b in spans)])
+        with self.assertRaises(ValueError):
+            t3_legacy.stretch_spans("const FILL_DEFAULT: &[(u32, u32)] = &[(0x1, 0x2)];")
+
+    def test_stretched_takes_the_pixel_under_each_centre(self):
+        glyph = (8, 16, {(0, 0), (1, 0), (7, 15)})
+        # At a whole factor of the glyph, the stretch is that factor.
+        self.assertEqual(t3_legacy.stretched(glyph, (16, 32)),
+                         {(x, y) for x in range(4) for y in range(2)}
+                         | {(x, y) for x in (14, 15) for y in (30, 31)})
+        # At 11x24, the cell's columns take the glyph's columns 0, 1, 1, 2,
+        # 3, 4, 4, 5, 6, 6, 7, and its rows each glyph row once or twice,
+        # the last twice.
+        self.assertEqual(t3_legacy.stretched(glyph, self.CELL),
+                         {(0, 0), (1, 0), (2, 0), (10, 22), (10, 23)})
+
+    # A chart of four cells of 11x24: U+10FFFD's hollow box, two parts of a
+    # split picture, and a character the unifont layer draws as it is.
+    PART, PARTNER = 0x1CC5A, 0x1CC5B
+
+    def judge_parts(self, part, partner, other):
+        places = {t3_legacy.MISSING: (0, 0), self.PART: (1, 0), self.PARTNER: (2, 0),
+                  self.UNI: (3, 0)}
+        unifont = {cp: self.GLYPH for cp in (self.PART, self.PARTNER, self.UNI)}
+        return t3_legacy.judge(self.chart([self.box(), part, partner, other]), places,
+                               self.CELL, (0, 0), unifont, [(0x1FB00, 0x1FB3B)],
+                               [(0x1CC5A, 0x1CC5F)])
+
+    def test_a_split_picture_draws_as_unifont_stretched_to_its_cell(self):
+        whole = t3_legacy.stretched(self.GLYPH, self.CELL)
+        sources, faults = self.judge_parts(whole, whole, self.glyph())
+        self.assertEqual(faults, [])
+        self.assertEqual(sources, {self.PART: "Unifont stretched",
+                                   self.PARTNER: "Unifont stretched", self.UNI: "Unifont"})
+
+    def test_a_split_picture_not_stretched_fails_and_only_its_parts_stretch(self):
+        whole = t3_legacy.stretched(self.GLYPH, self.CELL)
+        shifted = {(x + 1, y) for x, y in whole if x < 10}
+        sources, faults = self.judge_parts(self.glyph(), shifted, whole)
+        self.assertEqual(sources, {self.PART: "Unifont", self.PARTNER: "another font",
+                                   self.UNI: "another font"})
+        self.assertEqual(faults, [
+            "U+1CC00 draws from another font, not Unifont",
+            "U+1CC5A draws from Unifont, not Unifont stretched to its cell",
+            "U+1CC5B draws from another font, not Unifont stretched to its cell"])
+
     # A chart of four cells of 11x24: U+10FFFD's hollow box, an ASCII
     # eight, the segmented eight and the segmented one.
     EIGHT, ONE = 0x1FBF8, 0x1FBF1

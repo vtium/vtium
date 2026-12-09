@@ -1116,6 +1116,7 @@ mod tests {
             family: String::new(),
             cells: vec![(0, 32)],
             cover: Vec::new(),
+            stretch: Vec::new(),
             clusters,
             baselines: Vec::new(),
             sizes: Vec::new(),

@@ -642,7 +642,7 @@ impl Frit {
                     };
                     usable!();
                     let fit = Fit::parse(value)
-                        .ok_or_else(|| err(n, words::FIT_TAKES_FILL_NATURAL_ROOM))?;
+                        .ok_or_else(|| err(n, words::FIT_TAKES_FILL_STRETCH_NATURAL_ROOM))?;
                     let (set_line, cover) = set.clone().unwrap_or_default();
                     let source = sources
                         .get_mut(i)

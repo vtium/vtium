@@ -9,10 +9,11 @@
 //! which the parent checks field by field before it trusts any:
 //!
 //! ```text
-//! request  magic "VTVOUTA\0", font length u32, the font, family length u32,
+//! request  magic "VTVOUTB\0", font length u32, the font, family length u32,
 //!          the family, cell count u32, each cell's width u32 (0: the font
 //!          sets it) and height u32, range count u32, each range's first
-//!          and last codepoint u32, cluster count u32, each cluster's kind
+//!          and last codepoint u32, stretch range count u32, each range's
+//!          first and last codepoint u32, cluster count u32, each cluster's kind
 //!          u8, length u8 and scalar values u32, baseline count u32 (0, or
 //!          the cell count), each baseline u32, size count u32 (0, or the
 //!          cell count), each size in pixels to the em as f32 bits u32,
@@ -129,7 +130,7 @@ const GLYPHS_MAX: usize = 65536;
 /// its requests stay well under this bound.
 pub const CLUSTERS_MAX: usize = 1 << 14;
 
-pub(crate) const REQUEST_MAGIC: &[u8; 8] = b"VTVOUTA\0";
+pub(crate) const REQUEST_MAGIC: &[u8; 8] = b"VTVOUTB\0";
 const ANSWER_MAGIC: &[u8; 8] = b"VTVOUTL5";
 
 const GLYPH_WIDE: u8 = 1;
@@ -153,6 +154,15 @@ pub struct OutlineRequest {
     /// The codepoints to draw, as ranges; empty for every one the font
     /// maps.
     pub cover: Vec<Cover>,
+    /// The codepoints, as ranges, whose fit is `stretch`: the parts of a
+    /// picture split across cells, whose outlines are scaled from the
+    /// font's own box, its advance across and its descent to its ascent
+    /// down, onto their cells before they are rasterised. Empty for none.
+    ///
+    /// References:
+    /// - ADR-1209 D5: the fit, and a frit's `fit=` that sets it for any
+    ///   character.
+    pub stretch: Vec<Cover>,
     /// The clusters to shape and draw whole.
     pub clusters: Vec<Ask>,
     /// The baseline to draw each cell's glyphs on, one for each cell, as
@@ -382,10 +392,12 @@ impl OutlineRequest {
             put32(&mut out, w);
             put32(&mut out, h);
         }
-        put32(&mut out, len32(self.cover.len()));
-        for &(a, b) in &self.cover {
-            put32(&mut out, a);
-            put32(&mut out, b);
+        for ranges in [&self.cover, &self.stretch] {
+            put32(&mut out, len32(ranges.len()));
+            for &(a, b) in ranges {
+                put32(&mut out, a);
+                put32(&mut out, b);
+            }
         }
         put32(&mut out, len32(self.clusters.len()));
         for ask in &self.clusters {
@@ -447,6 +459,10 @@ impl OutlineRequest {
         let mut cover = Vec::new();
         for _ in 0..r.count(RANGES_MAX)? {
             cover.push((r.u32()?, r.u32()?));
+        }
+        let mut stretch = Vec::new();
+        for _ in 0..r.count(RANGES_MAX)? {
+            stretch.push((r.u32()?, r.u32()?));
         }
         let mut clusters = Vec::new();
         for _ in 0..r.count(CLUSTERS_MAX)? {
@@ -540,6 +556,7 @@ impl OutlineRequest {
             family,
             cells,
             cover,
+            stretch,
             clusters,
             baselines,
             sizes,
@@ -555,6 +572,11 @@ impl OutlineRequest {
 
     fn covers(&self, c: u32) -> bool {
         self.cover.is_empty() || self.cover.iter().any(|&(a, b)| (a..=b).contains(&c))
+    }
+
+    /// Whether `c`'s fit is `stretch` ([`OutlineRequest::stretch`]).
+    pub(crate) fn stretches(&self, c: u32) -> bool {
+        self.stretch.iter().any(|&(a, b)| (a..=b).contains(&c))
     }
 
     /// How far cell `i`'s glyphs' ink may reach above and below it, in
