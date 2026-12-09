@@ -3,7 +3,7 @@
 //! (U+1CD00-U+1CDE5) drawn as sprites exactly the size of the cell, in place
 //! of a font's glyphs; the rest of Symbols for Legacy Computing's block
 //! shapes are in `legacy`, and the Supplement's shapes that join their
-//! neighbours in `supplement`, `wires` and `large_type`. A font draws these
+//! neighbours in `supplement`, `wires`, `large_type` and `circles`. A font draws these
 //! between its own ascent and descent, so where the cell is taller (line
 //! spacing), stacked blocks and vertical lines leave a gap between rows,
 //! and Braille dots and mosaic blocks miss the cell's grid.
@@ -63,6 +63,7 @@
 //! rounds the same way and Rust never fuses, so a sprite is the same bytes
 //! on every host.
 
+mod circles;
 mod hollow;
 mod large_type;
 mod legacy;
@@ -94,10 +95,10 @@ pub enum Range {
     /// U+1CD00-U+1CDE5.
     Octants,
     /// The rest of Symbols for Legacy Computing's block shapes, and the
-    /// shapes of its Supplement that join their neighbours: U+1CC05-U+1CC2F,
-    /// U+1CC40-U+1CC47, U+1CC84-U+1CC85, U+1CC8A-U+1CC91, U+1CE03-U+1CE04,
-    /// U+1CE09-U+1CE0A, U+1CE0D-U+1CEAF, U+1FB3C-U+1FB92, U+1FB94-U+1FBAF,
-    /// U+1FBB5-U+1FBB8, U+1FBBB-U+1FBBF and U+1FBCE-U+1FBEF.
+    /// shapes of its Supplement that join their neighbours: U+1CC05-U+1CC47,
+    /// U+1CC84-U+1CC85, U+1CC8A-U+1CC91, U+1CE00-U+1CE01, U+1CE03-U+1CE04,
+    /// U+1CE09-U+1CEAF, U+1FB3C-U+1FB92, U+1FB94-U+1FBAF, U+1FBB5-U+1FBB8,
+    /// U+1FBBB-U+1FBBF and U+1FBCE-U+1FBEF.
     LegacyComputing,
 }
 
@@ -172,12 +173,14 @@ pub fn has(c: char) -> bool {
 ///   and three quarters lit, the first pixel of each 2x2 the top left, so
 ///   cells of even sides join. [`draw`]'s shades are even coverage, which
 ///   the cut draws empty or solid.
-/// - U+1FB9A, U+1FBBD to U+1FBBF, U+1CC8A, U+1CC8D, U+1CC0B to U+1CC0D
-///   and U+1CC15 to U+1CC1A: every pixel [`draw`] covers lit, so the
-///   triangles' tips and the thin diagonals and curves stay joined where
-///   the cut splits them: the four corner diagonals, the inverse black
-///   diamond's corners, which meet at the middle of each side, the
-///   inductor's arches, and the gates' outlines and bubbles.
+/// - U+1FB9A, U+1FBBD to U+1FBBF, U+1CC8A, U+1CC8D, U+1CC0B to U+1CC0D,
+///   U+1CC15 to U+1CC1A, U+1CC30 to U+1CC3F, U+1CE00, U+1CE01, U+1CE0B
+///   and U+1CE0C: every pixel [`draw`] covers lit, so the triangles' tips
+///   and the thin diagonals and curves stay joined where the cut splits
+///   them: the four corner diagonals, the inverse black diamond's corners,
+///   which meet at the middle of each side, the inductor's arches, the
+///   gates' outlines and bubbles, and the outlines of the circle pieces,
+///   the half circles and the half ellipses.
 pub fn one_bit(c: char, width: u32, height: u32, thickness: u32) -> Option<Glyph> {
     // the 2x2 ordered dither's thresholds, top left, top right, bottom
     // left, bottom right
@@ -191,7 +194,10 @@ pub fn one_bit(c: char, width: u32, height: u32, thickness: u32) -> Option<Glyph
         | '\u{1cc8a}'
         | '\u{1cc8d}'
         | '\u{1cc0b}'..='\u{1cc0d}'
-        | '\u{1cc15}'..='\u{1cc1a}' => {
+        | '\u{1cc15}'..='\u{1cc1a}'
+        | '\u{1cc30}'..='\u{1cc3f}'
+        | '\u{1ce00}'..='\u{1ce01}'
+        | '\u{1ce0b}'..='\u{1ce0c}' => {
             let mut g = draw(c, width, height, thickness)?;
             for y in 0..height {
                 for x in 0..width {

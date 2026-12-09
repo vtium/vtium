@@ -224,10 +224,9 @@ fn each_character_is_a_sprite_with_ink_in_every_cell() {
     // white lower left pointer after them, the fish after the tick marks,
     // the explosion before the half squares, the heavy white square
     // containing a black very small square after them, the funnel before
-    // the double diagonals, the half ellipses after them, which slice C
-    // draws, and the right half folder before U+1FBBB
+    // the double diagonals, and the right half folder before U+1FBBB
     for cp in [
-        0x1cc04, 0x1cc83, 0x1cc86, 0x1cc92, 0x1ce02, 0x1ce05, 0x1ce08, 0x1ce0b, 0x1ce0c, 0x1fbba,
+        0x1cc04, 0x1cc83, 0x1cc86, 0x1cc92, 0x1ce02, 0x1ce05, 0x1ce08, 0x1fbba,
     ] {
         assert!(
             !sprite::has(char::from_u32(cp).expect("a char")),
