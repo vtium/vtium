@@ -172,11 +172,12 @@ pub fn has(c: char) -> bool {
 ///   and three quarters lit, the first pixel of each 2x2 the top left, so
 ///   cells of even sides join. [`draw`]'s shades are even coverage, which
 ///   the cut draws empty or solid.
-/// - U+1FB9A, U+1FBBD to U+1FBBF, U+1CC8A and U+1CC8D: every pixel
-///   [`draw`] covers lit, so the triangles' tips and the thin diagonals
-///   stay joined where the cut splits them: the four corner diagonals, and
-///   the inverse black diamond's corners, which meet at the middle of each
-///   side.
+/// - U+1FB9A, U+1FBBD to U+1FBBF, U+1CC8A, U+1CC8D, U+1CC0B to U+1CC0D
+///   and U+1CC15 to U+1CC1A: every pixel [`draw`] covers lit, so the
+///   triangles' tips and the thin diagonals and curves stay joined where
+///   the cut splits them: the four corner diagonals, the inverse black
+///   diamond's corners, which meet at the middle of each side, the
+///   inductor's arches, and the gates' outlines and bubbles.
 pub fn one_bit(c: char, width: u32, height: u32, thickness: u32) -> Option<Glyph> {
     // the 2x2 ordered dither's thresholds, top left, top right, bottom
     // left, bottom right
@@ -185,7 +186,12 @@ pub fn one_bit(c: char, width: u32, height: u32, thickness: u32) -> Option<Glyph
         '\u{2591}' => 1,
         '\u{2592}' => 2,
         '\u{2593}' => 3,
-        '\u{1fb9a}' | '\u{1fbbd}'..='\u{1fbbf}' | '\u{1cc8a}' | '\u{1cc8d}' => {
+        '\u{1fb9a}'
+        | '\u{1fbbd}'..='\u{1fbbf}'
+        | '\u{1cc8a}'
+        | '\u{1cc8d}'
+        | '\u{1cc0b}'..='\u{1cc0d}'
+        | '\u{1cc15}'..='\u{1cc1a}' => {
             let mut g = draw(c, width, height, thickness)?;
             for y in 0..height {
                 for x in 0..width {
