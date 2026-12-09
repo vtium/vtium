@@ -17,8 +17,9 @@
 //!   [`Medium::Direct`] is empty.
 //! - A reply is a [`ReplyHeader`]: the outcome, the size of a decoded
 //!   picture, the bytes ignored, whether its memory file is a pooled one,
-//!   each frame's delay and the loop count of an animated GIF, and a reason
-//!   for vtium's log. The pixels travel in the memory file.
+//!   whether the helper ends once the reply is out, each frame's delay and
+//!   the loop count of an animated GIF, and a reason for vtium's log. The
+//!   pixels travel in the memory file.
 //!
 //! Request layout, after the kind and the length:
 //!
@@ -48,8 +49,9 @@
 //! A described picture's zlib compression travels as the [`INFLATE`] flag.
 //!
 //! Reply layout: version at 8, status at 12, the id at 16, width and height
-//! at 24 and 28, the bytes ignored at 32, the pooled flag at 36 and three
-//! reserved bytes, the reason's length at 40, the frame count at 44, the
+//! at 24 and 28, the bytes ignored at 32, the pooled flag at 36, the flag
+//! that the helper ends at 37 and two reserved bytes, the reason's length
+//! at 40, the frame count at 44, the
 //! loop count at 48, whether the GIF gives one at 50 and a reserved byte,
 //! then each frame's delay, 2 bytes a frame, then the reason. A reply with
 //! a picture counts one frame or more, and any other reply none.
@@ -59,7 +61,7 @@ use crate::login::{Fit, Fitting, Form, Geometry, Position};
 use crate::words;
 
 /// The wire's version, which both ends of one build share.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 
 /// The helper's first packet.
 pub const KIND_HELLO: u32 = 1;
@@ -255,6 +257,10 @@ pub struct ReplyHeader {
     /// The memory file is one of a stream's pooled files, sealed against
     /// shrinking and growing only, which the console reads with `pread`.
     pub pooled: bool,
+    /// The helper ends once this reply is out, as it does after a decoder
+    /// panicked on the file, so the console starts a new helper for its
+    /// next request instead of sending it to this one.
+    pub ends: bool,
     /// Each frame's delay in hundredths of a second, one for each frame the
     /// reply's picture holds: one for a still picture, more for an animated
     /// GIF, none for a reply without a picture.
@@ -708,7 +714,7 @@ pub fn encode_reply(reply: &ReplyHeader) -> Vec<u8> {
     put32(&mut out, reply.width);
     put32(&mut out, reply.height);
     put32(&mut out, reply.ignored);
-    out.extend_from_slice(&[u8::from(reply.pooled), 0, 0, 0]);
+    out.extend_from_slice(&[u8::from(reply.pooled), u8::from(reply.ends), 0, 0]);
     put32(&mut out, len32(reason.len()));
     put32(&mut out, len32(delays.len()));
     out.extend_from_slice(&reply.loops.unwrap_or(0).to_le_bytes());
@@ -723,7 +729,8 @@ pub fn encode_reply(reply: &ReplyHeader) -> Vec<u8> {
 /// The reply in `packet`, or why it is refused: a length that is not its
 /// fields, its delays and its reason, a reason past [`REASON_MAX`], more
 /// frames than [`REPLY_FRAMES_MAX`], another version, an unknown status, a
-/// pooled or loop flag other than 0 or 1, a loop count without its flag,
+/// pooled, ends or loop flag other than 0 or 1, a loop count without its
+/// flag,
 /// or a reserved byte set.
 pub fn decode_reply(packet: &[u8]) -> Result<ReplyHeader, Malformed> {
     header(packet, KIND_REPLY, REPLY_FIXED)?;
@@ -762,7 +769,12 @@ pub fn decode_reply(packet: &[u8]) -> Result<ReplyHeader, Malformed> {
         1 => true,
         _ => return Err(Malformed(words::REPLY_UNKNOWN_POOLED_FLAG)),
     };
-    if packet.get(37..40) != Some(&[0, 0, 0]) {
+    let ends = match get8(packet, 37) {
+        0 => false,
+        1 => true,
+        _ => return Err(Malformed(words::REPLY_UNKNOWN_ENDS_FLAG)),
+    };
+    if packet.get(38..40) != Some(&[0, 0]) {
         return Err(Malformed(words::REPLY_RESERVED_BYTE_SET));
     }
     Ok(ReplyHeader {
@@ -772,6 +784,7 @@ pub fn decode_reply(packet: &[u8]) -> Result<ReplyHeader, Malformed> {
         height: get32(packet, 28),
         ignored: get32(packet, 32),
         pooled,
+        ends,
         delays,
         loops,
         reason: packet.get(delays_end..).unwrap_or_default().to_vec(),
@@ -967,6 +980,7 @@ mod tests {
             height: 0,
             ignored: 0,
             pooled: false,
+            ends: false,
             delays: Vec::new(),
             loops: None,
             reason: Vec::new(),
@@ -989,6 +1003,42 @@ mod tests {
         assert_eq!(
             decode_reply(&packet).unwrap().delays.len(),
             REPLY_FRAMES_MAX
+        );
+    }
+
+    /// A reply that says the helper ends once it is out comes back with
+    /// that flag, and a flag other than 0 or 1 is refused.
+    #[test]
+    fn a_reply_that_says_the_helper_ends_comes_back() {
+        let reply = ReplyHeader {
+            status: Status::Corrupt,
+            id: 5,
+            width: 0,
+            height: 0,
+            ignored: 0,
+            pooled: false,
+            ends: false,
+            delays: Vec::new(),
+            loops: None,
+            reason: b"a file the decoder failed on".to_vec(),
+        };
+        let packet = encode_reply(&ReplyHeader {
+            ends: true,
+            ..reply.clone()
+        });
+        assert_eq!(packet[37], 1);
+        assert_eq!(
+            decode_reply(&packet).unwrap(),
+            ReplyHeader {
+                ends: true,
+                ..reply
+            }
+        );
+        let mut bad = packet.clone();
+        bad[37] = 2;
+        assert_eq!(
+            decode_reply(&bad),
+            Err(Malformed(words::REPLY_UNKNOWN_ENDS_FLAG))
         );
     }
 
@@ -1026,6 +1076,7 @@ mod tests {
             height: 3,
             ignored: 4,
             pooled: true,
+            ends: true,
             delays: vec![7, 0, 65535],
             loops: Some(0),
             reason: b"why".to_vec(),
@@ -1043,7 +1094,8 @@ mod tests {
         for (at, value) in [
             (12, 6),
             (36, 2),
-            (37, 1),
+            (37, 2),
+            (38, 1),
             (40, 2),
             (8, 0),
             (44, 4),

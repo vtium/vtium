@@ -127,6 +127,7 @@ fn corrupt(helper: &OwnedFd, id: u64) {
         height: 0,
         ignored: 0,
         pooled: false,
+        ends: false,
         delays: Vec::new(),
         loops: None,
         reason: Vec::new(),

@@ -7,7 +7,8 @@
 //! the bytes ignored, the reason, and, for a shared-memory object it read
 //! a valid picture from, the object's device and inode, which the helper
 //! needs to remove it. The outcome also says what the worker found of its
-//! own sandbox, which the helper checks (ADR-1101 D9).
+//! own sandbox, which the helper checks (ADR-1101 D9), and whether a
+//! decoder panicked on the file, after which the helper ends.
 
 use std::io::{IoSlice, IoSliceMut};
 use std::mem::MaybeUninit;
@@ -126,6 +127,10 @@ pub struct Outcome {
     /// domain or its third filter was in force. The worker reports this
     /// itself, so it holds in honest runs only (ADR-1101 D10).
     pub locked: bool,
+    /// A decoder crate panicked on the file, and the worker's panic hook
+    /// sent this outcome before the worker ended: the helper then ends
+    /// once the reply is out, so the next request meets a fresh helper.
+    pub panicked: bool,
     /// An animated GIF's frame delays, in hundredths of a second, one for
     /// each frame of its reply file; empty for one picture.
     pub delays: Vec<u16>,
@@ -145,6 +150,7 @@ impl Outcome {
             shm: None,
             mismatch: false,
             locked: false,
+            panicked: false,
             delays: Vec::new(),
             loops: None,
             reason: reason.into(),
@@ -169,7 +175,8 @@ pub fn encode_outcome(o: &Outcome) -> Vec<u8> {
     let flags = u32::from(o.shm.is_some())
         | u32::from(o.mismatch).wrapping_shl(1)
         | u32::from(o.locked).wrapping_shl(2)
-        | u32::from(o.loops.is_some()).wrapping_shl(3);
+        | u32::from(o.loops.is_some()).wrapping_shl(3)
+        | u32::from(o.panicked).wrapping_shl(4);
     let delays = o.delays.get(..REPLY_FRAMES_MAX).unwrap_or(&o.delays);
     let mut out = Vec::with_capacity(OUTCOME_FIXED.saturating_add(reason.len()));
     for v in [
@@ -218,7 +225,7 @@ pub fn decode_outcome(packet: &[u8]) -> Option<Outcome> {
         return None;
     }
     let flags = u32_at(40)?;
-    if flags & !15 != 0 {
+    if flags & !31 != 0 {
         return None;
     }
     let loops = u16::try_from(u32_at(48)?).ok()?;
@@ -246,6 +253,7 @@ pub fn decode_outcome(packet: &[u8]) -> Option<Outcome> {
         shm,
         mismatch: flags & 2 != 0,
         locked: flags & 4 != 0,
+        panicked: flags & 16 != 0,
         delays,
         loops,
         reason: String::from_utf8_lossy(packet.get(delays_end..)?).into_owned(),
@@ -297,6 +305,7 @@ mod tests {
             shm: Some(Identity { dev: 6, ino: 7 }),
             mismatch: true,
             locked: true,
+            panicked: true,
             delays: vec![3, 0, 7],
             loops: Some(0),
             reason: "é".repeat(200),
@@ -313,7 +322,7 @@ mod tests {
         );
         assert_eq!(decode_outcome(&packet[..packet.len() - 1]), None);
         let mut bad = packet.clone();
-        bad[40] = 16;
+        bad[40] = 32;
         assert_eq!(decode_outcome(&bad), None);
         // a loop count without its flag
         let mut bad = packet.clone();

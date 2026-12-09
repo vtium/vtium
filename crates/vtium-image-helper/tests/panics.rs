@@ -1,8 +1,9 @@
 //! A worker's panic hook, in a child forked from this test: a panic inside
 //! a call that `decode::in_decoder` marks is answered on the worker's
-//! channel with a `CORRUPT` outcome, and the child exits 0, so the helper
-//! counts no crash; a panic outside one sends nothing, and the child ends
-//! as a panic ends it, which the helper counts as a crash.
+//! channel with a `CORRUPT` outcome marked as a decoder's panic, and the
+//! child exits with `serve::EXIT_PANICKED`, which tells the helper to end
+//! once its reply is out; a panic outside one sends nothing, and the child
+//! ends as a panic ends it, which the helper counts as a crash.
 //!
 //! It has its own `main`, so the test has one thread when it forks.
 
@@ -21,7 +22,7 @@ use vtium_image::decode::wire::Status;
 use vtium_image_helper::channel::{self, Received};
 use vtium_image_helper::decode::in_decoder;
 use vtium_image_helper::fork::{self, Forked};
-use vtium_image_helper::serve::contain_decoder_panics;
+use vtium_image_helper::serve::{EXIT_PANICKED, contain_decoder_panics};
 
 /// What the child did: the outcome it sent, if any, and its exit status.
 fn run_child(in_a_decoder: bool) -> (Option<channel::Outcome>, Option<i32>) {
@@ -87,12 +88,13 @@ fn main() -> ExitCode {
     let (outcome, status) = run_child(true);
     let outcome = outcome.expect("a panic in a decoder sends an outcome");
     assert_eq!(outcome.status, Status::Corrupt);
+    assert!(outcome.panicked, "the outcome says a decoder panicked");
     assert!(
         outcome.reason.contains("planted in a decoder") && outcome.reason.contains("panics.rs"),
         "{}",
         outcome.reason
     );
-    assert_eq!(status, Some(0));
+    assert_eq!(status, Some(EXIT_PANICKED));
     let (outcome, status) = run_child(false);
     assert_eq!(outcome, None, "a panic in vtium's code sends nothing");
     assert_eq!(
