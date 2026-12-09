@@ -1007,6 +1007,37 @@ fn the_socket_carries_messages_and_descriptors_and_refuses_the_rest() {
     assert!(matches!(broker.next_request().unwrap(), Got::Closed));
 }
 
+/// Over a real socket pair: a side that sends its last message and closes
+/// with the other side's messages unread leaves a reset, which Linux
+/// reports in front of that last message. The request and the order are
+/// still read, and then the end.
+#[test]
+fn the_last_message_in_front_of_a_close_is_read() {
+    let (broker, theirs) = Link::pair().unwrap();
+    let drawer = Link::passed(theirs).unwrap();
+    broker.order(&Order::Stop, None).unwrap();
+    drawer.request(&Request::Ready).unwrap();
+    drop(drawer);
+    broker.wait_for_close();
+    assert!(matches!(
+        broker.next_request().unwrap(),
+        Got::Message(Ok(Request::Ready))
+    ));
+    assert!(matches!(broker.next_request().unwrap(), Got::Closed));
+
+    let (broker, theirs) = Link::pair().unwrap();
+    let drawer = Link::passed(theirs).unwrap();
+    drawer.request(&Request::Ready).unwrap();
+    broker.order(&Order::Stop, None).unwrap();
+    drop(broker);
+    drawer.wait_for_close();
+    assert!(matches!(
+        drawer.next_order().unwrap(),
+        Got::Message(Ok((Order::Stop, None)))
+    ));
+    assert!(matches!(drawer.next_order().unwrap(), Got::Closed));
+}
+
 /// A console's session opened under session processes comes without
 /// the pty's master: the order carries no descriptor, the writer refuses
 /// to send one with it, and the reader refuses one that came. The same
