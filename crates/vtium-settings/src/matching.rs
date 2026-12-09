@@ -105,6 +105,19 @@ pub(crate) fn reads_as_one_token(token: &str) -> bool {
     one_line && one_word && no_comment && Token::parse(token).is_ok()
 }
 
+/// Whether a rule's match reads `token` back as one token, as
+/// [`reads_as_one_token`] says, and that token holds for `id`, so a rule
+/// that writes `token` takes the device it was written from. A key can
+/// read and still take another device: a `connector:` key whose
+/// connector's name holds a `/` splits at that `/` into another card and
+/// another connector.
+///
+/// References:
+/// - ADR-1401 D4: the match keys and how a rule writes each one.
+pub(crate) fn reads_as_key_of(token: &str, id: &Identity) -> bool {
+    reads_as_one_token(token) && Token::parse(token).is_ok_and(|t| t.matches(id))
+}
+
 impl Token {
     /// Every key D4 names, as the file spells it.
     pub const KEYS: [&'static str; 11] = [
@@ -222,6 +235,25 @@ impl Token {
     /// `path_id` would give it from sysfs.
     pub fn needs_udev(&self) -> bool {
         matches!(self, Token::Path(_) | Token::Serial(_) | Token::Udev { .. })
+    }
+
+    /// Whether the token's value holds a character that [`glob`] reads as
+    /// a pattern, `*` or `?`, in a key that matches by [`glob`], so a rule
+    /// that writes the token may take other devices than the one whose
+    /// name it copies.
+    pub(crate) fn globs(&self) -> bool {
+        let pattern = |s: &str| s.contains(['*', '?']);
+        match self {
+            Token::Name(p) | Token::ConnectorPath(p) | Token::Card(p) => pattern(p),
+            Token::Connector { card, connector } => pattern(card) || pattern(connector),
+            Token::Udev { value, .. } => pattern(value),
+            Token::Path(_)
+            | Token::Serial(_)
+            | Token::Bluetooth(_)
+            | Token::Id(..)
+            | Token::Class(_)
+            | Token::Edid(_) => false,
+        }
     }
 
     /// Whether the token holds for `id`.
