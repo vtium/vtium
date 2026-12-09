@@ -1535,19 +1535,26 @@ strings-review: ## Write a page of every words item, with its text, its file and
 	cargo run -q --release -p vtium-strings -- review --out $(STRINGS_REVIEW)/index.html
 
 # make picture-sheet writes the picture sheet that the maintainer judges at
-# V3: a card for every pixel golden of tier 2 and the specimens that moved
-# or was added between BASE and HEAD. A moved golden shows its picture at
-# BASE, its picture at HEAD, and a picture of the pixels that changed, in
-# red on black, with their count in its heading. Every picture is at 1:1,
-# and each card has Accepted and Not accepted radios and a note box. The page's Copy verdicts
+# V3: a card for every pixel golden of tier 2, the specimens and tier 3 that
+# moved or was added between BASE and HEAD. A moved golden shows its picture
+# at BASE, its picture at HEAD, and a picture of the pixels that changed, in
+# red on black, with their count in its heading. Each tier 3 golden that
+# tools/tier3/provisional.tsv names gets a card too, even when it did not
+# move, and the tool warns of each row that names no golden. The cards stand
+# under a heading for each tier, specimen profile and tier 3 variant, linked
+# from the top of the page. Every picture is at 1:1, and each card has
+# Accepted and Not accepted radios and a note box. The page's Copy verdicts
 # button puts the picks on the clipboard as text for the session. The text
 # under a card is the golden's row in NOTES, a TSV of a golden's path and
-# the text, or else the subject of the last commit that touched the golden.
-# The tool, tools/picture-sheet, reads the goldens through git, so the
-# working tree does not matter. It writes OUT/index.html, the pictures under
-# OUT/img/, and OUT/files.json, the list of files that the steering session
-# publishes as the sheet. The values reach the tool through the environment,
-# never as recipe text.
+# the text. Without a row, a tier 3 golden's text is its provisional
+# reason, and any other golden's is the subject of the last commit that
+# touched it. ONLY=tier3, or a comma-separated list of tier2, specimens and
+# tier3, limits the sheet to those sources, for a sheet too large to
+# publish at once. The tool, tools/picture-sheet, reads the goldens through
+# git, so the working tree does not matter. It writes OUT/index.html, the
+# pictures under OUT/img/, and OUT/files.json, the list of files that the
+# steering session publishes as the sheet. The values reach the tool
+# through the environment, never as recipe text.
 #
 # References:
 # - ADR-1505: V3, the maintainer's verdict on the picture sheet.
@@ -1556,10 +1563,11 @@ picture-sheet: export PICTURE_SHEET_BASE = $(value BASE)
 picture-sheet: export PICTURE_SHEET_HEAD = $(or $(value HEAD),HEAD)
 picture-sheet: export PICTURE_SHEET_NOTES = $(value NOTES)
 picture-sheet: export PICTURE_SHEET_OUT = $(or $(value OUT),target/picture-sheet)
-picture-sheet: ## Write the V3 picture sheet of every tier 2 golden and specimen that moved or was added between BASE and HEAD, each at 1:1 with a verdict form, to target/picture-sheet/index.html, and the files to publish to files.json beside it (BASE=COMMIT, HEAD=COMMIT, NOTES=TSV, OUT=DIR)
+picture-sheet: export PICTURE_SHEET_ONLY = $(value ONLY)
+picture-sheet: ## Write the V3 picture sheet of every tier 2, tier 3 and specimen golden that moved or was added between BASE and HEAD, and every provisional tier 3 golden, each at 1:1 with a verdict form, to target/picture-sheet/index.html, and the files to publish to files.json beside it (BASE=COMMIT, HEAD=COMMIT, NOTES=TSV, OUT=DIR, ONLY=tier3)
 	@test -n "$$PICTURE_SHEET_BASE" || { echo "make picture-sheet needs BASE=<commit>" >&2; exit 2; }
 	cargo build -q --release -p vtium-picture-sheet
-	$(or $(CARGO_TARGET_DIR),target)/release/picture-sheet --base "$$PICTURE_SHEET_BASE" --head "$$PICTURE_SHEET_HEAD" --out "$$PICTURE_SHEET_OUT" $${PICTURE_SHEET_NOTES:+--notes "$$PICTURE_SHEET_NOTES"}
+	$(or $(CARGO_TARGET_DIR),target)/release/picture-sheet --base "$$PICTURE_SHEET_BASE" --head "$$PICTURE_SHEET_HEAD" --out "$$PICTURE_SHEET_OUT" $${PICTURE_SHEET_NOTES:+--notes "$$PICTURE_SHEET_NOTES"} $${PICTURE_SHEET_ONLY:+--only "$$PICTURE_SHEET_ONLY"}
 
 # make unused runs the unused-code check of ADR-1515, tools/unused. It
 # lists, as path:line: kind: name, every pub item of a workspace library

@@ -1,6 +1,7 @@
 # The picture sheet of V3, `make picture-sheet`: a page that shows every
-# pixel golden of tier 2 and the specimens that moved or was added between
-# two commits, at 1:1, with a verdict form for the maintainer. It reads the
+# pixel golden of tier 2, tier 3 and the specimens that moved or was added
+# between two commits, and every provisional tier 3 golden, at 1:1, with a
+# verdict form for the maintainer. It reads the
 # goldens through git and converts PPM to PNG with the png crate that the
 # workspace already locks.
 [package]
