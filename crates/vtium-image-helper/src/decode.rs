@@ -101,6 +101,13 @@ fn zeroed(len: usize) -> Result<Vec<u8>, Failure> {
 /// The PNG signature.
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
+/// The first bytes of a PNG request that panics inside the PNG decoder's
+/// marked call, in a build with the test-only `planted-decoder-panic`
+/// feature, so tests can drive a worker's panic hook through the real
+/// program.
+#[cfg(feature = "planted-decoder-panic")]
+pub const PLANTED_PANIC: &[u8] = b"vtium-planted-decoder-panic";
+
 /// Which decoder a file's first bytes call for, for a request with the
 /// any-image flag: PNG, JPEG's start-of-image marker, or a GIF.
 pub fn any(data: &[u8], bounds: Bounds, locked: &Locked) -> Result<Picture, Failure> {
@@ -129,6 +136,11 @@ fn png_failure(e: &png::DecodingError) -> Failure {
 /// stream whose end chunk is missing after a whole picture decodes, since
 /// every pixel is there, and counts none.
 pub fn png(data: &[u8], bounds: Bounds, _: &Locked) -> Result<Picture, Failure> {
+    #[cfg(feature = "planted-decoder-panic")]
+    if data.starts_with(PLANTED_PANIC) {
+        #[expect(clippy::panic, reason = "the panic tests plant in a decoder")]
+        in_decoder(|| panic!("planted-decoder-panic"));
+    }
     let mut cursor = Cursor::new(data);
     let work = usize::try_from(bounds.max_bytes.min(PNG_WORK_MAX)).unwrap_or(usize::MAX);
     let mut decoder = png::Decoder::new_with_limits(&mut cursor, png::Limits { bytes: work });

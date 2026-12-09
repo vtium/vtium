@@ -546,11 +546,12 @@ fn a_picture_past_the_budget_is_refused_before_it_is_decoded() {
     assert_eq!(ask(&mut host, &r), Reply::OverBudget);
 }
 
-/// A JPEG that panicked the JPEG decoder, sent as an iTerm2 picture is,
-/// is answered as a corrupt file by a helper that lives on: no crash is
-/// counted, and the same helper decodes the next picture.
+/// The JPEG that panicked `zune-jpeg` 0.5.15, sent as an iTerm2 picture
+/// is, is refused as a corrupt file before the decoder lays it out: no
+/// decoder panics, no crash is counted, and the same helper decodes the
+/// next picture.
 #[test]
-fn a_jpeg_that_panicked_the_decoder_is_answered_corrupt_and_counts_no_crash() {
+fn a_jpeg_that_panicked_zune_jpeg_0_5_15_is_refused_and_no_crash_is_counted() {
     if let Some(why) = vtium_testscript::qemu_without_seccomp() {
         eprintln!("skipped: {why}");
         return;
@@ -564,7 +565,10 @@ fn a_jpeg_that_panicked_the_decoder_is_answered_corrupt_and_counts_no_crash() {
     assert_eq!(ask(&mut host, &r), Reply::Corrupt);
     assert_eq!(host.crashes(), 0);
     let helper = host.pid();
-    assert!(helper.is_some());
+    assert!(
+        helper.is_some(),
+        "the helper did not end, so no decoder panicked"
+    );
     let r = Request {
         any_image: true,
         ..base(Medium::Direct(png(2, 1, &STRAIGHT)))
@@ -572,6 +576,246 @@ fn a_jpeg_that_panicked_the_decoder_is_answered_corrupt_and_counts_no_crash() {
     assert_eq!(picture(ask(&mut host, &r)).2, PREMULTIPLIED);
     assert_eq!(host.crashes(), 0);
     assert_eq!(host.pid(), helper);
+}
+
+/// The tests of a decoder's panic in the real program, which a build with
+/// the test-only `planted-decoder-panic` feature makes: a PNG request
+/// whose bytes start with `decode::PLANTED_PANIC` panics inside the PNG
+/// decoder's marked call, as a hostile file can make a decoder panic.
+#[cfg(feature = "planted-decoder-panic")]
+mod planted {
+    use std::os::fd::{AsFd, AsRawFd, OwnedFd};
+    use std::os::unix::process::CommandExt;
+    use std::process::{Child, Command, ExitStatus, Stdio};
+
+    use rustix::event::{PollFd, PollFlags, Timespec};
+    use rustix::fs::{MemfdFlags, SealFlags};
+    use rustix::net::{AddressFamily, SocketFlags, SocketType};
+    use vtium_image::decode::wire::{self, PACKET_MAX, ReplyHeader, Status};
+    use vtium_image::decode::{Medium, Reply, Request};
+    use vtium_image_helper::channel;
+    use vtium_image_helper::decode::PLANTED_PANIC;
+    use vtium_platform::image_helper::ImageHost;
+
+    use super::{PREMULTIPLIED, STRAIGHT, ask, base, picture, png, program, until_gone, workers};
+
+    /// A PNG request, which the stream counts as a frame, for `bytes`.
+    fn png_request(bytes: Vec<u8>) -> Request {
+        Request {
+            png: true,
+            ..base(Medium::Direct(bytes))
+        }
+    }
+
+    /// The request whose bytes plant a panic in the PNG decoder.
+    fn planted() -> Request {
+        png_request(PLANTED_PANIC.to_vec())
+    }
+
+    /// One frame of the stream: a 2 by 1 PNG.
+    fn frame() -> Request {
+        png_request(png(2, 1, &STRAIGHT))
+    }
+
+    /// After the reply to the planted request, which `ask` answered
+    /// CORRUPT, the helper `before` was stopped with no crash counted, and
+    /// the next request starts a new helper, which serves it.
+    fn the_next_request_meets_a_new_helper(host: &mut ImageHost, before: u32) {
+        assert_eq!(host.crashes(), 0, "a decoder's panic counts no crash");
+        assert_eq!(host.pid(), None, "the helper that answered it is stopped");
+        until_gone(before);
+        assert_eq!(picture(ask(host, &frame())).2, PREMULTIPLIED);
+        let after = host.pid().expect("a new helper serves the next request");
+        assert_ne!(after, before, "a new helper, its layout chosen afresh");
+        assert_eq!(host.crashes(), 0);
+    }
+
+    /// A one-off worker whose decoder panics answers CORRUPT through its
+    /// panic hook; vtium counts no crash, the helper ends, and a new one
+    /// serves the next request.
+    #[test]
+    fn a_panic_in_a_one_off_workers_decoder_is_corrupt_and_a_new_helper_serves_the_next_request() {
+        if let Some(why) = vtium_testscript::qemu_without_seccomp() {
+            eprintln!("skipped: {why}");
+            return;
+        }
+        let mut host = ImageHost::new(Some(program()), None);
+        assert_eq!(picture(ask(&mut host, &frame())).2, PREMULTIPLIED);
+        let helper = host.pid().unwrap();
+        assert_eq!(ask(&mut host, &planted()), Reply::Corrupt);
+        the_next_request_meets_a_new_helper(&mut host, helper);
+    }
+
+    /// The stream worker whose decoder panics on a frame answers CORRUPT
+    /// through its panic hook; vtium counts no crash, the helper ends, and
+    /// a new one serves the next request.
+    #[test]
+    fn a_panic_in_the_stream_workers_decoder_is_corrupt_and_a_new_helper_serves_the_next_request() {
+        if let Some(why) = vtium_testscript::qemu_without_seccomp() {
+            eprintln!("skipped: {why}");
+            return;
+        }
+        let mut host = ImageHost::new(Some(program()), None);
+        // three frames start the stream, and the fourth is the stream
+        // worker's
+        for n in 1..=4 {
+            assert_eq!(
+                picture(ask(&mut host, &frame())).2,
+                PREMULTIPLIED,
+                "frame {n}"
+            );
+        }
+        let helper = host.pid().unwrap();
+        let stream_worker = workers(&host);
+        assert_eq!(stream_worker.len(), 1, "the stream worker alone");
+        assert_eq!(ask(&mut host, &planted()), Reply::Corrupt);
+        the_next_request_meets_a_new_helper(&mut host, helper);
+    }
+
+    /// The real program started straight from this test, its socket on
+    /// descriptor 3 as vtium starts it, so the test reads each reply's
+    /// fields and the helper's own exit status, which vtium's host never
+    /// shows.
+    struct Direct {
+        child: Child,
+        socket: OwnedFd,
+        id: u64,
+    }
+
+    impl Direct {
+        fn start() -> Self {
+            let (socket, theirs): (OwnedFd, OwnedFd) = rustix::net::socketpair(
+                AddressFamily::UNIX,
+                SocketType::SEQPACKET,
+                SocketFlags::CLOEXEC,
+                None,
+            )
+            .unwrap();
+            let raw = theirs.as_raw_fd();
+            let mut command = Command::new(env!("CARGO_BIN_EXE_vtium-image"));
+            command.env_clear().stdin(Stdio::null());
+            #[expect(unsafe_code, reason = "the helper's socket put on descriptor 3")]
+            // SAFETY: the closure runs in the child between fork and exec
+            // and calls only dup2 and fcntl, which are async-signal-safe;
+            // it touches no memory the parent's other threads may hold
+            unsafe {
+                command.pre_exec(move || {
+                    let done = if raw == 3 {
+                        libc::fcntl(3, libc::F_SETFD, 0)
+                    } else {
+                        libc::dup2(raw, 3)
+                    };
+                    if done < 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    Ok(())
+                });
+            }
+            let child = command.spawn().unwrap();
+            drop(theirs);
+            let direct = Self {
+                child,
+                socket,
+                id: 0,
+            };
+            let hello = direct.receive();
+            wire::decode_hello(&hello).unwrap();
+            direct
+        }
+
+        /// The next packet, its descriptors closed, each wait bounded at
+        /// ten seconds so the test fails instead of hanging.
+        fn receive(&self) -> Vec<u8> {
+            let mut fds = [PollFd::new(&self.socket, PollFlags::IN)];
+            let ten = Timespec {
+                tv_sec: 10,
+                tv_nsec: 0,
+            };
+            assert!(
+                rustix::event::poll(&mut fds, Some(&ten)).unwrap() > 0,
+                "no packet in ten seconds"
+            );
+            channel::receive(&self.socket, PACKET_MAX).unwrap().bytes
+        }
+
+        /// The reply to `request`, its inline bytes sent in a sealed
+        /// memory file as vtium sends them.
+        fn ask(&mut self, request: &Request) -> ReplyHeader {
+            self.id += 1;
+            let Medium::Direct(bytes) = &request.medium else {
+                panic!("inline bytes only");
+            };
+            let inline =
+                rustix::fs::memfd_create("inline", MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING)
+                    .unwrap();
+            rustix::io::write(&inline, bytes).unwrap();
+            rustix::fs::fcntl_add_seals(
+                &inline,
+                SealFlags::SHRINK | SealFlags::GROW | SealFlags::WRITE | SealFlags::SEAL,
+            )
+            .unwrap();
+            let packet = wire::encode_request(self.id, request).unwrap();
+            channel::send(&self.socket, &packet, &[inline.as_fd()]).unwrap();
+            let reply = wire::decode_reply(&self.receive()).unwrap();
+            assert_eq!(reply.id, self.id);
+            reply
+        }
+
+        /// How the helper ended, waited for at most ten seconds.
+        fn ended(mut self) -> ExitStatus {
+            for _ in 0..1000 {
+                if let Some(status) = self.child.try_wait().unwrap() {
+                    return status;
+                }
+                let _ = rustix::event::poll(
+                    &mut [],
+                    Some(&Timespec {
+                        tv_sec: 0,
+                        tv_nsec: 10_000_000,
+                    }),
+                );
+            }
+            let _ = self.child.kill();
+            panic!("the helper did not end in ten seconds");
+        }
+    }
+
+    /// After a decoder's panic, in a one-off worker and in the stream
+    /// worker, the helper's reply is CORRUPT and says the helper ends, and
+    /// the helper then exits with status 0, which vtium counts as no
+    /// crash. A reply before the panic does not say it.
+    #[test]
+    fn after_a_decoders_panic_the_helper_says_it_ends_and_exits_0() {
+        if let Some(why) = vtium_testscript::qemu_without_seccomp() {
+            eprintln!("skipped: {why}");
+            return;
+        }
+        for frames_before in [0, 4] {
+            let mut helper = Direct::start();
+            for n in 1..=frames_before {
+                let reply = helper.ask(&frame());
+                assert_eq!((reply.status, reply.ends), (Status::Ok, false), "frame {n}");
+            }
+            let reply = helper.ask(&planted());
+            assert_eq!(
+                reply.status,
+                Status::Corrupt,
+                "after {frames_before} frames"
+            );
+            assert!(
+                reply.ends,
+                "after {frames_before} frames: the reply says the helper ends"
+            );
+            let reason = String::from_utf8_lossy(&reply.reason);
+            assert!(reason.contains("planted-decoder-panic"), "{reason}");
+            let status = helper.ended();
+            assert_eq!(
+                status.code(),
+                Some(0),
+                "after {frames_before} frames: {status:?}"
+            );
+        }
+    }
 }
 
 /// The variable that tells this test binary, run again, to hide landlock
