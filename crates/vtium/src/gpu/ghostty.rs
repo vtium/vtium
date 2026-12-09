@@ -32,12 +32,13 @@
 //! report's lines go to the debug log beside it: a line for each uniform
 //! the linked program reads that Ghostty gives a value and vtium leaves at
 //! 0, each uniform of the shader's own, and each sampler other than
-//! `iChannel0`, which reads black. A name Ghostty itself leaves at 0 makes
-//! no line.
+//! `iChannel0`, which reads black, and a line for each warning the
+//! compiler gives, with the line of the shader's file it names. A name
+//! Ghostty itself leaves at 0 makes no line.
 //!
 //! References:
 //! - ADR-1304 D20, "the translation": vtium translates at every load and keeps no cache of translations.
-//! - ADR-1304 D20, "the translation report": its lines for the uniforms and samplers, and the short form, with the count of each kind of line, logged once each time vtium loads the shader.
+//! - ADR-1304 D20, "the translation report": its lines for the uniforms, the samplers and the compiler's warnings, and the short form, with the count of each kind of line, logged once each time vtium loads the shader.
 //! - ADR-1304 D20, "the reach on a tiled frame": a display whose frame needs more than one tile draws the built-in vtlook, with a log line that names the shader and the tuned `.vtshader`.
 //! - ADR-1304 D20, "desktop GL syntax compiled as desktop GLSL": the version line comes from the desktop context the driver gives, and only a look that holds a Ghostty shader makes that context.
 //! - ADR-1304 D20, its note of 2026-12-07: alpha.15 builds the desktop path alone, so a GPU that offers OpenGL ES alone draws the built-in vtlook.
@@ -134,7 +135,12 @@ pub fn pipeline<G: Gl>(
         .map(|(shader, report)| Line {
             shader,
             level: log::Level::Info,
-            text: words::ghostty_loaded(&version, report.uniforms, report.samplers),
+            text: words::ghostty_loaded(
+                &version,
+                report.uniforms,
+                report.samplers,
+                report.warnings,
+            ),
             report: report.lines,
         })
         .collect();
@@ -185,29 +191,32 @@ fn translated<G: Gl>(gl: &mut G, chain: &Chain) -> Result<(Spatial, DesktopGl), 
 }
 
 /// A shader's translation report: its lines, and how many of them are
-/// about a uniform that reads 0 and about a sampler that reads black.
+/// about a uniform that reads 0, about a sampler that reads black and
+/// about a compiler warning.
 #[derive(Default)]
 struct Report {
     uniforms: usize,
     samplers: usize,
+    warnings: usize,
     lines: Vec<String>,
 }
 
 /// The translation report of each shader in Ghostty's dialect that
-/// `pipeline` draws, by the filter's name, from the uniforms its linked
-/// program reads: a line for each name Ghostty gives a value and vtium
+/// `pipeline` draws, by the filter's name. From the uniforms its linked
+/// program reads, a line for each name Ghostty gives a value and vtium
 /// leaves at 0, each uniform of the shader's own, and each sampler other
-/// than `iChannel0`.
+/// than `iChannel0`; from the driver's log of its compile, a line for each
+/// compiler warning.
 ///
 /// References:
-/// - ADR-1304 D20, "the translation report": the lines come from the linked program's active uniforms, never from reading the code.
+/// - ADR-1304 D20, "the translation report": the lines come from the linked program's active uniforms and from the compiler's log, never from reading the code.
 fn report(pipeline: &Pipeline) -> Vec<(String, Report)> {
     pipeline
-        .desktop_uniforms()
+        .desktop_linked()
         .into_iter()
-        .map(|(shader, active)| {
+        .map(|(shader, linked)| {
             let mut report = Report::default();
-            for a in active {
+            for a in &linked.actives {
                 let sampler = a.kind == Some(InputKind::Texture);
                 let (count, line) = match vtlook::active_uniform(&a.name, sampler) {
                     Active::Ghostty(u) if u.given.reported() => {
@@ -222,7 +231,60 @@ fn report(pipeline: &Pipeline) -> Vec<(String, Report)> {
                 *count = count.saturating_add(1);
                 report.lines.push(line);
             }
+            for (line, message) in warnings(&linked.log) {
+                report.warnings = report.warnings.saturating_add(1);
+                report.lines.push(words::compiler_warning(line, message));
+            }
             (shader.to_owned(), report)
         })
         .collect()
+}
+
+/// The compiler's warnings in `log`, the driver's log of a compile that
+/// succeeded, one for each line of the log that holds text: the line of
+/// the shader's file that the warning names, when the log's line starts
+/// with a place in Mesa's form, `0:27(5): `, or in NVIDIA's, `0(27) : `,
+/// and the driver's message after that place and the word `warning`. A
+/// line in another form is the message whole, with no line of the file.
+/// The translation's `#line 1` directive makes the compiler count the
+/// lines of the author's file.
+///
+/// References:
+/// - ADR-1304 D20, "the translation report": each warning the driver gives is a line, with the line of the `.glsl` file that the `#line 1` directive gives it.
+pub(super) fn warnings(log: &str) -> impl Iterator<Item = (Option<u32>, &str)> {
+    log.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(|l| match place(l) {
+            Some((line, rest)) => {
+                let rest = rest.trim_start();
+                let message = rest
+                    .strip_prefix("warning")
+                    .map_or(rest, |m| m.trim_start_matches(':').trim_start());
+                (Some(line), message)
+            }
+            None => (None, l),
+        })
+}
+
+/// The line of the shader's file that a line of a compiler's log names at
+/// its start, in Mesa's form `0:27(5):` or NVIDIA's `0(27) :`, with the
+/// rest of the log's line after the place.
+fn place(l: &str) -> Option<(u32, &str)> {
+    let (source, rest) = l.split_at(l.find(|c: char| !c.is_ascii_digit())?);
+    if source.is_empty() {
+        return None;
+    }
+    let (number, rest) = if let Some(rest) = rest.strip_prefix(':') {
+        // Mesa: source:line(column):
+        let (number, rest) = rest.split_once('(')?;
+        let (column, rest) = rest.split_once("):")?;
+        column.parse::<u32>().ok()?;
+        (number, rest)
+    } else {
+        // NVIDIA: source(line) :
+        let (number, rest) = rest.strip_prefix('(')?.split_once(')')?;
+        (number, rest.trim_start().strip_prefix(':')?)
+    };
+    Some((number.parse().ok()?, rest))
 }

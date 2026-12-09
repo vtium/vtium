@@ -1127,14 +1127,15 @@ impl Pipeline {
     }
 
     /// Each shader in Ghostty's dialect in the spatial slot's chain, by its
-    /// filter's name, with the uniforms its linked program reads, from
-    /// which the head writes the shader's translation report. Empty once
-    /// the vtlook's filters failed on this display.
+    /// filter's name, with the uniforms its linked program reads and the
+    /// driver's log of its compile, from which the head writes the
+    /// shader's translation report. Empty once the vtlook's filters failed
+    /// on this display.
     ///
     /// References:
-    /// - ADR-1304 D20, "the translation report": its lines for the uniforms come from the linked program's active uniforms.
+    /// - ADR-1304 D20, "the translation report": its lines come from the linked program's active uniforms and from the compiler's log.
     #[cfg(feature = "filters")]
-    pub fn desktop_uniforms(&self) -> Vec<(&str, &[super::Active])> {
+    pub fn desktop_linked(&self) -> Vec<(&str, &super::Linked)> {
         match &self.spatial {
             Spatial::Chain(c) => self.passes.desktop(c),
             Spatial::None => Vec::new(),

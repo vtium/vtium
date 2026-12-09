@@ -115,7 +115,7 @@ fn a_ghostty_shader_is_translated_at_set_up_and_draws_on_the_desktop_context() {
         let version = gl.desktop_version().unwrap().version;
         assert_eq!(
             texts(&lines, "halves", log::Level::Info),
-            [words::ghostty_loaded(&version, 0, 0)],
+            [words::ghostty_loaded(&version, 0, 0, 0)],
             "{renderer}"
         );
         assert!(texts(&lines, "halves", log::Level::Warn).is_empty());
@@ -171,7 +171,7 @@ fn the_translation_report_names_each_uniform_vtium_leaves_at_zero() {
         let version = gl.desktop_version().unwrap().version;
         assert_eq!(
             texts(&lines, "unsupported", log::Level::Info),
-            [words::ghostty_loaded(&version, 2, 1)],
+            [words::ghostty_loaded(&version, 2, 1, 0)],
             "{renderer}"
         );
         let mut got = lines[0].report.clone();
@@ -194,6 +194,80 @@ fn the_translation_report_names_each_uniform_vtium_leaves_at_zero() {
         );
         p.free(&mut gl).unwrap();
     }
+}
+
+/// A file in Ghostty's dialect that reads a local variable before it
+/// sets one, at its line 3. GLSL leaves such a read undefined, and Mesa's
+/// compiler warns about it: "`x' used uninitialized".
+const UNINITIALIZED: &str = "void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    float x;
+    fragColor = vec4(vec3(x), 1.0);
+}";
+
+// The shader compiles with a warning, so it loads and draws, and its
+// translation report holds one line for the warning, which names line 3
+// of the author's file, where the shader reads `x`, and gives the
+// driver's message. The head's line at information counts one compiler
+// warning. On Mesa the message is the one Mesa words; on another driver
+// the report still holds one warning about line 3.
+#[test]
+fn the_translation_report_gives_a_line_for_each_compiler_warning() {
+    for (renderer, mut gl) in contexts() {
+        let spatial = ghostty("uninitialized", UNINITIALIZED);
+        let (mut p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial).unwrap();
+        assert!(
+            matches!(p.spatial(), Spatial::Chain(_)),
+            "{renderer}: {lines:?}"
+        );
+        let version = gl.desktop_version().unwrap().version;
+        assert_eq!(
+            texts(&lines, "uninitialized", log::Level::Info),
+            [words::ghostty_loaded(&version, 0, 0, 1)],
+            "{renderer}"
+        );
+        let report = &lines[0].report;
+        if version.contains("Mesa") {
+            assert_eq!(
+                report,
+                &[words::compiler_warning(Some(3), "`x' used uninitialized")],
+                "{renderer}"
+            );
+        } else {
+            let start = words::compiler_warning(Some(3), "");
+            assert!(
+                matches!(report.as_slice(), [line] if line.starts_with(&start)),
+                "{renderer}: {report:?}"
+            );
+        }
+        p.free(&mut gl).unwrap();
+    }
+}
+
+// The lines of a driver's log of a compile that succeeded are its
+// warnings, one each: the line of the file comes from a place in Mesa's
+// form or NVIDIA's at the line's start, and the message is what follows
+// the place and the word `warning`. A line in another form is a warning
+// about no line of the file, given whole, and a blank line is none.
+#[test]
+fn each_line_of_a_successful_compile_s_log_is_a_warning_with_its_line() {
+    let log = "0:3(11): warning: `x' used uninitialized
+0(27) : warning C7050: \"x\" might be used before being initialized
+
+a note the driver gives in a form of its own
+12:5(1): warning: line 5 of source string 12
+";
+    let got: Vec<(Option<u32>, &str)> = super::ghostty::warnings(log).collect();
+    assert_eq!(
+        got,
+        [
+            (Some(3), "`x' used uninitialized"),
+            (Some(27), "C7050: \"x\" might be used before being initialized"),
+            (None, "a note the driver gives in a form of its own"),
+            (Some(5), "line 5 of source string 12"),
+        ]
+    );
+    assert_eq!(super::ghostty::warnings("").count(), 0);
+    assert_eq!(super::ghostty::warnings("\n  \n").count(), 0);
 }
 
 // A file without Ghostty's `mainImage` fails to compile: the display

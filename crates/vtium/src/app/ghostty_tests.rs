@@ -154,7 +154,7 @@ fn a_vtlook_s_ghostty_shader_draws_on_the_gpu_path_and_logs_its_report() {
         about_halves(),
         [format!(
             "{about}{}",
-            crate::gpu::words::ghostty_loaded(&version, 1, 0)
+            crate::gpu::words::ghostty_loaded(&version, 1, 0, 0)
         )]
     );
     assert!(!runs(&app), "the program reads no time");

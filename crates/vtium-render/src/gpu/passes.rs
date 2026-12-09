@@ -46,8 +46,8 @@
 
 use super::compose::{CELL_VERT, TARGET_SIZE};
 use super::gl::{
-    Active, Blend, DesktopDraw, DesktopProgram, Draw, DrawTarget, Error, ErrorKind, Filter, Gl,
-    Input, InputKind, Program, Quad, Size, Source, Texture, Value,
+    Blend, DesktopDraw, DesktopProgram, Draw, DrawTarget, Error, ErrorKind, Filter, Gl, Input,
+    InputKind, Linked, Program, Quad, Size, Source, Texture, Value,
 };
 use super::spatial::{Chain, Pass};
 use super::tick::Tick;
@@ -98,11 +98,12 @@ fn ghostty_values(size: Size, tick: Tick) -> [(&'static str, Value<'static>); 5]
 }
 
 /// A pass's program: the ES context's, compiled from the chain's GLSL, or
-/// the desktop context's, with the uniforms its linked program reads.
+/// the desktop context's, with the uniforms its linked program reads and
+/// the driver's log of its compile.
 #[derive(Debug)]
 enum Step {
     Own(Program),
-    Desktop(DesktopProgram, Vec<Active>),
+    Desktop(DesktopProgram, Linked),
 }
 
 impl Step {
@@ -181,7 +182,7 @@ impl Passes {
             let compiled = match pass.desktop() {
                 Some(code) => gl
                     .desktop_compile(DESKTOP_VERT, code)
-                    .map(|(p, active)| Step::Desktop(p, active)),
+                    .map(|(p, linked)| Step::Desktop(p, linked)),
                 None => {
                     let fragment = [PASS_HEAD, SPATIAL_PRELUDE, pass.glsl(), PASS_MAIN];
                     let inputs: Vec<Input<'_>> = [TARGET_SIZE, FRAME, SPATIAL_TILE]
@@ -215,16 +216,16 @@ impl Passes {
     }
 
     /// Each pass in Ghostty's dialect, by its piece's name in `chain`, with
-    /// the uniforms its linked program reads: what the translation report
-    /// lists and the clock reads.
-    pub(crate) fn desktop<'a>(&'a self, chain: &'a Chain) -> Vec<(&'a str, &'a [Active])> {
+    /// the uniforms its linked program reads and the driver's log of its
+    /// compile: what the translation report lists.
+    pub(crate) fn desktop<'a>(&'a self, chain: &'a Chain) -> Vec<(&'a str, &'a Linked)> {
         let names = chain
             .pieces()
             .iter()
             .filter(|p| p.desktop())
             .map(|p| p.name());
         let actives = self.programs.iter().filter_map(|s| match s {
-            Step::Desktop(_, a) => Some(a.as_slice()),
+            Step::Desktop(_, linked) => Some(linked),
             Step::Own(_) => None,
         });
         names.zip(actives).collect()
@@ -235,7 +236,8 @@ impl Passes {
     /// name in a branch the preprocessor removes is not read.
     pub(crate) fn reads_time(&self) -> bool {
         self.programs.iter().any(|s| match s {
-            Step::Desktop(_, active) => active
+            Step::Desktop(_, linked) => linked
+                .actives
                 .iter()
                 .any(|a| GHOSTTY_TIME.contains(&a.name.as_str())),
             Step::Own(_) => false,
