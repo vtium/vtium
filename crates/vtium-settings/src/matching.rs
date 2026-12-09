@@ -87,6 +87,24 @@ pub(crate) fn edid_without_serial(token: &str) -> bool {
         .is_some_and(|e| e.serial.is_empty())
 }
 
+/// Whether a rule's match reads `token` back as one token, exactly as it
+/// is written. The rule reader refuses a line that holds a control
+/// character, splits a rule into words at its blanks, ends the line at a
+/// comment, and reads each word with [`Token::parse`]; `token` passes each
+/// of those steps whole. A key that fails would be refused in a rule, or
+/// read as something else: an EDID serial with a space in it splits into
+/// two words, and an empty serial is one [`Token::parse`] refuses.
+///
+/// References:
+/// - ADR-1401 D4: the match keys and how a rule writes each one.
+/// - ADR-1403 D4: vtium.conf's one comment rule.
+pub(crate) fn reads_as_one_token(token: &str) -> bool {
+    let one_line = !token.chars().any(char::is_control);
+    let one_word = crate::parse::blanks(token).eq(std::iter::once(token));
+    let no_comment = crate::conf::comment(token.as_bytes()) == (token.len(), Vec::new());
+    one_line && one_word && no_comment && Token::parse(token).is_ok()
+}
+
 impl Token {
     /// Every key D4 names, as the file spells it.
     pub const KEYS: [&'static str; 11] = [

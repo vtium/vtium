@@ -200,6 +200,52 @@ fn a_display_whose_edid_has_no_serial_offers_its_connector_and_no_edid_key() {
     );
 }
 
+// A display whose EDID a rule cannot hold offers no `edid:` key either,
+// and goes by its connector. A serial with a blank would split the rule's
+// match into two tokens: `LARGE 2` makes the reader refuse the rule, and
+// `S card:*` makes it read a second token that matches every display. The
+// reader refuses a line with a control character in it, and a maker id
+// that is not three capital letters, as vtium-platform reads the letter
+// values 0 and 27 to 31. A `#` inside a word is part of the word, so a
+// serial may hold one.
+#[test]
+fn a_display_whose_edid_a_rule_cannot_hold_offers_its_connector_and_no_edid_key() {
+    let display = |maker: &str, serial: &str| {
+        let mut display = Identity::display();
+        display.card = Some("pci-0000:00:01.0".into());
+        display.connector = Some("Virtual-1".into());
+        display.edid = Some(crate::Edid {
+            maker: maker.into(),
+            product: 0x1234,
+            serial: serial.into(),
+        });
+        display
+    };
+    for (maker, serial) in [
+        ("RHT", "LARGE 2"),
+        ("RHT", "S card:*"),
+        ("RHT", "S\t1"),
+        ("RHT", "S\r1"),
+        ("@@@", "S1"),
+        ("RH[", "S1"),
+    ] {
+        assert_eq!(
+            match_keys(&display(maker, serial)),
+            [
+                "connector:pci-0000:00:01.0/Virtual-1",
+                "card:pci-0000:00:01.0"
+            ],
+            "maker {maker:?}, serial {serial:?}"
+        );
+    }
+    assert_eq!(
+        match_keys(&display("RHT", "#1"))
+            .first()
+            .map(String::as_str),
+        Some("edid:RHT:0x1234:#1")
+    );
+}
+
 #[test]
 fn a_vt_s_state_file_is_in_its_run_directory() {
     assert_eq!(
