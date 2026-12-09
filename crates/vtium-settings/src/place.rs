@@ -28,6 +28,7 @@ use std::sync::LazyLock;
 
 use crate::config::{Config, Target};
 use crate::identity::{Class, Identity, Kind};
+use crate::matching::Token;
 use crate::outcome::{Policy, SwitchKey};
 
 /// The compiled-in configuration, whose input rules are the shipped rules'
@@ -710,43 +711,32 @@ impl Config {
     }
 }
 
-/// Whether `value` can be written as a token's value.
-fn writable(value: &str) -> bool {
-    !value.is_empty()
-        && !value
-            .chars()
-            .any(|c| c.is_whitespace() || c.is_control() || c == '#')
-}
-
 /// The rule line that would send display `id` to `target`, ready to paste
-/// into the log line of a display no rule claims (D3): by its EDID, the
-/// recommended key, else its `PATH`, else its card and connector (D4).
-/// `None` when the display offers no value a token can hold.
+/// into the log line of a display no rule claims. It names the display by
+/// the first of its match keys, [`crate::state::match_keys`], that takes
+/// that display alone: its EDID, the recommended key, else its `PATH`, else
+/// its card and connector, never its card, which takes every output of a
+/// GPU. Those keys are the ones the rule reader reads back as written and
+/// that take the display. A `connector-path:` or `connector:` key that
+/// holds a glob's `*` or `?` reads too, and `vtium config flow` lists it
+/// for a person to choose, but a line pasted from a log is not chosen: as a
+/// glob it would take other displays as well, so it is passed over. `None`
+/// when no key names the display alone.
+///
+/// References:
+/// - ADR-1401 D3: the log line of a display no rule claims carries a rule to paste.
+/// - ADR-1401 D4: the match keys, their strength, and which take a glob.
 pub fn rule_for(id: &Identity, target: &str) -> Option<String> {
     if id.kind != Kind::Display {
         return None;
     }
-    let edid = id.edid.as_ref().filter(|e| {
-        e.maker.len() == 3 && e.maker.bytes().all(|b| b.is_ascii_uppercase()) && writable(&e.serial)
-    });
-    let token = if let Some(e) = edid {
-        format!("edid:{}:{:#06x}:{}", e.maker, e.product, e.serial)
-    } else if let Some(path) = id
-        .connector_path
-        .as_deref()
-        .filter(|p| writable(p) && !p.contains(['*', '?']))
-    {
-        format!("connector-path:{path}")
-    } else {
-        let card = id
-            .card
-            .as_deref()
-            .filter(|c| writable(c) && !c.contains(['*', '?']))?;
-        let connector = id
-            .connector
-            .as_deref()
-            .filter(|c| writable(c) && !c.contains(['/', '*', '?']))?;
-        format!("connector:{card}/{connector}")
+    let alone = |key: &String| {
+        Token::parse(key).is_ok_and(|t| match t {
+            Token::Edid(_) => true,
+            Token::ConnectorPath(_) | Token::Connector { .. } => !t.globs(),
+            _ => false,
+        })
     };
-    Some(format!("display {token} -> {target}")) // not on screen: a rule of vtium.conf, which a message quotes
+    let key = crate::state::match_keys(id).into_iter().find(alone)?;
+    Some(format!("display {key} -> {target}")) // not on screen: a rule of vtium.conf, which a message quotes
 }
