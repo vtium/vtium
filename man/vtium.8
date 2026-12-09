@@ -20,6 +20,8 @@ vtium \- a terminal for the Linux virtual console
 .br
 \fBvtium\fR \fBhead\fR \fBactive\fR \fINAME\fR [\fB\-\-vt\fR \fIN\fR]
 .br
+\fBvtium\fR \fBidentify\fR [\fB\-\-vt\fR \fIN\fR]
+.br
 \fBvtium\fR \fBconsole\fR \fBenable\fR \fIN\fR|\fB\-\-all\fR
 .br
 \fBvtium\fR \fBconsole\fR \fBdisable\fR \fIN\fR|\fB\-\-all\fR
@@ -94,6 +96,10 @@ Shows which program each VT runs, and what each running vtium did with the displ
 \fBvtium\fR \fBhead\fR \fBactive\fR \fINAME\fR [\fB\-\-vt\fR \fIN\fR]
 .PP
 Asks a running vtium to make the head NAME the active head, the one that roaming keyboards type into, as the roaming chord does. Without \-\-vt it asks the vtium whose state file names the head. It exits 0 when the head is active and 1 otherwise. Run it as root, as the user vtium runs as, or as a user logged in on one of that vtium's consoles.
+.SS "vtium identify"
+\fBvtium\fR \fBidentify\fR [\fB\-\-vt\fR \fIN\fR]
+.PP
+Asks a running vtium to label each of its displays for 5 seconds with the display's name and the name of the head that shows it, so you can tell the displays apart. A display's name is its label in vtium.conf's [labels] section, or its connector. Without \-\-vt it asks the vtium on the VT on screen. It exits 0 when vtium labelled a display and 1 otherwise. Run it as root, as the user vtium runs as, or as a user logged in on one of that vtium's consoles.
 .SS "vtium console"
 \fBvtium\fR \fBconsole\fR \fBenable\fR \fIN\fR|\fB\-\-all\fR
 .br

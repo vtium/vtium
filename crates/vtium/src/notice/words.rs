@@ -466,7 +466,7 @@ pub mod usage {
     const CONFIG_HELP: &str = crate::joined!(CONFIG_HELP_LINES);
 
     /// Every subcommand, in the order `vtium --help` lists them.
-    pub const COMMANDS: [Command; 8] = [
+    pub const COMMANDS: [Command; 9] = [
         Command {
             word: "check-config",
             forms: &[Form {
@@ -524,6 +524,14 @@ pub mod usage {
             help: || crate::control::head::USAGE,
         },
         Command {
+            word: crate::control::identify::WORD,
+            forms: &[Form {
+                synopsis: "identify [--vt N]",
+                does: "label each display with its name and its head's",
+            }],
+            help: || crate::control::identify::USAGE,
+        },
+        Command {
             word: "console",
             forms: &[
                 Form {
@@ -571,7 +579,7 @@ mod tests {
     fn the_usage_lines_list_each_subcommand_in_a_column() {
         assert_eq!(
             usage::lines(),
-            "Usage: vtium [OPTION]... [--login -- COMMAND...]\n       vtium check-config [OPTION]... [FILE]   check the configuration without applying it\n       vtium config [COMMAND] [ARG]...         run vtium-config, the font and settings tool\n       vtium blank --vt N                      turn off the displays of the vtium on VT N now\n       vtium wake --vt N                       turn on the displays of the vtium on VT N\n       vtium reload --vt N                     make the vtium on VT N apply vtium.conf again\n       vtium status [--json]                   show what runs on each VT and what each vtium did\n       vtium head active NAME [--vt N]         make the head NAME the active head\n       vtium console enable N|--all            run vtium on VT N, or on every VT, from the next start\n       vtium console disable N|--all           stop running vtium on VT N, or on every VT\n       vtium console status                    show what runs on each VT\n       vtium console fallback N                start a login prompt on VT N after vtium failed there\n"
+            "Usage: vtium [OPTION]... [--login -- COMMAND...]\n       vtium check-config [OPTION]... [FILE]   check the configuration without applying it\n       vtium config [COMMAND] [ARG]...         run vtium-config, the font and settings tool\n       vtium blank --vt N                      turn off the displays of the vtium on VT N now\n       vtium wake --vt N                       turn on the displays of the vtium on VT N\n       vtium reload --vt N                     make the vtium on VT N apply vtium.conf again\n       vtium status [--json]                   show what runs on each VT and what each vtium did\n       vtium head active NAME [--vt N]         make the head NAME the active head\n       vtium identify [--vt N]                 label each display with its name and its head's\n       vtium console enable N|--all            run vtium on VT N, or on every VT, from the next start\n       vtium console disable N|--all           stop running vtium on VT N, or on every VT\n       vtium console status                    show what runs on each VT\n       vtium console fallback N                start a login prompt on VT N after vtium failed there\n"
         );
         for command in &usage::COMMANDS {
             assert!(
