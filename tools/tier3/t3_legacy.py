@@ -247,7 +247,8 @@ def sextant(bits):
 
 
 def rectangle_panels():
-    """[(label, lines)] of the rectangles, in two bands of five."""
+    """[(label, lines)] of each band of panels: two bands of six, then the
+    segmented digits."""
     shape = SHAPE
     eighths = [chr(0x1FB7D) + "▔" * 4 + chr(0x1FB7E),
                "▏    ▕", "▏    ▕",
@@ -277,7 +278,14 @@ def rectangle_panels():
               ("double diagonals", diagonals),
               ("twelfths", twelfths),
               ("sixteenths", sixteenths())]
-    return [first, second]
+    third = [("segmented digits", [digits()])]
+    return [first, second, third]
+
+
+def digits():
+    """The ASCII digits 0-9, then the segmented digits U+1FBF0-U+1FBF9 beside
+    them, so each stands on the same baseline as the digit it stands for."""
+    return "0123456789 " + "".join(chr(0x1FBF0 + d) for d in range(10))
 
 
 def sixteenths():
@@ -348,22 +356,27 @@ RECTANGLE_HEAD = """\
 # with light verticals; the Supplement's double diagonals; a ring of twelfth
 # circles round a circle of quarters; and the sixteen one sixteenth blocks
 # in a square of 4 by 4 cells, each in the cell of its own place in a
-# cell's 4x4 grid (vtium/vtium#521).
+# cell's 4x4 grid; then the ASCII digits 0-9 and beside them the segmented
+# digits U+1FBF0-U+1FBF9 (vtium/vtium#521).
 # vtium's sprites draw the quadrants and sextants, joined and separated, the
 # box drawing, eighths, diagonals, fills and sixteenths; Unifont draws the
 # Supplement's corners, double diagonals and twelfths, which vtium does not
-# draw itself yet.
+# draw itself yet. The segmented digits come from the look's fonts, as
+# digits do: Cullet Mono draws them once it holds them, and Unifont until
+# then.
 # look-for: each rectangle's outline and bars unbroken across cells, the
 # look-for: separated pieces in an even lattice, each fill's lines and dots
 # look-for: running on across cell edges at the spacing they keep inside a
 # look-for: cell, each sixteenth a quarter of its cell across and down and
 # look-for: a quarter of a cell further into its cell than the one before it
 # look-for: along its row and down its column, the corners meeting the
-# look-for: verticals, the circles round.
+# look-for: verticals, the circles round, each segmented digit reading as
+# look-for: the ASCII digit of the same place and standing on its baseline.
 # wrong-looks-like: a gap or a step where two cells meet, a fill whose
 # wrong-looks-like: spacing jumps at a cell edge, a sixteenth out of step
-# wrong-looks-like: with its row or column, pieces off the cell grid, or a
-# wrong-looks-like: hollow box.
+# wrong-looks-like: with its row or column, pieces off the cell grid, a
+# wrong-looks-like: segmented digit above or below the ASCII digits' baseline
+# wrong-looks-like: or stretched to the cell, or a hollow box.
 """
 
 GENERATED = """\
