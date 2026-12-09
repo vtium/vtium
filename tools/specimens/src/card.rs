@@ -91,8 +91,9 @@ pub struct Test {
     pub foot: bool,
     /// Whether the test reaches past its block to the grid's right edge,
     /// so that its rows draw otherwise on a wider grid: the wide
-    /// characters at the margin, a right-to-left paragraph, and the cursor
-    /// stopped at the end of a double-width line.
+    /// characters at the margin and in the last column, whose dots run to
+    /// the edge, a right-to-left paragraph, and the cursor stopped at the
+    /// end of a double-width line.
     pub edge: bool,
     /// What the test looks like when vtium draws it right.
     pub look_for: &'static str,
@@ -501,9 +502,9 @@ pub const CARD: &[Block] = &[
             heading: "A wide character put in the last column",
             rows: 4,
             foot: false,
-            edge: false,
-            look_for: "The last column of the first and third rows stays empty. The CJK character and the emoji put there each wrap whole to the start of the row below, before its arrow.",
-            wrong_looks_like: "Half a character or half an emoji in the last column, one lost, or one drawn over its label.",
+            edge: true,
+            look_for: "On the first and third rows, dots run from the label to the screen's right edge and stop one column short of it. The CJK character and the emoji, each put with CHA in that empty last column, wrap whole to the start of the row below, before its arrow.",
+            wrong_looks_like: "Half a character or half an emoji in the last column, one lost or drawn over the dots or its label, or a gap in the dots before the last column.",
             draw: wide_margin,
         }],
     },
@@ -773,6 +774,15 @@ impl Pen<'_, '_> {
     /// The columns from the test's left edge to the grid's second last.
     fn to_margin(&self) -> usize {
         self.w.layout.cols - (self.w.placed.left + 1)
+    }
+
+    /// The leader dots from the test's column `col` to the grid's right
+    /// edge, less the last `room` columns, which the character after them
+    /// takes or wraps from. A run that reaches the edge shows the reader
+    /// where the grid's last column is.
+    fn leader(&self, col: usize, room: usize) -> String {
+        let n = self.to_margin() + 1 - col - room;
+        std::iter::repeat_n('·', n).collect()
     }
 
     /// The grid's row and column, each from 1 as CUP counts them, of the
@@ -1435,10 +1445,8 @@ fn margin(p: &mut Pen<'_, '_>) {
             Part::Article(&placed),
         ],
     );
-    let fits: String = std::iter::repeat_n('·', dots - 1).chain(['字']).collect();
-    p.article(1, 0, &fits);
-    let wraps: String = std::iter::repeat_n('·', dots).chain(['界']).collect();
-    p.article(2, 0, &wraps);
+    p.article(1, 0, &format!("{}字", p.leader(0, 2)));
+    p.article(2, 0, &format!("{}界", p.leader(0, 1)));
 }
 
 /// Overline across text, colors, an underline, a strike and wide
@@ -1533,22 +1541,24 @@ fn rectangles(p: &mut Pen<'_, '_>) {
 
 /// A wide character and an emoji, each put with CHA in the grid's last
 /// column, where it does not fit: each wraps whole to the first column of
-/// the row below, and the arrow written after it follows it there. The
-/// block is drawn from the grid's left edge, so the wrap lands in its
-/// first column.
+/// the row below, and the arrow written after it follows it there. Leader
+/// dots run from the label to the grid's second last column, as on the
+/// wide characters at the margin, so the reader sees the last column the
+/// character began in, left blank. The block is drawn from the grid's left
+/// edge, so the wrap lands in its first column.
 fn wide_margin(p: &mut Pen<'_, '_>) {
     let (_, last) = p.grid(0, p.to_margin());
     for (row, label, wide) in [
         (0, "placed with CHA in the last column", "文"),
         (2, "an emoji in the last column", "😀"),
     ] {
-        let put = format!("\x1b[{last}G{wide}");
+        let run = format!("{}\x1b[{last}G{wide}", p.leader(label.len(), 1));
         p.line(
             row,
             0,
             &[
                 Part::Explain(label),
-                Part::Article(&put),
+                Part::Article(&run),
                 Part::Explain(" <- wrapped whole"),
             ],
         );
@@ -2079,7 +2089,12 @@ mod tests {
     impl Drawn {
         fn of(profile: &str, id: &str) -> Drawn {
             let p = crate::profiles::profile(profile).unwrap();
-            let l = p.layout().unwrap();
+            Drawn::on(p, &p.layout().unwrap(), id)
+        }
+
+        /// The test `id` as `p`'s card draws it on the grid `l`.
+        fn on(p: &Profile, l: &Layout, id: &str) -> Drawn {
+            let profile = format!("{} {}x{}", p.name, l.cols, l.rows);
             for n in 0..l.pages {
                 for (placed, i) in l.tests(n) {
                     if CARD[placed.block].tests[i].id != id {
@@ -2088,7 +2103,7 @@ mod tests {
                     let first = start(placed.block, i) + 1;
                     let row = placed.top + l.row(placed.block, placed.slice, first).unwrap();
                     return Drawn {
-                        term: terminal(&l, &page(p, &l, n)).unwrap(),
+                        term: terminal(l, &page(p, l, n)).unwrap(),
                         row,
                         col: placed.left,
                         at: format!("{profile} {id}"),
@@ -2563,6 +2578,43 @@ mod tests {
                 let below = d.cells(row + 1);
                 assert_eq!(below[..2], [wide, ""], "{} row {row}", d.at);
                 assert!(d.joined(row + 1).contains("wrapped whole"), "{}", d.at);
+            }
+        }
+    }
+
+    // On every grid the card is drawn on, each profile's and the walk's on
+    // an 80x25 and a 200x50 terminal, the row where each wide character is
+    // put runs unbroken from its label to the grid's second last column,
+    // so the reader sees that the character began in the last column, the
+    // one left blank, before it wrapped.
+    #[test]
+    fn the_run_to_the_edge_shows_each_wrap() {
+        let mut grids = grids();
+        for (cols, rows) in [(80, 25), (200, 50)] {
+            // the rows the walk keeps for its title card and its footer
+            for keep in 2..=12 {
+                if let Some(l) = Layout::new(cols, rows - keep) {
+                    grids.push((&PROFILES[1], l));
+                }
+            }
+        }
+        for (p, l) in &grids {
+            let d = Drawn::on(p, l, "screen/wide-margin");
+            for (row, label) in [
+                (0, "placed with CHA in the last column"),
+                (2, "an emoji in the last column"),
+            ] {
+                let cells = d.cells(row);
+                let (last, run) = cells.split_last().unwrap();
+                let (said, rest) = run.split_at(label.len());
+                let said: String = said
+                    .iter()
+                    .map(|c| if c.is_empty() { " " } else { c })
+                    .collect();
+                assert_eq!(said, label, "{} row {row}", d.at);
+                let gap = rest.iter().position(|c| c.trim().is_empty());
+                assert_eq!(gap, None, "{} row {row}: {cells:?}", d.at);
+                assert_eq!(last, "", "{} row {row}", d.at);
             }
         }
     }
