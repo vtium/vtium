@@ -333,3 +333,27 @@ $ vtium check-config
 `vtium config restore --default` installs vtium's default configuration instead, after it asks you. [Get a usable console back](get-a-usable-console-back.md) covers a console whose font leaves it too small or unreadable.
 
 ![Restore an earlier version: History, a version loaded as one change, Save installing it, and Undo](figures/scenario-restore-version.svg)
+
+## Complete the commands in your shell
+
+The packages install completion for zsh, bash and fish. Press Tab while you type a vtium-config command, and the shell offers the commands, options and names that can come next. After `vtium-config look set `, for example, Tab offers the looks of your draft. The packages also install `vtcfg`, a shorter name for vtium-config, and Tab completes it the same way.
+
+Each shell loads its script from where the package puts it:
+
+| Shell | Script | When it takes effect |
+|---|---|---|
+| zsh | `/usr/share/zsh/site-functions/_vtium-config` | in a new shell that runs `compinit`, as most zsh setups do |
+| bash | `/usr/share/bash-completion/completions/vtium-config` | in a new shell, once the bash-completion package is installed |
+| fish | `/usr/share/fish/vendor_completions.d/vtium-config.fish` | in a new shell |
+
+At each Tab the script asks vtium-config for the words, so it stays right when vtium-config changes. vtium-config reads your drafts, the library and the font sets for them, and changes nothing.
+
+A vtium-config that you built yourself, or installed under another prefix, prints the script for a folder of your own:
+
+```
+$ vtium-config completion fish > ~/.config/fish/completions/vtium-config.fish
+```
+
+`vtium-config completion zsh` prints zsh's script, which you save as `_vtium-config` in a folder on your `fpath`. `vtium-config completion bash` prints bash's, which you save as `~/.local/share/bash-completion/completions/vtium-config`. For `vtcfg`, bash and fish need the same file under that name too, as a link.
+
+Tab after `vtium config` completes nothing yet, because the scripts complete vtium-config's own command line.
