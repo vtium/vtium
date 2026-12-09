@@ -119,7 +119,7 @@ impl std::fmt::Debug for BrokerTty {
 impl BrokerTty {
     /// The VT through the broker that `courier` reaches.
     pub fn new(courier: Rc<Courier>) -> BrokerTty {
-        BrokerTty::with(courier, Rc::new(tty0_active))
+        BrokerTty::with(courier, Rc::new(super::shown::now))
     }
 
     /// [`BrokerTty::new`], reading the VT shown through `shown`.
@@ -400,21 +400,12 @@ impl std::fmt::Debug for BrokerVt {
     }
 }
 
-/// tty0's `active`, the VT the kernel shows, as `ttyN`.
-fn tty0_active() -> io::Result<u16> {
-    let text = std::fs::read_to_string("/sys/class/tty/tty0/active")?;
-    text.trim()
-        .strip_prefix("tty")
-        .and_then(|n| n.parse().ok())
-        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))
-}
-
 impl BrokerVt {
     /// The VT `num` through the broker that `courier` reaches. The owner
     /// hands the VT's orders to [`BrokerVt::take`] as the courier reads
     /// them, and the socket's close to [`BrokerVt::closed`].
     pub fn new(courier: Rc<Courier>, num: u16) -> BrokerVt {
-        BrokerVt::with(courier, num, Box::new(tty0_active))
+        BrokerVt::with(courier, num, Box::new(super::shown::now))
     }
 
     /// [`BrokerVt::new`], reading the VT shown through `shown`.
