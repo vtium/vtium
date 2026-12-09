@@ -385,6 +385,9 @@ considered:
     said: "When the translation report is asked for, vtium compiles the shader once more with a unique comment, so that the compiler's warnings always show; ordinary loads keep the driver's cache."
     via: the maintainer's decision on 2026-12-08, relayed in the steering session's brief to a delegated agent, on how the translation report gets the compiler's warnings past Mesa's shader cache; the wording is the steering session's
     paraphrase: true
+  - operator: aaron
+    said: "Fresh compile for report"
+    via: "the steering session's question tool, 2026-12-08: when the translation report is asked for, vtium compiles once more with a unique comment so the warnings always show; normal loads keep the cache"
 status: accepted
 date: 2026-11-03
 deciders:
