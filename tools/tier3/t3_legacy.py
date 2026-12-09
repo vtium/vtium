@@ -199,7 +199,8 @@ def chart_lines(codepoints, columns=COLUMNS):
 
 def figure_place(lines):
     """(column, row) of the first FIGURE on the screen whose rows are
-    `lines`: a digit of a row's label, which the text font draws."""
+    `lines`, in the text the look's text font draws: a block's title or a
+    row's label."""
     for row, line in enumerate(lines):
         col = line.find(FIGURE)
         if col >= 0:

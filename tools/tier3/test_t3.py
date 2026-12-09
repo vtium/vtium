@@ -11745,7 +11745,7 @@ class LegacyComputingTest(unittest.TestCase):
         self.assertEqual(sources[self.EIGHT], "Unifont")
         self.assertEqual(faults, ["U+1FBF8 draws from Unifont, not Cullet Mono"])
 
-    def test_the_figure_is_a_label_s_eight(self):
+    def test_the_figure_is_the_first_eight_of_the_text(self):
         lines = ["Symbols, U+1FB00", "1FB80-1FBBF  x", "1FBC0-1FBFF  " + chr(0x1FBF8)]
         self.assertEqual(t3_legacy.figure_place(lines), (3, 1))
         with self.assertRaises(ValueError):
