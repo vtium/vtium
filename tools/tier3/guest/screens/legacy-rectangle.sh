@@ -2,34 +2,43 @@
 # Rectangles with holes built from box drawing, block and mosaic pieces, each
 # under its label: one shape drawn in quadrants, separated quadrants,
 # sextants and separated sextants; a box drawing grid; a frame of one eighth
-# blocks; diamonds of light diagonals; boxes of the Supplement's corners
-# U+1CE16-U+1CE19 with light verticals; the Supplement's double diagonals;
-# and a ring of twelfth circles round a circle of quarters (vtium/vtium#521).
+# blocks; diamonds of light diagonals; the Supplement's eight fills, each
+# a field of 4 by 2 cells; boxes of the Supplement's corners U+1CE16-U+1CE19
+# with light verticals; the Supplement's double diagonals; a ring of twelfth
+# circles round a circle of quarters; and the sixteen one sixteenth blocks
+# in a square of 4 by 4 cells, each in the cell of its own place in a
+# cell's 4x4 grid (vtium/vtium#521).
 # vtium's sprites draw the quadrants and sextants, joined and separated, the
-# box drawing, eighths and diagonals; Unifont draws the Supplement's
-# corners, double diagonals and twelfths, which vtium does not draw itself
-# yet.
+# box drawing, eighths, diagonals, fills and sixteenths; Unifont draws the
+# Supplement's corners, double diagonals and twelfths, which vtium does not
+# draw itself yet.
 # look-for: each rectangle's outline and bars unbroken across cells, the
-# look-for: separated pieces in an even lattice, the corners meeting the
+# look-for: separated pieces in an even lattice, each fill's lines and dots
+# look-for: running on across cell edges at the spacing they keep inside a
+# look-for: cell, each sixteenth a quarter of its cell across and down and
+# look-for: a quarter of a cell further into its cell than the one before it
+# look-for: along its row and down its column, the corners meeting the
 # look-for: verticals, the circles round.
-# wrong-looks-like: a gap or a step where two cells meet, pieces off the
-# wrong-looks-like: cell grid, or a hollow box.
+# wrong-looks-like: a gap or a step where two cells meet, a fill whose
+# wrong-looks-like: spacing jumps at a cell edge, a sixteenth out of step
+# wrong-looks-like: with its row or column, pieces off the cell grid, or a
+# wrong-looks-like: hollow box.
 
 # Written by tools/tier3/t3_legacy.py; do not edit it by hand.
 cat <<'EOF'
 Rectangles with holes: every row and column of pieces must meet, with no gap between cells
 
-quadrants      separated      box drawing   eighths   diagonals
-▛▀▀▜▛▀▀▜▛▀▀▜   𜰧𜰣𜰣𜰫𜰧𜰣𜰣𜰫𜰧𜰣𜰣𜰫   ┌───┬───┐     🭽▔▔▔▔🭾    🮣🮢🮣🮢🮣🮢
-▌  ▐▌  ▐▌  ▐   𜰥  𜰪𜰥  𜰪𜰥  𜰪   │   │   │     ▏    ▕    🮡🮠🮡🮠🮡🮠
+quadrants      separated      box drawing   eighths   diagonals   fills
+▛▀▀▜▛▀▀▜▛▀▀▜   𜰧𜰣𜰣𜰫𜰧𜰣𜰣𜰫𜰧𜰣𜰣𜰫   ┌───┬───┐     🭽▔▔▔▔🭾    🮣🮢🮣🮢🮣🮢      𜱀𜱀𜱀𜱀 𜱁𜱁𜱁𜱁 𜱂𜱂𜱂𜱂 𜱃𜱃𜱃𜱃
+▌  ▐▌  ▐▌  ▐   𜰥  𜰪𜰥  𜰪𜰥  𜰪   │   │   │     ▏    ▕    🮡🮠🮡🮠🮡🮠      𜱀𜱀𜱀𜱀 𜱁𜱁𜱁𜱁 𜱂𜱂𜱂𜱂 𜱃𜱃𜱃𜱃
 ▙▄▄▟▙▄▄▟▙▄▄▟   𜰭𜰬𜰬𜰮𜰭𜰬𜰬𜰮𜰭𜰬𜰬𜰮   ├───┼───┤     ▏    ▕
-▛▀▀▀▀▜▛▀▀▀▀▜   𜰧𜰣𜰣𜰣𜰣𜰫𜰧𜰣𜰣𜰣𜰣𜰫   │   │   │     🭼▁▁▁▁🭿
-▌    ▐▌    ▐   𜰥    𜰪𜰥    𜰪   └───┴───┘
+▛▀▀▀▀▜▛▀▀▀▀▜   𜰧𜰣𜰣𜰣𜰣𜰫𜰧𜰣𜰣𜰣𜰣𜰫   │   │   │     🭼▁▁▁▁🭿                𜱄𜱄𜱄𜱄 𜱅𜱅𜱅𜱅 𜱆𜱆𜱆𜱆 𜱇𜱇𜱇𜱇
+▌    ▐▌    ▐   𜰥    𜰪𜰥    𜰪   └───┴───┘                           𜱄𜱄𜱄𜱄 𜱅𜱅𜱅𜱅 𜱆𜱆𜱆𜱆 𜱇𜱇𜱇𜱇
 ▙▄▄▄▄▟▙▄▄▄▄▟   𜰭𜰬𜰬𜰬𜰬𜰮𜰭𜰬𜰬𜰬𜰬𜰮
 
-sextants       separated      U+1CE16-19   double diagonals   twelfths
-🬕🬂🬂🬨🬕🬂🬂🬨🬕🬂🬂🬨   𜹧𜹓𜹓𜹻𜹧𜹓𜹓𜹻𜹧𜹓𜹓𜹻   𜸖𜸘𜸖𜸘         𜸉  𜰠    𜰟          𜰰𜰱𜰲𜰳
-🬲🬭🬭🬷🬲🬭🬭🬷🬲🬭🬭🬷   𜺅𜺀𜺀𜺊𜺅𜺀𜺀𜺊𜺅𜺀𜺀𜺊   ││││         𜸊   𜰠  𜰟           𜰴𜰵𜰶𜰷
-🬕🬂🬂🬂🬂🬨🬕🬂🬂🬂🬂🬨   𜹧𜹓𜹓𜹓𜹓𜹻𜹧𜹓𜹓𜹓𜹓𜹻   ││││         𜸉    𜰠𜰟            𜰸𜰹𜰺𜰻
-🬲🬭🬭🬭🬭🬷🬲🬭🬭🬭🬭🬷   𜺅𜺀𜺀𜺀𜺀𜺊𜺅𜺀𜺀𜺀𜺀𜺊   𜸗𜸙𜸗𜸙         𜸊                  𜰼𜰽𜰾𜰿
+sextants       separated      U+1CE16-19   double diagonals   twelfths   sixteenths
+🬕🬂🬂🬨🬕🬂🬂🬨🬕🬂🬂🬨   𜹧𜹓𜹓𜹻𜹧𜹓𜹓𜹻𜹧𜹓𜹓𜹻   𜸖𜸘𜸖𜸘         𜸉  𜰠    𜰟          𜰰𜰱𜰲𜰳       𜺐𜺑𜺒𜺓
+🬲🬭🬭🬷🬲🬭🬭🬷🬲🬭🬭🬷   𜺅𜺀𜺀𜺊𜺅𜺀𜺀𜺊𜺅𜺀𜺀𜺊   ││││         𜸊   𜰠  𜰟           𜰴𜰵𜰶𜰷       𜺔𜺕𜺖𜺗
+🬕🬂🬂🬂🬂🬨🬕🬂🬂🬂🬂🬨   𜹧𜹓𜹓𜹓𜹓𜹻𜹧𜹓𜹓𜹓𜹓𜹻   ││││         𜸉    𜰠𜰟            𜰸𜰹𜰺𜰻       𜺘𜺙𜺚𜺛
+🬲🬭🬭🬭🬭🬷🬲🬭🬭🬭🬭🬷   𜺅𜺀𜺀𜺀𜺀𜺊𜺅𜺀𜺀𜺀𜺀𜺊   𜸗𜸙𜸗𜸙         𜸊                  𜰼𜰽𜰾𜰿       𜺜𜺝𜺞𜺟
 EOF
