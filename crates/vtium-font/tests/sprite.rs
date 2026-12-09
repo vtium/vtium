@@ -352,13 +352,17 @@ fn check_size(w: u32, h: u32, f: &mut Failures) {
 
 /// Every run of characters drawn as sprites: box drawing, block elements,
 /// Braille, the sextants and octants, and those of `tests/legacy.rs`.
-const CLAIMED: [(u32, u32); 8] = [
+const CLAIMED: [(u32, u32); 12] = [
     (0x2500, 0x259f),
     (0x2800, 0x28ff),
+    (0x1cc21, 0x1cc2f),
+    (0x1cc40, 0x1cc47),
+    (0x1cc8a, 0x1cc8f),
     (0x1cd00, 0x1cde5),
-    (0x1cea0, 0x1ceaf),
+    (0x1ce51, 0x1ceaf),
     (0x1fb00, 0x1fb92),
     (0x1fb94, 0x1fbaf),
+    (0x1fbb5, 0x1fbb8),
     (0x1fbbd, 0x1fbbf),
     (0x1fbce, 0x1fbef),
 ];
