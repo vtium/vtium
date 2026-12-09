@@ -11739,6 +11739,52 @@ class LegacyComputingTest(unittest.TestCase):
         self.assertTrue(all(len(line) <= t3_legacy.COLUMNS for line in lines))
         self.assertLess(len(lines), t3_legacy.DISPLAY[1] // t3_legacy.CELL[1])
 
+    # ADR-1209 D6's slice C panel, as its rows, the pieces named as Unicode
+    # 18.0's UnicodeData.txt names them: down its first column U+1FBE2
+    # BOTTOM JUSTIFIED UPPER HALF WHITE CIRCLE, two U+1CE01 LOWER HALF AND
+    # UPPER HALF WHITE CIRCLE and U+1FBE0 TOP JUSTIFIED LOWER HALF WHITE
+    # CIRCLE, three circles one over another; across its first row U+1FBE1
+    # RIGHT JUSTIFIED LEFT HALF WHITE CIRCLE, two U+1CE00 RIGHT HALF AND
+    # LEFT HALF WHITE CIRCLE and U+1FBE3 LEFT JUSTIFIED RIGHT HALF WHITE
+    # CIRCLE, three circles side by side; and in its third row U+1CE0B
+    # LEFT HALF WHITE ELLIPSE beside U+1CE0C RIGHT HALF WHITE ELLIPSE.
+    HALVES = [
+        "\U0001FBE2 \U0001FBE1\U0001CE00\U0001CE00\U0001FBE3",
+        "\U0001CE01",
+        "\U0001CE01 \U0001CE0B\U0001CE0C",
+        "\U0001FBE0",
+    ]
+
+    def test_the_rectangles_show_slice_c_circles(self):
+        # The second band ends in a panel of the half circles and the half
+        # ellipses completed across cells, and every character of it and
+        # of the twelfths panel is one that vtium's sprites draw, so
+        # Unifont draws no piece of the circles any more, as the caption
+        # says.
+        bands = t3_legacy.rectangle_panels()
+        second = dict(bands[1])
+        self.assertEqual(bands[1][-1], ("halves", self.HALVES))
+        self.assertEqual(second["twelfths"],
+                         ["".join(chr(0x1CC30 + 4 * r + c) for c in range(4)) for r in range(4)])
+        with open(t3_legacy.SPANS) as f:
+            spans = t3_legacy.sprite_spans(f.read())
+        drawn = [c for c in "".join(self.HALVES + second["twelfths"]) if c != " "]
+        self.assertEqual(len(drawn), 16 + 10)
+        for c in drawn:
+            self.assertTrue(any(a <= ord(c) <= b for a, b in spans), "U+%X" % ord(c))
+        self.assertNotIn("Unifont draws the twelfths", t3_legacy.RECTANGLE_HEAD)
+        self.assertNotIn("not draw itself yet", t3_legacy.RECTANGLE_HEAD)
+        # The panel moves no character of the panels before it.
+        lines = t3_legacy.rectangle_lines()
+        without = [[(label, panel) for label, panel in band if label != "halves"]
+                   for band in bands]
+        halves = {ord(c) for c in "".join(self.HALVES)}
+        self.assertEqual({cp: at for cp, at in t3_legacy.positions(lines).items()
+                          if cp not in halves},
+                         t3_legacy.positions(t3_legacy.rectangle_lines(without)))
+        self.assertTrue(all(len(line) <= t3_legacy.COLUMNS for line in lines))
+        self.assertLess(len(lines), t3_legacy.DISPLAY[1] // t3_legacy.CELL[1])
+
     def test_mosaic_pieces(self):
         # Sextants skip the three Block Elements holds; separated pieces
         # count up from their block's start.
