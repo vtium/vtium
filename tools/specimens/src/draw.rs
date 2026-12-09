@@ -463,7 +463,7 @@ pub fn screens(profile: &Profile, sources: &Sources) -> Result<Vec<Image>, Strin
                 config,
             );
             let state = DrawState {
-                background: term.palette().bg(),
+                background: term.blank_background(),
                 ..DrawState::default()
             };
             let frame = term.screen().frame(term.palette(), Age::NEVER);
@@ -781,6 +781,72 @@ mod tests {
             assert_eq!(grid[wraps][l.cols - 1], "", "{}", p.name);
             assert_eq!(grid[wraps][l.cols - 2], "·", "{}", p.name);
             assert_eq!(grid[at(first + 3)][0], "界", "{}", p.name);
+        }
+    }
+
+    // Under DECSCNM the pixels round the cell grid take what a blank cell
+    // takes, not the default background (vtium/vtium#528). The built-in
+    // profiles' displays hold whole cells, so this one is the 320x240
+    // profile on a panel 6 pixels wider and taller than its grid.
+    #[test]
+    fn the_margin_takes_a_blank_cells_background_under_reverse_video() {
+        let base = crate::profiles::profile("320x240").unwrap();
+        let p = Profile {
+            width: base.width + 6,
+            height: base.height + 6,
+            ..*base
+        };
+        let l = p.layout().unwrap();
+        let page = (0..l.pages)
+            .find(|&page| {
+                l.tests(page)
+                    .any(|(b, i)| card::CARD[b.block].tests[i].id == "screen/reverse-screen")
+            })
+            .expect("the reverse screen's page");
+        let term = terminal(&l, &card::page(&p, &l, page)).unwrap();
+        assert!(term.screen().reverse_video());
+        let unused = || Err(Absent::Failed("not built in this test".to_owned()));
+        let sources = Sources {
+            default: unused(),
+            desktop: unused(),
+            tiny5: unused(),
+        };
+        let pictures = screens(&p, &sources).unwrap();
+        let img = &pictures[page];
+        let at = |x: u32, y: u32| {
+            let i = ((y * img.width + x) * 3) as usize;
+            [img.rgb[i], img.rgb[i + 1], img.rgb[i + 2]]
+        };
+        // a cell the card leaves blank, drawn plain: the last one back whose
+        // pixels are all one color, as the cursor or a neighbor's glyph
+        // would break that
+        let frame = term.screen().frame(term.palette(), Age::NEVER);
+        let (cw, ch) = p.cell;
+        let want = (0..l.rows)
+            .rev()
+            .flat_map(|r| (0..l.cols).rev().map(move |c| (r, c)))
+            .filter(|&(r, c)| {
+                let cell = frame.cell(r, c).unwrap();
+                matches!(cell.glyph, Glyph::Char(' ') | Glyph::Empty)
+                    && cell.bg == term.blank_background()
+            })
+            .find_map(|(r, c)| {
+                let (x, y) = (c as u32 * cw, r as u32 * ch);
+                let first = at(x, y);
+                let plain = (0..ch).all(|dy| (0..cw).all(|dx| at(x + dx, y + dy) == first));
+                plain.then_some(first)
+            })
+            .expect("a blank cell drawn plain");
+        assert_ne!(want, [0, 0, 0], "a blank cell under reverse video is light");
+        for (x, y) in [
+            (0, 0),
+            (img.width - 1, 0),
+            (0, img.height - 1),
+            (img.width - 1, img.height - 1),
+            (img.width - 1, img.height / 2),
+            (img.width / 2, img.height - 1),
+        ] {
+            assert_eq!(at(x, y), want, "the margin at {x},{y}");
         }
     }
 

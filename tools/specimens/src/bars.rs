@@ -93,7 +93,7 @@ fn band<F: Face>(
     };
     let mut r = Renderer::new(make()?, w, h, config);
     let state = DrawState {
-        background: term.palette().bg(),
+        background: term.blank_background(),
         ..DrawState::default()
     };
     let frame = term.screen().frame(term.palette(), Age::NEVER);
