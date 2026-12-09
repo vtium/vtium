@@ -40,6 +40,7 @@ mod frits;
 mod notes;
 mod palettes;
 mod resources;
+mod rules;
 pub mod words;
 #[cfg(feature = "filters")]
 use resources::Shading;
@@ -58,6 +59,9 @@ use frits::{font_name_frit, font_name_not_found, frit_layers, named_frit, partia
 use notes::{changed_notes, counts, warnings_of};
 pub use notes::{notes, semantics, warnings};
 pub use palettes::{DraftPalettes, with_palette_name};
+#[cfg(test)]
+pub(crate) use rules::findings as rule_findings;
+pub use rules::{AskCell, Cells, Stated};
 
 /// The subcommand's name, which stands among the options.
 pub const SUBCOMMAND: &str = "check-config";
@@ -277,7 +281,7 @@ pub struct Outcome {
 
 /// The subcommand on `loaded` and the machine `host`.
 pub fn outcome(loaded: &Loaded, host: &Host) -> Outcome {
-    outcome_with(loaded, host, None, None)
+    outcome_with(loaded, host, None, None, None)
 }
 
 /// [`outcome`], asking the glyph helper through `squeeze` which letters of
@@ -286,15 +290,21 @@ pub fn outcome(loaded: &Loaded, host: &Host) -> Outcome {
 /// asked each question once, however many looks name it, and `font-name`
 /// as well, since each question starts or waits on a helper.
 ///
+/// Through `cells` it asks the font helper the cell each font set's fonts
+/// give at its `font-size`, and learns whether the font helper starts, for
+/// the rule checker's findings.
+///
 /// References:
 /// - ADR-1401 D7: the note on the letters a look's font set leaves to the
 ///   squeeze.
 /// - ADR-1204 D7: check-config names each font a set lacks.
+/// - ADR-1301 D8: check-config prints the rule checker's findings.
 fn outcome_with(
     loaded: &Loaded,
     host: &Host,
     squeeze: Option<Squeeze<'_>>,
     sources: Option<FontSources<'_>>,
+    cells: Option<Cells<'_>>,
 ) -> Outcome {
     type Covered = Result<(Vec<u32>, Option<String>), String>;
     type Asked = Vec<((helper::FritText, Vec<u32>), Covered)>;
@@ -367,6 +377,7 @@ fn outcome_with(
         gate: Some(&gate),
         draft: loaded.draft_frits.clone(),
         console_fonts: host.console_fonts.clone(),
+        cells,
         ..Settings::of(&loaded.config, &host.frits, host.frit_trust.clone())
     };
     // a candidate that is the installed file is checked as the start
@@ -425,6 +436,16 @@ fn outcome_with(
         .zip(loaded.config.origin(&keys::FONT_NAME))
         .filter(|(_, origin)| !(heads.refused && matches!(origin, Origin::File { .. })))
         .map(|(said, origin)| format!("{origin}: {said}"));
+    // the rule checker's findings on the font-name frit, which a start
+    // reads only from a file it trusts or from the command line
+    let rules = match heads.refused
+        && matches!(
+            loaded.config.origin(&keys::FONT_NAME),
+            Some(Origin::File { .. })
+        ) {
+        true => Vec::new(),
+        false => rules::font_name(&loaded.config, &settings),
+    };
     // the fonts the font-name frit needs and this machine lacks: a missing
     // font is a warning, and an older one a note
     let mut needs = font_name
@@ -540,6 +561,7 @@ fn outcome_with(
             .chain(notes(&loaded.config))
             .chain(root_refuses)
             .chain(partial)
+            .chain(rules)
             .chain(needs.notes)
             .chain(heads.notes)
             .chain(scheme_notes)
@@ -612,15 +634,25 @@ pub fn main(
     let ask_sources =
         |frit: &helper::FritText| helpers.ask(frit, |helper, wait| helper.sources(wait, clock));
     let sources = FontSources { ask: &ask_sources };
+    let ask_cell = |frit: &helper::FritText, height: u32| {
+        helpers.ask(
+            frit,
+            |helper, wait| Ok(helper.own_cell(height, wait, clock)),
+        )
+    };
+    let cells = Cells {
+        starts: helpers.launcher.is_ok(),
+        ask: &ask_cell,
+    };
     let host = Host {
         sessions,
         ..Host::system(&loaded.config)
     };
     #[cfg(not(feature = "split"))]
-    let out = outcome_with(loaded, &host, Some(squeeze), Some(sources));
+    let out = outcome_with(loaded, &host, Some(squeeze), Some(sources), Some(cells));
     #[cfg(feature = "split")]
     let out = {
-        let mut out = outcome_with(loaded, &host, Some(squeeze), Some(sources));
+        let mut out = outcome_with(loaded, &host, Some(squeeze), Some(sources), Some(cells));
         warn_unreadable(&mut out, loaded, &host, drawer.as_ref());
         out
     };

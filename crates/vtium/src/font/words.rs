@@ -203,32 +203,6 @@ pub fn font_set_uses_built(name: impl fmt::Display, why: impl fmt::Display) -> S
     format!("font set {name}: {why}, so vtium uses its built-in font")
 }
 
-/// Text that `frit_warnings` shows or passes on.
-pub fn font_set_x_character(
-    name: impl fmt::Display,
-    width: impl fmt::Display,
-    height: impl fmt::Display,
-) -> String {
-    format!(
-        "font set {name}: its {width}x{height} character cell is smaller than the built-in font's 8x8, so the built-in font is cut to fit until the font set's characters are ready"
-    )
-}
-
-/// Text that `frit_warnings` shows or passes on.
-pub fn font_set_line_characters(
-    name: impl fmt::Display,
-    n: impl fmt::Display,
-    trim: impl fmt::Display,
-    own: impl fmt::Display,
-    own2: impl fmt::Display,
-    width: impl fmt::Display,
-    height: impl fmt::Display,
-) -> String {
-    format!(
-        "font set {name}: line {n}: the characters of source={trim} ({own}x{own2}) do not fit the {width}x{height} character cell, so vtium does not use that source"
-    )
-}
-
 /// An error that `by_name` gives.
 pub const THERE_FONT_SET_NAME: &str = "there is no font set of that name";
 

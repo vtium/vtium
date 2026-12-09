@@ -837,6 +837,9 @@ pub struct View {
     /// pixels left over, so a layout that does not change logs nothing
     /// more ([`View::fit_changed`]).
     fit_told: std::cell::Cell<Option<vtium_settings::fit::Fit>>,
+    /// The rule checker's findings the log has said for this display, so
+    /// each is logged once here ([`View::untold`]).
+    rules_told: std::cell::RefCell<Vec<String>>,
     /// The picture's slide on this display while smooth scrolling is on
     /// for its head and its path draws the row slot; `None` otherwise
     /// ([`View::slide_frame`]).
@@ -987,6 +990,7 @@ impl View {
             #[cfg(feature = "scroll-pan")]
             rows_above: Rc::default(),
             fit_told: std::cell::Cell::new(None),
+            rules_told: std::cell::RefCell::default(),
             #[cfg(feature = "smooth-scroll")]
             slide: None,
             #[cfg(feature = "smooth-scroll")]
@@ -1052,6 +1056,48 @@ impl View {
             ),
         );
         (self.fit_told.replace(Some(fit)) != Some(fit)).then_some(fit)
+    }
+
+    /// The display this view draws, named `name`, as the rule checker
+    /// reads it: its depth, its size and whether it is turned on its side.
+    pub fn rule_display<'a>(&self, name: &'a str) -> vtium_settings::rules::Display<'a> {
+        use vtium_settings::rules::Depth as RuleDepth;
+        vtium_settings::rules::Display {
+            name: Some(name),
+            depth: match self.depth {
+                Depth::Color => RuleDepth::Color,
+                Depth::Gray(_) => RuleDepth::Gray,
+                Depth::One => RuleDepth::One,
+            },
+            size: Some(self.size),
+            turned: matches!(
+                self.orientation,
+                vtium_render::Orientation::Left | vtium_render::Orientation::Right
+            ),
+        }
+    }
+
+    /// Of `findings`, those the log has not said for this display yet,
+    /// which the view then remembers, so each finding is logged once for
+    /// each display.
+    ///
+    /// References:
+    /// - ADR-1301 D8: vtium logs each finding of the rule checker once.
+    pub fn untold(
+        &self,
+        findings: Vec<vtium_settings::rules::Finding>,
+    ) -> Vec<vtium_settings::rules::Finding> {
+        let mut told = self.rules_told.borrow_mut();
+        findings
+            .into_iter()
+            .filter(|f| {
+                let new = !told.contains(&f.text);
+                if new {
+                    told.push(f.text.clone());
+                }
+                new
+            })
+            .collect()
     }
 
     /// The drawing's renderer, the one frames are drawn with from now on.

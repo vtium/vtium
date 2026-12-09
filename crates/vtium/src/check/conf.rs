@@ -144,6 +144,13 @@ pub struct Settings<'a> {
     /// The folders where the font helper finds a kbd console font by its
     /// name, which a `font-name` that names no font set is looked up in.
     pub console_fonts: Vec<PathBuf>,
+    /// What the configuration states of every display, which the rule
+    /// checker's findings read.
+    pub stated: super::rules::Stated,
+    /// Whether the font helper starts, and how the check asks it for a
+    /// font set's cell, for the rule checker's findings; `None` asks
+    /// nothing, and counts the font helper as one that starts.
+    pub cells: Option<super::rules::Cells<'a>>,
 }
 
 /// How the check asks the glyph helper of a font set for the lines of its
@@ -203,6 +210,8 @@ impl Settings<'_> {
             gate: None,
             draft: DraftFrits::default(),
             console_fonts: CONSOLE_FONT_FOLDERS.iter().map(PathBuf::from).collect(),
+            stated: super::rules::Stated::of(config),
+            cells: None,
         }
     }
 }

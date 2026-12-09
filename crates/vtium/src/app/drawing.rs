@@ -806,7 +806,24 @@ fn display_lines(head: &Head, videos: &BTreeMap<PathBuf, Box<dyn Video>>) {
     let path = head.painter.as_ref().map(Painter::path).unwrap_or_default();
     for ((node, id), view) in &head.views {
         if let Some(video) = videos.get(node) {
-            display_line(&video.name(*id), video.backend(), path, view);
+            let name = video.name(*id);
+            display_line(&name, video.backend(), path, view);
+            rule_lines(head, &name, view);
+        }
+    }
+}
+
+/// The rule checker's findings on the font `head` draws on the display
+/// named `name` that `view` draws, each logged once for the display: a
+/// warning as a warning, and a note as information.
+///
+/// References:
+/// - ADR-1301 D8: vtium logs each finding once.
+fn rule_lines(head: &Head, name: &str, view: &View) {
+    for found in view.untold(head.rule_findings(name, view)) {
+        match found.rule.severity {
+            vtium_settings::rules::Severity::Warning => log::warn!("{}", found.text),
+            vtium_settings::rules::Severity::Note => log::info!("{}", found.text),
         }
     }
 }
