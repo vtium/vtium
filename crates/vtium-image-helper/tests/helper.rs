@@ -546,6 +546,34 @@ fn a_picture_past_the_budget_is_refused_before_it_is_decoded() {
     assert_eq!(ask(&mut host, &r), Reply::OverBudget);
 }
 
+/// A JPEG that panicked the JPEG decoder, sent as an iTerm2 picture is,
+/// is answered as a corrupt file by a helper that lives on: no crash is
+/// counted, and the same helper decodes the next picture.
+#[test]
+fn a_jpeg_that_panicked_the_decoder_is_answered_corrupt_and_counts_no_crash() {
+    if let Some(why) = vtium_testscript::qemu_without_seccomp() {
+        eprintln!("skipped: {why}");
+        return;
+    }
+    let mut host = ImageHost::new(Some(program()), None);
+    let jpeg = include_bytes!("fixtures/jpeg/first-component-narrower.jpg").to_vec();
+    let r = Request {
+        any_image: true,
+        ..base(Medium::Direct(jpeg))
+    };
+    assert_eq!(ask(&mut host, &r), Reply::Corrupt);
+    assert_eq!(host.crashes(), 0);
+    let helper = host.pid();
+    assert!(helper.is_some());
+    let r = Request {
+        any_image: true,
+        ..base(Medium::Direct(png(2, 1, &STRAIGHT)))
+    };
+    assert_eq!(picture(ask(&mut host, &r)).2, PREMULTIPLIED);
+    assert_eq!(host.crashes(), 0);
+    assert_eq!(host.pid(), helper);
+}
+
 /// The variable that tells this test binary, run again, to hide landlock
 /// from the helpers it starts.
 const NO_LANDLOCK: &str = "VTIUM_TEST_IMAGE_HELPER_NO_LANDLOCK";

@@ -85,6 +85,11 @@ pub const JPEG_NO_SIZE: &str = "a JPEG with no size";
 /// The reason for a JPEG of no pixels.
 pub const JPEG_NO_PIXELS: &str = "a JPEG of no pixels";
 
+/// The reason for a JPEG whose first component has a smaller horizontal
+/// sampling factor than another component, which the JPEG decoder lays
+/// out wrongly.
+pub const JPEG_FIRST_COMPONENT_NARROWER: &str = "a JPEG whose first component is sampled less finely across than another, which the decoder cannot lay out";
+
 /// The reason for a GIF the decoder refuses, with the decoder's words in
 /// `e`.
 pub fn corrupt_gif(e: impl fmt::Display) -> String {

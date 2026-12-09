@@ -189,6 +189,46 @@ fn palette_whole(info: &png::Info<'_>) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Whether a frame header in `data` gives its first component a smaller
+/// horizontal sampling factor than another component. `zune-jpeg` 0.5.15
+/// sizes each component's rows from the largest factor among the
+/// components up to that one, not among all of them, so in such a frame
+/// an earlier component's rows come out longer than the buffer that holds
+/// them, and the decoder slices past the buffer's end and panics
+/// (`src/idct/scalar.rs` line 36). Every frame header the decoder can
+/// read is checked, wherever it sits: each `FF C0`, `FF C1` or `FF C2`
+/// whose length matches its count of components, since the decoder
+/// refuses a header whose length does not.
+fn first_component_narrower(data: &[u8]) -> bool {
+    data.windows(2).enumerate().any(|(at, pair)| {
+        matches!(pair, [0xff, 0xc0..=0xc2])
+            && data
+                .get(at.saturating_add(2)..)
+                .is_some_and(frame_narrows_first)
+    })
+}
+
+/// A frame header's segment from its length field on: whether its length
+/// matches its count of components, and a later component's horizontal
+/// factor, the high four bits of its second byte, is larger than the
+/// first component's.
+fn frame_narrows_first(segment: &[u8]) -> bool {
+    let (Some(&[hi, lo]), Some(&count)) = (segment.get(..2), segment.get(7)) else {
+        return false;
+    };
+    let len = usize::from(u16::from_be_bytes([hi, lo]));
+    let components = usize::from(count).saturating_mul(3);
+    if len != components.saturating_add(8) {
+        return false;
+    }
+    let Some(specs) = segment.get(8..len) else {
+        return false;
+    };
+    let mut across = specs.as_chunks::<3>().0.iter().map(|&[_, hv, _]| hv >> 4);
+    let first = across.next().unwrap_or(0);
+    across.any(|h| h > first)
+}
+
 /// A JPEG decoded to 8-bit RGB, opaque, its orientation tag not read.
 pub fn jpeg(data: &[u8], bounds: Bounds, _: &Locked) -> Result<Picture, Failure> {
     use zune_jpeg::zune_core::bytestream::ZCursor;
@@ -202,6 +242,12 @@ pub fn jpeg(data: &[u8], bounds: Bounds, _: &Locked) -> Result<Picture, Failure>
     let corrupt =
         |e: zune_jpeg::errors::DecodeErrors| Failure::new(Status::Corrupt, words::corrupt_jpeg(&e));
     decoder.decode_headers().map_err(corrupt)?;
+    if first_component_narrower(data) {
+        return Err(Failure::new(
+            Status::Corrupt,
+            words::JPEG_FIRST_COMPONENT_NARROWER,
+        ));
+    }
     let (w, h) = decoder
         .dimensions()
         .ok_or_else(|| Failure::new(Status::Corrupt, words::JPEG_NO_SIZE))?;
@@ -972,6 +1018,69 @@ pub(crate) mod tests {
     #[test]
     fn a_jpeg_whose_subsampling_contradicts_its_buffers_does_not_panic() {
         decodes_or_refuses(include_bytes!("../tests/fixtures/jpeg/upsample-assert.jpg"));
+    }
+
+    /// `zune-jpeg` 0.5.15 sizes a component's rows from the largest
+    /// horizontal sampling factor among the components before it, so a
+    /// frame whose first component has the smaller factor made the scalar
+    /// IDCT slice past a row buffer (`src/idct/scalar.rs` line 36), a
+    /// panic in every build. The fixture is the fuzz target's crash input
+    /// from CI as it was found, so it also reaches the decoder through the
+    /// any-image path; `tests/fixtures/jpeg/README.md` gives its origin.
+    #[test]
+    fn a_jpeg_whose_first_component_is_sampled_less_across_is_corrupt_and_does_not_panic() {
+        let file = include_bytes!("../tests/fixtures/jpeg/first-component-narrower.jpg");
+        for decoded in [
+            jpeg(file, FUZZ, &Locked::unsandboxed()),
+            any(file, FUZZ, &Locked::unsandboxed()),
+        ] {
+            let failure = decoded.unwrap_err();
+            assert_eq!(failure.status, Status::Corrupt);
+            assert_eq!(failure.reason, words::JPEG_FIRST_COMPONENT_NARROWER);
+        }
+    }
+
+    /// A frame header in `file` at `at`, given the horizontal and vertical
+    /// sampling factors `hv` of each component.
+    fn with_sampling(file: &[u8], at: usize, hv: &[u8]) -> Vec<u8> {
+        let mut out = file.to_vec();
+        for (k, &f) in hv.iter().enumerate() {
+            out[at + 4 + 6 + 3 * k + 1] = f;
+        }
+        out
+    }
+
+    /// Only the first component's horizontal factor against the others'
+    /// decides the refusal: a frame whose first component is sampled at
+    /// least as finely across as every other passes the check, whatever
+    /// the vertical factors, and one that is not is refused wherever its
+    /// frame header sits.
+    #[test]
+    fn the_sampling_check_refuses_only_a_first_component_sampled_less_across() {
+        let file = include_bytes!("../tests/fixtures/jpeg/first-component-narrower.jpg");
+        let sof = 0xa4;
+        assert_eq!(&file[sof..sof + 2], &[0xff, 0xc0]);
+        for (hv, refused) in [
+            (&[0x11, 0x11, 0x22][..], true),
+            (&[0x11, 0x21, 0x11][..], true),
+            (&[0x12, 0x11, 0x21][..], true),
+            (&[0x22, 0x11, 0x11][..], false),
+            (&[0x21, 0x12, 0x11][..], false),
+            (&[0x11, 0x12, 0x12][..], false),
+            (&[0x11, 0x11, 0x11][..], false),
+        ] {
+            let data = with_sampling(file, sof, hv);
+            assert_eq!(first_component_narrower(&data), refused, "{hv:x?}");
+        }
+        // the header found after other bytes, and a header whose length
+        // does not match its count of components, which the decoder
+        // refuses itself, left alone
+        let mut later = vec![0xff, 0xd8, 0x00, 0xff];
+        later.extend_from_slice(&file[sof..]);
+        assert!(first_component_narrower(&later));
+        let mut bad_len = file.to_vec();
+        bad_len[sof + 3] += 1;
+        assert!(!first_component_narrower(&bad_len));
     }
 
     /// `png` 0.18.1 builds its palette table by copying the palette three
