@@ -11640,6 +11640,44 @@ class LegacyComputingTest(unittest.TestCase):
                              capture_output=True, check=True).stdout.decode()
         self.assertEqual(out.split("\n")[:-1], t3_legacy.rectangle_lines())
 
+    # The pictures that ADR-1209 D6's Pictures slice shows whole, each as
+    # {codepoint: (column, row)} of the part in the picture, from the cell
+    # its name in Unicode 18.0's UnicodeData.txt gives it.
+    PICTURES = {
+        "robot": {0x1CC5B: (0, 0),    # TOP HALF FORWARD-FACING ROBOT
+                  0x1CC5E: (0, 1)},   # BOTTOM HALF FORWARD-FACING ROBOT
+        "running man": {0x1FBB2: (0, 0),    # LEFT HALF RUNNING MAN
+                        0x1FBB3: (1, 0)},   # RIGHT HALF RUNNING MAN
+        "face": {0x1CCA6: (0, 0),   # UPPER LEFT QUADRANT FACE WITH OPEN EYES
+                 0x1CCA7: (1, 0),   # UPPER RIGHT QUADRANT FACE WITH OPEN EYES
+                 0x1CCAA: (0, 1),   # LOWER LEFT QUADRANT SMILING FACE
+                 0x1CCAB: (1, 1)},  # LOWER RIGHT QUADRANT SMILING FACE
+    }
+
+    def test_the_rectangles_show_the_pictures_whole(self):
+        # Each part sits in the cell its name gives it, beside or under its
+        # neighbour with no cell between, and each is a part the font draws
+        # stretched to its cell (ADR-1209 D5), so the picture joins.
+        lines = t3_legacy.rectangle_lines()
+        places = t3_legacy.positions(lines)
+        with open(t3_legacy.SPACING) as f:
+            stretch = t3_legacy.stretch_spans(f.read())
+        for name, parts in self.PICTURES.items():
+            first = min(parts, key=lambda c: parts[c][::-1])
+            self.assertIn(first, places, name)
+            x0, y0 = places[first]
+            for cp, (dx, dy) in parts.items():
+                self.assertEqual(places.get(cp), (x0 + dx, y0 + dy), "%s U+%X" % (name, cp))
+                self.assertTrue(any(a <= cp <= b for a, b in stretch), "U+%X" % cp)
+        # The panel moves no other: every other character keeps its cell.
+        pictures = {cp for parts in self.PICTURES.values() for cp in parts}
+        without = [[(label, panel) for label, panel in band if label != "pictures"]
+                   for band in t3_legacy.rectangle_panels()]
+        before = t3_legacy.positions(t3_legacy.rectangle_lines(without))
+        self.assertEqual({cp: at for cp, at in places.items() if cp not in pictures}, before)
+        self.assertTrue(all(len(line) <= t3_legacy.COLUMNS for line in lines))
+        self.assertLess(len(lines), t3_legacy.DISPLAY[1] // t3_legacy.CELL[1])
+
     def test_mosaic_pieces(self):
         # Sextants skip the three Block Elements holds; separated pieces
         # count up from their block's start.
