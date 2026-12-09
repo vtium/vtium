@@ -27,7 +27,10 @@ hollow box (vtium-font's README, "A character the face lacks"). So the
 check compares each character's cell with the cell of U+10FFFD, and each
 must differ from it and hold ink. Each character the sprites cover
 (crates/vtium-font/src/sprite/spans.rs) must be drawn by something other
-than Unifont. Each segmented digit must be drawn by Cullet Mono: other ink
+than Unifont. Each part of a picture split across cells, the characters
+whose fit is `stretch` by default (crates/vtium-font/src/spacing.rs), must
+be Unifont's glyph stretched to its cell: each pixel of the cell takes the
+glyph's pixel under its centre. Each segmented digit must be drawn by Cullet Mono: other ink
 than Unifont's glyph, inside the rows of the ASCII eight that Cullet Mono
 draws on the chart, with the segmented eight on exactly those rows, so the
 digits sit on the figures' baseline with their height. Each other
@@ -50,6 +53,9 @@ References:
 - ADR-1204 D5: the unifont layer, which leaves the private-use areas out.
 - ADR-1209 D4: the segmented digits, drawn by Cullet Mono on the figures'
   baseline.
+- ADR-1209 D5 and D6: the parts of a split picture, which the font draws
+  stretched to their cells, and the check that reads them as Unifont
+  scaled to the cell.
 """
 
 import hashlib
@@ -90,6 +96,9 @@ SITE_COUNT = 946
 # the figure they must sit beside: the eight, which lights every segment
 # of a seven-segment digit, as the segmented eight does.
 TEXT_FONT = "Cullet Mono"
+# The source of a part of a split picture that Unifont draws stretched to
+# its cell.
+STRETCHED = "Unifont stretched"
 SEGMENTED = range(0x1FBF0, 0x1FBFA)
 SEGMENTED_EIGHT = 0x1FBF8
 FIGURE = "8"
@@ -109,6 +118,10 @@ LABEL = 12
 GROUP = 16
 
 SPANS = os.path.join(ROOT, "crates", "vtium-font", "src", "sprite", "spans.rs")
+# The file whose STRETCH_DEFAULT lists the characters that stretch to their
+# cells when a font set gives them no fit.
+SPACING = os.path.join(ROOT, "crates", "vtium-font", "src", "spacing.rs")
+STRETCH_TABLE = "STRETCH_DEFAULT"
 SCRIPTS = {name: os.path.join(GUEST, "screens", name + ".sh") for name in SCREENS}
 
 
@@ -450,15 +463,37 @@ def write(ucd):
 
 # --- the check --------------------------------------------------------------
 
+def spans_of(text):
+    """[(first, last)] of each `(0xFIRST, 0xLAST)` pair in the Rust source
+    `text`."""
+    return [(int(a, 16), int(b, 16))
+            for a, b in re.findall(r"\(0x([0-9a-fA-F]+),\s*0x([0-9a-fA-F]+)\)", text)]
+
+
 def sprite_spans(text):
     """[(first, last)] of each span of `text`, vtium-font's spans.rs, that
     lies in BLOCKS: the characters vtium's sprites draw there."""
-    out = []
-    for a, b in re.findall(r"\(0x([0-9a-fA-F]+),\s*0x([0-9a-fA-F]+)\)", text):
-        first, last = int(a, 16), int(b, 16)
-        if in_blocks(first) and in_blocks(last):
-            out.append((first, last))
-    return out
+    return [(a, b) for a, b in spans_of(text) if in_blocks(a) and in_blocks(b)]
+
+
+def stretch_spans(text):
+    """[(first, last)] of each span of the table STRETCH_TABLE in `text`,
+    vtium-font's spacing.rs: the characters whose fit is `stretch` when a
+    font set gives them none."""
+    m = re.search(r"const %s: &\[\(u32, u32\)\] = &\[(.*?)\];" % STRETCH_TABLE, text, re.S)
+    if not m:
+        raise ValueError("spacing.rs holds no table %s" % STRETCH_TABLE)
+    return spans_of(m.group(1))
+
+
+def stretched(glyph, cell):
+    """The pixels of a cell of `cell` (width, height) that the 1-bit
+    `glyph` (width, height, on) lights when it is stretched to the cell:
+    each pixel takes the glyph's pixel under its centre."""
+    w, h, on = glyph
+    cw, ch = cell
+    return {(x, y) for y in range(ch) for x in range(cw)
+            if ((2 * x + 1) * w // (2 * cw), (2 * y + 1) * h // (2 * ch)) in on}
 
 
 def background(img):
@@ -483,14 +518,17 @@ def rows_of(on):
     return (min(ys), max(ys))
 
 
-def judge(img, places, cell, origin, unifont, spans, figure=None):
+def judge(img, places, cell, origin, unifont, spans, stretch=(), figure=None):
     """({codepoint: source}, faults) for the chart `img`, whose characters
     lie at `places` ({codepoint: (column, row)}) in a grid of `cell` cells
-    from `origin`. `unifont` is {codepoint: glyph} (t3_fonts.parse_hex) and
-    `spans` the sprites' spans. A source is "sprite", "Unifont", TEXT_FONT,
+    from `origin`. `unifont` is {codepoint: glyph} (t3_fonts.parse_hex),
+    `spans` the sprites' spans and `stretch` the spans whose fit is
+    `stretch`. A source is "sprite", "Unifont", STRETCHED, TEXT_FONT,
     "another font", "blank" or "the missing glyph"; a fault names a
-    character whose source is not the one expected. Each of SEGMENTED is
-    TEXT_FONT's when it is not Unifont's glyph. `figure`, the (column, row)
+    character whose source is not the one expected. A character of
+    `stretch` is STRETCHED when its cell is Unifont's glyph stretched to
+    the cell (stretched), and only those characters are read so. Each of
+    SEGMENTED is TEXT_FONT's when it is not Unifont's glyph. `figure`, the (column, row)
     of a FIGURE the text font draws, gives the rows the segmented digits
     must keep to: each lies inside them, and SEGMENTED_EIGHT fills them."""
     paper = background(img)
@@ -511,21 +549,26 @@ def judge(img, places, cell, origin, unifont, spans, figure=None):
             continue
         on = set(t3_fonts.ink(img, cell_box(places[cp], cell, origin), paper))
         sprite = any(a <= cp <= b for a, b in spans)
-        expected = "sprite" if sprite else TEXT_FONT if cp in SEGMENTED else "Unifont"
+        stretches = any(a <= cp <= b for a, b in stretch)
+        expected = ("sprite" if sprite else STRETCHED if stretches
+                    else TEXT_FONT if cp in SEGMENTED else "Unifont")
         if not on:
             source = "blank"
         elif on == missing:
             source = "the missing glyph"
+        elif stretches and cp in unifont and on == stretched(unifont[cp], cell):
+            source = STRETCHED
         elif cp in unifont and t3_fonts.matches(on, {"Unifont": unifont[cp]}, cell[1]):
             source = "Unifont"
         else:
-            source = expected if expected != "Unifont" else "another font"
+            source = expected if expected not in ("Unifont", STRETCHED) else "another font"
         sources[cp] = source
         if source in ("blank", "the missing glyph"):
             faults.append("U+%04X draws as %s" % (cp, source))
         elif cp != SITE_UNASSIGNED and source != expected:
             faults.append("U+%04X draws from %s, not %s" % (
-                cp, source, "vtium's sprites" if sprite else expected))
+                cp, source, "vtium's sprites" if sprite
+                else "Unifont stretched to its cell" if stretches else expected))
         elif source == TEXT_FONT and eight is not None:
             top, bottom = rows_of(on)
             if cp == SEGMENTED_EIGHT and (top, bottom) != eight:
@@ -566,7 +609,9 @@ CHECKS = {
           "draws as the missing glyph, the hollow box U+%04X shows, or as a blank cell; each "
           "character vtium's sprites cover draws from them; each segmented digit draws from "
           "Cullet Mono, inside the rows the chart's ASCII eight takes in its cell, and the "
-          "segmented eight on exactly those rows; and each other from the unifont layer, Unifont's "
+          "segmented eight on exactly those rows; each part of a picture split across cells "
+          "from the unifont layer, Unifont's glyph stretched to the cell, each pixel the "
+          "glyph's pixel under its centre; and each other from the unifont layer, Unifont's "
           "glyph exactly." % (CELL + (MISSING,)),
 }
 
@@ -610,13 +655,15 @@ def run(v, vm, work, caps, errors, log):
         places = positions(lines)
         with open(SPANS) as f:
             spans = sprite_spans(f.read())
+        with open(SPACING) as f:
+            stretch = stretch_spans(f.read())
         tree = os.path.join(work, "disc", "tree.tar")
         with tarfile.open(tree) as tar:
             text = io.TextIOWrapper(io.BytesIO(t3_fonts.tree_member(tar, t3_fonts.UNIFONT)),
                                     encoding="ascii")
             unifont = t3_fonts.parse_hex(text, set(places))
         sources, faults = judge(t3img.read(path), places, cell,
-                                t3_fonts.grid_origin(v, cell), unifont, spans,
+                                t3_fonts.grid_origin(v, cell), unifont, spans, stretch,
                                 figure_place(lines))
     except Exception as e:  # any failure fails the case
         log("%s: %s: %s" % (CASE, type(e).__name__, e))
