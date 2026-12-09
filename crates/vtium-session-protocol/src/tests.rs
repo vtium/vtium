@@ -3372,6 +3372,41 @@ fn a_short_an_empty_or_a_long_message_is_refused_and_a_close_is_told_apart() {
     assert!(matches!(next(&compositor), Got::Closed));
 }
 
+// A side that sends its last message and closes with the other side's
+// messages unread leaves a reset, which Linux reports in front of that
+// last message. The message is still read, each way, and then the end.
+#[test]
+fn the_last_message_in_front_of_a_close_is_read() {
+    let drawn = ToSession::Drawn { owed: true };
+    let said = from_session_all()
+        .into_iter()
+        .find(|m| !m.carries_descriptor())
+        .unwrap();
+
+    let (compositor, session) = Link::pair().unwrap();
+    compositor.send_to_session(&drawn, None).unwrap();
+    session.send_from_session(&said, None).unwrap();
+    drop(session);
+    match compositor.next_from_session().unwrap() {
+        Got::Message(Ok((m, None))) => assert_eq!(m, said),
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(
+        compositor.next_from_session().unwrap(),
+        Got::Closed
+    ));
+
+    let (compositor, session) = Link::pair().unwrap();
+    session.send_from_session(&said, None).unwrap();
+    compositor.send_to_session(&drawn, None).unwrap();
+    drop(compositor);
+    match session.next_to_session().unwrap() {
+        Got::Message(Ok((m, None))) => assert_eq!(m, drawn),
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(session.next_to_session().unwrap(), Got::Closed));
+}
+
 #[test]
 fn a_passed_descriptor_must_be_a_seqpacket_socket() {
     let null = OwnedFd::from(std::fs::File::open("/dev/null").unwrap());
