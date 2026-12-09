@@ -5189,10 +5189,7 @@ fn hex_rows(c: u32) -> Vec<Vec<u8>> {
     );
     let text = std::fs::read_to_string(path).unwrap();
     let key = format!("{c:06X}:");
-    let hex = text
-        .lines()
-        .find_map(|l| l.strip_prefix(&key))
-        .unwrap();
+    let hex = text.lines().find_map(|l| l.strip_prefix(&key)).unwrap();
     let per_row = hex.len() / 16;
     (0..16)
         .map(|y| {
