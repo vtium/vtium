@@ -12545,6 +12545,64 @@ class DemoTest(unittest.TestCase):
         (at, path), = rec.frames["Virtual-1"]
         self.assertEqual(t3img.read(path).data, self.img(len(vm.outputs)).data)
 
+    @staticmethod
+    def screen(value, inked):
+        """A 10x10 screen of color 0 whose first `inked` pixels have the
+        color `value`."""
+        return t3img.Image(10, 10, bytes([value]) * (inked * 3) + bytes(3 * (100 - inked)))
+
+    def test_ink_is_the_share_of_pixels_off_the_most_common_color(self):
+        self.assertEqual(t3_demo.ink(self.img(7), stride=1), 0.0)
+        self.assertAlmostEqual(t3_demo.ink(self.screen(9, 4), stride=1), 0.04)
+        # the color most pixels have is the background, whichever it is
+        self.assertAlmostEqual(t3_demo.ink(self.screen(9, 70), stride=1), 0.3)
+
+    def test_the_video_spans_the_frames_that_show_something(self):
+        self.assertEqual(t3_demo.shown_span([0.0, 0.001, 0.2, 0.0, 0.3, 0.005]), (2, 4))
+        self.assertEqual(t3_demo.shown_span([0.5]), (0, 0))
+        # a recording in which no frame shows anything keeps every frame
+        self.assertEqual(t3_demo.shown_span([0.0, 0.001, 0.0]), (0, 2))
+
+    def test_the_empty_screens_at_the_start_and_the_end_stay_out_of_the_video(self):
+        rec, out = self.recorder()
+        screens = [self.screen(0, 0), self.screen(5, 30), self.screen(0, 0),
+                   self.screen(6, 30), self.screen(7, 1)]
+        vm = self.FakeVM([s for s in screens for _ in range(2)])
+        run = self.run_of(vm)
+        with mock.patch.object(t3_demo, "SETTLE", 0.0), \
+                mock.patch.object(t3_demo, "INK_STRIDE", 1):
+            rec.begin(run)
+            for number in range(1, 5):
+                rec.after_step(run, {"number": number})
+            rec.end(run)
+            runs = []
+            with mock.patch.object(t3_demo.subprocess, "run",
+                                   lambda cmd, check: runs.append(cmd)):
+                written = rec.encode(os.path.join(out, "videos"), "use-it")
+        seq = os.path.dirname(runs[0][runs[0].index("-i") + 1])
+        shown = [t3img.read(os.path.join(seq, name)).data for name in sorted(os.listdir(seq))]
+        # the empty screen between two that show something stays
+        self.assertEqual(shown, [screens[n].data for n in (1, 2, 3, 3)])
+        self.assertEqual(written[0], (os.path.join(out, "videos", "use-it.webm"), 3, 4.0))
+
+    def test_a_live_video_starts_at_its_first_frame_that_shows_something(self):
+        rec, out = self.recorder(mode="live", rate=1)
+        os.makedirs(rec.dir)
+        rec.heads = t3_demo.displays([])
+        for at, screen in ((0.0, self.screen(0, 0)), (1.0, self.screen(5, 30)),
+                           (2.0, self.screen(6, 30))):
+            path = rec.path("Virtual-1")
+            t3_qemu.write_ppm(path, screen)
+            rec.keep("Virtual-1", at, path, screen)
+        runs = []
+        with mock.patch.object(t3_demo, "INK_STRIDE", 1), \
+                mock.patch.object(t3_demo.subprocess, "run",
+                                  lambda cmd, check: runs.append(cmd)):
+            written = rec.encode(os.path.join(out, "videos"), "use-it")
+        # a second of each frame, from the first that shows something, and
+        # the last two seconds more
+        self.assertEqual(written[0], (os.path.join(out, "videos", "use-it.webm"), 2, 4.0))
+
     def test_a_display_that_cannot_be_captured_stops_the_recording_not_the_case(self):
         rec, out = self.recorder()
 

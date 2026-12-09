@@ -23,6 +23,14 @@ Two modes choose the frames:
   in their place, so the video keeps the case's real pace. A capture equal
   to the one before is kept once.
 
+The video leaves out the frames at its start and at its end that show
+nothing a reader can read, such as the session's empty screen before
+vtium-config starts and after it quits: a frame whose pixels are all but
+INK of them one color. An empty frame between two that show something
+stays, and a recording in which no frame shows anything keeps every frame.
+The console's display decides which frames the videos of all the displays
+span, so they stay in step.
+
 ffmpeg encodes each display's frames to VP9 in WebM at the display's own
 size, with no sound. The video of the console's display is OUT/NAME.webm,
 and the video of each other display the case names is
@@ -54,6 +62,7 @@ References:
 """
 
 import argparse
+import collections
 import glob
 import gzip
 import hashlib
@@ -90,6 +99,13 @@ DEVICE = "video0"
 # ffmpeg's VP9 quality: a constant quality, which keeps a still screen small
 # and its text sharp.
 CRF = 30
+# A frame shows something a reader can read when more than this share of
+# its pixels differ from its most common color. An empty screen with its
+# cursor, a cell of 16x32 on 800x480, differs in 0.13% of its pixels, and a
+# screen of vtium-config's TUI, whose menu bar alone covers 3%, in more.
+INK = 0.01
+# ink() looks at one pixel in this many, which is plenty for a share of 1%.
+INK_STRIDE = 7
 # How a use case's test font begins its FONT line (tools/use-cases, plan.rs's
 # bdf).
 TEST_FONT = "FONT -vtium-usecase-"
@@ -160,6 +176,25 @@ def real_fonts(machine, tree):
                     f.write(strike)
             out.append((path, cell, strike is not None))
     return out
+
+
+def ink(img, stride=None):
+    """The share of the pixels of `img`, one in `stride` (INK_STRIDE by
+    default), that differ from the most common of them."""
+    stride = stride or INK_STRIDE
+    pixels = [img.data[i:i + 3] for i in range(0, len(img.data) - 2, 3 * stride)]
+    if not pixels:
+        return 0.0
+    common = collections.Counter(pixels).most_common(1)[0][1]
+    return (len(pixels) - common) / len(pixels)
+
+
+def shown_span(inks, least=INK):
+    """The first and the last of the frames whose ink is `inks` that show
+    something, more than `least`: (first, last), the frames between them
+    included. Every frame, when none shows anything."""
+    shown = [n for n, share in enumerate(inks) if share > least]
+    return (shown[0], shown[-1]) if shown else (0, len(inks) - 1)
 
 
 def steps_slots(count, hold=STEP_SECONDS, end=END_SECONDS, rate=1):
@@ -348,11 +383,20 @@ class Recorder:
             self.error = "the live capture stopped: %s" % e
             self.log("demo: %s" % self.error)
 
-    def slots(self, connector):
-        frames = self.frames[connector]
+    def span(self):
+        """The first and the last frame the videos show (shown_span), by
+        the console's display."""
+        frames = self.frames.get(self.heads[0][0]) or []
+        inks = {}
+        for _, path in frames:
+            if path not in inks:
+                inks[path] = ink(t3img.read(path))
+        return shown_span([inks[path] for _, path in frames])
+
+    def slots(self, frames):
         if self.mode == "steps":
             return steps_slots(len(frames))
-        return live_slots([at for at, _ in frames], self.rate)
+        return live_slots([at - frames[0][0] for at, _ in frames], self.rate)
 
     def video_rate(self):
         return 1 if self.mode == "steps" else self.rate
@@ -363,15 +407,17 @@ class Recorder:
         if self.error:
             raise RuntimeError(self.error)
         os.makedirs(out, exist_ok=True)
+        for connector, _ in self.heads:
+            if not self.frames.get(connector):
+                raise RuntimeError("no frame of %s was captured" % connector)
+        first, last = self.span()
         written = []
         for n, (connector, _) in enumerate(self.heads):
-            frames = self.frames.get(connector) or []
-            if not frames:
-                raise RuntimeError("no frame of %s was captured" % connector)
+            frames = self.frames[connector][first:last + 1]
             seq = os.path.join(self.dir, connector + ".slots")
             shutil.rmtree(seq, ignore_errors=True)
             os.makedirs(seq)
-            slots = self.slots(connector)
+            slots = self.slots(frames)
             for k, index in enumerate(slots):
                 os.link(frames[index][1], os.path.join(seq, "%06d.ppm" % k))
             first = t3img.read(frames[0][1])
