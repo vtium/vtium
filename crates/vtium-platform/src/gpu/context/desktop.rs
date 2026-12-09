@@ -139,7 +139,10 @@ pub struct Linked {
     pub actives: Vec<Active>,
     /// The driver's info log of the fragment shader's compile, which on a
     /// compile that succeeds holds the compiler's warnings, as the driver
-    /// words them; empty when the driver gives none.
+    /// words them; empty when the driver gives none. Mesa skips the
+    /// compile of a text its disk cache of shaders already holds, and then
+    /// gives an empty log, so its warnings come at the first compile of a
+    /// text alone.
     pub log: String,
 }
 
@@ -1000,13 +1003,25 @@ mod tests {
 void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }
 ";
 
+    /// A comment no earlier compile's text held, for the end of a shader
+    /// whose compile a test needs to run: Mesa skips the compile of a text
+    /// its disk cache of shaders already holds, and gives an empty log.
+    fn unseen(context: &str) -> String {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        format!("// {context} {} {nanos}\n", std::process::id())
+    }
+
     // A fragment shader that asks with `warn` for an extension no driver
     // offers compiles, and the driver's log of the compile comes back with
     // the program: GLSL 4.60's section 3.3 has the compiler warn on such
     // a directive, so every conforming driver gives a warning there. The
     // same shader without the directive gives an empty log. Each render
     // node that makes a desktop context gives the same, its warning naming
-    // line 2, the directive's.
+    // line 2, the directive's. Each text ends in a comment no earlier run
+    // compiled, so that the driver compiles it.
     #[test]
     fn a_compile_that_succeeds_gives_the_drivers_warnings() {
         let warned = "#version 420 core
@@ -1026,7 +1041,9 @@ void main() { color = vec4(1.0); }
             }
         }
         for (name, mut gl) in contexts {
-            let linked = gl.desktop_compile(POINT, warned).unwrap();
+            let linked = gl
+                .desktop_compile(POINT, &format!("{warned}{}", unseen(&name)))
+                .unwrap();
             let lines: Vec<&str> = linked.log.lines().collect();
             assert!(
                 matches!(lines.as_slice(), [line] if line.contains("warning") && line.contains("GL_VTIUM_no_such_extension")),
@@ -1041,7 +1058,9 @@ void main() { color = vec4(1.0); }
                 );
             }
             gl.free_desktop_program(linked.program).unwrap();
-            let linked = gl.desktop_compile(POINT, clean).unwrap();
+            let linked = gl
+                .desktop_compile(POINT, &format!("{clean}{}", unseen(&name)))
+                .unwrap();
             assert_eq!(linked.log, "", "{name}");
             gl.free_desktop_program(linked.program).unwrap();
         }

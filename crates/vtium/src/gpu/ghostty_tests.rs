@@ -204,17 +204,30 @@ const UNINITIALIZED: &str = "void mainImage(out vec4 fragColor, in vec2 fragCoor
     fragColor = vec4(vec3(x), 1.0);
 }";
 
+/// A comment no earlier compile's text held, for the end of a file whose
+/// compile a test needs to run: Mesa skips the compile of a text its disk
+/// cache of shaders already holds, and gives an empty log.
+fn unseen(renderer: &str) -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    format!("\n// {renderer} {} {nanos}", std::process::id())
+}
+
 // The shader compiles with a warning, so it loads and draws, and its
 // translation report holds one line for the warning, which names line 3
 // of the author's file, where the shader reads `x`, and gives the
 // driver's message. The head's line at information counts one compiler
 // warning. On Mesa the message is the one Mesa words; on another driver
-// the report still holds one warning about line 3.
+// the report still holds one warning about line 3. The file ends in a
+// comment no earlier run compiled, so that the driver compiles it.
 #[test]
 fn the_translation_report_gives_a_line_for_each_compiler_warning() {
     for (renderer, mut gl) in contexts() {
-        let spatial = ghostty("uninitialized", UNINITIALIZED);
-        let (mut p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial).unwrap();
+        let code = format!("{UNINITIALIZED}{}", unseen(&renderer));
+        let spatial = ghostty("uninitialized", &code);
+        let (p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial).unwrap();
         assert!(
             matches!(p.spatial(), Spatial::Chain(_)),
             "{renderer}: {lines:?}"
@@ -261,7 +274,10 @@ a note the driver gives in a form of its own
         got,
         [
             (Some(3), "`x' used uninitialized"),
-            (Some(27), "C7050: \"x\" might be used before being initialized"),
+            (
+                Some(27),
+                "C7050: \"x\" might be used before being initialized"
+            ),
             (None, "a note the driver gives in a form of its own"),
             (Some(5), "line 5 of source string 12"),
         ]

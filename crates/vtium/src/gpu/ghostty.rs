@@ -34,7 +34,11 @@
 //! 0, each uniform of the shader's own, and each sampler other than
 //! `iChannel0`, which reads black, and a line for each warning the
 //! compiler gives, with the line of the shader's file it names. A name
-//! Ghostty itself leaves at 0 makes no line.
+//! Ghostty itself leaves at 0 makes no line. The driver gives its warnings
+//! when it compiles the file: Mesa skips the compile of a text its disk
+//! cache of shaders already holds, so on Mesa the warnings come at the
+//! first load of a file's text, and a later load of the same text reports
+//! none.
 //!
 //! References:
 //! - ADR-1304 D20, "the translation": vtium translates at every load and keeps no cache of translations.
