@@ -246,8 +246,7 @@ fn a_closed_connection_sends_the_go_back_order_and_puts_the_root_processs_own_st
     let mut out = Outbox::new(&broker);
     let path = listen(&mut jobs, &scratch, &lp);
     let script = scratch.0.join("new-login");
-    std::fs::write(&script, "#!/bin/sh\necho NEW-LOGIN\nexec sleep 1000\n").unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    vtium_testscript::executable(&script, "#!/bin/sh\necho NEW-LOGIN\nexec sleep 1000\n");
     stage(
         &scratch,
         &format!("login = {}\n{}", script.display(), heads("closed")),
@@ -529,8 +528,7 @@ fn with_no_supervisor_a_closed_candidate_under_open_is_refused_before_anything_a
     let path = listen(&mut jobs, &scratch, &lp);
     reloads(&mut jobs).watched_by(Supervisor::Unwatched);
     let script = scratch.0.join("new-login");
-    std::fs::write(&script, "#!/bin/sh\necho NEW-LOGIN\nexec sleep 1000\n").unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    vtium_testscript::executable(&script, "#!/bin/sh\necho NEW-LOGIN\nexec sleep 1000\n");
     stage(
         &scratch,
         &format!("login = {}\n{}", script.display(), heads("closed")),

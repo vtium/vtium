@@ -969,7 +969,8 @@ fn order_from(o: &protocol::RowOrder) -> vtium_term::RowOrderParts {
 /// The cursor `c` names. vtium-term's cursor has a field for
 /// right-to-left text whenever any crate of the build turns on its `bidi`,
 /// which this crate's own `bidi` may not, so the cursor is built from its
-/// default and its fields set one by one.
+/// default and its fields set one by one, the mark through
+/// [`Cursor::set_right_to_left`], which keeps it in either build.
 #[allow(
     clippy::field_reassign_with_default,
     reason = "the cursor's fields differ with vtium-term's features"
@@ -986,10 +987,7 @@ fn cursor_from(c: &protocol::Cursor) -> Cursor {
     };
     cursor.blink = c.blink;
     cursor.color = c.color.map(rgb_from);
-    #[cfg(feature = "bidi")]
-    {
-        cursor.rtl = c.rtl;
-    }
+    cursor.set_right_to_left(c.rtl);
     cursor
 }
 
