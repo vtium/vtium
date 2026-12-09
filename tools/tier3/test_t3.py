@@ -53,6 +53,7 @@ import t3_builtin  # noqa: E402
 import t3_clock  # noqa: E402
 import t3_devices  # noqa: E402
 import t3_fonts  # noqa: E402
+import t3_legacy  # noqa: E402
 import t3_ghostty  # noqa: E402
 import t3_evaluate  # noqa: E402
 import t3_heads  # noqa: E402
@@ -11522,6 +11523,193 @@ class FontSourcesTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "the install tree holds no "
                                         "usr/share/vtium/fonts/ter-u12n.bdf.gz"):
                 t3_fonts.source_glyphs(tree, "g")
+
+
+class LegacyComputingTest(unittest.TestCase):
+    """The proof of the Symbols for Legacy Computing (t3_legacy,
+    vtium/vtium#521): its variant, the generator of its two screens, and
+    the check's verdict on which source drew each character."""
+
+    def test_the_variant(self):
+        # The look default with no font named, in a console built with the
+        # full package's features, at 24 pixels: Cullet Mono's 11x24 cell.
+        # It draws the two screens, judged by their goldens, then the check,
+        # which no golden judges.
+        v = t3_scenario.VARIANTS[t3_legacy.VARIANT]
+        self.assertEqual(t3_scenario.variant_cases(t3_legacy.VARIANT),
+                         t3_legacy.SCREENS + [t3_legacy.CASE])
+        self.assertEqual((v["renderer"], v["features"]), ("cpu", t3_fonts.FEATURES))
+        self.assertIn("xres=%d,yres=%d" % t3_legacy.DISPLAY, v["device"])
+        with open(os.path.join(t3_common.GUEST, v["conf"])) as f:
+            conf = [line.strip() for line in f if not line.startswith("#")]
+        self.assertIn("display-dpi=72", conf)
+        self.assertIn("font-size=%d" % t3_legacy.SIZE, conf)
+        self.assertEqual([line for line in conf if line.startswith("font-name")], [])
+        self.assertNotEqual(t3_legacy.CELL, (8, 16))
+        self.assertEqual(t3_legacy.CELL[1], t3_legacy.SIZE)
+        self.assertIn(t3_legacy.CASE, t3_evaluate.NO_GOLDEN)
+        self.assertEqual(t3_evaluate.describe(t3_legacy.CASE),
+                         (t3_legacy.CHECKS[t3_legacy.CASE], None))
+        self.assertIs(t3_scenario.CHECK_RUNS[t3_legacy.CASE], t3_legacy.run)
+        for screen in t3_legacy.SCREENS:
+            caption, wrong = t3_evaluate.describe(screen)
+            self.assertIn("Correct: ", caption)
+            self.assertTrue(wrong)
+
+    UCD = ["0041;LATIN CAPITAL LETTER A;Lu;0;L;;;;;N;;;;0061;",
+           "1CC00;UP-POINTING GO-KART;So;0;ON;;;;;N;;;;;",
+           "1CC01;RIGHT-POINTING GO-KART;So;0;ON;;;;;N;;;;;",
+           "1CE90;<Test, First>;So;0;ON;;;;;N;;;;;",
+           "1CE93;<Test, Last>;So;0;ON;;;;;N;;;;;",
+           "1FB00;BLOCK SEXTANT-1;So;0;ON;;;;;N;;;;;",
+           "1FB94;LEFT HALF INVERSE MEDIUM SHADE AND RIGHT HALF BLOCK;So;0;ON;;;;;N;;;;;",
+           "1FC00;OUTSIDE;So;0;ON;;;;;N;;;;;"]
+
+    def test_assigned_reads_both_blocks_and_ranges(self):
+        self.assertEqual(t3_legacy.assigned(self.UCD),
+                         [0x1CC00, 0x1CC01, 0x1CE90, 0x1CE91, 0x1CE92, 0x1CE93, 0x1FB00,
+                          0x1FB94])
+        self.assertEqual(t3_legacy.assigned([]), [])
+
+    def test_only_the_pinned_ucd_is_read(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "UnicodeData.txt")
+            with open(path, "w") as f:
+                f.write("\n".join(self.UCD) + "\n")
+            with self.assertRaisesRegex(SystemExit, "not Unicode 18.0.0's UnicodeData.txt"):
+                t3_legacy.read_ucd(path)
+
+    def committed_chart(self):
+        lines = t3_legacy.script_lines(t3_legacy.SCRIPTS[t3_legacy.CHART])
+        places = t3_legacy.positions(lines)
+        return lines, sorted(c for c in places if t3_legacy.in_blocks(c)
+                             and c != t3_legacy.SITE_UNASSIGNED)
+
+    def test_the_chart_is_the_generators(self):
+        # The committed script is what the generator writes for the
+        # characters it shows: Unicode 18.0 assigns 945, and with U+1FB93
+        # the chart shows the site's 946.
+        lines, shown = self.committed_chart()
+        with open(t3_legacy.SCRIPTS[t3_legacy.CHART], encoding="utf-8") as f:
+            self.assertEqual(f.read(), t3_legacy.chart_script(shown))
+        self.assertEqual(len(shown), t3_legacy.SITE_COUNT - 1)
+        places = t3_legacy.positions(lines)
+        self.assertIn(t3_legacy.SITE_UNASSIGNED, places)
+        self.assertIn(t3_legacy.MISSING, places)
+        self.assertEqual(len(places), t3_legacy.SITE_COUNT + 1)
+        self.assertTrue(all(len(line) <= t3_legacy.COLUMNS for line in lines))
+        self.assertLess(len(lines), t3_legacy.DISPLAY[1] // t3_legacy.CELL[1])
+
+    def test_each_row_holds_the_codepoints_its_label_names(self):
+        lines, shown = self.committed_chart()
+        n = t3_legacy.per_row(t3_legacy.COLUMNS)
+        self.assertEqual(n, 64)
+        seen = []
+        for line in lines:
+            m = re.match(r"([0-9A-F]{5})-([0-9A-F]{5}) ", line)
+            if not m:
+                continue
+            base, last = int(m.group(1), 16), int(m.group(2), 16)
+            self.assertEqual(last, base + n - 1)
+            for col, c in enumerate(line):
+                if t3_legacy.in_blocks(ord(c)):
+                    self.assertEqual(col, t3_legacy.slot_column(ord(c) - base), hex(ord(c)))
+                    seen.append(ord(c))
+        # U+1FB93 has a line of its own, under the rows.
+        self.assertEqual(sorted(seen), shown)
+
+    def test_a_row_fits_its_columns(self):
+        self.assertEqual(t3_legacy.per_row(80), 64)
+        self.assertEqual(t3_legacy.per_row(60), 32)
+        self.assertEqual(t3_legacy.per_row(28), 16)
+        with self.assertRaises(ValueError):
+            t3_legacy.per_row(20)
+
+    def test_the_rectangles_are_the_generators(self):
+        with open(t3_legacy.SCRIPTS[t3_legacy.RECTANGLE], encoding="utf-8") as f:
+            self.assertEqual(f.read(), t3_legacy.rectangle_script())
+        out = subprocess.run(["bash", t3_legacy.SCRIPTS[t3_legacy.RECTANGLE]],
+                             capture_output=True, check=True).stdout.decode()
+        self.assertEqual(out.split("\n")[:-1], t3_legacy.rectangle_lines())
+
+    def test_mosaic_pieces(self):
+        # Sextants skip the three Block Elements holds; separated pieces
+        # count up from their block's start.
+        self.assertEqual([t3_legacy.sextant(b) for b in (1, 20, 21, 22, 42, 62, 63)],
+                         [0x1FB00, 0x1FB13, 0x258C, 0x1FB14, 0x2590, 0x1FB3B, 0x2588])
+        frame = ((4, 4), [(1, 1, 3, 3)])
+        self.assertEqual(t3_legacy.mosaic(frame, 2, 2, t3_legacy.QUADRANTS.get),
+                         ["▛▜", "▙▟"])
+        self.assertEqual(t3_legacy.mosaic(frame, 2, 2, lambda b: 0x1CC20 + b),
+                         [chr(0x1CC27) + chr(0x1CC2B), chr(0x1CC2D) + chr(0x1CC2E)])
+        self.assertEqual(t3_legacy.mosaic(((2, 2), [(0, 0, 2, 2)]), 2, 2, chr), [" "])
+
+    def test_the_sprites_spans_in_the_blocks(self):
+        with open(t3_legacy.SPANS) as f:
+            spans = t3_legacy.sprite_spans(f.read())
+        self.assertIn((0x1FB00, 0x1FB3B), spans)
+        self.assertIn((0x1CD00, 0x1CDE5), spans)
+        self.assertNotIn((0x2500, 0x257F), spans)
+        self.assertTrue(all(t3_legacy.in_blocks(a) and t3_legacy.in_blocks(b) for a, b in spans))
+
+    # A chart of five cells of 11x24: U+10FFFD's hollow box, then a sprite
+    # character, a Unifont character, and two cells to vary.
+    CELL = (11, 24)
+    SPRITE, UNI, OTHER, LAST = 0x1FB00, 0x1CC00, 0x1CC01, 0x1CC02
+    GLYPH = (8, 16, {(x, y) for x in range(8) for y in range(16) if (x + y) % 3 == 0})
+
+    def chart(self, cells):
+        w, h = self.CELL[0] * len(cells), self.CELL[1]
+        data = bytearray(w * h * 3)
+        for i, on in enumerate(cells):
+            for x, y in on:
+                p = (y * w + i * self.CELL[0] + x) * 3
+                data[p:p + 3] = b"\xff\xff\xff"
+        return t3img.Image(w, h, bytes(data))
+
+    def box(self):
+        return {(x, y) for x in range(1, 10) for y in range(3, 21)
+                if x in (1, 9) or y in (3, 20)}
+
+    def judge(self, cells):
+        places = {t3_legacy.MISSING: (0, 0), self.SPRITE: (1, 0), self.UNI: (2, 0),
+                  self.OTHER: (3, 0), self.LAST: (4, 0)}
+        unifont = {cp: self.GLYPH for cp in (self.SPRITE, self.UNI, self.OTHER, self.LAST)}
+        return t3_legacy.judge(self.chart(cells), places, self.CELL, (0, 0), unifont,
+                               [(0x1FB00, 0x1FB3B)])
+
+    def glyph(self, dx=2, dy=4):
+        return {(x + dx, y + dy) for x, y in self.GLYPH[2]}
+
+    def test_each_character_from_its_source_passes(self):
+        full = {(x, y) for x in range(11) for y in range(24)}
+        sources, faults = self.judge([self.box(), full, self.glyph(), self.glyph(1, 6),
+                                      self.glyph()])
+        self.assertEqual(faults, [])
+        self.assertEqual(sources, {self.SPRITE: "sprite", self.UNI: "Unifont",
+                                   self.OTHER: "Unifont", self.LAST: "Unifont"})
+        self.assertEqual(t3_legacy.tally(sources), {"sprite": 1, "Unifont": 3})
+
+    def test_a_missing_blank_or_misdrawn_character_fails(self):
+        full = {(x, y) for x in range(11) for y in range(24)}
+        sources, faults = self.judge([self.box(), self.glyph(), self.box(), set(), full])
+        self.assertEqual(sources, {self.SPRITE: "Unifont", self.UNI: "the missing glyph",
+                                   self.OTHER: "blank", self.LAST: "another font"})
+        self.assertEqual(faults, ["U+1CC00 draws as the missing glyph",
+                                  "U+1CC01 draws as blank",
+                                  "U+1CC02 draws from another font, not Unifont",
+                                  "U+1FB00 draws from Unifont, not vtium's sprites"])
+
+    def test_a_chart_without_its_missing_glyph_is_refused(self):
+        full = {(x, y) for x in range(11) for y in range(24)}
+        sources, faults = self.judge([full, full, self.glyph(), self.glyph(), self.glyph()])
+        self.assertEqual(sources, {})
+        self.assertIn("is not a hollow box", faults[0])
+
+    def test_ranges(self):
+        self.assertEqual(t3_legacy.ranges([3, 1, 2, 7, 9, 10]),
+                         "U+0001-U+0003, U+0007, U+0009-U+000A")
+        self.assertEqual(t3_legacy.ranges([]), "")
 
 
 class ClockTest(unittest.TestCase):

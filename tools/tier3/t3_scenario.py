@@ -15,6 +15,7 @@ import t3_builtin
 import t3_clock
 import t3_devices
 import t3_fonts
+import t3_legacy
 import t3_ghostty
 import t3_handover
 import t3_heads
@@ -500,6 +501,13 @@ VARIANTS["apply-root"] = dict(POWER, conf="vtium-minimal.conf", login=False, age
 # font-sources, which draws a row of probe characters and works out from the
 # pixels which font drew each one.
 VARIANTS.update(t3_fonts.variants())
+
+# legacy-computing draws every character of Unicode's Symbols for Legacy
+# Computing and its Supplement, and rectangles built from their pieces, in
+# the look default at an 11x24 cell, where Cullet Mono lacks them, and its
+# check finds that each draws from vtium's sprites or the unifont layer and
+# none as the missing glyph (t3_legacy, vtium/vtium#521).
+VARIANTS.update(t3_legacy.variants())
 
 # boot-claim checks that vtium console enable --direct --all starts vtium at
 # boot on each VT it claims (ADR-1500 D7, "Each claimed VT starts at boot").
@@ -2145,6 +2153,7 @@ CHECK_RUNS = {"vtium-status": check_vtium_status,
               "login-session": t3_seat.check_login_session,
               "two-logins": t3_seat.check_two_logins,
               t3_fonts.CASE: t3_fonts.run,
+              t3_legacy.CASE: t3_legacy.run,
               **t3_handover.CHECK_RUNS,
               **t3_split.CHECK_RUNS,
               **t3_sessions.CHECK_RUNS,
