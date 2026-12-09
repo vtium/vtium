@@ -91,7 +91,7 @@ Three other things wait for later work, which [the issue for the rest of Ghostty
 - A command that checks a shader and prints its translation report before you install it, `vtium-config shader-check`, does not exist yet. Until then, the debug log holds the report.
 - A shader cannot be tuned yet. A `NAME.vtshader` file beside `NAME.glsl` takes its place, but vtium reads it in vtium's own dialect, not Ghostty's. `vtium-config shader-import`, which will draft such a file from a Ghostty shader, comes with that work.
 
-The compiler's warnings do not appear in the report yet. See [the issue for compiler warnings in the report](https://github.com/vtium/vtium/issues/514).
+The translation report also lists each warning the GPU's compiler gave for the shader, one line for each. vtium writes the report only when its debug log is on, and to get the warnings it compiles the shader once more, so a shader cache cannot hide them.
 
 ## Report a shader that does not work
 
