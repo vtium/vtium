@@ -749,20 +749,26 @@ mod tests {
         }
     }
 
-    // The last block's wide character, written where only the grid's last
-    // column is left, wraps whole to the first column of the row below,
-    // and the last column stays blank.
+    // The last block's wide characters at the grid's right edge: placed in
+    // the last two columns, it fits; typed after dots that leave two
+    // columns, it fits; typed where only the last column is left, it wraps
+    // whole to the first column of the row below, and the last column
+    // stays blank.
     #[test]
-    fn the_wide_character_at_the_margin_wraps_whole() {
+    fn the_wide_characters_at_the_margin_fit_or_wrap_whole() {
         for (p, l) in grids() {
             let page = l.pages - 1;
             let b = l.blocks(page).last().unwrap();
-            let dots = foot(b.block).unwrap();
+            let first = foot(b.block).unwrap();
             let at = |row| b.top + l.row(b.block, b.slice, row).unwrap();
             let grid = cells(&terminal(&l, &card::page(p, &l, page)).unwrap());
-            assert_eq!(grid[at(dots)][l.cols - 1], "", "{}", p.name);
-            assert_eq!(grid[at(dots)][l.cols - 2], "·", "{}", p.name);
-            assert_eq!(grid[at(dots + 1)][0], "界", "{}", p.name);
+            let (placed, fits, wraps) = (at(first), at(first + 1), at(first + 2));
+            assert_eq!(grid[placed][l.cols - 2], "中", "{}", p.name);
+            assert_eq!(grid[fits][l.cols - 2], "字", "{}", p.name);
+            assert_eq!(grid[fits][l.cols - 3], "·", "{}", p.name);
+            assert_eq!(grid[wraps][l.cols - 1], "", "{}", p.name);
+            assert_eq!(grid[wraps][l.cols - 2], "·", "{}", p.name);
+            assert_eq!(grid[at(first + 3)][0], "界", "{}", p.name);
         }
     }
 

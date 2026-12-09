@@ -21,9 +21,10 @@
 //! card. The frame keeps its bars in bold reverse video, and the block's
 //! number takes the explanation's color.
 //!
-//! The blocks: the title card and text; the attributes, on two blocks;
-//! color; the sprites and symbols; the emoji and scripts, ending with a
-//! wide character at the right margin. Every escape is one ADR-1000 lists
+//! The blocks: the title card and text, the attributes and color, each on
+//! two blocks; the sprites and symbols; overline, character sets and
+//! rectangles; the emoji and scripts, ending with wide characters at the
+//! right margin. Every escape is one ADR-1000 lists
 //! as supported; `tools/specimens`' README lists what the card leaves out
 //! and why.
 //!
@@ -125,32 +126,36 @@ pub const CARD: &[Block] = &[
             },
             Test {
                 id: "text/combining",
-                heading: "Combining marks, then precomposed",
-                rows: 1,
+                heading: "Combining marks beside precomposed",
+                rows: 4,
                 foot: false,
-                look_for: "Each mark on its letter in one cell, so the letters before the bar match the precomposed ones after it.",
-                wrong_looks_like: "A mark beside its letter or in a cell of its own, or a bare letter.",
+                look_for: "Each mark on its letter in one cell, so the bars of the marks row stand over those of the precomposed row and the row of x. The two halves of the words row are the same width.",
+                wrong_looks_like: "A mark beside its letter or in a cell of its own, a bare letter, or bars out of line.",
                 draw: combining,
             },
             Test {
                 id: "text/cjk",
                 heading: "CJK and Hangul, two cells each",
-                rows: 3,
+                rows: 4,
                 foot: false,
-                look_for: "Each CJK, Hangul and fullwidth character whole in two cells, and the bars of the last row two cells apart.",
-                wrong_looks_like: "A character cut, squeezed into one cell or overlapping its neighbour.",
+                look_for: "Each CJK, Hangul and fullwidth character whole in two cells. The bars of the last two rows line up, as they do only when each CJK character takes two cells.",
+                wrong_looks_like: "A character cut, squeezed into one cell or overlapping its neighbour, or the bars of the last two rows out of line.",
                 draw: cjk,
             },
-            Test {
-                id: "text/symbols",
-                heading: "Punctuation and symbols",
-                rows: 3,
-                foot: false,
-                look_for: "Quotes, dashes, arrows, maths, currency, fractions, superscripts, subscripts and suits, each in one cell.",
-                wrong_looks_like: "A box in place of a symbol, or a symbol cut or spilling into the next cell.",
-                draw: symbols,
-            },
         ],
+    },
+    Block {
+        title: "Text",
+        title_card: false,
+        tests: &[Test {
+            id: "text/symbols",
+            heading: "Punctuation and symbols",
+            rows: 3,
+            foot: false,
+            look_for: "Quotes, dashes, arrows, maths, currency, fractions, superscripts, subscripts and suits, each in one cell.",
+            wrong_looks_like: "A box in place of a symbol, or a symbol cut or spilling into the next cell.",
+            draw: symbols,
+        }],
     },
     Block {
         title: "Attributes",
@@ -177,19 +182,19 @@ pub const CARD: &[Block] = &[
             Test {
                 id: "attributes/underline-styles",
                 heading: "Underline styles, SGR 4:n",
-                rows: 5,
+                rows: 6,
                 foot: false,
-                look_for: "Each sample underlined in the style it names: single, double, curly, dotted, dashed. In 8x8 cells a double or curly underline draws as a single line.",
-                wrong_looks_like: "A sample with no underline, or every style drawn the same in cells taller than 8 pixels.",
+                look_for: "Each sample underlined in the style it names: single, double, curly, dotted, dashed. On the last row, 4:0 and SGR 24 each end an underline before the word off. In 8x8 cells a double or curly underline draws as a single line.",
+                wrong_looks_like: "A sample with no underline, an underline under either off, or every style drawn the same in cells taller than 8 pixels.",
                 draw: underline_styles,
             },
             Test {
                 id: "attributes/underline-colors",
                 heading: "Underline colors, SGR 58",
-                rows: 5,
+                rows: 6,
                 foot: false,
-                look_for: "Each underline in the color its SGR 58 names, red, sky blue, green, yellow and orange, under text in the default color.",
-                wrong_looks_like: "An underline in the text's color, or text in the underline's color.",
+                look_for: "Each underline in the color its SGR 58 names, red, sky blue, green, yellow and orange, under text in the default color. SGR 58 alone, on the last row, draws no line.",
+                wrong_looks_like: "An underline in the text's color, text in the underline's color, or a line under the last row.",
                 draw: underline_colors,
             },
         ],
@@ -197,15 +202,35 @@ pub const CARD: &[Block] = &[
     Block {
         title: "Attributes",
         title_card: false,
-        tests: &[Test {
-            id: "attributes/together",
-            heading: "Underline, strike and colors together",
-            rows: 5,
-            foot: false,
-            look_for: "Every attribute of a line at once, as its words say. SGR 59 puts the underline back in the text's dim yellow, and SGR 21 doubles it.",
-            wrong_looks_like: "An attribute of a line missing, or an underline's color leaking into the text.",
-            draw: together,
-        }],
+        tests: &[
+            Test {
+                id: "attributes/together",
+                heading: "Underline, strike and colors together",
+                rows: 5,
+                foot: false,
+                look_for: "Every attribute of a line at once, as its words say. SGR 59 puts the underline back in the text's dim yellow, and SGR 21 doubles it.",
+                wrong_looks_like: "An attribute of a line missing, or an underline's color leaking into the text.",
+                draw: together,
+            },
+            Test {
+                id: "attributes/strike",
+                heading: "Strike, SGR 9, ended by 29",
+                rows: 4,
+                foot: false,
+                look_for: "A line through the middle of each struck run, in the text's color: across the CJK, in reverse video, and over a red curly underline. It stops at SGR 29, before plain.",
+                wrong_looks_like: "No strike, a strike off the middle or in another color, a CJK character struck only in half, or plain struck.",
+                draw: strike,
+            },
+            Test {
+                id: "attributes/conceal",
+                heading: "Conceal, SGR 8, ended by 28",
+                rows: 6,
+                foot: false,
+                look_for: "Each pair of brackets holds an empty stretch: no letter, line or mark shows, but the yellow background stays. After SGR 28, shown shows.",
+                wrong_looks_like: "A letter, underline or strike of a concealed run, the yellow background gone, or shown still hidden.",
+                draw: conceal,
+            },
+        ],
     },
     Block {
         title: "Color",
@@ -214,10 +239,10 @@ pub const CARD: &[Block] = &[
             Test {
                 id: "color/sixteen",
                 heading: "16 colors: SGR 30-37 and 90-97, bold",
-                rows: 3,
+                rows: 5,
                 foot: false,
-                look_for: "Each number in the color it names: the eight colors, their bright forms, then the eight in bold.",
-                wrong_looks_like: "Two numbers in the same color, or a number in the default color.",
+                look_for: "Each color's SGR and name in the color it names: the eight colors, their bright forms, then the eight in bold. Black on a black background barely shows.",
+                wrong_looks_like: "A name in another color than it names, two names in the same color, or a name in the default color.",
                 draw: sixteen,
             },
             Test {
@@ -256,6 +281,21 @@ pub const CARD: &[Block] = &[
                 wrong_looks_like: "A reversal that does not swap the colors, dim that does not darken, or a default that keeps the colors before it.",
                 draw: reverse_dim,
             },
+        ],
+    },
+    Block {
+        title: "Color",
+        title_card: false,
+        tests: &[
+            Test {
+                id: "color/forms",
+                heading: "Colon and semicolon forms, SGR 38 48",
+                rows: 9,
+                foot: false,
+                look_for: "Each colon row draws the same colors as the semicolon row above it, swatch for swatch. Both halves of the last row are bold green on blue.",
+                wrong_looks_like: "A colon row in the default color or with empty backgrounds, or one half of the last row plain.",
+                draw: forms,
+            },
             Test {
                 id: "color/grays",
                 heading: "Grays: 232-255, then 24-bit steps",
@@ -274,19 +314,19 @@ pub const CARD: &[Block] = &[
             Test {
                 id: "sprites/boxes",
                 heading: "Box drawing",
-                rows: 4,
+                rows: 6,
                 foot: false,
-                look_for: "Light, heavy, double and rounded boxes closed at every corner, then junctions and dashes, each line joining its neighbours.",
-                wrong_looks_like: "A gap at a corner or between cells, or a line off the middle of its cell.",
+                look_for: "Light, heavy, double and rounded boxes closed at every corner, their sides running unbroken down four rows through a junction, then junctions and dashes, each line joining its neighbours.",
+                wrong_looks_like: "A gap at a corner or between cells, a dark line between the rows of a side, or a line off the middle of its cell.",
                 draw: boxes,
             },
             Test {
                 id: "sprites/blocks",
                 heading: "Blocks, eighths, quadrants and shades",
-                rows: 2,
+                rows: 3,
                 foot: false,
-                look_for: "Each block filling its part of the cell exactly, quadrants in place, and shades from light to dark.",
-                wrong_looks_like: "A seam between neighbouring blocks, or a block of the wrong size.",
+                look_for: "Each block filling its part of the cell exactly, quadrants in place, and shades from light to dark. The last row draws blocks, shades and lines in yellow on blue.",
+                wrong_looks_like: "A seam between neighbouring blocks, a block of the wrong size, or the last row without its blue.",
                 draw: blocks,
             },
             Test {
@@ -301,10 +341,10 @@ pub const CARD: &[Block] = &[
             Test {
                 id: "sprites/legacy",
                 heading: "Symbols for Legacy Computing",
-                rows: 7,
+                rows: 10,
                 foot: false,
-                look_for: "Sextants, octants, wedges and the other block shapes, each filling its cell with no seam.",
-                wrong_looks_like: "A box in place of a shape, or a seam between cells.",
+                look_for: "Sextants, octants, wedges and the other block shapes, each filling its cell with no seam. The last three rows stack a sextant band, an octant band and solid Braille. The octant band has teeth and a row of square holes, which is its shape.",
+                wrong_looks_like: "A box in place of a shape, a seam between cells or rows, or Braille dots off their grid.",
                 draw: legacy,
             },
             Test {
@@ -319,16 +359,49 @@ pub const CARD: &[Block] = &[
         ],
     },
     Block {
+        title: "Overline, charsets and rectangles",
+        title_card: false,
+        tests: &[
+            Test {
+                id: "escapes/overline",
+                heading: "Overline, SGR 53, ended by 55",
+                rows: 6,
+                foot: false,
+                look_for: "A line along the top of each overlined run, in the text's color and unbroken across the CJK. It stops at SGR 55, before plain.",
+                wrong_looks_like: "No overline, one in the middle or at the bottom of the row, a gap between cells, or plain overlined.",
+                draw: overline,
+            },
+            Test {
+                id: "escapes/charsets",
+                heading: "DEC special graphics, and REP",
+                rows: 8,
+                foot: false,
+                look_for: "On each row the left side, drawn through a character set or REP, matches the right side, written in Unicode, character for character.",
+                wrong_looks_like: "Letters such as lqqk where lines belong, two sides that differ, or text after a row still in line drawing.",
+                draw: charsets,
+            },
+            Test {
+                id: "escapes/rectangles",
+                heading: "DECCRA, DECFRA and DECERA",
+                rows: 5,
+                foot: false,
+                look_for: "The copy matches the source box, colors too. The fill is a solid block of #, and the x's have a blank hole two rows high in their middle.",
+                wrong_looks_like: "A copy shifted or missing its colors, a fill or a hole of the wrong size or place, or any of them reaching the labels.",
+                draw: rectangles,
+            },
+        ],
+    },
+    Block {
         title: "Emoji and scripts",
         title_card: false,
         tests: &[
             Test {
                 id: "emoji/emoji",
                 heading: "Emoji: skin tones, ZWJ, flags, keycaps",
-                rows: 5,
+                rows: 7,
                 foot: false,
-                look_for: "Each emoji whole in two cells: each tone, family, profession, flag and keycap one picture, and each symbol as text with VS15 and as emoji with VS16.",
-                wrong_looks_like: "An emoji in pieces or over more than two cells, or a sequence drawn as its parts.",
+                look_for: "Each emoji whole in two cells: each tone, family, profession, flag and keycap one picture, and each symbol as text with VS15 and as emoji with VS16. The bars of the last two rows line up, as they do only when each emoji takes two cells.",
+                wrong_looks_like: "An emoji in pieces or over more than two cells, a sequence drawn as its parts, or bars out of line.",
                 draw: emoji,
             },
             Test {
@@ -342,11 +415,11 @@ pub const CARD: &[Block] = &[
             },
             Test {
                 id: "emoji/wide-margin",
-                heading: "A wide character at the margin wraps",
-                rows: 2,
+                heading: "Wide characters at the right edge",
+                rows: 4,
                 foot: true,
-                look_for: "The dots end one column short of the right edge, and the wide character stands whole at the start of the row below.",
-                wrong_looks_like: "Half a character at the right edge, or the character lost.",
+                look_for: "On the first two rows a wide character fills the last two columns: placed there, then typed after the dots. On the third the dots end one column short of the right edge, and the character stands whole at the start of the row below.",
+                wrong_looks_like: "Half a character at the right edge, a character lost, or the last column of the third row filled.",
                 draw: margin,
             },
         ],
@@ -528,6 +601,14 @@ impl Pen<'_, '_> {
     fn to_margin(&self) -> usize {
         self.w.layout.cols - (self.w.placed.left + 1)
     }
+
+    /// The grid's row and column, each from 1 as CUP counts them, of the
+    /// test's `row` and `col`: where a sequence that names a rectangle by
+    /// its corners finds them.
+    fn grid(&self, row: usize, col: usize) -> (usize, usize) {
+        let at = self.w.at(self.first + row).expect("a test is shown whole");
+        (at + 1, self.w.placed.left + col + 1)
+    }
 }
 
 /// Page `page` of the card for `profile` on `layout`: a cleared screen, the
@@ -616,18 +697,32 @@ fn greek_cyrillic(p: &mut Pen<'_, '_>) {
     p.article(3, 0, "абвгдеёжзийклмнопрстуфхцчшщъыьэюя єіїў");
 }
 
+/// Letters built from a base and its marks, between bars, over the same
+/// letters precomposed and a row of x: the bars line up only when each
+/// letter takes one cell. Then two words both ways.
 fn combining(p: &mut Pen<'_, '_>) {
-    p.article(
-        0,
-        0,
-        "e\u{301}a\u{300}o\u{302}n\u{303}u\u{308}c\u{327}a\u{30a}z\u{30c} q\u{323}\u{307} | éàôñüçåž",
-    );
+    let rows = [
+        (
+            "marks ",
+            "|e\u{301}|a\u{300}|o\u{302}|n\u{303}|u\u{308}|c\u{327}|A\u{30a}|z\u{30c}|a\u{303}\u{300}|",
+        ),
+        ("single", "|é|à|ô|ñ|ü|ç|Å|ž|ã\u{300}|"),
+        ("x     ", "|x|x|x|x|x|x|x|x|x|"),
+        ("words ", "|cafe\u{301} man\u{303}ana|café mañana|"),
+    ];
+    for (i, (label, article)) in rows.iter().enumerate() {
+        p.line(i, 0, &[Part::Explain(label), Part::Article(article)]);
+    }
 }
 
+/// CJK, Hangul and fullwidth forms, then bars between CJK characters over
+/// bars between pairs of letters, which line up only when each CJK
+/// character takes two cells.
 fn cjk(p: &mut Pen<'_, '_>) {
     p.article(0, 0, "漢字 中文 日本語 ひらがな カタカナ");
     p.article(1, 0, "한국어 한글 훈민정음 ＡＢＣ１２３");
-    p.article(2, 0, "a中b文c|字|");
+    p.article(2, 0, "|一|二|三|四|五|  a中b文c");
+    p.article(3, 0, "|ab|cd|ef|gh|ij|");
 }
 
 fn symbols(p: &mut Pen<'_, '_>) {
@@ -674,6 +769,8 @@ fn resets(p: &mut Pen<'_, '_>) {
     );
 }
 
+/// The five styles, then 4:0 and SGR 24 each ending one in the middle of
+/// a line.
 fn underline_styles(p: &mut Pen<'_, '_>) {
     let styles = ["single", "double", "curly", "dotted", "dashed"];
     for (i, style) in styles.iter().enumerate() {
@@ -682,6 +779,14 @@ fn underline_styles(p: &mut Pen<'_, '_>) {
         let sample = format!("\x1b[4:{n}m{SAMPLE}");
         p.line(i, 0, &[Part::Explain(&label), Part::Article(&sample)]);
     }
+    p.line(
+        5,
+        0,
+        &[
+            Part::Explain("4:0, 24    "),
+            Part::Article("\x1b[4:3mcurly\x1b[4:0m off \x1b[4:2mdouble\x1b[24m off"),
+        ],
+    );
 }
 
 fn underline_colors(p: &mut Pen<'_, '_>) {
@@ -696,6 +801,56 @@ fn underline_colors(p: &mut Pen<'_, '_>) {
         let label = format!("{label:<16}");
         let sample = format!("{}quartz judge", sgr(params));
         p.line(i, 0, &[Part::Explain(&label), Part::Article(&sample)]);
+    }
+    // a color for an underline that is not there
+    p.line(
+        5,
+        0,
+        &[
+            Part::Explain("58;5;196 alone  "),
+            Part::Article("\x1b[58;5;196mquartz judge"),
+        ],
+    );
+}
+
+/// The strike across CJK, in reverse video, over a red curly underline,
+/// and ended by SGR 29 in the middle of a line.
+fn strike(p: &mut Pen<'_, '_>) {
+    let rows: [(&str, &str); 4] = [
+        ("9 wide", "\x1b[9m中文 日本語"),
+        ("9;7", "\x1b[9;7mstruck, reversed"),
+        ("9;4:3;58", "\x1b[9;4:3;58;5;196mstruck, red curl"),
+        ("9, 29", "\x1b[9mstruck\x1b[29m plain"),
+    ];
+    for (i, (label, article)) in rows.iter().enumerate() {
+        let label = format!("{label:<10}");
+        p.line(i, 0, &[Part::Explain(&label), Part::Article(article)]);
+    }
+}
+
+/// Concealed text between brackets: colored, on a background, reversed,
+/// underlined and struck, wide, and ended by SGR 28.
+fn conceal(p: &mut Pen<'_, '_>) {
+    let rows: [(&str, &str); 6] = [
+        ("8;31", "\x1b[8;31mhidden red"),
+        ("8;30;43", "\x1b[8;30;43mon yellow"),
+        ("8;7", "\x1b[8;7mreversed"),
+        ("8;4;9", "\x1b[8;4;9munder, struck"),
+        ("8 wide", "\x1b[8m中文 wide"),
+        ("8, 28", "\x1b[8mhidden\x1b[28m shown"),
+    ];
+    for (i, (label, article)) in rows.iter().enumerate() {
+        let label = format!("{label:<10}");
+        p.line(
+            i,
+            0,
+            &[
+                Part::Explain(&label),
+                Part::Article("["),
+                Part::Article(article),
+                Part::Article("]"),
+            ],
+        );
     }
 }
 
@@ -712,18 +867,24 @@ fn together(p: &mut Pen<'_, '_>) {
     p.article(4, 0, "\x1b[1;21;38;2;255;160;0mbold orange, SGR 21 doubled");
 }
 
-/// The 16 colors as foreground, then in bold.
+/// The 16 colors as foreground, each its SGR and its name, four a row;
+/// then the eight in bold.
 fn sixteen(p: &mut Pen<'_, '_>) {
-    for (row, base) in [(0, 30), (1, 90)] {
-        let s: String = (0..8)
-            .map(|i| format!("{} {}", sgr(&(base + i).to_string()), base + i))
-            .collect();
-        p.article(row, 0, &s);
+    const NAMES: [&str; 8] = [
+        "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+    ];
+    for (first, base) in [(0, 30), (2, 90)] {
+        for half in 0..2 {
+            let s: Vec<String> = (half * 4..half * 4 + 4)
+                .map(|i| format!("\x1b[{}m{} {}\x1b[m", base + i, base + i, NAMES[i]))
+                .collect();
+            p.article(first + half, 0, &s.join("  "));
+        }
     }
     let s: String = (0..8)
         .map(|i| format!("\x1b[1;{}m 1;{}", 30 + i, 30 + i))
         .collect();
-    p.article(2, 0, &s);
+    p.article(4, 0, &s);
 }
 
 fn backgrounds(p: &mut Pen<'_, '_>) {
@@ -749,6 +910,51 @@ fn colors_256(p: &mut Pen<'_, '_>) {
         .map(|i| format!("\x1b[48:5:{i}m "))
         .collect();
     p.article(6, 0, &s);
+}
+
+/// Eight colors as text and as backgrounds, by index and in 24 bits, each
+/// in the semicolon form and then the colon form, and bold green on blue
+/// with the two forms in one sequence and in the semicolon form alone.
+fn forms(p: &mut Pen<'_, '_>) {
+    const INDEX: [&str; 8] = ["196", "208", "226", "46", "51", "21", "129", "201"];
+    const RGB: [&str; 8] = [
+        "255:40:40",
+        "255:150:0",
+        "230:220:0",
+        "40:200:80",
+        "0:200:220",
+        "40:80:255",
+        "150:60:220",
+        "240:60:180",
+    ];
+    let rows: [(&str, &str, &[&str; 8], &str); 8] = [
+        ("38;5;n", "38;5;", &INDEX, "██"),
+        ("38:5:n", "38:5:", &INDEX, "██"),
+        ("48;5;n", "48;5;", &INDEX, "  "),
+        ("48:5:n", "48:5:", &INDEX, "  "),
+        ("38;2;r;g;b", "38;2;", &RGB, "██"),
+        ("38:2::r:g:b", "38:2::", &RGB, "██"),
+        ("48;2;r;g;b", "48;2;", &RGB, "  "),
+        ("48:2::r:g:b", "48:2::", &RGB, "  "),
+    ];
+    for (i, (label, prefix, colors, swatch)) in rows.iter().enumerate() {
+        let sep = if prefix.contains(':') { ":" } else { ";" };
+        let s: String = colors
+            .iter()
+            .map(|c| format!("\x1b[{prefix}{}m{swatch}\x1b[m ", c.replace(':', sep)))
+            .collect();
+        let label = format!("{label:<12}");
+        p.line(i, 0, &[Part::Explain(&label), Part::Article(&s)]);
+    }
+    p.line(
+        8,
+        0,
+        &[
+            Part::Article("\x1b[1;38:5:46;48;5;19mbold green on blue"),
+            Part::Explain(" = "),
+            Part::Article("\x1b[1;38;5;46;48;5;19mbold green on blue"),
+        ],
+    );
 }
 
 /// `i` of `n` evenly spaced steps from 0 to 255.
@@ -863,16 +1069,17 @@ fn braille_wave() -> [String; 2] {
     })
 }
 
-/// Light, heavy, double and rounded boxes, each naming its weight, then
-/// junctions and dashes.
+/// Light, heavy, double and rounded boxes, each naming its weight, with
+/// sides that run down four rows through a junction; then junctions and
+/// dashes.
 fn boxes(p: &mut Pen<'_, '_>) {
-    let boxes: [(&str, [char; 6]); 4] = [
-        ("light", ['┌', '─', '┐', '│', '└', '┘']),
-        ("heavy", ['┏', '━', '┓', '┃', '┗', '┛']),
-        ("double", ['╔', '═', '╗', '║', '╚', '╝']),
-        ("round", ['╭', '─', '╮', '│', '╰', '╯']),
+    let boxes: [(&str, [char; 8]); 4] = [
+        ("light", ['┌', '─', '┐', '│', '├', '┤', '└', '┘']),
+        ("heavy", ['┏', '━', '┓', '┃', '┣', '┫', '┗', '┛']),
+        ("double", ['╔', '═', '╗', '║', '╠', '╣', '╚', '╝']),
+        ("round", ['╭', '─', '╮', '│', '├', '┤', '╰', '╯']),
     ];
-    for (i, (name, [tl, h, tr, v, bl, br])) in boxes.iter().enumerate() {
+    for (i, (name, [tl, h, tr, v, jl, jr, bl, br])) in boxes.iter().enumerate() {
         let h7: String = std::iter::repeat_n(*h, 7).collect();
         let (v, name) = (v.to_string(), format!("{name:^7}"));
         p.article(0, i * 10, &format!("{tl}{h7}{tr}"));
@@ -881,14 +1088,17 @@ fn boxes(p: &mut Pen<'_, '_>) {
             i * 10,
             &[Part::Article(&v), Part::Explain(&name), Part::Article(&v)],
         );
-        p.article(2, i * 10, &format!("{bl}{h7}{br}"));
+        p.article(2, i * 10, &format!("{jl}{h7}{jr}"));
+        p.article(3, i * 10, &format!("{v}       {v}"));
+        p.article(4, i * 10, &format!("{bl}{h7}{br}"));
     }
-    p.article(3, 0, "┼┬┴├┤╋┳┻┣┫╬╦╩╠╣╪╫┿╂ ┄┅┈┉╌╍ ╱╲╳ ╴╵╶╷");
+    p.article(5, 0, "┼┬┴├┤╋┳┻┣┫╬╦╩╠╣╪╫┿╂ ┄┅┈┉╌╍ ╱╲╳ ╴╵╶╷");
 }
 
 fn blocks(p: &mut Pen<'_, '_>) {
     p.article(0, 0, "▀▄█▌▐ ▁▂▃▄▅▆▇█ ▏▎▍▌▋▊▉ ▖▗▘▙▚▛▜▝▞▟");
     p.article(1, 0, "░░▒▒▓▓██ ▔▕ \x1b[32m▓▒░\x1b[33m░▒▓\x1b[m ⣿⡇⠿⠛");
+    p.article(2, 0, "\x1b[33;44m██▀▄▌▐░▒▓ ┼╋╬ ╭╮╰╯ ▖▗▘▝");
 }
 
 /// A wave two rows high, then 40 patterns from no dot to all eight.
@@ -930,6 +1140,25 @@ fn legacy(p: &mut Pen<'_, '_>) {
         0,
         &format!("{}{}", run(0x1fbce, 0x1fbef, 1), run(0x1cea2, 0x1cea7, 1)),
     );
+    // A sextant band and an octant band across three rows, beside solid
+    // Braille. No octant fills a plain band, so the octant band, octants
+    // 678 over 123678 over 123, has teeth and a row of square holes.
+    let solid = "⣿⣿⣿⣿⣿⣿⣿⣿";
+    p.article(
+        7,
+        0,
+        &format!("🬭🬭🬭🬭🬭🬭 \u{1cdcb}\u{1cdcb}\u{1cdcb}\u{1cdcb}\u{1cdcb}\u{1cdcb} {solid}"),
+    );
+    p.article(
+        8,
+        0,
+        &format!("🬰🬰🬰🬰🬰🬰 \u{1cdd2}\u{1cdd2}\u{1cdd2}\u{1cdd2}\u{1cdd2}\u{1cdd2} {solid}"),
+    );
+    p.article(
+        9,
+        0,
+        &format!("🬂🬂🬂🬂🬂🬂 \u{1cd02}\u{1cd02}\u{1cd02}\u{1cd02}\u{1cd02}\u{1cd02} {solid}"),
+    );
 }
 
 fn nerd_fonts(p: &mut Pen<'_, '_>) {
@@ -968,6 +1197,13 @@ fn emoji(p: &mut Pen<'_, '_>) {
             Part::Article(" ☺\u{fe0e}|☺\u{fe0f}| ✈\u{fe0e}|✈\u{fe0f}| ♥\u{fe0e}|♥\u{fe0f}|"),
         ],
     );
+    // bars beside each emoji, over bars beside pairs of letters
+    p.article(
+        5,
+        0,
+        "|😀|👨\u{200d}👩\u{200d}👧|🇳🇴|1\u{fe0f}\u{20e3}|👍\u{1f3fd}|❤\u{fe0f}|",
+    );
+    p.article(6, 0, "|ab|cd|ef|gh|ij|kl|");
 }
 
 /// UTF-8 samples of 2, 3 and 4 bytes a character, each after its bytes
@@ -1003,16 +1239,121 @@ fn utf8(p: &mut Pen<'_, '_>) {
     }
 }
 
-/// A wide character written where only the grid's last column is left,
-/// which wraps whole to the first column of the row below. The dots run to
-/// the grid's second last column, past the block when the grid is wider:
-/// the card's last block has no neighbour to its right. The row below is
-/// the block's last, whose first two columns are blank in every block.
+/// Wide characters at the grid's right edge: one placed with CHA in the
+/// last two columns, which fits; one typed after dots that leave two
+/// columns, which fits; and one typed where only the last column is left,
+/// which wraps whole to the first column of the row below. The dots run
+/// past the block when the grid is wider: the card's last block has no
+/// neighbour to its right. The row below the wrap is the block's last,
+/// whose first two columns are blank in every block, so only one case can
+/// wrap there.
 fn margin(p: &mut Pen<'_, '_>) {
     let dots = p.to_margin();
     debug_assert!(dots >= BLOCK_COLS - 1);
-    let line: String = std::iter::repeat_n('·', dots).chain(['界']).collect();
-    p.article(0, 0, &line);
+    let (_, last_two) = p.grid(0, dots - 1);
+    let placed = format!("\x1b[{last_two}G中");
+    p.line(
+        0,
+        0,
+        &[
+            Part::Explain("placed in the last two"),
+            Part::Article(&placed),
+        ],
+    );
+    let fits: String = std::iter::repeat_n('·', dots - 1).chain(['字']).collect();
+    p.article(1, 0, &fits);
+    let wraps: String = std::iter::repeat_n('·', dots).chain(['界']).collect();
+    p.article(2, 0, &wraps);
+}
+
+/// Overline across text, colors, an underline, a strike and wide
+/// characters, then ended by SGR 55 in the middle of a line.
+fn overline(p: &mut Pen<'_, '_>) {
+    let rows: [(&str, &str); 6] = [
+        ("53", "\x1b[53moverlined text"),
+        ("53;31", "\x1b[53;31moverlined red"),
+        ("53;4", "\x1b[53;4moverlined, under"),
+        ("53;9", "\x1b[53;9moverlined, struck"),
+        ("53 wide", "\x1b[53m中文 日本語"),
+        ("53, 55", "\x1b[53moverlined\x1b[55m plain"),
+    ];
+    for (i, (label, article)) in rows.iter().enumerate() {
+        let label = format!("{label:<10}");
+        p.line(i, 0, &[Part::Explain(&label), Part::Article(article)]);
+    }
+}
+
+/// Text drawn through a character set or REP, each beside the same text
+/// written in Unicode: DEC special graphics in G0 (ESC ( 0, then ESC ( B),
+/// the same set in G1 shifted in with SO and out with SI, and REP. Each run
+/// puts the character sets back, so no other line draws through them.
+fn charsets(p: &mut Pen<'_, '_>) {
+    let rows: [(&str, &str, &str); 8] = [
+        ("\x1b(0lqqqwqqqk\x1b(B", "┌───┬───┐", "ESC ( 0, ESC ( B"),
+        ("\x1b(0x   x   x\x1b(B", "│   │   │", ""),
+        ("\x1b(0tqqqnqqqu\x1b(B", "├───┼───┤", ""),
+        ("\x1b(0mqqqvqqqj\x1b(B", "└───┴───┘", ""),
+        ("\x1b(0`afgjklmnopq\x1b(B", "◆▒°±┘┐┌└┼⎺⎻─", ""),
+        ("\x1b(0rstuvwxyz{|}~\x1b(B", "⎼⎽├┤┴┬│≤≥π≠£·", ""),
+        ("\x1b)0abc\x0elqqk\x0fabc\x1b)B", "abc┌──┐abc", "SO, SI"),
+        ("x\x1b[5b|中\x1b[3b|", "xxxxxx|中中中中|", "REP"),
+    ];
+    for (i, (through, unicode, label)) in rows.iter().enumerate() {
+        let unicode = format!("  {unicode}");
+        let label = if label.is_empty() {
+            String::new()
+        } else {
+            format!("  {label}")
+        };
+        p.line(
+            i,
+            0,
+            &[
+                Part::Article(through),
+                Part::Article(&unicode),
+                Part::Explain(&label),
+            ],
+        );
+    }
+}
+
+/// DECCRA copies a box with its colors, DECFRA fills a rectangle with #,
+/// and DECERA erases a hole in a block of x's. Each names its rectangle by
+/// the grid's rows and columns.
+fn rectangles(p: &mut Pen<'_, '_>) {
+    p.article(0, 0, "+------+");
+    p.line(
+        1,
+        0,
+        &[
+            Part::Article("|"),
+            Part::Article("\x1b[1;33;44msource"),
+            Part::Article("|"),
+        ],
+    );
+    p.line(
+        2,
+        0,
+        &[
+            Part::Article("|"),
+            Part::Article("\x1b[4;32mbox 12"),
+            Part::Article("|"),
+        ],
+    );
+    p.article(3, 0, "+------+");
+    for row in 0..4 {
+        p.article(row, 30, "xxxxxxxx");
+    }
+    let ((top, left), (bottom, _)) = (p.grid(0, 0), p.grid(3, 0));
+    let copy = format!(
+        "\x1b[{top};{left};{bottom};{};1;{top};{};1$v",
+        left + 7,
+        left + 10
+    );
+    let fill = format!("\x1b[35;{top};{};{bottom};{}$x", left + 20, left + 27);
+    let hole = format!("\x1b[{};{};{};{}$z", top + 1, left + 32, top + 2, left + 35);
+    p.article(0, 0, &format!("{copy}{fill}{hole}"));
+    p.line(4, 0, &[Part::Explain("source    copy      fill #    hole")]);
 }
 
 #[cfg(test)]
@@ -1255,6 +1596,395 @@ mod tests {
                 }
             }
             assert!(seen.iter().all(|&n| n == 1), "{at}: {seen:?}");
+        }
+    }
+
+    /// The profiles each test's guidance is checked on: the smallest color
+    /// display, one block a screen, and the desktop, four blocks across.
+    const GUIDED: [&str; 2] = ["320x240", "1920x1080"];
+
+    /// A test as a profile's card draws it: the terminal of the page that
+    /// shows it, and the grid's row and column of the test's first row
+    /// below its heading, its row 0.
+    struct Drawn {
+        term: Terminal,
+        row: usize,
+        col: usize,
+        at: String,
+    }
+
+    impl Drawn {
+        fn of(profile: &str, id: &str) -> Drawn {
+            let p = crate::profiles::profile(profile).unwrap();
+            let l = p.layout().unwrap();
+            for n in 0..l.pages {
+                for (placed, i) in l.tests(n) {
+                    if CARD[placed.block].tests[i].id != id {
+                        continue;
+                    }
+                    let first = start(placed.block, i) + 1;
+                    let row = placed.top + l.row(placed.block, placed.slice, first).unwrap();
+                    return Drawn {
+                        term: terminal(&l, &page(p, &l, n)).unwrap(),
+                        row,
+                        col: placed.left,
+                        at: format!("{profile} {id}"),
+                    };
+                }
+            }
+            panic!("{profile}: no test {id}");
+        }
+
+        /// The cell at the test's `row` and `col`.
+        fn cell(&self, row: usize, col: usize) -> vtium_term::FrameCell<'_> {
+            let frame = self.term.screen().frame(self.term.palette(), Age::NEVER);
+            frame.cell(self.row + row, self.col + col).unwrap()
+        }
+
+        /// The text of each cell of the test's `row`, from its left edge to
+        /// the grid's right edge; a blank or the second cell of a wide
+        /// character is empty.
+        fn cells(&self, row: usize) -> Vec<String> {
+            let cols = self
+                .term
+                .screen()
+                .frame(self.term.palette(), Age::NEVER)
+                .cols();
+            (self.col..cols)
+                .map(|c| text(&self.term, self.row + row, c, 1))
+                .collect()
+        }
+
+        /// The column of the first run of cells on `row` that spells `s`,
+        /// one character a cell.
+        fn find(&self, row: usize, s: &str) -> usize {
+            let cells = self.cells(row);
+            let want: Vec<String> = s.chars().map(|c| c.to_string()).collect();
+            cells
+                .windows(want.len())
+                .position(|w| w == want.as_slice())
+                .unwrap_or_else(|| panic!("{}: no {s:?} on row {row}: {cells:?}", self.at))
+        }
+
+        /// The columns of the bars on `row`.
+        fn bars(&self, row: usize) -> Vec<usize> {
+            let cells = self.cells(row);
+            (0..cells.len()).filter(|&c| cells[c] == "|").collect()
+        }
+
+        fn color(&self, index: u8) -> Rgb {
+            self.term.palette().color(index)
+        }
+    }
+
+    // The 16 color names, each with its SGR, in the color it names.
+    #[test]
+    fn each_color_name_is_drawn_in_its_color() {
+        const NAMES: [&str; 8] = [
+            "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+        ];
+        for p in GUIDED {
+            let d = Drawn::of(p, "color/sixteen");
+            for (first, sgr, index) in [(0, 30, 0), (2, 90, 8)] {
+                for (i, name) in NAMES.iter().enumerate() {
+                    let row = first + i / 4;
+                    let label = format!("{} {name}", sgr + i);
+                    let col = d.find(row, &label);
+                    for c in col..col + label.len() {
+                        assert_eq!(
+                            d.cell(row, c).fg,
+                            d.color(index + i as u8),
+                            "{} {label}",
+                            d.at
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    // Each colon form draws the colors of the semicolon form above it, and
+    // both halves of the last row are bold green on blue.
+    #[test]
+    fn each_colon_form_matches_its_semicolon_form() {
+        for p in GUIDED {
+            let d = Drawn::of(p, "color/forms");
+            for (semi, text) in [(0, true), (2, false), (4, true), (6, false)] {
+                let mut seen = Vec::new();
+                for c in 12..BLOCK_COLS {
+                    let (a, b) = (d.cell(semi, c), d.cell(semi + 1, c));
+                    let (x, y) = if text { (a.fg, b.fg) } else { (a.bg, b.bg) };
+                    assert_eq!(x, y, "{} rows {semi} col {c}", d.at);
+                    if !seen.contains(&x) {
+                        seen.push(x);
+                    }
+                }
+                // the eight colors, and the default between them
+                assert_eq!(seen.len(), 9, "{} row {semi}: {seen:?}", d.at);
+            }
+            assert_eq!(d.cell(1, 12).fg, d.color(196), "{}", d.at);
+            assert_eq!(d.cell(5, 12).fg, Rgb::new(255, 40, 40), "{}", d.at);
+            let half = "bold green on blue";
+            let first = d.find(8, half);
+            let second = first
+                + half.len()
+                + d.cells(8)[first + half.len()..]
+                    .iter()
+                    .position(|c| c == "b")
+                    .unwrap();
+            for col in [first, second] {
+                for c in col..col + half.len() {
+                    let cell = d.cell(8, c);
+                    assert!(cell.attrs.contains(Attrs::BOLD), "{} col {c}", d.at);
+                    assert_eq!(
+                        (cell.fg, cell.bg),
+                        (d.color(46), d.color(19)),
+                        "{} col {c}",
+                        d.at
+                    );
+                }
+            }
+        }
+    }
+
+    /// The underline style of the cells of `word` on `row`, which the row
+    /// holds once.
+    fn underlined(d: &Drawn, row: usize, word: &str) -> Vec<vtium_term::UnderlineStyle> {
+        let col = d.find(row, word);
+        (col..col + word.len())
+            .map(|c| d.cell(row, c).attrs.underline())
+            .collect()
+    }
+
+    // 4:0 and SGR 24 each end an underline in the middle of a line.
+    #[test]
+    fn an_underline_ends_in_the_middle_of_a_line() {
+        use vtium_term::UnderlineStyle::{Curly, Double, None};
+        for p in GUIDED {
+            let d = Drawn::of(p, "attributes/underline-styles");
+            assert_eq!(underlined(&d, 5, "curly"), [Curly; 5], "{}", d.at);
+            assert_eq!(underlined(&d, 5, "double"), [Double; 6], "{}", d.at);
+            let line = d.cells(5);
+            let offs: Vec<usize> = (0..line.len() - 2)
+                .filter(|&c| line[c..c + 3] == ["o", "f", "f"])
+                .collect();
+            assert_eq!(offs.len(), 2, "{}: {line:?}", d.at);
+            for c in offs {
+                for c in c..c + 3 {
+                    assert_eq!(d.cell(5, c).attrs.underline(), None, "{} col {c}", d.at);
+                }
+            }
+        }
+    }
+
+    // SGR 58 alone sets a color for an underline that is not there.
+    #[test]
+    fn an_underline_color_alone_draws_no_line() {
+        for p in GUIDED {
+            let d = Drawn::of(p, "attributes/underline-colors");
+            d.find(5, "quartz judge");
+            for c in 0..BLOCK_COLS {
+                let style = d.cell(5, c).attrs.underline();
+                assert_eq!(style, vtium_term::UnderlineStyle::None, "{} col {c}", d.at);
+            }
+        }
+    }
+
+    // The strike across CJK, in reverse video, over a red curly underline,
+    // and ended by SGR 29 in the middle of a line.
+    #[test]
+    fn the_strike_runs_where_its_line_says() {
+        for p in GUIDED {
+            let d = Drawn::of(p, "attributes/strike");
+            let struck = |row, col| d.cell(row, col).attrs.contains(Attrs::STRIKE);
+            let cjk = d.find(0, "中");
+            assert!((cjk..cjk + 4).all(|c| struck(0, c)), "{}", d.at);
+            let rev = d.find(1, "struck");
+            assert!(
+                struck(1, rev) && d.cell(1, rev).bg == d.term.palette().fg(),
+                "{}",
+                d.at
+            );
+            let curl = d.find(2, "struck");
+            let cell = d.cell(2, curl);
+            assert!(struck(2, curl), "{}", d.at);
+            assert_eq!(
+                cell.attrs.underline(),
+                vtium_term::UnderlineStyle::Curly,
+                "{}",
+                d.at
+            );
+            assert_eq!(cell.underline_color, Some(d.color(196)), "{}", d.at);
+            let on = d.find(3, "struck");
+            let off = d.find(3, "plain");
+            assert!((on..on + 6).all(|c| struck(3, c)), "{}", d.at);
+            assert!((off..off + 5).all(|c| !struck(3, c)), "{}", d.at);
+        }
+    }
+
+    // Between each pair of brackets every cell is concealed, a background
+    // stays, and SGR 28 shows the text after it.
+    #[test]
+    fn concealed_text_shows_only_its_background() {
+        for p in GUIDED {
+            let d = Drawn::of(p, "attributes/conceal");
+            let hidden = |row, col| d.cell(row, col).attrs.contains(Attrs::CONCEAL);
+            // the last row's run ends, shown, after SGR 28
+            for row in 0..5 {
+                let bars = d.cells(row);
+                let open = bars.iter().position(|c| c == "[").unwrap();
+                let close = bars.iter().position(|c| c == "]").unwrap();
+                assert!(close > open + 1, "{} row {row}", d.at);
+                assert!(
+                    !hidden(row, open) && !hidden(row, close),
+                    "{} row {row}",
+                    d.at
+                );
+                assert!(
+                    (open + 1..close).all(|c| hidden(row, c)),
+                    "{} row {row}",
+                    d.at
+                );
+                if row == 1 {
+                    assert_eq!(d.cell(row, open + 1).bg, d.color(3), "{}", d.at);
+                }
+            }
+            let (gone, shown) = (d.find(5, "hidden"), d.find(5, "shown"));
+            assert!((gone..gone + 6).all(|c| hidden(5, c)), "{}", d.at);
+            assert!((shown..shown + 5).all(|c| !hidden(5, c)), "{}", d.at);
+        }
+    }
+
+    // Each box's sides run down its rows in one column, through the
+    // junction on its third row.
+    #[test]
+    fn the_box_lines_join_down_their_rows() {
+        let sides = [
+            ['┌', '│', '├', '│', '└'],
+            ['┏', '┃', '┣', '┃', '┗'],
+            ['╔', '║', '╠', '║', '╚'],
+            ['╭', '│', '├', '│', '╰'],
+        ];
+        for p in GUIDED {
+            let d = Drawn::of(p, "sprites/boxes");
+            for (i, side) in sides.iter().enumerate() {
+                for (row, c) in side.iter().enumerate() {
+                    assert_eq!(d.cells(row)[i * 10], c.to_string(), "{} row {row}", d.at);
+                }
+            }
+        }
+    }
+
+    // A row of blocks and lines in yellow on blue.
+    #[test]
+    fn the_blocks_draw_in_color_on_a_background() {
+        for p in GUIDED {
+            let d = Drawn::of(p, "sprites/blocks");
+            for c in 0..9 {
+                let cell = d.cell(2, c);
+                assert_eq!(
+                    (cell.fg, cell.bg),
+                    (d.color(3), d.color(4)),
+                    "{} col {c}",
+                    d.at
+                );
+            }
+        }
+    }
+
+    // The bars of the CJK row stand over those of the Latin row, as they do
+    // only when each CJK character takes two cells; the same for the marks
+    // on their letters beside the precomposed letters, and for the emoji.
+    #[test]
+    fn the_bars_line_up() {
+        for p in GUIDED {
+            let d = Drawn::of(p, "text/cjk");
+            assert_eq!(d.bars(2), d.bars(3), "{}", d.at);
+            assert_eq!(d.bars(2).len(), 6, "{}", d.at);
+            let d = Drawn::of(p, "text/combining");
+            assert_eq!(d.bars(0), d.bars(1), "{}", d.at);
+            assert_eq!(d.bars(0), d.bars(2), "{}", d.at);
+            assert_eq!(d.bars(0).len(), 10, "{}", d.at);
+            let words = d.bars(3);
+            assert_eq!(words.len(), 3, "{}", d.at);
+            assert_eq!(words[1] - words[0], words[2] - words[1], "{}", d.at);
+            let d = Drawn::of(p, "emoji/emoji");
+            assert_eq!(d.bars(5), d.bars(6), "{}", d.at);
+            assert_eq!(d.bars(5).len(), 7, "{}", d.at);
+        }
+    }
+
+    // The overline runs along each overlined run, across wide characters,
+    // and SGR 55 ends it in the middle of a line.
+    #[test]
+    fn the_overline_runs_where_its_line_says() {
+        for p in GUIDED {
+            let d = Drawn::of(p, "escapes/overline");
+            let over = |row, col| d.cell(row, col).attrs.contains(Attrs::OVERLINE);
+            for row in 0..4 {
+                let col = d.find(row, "overlined");
+                assert!((col..col + 9).all(|c| over(row, c)), "{} row {row}", d.at);
+            }
+            let cjk = d.find(4, "中");
+            assert!((cjk..cjk + 4).all(|c| over(4, c)), "{}", d.at);
+            let on = d.find(5, "overlined");
+            let off = d.find(5, "plain");
+            assert!((on..on + 9).all(|c| over(5, c)), "{}", d.at);
+            assert!((off..off + 5).all(|c| !over(5, c)), "{}", d.at);
+        }
+    }
+
+    // Each run drawn through a character set or REP matches the same text
+    // written in Unicode beside it, cell for cell.
+    #[test]
+    fn each_character_set_matches_its_unicode() {
+        for p in GUIDED {
+            let d = Drawn::of(p, "escapes/charsets");
+            for (row, n) in [
+                (0, 9),
+                (1, 9),
+                (2, 9),
+                (3, 9),
+                (4, 12),
+                (5, 13),
+                (6, 10),
+                (7, 16),
+            ] {
+                let cells = d.cells(row);
+                assert_eq!(cells[..n], cells[n + 2..2 * n + 2], "{} row {row}", d.at);
+                if row < 6 {
+                    // drawn through the set: no ASCII letter is left
+                    let ascii = cells[..n]
+                        .iter()
+                        .any(|c| c.chars().any(|ch| ch.is_ascii_graphic()));
+                    assert!(!ascii, "{} row {row}: {cells:?}", d.at);
+                }
+            }
+        }
+    }
+
+    // DECCRA's copy matches its source, colors too; DECFRA's fill is a
+    // block of #; DECERA's hole is two rows high in the middle of the x's.
+    #[test]
+    fn the_rectangles_copy_fill_and_erase() {
+        for p in GUIDED {
+            let d = Drawn::of(p, "escapes/rectangles");
+            for row in 0..4 {
+                for c in 0..8 {
+                    let (a, b) = (d.cell(row, c), d.cell(row, c + 10));
+                    let at = format!("{} row {row} col {c}", d.at);
+                    assert_eq!(
+                        (a.glyph, a.fg, a.bg, a.attrs),
+                        (b.glyph, b.fg, b.bg, b.attrs),
+                        "{at}"
+                    );
+                    assert_eq!(d.cells(row)[20 + c], "#", "{at}");
+                    let hole = (1..3).contains(&row) && (2..6).contains(&c);
+                    let want = if hole { "" } else { "x" };
+                    assert_eq!(d.cells(row)[30 + c], want, "{at}");
+                }
+            }
+            assert_ne!(d.cell(1, 2).bg, d.term.palette().bg(), "{}", d.at);
         }
     }
 }

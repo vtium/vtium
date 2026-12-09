@@ -690,11 +690,11 @@ mod tests {
     #[test]
     fn the_blocks_are_centered_and_paged() {
         let l = Layout::new(40, 30).unwrap();
-        assert_eq!((l.across, l.down, l.top, l.left, l.pages), (1, 1, 0, 0, 6));
+        assert_eq!((l.across, l.down, l.top, l.left, l.pages), (1, 1, 0, 0, 9));
         let l = Layout::new(60, 40).unwrap();
-        assert_eq!((l.top, l.left, l.pages), (5, 10, 6));
+        assert_eq!((l.top, l.left, l.pages), (5, 10, 9));
         let l = Layout::new(80, 30).unwrap();
-        assert_eq!(l.pages, 3);
+        assert_eq!(l.pages, 5);
         let placed = |l: &Layout, page| {
             l.blocks(page)
                 .map(|p| (p.block, p.top, p.left))
@@ -703,7 +703,7 @@ mod tests {
         assert_eq!(placed(&l, 1), vec![(2, 0, 0), (3, 0, 40)]);
         assert_eq!(placed(&l, 2), vec![(4, 0, 0), (5, 0, 40)]);
         let l = Layout::new(170, 48).unwrap();
-        assert_eq!((l.top, l.left, l.pages), (9, 5, 2));
+        assert_eq!((l.top, l.left, l.pages), (9, 5, 3));
         assert_eq!(
             l.blocks(0).map(|b| b.left).collect::<Vec<_>>(),
             [5, 45, 85, 125]
@@ -721,10 +721,10 @@ mod tests {
     #[test]
     fn a_grid_shorter_than_a_block_shows_it_in_slices() {
         let l = Layout::new(53, 26).unwrap();
-        assert_eq!((l.top, l.left, l.pages), (0, 6, 8));
+        assert_eq!((l.top, l.left, l.pages), (0, 6, 13));
         assert_eq!(
             (0..BLOCKS).map(|b| l.slices(b)).collect::<Vec<_>>(),
-            [2, 1, 1, 2, 1, 1]
+            [2, 1, 2, 1, 1, 1, 2, 1, 2]
         );
         let placed = |page| {
             l.blocks(page)
@@ -733,27 +733,24 @@ mod tests {
         };
         assert_eq!(placed(0), [(0, 0, 0, 6)]);
         assert_eq!(placed(1), [(0, 1, 0, 6)]);
-        assert_eq!(placed(7), [(5, 0, 0, 6)]);
-        // the text block: the title card and five tests, then the last test
-        assert_eq!(
-            l.tests(0).map(|(_, i)| i).collect::<Vec<_>>(),
-            [0, 1, 2, 3, 4]
-        );
-        assert_eq!(l.tests(1).map(|(_, i)| i).collect::<Vec<_>>(), [5]);
+        assert_eq!(placed(12), [(8, 1, 0, 6)]);
+        // the text block: the title card and four tests, then the last test
+        assert_eq!(l.tests(0).map(|(_, i)| i).collect::<Vec<_>>(), [0, 1, 2, 3]);
+        assert_eq!(l.tests(1).map(|(_, i)| i).collect::<Vec<_>>(), [4]);
         assert_eq!(
             (
                 l.row(0, 0, 0),
+                l.row(0, 0, 23),
                 l.row(0, 0, 24),
-                l.row(0, 0, 25),
                 l.row(0, 0, 29)
             ),
-            (Some(0), Some(24), None, Some(25))
+            (Some(0), Some(23), None, Some(25))
         );
-        assert_eq!((l.row(0, 1, 0), l.row(0, 1, 24)), (Some(0), None));
-        assert_eq!((l.row(0, 1, 25), l.row(0, 1, 28)), (Some(1), Some(4)));
+        assert_eq!((l.row(0, 1, 0), l.row(0, 1, 23)), (Some(0), None));
+        assert_eq!((l.row(0, 1, 24), l.row(0, 1, 28)), (Some(1), Some(5)));
         assert_eq!(l.row(0, 1, 29), Some(25));
         // the last block's test at its foot ends above the number's row
-        assert_eq!((l.row(5, 0, 27), l.row(5, 0, 28)), (Some(23), Some(24)));
+        assert_eq!((l.row(8, 1, 27), l.row(8, 1, 28)), (Some(23), Some(24)));
         // a grid too short for the tallest test shows no card
         let tallest = (0..BLOCKS)
             .flat_map(units)
