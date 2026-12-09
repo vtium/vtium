@@ -1060,15 +1060,23 @@ def forbidden(variant):
     return set(VARIANTS[variant].get("tree_without", ()))
 
 
-def tree_groups(variants):
+def run_features(variant, declared=()):
+    """The features `variant` runs under when a run names `declared` in
+    FEATURES: those it needs ("tree_features"), and those of `declared` it
+    does not forbid."""
+    return set(VARIANTS[variant].get("tree_features", ())) | (set(declared) - forbidden(variant))
+
+
+def tree_groups(variants, declared=()):
     """`variants` in order as groups that can share one tree, each variant
     in the first group whose features no member forbids and whose members'
-    features it does not forbid."""
+    features it does not forbid. A variant's features are its run_features
+    under `declared`."""
     groups = []
     for v in variants:
-        need = set(VARIANTS[v].get("tree_features", ()))
+        need = run_features(v, declared)
         for g in groups:
-            have = set().union(*(VARIANTS[m].get("tree_features", ()) for m in g))
+            have = set().union(*(run_features(m, declared) for m in g))
             if not (need & set().union(*(forbidden(m) for m in g))) and not (forbidden(v) & have):
                 g.append(v)
                 break
@@ -1080,7 +1088,10 @@ def tree_groups(variants):
 def check_tree_without(variants, features):
     """Every reason a tree built with `features` cannot run `variants`: a
     variant that names one of them in "tree_without". The message names the
-    variants that clash and the separate runs that avoid it."""
+    variants that clash and the separate runs that avoid it. A feature that
+    no variant needs came from FEATURES, so each suggested run names it in
+    FEATURES where its variants can run under it, and leaves it out where
+    they cannot."""
     errors = []
     for v in variants:
         clash = sorted(forbidden(v) & set(features))
@@ -1089,9 +1100,15 @@ def check_tree_without(variants, features):
             errors.append("%s cannot run on a tree built with %s (%s)"
                           % (v, " ".join(clash), reason))
     if errors:
+        declared = set(features) - set().union(*(VARIANTS[v].get("tree_features", ())
+                                                 for v in variants))
+        runs = []
+        for g in tree_groups(variants, declared):
+            named = sorted(declared & set().union(*(run_features(m, declared) for m in g)))
+            runs.append('make tier3 %sVARIANTS="%s"'
+                        % ('FEATURES="%s" ' % " ".join(named) if named else "", " ".join(g)))
         errors.append("Run the variants that clash in separate make tier3 calls, such as: "
-                      + "; ".join('make tier3 VARIANTS="%s"' % " ".join(g)
-                                  for g in tree_groups(variants)))
+                      + "; ".join(runs))
     return errors
 
 

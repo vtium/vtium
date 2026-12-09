@@ -13461,6 +13461,17 @@ class TreeWithoutTest(unittest.TestCase):
         self.assertIn('make tier3 VARIANTS="reload-direct"', errors[1])
         self.assertIn('make tier3 VARIANTS="split-survive"', errors[1])
 
+    def test_a_clash_with_features_no_variant_needs_suggests_runs_that_avoid_it(self):
+        # make tier3 FEATURES=split VARIANTS="use-cases legacy-computing":
+        # no variant needs split, so it comes from FEATURES, and the hint
+        # keeps it only for the variant that can run under it
+        errors = t3_scenario.check_tree_without(["use-cases", "legacy-computing"],
+                                                ["filters", "split"])
+        self.assertIn("use-cases cannot run on a tree built with split", errors[0])
+        self.assertEqual(errors[1], "Run the variants that clash in separate make tier3 calls, "
+                         'such as: make tier3 VARIANTS="use-cases"; '
+                         'make tier3 FEATURES="split" VARIANTS="legacy-computing"')
+
     def test_compatible_set_passes(self):
         self.assertEqual(t3_scenario.check_tree_without(
             ["reload-direct", "novt-open", "use-cases"], ["filters"]), [])
