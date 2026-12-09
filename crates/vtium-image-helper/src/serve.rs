@@ -30,6 +30,15 @@
 //! requests, never time, to start one. The maintainer chose the stream
 //! worker after the measurement in the crate's README.
 //!
+//! **A panic in a decoder.** A hostile file can make a decoder crate
+//! panic, and the helper's release build aborts on a panic, which would
+//! kill the worker by a signal and count a crash. Each worker therefore
+//! installs a panic hook before it reads a request. A panic inside a call
+//! that `decode::in_decoder` marks sends a `CORRUPT` outcome, as a file
+//! the decoder refuses gets, and ends the worker with status 0. A panic
+//! anywhere else in the worker still ends it without an outcome, which
+//! the helper counts as a crash.
+//!
 //! The helper exits 0 when vtium closes its end or after
 //! [`HELPER_IDLE_MS`] with no request; 1 when the socket or a worker
 //! fails; 2 on a request vtium would not build.
@@ -50,6 +59,7 @@ use crate::bounds::{
     HELPER_IDLE_MS, REPLY_POOL_FILES, SHM_DIR, SOCKET_FD, STREAM_AFTER, STREAM_IDLE_MS,
 };
 use crate::channel::{self, Outcome, Received};
+use crate::decode::panicked_in_decoder;
 use crate::fork::{self, Forked};
 use crate::job::{self, ReplyFile, Source};
 use crate::words;
@@ -564,6 +574,44 @@ fn confined(settings: &Settings) -> bool {
     }
 }
 
+/// Installs this worker's panic hook, which answers a panic inside a
+/// decoder crate on `channel` with a `CORRUPT` outcome and ends the worker
+/// with status 0, before the release build's abort. A panic anywhere else
+/// goes on to the default hook, so the worker ends without an outcome and
+/// the helper counts a crash. A panic in a decoder is the decoder's own
+/// bounds check firing on a hostile file, before it reads or writes past
+/// a buffer, so it is an answer about the file rather than a crash.
+/// `false` when the worker cannot keep a copy of its channel for the hook.
+///
+/// The copy takes a descriptor above vtium's socket, descriptor 3, which
+/// must stay closed in every worker.
+pub fn contain_decoder_panics(channel: &OwnedFd) -> bool {
+    let Ok(answer) = rustix::io::fcntl_dupfd_cloexec(channel, SOCKET_FD.saturating_add(1)) else {
+        return false;
+    };
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if !panicked_in_decoder() {
+            default(info);
+            return;
+        }
+        let payload = info.payload();
+        let what = payload
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+            .unwrap_or_default();
+        let reason = match info.location() {
+            Some(at) => words::decoder_panicked_at(at, what),
+            None => words::decoder_panicked(what),
+        };
+        let outcome = attested(Outcome::failed(Status::Corrupt, reason));
+        let sent = channel::send(&answer, &channel::encode_outcome(&outcome), &[]);
+        std::process::exit(if sent.is_ok() { 0 } else { 1 });
+    }));
+    true
+}
+
 /// `outcome` with whether the worker can open a directory as it answers,
 /// probed now, apart from the lock, so the helper sees a worker whose
 /// lock was skipped.
@@ -600,7 +648,7 @@ fn sandboxed(served: &Served, settings: &Settings) -> bool {
 /// request it is sent carried out and answered. The exit status: 0 once
 /// the request is answered, 1 on a failure.
 pub fn worker(channel: &OwnedFd, settings: &Settings) -> i32 {
-    if !confined(settings) {
+    if !confined(settings) || !contain_decoder_panics(channel) {
         return 1;
     }
     let packet = match channel::receive(channel, PACKET_MAX.saturating_add(1)) {
@@ -644,7 +692,7 @@ pub fn worker(channel: &OwnedFd, settings: &Settings) -> i32 {
 /// closes the channel. The exit status: 0 when the channel closes, 1 on a
 /// failure, such as a job that is no inline frame with a pooled file.
 pub fn stream_worker(channel: &OwnedFd, settings: &Settings) -> i32 {
-    if !confined(settings) {
+    if !confined(settings) || !contain_decoder_panics(channel) {
         return 1;
     }
     let Some(locked) = sandbox::lock(&settings.filter) else {

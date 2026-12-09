@@ -58,3 +58,8 @@ vtium-testscript = { path = "../../tools/testscript" }
 [[test]]
 name = "filter"
 harness = false
+
+# One thread, so the panic test can fork the worker it panics.
+[[test]]
+name = "panics"
+harness = false

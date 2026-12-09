@@ -11,8 +11,13 @@
 //! picture comes back in the store's format. A file that does not decode
 //! is `CORRUPT`. Each takes the worker's proof that it has locked itself
 //! in ([`Locked`]).
+//!
+//! Each call into a decoder crate runs through [`in_decoder`], so that a
+//! worker can tell a panic inside the decoder from one in vtium's own code
+//! and answer the first as a corrupt file (`serve`).
 
 use std::io::{Cursor, Seek};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use vtium_image::decode::convert;
 use vtium_image::decode::wire::Status;
@@ -60,6 +65,26 @@ impl Bounds {
     }
 }
 
+/// Whether a call into a decoder crate is running, which a worker's panic
+/// hook reads.
+static IN_DECODER: AtomicBool = AtomicBool::new(false);
+
+/// Runs `call`, a call into `png`, `zune-jpeg`, `gif` or `miniz_oxide`,
+/// marked as running inside a decoder. A hostile file can make one of
+/// these crates panic, and a worker turns such a panic into a corrupt-file
+/// outcome; a panic anywhere else in the worker stays a crash.
+pub fn in_decoder<T>(call: impl FnOnce() -> T) -> T {
+    IN_DECODER.store(true, Ordering::Relaxed);
+    let out = call();
+    IN_DECODER.store(false, Ordering::Relaxed);
+    out
+}
+
+/// Whether the panic being handled happened inside [`in_decoder`].
+pub fn panicked_in_decoder() -> bool {
+    IN_DECODER.load(Ordering::Relaxed)
+}
+
 /// A buffer of `len` zero bytes, or `OVER_BUDGET` when memory refuses.
 fn zeroed(len: usize) -> Result<Vec<u8>, Failure> {
     let mut v = Vec::new();
@@ -104,13 +129,13 @@ pub fn png(data: &[u8], bounds: Bounds, _: &Locked) -> Result<Picture, Failure> 
     let work = usize::try_from(bounds.max_bytes.min(PNG_WORK_MAX)).unwrap_or(usize::MAX);
     let mut decoder = png::Decoder::new_with_limits(&mut cursor, png::Limits { bytes: work });
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let header = decoder.read_header_info().map_err(|e| png_failure(&e))?;
+    let header = in_decoder(|| decoder.read_header_info()).map_err(|e| png_failure(&e))?;
     let (width, height) = (header.width, header.height);
     let len = bounds.check(width, height)?;
-    let mut reader = decoder.read_info().map_err(|e| png_failure(&e))?;
+    let mut reader = in_decoder(|| decoder.read_info()).map_err(|e| png_failure(&e))?;
     palette_whole(reader.info())?;
     let mut rgba = zeroed(len)?;
-    let info = reader.next_frame(&mut rgba).map_err(|e| png_failure(&e))?;
+    let info = in_decoder(|| reader.next_frame(&mut rgba)).map_err(|e| png_failure(&e))?;
     if (info.width, info.height) != (width, height) || info.bit_depth != png::BitDepth::Eight {
         return Err(Failure::new(Status::Corrupt, words::PNG_FRAME_OTHER_SIZE));
     }
@@ -130,7 +155,7 @@ pub fn png(data: &[u8], bounds: Bounds, _: &Locked) -> Result<Picture, Failure> 
     convert::premultiply_in_place(&mut rgba);
     // the picture is whole; what follows the end chunk is counted, and an
     // end chunk that is missing costs the picture nothing
-    let rest = match reader.finish() {
+    let rest = match in_decoder(|| reader.finish()) {
         Ok(()) => {
             drop(reader);
             let at = cursor.stream_position().unwrap_or(0);
@@ -241,7 +266,7 @@ pub fn jpeg(data: &[u8], bounds: Bounds, _: &Locked) -> Result<Picture, Failure>
     let mut decoder = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(data), options);
     let corrupt =
         |e: zune_jpeg::errors::DecodeErrors| Failure::new(Status::Corrupt, words::corrupt_jpeg(&e));
-    decoder.decode_headers().map_err(corrupt)?;
+    in_decoder(|| decoder.decode_headers()).map_err(corrupt)?;
     if first_component_narrower(data) {
         return Err(Failure::new(
             Status::Corrupt,
@@ -259,7 +284,7 @@ pub fn jpeg(data: &[u8], bounds: Bounds, _: &Locked) -> Result<Picture, Failure>
     let out = rgba
         .get_mut(..rgb_len)
         .ok_or_else(|| Failure::new(Status::Corrupt, words::JPEG_NO_PIXELS))?;
-    decoder.decode_into(out).map_err(corrupt)?;
+    in_decoder(|| decoder.decode_into(out)).map_err(corrupt)?;
     expand(&mut rgba, 3);
     Ok(Picture {
         width,
@@ -351,7 +376,7 @@ pub fn gif_frames(
         std::num::NonZeroU64::new(limit).unwrap_or(std::num::NonZeroU64::MIN),
     ));
     let corrupt = |e: gif::DecodingError| Failure::new(Status::Corrupt, words::corrupt_gif(&e));
-    let mut decoder = options.read_info(data).map_err(corrupt)?;
+    let mut decoder = in_decoder(|| options.read_info(data)).map_err(corrupt)?;
     let (width, height) = (u32::from(decoder.width()), u32::from(decoder.height()));
     let len = bounds.check(width, height)?;
     let loops = match decoder.repeat() {
@@ -384,7 +409,7 @@ pub fn gif_frames(
         // rectangles together are held to the bytes the frames may take,
         // whatever the canvas, so a small canvas cannot make the decoder
         // decode large rectangles one after another
-        let info = match decoder.next_frame_info() {
+        let info = match in_decoder(|| decoder.next_frame_info()) {
             Ok(Some(f)) => Info {
                 left: f.left,
                 top: f.top,
@@ -426,13 +451,13 @@ pub fn gif_frames(
                 break;
             }
         }
-        let need = decoder.buffer_size();
+        let need = in_decoder(|| decoder.buffer_size());
         buffer.clear();
         buffer
             .try_reserve_exact(need)
             .map_err(|_| Failure::new(Status::OverBudget, words::CANNOT_ALLOCATE_FRAME))?;
         buffer.resize(need, 0);
-        if let Err(e) = decoder.read_into_buffer(&mut buffer) {
+        if let Err(e) = in_decoder(|| decoder.read_into_buffer(&mut buffer)) {
             if count == 0 {
                 return Err(corrupt(e));
             }

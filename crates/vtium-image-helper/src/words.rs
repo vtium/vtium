@@ -85,6 +85,20 @@ pub const JPEG_NO_SIZE: &str = "a JPEG with no size";
 /// The reason for a JPEG of no pixels.
 pub const JPEG_NO_PIXELS: &str = "a JPEG of no pixels";
 
+/// The reason a worker answers when a decoder crate panicked on the
+/// file, with where in the decoder's source it panicked, `at`, and the
+/// panic's message, `what`.
+pub fn decoder_panicked_at(at: impl fmt::Display, what: &str) -> String {
+    format!("a file the decoder failed on at {at}: {what}")
+}
+
+/// The reason a worker answers when a decoder crate panicked on the
+/// file at a place the panic does not give, with the panic's message,
+/// `what`.
+pub fn decoder_panicked(what: &str) -> String {
+    format!("a file the decoder failed on: {what}")
+}
+
 /// The reason for a JPEG whose first component has a smaller horizontal
 /// sampling factor than another component, which the JPEG decoder lays
 /// out wrongly.
