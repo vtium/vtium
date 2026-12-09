@@ -92,6 +92,7 @@ pub mod palette;
 mod parse;
 mod place;
 mod route;
+pub mod rules;
 #[cfg(test)]
 mod scratch;
 mod split;
