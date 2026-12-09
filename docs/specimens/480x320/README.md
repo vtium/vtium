@@ -1,12 +1,12 @@
 # 480x320
 
-A 480×320 SPI panel, 3.5 inches: 480×320, 24-bit color, drawn in `vtium-builtin` at 8×8, 60×40 cells, the card on 5 screens and vtium's message bars on one more, shown together in the collage.
+A 480×320 SPI panel, 3.5 inches: 480×320, 24-bit color, drawn in `vtium-builtin` at 8×8, 60×40 cells, the card on 16 screens and vtium's message bars on one more, shown together in the collage.
 
 ![480x320](collage.png)
 
 | Display | Class | Cell | Grid | Font | Screens |
 |---|---|---|---|---|---|
-| 480×320, 24-bit color | small color LCD | 8×8 | 60×40 | `vtium-builtin`, built in | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png), [screen-4.png](screen-4.png), [screen-5.png](screen-5.png), [screen-6.png](screen-6.png) |
+| 480×320, 24-bit color | small color LCD | 8×8 | 60×40 | `vtium-builtin`, built in | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png), [screen-4.png](screen-4.png), [screen-5.png](screen-5.png), [screen-6.png](screen-6.png), [screen-7.png](screen-7.png), [screen-8.png](screen-8.png), [screen-9.png](screen-9.png), [screen-10.png](screen-10.png), [screen-11.png](screen-11.png), [screen-12.png](screen-12.png), [screen-13.png](screen-13.png), [screen-14.png](screen-14.png), [screen-15.png](screen-15.png), [screen-16.png](screen-16.png), [screen-17.png](screen-17.png) |
 
 ## Why this font
 

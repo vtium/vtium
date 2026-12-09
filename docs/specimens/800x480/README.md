@@ -1,12 +1,12 @@
 # 800x480
 
-A 7-inch panel, as on the Raspberry Pi touch display: 800×480, 24-bit color, drawn in `terminus` at 8×16, 100×30 cells, the card on 3 screens and vtium's message bars on one more, shown together in the collage.
+A 7-inch panel, as on the Raspberry Pi touch display: 800×480, 24-bit color, drawn in `terminus` at 8×16, 100×30 cells, the card on 12 screens and vtium's message bars on one more, shown together in the collage.
 
 ![800x480](collage.png)
 
 | Display | Class | Cell | Grid | Font | Screens |
 |---|---|---|---|---|---|
-| 800×480, 24-bit color | small color LCD | 8×16 | 100×30 | `terminus`, a text font of the built-in look `default` [`terminus.vtfrit`](https://github.com/vtium/vtium/blob/main/crates/vtium-settings/templates/looks/terminus.vtfrit), with the look's [layers](https://github.com/vtium/vtium/blob/main/crates/vtium-settings/templates/looks/default.stack), as a default install has it | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png), [screen-4.png](screen-4.png) |
+| 800×480, 24-bit color | small color LCD | 8×16 | 100×30 | `terminus`, a text font of the built-in look `default` [`terminus.vtfrit`](https://github.com/vtium/vtium/blob/main/crates/vtium-settings/templates/looks/terminus.vtfrit), with the look's [layers](https://github.com/vtium/vtium/blob/main/crates/vtium-settings/templates/looks/default.stack), as a default install has it | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png), [screen-4.png](screen-4.png), [screen-5.png](screen-5.png), [screen-6.png](screen-6.png), [screen-7.png](screen-7.png), [screen-8.png](screen-8.png), [screen-9.png](screen-9.png), [screen-10.png](screen-10.png), [screen-11.png](screen-11.png), [screen-12.png](screen-12.png), [screen-13.png](screen-13.png) |
 
 ## Why this font
 
