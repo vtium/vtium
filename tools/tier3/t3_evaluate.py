@@ -492,7 +492,10 @@ def evaluate(variant, case, ppm, meta, log, root=None, verdict=None, features=()
     (golden_for). A case of a variant whose
     `verdict` is "capture", the showcase's, has no golden: it carries the
     status capture once captured, which passes and judges nothing, and
-    fails only when it has no capture or the scenario found it wrong."""
+    fails only when it has no capture or the scenario found it wrong. A
+    case that a check found it cannot run on this guest (the metadata's
+    "skipped") carries the status skip and why, which passes, unless the
+    check also gave it an error."""
     golden, tolpath = ((None, None) if verdict == "capture"
                        else golden_for(variant, case, root, features))
     stem = os.path.join(RUNDIR, variant, case)
@@ -519,6 +522,12 @@ def evaluate(variant, case, ppm, meta, log, root=None, verdict=None, features=()
     if ppm is None and golden is None and case in meta.get("passed", ()):
         entry["status"] = "pass"
         entry["note"] = "passed on the guest's state; the guest has no display to capture"
+        return entry
+    if ppm is None and case in meta.get("skipped", {}) and case not in meta.get("errors", {}):
+        # the guest lacks what the case needs, as a device of a kind it has
+        # none of: the case judges nothing here, and fails nothing
+        entry["status"] = "skip"
+        entry["note"] = meta["skipped"][case]
         return entry
     if ppm is None:
         entry["status"] = "fail"

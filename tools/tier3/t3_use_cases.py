@@ -104,7 +104,9 @@ UNIT_READY = "Started vtium on tty%d." % VT
 # keyboard in the hub's port 3.2 (t3_devices.USB), the virtio keyboard and the
 # PS/2 mice. A case names its console's own display last, so the displays a
 # case sets up come first; the guest offers three, for a case with two of
-# its own. It offers no display on a card with no path.
+# its own. It offers no display on a card with no path. The guest's report
+# also gives each keyboard and mouse the keys udev gives it, its path and its
+# USB serial, which GUEST leaves out (plain).
 GUEST = [
     "display Virtual-1 RHT:0x1234:",
     "display Virtual-2 RHT:0x1234:",
@@ -113,6 +115,12 @@ GUEST = [
     "keyboard 0627:0001 QEMU QEMU USB Keyboard",
     "keyboard 0627:0001 QEMU Virtio Keyboard",
 ]
+# The file in the run's use-cases folder that keeps the guest's devices as
+# the guest reports them, with the keys udev gives each input, which the
+# judge places by the draft's rules. vtium-config names a device by the
+# strongest key it has, such as the USB keyboard's serial where the virtio
+# keyboard shares its id.
+REPORTED = "reported.devices"
 # How long a check waits for a fact to hold, and how long a check of
 # something absent waits before it reads, the time a log line takes to
 # reach the serial console.
@@ -293,8 +301,8 @@ def edid_id(data):
 
 def guest_devices(lines):
     """The agent's answer to `uc-devices` as a case's `device` lines: each
-    display by its connector and EDID, each keyboard and mouse by its id and
-    name."""
+    display by its connector and EDID, each keyboard and mouse by its id,
+    the keys udev gives it (`path:` and `serial:`) and its name."""
     out = []
     for line in lines:
         words = line.split(" ", 2)
@@ -304,6 +312,16 @@ def guest_devices(lines):
         elif words[0] in ("keyboard", "mouse") and len(words) == 3:
             out.append(line)
     return out
+
+
+def plain(device):
+    """The `device` line `device` without the keys udev gives an input,
+    `path:` and `serial:`, as GUEST names the device."""
+    words = device.split(" ")
+    rest = words[2:]
+    while rest and rest[0].startswith(("path:", "serial:")):
+        rest = rest[1:]
+    return " ".join(words[:2] + rest)
 
 
 def for_session(step):
@@ -578,7 +596,7 @@ def write_disc(disc, work, log=lambda _line: None):
         f.write("".join(d + "\n" for d in GUEST))
     out = os.path.join(disc, "use-cases")
     unplanned = plan_cases(program, os.path.join(out, "plans"), guest, case_names())
-    for name, why in unplanned.items():
+    for name, (_, why) in unplanned.items():
         log("%s: no plan on this guest: %s" % (name, why))
     save_unplanned(work, unplanned)
     if RECORDER is not None:
@@ -587,38 +605,47 @@ def write_disc(disc, work, log=lambda _line: None):
         shutil.copy(os.path.join(GUEST_DIR, name), out)
 
 
+# What `use-cases plan` exits with when the guest has fewer devices of a
+# kind than a case names, so the case cannot run on this guest.
+LACKS = 3
+
+
 def plan_cases(program, plans, guest, names):
     """Writes the plan of each case of `names` under `plans`, its devices
     mapped onto the guest's in the file `guest`, one case at a time, so a
-    case whose devices the guest lacks fails alone. Returns {name: why} for
-    each case the use-case reader could not plan."""
+    case the reader cannot plan stops alone. Returns {name: (skips, why)}
+    for each case the use-case reader could not plan: `skips` is whether the
+    guest lacks a device the case names (LACKS), so the case cannot run
+    here, against any other failure, which fails the case."""
     unplanned = {}
     for name in names:
         done = subprocess.run([program, "plan", "--out", plans, "--guest", guest, name],
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         if done.returncode != 0:
-            unplanned[name] = done.stderr.strip().splitlines()[0] if done.stderr.strip() \
+            why = done.stderr.strip().splitlines()[0] if done.stderr.strip() \
                 else "use-cases plan exited %d" % done.returncode
+            unplanned[name] = (done.returncode == LACKS, why)
     return unplanned
 
 
 def save_unplanned(work, unplanned):
-    """Keeps why each case has no plan, {name: why}, in the run's folder,
-    where each case's run reads it."""
+    """Keeps why each case has no plan, {name: (skips, why)}, in the run's
+    folder, where each case's run reads it."""
     with open(os.path.join(work, "use-cases", "unplanned.tsv"), "w") as f:
-        f.write("".join("%s\t%s\n" % (name, " ".join(why.split()))
-                        for name, why in sorted(unplanned.items())))
+        f.write("".join("%s\t%s\t%s\n" % (name, "skip" if skips else "fail",
+                                           " ".join(why.split()))
+                        for name, (skips, why) in sorted(unplanned.items())))
 
 
 def unplanned_why(work, name):
-    """Why the use-case reader wrote no plan of the case `name` for this
-    guest, or None."""
+    """(skips, why) for the case `name` when the use-case reader wrote no
+    plan of it for this guest, else None."""
     try:
         with open(os.path.join(work, "use-cases", "unplanned.tsv")) as f:
             for line in f:
-                case, _, why = line.rstrip("\n").partition("\t")
+                case, kind, why = line.rstrip("\n").split("\t", 2)
                 if case == name:
-                    return why
+                    return (kind == "skip", why)
     except FileNotFoundError:
         pass
     return None
@@ -634,9 +661,11 @@ class Run:
         self.dir = os.path.join(self.here, case_id(name))
         shutil.rmtree(self.dir, ignore_errors=True)
         os.makedirs(self.dir)
-        # a case whose devices the guest lacks has no plan, and fails at
-        # its start with the reader's reason
-        self.unplanned = unplanned_why(work, name)
+        # a case the reader could not plan fails at its start with the
+        # reader's reason; run_case skips one whose devices the guest lacks
+        # before it gets here
+        unplanned = unplanned_why(work, name)
+        self.unplanned = None if unplanned is None else unplanned[1]
         if self.unplanned is None:
             self.plan = read_plan(os.path.join(work, "disc", "use-cases", "plans", name,
                                                "plan.tsv"))
@@ -705,8 +734,8 @@ class Run:
         if self.unplanned is not None:
             raise RuntimeError("the use-case reader cannot plan the case on this guest: %s"
                                % self.unplanned)
-        missing = [d for d in self.plan["devices"]
-                   if d not in getattr(self.vm, "use_cases_devices", [])]
+        reported = [plain(d) for d in getattr(self.vm, "use_cases_devices", [])]
+        missing = [d for d in self.plan["devices"] if d not in reported]
         if missing:
             raise RuntimeError("the guest does not report %s, which the case's plan maps its "
                                "devices onto (GUEST); it reports %s" % (
@@ -880,7 +909,8 @@ class Run:
         out = subprocess.run(
             [os.path.join(self.here, "use-cases"), "judge", "--case", self.name, "--step",
              str(number), "--files", dest, "--start", os.path.join(self.dir, "start"),
-             "--guest", os.path.join(self.here, "guest.devices")],
+             "--guest", os.path.join(self.here, "guest.devices"),
+             "--devices", os.path.join(self.here, REPORTED)],
             capture_output=True, text=True)
         if out.returncode not in (0, 1):
             raise RuntimeError("use-cases judge: %s" % (out.stdout + out.stderr).strip())
@@ -990,6 +1020,8 @@ def start_session(vm, work, log, t3_scenario):
     vm.use_cases_sizes = {head: first_size() for head in vm.vnc_heads}
     vm.use_cases_devices = guest_devices(vm.ask("uc-devices"))
     log("the guest's devices: %s" % "; ".join(vm.use_cases_devices))
+    with open(os.path.join(work, "use-cases", REPORTED), "w") as f:
+        f.write("".join(d + "\n" for d in vm.use_cases_devices))
 
 
 def chosen(name, only=None):
@@ -1017,6 +1049,14 @@ def run_case(name, v, vm, work, caps, errors, log):
     case = case_id(name)
     if not chosen(name):
         errors[case] = not_played()
+        return
+    unplanned = unplanned_why(work, name)
+    if unplanned is not None and unplanned[0]:
+        # the guest lacks a device the case names, which says nothing of
+        # vtium: the case is skipped, and the variant's verdict stands on
+        # the others
+        vm.skipped[case] = "cannot run on this guest: %s" % unplanned[1]
+        log("%s: skipped: %s" % (name, vm.skipped[case]))
         return
     try:
         first_case(vm, work, log)

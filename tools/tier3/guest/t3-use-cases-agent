@@ -31,8 +31,9 @@
 #                  standard error, what the commands printed and their
 #                  statuses, as `files` sends them
 #   devices        the guest's connected displays, each with its EDID in
-#                  hex, and its keyboards and mice, each with its id and
-#                  name, as the kernel and udev report them
+#                  hex, and its keyboards and mice, each with its id, the
+#                  path and USB serial udev gives it, and its name, as the
+#                  kernel and udev report them
 #
 # References:
 # - ADR-1516 D6: the agent installs a case's machine as root, clears the
@@ -186,7 +187,16 @@ devices)
             kind=mouse
         fi
         [ -n "$kind" ] || continue
-        echo "$kind $(cat "$e/device/id/vendor"):$(cat "$e/device/id/product") $(cat "$e/device/name")"
+        # the keys vtium reads from udev before the name: ID_PATH, and the
+        # USB serial ID_VENDOR_ID:ID_MODEL_ID:ID_SERIAL_SHORT
+        keys=
+        prop() { sed -n "s/^$1=//p" <<< "$props"; }
+        [ -n "$(prop ID_PATH)" ] && keys+=" path:$(prop ID_PATH)"
+        if [ -n "$(prop ID_VENDOR_ID)" ] && [ -n "$(prop ID_MODEL_ID)" ] \
+                && [ -n "$(prop ID_SERIAL_SHORT)" ]; then
+            keys+=" serial:$(prop ID_VENDOR_ID):$(prop ID_MODEL_ID):$(prop ID_SERIAL_SHORT)"
+        fi
+        echo "$kind $(cat "$e/device/id/vendor"):$(cat "$e/device/id/product")$keys $(cat "$e/device/name")"
     done
     ;;
 *) refuse "$*" ;;
