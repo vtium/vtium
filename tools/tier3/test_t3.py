@@ -10244,7 +10244,8 @@ class SessionsTest(unittest.TestCase):
              "ROOTCHECK session-reach other after: runs, pid 860"]
     RESTART = ["ROOTCHECK session-restart root process: pid 776",
                "ROOTCHECK session-restart start: pid 784 pty 0",
-               "ROOTCHECK session-restart other at the start: runs, pid 860"]
+               "ROOTCHECK session-restart other at the start: runs, pid 860",
+               "ROOTCHECK session-restart held master: pty 0"]
     for n, pid in enumerate([784, 1057, 1058, 1059, 1060, 1061, 1062], 1):
         RESTART += ["ROOTCHECK session-restart kill %d: pid %d 1 ms after it was seen" % (n, pid),
                     "ROOTCHECK session-restart replacement %d: %s" % (
@@ -10382,6 +10383,15 @@ class SessionsTest(unittest.TestCase):
                  for line in self.RESTART]
         self.assertNotEqual(login, self.RESTART)
         self.assertIsNone(t3_sessions.judge_restart(login, self.JOURNAL))
+        # a probe that kept no copy of the master cannot tell a login from a
+        # restart on a reused index, which a run under load showed
+        for held in ("error: pidfd_getfd: Operation not permitted", "pty 1", None):
+            with self.subTest(held):
+                lines = [line for line in self.RESTART if "held master" not in line]
+                if held:
+                    lines.insert(3, "ROOTCHECK session-restart held master: " + held)
+                self.assertIn("did not keep the pty master",
+                              t3_sessions.judge_restart(lines, self.JOURNAL) or "")
         one_less = self.JOURNAL.replace(t3_sessions.RESTARTED, "x", 1)
         self.assertIn("logged 5 restarts", t3_sessions.judge_restart(self.RESTART, one_less))
         other_root = self.JOURNAL.replace("vtium[776]", "vtium[852]")
