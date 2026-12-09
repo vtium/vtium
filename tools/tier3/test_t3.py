@@ -12556,6 +12556,78 @@ class DemoTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "no such head"):
             rec.encode(out, "use-it")
 
+    @staticmethod
+    def bdf(name, cell):
+        w, h = cell
+        return ("STARTFONT 2.1\nFONT %s\nSIZE %d 75 75\nFONTBOUNDINGBOX %d %d 0 -2\n"
+                "CHARS 0\nENDFONT\n" % (name, h, w, h))
+
+    def tree_and_plans(self, d):
+        """A tree with three of Terminus's strikes, and the plans of two
+        cases: the recorder's, with a test font of 16x32, one of 7x13 and a
+        font of its own, and another case's, with a test font of 16x32."""
+        fonts = os.path.join(d, "tree", "usr", "share", "vtium", "fonts")
+        os.makedirs(fonts)
+        for strike, cell in (("ter-u16n", (8, 16)), ("ter-u32n", (16, 32)),
+                             ("ter-u32b", (16, 32))):
+            with gzip.open(os.path.join(fonts, strike + ".bdf.gz"), "wt") as f:
+                f.write(self.bdf("-xos4-Terminus-%s" % strike, cell))
+        test = "-vtium-usecase-medium-r-normal--%d-%d0-75-75-c-%d0-iso10646-1"
+        files = {}
+        for case, name, font in (
+                ("looks/use-it", "mono.bdf", self.bdf(test % (32, 32, 16), (16, 32))),
+                ("looks/use-it", "odd.bdf", self.bdf(test % (13, 13, 7), (7, 13))),
+                ("looks/use-it", "own.bdf", self.bdf("-misc-own", (16, 32))),
+                ("looks/use-it-twice", "mono.bdf", self.bdf(test % (32, 32, 16), (16, 32)))):
+            path = os.path.join(d, "plans", case, "machine", "usr", "local", "share", "fonts",
+                                "vtium-use-cases", "fonts", name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                f.write(font)
+            files[(case, name)] = (path, font)
+        return os.path.join(d, "tree"), os.path.join(d, "plans"), files
+
+    def test_the_recording_draws_its_case_s_test_fonts_in_terminus(self):
+        rec, d = self.recorder()
+        rec.tree, plans, files = self.tree_and_plans(d)
+        rec.prepare(plans)
+
+        def read(key):
+            with open(files[key][0]) as f:
+                return f.read()
+        # the test font of 16x32 is now Terminus's regular strike of 16x32
+        self.assertEqual(read(("looks/use-it", "mono.bdf")),
+                         self.bdf("-xos4-Terminus-ter-u32n", (16, 32)))
+        # no strike has the cell 7x13, a case's own font stays, and so does
+        # another case's test font
+        for key in (("looks/use-it", "odd.bdf"), ("looks/use-it", "own.bdf"),
+                    ("looks/use-it-twice", "mono.bdf")):
+            self.assertEqual(read(key), files[key][1], key)
+
+    def test_a_recording_with_no_tree_keeps_the_test_fonts(self):
+        rec, d = self.recorder()
+        _, plans, files = self.tree_and_plans(d)
+        rec.prepare(plans)
+        path, font = files[("looks/use-it", "mono.bdf")]
+        with open(path) as f:
+            self.assertEqual(f.read(), font)
+
+    def test_the_disc_s_plans_go_to_the_recorder(self):
+        seen = []
+        rec = types.SimpleNamespace(prepare=seen.append)
+        with tempfile.TemporaryDirectory() as d:
+            program = os.path.join(d, "use-cases-program")
+            open(program, "w").close()
+            disc, work = os.path.join(d, "disc"), os.path.join(d, "work")
+            os.makedirs(disc)
+            with mock.patch.object(t3_use_cases, "build_program", lambda log: program), \
+                    mock.patch.object(t3_use_cases, "plan_cases", lambda *a: {}):
+                t3_use_cases.write_disc(disc, work)
+                self.assertEqual(seen, [])
+                with mock.patch.object(t3_use_cases, "RECORDER", rec):
+                    t3_use_cases.write_disc(disc, work)
+        self.assertEqual(seen, [os.path.join(disc, "use-cases", "plans")])
+
     def test_the_recorder_s_case_plays_alone(self):
         rec, _ = self.recorder()
         with mock.patch.object(t3_use_cases, "RECORDER", rec):
