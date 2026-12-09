@@ -10,6 +10,7 @@ import t3_bench
 import t3_builtin
 import t3_clock
 import t3_fonts
+import t3_legacy
 import t3_ghostty
 import t3_devices
 import t3_handover
@@ -291,6 +292,7 @@ CHECKS = {
     **t3_seat.CAPTIONS,
     **t3_builtin.CAPTIONS,
     **t3_fonts.CHECKS,
+    **t3_legacy.CHECKS,
     **t3_use_cases.CHECKS,
     **t3_ghostty.CHECKS,
 }
@@ -301,7 +303,7 @@ CHECKS = {
 # that the screen finished.
 NO_GOLDEN = {"vt-switch", "sync-clock", *t3_power.CHECKS, *t3_pointer.CHECKS, *t3_devices.CHECKS,
              *t3_images.CHECKS, *t3_seat.CHECKS, *t3_handover.CHECKS, *t3_keyecho.CHECKS,
-             *t3_heads.CHECKS, *t3_fonts.CHECKS, *t3_apply.CHECKS, *t3_trial.CHECKS,
+             *t3_heads.CHECKS, *t3_fonts.CHECKS, *t3_legacy.CHECKS, *t3_apply.CHECKS, *t3_trial.CHECKS,
              *t3_split.CHECKS, *t3_sessions.CHECKS, *(set(t3_clock.CHECKS) - {t3_clock.OFF}),
              *t3_use_cases.CHECKS, *t3_ghostty.CHECKS}
 

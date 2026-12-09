@@ -1,0 +1,539 @@
+"""Tier 3's proof of the Symbols for Legacy Computing (vtium/vtium#521).
+
+https://arewelegacycomputingyet.com/ counts the characters of Unicode's
+Symbols for Legacy Computing (U+1FB00-U+1FBFF) and its Supplement
+(U+1CC00-U+1CEBF) that a terminal still shows with a text font that lacks
+them. The variant VARIANT draws them on an ordinary look: vtium's built-in
+look `default`, in a console built with the full package's features, at a
+cell 24 pixels high, where Cullet Mono draws the text (ADR-1204 D16).
+Cullet Mono holds none of these characters, so vtium's sprites and the
+look's layers, GNU Unifont last, draw them.
+
+The variant draws two screens, each judged by its golden:
+
+- CHART, a grid of every character of both blocks that Unicode 18.0
+  assigns, 64 to a row, each row labelled with its range of codepoints,
+  then U+1FB93, which Unicode leaves unassigned and the site counts, and
+  U+10FFFD, which no font of the look holds, so that the screen shows
+  vtium's missing glyph in the same cell.
+- RECTANGLE, rectangles with holes built from box drawing, block and
+  mosaic pieces, whose rows and columns must meet with no gap between
+  cells.
+
+The check CASE then reads CHART's capture cell by cell. vtium logs nothing
+for a character that no source holds: the cell shows the missing glyph, a
+hollow box (vtium-font's README, "A character the face lacks"). So the
+check compares each character's cell with the cell of U+10FFFD, and each
+must differ from it and hold ink. Each character the sprites cover
+(crates/vtium-font/src/sprite/spans.rs) must be drawn by something other
+than Unifont, and each other character must be Unifont's glyph, read from
+the run's install tree, at a whole factor. The check writes which source
+drew each character to SOURCES in the variant's run directory.
+
+The generator writes both screens' scripts. CHART's characters come from
+Unicode's UnicodeData.txt (UCD_VERSION, checked against UCD_SHA256, the pin
+crates/vtium-term/gen-unicode holds), so no list of characters is typed by
+hand:
+
+    python3 tools/tier3/t3_legacy.py PATH/TO/UnicodeData.txt
+
+References:
+- Unicode 18.0's code charts, https://www.unicode.org/charts/PDF/U1FB00.pdf
+  and https://www.unicode.org/charts/PDF/U1CC00.pdf: the pieces the
+  rectangles are built from.
+- ADR-1204 D16: the look default, its chain and its layers, Unifont last.
+- ADR-1204 D5: the unifont layer, which leaves the private-use areas out.
+"""
+
+import hashlib
+import io
+import json
+import os
+import re
+import sys
+import tarfile
+
+import t3_fonts
+import t3img
+from t3_common import GUEST, ROOT
+
+VARIANT = "legacy-computing"
+CHART = "legacy-chart"
+RECTANGLE = "legacy-rectangle"
+SCREENS = [CHART, RECTANGLE]
+CASE = "legacy-sources"
+CONF = "vtium-legacy-computing.conf"
+# Where the check writes the source of each character, in the variant's
+# run directory.
+SOURCES = "legacy-sources.json"
+
+UCD_VERSION = "18.0.0"
+UCD_SHA256 = "0736451de439ae7baf1425136617da495e09ee5afbe6e394374db7009ea08950"
+# (name, first, last, chart) of each block.
+BLOCKS = (
+    ("Symbols for Legacy Computing", 0x1FB00, 0x1FBFF,
+     "https://www.unicode.org/charts/PDF/U1FB00.pdf"),
+    ("Symbols for Legacy Computing Supplement", 0x1CC00, 0x1CEBF,
+     "https://www.unicode.org/charts/PDF/U1CC00.pdf"),
+)
+# Unassigned in Unicode, counted by the site as one of its 946 characters.
+SITE_UNASSIGNED = 0x1FB93
+SITE_COUNT = 946
+# A codepoint no font of the look holds: plane 16's private use, which the
+# unifont layer leaves out and no other source covers. Its cell shows
+# vtium's missing glyph.
+MISSING = 0x10FFFD
+
+# The display and the cell the variant draws in: Cullet Mono at 24 pixels,
+# 0.46 times as wide as high (ADR-1204 D16), at display-dpi=72.
+DISPLAY = (1366, 768)
+SIZE = 24
+CELL = (11, 24)
+COLUMNS = DISPLAY[0] // CELL[0]
+# A row's label, "1FB00-1FB3F ", and a space after each group of GROUP.
+LABEL = 12
+GROUP = 16
+
+SPANS = os.path.join(ROOT, "crates", "vtium-font", "src", "sprite", "spans.rs")
+SCRIPTS = {name: os.path.join(GUEST, "screens", name + ".sh") for name in SCREENS}
+
+
+def in_blocks(cp):
+    return any(first <= cp <= last for _, first, last, _ in BLOCKS)
+
+
+# --- the chart --------------------------------------------------------------
+
+def assigned(lines):
+    """The codepoints of BLOCKS that UnicodeData.txt's `lines` assign, in
+    order. A range given as <..., First> and <..., Last> counts whole."""
+    out, first = [], None
+    for line in lines:
+        fields = line.rstrip("\n").split(";")
+        if len(fields) < 3:
+            continue
+        cp, name = int(fields[0], 16), fields[1]
+        if name.endswith(", First>"):
+            first = cp
+            continue
+        span = range(first, cp + 1) if name.endswith(", Last>") and first is not None else [cp]
+        first = None
+        out += [c for c in span if in_blocks(c)]
+    return sorted(out)
+
+
+def read_ucd(path):
+    """The lines of UnicodeData.txt at `path`, refused unless its SHA-256 is
+    UCD_SHA256."""
+    with open(path, "rb") as f:
+        data = f.read()
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != UCD_SHA256:
+        raise SystemExit("%s: SHA-256 %s, not Unicode %s's UnicodeData.txt (%s)"
+                         % (path, digest, UCD_VERSION, UCD_SHA256))
+    return data.decode("utf-8").splitlines()
+
+
+def per_row(columns):
+    """How many characters a row of the chart holds in `columns` columns:
+    the most of 64, 32 and 16 whose row fits."""
+    for n in (64, 32, 16):
+        if LABEL + n + n // GROUP - 1 <= columns:
+            return n
+    raise ValueError("%d columns hold no row of 16" % columns)
+
+
+def slot_column(i):
+    """The column of the character `i` places into its row."""
+    return LABEL + i + i // GROUP
+
+
+def chart_lines(codepoints, columns=COLUMNS):
+    """The chart's lines: each block's title, a header of offsets, and a
+    row for each run of `per_row` codepoints that holds an assigned one,
+    its slots blank where `codepoints` lacks one; then SITE_UNASSIGNED and
+    MISSING, each with what it is."""
+    n = per_row(columns)
+    held = set(codepoints)
+    out = []
+    for name, first, last, _ in BLOCKS:
+        count = sum(1 for c in held if first <= c <= last)
+        out.append("%s, U+%04X-U+%04X: %d assigned in Unicode %s"
+                   % (name, first, last, count, UCD_VERSION.rsplit(".", 1)[0]))
+        head = [" "] * slot_column(n - 1)
+        for g in range(0, n, GROUP):
+            text = "+%02X" % g
+            col = slot_column(g)
+            head[col:col + len(text)] = text
+        out.append("".join(head).rstrip())
+        for base in range(first, last + 1, n):
+            row = [c for c in range(base, base + n) if c in held]
+            if not row:
+                continue
+            cells = [" "] * (slot_column(n - 1) + 1)
+            for c in row:
+                cells[slot_column(c - base)] = chr(c)
+            label = "%04X-%04X" % (base, base + n - 1)
+            out.append(label.ljust(LABEL) + "".join(cells[LABEL:]).rstrip())
+        out.append("")
+    out.append("U+%04X, which Unicode leaves unassigned and the site counts: %s"
+               % (SITE_UNASSIGNED, chr(SITE_UNASSIGNED)))
+    out.append("U+%04X, which no font of the look holds, as vtium's missing glyph: %s"
+               % (MISSING, chr(MISSING)))
+    return out
+
+
+def positions(lines):
+    """{codepoint: (column, row)} of each character of BLOCKS and MISSING
+    on the screen whose rows are `lines`. Every character of the chart
+    takes one cell."""
+    out = {}
+    for row, line in enumerate(lines):
+        for col, c in enumerate(line):
+            if in_blocks(ord(c)) or ord(c) == MISSING:
+                out[ord(c)] = (col, row)
+    return out
+
+
+# --- the rectangles ---------------------------------------------------------
+
+# A rectangle with holes, as (width, height) in sub-cells and its holes as
+# (x0, y0, x1, y1), end-exclusive. Its outline is one sub-cell thick and its
+# bars two, and the holes start on odd sub-cells, so every edge meets
+# across a cell boundary somewhere.
+SHAPE = ((24, 12), [(1, 1, 7, 5), (9, 1, 15, 5), (17, 1, 23, 5), (1, 7, 11, 11),
+                    (13, 7, 23, 11)])
+# Block Elements' quadrants by their bits: 1 upper left, 2 upper right, 4
+# lower left, 8 lower right.
+QUADRANTS = {1: 0x2598, 2: 0x259D, 3: 0x2580, 4: 0x2596, 5: 0x258C, 6: 0x259E, 7: 0x259B,
+             8: 0x2597, 9: 0x259A, 10: 0x2590, 11: 0x259C, 12: 0x2584, 13: 0x2599,
+             14: 0x259F, 15: 0x2588}
+
+
+def filled(shape):
+    """The set of filled sub-cells (x, y) of `shape`."""
+    (w, h), holes = shape
+    return {(x, y) for x in range(w) for y in range(h)
+            if not any(x0 <= x < x1 and y0 <= y < y1 for x0, y0, x1, y1 in holes)}
+
+
+def mosaic(shape, cols, rows, char):
+    """The lines that draw `shape` with cells of `cols` by `rows` sub-cells
+    each, the sub-cells numbered from 1 across then down, as Unicode
+    numbers sextants and quadrants; `char` gives the character for a
+    cell's bits (bit k-1 for sub-cell k), None for a blank cell."""
+    (w, h), _ = shape
+    on = filled(shape)
+    out = []
+    for cy in range(h // rows):
+        line = ""
+        for cx in range(w // cols):
+            bits = sum(1 << (j * cols + i) for j in range(rows) for i in range(cols)
+                       if (cx * cols + i, cy * rows + j) in on)
+            c = char(bits) if bits else None
+            line += chr(c) if c else " "
+        out.append(line)
+    return out
+
+
+def sextant(bits):
+    """Unicode's sextant for `bits`: U+1FB00 on, leaving out the three
+    Block Elements holds, the left half, the right half and the full
+    block."""
+    special = {21: 0x258C, 42: 0x2590, 63: 0x2588}
+    if bits in special:
+        return special[bits]
+    return 0x1FB00 + bits - 1 - (bits > 21) - (bits > 42)
+
+
+def rectangle_panels():
+    """[(label, lines)] of the rectangles, in two bands of five."""
+    shape = SHAPE
+    eighths = [chr(0x1FB7D) + "▔" * 4 + chr(0x1FB7E),
+               "▏    ▕", "▏    ▕",
+               chr(0x1FB7C) + "▁" * 4 + chr(0x1FB7F)]
+    diamond = [(chr(0x1FBA3) + chr(0x1FBA2)) * 3, (chr(0x1FBA1) + chr(0x1FBA0)) * 3]
+    box = ["┌───┬───┐",
+           "│   │   │",
+           "├───┼───┤",
+           "│   │   │",
+           "└───┴───┘"]
+    corners = [(chr(0x1CE16) + chr(0x1CE18)) * 2, "││" * 2, "││" * 2,
+               (chr(0x1CE17) + chr(0x1CE19)) * 2]
+    diagonals = [chr(0x1CE09) + "  " + chr(0x1CC20) + "    " + chr(0x1CC1F),
+                 chr(0x1CE0A) + "   " + chr(0x1CC20) + "  " + chr(0x1CC1F),
+                 chr(0x1CE09) + "    " + chr(0x1CC20) + chr(0x1CC1F),
+                 chr(0x1CE0A)]
+    twelfths = ["".join(chr(0x1CC30 + 4 * r + c) for c in range(4)) for r in range(4)]
+    first = [("quadrants", mosaic(shape, 2, 2, QUADRANTS.get)),
+             ("separated", mosaic(shape, 2, 2, lambda b: 0x1CC20 + b)),
+             ("box drawing", box),
+             ("eighths", eighths),
+             ("diagonals", diamond)]
+    second = [("sextants", mosaic(shape, 2, 3, sextant)),
+              ("separated", mosaic(shape, 2, 3, lambda b: 0x1CE50 + b)),
+              ("U+1CE16-19", corners),
+              ("double diagonals", diagonals),
+              ("twelfths", twelfths)]
+    return [first, second]
+
+
+def rectangle_lines():
+    """The rectangle screen's lines: a title, then each band of panels side
+    by side, each under its label, three columns apart."""
+    out = ["Rectangles with holes: every row and column of pieces must meet, with no gap "
+           "between cells", ""]
+    for band in rectangle_panels():
+        widths = [max(len(label), max(len(line) for line in lines)) + 3
+                  for label, lines in band]
+        height = max(len(lines) for _, lines in band)
+        out.append("".join(label.ljust(w) for (label, _), w in zip(band, widths)).rstrip())
+        for r in range(height):
+            out.append("".join((lines[r] if r < len(lines) else "").ljust(w)
+                               for (_, lines), w in zip(band, widths)).rstrip())
+        out.append("")
+    return out[:-1]
+
+
+# --- the scripts ------------------------------------------------------------
+
+CHART_HEAD = """\
+# Every character of Unicode's Symbols for Legacy Computing (U+1FB00-U+1FBFF)
+# and its Supplement (U+1CC00-U+1CEBF) that Unicode 18.0 assigns, 64 to a
+# row, each row labelled with its codepoints, then U+1FB93, which Unicode
+# leaves unassigned and arewelegacycomputingyet.com counts, and U+10FFFD,
+# which no font holds, drawn as vtium's missing glyph. The look default
+# draws its text in Cullet Mono, which holds none of them: vtium's sprites
+# draw the sextants, octants and block shapes, and the unifont layer the
+# rest (vtium/vtium#521).
+# look-for: a glyph in every slot of each labelled row, none of them the
+# look-for: hollow box that the last line shows; sextants, octants and the
+# look-for: block shapes filling their cells.
+# wrong-looks-like: a hollow box like the last line's, or an empty slot in a
+# wrong-looks-like: row where Unicode assigns a character.
+"""
+
+RECTANGLE_HEAD = """\
+# Rectangles with holes built from box drawing, block and mosaic pieces, each
+# under its label: one shape drawn in quadrants, separated quadrants,
+# sextants and separated sextants; a box drawing grid; a frame of one eighth
+# blocks; diamonds of light diagonals; boxes of the Supplement's corners
+# U+1CE16-U+1CE19 with light verticals; the Supplement's double diagonals;
+# and a ring of twelfth circles round a circle of quarters (vtium/vtium#521).
+# vtium's sprites draw the quadrants, sextants, box drawing, eighths and
+# diagonals; Unifont draws the Supplement's pieces, which vtium does not
+# draw itself yet.
+# look-for: each rectangle's outline and bars unbroken across cells, the
+# look-for: separated pieces in an even lattice, the corners meeting the
+# look-for: verticals, the circles round.
+# wrong-looks-like: a gap or a step where two cells meet, pieces off the
+# wrong-looks-like: cell grid, or a hollow box.
+"""
+
+GENERATED = """\
+# Written by tools/tier3/t3_legacy.py%s; do not edit it by hand.
+"""
+
+
+def script(head, lines, source=""):
+    """A screen script that prints `lines`, with the comment `head` as its
+    caption."""
+    body = "\n".join(lines)
+    if "\nEOF\n" in "\n" + body + "\n":
+        raise ValueError("a line is the here-document's end")
+    return ("#!/bin/bash\n%s\n%scat <<'EOF'\n%s\nEOF\n"
+            % (head, GENERATED % source, body))
+
+
+def chart_script(codepoints):
+    return script(CHART_HEAD, chart_lines(codepoints),
+                  " from Unicode %s's UnicodeData.txt" % UCD_VERSION)
+
+
+def rectangle_script():
+    return script(RECTANGLE_HEAD, rectangle_lines())
+
+
+def script_lines(path):
+    """The lines the screen script at `path` prints, read from its
+    here-document without running it."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    m = re.search(r"^cat <<'EOF'\n(.*?)\nEOF\n", text, re.S | re.M)
+    if not m:
+        raise ValueError("%s prints no here-document" % path)
+    return m.group(1).split("\n")
+
+
+def write(ucd):
+    """Writes both screens' scripts, the chart's from UnicodeData.txt at
+    `ucd`."""
+    texts = {CHART: chart_script(assigned(read_ucd(ucd))), RECTANGLE: rectangle_script()}
+    for name, text in texts.items():
+        with open(SCRIPTS[name], "w", encoding="utf-8") as f:
+            f.write(text)
+
+
+# --- the check --------------------------------------------------------------
+
+def sprite_spans(text):
+    """[(first, last)] of each span of `text`, vtium-font's spans.rs, that
+    lies in BLOCKS: the characters vtium's sprites draw there."""
+    out = []
+    for a, b in re.findall(r"\(0x([0-9a-fA-F]+),\s*0x([0-9a-fA-F]+)\)", text):
+        first, last = int(a, 16), int(b, 16)
+        if in_blocks(first) and in_blocks(last):
+            out.append((first, last))
+    return out
+
+
+def background(img):
+    """The color most pixels of `img` have."""
+    counts = {}
+    for y in range(0, img.height, 4):
+        row = img.row(y)
+        for i in range(0, len(row), 3):
+            color = bytes(row[i:i + 3])
+            counts[color] = counts.get(color, 0) + 1
+    return max(counts, key=counts.get)
+
+
+def cell_box(at, cell, origin):
+    col, row = at
+    return (origin[0] + col * cell[0], origin[1] + row * cell[1], cell[0], cell[1])
+
+
+def judge(img, places, cell, origin, unifont, spans):
+    """({codepoint: source}, faults) for the chart `img`, whose characters
+    lie at `places` ({codepoint: (column, row)}) in a grid of `cell` cells
+    from `origin`. `unifont` is {codepoint: glyph} (t3_fonts.parse_hex) and
+    `spans` the sprites' spans. A source is "sprite", "Unifont", "another
+    font", "blank" or "the missing glyph"; a fault names a character whose
+    source is not the one expected."""
+    paper = background(img)
+    missing = set(t3_fonts.ink(img, cell_box(places[MISSING], cell, origin), paper))
+    if not missing or not t3_fonts.hollow_box(missing):
+        return {}, ["U+%04X's cell is not a hollow box, so the chart shows no missing glyph "
+                    "to compare with" % MISSING]
+    sources, faults = {}, []
+    for cp in sorted(places):
+        if cp == MISSING:
+            continue
+        on = set(t3_fonts.ink(img, cell_box(places[cp], cell, origin), paper))
+        sprite = any(a <= cp <= b for a, b in spans)
+        if not on:
+            source = "blank"
+        elif on == missing:
+            source = "the missing glyph"
+        elif cp in unifont and t3_fonts.matches(on, {"Unifont": unifont[cp]}, cell[1]):
+            source = "Unifont"
+        else:
+            source = "sprite" if sprite else "another font"
+        sources[cp] = source
+        if source in ("blank", "the missing glyph"):
+            faults.append("U+%04X draws as %s" % (cp, source))
+        elif cp != SITE_UNASSIGNED and source != ("sprite" if sprite else "Unifont"):
+            faults.append("U+%04X draws from %s, not %s" % (
+                cp, source, "vtium's sprites" if sprite else "Unifont"))
+    return sources, faults
+
+
+def ranges(cps):
+    """`cps` as "U+A-U+B, U+C" text, runs of consecutive codepoints joined."""
+    out, run = [], []
+    for cp in sorted(cps):
+        if run and cp != run[-1] + 1:
+            out.append(run)
+            run = []
+        run.append(cp)
+    if run:
+        out.append(run)
+    return ", ".join("U+%04X" % r[0] if len(r) == 1 else "U+%04X-U+%04X" % (r[0], r[-1])
+                     for r in out)
+
+
+def tally(sources):
+    """{source: count} of `sources`."""
+    out = {}
+    for source in sources.values():
+        out[source] = out.get(source, 0) + 1
+    return out
+
+
+CHECKS = {
+    CASE: "The chart of every character of Unicode's Symbols for Legacy Computing and its "
+          "Supplement, read cell by cell, in the look default at a %dx%d cell, whose text "
+          "font Cullet Mono lacks them. Correct: no character draws as the missing glyph, "
+          "the hollow box U+%04X shows, or as a blank cell; each character vtium's sprites "
+          "cover draws from them, and each other from the unifont layer, Unifont's glyph "
+          "exactly." % (CELL + (MISSING,)),
+}
+
+
+def variants():
+    """{VARIANT: variant}: the minspec machine at DISPLAY, vtium built with
+    the full package's features, so the look default draws Cullet Mono at
+    SIZE pixels, with no font named; it logs in, draws SCREENS and runs the
+    check CASE, with no VT switch."""
+    return {VARIANT: {
+        "device": "virtio-vga,xres=%d,yres=%d,edid=on" % DISPLAY,
+        "display": "none",
+        "renderer": "cpu",
+        "cpus": 1,
+        "memory_mb": 512,
+        "images": False,
+        "features": t3_fonts.FEATURES,
+        "conf": CONF,
+        "screens": list(SCREENS),
+        "vt_switch": False,
+        "checks": [CASE],
+    }}
+
+
+def run(v, vm, work, caps, errors, log):
+    """The check CASE, after the screens: judges CHART's capture, logs the
+    count of each source and writes SOURCES. Like every check without a
+    golden, it keeps a capture, CHART's, only when it passes."""
+    try:
+        path = caps.get(CHART)
+        if not path:
+            raise RuntimeError("%s was not captured" % CHART)
+        with open(vm.serial, "rb") as f:
+            serial = f.read().decode(errors="replace")
+        cell = t3_fonts.console_cell(serial, t3_fonts.CULLET_MONO, CHART)
+        if cell != CELL:
+            raise RuntimeError("the console's cell is %dx%d, not %dx%d"
+                               % (cell + CELL))
+        t3_fonts.chose(serial, t3_fonts.CULLET_MONO)
+        places = positions(script_lines(SCRIPTS[CHART]))
+        with open(SPANS) as f:
+            spans = sprite_spans(f.read())
+        tree = os.path.join(work, "disc", "tree.tar")
+        with tarfile.open(tree) as tar:
+            text = io.TextIOWrapper(io.BytesIO(t3_fonts.tree_member(tar, t3_fonts.UNIFONT)),
+                                    encoding="ascii")
+            unifont = t3_fonts.parse_hex(text, set(places))
+        sources, faults = judge(t3img.read(path), places, cell,
+                                t3_fonts.grid_origin(v, cell), unifont, spans)
+    except Exception as e:  # any failure fails the case
+        log("%s: %s: %s" % (CASE, type(e).__name__, e))
+        errors[CASE] = "%s: %s" % (type(e).__name__, e)
+        return
+    with open(os.path.join(work, SOURCES), "w") as f:
+        json.dump({"U+%04X" % cp: s for cp, s in sources.items()}, f, indent=1)
+    counts = tally(sources)
+    log("%s: %d characters: %s" % (CASE, len(sources), ", ".join(
+        "%s %d" % kv for kv in sorted(counts.items()))))
+    for source in sorted(counts):
+        log("%s: %s: %s" % (CASE, source, ranges(c for c, s in sources.items() if s == source)))
+    if faults:
+        errors[CASE] = "in a %dx%d cell, %s" % (cell[0], cell[1], "; ".join(faults[:20]) + (
+            "; and %d more" % (len(faults) - 20) if len(faults) > 20 else ""))
+    else:
+        caps[CASE] = path
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: %s PATH/TO/UnicodeData.txt" % sys.argv[0])
+    write(sys.argv[1])
