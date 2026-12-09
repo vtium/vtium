@@ -61,8 +61,8 @@
 #
 #   accept.sh [--check | --frits] [PAGE...]
 #
-# PAGE names a page by its number (51), its file name without .sh
-# (51-double-size) or that name without its number (double-size), or names
+# PAGE names a page by its number (56), its file name without .sh
+# (56-glyph-fit) or that name without its number (glyph-fit), or names
 # the card's questions, card. ACCEPT_ONLY
 # names more pages the same way, as one string of names separated by spaces
 # or commas; make vt-accept's PAGES reaches accept.sh as ACCEPT_ONLY. The
@@ -503,6 +503,23 @@ screen_plan() {
 screen_shown=
 keep_screen=
 
+# Whether the terminal shows the card's right-to-left screen, screen/bidi,
+# asked before it as the page 68-bidi asked before it left for the card
+# (ADR-1517 D1): DECRQM for mode 8, BDSM, which only a build with the bidi
+# feature answers with a value other than 0. A build that answers 0 cannot
+# show the screen, and the question is a skip that says so. A terminal that
+# does not answer is a regression in a review run, which runs vtium, and a
+# skip in any other terminal. Either way the record keeps the reason.
+bidi_shown() {
+	local r
+	r=$(ask_closed $'\033[8$p') || r=
+	if [[ ! $r =~ $'\033'\[8\;([0-4])\$y ]]; then
+		unshown_why='The terminal does not answer DECRQM for mode 8, BDSM.' unshown_status=$refused_status
+	elif [ "${BASH_REMATCH[1]}" = 0 ]; then
+		unshown_why='vtium was built without bidirectional text: DECRQM answers mode 8 with 0.' unshown_status=77
+	fi
+}
+
 # Draws card question I: the title card, then the card's screen that shows the
 # test, below it; the cursor is left on the row below the card. Block 1's own
 # title card names the terminal as the specimens name a display profile: its
@@ -521,6 +538,7 @@ draw_card() {
 	if [ -z "$unshown_why" ] && [ "$screen_mode" = none ]; then
 		unshown_why=$screen_why unshown_status=77
 	fi
+	[ -n "$unshown_why" ] || [ "$id" != screen/bidi ] || bidi_shown
 	status=0
 	n=${screen_of[$id]:-}
 	if [ -z "$unshown_why" ] && [ -n "$keep_screen" ] && [ "$screen_mode" = below ] &&

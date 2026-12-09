@@ -45,8 +45,8 @@
 #                     here with vtium check-config before sudo and handed to
 #                     run-vt.sh as --look, which writes vtlook = NAME into
 #                     the pass's vtium.conf
-#   VTIUM_VT_PAGES    for the acceptance pass: only these pages (PAGES='51
-#                     56'), by number or file name, checked here with
+#   VTIUM_VT_PAGES    for the acceptance pass: only these pages (PAGES='56
+#                     79'), by number or file name, checked here with
 #                     accept.sh --check before sudo and handed to run-vt.sh
 #                     as --pages, one word
 #   VTIUM_VT_GUIDE    for guide: a name in tools/vt/checks (NAME.guide) or a
@@ -154,7 +154,7 @@ fi
 pages_arg=()
 if [ "$mode" = accept ] && [ -n "${VTIUM_VT_PAGES:-}" ]; then
 	ACCEPT_ONLY=$VTIUM_VT_PAGES ACCEPT_PAGES='' "$here/accept.sh" --check >/dev/null ||
-		die "PAGES is refused (above): name pages of tools/vt/sections by number (51) or file name (51-double-size)"
+		die "PAGES is refused (above): name pages of tools/vt/sections by number (56) or file name (56-glyph-fit), or the card's questions by card"
 	read -ra page_words <<<"${VTIUM_VT_PAGES//,/ }"
 	pages_arg=(--pages="${page_words[*]}")
 fi

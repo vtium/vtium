@@ -28,9 +28,9 @@
 # the line vtlook = NAME into its copy of the review's vtium.conf, above the
 # file's own lines, and the pass's record names the vtlook. A name is 1 to
 # 64 letters, digits and ._+-, as vtium takes it.
-# --pages="51 56-glyph-fit" makes the acceptance pass walk only those pages:
-# page numbers or file names of tools/vt/sections without .sh, separated by
-# spaces. The list reaches accept.sh as ACCEPT_ONLY, one word of its own, never
+# --pages="card 56-glyph-fit" makes the acceptance pass walk only those pages:
+# card, for the test card's questions, and page numbers or file names of
+# tools/vt/sections without .sh, separated by spaces. The list reaches accept.sh as ACCEPT_ONLY, one word of its own, never
 # as shell code, and accept.sh refuses a name that matches no page.
 # --shots=DIR names the directory of a capture server's FIFOs, which vt.sh
 # makes and serves as the user (tools/vt/shot.sh --serve). It reaches the

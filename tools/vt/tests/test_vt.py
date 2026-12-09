@@ -2791,15 +2791,15 @@ class Make(Case):
         # PAGES reaches run-vt.sh as --pages and the session as ACCEPT_ONLY,
         # each one word, in the order typed; accept.sh walks them in file
         # name order.
-        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", "PAGES=69 51-double-size,56")
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", "PAGES=69 79-reflow,56")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn(" --pages=69\\ 51-double-size\\ 56 ", p.stdout)
-        self.assertIn(" ACCEPT_ONLY=69\\ 51-double-size\\ 56 ", p.stdout)
-        self.assertIn("(only pages 69 51-double-size 56)", p.stdout)
+        self.assertIn(" --pages=69\\ 79-reflow\\ 56 ", p.stdout)
+        self.assertIn(" ACCEPT_ONLY=69\\ 79-reflow\\ 56 ", p.stdout)
+        self.assertIn("(only pages 69 79-reflow 56)", p.stdout)
         # A name that matches no page, or that is shell code, is refused
         # before sudo, and the refusal names it.
         marker = os.path.join(self.s.tmp, "ran")
-        for pages, name in (("51 999", "999"), (f"$(touch {marker})", "$(touch")):
+        for pages, name in (("56 999", "999"), (f"$(touch {marker})", "$(touch")):
             with self.subTest(pages=pages):
                 open(self.s.calls, "w").close()
                 p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", f"PAGES={pages}")

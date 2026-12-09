@@ -49,9 +49,14 @@ VT = os.path.join(ROOT, "tools", "vt")
 ACCEPT_SH = os.path.join(VT, "accept.sh")
 FEEDBACK_SH = os.path.join(VT, "feedback.sh")
 SECTIONS = os.path.join(VT, "sections")
+CARD_MAP = os.path.join(VT, "card.map")
+ACCEPTANCE = os.path.join(ROOT, "docs", "acceptance")
 KEYS = os.path.join(ROOT, "crates", "vtium-settings", "src", "keys.rs")
 
 DA1_TEXT = b"\x1b[?62;22c"
+# DECRQM for mode 8, BDSM, which the walk asks before the card's right-to-left
+# screen
+DECRQM_BIDI = b"\x1b[8$p"
 
 
 def built_specimens():
@@ -107,10 +112,11 @@ class Pty:
     8x16 and 640x400, or with WINOPS false neither. FONT is the font it
     starts in, which need not be one of FRITS: vtium names the font
     vconsole.conf gives by that font's name, and OSC 50 switches only to a
-    frit or a built-in."""
+    frit or a built-in. It answers DECRQM for mode 8, BDSM, with BDSM, 2
+    (reset) as a build with bidi does, or not at all when BDSM is None."""
 
     def __init__(self, argv, env, da1=DA1_TEXT, frits=("unifont",), size=(25, 80), font="unifont",
-                 winops=True, track=False):
+                 winops=True, track=False, bdsm=b"2"):
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.execve(argv[0], argv, env)
@@ -119,6 +125,7 @@ class Pty:
         self.winops = winops
         self.track = track
         self.da1 = da1
+        self.bdsm = bdsm
         # As vtium does: OSC 50 switches to a frit in its frits directory,
         # here FRITS, and to nothing else; its query names the font in use.
         self.frits = frits
@@ -153,6 +160,8 @@ class Pty:
             queries = [(b"\x1b[c", self.da1), (b"\x1b[6n", b"\x1b[10;1R"), (b"\x1b]50;?\x07", None)]
             if self.winops:
                 queries += [(b"\x1b[14t", b"\x1b[4;400;640t"), (b"\x1b[16t", b"\x1b[6;16;8t")]
+            if self.bdsm is not None:
+                queries += [(DECRQM_BIDI, b"\x1b[8;" + self.bdsm + b"$y")]
             found = [(rest.find(q), q, a) for q, a in queries if rest.find(q) >= 0]
             switch = re.search(rb"\x1b\]50;([^?\x07][^\x07]*)\x07", rest)
             if switch and (not found or switch.start() < min(found)[0]):
@@ -883,6 +892,28 @@ RECORD = """# vtium acceptance pass {id}
 """
 
 
+def card_map():
+    """card.map's lines: (page, [test ids]) for each page that became tests
+    on the card, in the file's order."""
+    out = []
+    for line in read(CARD_MAP).splitlines():
+        if line and not line.startswith("#"):
+            page, *tests = line.split()
+            out.append((page, tests))
+    return out
+
+
+def newest_committed():
+    """The committed pass that started last, in docs/acceptance."""
+    started = {}
+    for n in os.listdir(ACCEPTANCE):
+        if n.endswith(".md") and n != "README.md":
+            m = re.search(r"^- started: (\S+)$", read(os.path.join(ACCEPTANCE, n)), re.M)
+            if m:
+                started[n] = m.group(1)
+    return os.path.join(ACCEPTANCE, max(started, key=started.get))
+
+
 class Shots(Case):
     """The walk asks a capture server (shot.sh --serve) for each page's screen."""
 
@@ -1001,6 +1032,77 @@ class Feedback(Case):
         self.assertIn("20-underline              -        unsure\n", p.stdout)
         self.assertTrue(p.stdout.endswith("\nno page went from yes to no\n"))
         self.assertTrue(os.path.exists(b))
+
+    def pair_rows(self, out):
+        """The comparison's rows of a page paired with a test: (page, test,
+        A, B, whether it is marked as gone from yes to no)."""
+        return [(m.group(1), m.group(2), m.group(3), m.group(4), bool(m.group(5)))
+                for m in re.finditer(r"^(\S+) -> (\S+) +(\S+) +(\S+)( +<- went from yes to no)?$", out, re.M)]
+
+    def test_compare_pairs_each_page_the_card_took_over_with_its_tests(self):
+        # A pass of the 23 pages before the card took them over, and one
+        # of the card's tests after: each page is set beside each of its
+        # tests (ADR-1517 D4 slice 5), and neither stands alone.
+        pairs = card_map()
+        self.assertEqual(len(pairs), 23)
+        tests = sorted({t for _, ts in pairs for t in ts})
+        self.put("20261101T100000-1", "vtium dev build v1", [(page, "yes", "") for page, _ in pairs])
+        self.put("20261209T100000-2", "vtium dev build v2", [(t, "no", "") for t in tests])
+        p = self.feedback("--compare")
+        self.assertEqual(p.returncode, 1, p.stderr)
+        want = [(page, t, "yes", "no", True) for page, ts in pairs for t in ts]
+        self.assertEqual(self.pair_rows(p.stdout), want)
+        self.assertIn("\n23 pages of A became tests on the card in B, and each is paired with its tests (card.map)\n",
+                      p.stdout)
+        self.assertNotIn("(a page", p.stdout)
+        self.assertIn(f"\n{len(want)} pages went from yes to no: ", p.stdout)
+        # the other way round, the page's pass is B
+        p = self.feedback("--compare", "20261209T100000-2", "20261101T100000-1")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.pair_rows(p.stdout), [(page, t, "no", "yes", False) for page, ts in pairs for t in ts])
+        self.assertIn("\n23 pages of B became tests on the card in A", p.stdout)
+        # a pair whose answers agree is not listed
+        self.put("20261210T100000-3", "vtium dev build v3", [(t, "yes", "") for t in tests])
+        p = self.feedback("--compare", "20261101T100000-1", "20261210T100000-3")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.pair_rows(p.stdout), [])
+        self.assertIn("(every page has the same answer in both)", p.stdout)
+
+    def test_compare_pairs_the_newest_committed_pass_with_a_pass_of_the_new_walk(self):
+        # The newest pass committed before the card took the pages over,
+        # beside a pass of the walk on the card's screens, on a pty.
+        before = newest_committed()
+        d = self.walk(self.env(ACCEPT_NOCARD=None), "card", size=(50, 200))
+        d.wait_for(b"press a key to start the pass")
+        d.send(b" ")
+        for _ in card_questions():
+            d.wait_for(ASK)
+            d.send(b"n")
+        d.wait_for(b"q exit")
+        d.send(b"q")
+        self.assertEqual(d.finish(), 0)
+        after, text = self.record()
+        p = self.feedback("--compare", before, after)
+        self.assertEqual(p.returncode, 1, p.stderr)
+        old = {r[0]: r[1] for r in self.rows(read(before))}
+        kept = [(page, ts) for page, ts in card_map() if page in old]
+        want = [(page, t, old[page], "no", old[page] == "yes") for page, ts in kept for t in ts]
+        self.assertEqual(self.pair_rows(p.stdout), want)
+        self.assertGreater(len(kept), 0)
+        self.assertIn(f"\n{len(kept)} pages of A became tests on the card in B", p.stdout)
+        # no page that became tests stands alone, and a test whose page
+        # the earlier pass lacks is new
+        for page, ts in card_map():
+            self.assertNotRegex(p.stdout, rf"(?m)^{re.escape(page)}  ")
+            if page not in old:
+                for t in ts:
+                    self.assertRegex(p.stdout, rf"(?m)^{re.escape(t)} +\(none\) +no +\(a page new in B\)$")
+        # answered yes, no pair went from yes to no
+        write(after, text.replace("| no |", "| yes |"))
+        p = self.feedback("--compare", before, after)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual([r for r in self.pair_rows(p.stdout) if r[4]], [])
+        self.assertTrue(p.stdout.endswith("\nno page went from yes to no\n"), p.stdout[-300:])
 
     def test_compare_of_one_pass_is_refused(self):
         self.put("20261101T100000-1", "v1", [("10-sgr", "yes", "")])
@@ -1265,9 +1367,7 @@ class Pages(Case):
                 for line in lines:
                     w = widest(line)
                     rows += max(1, -(-w // 80))
-                    # wide-margin puts characters at the right edge on
-                    # purpose, and reads the width it does it at
-                    if f != "55-wide-margin.sh" and line not in SENTENCES:
+                    if line not in SENTENCES:
                         self.assertLessEqual(w, 80, line)
                     self.assertLessEqual(w, 160, line)
                 self.assertLessEqual(rows, 17)
@@ -1754,7 +1854,7 @@ class Blink(Case):
                 with self.subTest(page=f):
                     self.assertIn("\nBlink: ", p.stdout)
                     self.assertIn('"Blink:" line', read(os.path.join(SECTIONS, f)))
-        self.assertEqual(blinking, ["10-sgr.sh", "35-blink.sh", "36-rapid-blink.sh"])
+        self.assertEqual(blinking, ["35-blink.sh", "36-rapid-blink.sh"])
 
     def test_each_style_and_where_it_comes_from(self):
         right = {
@@ -1769,7 +1869,7 @@ class Blink(Case):
                 # cannot use are ignored, and spaces around = are dropped
                 conf = self.conf(f"# blink-text=nonsense\nblink-text=full\n  blink-text = {value}  # the operator's\n"
                                  "blink-text=sideways\n#blink-text=off\n")
-                for f in ("10-sgr.sh", "35-blink.sh", "36-rapid-blink.sh"):
+                for f in ("35-blink.sh", "36-rapid-blink.sh"):
                     out = self.page(f, ACCEPT_VTIUM_CONF=conf).stdout
                     self.assertIn(right[value], flat(out))
                     self.assertIn(f"The blink style is blink-text={value} in {conf}.", flat(out))
@@ -1839,7 +1939,7 @@ class Blink(Case):
         # every page that blinks fits its 17 rows and 80 columns with the
         # longest source line, a file that cannot be read
         conf = self.conf("blink-text=off\n", 0o000)
-        for f in ("10-sgr.sh", "35-blink.sh", "36-rapid-blink.sh"):
+        for f in ("35-blink.sh", "36-rapid-blink.sh"):
             with self.subTest(page=f):
                 lines = self.page(f, ACCEPT_VTIUM_CONF=conf).stdout.split("\n")[:-1]
                 self.assertLessEqual(len(lines), 17)
@@ -2308,6 +2408,26 @@ class Record(Case):
                         for name in line.split():
                             self.assertIn(name, frits, f"{f} loads a font set the walk does not have")
 
+    def test_no_page_of_its_own_duplicates_a_card_test(self):
+        # The card holds every still test (ADR-1517 D1): a page that the map
+        # gives to the card has left sections, no page of its own is named
+        # as a card test is, and every test the map names is on the card.
+        ids = [q[0] for q in card_questions()]
+        pages = sorted(f[:-3] for f in os.listdir(SECTIONS) if f.endswith(".sh"))
+        mapped = card_map()
+        self.assertEqual(len({page for page, _ in mapped}), len(mapped), "a page the map names twice")
+        for page, tests in mapped:
+            with self.subTest(page=page):
+                self.assertNotIn(page, pages, "a page the map gives to the card is still in sections")
+                self.assertTrue(tests)
+                for t in tests:
+                    self.assertIn(t, ids, "the map names a test the card does not have")
+        for page in pages:
+            with self.subTest(page=page):
+                name = page.split("-", 1)[1]
+                self.assertNotIn(page, ids)
+                self.assertNotIn(name, [i.split("/", 1)[1] for i in ids], "a page named as a card test is")
+
     def test_no_page_says_vtium_does_not_draw_a_style(self):
         for f in sorted(os.listdir(SECTIONS)):
             if not f.endswith(".sh"):
@@ -2595,30 +2715,6 @@ class Save(Case):
         self.assertIn("names no render path", p.stderr)
 
 
-DECRQM_BIDI = b"\x1b[8$p"
-
-
-class Bidi(Case):
-    """The page of bidirectional text, 68-bidi."""
-
-    PAGE = os.path.join(SECTIONS, "68-bidi.sh")
-
-    def test_a_build_without_bidi_gets_skip(self):
-        status, seen = responder_run(self.PAGE, [(DECRQM_BIDI, b"\x1b[8;0$y")])
-        self.assertEqual(status, 77)
-        self.assertIn(b"vtium was built without bidirectional text", seen)
-        self.assertNotIn("\u05d0".encode(), seen)
-
-    def test_a_build_with_bidi_gets_the_page_and_its_direction_back(self):
-        status, seen = responder_run(self.PAGE, [(DECRQM_BIDI, b"\x1b[8;2$y"),
-                                                 (b"\x1b[?2501$p", b"\x1b[?2501;2$y")])
-        self.assertEqual(status, 0, seen[-500:])
-        self.assertIn("\u05d0".encode(), seen)
-        # detected direction on for the right-to-left lines, then put back
-        self.assertLess(seen.index(b"\x1b[?2501h"), seen.rindex(b"\x1b[?2501l"))
-        self.assertTrue(seen.rstrip(b"\r\n").endswith(b"\x1b[?2501l"), seen[-80:])
-
-
 class FontSwitch(Case):
     """A page that switches the console's font set itself, as the reflow
     page does, with its "# font-switch:" line."""
@@ -2892,7 +2988,8 @@ def card_questions():
 # card's screen to its question's screen, a page that cannot show, the end.
 FOOTER_KEY = b"press a key for the question on this test"
 SKIPPED = b"recorded as skip  any key: next page"
-CARD_PROMPTS = (ASK, FOOTER_KEY, SKIPPED, b"q exit")
+REGRESSED = b"recorded as no, a regression  any key: next page"
+CARD_PROMPTS = (ASK, FOOTER_KEY, SKIPPED, REGRESSED, b"q exit")
 
 
 class CardWalk(Case):
@@ -2919,14 +3016,14 @@ class CardWalk(Case):
             if time.monotonic() > end or not d.pump(end - time.monotonic()):
                 raise AssertionError(f"none of {texts!r} in:\n{d.out[-2000:].decode(errors='replace')}")
 
-    def full_pass(self, size, *argv, answers=b"ynus"):
+    def full_pass(self, size, *argv, answers=b"ynus", env=None, **kw):
         """A pass at SIZE, of the card and the pages, or of what ARGV names,
         each question answered in turn from ANSWERS. Returns the walk and,
         for each entry asked, in order: its name on the title card's bar;
         the screen the walk showed it on, from the last clear of the screen
         before it; that clear's place in d.seen; and the screen its
         question was asked on. A page that cannot show has no screens."""
-        d = self.walk(self.env(ACCEPT_NOCARD=None), *argv, size=size)
+        d = self.walk(env or self.env(ACCEPT_NOCARD=None), *argv, size=size, **kw)
         d.wait_for(b"press a key to start the pass")
         d.send(b" ")
         asked, shown, k = [], None, 0
@@ -2942,7 +3039,7 @@ class CardWalk(Case):
                 shown = (screen, clear)
                 d.send(b" ")
                 continue
-            if t == SKIPPED:
+            if t in (SKIPPED, REGRESSED):
                 asked.append((name, None, None, None))
                 d.send(b" ")
                 continue
@@ -3040,6 +3137,78 @@ class CardWalk(Case):
             self.assertRegex(d.seen, rb"\x1b\[\d+;\d+H\x1b\[33m" + h + rb"\x1b\[m")
             self.assertRegex(d.seen, rb"test:     \x1b\[33m" + h + rb"\x1b\[m\r?\nright:    "
                              + re.escape(right.split()[0].encode()))
+
+    # the seven screens of their own, which follow the card's blocks
+    ALONE = ["screen/wide-margin", "screen/ink-scheme", "screen/double-size", "screen/scroll-region",
+             "screen/bidi", "screen/reverse-screen", "screen/palette-change"]
+
+    def test_each_screen_of_its_own_is_asked_once_on_a_screen_to_itself(self):
+        # Each of the seven changes a whole row or the whole screen, so it
+        # shares its screen with no other test (ADR-1517 D1).
+        questions = card_questions()
+        self.assertEqual([q[0] for q in questions][-len(self.ALONE):], self.ALONE)
+        heading = {q[0]: q[1] for q in questions}
+        drawn = re.compile(rb"\x1b\[\d+;\d+H\x1b\[33m(.*?)\x1b\[m")
+        for size in self.SIZES:
+            with self.subTest(size=size):
+                p = subprocess.run([SPECIMENS, "screens", str(size[1]), "20"], capture_output=True, text=True,
+                                   timeout=WAIT_BOUND)
+                _, asked = self.full_pass(size, "card")
+                os.unlink(self.record()[0])
+                names = [a[0] for a in asked]
+                for id in self.ALONE:
+                    self.assertEqual(names.count(id), 1, id)
+                    card = asked[names.index(id)][1]
+                    # the card's screen shows its heading and no other
+                    self.assertEqual(drawn.findall(card), [heading[id].encode()], id)
+                # and the specimens put each on a screen of its own
+                screens = [line.split("\t") for line in p.stdout.splitlines()]
+                for id in self.ALONE:
+                    n = [sc for sc, i in screens if i == id]
+                    self.assertEqual(len(n), 1, id)
+                    self.assertEqual([i for sc, i in screens if sc == n[0]], [id])
+
+    def bidi(self, **kw):
+        """The card's questions with every one answered y, the terminal
+        answering DECRQM for BDSM as KW's bdsm says; the walk, the record's
+        row for screen/bidi, and whether the walk drew the bidi screen."""
+        d, asked = self.full_pass((50, 200), "card", answers=b"y", **kw)
+        _, text = self.record()
+        row = [r for r in self.rows(text) if r[0] == "screen/bidi"]
+        self.assertEqual(len(row), 1)
+        h = re.escape(dict((q[0], q[1]) for q in card_questions())["screen/bidi"].encode())
+        drawn = re.search(rb"\x1b\[\d+;\d+H\x1b\[33m" + h + rb"\x1b\[m", d.seen) is not None
+        return d, row[0], drawn
+
+    def test_the_walk_asks_whether_the_build_has_bidi_before_the_bidi_screen(self):
+        # As the page 68-bidi asked before it left for the card: DECRQM for
+        # mode 8, BDSM, answered with a value other than 0 by a build with
+        # bidi, which then gets the screen and its question.
+        d, row, drawn = self.bidi()
+        self.assertEqual(row[:2], ("screen/bidi", "yes"))
+        self.assertTrue(drawn)
+        # asked once, after the screen before it and before its own
+        at = d.seen.index(DECRQM_BIDI)
+        self.assertEqual(d.seen.count(DECRQM_BIDI), 1)
+        self.assertLess(at, d.seen.index(b"[" + str(len(card_questions()) - 2).encode() + b"/"))
+
+    def test_a_build_without_bidi_gets_skip_on_the_bidi_screen(self):
+        _, row, drawn = self.bidi(bdsm=b"0")
+        self.assertEqual(row, ("screen/bidi", "skip",
+                               "vtium was built without bidirectional text: DECRQM answers mode 8 with 0."))
+        self.assertFalse(drawn)
+
+    def test_a_terminal_that_does_not_answer_bdsm_is_a_regression_in_a_review_run(self):
+        # Away from a review run the terminal may not be vtium: a skip.
+        _, row, drawn = self.bidi(bdsm=None)
+        self.assertEqual(row, ("screen/bidi", "skip", "The terminal does not answer DECRQM for mode 8, BDSM."))
+        self.assertFalse(drawn)
+        os.unlink(self.record()[0])
+        conf = os.path.join(self.tmp, "vtium.conf")
+        write(conf, "")
+        _, row, drawn = self.bidi(bdsm=None, env=self.env(ACCEPT_NOCARD=None, ACCEPT_VTIUM_CONF=conf))
+        self.assertEqual(row, ("screen/bidi", "no", "regression: The terminal does not answer DECRQM for mode 8, BDSM."))
+        self.assertFalse(drawn)
 
     def test_without_the_specimens_binary_the_walk_refuses_and_says_how_to_build_it(self):
         env = self.env(ACCEPT_SPECIMENS=os.path.join(self.tmp, "no-such-specimens"))
