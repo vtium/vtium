@@ -269,6 +269,27 @@ mod tests {
             reason(spaced(), card, true),
             "vtium cannot write a rule that names this display, because its monitor's EDID names a maker or serial number that a rule cannot hold."
         );
+        // A maker id outside A to Z, which the rule reader refuses, and a
+        // card path.
+        assert_eq!(
+            reason(
+                Some(edid("RH[".into(), 1, &Serial::Text("S1".into()))),
+                card,
+                true
+            ),
+            reason(spaced(), card, true)
+        );
+        // A connector whose name holds a glob, which a rule would read as
+        // a pattern that takes other displays too.
+        let globbed = Identity {
+            card: card.map(str::to_owned),
+            connector: Some("DP-*".into()),
+            ..Identity::display()
+        };
+        assert_eq!(
+            why_unnamed(&globbed, true),
+            reason(None, Some("pci 0000"), true)
+        );
         // A card path a rule cannot hold.
         assert_eq!(
             reason(None, Some("pci 0000"), true),

@@ -4,7 +4,7 @@
 
 use vtium_settings::{
     By, Class, Config, Disposition, Edid, Identity, Lockout, Place, Placed, Policy, UsbSerial,
-    glob, parse, reading, rule_for,
+    glob, parse, reading, rule_for, state::match_keys,
 };
 
 fn config(text: &str) -> Config {
@@ -657,6 +657,95 @@ fn a_dark_displays_log_line_carries_a_rule_ready_to_paste() {
     );
     assert_eq!(rule_for(&Identity::display(), "desk"), None);
     assert_eq!(rule_for(&keyboard(), "desk"), None);
+}
+
+/// `line` pasted into a file with one head, `desk`.
+fn pasted(line: &str) -> Config {
+    config(&format!("version = 1\n[head desk]\n[rules]\n{line}\n"))
+}
+
+// A dark display's rule names it by the first of its match keys, as the
+// state file and `vtium config flow` list them, that takes that display
+// alone: its EDID, else its hub's PATH, else its card and connector, never
+// its card, which takes every output of a GPU. The rule reader alone
+// judges what a key can hold, so a serial with a `#` inside a word, which
+// the reader reads as part of the word, names the display.
+#[test]
+fn a_dark_displays_rule_takes_its_key_from_the_displays_match_keys() {
+    let mut d = monitor("pci-0000:03:00.0", "DP-8");
+    d.connector_path = Some("mst:213-1".into());
+    for serial in ["LARGE00001", "#1", "AB#12", "two words", "", "S\r1"] {
+        d.edid = Some(Edid {
+            maker: "AAA".into(),
+            product: 1,
+            serial: serial.into(),
+        });
+        let first = match_keys(&d)
+            .into_iter()
+            .find(|k| !k.starts_with("card:"))
+            .expect("a key");
+        let line = rule_for(&d, "desk").expect("a rule");
+        assert_eq!(line, format!("display {first} -> desk"), "{serial:?}");
+        assert_eq!(pasted(&line).walk(&d).place, Place::Head(0), "{line}");
+    }
+}
+
+// An EDID whose maker id is not three capital letters, as vtium-platform
+// reads the letter values 0 and 27 to 31, or whose serial the rule reader
+// refuses, gives the rule no `edid:` key, and the display goes by its
+// connector. The reader refuses an empty serial, which two monitors of one
+// model would share, and a control character; a blank would split the
+// match into two tokens, the second of which, `card:*`, takes every
+// display.
+#[test]
+fn a_maker_outside_a_to_z_or_a_serial_the_reader_refuses_gives_no_edid_key() {
+    let mut d = monitor("pci-0000:03:00.0", "DP-8");
+    for (maker, serial) in [
+        ("RH[", "S1"),
+        ("@@@", "S1"),
+        ("rht", "S1"),
+        ("RHT", ""),
+        ("RHT", "LARGE 2"),
+        ("RHT", "S card:*"),
+        ("RHT", "S\r1"),
+    ] {
+        d.edid = Some(Edid {
+            maker: maker.into(),
+            product: 0x1234,
+            serial: serial.into(),
+        });
+        assert_eq!(
+            rule_for(&d, "desk").as_deref(),
+            Some("display connector:pci-0000:03:00.0/DP-8 -> desk"),
+            "maker {maker:?}, serial {serial:?}"
+        );
+    }
+}
+
+// A connector whose card path or name holds `*` or `?` offers its
+// `connector:` key, which the rule reader reads, and `vtium config flow`
+// lists it for a person to read and choose. A rule pasted from a log line
+// is not chosen: as a glob, the key would take other displays too, so
+// rule_for passes over a key with a glob in it, and names no display it
+// cannot name alone.
+#[test]
+fn a_glob_in_a_connectors_name_is_passed_over_though_its_key_reads() {
+    for (card, connector, other) in [
+        ("pci-0000:03:00.0", "DP-*", ("pci-0000:03:00.0", "DP-9")),
+        ("pci-0000:03:00.0", "DP-?", ("pci-0000:03:00.0", "DP-9")),
+        ("pci-*", "DP-8", ("pci-0000:04:00.0", "DP-8")),
+    ] {
+        let d = monitor(card, connector);
+        let key = format!("connector:{card}/{connector}");
+        assert_eq!(match_keys(&d).first(), Some(&key));
+        let other = monitor(other.0, other.1);
+        assert_eq!(
+            pasted(&format!("display {key} -> desk")).walk(&other).place,
+            Place::Head(0),
+            "{key} takes another display"
+        );
+        assert_eq!(rule_for(&d, "desk"), None, "{key}");
+    }
 }
 
 // covers: platform.heads.guards, platform.heads.focus

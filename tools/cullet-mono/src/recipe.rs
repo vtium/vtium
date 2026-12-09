@@ -16,13 +16,28 @@ pub const TERMINUS_FOLDER: &str = "terminus-ttf-4.49.3";
 pub const PATCHER_ARCHIVE: &str = "FontPatcher.zip";
 
 /// One face of Cullet Mono: the Terminus (TTF) file it is patched from, the
-/// name the patcher gives it, and the file the patcher writes.
+/// name the patcher gives it, the file the patcher writes, and where the
+/// face's figures lie, which the segmented digits copy.
 #[derive(Clone, Copy, Debug)]
 pub struct Face {
     pub source: &'static str,
     pub name: &'static str,
     pub style: &'static str,
     pub output: &'static str,
+    pub figures: Figures,
+}
+
+/// Where a face's figures lie on the grid of Terminus's 32-pixel bitmaps,
+/// from which Terminus (TTF) draws its outlines: the first column of a
+/// figure, the column after its last, and the width of its stems, in
+/// pixels of 31.25 units. Measured from U+0038 of each Terminus (TTF)
+/// 4.49.3 face: the regular eight spans 62 to 438 units with 2-pixel
+/// stems, the bold one 31 to 438 with 3-pixel stems.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Figures {
+    pub left: i32,
+    pub right: i32,
+    pub stem: i32,
 }
 
 /// The two faces, each patched in a run of its own. The patcher takes the
@@ -35,12 +50,22 @@ pub const FACES: [Face; 2] = [
         name: "Cullet Mono",
         style: "Regular",
         output: "CulletMono-Regular.ttf",
+        figures: Figures {
+            left: 2,
+            right: 14,
+            stem: 2,
+        },
     },
     Face {
         source: "TerminusTTF-Bold-4.49.3.ttf",
         name: "Cullet Mono Bold",
         style: "Bold",
         output: "CulletMono-Bold.ttf",
+        figures: Figures {
+            left: 1,
+            right: 14,
+            stem: 3,
+        },
     },
 ];
 
@@ -94,8 +119,21 @@ pub const ICON_SETS: [&str; 15] = [
 /// made from (2025-04-24 18:21:16 UTC, which the archive's readme.md names).
 pub const SOURCE_DATE_EPOCH: u64 = 1_745_518_876;
 
-/// How many characters each face maps.
-pub const CHARACTERS: usize = 11_638;
+/// How many characters each face maps: the 11,638 that Terminus (TTF)
+/// and the patcher give it, and the ten segmented digits.
+pub const CHARACTERS: usize = 11_648;
+
+/// The segmented digits, SEGMENTED DIGIT ZERO to NINE, which the build
+/// draws into each face after the patcher.
+///
+/// References:
+/// - ADR-1209 D4: the segmented digits go into Cullet Mono.
+pub const SEGMENTED_DIGITS: std::ops::RangeInclusive<u32> = 0x1FBF0..=0x1FBF9;
+
+/// The figure the segmented digits stand beside, U+0038 DIGIT EIGHT: the
+/// segmented eight lights every segment, so it has the eight's box, and
+/// every other segmented digit lies inside that box.
+pub const EIGHT: u32 = 0x38;
 
 /// The Font Logos icons' code points, which no face may map.
 pub const FONT_LOGOS: std::ops::RangeInclusive<u32> = 0xF300..=0xF385;

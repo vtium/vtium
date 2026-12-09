@@ -1673,14 +1673,15 @@ tier3-run: ## Tier 3 on a tree built already: the last run's, or TREE=DIR (VARIA
 # which boots once and plays the case CASE on a real vtium console, captured
 # by QMP screendump. MODE=steps keeps a settled frame after each step, each
 # shown a second; MODE=live captures RATE frames a second while the case
-# plays. ffmpeg writes OUT/NAME.webm, VP9 at the display's size, and the
-# first settled frame as OUT/NAME.png. It takes tier 3's run lock.
+# plays. The guest's displays are SIZE, 1280x800 by default, or 1920x1080 as
+# SIZE=1920x1080. ffmpeg writes OUT/NAME.webm, VP9 at the display's size, and
+# the first settled frame as OUT/NAME.png. It takes tier 3's run lock.
 .PHONY: demo-video
-demo-video: tier3-image ## Play one use case on a real vtium console in tier 3's guest and write it as a WebM video with a poster PNG (CASE=looks/NAME, MODE=steps or live, OUT=DIR, default target/demo-video, NAME=, RATE= for live)
+demo-video: tier3-image ## Play one use case on a real vtium console in tier 3's guest and write it as a WebM video with a poster PNG (CASE=looks/NAME, MODE=steps or live, SIZE=WxH, default 1280x800, OUT=DIR, default target/demo-video, NAME=, RATE= for live)
 	@test -n '$(CASE)' || { echo "demo-video: CASE names the use case, such as CASE=looks/make-a-look-and-use-it-on-the-console" >&2; exit 2; }
 	$(T3_PY) $(T3_DIR)/t3_demo.py --case '$(CASE)' --mode '$(or $(MODE),steps)' \
 		--out '$(or $(OUT),target/demo-video)' $(if $(NAME),--name '$(NAME)') \
-		$(if $(RATE),--rate '$(RATE)') --tree-target install-tree
+		$(if $(RATE),--rate '$(RATE)') $(if $(SIZE),--size '$(SIZE)') --tree-target install-tree
 
 # Tier 3 on the guest without systemd (tools/tier3/README.md, docs/systemd.md):
 # Debian 13's generic cloud image, pinned by its build and SHA-256, with its
