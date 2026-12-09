@@ -452,13 +452,13 @@ class Recorder:
             slots = self.slots(frames)
             for k, index in enumerate(slots):
                 os.link(frames[index][1], os.path.join(seq, "%06d.ppm" % k))
-            first = t3img.read(frames[0][1])
-            if first.width % 2 or first.height % 2:
+            opening = t3img.read(frames[0][1])
+            if opening.width % 2 or opening.height % 2:
                 raise RuntimeError("%s is %dx%d; VP9 in 4:2:0 takes an even width and height"
-                                   % (connector, first.width, first.height))
+                                   % (connector, opening.width, opening.height))
             video = os.path.join(out, "%s%s.webm" % (name, "" if n == 0 else "-" + connector))
             subprocess.run(ffmpeg_command(os.path.join(seq, "%06d.ppm"), self.video_rate(),
-                                          (first.width, first.height), video), check=True)
+                                          (opening.width, opening.height), video), check=True)
             written.append((video, len({p for _, p in frames}), len(slots) / self.video_rate()))
             if n == 0:
                 poster = os.path.join(out, name + ".png")

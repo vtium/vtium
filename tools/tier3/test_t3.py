@@ -13159,6 +13159,30 @@ class DemoTest(unittest.TestCase):
         # the last two seconds more
         self.assertEqual(written[0], (os.path.join(out, "videos", "use-it.webm"), 2, 4.0))
 
+    def test_each_display_of_a_case_with_two_heads_gets_its_video(self):
+        rec, out = self.recorder()
+        os.makedirs(rec.dir)
+        # a case names its console's display last
+        rec.heads = t3_demo.displays(["display Virtual-2 RHT:0x1234:",
+                                      "display Virtual-1 RHT:0x1234:"])
+        for connector in ("Virtual-1", "Virtual-2"):
+            for at, screen in ((0.0, self.screen(0, 0)), (1.0, self.screen(5, 30)),
+                               (2.0, self.screen(6, 30))):
+                path = rec.path(connector)
+                t3_qemu.write_ppm(path, screen)
+                rec.keep(connector, at, path, screen)
+        runs = []
+        with mock.patch.object(t3_demo, "INK_STRIDE", 1), \
+                mock.patch.object(t3_demo.subprocess, "run",
+                                  lambda cmd, check: runs.append(cmd)):
+            written = rec.encode(os.path.join(out, "videos"), "use-it")
+        videos = os.path.join(out, "videos")
+        self.assertEqual(len(runs), 2)
+        self.assertEqual([r[-1] for r in runs], [os.path.join(videos, "use-it.webm"),
+                                                 os.path.join(videos, "use-it-Virtual-2.webm")])
+        # the second display's video spans the same frames as the console's
+        self.assertEqual(written[2], (os.path.join(videos, "use-it-Virtual-2.webm"), 2, 3.0))
+
     def test_a_display_that_cannot_be_captured_stops_the_recording_not_the_case(self):
         rec, out = self.recorder()
 
