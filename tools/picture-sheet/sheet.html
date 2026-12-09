@@ -32,13 +32,17 @@ pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);bor
 textarea:focus,input:focus-visible,button:focus-visible{outline:3px solid var(--em);outline-offset:2px}
 </style></head><body>
 <section class="band"><div class="wrap"><h1>__TITLE__</h1>
-<p class="lede">Every golden that moved or was added between __RANGE__, at 1:1 with no scaling. Moved pictures show before, after, and the changed pixels in red on black; new ones show alone. A golden tagged provisional is still on its tier's provisional list, and accepting it takes it off. Scroll a picture sideways if it is wider than your window. Mark each accepted or not, add a note where something looks wrong, then press Copy verdicts and paste the text into the session. Your picks stay in this browser until you copy them.</p></div></section>
+<p class="lede">Every golden that moved or was added between __RANGE__, at 1:1. Each picture shows one image pixel per screen pixel, so on a sharper display it looks smaller than its size in the caption. Moved pictures show before, after, and the changed pixels in red on black; new ones show alone. A golden tagged provisional is still on its tier's provisional list, and accepting it takes it off. Scroll a picture sideways if it is wider than your window. Mark each accepted or not, add a note where something looks wrong, then press Copy verdicts and paste the text into the session. Your picks stay in this browser until you copy them.</p></div></section>
 <main class="band" style="padding-top:0"><div class="wrap" id="qs">
 __CARDS__
 </div></main>
 <div class="out"><div class="wrap"><button id="all" type="button" class="g">Accept all not yet marked</button><button id="copy" type="button">Copy verdicts</button><span id="msg"></span></div><div class="wrap"><pre id="text" hidden></pre></div></div>
 <script>
 {
+/* one image pixel per device pixel: size each picture by its own size over devicePixelRatio */
+const fit=()=>{const r=window.devicePixelRatio||1;for(const i of document.querySelectorAll(".sc img")){const w=+i.getAttribute("width"),h=+i.getAttribute("height");if(w>0&&h>0){i.style.width=(w/r)+"px";i.style.height=(h/r)+"px"}}};
+const watch=()=>{fit();const m=matchMedia(`(resolution: ${window.devicePixelRatio||1}dppx)`);m.addEventListener("change",watch,{once:true})};
+watch();
 const C=__LIST__;
 const K=__KEY__;let S={};try{S=JSON.parse(localStorage.getItem(K)||"{}")}catch(e){S={}}
 const save=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}};

@@ -431,6 +431,21 @@ fn write_puts_the_page_the_pictures_and_the_list_in_the_folder() {
 }
 
 #[test]
+fn the_page_sizes_each_picture_by_the_display_ratio_without_smoothing() {
+    let f = fixture("dpr");
+    let html = page(&gather(&options(&f)).unwrap());
+    assert!(html.contains("devicePixelRatio"), "no scaling script");
+    assert!(html.contains("(resolution:"), "no watch for a ratio change");
+    assert!(
+        html.contains("image-rendering:pixelated"),
+        "pictures smooth"
+    );
+    assert!(html.contains("one image pixel per screen pixel"));
+    // Without script, each image keeps its pixel size as CSS pixels.
+    assert!(html.contains("width=\"") && html.contains("height=\""));
+}
+
+#[test]
 fn text_never_ends_the_script() {
     assert_eq!(
         json_string("a</script>\"\\\n"),
