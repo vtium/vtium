@@ -448,20 +448,15 @@ pub(super) fn look_frits(out: &mut HeadCheck, path: &Path, parsed: &Parsed, sett
             for said in needs.notes {
                 out.notes.push(at(path, line, said).to_string());
             }
-            // the rule checker's findings on the font set the look draws
+            // the rule checker's findings on the font set the look draws,
+            // which never count against the file
             if let Ok((frit, _)) =
                 helper::FritText::read_noting(&file, settings.frits, &settings.trust)
             {
                 let points = look_points(look, settings.stated.points);
                 let found = super::rules::findings(Some(&look.name), &frit, points, settings);
-                let (warnings, notes) = super::rules::by_severity(found);
-                out.counted.extend(
-                    warnings
-                        .into_iter()
-                        .map(|said| at(path, line, said).to_string()),
-                );
                 out.notes.extend(
-                    notes
+                    super::rules::texts(found)
                         .into_iter()
                         .map(|said| at(path, line, said).to_string()),
                 );

@@ -438,12 +438,12 @@ fn outcome_with(
         .map(|(said, origin)| format!("{origin}: {said}"));
     // the rule checker's findings on the font-name frit, which a start
     // reads only from a file it trusts or from the command line
-    let (rule_warnings, rule_notes) = match heads.refused
+    let rules = match heads.refused
         && matches!(
             loaded.config.origin(&keys::FONT_NAME),
             Some(Origin::File { .. })
         ) {
-        true => (Vec::new(), Vec::new()),
+        true => Vec::new(),
         false => rules::font_name(&loaded.config, &settings),
     };
     // the fonts the font-name frit needs and this machine lacks: a missing
@@ -541,7 +541,6 @@ fn outcome_with(
         .chain(not_found)
         .chain(refused)
         .chain(layers)
-        .chain(rule_warnings)
         .chain(needs.warnings)
         .chain(vtlooks)
         .chain(schemes)
@@ -562,7 +561,7 @@ fn outcome_with(
             .chain(notes(&loaded.config))
             .chain(root_refuses)
             .chain(partial)
-            .chain(rule_notes)
+            .chain(rules)
             .chain(needs.notes)
             .chain(heads.notes)
             .chain(scheme_notes)

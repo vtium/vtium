@@ -880,9 +880,9 @@ fn an_unbound_key_power_off_checks_nothing() {
 }
 
 // #145: a frit's cell that does not suit it, where no font need be
-// parsed to tell. The rule checker's cell-fit rule finds it, as a warning
-// on the font-name frit, and a frit whose cell= vtium cannot read says so
-// on its own.
+// parsed to tell. The rule checker's cell-fit rule finds it on the
+// font-name frit, and a frit whose cell= vtium cannot read says so on its
+// own.
 //
 // References:
 // - ADR-1301 D8: check-config prints the rule checker's findings.
@@ -916,24 +916,22 @@ fn the_frit_font_name_names_is_checked() {
     };
     assert_eq!(
         rules("small"),
-        (
-            vec![
-                "font set small: line 1: the characters of source=builtin:unifont (8x16) do not fit the 8x12 character cell, so vtium does not use that source".to_owned()
-            ],
-            Vec::new()
-        )
+        [
+            "font set small: line 1: the characters of source=builtin:unifont (8x16) do not fit the 8x12 character cell, so vtium does not use that source"
+        ]
     );
-    assert_eq!(rules("fine"), (Vec::new(), Vec::new()));
-    assert_eq!(rules("ter-v16n"), (Vec::new(), Vec::new()), "no frit");
+    assert!(rules("fine").is_empty());
+    assert!(rules("ter-v16n").is_empty(), "no frit");
     assert!(frit(&config("small"), &dir, &trust).is_empty());
     assert_eq!(frit(&config("odd"), &dir, &trust).len(), 1);
 }
 
 // check-config prints the rule checker's findings on a look's font set:
 // on displays display-depth makes black and white, the emoji its emoji
-// layer leaves without a stand-in, as a note; and as warnings, a font
-// helper that cannot start, and a font-size whose height the font helper
-// says the fonts have no size for. A warning counts against the file.
+// layer leaves without a stand-in; a font helper that cannot start; and a
+// font-size whose height the font helper says the fonts have no size for.
+// Each is a line on standard output that does not fail the check, since a
+// combination never refuses a font set.
 //
 // References:
 // - ADR-1301 D8: check-config prints the rule checker's findings.
@@ -1002,25 +1000,25 @@ fn check_config_prints_the_rule_checkers_findings_on_a_look() {
         out.stdout
     );
     assert!(
-        out.stderr
+        out.stdout
             .contains(&at(4, said::look_no_helper("big", "desk"))),
         "{:#?}",
-        out.stderr
+        out.stdout
     );
     let size = at(
         4,
         said::look_size_not_supplied("big", "desk", 13, 17, &said::nearest_height(16)),
     );
-    assert!(out.stderr.contains(&size), "{:#?}", out.stderr);
-    assert_eq!(out.status, 1);
+    assert!(out.stdout.contains(&size), "{:#?}", out.stdout);
+    assert_eq!((out.status, out.stderr), (0, Vec::<String>::new()));
     assert_eq!(asked.borrow().first(), Some(&17));
     let started = run(true);
     assert!(
         !started
-            .stderr
+            .stdout
             .contains(&at(4, said::look_no_helper("big", "desk")))
     );
-    assert!(started.stderr.contains(&size));
+    assert!(started.stdout.contains(&size));
 }
 
 // check-config reads a set's layers as the start reads them, and

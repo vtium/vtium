@@ -7,14 +7,19 @@
 //! and the sizes the font helper says the font set draws at. It hands
 //! them to [`vtium_settings::rules::check`], the table vtium also logs its
 //! findings by, so a file checked here and a console that draws it find
-//! the same things. A warning counts against the file, as the other
-//! warnings on a font set do, and a note does not.
+//! the same things.
+//!
+//! check-config prints every finding on standard output, outside its exit
+//! status, a warning as a note is. A finding says what will draw badly on
+//! this machine, and vtium draws the font set anyway, so a finding never
+//! fails the check, and vtium-config installs a file whose check finds
+//! one.
 //!
 //! References:
-//! - ADR-1301 D8: `vtium check-config` prints the rule checker's findings without starting a session.
+//! - ADR-1301 D8: `vtium check-config` prints the rule checker's findings without starting a session, and a combination never refuses a font set.
 //! - ADR-1205 D7: check-config warns when a look's fonts cannot supply its `font-size`.
 
-use vtium_settings::rules::{self, Depth, Display, Facts, Finding, Frit, Severity, Size, Supplied};
+use vtium_settings::rules::{self, Depth, Display, Facts, Finding, Frit, Size, Supplied};
 
 use crate::config::{Config, keys};
 use crate::font;
@@ -138,16 +143,16 @@ pub(crate) fn findings(
 }
 
 /// The rule checker's findings on the font set the top level's
-/// `font-name` names, at the top level's `font-size`, split as
-/// [`by_severity`] splits them; none when `font-name` names no font set or
-/// its font set cannot be read, which [`super::frits`] reports.
-pub(super) fn font_name(config: &Config, settings: &Settings<'_>) -> (Vec<String>, Vec<String>) {
+/// `font-name` names, at the top level's `font-size`, as check-config
+/// prints them; none when `font-name` names no font set or its font set
+/// cannot be read, which [`super::frits`] reports.
+pub(super) fn font_name(config: &Config, settings: &Settings<'_>) -> Vec<String> {
     let Some((_, found)) = super::frits::named_frit(config, settings.frits, &settings.draft) else {
-        return (Vec::new(), Vec::new());
+        return Vec::new();
     };
     match helper::FritText::read_noting(&found.file, settings.frits, &settings.trust) {
-        Ok((frit, _)) => by_severity(findings(None, &frit, settings.stated.points, settings)),
-        Err(_) => (Vec::new(), Vec::new()),
+        Ok((frit, _)) => texts(findings(None, &frit, settings.stated.points, settings)),
+        Err(_) => Vec::new(),
     }
 }
 
@@ -164,14 +169,7 @@ fn supplied(ask: Option<AskCell<'_>>, frit: &helper::FritText, pixels: u32) -> S
     }
 }
 
-/// `findings` split into the warnings, which count against the file, and
-/// the notes, which do not.
-pub(super) fn by_severity(findings: Vec<Finding>) -> (Vec<String>, Vec<String>) {
-    let (warnings, notes): (Vec<Finding>, Vec<Finding>) = findings
-        .into_iter()
-        .partition(|f| f.rule.severity == Severity::Warning);
-    (
-        warnings.into_iter().map(|f| f.text).collect(),
-        notes.into_iter().map(|f| f.text).collect(),
-    )
+/// The words of `findings`, in the table's order.
+pub(super) fn texts(findings: Vec<Finding>) -> Vec<String> {
+    findings.into_iter().map(|f| f.text).collect()
 }
