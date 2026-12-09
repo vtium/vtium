@@ -634,6 +634,7 @@ fn clear(canvas: &mut [u8], width: u32, rect: Rect) {
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects,
     clippy::unreachable,
+    clippy::panic,
     reason = "a test fails by panicking"
 )]
 pub(crate) mod tests {
