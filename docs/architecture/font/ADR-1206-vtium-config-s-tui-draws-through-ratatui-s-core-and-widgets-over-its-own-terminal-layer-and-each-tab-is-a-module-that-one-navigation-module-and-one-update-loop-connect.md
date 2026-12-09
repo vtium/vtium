@@ -248,8 +248,14 @@ The TUI follows the Elm architecture, as ratatui's documentation describes it: a
   | `placed`, `waiting`, `set-aside`, `picked` | a Flow box's border, by its state | white, yellow, grey and bright magenta (SGR 37, 33, 90 and 95) |
   | `line` | the lines between Flow boxes | white (SGR 37) |
   | `display-fill`, `terminal-fill`, `font-set-fill`, `input-fill` | the inside of a Flow box | no fill |
+  | `help-heading` | a help card's headings, such as `Usage:` and a root card's groups | bold green (SGR 1 and 32), new |
+  | `help-placeholder` | a help card's placeholders, such as NAME: the color of their underline | underlined, the underline magenta (SGR 4, and SGR 58 with color 5 where the terminal takes it), new |
+  | `help-option` | a help card's options, such as `--dry-run` | cyan (SGR 36), new |
+  | `help-example` | a help card's example command line | yellow (SGR 33), new |
 
   Blue and bright blue stay out of every role, as `color.rs` keeps them out today.
+
+- **The help cards' four roles** (added 2026-12-09, with the styled help cards). ADR-1407 D7 styles vtium-config's help cards on the command line through four roles of this table, so a later theme sets the cards' colors by the same names as the TUI's. The four take the prefix `help-`, because the TUI already has a `heading` role for a heading inside the viewer, in bright white. A help card prints in whatever terminal the person runs, often one with a light background, where bright white text vanishes, so the card's headings take green instead. A placeholder's color goes to its underline, never to its text, as ADR-1407 D7 decides. Under `NO_COLOR` each of the four keeps only its attributes, as every role does.
 
 ### D5: how the TUI is judged
 
