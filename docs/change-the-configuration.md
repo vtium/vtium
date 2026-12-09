@@ -238,8 +238,8 @@ A look is made in the Looks tab and given to a terminal in the Flow tab. Save th
 
 <!-- The site rewrites the video's src from this page's folder, and leaves its poster as written, so the poster names the path from the built page. -->
 <figure>
-<video src="figures/howto-make-a-look.webm" poster="../figures/howto-make-a-look.png" width="800" height="480" autoplay loop muted playsinline aria-describedby="howto-make-a-look-caption"></video>
-<figcaption id="howto-make-a-look-caption">vtium-config on a vtium console, one screen a second: the Looks tab, the new look big and its card, the Flow tab with the terminal console, and Save's review. After k keeps the new configuration, the console redraws in the look's 16×32 font.</figcaption>
+<video src="figures/howto-make-a-look.webm" poster="../figures/howto-make-a-look.png" width="1280" height="800" autoplay loop muted playsinline aria-describedby="howto-make-a-look-caption"></video>
+<figcaption id="howto-make-a-look-caption">vtium-config on a 1280×800 vtium console, one screen a second: the Looks tab, the new look big and its card, the Flow tab with the terminal console, and Save's review. After k keeps the new configuration, the console redraws in the look's 16×32 font, 80 columns by 25 rows, and shows what Save did.</figcaption>
 </figure>
 
 1. Press Alt+L for the Looks tab, and press `n` for a new look.
