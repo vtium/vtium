@@ -20,9 +20,7 @@ use std::time::{Duration, Instant};
 use nix::sys::signal::{SigSet, SigmaskHow, Signal};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::{Errno, ioctl_fionread};
-use rustix::termios::{
-    OptionalActions, QueueSelector, SpecialCodeIndex, Termios, tcflush, tcgetattr, tcsetattr,
-};
+use rustix::termios::{OptionalActions, QueueSelector, Termios, tcflush, tcgetattr, tcsetattr};
 
 use crate::query::DA1;
 use crate::reply::{Heard, Reader, Reply};
@@ -163,12 +161,13 @@ impl Write for Timed<'_> {
     }
 }
 
-/// A terminal in raw mode, each plain read waiting at most a tenth of a
-/// second (a read through [`Timed`] waits for input by itself), until it
-/// drops: the input left unread is dropped and the mode before
-/// put back, so no late reply and no key typed meanwhile reaches the
-/// shell's prompt. Input that was waiting when the mode was set, typed
-/// before the queries, is kept for the shell when the probe found it. Meanwhile SIGTERM, SIGHUP, SIGINT, SIGQUIT and SIGTSTP are
+/// A terminal in raw mode until it drops: the input left unread is
+/// dropped and the mode before put back, so no late reply and no key typed
+/// meanwhile reaches the shell's prompt. A plain read of the terminal
+/// waits for a byte with no end, so the replies are read through
+/// [`Timed`], which waits only until its deadline. Input that was waiting
+/// when the mode was set, typed before the queries, is kept for the shell
+/// when the probe found it. Meanwhile SIGTERM, SIGHUP, SIGINT, SIGQUIT and SIGTSTP are
 /// held in the thread's signal mask, and one that comes acts once the mask
 /// is put back, after the mode, so the shell never gets the terminal back
 /// raw.
@@ -199,8 +198,6 @@ impl<'a> Raw<'a> {
         let raw = tcgetattr(tty.as_fd()).and_then(|saved| {
             let mut raw = saved.clone();
             raw.make_raw();
-            raw.special_codes[SpecialCodeIndex::VMIN] = 0;
-            raw.special_codes[SpecialCodeIndex::VTIME] = 1;
             tcsetattr(tty.as_fd(), OptionalActions::Now, &raw).map(|()| saved)
         });
         match raw {
