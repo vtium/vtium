@@ -334,7 +334,7 @@ pub fn jpeg(data: &[u8], bounds: Bounds, _: &Locked) -> Result<Picture, Failure>
             #[cfg(fuzzing)]
             #[allow(clippy::panic, reason = "a fuzz target fails by panicking")]
             {
-                panic!("the decoder read a frame header that frame_header did not find");
+                panic!("{}", words::JPEG_FRAME_HEADER_NOT_FOUND);
             }
             #[cfg(not(fuzzing))]
             return Err(Failure::new(
