@@ -851,7 +851,7 @@ mod tests {
             gate: Some(&gate),
             draft: DraftFrits::default(),
             console_fonts: Vec::new(),
-            stated: crate::check::Stated::default(),
+            config: None,
             cells: None,
         };
         let prefix = format!("{}:", file.display());

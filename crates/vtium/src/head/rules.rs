@@ -164,7 +164,7 @@ mod tests {
             head.font = Some(Chosen::frit(frit.clone(), false, None).unwrap());
             head.rule_findings("DP-1", &view(Depth::One))
         };
-        let checked = |frit: &FritText| crate::check::rule_findings(None, frit, None, &settings);
+        let checked = |frit: &FritText| crate::check::rule_findings(None, frit, &settings);
 
         let (at_console, in_check) = (console(&mut head, &small), checked(&small));
         assert_eq!(

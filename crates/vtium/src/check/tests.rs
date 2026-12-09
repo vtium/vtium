@@ -1021,6 +1021,119 @@ fn check_config_prints_the_rule_checkers_findings_on_a_look() {
     assert!(started.stdout.contains(&size));
 }
 
+// A look's own display-depth and display-dpi win over the top level's for
+// the rule checker's findings on its font set, as they do when vtium draws
+// the look. A look with display-depth = 1 gets the note on its emoji under
+// a top level that states no depth, and a look with display-depth = color
+// gets none under a top level of 1. A look's display-dpi converts its
+// font-size: 12 points are 16 pixels at the assumed 96 DPI, where the
+// fonts' 16-pixel strike supplies them, and 24 pixels at 144 DPI, where it
+// does not.
+//
+// References:
+// - ADR-1301 D8: check-config judges every display by display-depth and converts font-size at display-dpi.
+// - ADR-1403 D5: a look's section wins over the top level.
+#[test]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn a_looks_own_display_depth_and_dpi_judge_its_font_set() {
+    let run = |name: &str, text: &str| {
+        let (dir, file, _) = heads_fixture(name, text, 0o644);
+        let frits = file.with_file_name("frits");
+        std::fs::create_dir_all(frits.join("layers")).unwrap();
+        std::fs::write(
+            frits.join("desk.vtfrit"),
+            "cell=8x16\nsource=bdf:/nonexistent/t.bdf\nlayer=smileys\n",
+        )
+        .unwrap();
+        std::fs::write(
+            frits.join("layers/smileys.vtlayer"),
+            "role=emoji\nsource=font:Noto Color Emoji\ncover=U+1F600-U+1F64F\n",
+        )
+        .unwrap();
+        let host = Host {
+            conf_file: file.with_file_name("absent.conf"),
+            udev_control: file.clone(),
+            roots: nowhere(),
+            frits,
+            frit_trust: font::trust().below(file.parent().unwrap()),
+            systemd_root: PathBuf::from("/nonexistent/vtium/root"),
+            console_fonts: Vec::new(),
+            batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+            gpu: false,
+            sessions: Sessions::Run,
+        };
+        let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", file.to_str().unwrap()]
+            .iter()
+            .map(OsString::from)
+            .collect();
+        let ask = |_: &helper::FritText, _: u32| {
+            Ok(Ok(helper::OwnCell::Bitmap(vtium_font::Cell {
+                width: 8,
+                height: 16,
+            })))
+        };
+        let out = outcome_with(
+            &config::load(&args, &mut config::read_bytes),
+            &host,
+            None,
+            None,
+            Some(Cells {
+                starts: true,
+                ask: &ask,
+            }),
+        );
+        let prefix = format!("{}:", file.display());
+        drop(dir);
+        out.stdout
+            .iter()
+            .filter_map(|l| l.strip_prefix(&prefix))
+            .map(str::to_owned)
+            .collect::<Vec<String>>()
+    };
+    use vtium_settings::rules::words as said;
+    let left = said::emoji_named("smileys", "U+1F600-U+1F64F");
+    // the note on the look whose font-name is on line `at`
+    let note = |at: usize| {
+        format!(
+            "{at}: {}",
+            said::color_on_one_bit("desk", said::DISPLAYS_DEPTH_SETS, &left)
+        )
+    };
+    let heads = "[head a]\nlook = one\n[head b]\nlook = plain\n[rules]\ndisplay * -> a\n";
+
+    // the top level states no depth: only the look of depth 1 gets the note
+    let text = format!(
+        "version = 1\n[look one]\nfont-name = desk\ndisplay-depth = 1\n[look plain]\nfont-name = desk\n{heads}"
+    );
+    let out = run("look-depth", &text);
+    assert!(out.contains(&note(3)), "{out:#?}");
+    assert!(!out.contains(&note(6)), "{out:#?}");
+
+    // the top level states 1: the look of depth color gets no note
+    let text = format!(
+        "display-depth=1\nversion = 1\n[look one]\nfont-name = desk\ndisplay-depth = color\n[look plain]\nfont-name = desk\n{heads}"
+    );
+    let out = run("look-color", &text);
+    assert!(!out.contains(&note(4)), "{out:#?}");
+    assert!(out.contains(&note(7)), "{out:#?}");
+
+    // a look's display-dpi converts its font-size
+    let text = format!(
+        "version = 1\n[look one]\nfont-name = desk\nfont-size = 12\ndisplay-dpi = 144\n[look plain]\nfont-name = desk\nfont-size = 12\n{heads}"
+    );
+    let out = run("look-dpi", &text);
+    let size = format!(
+        "3: {}",
+        said::look_size_not_supplied("one", "desk", 12, 24, &said::nearest_height(16))
+    );
+    assert!(out.contains(&size), "{out:#?}");
+    assert!(
+        !out.iter()
+            .any(|l| l.contains("Look plain asks for font-size")),
+        "{out:#?}"
+    );
+}
+
 // check-config reads a set's layers as the start reads them, and
 // reports a missing layer, a layer the ownership check refuses and a
 // layer whose role= is wrong.
@@ -1451,7 +1564,7 @@ fn caps(head_cap: u32) -> Settings<'static> {
         gate: None,
         draft: DraftFrits::default(),
         console_fonts: vec![PathBuf::from("/nonexistent/vtium/consolefonts")],
-        stated: super::rules::Stated::default(),
+        config: None,
         cells: None,
     }
 }
@@ -1961,7 +2074,8 @@ fn consoles_past_the_head_cap_count_against_the_file() {
 // seat does, 4 consoles a head and 8 in all
 #[test]
 fn the_caps_unset_are_the_seats() {
-    let k = Settings::of(&config::Config::default(), Path::new("/f"), Trust::ROOT);
+    let unset = config::Config::default();
+    let k = Settings::of(&unset, Path::new("/f"), Trust::ROOT);
     assert_eq!((k.head_cap, k.total), (4, 8));
     assert_eq!(
         (k.head_cap, k.total),

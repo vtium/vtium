@@ -4,7 +4,9 @@
 //! check-config gathers what it knows of the machine without opening a
 //! display: the depth `display-depth` states for every display, whether
 //! the font helper starts, the density `display-dpi` states, else 96 DPI,
-//! and the sizes the font helper says the font set draws at. It hands
+//! and the sizes the font helper says the font set draws at. A look's own
+//! `display-depth`, `display-dpi` and `font-size` win over the top level's,
+//! as they do when vtium draws the look. It hands
 //! them to [`vtium_settings::rules::check`], the table vtium also logs its
 //! findings by, so a file checked here and a console that draws it find
 //! the same things.
@@ -18,8 +20,11 @@
 //! References:
 //! - ADR-1301 D8: `vtium check-config` prints the rule checker's findings without starting a session, and a combination never refuses a font set.
 //! - ADR-1205 D7: check-config warns when a look's fonts cannot supply its `font-size`.
+//! - ADR-1403 D5: a look's section wins over the top level.
 
 use vtium_settings::rules::{self, Depth, Display, Facts, Finding, Frit, Size, Supplied};
+
+use std::path::Path;
 
 use crate::config::{Config, keys};
 use crate::font;
@@ -52,15 +57,14 @@ impl std::fmt::Debug for Cells<'_> {
     }
 }
 
-/// What the configuration states of every display: the depth
+/// What a configuration states of every display: the depth
 /// `display-depth` gives them all, where it gives one other than color,
-/// the density sizes convert at, and the top level's `font-size` in
-/// points.
+/// the density sizes convert at, and its `font-size` in points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Stated {
-    pub depth: Option<Depth>,
-    pub dpi: u32,
-    pub points: Option<u32>,
+struct Stated {
+    depth: Option<Depth>,
+    dpi: u32,
+    points: Option<u32>,
 }
 
 impl Default for Stated {
@@ -76,8 +80,9 @@ impl Default for Stated {
 }
 
 impl Stated {
-    /// What `config` states.
-    pub fn of(config: &Config) -> Stated {
+    /// What `config` states, with the `font-size` a start reads from it
+    /// ([`crate::head::configured_size`]).
+    fn of(config: &Config) -> Stated {
         let depth = match config.text(&keys::DISPLAY_DEPTH) {
             Some("1") => Some(Depth::One),
             Some("gray4" | "gray16") => Some(Depth::Gray),
@@ -94,19 +99,28 @@ impl Stated {
             points: crate::head::configured_size(config).0,
         }
     }
+
+    /// What the top level of `settings` states, or the look `look` of
+    /// the file at `path`, whose section wins over the top level, as the
+    /// start reads a look's keys ([`Config::for_head`]).
+    fn for_look(settings: &Settings<'_>, look: Option<(&Path, &vtium_settings::Look)>) -> Stated {
+        match (settings.config, look) {
+            (None, _) => Stated::default(),
+            (Some(top), None) => Stated::of(top),
+            (Some(top), Some((path, look))) => Stated::of(&top.for_head(path, &look.settings).0),
+        }
+    }
 }
 
 /// The rule checker's findings on the font set `frit`, with its layers in
-/// place, that the look `look` draws, or the top level where `look` is
-/// `None`, at `points`, its `font-size`, on the machine `settings`
-/// describes.
+/// place, that the look `look` of the file at its path draws, or the top
+/// level where `look` is `None`, on the machine `settings` describes.
 pub(crate) fn findings(
-    look: Option<&str>,
+    look: Option<(&Path, &vtium_settings::Look)>,
     frit: &helper::FritText,
-    points: Option<u32>,
     settings: &Settings<'_>,
 ) -> Vec<Finding> {
-    let stated = settings.stated;
+    let stated = Stated::for_look(settings, look);
     let emoji = stated
         .depth
         .and_then(|_| font::emoji_layer(settings.frits, &frit.text, &settings.trust));
@@ -114,7 +128,7 @@ pub(crate) fn findings(
         .ok()
         .flatten()
         .map(|c| (c.width, c.height));
-    let size = points.map(|points| {
+    let size = stated.points.map(|points| {
         let pixels = font::points_to_pixels(points, f64::from(stated.dpi));
         Size {
             points,
@@ -123,7 +137,7 @@ pub(crate) fn findings(
         }
     });
     rules::check(&Facts {
-        look,
+        look: look.map(|(_, l)| l.name.as_str()),
         frit: Some(Frit {
             name: &frit.name,
             text: &frit.text,
@@ -151,7 +165,7 @@ pub(super) fn font_name(config: &Config, settings: &Settings<'_>) -> Vec<String>
         return Vec::new();
     };
     match helper::FritText::read_noting(&found.file, settings.frits, &settings.trust) {
-        Ok((frit, _)) => texts(findings(None, &frit, settings.stated.points, settings)),
+        Ok((frit, _)) => texts(findings(None, &frit, settings)),
         Err(_) => Vec::new(),
     }
 }

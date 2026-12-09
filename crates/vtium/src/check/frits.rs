@@ -453,8 +453,7 @@ pub(super) fn look_frits(out: &mut HeadCheck, path: &Path, parsed: &Parsed, sett
             if let Ok((frit, _)) =
                 helper::FritText::read_noting(&file, settings.frits, &settings.trust)
             {
-                let points = look_points(look, settings.stated.points);
-                let found = super::rules::findings(Some(&look.name), &frit, points, settings);
+                let found = super::rules::findings(Some((path, look)), &frit, settings);
                 out.notes.extend(
                     super::rules::texts(found)
                         .into_iter()
@@ -482,26 +481,6 @@ pub(super) fn look_frits(out: &mut HeadCheck, path: &Path, parsed: &Parsed, sett
                 out.notes.push(at(path, line, said).to_string());
             }
         }
-    }
-}
-
-/// The `font-size` in points that `look` draws at: its own, else `top`,
-/// the top level's; `None` at the automatic size, or where the look states
-/// a cell, which wins over any `font-size`, as the start reads them
-/// ([`crate::head::configured_size`]).
-fn look_points(look: &vtium_settings::Look, top: Option<u32>) -> Option<u32> {
-    let own = |key: &crate::config::keys::Key| {
-        look.settings
-            .iter()
-            .find(|s| s.key.name == key.name)
-            .map(|s| s.value.as_str())
-    };
-    if own(&keys::CELL).is_some() {
-        return None;
-    }
-    match own(&keys::FONT_SIZE) {
-        Some(value) => value.parse::<u32>().ok().filter(|&n| n != 0),
-        None => top,
     }
 }
 

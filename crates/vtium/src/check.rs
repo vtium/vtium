@@ -61,7 +61,7 @@ pub use notes::{notes, semantics, warnings};
 pub use palettes::{DraftPalettes, with_palette_name};
 #[cfg(test)]
 pub(crate) use rules::findings as rule_findings;
-pub use rules::{AskCell, Cells, Stated};
+pub use rules::{AskCell, Cells};
 
 /// The subcommand's name, which stands among the options.
 pub const SUBCOMMAND: &str = "check-config";
