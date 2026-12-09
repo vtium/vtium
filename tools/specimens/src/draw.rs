@@ -683,33 +683,55 @@ mod tests {
         );
     }
 
+    /// The grids the card is laid on in these tests: each profile's, and
+    /// the grids of the VT review's walk on an 80x25 terminal and others,
+    /// some shorter than a block and some holding several blocks.
+    fn grids() -> Vec<(&'static Profile, Layout)> {
+        let mut out: Vec<(&Profile, Layout)> =
+            PROFILES.iter().map(|p| (p, p.layout().unwrap())).collect();
+        for (cols, rows) in [(80, 19), (80, 22), (53, 26), (120, 20), (100, 50)] {
+            out.push((&PROFILES[1], Layout::new(cols, rows).unwrap()));
+        }
+        out
+    }
+
+    /// The rows below the heading of each of `block`'s tests that reach
+    /// past the block to the grid's right edge ([`card::Test::edge`]).
+    fn edges(block: usize) -> Vec<std::ops::Range<usize>> {
+        card::units(block)
+            .into_iter()
+            .filter(|u| u.test.is_some_and(|i| card::CARD[block].tests[i].edge))
+            .map(|u| u.start + 1..u.end)
+            .collect()
+    }
+
     // Each block draws the same cells wherever a page puts it: on a grid of
-    // its own, 40x30, and in the place each built profile's layout gives
-    // it, so no line overflows its block. The header, which names the
-    // grid, and the last block's margin line, whose dots run to the grid's
-    // margin and whose wide character wraps to the first two columns of the
-    // row below, are the exceptions.
+    // its own, 40x30, and in the place each profile's layout gives it, and
+    // the walk's grids, so no line overflows its block. The title card's
+    // facts, which name the grid, and the tests that reach the grid's
+    // right edge are the exceptions: the wide characters at the margin,
+    // whose dots run to the edge and whose wrap lands in the first two
+    // columns of the row below, a right-to-left paragraph, and the cursor
+    // stopped at the end of a double-width line.
     #[test]
     fn every_block_draws_the_same_cells_on_every_page() {
-        for p in PROFILES {
-            let l = p.layout().unwrap();
+        for (p, l) in grids() {
             let alone = Layout::new(BLOCK_COLS, BLOCK_ROWS).unwrap();
             for page in 0..l.pages {
                 let placed = cells(&terminal(&l, &card::page(p, &l, page)).unwrap());
                 let wrapped = l
                     .blocks(page)
                     .last()
-                    .and_then(|b| l.row(b.slice, BLOCK_ROWS - 1).map(|r| b.top + r));
+                    .and_then(|b| l.row(b.block, b.slice, BLOCK_ROWS - 1).map(|r| b.top + r));
                 for b in l.blocks(page) {
                     let (n, left) = (b.block, b.left);
                     let own = cells(&terminal(&alone, &card::page(p, &alone, n)).unwrap());
-                    let rows = if n == card::BLOCKS - 1 {
-                        28
-                    } else {
-                        BLOCK_ROWS
-                    };
-                    for row in (0..rows).filter(|&r| n != 0 || !(1..=3).contains(&r)) {
-                        let Some(at) = l.row(b.slice, row).map(|r| b.top + r) else {
+                    let edges = edges(n);
+                    let facts = if card::CARD[n].title_card { 1..4 } else { 0..0 };
+                    let compared =
+                        |r: &usize| !facts.contains(r) && !edges.iter().any(|e| e.contains(r));
+                    for row in (0..BLOCK_ROWS).filter(compared) {
+                        let Some(at) = l.row(n, b.slice, row).map(|r| b.top + r) else {
                             continue;
                         };
                         let from = if Some(at) == wrapped && left == 0 {
@@ -720,8 +742,10 @@ mod tests {
                         assert_eq!(
                             placed[at][left + from..left + BLOCK_COLS],
                             own[row][from..],
-                            "{} block {n} row {row}",
-                            p.name
+                            "{} {}x{} block {n} row {row}",
+                            p.name,
+                            l.cols,
+                            l.rows
                         );
                     }
                 }
@@ -729,20 +753,34 @@ mod tests {
         }
     }
 
-    // The last block's wide character, written where only the grid's last
-    // column is left, wraps whole to the first column of the row below,
-    // and the last column stays blank.
+    // The wide characters at the grid's right edge, on the last block that
+    // shares its page, the last on it: placed in the last two columns, it
+    // fits; typed after dots that leave two columns, it fits; typed where
+    // only the last column is left, it wraps whole to the first column of
+    // the row below, and the last column stays blank.
     #[test]
-    fn the_wide_character_at_the_margin_wraps_whole() {
-        for p in PROFILES {
-            let l = p.layout().unwrap();
-            let page = l.pages - 1;
-            let b = l.blocks(page).last().unwrap();
-            let at = |row| b.top + l.row(b.slice, row).unwrap();
+    fn the_wide_characters_at_the_margin_fit_or_wrap_whole() {
+        for (p, l) in grids() {
+            let (page, b, i) = (0..l.pages)
+                .find_map(|page| {
+                    l.tests(page)
+                        .find(|&(b, i)| card::CARD[b.block].tests[i].id == "emoji/wide-margin")
+                        .map(|(b, i)| (page, b, i))
+                })
+                .expect("the wide characters at the margin");
+            assert_eq!(l.blocks(page).last(), Some(b), "{}", p.name);
+            assert!(card::CARD[b.block + 1].alone, "{}", p.name);
+            let unit = card::units(b.block).into_iter().find(|u| u.test == Some(i));
+            let first = unit.unwrap().start + 1;
+            let at = |row| b.top + l.row(b.block, b.slice, row).unwrap();
             let grid = cells(&terminal(&l, &card::page(p, &l, page)).unwrap());
-            assert_eq!(grid[at(28)][l.cols - 1], "", "{}", p.name);
-            assert_eq!(grid[at(28)][l.cols - 2], "·", "{}", p.name);
-            assert_eq!(grid[at(29)][0], "界", "{}", p.name);
+            let (placed, fits, wraps) = (at(first), at(first + 1), at(first + 2));
+            assert_eq!(grid[placed][l.cols - 2], "中", "{}", p.name);
+            assert_eq!(grid[fits][l.cols - 2], "字", "{}", p.name);
+            assert_eq!(grid[fits][l.cols - 3], "·", "{}", p.name);
+            assert_eq!(grid[wraps][l.cols - 1], "", "{}", p.name);
+            assert_eq!(grid[wraps][l.cols - 2], "·", "{}", p.name);
+            assert_eq!(grid[at(first + 3)][0], "界", "{}", p.name);
         }
     }
 

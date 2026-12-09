@@ -125,46 +125,25 @@ These are the pages, and the ADR-1000 rows each one shows:
 
 | Page | What it shows | ADR-1000 rows |
 |---|---|---|
-| 10-sgr | the sixteen colors as text and background, and each SGR attribute as a word | `sgr.bold`, `sgr.dim`, `sgr.italic`, `sgr.underline`, `sgr.blink`, `sgr.inverse`, `sgr.strike`, `sgr.palette` |
-| 12-colors-256 | the 6x6x6 color cube, the grey ramp and a 24-bit ramp | `sgr.extended-color` |
-| 15-color-forms | SGR 38 and 48 in the semicolon and colon forms, side by side | `sgr.extended-color` |
-| 20-underline-styles | SGR 4:1 to 4:5 and 21, ended by 4:0 and 24, over color, bold, reverse and CJK | `sgr.underline-style`, `sgr.double-underline` |
 | 21-skip-ink | each underline style, in color, on color, bold and italic, and on a double-width line, broken around the descenders of g, j, p, q and y, beside a strike and an overline that skip nothing, walked in both font sets (D6) | `sgr.underline-style`, `sgr.double-underline`, `sgr.underline-color` |
-| 25-underline-color | SGR 58 in both forms, with styles, and 59 | `sgr.underline-color` |
-| 26-ink-scheme | the shipped color scheme Ink, set with OSC 4: the 16 colors as text and backgrounds on its white paper, an error line, a diff and reverse video | `sgr.palette`, `color.palette.set` |
-| 30-strike | SGR 9 and 29 with color, underline, reverse and CJK | `sgr.strike` |
 | 35-blink | SGR 5 beside steady text, and SGR 25 halfway along a line | `sgr.blink`, `sgr.blink.style`, `sgr.blink.decorations` |
 | 37-sync | twelve frames of mode 2026, one left open past `sync-timeout`, and what DECRQM answered | `DEC-2026`, `query.decrqm` |
-| 40-boxdraw, 45-blocks, 47-mosaic | box drawing, block elements, Braille, sextants and octants, stacked across cells | `text.sprites` |
-| 50-cjk | double-width characters beside Latin | `text.grapheme` |
-| 51-double-size | double-width and double-height lines (ESC # 3 to 6) between normal ones, with a ruler and a row of E at half the columns, and the cursor at a double-size line's right margin | `text.line-size` |
 | 53-ligatures | programming ligatures with `font-ligatures` on: operators in lines of code drawn as the font's joined shapes across their cells, each line above a ruler, and spaced, two-colored, letter and long runs drawn each character on its own, walked in one font set (D6) | `text.ligatures` |
-| 55-wide-margin | wide characters placed and typed at the right margin | `text.vs-width` |
 | 56-glyph-fit | a symbol font merged behind the text font: Powerline separators, icons, box lines and blocks under the default fit and under fit=natural, walked in two font sets (D6) | `text.font-merge` |
 | 57-bitmap-outline | outline glyphs that fill the gaps of a bitmap font: symbols, Hebrew, Devanagari, CJK, bold, reverse and color emoji beside Terminus's Latin, 1-bit by default and antialiased under `render=smooth`, walked in two font sets (D6) | `text.outline` |
 | 58-double-size-scripts | color emoji with marks, Arabic with Hindi, DEC special graphics with blocks and box drawing, and a Powerline prompt, each on a normal line, a double-width line and a double-height pair, walked in three font sets (D6) | `text.line-size` |
-| 31-conceal | SGR 8 and 28: concealed text between brackets, its background kept | `sgr.conceal` |
-| 32-overline | SGR 53 and 55 with color, underline, strike, reverse and CJK | `sgr.overline` |
 | 33-script | SGR 73, 74 and 75: superscripts and subscripts with tails, accents, wide characters, styles and lines, walked in three font sets (D6) | `sgr.script` |
 | 36-rapid-blink | SGR 6 beside SGR 5, and SGR 25 halfway along a line | `sgr.rapid-blink`, `sgr.blink.style` |
-| 60-combining | letters built from a base and combining marks beside the precomposed ones | `text.grapheme` |
 | 62-ink | glyph ink past its cell: accents over the row above, descenders meeting accents, leaning italics, Arabic marks and a parked cursor, in both font sets (D6) | `text.outline` |
 | 63-vtlook | a card for judging the vtlook the pass runs with: a line saying what that look does on the pass's render path, then text in four styles, the 16 colors, a gray ramp, a white bar on black, lines and box drawing in a frame, a picture at the panel's own pixels (a grid of lines one pixel wide, a white disc and a gray ramp, or the same in cells without pictures), and a block that moves along its track | none: a vtlook's frame filters (ADR-1304) |
 | 64-look-pointer | vtium-config's Looks tab on a vtium.conf of the page's own: one look's card with the pointer theme vtium.conf sets, another's with its own, and the card's list of pointer themes | none: a screen of vtium-config |
-| 65-charsets | DEC special graphics through G0 and G1, and REP, each beside what it must look like | `text.charsets`, `text.rep` |
-| 66-rectangles | DECCRA copying a box with its colors, DECFRA filling one, DECERA emptying one | `ctl.rect` |
-| 67-scroll-region | twelve lines printed into a scroll region of six rows | `ctl.decstbm` |
-| 68-bidi | Hebrew among Latin, after a number and in brackets, and two paragraphs that start right to left, one of them Arabic | `text.bidi`, `ANSI-8`, `DEC-2501` |
 | 69-kitty-spec | kitty pictures sent as palette indices from each medium and compressed, recolored when the palette changes, and two replies that end at their closing quote | `image.kitty` |
-| 70-emoji | a ZWJ family, a flag, a keycap, a skin tone, VS15 and VS16, each between bars | `text.emoji`, `text.vs-width` |
 | 71-kitty-animation | two kitty animations of three frames, one looping for ever and one that plays twice and stops | `image.kitty-animation` |
 | 72-kitty-placeholders | one kitty picture placed virtually and shown three times by its placeholder characters, the third copy with its rows swapped | `image.kitty-placeholders` |
 | 73-kitty-relative | a kitty picture placed relative to another, which follows it when the other moves | `image.kitty-relative` |
 | 74-looks-sizes | vtium-config's Looks tab on a vtium.conf of the page's own: a look card's line naming the cell and the grid of its size, the same line beside the card's size list following the highlighted size, and `u` using the look on the console for 10 seconds | none: a screen of vtium-config |
 | 76-looks-font-set | vtium-config's Looks tab on a vtium.conf of the page's own: the form for a new font set by role, and the new font set in the list of font sets and in a look card's list | none: a screen of vtium-config |
 | 75-cursor-shape | DECSCUSR 4, a steady underline cursor | `cursor.style` |
-| 77-reverse-screen | DECSCNM, the whole screen in reverse video | `DEC-5` |
-| 78-palette-change | OSC 4 changing color 1 after the text in it was written | `color.palette.set`, `sgr.draw-time-color` |
 | 79-reflow | two long lines, one written with mode 2028 reset, then the grid halved by a font switch: the first rewraps and the second is cut | `text.reflow`, `DEC-2028` |
 | 80-links | OSC 8 links, underlined only under the pointer, and their address while Ctrl is held | `osc.8` |
 | 81-english to 93-emoji-styles | the language pages (D7): one sentence in English, Vietnamese twice (precomposed, and every mark combining), Greek, Russian, Hebrew, Arabic, Hindi, Thai, Chinese, Japanese and Korean, and an emoji line, each under every style, each walked in both font sets (D6) | `sgr.*`, `text.grapheme`, `text.vs-width`, `text.emoji`, `text.outline` (the outline set's glyphs, in every style the page shows, bold and italic among them) |
@@ -175,7 +154,7 @@ These are the pages, and the ADR-1000 rows each one shows:
 | 98-kitty-png | kitty pictures sent as PNG and as zlib, which the image helper decodes | `image.kitty`, `image.helper` |
 | 99-iterm2 | iTerm2 pictures, OSC 1337 File=, at two sizes | `image.iterm2`, `image.helper` |
 
-The picture pages that sixel and kitty's raw pixels serve need a build with pictures, which DA1's attribute 4 and an answer to a kitty query show. The two that the helper serves also need the image helper to decode a PNG, which a kitty query of one PNG pixel shows. The bidirectional page needs a build with the bidi feature, which DECRQM shows by answering mode 8 with a value other than 0. The reflow page needs a terminal that answers OSC 50's query and a walk that asks for answers, because the walk puts the console's font back after it. Each says which of these it lacks and records skip.
+The picture pages that sixel and kitty's raw pixels serve need a build with pictures, which DA1's attribute 4 and an answer to a kitty query show. The two that the helper serves also need the image helper to decode a PNG, which a kitty query of one PNG pixel shows. The card's right-to-left screen, `screen/bidi`, needs a build with the bidi feature, which DECRQM shows by answering mode 8 with a value other than 0, so the walk asks before it. The reflow page needs a terminal that answers OSC 50's query and a walk that asks for answers, because the walk puts the console's font back after it. Each says which of these it lacks and records skip.
 
 These rows have a visible effect and no page yet. Each page comes with the change that makes it drawable or the change that adds it:
 
@@ -191,6 +170,8 @@ These rows have a visible effect and no page yet. Each page comes with the chang
 > Edited 2026-12-01: the slice of ADR-1304 that judges a vtlook on a VT. D2's table gains the page 63-vtlook. `make vt-accept LOOK=NAME` runs the pass with the vtlook NAME: the review run writes `vtlook = NAME` into its copy of vtium.conf, and the walk gives the pages the name as `ACCEPT_LOOK`. The record's list then holds a `vtlook:` line after the render path, and a pass resumes only a pass of the same vtlook, or of none (D3). The comparison names a vtlook that differs (D4), and a committed pass of a vtlook has `-<vtlook>` after the render path in its file name (D8). Without `LOOK`, the pass and its record are as before.
 
 > Edited 2026-12-03: page 74-looks-sizes judges what vtium-config's Looks tab does now (ADR-1201 D4, its note of 2026-11-29; ADR-1403 D11, the note of 2026-12-03 under its Looks bullet). A look's card names the cell and the grid of its size on the line under its lines. In the card's size list that line stands beside the list, which covers the card's own line, and follows the highlighted size. `u` uses the look: vtium-config sends the console the look's font set at its size in OSC 50's trial form, which `allow-font-ops`, on by default, lets through, and counts down 10 seconds before the console goes back. The row read: "vtium-config's Looks tab on a vtium.conf of the page's own: a look card's size list with the preview of the highlighted size below it".
+
+> Edited 2026-12-09: the VT review asks its questions on the test card's screens (ADR-1517). The walk first asks one question for each test on the card, on the card's screens drawn for the VT's grid. Then it walks the pages in `tools/vt/sections/`, and the rules above for a page hold for the 40 that stay. Twenty-three pages became tests on the card, so they left `tools/vt/sections/` and this table: 10-sgr, 12-colors-256, 15-color-forms, 20-underline-styles, 25-underline-color, 26-ink-scheme, 30-strike, 31-conceal, 32-overline, 40-boxdraw, 45-blocks, 47-mosaic, 50-cjk, 51-double-size, 55-wide-margin, 60-combining, 65-charsets, 66-rectangles, 67-scroll-region, 68-bidi, 70-emoji, 77-reverse-screen and 78-palette-change. Before the card's right-to-left screen, the walk asks DECRQM for mode 8 as 68-bidi did, so the record still says when a build has no bidi. The paragraph on what a page needs named the bidirectional page, and it names that screen now. A record names a card question by its test's id, such as `attributes/underline-styles` (D3). The file `tools/vt/card.map` pairs each page that left with the tests that took over its checks. When one pass has such a page and the other has its tests, `feedback.sh --compare` sets the page's answer beside each test's answer and marks a pair that went from yes to no (D4). So a pass from before this change still compares with a pass after it. The earlier text is in git at 7a23564ec.
 
 ### D3: the pass record
 

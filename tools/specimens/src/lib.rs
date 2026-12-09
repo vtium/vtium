@@ -20,3 +20,4 @@ pub mod png;
 pub mod profiles;
 #[cfg(test)]
 pub mod tiers;
+pub mod title;

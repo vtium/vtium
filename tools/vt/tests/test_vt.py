@@ -347,6 +347,23 @@ done
 # VTIUM_CONSOLE=1 in its environment, and a word that is $VTIUM_HEAD or
 # $VTIUM_CONSOLE replaced by its value). Asked check-config, it runs
 # CHECK_CONFIG instead.
+# The stand-in specimens binary (tools/specimens), as the acceptance pass
+# runs it: a card of one test, stand-in/one, on one screen, and a title card
+# of a bar, the facts when given, and a rule.
+SPECIMENS = r"""#!/bin/bash
+case $1 in
+questions) printf 'stand-in/one\tThe stand-in test\tthe stand-in card\tanything else\n' ;;
+screens) printf '1\tstand-in/one\n' ;;
+screen) printf 'the stand-in card\r\n' ;;
+title)
+	printf '\033[1;7m %s  %s \033[m\n' "$3" "$4"
+	[ $# -le 4 ] || printf 'facts\033[m\n'
+	printf -- '--\033[m\n' ;;
+reset) printf '\033]104\033\\' ;;
+*) exit 2 ;;
+esac
+"""
+
 BIN = """#!/bin/bash
 """ + CHECK_CONFIG + """# Built to start its glyph helper at /usr/local/bin/vtium-dev-font-helper, as make
 # vt-install builds it.
@@ -540,6 +557,10 @@ class Stage:
         # The stand-in image helper, which vt-install copies and never runs.
         self.image = os.path.join(tmp, "vtium-image")
         write(self.image, "#!/bin/sh\n# the stand-in vtium-image\n")
+        # The stand-in specimens binary, which make vt-accept stages and the
+        # acceptance pass runs: a card of one test on one screen.
+        self.specimens = os.path.join(tmp, "specimens")
+        write(self.specimens, SPECIMENS)
         self.dir = os.path.join(tmp, "vt")
         self.passes = os.path.join(tmp, "passes")
         self.caller_home = os.path.join(tmp, "caller-home")
@@ -564,6 +585,9 @@ class Stage:
         env.update(
             PATH=self.standins + os.pathsep + env["PATH"],
             VTIUM_VT_STANDINS=self.standins,
+            # the specimens binary, which make vt-accept names to vt.sh for
+            # the acceptance pass; make sets its own for every vt target
+            VTIUM_VT_SPECIMENS=self.specimens,
             VTIUM_VT_DIR=self.dir,
             # the acceptance passes, which vt.sh hands the session
             ACCEPT_DIR=self.passes,
@@ -1994,7 +2018,7 @@ class VtSh(Case):
     def test_only_the_font_sets_of_the_pages_named_are_checked(self):
         env = self.fonts(lacking=tuple(p for ps in self.frit_fonts().values() for p in ps))
         # A page with no font set needs no active font.
-        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="10", **env)
+        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="35", **env)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(self.s.calls_of("vtium-check"), [])
         # A page's own font sets are checked, and no other.
@@ -2049,7 +2073,7 @@ class VtSh(Case):
         for dry in ("1", ""):
             with self.subTest(dry_run=dry):
                 open(self.s.calls, "w").close()
-                p = self.vt_sh(VTIUM_VT_DRY_RUN=dry, VTIUM_VT_PAGES="10", VTIUM_VT_LOOK="crt",
+                p = self.vt_sh(VTIUM_VT_DRY_RUN=dry, VTIUM_VT_PAGES="35", VTIUM_VT_LOOK="crt",
                                VTIUM_VT_RENDER_PATH="gpu", BIN_LOOK_OUT=out, BIN_LOOK_STATUS="1")
                 self.refused(p, "vt: vtium cannot draw the vtlook crt, which LOOK names.\n")
                 self.assertIn(f"  {missing}\n", p.stderr)
@@ -2061,14 +2085,14 @@ class VtSh(Case):
                 self.assertFalse(os.path.exists(self.s.bin_args), "vtium started")
         # a build without frame filters draws no vtlook either
         out = self.look_out("{conf}:1: " + self.LOOK_UNFILTERED.format(name="crt", heads=self.TOP_HEADS))
-        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="10", VTIUM_VT_LOOK="crt", BIN_LOOK_OUT=out)
+        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="35", VTIUM_VT_LOOK="crt", BIN_LOOK_OUT=out)
         self.refused(p, "vt: vtium cannot draw the vtlook crt, which LOOK names.\n")
 
     def test_the_pass_starts_with_a_vtlook_vtium_draws_and_prints_the_checks_notes(self):
         skip = ("/usr/share/vtium/looks/crt.vtlook:21: The spatial filter curvature needs the GPU and hwaccel is "
                 "off, so the heads that use this vtlook draw it without that filter.")
         out = self.look_out(skip, "{conf}: font-name differs from the installed vtium.conf.")
-        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="10", VTIUM_VT_LOOK="crt", VTIUM_VT_RENDER_PATH="cpu",
+        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="35", VTIUM_VT_LOOK="crt", VTIUM_VT_RENDER_PATH="cpu",
                        BIN_LOOK_OUT=out)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn(f"vt: vtium check-config says of the vtlook crt:\n  {skip}\n", p.stdout)
@@ -2078,7 +2102,7 @@ class VtSh(Case):
         self.assertIn(" ACCEPT_LOOK=crt ", p.stdout)
 
     def test_a_look_check_that_fails_refuses_the_pass(self):
-        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="10", VTIUM_VT_LOOK="crt", BIN_CHECK_STATUS="2")
+        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="35", VTIUM_VT_LOOK="crt", BIN_CHECK_STATUS="2")
         self.refused(p, "vt: vtium check-config failed with status 2 on the vtlook crt")
         self.assertEqual(self.s.calls_of("sudo"), [])
 
@@ -2086,11 +2110,11 @@ class VtSh(Case):
         for env, why in (({"VTIUM_VT_LOOK": "../crt"}, "LOOK=../crt: a vtlook's name is"),
                          ({"VTIUM_VT_LOOK": "crt", "VTIUM_VT_SESSION": "shell"}, "LOOK goes with make vt-accept")):
             with self.subTest(env=env):
-                p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="10", **env)
+                p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="35", **env)
                 self.refused(p, why)
                 self.assertEqual(self.s.calls_of("vtium-check-look"), [])
         # with no LOOK, nothing asks about a vtlook
-        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="10")
+        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="35")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(self.s.calls_of("vtium-check-look"), [])
         self.assertNotIn("--look", p.stdout)
@@ -2431,15 +2455,18 @@ class VtSh(Case):
         env = self.s.env(BIN_MODE="session", BIN_STDIN="/dev/null", TERM="linux", ACTIVE_UNITS="kmsconvt@tty5.service")
         d = Pty(["/usr/bin/env", "make", "--no-print-directory", "-C", ROOT, "vt-accept", f"VTIUM_BIN={self.s.bin}",
                  f"VTIUM_HELPER_BIN={self.s.helper}", f"VTIUM_CONFIG_BIN={self.s.config}",
-                 f"VTIUM_IMAGE_BIN={self.s.image}"], env)
+                 f"VTIUM_IMAGE_BIN={self.s.image}", f"VTIUM_SPECIMENS_BIN={self.s.specimens}"], env)
         d.wait_for(b"Switch to VT 5 now")
         d.wait_for(b"press a key to start the pass", timeout=WAIT_BOUND)
         d.send(b" ")
-        d.page()
+        # the card's one question, on the stand-in's screen, then the first
+        # page of its own, whose font set the stand-in terminal does not
+        # switch to
+        d.wait_for(b"the stand-in card")
         d.wait_for(b"y yes  n no")
         d.send(b"y")
-        d.page()
-        d.wait_for(b"y yes  n no")
+        d.wait_for(b"[2/")
+        d.wait_for(b"any key: next page  b back  q quit")
         d.send(b"q")
         d.wait_for(b"q exit")
         d.send(b"q")
@@ -2449,7 +2476,7 @@ class VtSh(Case):
         self.assertRegex(seen, r"label +vtium dev build ")
         self.assertRegex(seen, r"vt +5\r\n")
         self.assertRegex(seen, r"features +images\r\n")
-        self.assertIn("10-sgr                    yes", seen)
+        self.assertIn("stand-in/one              yes", seen)
         records = [n for n in os.listdir(self.s.passes) if n.endswith(".md")]
         self.assertEqual(len(records), 1)
         self.assertIn(f"- binary: {self.s.bin}\n", read(os.path.join(self.s.passes, records[0])))
@@ -2532,6 +2559,10 @@ class Make(Case):
             args = (*args, f"VTIUM_CONFIG_BIN={self.s.config}")
         if not any(a.startswith(("VTIUM_IMAGE_BIN=", "IMAGE_RELEASE=")) for a in args) and "VTIUM_IMAGE_BIN" not in env:
             args = (*args, f"VTIUM_IMAGE_BIN={self.s.image}")
+        # and the specimens binary, which make vt-accept stages for its walk
+        if not any(a.startswith(("VTIUM_SPECIMENS_BIN=", "SPECIMENS_RELEASE=")) for a in args) and \
+                "VTIUM_SPECIMENS_BIN" not in env:
+            args = (*args, f"VTIUM_SPECIMENS_BIN={self.s.specimens}")
         return subprocess.run(["make", "--no-print-directory", "-C", ROOT, *args], env=self.s.env(**env),
                               capture_output=True, text=True, timeout=BUILD_BOUND, start_new_session=True)
 
@@ -2603,6 +2634,40 @@ class Make(Case):
         p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", VTIUM_CONFIG_BIN=self.s.config)
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("VTIUM_CONFIG_BIN is set in the environment", p.stderr)
+
+    def test_vt_accept_stages_the_specimens_binary(self):
+        # The walk draws the test card's screens and its title cards with
+        # the specimens binary (ADR-1517 D3): make vt-accept builds it unless
+        # one is named, and the run stages it as /run/vtium-vt/specimens and
+        # names that copy in ACCEPT_SPECIMENS.
+        stage = f"{self.s.standins}/run-vtium-vt"
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", f"SPECIMENS_RELEASE={self.s.specimens}")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.s.calls_of("cargo"), ["build --release -p vtium-specimens --bin specimens"])
+        self.assertIn(f"--specimens={self.s.specimens} ", p.stdout)
+        self.assertIn(f"+ install -m 0755 -- {self.s.specimens} {stage}/specimens\n", p.stdout)
+        self.assertIn(f" ACCEPT_SPECIMENS={stage}/specimens ", p.stdout)
+        # one named is staged as it is
+        open(self.s.calls, "w").close()
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.s.calls_of("cargo"), [])
+        self.assertIn(f"+ install -m 0755 -- {self.s.specimens} {stage}/specimens\n", p.stdout)
+        # the other review runs run no walk, so they stage none
+        for target, extra in (("vt-login", ()), ("vt-shell", ()), ("vt-check", ("GUIDE=start",))):
+            with self.subTest(target=target):
+                p = self.make(target, *extra, "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}")
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                self.assertNotIn("specimens", p.stdout)
+        # a missing one is refused before sudo, and one from the
+        # environment is refused as the binary is
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", f"VTIUM_SPECIMENS_BIN={self.s.specimens}-missing")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn(f"no specimens binary at {self.s.specimens}-missing", p.stderr)
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", VTIUM_SPECIMENS_BIN=self.s.specimens)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("VTIUM_SPECIMENS_BIN is set in the environment", p.stderr)
+        self.assertEqual(self.s.calls_of("sudo"), [])
 
     def test_another_binary_is_run_as_it_is(self):
         p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}")
@@ -2730,15 +2795,15 @@ class Make(Case):
         # PAGES reaches run-vt.sh as --pages and the session as ACCEPT_ONLY,
         # each one word, in the order typed; accept.sh walks them in file
         # name order.
-        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", "PAGES=69 51-double-size,56")
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", "PAGES=69 79-reflow,56")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn(" --pages=69\\ 51-double-size\\ 56 ", p.stdout)
-        self.assertIn(" ACCEPT_ONLY=69\\ 51-double-size\\ 56 ", p.stdout)
-        self.assertIn("(only pages 69 51-double-size 56)", p.stdout)
+        self.assertIn(" --pages=69\\ 79-reflow\\ 56 ", p.stdout)
+        self.assertIn(" ACCEPT_ONLY=69\\ 79-reflow\\ 56 ", p.stdout)
+        self.assertIn("(only pages 69 79-reflow 56)", p.stdout)
         # A name that matches no page, or that is shell code, is refused
         # before sudo, and the refusal names it.
         marker = os.path.join(self.s.tmp, "ran")
-        for pages, name in (("51 999", "999"), (f"$(touch {marker})", "$(touch")):
+        for pages, name in (("56 999", "999"), (f"$(touch {marker})", "$(touch")):
             with self.subTest(pages=pages):
                 open(self.s.calls, "w").close()
                 p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", f"PAGES={pages}")
@@ -2807,14 +2872,14 @@ class Make(Case):
         # SHOTS=1 reaches vt.sh, which names the capture server's FIFOs to
         # run-vt.sh as --shots and serves them with shot.sh --serve; the pass
         # gets the directory as ACCEPT_SHOTS.
-        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", "PAGES=10", "SHOTS=1")
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", "PAGES=35", "SHOTS=1")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         shots = re.search(r" --shots=(\S+\.shots) ", p.stdout)
         self.assertTrue(shots, p.stdout)
         self.assertIn(f" ACCEPT_SHOTS={shots.group(1)} ", p.stdout)
         self.assertIn(f"/tools/vt/shot.sh --serve={shots.group(1)} --under={self.s.passes}", p.stdout)
         # unnamed, the pass takes no shots
-        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", "PAGES=10")
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", "PAGES=35")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertNotIn("shots", p.stdout.lower())
 
@@ -2822,7 +2887,7 @@ class Make(Case):
         for env, why in (({"VTIUM_VT_SHOTS": "yes"}, "VTIUM_VT_SHOTS=yes: 1 or nothing"),
                          ({"VTIUM_VT_SHOTS": "1", "VTIUM_VT_SESSION": "shell"}, "SHOTS goes with make vt-accept")):
             with self.subTest(env=env):
-                self.refused(self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="10", **env), why)
+                self.refused(self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="35", **env), why)
         for args, why in ((("--shots=relative",), "--shots takes an absolute path"),
                           (("--shots=/tmp/x", "--login"), "--shots goes with the acceptance pass")):
             with self.subTest(args=args):
@@ -2833,20 +2898,20 @@ class Make(Case):
         # check-config on the pass's path, then run-vt.sh as --look and the
         # pass as ACCEPT_LOOK.
         p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", "RENDER_PATH=gpu", "LOOK=crt",
-                      "PAGES=10")
+                      "PAGES=35")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(self.s.calls_of("vtium-check-look"), ["crt --hwaccel"])
         self.assertIn(" --look=crt ", p.stdout)
         self.assertIn(" ACCEPT_LOOK=crt ", p.stdout)
         # unnamed, the pass runs as it did: no vtlook is checked or written
         open(self.s.calls, "w").close()
-        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", "RENDER_PATH=gpu", "PAGES=10")
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", "RENDER_PATH=gpu", "PAGES=35")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(self.s.calls_of("vtium-check-look"), [])
         self.assertNotIn("--look", p.stdout)
         self.assertNotIn("ACCEPT_LOOK", p.stdout)
         # one exported in the shell is not read, as RENDER_PATH is not
-        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", "PAGES=10", LOOK="crt")
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", "PAGES=35", LOOK="crt")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertNotIn("--look", p.stdout)
         # two names, and FEATURES without the frame filters, are refused
@@ -5839,7 +5904,7 @@ class Guide(Case):
                 g.wait_for(b"Press Enter to end.")
                 g.send(b"\r")
                 self.assertEqual(g.finish(), 1)
-        self.assertEqual(sorted(os.listdir(self.s.tmp)), sorted(["standins", "vtium", "vtium-config", "vtium-font-helper", "vtium-image", "vt", "open", "home", "login-shell", "caller-home"]))
+        self.assertEqual(sorted(os.listdir(self.s.tmp)), sorted(["standins", "vtium", "vtium-config", "vtium-font-helper", "vtium-image", "specimens", "vt", "open", "home", "login-shell", "caller-home"]))
         self.assertEqual(os.listdir(open_dir), [])
 
     def test_a_run_on_a_terminal(self):
