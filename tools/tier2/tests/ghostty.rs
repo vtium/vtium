@@ -5,6 +5,7 @@
 #![cfg(feature = "gpu")]
 
 use vtium_font::{Sha256, sha256_hex};
+use vtium_tier2::draw::{FontKind, Screen};
 use vtium_tier2::gpu::{self, SHADERS};
 use vtium_tier2::screens::{GPU_ONLY, Ghostty, GpuOnly, Judge};
 
@@ -33,10 +34,18 @@ fn cases() -> Vec<(&'static GpuOnly, &'static Ghostty)> {
         .collect()
 }
 
-/// `case`'s screen drawn through `shader` in place of its own.
+/// `case`'s screen drawn through `shader` in place of its own, in the
+/// built-in unifont in place of DejaVu Sans Mono. A planted shader is an
+/// error at the display's set-up, whatever the font, and no pixel is
+/// judged, so the test needs none of the fonts `make tier2-fonts` fetches
+/// and runs wherever the workspace's tests run. `make tier2` draws each
+/// screen in its own font, against its golden.
 fn with(case: &GpuOnly, shader: Ghostty) -> GpuOnly {
     GpuOnly {
-        screen: case.screen,
+        screen: Screen {
+            font: FontKind::Unifont,
+            ..case.screen
+        },
         judge: Judge::Ghostty(Box::leak(Box::new(shader))),
     }
 }

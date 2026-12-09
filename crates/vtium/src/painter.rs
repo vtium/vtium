@@ -386,6 +386,14 @@ impl Painter {
         std::mem::take(&mut self.told)
     }
 
+    /// Whether the render thread has ended, so that a frame it has not
+    /// handed back never comes back: a test's wait for the frames fails
+    /// at once instead of at its bound.
+    #[cfg(test)]
+    pub(crate) fn ended(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
     /// Records that the head's GPU path ended during the run: it draws on
     /// the CPU path from now on.
     pub fn left_gpu(&mut self) {
