@@ -683,33 +683,51 @@ mod tests {
         );
     }
 
+    /// The grids the card is laid on in these tests: each profile's, and
+    /// the grids of the VT review's walk on an 80x25 terminal and others,
+    /// some shorter than a block and some holding several blocks.
+    fn grids() -> Vec<(&'static Profile, Layout)> {
+        let mut out: Vec<(&Profile, Layout)> =
+            PROFILES.iter().map(|p| (p, p.layout().unwrap())).collect();
+        for (cols, rows) in [(80, 19), (80, 22), (53, 26), (120, 20), (100, 50)] {
+            out.push((&PROFILES[1], Layout::new(cols, rows).unwrap()));
+        }
+        out
+    }
+
+    /// The first row of `block`'s test at its foot, the wide character at
+    /// the margin, whose dots run past the block and whose wrap lands on
+    /// the row below; `None` for a block with none.
+    fn foot(block: usize) -> Option<usize> {
+        card::units(block)
+            .into_iter()
+            .find(|u| u.foot)
+            .map(|u| u.start + 1)
+    }
+
     // Each block draws the same cells wherever a page puts it: on a grid of
-    // its own, 40x30, and in the place each built profile's layout gives
-    // it, so no line overflows its block. The header, which names the
-    // grid, and the last block's margin line, whose dots run to the grid's
-    // margin and whose wide character wraps to the first two columns of the
-    // row below, are the exceptions.
+    // its own, 40x30, and in the place each profile's layout gives it, and
+    // the walk's grids, so no line overflows its block. The title card's
+    // facts, which name the grid, and the foot of the last block, whose
+    // dots run to the grid's margin and whose wide character wraps to the
+    // first two columns of the row below, are the exceptions.
     #[test]
     fn every_block_draws_the_same_cells_on_every_page() {
-        for p in PROFILES {
-            let l = p.layout().unwrap();
+        for (p, l) in grids() {
             let alone = Layout::new(BLOCK_COLS, BLOCK_ROWS).unwrap();
             for page in 0..l.pages {
                 let placed = cells(&terminal(&l, &card::page(p, &l, page)).unwrap());
                 let wrapped = l
                     .blocks(page)
                     .last()
-                    .and_then(|b| l.row(b.slice, BLOCK_ROWS - 1).map(|r| b.top + r));
+                    .and_then(|b| l.row(b.block, b.slice, BLOCK_ROWS - 1).map(|r| b.top + r));
                 for b in l.blocks(page) {
                     let (n, left) = (b.block, b.left);
                     let own = cells(&terminal(&alone, &card::page(p, &alone, n)).unwrap());
-                    let rows = if n == card::BLOCKS - 1 {
-                        28
-                    } else {
-                        BLOCK_ROWS
-                    };
-                    for row in (0..rows).filter(|&r| n != 0 || !(1..=3).contains(&r)) {
-                        let Some(at) = l.row(b.slice, row).map(|r| b.top + r) else {
+                    let rows = foot(n).unwrap_or(BLOCK_ROWS);
+                    let facts = if card::CARD[n].title_card { 1..4 } else { 0..0 };
+                    for row in (0..rows).filter(|r| !facts.contains(r)) {
+                        let Some(at) = l.row(n, b.slice, row).map(|r| b.top + r) else {
                             continue;
                         };
                         let from = if Some(at) == wrapped && left == 0 {
@@ -720,8 +738,10 @@ mod tests {
                         assert_eq!(
                             placed[at][left + from..left + BLOCK_COLS],
                             own[row][from..],
-                            "{} block {n} row {row}",
-                            p.name
+                            "{} {}x{} block {n} row {row}",
+                            p.name,
+                            l.cols,
+                            l.rows
                         );
                     }
                 }
@@ -734,15 +754,15 @@ mod tests {
     // and the last column stays blank.
     #[test]
     fn the_wide_character_at_the_margin_wraps_whole() {
-        for p in PROFILES {
-            let l = p.layout().unwrap();
+        for (p, l) in grids() {
             let page = l.pages - 1;
             let b = l.blocks(page).last().unwrap();
-            let at = |row| b.top + l.row(b.slice, row).unwrap();
+            let dots = foot(b.block).unwrap();
+            let at = |row| b.top + l.row(b.block, b.slice, row).unwrap();
             let grid = cells(&terminal(&l, &card::page(p, &l, page)).unwrap());
-            assert_eq!(grid[at(28)][l.cols - 1], "", "{}", p.name);
-            assert_eq!(grid[at(28)][l.cols - 2], "·", "{}", p.name);
-            assert_eq!(grid[at(29)][0], "界", "{}", p.name);
+            assert_eq!(grid[at(dots)][l.cols - 1], "", "{}", p.name);
+            assert_eq!(grid[at(dots)][l.cols - 2], "·", "{}", p.name);
+            assert_eq!(grid[at(dots + 1)][0], "界", "{}", p.name);
         }
     }
 

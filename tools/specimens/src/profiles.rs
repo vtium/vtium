@@ -10,7 +10,9 @@
 
 use vtium_render::Depth;
 
-use crate::card::{BLOCK_COLS, BLOCK_ROWS, BLOCKS};
+use std::ops::Range;
+
+use crate::card::{BLOCK_COLS, BLOCK_ROWS, BLOCKS, CARD, units};
 
 /// What a profile draws its text with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,14 +189,13 @@ impl Panel {
 /// down, where the first sits, and the pages the card takes.
 ///
 /// A grid shorter than a block's 30 rows, as a 6x9 cell gives 26 at
-/// 320x240, shows each block in slices: the first slice is the block's
-/// rows from the top that fit, and each later slice repeats the block's
-/// title row and then shows the next rows that fit below it. Every row of
-/// the block is shown once, but the title, which every slice shows. Pages
-/// take the slices in the card's order, as many side by side as the
-/// grid's width holds blocks, one row of them a page; a grid 53 columns
-/// wide holds one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// 320x240, shows each block in slices. Each slice repeats the block's
+/// title row at its top and the block's last row, which holds its number,
+/// at its bottom, and between them shows as many of the block's rows as
+/// fit. Pages take the slices in the card's order, as many side by side
+/// as the grid's width holds blocks, one row of them a page; a grid 53
+/// columns wide holds one.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub cols: usize,
     pub rows: usize,
@@ -204,8 +205,19 @@ pub struct Layout {
     pub top: usize,
     pub left: usize,
     pub pages: usize,
-    /// The screens each block takes: 1 on a grid at least a block high.
-    pub slices: usize,
+    /// Each block's slices, in the card's order: one on a grid at least a
+    /// block high.
+    blocks: Vec<Vec<Slice>>,
+}
+
+/// One screen's share of a block.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Slice {
+    /// The block's tests it shows, by their index in the block.
+    tests: Range<usize>,
+    /// The row, from the slice's top, at which it shows each of the
+    /// block's rows; `None` where it does not.
+    rows: [Option<usize>; BLOCK_ROWS],
 }
 
 /// A block, or a slice of it, as a page places it.
@@ -222,20 +234,27 @@ pub struct Placed {
 
 impl Layout {
     /// The layout of a grid `cols` by `rows`; `None` for a grid narrower
-    /// than one block, or too short to show its title and one more row.
+    /// than one block, or too short to show a slice of one.
     pub fn new(cols: usize, rows: usize) -> Option<Layout> {
         let across = cols / BLOCK_COLS;
-        if across == 0 || rows < 2 {
+        if across == 0 || rows < 3 {
             return None;
         }
-        let (down, slices) = if rows >= BLOCK_ROWS {
-            (rows / BLOCK_ROWS, 1)
+        let (down, blocks) = if rows >= BLOCK_ROWS {
+            let whole = |b: usize| Slice {
+                tests: 0..CARD[b].tests.len(),
+                rows: std::array::from_fn(Some),
+            };
+            (
+                rows / BLOCK_ROWS,
+                (0..BLOCKS).map(|b| vec![whole(b)]).collect(),
+            )
         } else {
-            // the first slice holds `rows` of the block, each later one
-            // its title and `rows - 1` more
-            (1, 1 + (BLOCK_ROWS - rows).div_ceil(rows - 1))
+            let blocks: Option<Vec<Vec<Slice>>> = (0..BLOCKS).map(|b| slices(b, rows)).collect();
+            (1, blocks?)
         };
         let per_page = across * down;
+        let all: usize = blocks.iter().map(Vec::len).sum();
         Some(Layout {
             cols,
             rows,
@@ -243,43 +262,110 @@ impl Layout {
             down,
             top: (rows - down * BLOCK_ROWS.min(rows)) / 2,
             left: (cols - across * BLOCK_COLS) / 2,
-            pages: (BLOCKS * slices).div_ceil(per_page),
-            slices,
+            pages: all.div_ceil(per_page),
+            blocks,
         })
+    }
+
+    /// The slices `block` takes.
+    #[cfg(test)]
+    pub fn slices(&self, block: usize) -> usize {
+        self.blocks[block].len()
+    }
+
+    /// Whether the grid shows any block in more than one slice.
+    pub fn sliced(&self) -> bool {
+        self.blocks.iter().any(|b| b.len() > 1)
     }
 
     /// The blocks, or their slices, page `page` holds, in the card's order.
     pub fn blocks(&self, page: usize) -> impl Iterator<Item = Placed> + '_ {
         let per_page = self.across * self.down;
-        let all = BLOCKS * self.slices;
-        (page * per_page..((page + 1) * per_page).min(all)).map(move |s| {
-            let i = s % per_page;
-            Placed {
-                block: s / self.slices,
-                slice: s % self.slices,
-                top: self.top + (i / self.across) * BLOCK_ROWS,
-                left: self.left + (i % self.across) * BLOCK_COLS,
-            }
+        self.blocks
+            .iter()
+            .enumerate()
+            .flat_map(|(block, slices)| (0..slices.len()).map(move |slice| (block, slice)))
+            .enumerate()
+            .skip(page * per_page)
+            .take(per_page)
+            .map(move |(s, (block, slice))| {
+                let i = s % per_page;
+                Placed {
+                    block,
+                    slice,
+                    top: self.top + (i / self.across) * BLOCK_ROWS,
+                    left: self.left + (i % self.across) * BLOCK_COLS,
+                }
+            })
+    }
+
+    /// The tests page `page` shows, in the card's order, each where the
+    /// page places its block and by its index in the block's tests
+    /// ([`crate::card::CARD`]).
+    pub fn tests(&self, page: usize) -> impl Iterator<Item = (Placed, usize)> + '_ {
+        self.blocks(page).flat_map(|p| {
+            self.blocks[p.block][p.slice]
+                .tests
+                .clone()
+                .map(move |i| (p, i))
         })
     }
 
-    /// The row, from the slice's top, at which `slice` shows the block's
-    /// `row`; `None` where another slice shows it.
-    pub fn row(&self, slice: usize, row: usize) -> Option<usize> {
-        if self.slices == 1 {
-            return Some(row);
-        }
-        if slice == 0 {
-            return (row < self.rows).then_some(row);
-        }
-        if row == 0 {
-            return Some(0);
-        }
-        let start = self.rows + (slice - 1) * (self.rows - 1);
-        (start..start + self.rows - 1)
-            .contains(&row)
-            .then(|| 1 + row - start)
+    /// The row, from the slice's top, at which `slice` of `block` shows the
+    /// block's `row`; `None` where another slice shows it.
+    pub fn row(&self, block: usize, slice: usize, row: usize) -> Option<usize> {
+        self.blocks[block][slice].rows[row]
     }
+}
+
+/// `block`'s slices on a grid `rows` high, shorter than a block; `None`
+/// when one of its tests is taller than a slice holds.
+///
+/// Each slice shows the block's title row at its top and the block's last
+/// row, which holds its number, at its bottom. Between them it takes the
+/// block's tests in order, each whole, and the title card's rows on the
+/// first block, while they fit, and the next slice takes the rest. A test
+/// at the block's foot sits at the bottom of its slice, its last row the
+/// block's last, so its wrap lands on that row as it does on the whole
+/// block.
+fn slices(block: usize, rows: usize) -> Option<Vec<Slice>> {
+    // the rows between the title and the number
+    let room = rows - 2;
+    let empty = || Slice {
+        tests: 0..0,
+        rows: [None; BLOCK_ROWS],
+    };
+    let mut out = vec![empty()];
+    let mut used = 0;
+    for unit in units(block) {
+        // the block's last row is on every slice already
+        let n = unit.end.min(BLOCK_ROWS - 1) - unit.start;
+        if n > room {
+            return None;
+        }
+        if used > 0 && used + n > room {
+            out.push(empty());
+            used = 0;
+        }
+        let slice = out.last_mut().expect("a slice");
+        let top = if unit.foot { rows - 1 - n } else { 1 + used };
+        for (i, row) in (unit.start..unit.start + n).enumerate() {
+            slice.rows[row] = Some(top + i);
+        }
+        if let Some(i) = unit.test {
+            slice.tests = if slice.tests.is_empty() {
+                i..i + 1
+            } else {
+                slice.tests.start..i + 1
+            };
+        }
+        used += n;
+    }
+    for slice in &mut out {
+        slice.rows[0] = Some(0);
+        slice.rows[BLOCK_ROWS - 1] = Some(rows - 1);
+    }
+    Some(out)
 }
 
 const SMALL_WHY: &str = "This is what vtium draws here on a default install, with nothing configured. vtium's package installs Cullet Mono, Terminus and GNU Unifont. With no font or look named, vtium draws its built-in look `default`, whose fonts are Cullet Mono, then Terminus, then its built-in font. But 16-pixel cells would leave this display fewer than 80×25 of them. So `font-size=0` takes 8-pixel rows, and vtium draws its built-in font's 8×8 strike, cut from Unscii-8, in place of the look's fonts. See [the issue that sets the size `font-size=0` picks](https://github.com/vtium/vtium/issues/118) and [the issue about the built-in looks](https://github.com/vtium/vtium/issues/485). That gives 40 columns to 320 pixels, the most text such a display holds at a size a person can still read. GNU Unifont's glyphs are 8×16 and 16×16, too tall for an 8×8 cell, so Unifont draws nothing here. The built-in font holds printable ASCII, Latin-1, box drawing, blocks and IBM code page 437, and nothing else. So every other character, CJK, Hangul, emoji and the private-use symbols among them, draws as a hollow box as wide as its cells. A bitmap font for CJK and Hangul in cells under 16 pixels would draw them here. See [the survey of small CJK fonts](https://github.com/vtium/vtium/issues/486).";
@@ -604,9 +690,9 @@ mod tests {
     #[test]
     fn the_blocks_are_centered_and_paged() {
         let l = Layout::new(40, 30).unwrap();
-        assert_eq!((l.across, l.down, l.top, l.left, l.pages), (1, 1, 0, 0, 5));
+        assert_eq!((l.across, l.down, l.top, l.left, l.pages), (1, 1, 0, 0, 6));
         let l = Layout::new(60, 40).unwrap();
-        assert_eq!((l.top, l.left, l.pages), (5, 10, 5));
+        assert_eq!((l.top, l.left, l.pages), (5, 10, 6));
         let l = Layout::new(80, 30).unwrap();
         assert_eq!(l.pages, 3);
         let placed = |l: &Layout, page| {
@@ -615,7 +701,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(placed(&l, 1), vec![(2, 0, 0), (3, 0, 40)]);
-        assert_eq!(placed(&l, 2), vec![(4, 0, 0)]);
+        assert_eq!(placed(&l, 2), vec![(4, 0, 0), (5, 0, 40)]);
         let l = Layout::new(170, 48).unwrap();
         assert_eq!((l.top, l.left, l.pages), (9, 5, 2));
         assert_eq!(
@@ -623,17 +709,23 @@ mod tests {
             [5, 45, 85, 125]
         );
         assert_eq!(Layout::new(39, 30), None);
-        assert_eq!(Layout::new(40, 1), None);
-        assert_eq!(Layout::new(40, 30).unwrap().slices, 1);
+        assert_eq!(Layout::new(40, 2), None);
+        assert!((0..BLOCKS).all(|b| Layout::new(40, 30).unwrap().slices(b) == 1));
+        assert!(!Layout::new(40, 30).unwrap().sliced());
     }
 
     // A grid shorter than a block, as 6x9 cells give at 320x240, shows each
-    // block in slices: the rows that fit, then the title again and the rest,
-    // each row of the block shown once but the title.
+    // block in slices cut between tests. Each slice repeats the block's
+    // title at its top and the block's last row, with its number, at its
+    // bottom, and shows the whole tests that fit between them.
     #[test]
     fn a_grid_shorter_than_a_block_shows_it_in_slices() {
         let l = Layout::new(53, 26).unwrap();
-        assert_eq!((l.slices, l.top, l.left, l.pages), (2, 0, 6, 10));
+        assert_eq!((l.top, l.left, l.pages), (0, 6, 8));
+        assert_eq!(
+            (0..BLOCKS).map(|b| l.slices(b)).collect::<Vec<_>>(),
+            [2, 1, 1, 2, 1, 1]
+        );
         let placed = |page| {
             l.blocks(page)
                 .map(|p| (p.block, p.slice, p.top, p.left))
@@ -641,27 +733,55 @@ mod tests {
         };
         assert_eq!(placed(0), [(0, 0, 0, 6)]);
         assert_eq!(placed(1), [(0, 1, 0, 6)]);
-        assert_eq!(placed(9), [(4, 1, 0, 6)]);
+        assert_eq!(placed(7), [(5, 0, 0, 6)]);
+        // the text block: the title card and five tests, then the last test
         assert_eq!(
-            (l.row(0, 0), l.row(0, 25), l.row(0, 26)),
-            (Some(0), Some(25), None)
+            l.tests(0).map(|(_, i)| i).collect::<Vec<_>>(),
+            [0, 1, 2, 3, 4]
         );
-        assert_eq!(l.row(1, 0), Some(0));
-        assert_eq!((l.row(1, 1), l.row(1, 25)), (None, None));
-        assert_eq!((l.row(1, 26), l.row(1, 29)), (Some(1), Some(4)));
-        // every row of every block is shown once, but the title, in each slice
-        for short in 2..BLOCK_ROWS {
-            let l = Layout::new(40, short).unwrap();
-            for row in 1..BLOCK_ROWS {
-                let shown = (0..l.slices).filter_map(|s| l.row(s, row)).count();
-                assert_eq!(shown, 1, "{short} rows: row {row}");
+        assert_eq!(l.tests(1).map(|(_, i)| i).collect::<Vec<_>>(), [5]);
+        assert_eq!(
+            (
+                l.row(0, 0, 0),
+                l.row(0, 0, 24),
+                l.row(0, 0, 25),
+                l.row(0, 0, 29)
+            ),
+            (Some(0), Some(24), None, Some(25))
+        );
+        assert_eq!((l.row(0, 1, 0), l.row(0, 1, 24)), (Some(0), None));
+        assert_eq!((l.row(0, 1, 25), l.row(0, 1, 28)), (Some(1), Some(4)));
+        assert_eq!(l.row(0, 1, 29), Some(25));
+        // the last block's test at its foot ends above the number's row
+        assert_eq!((l.row(5, 0, 27), l.row(5, 0, 28)), (Some(23), Some(24)));
+        // a grid too short for the tallest test shows no card
+        let tallest = (0..BLOCKS)
+            .flat_map(units)
+            .map(|u| u.end - u.start - usize::from(u.foot))
+            .max()
+            .unwrap();
+        assert_eq!(Layout::new(40, tallest + 1), None);
+        for short in tallest + 2..BLOCK_ROWS {
+            let l = &Layout::new(40, short).unwrap();
+            assert!(l.sliced());
+            for b in 0..BLOCKS {
+                let n = l.slices(b);
+                // the title and the number on every slice, at its top and bottom
+                assert!((0..n).all(|s| l.row(b, s, 0) == Some(0)));
+                assert!((0..n).all(|s| l.row(b, s, BLOCK_ROWS - 1) == Some(short - 1)));
+                // every row of a test or the title card on one slice
+                for u in units(b) {
+                    for row in u.start..u.end.min(BLOCK_ROWS - 1) {
+                        let shown = (0..n).filter_map(|s| l.row(b, s, row)).count();
+                        assert_eq!(shown, 1, "{short} rows: block {b} row {row}");
+                    }
+                }
+                assert!(
+                    (0..n)
+                        .flat_map(|s| (0..BLOCK_ROWS).filter_map(move |r| l.row(b, s, r)))
+                        .all(|r| r < short)
+                );
             }
-            assert!((0..l.slices).all(|s| l.row(s, 0) == Some(0)));
-            assert!(
-                (0..l.slices)
-                    .flat_map(|s| (0..BLOCK_ROWS).filter_map(move |r| l.row(s, r)))
-                    .all(|r| r < short)
-            );
         }
     }
 
