@@ -1231,16 +1231,18 @@ class Pages(Case):
         self.assertEqual(p.returncode, 0, p.stderr)
         return p.stdout.decode()
 
-    def test_the_sizes_page_judges_a_look_s_sizes_and_its_use(self):
-        # The maintainer judges the cell and the grid a look card names for
-        # its size and for the size its list highlights, and u's use of the
-        # look on the console: 10 seconds, and back on Esc or at the end.
-        # Try live's k is gone (ADR-1201 D4, its note of 2026-11-29).
+    def test_the_sizes_page_judges_a_look_s_use_on_the_console(self):
+        # The maintainer judges u's use of the look on the console: the
+        # console drawn at the look's size for 10 seconds, and back on Esc.
+        # The use case looks/try-a-size-of-a-look-on-the-console checks the
+        # cell and the grid a look card names and the size list's line, so
+        # the page leaves them out (ADR-1516 D10). Try live's k is gone
+        # (ADR-1201 D4, its note of 2026-11-29).
         text = read(os.path.join(SECTIONS, "74-looks-sizes.sh"))
         look_for = " ".join(re.findall(r"^# look-for: (.*)$", text, re.M))
-        for words in ("cell", "grid", "highlighted size", "u uses the look", "10 seconds", "Esc"):
+        for words in ("u uses the look", "20 pt", "10 seconds", "Esc"):
             self.assertIn(words, look_for)
-        for words in ("k keeps", "any key but k", "preview"):
+        for words in ("k keeps", "any key but k", "preview", "highlighted size", "grid"):
             self.assertNotIn(words, look_for)
 
     def test_double_size_shows_powerline_only_in_a_font_set_with_a_powerline_font(self):
