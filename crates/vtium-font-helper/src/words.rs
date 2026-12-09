@@ -1032,7 +1032,7 @@ pub fn line_spacing_takes_whole_percentage_0(line_spacing_max: impl fmt::Display
 
 /// An error or a warning in a font set's file. check-config and
 /// vtium-config show it beside the font set, and the console logs it.
-pub const FIT_TAKES_FILL_NATURAL_ROOM: &str = "fit= takes fill, natural or room";
+pub const FIT_TAKES_FILL_STRETCH_NATURAL_ROOM: &str = "fit= takes fill, stretch, natural or room";
 
 /// An error or a warning in a font set's file. check-config and
 /// vtium-config show it beside the font set, and the console logs it.

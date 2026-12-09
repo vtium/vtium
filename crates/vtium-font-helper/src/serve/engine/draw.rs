@@ -24,7 +24,8 @@ use super::{
     steps,
 };
 use crate::serve::bitmap::{
-    SmallerGlyph, bitmap_baseline, bitmap_origin, glyph_top, pack_bits, place_styled, script_bitmap,
+    SmallerGlyph, bitmap_baseline, bitmap_origin, glyph_top, pack_bits, place_styled,
+    script_bitmap, stretched,
 };
 use crate::serve::wire::script_baseline;
 #[cfg(doc)]
@@ -617,6 +618,23 @@ impl Engine {
                         };
                         let (gray, index) = match placed.get(&key) {
                             Some(&at) => at,
+                            // a part of a picture split across cells fills
+                            // the whole cell, the rows line spacing adds
+                            // included, and stays 1-bit (ADR-1209 D5)
+                            None if fit == Fit::Stretch && script == Script::Baseline => {
+                                let Some((width, rows)) = font.glyphs.get(g as usize) else {
+                                    continue;
+                                };
+                                let span = cell.width * width.cells();
+                                let to = (span, whole.height);
+                                let Some(own) = stretched(rows, *width, font.cell, to, synth.bold)
+                                else {
+                                    continue;
+                                };
+                                let i = bits.glyph(*width, pack_bits(&own, span));
+                                placed.insert(key, (false, i));
+                                (false, i)
+                            }
                             None => {
                                 let Some((width, rows)) = font.glyphs.get(g as usize) else {
                                     continue;
@@ -753,6 +771,16 @@ impl Engine {
                         family: family.clone(),
                         cells: vec![(drawn.width, drawn.height)],
                         cover: ranges(&cover),
+                        // the parts of a picture split across cells are
+                        // scaled onto them before they are rasterised
+                        // (ADR-1209 D5), whatever the source's place
+                        stretch: ranges(
+                            &cover
+                                .iter()
+                                .copied()
+                                .filter(|&c| Engine::fit(source, c) == Fit::Stretch)
+                                .collect::<Vec<u32>>(),
+                        ),
                         clusters: unshaped.iter().map(|k| crate::shaping::ask(k)).collect(),
                         cluster_width: self.cluster_width.get(),
                         baselines: match fitted {

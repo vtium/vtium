@@ -200,6 +200,7 @@ fn request(shape: &Shape) -> OutlineRequest {
         family: "Block Test".to_owned(),
         cells: HEIGHTS.iter().map(|&h| (0, h)).collect(),
         cover: Vec::new(),
+        stretch: Vec::new(),
         clusters: Vec::new(),
         baselines: Vec::new(),
         sizes: Vec::new(),

@@ -5179,3 +5179,172 @@ fn ranges_join_runs() {
     assert_eq!(ranges(&[1, 2, 3, 5, 7, 8]), vec![(1, 3), (5, 5), (7, 8)]);
     assert_eq!(ranges(&[]), Vec::<Cover>::new());
 }
+
+/// The rows of `c`'s glyph in the tree's `unifont.hex`, one byte a pixel,
+/// 0 or 255, read here on their own rather than through the helper.
+fn hex_rows(c: u32) -> Vec<Vec<u8>> {
+    let path = format!(
+        "{}/../vtium-font/data/unifont.hex",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let text = std::fs::read_to_string(path).unwrap();
+    let key = format!("{c:06X}:");
+    let hex = text
+        .lines()
+        .find_map(|l| l.strip_prefix(&key))
+        .unwrap();
+    let per_row = hex.len() / 16;
+    (0..16)
+        .map(|y| {
+            let bits = u32::from_str_radix(&hex[y * per_row..(y + 1) * per_row], 16).unwrap();
+            let w = per_row * 4;
+            (0..w)
+                .map(|x| match bits >> (w - 1 - x) & 1 {
+                    1 => 255,
+                    _ => 0,
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// A cell of 11×24, as the look `default` draws at, where Unifont's 8×16
+/// glyphs fit at no whole factor but 1.
+const ELEVEN_BY_24: Cell = Cell {
+    width: 11,
+    height: 24,
+};
+
+/// Each of `chars`' glyphs as the tree's Unifont alone draws it in an
+/// 11×24 cell, row by row.
+fn stretched_rows(chars: &[char]) -> Vec<Vec<Vec<u8>>> {
+    spaced_rows(&frit(&tree_unifont()), ELEVEN_BY_24, Band::NONE, chars).0
+}
+
+/// Whether any pixel of `row` is inked.
+fn inked(row: &[u8]) -> bool {
+    row.iter().any(|&p| p != 0)
+}
+
+// ADR-1209 D5: the top and bottom halves of a split picture stretch to
+// their cells, so the robot's two halves meet with no gap row between
+// them. Unifont draws U+1CC5A with ink in its last row and U+1CC5D with
+// ink in its first, and stretched to 24 rows those rows are the cells'
+// last and first; drawn at 16 rows in a 24-row cell they would stand
+// off both edges.
+#[test]
+fn a_stretched_pictures_top_and_bottom_halves_meet_with_no_gap_row() {
+    let rows = stretched_rows(&['\u{1cc5a}', '\u{1cc5d}']);
+    let (top, bottom) = (&rows[0], &rows[1]);
+    assert!(inked(&top[23]), "the top half reaches its cell's last row");
+    assert!(
+        inked(&bottom[0]),
+        "the bottom half reaches its cell's first row"
+    );
+    // the robot's body runs on from one cell into the next: a column the
+    // top half inks in its last row is inked in the bottom half's first
+    assert!(
+        (0..11).any(|x| top[23][x] != 0 && bottom[0][x] != 0),
+        "{:?} {:?}",
+        top[23],
+        bottom[0]
+    );
+}
+
+// ADR-1209 D5: the four parts of a quadrant picture meet. The face with
+// open eyes and a smile, U+1CCA6 and U+1CCA7 over U+1CCAA and U+1CCAB:
+// the top of the head runs on across the cells' edge between the upper
+// parts, and the left side of the face runs on down across the edge
+// between the left parts.
+#[test]
+fn a_stretched_quadrant_pictures_four_parts_meet() {
+    let rows = stretched_rows(&['\u{1cca6}', '\u{1cca7}', '\u{1ccaa}', '\u{1ccab}']);
+    let (ul, ur, ll, lr) = (&rows[0], &rows[1], &rows[2], &rows[3]);
+    let last = 10;
+    assert!(
+        (0..24).any(|y| ul[y][last] != 0 && ur[y][0] != 0),
+        "the upper parts meet across their edge"
+    );
+    assert!(
+        (0..24).any(|y| ll[y][last] != 0 && lr[y][0] != 0),
+        "the lower parts meet across their edge"
+    );
+    assert!(
+        (0..11).any(|x| ul[23][x] != 0 && ll[0][x] != 0),
+        "the left parts meet across their edge"
+    );
+    assert!(
+        (0..11).any(|x| ur[23][x] != 0 && lr[0][x] != 0),
+        "the right parts meet across their edge"
+    );
+}
+
+// ADR-1209 D5: a stretched 1-bit glyph stays 1-bit. Each pixel of the
+// 11×24 cell takes Unifont's pixel under its centre, so the glyph is
+// exactly the 8×16 glyph with three of its columns and every one of its
+// rows drawn twice, no pixel of it grey, and the helper sends it in the
+// 1-bit strike.
+#[test]
+fn a_stretched_bitmap_glyph_takes_the_pixel_under_each_centre_and_stays_one_bit() {
+    let chars = ['\u{1cc5a}', '\u{1fbb2}', '\u{1cca6}'];
+    let rows = stretched_rows(&chars);
+    for (c, got) in chars.iter().zip(&rows) {
+        let own = hex_rows(u32::from(*c));
+        let want: Vec<Vec<u8>> = (0..24u32)
+            .map(|y| {
+                let sy = ((2 * y + 1) * 16 / 48) as usize;
+                (0..11u32)
+                    .map(|x| own[sy][((2 * x + 1) * 8 / 22) as usize])
+                    .collect()
+            })
+            .collect();
+        assert_eq!(got, &want, "{c:?}");
+        assert!(got.iter().flatten().all(|&p| p == 0 || p == 255), "{c:?}");
+    }
+    let bytes = run_bytes(&[ServeRequest {
+        cell: ELEVEN_BY_24,
+        ..request(ASK, frit(&tree_unifont()), &chars)
+    }]);
+    for (_, payload) in frames(&bytes).iter().filter(|f| f.0 == FRAME_GLYPHS) {
+        let set = Set::from_bytes(payload.clone()).unwrap();
+        for strike in set.strikes().filter(|s| s.glyph_count > 0) {
+            assert_eq!(strike.format, vtium_font::set::PixelFormat::Bits);
+        }
+    }
+}
+
+// ADR-1209 D5: an outline part of a picture is scaled from its font's own
+// box, its advance across and its descent to its ascent down, onto the
+// cell before it is rasterised. Test Mono's U+1CC5A here fills that box,
+// 600 units across and 1000 down; in a 24×20 cell, twice as wide as the
+// font's 12-pixel advance, the stretched glyph reaches both side edges
+// and the top and bottom rows, where an `A` of the same font placed
+// naturally stands in the middle of the cell. A frit's `fit=natural`
+// keeps the glyph at the font's size.
+#[test]
+fn a_stretched_outline_glyph_fills_its_cell_from_the_fonts_box() {
+    let mut font = super::ttf::test_mono();
+    font.glyphs
+        .push(super::ttf::Glyph::rect(600, 0, -200, 600, 800));
+    let full = u16::try_from(font.glyphs.len() - 1).unwrap();
+    font.cmap.push((0x1cc5a, full));
+    font.cmap.sort_unstable();
+    let (mono, _dir) = outline_frit("stretch-outline", "", &[Ok(font.clone())]);
+    let cell = Cell {
+        width: 24,
+        height: 20,
+    };
+    let (rows, _) = spaced_rows(&mono, cell, Band::NONE, &['\u{1cc5a}']);
+    let g = &rows[0];
+    for (y, row) in g.iter().enumerate().take(19).skip(1) {
+        assert!(row[0] > 0 && row[23] > 0, "row {y}: {row:?}");
+    }
+    assert!(inked(&g[0]) && inked(&g[19]), "{:?} {:?}", g[0], g[19]);
+    let (natural, _dir) = outline_frit("stretch-outline-natural", "", &[Ok(font)]);
+    let natural = frit(&format!("{}fit=natural\n", natural.text));
+    let (rows, _) = spaced_rows(&natural, cell, Band::NONE, &['\u{1cc5a}']);
+    assert!(
+        rows[0].iter().all(|row| row[0] == 0 && row[23] == 0),
+        "fit=natural keeps the font's size"
+    );
+}
