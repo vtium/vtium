@@ -1286,6 +1286,16 @@ pub fn head_active_not_answered(error: &std::io::Error) -> String {
     )
 }
 
+/// The log line of a request to identify the displays under the privilege
+/// split whose answer the drawing process cannot send its root process,
+/// with `error`, why.
+#[cfg(feature = "split")]
+pub fn identify_not_answered(error: &std::io::Error) -> String {
+    format!(
+        "vtium's drawing process cannot tell its root process the answer to a request to identify the displays: {error}"
+    )
+}
+
 /// The log line of a state file under the privilege split that the
 /// drawing process cannot send its root process, which writes the file,
 /// with `error`, why.

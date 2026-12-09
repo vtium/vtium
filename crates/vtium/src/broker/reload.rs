@@ -16,10 +16,11 @@
 //!
 //! The root process also listens on the control socket, since it holds
 //! the session, and a request to reload there does the same work as
-//! SIGHUP. `head active NAME` goes to the drawing process, which holds the
-//! heads, and its answer goes back on the request's connection. The root
-//! process also writes the state file that the drawing process sends,
-//! since only root writes the run directory (`reload/state.rs`). Each request gets the answer of the reload it asked for, once
+//! SIGHUP. `head active NAME` and `identify` go to the drawing process,
+//! which holds the heads and the displays, and its answer goes back on the
+//! request's connection. The root process also writes the state file that
+//! the drawing process sends, since only root writes the run directory
+//! (`reload/state.rs`). Each request gets the answer of the reload it asked for, once
 //! the drawing process has answered, or at once when the root process
 //! refuses the file. The socket's other requests run a trial of a
 //! candidate configuration (`reload/trial.rs`). While a trial runs,
@@ -41,6 +42,7 @@
 //! - ADR-1401 D9: the closed policy's marker.
 //! - ADR-1406 D2, D7: during a trial a reload answers `trial-running` and changes nothing.
 //! - ADR-1401 D12: `head active NAME` and its answer.
+//! - ADR-1401 D12, "The request in code": the root process passes `identify` to the drawing process, which answers.
 
 mod state;
 mod trial;
@@ -60,10 +62,10 @@ use vtium::survive::notify::Notifier;
 use vtium_platform::calloop::LoopHandle;
 use vtium_platform::event_loop::{Loop, Signal};
 use vtium_settings::Outcome;
-use vtium_settings::control::{Answer, HeadAnswer};
+use vtium_settings::control::{Answer, HeadAnswer, IdentifyAnswer};
 
 use super::protocol::{
-    ConfFile, Head, HeadActive, KeySet, NotApplied, Order, Reloaded, SESSIONS_END_MAX,
+    ConfFile, Head, HeadActive, Identified, KeySet, NotApplied, Order, Reloaded, SESSIONS_END_MAX,
 };
 use super::sessions::Sessions;
 use super::watch::Seen;
@@ -109,10 +111,14 @@ pub struct Reloads {
     /// asks for.
     trials: trial::Trials,
     /// The `head active` requests the drawing process has not answered,
-    /// oldest first, each with the head's name, and the orders that pass
-    /// the newest of them to the drawing process.
+    /// oldest first, each with the head's name.
     heads_asked: std::collections::VecDeque<(String, Asked)>,
-    head_orders: Vec<Order>,
+    /// The `identify` requests the drawing process has not answered,
+    /// oldest first.
+    identifies_asked: std::collections::VecDeque<Asked>,
+    /// The orders that pass the newest `head active` and `identify`
+    /// requests to the drawing process, in the order they came.
+    control_orders: Vec<Order>,
     /// The state file's text the drawing process has sent so far.
     state: state::Gathered,
 }
@@ -156,7 +162,8 @@ impl Reloads {
             notifier,
             trials,
             heads_asked: std::collections::VecDeque::new(),
-            head_orders: Vec::new(),
+            identifies_asked: std::collections::VecDeque::new(),
+            control_orders: Vec::new(),
             state: state::Gathered::default(),
         }
     }
@@ -211,23 +218,42 @@ impl Reloads {
                 // A name vtium.conf would not allow names no head.
                 Request::HeadActive(name) => match Head::new(&name) {
                     Some(head) => {
-                        self.head_orders.push(Order::HeadActive { head });
+                        self.control_orders.push(Order::HeadActive { head });
                         self.heads_asked.push_back((name, asked));
                     }
                     None => asked.answer(&HeadAnswer::NoSuchHead(name).to_string()),
                 },
                 // The drawing process holds the displays that `identify`
-                // labels, and no order passes it there yet.
-                Request::Identify => asked.answer(&Answer::UnknownRequest.to_string()),
+                // labels.
+                Request::Identify => {
+                    self.control_orders.push(Order::Identify);
+                    self.identifies_asked.push_back(asked);
+                }
             }
         }
         self.trial_heard(sessions);
     }
 
-    /// The orders that pass `head active` to the drawing process, which
-    /// answers each in turn.
-    pub fn head_orders(&mut self) -> Vec<Order> {
-        std::mem::take(&mut self.head_orders)
+    /// The orders that pass `head active` and `identify` to the drawing
+    /// process, which answers each in turn.
+    pub fn control_orders(&mut self) -> Vec<Order> {
+        std::mem::take(&mut self.control_orders)
+    }
+
+    /// The drawing process's answer to the oldest `identify` it has not
+    /// answered, which goes back on that request's connection.
+    pub fn identify_answered(&mut self, answer: Identified) {
+        let Some(asked) = self.identifies_asked.pop_front() else {
+            log::debug!(target: "broker", "vtium's root process ignores an answer to an identify it did not order");
+            return;
+        };
+        asked.answer(
+            &match answer {
+                Identified::Ok => IdentifyAnswer::Ok,
+                Identified::OsdOff => IdentifyAnswer::OsdOff,
+            }
+            .to_string(),
+        );
     }
 
     /// The drawing process's answer to the oldest `head active` it has not
@@ -658,7 +684,6 @@ mod tests {
 
     /// The next order the drawing process's end has, `None` when none
     /// waits; a file that came with it is dropped.
-    #[cfg(feature = "images")]
     fn next_order(drawer: &Link) -> Option<Order> {
         match drawer.next_order().unwrap() {
             Got::Message(Ok((order, _))) => Some(order),
@@ -1283,5 +1308,97 @@ mod tests {
                 format!("error not-applied {code}")
             );
         }
+    }
+
+    // Under the split, `identify` on the control socket goes to the drawing
+    // process, which holds the displays, as an order of its own, and the
+    // drawing process's answer goes back on the connection that asked:
+    // `ok`, or `error osd-off` when the on-screen display's setting let it
+    // label nothing. Answers come back in the order the requests came,
+    // whichever connection asked, and a `head active` between them keeps
+    // its own answer. An answer the root process did not order reaches no
+    // connection.
+    //
+    // References:
+    // - ADR-1401 D12, "The request in code": the root process passes `identify` to the drawing process, which answers.
+    #[test]
+    fn identify_goes_to_the_drawing_process_and_its_answer_back_on_the_same_connection() {
+        let scratch = Scratch::new("control-identify");
+        let (mut jobs, broker, drawer) = started(&scratch, &heads("open"), "sleep 1000");
+        let mut lp: Loop<Seen> = Loop::new().unwrap();
+        let mut out = Outbox::new(&broker);
+        let path = control(&mut jobs, &scratch, &lp, false);
+        jobs.serve(
+            Request::Identify {
+                answer: Identified::Ok,
+            },
+            &mut out,
+        )
+        .unwrap();
+        let first = ask_for(&path, "identify");
+        turn(&mut jobs, &mut lp, &mut out);
+        let head = ask_for(&path, "head active left");
+        turn(&mut jobs, &mut lp, &mut out);
+        let second = ask_for(&path, "identify");
+        turn(&mut jobs, &mut lp, &mut out);
+        assert_eq!(next_order(&drawer), Some(Order::Identify));
+        assert_eq!(
+            next_order(&drawer),
+            Some(Order::HeadActive {
+                head: Head::new("left").unwrap()
+            })
+        );
+        assert_eq!(next_order(&drawer), Some(Order::Identify));
+        assert_eq!(next_order(&drawer), None, "one order for each request");
+        assert_eq!(
+            answer_on(&first),
+            None,
+            "an answer before the drawing process's"
+        );
+        jobs.serve(
+            Request::Identify {
+                answer: Identified::Ok,
+            },
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(answer_on(&first).as_deref(), Some("ok"));
+        assert_eq!(answer_on(&second), None, "the first request's answer");
+        jobs.serve(
+            Request::HeadActive {
+                answer: HeadActive::Ok,
+            },
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(answer_on(&head).as_deref(), Some("ok"));
+        jobs.serve(
+            Request::Identify {
+                answer: Identified::OsdOff,
+            },
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(answer_on(&second).as_deref(), Some("error osd-off"));
+    }
+
+    // Under the split, `identify` from a user the root process refuses
+    // gets `error not-allowed` at once, and the drawing process gets no
+    // order. The test's user is that user unless it is root.
+    #[test]
+    fn identify_from_a_refused_user_orders_nothing() {
+        if rustix::process::geteuid().is_root() {
+            eprintln!("the test runs as root, whom vtium always takes, so it refuses no one");
+            return;
+        }
+        let scratch = Scratch::new("control-identify-refused");
+        let (mut jobs, broker, drawer) = started(&scratch, "", "sleep 1000");
+        let mut lp: Loop<Seen> = Loop::new().unwrap();
+        let mut out = Outbox::new(&broker);
+        let path = control(&mut jobs, &scratch, &lp, true);
+        let conn = ask_for(&path, "identify");
+        turn(&mut jobs, &mut lp, &mut out);
+        assert_eq!(next_order(&drawer), None, "a refused user's identify");
+        assert_eq!(answer_on(&conn).as_deref(), Some("error not-allowed"));
     }
 }

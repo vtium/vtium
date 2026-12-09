@@ -80,6 +80,9 @@ pub enum Request {
     /// The drawer's answer to [`Order::HeadActive`], the oldest one it has
     /// not answered.
     HeadActive { answer: HeadActive },
+    /// The drawer's answer to [`Order::Identify`], the oldest one it has
+    /// not answered.
+    Identify { answer: Identified },
 }
 
 /// The most bytes of the state file's text that one
@@ -96,6 +99,16 @@ pub enum HeadActive {
     NoSuchHead,
     /// The head cannot be the active head now.
     Isolated,
+}
+
+/// What the drawer did with [`Order::Identify`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Identified {
+    /// The drawer labelled at least one display.
+    Ok,
+    /// The drawer labelled no display, because `osd = off` or `osd =
+    /// silent` keeps it from drawing on every display it could label.
+    OsdOff,
 }
 
 /// What the broker tells the drawer. The four kinds that answer with a
@@ -186,6 +199,10 @@ pub enum Order {
     /// Make the head of this name the active head, as the control socket's
     /// `head active` asks; the drawer answers [`Request::HeadActive`].
     HeadActive { head: Head },
+    /// Label every lit display with its name and its head's, as the
+    /// control socket's `identify` asks; the drawer answers
+    /// [`Request::Identify`].
+    Identify,
 }
 
 impl Order {
@@ -226,6 +243,7 @@ const TRIAL_ANSWER: u16 = 18;
 const STATE_PART: u16 = 19;
 const STATE_END: u16 = 20;
 const HEAD_ACTIVE_ANSWER: u16 = 21;
+const IDENTIFY_ANSWER: u16 = 22;
 
 const DEVICE: u16 = 0x101;
 const MASTER: u16 = 0x102;
@@ -249,6 +267,7 @@ const TRIAL: u16 = 0x113;
 const GO_BACK: u16 = 0x114;
 const KEEP: u16 = 0x115;
 const HEAD_ACTIVE: u16 = 0x116;
+const IDENTIFY: u16 = 0x117;
 
 impl Request {
     /// The request's bytes.
@@ -398,6 +417,14 @@ impl Request {
                 });
                 o
             }
+            Request::Identify { answer } => {
+                let mut o = Out::new(IDENTIFY_ANSWER);
+                o.u8(match answer {
+                    Identified::Ok => 0,
+                    Identified::OsdOff => 1,
+                });
+                o
+            }
         };
         out.bytes
     }
@@ -544,6 +571,13 @@ impl Request {
                     _ => return Err(Refusal::Field(words::HEAD_ACTIVE)),
                 },
             },
+            IDENTIFY_ANSWER => Request::Identify {
+                answer: match r.u8(words::IDENTIFY)? {
+                    0 => Identified::Ok,
+                    1 => Identified::OsdOff,
+                    _ => return Err(Refusal::Field(words::IDENTIFY)),
+                },
+            },
             other => return Err(Refusal::Kind(other)),
         };
         r.end(request)
@@ -683,6 +717,7 @@ impl Order {
                 o.text(head.as_str(), NAME_MAX);
                 o
             }
+            Order::Identify => Out::new(IDENTIFY),
         };
         out.bytes
     }
@@ -786,6 +821,7 @@ impl Order {
             HEAD_ACTIVE => Order::HeadActive {
                 head: Head::new(r.text(NAME_MAX, "head")?).ok_or(Refusal::Field("head"))?,
             },
+            IDENTIFY => Order::Identify,
             other => return Err(Refusal::Kind(other)),
         };
         r.end(order)
