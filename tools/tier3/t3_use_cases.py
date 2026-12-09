@@ -557,8 +557,9 @@ def build_program(log):
 def write_disc(disc, work, log=lambda _line: None):
     """Puts the use cases on the run's disc: each case's plan, its devices
     mapped onto GUEST, in use-cases/plans, and the session's and the agent's
-    scripts. The program and the guest's devices stay in `work`, where the
-    run's judge finds them."""
+    scripts. While a demonstration video records, its recorder prepares the
+    plans first (t3_demo.Recorder.prepare). The program and the guest's
+    devices stay in `work`, where the run's judge finds them."""
     from t3_common import GUEST as GUEST_DIR
     program = build_program(log)
     here = os.path.join(work, "use-cases")
@@ -572,6 +573,8 @@ def write_disc(disc, work, log=lambda _line: None):
     for name, why in unplanned.items():
         log("%s: no plan on this guest: %s" % (name, why))
     save_unplanned(work, unplanned)
+    if RECORDER is not None:
+        RECORDER.prepare(os.path.join(out, "plans"))
     for name in ("t3-use-cases", "t3-use-cases-agent"):
         shutil.copy(os.path.join(GUEST_DIR, name), out)
 

@@ -23,6 +23,14 @@ Two modes choose the frames:
   in their place, so the video keeps the case's real pace. A capture equal
   to the one before is kept once.
 
+The video leaves out the frames at its start and at its end that show
+nothing a reader can read, such as the session's empty screen before
+vtium-config starts and after it quits: a frame whose pixels are all but
+INK of them one color. An empty frame between two that show something
+stays, and a recording in which no frame shows anything keeps every frame.
+The console's display decides which frames the videos of all the displays
+span, so they stay in step.
+
 ffmpeg encodes each display's frames to VP9 in WebM at the display's own
 size, with no sound. The video of the console's display is OUT/NAME.webm,
 and the video of each other display the case names is
@@ -34,6 +42,17 @@ the first step; it is the start's frame when no step changes the screen.
 The case must pass: a case that fails writes no video, and its evidence
 stays where t3_use_cases keeps it.
 
+The use cases' test fonts draw every printable character as an outlined
+box, so that every glyph has ink, and a reader of the docs takes a screen
+of boxes for a fault. The recording draws each test font of its case in the
+regular strike of Terminus, which every vtium install tree carries, with
+the same character cell, so the console reads as text. The font keeps the
+test font's path and the font set keeps its name, so each of the case's
+checks reads what it reads in the ordinary run: the font set the console
+draws, its cell, its grid and its palette. A test font whose cell no
+strike has stays a test font. The ordinary run of the use cases keeps
+every test font.
+
     t3_demo.py --case NAME [--mode steps|live] [--rate N] [--out DIR] [--name NAME]
                [--tree-target TARGET | --tree DIR]
 
@@ -43,6 +62,9 @@ References:
 """
 
 import argparse
+import collections
+import glob
+import gzip
 import hashlib
 import os
 import shutil
@@ -77,6 +99,19 @@ DEVICE = "video0"
 # ffmpeg's VP9 quality: a constant quality, which keeps a still screen small
 # and its text sharp.
 CRF = 30
+# A frame shows something a reader can read when more than this share of
+# its pixels differ from its most common color. An empty screen with its
+# cursor, a cell of 16x32 on 800x480, differs in 0.13% of its pixels, and a
+# screen of vtium-config's TUI, whose menu bar alone covers 3%, in more.
+INK = 0.01
+# ink() looks at one pixel in this many, which is plenty for a share of 1%.
+INK_STRIDE = 7
+# How a use case's test font begins its FONT line (tools/use-cases, plan.rs's
+# bdf).
+TEST_FONT = "FONT -vtium-usecase-"
+# Where an install tree carries Terminus's BDF files, gzipped, each regular
+# strike ter-uNNn.bdf.gz.
+TERMINUS = os.path.join("usr", "share", "vtium", "fonts", "ter-u*n.bdf.gz")
 
 
 def displays(devices, guest=t3_use_cases.GUEST):
@@ -90,6 +125,76 @@ def displays(devices, guest=t3_use_cases.GUEST):
     named = [c for c in named if c in order] or order[:1]
     named = [named[-1]] + named[:-1]
     return [(c, {"device": DEVICE, "head": order.index(c)}) for c in named]
+
+
+def bdf_cell(text):
+    """The character cell of the BDF font `text`, (width, height) from its
+    FONTBOUNDINGBOX line, or None when it has none."""
+    for line in text.splitlines():
+        fields = line.split()
+        if fields[:1] == ["FONTBOUNDINGBOX"] and len(fields) >= 3:
+            return (int(fields[1]), int(fields[2]))
+        if fields[:1] == ["STARTCHAR"]:
+            break
+    return None
+
+
+def terminus_strikes(tree):
+    """Terminus's regular strikes in the install tree `tree`, as {cell:
+    the strike's BDF text}."""
+    strikes = {}
+    for path in sorted(glob.glob(os.path.join(tree, TERMINUS))):
+        with gzip.open(path, "rt", encoding="latin-1") as f:
+            text = f.read()
+        cell = bdf_cell(text)
+        if cell is not None:
+            strikes.setdefault(cell, text)
+    return strikes
+
+
+def real_fonts(machine, tree):
+    """Writes in place of each test font among the files of the case's
+    machine, the folder `machine`, the regular strike of Terminus in `tree`
+    with the same cell. Returns [(path, cell, replaced)] for each test
+    font."""
+    strikes = terminus_strikes(tree)
+    out = []
+    for folder, _, names in sorted(os.walk(machine)):
+        for name in sorted(names):
+            if not name.endswith(".bdf"):
+                continue
+            path = os.path.join(folder, name)
+            with open(path, encoding="latin-1") as f:
+                text = f.read()
+            font = next((line for line in text.splitlines() if line.startswith("FONT ")), "")
+            if not font.startswith(TEST_FONT):
+                continue
+            cell = bdf_cell(text)
+            strike = strikes.get(cell)
+            if strike is not None:
+                with open(path, "w", encoding="latin-1") as f:
+                    f.write(strike)
+            out.append((path, cell, strike is not None))
+    return out
+
+
+def ink(img, stride=None):
+    """The share of the pixels of `img`, one in `stride` (INK_STRIDE by
+    default), that differ from the most common of them."""
+    stride = stride or INK_STRIDE
+    pixels = [img.data[i:i + 3] for i in range(0, len(img.data) - 2, 3 * stride)]
+    if not pixels:
+        return 0.0
+    common = collections.Counter(pixels).most_common(1)[0][1]
+    return (len(pixels) - common) / len(pixels)
+
+
+def shown_span(inks, least=INK):
+    """The first and the last of the frames whose ink is `inks` that show
+    something, more than `least`: (first, last), the frames between them
+    included. Every frame, when none shows anything."""
+    shown = [n for n, share in enumerate(inks) if share > least]
+    return (shown[0], shown[-1]) if shown else (0, len(inks) - 1)
 
 
 def steps_slots(count, hold=STEP_SECONDS, end=END_SECONDS, rate=1):
@@ -131,13 +236,16 @@ def ffmpeg_command(frames, rate, size, out):
 
 class Recorder:
     """Records the frames of one case as t3_use_cases plays it, and encodes
-    them. t3_use_cases calls begin() after the case's machine and its checks
+    them. t3_use_cases calls prepare() once the cases' plans are written,
+    before the guest boots, begin() after the case's machine and its checks
     at the start, after_step() after each step's checks, and end() when the
     case stops; then it sets `result`, None for a case that passed or why it
-    failed."""
+    failed. `tree` is the install tree whose Terminus draws the case's test
+    fonts; with none, they stay test fonts."""
 
-    def __init__(self, case, mode, work, log, rate=RATE):
+    def __init__(self, case, mode, work, log, rate=RATE, tree=None):
         self.case, self.mode, self.rate, self.log = case, mode, rate, log
+        self.tree = tree
         self.dir = work
         self.heads = []
         # each display's frames by connector, each (seconds, path)
@@ -153,6 +261,17 @@ class Recorder:
         self.start = None
         self.poster = None
         self.result = "the case did not play"
+
+    def prepare(self, plans):
+        """Draws the test fonts of the case's plan, under `plans`, in
+        Terminus (real_fonts)."""
+        if self.tree is None:
+            return
+        machine = os.path.join(plans, self.case, "machine")
+        for path, cell, replaced in real_fonts(machine, self.tree):
+            self.log("demo: %s %s Terminus's strike of %dx%d" % (
+                os.path.relpath(path, machine), "is drawn in" if replaced
+                else "stays the test font: the tree holds no", cell[0], cell[1]))
 
     def begin(self, run):
         shutil.rmtree(self.dir, ignore_errors=True)
@@ -264,11 +383,20 @@ class Recorder:
             self.error = "the live capture stopped: %s" % e
             self.log("demo: %s" % self.error)
 
-    def slots(self, connector):
-        frames = self.frames[connector]
+    def span(self):
+        """The first and the last frame the videos show (shown_span), by
+        the console's display."""
+        frames = self.frames.get(self.heads[0][0]) or []
+        inks = {}
+        for _, path in frames:
+            if path not in inks:
+                inks[path] = ink(t3img.read(path))
+        return shown_span([inks[path] for _, path in frames])
+
+    def slots(self, frames):
         if self.mode == "steps":
             return steps_slots(len(frames))
-        return live_slots([at for at, _ in frames], self.rate)
+        return live_slots([at - frames[0][0] for at, _ in frames], self.rate)
 
     def video_rate(self):
         return 1 if self.mode == "steps" else self.rate
@@ -279,15 +407,17 @@ class Recorder:
         if self.error:
             raise RuntimeError(self.error)
         os.makedirs(out, exist_ok=True)
+        for connector, _ in self.heads:
+            if not self.frames.get(connector):
+                raise RuntimeError("no frame of %s was captured" % connector)
+        first, last = self.span()
         written = []
         for n, (connector, _) in enumerate(self.heads):
-            frames = self.frames.get(connector) or []
-            if not frames:
-                raise RuntimeError("no frame of %s was captured" % connector)
+            frames = self.frames[connector][first:last + 1]
             seq = os.path.join(self.dir, connector + ".slots")
             shutil.rmtree(seq, ignore_errors=True)
             os.makedirs(seq)
-            slots = self.slots(connector)
+            slots = self.slots(frames)
             for k, index in enumerate(slots):
                 os.link(frames[index][1], os.path.join(seq, "%06d.ppm" % k))
             first = t3img.read(frames[0][1])
@@ -336,11 +466,11 @@ def run(args, log):
     if not os.path.exists(base):
         raise SystemExit("no base image at %s; run `make %s`" % (rel(base), target))
     name = args.name or args.case.rsplit("/", 1)[-1]
+    tree = args.tree or t3_common.TREE
     rec = Recorder(args.case, args.mode, os.path.join(RUNDIR, variant, "demo-video"), log,
-                   rate=args.rate)
+                   rate=args.rate, tree=tree)
     t3_runner.raise_on_sigterm(log)
     with t3_runner.run_lock():
-        tree = args.tree or t3_common.TREE
         if args.tree:
             impl = t3_impl.tree(tree, features=t3.tree_features(None, [variant]))
         else:
