@@ -286,7 +286,7 @@ def sextant(bits):
 
 def rectangle_panels():
     """[(label, lines)] of each band of panels: two bands of six, then the
-    segmented digits."""
+    segmented digits and the pictures."""
     shape = SHAPE
     eighths = [chr(0x1FB7D) + "▔" * 4 + chr(0x1FB7E),
                "▏    ▕", "▏    ▕",
@@ -316,7 +316,8 @@ def rectangle_panels():
               ("double diagonals", diagonals),
               ("twelfths", twelfths),
               ("sixteenths", sixteenths())]
-    third = [("segmented digits", [digits()])]
+    third = [("segmented digits", [digits()]),
+             ("pictures", pictures())]
     return [first, second, third]
 
 
@@ -324,6 +325,18 @@ def digits():
     """The ASCII digits 0-9, then the segmented digits U+1FBF0-U+1FBF9 beside
     them, so each stands on the same baseline as the digit it stands for."""
     return "0123456789 " + "".join(chr(0x1FBF0 + d) for d in range(10))
+
+
+def pictures():
+    """Three pictures that Unicode splits across cells, two blank columns
+    apart, each part in the cell its name gives it: a robot of two cells,
+    U+1CC5B TOP HALF FORWARD-FACING ROBOT over U+1CC5E BOTTOM HALF
+    FORWARD-FACING ROBOT; a running man, U+1FBB2 LEFT HALF RUNNING MAN
+    beside U+1FBB3 RIGHT HALF RUNNING MAN; and a face of four quadrants,
+    U+1CCA6 UPPER LEFT and U+1CCA7 UPPER RIGHT QUADRANT FACE WITH OPEN EYES
+    over U+1CCAA LOWER LEFT and U+1CCAB LOWER RIGHT QUADRANT SMILING FACE."""
+    return [chr(0x1CC5B) + "  " + chr(0x1FBB2) + chr(0x1FBB3) + "  " + chr(0x1CCA6) + chr(0x1CCA7),
+            chr(0x1CC5E) + "      " + chr(0x1CCAA) + chr(0x1CCAB)]
 
 
 def sixteenths():
@@ -350,12 +363,13 @@ def fills():
     return out
 
 
-def rectangle_lines():
+def rectangle_lines(bands=None):
     """The rectangle screen's lines: a title, then each band of panels side
-    by side, each under its label, three columns apart."""
+    by side, each under its label, three columns apart; `bands` stands in
+    for rectangle_panels()."""
     out = ["Rectangles with holes: every row and column of pieces must meet, with no gap "
            "between cells", ""]
-    for band in rectangle_panels():
+    for band in rectangle_panels() if bands is None else bands:
         widths = [max(len(label), max(len(line) for line in lines)) + 3
                   for label, lines in band]
         height = max(len(lines) for _, lines in band)
@@ -395,13 +409,19 @@ RECTANGLE_HEAD = """\
 # circles round a circle of quarters; and the sixteen one sixteenth blocks
 # in a square of 4 by 4 cells, each in the cell of its own place in a
 # cell's 4x4 grid; then the ASCII digits 0-9 and beside them the segmented
-# digits U+1FBF0-U+1FBF9 (vtium/vtium#521).
+# digits U+1FBF0-U+1FBF9; and three pictures that Unicode splits across
+# cells, each part in the cell its name gives it: a forward-facing robot,
+# its top half U+1CC5B over its bottom half U+1CC5E, a running man, his
+# left half U+1FBB2 beside his right half U+1FBB3, and a face of four
+# quadrants, the open eyes U+1CCA6 and U+1CCA7 over the smile U+1CCAA and
+# U+1CCAB (vtium/vtium#521).
 # vtium's sprites draw the quadrants and sextants, joined and separated, the
 # box drawing, eighths, diagonals, fills and sixteenths; Unifont draws the
 # Supplement's corners, double diagonals and twelfths, which vtium does not
 # draw itself yet. The segmented digits come from the look's fonts, as
 # digits do: Cullet Mono draws them once it holds them, and Unifont until
-# then.
+# then. Unifont draws the pictures' parts, each stretched to fill its cell
+# (ADR-1209 D5).
 # look-for: each rectangle's outline and bars unbroken across cells, the
 # look-for: separated pieces in an even lattice, each fill's lines and dots
 # look-for: running on across cell edges at the spacing they keep inside a
@@ -409,12 +429,17 @@ RECTANGLE_HEAD = """\
 # look-for: a quarter of a cell further into its cell than the one before it
 # look-for: along its row and down its column, the corners meeting the
 # look-for: verticals, the circles round, each segmented digit reading as
-# look-for: the ASCII digit of the same place and standing on its baseline.
+# look-for: the ASCII digit of the same place and standing on its baseline,
+# look-for: and each picture whole: one robot, one running man and one
+# look-for: face, their parts meeting with no gap row or column between.
 # wrong-looks-like: a gap or a step where two cells meet, a fill whose
 # wrong-looks-like: spacing jumps at a cell edge, a sixteenth out of step
 # wrong-looks-like: with its row or column, pieces off the cell grid, a
 # wrong-looks-like: segmented digit above or below the ASCII digits' baseline
-# wrong-looks-like: or stretched to the cell, or a hollow box.
+# wrong-looks-like: or stretched to the cell, a picture cut by a blank row
+# wrong-looks-like: or column between its parts or with a part out of
+# wrong-looks-like: place, such as a robot's legs above its head, or a
+# wrong-looks-like: hollow box.
 """
 
 GENERATED = """\
