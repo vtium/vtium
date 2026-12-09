@@ -15,6 +15,7 @@ import t3_ghostty
 import t3_devices
 import t3_handover
 import t3_heads
+import t3_identify
 import t3_images
 import t3_keyecho
 import t3_pictures
@@ -279,6 +280,7 @@ CHECKS = {
     **t3_power.CHECKS,
     **t3_pointer.CHECKS,
     **t3_devices.CHECKS,
+    **t3_identify.CHECKS,
     **t3_heads.CHECKS,
     **t3_images.CHECKS,
     **t3_seat.CHECKS,

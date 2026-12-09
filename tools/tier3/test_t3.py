@@ -57,6 +57,7 @@ import t3_devices  # noqa: E402
 import t3_fonts  # noqa: E402
 import t3_legacy  # noqa: E402
 import t3_ghostty  # noqa: E402
+import t3_identify  # noqa: E402
 import t3_evaluate  # noqa: E402
 import t3_heads  # noqa: E402
 import t3_images  # noqa: E402
@@ -3690,7 +3691,7 @@ class DevicesTest(unittest.TestCase):
             "two-cards-mirror-hotplug": ["sgr", "sgr@card1", "cjk", "cjk@card1", "vt-switch",
                                          "vt-restore", "vt-restore@card1", "mirror",
                                          "display-unplug", "display-replug"],
-            "usb-keyboards": ["cjk", "vt-switch", "vt-restore", "vtium-status",
+            "usb-keyboards": ["cjk", "vt-switch", "vt-restore", "vtium-status", "identify",
                               "udev-examples", "keyboard-hotplug"],
         }
         self.assertEqual(t3_scenario.DEVICE_VARIANTS, list(cases))
@@ -13137,6 +13138,103 @@ class GhosttyTest(unittest.TestCase):
         self.assertIn("warned", why)
         self.assertIn("mainImage", why)
         self.assertIn("never names", t3_ghostty.verdict("vt: using tty /dev/tty2\n"))
+
+
+def identify_image(width, height, rows=()):
+    """A black image of `width` by `height` whose `rows` are white."""
+    data = bytearray(width * height * 3)
+    for y in rows:
+        data[y * width * 3:(y + 1) * width * 3] = b"\xff" * (width * 3)
+    return t3img.Image(width, height, bytes(data))
+
+
+class TestIdentify(unittest.TestCase):
+    """The identify check (t3_identify): vtium identify on the VT on screen,
+    the label it shows at the display's top, and the label's going."""
+
+    SAID = ("The vtium on VT 2 labels each of its displays for 5 seconds with the "
+            "display's name and the name of its head.")
+
+    def lines(self, code="0", said=SAID):
+        return ["T3-IDENTIFY-EXIT %s" % code, "T3-IDENTIFY-SAID %s" % said,
+                "T3-DONE identify"]
+
+    def test_the_variant_runs_it_with_a_golden(self):
+        # It runs on usb-keyboards after vtium-status, while tty2's vtium is
+        # on screen and tty3's runs behind it, and unlike the other checks
+        # its capture is judged by a golden.
+        checks = t3_scenario.VARIANTS["usb-keyboards"]["checks"]
+        self.assertEqual(checks[:2], ["vtium-status", t3_identify.CASE])
+        self.assertIs(t3_scenario.CHECK_RUNS[t3_identify.CASE], t3_identify.run)
+        self.assertNotIn(t3_identify.CASE, t3_evaluate.NO_GOLDEN)
+        self.assertEqual(t3_evaluate.describe(t3_identify.CASE),
+                         (t3_identify.CHECKS[t3_identify.CASE], None))
+        self.assertEqual(t3_evaluate.golden_for("usb-keyboards", t3_identify.CASE)[0],
+                         os.path.join(t3_evaluate.GOLDEN, "usb-keyboards", "identify.png"))
+        with open(os.path.join(t3_common.GUEST, "screens", "identify.sh")) as f:
+            script = f.read()
+        self.assertIn("vtium identify 2>&1", script)
+        self.assertNotIn("--vt", script.split("# screen-text:")[1])
+
+    def test_the_account(self):
+        self.assertEqual(t3_identify.parse(self.lines()), ("0", self.SAID))
+        self.assertEqual(t3_identify.parse(["T3-DONE identify"]), (None, None))
+        self.assertIsNone(t3_identify.judge_said(*t3_identify.parse(self.lines())))
+        for code, said, why in (
+                ("1", "No vtium runs on VT 1, the VT on screen", "exited '1'"),
+                (None, None, "exited None"),
+                ("0", "The vtium on VT 3 labels each of its displays", "another vtium"),
+                ("0", "", "another vtium")):
+            with self.subTest(code=code, said=said):
+                self.assertIn(why, t3_identify.judge_said(code, said))
+
+    def test_the_label(self):
+        shown = identify_image(8, 40, rows=(0, 1, 2, 3))
+        self.assertIsNone(t3_identify.judge_label(shown, identify_image(8, 40)))
+        self.assertEqual(t3_identify.changed_rows(shown, identify_image(8, 40)), [0, 1, 2, 3])
+        self.assertIn("no label", t3_identify.judge_label(shown, shown))
+        low = identify_image(8, 40, rows=(0, 10))
+        self.assertIn("reaches row 10", t3_identify.judge_label(low, identify_image(8, 40)))
+        self.assertIn("differ in size",
+                      t3_identify.judge_label(shown, identify_image(8, 41)))
+
+    def run_check(self, lines, captures):
+        """The check run with the guest reporting `lines` and the display
+        settling on `captures` in turn: the screen before, then each
+        wait_stable after it, which fails as wait_stable does when the next
+        capture does not satisfy its predicate."""
+        captures = list(captures)
+
+        def wait_stable(vm, path, timeout=60, want=None):
+            img = captures.pop(0)
+            if want is not None and not want(img):
+                raise RuntimeError("screen settled but not in the expected state")
+            return img
+
+        caps, errors = {}, {}
+        with mock.patch.object(t3_devices, "run_screen", return_value=lines), \
+                mock.patch.object(t3_identify, "wait_stable", wait_stable):
+            t3_identify.run({}, None, "/work", caps, errors, lambda _: None)
+        return caps, errors
+
+    def test_the_run(self):
+        before = identify_image(8, 40, rows=(30,))
+        shown = identify_image(8, 40, rows=(0, 1, 30, 31))
+        gone = identify_image(8, 40, rows=(30, 31))
+        self.assertEqual(self.run_check(self.lines(), [before, shown, gone]),
+                         ({t3_identify.CASE: "/work/identify.ppm"}, {}))
+        # the label never showed, or never went
+        caps, errors = self.run_check(self.lines(), [before, gone, gone])
+        self.assertEqual(caps, {})
+        self.assertIn("showed no label, or the label did not go", errors[t3_identify.CASE])
+        # vtium identify asked no vtium
+        caps, errors = self.run_check(self.lines("1", "No vtium runs on VT 1"), [before])
+        self.assertEqual(caps, {})
+        self.assertIn("exited '1'", errors[t3_identify.CASE])
+        # the label reached below the top quarter
+        caps, errors = self.run_check(self.lines(), [before, shown,
+                                                     identify_image(8, 40, rows=(30,))])
+        self.assertIn("below the top quarter", errors[t3_identify.CASE])
 
 if __name__ == "__main__":
     # A skipped test says why, so a skip is never read as a pass.
