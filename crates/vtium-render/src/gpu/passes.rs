@@ -46,8 +46,8 @@
 
 use super::compose::{CELL_VERT, TARGET_SIZE};
 use super::gl::{
-    Active, Blend, DesktopDraw, DesktopProgram, Draw, DrawTarget, Error, ErrorKind, Filter, Gl,
-    Input, InputKind, Program, Quad, Size, Source, Texture, Value,
+    Blend, DesktopDraw, DesktopProgram, Draw, DrawTarget, Error, ErrorKind, Filter, Gl, Input,
+    InputKind, Linked, Program, Quad, Size, Source, Texture, Value,
 };
 use super::spatial::{Chain, Pass};
 use super::tick::Tick;
@@ -63,6 +63,17 @@ const PASS_HEAD: &str = include_str!("glsl/spatial_pass_head.frag");
 const PASS_MAIN: &str = include_str!("glsl/spatial_pass_main.frag");
 /// The vertex shader of a pass in the desktop context.
 const DESKTOP_VERT: &str = include_str!("glsl/desktop.vert");
+
+/// A comment for the end of a shader's code that no earlier compile's text
+/// held, on a line of its own: a number from a hasher whose keys are
+/// random, which differs at each call and from one run to the next. A
+/// driver's cache of compiled shaders, keyed by the text, then never holds
+/// the text, so the driver compiles it.
+fn unseen() -> String {
+    use std::hash::BuildHasher;
+    let random = std::hash::RandomState::new().hash_one(0_u8);
+    format!("\n// vtium {random:016x}\n") // not on screen: a comment only the driver reads
+}
 
 /// The sampler through which a shader in Ghostty's dialect reads its input.
 const CHANNEL: &str = "iChannel0";
@@ -98,11 +109,12 @@ fn ghostty_values(size: Size, tick: Tick) -> [(&'static str, Value<'static>); 5]
 }
 
 /// A pass's program: the ES context's, compiled from the chain's GLSL, or
-/// the desktop context's, with the uniforms its linked program reads.
+/// the desktop context's, with the uniforms its linked program reads and
+/// the driver's log of its compile.
 #[derive(Debug)]
 enum Step {
     Own(Program),
-    Desktop(DesktopProgram, Vec<Active>),
+    Desktop(DesktopProgram, Linked),
 }
 
 impl Step {
@@ -181,7 +193,7 @@ impl Passes {
             let compiled = match pass.desktop() {
                 Some(code) => gl
                     .desktop_compile(DESKTOP_VERT, code)
-                    .map(|(p, active)| Step::Desktop(p, active)),
+                    .map(|(p, linked)| Step::Desktop(p, linked)),
                 None => {
                     let fragment = [PASS_HEAD, SPATIAL_PRELUDE, pass.glsl(), PASS_MAIN];
                     let inputs: Vec<Input<'_>> = [TARGET_SIZE, FRAME, SPATIAL_TILE]
@@ -215,19 +227,54 @@ impl Passes {
     }
 
     /// Each pass in Ghostty's dialect, by its piece's name in `chain`, with
-    /// the uniforms its linked program reads: what the translation report
-    /// lists and the clock reads.
-    pub(crate) fn desktop<'a>(&'a self, chain: &'a Chain) -> Vec<(&'a str, &'a [Active])> {
+    /// the uniforms its linked program reads and the driver's log of its
+    /// compile: what the translation report lists.
+    pub(crate) fn desktop<'a>(&'a self, chain: &'a Chain) -> Vec<(&'a str, &'a Linked)> {
         let names = chain
             .pieces()
             .iter()
             .filter(|p| p.desktop())
             .map(|p| p.name());
         let actives = self.programs.iter().filter_map(|s| match s {
-            Step::Desktop(_, a) => Some(a.as_slice()),
+            Step::Desktop(_, linked) => Some(linked),
             Step::Own(_) => None,
         });
         names.zip(actives).collect()
+    }
+
+    /// Each pass in Ghostty's dialect of `chain`, by its piece's name,
+    /// compiled once more in the desktop context, with what that compile
+    /// gives: the uniforms the linked program reads and the driver's log,
+    /// which holds the compiler's warnings. A driver that keeps a cache of
+    /// compiled shaders on disk, as Mesa does, skips the compile of a text
+    /// its cache already holds and then gives an empty log, so this compile
+    /// ends the pass's code in a comment no cache has seen, and the driver
+    /// compiles the code and words its warnings. Each program this makes is
+    /// freed at once: the passes' own programs, which [`Passes::compile`]
+    /// compiled from the code alone and so through the cache, go on
+    /// drawing. The first compile that fails ends the work with its error.
+    ///
+    /// References:
+    /// - ADR-1304 D20, "the translation report": each warning the compiler gives is a line, so the report asks the driver to compile the shader even when its cache holds it.
+    pub(crate) fn desktop_again<'a, G: Gl>(
+        gl: &mut G,
+        chain: &'a Chain,
+    ) -> Result<Vec<(&'a str, Linked)>, Error> {
+        let names = chain
+            .pieces()
+            .iter()
+            .filter(|p| p.desktop())
+            .map(|p| p.name());
+        let codes = chain.before().iter().filter_map(Pass::desktop);
+        names
+            .zip(codes)
+            .map(|(name, code)| {
+                let text = format!("{code}{}", unseen());
+                let (program, linked) = gl.desktop_compile(DESKTOP_VERT, &text)?;
+                gl.free_desktop_program(program)?;
+                Ok((name, linked))
+            })
+            .collect()
     }
 
     /// Whether a pass in Ghostty's dialect reads the time, as its linked
@@ -235,7 +282,8 @@ impl Passes {
     /// name in a branch the preprocessor removes is not read.
     pub(crate) fn reads_time(&self) -> bool {
         self.programs.iter().any(|s| match s {
-            Step::Desktop(_, active) => active
+            Step::Desktop(_, linked) => linked
+                .actives
                 .iter()
                 .any(|a| GHOSTTY_TIME.contains(&a.name.as_str())),
             Step::Own(_) => false,

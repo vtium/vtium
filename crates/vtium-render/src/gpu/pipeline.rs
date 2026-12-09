@@ -1127,17 +1127,41 @@ impl Pipeline {
     }
 
     /// Each shader in Ghostty's dialect in the spatial slot's chain, by its
-    /// filter's name, with the uniforms its linked program reads, from
-    /// which the head writes the shader's translation report. Empty once
-    /// the vtlook's filters failed on this display.
+    /// filter's name, with the uniforms its linked program reads and the
+    /// driver's log of its compile, from which the head writes the
+    /// shader's translation report. Empty once the vtlook's filters failed
+    /// on this display.
     ///
     /// References:
-    /// - ADR-1304 D20, "the translation report": its lines for the uniforms come from the linked program's active uniforms.
+    /// - ADR-1304 D20, "the translation report": its lines come from the linked program's active uniforms and from the compiler's log.
     #[cfg(feature = "filters")]
-    pub fn desktop_uniforms(&self) -> Vec<(&str, &[super::Active])> {
+    pub fn desktop_linked(&self) -> Vec<(&str, &super::Linked)> {
         match &self.spatial {
             Spatial::Chain(c) => self.passes.desktop(c),
             Spatial::None => Vec::new(),
+        }
+    }
+
+    /// Each shader in Ghostty's dialect in the spatial slot's chain, by its
+    /// filter's name, compiled once more in `gl`'s desktop context as text
+    /// no shader cache holds, with the uniforms that program reads and the
+    /// driver's log of its compile, which then always holds the compiler's
+    /// warnings. The head asks for it when it writes the whole translation
+    /// report. Each such program is freed at once, and the programs that
+    /// draw, which the set-up compiled through the driver's cache, stay as
+    /// they are. Empty once the vtlook's filters failed on this display; an
+    /// error is the first compile's that fails.
+    ///
+    /// References:
+    /// - ADR-1304 D20, "the translation report": each warning the compiler gives is a line, so the report's compile runs even when the driver's cache holds the shader.
+    #[cfg(feature = "filters")]
+    pub fn desktop_recompiled<G: Gl>(
+        &self,
+        gl: &mut G,
+    ) -> Result<Vec<(&str, super::Linked)>, Error> {
+        match &self.spatial {
+            Spatial::Chain(c) => Passes::desktop_again(gl, c),
+            Spatial::None => Ok(Vec::new()),
         }
     }
 

@@ -106,7 +106,7 @@ fn at(p: &[[u8; 4]], x: u32, y: u32) -> [u8; 4] {
 fn drawn(gl: &mut PlatformGl, fragment: &str, filter: Filter) -> (Vec<[u8; 4]>, Vec<Active>) {
     let from = input(gl);
     let to = gl.create_frame(SIZE).unwrap();
-    let (program, active) = gl.desktop_compile(VERT, fragment).unwrap();
+    let (program, linked) = gl.desktop_compile(VERT, fragment).unwrap();
     gl.desktop_draw(&DesktopDraw {
         target: &to,
         program: &program,
@@ -118,7 +118,7 @@ fn drawn(gl: &mut PlatformGl, fragment: &str, filter: Filter) -> (Vec<[u8; 4]>, 
     gl.free_desktop_program(program).unwrap();
     gl.free_target(from).unwrap();
     gl.free_target(to).unwrap();
-    (out, active)
+    (out, linked.actives)
 }
 
 /// The lines that start a shader in `gl`'s desktop context, as
@@ -527,9 +527,9 @@ mod pipeline {
             assert!(matches!(p.spatial(), Spatial::Chain(_)));
             assert_eq!(presented(&mut gl, &mut p), [255, 255, 255, 255]);
             let read: Vec<(&str, Vec<&str>)> = p
-                .desktop_uniforms()
+                .desktop_linked()
                 .into_iter()
-                .map(|(n, a)| (n, a.iter().map(|a| a.name.as_str()).collect()))
+                .map(|(n, l)| (n, l.actives.iter().map(|a| a.name.as_str()).collect()))
                 .collect();
             assert_eq!(read, [("invert", vec!["iChannel0"])]);
             assert!(!p.clocked());

@@ -34,7 +34,7 @@ use std::path::{Path, PathBuf};
 
 pub use context::{
     Active, ActiveKind, Blend, Context, DesktopCall, DesktopGl, DrawCall, Filter, Instance, Limits,
-    Location, TextureFormat, Uniform,
+    Linked, Location, TextureFormat, Uniform,
 };
 pub use gbm::{Bo, Gbm, Usage};
 

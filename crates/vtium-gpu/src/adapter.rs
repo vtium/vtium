@@ -29,8 +29,8 @@ use vtium_platform::gpu as platform;
 use vtium_render::Rect;
 use vtium_render::gpu::{
     Active, Batch, Blend, COPY, DesktopDraw, DesktopGl, DesktopProgram, Draw, DrawTarget, Error,
-    ErrorKind, Fence, Filter, Format, Gl, InputKind, Ledger, Limits, Program, Resolved, Size,
-    Source, Texture,
+    ErrorKind, Fence, Filter, Format, Gl, InputKind, Ledger, Limits, Linked, Program, Resolved,
+    Size, Source, Texture,
 };
 
 use crate::words;
@@ -523,13 +523,20 @@ impl Gl for PlatformGl {
         &mut self,
         vertex: &str,
         fragment: &str,
-    ) -> Result<(DesktopProgram, Vec<Active>), Error> {
+    ) -> Result<(DesktopProgram, Linked), Error> {
         let (gl, mut met) = (&mut self.gl, Met::default());
         let made = self.ledger.desktop_compile(|| {
-            let (program, actives) = gl
+            let linked = gl
                 .desktop_compile(vertex, fragment)
                 .map_err(|e| met.keep(e))?;
-            Ok((program, actives.into_iter().map(active).collect()))
+            let actives = linked.actives.into_iter().map(active).collect();
+            Ok((
+                linked.program,
+                Linked {
+                    actives,
+                    log: linked.log,
+                },
+            ))
         });
         self.settle(made, met)
     }

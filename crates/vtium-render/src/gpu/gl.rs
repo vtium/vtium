@@ -214,6 +214,23 @@ pub struct Active {
     pub count: u32,
 }
 
+/// What a program of the desktop context gives once it links: the
+/// uniforms it reads, and the driver's log of its fragment shader's
+/// compile, whose lines on a compile that succeeds are the compiler's
+/// warnings. Both feed a Ghostty shader's translation report.
+///
+/// References:
+/// - ADR-1304 D20, "the translation report": its lines come from the linked program's active uniforms and from the compiler's log.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Linked {
+    /// The uniforms the linked program reads.
+    pub actives: Vec<Active>,
+    /// The driver's log of the fragment shader's compile, as the driver
+    /// gives it; empty when it gives none, as when the driver's cache of
+    /// compiled shaders held the text and it skipped the compile.
+    pub log: String,
+}
+
 /// The desktop context's OpenGL, from which a shader's translation chooses
 /// its `#version` line. The context compiles one of the versions Ghostty's
 /// GLSL needs: OpenGL 4.2 or later, or 3.3 to 4.1 with `pack_420`.
@@ -608,9 +625,10 @@ pub trait Gl {
     }
 
     /// Compiles and links a program in the second, desktop OpenGL context,
-    /// and gives it with the uniforms it reads, making the context at the
-    /// first call as [`Gl::desktop_version`] does. `vertex` and `fragment`
-    /// are whole shaders, each with its `#version` line.
+    /// and gives it with the uniforms it reads and the driver's log of its
+    /// fragment shader's compile, making the context at the first call as
+    /// [`Gl::desktop_version`] does. `vertex` and `fragment` are whole
+    /// shaders, each with its `#version` line.
     ///
     /// A GPU that offers no desktop OpenGL, or lacks what the handoff
     /// needs, refuses the call as a compile error, which puts the display
@@ -625,7 +643,7 @@ pub trait Gl {
         &mut self,
         vertex: &str,
         fragment: &str,
-    ) -> Result<(DesktopProgram, Vec<Active>), Error> {
+    ) -> Result<(DesktopProgram, Linked), Error> {
         let _ = (vertex, fragment);
         Err(Error::new(ErrorKind::Compile, words::NO_DESKTOP_GL))
     }
