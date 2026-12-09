@@ -695,22 +695,24 @@ mod tests {
         out
     }
 
-    /// The first row of `block`'s test at its foot, the wide character at
-    /// the margin, whose dots run past the block and whose wrap lands on
-    /// the row below; `None` for a block with none.
-    fn foot(block: usize) -> Option<usize> {
+    /// The rows below the heading of each of `block`'s tests that reach
+    /// past the block to the grid's right edge ([`card::Test::edge`]).
+    fn edges(block: usize) -> Vec<std::ops::Range<usize>> {
         card::units(block)
             .into_iter()
-            .find(|u| u.foot)
-            .map(|u| u.start + 1)
+            .filter(|u| u.test.is_some_and(|i| card::CARD[block].tests[i].edge))
+            .map(|u| u.start + 1..u.end)
+            .collect()
     }
 
     // Each block draws the same cells wherever a page puts it: on a grid of
     // its own, 40x30, and in the place each profile's layout gives it, and
     // the walk's grids, so no line overflows its block. The title card's
-    // facts, which name the grid, and the foot of the last block, whose
-    // dots run to the grid's margin and whose wide character wraps to the
-    // first two columns of the row below, are the exceptions.
+    // facts, which name the grid, and the tests that reach the grid's
+    // right edge are the exceptions: the wide characters at the margin,
+    // whose dots run to the edge and whose wrap lands in the first two
+    // columns of the row below, a right-to-left paragraph, and the cursor
+    // stopped at the end of a double-width line.
     #[test]
     fn every_block_draws_the_same_cells_on_every_page() {
         for (p, l) in grids() {
@@ -724,9 +726,11 @@ mod tests {
                 for b in l.blocks(page) {
                     let (n, left) = (b.block, b.left);
                     let own = cells(&terminal(&alone, &card::page(p, &alone, n)).unwrap());
-                    let rows = foot(n).unwrap_or(BLOCK_ROWS);
+                    let edges = edges(n);
                     let facts = if card::CARD[n].title_card { 1..4 } else { 0..0 };
-                    for row in (0..rows).filter(|r| !facts.contains(r)) {
+                    let compared =
+                        |r: &usize| !facts.contains(r) && !edges.iter().any(|e| e.contains(r));
+                    for row in (0..BLOCK_ROWS).filter(compared) {
                         let Some(at) = l.row(n, b.slice, row).map(|r| b.top + r) else {
                             continue;
                         };
@@ -749,17 +753,25 @@ mod tests {
         }
     }
 
-    // The last block's wide characters at the grid's right edge: placed in
-    // the last two columns, it fits; typed after dots that leave two
-    // columns, it fits; typed where only the last column is left, it wraps
-    // whole to the first column of the row below, and the last column
-    // stays blank.
+    // The wide characters at the grid's right edge, on the last block that
+    // shares its page, the last on it: placed in the last two columns, it
+    // fits; typed after dots that leave two columns, it fits; typed where
+    // only the last column is left, it wraps whole to the first column of
+    // the row below, and the last column stays blank.
     #[test]
     fn the_wide_characters_at_the_margin_fit_or_wrap_whole() {
         for (p, l) in grids() {
-            let page = l.pages - 1;
-            let b = l.blocks(page).last().unwrap();
-            let first = foot(b.block).unwrap();
+            let (page, b, i) = (0..l.pages)
+                .find_map(|page| {
+                    l.tests(page)
+                        .find(|&(b, i)| card::CARD[b.block].tests[i].id == "emoji/wide-margin")
+                        .map(|(b, i)| (page, b, i))
+                })
+                .expect("the wide characters at the margin");
+            assert_eq!(l.blocks(page).last(), Some(b), "{}", p.name);
+            assert!(card::CARD[b.block + 1].alone, "{}", p.name);
+            let unit = card::units(b.block).into_iter().find(|u| u.test == Some(i));
+            let first = unit.unwrap().start + 1;
             let at = |row| b.top + l.row(b.block, b.slice, row).unwrap();
             let grid = cells(&terminal(&l, &card::page(p, &l, page)).unwrap());
             let (placed, fits, wraps) = (at(first), at(first + 1), at(first + 2));

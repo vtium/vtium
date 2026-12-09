@@ -195,19 +195,27 @@ impl Panel {
 /// fit. Pages take the slices in the card's order, as many side by side
 /// as the grid's width holds blocks, one row of them a page; a grid 53
 /// columns wide holds one.
+///
+/// A screen of its own ([`crate::card::Block::alone`]) shares no page.
+/// After the pages the other blocks share, each such block, or each of
+/// its slices, takes a page to itself, drawn from the grid's left edge.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub cols: usize,
     pub rows: usize,
     pub across: usize,
     pub down: usize,
-    /// The first block's top row and left column: the blocks are centered.
+    /// The top row and left column of the first block of a page that
+    /// blocks share: the blocks on such a page are centered.
     pub top: usize,
     pub left: usize,
     pub pages: usize,
     /// Each block's slices, in the card's order: one on a grid at least a
     /// block high.
     blocks: Vec<Vec<Slice>>,
+    /// Each page's blocks or slices, as the block and the slice, in the
+    /// card's order.
+    screens: Vec<Vec<(usize, usize)>>,
 }
 
 /// One screen's share of a block.
@@ -253,8 +261,17 @@ impl Layout {
             let blocks: Option<Vec<Vec<Slice>>> = (0..BLOCKS).map(|b| slices(b, rows)).collect();
             (1, blocks?)
         };
-        let per_page = across * down;
-        let all: usize = blocks.iter().map(Vec::len).sum();
+        let slices = |alone: bool| {
+            blocks
+                .iter()
+                .enumerate()
+                .filter(move |&(b, _)| CARD[b].alone == alone)
+                .flat_map(|(b, slices)| (0..slices.len()).map(move |s| (b, s)))
+        };
+        let shared: Vec<(usize, usize)> = slices(false).collect();
+        let mut screens: Vec<Vec<(usize, usize)>> =
+            shared.chunks(across * down).map(<[_]>::to_vec).collect();
+        screens.extend(slices(true).map(|slice| vec![slice]));
         Some(Layout {
             cols,
             rows,
@@ -262,8 +279,9 @@ impl Layout {
             down,
             top: (rows - down * BLOCK_ROWS.min(rows)) / 2,
             left: (cols - across * BLOCK_COLS) / 2,
-            pages: all.div_ceil(per_page),
+            pages: screens.len(),
             blocks,
+            screens,
         })
     }
 
@@ -279,24 +297,28 @@ impl Layout {
     }
 
     /// The blocks, or their slices, page `page` holds, in the card's order.
+    /// A screen of its own is drawn from the grid's left edge, at the top
+    /// a single block takes, so a line that changes the whole row, such
+    /// as a double-width line, counts its columns from the block's.
     pub fn blocks(&self, page: usize) -> impl Iterator<Item = Placed> + '_ {
-        let per_page = self.across * self.down;
-        self.blocks
-            .iter()
-            .enumerate()
-            .flat_map(|(block, slices)| (0..slices.len()).map(move |slice| (block, slice)))
-            .enumerate()
-            .skip(page * per_page)
-            .take(per_page)
-            .map(move |(s, (block, slice))| {
-                let i = s % per_page;
+        let screen = self.screens.get(page).map_or(&[][..], Vec::as_slice);
+        screen.iter().enumerate().map(move |(i, &(block, slice))| {
+            if CARD[block].alone {
+                Placed {
+                    block,
+                    slice,
+                    top: (self.rows - BLOCK_ROWS.min(self.rows)) / 2,
+                    left: 0,
+                }
+            } else {
                 Placed {
                     block,
                     slice,
                     top: self.top + (i / self.across) * BLOCK_ROWS,
                     left: self.left + (i % self.across) * BLOCK_COLS,
                 }
-            })
+            }
+        })
     }
 
     /// The tests page `page` shows, in the card's order, each where the
@@ -689,12 +711,13 @@ mod tests {
 
     #[test]
     fn the_blocks_are_centered_and_paged() {
+        // nine blocks that share pages, then seven screens of their own
         let l = Layout::new(40, 30).unwrap();
-        assert_eq!((l.across, l.down, l.top, l.left, l.pages), (1, 1, 0, 0, 9));
+        assert_eq!((l.across, l.down, l.top, l.left, l.pages), (1, 1, 0, 0, 16));
         let l = Layout::new(60, 40).unwrap();
-        assert_eq!((l.top, l.left, l.pages), (5, 10, 9));
+        assert_eq!((l.top, l.left, l.pages), (5, 10, 16));
         let l = Layout::new(80, 30).unwrap();
-        assert_eq!(l.pages, 5);
+        assert_eq!(l.pages, 5 + 7);
         let placed = |l: &Layout, page| {
             l.blocks(page)
                 .map(|p| (p.block, p.top, p.left))
@@ -703,11 +726,15 @@ mod tests {
         assert_eq!(placed(&l, 1), vec![(2, 0, 0), (3, 0, 40)]);
         assert_eq!(placed(&l, 2), vec![(4, 0, 0), (5, 0, 40)]);
         let l = Layout::new(170, 48).unwrap();
-        assert_eq!((l.top, l.left, l.pages), (9, 5, 3));
+        assert_eq!((l.top, l.left, l.pages), (9, 5, 3 + 7));
         assert_eq!(
             l.blocks(0).map(|b| b.left).collect::<Vec<_>>(),
             [5, 45, 85, 125]
         );
+        // the last page the blocks share holds the ninth alone, centered,
+        // and a screen of its own sits at the grid's left edge
+        assert_eq!(placed(&l, 2), vec![(8, 9, 5)]);
+        assert_eq!(placed(&l, 3), vec![(9, 9, 0)]);
         assert_eq!(Layout::new(39, 30), None);
         assert_eq!(Layout::new(40, 2), None);
         assert!((0..BLOCKS).all(|b| Layout::new(40, 30).unwrap().slices(b) == 1));
@@ -721,10 +748,10 @@ mod tests {
     #[test]
     fn a_grid_shorter_than_a_block_shows_it_in_slices() {
         let l = Layout::new(53, 26).unwrap();
-        assert_eq!((l.top, l.left, l.pages), (0, 6, 13));
+        assert_eq!((l.top, l.left, l.pages), (0, 6, 13 + 7));
         assert_eq!(
             (0..BLOCKS).map(|b| l.slices(b)).collect::<Vec<_>>(),
-            [2, 1, 2, 1, 1, 1, 2, 1, 2]
+            [2, 1, 2, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 1, 1]
         );
         let placed = |page| {
             l.blocks(page)
@@ -734,6 +761,7 @@ mod tests {
         assert_eq!(placed(0), [(0, 0, 0, 6)]);
         assert_eq!(placed(1), [(0, 1, 0, 6)]);
         assert_eq!(placed(12), [(8, 1, 0, 6)]);
+        assert_eq!(placed(13), [(9, 0, 0, 0)]);
         // the text block: the title card and four tests, then the last test
         assert_eq!(l.tests(0).map(|(_, i)| i).collect::<Vec<_>>(), [0, 1, 2, 3]);
         assert_eq!(l.tests(1).map(|(_, i)| i).collect::<Vec<_>>(), [4]);
@@ -779,6 +807,56 @@ mod tests {
                         .all(|r| r < short)
                 );
             }
+        }
+    }
+
+    // A screen of its own has a page to itself on every grid, drawn from
+    // the grid's left edge, and shares it with no other block. The screens
+    // follow the pages the other blocks share, in the card's order.
+    #[test]
+    fn a_screen_of_its_own_has_a_page_to_itself() {
+        let alone: Vec<usize> = (0..BLOCKS).filter(|&b| CARD[b].alone).collect();
+        assert!(!alone.is_empty());
+        let mut grids: Vec<Layout> = PROFILES.iter().map(|p| p.layout().unwrap()).collect();
+        for (cols, rows) in [
+            (40, 30),
+            (53, 26),
+            (80, 19),
+            (80, 22),
+            (80, 30),
+            (120, 20),
+            (100, 50),
+            (170, 48),
+        ] {
+            grids.push(Layout::new(cols, rows).unwrap());
+        }
+        for l in grids {
+            let at = format!("{}x{}", l.cols, l.rows);
+            let pages: Vec<Vec<Placed>> = (0..l.pages).map(|n| l.blocks(n).collect()).collect();
+            let first = pages
+                .iter()
+                .position(|p| p.iter().any(|b| CARD[b.block].alone))
+                .unwrap();
+            assert!(
+                pages[..first]
+                    .iter()
+                    .flatten()
+                    .all(|b| !CARD[b.block].alone),
+                "{at}"
+            );
+            let shown: Vec<usize> = pages[first..]
+                .iter()
+                .map(|p| {
+                    assert_eq!(p.len(), 1, "{at}: {p:?}");
+                    assert_eq!(p[0].left, 0, "{at}: {p:?}");
+                    p[0].block
+                })
+                .collect();
+            let want: Vec<usize> = alone
+                .iter()
+                .flat_map(|&b| std::iter::repeat_n(b, l.slices(b)))
+                .collect();
+            assert_eq!(shown, want, "{at}");
         }
     }
 

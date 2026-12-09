@@ -24,13 +24,19 @@
 //! The blocks: the title card and text, the attributes and color, each on
 //! two blocks; the sprites and symbols; overline, character sets and
 //! rectangles; the emoji and scripts, ending with wide characters at the
-//! right margin. Every escape is one ADR-1000 lists
-//! as supported; `tools/specimens`' README lists what the card leaves out
-//! and why.
+//! right margin. Seven screens of their own follow, each a block that
+//! changes a whole row or the whole screen and so shares no page: a wide
+//! character in the last column, the ink scheme, double-size lines, a
+//! scroll region, right-to-left text, reverse video for the screen and a
+//! palette change. [`RESET`] puts back what they set. Every escape is one
+//! ADR-1000 lists as supported; `tools/specimens`' README lists what the
+//! card leaves out and why.
 //!
 //! References:
 //! - ADR-1517 D1: the card names each test with its id, heading, rows and
 //!   guidance, and a grid shorter than a block is sliced between tests.
+//! - ADR-1517 D1: the review's pages that change a whole row or the whole
+//!   screen become screens of their own after the card's blocks.
 //! - ADR-1517 D2: the roles and their colors.
 
 use std::fmt::Write as _;
@@ -59,6 +65,17 @@ const ROLES: Roles = Roles {
     explanation: "\x1b[90m",
 };
 
+/// What the screens of their own set that outlives them on a terminal, put
+/// back as a terminal starts: OSC 104 the 16 colors, OSC 110 and OSC 111
+/// the default foreground and background, which the ink scheme and the
+/// palette change set; CSI ? 5 l reverse video for the screen; and CSI r
+/// the scroll region, which its screen ends already. The VT review sends it
+/// after each card screen, and each page of the card starts with it. The
+/// paragraph direction's screen puts mode 2501 back itself with XTRESTORE,
+/// as the terminal had it, so a terminal set to detect the direction keeps
+/// detecting it. The double-size lines go when the screen is erased.
+pub const RESET: &[u8] = b"\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b[?5l\x1b[r";
+
 /// One test on the card.
 pub struct Test {
     /// The test's name, unique on the card: its block's word, a slash and
@@ -72,6 +89,11 @@ pub struct Test {
     /// last, which holds the block's number at its right: the wide
     /// character at the margin, whose wrap lands on the row below.
     pub foot: bool,
+    /// Whether the test reaches past its block to the grid's right edge,
+    /// so that its rows draw otherwise on a wider grid: the wide
+    /// characters at the margin, a right-to-left paragraph, and the cursor
+    /// stopped at the end of a double-width line.
+    pub edge: bool,
     /// What the test looks like when vtium draws it right.
     pub look_for: &'static str,
     /// What it looks like when vtium draws it wrong.
@@ -87,6 +109,12 @@ pub struct Block {
     /// Whether the title card takes the block's first rows in place of the
     /// title bar.
     pub title_card: bool,
+    /// Whether the block is a screen of its own: one that changes a whole
+    /// row or the whole screen, such as the palette or reverse video for
+    /// the screen, so it never shares a page with another block. Each
+    /// such block comes after the blocks that share pages, holds one test,
+    /// and is drawn from the grid's left edge ([`Layout`]).
+    pub alone: bool,
     pub tests: &'static [Test],
 }
 
@@ -96,12 +124,14 @@ pub const CARD: &[Block] = &[
     Block {
         title: "Text",
         title_card: true,
+        alone: false,
         tests: &[
             Test {
                 id: "text/ascii",
                 heading: "ASCII",
                 rows: 3,
                 foot: false,
+                edge: false,
                 look_for: "The printable ASCII characters from ! to ~ in three rows, each whole in its cell.",
                 wrong_looks_like: "A character missing, cut, or drawn as a box.",
                 draw: ascii,
@@ -111,6 +141,7 @@ pub const CARD: &[Block] = &[
                 heading: "Latin-1 and Latin Extended",
                 rows: 4,
                 foot: false,
+                edge: false,
                 look_for: "Each accented letter in one cell with its accent in place, then the punctuation of Latin-1.",
                 wrong_looks_like: "A bare letter, an accent beside its letter or cut off at the top of the cell, or a box.",
                 draw: latin,
@@ -120,6 +151,7 @@ pub const CARD: &[Block] = &[
                 heading: "Greek and Cyrillic",
                 rows: 4,
                 foot: false,
+                edge: false,
                 look_for: "The Greek and Cyrillic capitals and small letters, the accented ones with their accents.",
                 wrong_looks_like: "A Latin letter in place of a Greek or Cyrillic one, a missing accent, or a box.",
                 draw: greek_cyrillic,
@@ -129,6 +161,7 @@ pub const CARD: &[Block] = &[
                 heading: "Combining marks beside precomposed",
                 rows: 4,
                 foot: false,
+                edge: false,
                 look_for: "Each mark on its letter in one cell, so the bars of the marks row stand over those of the precomposed row and the row of x. The two halves of the words row are the same width.",
                 wrong_looks_like: "A mark beside its letter or in a cell of its own, a bare letter, or bars out of line.",
                 draw: combining,
@@ -138,6 +171,7 @@ pub const CARD: &[Block] = &[
                 heading: "CJK and Hangul, two cells each",
                 rows: 4,
                 foot: false,
+                edge: false,
                 look_for: "Each CJK, Hangul and fullwidth character whole in two cells. The bars of the last two rows line up, as they do only when each CJK character takes two cells.",
                 wrong_looks_like: "A character cut, squeezed into one cell or overlapping its neighbour, or the bars of the last two rows out of line.",
                 draw: cjk,
@@ -147,11 +181,13 @@ pub const CARD: &[Block] = &[
     Block {
         title: "Text",
         title_card: false,
+        alone: false,
         tests: &[Test {
             id: "text/symbols",
             heading: "Punctuation and symbols",
             rows: 3,
             foot: false,
+            edge: false,
             look_for: "Quotes, dashes, arrows, maths, currency, fractions, superscripts, subscripts and suits, each in one cell.",
             wrong_looks_like: "A box in place of a symbol, or a symbol cut or spilling into the next cell.",
             draw: symbols,
@@ -160,12 +196,14 @@ pub const CARD: &[Block] = &[
     Block {
         title: "Attributes",
         title_card: false,
+        alone: false,
         tests: &[
             Test {
                 id: "attributes/each",
                 heading: "Each attribute, then two together",
                 rows: 9,
                 foot: false,
+                edge: false,
                 look_for: "Each sample drawn as its SGR on the left names it: bold, dim, italic, reversed, concealed as blank, struck, and the two combinations.",
                 wrong_looks_like: "A sample drawn plain or in another line's attribute, or concealed text that shows.",
                 draw: each_attribute,
@@ -175,6 +213,7 @@ pub const CARD: &[Block] = &[
                 heading: "Resets, SGR 22 to 29, one a word",
                 rows: 1,
                 foot: false,
+                edge: false,
                 look_for: "Only the last word, quartz, shows, and it is plain: the words before it are concealed, and SGR 22, 25 and 28 end bold, blink and conceal.",
                 wrong_looks_like: "A concealed word that shows, or quartz bold, underlined, struck or hidden.",
                 draw: resets,
@@ -184,6 +223,7 @@ pub const CARD: &[Block] = &[
                 heading: "Underline styles, SGR 4:n",
                 rows: 6,
                 foot: false,
+                edge: false,
                 look_for: "Each sample underlined in the style it names: single, double, curly, dotted, dashed. On the last row, 4:0 and SGR 24 each end an underline before the word off. In 8x8 cells a double or curly underline draws as a single line.",
                 wrong_looks_like: "A sample with no underline, an underline under either off, or every style drawn the same in cells taller than 8 pixels.",
                 draw: underline_styles,
@@ -193,6 +233,7 @@ pub const CARD: &[Block] = &[
                 heading: "Underline colors, SGR 58",
                 rows: 6,
                 foot: false,
+                edge: false,
                 look_for: "Each underline in the color its SGR 58 names, red, sky blue, green, yellow and orange, under text in the default color. SGR 58 alone, on the last row, draws no line.",
                 wrong_looks_like: "An underline in the text's color, text in the underline's color, or a line under the last row.",
                 draw: underline_colors,
@@ -202,12 +243,14 @@ pub const CARD: &[Block] = &[
     Block {
         title: "Attributes",
         title_card: false,
+        alone: false,
         tests: &[
             Test {
                 id: "attributes/together",
                 heading: "Underline, strike and colors together",
                 rows: 5,
                 foot: false,
+                edge: false,
                 look_for: "Every attribute of a line at once, as its words say. SGR 59 puts the underline back in the text's dim yellow, and SGR 21 doubles it.",
                 wrong_looks_like: "An attribute of a line missing, or an underline's color leaking into the text.",
                 draw: together,
@@ -217,6 +260,7 @@ pub const CARD: &[Block] = &[
                 heading: "Strike, SGR 9, ended by 29",
                 rows: 4,
                 foot: false,
+                edge: false,
                 look_for: "A line through the middle of each struck run, in the text's color: across the CJK, in reverse video, and over a red curly underline. It stops at SGR 29, before plain.",
                 wrong_looks_like: "No strike, a strike off the middle or in another color, a CJK character struck only in half, or plain struck.",
                 draw: strike,
@@ -226,6 +270,7 @@ pub const CARD: &[Block] = &[
                 heading: "Conceal, SGR 8, ended by 28",
                 rows: 6,
                 foot: false,
+                edge: false,
                 look_for: "Each pair of brackets holds an empty stretch: no letter, line or mark shows, but the yellow background stays. After SGR 28, shown shows.",
                 wrong_looks_like: "A letter, underline or strike of a concealed run, the yellow background gone, or shown still hidden.",
                 draw: conceal,
@@ -235,12 +280,14 @@ pub const CARD: &[Block] = &[
     Block {
         title: "Color",
         title_card: false,
+        alone: false,
         tests: &[
             Test {
                 id: "color/sixteen",
                 heading: "16 colors: SGR 30-37 and 90-97, bold",
                 rows: 5,
                 foot: false,
+                edge: false,
                 look_for: "Each color's SGR and name in the color it names: the eight colors, their bright forms, then the eight in bold. Black on a black background barely shows.",
                 wrong_looks_like: "A name in another color than it names, two names in the same color, or a name in the default color.",
                 draw: sixteen,
@@ -250,6 +297,7 @@ pub const CARD: &[Block] = &[
                 heading: "Backgrounds: SGR 40-47 and 100-107",
                 rows: 2,
                 foot: false,
+                edge: false,
                 look_for: "The eight background colors, then their bright forms, each behind its number.",
                 wrong_looks_like: "A background missing or repeated, or a gap between neighbouring cells.",
                 draw: backgrounds,
@@ -259,6 +307,7 @@ pub const CARD: &[Block] = &[
                 heading: "256 colors: the cube, the 16, the grays",
                 rows: 7,
                 foot: false,
+                edge: false,
                 look_for: "Six rows of the 6x6x6 cube stepping evenly, then the 16 colors and the 24 grays, with no gap between cells.",
                 wrong_looks_like: "Two neighbouring cells in one color, or the default background between cells.",
                 draw: colors_256,
@@ -268,6 +317,7 @@ pub const CARD: &[Block] = &[
                 heading: "24-bit color: SGR 38;2 and 48;2",
                 rows: 3,
                 foot: false,
+                edge: false,
                 look_for: "A smooth band of hues, a row of half blocks whose top and bottom halves each ramp, and a phrase with each letter in its own hue.",
                 wrong_looks_like: "Steps or a gap in a ramp, or letters all in one color.",
                 draw: direct,
@@ -277,6 +327,7 @@ pub const CARD: &[Block] = &[
                 heading: "Reverse, dim, and SGR 39 and 49",
                 rows: 2,
                 foot: false,
+                edge: false,
                 look_for: "Red on blue, then reversed and dimmed; orange on navy, dimmed, reversed, then the default colors.",
                 wrong_looks_like: "A reversal that does not swap the colors, dim that does not darken, or a default that keeps the colors before it.",
                 draw: reverse_dim,
@@ -286,12 +337,14 @@ pub const CARD: &[Block] = &[
     Block {
         title: "Color",
         title_card: false,
+        alone: false,
         tests: &[
             Test {
                 id: "color/forms",
                 heading: "Colon and semicolon forms, SGR 38 48",
                 rows: 9,
                 foot: false,
+                edge: false,
                 look_for: "Each colon row draws the same colors as the semicolon row above it, swatch for swatch. Both halves of the last row are bold green on blue.",
                 wrong_looks_like: "A colon row in the default color or with empty backgrounds, or one half of the last row plain.",
                 draw: forms,
@@ -301,6 +354,7 @@ pub const CARD: &[Block] = &[
                 heading: "Grays: 232-255, then 24-bit steps",
                 rows: 5,
                 foot: false,
+                edge: false,
                 look_for: "Two gray ramps from black to white as backgrounds, then the grays as letters on black and on white. On a gray panel, neighbouring steps merge where its levels do.",
                 wrong_looks_like: "A step out of order, or a ramp that does not reach black or white.",
                 draw: grays,
@@ -310,12 +364,14 @@ pub const CARD: &[Block] = &[
     Block {
         title: "Sprites and symbols",
         title_card: false,
+        alone: false,
         tests: &[
             Test {
                 id: "sprites/boxes",
                 heading: "Box drawing",
                 rows: 6,
                 foot: false,
+                edge: false,
                 look_for: "Light, heavy, double and rounded boxes closed at every corner, their sides running unbroken down four rows through a junction, then junctions and dashes, each line joining its neighbours.",
                 wrong_looks_like: "A gap at a corner or between cells, a dark line between the rows of a side, or a line off the middle of its cell.",
                 draw: boxes,
@@ -325,6 +381,7 @@ pub const CARD: &[Block] = &[
                 heading: "Blocks, eighths, quadrants and shades",
                 rows: 3,
                 foot: false,
+                edge: false,
                 look_for: "Each block filling its part of the cell exactly, quadrants in place, and shades from light to dark. The last row draws blocks, shades and lines in yellow on blue.",
                 wrong_looks_like: "A seam between neighbouring blocks, a block of the wrong size, or the last row without its blue.",
                 draw: blocks,
@@ -334,6 +391,7 @@ pub const CARD: &[Block] = &[
                 heading: "Braille",
                 rows: 3,
                 foot: false,
+                edge: false,
                 look_for: "A smooth wave two rows high in cyan dots, then patterns of dots growing from none to all eight.",
                 wrong_looks_like: "Dots off the cell's grid, or a wave broken between its rows.",
                 draw: braille,
@@ -343,6 +401,7 @@ pub const CARD: &[Block] = &[
                 heading: "Symbols for Legacy Computing",
                 rows: 10,
                 foot: false,
+                edge: false,
                 look_for: "Sextants, octants, wedges and the other block shapes, each filling its cell with no seam. The last three rows stack a sextant band, an octant band and solid Braille. The octant band has teeth and a row of square holes, which is its shape.",
                 wrong_looks_like: "A box in place of a shape, a seam between cells or rows, or Braille dots off their grid.",
                 draw: legacy,
@@ -352,6 +411,7 @@ pub const CARD: &[Block] = &[
                 heading: "Nerd Font private use",
                 rows: 1,
                 foot: false,
+                edge: false,
                 look_for: "The branch, Powerline arrows and icons where the font set holds Nerd Fonts' symbols, and boxes where it does not.",
                 wrong_looks_like: "Half an icon, or an icon spilling into the next cell.",
                 draw: nerd_fonts,
@@ -361,12 +421,14 @@ pub const CARD: &[Block] = &[
     Block {
         title: "Overline, charsets and rectangles",
         title_card: false,
+        alone: false,
         tests: &[
             Test {
                 id: "escapes/overline",
                 heading: "Overline, SGR 53, ended by 55",
                 rows: 6,
                 foot: false,
+                edge: false,
                 look_for: "A line along the top of each overlined run, in the text's color and unbroken across the CJK. It stops at SGR 55, before plain.",
                 wrong_looks_like: "No overline, one in the middle or at the bottom of the row, a gap between cells, or plain overlined.",
                 draw: overline,
@@ -376,6 +438,7 @@ pub const CARD: &[Block] = &[
                 heading: "DEC special graphics, and REP",
                 rows: 8,
                 foot: false,
+                edge: false,
                 look_for: "On each row the left side, drawn through a character set or REP, matches the right side, written in Unicode, character for character.",
                 wrong_looks_like: "Letters such as lqqk where lines belong, two sides that differ, or text after a row still in line drawing.",
                 draw: charsets,
@@ -385,6 +448,7 @@ pub const CARD: &[Block] = &[
                 heading: "DECCRA, DECFRA and DECERA",
                 rows: 5,
                 foot: false,
+                edge: false,
                 look_for: "The copy matches the source box, colors too. The fill is a solid block of #, and the x's have a blank hole two rows high in their middle.",
                 wrong_looks_like: "A copy shifted or missing its colors, a fill or a hole of the wrong size or place, or any of them reaching the labels.",
                 draw: rectangles,
@@ -394,12 +458,14 @@ pub const CARD: &[Block] = &[
     Block {
         title: "Emoji and scripts",
         title_card: false,
+        alone: false,
         tests: &[
             Test {
                 id: "emoji/emoji",
                 heading: "Emoji: skin tones, ZWJ, flags, keycaps",
                 rows: 7,
                 foot: false,
+                edge: false,
                 look_for: "Each emoji whole in two cells: each tone, family, profession, flag and keycap one picture, and each symbol as text with VS15 and as emoji with VS16. The bars of the last two rows line up, as they do only when each emoji takes two cells.",
                 wrong_looks_like: "An emoji in pieces or over more than two cells, a sequence drawn as its parts, or bars out of line.",
                 draw: emoji,
@@ -409,6 +475,7 @@ pub const CARD: &[Block] = &[
                 heading: "UTF-8: bytes, script; font shaping",
                 rows: 15,
                 foot: false,
+                edge: false,
                 look_for: "Each sample in its script, after its bytes a character: marks on their letters, Hebrew and Arabic right to left, and Arabic joined.",
                 wrong_looks_like: "Marks beside their letters, Hebrew or Arabic left to right, or a box where the font set holds the script.",
                 draw: utf8,
@@ -418,11 +485,117 @@ pub const CARD: &[Block] = &[
                 heading: "Wide characters at the right edge",
                 rows: 4,
                 foot: true,
+                edge: true,
                 look_for: "On the first two rows a wide character fills the last two columns: placed there, then typed after the dots. On the third the dots end one column short of the right edge, and the character stands whole at the start of the row below.",
                 wrong_looks_like: "Half a character at the right edge, a character lost, or the last column of the third row filled.",
                 draw: margin,
             },
         ],
+    },
+    Block {
+        title: "Wide characters in the last column",
+        title_card: false,
+        alone: true,
+        tests: &[Test {
+            id: "screen/wide-margin",
+            heading: "A wide character put in the last column",
+            rows: 4,
+            foot: false,
+            edge: false,
+            look_for: "The last column of the first and third rows stays empty. The CJK character and the emoji put there each wrap whole to the start of the row below, before its arrow.",
+            wrong_looks_like: "Half a character or half an emoji in the last column, one lost, or one drawn over its label.",
+            draw: wide_margin,
+        }],
+    },
+    Block {
+        title: "Ink, the scheme for e-paper",
+        title_card: false,
+        alone: true,
+        tests: &[Test {
+            id: "screen/ink-scheme",
+            heading: "Ink's colors, set with OSC 4, 10 and 11",
+            rows: 12,
+            foot: false,
+            edge: false,
+            look_for: "The whole screen turns to white paper with black text. Red, yellow and magenta, normal and bright, print the same red, as the heading does. Black, green, blue, cyan and the gray explanations print black, and white vanishes into the paper. White text shows only on the red and black backgrounds.",
+            wrong_looks_like: "Any color other than black, red and white, the dark background left at the edges, or text other than white lost in the paper.",
+            draw: ink_scheme,
+        }],
+    },
+    Block {
+        title: "Double-width and double-height lines",
+        title_card: false,
+        alone: true,
+        tests: &[Test {
+            id: "screen/double-size",
+            heading: "DECDWL, DECDHL and DECSWL: ESC # 3 to 6",
+            rows: 14,
+            foot: false,
+            edge: true,
+            look_for: "Each 2x wide row draws its letters twice as wide, and each pair of 2x tall rows joins into one line of letters twice as tall. Each double ruler and row of E, 20 characters, ends where the 40 under it end. The X sits at the screen's right edge.",
+            wrong_looks_like: "A double row drawn at normal size, the halves of a tall line out of line or one missing, a double ruler longer or shorter than the one under it, or the X short of the right edge.",
+            draw: double_size,
+        }],
+    },
+    Block {
+        title: "Scroll region",
+        title_card: false,
+        alone: true,
+        tests: &[Test {
+            id: "screen/scroll-region",
+            heading: "DECSTBM: a region of six rows",
+            rows: 9,
+            foot: false,
+            edge: false,
+            look_for: "Between the two marker lines, lines 7 to 12 of 12, in order. The markers, the heading and everything above them stay where they were.",
+            wrong_looks_like: "Lines 1 to 6 still showing, a marker line or the heading scrolled away, or numbered lines outside the markers.",
+            draw: scroll_region,
+        }],
+    },
+    Block {
+        title: "Right-to-left text",
+        title_card: false,
+        alone: true,
+        tests: &[Test {
+            id: "screen/bidi",
+            heading: "Bidirectional text, and mode 2501",
+            rows: 9,
+            foot: false,
+            edge: true,
+            look_for: "Hebrew runs read from the right: alef, like an X, ends each Hebrew word at its right, 123 still reads 123, and brackets face what they hold. The last two rows end at the screen's right edge, and the Arabic letters join into one word. Where the font has no Hebrew or Arabic, their letters draw as boxes in the same places.",
+            wrong_looks_like: "Alef at the left of its word, 321, a bracket facing away, a last row at the left edge, or Arabic letters apart.",
+            draw: bidi,
+        }],
+    },
+    Block {
+        title: "Reverse video for the screen",
+        title_card: false,
+        alone: true,
+        tests: &[Test {
+            id: "screen/reverse-screen",
+            heading: "DECSCNM: CSI ? 5 h",
+            rows: 4,
+            foot: false,
+            edge: false,
+            look_for: "The whole screen inverted to its edges, the title bar and the heading too: dark text on a light background. Each colored word turns to dark letters on its color, yellow on blue to blue on yellow, and reversed to light letters on dark.",
+            wrong_looks_like: "Only some rows inverted, a dark background left at the edges, or a colored word that lost its color.",
+            draw: reverse_screen,
+        }],
+    },
+    Block {
+        title: "Palette change",
+        title_card: false,
+        alone: true,
+        tests: &[Test {
+            id: "screen/palette-change",
+            heading: "OSC 4 after the text is written",
+            rows: 6,
+            foot: false,
+            edge: false,
+            look_for: "Every word written in color 1 shows orange, the background of on color 1 too, though color 1 was red when they were written. The color 9 words stay bright red.",
+            wrong_looks_like: "A color 1 word still red, only some of them orange, or the color 9 words changed too.",
+            draw: palette_change,
+        }],
     },
 ];
 
@@ -611,10 +784,12 @@ impl Pen<'_, '_> {
     }
 }
 
-/// Page `page` of the card for `profile` on `layout`: a cleared screen, the
-/// cursor hidden, and the page's blocks.
+/// Page `page` of the card for `profile` on `layout`: what an earlier page
+/// set put back ([`RESET`]), a cleared screen, the cursor hidden, and the
+/// page's blocks.
 pub fn page(profile: &Profile, layout: &Layout, page: usize) -> Vec<u8> {
-    let mut out = b"\x1b[?25l\x1b[H\x1b[2J".to_vec();
+    let mut out = RESET.to_vec();
+    out.extend(b"\x1b[?25l\x1b[H\x1b[2J");
     out.extend(page_at(&Head::of(profile, layout), layout, page, 0));
     out
 }
@@ -1243,10 +1418,10 @@ fn utf8(p: &mut Pen<'_, '_>) {
 /// last two columns, which fits; one typed after dots that leave two
 /// columns, which fits; and one typed where only the last column is left,
 /// which wraps whole to the first column of the row below. The dots run
-/// past the block when the grid is wider: the card's last block has no
-/// neighbour to its right. The row below the wrap is the block's last,
-/// whose first two columns are blank in every block, so only one case can
-/// wrap there.
+/// past the block when the grid is wider: the last block that shares a
+/// page has no neighbour to its right. The row below the wrap is the
+/// block's last, whose first two columns are blank in every block, so only
+/// one case can wrap there.
 fn margin(p: &mut Pen<'_, '_>) {
     let dots = p.to_margin();
     debug_assert!(dots >= BLOCK_COLS - 1);
@@ -1356,12 +1531,290 @@ fn rectangles(p: &mut Pen<'_, '_>) {
     p.line(4, 0, &[Part::Explain("source    copy      fill #    hole")]);
 }
 
+/// A wide character and an emoji, each put with CHA in the grid's last
+/// column, where it does not fit: each wraps whole to the first column of
+/// the row below, and the arrow written after it follows it there. The
+/// block is drawn from the grid's left edge, so the wrap lands in its
+/// first column.
+fn wide_margin(p: &mut Pen<'_, '_>) {
+    let (_, last) = p.grid(0, p.to_margin());
+    for (row, label, wide) in [
+        (0, "placed with CHA in the last column", "文"),
+        (2, "an emoji in the last column", "😀"),
+    ] {
+        let put = format!("\x1b[{last}G{wide}");
+        p.line(
+            row,
+            0,
+            &[
+                Part::Explain(label),
+                Part::Article(&put),
+                Part::Explain(" <- wrapped whole"),
+            ],
+        );
+    }
+}
+
+/// The color scheme Ink that vtium ships for black, red and white displays,
+/// as its file holds it.
+const INK: &str = include_str!("../../../crates/vtium/install/palettes/ink.palette");
+
+/// Ink's 16 colors, then its foreground and background, each as OSC 4, 10
+/// or 11 sets it, read from the scheme's `palette`, `foreground` and
+/// `background` lines.
+fn ink_colors() -> String {
+    let mut out = String::new();
+    for line in INK.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let value = value.trim();
+        match key.trim() {
+            "palette" => {
+                let (n, color) = value.split_once('=').expect("palette = N=#rrggbb");
+                let _ = write!(out, "\x1b]4;{};{}\x1b\\", n.trim(), color.trim());
+            }
+            "foreground" => {
+                let _ = write!(out, "\x1b]10;{value}\x1b\\");
+            }
+            "background" => {
+                let _ = write!(out, "\x1b]11;{value}\x1b\\");
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Ink, the scheme for three-color e-paper, set on the whole terminal: the
+/// eight colors and their bright forms as text, white text on each
+/// background, and the lines of a build's output. Every role takes Ink's
+/// colors too, so the heading prints red and the explanations black.
+fn ink_scheme(p: &mut Pen<'_, '_>) {
+    const NAMES: [&str; 8] = [
+        "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+    ];
+    p.line(
+        0,
+        0,
+        &[
+            Part::Article(&ink_colors()),
+            Part::Explain("Ink's 16 colors, as it prints them:"),
+        ],
+    );
+    for (row, first) in [(1, 30), (2, 34), (3, 90), (4, 94)] {
+        let label = format!("{first}-{} ", first + 3);
+        let names: String = (0..4)
+            .map(|i| {
+                let name = NAMES[(first % 10 + i) as usize];
+                format!("\x1b[{}m{name:<8}", first + i)
+            })
+            .collect();
+        p.line(row, 0, &[Part::Explain(&label), Part::Article(&names)]);
+    }
+    p.line(
+        5,
+        0,
+        &[Part::Explain("white text, SGR 97, on each background:")],
+    );
+    for (row, first) in [(6, 40), (7, 44)] {
+        let label = format!("{first}-{} ", first + 3);
+        let names: String = (0..4)
+            .map(|i| {
+                let name = NAMES[(first % 10 + i) as usize];
+                format!("\x1b[{};97m {name:<7}", first + i)
+            })
+            .collect();
+        p.line(row, 0, &[Part::Explain(&label), Part::Article(&names)]);
+    }
+    p.article(
+        8,
+        0,
+        "\x1b[1;31merror:\x1b[22;39m the build failed in \x1b[34mmain.rs",
+    );
+    p.article(9, 0, "\x1b[31m- a deleted line");
+    p.article(10, 0, "\x1b[32m+ an added line");
+    p.article(11, 0, "\x1b[7m reverse video on the paper ");
+}
+
+/// Lines of double size: ESC # 6 (DECDWL) makes the cursor's line double
+/// width, ESC # 3 and ESC # 4 (DECDHL) the top and bottom halves of a
+/// double-height line, and a line written without them stays single. A
+/// double line holds half the grid's columns, so 20 characters cover the
+/// block's 40 columns, which the block, drawn from the grid's left edge,
+/// lines up with. CUF stops at the line's last column, the grid's right
+/// edge. The last four rows copy the line sizes vttest draws.
+fn double_size(p: &mut Pen<'_, '_>) {
+    debug_assert_eq!(p.grid(0, 0).1, 1, "a double line counts from the left edge");
+    let (wide, top, bottom) = ("\x1b#6", "\x1b#3", "\x1b#4");
+    let ruler = "1234567890".repeat(4);
+    let es = "E".repeat(BLOCK_COLS);
+    p.line(
+        0,
+        0,
+        &[
+            Part::Article(wide),
+            Part::Explain("2x wide "),
+            Part::Article("one line"),
+        ],
+    );
+    for (row, half) in [(1, top), (2, bottom)] {
+        p.line(
+            row,
+            0,
+            &[
+                Part::Article(half),
+                Part::Explain("2x tall "),
+                Part::Article("two rows"),
+            ],
+        );
+    }
+    p.article(3, 0, &format!("{wide}{}", &ruler[..BLOCK_COLS / 2]));
+    p.article(4, 0, &ruler);
+    p.article(5, 0, &format!("{wide}{}", &es[..BLOCK_COLS / 2]));
+    p.article(6, 0, &es);
+    p.line(
+        7,
+        0,
+        &[
+            Part::Article(wide),
+            Part::Explain("CUF to the end"),
+            Part::Article("\x1b[999CX"),
+        ],
+    );
+    p.line(
+        9,
+        0,
+        &[Part::Explain("the line sizes as vttest draws them:")],
+    );
+    p.article(10, 0, &format!("{top}Wide and tall"));
+    p.article(11, 0, &format!("{bottom}Wide and tall"));
+    p.article(12, 0, &format!("{wide}Wide, single height"));
+    p.article(13, 0, "Single width, single height");
+}
+
+/// A scroll region, DECSTBM: the six rows between two marker lines are the
+/// region, twelve numbered lines are printed into it, and only the region
+/// scrolls, so its last six lines stay. CSI r then ends the region, and
+/// the screen scrolls whole again.
+fn scroll_region(p: &mut Pen<'_, '_>) {
+    p.line(
+        0,
+        0,
+        &[Part::Explain("twelve lines printed into six rows:")],
+    );
+    p.article(1, 0, "--------- above the region ---------");
+    p.article(8, 0, "--------- below the region ---------");
+    let ((first, col), (last, _)) = (p.grid(2, 0), p.grid(7, 0));
+    let mut lines = format!("\x1b[{first};{last}r\x1b[{first};{col}H");
+    for i in 1..=12 {
+        if i > 1 {
+            let _ = write!(lines, "\n\x1b[{col}G");
+        }
+        let _ = write!(lines, "line {i:2} of 12, into the region");
+    }
+    lines.push_str("\x1b[r");
+    p.article(2, 0, &lines);
+}
+
+/// Bidirectional text: vtium keeps each line in the order it was typed and
+/// draws each paragraph in the order Unicode's bidirectional algorithm
+/// gives. The Hebrew is alef, bet, gimel, typed in that order, so alef
+/// stands at the right end of each Hebrew run. With DEC mode 2501 set, a
+/// paragraph whose first letter is Hebrew or Arabic runs from the grid's
+/// right edge. The mode is set at the start of each such row, which marks
+/// that row's paragraph, and XTSAVE and XTRESTORE put it back as they
+/// found it.
+fn bidi(p: &mut Pen<'_, '_>) {
+    let (heb, heb2, arabic) = ("אבג", "דהו", "سلام");
+    p.line(0, 0, &[Part::Explain("Hebrew, typed alef first:")]);
+    for (row, label, text) in [
+        (1, "among Latin ", format!("abc {heb} xyz")),
+        (2, "a number    ", format!("abc {heb} 123 xyz")),
+        (3, "brackets    ", format!("abc ({heb}) xyz")),
+        (4, "all Hebrew  ", format!("{heb} ({heb2}) {heb}")),
+    ] {
+        p.line(row, 0, &[Part::Explain(label), Part::Article(&text)]);
+    }
+    p.line(6, 0, &[Part::Explain("mode 2501, from the right edge:")]);
+    p.article(7, 0, &format!("\x1b[?2501s\x1b[?2501h{heb} 123 {heb2}"));
+    p.article(8, 0, &format!("\x1b[?2501h{arabic} 2026\x1b[?2501r"));
+}
+
+/// Reverse video for the whole screen, DECSCNM (DEC private mode 5), set
+/// once the rest is written: every cell, the frame's too, draws with its
+/// colors swapped.
+fn reverse_screen(p: &mut Pen<'_, '_>) {
+    p.line(
+        0,
+        0,
+        &[Part::Explain("CSI ? 5 h reverses the whole screen:")],
+    );
+    p.article(1, 0, "a light background and dark text");
+    p.line(
+        2,
+        0,
+        &[
+            Part::Explain("colors "),
+            Part::Article("\x1b[31mred"),
+            Part::Article(" "),
+            Part::Article("\x1b[32mgreen"),
+            Part::Explain(" and "),
+            Part::Article("\x1b[33;44myellow on blue"),
+        ],
+    );
+    p.line(
+        3,
+        0,
+        &[
+            Part::Explain("SGR 7 turns back "),
+            Part::Article("\x1b[7mreversed"),
+            Part::Article("\x1b[?5h"),
+        ],
+    );
+}
+
+/// A palette change, OSC 4, after the text is written: vtium resolves a
+/// cell's palette color as it draws, so the text already written in color
+/// 1 takes the new color, and the text in color 9 keeps its own.
+fn palette_change(p: &mut Pen<'_, '_>) {
+    p.line(
+        0,
+        0,
+        &[Part::Explain("written in color 1, red when written:")],
+    );
+    p.article(1, 0, "\x1b[31mcolor 1, color 1, color 1, color 1");
+    p.line(
+        2,
+        0,
+        &[
+            Part::Article("\x1b[30;41m on color 1 "),
+            Part::Explain(" and "),
+            Part::Article("\x1b[4;31munderlined in 1"),
+        ],
+    );
+    p.line(
+        3,
+        0,
+        &[Part::Explain("in color 9, bright red, which stays:")],
+    );
+    p.article(4, 0, "\x1b[91mcolor 9, color 9, color 9, color 9");
+    p.line(
+        5,
+        0,
+        &[
+            Part::Explain("then OSC 4 sets color 1 to orange."),
+            Part::Article("\x1b]4;1;rgb:ff/a5/00\x1b\\"),
+        ],
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::draw::terminal;
-    use crate::profiles::PROFILES;
-    use vtium_term::{Age, Attrs, Glyph, Rgb, Terminal};
+    use crate::profiles::{PROFILES, profile};
+    use vtium_term::{Age, Attrs, Glyph, Palette, Rgb, Terminal};
 
     #[test]
     fn the_wave_is_two_rows_of_braille() {
@@ -1437,19 +1890,22 @@ mod tests {
     }
 
     /// The cells of `term` that `marked` draws in another color than
-    /// `plain` does, each its row, column and that color.
+    /// `plain` does, each its row, column and that color: the foreground,
+    /// or the background under reverse video for the screen, which swaps
+    /// them.
     fn moved(plain: &Terminal, marked: &Terminal) -> Vec<(usize, usize, Rgb)> {
         let (a, b) = (
             plain.screen().frame(plain.palette(), Age::NEVER),
             marked.screen().frame(marked.palette(), Age::NEVER),
         );
+        let text = |c: &vtium_term::FrameCell<'_>| if a.reverse() { c.bg } else { c.fg };
         let mut out = Vec::new();
         for row in 0..a.rows() {
             for col in 0..a.cols() {
                 let (x, y) = (a.cell(row, col).unwrap(), b.cell(row, col).unwrap());
                 assert_eq!(x.glyph, y.glyph, "{row},{col}");
-                if x.fg != y.fg {
-                    out.push((row, col, y.fg));
+                if text(&x) != text(&y) {
+                    out.push((row, col, text(&y)));
                 }
             }
         }
@@ -1480,14 +1936,21 @@ mod tests {
                 for (row, col, color) in moved(&term, &marked) {
                     let at = format!("{} {}x{} page {n} {row},{col}", p.name, l.cols, l.rows);
                     let cell = frame.cell(row, col).unwrap();
+                    // reverse video for the screen swaps every cell's colors
+                    let (fg, bg) = if frame.reverse() {
+                        (cell.bg, cell.fg)
+                    } else {
+                        (cell.fg, cell.bg)
+                    };
                     if color == heading {
                         headings.push((row, col));
-                        assert_eq!(cell.fg, pal.color(3), "{at}");
+                        assert_eq!(fg, pal.color(3), "{at}");
                     } else {
                         assert_eq!(color, explanation, "{at}");
-                        assert_eq!(cell.fg, pal.color(8), "{at}");
+                        assert_eq!(fg, pal.color(8), "{at}");
                     }
-                    assert_eq!((cell.bg, cell.default_bg), (pal.bg(), true), "{at}");
+                    let default_bg = cell.default_bg || frame.reverse();
+                    assert_eq!((bg, default_bg), (pal.bg(), true), "{at}");
                     assert_eq!(cell.attrs, Attrs::empty(), "{at}");
                 }
                 // the heading cells are those of the headings of the tests
@@ -1985,6 +2448,316 @@ mod tests {
                 }
             }
             assert_ne!(d.cell(1, 2).bg, d.term.palette().bg(), "{}", d.at);
+        }
+    }
+
+    /// The screens of their own, by their tests' ids, in the card's order.
+    const ALONE: [&str; 7] = [
+        "screen/wide-margin",
+        "screen/ink-scheme",
+        "screen/double-size",
+        "screen/scroll-region",
+        "screen/bidi",
+        "screen/reverse-screen",
+        "screen/palette-change",
+    ];
+
+    // The screens of their own end the card, after the blocks that share
+    // pages, each a block of one test.
+    #[test]
+    fn the_screens_of_their_own_end_the_card() {
+        let first = CARD
+            .iter()
+            .position(|b| b.alone)
+            .expect("a screen of its own");
+        let ids: Vec<&str> = CARD[first..]
+            .iter()
+            .map(|b| {
+                assert!(b.alone, "{}", b.title);
+                assert_eq!(b.tests.len(), 1, "{}", b.title);
+                b.tests[0].id
+            })
+            .collect();
+        assert_eq!(ids, ALONE);
+    }
+
+    /// What a terminal holds that a screen can set and that outlives the
+    /// screen: the palette with the default colors, the modes in force,
+    /// the scroll region, and reverse video for the screen.
+    #[derive(Debug, PartialEq)]
+    struct State {
+        palette: Palette,
+        modes: Vec<(bool, u32)>,
+        margins: (usize, usize),
+        reverse: bool,
+    }
+
+    fn state(term: &Terminal) -> State {
+        State {
+            palette: term.palette().clone(),
+            modes: term.modes_in_force(),
+            margins: term.screen().margins(),
+            reverse: term.screen().reverse_video(),
+        }
+    }
+
+    // Each screen of its own, followed by RESET, leaves the terminal as it
+    // started. The ink scheme, reverse video and the palette change keep
+    // what they set until RESET; the scroll region and the paragraph
+    // direction put back theirs themselves.
+    #[test]
+    fn the_reset_puts_back_what_each_screen_sets() {
+        for (p, l) in grids() {
+            let at = format!("{} {}x{}", p.name, l.cols, l.rows);
+            // a terminal as it starts, with the cursor hidden as a page hides it
+            let fresh = state(&terminal(&l, b"\x1b[?25l").unwrap());
+            let mut held = Vec::new();
+            for n in 0..l.pages {
+                let Some(b) = l.blocks(n).find(|b| CARD[b.block].alone) else {
+                    continue;
+                };
+                let id = CARD[b.block].tests[0].id;
+                let drawn = page(p, &l, n);
+                if state(&terminal(&l, &drawn).unwrap()) != fresh {
+                    held.push(id);
+                }
+                let reset = terminal(&l, &[&drawn[..], RESET].concat()).unwrap();
+                assert_eq!(state(&reset), fresh, "{at}: {id}");
+            }
+            assert_eq!(
+                held,
+                [
+                    "screen/ink-scheme",
+                    "screen/reverse-screen",
+                    "screen/palette-change"
+                ],
+                "{at}"
+            );
+        }
+    }
+
+    impl Drawn {
+        /// The size the test's `row` draws at.
+        fn size(&self, row: usize) -> vtium_term::LineSize {
+            let frame = self.term.screen().frame(self.term.palette(), Age::NEVER);
+            frame.size(self.row + row)
+        }
+
+        /// The test's `row` as one string, from its left edge.
+        fn joined(&self, row: usize) -> String {
+            self.cells(row).concat()
+        }
+    }
+
+    // A wide character and an emoji put in the grid's last column each
+    // wrap whole to the start of the row below, and the last column stays
+    // empty.
+    #[test]
+    fn a_wide_character_put_in_the_last_column_wraps_whole() {
+        for p in GUIDED {
+            let d = Drawn::of(p, "screen/wide-margin");
+            for (row, wide) in [(0, "文"), (2, "😀")] {
+                let cells = d.cells(row);
+                assert_eq!(cells.last().unwrap(), "", "{} row {row}", d.at);
+                assert!(!cells.iter().any(|c| c == wide), "{} row {row}", d.at);
+                let below = d.cells(row + 1);
+                assert_eq!(below[..2], [wide, ""], "{} row {row}", d.at);
+                assert!(d.joined(row + 1).contains("wrapped whole"), "{}", d.at);
+            }
+        }
+    }
+
+    // The ink scheme from the file vtium ships: red, yellow and magenta,
+    // normal and bright, print red; black, green, blue, cyan and gray
+    // print black; white is the paper, and the default colors black text
+    // on white.
+    #[test]
+    fn the_ink_scheme_prints_black_red_and_white() {
+        let (black, red, white) = (
+            Rgb::new(0, 0, 0),
+            Rgb::new(255, 0, 0),
+            Rgb::new(255, 255, 255),
+        );
+        let eight = [black, red, black, red, black, red, black, white];
+        for p in GUIDED {
+            let d = Drawn::of(p, "screen/ink-scheme");
+            let pal = d.term.palette();
+            assert_eq!((pal.fg(), pal.bg()), (black, white), "{}", d.at);
+            for (i, &want) in eight.iter().enumerate() {
+                assert_eq!(pal.color(i as u8), want, "{} color {i}", d.at);
+                assert_eq!(pal.color(i as u8 + 8), want, "{} color {}", d.at, i + 8);
+            }
+            // each name in its color, as Ink prints it
+            for (row, name, want) in [
+                (1, "red", red),
+                (1, "green", black),
+                (1, "yellow", red),
+                (2, "magenta", red),
+                (2, "cyan", black),
+                (3, "yellow", red),
+                (4, "blue", black),
+            ] {
+                let col = d.find(row, name);
+                assert_eq!(d.cell(row, col).fg, want, "{} {name} row {row}", d.at);
+            }
+            // white text on each background
+            for (row, name, bg) in [(6, "red", red), (6, "black", black), (7, "white", white)] {
+                let col = d.find(row, name);
+                let cell = d.cell(row, col);
+                assert_eq!((cell.fg, cell.bg), (white, bg), "{} {name}", d.at);
+            }
+        }
+    }
+
+    // Each line takes the size its row says; a double-width line holds
+    // half the grid's columns, so the cursor stops in the middle of the
+    // grid's columns as the line counts them, which is its right edge.
+    #[test]
+    fn the_double_lines_take_their_sizes() {
+        use vtium_term::LineSize::{DoubleHeightBottom, DoubleHeightTop, DoubleWidth, Single};
+        for p in GUIDED {
+            let d = Drawn::of(p, "screen/double-size");
+            let sizes: Vec<_> = (0..14).map(|r| d.size(r)).collect();
+            assert_eq!(
+                sizes,
+                [
+                    DoubleWidth,
+                    DoubleHeightTop,
+                    DoubleHeightBottom,
+                    DoubleWidth,
+                    Single,
+                    DoubleWidth,
+                    Single,
+                    DoubleWidth,
+                    Single,
+                    Single,
+                    DoubleHeightTop,
+                    DoubleHeightBottom,
+                    DoubleWidth,
+                    Single
+                ],
+                "{}",
+                d.at
+            );
+            let ruler = "1234567890".repeat(4);
+            assert_eq!(d.joined(3).trim_end(), &ruler[..20], "{}", d.at);
+            assert_eq!(d.joined(4).trim_end(), ruler, "{}", d.at);
+            assert_eq!(d.joined(5).trim_end(), "E".repeat(20), "{}", d.at);
+            assert_eq!(d.joined(6).trim_end(), "E".repeat(40), "{}", d.at);
+            assert_eq!(d.joined(1), d.joined(2), "{}", d.at);
+            assert_eq!(d.joined(10), d.joined(11), "{}", d.at);
+            let cols = d.term.screen().cols();
+            assert_eq!(d.cells(7)[cols / 2 - 1], "X", "{}", d.at);
+        }
+    }
+
+    // Twelve lines printed into a region of six rows leave lines 7 to 12
+    // between the markers; the markers, the heading and the rows above
+    // stay, and the region ends with the screen.
+    #[test]
+    fn only_the_scroll_region_scrolls() {
+        for p in GUIDED {
+            let d = Drawn::of(p, "screen/scroll-region");
+            assert!(d.joined(1).contains("above the region"), "{}", d.at);
+            assert!(d.joined(8).contains("below the region"), "{}", d.at);
+            for (i, row) in (2..8).enumerate() {
+                let want = format!("line {:2} of 12", i + 7);
+                assert!(d.joined(row).starts_with(&want), "{} row {row}", d.at);
+            }
+            let screen = d.term.screen();
+            let all: String = (0..screen.rows())
+                .map(|r| text(&d.term, r, 0, screen.cols()))
+                .collect();
+            assert!(!all.contains("line  6 of 12"), "{}", d.at);
+            let heading = CARD
+                .iter()
+                .flat_map(|b| b.tests)
+                .find(|t| t.id == "screen/scroll-region");
+            let heading = heading.unwrap().heading;
+            let len = heading.chars().count();
+            assert_eq!(text(&d.term, d.row - 1, d.col, len), heading, "{}", d.at);
+            assert_eq!(screen.margins(), (0, screen.rows() - 1), "{}", d.at);
+        }
+    }
+
+    // Hebrew among Latin reads from the right, alef at the right of each
+    // run; digits after Hebrew join its run but keep their own order, and
+    // the brackets face what they hold. With mode 2501 set, a paragraph
+    // that starts with Hebrew or Arabic runs from the grid's right edge.
+    #[test]
+    fn hebrew_reads_from_the_right() {
+        for p in GUIDED {
+            let d = Drawn::of(p, "screen/bidi");
+            for (row, want) in [
+                (1, "abc גבא xyz"),
+                (2, "abc 123 גבא xyz"),
+                (3, "abc (גבא) xyz"),
+                (4, "גבא (והד) גבא"),
+            ] {
+                assert!(
+                    d.joined(row).contains(want),
+                    "{} row {row}: {}",
+                    d.at,
+                    d.joined(row)
+                );
+            }
+            let cols = d.term.screen().cols();
+            assert_eq!(d.cells(7)[cols - 1], "א", "{}", d.at);
+            assert!(
+                d.joined(7).trim().starts_with("והד 123 גבא"),
+                "{}: {}",
+                d.at,
+                d.joined(7)
+            );
+            assert_eq!(d.cells(8)[cols - 1], "س", "{}", d.at);
+        }
+    }
+
+    // Reverse video for the screen swaps every cell's colors: the default
+    // background behind dark text, red text into dark letters on red,
+    // yellow on blue into blue on yellow, and reversed text back to light
+    // on dark.
+    #[test]
+    fn the_whole_screen_turns_to_reverse_video() {
+        for p in GUIDED {
+            let d = Drawn::of(p, "screen/reverse-screen");
+            let frame = d.term.screen().frame(d.term.palette(), Age::NEVER);
+            assert!(frame.reverse(), "{}", d.at);
+            let pal = d.term.palette();
+            let colors = |row, word| {
+                let cell = d.cell(row, d.find(row, word));
+                (cell.fg, cell.bg)
+            };
+            assert_eq!(colors(1, "light"), (pal.bg(), pal.fg()), "{}", d.at);
+            assert_eq!(colors(2, "red"), (pal.bg(), d.color(1)), "{}", d.at);
+            let yb = colors(2, "yellow on blue");
+            assert_eq!(yb, (d.color(4), d.color(3)), "{}", d.at);
+            assert_eq!(colors(3, "reversed"), (pal.fg(), pal.bg()), "{}", d.at);
+        }
+    }
+
+    // OSC 4 changes color 1 after the text in it is written, and the text
+    // takes the new color; the text in color 9 keeps its own.
+    #[test]
+    fn the_text_takes_the_palette_changed_after_it() {
+        let orange = Rgb::new(255, 165, 0);
+        for p in GUIDED {
+            let d = Drawn::of(p, "screen/palette-change");
+            let start = terminal(&profile(p).unwrap().layout().unwrap(), b"").unwrap();
+            assert_eq!(d.color(1), orange, "{}", d.at);
+            let one = d.find(1, "color 1");
+            assert!(
+                (one..one + 7).all(|c| d.cell(1, c).fg == orange),
+                "{}",
+                d.at
+            );
+            let on = d.find(2, "on color 1");
+            assert_eq!(d.cell(2, on).bg, orange, "{}", d.at);
+            let under = d.find(2, "underlined");
+            assert_eq!(d.cell(2, under).fg, orange, "{}", d.at);
+            let nine = d.find(4, "color 9");
+            assert_eq!(d.cell(4, nine).fg, start.palette().color(9), "{}", d.at);
+            assert_ne!(start.palette().color(1), orange, "{}", d.at);
         }
     }
 }
