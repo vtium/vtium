@@ -5,7 +5,9 @@
 //! (U+1FB00-U+1FBFF) and its supplement (U+1CC00-U+1CEBF):
 //! - every codepoint of U+1CEA0-U+1CEAF and U+1FB3C-U+1FBFF, and of the
 //!   ranges ADR-1209's slice A names, is drawn as a sprite, or is a
-//!   pictograph left to the face, or is unassigned;
+//!   pictograph left to the face, or is unassigned; `tests/wires.rs` and
+//!   `tests/large_type.rs` hold slice B's sprites, U+1FBBB and U+1FBBC
+//!   among them;
 //! - each sprite against the model built from its name, at every cell size
 //!   from 1x1 to 32x64 with the light line thickening from 1 to 3 down the
 //!   sizes, and in two large cells;
@@ -308,15 +310,19 @@ const NAMES: [(u32, &str); 280] = [
 
 /// The pictographs of U+1FB3C-U+1FBFF, left to the face: the pointer, check
 /// mark, running man and inverse downwards arrow with its tip leftwards;
-/// the folders, cross and squared dot; the saltire, pointing index, squared question mark, stick
+/// the folders; the saltire, pointing index, squared question mark, stick
 /// figures, chevrons, cross mark and bracket; the segmented digits and the
 /// alarm bell.
 const LEFT_TO_THE_FACE: [(u32, u32); 4] = [
     (0x1fbb0, 0x1fbb4),
-    (0x1fbb9, 0x1fbbc),
+    (0x1fbb9, 0x1fbba),
     (0x1fbc0, 0x1fbcd),
     (0x1fbf0, 0x1fbfa),
 ];
+
+/// The sprites of these ranges that `tests/wires.rs` holds: the voided
+/// Greek cross and the right open squared dot (ADR-1209's slice B).
+const HELD_ELSEWHERE: [(u32, u32); 1] = [(0x1fbbb, 0x1fbbc)];
 
 /// Unassigned in Unicode 17.0.0.
 const UNASSIGNED: [(u32, u32); 2] = [(0x1fb93, 0x1fb93), (0x1fbfb, 0x1fbff)];
@@ -1372,7 +1378,7 @@ fn thickness(h: u32) -> u32 {
 fn every_codepoint_in_the_ranges_is_a_sprite_or_left_to_the_face() {
     for (first, last) in ISSUE_RANGES {
         for cp in first..=last {
-            let drawn = named(cp).is_some();
+            let drawn = named(cp).is_some() || in_ranges(&HELD_ELSEWHERE, cp);
             let left = in_ranges(&LEFT_TO_THE_FACE, cp) || in_ranges(&UNASSIGNED, cp);
             assert!(
                 drawn != left,

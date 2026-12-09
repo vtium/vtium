@@ -3,10 +3,10 @@
 //! (U+1CD00-U+1CDE5) drawn as sprites exactly the size of the cell, in place
 //! of a font's glyphs; the rest of Symbols for Legacy Computing's block
 //! shapes are in `legacy`, and the Supplement's shapes that join their
-//! neighbours in `supplement`. A font draws these between its own ascent and
-//! descent, so where the cell is taller (line spacing), stacked blocks and
-//! vertical lines leave a gap between rows, and Braille dots and mosaic
-//! blocks miss the cell's grid.
+//! neighbours in `supplement`, `wires` and `large_type`. A font draws these
+//! between its own ascent and descent, so where the cell is taller (line
+//! spacing), stacked blocks and vertical lines leave a gap between rows,
+//! and Braille dots and mosaic blocks miss the cell's grid.
 //!
 //! Ported from kmscon's `font_box.c`, under this notice:
 //!
@@ -64,9 +64,11 @@
 //! on every host.
 
 mod hollow;
+mod large_type;
 mod legacy;
 pub(crate) mod spans;
 mod supplement;
+mod wires;
 
 pub use hollow::hollow_box;
 
@@ -92,10 +94,10 @@ pub enum Range {
     /// U+1CD00-U+1CDE5.
     Octants,
     /// The rest of Symbols for Legacy Computing's block shapes, and the
-    /// shapes of its Supplement that join their neighbours: U+1CC21-U+1CC2F,
-    /// U+1CC40-U+1CC47, U+1CC8A-U+1CC8F, U+1CE51-U+1CEAF, U+1FB3C-U+1FB92,
-    /// U+1FB94-U+1FBAF, U+1FBB5-U+1FBB8, U+1FBBD-U+1FBBF and
-    /// U+1FBCE-U+1FBEF.
+    /// shapes of its Supplement that join their neighbours: U+1CC05-U+1CC2F,
+    /// U+1CC40-U+1CC47, U+1CC84-U+1CC85, U+1CC8A-U+1CC91, U+1CE03-U+1CE04,
+    /// U+1CE09-U+1CE0A, U+1CE0D-U+1CEAF, U+1FB3C-U+1FB92, U+1FB94-U+1FBAF,
+    /// U+1FBB5-U+1FBB8, U+1FBBB-U+1FBBF and U+1FBCE-U+1FBEF.
     LegacyComputing,
 }
 

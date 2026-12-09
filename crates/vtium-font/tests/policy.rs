@@ -107,7 +107,7 @@ const SIZES: [(Range, u32); 6] = [
     (Range::Braille, 256),
     (Range::Sextants, 60),
     (Range::Octants, 230),
-    (Range::LegacyComputing, 280),
+    (Range::LegacyComputing, 386),
 ];
 
 #[test]
@@ -126,8 +126,8 @@ fn the_ranges_are_exactly_the_sprites() {
         );
         counted += size;
     }
-    // the bounds as #15, #27 and ADR-1209's slice A set them, written apart
-    // from src/sprite.rs
+    // the bounds as #15, #27 and ADR-1209's slices A and B set them,
+    // written apart from src/sprite.rs
     let bounds: [(Range, &[(u32, u32)]); 6] = [
         (Range::BoxDrawing, &[(0x2500, 0x257f)]),
         (Range::BlockElements, &[(0x2580, 0x259f)]),
@@ -137,15 +137,28 @@ fn the_ranges_are_exactly_the_sprites() {
         (
             Range::LegacyComputing,
             &[
+                (0x1cc05, 0x1cc07),
+                (0x1cc08, 0x1cc1a),
+                (0x1cc1b, 0x1cc1e),
+                (0x1cc1f, 0x1cc20),
                 (0x1cc21, 0x1cc2f),
                 (0x1cc40, 0x1cc47),
+                (0x1cc84, 0x1cc85),
                 (0x1cc8a, 0x1cc8f),
+                (0x1cc90, 0x1cc91),
+                (0x1ce03, 0x1ce04),
+                (0x1ce09, 0x1ce0a),
+                (0x1ce0d, 0x1ce0e),
+                (0x1ce0f, 0x1ce15),
+                (0x1ce16, 0x1ce19),
+                (0x1ce1a, 0x1ce50),
                 (0x1ce51, 0x1ce8f),
                 (0x1ce90, 0x1ce9f),
                 (0x1cea0, 0x1ceaf),
                 (0x1fb3c, 0x1fb92),
                 (0x1fb94, 0x1fbaf),
                 (0x1fbb5, 0x1fbb8),
+                (0x1fbbb, 0x1fbbc),
                 (0x1fbbd, 0x1fbbf),
                 (0x1fbce, 0x1fbef),
             ],
