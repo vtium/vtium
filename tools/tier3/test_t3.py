@@ -1528,6 +1528,9 @@ class VtiumGoldenTest(unittest.TestCase):
         #   Symbols for Legacy Computing and the rectangles of their pieces
         #   (vtium/vtium#521), are new and provisional until the maintainer
         #   reviews them.
+        # - 2026-12-09: usb-keyboards' identify, the label vtium identify
+        #   shows on the guest's display (vtium/vtium#367), is new and
+        #   provisional until the maintainer reviews it.
         moving = ("2d-1280x800", "2d-1366x768-potato", "2d-7680x2160",
                   "2d-7680x2160-font32", "2d-potato-min")
         new = ["gl-1280x800-clock/clock-off"]
@@ -1542,15 +1545,17 @@ class VtiumGoldenTest(unittest.TestCase):
         redrawn = ["heads-policy-typo/policy-panic", "heads-policy-typo/policy-panic+images"]
         ghostty = ["gl-1280x800-ghostty/" + s for s in t3_ghostty.SCREENS]
         legacy = ["%s/%s" % (t3_legacy.VARIANT, s) for s in t3_legacy.SCREENS]
+        identify = ["usb-keyboards/" + t3_identify.CASE]
         expected = sorted(
             ["%s/%s" % (v, os.path.splitext(n)[0]) for v in moving
              for n in os.listdir(os.path.join(t3_evaluate.GOLDEN, v))
-             if n.endswith(".png")] + new + builtin + redrawn + ghostty + legacy)
+             if n.endswith(".png")] + new + builtin + redrawn + ghostty + legacy + identify)
         prov = t3_evaluate.read_provisional()
         self.assertEqual(sorted(prov), expected)
         self.assertTrue(all("ADR-1310 D10" in prov[g] for g in prov
-                            if g not in new + builtin + redrawn + ghostty + legacy))
+                            if g not in new + builtin + redrawn + ghostty + legacy + identify))
         self.assertTrue(all("vtium/vtium#521" in prov[g] for g in legacy))
+        self.assertTrue(all("vtium/vtium#367" in prov[g] for g in identify))
         self.assertTrue(all("card G4" in prov[g] for g in ghostty))
         self.assertTrue(all("card T3" in prov[g] for g in new))
         self.assertTrue(all("Did you mean" in prov[g] for g in redrawn))
