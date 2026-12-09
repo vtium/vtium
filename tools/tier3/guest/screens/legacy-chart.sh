@@ -4,9 +4,9 @@
 # row, each row labelled with its codepoints, then U+1FB93, which Unicode
 # leaves unassigned and arewelegacycomputingyet.com counts, and U+10FFFD,
 # which no font holds, drawn as vtium's missing glyph. The look default
-# draws its text in Cullet Mono, which holds none of them: vtium's sprites
-# draw the sextants, octants and block shapes, and the unifont layer the
-# rest (vtium/vtium#521).
+# draws its text in Cullet Mono, which holds the segmented digits and none
+# of the rest: vtium's sprites draw the sextants, octants and block shapes,
+# and the unifont layer the rest (vtium/vtium#521).
 # look-for: a glyph in every slot of each labelled row, none of them the
 # look-for: hollow box that the last line shows; sextants, octants and the
 # look-for: block shapes filling their cells.
