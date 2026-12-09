@@ -789,6 +789,8 @@ A look's **chain** is its list of text fonts, in order. vtium draws the text wit
 
 **Cullet Mono's icons.** Where `default` draws Terminus, the Nerd Fonts icons still come from Cullet Mono's faces. They are a source with `cover=` lines for the private-use ranges that `nerd-symbols` covers, U+E000 to U+F8FF and U+F0001 to U+F1AF0. Behind Terminus, a bitmap font, they draw in 1 bit (D4). Symbols Nerd Font Mono follows for the Font Logos icons that Cullet Mono leaves out (D8). Where Cullet Mono draws the text, its own faces already draw its icons, so this source adds nothing there. The maintainer decided to keep them there (`considered`, 2026-12-03).
 
+> Note 2026-12-08: ADR-1209, proposed, adds the segmented digits U+1FBF0 to U+1FBF9 to Cullet Mono's faces. This source would then cover those ten characters as well as the private-use ranges, so where `default` draws Terminus, the digits still come from Cullet Mono. `vt-console` names no Cullet Mono and draws them from Unifont.
+
 **What is compiled in.** Each built-in look names its fonts by the paths the build installs them at, under the build's prefix in `share/vtium/fonts/`, with D7's keys. It reads no font set or layer file from `/etc/vtium/fonts`. So a missing or edited `terminus.vtfrit` changes no built-in look, and a built-in look loads where no catalog file is installed. Each look's fonts must still be active to draw, as every font must (ADR-1205 D4), and every build activates the files it installs.
 
 **The minspec builds.** Their build setting puts Terminus first (D2). There `default`'s chain is bitmap Terminus, then Cullet Mono, then the built-in font, with the same layers. Terminus draws every cell from 12 pixels up, so Cullet Mono draws the text only where Terminus's files are missing.
