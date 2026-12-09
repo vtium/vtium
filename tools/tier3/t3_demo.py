@@ -114,8 +114,8 @@ DEVICE = "video0"
 CRF = 30
 # A frame shows something a reader can read when more than this share of
 # its pixels differ from its most common color. An empty screen with its
-# cursor, a cell of 16x32 on 800x480, differs in 0.13% of its pixels, and a
-# screen of vtium-config's TUI, whose menu bar alone covers 3%, in more.
+# cursor, a cell of 16x32 on 1280x800, differs in 0.05% of its pixels, and
+# each screen of vtium-config's TUI in the docs' video in 2% or more.
 INK = 0.01
 # ink() looks at one pixel in this many, which is plenty for a share of 1%.
 INK_STRIDE = 7
