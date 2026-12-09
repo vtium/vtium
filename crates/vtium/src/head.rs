@@ -1331,6 +1331,81 @@ mod tests;
 mod slide_tests;
 pub(crate) mod words;
 
+// The margin around the grid is the strip of pixels left when the display
+// is not a whole number of cells. It takes the color a blank cell shows now,
+// so under DECSCNM the reversed screen fills the display to its edges, on
+// the CPU path as on the GPU path, and the normal background returns when
+// the mode is reset.
+//
+// References:
+// - ADR-1000, DECSCNM (mode 5): the whole screen in reverse video.
+#[cfg(test)]
+mod margin_tests {
+    use vtium_font::Unifont;
+    use vtium_render::{Canvas, Config as RenderConfig, Renderer};
+    use vtium_term::Age;
+
+    use crate::term::Local;
+
+    use super::*;
+
+    /// The display, three pixels wider and taller than the grid of 8 by 16
+    /// pixel cells, which leaves a margin.
+    const DISPLAY: (u32, u32) = (643, 387);
+
+    #[expect(clippy::disallowed_methods, reason = "a test's clock is the host's")]
+    fn clock() -> Clock {
+        std::rc::Rc::new(Instant::now)
+    }
+
+    /// The display's corner pixel, in the margin, and a pixel of a blank
+    /// cell, after the terminal takes `bytes`, and the phases' background.
+    fn corner(term: &mut Local, bytes: &[u8]) -> (Option<u32>, Option<u32>, vtium_term::Rgb) {
+        let _ = term.term_mut().terminal.input(bytes);
+        let phases = term.phases();
+        let (w, h) = (DISPLAY.0, DISPLAY.1);
+        let mut renderer =
+            Renderer::new(Font::new(Unifont::new(16)), w, h, RenderConfig::default());
+        let mut canvas = Canvas::new(w, h, 0);
+        let state = DrawState {
+            background: phases.background,
+            ..DrawState::default()
+        };
+        let terminal = &term.term().terminal;
+        let frame = terminal.screen().frame(terminal.palette(), Age::NEVER);
+        renderer.draw(&frame, &mut canvas, 0, &state);
+        (
+            canvas.pixel(0, 0),
+            canvas.pixel(w / 2, h / 2),
+            phases.background,
+        )
+    }
+
+    #[test]
+    fn reverse_video_for_the_screen_colors_the_margin_like_a_blank_cell() {
+        let config = crate::config::load(&[], &mut |_: &std::path::Path| Ok(None)).config;
+        let mut term = Local::new(terminal(&config, (4000, 300), 1 << 20, clock()));
+        let normal = term.term().terminal.palette().bg();
+        let reversed = term.term().terminal.palette().fg();
+        assert_ne!(normal, reversed);
+        let (pixel, blank, phase) = corner(&mut term, b"");
+        assert_eq!((phase, pixel), (normal, blank));
+        let plain = pixel;
+        // DECSCNM set: the margin, the phases and a blank cell agree
+        let (pixel, blank, phase) = corner(&mut term, b"\x1b[?5h");
+        assert_eq!(phase, reversed, "the phases' background under DECSCNM");
+        assert_eq!(pixel, blank, "the margin and a blank cell, reversed");
+        assert_ne!(
+            pixel, plain,
+            "the margin's pixel moved off the normal background"
+        );
+        // DECSCNM reset: the normal background returns
+        let (back, _, phase) = corner(&mut term, b"\x1b[?5l");
+        assert_eq!(phase, normal, "the phases' background after reset");
+        assert_eq!(back, plain, "the margin's pixel is the normal one again");
+    }
+}
+
 /// The settings record a console's terminal takes. Each test sets one key
 /// away from its default and checks that the key reaches two terminals
 /// alike: the one [`terminal`] makes from the record, and the one a

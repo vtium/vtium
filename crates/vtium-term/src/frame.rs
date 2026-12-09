@@ -755,50 +755,68 @@ impl<'a> Frame<'a> {
 
     /// `style`'s colors as a cell draws them, `selected` or not.
     fn resolve(&self, style: Style, selected: bool) -> Colors {
-        let fg_color = match style.fg {
-            Color::Indexed(i) if i < 8 && style.attrs.contains(Attrs::BOLD) => {
-                Color::Indexed(i.saturating_add(8))
-            }
-            c => c,
-        };
-        let mut fg = self.palette.resolve(fg_color, self.palette.fg());
-        let mut bg = self.palette.resolve(style.bg, self.palette.bg());
-        let mut inverse = style.attrs.contains(Attrs::INVERSE) != self.reverse;
-        if inverse {
+        resolve_style(self.palette, self.reverse, style, selected)
+    }
+
+    /// The background a blank cell takes on this frame's screen.
+    pub fn blank_background(&self) -> Rgb {
+        blank_background(self.palette, self.reverse)
+    }
+}
+
+/// The background a blank cell takes on a screen with `palette`, DECSCNM
+/// being `reverse`. The margin around the grid takes it too, so the
+/// reversed screen reaches the display's edges.
+pub fn blank_background(palette: &Palette, reverse: bool) -> Rgb {
+    resolve_style(palette, reverse, Style::DEFAULT, false).bg
+}
+
+/// `style`'s colors as a cell draws them on a screen with `palette`,
+/// DECSCNM being `reverse`, `selected` or not.
+fn resolve_style(palette: &Palette, reverse: bool, style: Style, selected: bool) -> Colors {
+    let fg_color = match style.fg {
+        Color::Indexed(i) if i < 8 && style.attrs.contains(Attrs::BOLD) => {
+            Color::Indexed(i.saturating_add(8))
+        }
+        c => c,
+    };
+    let mut fg = palette.resolve(fg_color, palette.fg());
+    let mut bg = palette.resolve(style.bg, palette.bg());
+    let mut inverse = style.attrs.contains(Attrs::INVERSE) != reverse;
+    if inverse {
+        core::mem::swap(&mut fg, &mut bg);
+    }
+    let mut default_bg = style.bg == Color::Default && !inverse;
+    if selected {
+        let sel_bg = palette.special(Special::SelectionBg);
+        let sel_fg = palette.special(Special::SelectionFg);
+        if sel_bg.is_none() {
             core::mem::swap(&mut fg, &mut bg);
+            inverse = !inverse;
+            default_bg = style.bg == Color::Default && !inverse;
         }
-        let mut default_bg = style.bg == Color::Default && !inverse;
-        if selected {
-            let sel_bg = self.palette.special(Special::SelectionBg);
-            let sel_fg = self.palette.special(Special::SelectionFg);
-            if sel_bg.is_none() {
-                core::mem::swap(&mut fg, &mut bg);
-                inverse = !inverse;
-                default_bg = style.bg == Color::Default && !inverse;
-            }
-            if let Some(c) = sel_bg {
-                bg = c;
-                default_bg = false;
-            }
-            if let Some(c) = sel_fg {
-                fg = c;
-            }
+        if let Some(c) = sel_bg {
+            bg = c;
+            default_bg = false;
         }
-        if style.attrs.contains(Attrs::DIM) {
-            fg = dim(fg, bg);
+        if let Some(c) = sel_fg {
+            fg = c;
         }
-        let underline_color = match style.underline_color {
-            Color::Default => None,
-            c => Some(self.palette.resolve(c, fg)),
-        };
-        Colors {
-            fg,
-            bg,
-            underline_color,
-            attrs: style.attrs,
-            default_bg,
-            selected,
-        }
+    }
+    if style.attrs.contains(Attrs::DIM) {
+        fg = dim(fg, bg);
+    }
+    let underline_color = match style.underline_color {
+        Color::Default => None,
+        c => Some(palette.resolve(c, fg)),
+    };
+    Colors {
+        fg,
+        bg,
+        underline_color,
+        attrs: style.attrs,
+        default_bg,
+        selected,
     }
 }
 
@@ -1396,6 +1414,23 @@ mod tests {
         assert!(cell.default_bg);
         let blank = frame.cell(0, 1).unwrap();
         assert_eq!((blank.fg, blank.bg), (BLACK, WHITE));
+    }
+
+    // The margin around the grid takes a blank cell's background, so under
+    // DECSCNM it is the palette's foreground, and the palette's background
+    // again once the mode is reset.
+    //
+    // References:
+    // - ADR-1000, DECSCNM (mode 5): the whole screen in reverse video.
+    #[test]
+    fn a_blank_cells_background_swaps_under_reverse_video() {
+        let palette = palette();
+        assert_eq!(blank_background(&palette, false), palette.bg());
+        assert_eq!(blank_background(&palette, true), palette.fg());
+        assert_eq!(
+            blank_background(&palette, true),
+            resolved(Style::DEFAULT, true).bg
+        );
     }
 
     // A set underline color stays under reverse video, and the default

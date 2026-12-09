@@ -185,7 +185,7 @@ mod tests {
         let mut since = Age::NEVER;
         for (age, pointer) in [(0, (13, 7)), (1, (74, 40))] {
             let state = DrawState {
-                background: term.palette().bg(),
+                background: term.blank_background(),
                 pointer: Some(pointer),
                 ..DrawState::default()
             };
@@ -297,7 +297,7 @@ mod tests {
         let font = || Font::new(Unifont::new(16));
         let mut out = vec![0u8; (size.width * size.height * 4) as usize];
         let state = DrawState {
-            background: term.palette().bg(),
+            background: term.blank_background(),
             pointer: Some((13, 7)),
             ..DrawState::default()
         };
@@ -410,7 +410,7 @@ mod tests {
                 rest = &rest[taken..];
             }
             let state = DrawState {
-                background: term.palette().bg(),
+                background: term.blank_background(),
                 ..DrawState::default()
             };
             let frame = term.screen().frame(term.palette(), since);
@@ -677,7 +677,7 @@ mod tests {
                 }
                 let state = DrawState {
                     cursor_on: s.cursor_on,
-                    background: term.palette().bg(),
+                    background: term.blank_background(),
                     ..DrawState::default()
                 };
                 let frame = term
