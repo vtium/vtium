@@ -485,56 +485,49 @@ pub(super) fn frit_struck(text: &str) -> bool {
     false
 }
 
-/// What `vtium check-config` says of the cell the frit `name`'s `text`
-/// states, where that needs no font parsed (#145): an unreadable
-/// `cell=`, a cell smaller than the built-in font's 8x8 strike, which the
-/// built-in font is cropped to until the glyphs land, and a `builtin:`
-/// source whose own cell does not fit it, which gives nothing: the
-/// built-in font's 8x16 strike for `builtin:vtium-builtin` and for
-/// `builtin:unifont`, the spelling of frits written before Unifont left
-/// the binary, and its 8x8 strike for `builtin:unscii-8`. Whether a font
-/// file's glyphs fit is vtium-config's to check.
+/// What vtium says of the frit `name`'s `text` when its `cell=` or
+/// `line-spacing=` line cannot be read: the frit then draws in the
+/// built-in font. Whether its fonts fit the cell it states is the rule
+/// checker's `cell-fit` rule ([`vtium_settings::rules`]).
 pub fn frit_warnings(name: &str, text: &str) -> Vec<String> {
-    if let Err(why) = frit_line_spacing(text) {
-        return vec![words::font_set_uses_built(name, &why)];
+    match frit_line_spacing(text).and_then(|_| frit_cell(text)) {
+        Ok(_) => Vec::new(),
+        Err(why) => vec![words::font_set_uses_built(name, &why)],
     }
-    let cell = match frit_cell(text) {
-        Ok(Some(cell)) => cell,
-        Ok(None) => return Vec::new(),
-        Err(why) => {
-            return vec![words::font_set_uses_built(name, &why)];
-        }
+}
+
+/// The name of the layer whose role is emoji in `spliced`, a frit's text
+/// with its layers in place, for the rule checker. The splice leaves a
+/// layer's `role=` line blank, so vtium reads each layer's role again:
+/// from its file in the layers' folder of the frits' directory `frits`,
+/// read under `trust` as the splice read it, else from the layer a
+/// built-in look compiles in. `None` when no layer of `spliced` is an
+/// emoji layer.
+///
+/// References:
+/// - ADR-1204 D6: a set holds one emoji layer at most.
+pub fn emoji_layer(frits: &Path, spliced: &str, trust: &Trust) -> Option<String> {
+    let dir = layers_dir(frits);
+    let mut names: Vec<&str> = layer::lines(spliced)
+        .into_iter()
+        .filter_map(|line| match line {
+            layer::Line::Layer { name, .. } => Some(name),
+            layer::Line::Set(_) => None,
+        })
+        .collect();
+    names.dedup();
+    let role = |name: &str| {
+        trusted_text(&layer_file(&dir, name), trust)
+            .ok()
+            .flatten()
+            .or_else(|| vtium_settings::looks::layer_text(name))
+            .and_then(|text| layer::parse(&text).ok())
+            .map(|l| l.role)
     };
-    let mut out = Vec::new();
-    if cell.width < 8 || cell.height < 8 {
-        out.push(words::font_set_x_character(name, cell.width, cell.height));
-    }
-    for (line, n) in text.split('\n').zip(1usize..) {
-        let body = line.split('#').next().unwrap_or_default();
-        let Some((key, value)) = body.split_once('=') else {
-            continue;
-        };
-        let own = match (key.trim(), value.trim()) {
-            ("source", "builtin:unscii-8") => (8, 8),
-            ("source", "builtin:unifont") => (8, 16),
-            // The built-in font draws the strike that fits the cell, so its
-            // smallest strike, 8x8, is the cell it needs.
-            ("source", v) if v.strip_prefix("builtin:") == Some(super::BUILTIN_NAME) => (8, 8),
-            _ => continue,
-        };
-        if own.0 > cell.width || own.1 > cell.height {
-            out.push(words::font_set_line_characters(
-                name,
-                n,
-                value.trim(),
-                own.0,
-                own.1,
-                cell.width,
-                cell.height,
-            ));
-        }
-    }
-    out
+    names
+        .into_iter()
+        .find(|name| role(name) == Some(layer::Role::Emoji))
+        .map(str::to_owned)
 }
 
 /// A frit's cell at `height` (#145): the cell it states, scaled by the

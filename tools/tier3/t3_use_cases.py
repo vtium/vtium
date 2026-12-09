@@ -147,9 +147,15 @@ BUILTIN = "vtium-builtin"
 FELL_BACK = "so vtium uses its built-in font"
 REVISION = "log: vtium Revision "
 # The recorder of a demonstration video (t3_demo.Recorder), while one runs:
-# the run plays its case alone, and the recorder captures the case's screens
-# as it plays.
+# the run plays its case alone, at the recorder's size, and the recorder
+# captures the case's screens as it plays.
 RECORDER = None
+
+
+def first_size():
+    """The displays' size at the guest's boot: the recorder's size while a
+    demonstration video records, else FIRST."""
+    return RECORDER.size if RECORDER is not None else FIRST
 
 
 def case_names(cases_dir=CASES_DIR):
@@ -180,13 +186,15 @@ CHECKS = {case: ("Use case %s: %s Correct: each step plays in vtium-config on th
           for case, name in NAMES.items()}
 
 
-def variant():
-    """The variant: one guest at 800x480 on three outputs, so the cases' 100
-    by 30 cells of the built-in font's 8x16 fill one, with three keyboards,
-    the agent, and no login on VT 2: the cases run on VT 5."""
+def variant(size=FIRST):
+    """The variant: one guest at `size`, 800x480 by default, on three
+    outputs, so the cases' 100 by 30 cells of the built-in font's 8x16 fill
+    one, with three keyboards, the agent, and no login on VT 2: the cases
+    run on VT 5. A demonstration video records at a size of its own
+    (t3_demo.SIZE)."""
     import t3_devices
     return {
-        "device": "virtio-vga,id=video0,max_outputs=3,xres=%d,yres=%d,edid=on" % FIRST,
+        "device": "virtio-vga,id=video0,max_outputs=3,xres=%d,yres=%d,edid=on" % size,
         "display": "none",
         "conf": "vtium-use-cases.conf",
         "renderer": "cpu",
@@ -201,11 +209,11 @@ def variant():
         "first_switch": False,
         "use_cases": True,
         "qemu": t3_devices.USB + ["-device", "virtio-keyboard-pci"],
-        "outputs": [{"suffix": "@1", "device": "video0", "head": 1, "size": FIRST},
-                    {"suffix": "@2", "device": "video0", "head": 2, "size": FIRST}],
+        "outputs": [{"suffix": "@1", "device": "video0", "head": 1, "size": size},
+                    {"suffix": "@2", "device": "video0", "head": 2, "size": size}],
         # the first output's size too is asked over a VNC server of its own,
         # so each case can ask both for the size of its terminal (Run.fit)
-        "sized": [{"device": "video0", "head": 0, "size": FIRST}],
+        "sized": [{"device": "video0", "head": 0, "size": size}],
         "checks": list(CASES),
     }
 
@@ -747,10 +755,20 @@ class Run:
         runs vtium-config on a pty of that size; on the real console, the
         displays decide the grid. A cell that changes with the display's
         size, as one in points does, is fitted again, at most FIT_TRIES
-        times; then the case fails at its start, naming the grid it got."""
+        times; then the case fails at its start, naming the grid it got.
+
+        While a demonstration video records, the displays keep the recorder's
+        size, so the console's grid is the one that size gives in the cell
+        the console draws."""
         cols, rows = self.plan["terminal"]
         want = "%dx%d" % (cols, rows)
         line = self.head_line(self.since)
+        if RECORDER is not None:
+            self.log("%s: the displays stay at the recording's %dx%d, so the console's grid "
+                     "is %s, not the case's terminal %s" % (
+                         self.name, RECORDER.size[0], RECORDER.size[1],
+                         line.group(4) if line else "unknown", want))
+            return
         resized = False
         for _ in range(FIT_TRIES):
             if line is None:
@@ -783,7 +801,7 @@ class Run:
         if line.group(4) != want:
             # the next case starts from the displays' first size
             if resized:
-                self.resize(FIRST)
+                self.resize(first_size())
             off = [m.group(0) for m in OFF.finditer(self.log_text())]
             raise RuntimeError("the console's grid is %s in a %s cell, not the case's terminal "
                                "%s, whatever size the displays take%s" % (
@@ -969,7 +987,7 @@ def start_session(vm, work, log, t3_scenario):
     t3_scenario.log_in(vm, tmp, prompt, log)
     vm.type("t3-use-cases\n")
     vm.wait_event("T3-USE-CASES ready", timeout=30)
-    vm.use_cases_sizes = {head: FIRST for head in vm.vnc_heads}
+    vm.use_cases_sizes = {head: first_size() for head in vm.vnc_heads}
     vm.use_cases_devices = guest_devices(vm.ask("uc-devices"))
     log("the guest's devices: %s" % "; ".join(vm.use_cases_devices))
 

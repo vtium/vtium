@@ -2,7 +2,10 @@
 //! U+1FBBD-U+1FBBF and U+1FBCE-U+1FBEF) and the one quarter blocks of its
 //! supplement (U+1CEA0-U+1CEAF): smooth mosaics, triangles, eighth, third
 //! and quarter blocks, shades, fills, light diagonals and circles. The
-//! block's pictographs, U+1FBB0-U+1FBBC, U+1FBC0-U+1FBCD and
+//! Supplement's other shapes that join their neighbours, and the arrows
+//! with one eighth blocks, U+1FBB5-U+1FBB8, are vtium's own geometry in
+//! `supplement`, which draws with this file's shapes. The block's
+//! pictographs, U+1FBB0-U+1FBB4, U+1FBB9-U+1FBBC, U+1FBC0-U+1FBCD and
 //! U+1FBF0-U+1FBFA, are left to the face.
 //!
 //! Adapted from Ghostty's sprite font, src/font/sprite/draw/ at 9ee02ae6:
@@ -64,7 +67,7 @@
 //! - slanted and curved edges are supersampled, as in `sprite.rs`, where
 //!   Ghostty filled paths with z2d.
 
-use super::{Pt, SS, centre, frac_max, frac_min};
+use super::{Pt, SS, centre, frac_max, frac_min, supplement};
 use crate::glyph::Glyph;
 
 /// Draws `cp` into the empty `buf` with light lines `t` wide.
@@ -73,6 +76,11 @@ pub(super) fn draw(buf: &mut Glyph, cp: u32, t: u32) {
     let index = |first: u32| usize::try_from(cp.saturating_sub(first)).unwrap_or(usize::MAX);
     let n = |first: u32| cp.saturating_sub(first);
     match cp {
+        0x1cc21..=0x1cc2f
+        | 0x1cc40..=0x1cc47
+        | 0x1cc8a..=0x1cc8f
+        | 0x1ce51..=0x1ce9f
+        | 0x1fbb5..=0x1fbb8 => supplement::draw(buf, cp, t),
         0x1cea0..=0x1ceaf => {
             if let Some(&[x0, x1, y0, y1]) = QUARTER_BLOCKS.get(index(0x1cea0)) {
                 rect(buf, [x0, x1, 4], [y0, y1, 4], 0xff);
@@ -228,7 +236,7 @@ pub(super) fn draw(buf: &mut Glyph, cp: u32, t: u32) {
 /// common.zig fill(): the block from `x[0]`/`x[2]` to `x[1]`/`x[2]` of the
 /// width and likewise down, its near edges rounded as Fraction.min() and
 /// its far edges as Fraction.max(), set to `alpha`.
-fn rect(buf: &mut Glyph, x: [u32; 3], y: [u32; 3], alpha: u8) {
+pub(super) fn rect(buf: &mut Glyph, x: [u32; 3], y: [u32; 3], alpha: u8) {
     let (w, h) = (buf.width(), buf.height());
     let [x0, x1, xd] = x;
     let [y0, y1, yd] = y;
@@ -303,7 +311,7 @@ fn smooth_mosaic(picture: &[u8; 12], w: u32, h: u32) -> ([Pt; 10], usize) {
     (corners, len)
 }
 
-fn pt(x: f64, y: f64) -> Pt {
+pub(super) fn pt(x: f64, y: f64) -> Pt {
     Pt { x, y }
 }
 
@@ -364,7 +372,7 @@ fn checkerboard(buf: &mut Glyph, odd: u32) {
 /// diagonal from the upper left (or, `rising`, from the upper right), a
 /// whole share of the width apart, as many across as leaves a line's width
 /// clear between them, and at least one.
-fn hatch(w: u32, h: u32, t: u32, rising: bool) -> Region {
+pub(super) fn hatch(w: u32, h: u32, t: u32, rising: bool) -> Region {
     // across the lines they are w h / (n sqrt(w^2 + h^2)) apart; at least
     // 2t when (w h)^2 >= (2 t n)^2 (w^2 + h^2)
     let (w64, h64, t2) = (u64::from(w), u64::from(h), u64::from(t).saturating_mul(2));
@@ -460,7 +468,7 @@ fn cell_diagonals(buf: &mut Glyph, path: &[u8], t: u32) {
 
 /// The points the light diagonals' names give, the centres where box
 /// drawing's light lines run.
-struct Points {
+pub(super) struct Points {
     w: f64,
     h: f64,
     mx: f64,
@@ -473,7 +481,7 @@ struct Points {
 }
 
 impl Points {
-    fn new(buf: &Glyph, t: u32) -> Points {
+    pub(super) fn new(buf: &Glyph, t: u32) -> Points {
         let (w, h) = (f64::from(buf.width()), f64::from(buf.height()));
         let (mx, my) = (centre(buf.width(), t), centre(buf.height(), t));
         Points {
@@ -505,7 +513,7 @@ impl Points {
 
     /// The light line from `a` to `b`, run on far past the ends on the
     /// cell's edge (`a_out`, `b_out`), so the edge cuts it.
-    fn line(&self, a: Pt, b: Pt, a_out: bool, b_out: bool) -> Region {
+    pub(super) fn line(&self, a: Pt, b: Pt, a_out: bool, b_out: bool) -> Region {
         let (dx, dy) = (b.x - a.x, b.y - a.y);
         let long = dx.abs().max(dy.abs());
         // each moved end goes at least the cell's width and height out
@@ -554,7 +562,7 @@ fn circle(buf: &mut Glyph, cp: u32, t: u32) {
 }
 
 /// A shape drawn by sampling: convex, but for the ring and the hatching.
-enum Region {
+pub(super) enum Region {
     /// A convex polygon: the points no edge has outside it.
     Poly(Vec<Edge>),
     /// Within the radius of the segment.
@@ -576,7 +584,7 @@ enum Region {
 /// A polygon's edge from `a` as the linear function dx (y - a.y) -
 /// dy (x - a.x), positive outside the polygon.
 #[derive(Clone, Copy)]
-struct Edge {
+pub(super) struct Edge {
     a: Pt,
     dx: f64,
     dy: f64,
@@ -599,7 +607,7 @@ impl Edge {
 }
 
 /// The convex polygon with these corners, in either order round.
-fn poly(corners: &[Pt]) -> Region {
+pub(super) fn poly(corners: &[Pt]) -> Region {
     let pairs = || corners.iter().zip(corners.iter().cycle().skip(1));
     let area: f64 = pairs().map(|(a, b)| a.x * b.y - b.x * a.y).sum();
     let sign = if area > 0.0 { -1.0 } else { 1.0 };
@@ -730,7 +738,7 @@ fn nearest_line(u: f64, space: f64) -> f64 {
 /// Sets each pixel to the larger of what it holds and `value` scaled by the
 /// share of its samples inside any of `regions` (outside all of them,
 /// `inverse`). A pixel the regions cover whole or all miss is not sampled.
-fn paint(buf: &mut Glyph, regions: &[Region], inverse: bool, value: u8) {
+pub(super) fn paint(buf: &mut Glyph, regions: &[Region], inverse: bool, value: u8) {
     let (w, h) = (buf.width(), buf.height());
     let ss = f64::from(SS);
     let all = SS.saturating_mul(SS);

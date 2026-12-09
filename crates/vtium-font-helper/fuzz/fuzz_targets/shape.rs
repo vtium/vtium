@@ -98,6 +98,7 @@ fuzz_target!(|data: &[u8]| {
         family: String::new(),
         cells: vec![(0, 16), (8, 16), (12, 24)],
         cover,
+        stretch: Vec::new(),
         clusters: keys.iter().map(|k| ask(k)).collect(),
         baselines: Vec::new(),
         sizes: Vec::new(),

@@ -550,11 +550,16 @@ enum Read {
     Closed,
 }
 
-/// Reads the packet that waits on `conn`, without waiting.
+/// Reads the packet that waits on `conn`, without waiting. Where the read
+/// reports the end, it reads again, so that a request waiting in front of
+/// the end is not lost; [`past_the_end`] says why.
 fn read(conn: BorrowedFd<'_>) -> Read {
     let mut bytes = [0_u8; REQUEST_MAX];
     loop {
-        return match recv(conn, &mut bytes, RecvFlags::DONTWAIT | RecvFlags::TRUNC) {
+        let got = past_the_end(&mut || {
+            recv(conn, &mut bytes, RecvFlags::DONTWAIT | RecvFlags::TRUNC).map(|(_, full)| full)
+        });
+        return match got.map(|full| (full.min(REQUEST_MAX), full)) {
             // An empty packet reads as the peer's close.
             Ok((_, 0)) => Read::Closed,
             Ok((got, full)) if got == full => Read::Request(bytes.get(..got).and_then(request_of)),
@@ -563,6 +568,38 @@ fn read(conn: BorrowedFd<'_>) -> Read {
             Err(Errno::AGAIN) => Read::Nothing,
             Err(_) => Read::Closed,
         };
+    }
+}
+
+/// What the reads of a connection find, where `recv` makes one read and
+/// gives the length of the packet it read, 0 at the end: the first
+/// read's result, unless that read reported the end of the connection
+/// while a packet still waited in front of the end.
+///
+/// Linux can report the end too soon. A read that does not wait checks in
+/// turn for an error that the peer's close left, for a waiting packet, and
+/// whether the peer has closed. The peer can send its last packet and
+/// close between those checks, as a client that sends its request and
+/// closes without waiting for the answer does, and the read then reports
+/// the end with the packet still waiting. Where the peer closed with
+/// packets of vtium's unread, its close also leaves a reset error, which
+/// one read reports once, in front of any waiting packet. The end is
+/// final, since the peer can send nothing after it, so the reads after it
+/// see everything the peer sent: after an end, a second read finds the
+/// waiting packet, and where that read reports the reset instead, a third
+/// read finds it. Where they find no packet, the first read's end stands.
+fn past_the_end(recv: &mut dyn FnMut() -> rustix::io::Result<usize>) -> rustix::io::Result<usize> {
+    let first = recv();
+    if !matches!(first, Ok(0) | Err(Errno::CONNRESET)) {
+        return first;
+    }
+    let mut again = recv();
+    if again == Err(Errno::CONNRESET) {
+        again = recv();
+    }
+    match again {
+        Ok(full) if full > 0 => again,
+        _ => first,
     }
 }
 
@@ -712,8 +749,12 @@ pub fn ask(path: &Path, request: &Request, wait: Duration) -> Result<String, Una
         .map_err(|e| Unanswered::Unreachable(e.into()))?;
     let mut bytes = vec![0_u8; ANSWER_MAX];
     let got = loop {
-        match recv(&conn, &mut bytes, RecvFlags::empty()) {
-            Ok((got, _)) => break got,
+        // A read that waits checks for a waiting packet before it checks
+        // for the end too, so vtium can answer and close between those
+        // checks here as well.
+        match past_the_end(&mut || recv(&conn, &mut bytes, RecvFlags::empty()).map(|(got, _)| got))
+        {
+            Ok(got) => break got,
             // A stop and continue, or a signal, ends the wait early.
             Err(Errno::INTR) => {}
             Err(Errno::AGAIN) => return Err(Unanswered::Late),

@@ -8,9 +8,13 @@ pub(crate) const BRAILLE: &[(u32, u32)] = &[(0x2800, 0x28ff)];
 pub(crate) const SEXTANTS: &[(u32, u32)] = &[(0x1fb00, 0x1fb3b)];
 pub(crate) const OCTANTS: &[(u32, u32)] = &[(0x1cd00, 0x1cde5)];
 pub(crate) const LEGACY_COMPUTING: &[(u32, u32)] = &[
-    (0x1cea0, 0x1ceaf),
+    (0x1cc21, 0x1cc2f),
+    (0x1cc40, 0x1cc47),
+    (0x1cc8a, 0x1cc8f),
+    (0x1ce51, 0x1ceaf),
     (0x1fb3c, 0x1fb92),
     (0x1fb94, 0x1fbaf),
+    (0x1fbb5, 0x1fbb8),
     (0x1fbbd, 0x1fbbf),
     (0x1fbce, 0x1fbef),
 ];

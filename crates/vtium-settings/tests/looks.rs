@@ -125,7 +125,8 @@ fn each_built_in_look_has_the_layers_d16_gives() {
         ["nerd-symbols", "noto-emoji", "unifont"]
     );
     // Cullet Mono's icons come before the layers, for the private-use
-    // ranges that nerd-symbols covers, in both faces
+    // ranges that nerd-symbols covers and the segmented digits, in both
+    // faces
     let stack = keyed(&BuiltinLook::Default.stack());
     let first_layer = stack
         .iter()
@@ -141,8 +142,12 @@ fn each_built_in_look_has_the_layers_d16_gives() {
         ]
     );
     let covers = icons.iter().filter(|l| l.starts_with("cover=")).count();
-    assert_eq!(covers, 4);
-    for range in ["cover=U+E000-U+F8FF", "cover=U+F0001-U+F1AF0"] {
+    assert_eq!(covers, 6);
+    for range in [
+        "cover=U+E000-U+F8FF",
+        "cover=U+F0001-U+F1AF0",
+        "cover=U+1FBF0-U+1FBF9",
+    ] {
         assert_eq!(
             icons.iter().filter(|l| *l == range).count(),
             2,

@@ -138,6 +138,7 @@ fn uncut(path: &Path, text: u32, width: u32, key: &[char]) -> Vec<u8> {
         family: String::new(),
         cells: vec![(width, 3 * text)],
         cover: scalars.iter().map(|&c| (c, c)).collect(),
+        stretch: Vec::new(),
         clusters: if key.len() > 1 {
             vec![vtium_font_helper::shaping::ask(&scalars)]
         } else {

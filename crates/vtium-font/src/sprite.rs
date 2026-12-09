@@ -2,7 +2,8 @@
 //! Patterns (U+2800-U+28FF), the sextants (U+1FB00-U+1FB3B) and the octants
 //! (U+1CD00-U+1CDE5) drawn as sprites exactly the size of the cell, in place
 //! of a font's glyphs; the rest of Symbols for Legacy Computing's block
-//! shapes are in `legacy`. A font draws these between its own ascent and
+//! shapes are in `legacy`, and the Supplement's shapes that join their
+//! neighbours in `supplement`. A font draws these between its own ascent and
 //! descent, so where the cell is taller (line spacing), stacked blocks and
 //! vertical lines leave a gap between rows, and Braille dots and mosaic
 //! blocks miss the cell's grid.
@@ -65,6 +66,7 @@
 mod hollow;
 mod legacy;
 pub(crate) mod spans;
+mod supplement;
 
 pub use hollow::hollow_box;
 
@@ -89,9 +91,11 @@ pub enum Range {
     Sextants,
     /// U+1CD00-U+1CDE5.
     Octants,
-    /// The rest of Symbols for Legacy Computing's block shapes and its
-    /// supplement's one quarter blocks: U+1CEA0-U+1CEAF, U+1FB3C-U+1FB92,
-    /// U+1FB94-U+1FBAF, U+1FBBD-U+1FBBF and U+1FBCE-U+1FBEF.
+    /// The rest of Symbols for Legacy Computing's block shapes, and the
+    /// shapes of its Supplement that join their neighbours: U+1CC21-U+1CC2F,
+    /// U+1CC40-U+1CC47, U+1CC8A-U+1CC8F, U+1CE51-U+1CEAF, U+1FB3C-U+1FB92,
+    /// U+1FB94-U+1FBAF, U+1FBB5-U+1FBB8, U+1FBBD-U+1FBBF and
+    /// U+1FBCE-U+1FBEF.
     LegacyComputing,
 }
 
@@ -166,9 +170,11 @@ pub fn has(c: char) -> bool {
 ///   and three quarters lit, the first pixel of each 2x2 the top left, so
 ///   cells of even sides join. [`draw`]'s shades are even coverage, which
 ///   the cut draws empty or solid.
-/// - U+1FB9A and U+1FBBD to U+1FBBF: every pixel [`draw`] covers lit, so
-///   the triangles' tips and the thin diagonals stay joined where the cut
-///   splits them.
+/// - U+1FB9A, U+1FBBD to U+1FBBF, U+1CC8A and U+1CC8D: every pixel
+///   [`draw`] covers lit, so the triangles' tips and the thin diagonals
+///   stay joined where the cut splits them: the four corner diagonals, and
+///   the inverse black diamond's corners, which meet at the middle of each
+///   side.
 pub fn one_bit(c: char, width: u32, height: u32, thickness: u32) -> Option<Glyph> {
     // the 2x2 ordered dither's thresholds, top left, top right, bottom
     // left, bottom right
@@ -177,7 +183,7 @@ pub fn one_bit(c: char, width: u32, height: u32, thickness: u32) -> Option<Glyph
         '\u{2591}' => 1,
         '\u{2592}' => 2,
         '\u{2593}' => 3,
-        '\u{1fb9a}' | '\u{1fbbd}'..='\u{1fbbf}' => {
+        '\u{1fb9a}' | '\u{1fbbd}'..='\u{1fbbf}' | '\u{1cc8a}' | '\u{1cc8d}' => {
             let mut g = draw(c, width, height, thickness)?;
             for y in 0..height {
                 for x in 0..width {

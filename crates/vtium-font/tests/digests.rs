@@ -84,14 +84,18 @@ fn check(file: &str, mut ours: impl FnMut(&[String]) -> Option<u64>) {
 }
 
 /// The Symbols for Legacy Computing characters vtium draws as sprites
-/// (vtium/vtium#27), which the page digests leave out; `tests/legacy.rs`
-/// holds them.
+/// (vtium/vtium#27, ADR-1209), which the page digests leave out;
+/// `tests/legacy.rs` holds them.
 fn outside_digests(cp: u32) -> bool {
     matches!(
         cp,
-        0x1cea0..=0x1ceaf
+        0x1cc21..=0x1cc2f
+            | 0x1cc40..=0x1cc47
+            | 0x1cc8a..=0x1cc8f
+            | 0x1ce51..=0x1ceaf
             | 0x1fb3c..=0x1fb92
             | 0x1fb94..=0x1fbaf
+            | 0x1fbb5..=0x1fbb8
             | 0x1fbbd..=0x1fbbf
             | 0x1fbce..=0x1fbef
     )
@@ -102,14 +106,14 @@ fn outside_digests(cp: u32) -> bool {
 #[test]
 fn the_characters_left_out_are_all_sprites() {
     let mut left_out = 0;
-    for cp in (0x1ce00..0x1cf00).chain(0x1fb00..0x1fc00) {
+    for cp in (0x1cc00..0x1cf00).chain(0x1fb00..0x1fc00) {
         if outside_digests(cp) {
             left_out += 1;
             let c = char::from_u32(cp).expect("a char");
             assert!(sprite::has(c), "U+{cp:04X} is left out but is no sprite");
         }
     }
-    assert_eq!(left_out, 168);
+    assert_eq!(left_out, 280);
 }
 
 /// The characters of `page` drawn through the font, less those the page

@@ -60,6 +60,7 @@ fn checked(fixture: &str, text: &str) -> (Outcome, String) {
         &host,
         None,
         None,
+        None,
     );
     (out, file.display().to_string())
 }

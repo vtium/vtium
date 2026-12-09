@@ -62,9 +62,10 @@ pub use chain::put_package_fonts;
 pub use chain::{Chain, Drawing, Link, LinkFont, chain, chain_with_helper, package_fonts};
 pub use chosen::{Chosen, Rung, ZOOM_IN_MAX, zoom};
 pub use frits::{
-    CATEGORIES, FRITS, GENERATED, frit, frit_cell, frit_in_other_case, frit_line_spacing,
-    frit_size, frit_text, frit_warnings, frits, layer_note, layers_dir, log_layer_note,
-    other_case_warning, points_to_pixels, quoted, refusal, trust, whole_height, with_layers,
+    CATEGORIES, FRITS, GENERATED, emoji_layer, frit, frit_cell, frit_in_other_case,
+    frit_line_spacing, frit_size, frit_text, frit_warnings, frits, layer_note, layers_dir,
+    log_layer_note, other_case_warning, points_to_pixels, quoted, refusal, trust, whole_height,
+    with_layers,
 };
 pub use named::{
     FALLBACK_LAYER, builtin_named, by_name, font_folders, frit_named, qualifying, trusted_folder,

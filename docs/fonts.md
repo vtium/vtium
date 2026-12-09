@@ -20,7 +20,7 @@ A look's text fonts form a list that vtium tries in order. vtium renders the tex
 
 | Look | Its text fonts, in order | The fonts behind them |
 |---|---|---|
-| `default` | Cullet Mono, where the cell is at least 8×16 pixels; then bitmap Terminus; then the built-in font | Cullet Mono's icons, Symbols Nerd Font Mono, Noto Color Emoji, and GNU Unifont |
+| `default` | Cullet Mono, where the cell is at least 8×16 pixels; then bitmap Terminus; then the built-in font | Cullet Mono's icons and segmented digits, Symbols Nerd Font Mono, Noto Color Emoji, and GNU Unifont |
 | `vt-console` | bitmap Terminus, in nine sizes from 12 to 32 pixels; then the built-in font | GNU Unifont |
 | `builtin` | vtium's built-in font | none |
 
@@ -29,6 +29,8 @@ Every build installs Cullet Mono, Terminus and Unifont in `/usr/share/vtium/font
 Cullet Mono needs a cell of 8×16 because Unifont's narrow glyphs are 8 pixels wide and 16 high. Unifont is the one font for Chinese, Japanese and Korean that every build installs. Cullet Mono's cell is narrow: at 16 pixels high it is 7 pixels wide, and it reaches 8×16 at 18 pixels. So on a 640×480 or 800×480 display, where vtium picks 16-pixel rows, `default` renders text in Terminus, with Chinese, Japanese and Korean from Unifont. Zoom to 18 pixels and Cullet Mono comes back. Below 16 pixels, no installed font draws those scripts, so they show as hollow boxes in every look.
 
 The minspec build puts Terminus first in `default`, because bitmap fonts render fastest. Cullet Mono then renders the text only where Terminus's files are missing, and its icons fill in behind Terminus.
+
+Cullet Mono also holds the segmented digits of Symbols for Legacy Computing, 🯰 to 🯹 (U+1FBF0 to U+1FBF9), which vtium draws in the style of Cullet Mono's own figures. In `default` they come from Cullet Mono at every size, behind Terminus too, and they sit on the baseline beside the ASCII digits. `vt-console` renders them from Unifont.
 
 A head is one terminal of vtium. A head that names no look renders `default`, and so does a head whose look has no `[look NAME]` section. A head names another built-in look with `look = vt-console` or `look = builtin`, and needs no section for it. See [Heads, by scenario](heads.md) for the sections.
 

@@ -246,6 +246,17 @@ fn a_display_whose_edid_a_rule_cannot_hold_offers_its_connector_and_no_edid_key(
     );
 }
 
+// A connector whose name holds a `/` offers no `connector:` key: the key
+// reads, but splits at its last `/`, so it names the card `card0/DP` and
+// the connector `1`, and takes no display. The card still names it.
+#[test]
+fn a_connector_whose_name_holds_a_slash_offers_no_connector_key() {
+    let mut display = Identity::display();
+    display.card = Some("card0".into());
+    display.connector = Some("DP/1".into());
+    assert_eq!(match_keys(&display), ["card:card0"]);
+}
+
 #[test]
 fn a_vt_s_state_file_is_in_its_run_directory() {
     assert_eq!(

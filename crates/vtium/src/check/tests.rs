@@ -880,7 +880,12 @@ fn an_unbound_key_power_off_checks_nothing() {
 }
 
 // #145: a frit's cell that does not suit it, where no font need be
-// parsed to tell
+// parsed to tell. The rule checker's cell-fit rule finds it on the
+// font-name frit, and a frit whose cell= vtium cannot read says so on its
+// own.
+//
+// References:
+// - ADR-1301 D8: check-config prints the rule checker's findings.
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn the_frit_font_name_names_is_checked() {
@@ -895,6 +900,7 @@ fn the_frit_font_name_names_is_checked() {
         "source=outline:/f.ttf\ncell=10x20\n",
     )
     .unwrap();
+    std::fs::write(dir.join("odd.vtfrit"), "source=outline:/f.ttf\ncell=wide\n").unwrap();
     let config = |name: &str| {
         let args: Vec<OsString> = [SUBCOMMAND, "--font-name", name]
             .iter()
@@ -903,16 +909,228 @@ fn the_frit_font_name_names_is_checked() {
         config::load(&args, &mut |_: &Path| Ok(None)).config
     };
     let trust = font::trust().below(&dir);
+    let rules = |name: &str| {
+        let config = config(name);
+        let settings = Settings::of(&config, &dir, trust.clone());
+        rules::font_name(&config, &settings)
+    };
     assert_eq!(
-        frit(&config("small"), &dir, &trust),
+        rules("small"),
         [
             "font set small: line 1: the characters of source=builtin:unifont (8x16) do not fit the 8x12 character cell, so vtium does not use that source"
         ]
     );
-    assert!(frit(&config("fine"), &dir, &trust).is_empty());
+    assert!(rules("fine").is_empty());
+    assert!(rules("ter-v16n").is_empty(), "no frit");
+    assert!(frit(&config("small"), &dir, &trust).is_empty());
+    assert_eq!(frit(&config("odd"), &dir, &trust).len(), 1);
+}
+
+// check-config prints the rule checker's findings on a look's font set:
+// on displays display-depth makes black and white, the emoji its emoji
+// layer leaves without a stand-in; a font helper that cannot start; and a
+// font-size whose height the font helper says the fonts have no size for.
+// Each is a line on standard output that does not fail the check, since a
+// combination never refuses a font set.
+//
+// References:
+// - ADR-1301 D8: check-config prints the rule checker's findings.
+// - ADR-1205 D7: check-config warns when a look's fonts cannot supply its font-size.
+#[test]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn check_config_prints_the_rule_checkers_findings_on_a_look() {
+    let text = "display-depth=1\nversion = 1\n[look big]\nfont-name = desk\nfont-size = 13\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n";
+    let (_dir, file, _) = heads_fixture("rule-findings", text, 0o644);
+    let frits = file.with_file_name("frits");
+    std::fs::create_dir_all(frits.join("layers")).unwrap();
+    std::fs::write(
+        frits.join("desk.vtfrit"),
+        "cell=8x16\nsource=bdf:/nonexistent/t.bdf\nlayer=smileys\n",
+    )
+    .unwrap();
+    std::fs::write(
+        frits.join("layers/smileys.vtlayer"),
+        "role=emoji\nsource=font:Noto Color Emoji\ncover=U+1F600-U+1F64F\n",
+    )
+    .unwrap();
+    let host = Host {
+        conf_file: file.with_file_name("absent.conf"),
+        udev_control: file.clone(),
+        roots: nowhere(),
+        frits: frits.clone(),
+        frit_trust: font::trust().below(file.parent().unwrap()),
+        systemd_root: PathBuf::from("/nonexistent/vtium/root"),
+        console_fonts: Vec::new(),
+        batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
+    };
+    let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", file.to_str().unwrap()]
+        .iter()
+        .map(OsString::from)
+        .collect();
+    // 13 points at 96 DPI are 17 pixels, and the fonts' strike there is 16
+    let asked = std::cell::RefCell::new(Vec::new());
+    let ask = |_: &helper::FritText, height: u32| {
+        asked.borrow_mut().push(height);
+        Ok(Ok(helper::OwnCell::Bitmap(vtium_font::Cell {
+            width: 8,
+            height: 16,
+        })))
+    };
+    let run = |starts: bool| {
+        outcome_with(
+            &config::load(&args, &mut config::read_bytes),
+            &host,
+            None,
+            None,
+            Some(Cells { starts, ask: &ask }),
+        )
+    };
+    use vtium_settings::rules::words as said;
+    let at = |line: usize, text: String| format!("{}:{line}: {text}", file.display());
+    let out = run(false);
+    let left = said::emoji_named("smileys", "U+1F600-U+1F64F");
     assert!(
-        frit(&config("ter-v16n"), &dir, &trust).is_empty(),
-        "no frit"
+        out.stdout.contains(&at(
+            4,
+            said::color_on_one_bit("desk", said::DISPLAYS_DEPTH_SETS, &left)
+        )),
+        "{:#?}",
+        out.stdout
+    );
+    assert!(
+        out.stdout
+            .contains(&at(4, said::look_no_helper("big", "desk"))),
+        "{:#?}",
+        out.stdout
+    );
+    let size = at(
+        4,
+        said::look_size_not_supplied("big", "desk", 13, 17, &said::nearest_height(16)),
+    );
+    assert!(out.stdout.contains(&size), "{:#?}", out.stdout);
+    assert_eq!((out.status, out.stderr), (0, Vec::<String>::new()));
+    assert_eq!(asked.borrow().first(), Some(&17));
+    let started = run(true);
+    assert!(
+        !started
+            .stdout
+            .contains(&at(4, said::look_no_helper("big", "desk")))
+    );
+    assert!(started.stdout.contains(&size));
+}
+
+// A look's own display-depth and display-dpi win over the top level's for
+// the rule checker's findings on its font set, as they do when vtium draws
+// the look. A look with display-depth = 1 gets the note on its emoji under
+// a top level that states no depth, and a look with display-depth = color
+// gets none under a top level of 1. A look's display-dpi converts its
+// font-size: 12 points are 16 pixels at the assumed 96 DPI, where the
+// fonts' 16-pixel strike supplies them, and 24 pixels at 144 DPI, where it
+// does not.
+//
+// References:
+// - ADR-1301 D8: check-config judges every display by display-depth and converts font-size at display-dpi.
+// - ADR-1403 D5: a look's section wins over the top level.
+#[test]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn a_looks_own_display_depth_and_dpi_judge_its_font_set() {
+    let run = |name: &str, text: &str| {
+        let (dir, file, _) = heads_fixture(name, text, 0o644);
+        let frits = file.with_file_name("frits");
+        std::fs::create_dir_all(frits.join("layers")).unwrap();
+        std::fs::write(
+            frits.join("desk.vtfrit"),
+            "cell=8x16\nsource=bdf:/nonexistent/t.bdf\nlayer=smileys\n",
+        )
+        .unwrap();
+        std::fs::write(
+            frits.join("layers/smileys.vtlayer"),
+            "role=emoji\nsource=font:Noto Color Emoji\ncover=U+1F600-U+1F64F\n",
+        )
+        .unwrap();
+        let host = Host {
+            conf_file: file.with_file_name("absent.conf"),
+            udev_control: file.clone(),
+            roots: nowhere(),
+            frits,
+            frit_trust: font::trust().below(file.parent().unwrap()),
+            systemd_root: PathBuf::from("/nonexistent/vtium/root"),
+            console_fonts: Vec::new(),
+            batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+            gpu: false,
+            sessions: Sessions::Run,
+        };
+        let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", file.to_str().unwrap()]
+            .iter()
+            .map(OsString::from)
+            .collect();
+        let ask = |_: &helper::FritText, _: u32| {
+            Ok(Ok(helper::OwnCell::Bitmap(vtium_font::Cell {
+                width: 8,
+                height: 16,
+            })))
+        };
+        let out = outcome_with(
+            &config::load(&args, &mut config::read_bytes),
+            &host,
+            None,
+            None,
+            Some(Cells {
+                starts: true,
+                ask: &ask,
+            }),
+        );
+        let prefix = format!("{}:", file.display());
+        drop(dir);
+        out.stdout
+            .iter()
+            .filter_map(|l| l.strip_prefix(&prefix))
+            .map(str::to_owned)
+            .collect::<Vec<String>>()
+    };
+    use vtium_settings::rules::words as said;
+    let left = said::emoji_named("smileys", "U+1F600-U+1F64F");
+    // the note on the look whose font-name is on line `at`
+    let note = |at: usize| {
+        format!(
+            "{at}: {}",
+            said::color_on_one_bit("desk", said::DISPLAYS_DEPTH_SETS, &left)
+        )
+    };
+    let heads = "[head a]\nlook = one\n[head b]\nlook = plain\n[rules]\ndisplay * -> a\n";
+
+    // the top level states no depth: only the look of depth 1 gets the note
+    let text = format!(
+        "version = 1\n[look one]\nfont-name = desk\ndisplay-depth = 1\n[look plain]\nfont-name = desk\n{heads}"
+    );
+    let out = run("look-depth", &text);
+    assert!(out.contains(&note(3)), "{out:#?}");
+    assert!(!out.contains(&note(6)), "{out:#?}");
+
+    // the top level states 1: the look of depth color gets no note
+    let text = format!(
+        "display-depth=1\nversion = 1\n[look one]\nfont-name = desk\ndisplay-depth = color\n[look plain]\nfont-name = desk\n{heads}"
+    );
+    let out = run("look-color", &text);
+    assert!(!out.contains(&note(4)), "{out:#?}");
+    assert!(out.contains(&note(7)), "{out:#?}");
+
+    // a look's display-dpi converts its font-size
+    let text = format!(
+        "version = 1\n[look one]\nfont-name = desk\nfont-size = 12\ndisplay-dpi = 144\n[look plain]\nfont-name = desk\nfont-size = 12\n{heads}"
+    );
+    let out = run("look-dpi", &text);
+    let size = format!(
+        "3: {}",
+        said::look_size_not_supplied("one", "desk", 12, 24, &said::nearest_height(16))
+    );
+    assert!(out.contains(&size), "{out:#?}");
+    assert!(
+        !out.iter()
+            .any(|l| l.contains("Look plain asks for font-size")),
+        "{out:#?}"
     );
 }
 
@@ -1346,6 +1564,8 @@ fn caps(head_cap: u32) -> Settings<'static> {
         gate: None,
         draft: DraftFrits::default(),
         console_fonts: vec![PathBuf::from("/nonexistent/vtium/consolefonts")],
+        config: None,
+        cells: None,
     }
 }
 
@@ -1854,7 +2074,8 @@ fn consoles_past_the_head_cap_count_against_the_file() {
 // seat does, 4 consoles a head and 8 in all
 #[test]
 fn the_caps_unset_are_the_seats() {
-    let k = Settings::of(&config::Config::default(), Path::new("/f"), Trust::ROOT);
+    let unset = config::Config::default();
+    let k = Settings::of(&unset, Path::new("/f"), Trust::ROOT);
     assert_eq!((k.head_cap, k.total), (4, 8));
     assert_eq!(
         (k.head_cap, k.total),
@@ -3544,6 +3765,7 @@ fn each_font_set_is_asked_each_question_once() {
             ask: &cover,
         }),
         Some(FontSources { ask: &sources }),
+        None,
     );
     let squeezed = out
         .stdout
@@ -3590,6 +3812,7 @@ fn a_font_file_line_is_said_once_for_a_set_the_top_level_and_looks_share() {
     let out = outcome_with(
         &config::load(&args, &mut config::read_bytes),
         &host,
+        None,
         None,
         None,
     );
@@ -3647,6 +3870,7 @@ fn a_missing_font_is_a_warning_and_an_older_one_a_note() {
             &host,
             None,
             Some(FontSources { ask: &ask }),
+            None,
         )
     };
     let page = "To install a font that a font set needs, see https://vtium.github.io/vtium/fonts/#install-a-missing-font.";
@@ -3757,6 +3981,7 @@ fn a_family_several_font_files_hold_is_a_note_naming_the_file_drawn() {
             &host,
             None,
             Some(FontSources { ask: &ask }),
+            None,
         )
     };
     let (basic, mono, more) = (
@@ -3832,6 +4057,7 @@ fn only_missing_fonts_exit_with_their_own_status() {
             &host,
             None,
             Some(FontSources { ask: &ask }),
+            None,
         );
         (out.status, out.stderr.len())
     };
@@ -3901,6 +4127,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
         let out = outcome_with(
             &config::load(&all, &mut config::read_bytes),
             &host,
+            None,
             None,
             None,
         );
@@ -4005,6 +4232,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
     let out = outcome_with(
         &config::load(&args, &mut config::read_bytes),
         &host,
+        None,
         None,
         None,
     );

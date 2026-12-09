@@ -325,11 +325,14 @@ fn devices(value: &Value, key: &str) -> Vec<Device> {
 /// take a device's keys from here.
 ///
 /// It offers only a key that a rule's match reads back as one token, as
-/// it is written, so any key it offers can go into a rule. A display whose
-/// EDID has no serial offers no EDID key: two monitors of one model would
-/// share it, so the rule reader refuses an `edid:` match with an empty
-/// serial. Neither does one whose serial holds a blank, which would split
-/// the rule's match into two tokens. Such a display goes by its connector.
+/// it is written, and that then takes the device, so any key it offers can
+/// go into a rule. A display whose EDID has no serial offers no EDID key:
+/// two monitors of one model would share it, so the rule reader refuses an
+/// `edid:` match with an empty serial. Neither does one whose serial holds
+/// a blank, which would split the rule's match into two tokens. Such a
+/// display goes by its connector. A connector whose name holds a `/`
+/// offers no `connector:` key, since the key would split at that `/` into
+/// another card and another connector.
 ///
 /// References:
 /// - ADR-1401 D4: the match keys and their strength, and that no `edid:` key is offered for a serial the rule reader refuses.
@@ -374,7 +377,7 @@ pub fn match_keys(id: &Identity) -> Vec<String> {
             }
         }
     }
-    out.retain(|key| crate::matching::reads_as_one_token(key));
+    out.retain(|key| crate::matching::reads_as_key_of(key, id));
     out
 }
 

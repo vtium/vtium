@@ -110,12 +110,12 @@ pub const CULLET_MONO: [Pinned; 2] = [
     Pinned {
         file: "CulletMono-Regular.ttf",
         origin: Origin::CulletMono,
-        sha256: "33960495f6d42818f7ac9d00be2e46397c7b741b45b322beb42804d2ea9a0427",
+        sha256: "3d1673cd2735315db087d451a97f6a99bb6ed92af4721f3e99feef7cad042cb3",
     },
     Pinned {
         file: "CulletMono-Bold.ttf",
         origin: Origin::CulletMono,
-        sha256: "68d61b18df0ff98adcef79d8a68d4a15834083db66211cee80cb689b2cc1cd45",
+        sha256: "3879e6b49972c71fb4ef7ee30ac9f0442879bfc29e18aee94096aedf2cb23ee2",
     },
 ];
 

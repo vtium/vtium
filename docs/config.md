@@ -53,6 +53,15 @@ A complete route is a connected display that its first matching rule sends to a 
 - a file in which every head is isolated, and
 - each head whose `vt` names only VTs on which vtium is not enabled, at boot or through logind's autovt service, with the command that enables vtium on one of them.
 
+It also prints what the rule checker finds of each font set that `font-name` or a look names. A finding says what will draw badly on this machine, and why. It is a warning or a note, and neither counts toward the exit status, because vtium draws the font set anyway. The rule checker finds:
+
+- a font set whose fonts do not fit the character cell it states,
+- a font set that only the font helper can draw, when the font helper cannot start,
+- the color emoji of a font set that no black and white glyph can stand in for, when `display-depth` makes every display black and white or gray, and
+- a `font-size` that the fonts of a font set cannot supply, converted to pixels at `display-dpi`, or at 96 DPI.
+
+A look's own `display-depth`, `display-dpi` and `font-size` win over the top level's. vtium logs the same findings once for each display it draws on, where it also notes a character cell that leaves the display fewer than 80 columns and 25 rows.
+
 It also notes what it finds among the connected devices:
 
 - each rule that matches none of them,

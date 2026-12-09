@@ -1076,6 +1076,7 @@ fn outline(font: Vec<u8>, family: &str) -> Input {
         family: family.to_owned(),
         cells: Vec::new(),
         cover: Vec::new(),
+        stretch: Vec::new(),
         clusters: Vec::new(),
         baselines: Vec::new(),
         sizes: Vec::new(),

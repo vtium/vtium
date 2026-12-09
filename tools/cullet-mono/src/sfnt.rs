@@ -1,11 +1,12 @@
 //! Just enough of the OpenType file format to check a built face and to
 //! write it again with tables replaced: the table directory, the `name`
-//! table's strings and the characters the `cmap` table maps.
+//! table's strings, the characters the `cmap` table maps to their glyphs,
+//! and each glyph's width and box.
 //!
 //! Every read is bounds-checked and returns an error instead of
 //! panicking, so a truncated or damaged file is reported, not crashed on.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A font file's bytes and its table directory.
 pub struct Font<'a> {
@@ -25,27 +26,27 @@ pub struct Name {
     pub text: String,
 }
 
-fn u16_at(bytes: &[u8], at: usize) -> Result<u16, String> {
+pub fn u16_at(bytes: &[u8], at: usize) -> Result<u16, String> {
     match bytes.get(at..at.saturating_add(2)) {
         Some(&[a, b]) => Ok(u16::from_be_bytes([a, b])),
         _ => Err(format!("the font ends before offset {at}")),
     }
 }
 
-fn u32_at(bytes: &[u8], at: usize) -> Result<u32, String> {
+pub fn u32_at(bytes: &[u8], at: usize) -> Result<u32, String> {
     match bytes.get(at..at.saturating_add(4)) {
         Some(&[a, b, c, d]) => Ok(u32::from_be_bytes([a, b, c, d])),
         _ => Err(format!("the font ends before offset {at}")),
     }
 }
 
-fn slice(bytes: &[u8], at: usize, len: usize) -> Result<&[u8], String> {
+pub fn slice(bytes: &[u8], at: usize, len: usize) -> Result<&[u8], String> {
     bytes
         .get(at..at.saturating_add(len))
         .ok_or_else(|| format!("{len} bytes at offset {at} lie past the end of the data"))
 }
 
-fn usize_of(v: u32) -> usize {
+pub fn usize_of(v: u32) -> usize {
     usize::try_from(v).unwrap_or(usize::MAX)
 }
 
@@ -143,18 +144,24 @@ impl<'a> Font<'a> {
     }
 
     /// Every character that a Unicode subtable of the `cmap` table maps to
-    /// a glyph other than glyph 0, the missing-glyph box. Reads subtables
-    /// of format 4 (the Basic Multilingual Plane) and 12 (all of Unicode).
+    /// a glyph other than glyph 0, the missing-glyph box.
     pub fn characters(&self) -> Result<BTreeSet<u32>, String> {
+        Ok(self.mapping()?.into_keys().collect())
+    }
+
+    /// Each character that a Unicode subtable of the `cmap` table maps to a
+    /// glyph other than glyph 0, with that glyph. Reads subtables of format
+    /// 4 (the Basic Multilingual Plane) and 12 (all of Unicode); where two
+    /// subtables map one character, the first in the table wins.
+    pub fn mapping(&self) -> Result<BTreeMap<u32, u16>, String> {
         let table = self.table(b"cmap").ok_or("the font has no cmap table")?;
         let count = usize::from(u16_at(table, 2)?);
-        let mut chars = BTreeSet::new();
+        let mut map = BTreeMap::new();
         for i in 0..count {
             let record = 4usize.saturating_add(i.saturating_mul(8));
             let platform = u16_at(table, record)?;
             let encoding = u16_at(table, record.saturating_add(2))?;
-            let unicode = platform == 0 || (platform == 3 && (encoding == 1 || encoding == 10));
-            if !unicode {
+            if !unicode(platform, encoding) {
                 continue;
             }
             let at = usize_of(u32_at(table, record.saturating_add(4))?);
@@ -162,13 +169,74 @@ impl<'a> Font<'a> {
                 .get(at..)
                 .ok_or("a cmap subtable lies past the table")?;
             match u16_at(sub, 0)? {
-                4 => format4(sub, &mut chars)?,
-                12 => format12(sub, &mut chars)?,
+                4 => format4(sub, &mut map)?,
+                12 => format12(sub, &mut map)?,
                 _ => {}
             }
         }
-        Ok(chars)
+        Ok(map)
     }
+
+    /// How many glyphs the font has, as its `maxp` table says.
+    pub fn glyph_count(&self) -> Result<u16, String> {
+        u16_at(self.table(b"maxp").ok_or("the font has no maxp table")?, 4)
+    }
+
+    /// The advance width of glyph `glyph`, from the `hmtx` table. A glyph
+    /// past the table's last full metric takes that metric's width.
+    pub fn advance(&self, glyph: u16) -> Result<u16, String> {
+        let hhea = self.table(b"hhea").ok_or("the font has no hhea table")?;
+        let hmtx = self.table(b"hmtx").ok_or("the font has no hmtx table")?;
+        let metrics = u16_at(hhea, 34)?;
+        if metrics == 0 {
+            return Err("the hhea table lists no metrics".into());
+        }
+        let i = usize::from(glyph.min(metrics.saturating_sub(1)));
+        u16_at(hmtx, i.saturating_mul(4))
+    }
+
+    /// The box of glyph `glyph` from its header in the `glyf` table, as
+    /// (xMin, yMin, xMax, yMax), or `None` for a glyph with no outline.
+    pub fn bounds(&self, glyph: u16) -> Result<Option<(i16, i16, i16, i16)>, String> {
+        let (start, end) = self.glyph_range(glyph)?;
+        if start == end {
+            return Ok(None);
+        }
+        let glyf = self.table(b"glyf").ok_or("the font has no glyf table")?;
+        let header = slice(glyf, start, 10)?;
+        let at = |i: usize| i16::from_be_bytes([header[i], header[i + 1]]);
+        Ok(Some((at(2), at(4), at(6), at(8))))
+    }
+
+    /// Where glyph `glyph`'s data starts and ends in the `glyf` table, from
+    /// the `loca` table in the format the `head` table names.
+    pub fn glyph_range(&self, glyph: u16) -> Result<(usize, usize), String> {
+        let head = self.table(b"head").ok_or("the font has no head table")?;
+        let loca = self.table(b"loca").ok_or("the font has no loca table")?;
+        if glyph >= self.glyph_count()? {
+            return Err(format!("the font has no glyph {glyph}"));
+        }
+        let i = usize::from(glyph);
+        let long = u16_at(head, 50)? == 1;
+        let offset = |i: usize| -> Result<usize, String> {
+            if long {
+                Ok(usize_of(u32_at(loca, i.saturating_mul(4))?))
+            } else {
+                Ok(usize::from(u16_at(loca, i.saturating_mul(2))?).saturating_mul(2))
+            }
+        };
+        let (start, end) = (offset(i)?, offset(i.saturating_add(1))?);
+        if end < start {
+            return Err(format!("glyph {glyph} ends before it starts"));
+        }
+        Ok((start, end))
+    }
+}
+
+/// Whether a `cmap` record of `platform` and `encoding` maps Unicode: the
+/// Unicode platform, or the Windows platform's BMP and full encodings.
+pub fn unicode(platform: u16, encoding: u16) -> bool {
+    platform == 0 || (platform == 3 && (encoding == 1 || encoding == 10))
 }
 
 /// The checksum of a table: the sum of its bytes read as big-endian 32-bit
@@ -238,7 +306,7 @@ pub fn assemble(version: u32, tables: &[([u8; 4], &[u8])]) -> Vec<u8> {
 
 /// A format 4 subtable: segments of consecutive characters, each mapped by
 /// a delta or through the glyph index array.
-fn format4(sub: &[u8], chars: &mut BTreeSet<u32>) -> Result<(), String> {
+fn format4(sub: &[u8], map: &mut BTreeMap<u32, u16>) -> Result<(), String> {
     let segs = usize::from(u16_at(sub, 6)? / 2);
     let ends = 14usize;
     let starts = ends
@@ -269,7 +337,7 @@ fn format4(sub: &[u8], chars: &mut BTreeSet<u32>) -> Result<(), String> {
                 }
             };
             if glyph != 0 {
-                chars.insert(u32::from(c));
+                map.entry(u32::from(c)).or_insert(glyph);
             }
         }
     }
@@ -278,7 +346,7 @@ fn format4(sub: &[u8], chars: &mut BTreeSet<u32>) -> Result<(), String> {
 
 /// A format 12 subtable: groups of consecutive characters mapped to
 /// consecutive glyphs.
-fn format12(sub: &[u8], chars: &mut BTreeSet<u32>) -> Result<(), String> {
+fn format12(sub: &[u8], map: &mut BTreeMap<u32, u16>) -> Result<(), String> {
     let groups = usize_of(u32_at(sub, 12)?);
     for g in 0..groups {
         let at = 16usize.saturating_add(g.saturating_mul(12));
@@ -289,8 +357,11 @@ fn format12(sub: &[u8], chars: &mut BTreeSet<u32>) -> Result<(), String> {
             return Err(format!("a cmap group runs from {start:#x} to {end:#x}"));
         }
         for c in start..=end {
-            if first_glyph != 0 || c != start {
-                chars.insert(c);
+            let glyph = first_glyph.saturating_add(c - start);
+            let glyph = u16::try_from(glyph)
+                .map_err(|_| format!("a cmap group maps U+{c:04X} past glyph 65535"))?;
+            if glyph != 0 {
+                map.entry(c).or_insert(glyph);
             }
         }
     }
@@ -316,11 +387,74 @@ pub mod tests {
         chars: &[u32],
         extra: &[([u8; 4], &[u8])],
     ) -> Vec<u8> {
+        font_of(names, chars, extra, &|_| FIGURE)
+    }
+
+    /// A glyph's width and box: (advance, (xMin, yMin, xMax, yMax)).
+    pub type Metric = (u16, (i16, i16, i16, i16));
+
+    /// The width and box of every glyph of the fonts [`font`] writes:
+    /// those of the eight of Cullet Mono's regular face.
+    pub const FIGURE: Metric = (500, (62, 20, 438, 646));
+
+    /// The font that [`font_with`] writes, with the glyphs that
+    /// `glyph` measures: glyph 0, then one glyph for each of `chars` in
+    /// turn, which the `cmap` table maps it to. Each glyph is a header of
+    /// the `glyf` table with no contours, and every glyph has a full
+    /// metric in the `hmtx` table.
+    pub fn font_of(
+        names: &[(u16, u16, &str)],
+        chars: &[u32],
+        extra: &[([u8; 4], &[u8])],
+        glyph: &dyn Fn(u16) -> Metric,
+    ) -> Vec<u8> {
         let name = name_table(names);
         let cmap = cmap_table(chars);
-        let mut tables: Vec<([u8; 4], &[u8])> = vec![(*b"cmap", &cmap), (*b"name", &name)];
+        let count = u16::try_from(chars.len() + 1).unwrap();
+        let (mut glyf, mut loca, mut hmtx) = (Vec::new(), Vec::new(), Vec::new());
+        for g in 0..count {
+            let (advance, (x0, y0, x1, y1)) = glyph(g);
+            loca.extend(u32::try_from(glyf.len()).unwrap().to_be_bytes());
+            for v in [0, x0, y0, x1, y1, 0] {
+                glyf.extend(v.to_be_bytes());
+            }
+            hmtx.extend(advance.to_be_bytes());
+            hmtx.extend(x0.to_be_bytes());
+        }
+        loca.extend(u32::try_from(glyf.len()).unwrap().to_be_bytes());
+        let mut head = vec![0u8; 54];
+        head[50..52].copy_from_slice(&1u16.to_be_bytes());
+        let mut hhea = vec![0u8; 36];
+        hhea[34..36].copy_from_slice(&count.to_be_bytes());
+        let mut maxp = vec![0u8; 32];
+        maxp[0..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
+        maxp[4..6].copy_from_slice(&count.to_be_bytes());
+        let mut tables: Vec<([u8; 4], &[u8])> = vec![
+            (*b"cmap", &cmap),
+            (*b"glyf", &glyf),
+            (*b"head", &head),
+            (*b"hhea", &hhea),
+            (*b"hmtx", &hmtx),
+            (*b"loca", &loca),
+            (*b"maxp", &maxp),
+            (*b"name", &name),
+        ];
         tables.extend_from_slice(extra);
         assemble(0x0001_0000, &tables)
+    }
+
+    #[test]
+    fn glyphs_read_their_width_and_box() {
+        let bytes = font_of(&[], &[0x38, 0x41], &[], &|g| {
+            (400 + g, (i16::try_from(g).unwrap(), -1, 300, 600))
+        });
+        let font = Font::parse(&bytes).unwrap();
+        assert_eq!(font.glyph_count().unwrap(), 3);
+        let map = font.mapping().unwrap();
+        assert_eq!(map.into_iter().collect::<Vec<_>>(), [(0x38, 1), (0x41, 2)]);
+        assert_eq!(font.advance(2).unwrap(), 402);
+        assert_eq!(font.bounds(1).unwrap(), Some((1, -1, 300, 600)));
+        assert!(font.bounds(3).is_err(), "glyph 3 is past the last");
     }
 
     pub fn name_table(names: &[(u16, u16, &str)]) -> Vec<u8> {
@@ -446,12 +580,15 @@ pub mod tests {
         let bytes = font(&[], &[0x41, 0x42, 0xF0001]);
         let cmap = Font::parse(&bytes).unwrap().table(b"cmap").unwrap();
         let at = |record: usize| usize_of(u32_at(cmap, 4 + record * 8 + 4).unwrap());
-        let mut bmp = BTreeSet::new();
+        let mut bmp = BTreeMap::new();
         format4(&cmap[at(0)..], &mut bmp).unwrap();
-        assert_eq!(bmp.into_iter().collect::<Vec<_>>(), [0x41, 0x42]);
-        let mut all = BTreeSet::new();
+        assert_eq!(bmp.into_iter().collect::<Vec<_>>(), [(0x41, 1), (0x42, 2)]);
+        let mut all = BTreeMap::new();
         format12(&cmap[at(1)..], &mut all).unwrap();
-        assert_eq!(all.into_iter().collect::<Vec<_>>(), [0x41, 0x42, 0xF0001]);
+        assert_eq!(
+            all.into_iter().collect::<Vec<_>>(),
+            [(0x41, 1), (0x42, 2), (0xF0001, 3)]
+        );
     }
 
     #[test]

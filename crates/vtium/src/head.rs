@@ -22,6 +22,7 @@ pub(crate) mod pointer;
 #[cfg(feature = "session-processes")]
 pub mod remote;
 pub(crate) mod route;
+mod rules;
 pub(crate) mod session;
 mod start;
 pub mod view;
@@ -276,6 +277,9 @@ pub struct Head {
     /// The cell the head's look states, `cell`, which the frit the head
     /// draws takes over its own `cell=` (ADR-1403 D5).
     look_cell: Option<vtium_font::Cell>,
+    /// The frits' directory, `font-frits`, whose layers' roles the rule
+    /// checker reads ([`Head::rule_findings`]).
+    frits: std::path::PathBuf,
     /// `font-line-spacing`, vtium.conf's or the head's look's, which
     /// overrides the frit's `line-spacing=` (ADR-1302 D13); `None` when
     /// neither sets it.
@@ -734,6 +738,7 @@ impl Head {
             zoom_stop_logged: None,
             sized,
             look_cell: look_cell(config),
+            frits: crate::font::frits(config),
             line_spacing: config.font_line_spacing().map(u32::from),
             ligatures: config.font_ligatures(),
             placement: placement(config),

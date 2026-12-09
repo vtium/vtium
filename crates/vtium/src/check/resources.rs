@@ -851,6 +851,8 @@ mod tests {
             gate: Some(&gate),
             draft: DraftFrits::default(),
             console_fonts: Vec::new(),
+            config: None,
+            cells: None,
         };
         let prefix = format!("{}:", file.display());
         font_files(&file, &settings)

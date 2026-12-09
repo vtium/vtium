@@ -448,6 +448,18 @@ pub(super) fn look_frits(out: &mut HeadCheck, path: &Path, parsed: &Parsed, sett
             for said in needs.notes {
                 out.notes.push(at(path, line, said).to_string());
             }
+            // the rule checker's findings on the font set the look draws,
+            // which never count against the file
+            if let Ok((frit, _)) =
+                helper::FritText::read_noting(&file, settings.frits, &settings.trust)
+            {
+                let found = super::rules::findings(Some((path, look)), &frit, settings);
+                out.notes.extend(
+                    super::rules::texts(found)
+                        .into_iter()
+                        .map(|said| at(path, line, said).to_string()),
+                );
+            }
             // a built-in look's section keeps the look's layers behind its
             // font set
             let behind = BuiltinLook::named(&look.name)

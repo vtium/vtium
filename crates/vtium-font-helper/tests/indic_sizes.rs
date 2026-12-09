@@ -305,6 +305,7 @@ fn measure_indic_sizes() {
                     } else {
                         Vec::new()
                     },
+                    stretch: Vec::new(),
                     clusters: asks
                         .iter()
                         .map(|k| Ask {
@@ -453,6 +454,7 @@ mod pictures {
             } else {
                 Vec::new()
             },
+            stretch: Vec::new(),
             clusters: if single {
                 Vec::new()
             } else {

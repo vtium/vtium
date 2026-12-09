@@ -225,7 +225,9 @@ fn fit_names_the_fit_of_the_set_above_it() {
          source=kbd:b\n\
          cover=U+0600-U+06FF\n\
          fit=room\n\
-         source=kbd:c\n",
+         source=kbd:c\n\
+         cover=U+1CC5A-U+1CC5F\n\
+         fit=stretch\n",
     )
     .expect("parses");
     let a = &r.sources[0];
@@ -236,7 +238,9 @@ fn fit_names_the_fit_of_the_set_above_it() {
     let b = &r.sources[1];
     assert_eq!(b.fit(0x0628), Some(Fit::Room));
     assert_eq!(b.fit(0x41), None);
-    assert_eq!(r.sources[2].fits, []);
+    let c = &r.sources[2];
+    assert_eq!(c.fit(0x1cc5a), Some(Fit::Stretch));
+    assert_eq!(c.fit(0x41), None);
 }
 
 // A render= line says how the outline source above it draws, and a
@@ -381,8 +385,16 @@ fn each_refusal_names_its_line() {
             3,
             "appears twice",
         ),
-        ("source=kbd:x\nfit=stretch\n", 2, "fill, natural or room"),
-        ("source=kbd:x\nfit=Fill\n", 2, "fill, natural or room"),
+        (
+            "source=kbd:x\nfit=squash\n",
+            2,
+            "fill, stretch, natural or room",
+        ),
+        (
+            "source=kbd:x\nfit=Fill\n",
+            2,
+            "fill, stretch, natural or room",
+        ),
         (
             "source=kbd:x\nfit=fill\nfit=natural\n",
             3,
@@ -693,7 +705,7 @@ fn a_layers_error_names_the_layers_file_and_line() {
         (
             "role=symbols\n\nsource=font:S\nfit=tight\n",
             4,
-            words::FIT_TAKES_FILL_NATURAL_ROOM,
+            words::FIT_TAKES_FILL_STRETCH_NATURAL_ROOM,
         ),
         (
             "role=symbols\n# c\n# c\nsource=font:S\ncover=nowhere\n",
@@ -1800,7 +1812,8 @@ fn a_bad_value_or_a_malformed_line_still_refuses_the_font_set() {
         (Path::new("layers/sym.vtlayer"), 4)
     );
     assert!(
-        e.why.starts_with(words::FIT_TAKES_FILL_NATURAL_ROOM),
+        e.why
+            .starts_with(words::FIT_TAKES_FILL_STRETCH_NATURAL_ROOM),
         "{}",
         e.why
     );
