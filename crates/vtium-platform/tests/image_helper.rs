@@ -525,7 +525,7 @@ fn every_helper_starts_from_the_program_opened_at_start() {
     let old = std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(&path).unwrap());
     // an upgrade renames a new program into place
     let new = dir.join("vtium-image.new");
-    std::fs::copy(&path, &new).unwrap();
+    script::executable_copy(&path, &new);
     std::fs::rename(&new, &path).unwrap();
     ask(&mut host, &file());
     let report = std::fs::read_to_string(dir.join("report")).unwrap();
