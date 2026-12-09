@@ -6,15 +6,15 @@ A profile whose vtium.conf names no font shows what vtium draws on that display 
 
 | Profile | Depth | Cell | Grid | Font | Screens | Status | Preview |
 |---|---|---|---|---|---|---|---|
-| [320x240-1bit](320x240-1bit/) | 1-bit | 8×8 | 40×30 | `vtium-builtin` | 18 | accepted | [<img src="320x240-1bit/collage.png" width="160">](320x240-1bit/collage.png) |
-| [320x240](320x240/) | 24-bit color | 8×8 | 40×30 | `vtium-builtin` | 18 | accepted | [<img src="320x240/collage.png" width="160">](320x240/collage.png) |
+| [320x240-1bit](320x240-1bit/) | 1-bit | 8×8 | 40×30 | `vtium-builtin` | 18 | provisional | [<img src="320x240-1bit/collage.png" width="160">](320x240-1bit/collage.png) |
+| [320x240](320x240/) | 24-bit color | 8×8 | 40×30 | `vtium-builtin` | 18 | provisional | [<img src="320x240/collage.png" width="160">](320x240/collage.png) |
 | [320x240-tiny5](320x240-tiny5/) | 24-bit color | 6×9 | 53×26 | `tiny5` | 22 | provisional | [<img src="320x240-tiny5/collage.png" width="160">](320x240-tiny5/collage.png) |
-| [480x320](480x320/) | 24-bit color | 8×8 | 60×40 | `vtium-builtin` | 17 | accepted | [<img src="480x320/collage.png" width="160">](480x320/collage.png) |
+| [480x320](480x320/) | 24-bit color | 8×8 | 60×40 | `vtium-builtin` | 17 | provisional | [<img src="480x320/collage.png" width="160">](480x320/collage.png) |
 | [640x480](640x480/) | 24-bit color | 8×16 | 80×30 | `terminus` | 13 | provisional | [<img src="640x480/collage.png" width="160">](640x480/collage.png) |
 | [800x480](800x480/) | 24-bit color | 8×16 | 100×30 | `terminus` | 13 | provisional | [<img src="800x480/collage.png" width="160">](800x480/collage.png) |
-| [1366x768](1366x768/) | 24-bit color | 8×19 | 170×40 | `cullet-mono` | 11 | accepted | [<img src="1366x768/collage.png" width="160">](1366x768/collage.png) |
-| [1920x1080](1920x1080/) | 24-bit color | 11×24 | 174×45 | `jetbrains-mono` | 11 | accepted | [<img src="1920x1080/collage.png" width="160">](1920x1080/collage.png) |
-| [2560x1440](2560x1440/) | 24-bit color | 14×32 | 182×45 | `jetbrains-mono` | 11 | accepted | [<img src="2560x1440/collage.png" width="160">](2560x1440/collage.png) |
+| [1366x768](1366x768/) | 24-bit color | 8×19 | 170×40 | `cullet-mono` | 11 | provisional | [<img src="1366x768/collage.png" width="160">](1366x768/collage.png) |
+| [1920x1080](1920x1080/) | 24-bit color | 11×24 | 174×45 | `jetbrains-mono` | 11 | provisional | [<img src="1920x1080/collage.png" width="160">](1920x1080/collage.png) |
+| [2560x1440](2560x1440/) | 24-bit color | 14×32 | 182×45 | `jetbrains-mono` | 11 | provisional | [<img src="2560x1440/collage.png" width="160">](2560x1440/collage.png) |
 
 `320x240-tiny5` shows an example font set, `tiny5`, the smallest font. vtium does not use it by default. vtium's own choice at 320×240 is the profile `320x240`.
 
@@ -26,8 +26,8 @@ vtium draws a gray panel exactly as it draws a color display, and the panel's dr
 
 | Profile | Depth | Cell | Grid | Font | Screens | Status | Preview |
 |---|---|---|---|---|---|---|---|
-| [320x240-gray4](simulated/320x240-gray4/) | gray4, simulated | 8×8 | 40×30 | `vtium-builtin` | 18 | simulation | [<img src="simulated/320x240-gray4/collage.png" width="160">](simulated/320x240-gray4/collage.png) |
-| [320x240-gray16](simulated/320x240-gray16/) | gray16, simulated | 8×8 | 40×30 | `vtium-builtin` | 18 | simulation | [<img src="simulated/320x240-gray16/collage.png" width="160">](simulated/320x240-gray16/collage.png) |
+| [320x240-gray4](simulated/320x240-gray4/) | gray4, simulated | 8×8 | 40×30 | `vtium-builtin` | 18 | simulation, provisional | [<img src="simulated/320x240-gray4/collage.png" width="160">](simulated/320x240-gray4/collage.png) |
+| [320x240-gray16](simulated/320x240-gray16/) | gray16, simulated | 8×8 | 40×30 | `vtium-builtin` | 18 | simulation, provisional | [<img src="simulated/320x240-gray16/collage.png" width="160">](simulated/320x240-gray16/collage.png) |
 | [640x480-gray16](simulated/640x480-gray16/) | gray16, simulated | 8×16 | 80×30 | `terminus` | 13 | simulation, provisional | [<img src="simulated/640x480-gray16/collage.png" width="160">](simulated/640x480-gray16/collage.png) |
 
 ## The card
