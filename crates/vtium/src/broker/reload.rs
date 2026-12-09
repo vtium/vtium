@@ -216,6 +216,9 @@ impl Reloads {
                     }
                     None => asked.answer(&HeadAnswer::NoSuchHead(name).to_string()),
                 },
+                // The drawing process holds the displays that `identify`
+                // labels, and no order passes it there yet.
+                Request::Identify => asked.answer(&Answer::UnknownRequest.to_string()),
             }
         }
         self.trial_heard(sessions);

@@ -8,6 +8,7 @@
 //! - ADR-1401 D7: the notices of an invalid configuration, and the panic
 //!   screen.
 //! - ADR-1401 D9: the guards against lockout and their notices.
+//! - ADR-1401 D12: the label `identify` shows on each display.
 
 use vtium::config::keys::{self, Scheme};
 use vtium_render::Mark;
@@ -157,6 +158,11 @@ const OSD_FULL: Overlay = Overlay {
     scheme: None,
 };
 
+const IDENTIFY_FULL: Overlay = Overlay {
+    line: Some(notices::identify_full),
+    ..OSD_FULL
+};
+
 const OSD_FULL_OTHER: Overlay = Overlay {
     line: Some(notices::osd_other),
     ..OSD_FULL
@@ -229,6 +235,8 @@ const ALONE_PARTLY_DESC: &str = "vtium's notice of partly broken sections of vti
 const ALONE_STOPPED_DESC: &str = "vtium's notice that a crash loop stopped every head under the closed policy, alone on the boot display (ADR-1401 D1): a session kept ending as soon as it started, so vtium hung every session up and holds its VT with this notice for as long as it runs, with no session behind it. Correct: one pale red box with a dark red edge across the top of an otherwise empty screen, holding the notice that a session kept ending as soon as it started, so vtium stopped every screen and nothing here takes input, then to fix the login command in /etc/vtium/vtium.conf and restart vtium or reboot, wrapped at a space where it is wider than the box; below the box, the screen's background and nothing else.";
 
 const OSD_FULL_DESC: &str = "vtium's on-screen display under `osd = full` on the active head, alone (ADR-1401 D5, vtium/vtium#169). Correct: a dark box with a grey edge across the top, the width of the display, holding `● desk · console 2 of 3` in light text, its first letter half a cell in from the edge, the filled dot meaning desk is the active head; the row just below the box partly covered, on purpose, since the box is painted over the terminal's text and is not a whole number of rows tall; and the rows below it as the terminal drew them.";
+
+const IDENTIFY_FULL_DESC: &str = "The label `identify` shows on a display of the head desk under `osd = full` (ADR-1401 D12): the display's label from vtium.conf's `[labels]`, then the head that holds it, above the on-screen display's line. Correct: a dark box with a grey edge across the top, the width of the display, in the on-screen display's colors, holding `Left monitor · desk` on its first line and `● desk · console 2 of 3` on the line beneath, both in light text, each first letter half a cell in from the edge; the rows just below the box partly covered, on purpose, since the box is painted over the terminal's text and is not a whole number of rows tall; and the rows below it as the terminal drew them.";
 
 const OSD_FULL_OTHER_DESC: &str = "vtium's on-screen display under `osd = full` on a head that is not the active one (ADR-1401 D5, vtium/vtium#169). Correct: a dark box with a grey edge across the top, the width of the display, holding `○ side · console 1 of 1` in light text, the hollow dot meaning side is not the active head; the row just below the box partly covered, on purpose, since the box is painted over the terminal's text and is not a whole number of rows tall; and the rows below it as the terminal drew them.";
 
@@ -322,6 +330,7 @@ pub(super) const OVERLAY_CASES: &[Case] = &[
         shown(&[notices::head_file_two_errors]),
     ),
     small("osd-full-800x480", OSD_FULL_DESC, OSD_FULL),
+    small("identify-full-800x480", IDENTIFY_FULL_DESC, IDENTIFY_FULL),
     small(
         "osd-full-other-800x480",
         OSD_FULL_OTHER_DESC,

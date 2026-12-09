@@ -490,8 +490,11 @@ impl App {
                 }
                 Request::Revert => asked.answer(&Answer::NoTrial.to_string()),
                 // the listener answers `installed` itself, and `reload_turn`
-                // takes each `reload` and `head active`
-                Request::Reload | Request::Installed | Request::HeadActive(_) => {
+                // takes each `reload`, `head active` and `identify`
+                Request::Reload
+                | Request::Installed
+                | Request::HeadActive(_)
+                | Request::Identify => {
                     asked.answer(&Answer::UnknownRequest.to_string());
                 }
             }

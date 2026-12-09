@@ -1,5 +1,6 @@
 //! The catalog of what vtium shows a person on its own screen: every
-//! notice (ADR-1401 D7, D8, D9), the on-screen display's full line (D5)
+//! notice (ADR-1401 D7, D8, D9), the on-screen display's full line (D5),
+//! the label `identify` shows on each display (D12)
 //! and the overlay row's lines for link hints, in one place, so they can be reviewed and reworded together, and
 //! tier 2 and the specimens draw the same words the console shows. The head
 //! file's own errors come from vtium-settings's catalog, `messages`.
@@ -272,6 +273,14 @@ pub fn no_more_consoles_together(n: usize) -> String {
 pub fn osd_line(active: bool, head: &str, console: usize, of: usize) -> String {
     let dot = if active { '\u{25cf}' } else { '\u{25cb}' };
     format!("{dot} {head} \u{b7} console {console} of {of}")
+}
+
+/// The label `identify` shows on a display (ADR-1401 D12), such as
+/// `Left monitor · desk`: the display's label from vtium.conf's
+/// `[labels]`, or else its connector, then the name of the head that
+/// holds it, in the style of the on-screen display's full line.
+pub fn display_label(display: &str, head: &str) -> String {
+    format!("{display} \u{b7} {head}")
 }
 
 /// The overlay row's line while link hints are on: the link hints key,
@@ -670,6 +679,12 @@ mod tests {
             session_ended_console(&bound),
             "Session ended. It will not start again."
         );
+    }
+
+    #[test]
+    fn the_label_names_the_display_then_its_head() {
+        assert_eq!(display_label("Left monitor", "desk"), "Left monitor · desk");
+        assert_eq!(display_label("DP-8", "console"), "DP-8 · console");
     }
 
     #[test]

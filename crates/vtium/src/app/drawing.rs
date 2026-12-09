@@ -476,11 +476,14 @@ fn draw_head(
     now: Instant,
 ) {
     let state = head.draw_state();
-    // each display draws its own render timer's line in the box
+    // each display draws its own label and render timer's line in the box
     let overlays: Vec<crate::head::view::Overlay> = head
         .views
-        .values()
-        .map(|v| head.overlay(v.timer_line.as_deref()))
+        .iter()
+        .map(|(k, v)| {
+            let label = head.labels.get(k).map(|(text, _)| text.as_str());
+            head.overlay(label, v.timer_line.as_deref())
+        })
         .collect();
     // The notice screen's notice stays for as long as it is lit (D7).
     if head.has_notices()
@@ -564,6 +567,11 @@ fn draw_head(
         };
         let hook = head.draw_hook.as_ref();
         view.overlay.clone_from(overlay);
+        // a label of `identify` shows for its time from this, its first
+        // frame
+        if let Some((_, due @ None)) = head.labels.get_mut(key) {
+            *due = Some(after(now, super::identify::LABEL_SHOWN));
+        }
         if let Some(way) = scroll {
             view.scroll = way;
         }

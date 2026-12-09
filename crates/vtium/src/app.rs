@@ -173,6 +173,9 @@ mod guard;
 mod hand_over;
 pub(crate) mod head_line;
 mod held;
+mod identify;
+#[cfg(test)]
+mod identify_tests;
 mod input;
 mod key_order;
 #[cfg(feature = "logind")]
