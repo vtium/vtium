@@ -257,9 +257,9 @@ $(INSTALL_GOALS): export PKG_CONFIG_SYSROOT_DIR_$(subst -,_,$(INSTALL_TARGET)) :
 vt-dev-console: export PKG_CONFIG_SYSROOT_DIR_x86_64_unknown_linux_gnu := $(shell tools/arm/sysroot dir amd64)
 # The VT review, make vt-install and tier 3 run the binaries on this
 # machine or in tier 3's x86_64 guest, so they take no other target.
-ifneq ($(filter $(VT_GOALS) $(VT_INSTALL_GOALS) tier3%,$(MAKECMDGOALS)),)
+ifneq ($(filter $(VT_GOALS) $(VT_INSTALL_GOALS) tier3% demo-video,$(MAKECMDGOALS)),)
 ifneq ($(INSTALL_TARGET),$(X86_TARGET))
-$(error $(firstword $(filter $(VT_GOALS) $(VT_INSTALL_GOALS) tier3%,$(MAKECMDGOALS))) runs its binaries on $(X86_TARGET), so it takes no INSTALL_TARGET=$(INSTALL_TARGET))
+$(error $(firstword $(filter $(VT_GOALS) $(VT_INSTALL_GOALS) tier3% demo-video,$(MAKECMDGOALS))) runs its binaries on $(X86_TARGET), so it takes no INSTALL_TARGET=$(INSTALL_TARGET))
 endif
 endif
 
@@ -1667,6 +1667,20 @@ tier3-rootchecks: tier3-image ## Measure ADR-1400 D4's checks in the tier 3 gues
 .PHONY: tier3-run
 tier3-run: ## Tier 3 on a tree built already: the last run's, or TREE=DIR (VARIANTS=, JOBS= as for tier3; FEATURES= the TREE was built with)
 	$(T3_RUN) $(if $(TREE),--tree $(TREE)) $(VARIANTS)
+
+# A demonstration video of one of vtium-config's use cases (tools/tier3/README.md,
+# "Demonstration videos"): the install tree built for the use-cases variant,
+# which boots once and plays the case CASE on a real vtium console, captured
+# by QMP screendump. MODE=steps keeps a settled frame after each step, each
+# shown a second; MODE=live captures RATE frames a second while the case
+# plays. ffmpeg writes OUT/NAME.webm, VP9 at the display's size, and the
+# first settled frame as OUT/NAME.png. It takes tier 3's run lock.
+.PHONY: demo-video
+demo-video: tier3-image ## Play one use case on a real vtium console in tier 3's guest and write it as a WebM video with a poster PNG (CASE=looks/NAME, MODE=steps or live, OUT=DIR, default target/demo-video, NAME=, RATE= for live)
+	@test -n '$(CASE)' || { echo "demo-video: CASE names the use case, such as CASE=looks/make-a-look-and-use-it-on-the-console" >&2; exit 2; }
+	$(T3_PY) $(T3_DIR)/t3_demo.py --case '$(CASE)' --mode '$(or $(MODE),steps)' \
+		--out '$(or $(OUT),target/demo-video)' $(if $(NAME),--name '$(NAME)') \
+		$(if $(RATE),--rate '$(RATE)') --tree-target install-tree
 
 # Tier 3 on the guest without systemd (tools/tier3/README.md, docs/systemd.md):
 # Debian 13's generic cloud image, pinned by its build and SHA-256, with its

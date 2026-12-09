@@ -232,6 +232,35 @@ By hand, `vtium check-config` lists the same problems, each with its file and li
 
 ![Fix a problem: the Problems screen, [f] Fix playing on the open document, Undo taking it back, and Save making it real](figures/scenario-fix.svg)
 
+## Make a look and use it on the console
+
+A look is made in the Looks tab and given to a terminal in the Flow tab. Save then tries it on the console before it installs it.
+
+<!-- The site rewrites the video's src from this page's folder, and leaves its poster as written, so the poster names the path from the built page. -->
+<figure>
+<video src="figures/howto-make-a-look.webm" poster="../figures/howto-make-a-look.png" width="800" height="480" autoplay loop muted playsinline aria-describedby="howto-make-a-look-caption"></video>
+<figcaption id="howto-make-a-look-caption">vtium-config on a vtium console, one screen a second: the Looks tab, the new look big and its card, the Flow tab with the terminal console, and Save's review. After k keeps the new configuration, the console redraws in the look's 16×32 font. This recording uses a test font that draws every character as an outlined box.</figcaption>
+</figure>
+
+1. Press Alt+L for the Looks tab, and press `n` for a new look.
+2. Erase the name, type `big`, and press Enter. The look's card opens with its name, font set, size and color scheme.
+3. Set Font set to `mono`, Size to `24 pt` and Color scheme to `vga`. Press Esc to go back to the list.
+4. Press Alt+O for the Flow tab, choose the terminal `console`, and set its Look to `big`. Press Esc.
+5. Press Ctrl+S to see what saving changes, and Ctrl+S again to save.
+6. The console tries the new configuration and shows a countdown. Press `k` on the console to keep it.
+
+Save writes the look's section and gives it to the terminal in `/etc/vtium/vtium.conf`:
+
+```
+[look big]
+palette = vga
+font-size = 24
+font-name = mono
+
+[head console]
+look = big
+```
+
 ## Use a look on the console
 
 On a vtium console, vtium-config can apply a look to the console at once, and save it only if you keep it:
