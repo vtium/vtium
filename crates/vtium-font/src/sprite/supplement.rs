@@ -148,7 +148,7 @@ fn separated(buf: &mut Glyph, mask: u32, rows: u32, t: u32) {
 /// size, (2i + 1) size / 2n, with its near edge rounded down. Every cell
 /// draws its lines at the same places, so they keep their spacing into
 /// the next cell.
-fn stripe(size: u32, i: u32, n: u32, t: u32) -> (u32, u32) {
+pub(super) fn stripe(size: u32, i: u32, n: u32, t: u32) -> (u32, u32) {
     let middle = i.saturating_mul(2).saturating_add(1).saturating_mul(size);
     let lo = middle
         .saturating_sub(n.saturating_mul(t))
@@ -159,7 +159,7 @@ fn stripe(size: u32, i: u32, n: u32, t: u32) -> (u32, u32) {
 
 /// How many lines down a `w` by `h` cell lie as far apart as `across`
 /// lines across it: `across` h / w, rounded, and at least one.
-fn lines_down(w: u32, h: u32, across: u32) -> u32 {
+pub(super) fn lines_down(w: u32, h: u32, across: u32) -> u32 {
     across
         .saturating_mul(h)
         .saturating_mul(2)
@@ -225,7 +225,7 @@ fn corner_cuts(buf: &Glyph) -> [(Pt, Pt, Pt); 4] {
 
 /// The side of a small square in a `w` by `h` cell: half the narrower
 /// side, rounded.
-fn small_square(w: u32, h: u32) -> u32 {
+pub(super) fn small_square(w: u32, h: u32) -> u32 {
     frac_max(w, 1, 2).min(frac_max(h, 1, 2))
 }
 

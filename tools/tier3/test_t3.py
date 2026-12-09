@@ -11678,6 +11678,67 @@ class LegacyComputingTest(unittest.TestCase):
         self.assertTrue(all(len(line) <= t3_legacy.COLUMNS for line in lines))
         self.assertLess(len(lines), t3_legacy.DISPLAY[1] // t3_legacy.CELL[1])
 
+    # ADR-1209 D6's slice B panels, each as its rows, the pieces named as
+    # Unicode 18.0's UnicodeData.txt names them.
+    SLICE_B = {
+        # V, T, I, U and M, each three rows tall, a blank column apart
+        "large type": [
+            "\U0001CE1C \U0001CE1C \U0001CE1E\U0001CE20\U0001CE25 \U0001CE1C"
+            " \U0001CE1C\U0001CE1C \U0001CE1D\U0001CE21\U0001CE26",
+            "\U0001CE29 \U0001CE29  \U0001CE29  \U0001CE29 \U0001CE29\U0001CE29"
+            " \U0001CE29\U0001CE30\U0001CE29",
+            "\U0001CE2B\U0001CE41\U0001CE3B  \U0001CE3C  \U0001CE3C"
+            " \U0001CE3E\U0001CE43 \U0001CE3C \U0001CE3C",
+        ],
+        # a loop of box drawing with two horizontal resistor segments in its
+        # top, a vertical one in its right side, and the inductor's three
+        # thirds in its bottom
+        "schematic": [
+            "\u250c\u2500\U0001CC09\U0001CC09\u2500\u2510",
+            "\u2502    \U0001CC0A",
+            "\u2514\U0001CC0B\U0001CC0C\U0001CC0D\u2500\u2518",
+        ],
+        # two U+2500 wires that step to the cell's top and bottom edges
+        # through U+1CC1B-U+1CC1E and join U+2502 through U+1CE18 and
+        # U+1CE19
+        "U+1CC1B-1E": [
+            "\u2500\u2500\U0001CC1B\U0001CC1D\U0001CE18",
+            "    \u2502",
+            "\u2500\u2500\U0001CC1C\U0001CC1E\U0001CE19",
+        ],
+    }
+
+    def test_the_rectangles_show_slice_b_joins(self):
+        # The third band shows a word in large type pieces, a resistor and
+        # an inductor wired with box drawing, and the Supplement's box
+        # drawings on the cell's edges meeting U+2500 and U+2502, each a
+        # panel before the pictures, and each of their Legacy Computing
+        # characters is one that vtium's sprites draw.
+        bands = t3_legacy.rectangle_panels()
+        third = dict(bands[2])
+        with open(t3_legacy.SPANS) as f:
+            spans = t3_legacy.sprite_spans(f.read())
+        for label, rows in self.SLICE_B.items():
+            self.assertEqual(third.get(label), rows, label)
+            for c in "".join(rows):
+                if t3_legacy.in_blocks(ord(c)):
+                    self.assertTrue(any(a <= ord(c) <= b for a, b in spans), "U+%X" % ord(c))
+        labels = [label for label, _ in bands[2]]
+        self.assertLess(labels.index("U+1CC1B-1E"), labels.index("pictures"))
+        # The panels move no character of the bands before them, or of the
+        # panel before them in their own.
+        lines = t3_legacy.rectangle_lines()
+        without = [[(label, panel) for label, panel in band if label not in self.SLICE_B]
+                   for band in bands]
+        before = t3_legacy.rectangle_lines(without)
+        first = 2 + sum(max(len(p) for _, p in band) + 2 for band in bands[:2])
+        self.assertEqual(lines[:first], before[:first])
+        digits = len(t3_legacy.digits()) + 3
+        self.assertEqual([line[:digits] for line in lines[first:first + 2]],
+                         [line[:digits] for line in before[first:first + 2]])
+        self.assertTrue(all(len(line) <= t3_legacy.COLUMNS for line in lines))
+        self.assertLess(len(lines), t3_legacy.DISPLAY[1] // t3_legacy.CELL[1])
+
     def test_mosaic_pieces(self):
         # Sextants skip the three Block Elements holds; separated pieces
         # count up from their block's start.
