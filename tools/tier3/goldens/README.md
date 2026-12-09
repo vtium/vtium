@@ -182,3 +182,12 @@ The golden of `gl-1280x800-clock` (`../README.md`, The frame clock) is vtium's c
 | Golden | What it shows |
 |---|---|
 | `gl-1280x800-clock/clock-off.png` | 1280x800 on the GPU path under virgl, after `t3 clock`, with the vtlook `t3-roll-afterglow` and `look-clock = off`. The top rows hold the 16 palette colors as text and as backgrounds, then a gray ramp across the full width. Below them are the line `the frame clock on an idle screen` and the prompt `$ ` with its block cursor, in DejaVu Sans Mono's 10x19 cell. roll's bar at time 0 lies on the top edge. It lifts the black background by 15 levels in the top row, fading to none about 40 rows down. The bar wraps, so it lifts the bottom rows the same way. `afterglow` reads the frame it draws, so nothing trails or fades. |
+
+## The Symbols for Legacy Computing (vtium/vtium#521)
+
+The goldens of `legacy-computing` (`../README.md`, Legacy computing) are vtium's captures from `make tier3 VARIANTS=legacy-computing`, with the console built at bd8a05269. Each is provisional (`../provisional.tsv`) until the maintainer reviews it.
+
+| Golden | What it shows |
+|---|---|
+| `legacy-computing/legacy-chart.png` | 1366x768 on the CPU path, the look default with no font named in Cullet Mono's 11x24 cell, 124 by 32 cells. Every character of the Symbols for Legacy Computing and its Supplement that Unicode 18.0 assigns, 64 to a labelled row: vtium's sprites fill their cells for the 458 sextants, octants and block shapes, and Unifont draws the other 487 as 8x16 glyphs, 1 pixel from the cell's left and 5 from its top. U+1FB93 shows Unifont's wide glyph for it squeezed into one cell, and U+10FFFD vtium's missing glyph, a hollow box. |
+| `legacy-computing/legacy-rectangle.png` | The same console: a rectangle with five holes in quadrants and in sextants, solid and joined; the same shape in the Supplement's separated quadrants and sextants from Unifont, whose pieces leave a wider gap between cells than inside them; a box drawing grid, a frame of one eighth blocks and three diamonds of light diagonals, each joined; and from Unifont the corners U+1CE16 to U+1CE19 with light verticals, the double diagonals and the ring of twelfth circles, whose pieces do not meet across cells. |
