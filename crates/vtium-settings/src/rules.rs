@@ -89,10 +89,6 @@ pub const FONT_SIZE: Rule = Rule {
     reason: words::REASON_FONT_SIZE,
 };
 
-/// The table, in the order [`check`] gives its findings. The two rules on
-/// subpixel glyphs join it when vtium draws subpixel glyphs.
-pub const RULES: [Rule; 5] = [CELL_FIT, NO_HELPER, COLOR_FALLBACK, SMALL_GRID, FONT_SIZE];
-
 /// What one rule found, in the words a person reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
@@ -180,8 +176,10 @@ pub struct Facts<'a> {
     pub size: Option<Size>,
 }
 
-/// The findings of every rule of [`RULES`] on `facts`, in the table's
-/// order.
+/// The findings of every rule of the table on `facts`, in the table's
+/// order: [`CELL_FIT`], [`NO_HELPER`], [`COLOR_FALLBACK`], [`SMALL_GRID`]
+/// and [`FONT_SIZE`]. The two rules on subpixel glyphs join the table when
+/// vtium draws subpixel glyphs.
 pub fn check(facts: &Facts<'_>) -> Vec<Finding> {
     let mut out = Vec::new();
     let mut found = |rule: Rule, texts: Vec<String>| {
@@ -296,6 +294,9 @@ fn color_fallback(facts: &Facts<'_>) -> Option<String> {
     })
 }
 
+/// The last code point Unicode has, U+10FFFF.
+const LAST_CHARACTER: u32 = 0x10_ffff;
+
 /// The ranges of characters the `cover=` lines of the layer `name` name
 /// in `text`, a font set's text with its layers in place; none when the
 /// layer has no `cover=` line, and so holds whatever its font holds.
@@ -318,12 +319,20 @@ fn layer_covers(text: &str, name: &str) -> Vec<(u32, u32)> {
 
 /// A `cover=` value's ranges where they can be read without the font
 /// helper: `ascii`, `latin-1`, `U+XXXX` or `U+XXXX-U+YYYY`. A named CJK
-/// set gives none.
+/// set gives none. A code point is read as the font helper reads it, with
+/// four to six hexadecimal digits and at most U+10FFFF, and a value the
+/// font helper refuses gives none, so a range never reaches past the last
+/// character.
 fn cover(value: &str) -> Vec<(u32, u32)> {
     const ASCII: (u32, u32) = (0x20, 0x7e);
     let point = |s: &str| {
-        s.strip_prefix("U+")
-            .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+        let hex = s.strip_prefix("U+")?;
+        if !(4..=6).contains(&hex.len()) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        u32::from_str_radix(hex, 16)
+            .ok()
+            .filter(|&c| c <= LAST_CHARACTER)
     };
     match value {
         "ascii" => vec![ASCII],
@@ -442,15 +451,6 @@ fn font_size(facts: &Facts<'_>) -> Option<String> {
         Some(look) => words::look_size_not_supplied(look, frit, size.points, size.pixels, &nearest),
         None => words::size_not_supplied(frit, size.points, size.pixels, &nearest),
     })
-}
-
-/// The name of the emoji layer among `placed`, the layers [`layer::expand`]
-/// put in place, for [`Frit::emoji`].
-pub fn emoji_layer(placed: &[layer::Placed]) -> Option<&str> {
-    placed
-        .iter()
-        .find(|p| p.role == layer::Role::Emoji)
-        .map(|p| p.name.as_str())
 }
 
 #[cfg(test)]

@@ -9,6 +9,18 @@ use super::*;
 const EMOJI_LAYER: &str =
     "role=emoji\nsource=font:Noto Color Emoji\ncover=U+1F600-U+1F64F\ncover=U+0041\n";
 
+/// The table, in the order [`check`] gives its findings.
+const RULES: [Rule; 5] = [CELL_FIT, NO_HELPER, COLOR_FALLBACK, SMALL_GRID, FONT_SIZE];
+
+/// The name of the emoji layer among `placed`, the layers [`layer::expand`]
+/// put in place, as the caller of [`check`] names it in [`Frit::emoji`].
+fn emoji_layer(placed: &[layer::Placed]) -> Option<&str> {
+    placed
+        .iter()
+        .find(|p| p.role == layer::Role::Emoji)
+        .map(|p| p.name.as_str())
+}
+
 /// `text` with its layers put in place from `layers`, by name, and the
 /// name of its emoji layer.
 fn spliced(text: &str, layers: &[(&str, &str)]) -> (String, Option<String>) {
@@ -301,6 +313,43 @@ fn an_emoji_layer_without_cover_lines_is_named_as_a_whole() {
         ..f
     };
     assert!(found(&held, COLOR_FALLBACK).is_empty());
+}
+
+// A cover= value reads as the font helper reads it: each code point is
+// four to six hexadecimal digits, at most U+10FFFF. A value the font
+// helper refuses names no characters, so the note names the layer as a
+// whole, as for a layer with no cover= line. A range up to U+FFFFFFFF
+// would otherwise walk four billion code points on the console's event
+// loop.
+#[test]
+fn a_cover_value_the_font_helper_refuses_names_no_characters() {
+    let none: [(u32, u32); 0] = [];
+    assert_eq!(cover("U+0000-U+FFFFFFFF"), none);
+    assert_eq!(cover("U+110000"), none);
+    assert_eq!(cover("U+41"), none, "fewer than four digits");
+    assert_eq!(cover("U++0041"), none, "a sign is not a digit");
+    assert_eq!(cover("U+0000-U+10FFFF"), [(0, 0x10_ffff)]);
+    assert_eq!(cover("U+1F600"), [(0x1F600, 0x1F600)]);
+    let (text, emoji) = spliced(
+        "source=font:A\nlayer=wide\n",
+        &[(
+            "wide",
+            "role=emoji\nsource=font:E\ncover=U+0000-U+FFFFFFFF\n",
+        )],
+    );
+    let f = Facts {
+        frit: Some(frit(&text, None, emoji.as_deref())),
+        display: Some(display(Depth::One, None)),
+        ..facts()
+    };
+    assert_eq!(
+        found(&f, COLOR_FALLBACK),
+        [words::color_on_one_bit(
+            "f",
+            "display DP-1",
+            &words::emoji_outside_builtin("wide")
+        )]
+    );
 }
 
 // A note names at most eight ranges and counts the rest.
