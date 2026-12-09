@@ -141,6 +141,24 @@ impl fmt::Display for Syntax {
     }
 }
 
+/// Whether `problem` refuses an `edid:` match with an empty serial, whose
+/// message says to match the display by its connector. `rule add` shows
+/// that message in place of its own, so a person who copied such a key
+/// learns which key to use.
+fn edid_without_serial(problem: &Problem) -> bool {
+    matches!(problem, Problem::BadToken(t) if crate::matching::edid_without_serial(t.raw()))
+}
+
+/// How the match key `key` is written, as [`Token::FORMS`] gives it, or
+/// nothing for a key D4 does not name.
+fn form_of(key: &str) -> &'static str {
+    Token::KEYS
+        .iter()
+        .position(|k| *k == key)
+        .and_then(|i| Token::FORMS.get(i).copied())
+        .unwrap_or_default()
+}
+
 impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -249,18 +267,17 @@ impl fmt::Display for Problem {
             Problem::UnknownMatchKey(t) => {
                 words::problem_unknown_match_key(f, t, Listed(&Token::KEYS))
             }
+            Problem::BadToken(t) if edid_without_serial(self) => {
+                words::problem_edid_without_serial(f, t, form_of("connector"))
+            }
             Problem::BadToken(t) if t.raw().starts_with("class:") => {
                 words::problem_bad_class(f, t, Listed(&Class::ALL.map(Class::name)))
             }
             Problem::BadToken(t) => {
                 let key = t.raw().split(':').next().unwrap_or_default();
-                match Token::KEYS.iter().position(|k| *k == key) {
-                    Some(i) => words::problem_bad_token_form(
-                        f,
-                        t,
-                        Token::FORMS.get(i).copied().unwrap_or_default(),
-                    ),
-                    None => words::problem_bad_token(f, t),
+                match form_of(key) {
+                    "" => words::problem_bad_token(f, t),
+                    form => words::problem_bad_token_form(f, t, form),
                 }
             }
             Problem::UndefinedHead(n) => words::problem_undefined_head(f, n, HEAD_HEADING),
@@ -685,7 +702,18 @@ impl fmt::Display for crate::write::SectionEdit {
                 words::section_edit_bad_value(f, key, Quoted::new(value))
             }
             SectionEdit::NoRule(n) => words::section_edit_no_rule(f, n),
-            SectionEdit::BadRule(_) => f.write_str(words::SECTION_EDIT_BAD_RULE),
+            // a match the reader names a better way to write keeps its
+            // own message, which says what to write in its place
+            SectionEdit::BadRule(rejected) => {
+                match rejected
+                    .errors
+                    .iter()
+                    .find(|e| edid_without_serial(&e.problem))
+                {
+                    Some(e) => write!(f, "{}", e.problem),
+                    None => f.write_str(words::SECTION_EDIT_BAD_RULE),
+                }
+            }
             SectionEdit::Ambiguous(name) => words::section_edit_ambiguous(f, Quoted::new(name)),
             SectionEdit::LineTooLong { line, bytes } => {
                 words::section_edit_line_too_long(f, line, bytes, crate::LINE_MAX)
