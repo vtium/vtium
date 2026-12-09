@@ -182,6 +182,4 @@ heads-policy-typo/policy-panic	redrawn from tier 3's capture: the panic text gai
 heads-policy-typo/policy-panic+images	redrawn from tier 3's capture on a tree with images: the panic text gained its "Did you mean `open`?" sentence before "Change it to one of `open`, `closed`.", and only those two rows of text moved (710 px); the maintainer has not seen the redraw
 gl-1280x800-ghostty/sgr	new under ADR-1304 D20, card G4 of #497: the sgr screen under crt.glsl, Ghostty's CRT shader as its author wrote it, installed in /etc/vtium/shaders and drawn on virgl's desktop OpenGL context, captured on 2026-12-08
 gl-1280x800-ghostty/cjk	new under ADR-1304 D20, card G4 of #497: the cjk screen under crt.glsl, as gl-1280x800-ghostty/sgr; vt-restore compares with it, and the run of 2026-12-08 restored it byte for byte
-legacy-computing/legacy-chart	new with vtium/vtium#521's tier 3 proof of the Symbols for Legacy Computing; provisional until the maintainer reviews it
-legacy-computing/legacy-rectangle	new with vtium/vtium#521's tier 3 proof of the Symbols for Legacy Computing; provisional until the maintainer reviews it
 usb-keyboards/identify	new with vtium identify (vtium/vtium#367, ADR-1401 D12): the label of the guest display and its head on real DRM, provisional until the maintainer reviews it
