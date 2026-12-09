@@ -1,15 +1,24 @@
 //! The picture sheet, `make picture-sheet`: a page on which the maintainer
 //! judges every pixel golden that moved or was added between two commits.
-//! The goldens are tier 2's, under `tools/tier2/goldens/`, and the
-//! specimens', under `docs/specimens/`, in PPM or PNG; the specimens'
-//! collages are left out, because each one only gathers its profile's
-//! screens. Each golden gets a card: a moved one shows its picture at the
-//! base commit beside its picture at the head commit, then a third picture
-//! of the pixels that changed, in red on black, and its heading gives how
-//! many changed. A new one shows alone. Every picture shows at 1:1, and a wide one scrolls sideways in its
-//! frame. Each card has Accepted and Not accepted radios and a note box, and
-//! the page's script turns the picks into text that the maintainer pastes
-//! back into the session.
+//! The goldens are tier 2's, under `tools/tier2/goldens/`, the specimens',
+//! under `docs/specimens/`, and tier 3's, under `tools/tier3/goldens/`, in
+//! PPM or PNG. The specimens' collages are left out, because each one only
+//! gathers its profile's screens.
+//!
+//! Each golden gets a card. A moved one shows its picture at the base commit
+//! beside its picture at the head commit, then a third picture of the pixels
+//! that changed, in red on black. Its heading gives how many changed. A new
+//! one shows alone. Tier 3's provisional list adds a card for each golden it
+//! names that did not move, which shows the picture at the head commit. That
+//! card's text is the list's reason, and the page lists each row that names
+//! no golden. The cards stand under a heading for each tier, each specimen
+//! profile and each tier 3 variant, and the page opens with links to them.
+//!
+//! Every picture shows at 1:1, and a wide one scrolls sideways in its frame.
+//! Each card has Accepted and Not accepted radios and a note box. The page's
+//! script turns the picks into text that the maintainer pastes back into the
+//! session. A sheet can hold one source alone, such as tier 3, when the whole
+//! sheet is too large to publish at once.
 //!
 //! The tool reads every file through git, at the commits it is given, so the
 //! checkout's working tree does not matter. It converts each PPM to PNG
@@ -30,6 +39,10 @@ use std::process::Command;
 pub const TIER2_GOLDENS: &str = "tools/tier2/goldens/";
 /// Where the specimens live in the checkout.
 pub const SPECIMENS: &str = "docs/specimens/";
+/// Where tier 3's goldens live in the checkout, one folder per variant.
+pub const TIER3_GOLDENS: &str = "tools/tier3/goldens/";
+/// Tier 3's list of provisional goldens: `VARIANT/SCREEN`, a tab and why.
+pub const TIER3_PROVISIONAL: &str = "tools/tier3/provisional.tsv";
 /// Tier 2's list of provisional cases, one name per row.
 pub const TIER2_PROVISIONAL: &str = "tools/tier2/provisional.tsv";
 /// The specimens' list of provisional profiles, one profile name per row.
@@ -59,6 +72,41 @@ pub enum Change {
     Moved,
     /// It exists only at the head commit.
     Added,
+    /// It is the same at both commits, and a provisional list names it.
+    Listed,
+}
+
+/// Where a golden comes from: its tier, or the specimens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Source {
+    Tier2,
+    Specimens,
+    Tier3,
+}
+
+impl Source {
+    /// The source of the golden at `path`, if `path` is under one.
+    pub fn of(path: &str) -> Option<Source> {
+        if path.starts_with(TIER2_GOLDENS) {
+            Some(Source::Tier2)
+        } else if path.starts_with(SPECIMENS) {
+            Some(Source::Specimens)
+        } else if path.starts_with(TIER3_GOLDENS) {
+            Some(Source::Tier3)
+        } else {
+            None
+        }
+    }
+
+    /// The source that `name` names: `tier2`, `specimens` or `tier3`.
+    pub fn parse(name: &str) -> Result<Source> {
+        match name {
+            "tier2" => Ok(Source::Tier2),
+            "specimens" => Ok(Source::Specimens),
+            "tier3" => Ok(Source::Tier3),
+            _ => Err(Error(format!("{name} is not tier2, specimens or tier3"))),
+        }
+    }
 }
 
 /// A golden that moved or was added.
@@ -152,6 +200,7 @@ impl Git {
             "--",
             TIER2_GOLDENS,
             SPECIMENS,
+            TIER3_GOLDENS,
         ])?;
         let text = String::from_utf8(out)
             .map_err(|_| Error("git named a path that is not UTF-8".into()))?;
@@ -175,22 +224,27 @@ impl Git {
 }
 
 /// Whether `path` is a pixel golden the sheet shows: a `.ppm` or `.png`
-/// under tier 2's goldens or the specimens, other than a collage.
+/// under tier 2's goldens, tier 3's goldens or the specimens, other than a
+/// collage.
 pub fn is_golden(path: &str) -> bool {
-    let under = path.starts_with(TIER2_GOLDENS) || path.starts_with(SPECIMENS);
+    let under = Source::of(path).is_some();
     let file = path.rsplit('/').next().unwrap_or(path);
     let picture = file.ends_with(".ppm") || file.ends_with(".png");
     under && picture && !file.contains("collage")
 }
 
 /// The file name of a golden's pictures on the sheet, after `before-` or
-/// `after-`: the path from the specimens' folder, or from tier 2's goldens
-/// with `tier2-` in front, its slashes turned into dashes, ending in `.png`.
-/// `tools/tier2/goldens/ascii.ppm` becomes `tier2-ascii.png`, and
-/// `docs/specimens/640x480/screen-1.png` becomes `640x480-screen-1.png`.
+/// `after-`: the path from the specimens' folder, or from tier 2's or tier
+/// 3's goldens with `tier2-` or `tier3-` in front, its slashes turned into
+/// dashes, ending in `.png`. `tools/tier2/goldens/ascii.ppm` becomes
+/// `tier2-ascii.png`, `tools/tier3/goldens/2d-1280x800/sgr.png` becomes
+/// `tier3-2d-1280x800-sgr.png`, and `docs/specimens/640x480/screen-1.png`
+/// becomes `640x480-screen-1.png`.
 pub fn image_name(path: &str) -> String {
     let rest = if let Some(rest) = path.strip_prefix(TIER2_GOLDENS) {
         format!("tier2-{rest}")
+    } else if let Some(rest) = path.strip_prefix(TIER3_GOLDENS) {
+        format!("tier3-{rest}")
     } else {
         path.strip_prefix(SPECIMENS).unwrap_or(path).to_string()
     };
@@ -209,13 +263,30 @@ pub fn card_id(path: &str) -> String {
 }
 
 /// The name a card shows and the verdict text uses: its id, without
-/// `tier2-` for a tier 2 golden.
+/// `tier2-` for a tier 2 golden, and `VARIANT/SCREEN`, as tier 3's
+/// provisional list writes it, for a tier 3 golden.
 pub fn card_name(path: &str) -> String {
+    if let Some(name) = tier3_name(path) {
+        return name.to_string();
+    }
     let id = card_id(path);
     match id.strip_prefix("tier2-") {
         Some(name) if path.starts_with(TIER2_GOLDENS) => name.to_string(),
         _ => id,
     }
+}
+
+/// A tier 3 golden's `VARIANT/SCREEN`: its path under tier 3's goldens
+/// without `.png`.
+fn tier3_name(path: &str) -> Option<&str> {
+    let rest = path.strip_prefix(TIER3_GOLDENS)?;
+    Some(rest.rsplit_once('.').map_or(rest, |(stem, _)| stem))
+}
+
+/// A tier 3 golden's variant: the folder its screens share.
+fn variant(path: &str) -> Option<&str> {
+    let name = tier3_name(path)?;
+    Some(name.rsplit_once('/').map_or("", |(dir, _)| dir))
 }
 
 /// A specimen's profile: its folder under `docs/specimens/`, such as
@@ -225,9 +296,13 @@ fn profile(path: &str) -> Option<&str> {
     Some(rest.rsplit_once('/').map_or("", |(dir, _)| dir))
 }
 
-/// The heading a card stands under: `Tier 2`, or `Specimens: ` and the
-/// profile with its slashes turned into dashes.
+/// The heading a card stands under: `Tier 2`, `Specimens: ` and the
+/// profile with its slashes turned into dashes, or `Tier 3: ` and the
+/// variant.
 pub fn group(path: &str) -> String {
+    if let Some(variant) = variant(path) {
+        return format!("Tier 3: {variant}");
+    }
     match profile(path) {
         None => "Tier 2".to_string(),
         Some("") => "Specimens".to_string(),
@@ -237,8 +312,11 @@ pub fn group(path: &str) -> String {
 
 /// Where a group sorts: tier 2 first, then the specimens' profiles by their
 /// screen's size, smallest first, the simulated displays after the real
-/// ones.
+/// ones, then tier 3's variants by name.
 fn group_order(path: &str) -> (u8, u8, u64, String) {
+    if let Some(variant) = variant(path) {
+        return (2, 0, 0, variant.to_string());
+    }
     let Some(dir) = profile(path) else {
         return (0, 0, 0, String::new());
     };
@@ -265,6 +343,19 @@ pub fn provisional_names(tsv: &str) -> BTreeSet<String> {
         .collect()
 }
 
+/// The rows of a provisional list whose first column is a name and whose
+/// second is why: each name and its reason, its comment lines and blank
+/// lines left out. A row with no tab has an empty reason.
+pub fn provisional_rows(tsv: &str) -> BTreeMap<String, String> {
+    tsv.lines()
+        .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
+        .map(|line| {
+            let (name, why) = line.split_once('\t').unwrap_or((line, ""));
+            (name.trim().to_string(), why.trim().to_string())
+        })
+        .collect()
+}
+
 /// The goldens that the tiers' provisional lists name at the head commit.
 #[derive(Debug, Default)]
 pub struct Provisional {
@@ -273,13 +364,18 @@ pub struct Provisional {
     /// The specimens' profiles, by name: the last part of the profile's
     /// folder, so `320x240-gray4` for `simulated/320x240-gray4`.
     pub specimens: BTreeSet<String>,
+    /// Tier 3's goldens, by `VARIANT/SCREEN`, each with its reason.
+    pub tier3: BTreeMap<String, String>,
 }
 
 impl Provisional {
     /// Whether the golden at `path` is still provisional: a tier 2 golden
-    /// whose name is on tier 2's list, or a specimen whose profile is on
-    /// the specimens' list.
+    /// whose name is on tier 2's list, a tier 3 golden on tier 3's list, or
+    /// a specimen whose profile is on the specimens' list.
     pub fn holds(&self, path: &str) -> bool {
+        if let Some(name) = tier3_name(path) {
+            return self.tier3.contains_key(name);
+        }
         if let Some(file) = path.strip_prefix(TIER2_GOLDENS) {
             let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
             return self.tier2.contains(stem);
@@ -564,6 +660,9 @@ pub struct Sheet {
     pub head: String,
     /// The cards in the page's order.
     pub cards: Vec<Card>,
+    /// The rows of tier 3's provisional list that name no golden at the
+    /// head commit.
+    pub missing: Vec<String>,
 }
 
 /// What `make picture-sheet` passes.
@@ -576,6 +675,9 @@ pub struct Options {
     /// A TSV of a golden's path and the text under its card.
     pub notes: Option<PathBuf>,
     pub title: String,
+    /// The sources whose goldens the sheet shows, or every source when
+    /// empty.
+    pub only: Vec<Source>,
 }
 
 /// Gathers the sheet: the goldens, their pictures, the text under each and
@@ -596,13 +698,45 @@ pub fn gather(options: &Options) -> Result<Sheet> {
         let bytes = git.blob_if_any(&head, path)?.unwrap_or_default();
         Ok(provisional_names(&String::from_utf8_lossy(&bytes)))
     };
+    let tier3 = git
+        .blob_if_any(&head, TIER3_PROVISIONAL)?
+        .unwrap_or_default();
     let provisional = Provisional {
         tier2: list(TIER2_PROVISIONAL)?,
         specimens: list(SPECIMENS_PROVISIONAL)?,
+        tier3: provisional_rows(&String::from_utf8_lossy(&tier3)),
     };
+    let wanted = |path: &str| {
+        options.only.is_empty() || Source::of(path).is_some_and(|s| options.only.contains(&s))
+    };
+    let mut goldens: Vec<Golden> = git
+        .goldens(&base, &head)?
+        .into_iter()
+        .filter(|g| wanted(&g.path))
+        .collect();
+    // Tier 3's provisional goldens that did not move get a card too, and a
+    // row that names no golden at the head commit is reported.
+    let mut missing = Vec::new();
+    if options.only.is_empty() || options.only.contains(&Source::Tier3) {
+        let shown: BTreeSet<String> = goldens.iter().map(|g| g.path.clone()).collect();
+        for name in provisional.tier3.keys() {
+            let path = format!("{TIER3_GOLDENS}{name}.png");
+            if shown.contains(&path) {
+                continue;
+            }
+            if git.blob_if_any(&head, &path)?.is_some() {
+                goldens.push(Golden {
+                    change: Change::Listed,
+                    path,
+                });
+            } else {
+                missing.push(name.clone());
+            }
+        }
+    }
     let mut names = BTreeMap::new();
     let mut cards = Vec::new();
-    for golden in git.goldens(&base, &head)? {
+    for golden in goldens {
         let id = card_id(&golden.path);
         if let Some(other) = names.insert(id.clone(), golden.path.clone()) {
             return Err(Error(format!(
@@ -610,9 +744,12 @@ pub fn gather(options: &Options) -> Result<Sheet> {
                 golden.path
             )));
         }
-        let why = match notes.get(&golden.path) {
-            Some(text) => text.clone(),
-            None => git.subject(&base, &head, &golden.path)?,
+        let reason = tier3_name(&golden.path)
+            .and_then(|name| provisional.tier3.get(name))
+            .filter(|why| !why.is_empty());
+        let why = match (notes.get(&golden.path), reason) {
+            (Some(text), _) | (None, Some(text)) => text.clone(),
+            (None, None) => git.subject(&base, &head, &golden.path)?,
         };
         let after = git.blob(&head, &golden.path)?;
         let (before, diff) = match golden.change {
@@ -624,7 +761,7 @@ pub fn gather(options: &Options) -> Result<Sheet> {
                 )?;
                 (Some(to_picture(&golden.path, before)?), Some(diff))
             }
-            Change::Added => (None, None),
+            Change::Added | Change::Listed => (None, None),
         };
         let after = to_picture(&golden.path, after)?;
         cards.push(Card {
@@ -640,18 +777,18 @@ pub fn gather(options: &Options) -> Result<Sheet> {
             diff,
         });
     }
-    cards.sort_by_cached_key(|c| {
-        (
-            group_order(&c.path),
-            c.change != Change::Added,
-            c.name.clone(),
-        )
-    });
+    let rank = |change| match change {
+        Change::Added => 0,
+        Change::Moved => 1,
+        Change::Listed => 2,
+    };
+    cards.sort_by_cached_key(|c| (group_order(&c.path), rank(c.change), c.name.clone()));
     Ok(Sheet {
         title: options.title.clone(),
         base,
         head,
         cards,
+        missing,
     })
 }
 
@@ -735,10 +872,20 @@ pub fn page(sheet: &Sheet) -> String {
     let mut cards = String::new();
     let mut list = String::from("[");
     let mut heading = None;
+    let mut groups: Vec<(&str, usize)> = Vec::new();
     for (n, card) in sheet.cards.iter().enumerate() {
         if heading != Some(&card.group) {
             heading = Some(&card.group);
-            let _ = writeln!(cards, "<h2>{}</h2>", html(&card.group));
+            groups.push((&card.group, 0));
+            let _ = writeln!(
+                cards,
+                "<h2 id=\"{}\">{}</h2>",
+                group_id(&card.group),
+                html(&card.group)
+            );
+        }
+        if let Some((_, count)) = groups.last_mut() {
+            *count += 1;
         }
         cards.push_str(&card_html(card));
         cards.push('\n');
@@ -753,6 +900,26 @@ pub fn page(sheet: &Sheet) -> String {
         );
     }
     list.push(']');
+    let mut contents = String::new();
+    if groups.len() > 1 {
+        contents.push_str("<nav class=\"toc\"><ul>");
+        for (group, count) in &groups {
+            let _ = write!(
+                contents,
+                "<li><a href=\"#{}\">{}</a> {count}</li>",
+                group_id(group),
+                html(group)
+            );
+        }
+        contents.push_str("</ul></nav>");
+    }
+    if !sheet.missing.is_empty() {
+        contents.push_str("<div class=\"miss\"><p>Tier 3's provisional list names these goldens, but the head commit has no such file:</p><ul>");
+        for name in &sheet.missing {
+            let _ = write!(contents, "<li><code>{}</code></li>", html(name));
+        }
+        contents.push_str("</ul></div>");
+    }
     let key = json_string(&format!(
         "picture-sheet:{}..{}",
         short(&sheet.base),
@@ -763,6 +930,7 @@ pub fn page(sheet: &Sheet) -> String {
         &[
             ("TITLE", html(&sheet.title)),
             ("RANGE", range),
+            ("CONTENTS", contents),
             ("CARDS", cards),
             ("LIST", list),
             ("KEY", key),
@@ -801,6 +969,9 @@ fn card_html(card: &Card) -> String {
                 before.0, before.1, after.0, after.1
             );
         }
+        None if card.change == Change::Listed => {
+            tags.push_str("<span class=\"px\">the same at both commits</span>");
+        }
         None => {}
     }
     let mut pictures = match &card.before {
@@ -815,6 +986,21 @@ fn card_html(card: &Card) -> String {
         path = html(&card.path),
         why = html(&card.why),
     )
+}
+
+/// A group heading's id, for the page's links: its letters and digits in
+/// lower case, each run of anything else turned into one dash, after `g-`.
+/// `Tier 3: 2d-1280x800` becomes `g-tier-3-2d-1280x800`.
+fn group_id(group: &str) -> String {
+    let mut id = String::from("g-");
+    for c in group.chars() {
+        if c.is_ascii_alphanumeric() {
+            id.push(c.to_ascii_lowercase());
+        } else if !id.ends_with('-') {
+            id.push('-');
+        }
+    }
+    id.trim_end_matches('-').to_string()
 }
 
 /// Replaces each `__NAME__` marker of `template` with its value, in one

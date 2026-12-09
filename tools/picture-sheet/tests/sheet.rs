@@ -1,6 +1,7 @@
 //! The picture sheet on a throwaway git repository of its own. The base
 //! commit holds tier 2 goldens in PPM and PNG, a specimen profile with a
-//! screen and a collage, and both provisional lists. The head commits move
+//! screen and a collage, and both provisional lists. A second repository
+//! holds tier 3's goldens and its provisional list. The head commits move
 //! some goldens, add others, delete one, and touch files that are not
 //! goldens. The tests check which goldens the sheet shows, their names and
 //! groups, the text under each card, the provisional tags, that a PPM
@@ -14,7 +15,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use vtium_picture_sheet::{
-    CHANGED, Change, Diff, Git, Golden, Options, Pixels, card_name, decode_ppm, decode_rgb,
+    CHANGED, Change, Diff, Git, Golden, Options, Pixels, Source, card_name, decode_ppm, decode_rgb,
     encode_png, gather, group, image_name, json_string, page, write,
 };
 
@@ -163,6 +164,7 @@ fn options(f: &Fixture) -> Options {
         head: f.head.clone(),
         notes: None,
         title: "Test sheet".to_string(),
+        only: Vec::new(),
     }
 }
 
@@ -510,6 +512,7 @@ fn a_moved_golden_shows_its_changed_pixels_and_their_count() {
         head,
         notes: None,
         title: "Diff sheet".to_string(),
+        only: Vec::new(),
     };
     let sheet = gather(&options).unwrap();
     let card = |name: &str| sheet.cards.iter().find(|c| c.name == name).unwrap();
@@ -568,4 +571,192 @@ fn a_png_with_alpha_compares_by_its_colour_alone() {
     let pixels = decode_rgb("x.png", &rgba(255)).unwrap();
     assert_eq!((pixels.channels, pixels.data.clone()), (3, vec![1, 2, 3]));
     assert_eq!(pixels, decode_rgb("x.png", &rgba(0)).unwrap());
+}
+
+/// A repository of tier 3 goldens. At the base it holds three screens of
+/// one variant, a tier 2 golden, tier 3's README and a tolerance file. At the
+/// head one screen moved, another variant's screen is new, the tier 2 golden
+/// moved, and tier 3's provisional list names the new screen, a screen that
+/// did not move, and a screen that does not exist.
+fn tier3_fixture(name: &str) -> Fixture {
+    let repo = Repo::new(name);
+    repo.put("tools/tier3/goldens/2d-1280x800/sgr.png", &png(3, 2, 1));
+    repo.put("tools/tier3/goldens/2d-1280x800/cjk.png", &png(2, 2, 2));
+    repo.put("tools/tier3/goldens/2d-1280x800/blocks.png", &png(2, 2, 3));
+    repo.put("tools/tier3/goldens/README.md", b"goldens\n");
+    repo.put("tools/tier3/goldens/builtin-font/login.tol", b"0\n");
+    repo.put("tools/tier2/goldens/ascii.ppm", &ppm(2, 1, 4));
+    repo.put("tools/tier3/provisional.tsv", b"# VARIANT/SCREEN\twhy\n");
+    let base = repo.commit("the base");
+    repo.put("tools/tier3/goldens/2d-1280x800/sgr.png", &png(3, 2, 9));
+    repo.put(
+        "tools/tier3/goldens/usb-keyboards/identify.png",
+        &png(4, 1, 5),
+    );
+    repo.put("tools/tier2/goldens/ascii.ppm", &ppm(2, 1, 6));
+    repo.put("tools/tier3/goldens/README.md", b"goldens, again\n");
+    repo.put("tools/tier3/goldens/builtin-font/login.tol", b"1\n");
+    repo.put(
+        "tools/tier3/provisional.tsv",
+        b"# VARIANT/SCREEN\twhy\n\
+usb-keyboards/identify\tnew with vtium identify\n\
+2d-1280x800/cjk\tmoves with the grid at rest\n\
+2d-1280x800/gone\tnamed, never drawn\n",
+    );
+    let head = repo.commit("tier 3 redraws");
+    Fixture { repo, base, head }
+}
+
+#[test]
+fn tier3_goldens_that_moved_or_were_added_are_listed() {
+    let f = tier3_fixture("tier3-list");
+    let goldens = Git::new(&f.repo.root).goldens(&f.base, &f.head).unwrap();
+    let paths: Vec<_> = goldens
+        .iter()
+        .map(|g| (g.change, g.path.as_str()))
+        .collect();
+    assert_eq!(
+        paths,
+        vec![
+            (Change::Moved, "tools/tier2/goldens/ascii.ppm"),
+            (Change::Moved, "tools/tier3/goldens/2d-1280x800/sgr.png"),
+            (
+                Change::Added,
+                "tools/tier3/goldens/usb-keyboards/identify.png"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn tier3_names_and_groups_follow_the_variant_and_the_screen() {
+    let path = "tools/tier3/goldens/gl-1280x800-ghostty/sgr.png";
+    assert_eq!(image_name(path), "tier3-gl-1280x800-ghostty-sgr.png");
+    assert_eq!(card_name(path), "gl-1280x800-ghostty/sgr");
+    assert_eq!(group(path), "Tier 3: gl-1280x800-ghostty");
+}
+
+#[test]
+fn tier3_cards_come_by_variant_with_the_provisional_reason_as_their_text() {
+    let f = tier3_fixture("tier3-cards");
+    let sheet = gather(&options(&f)).unwrap();
+    let seen: Vec<_> = sheet
+        .cards
+        .iter()
+        .map(|c| {
+            (
+                c.group.as_str(),
+                c.name.as_str(),
+                c.change,
+                c.provisional,
+                c.why.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            ("Tier 2", "ascii", Change::Moved, false, "tier 3 redraws"),
+            (
+                "Tier 3: 2d-1280x800",
+                "2d-1280x800/sgr",
+                Change::Moved,
+                false,
+                "tier 3 redraws"
+            ),
+            (
+                "Tier 3: 2d-1280x800",
+                "2d-1280x800/cjk",
+                Change::Listed,
+                true,
+                "moves with the grid at rest"
+            ),
+            (
+                "Tier 3: usb-keyboards",
+                "usb-keyboards/identify",
+                Change::Added,
+                true,
+                "new with vtium identify"
+            ),
+        ]
+    );
+    let card = |name: &str| sheet.cards.iter().find(|c| c.name == name).unwrap();
+    // A golden that only the list names shows its picture at the head alone.
+    let cjk = card("2d-1280x800/cjk");
+    assert!(cjk.before.is_none() && cjk.diff.is_none());
+    assert_eq!(cjk.after.png, png(2, 2, 2));
+    assert!(matches!(
+        card("2d-1280x800/sgr").diff,
+        Some(Diff::Pixels { count: 6, .. })
+    ));
+    let html = page(&sheet);
+    assert!(html.contains("<article class=\"c\" id=\"tier3-2d-1280x800-cjk\">"));
+    assert!(html.contains("<span class=\"px\">the same at both commits</span>"));
+    // The contents link each group's heading, with its number of cards.
+    assert!(html.contains("<h2 id=\"g-tier-3-2d-1280x800\">Tier 3: 2d-1280x800</h2>"));
+    assert!(html.contains("<a href=\"#g-tier-3-2d-1280x800\">Tier 3: 2d-1280x800</a> 2"));
+    assert!(html.contains("<a href=\"#g-tier-3-usb-keyboards\">Tier 3: usb-keyboards</a> 1"));
+}
+
+#[test]
+fn a_notes_row_wins_over_the_provisional_reason() {
+    let f = tier3_fixture("tier3-notes");
+    let notes = f.repo.root.join("notes.tsv");
+    fs::write(
+        &notes,
+        "tools/tier3/goldens/2d-1280x800/cjk.png\tAccepted on 2026-12-09.\n",
+    )
+    .unwrap();
+    let sheet = gather(&Options {
+        notes: Some(notes),
+        ..options(&f)
+    })
+    .unwrap();
+    let cjk = sheet
+        .cards
+        .iter()
+        .find(|c| c.name == "2d-1280x800/cjk")
+        .unwrap();
+    assert_eq!(cjk.why, "Accepted on 2026-12-09.");
+}
+
+#[test]
+fn a_provisional_row_that_names_no_golden_is_reported() {
+    let f = tier3_fixture("tier3-missing");
+    let sheet = gather(&options(&f)).unwrap();
+    assert_eq!(sheet.missing, vec!["2d-1280x800/gone".to_string()]);
+    assert!(sheet.cards.iter().all(|c| c.name != "2d-1280x800/gone"));
+    let html = page(&sheet);
+    assert!(
+        html.contains("<li><code>2d-1280x800/gone</code></li>"),
+        "{html}"
+    );
+}
+
+#[test]
+fn only_tier3_leaves_the_other_sources_out() {
+    let f = tier3_fixture("tier3-only");
+    let sheet = gather(&Options {
+        only: vec![Source::parse("tier3").unwrap()],
+        ..options(&f)
+    })
+    .unwrap();
+    let names: Vec<_> = sheet.cards.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(
+        names,
+        vec![
+            "2d-1280x800/sgr",
+            "2d-1280x800/cjk",
+            "usb-keyboards/identify"
+        ]
+    );
+    let sheet = gather(&Options {
+        only: vec![Source::Tier2],
+        ..options(&f)
+    })
+    .unwrap();
+    let names: Vec<_> = sheet.cards.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, vec!["ascii"]);
+    assert!(sheet.missing.is_empty());
+    assert!(Source::parse("tier4").is_err());
 }
