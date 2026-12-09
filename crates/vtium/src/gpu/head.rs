@@ -857,8 +857,15 @@ impl HeadGpu {
         #[cfg(any(test, feature = "test-hooks"))]
         self.raise_a_set_up_fault(key)?;
         let gl = &mut self.gl;
+        // the whole translation report, the compiler's warnings with it,
+        // goes to the debug log, so it is asked for only when vtium logs
+        // at debug: its compile of each Ghostty shader costs the time the
+        // driver's cache saves
         #[cfg(feature = "filters")]
-        let (pipeline, lines) = super::ghostty::pipeline(gl, size, orientation, spatial)?;
+        let whole_report = log::log_enabled!(log::Level::Debug);
+        #[cfg(feature = "filters")]
+        let (pipeline, lines) =
+            super::ghostty::pipeline(gl, size, orientation, spatial, whole_report)?;
         #[cfg(not(feature = "filters"))]
         let pipeline = {
             let config = Config {

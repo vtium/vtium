@@ -107,7 +107,7 @@ const HALVES: &str = "void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 fn a_ghostty_shader_is_translated_at_set_up_and_draws_on_the_desktop_context() {
     for (renderer, mut gl) in contexts() {
         let spatial = ghostty("halves", HALVES);
-        let (mut p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial).unwrap();
+        let (mut p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial, true).unwrap();
         assert!(
             matches!(p.spatial(), Spatial::Chain(_)),
             "{renderer}: {lines:?}"
@@ -115,7 +115,7 @@ fn a_ghostty_shader_is_translated_at_set_up_and_draws_on_the_desktop_context() {
         let version = gl.desktop_version().unwrap().version;
         assert_eq!(
             texts(&lines, "halves", log::Level::Info),
-            [words::ghostty_loaded(&version, 0, 0)],
+            [words::ghostty_loaded(&version, 0, 0, Some(0))],
             "{renderer}"
         );
         assert!(texts(&lines, "halves", log::Level::Warn).is_empty());
@@ -163,7 +163,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 fn the_translation_report_names_each_uniform_vtium_leaves_at_zero() {
     for (renderer, mut gl) in contexts() {
         let spatial = ghostty("unsupported", UNSUPPORTED);
-        let (mut p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial).unwrap();
+        let (mut p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial, true).unwrap();
         assert!(
             matches!(p.spatial(), Spatial::Chain(_)),
             "{renderer}: {lines:?}"
@@ -171,7 +171,7 @@ fn the_translation_report_names_each_uniform_vtium_leaves_at_zero() {
         let version = gl.desktop_version().unwrap().version;
         assert_eq!(
             texts(&lines, "unsupported", log::Level::Info),
-            [words::ghostty_loaded(&version, 2, 1)],
+            [words::ghostty_loaded(&version, 2, 1, Some(0))],
             "{renderer}"
         );
         let mut got = lines[0].report.clone();
@@ -196,6 +196,123 @@ fn the_translation_report_names_each_uniform_vtium_leaves_at_zero() {
     }
 }
 
+/// A file in Ghostty's dialect that reads a local variable before it
+/// sets one, at its line 3. GLSL leaves such a read undefined, and Mesa's
+/// compiler warns about it: "`x' used uninitialized".
+const UNINITIALIZED: &str = "void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    float x;
+    fragColor = vec4(vec3(x), 1.0);
+}";
+
+// The shader compiles with a warning, so it loads and draws, and its
+// translation report holds one line for the warning, which names line 3
+// of the author's file, where the shader reads `x`, and gives the
+// driver's message. The head's line at information counts one compiler
+// warning. On Mesa the message is the one Mesa words; on another driver
+// the report still holds one warning about line 3. The file ends in a
+// comment no earlier run compiled, so that the driver compiles it.
+#[test]
+fn the_translation_report_gives_a_line_for_each_compiler_warning() {
+    for (renderer, mut gl) in contexts() {
+        let spatial = ghostty("uninitialized", UNINITIALIZED);
+        let (p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial, true).unwrap();
+        assert!(
+            matches!(p.spatial(), Spatial::Chain(_)),
+            "{renderer}: {lines:?}"
+        );
+        let version = gl.desktop_version().unwrap().version;
+        assert_eq!(
+            texts(&lines, "uninitialized", log::Level::Info),
+            [words::ghostty_loaded(&version, 0, 0, Some(1))],
+            "{renderer}"
+        );
+        let report = &lines[0].report;
+        if version.contains("Mesa") {
+            assert_eq!(
+                report,
+                &[words::compiler_warning(Some(3), "`x' used uninitialized")],
+                "{renderer}"
+            );
+        } else {
+            let start = words::compiler_warning(Some(3), "");
+            assert!(
+                matches!(report.as_slice(), [line] if line.starts_with(&start)),
+                "{renderer}: {report:?}"
+            );
+        }
+        p.free(&mut gl).unwrap();
+    }
+}
+
+// A shader with a warning loads for drawing without the whole report,
+// as at information: nothing more is compiled, its line counts no
+// warning and says that the debug setting logs the whole report, and the
+// report holds no line. The driver's cache of compiled shaders now holds
+// the shader's text. Loaded again with the whole report asked for, as at
+// debug, the report still lists the warning, about line 3, and the line
+// counts it: the report's compile ends the text in a comment no cache has
+// seen, so the driver compiles it and gives its warnings. The file has no
+// comment of the test's own, so from the second run of the test on, even
+// the first load finds its text in the cache.
+#[test]
+fn the_report_asked_for_after_a_cached_load_still_lists_the_compiler_warning() {
+    for (renderer, mut gl) in contexts() {
+        let spatial = ghostty("uninitialized", UNINITIALIZED);
+        let version = gl.desktop_version().unwrap().version;
+        let (p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial, false).unwrap();
+        assert_eq!(
+            texts(&lines, "uninitialized", log::Level::Info),
+            [words::ghostty_loaded(&version, 0, 0, None)],
+            "{renderer}"
+        );
+        assert!(lines[0].report.is_empty(), "{renderer}: {lines:?}");
+        p.free(&mut gl).unwrap();
+        let (p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial, true).unwrap();
+        assert_eq!(
+            texts(&lines, "uninitialized", log::Level::Info),
+            [words::ghostty_loaded(&version, 0, 0, Some(1))],
+            "{renderer}"
+        );
+        let start = words::compiler_warning(Some(3), "");
+        assert!(
+            matches!(lines[0].report.as_slice(), [line] if line.starts_with(&start)),
+            "{renderer}: {:?}",
+            lines[0].report
+        );
+        p.free(&mut gl).unwrap();
+    }
+}
+
+// The lines of a driver's log of a compile that succeeded are its
+// warnings, one each: the line of the file comes from a place in Mesa's
+// form or NVIDIA's at the line's start, and the message is what follows
+// the place and the word `warning`. A line in another form is a warning
+// about no line of the file, given whole, and a blank line is none.
+#[test]
+fn each_line_of_a_successful_compile_s_log_is_a_warning_with_its_line() {
+    let log = "0:3(11): warning: `x' used uninitialized
+0(27) : warning C7050: \"x\" might be used before being initialized
+
+a note the driver gives in a form of its own
+12:5(1): warning: line 5 of source string 12
+";
+    let got: Vec<(Option<u32>, &str)> = super::ghostty::warnings(log).collect();
+    assert_eq!(
+        got,
+        [
+            (Some(3), "`x' used uninitialized"),
+            (
+                Some(27),
+                "C7050: \"x\" might be used before being initialized"
+            ),
+            (None, "a note the driver gives in a form of its own"),
+            (Some(5), "line 5 of source string 12"),
+        ]
+    );
+    assert_eq!(super::ghostty::warnings("").count(), 0);
+    assert_eq!(super::ghostty::warnings("\n  \n").count(), 0);
+}
+
 // A file without Ghostty's `mainImage` fails to compile: the display
 // draws the built-in vtlook, the border alone, and the one warning
 // carries the driver's log and says that the file must define
@@ -204,7 +321,7 @@ fn the_translation_report_names_each_uniform_vtium_leaves_at_zero() {
 fn a_file_the_driver_refuses_draws_the_built_in_vtlook_with_one_warning() {
     for (renderer, mut gl) in contexts() {
         let spatial = ghostty("libretro", "void main() { }");
-        let (mut p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial).unwrap();
+        let (mut p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial, true).unwrap();
         assert_eq!(p.spatial(), &Spatial::None, "{renderer}");
         let warned = texts(&lines, "libretro", log::Level::Warn);
         assert!(
@@ -234,7 +351,7 @@ fn a_display_of_more_than_one_tile_draws_the_built_in_vtlook_with_the_vtshader_a
     let llvmpipe = || platform::Context::software().unwrap();
     let mut gl = PlatformGl::with_largest_texture(llvmpipe(), 64);
     let spatial = ghostty("halves", HALVES);
-    let (p, lines) = pipeline(&mut gl, size, Orientation::Normal, &spatial).unwrap();
+    let (p, lines) = pipeline(&mut gl, size, Orientation::Normal, &spatial, true).unwrap();
     assert_eq!(p.spatial(), &Spatial::None);
     p.free(&mut gl).unwrap();
     // the pipeline's own reason, from a set-up of the same chain alone
@@ -273,7 +390,7 @@ fn a_refused_piece_in_vtium_s_dialect_beside_a_ghostty_shader_is_the_warning_s_s
         .unwrap();
         let halves = Piece::ghostty("halves", Arc::from(HALVES)).unwrap();
         let spatial = Spatial::Chain(Chain::new(vec![halves, broken]).unwrap());
-        let (mut p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial).unwrap();
+        let (mut p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial, true).unwrap();
         assert_eq!(p.spatial(), &Spatial::None, "{renderer}");
         assert!(lines.is_empty(), "{renderer}: {lines:?}");
         let notes = p.take_notes();
@@ -302,7 +419,7 @@ fn a_gpu_that_offers_opengl_es_alone_draws_the_built_in_vtlook() {
         "the stand-in offers no desktop context"
     );
     let spatial = ghostty("halves", HALVES);
-    let (p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial).unwrap();
+    let (p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial, true).unwrap();
     assert_eq!(p.spatial(), &Spatial::None);
     let why = gl.desktop_version().unwrap_err().detail;
     assert_eq!(
@@ -327,7 +444,7 @@ fn a_chain_without_a_ghostty_shader_sets_up_as_it_is() {
     )
     .unwrap();
     let spatial = Spatial::Chain(Chain::new(vec![piece]).unwrap());
-    let (p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial).unwrap();
+    let (p, lines) = pipeline(&mut gl, SIZE, Orientation::Normal, &spatial, true).unwrap();
     assert_eq!(p.spatial(), &spatial);
     assert!(lines.is_empty(), "{lines:?}");
     p.free(&mut gl).unwrap();

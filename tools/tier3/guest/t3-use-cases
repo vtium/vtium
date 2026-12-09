@@ -204,8 +204,10 @@ end() {
 mkdir -p "$out"
 echo "T3-USE-CASES ready" > "$events"
 while true; do
-    # the pipe closes after each request, so it is opened for each line
-    if ! IFS= read -r request < "$ctl"; then
+    # the pipe closes after each request, so it is opened for each line;
+    # the agent makes it when it hands over the first step, and until then
+    # the session waits without a word on the screen
+    if ! { IFS= read -r request < "$ctl"; } 2>/dev/null; then
         sleep 0.1
         continue
     fi

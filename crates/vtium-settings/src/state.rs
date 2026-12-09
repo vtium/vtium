@@ -321,11 +321,19 @@ fn devices(value: &Value, key: &str) -> Vec<Device> {
 /// Every match key `id` offers, the strongest first, as a rule of
 /// vtium.conf writes it: a display's EDID, connector path, connector and
 /// card; an input's path, USB serial, Bluetooth address, USB id and
-/// classes.
+/// classes. vtium's state file, `vtium config flow` and the Flow view all
+/// take a device's keys from here.
+///
+/// It offers only a key that a rule's match reads back as one token, as
+/// it is written, so any key it offers can go into a rule. A display whose
+/// EDID has no serial offers no EDID key: two monitors of one model would
+/// share it, so the rule reader refuses an `edid:` match with an empty
+/// serial. Neither does one whose serial holds a blank, which would split
+/// the rule's match into two tokens. Such a display goes by its connector.
 ///
 /// References:
-/// - ADR-1401 D4: the match keys and their strength.
-/// - ADR-1401 D12: the state file and `vtium config flow --json` give each device's keys, the strongest first.
+/// - ADR-1401 D4: the match keys and their strength, and that no `edid:` key is offered for a serial the rule reader refuses.
+/// - ADR-1401 D12: the state file and `vtium config flow --json` give each device's keys, the strongest first, from one function.
 pub fn match_keys(id: &Identity) -> Vec<String> {
     let mut out = Vec::new();
     match id.kind {
@@ -366,6 +374,7 @@ pub fn match_keys(id: &Identity) -> Vec<String> {
             }
         }
     }
+    out.retain(|key| crate::matching::reads_as_one_token(key));
     out
 }
 

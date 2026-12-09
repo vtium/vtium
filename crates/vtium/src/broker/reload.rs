@@ -490,8 +490,6 @@ mod tests {
     //! temporary folder, which everyone may write, so the tests read
     //! vtium.conf without the ownership check, as `check-config` does.
 
-    use std::os::unix::fs::PermissionsExt;
-
     use vtium::control::Who;
 
     use super::super::outbox::Outbox;
@@ -930,8 +928,7 @@ mod tests {
         let mut out = Outbox::new(&broker);
         let path = scratch.0.join("vtium.conf");
         let script = scratch.0.join("other-login");
-        std::fs::write(&script, "#!/bin/sh\necho OTHER-LOGIN\nexec sleep 1000\n").unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        vtium_testscript::executable(&script, "#!/bin/sh\necho OTHER-LOGIN\nexec sleep 1000\n");
         let cases: [(&str, Refused); 3] = [
             ("dir", Refused::Untrusted),
             ("gone", Refused::Missing),
@@ -989,8 +986,7 @@ mod tests {
         let second = open(&mut jobs, "left", 2).unwrap();
         assert!(read_until(&second, "LOGIN").contains("FIRST-LOGIN"));
         let script = scratch.0.join("new-login");
-        std::fs::write(&script, "#!/bin/sh\necho NEW-LOGIN\nexec sleep 1000\n").unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        vtium_testscript::executable(&script, "#!/bin/sh\necho NEW-LOGIN\nexec sleep 1000\n");
         scratch.conf(&format!(
             "login = {}\nhead-consoles-max = 2\nversion = 1\n[head right]\n[rules]\ndisplay * -> right\n",
             script.display()

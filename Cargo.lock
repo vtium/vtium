@@ -1784,6 +1784,7 @@ dependencies = [
  "vtium-script-samples",
  "vtium-settings",
  "vtium-term",
+ "vtium-testscript",
 ]
 
 [[package]]
@@ -1892,6 +1893,7 @@ dependencies = [
  "vtium-platform",
  "vtium-settings",
  "vtium-term",
+ "vtium-testscript",
 ]
 
 [[package]]

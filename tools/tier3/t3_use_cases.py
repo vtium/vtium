@@ -146,6 +146,10 @@ BUILTIN = "vtium-builtin"
 # line each vtium logs first, its Revision.
 FELL_BACK = "so vtium uses its built-in font"
 REVISION = "log: vtium Revision "
+# The recorder of a demonstration video (t3_demo.Recorder), while one runs:
+# the run plays its case alone, and the recorder captures the case's screens
+# as it plays.
+RECORDER = None
 
 
 def case_names(cases_dir=CASES_DIR):
@@ -553,8 +557,9 @@ def build_program(log):
 def write_disc(disc, work, log=lambda _line: None):
     """Puts the use cases on the run's disc: each case's plan, its devices
     mapped onto GUEST, in use-cases/plans, and the session's and the agent's
-    scripts. The program and the guest's devices stay in `work`, where the
-    run's judge finds them."""
+    scripts. While a demonstration video records, its recorder prepares the
+    plans first (t3_demo.Recorder.prepare). The program and the guest's
+    devices stay in `work`, where the run's judge finds them."""
     from t3_common import GUEST as GUEST_DIR
     program = build_program(log)
     here = os.path.join(work, "use-cases")
@@ -568,6 +573,8 @@ def write_disc(disc, work, log=lambda _line: None):
     for name, why in unplanned.items():
         log("%s: no plan on this guest: %s" % (name, why))
     save_unplanned(work, unplanned)
+    if RECORDER is not None:
+        RECORDER.prepare(os.path.join(out, "plans"))
     for name in ("t3-use-cases", "t3-use-cases-agent"):
         shutil.copy(os.path.join(GUEST_DIR, name), out)
 
@@ -968,11 +975,22 @@ def start_session(vm, work, log, t3_scenario):
 
 
 def chosen(name, only=None):
-    """Whether the case `name` plays in this run: every case, unless
+    """Whether the case `name` plays in this run: the recorder's case alone
+    while a demonstration video records; else every case, unless
     T3_USE_CASE names the start of the names of those that do, such as
     looks/create, as VTIUM_USE_CASE does for the stand-in runner."""
+    if RECORDER is not None:
+        return name == RECORDER.case
     only = os.environ.get("T3_USE_CASE", "") if only is None else only
     return name.startswith(only)
+
+
+def not_played():
+    """Why a case that chosen() leaves out is not played."""
+    if RECORDER is not None:
+        return "not played: the demonstration video plays only %s" % RECORDER.case
+    return "not played: T3_USE_CASE names only the cases that begin with %s" % (
+        os.environ["T3_USE_CASE"])
 
 
 def run_case(name, v, vm, work, caps, errors, log):
@@ -980,8 +998,7 @@ def run_case(name, v, vm, work, caps, errors, log):
     under its id."""
     case = case_id(name)
     if not chosen(name):
-        errors[case] = "not played: T3_USE_CASE names only the cases that begin with %s" % (
-            os.environ["T3_USE_CASE"])
+        errors[case] = not_played()
         return
     try:
         first_case(vm, work, log)
@@ -991,7 +1008,7 @@ def run_case(name, v, vm, work, caps, errors, log):
         return
     why = None
     try:
-        why = play_case(run)
+        why = play_case(run, RECORDER)
     finally:
         try:
             run.ask("uc-end " + name)
@@ -1001,6 +1018,8 @@ def run_case(name, v, vm, work, caps, errors, log):
         log("%s: the case pressed k on the console to keep %d trial(s) of a saved "
             "configuration" % (name, run.kept))
     passes, said = verdict(run.plan["waits_for"], why)
+    if RECORDER is not None:
+        RECORDER.result = None if passes else said
     log("%s: %s" % (name, said or "passes"))
     if not passes:
         errors[case] = said
@@ -1014,9 +1033,20 @@ def run_case(name, v, vm, work, caps, errors, log):
     caps[case] = path
 
 
-def play_case(run):
+def play_case(run, recorder=None):
     """Plays `run`'s case to its end or its first mismatch; returns None, or
-    the failure's report with where its evidence is."""
+    the failure's report with where its evidence is. `recorder`, while a
+    demonstration video records (t3_demo.Recorder), captures the screen from
+    the checks at the start on, after each step, and stops when the case
+    does."""
+    try:
+        return play_steps(run, recorder)
+    finally:
+        if recorder is not None:
+            recorder.end(run)
+
+
+def play_steps(run, recorder):
     try:
         run.machine()
     except (RuntimeError, OSError) as e:
@@ -1025,6 +1055,8 @@ def play_case(run):
         why = run.check(0, check)
         if why is not None:
             return run.evidence(None, check, why)
+    if recorder is not None:
+        recorder.begin(run)
     steps = run.plan["steps"]
     for n, step in enumerate(steps):
         try:
@@ -1037,6 +1069,8 @@ def play_case(run):
                 return run.evidence(step, check, why)
         if step["look_for"]:
             run.look(step)
+        if recorder is not None:
+            recorder.after_step(run, step)
     return None
 
 

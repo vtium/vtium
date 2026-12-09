@@ -548,6 +548,20 @@ pub fn problem_bad_token_form(
     )
 }
 
+/// `Problem::BadToken` of the `edid:` match `t` with an empty serial, which
+/// two monitors of one model would share, with `form`, how the connector key
+/// to match the display by is written. `rule add` shows it too.
+pub fn problem_edid_without_serial(
+    f: &mut fmt::Formatter<'_>,
+    t: impl fmt::Display,
+    form: impl fmt::Display,
+) -> fmt::Result {
+    write!(
+        f,
+        "The match {t} has no serial, so it cannot tell two monitors of this model apart. Match the display by its connector, written `{form}`, which vtium-config flow lists under the display."
+    )
+}
+
 /// `Problem::BadToken` of the match `t`, whose key vtium does not know the form
 /// of.
 pub fn problem_bad_token(f: &mut fmt::Formatter<'_>, t: impl fmt::Display) -> fmt::Result {

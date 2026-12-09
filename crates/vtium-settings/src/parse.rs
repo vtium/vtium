@@ -51,8 +51,8 @@ mod parser;
 
 pub use lines::escape_label;
 pub(crate) use lines::{
-    CONF_HEAD_KEYS, POLICY, RESERVED, Takes, VTLOOK, content, content_range, good_name, key_value,
-    range, rule_line, rules_heading, takes,
+    CONF_HEAD_KEYS, POLICY, RESERVED, Takes, VTLOOK, blanks, content, content_range, good_name,
+    key_value, range, rule_line, rules_heading, takes,
 };
 
 /// A valid head file, or what survives of one, and what its check found.

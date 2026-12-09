@@ -128,6 +128,25 @@ pub struct Active {
     pub count: u32,
 }
 
+/// A program that [`Context::desktop_compile`] compiled and linked in the
+/// desktop context.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Linked {
+    /// The program's name, which a draw and
+    /// [`Context::free_desktop_program`] take.
+    pub program: u32,
+    /// The uniforms the linked program reads.
+    pub actives: Vec<Active>,
+    /// The driver's info log of the fragment shader's compile, which on a
+    /// compile that succeeds holds the compiler's warnings, as the driver
+    /// words them; empty when the driver gives none. Mesa skips the
+    /// compile of a text its disk cache of shaders already holds, and then
+    /// gives an empty log, so a caller that needs the warnings compiles a
+    /// text no earlier compile held: vtium's translation report ends the
+    /// shader's text in a comment no cache has seen.
+    pub log: String,
+}
+
 /// The desktop context's OpenGL, from which a translation chooses its
 /// `#version` line. A context that [`Context::desktop_version`] gives
 /// always compiles one of the versions Ghostty's GLSL needs.
@@ -261,15 +280,15 @@ impl Context {
 
     /// Compiles `vertex` and `fragment`, each a whole shader with its
     /// `#version` line, in the desktop context, and links them. Gives the
-    /// program and the uniforms it reads. A GPU without the desktop
-    /// context, a shader that does not compile and a program that does not
-    /// link are errors of kind [`ErrorKind::Compile`], the last two with
-    /// the driver's log.
-    pub fn desktop_compile(
-        &mut self,
-        vertex: &str,
-        fragment: &str,
-    ) -> Result<(u32, Vec<Active>), Error> {
+    /// program, the uniforms it reads and the driver's log of the fragment
+    /// shader's compile, which holds the compiler's warnings. A GPU without
+    /// the desktop context, a shader that does not compile and a program
+    /// that does not link are errors of kind [`ErrorKind::Compile`], the
+    /// last two with the driver's log.
+    ///
+    /// References:
+    /// - ADR-1304 D20, "the translation report": each warning the compiler gives is a line of the report, so the log of a compile that succeeds reaches the caller too.
+    pub fn desktop_compile(&mut self, vertex: &str, fragment: &str) -> Result<Linked, Error> {
         let (_, d) = self.desktop()?;
         // SAFETY: GL calls on the current desktop context, each string
         // passed with its length.
@@ -281,6 +300,7 @@ impl Context {
             let gl = &d.gl;
             let mut shaders = Vec::new();
             let mut logs = Vec::new();
+            let mut warnings = String::new();
             for (kind, label, text) in [
                 (glow::VERTEX_SHADER, "vertex", vertex),
                 (glow::FRAGMENT_SHADER, "fragment", fragment),
@@ -294,11 +314,11 @@ impl Context {
                 };
                 gl.shader_source(shader, text);
                 gl.compile_shader(shader);
+                let log = gl.get_shader_info_log(shader);
                 if !gl.get_shader_compile_status(shader) {
-                    logs.push(words::label_shader_does_compile(
-                        label,
-                        gl.get_shader_info_log(shader).trim_end(),
-                    ));
+                    logs.push(words::label_shader_does_compile(label, log.trim_end()));
+                } else if kind == glow::FRAGMENT_SHADER {
+                    warnings = log;
                 }
                 shaders.push(shader);
             }
@@ -348,7 +368,11 @@ impl Context {
                     uniforms,
                 },
             );
-            Ok((p.0.get(), actives))
+            Ok(Linked {
+                program: p.0.get(),
+                actives,
+                log: warnings,
+            })
         }
     }
 
@@ -972,6 +996,73 @@ mod tests {
             u32::try_from(strategy).ok(),
             Some(glow::LOSE_CONTEXT_ON_RESET)
         );
+    }
+
+    /// A vertex shader of the desktop context that covers nothing, for a
+    /// test that only compiles.
+    const POINT: &str = "#version 420 core
+void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }
+";
+
+    /// A comment no earlier compile's text held, for the end of a shader
+    /// whose compile a test needs to run: Mesa skips the compile of a text
+    /// its disk cache of shaders already holds, and gives an empty log.
+    fn unseen(context: &str) -> String {
+        use std::hash::BuildHasher;
+        let random = std::hash::RandomState::new().hash_one(context);
+        format!("// {context} {random:016x}\n")
+    }
+
+    // A fragment shader that asks with `warn` for an extension no driver
+    // offers compiles, and the driver's log of the compile comes back with
+    // the program: GLSL 4.60's section 3.3 has the compiler warn on such
+    // a directive, so every conforming driver gives a warning there. The
+    // same shader without the directive gives an empty log. Each render
+    // node that makes a desktop context gives the same, its warning naming
+    // line 2, the directive's. Each text ends in a comment no earlier run
+    // compiled, so that the driver compiles it.
+    #[test]
+    fn a_compile_that_succeeds_gives_the_drivers_warnings() {
+        let warned = "#version 420 core
+#extension GL_VTIUM_no_such_extension : warn
+out vec4 color;
+void main() { color = vec4(1.0); }
+";
+        let clean = "#version 420 core
+out vec4 color;
+void main() { color = vec4(1.0); }
+";
+        let mut contexts = vec![("llvmpipe".to_owned(), software())];
+        for n in 128..136 {
+            let node = format!("/dev/dri/renderD{n}");
+            if let Ok(gl) = Context::on_render_node(node.as_ref()) {
+                contexts.push((node, gl));
+            }
+        }
+        for (name, mut gl) in contexts {
+            let linked = gl
+                .desktop_compile(POINT, &format!("{warned}{}", unseen(&name)))
+                .unwrap();
+            let lines: Vec<&str> = linked.log.lines().collect();
+            assert!(
+                matches!(lines.as_slice(), [line] if line.contains("warning") && line.contains("GL_VTIUM_no_such_extension")),
+                "{name}: {:?}",
+                linked.log
+            );
+            if gl.desktop_version().unwrap().version.contains("Mesa") {
+                assert_eq!(
+                    linked.log,
+                    "0:2(12): warning: extension `GL_VTIUM_no_such_extension' unsupported in fragment shader\n",
+                    "{name}"
+                );
+            }
+            gl.free_desktop_program(linked.program).unwrap();
+            let linked = gl
+                .desktop_compile(POINT, &format!("{clean}{}", unseen(&name)))
+                .unwrap();
+            assert_eq!(linked.log, "", "{name}");
+            gl.free_desktop_program(linked.program).unwrap();
+        }
     }
 
     #[test]

@@ -68,6 +68,37 @@ pub struct Cursor {
     pub rtl: bool,
 }
 
+impl Cursor {
+    /// Whether the character under the cursor resolves right to left:
+    /// the `rtl` field where this crate has `bidi`, else `false`. A crate
+    /// whose own features cannot tell whether another crate of the build
+    /// turned this crate's `bidi` on reads the mark through this.
+    #[must_use]
+    pub const fn right_to_left(&self) -> bool {
+        #[cfg(feature = "bidi")]
+        {
+            self.rtl
+        }
+        #[cfg(not(feature = "bidi"))]
+        {
+            false
+        }
+    }
+
+    /// Sets the `rtl` field to `rtl` where this crate has `bidi`; without
+    /// it a cursor holds no mark, and this does nothing.
+    pub const fn set_right_to_left(&mut self, rtl: bool) {
+        #[cfg(feature = "bidi")]
+        {
+            self.rtl = rtl;
+        }
+        #[cfg(not(feature = "bidi"))]
+        {
+            let _ = rtl;
+        }
+    }
+}
+
 /// Where the cursor draws on the display ([`Frame::cursor_extent`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CursorExtent {
