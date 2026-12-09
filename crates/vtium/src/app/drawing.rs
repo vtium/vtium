@@ -55,14 +55,18 @@ impl App {
     /// display that left the head logs nothing, and one that joined it logs
     /// its own line. So after a turn, a new mode, a display that comes or
     /// goes, or a change of font or size, the log says how each display
-    /// draws now. While the head's
+    /// draws now. Each display in `before` that the head still draws is
+    /// judged again by the rule checker, moved or not, since its size, its
+    /// turn and the font can each change what the rules find: the log says
+    /// each finding it has not said for the display yet. While the head's
     /// render thread has not yet said which path draws it, vtium logs
-    /// nothing here, since every display line of the head follows once the
-    /// thread has said so.
+    /// nothing here, since every display line of the head, and the findings
+    /// after it, follow once the thread has said so.
     ///
     /// References:
     /// - ADR-1303 D10: the display line names the path that draws the display.
     /// - ADR-1310 D12, "vtium logs it": the line on the pixels left over, again at a mode change.
+    /// - ADR-1301 D8: vtium checks the font set it draws against each display it reads, and logs each finding once.
     pub(super) fn layout_moved(&self, h: usize, before: &Layout) {
         let Some((head, path)) = self.told_path(h) else {
             return;
@@ -73,11 +77,14 @@ impl App {
                 continue;
             };
             let fit = view.fit_changed();
-            if (regrid || fit.is_some() || view.cell() != *cell || view.orientation != *orientation)
-                && let Some(video) = self.videos.get(&key.0)
-            {
-                display_line_fit(&video.name(key.1), video.backend(), path, view, fit);
+            let Some(video) = self.videos.get(&key.0) else {
+                continue;
+            };
+            let name = video.name(key.1);
+            if regrid || fit.is_some() || view.cell() != *cell || view.orientation != *orientation {
+                display_line_fit(&name, video.backend(), path, view, fit);
             }
+            rule_lines(head, &name, view);
         }
     }
 
@@ -819,7 +826,7 @@ fn display_lines(head: &Head, videos: &BTreeMap<PathBuf, Box<dyn Video>>) {
 ///
 /// References:
 /// - ADR-1301 D8: vtium logs each finding once.
-fn rule_lines(head: &Head, name: &str, view: &View) {
+pub(super) fn rule_lines(head: &Head, name: &str, view: &View) {
     for found in view.untold(head.rule_findings(name, view)) {
         match found.rule.severity {
             vtium_settings::rules::Severity::Warning => log::warn!("{}", found.text),
@@ -877,6 +884,15 @@ pub(super) fn power_down(video: &mut dyn Video) {
 pub fn render_timer_line(report: &vtium_render::Report, node: &Path, id: DisplayId) -> String {
     words::display_report(report, node.display(), id.0)
 }
+
+#[cfg(test)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::disallowed_methods,
+    clippy::unwrap_used,
+    reason = "a test's clock is the host's, and a test fails by panicking"
+)]
+mod rule_tests;
 
 #[cfg(test)]
 mod tests {

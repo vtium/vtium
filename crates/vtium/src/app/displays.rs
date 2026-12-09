@@ -21,7 +21,7 @@ use crate::video::Video;
 
 use super::App;
 use super::devices::depth;
-use super::drawing::display_line;
+use super::drawing::{display_line, rule_lines};
 use super::fonts::draw_height;
 
 impl App {
@@ -235,7 +235,8 @@ impl App {
         self.guard_due = true;
         // the line names the path that draws the display (ADR-1303 D10):
         // a render thread that has not told the loop its path yet logs it
-        // with the head's other display lines once it has
+        // with the head's other display lines once it has. The rule
+        // checker's findings on the display follow its line (ADR-1301 D8).
         self.painter(h);
         if let Some(head) = self.heads.get(h)
             && let Some(v) = head.views.get(&key)
@@ -243,6 +244,7 @@ impl App {
         {
             let path = head.painter.as_ref().map(Painter::path).unwrap_or_default();
             display_line(&name, backend, path, v);
+            rule_lines(head, &name, v);
         }
     }
 
