@@ -6,6 +6,10 @@
 //! specimens check
 //! specimens fetch-fonts --cullet-mono DIR --font-files DIR
 //! specimens card PROFILE [PAGE]
+//! specimens questions
+//! specimens screens COLS ROWS
+//! specimens screen COLS ROWS SCREEN TOP [LABEL [NAME VALUE]...]
+//! specimens title WIDTH TITLE LABEL [NAME VALUE]...
 //! ```
 //!
 //! `draw` writes `docs/specimens/` from the profile table, and with
@@ -23,22 +27,47 @@
 //! it. `card`
 //! writes a page of the card's bytes to standard output, for `cat` on a VT
 //! of that size.
+//!
+//! The VT review's walk (`tools/vt/accept.sh`) asks its questions on the
+//! card's screens through the last four. `questions` prints one line for
+//! each of the card's tests, in the card's order: its id, its heading, what
+//! it looks like right and what it looks like wrong, parted by tabs.
+//! `screens` prints, for a grid COLS by ROWS, the screen that shows each
+//! test, from 1, and the test's id, parted by a tab, in the card's order; it
+//! exits 1 when the card has no layout for that grid. `screen` prints the
+//! bytes of one of those screens below the TOP rows the walk keeps for
+//! itself, so its first row is the grid's row after them. It neither clears
+//! the screen nor moves the cursor after it. LABEL and the facts after it,
+//! each a name and a value, fill the title card at the top of block 1, as a
+//! profile's display and cell fill it on the specimens. `title` prints the
+//! title card WIDTH columns wide, one row a line, with TITLE at the left of
+//! its bar, LABEL at the right, and the facts below it.
+//!
+//! References:
+//! - ADR-1517 D1 and D4: the walk asks one question for each test, on the
+//!   card's screens for the VT's grid less the rows it keeps.
+//! - ADR-1517 D3: one title card, which the card and the walk both draw.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use vtium_font::Cell;
+use vtium_specimens::card::{CARD, Head};
 use vtium_specimens::draw::{Absent, Sources};
+use vtium_specimens::profiles::Layout;
 use vtium_specimens::profiles::{Glyphs, PROFILES, profile};
-use vtium_specimens::{card, check, docs, draw, fonts, png};
+use vtium_specimens::{card, check, docs, draw, fonts, png, title};
 
 const HERE: &str = env!("CARGO_MANIFEST_DIR");
 
 fn usage() -> ExitCode {
     eprintln!(
         "usage: specimens draw [--review DIR]\n       specimens check\n       \
-         specimens fetch-fonts --cullet-mono DIR --font-files DIR\n       specimens card PROFILE [PAGE]"
+         specimens fetch-fonts --cullet-mono DIR --font-files DIR\n       specimens card PROFILE [PAGE]\n       \
+         specimens questions\n       specimens screens COLS ROWS\n       \
+         specimens screen COLS ROWS SCREEN TOP [LABEL [NAME VALUE]...]\n       \
+         specimens title WIDTH TITLE LABEL [NAME VALUE]..."
     );
     ExitCode::from(2)
 }
@@ -159,6 +188,10 @@ fn main() -> ExitCode {
         }
         ("card", [name]) => print_card(name, "1"),
         ("card", [name, page]) => print_card(name, page),
+        ("questions", []) => questions(),
+        ("screens", [cols, rows]) => screens(cols, rows),
+        ("screen", [cols, rows, n, top, head @ ..]) => screen(cols, rows, n, top, head),
+        ("title", [width, title, label, facts @ ..]) => title_card(width, title, label, facts),
         _ => usage(),
     }
 }
@@ -259,12 +292,143 @@ fn print_card(name: &str, page: &str) -> ExitCode {
         eprintln!("specimens: {name} has pages 1 to {}", layout.pages);
         return ExitCode::from(2);
     };
-    let bytes = card::page(p, &layout, n - 1);
-    match std::io::stdout().write_all(&bytes) {
+    out(&card::page(p, &layout, n - 1))
+}
+
+/// `text` on one line of tab-separated output: each tab and line break a
+/// space.
+fn field(text: &str) -> String {
+    text.replace(['\t', '\n', '\r'], " ")
+}
+
+/// Writes `bytes` to standard output.
+fn out(bytes: &[u8]) -> ExitCode {
+    match std::io::stdout().write_all(bytes) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("specimens: {e}");
             ExitCode::from(2)
         }
     }
+}
+
+/// A number of cells, rows or screens, from 1.
+fn count(text: &str, what: &str) -> Result<usize, ExitCode> {
+    text.parse::<usize>()
+        .ok()
+        .filter(|&n| n > 0)
+        .ok_or_else(|| {
+            eprintln!("specimens: {what} is a number above 0, not {text:?}");
+            ExitCode::from(2)
+        })
+}
+
+/// The facts after a label: names and values in turn.
+fn facts(args: &[String]) -> Result<Vec<(String, String)>, ExitCode> {
+    if !args.len().is_multiple_of(2) {
+        eprintln!("specimens: each fact is a name and a value");
+        return Err(ExitCode::from(2));
+    }
+    Ok(args
+        .chunks(2)
+        .map(|f| (f[0].clone(), f[1].clone()))
+        .collect())
+}
+
+/// The card's layout on a grid `cols` by `rows`, or why it has none.
+fn layout(cols: &str, rows: &str) -> Result<Layout, ExitCode> {
+    let (c, r) = (count(cols, "COLS")?, count(rows, "ROWS")?);
+    Layout::new(c, r).ok_or_else(|| {
+        eprintln!(
+            "specimens: the card's tests do not fit a grid of {c}x{r}: it needs {} columns, and rows for its tallest test",
+            card::BLOCK_COLS
+        );
+        ExitCode::FAILURE
+    })
+}
+
+/// Each test's id, heading and guidance, one a line, in the card's order.
+fn questions() -> ExitCode {
+    let mut text = String::new();
+    for test in CARD.iter().flat_map(|b| b.tests) {
+        text.push_str(&format!(
+            "{}\t{}\t{}\t{}\n",
+            field(test.id),
+            field(test.heading),
+            field(test.look_for),
+            field(test.wrong_looks_like)
+        ));
+    }
+    out(text.as_bytes())
+}
+
+/// The screen that shows each test on a grid `cols` by `rows`, and the
+/// test's id, one a line, in the card's order.
+fn screens(cols: &str, rows: &str) -> ExitCode {
+    let layout = match layout(cols, rows) {
+        Ok(l) => l,
+        Err(code) => return code,
+    };
+    let mut text = String::new();
+    for page in 0..layout.pages {
+        for (placed, i) in layout.tests(page) {
+            let id = CARD[placed.block].tests[i].id;
+            text.push_str(&format!("{}\t{}\n", page + 1, field(id)));
+        }
+    }
+    out(text.as_bytes())
+}
+
+/// Screen `screen` of the card on a grid `cols` by `rows`, below `top`
+/// rows, block 1's title card naming `head`'s label and facts.
+fn screen(cols: &str, rows: &str, screen: &str, top: &str, head: &[String]) -> ExitCode {
+    let layout = match layout(cols, rows) {
+        Ok(l) => l,
+        Err(code) => return code,
+    };
+    let Some(n) = screen
+        .parse::<usize>()
+        .ok()
+        .filter(|n| (1..=layout.pages).contains(n))
+    else {
+        eprintln!(
+            "specimens: the card has screens 1 to {} on this grid",
+            layout.pages
+        );
+        return ExitCode::from(2);
+    };
+    let Ok(top) = top.parse::<usize>() else {
+        eprintln!("specimens: TOP is a number of rows, not {top:?}");
+        return ExitCode::from(2);
+    };
+    let (label, rest) = head
+        .split_first()
+        .map_or(("", &[][..]), |(l, r)| (l.as_str(), r));
+    let facts = match facts(rest) {
+        Ok(f) => f,
+        Err(code) => return code,
+    };
+    let head = Head {
+        label: label.to_owned(),
+        facts,
+    };
+    out(&card::page_at(&head, &layout, n - 1, top))
+}
+
+/// The title card `width` columns wide, one row a line.
+fn title_card(width: &str, title: &str, label: &str, args: &[String]) -> ExitCode {
+    let width = match count(width, "WIDTH") {
+        Ok(w) => w,
+        Err(code) => return code,
+    };
+    let facts = match facts(args) {
+        Ok(f) => f,
+        Err(code) => return code,
+    };
+    let mut text = String::new();
+    for row in title::card(width, title, label, &facts) {
+        text.push_str(&row);
+        text.push('\n');
+    }
+    out(text.as_bytes())
 }
