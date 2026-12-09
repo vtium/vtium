@@ -896,23 +896,23 @@ mod tests {
     // strikes are all normal carries 0 in the script field, where 2.0 and
     // 2.1 reserved it (ADR-1202 D11). POLY records the size of each sprite
     // range, so the digests move when a range grows: they last moved when
-    // ADR-1209's slice B grew Legacy Computing from 280 characters to 386
+    // ADR-1209's slice C grew Legacy Computing from 386 characters to 406
     #[test]
     fn a_set_with_no_glyph_past_a_chunk_is_written_as_before() {
         let sha = |bytes: &[u8]| crate::sha256::hex(&crate::sha256::Sha256::digest(bytes));
         let written = |set: &RawSet| encode(set).map(|bytes| sha(&as_format_2_0(&bytes)));
-        let raw = "e2f3ead62353bba644544155fd6d5c9e0a47ba8b31addc7b7c9eec991dc344be";
+        let raw = "c4a974d4f2cfd12a9619a83b5a3744cd50d2d341ebf086b51e96a1040c6129ab";
         assert_eq!(written(&patterned(false)).as_deref(), Ok(raw));
         // deflated only where the build deflates (`deflate`)
         let packed = if cfg!(feature = "deflate") {
-            "b84d915f537b111d7288ad74bd1b8cd9d8d0c8d8318c7f96728c292b3914034e"
+            "2a1b82112655bebeb05526871a68a18015d44263d8a543acb61d59a6909f0ab7"
         } else {
             raw
         };
         assert_eq!(written(&patterned(true)).as_deref(), Ok(packed));
         assert_eq!(
             written(&five_chunks()).as_deref(),
-            Ok("dba0db395919509b50e39ac41e8c60933b34bef2c29a146a469365076b5cf5cc")
+            Ok("99c449c97827d46e7ed00ef6862e78e991234666f0596b16235458bb65f33cb9")
         );
         // the built-in font's three strikes, which build.rs writes with
         // this writer, each chunk deflated, hashed without META
@@ -929,9 +929,9 @@ mod tests {
         assert_eq!(
             digests,
             [
-                "6f75e411d3c077acb36c65de1d8075db599b3c6ab1a0b2055025e3e803e1d07b",
-                "9cb0e474b0e161ab54373328624bf9030d210c06e35a85179d1625cf481a5a99",
-                "9d9cfa0644a91b469541c562d162da0cfcbf193d90cb0f9d8a970f8f6b457f76",
+                "1eced468da6f195566133ad2ea0d3aa1ec9ee4fef1ca2a1fb600a74f5078848c",
+                "bcb69a155a392cd5b92c44348e7ee8bda2525f91a04fb171b067cc2fc879e248",
+                "7dde986638641d24eae7bde05ba78461c9dfca9082fc9423e10c2dc645937702",
             ]
         );
     }

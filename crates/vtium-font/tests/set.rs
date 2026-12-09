@@ -313,22 +313,22 @@ fn the_same_inputs_give_the_same_bytes() {
     };
     // the format's bytes, pinned: a change to the layout moves this digest,
     // and so does a sprite range that grows, since POLY records each
-    // range's size; the digests last moved when ADR-1209's slice B grew
-    // Legacy Computing from 280 characters to 386.
+    // range's size; the digests last moved when ADR-1209's slice C grew
+    // Legacy Computing from 386 characters to 406.
     // Formats 2.2 and 2.3 changed only the version in a set of normal
     // strikes, whose script and overline fields hold the 0 that 2.1
     // reserved (ADR-1202 D8, D11): with the minor version set back to 1
     // the bytes are format 2.1's, whose digest this test pinned before
     assert_eq!(
         sha256_hex(&Sha256::digest(&as_minor(1))),
-        "b517fc3d6e2252007232dc71ad537028743fd70f17563604cff5c3e678bb36a6"
+        "228fda74cc5b906d7f17be4e67c7ed9dba9afb8bc56a546e53fb610a4f721ce0"
     );
     // format 2.1 changed only the version in a set with no ink box: with
     // the minor version set back to 0, the bytes are format 2.0's, whose
     // digest this test pinned before that
     assert_eq!(
         sha256_hex(&Sha256::digest(&as_minor(0))),
-        "c1c3e66c8dcf97fb26aa34cfdcfe8545d40d4e474fcf764204e0466898489ce1"
+        "2d98bc3ae845dbcf1a713249a582e08d41d35c7e8a3b206759862ab77518f2ca"
     );
 }
 
@@ -502,13 +502,12 @@ fn psf_digests_hold_through_vitrify() {
             // the Legacy Computing sprites the page digests leave out
             if matches!(
                 cp,
-                0x1cc05..=0x1cc2f
-                    | 0x1cc40..=0x1cc47
+                0x1cc05..=0x1cc47
                     | 0x1cc84..=0x1cc85
                     | 0x1cc8a..=0x1cc91
+                    | 0x1ce00..=0x1ce01
                     | 0x1ce03..=0x1ce04
-                    | 0x1ce09..=0x1ce0a
-                    | 0x1ce0d..=0x1ceaf
+                    | 0x1ce09..=0x1ceaf
                     | 0x1fb3c..=0x1fb92
                     | 0x1fb94..=0x1fbaf
                     | 0x1fbb5..=0x1fbb8
