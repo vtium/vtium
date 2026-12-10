@@ -96,6 +96,9 @@ considered:
   - operator: aaronsb
     said: "rebind or share, and if they're invalid (like, poorly written in the config, or reference a key that doesn't exist) they always land on the config we have now, as the default, like a builtin. this is so having a missing config file survives"
     via: the steering session's question tool, 2026-12-10, to the question whether a config may unbind the VT-switch keys and the rescue key
+  - operator: aaronsb
+    said: "bindings is fine, instead of keys. (good catch) crate isolation is probably good. don't want monolith code bricks declarative configuration is something people probably would like. fallback is good, and the fallback to default configuration is a known item, so it's sort of a self healing loop we don't need to offer any kind of migration code. nobody uses vtium really. we can just change it discovering key names suggestion is good. something that occurs to me is if the key name tokens were used in the config, that would make it very easy to check/parse vt switch and rescue chords add to the builtins. we should clearly indicate that it's additve though"
+    via: the maintainer's message to the steering session, 2026-12-10, reviewing the restructured record
 status: proposed
 date: 2026-12-10
 deciders:
