@@ -223,7 +223,7 @@ def main(argv=None, root=ROOT):
         return 0
 
     p = plan(files, rows)
-    say(f"{len(files)} files change, all of them pages.")
+    say("1 file changes, a page." if len(files) == 1 else f"{len(files)} files change, all of them pages.")
     for path in p.unread:
         say(f"{path}: no code reads it.")
     for path, tests in p.tested:
