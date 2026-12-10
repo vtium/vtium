@@ -98,29 +98,42 @@ jobs:
   # The job compares the change with the pull request's base, or on a push
   # to main with the commit main held before, so it fetches the whole
   # history. Its own job, so that a failing test never holds back the
-  # deploy of the site.
+  # deploy of the site. Its first step asks the script whether the change
+  # reaches the code. When it does, CI checks the change in full, and the
+  # job skips setting up Rust and the libraries, so most changes cost it a
+  # checkout. Its last step runs either way, and passes at once on a change
+  # that reaches the code.
   pages:
     runs-on: ubuntu-latest
+    env:
+      BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           fetch-depth: 0
+      # Prints pages or code; a base the clone lacks fails the step.
+      - id: scope
+        run: |
+          scope=$(python3 -I -B tools/ci/pages --base "$BASE" --scope)
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
       - id: toolchain
+        if: steps.scope.outputs.scope == 'pages'
         run: echo "channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
-      - uses: dtolnay/rust-toolchain@master
+      - if: steps.scope.outputs.scope == 'pages'
+        uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ steps.toolchain.outputs.channel }}
-      - uses: Swatinem/rust-cache@v2
+      - if: steps.scope.outputs.scope == 'pages'
+        uses: Swatinem/rust-cache@v2
         with:
           key: pages
       # The crates the tests build find libudev and libxkbcommon through
       # pkg-config, and the specimens' tests load EGL and Mesa, as in CI's
       # specimens job.
-      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libxkbcommon-dev libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1
+      - if: steps.scope.outputs.scope == 'pages'
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev libxkbcommon-dev libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1
       - name: the tests that read the changed pages
-        env:
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: python3 -I -B tools/ci/pages --base "$BASE"
 
   deploy:
