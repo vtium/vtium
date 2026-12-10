@@ -57,6 +57,35 @@ basis:
 agent:
   name: Claude
   model: claude-opus-5-5
+considered:
+  - operator: aaronsb
+    said: "Decide later [keep touchpads basic for now: pointer, click, two-finger scroll; record the gesture names in the map so configs stay valid; choose the recognizer when the work starts]"
+    via: "the steering session's question tool, 2026-12-10, while reviewing PR #549"
+    covers: [who recognizes touchpad gestures]
+  - operator: aaronsb
+    said: "Paste [the right button pastes by default when no program tracks the mouse]"
+    via: "the steering session's question tool, 2026-12-10, while reviewing PR #549"
+    covers: [the right button]
+  - operator: aaronsb
+    said: "On [pointer-hide-while-typing is on by default]"
+    via: "the steering session's question tool, 2026-12-10, while reviewing PR #549"
+    covers: [hiding the pointer while typing]
+  - operator: aaronsb
+    said: "Yes, by default [vtium also switches VTs with Alt+F1 to F12 and Alt+Left/Right, each binding able to be turned off]"
+    via: "the steering session's question tool, 2026-12-10, while reviewing PR #549"
+    covers: [the Linux console's VT keys]
+  - operator: aaronsb
+    said: "No, a binding always keeps its key"
+    via: "the steering session's question tool, 2026-12-10, while reviewing PR #549"
+    covers: [whether a binding can pass its key on]
+  - operator: aaronsb
+    said: "I think taking a string 'reset' seems...weird and wrong maybe? we're using chords to move between sessions already. what kind of sequence might be universally recognizable?"
+    via: "the steering session's question tool, 2026-12-10, while reviewing PR #549"
+    covers: [a crashed program's keyboard modes]
+  - operator: aaronsb
+    said: "Reset key is enough [Ctrl+Shift+Delete, key-reset, stays the one way out of a stuck keyboard; no lighter chord]"
+    via: "the steering session's question tool, 2026-12-10, while reviewing PR #549"
+    covers: [a crashed program's keyboard modes]
 status: proposed
 date: 2026-12-10
 deciders:
