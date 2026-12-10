@@ -60,32 +60,35 @@ agent:
 considered:
   - operator: aaronsb
     said: "Decide later [keep touchpads basic for now: pointer, click, two-finger scroll; record the gesture names in the map so configs stay valid; choose the recognizer when the work starts]"
-    via: "the steering session's question tool, 2026-12-10, while reviewing PR #549"
+    via: "the steering session's question tool, 2026-12-10, while reviewing the pull request that proposes this record"
     covers: [who recognizes touchpad gestures]
   - operator: aaronsb
     said: "Paste [the right button pastes by default when no program tracks the mouse]"
-    via: "the steering session's question tool, 2026-12-10, while reviewing PR #549"
+    via: "the steering session's question tool, 2026-12-10, while reviewing the pull request that proposes this record"
     covers: [the right button]
   - operator: aaronsb
     said: "On [pointer-hide-while-typing is on by default]"
-    via: "the steering session's question tool, 2026-12-10, while reviewing PR #549"
+    via: "the steering session's question tool, 2026-12-10, while reviewing the pull request that proposes this record"
     covers: [hiding the pointer while typing]
   - operator: aaronsb
     said: "Yes, by default [vtium also switches VTs with Alt+F1 to F12 and Alt+Left/Right, each binding able to be turned off]"
-    via: "the steering session's question tool, 2026-12-10, while reviewing PR #549"
+    via: "the steering session's question tool, 2026-12-10, while reviewing the pull request that proposes this record"
     covers: [the Linux console's VT keys]
   - operator: aaronsb
     said: "No, a binding always keeps its key"
-    via: "the steering session's question tool, 2026-12-10, while reviewing PR #549"
+    via: "the steering session's question tool, 2026-12-10, while reviewing the pull request that proposes this record"
     covers: [whether a binding can pass its key on]
   - operator: aaronsb
     said: "I think taking a string 'reset' seems...weird and wrong maybe? we're using chords to move between sessions already. what kind of sequence might be universally recognizable?"
-    via: "the steering session's question tool, 2026-12-10, while reviewing PR #549"
+    via: "the steering session's question tool, 2026-12-10, while reviewing the pull request that proposes this record"
     covers: [a crashed program's keyboard modes]
   - operator: aaronsb
     said: "Reset key is enough [Ctrl+Shift+Delete, key-reset, stays the one way out of a stuck keyboard; no lighter chord]"
-    via: "the steering session's question tool, 2026-12-10, while reviewing PR #549"
+    via: "the steering session's question tool, 2026-12-10, while reviewing the pull request that proposes this record"
     covers: [a crashed program's keyboard modes]
+  - operator: aaronsb
+    said: "key-reset = ctrl+shift+delete, console-reset = ctrl+shift+delete : pressing ctrl+shift+delete activates anything assigned to it"
+    via: "the maintainer's message to the steering session, 2026-12-10, reviewing the pull request that proposes this record"
 status: proposed
 date: 2026-12-10
 deciders:
@@ -98,16 +101,16 @@ related:
 
 ## Summary
 
-- **Decided:** Input reaches a program through fixed stages, each owned by one crate (D1). vtium-platform reads each device's events and applies the device's map. Then xkbcommon gives the key's symbols and compose, and the head file's rules send the device to a head. Next come an input method when one is active, then vtium's own bindings, then vtium-term's encoding under the modes the program set, and the pty. The VT keys and the rescue key act before anything else can take them, and an input method sees every other key before vtium's bindings (D2). A binding takes its key whenever it matches, and no program can claim a key vtium binds (D3). The Linux console's other VT keys, Alt+F1 to F12 and Alt with Left or Right, join the bindings, and kmscon's key names read as aliases (D4). ADR-1005's resets stay, and D5 tabulates them for every input mode. Each input device can have a map, a `[map NAME]` section of vtium.conf, which says what each code the device reports does (D6). A code can act as a pointer button that a program may track, run a vtium action, type a key or a string, or do nothing. The default map works fully with two buttons or a touchpad's taps (D7). The wheel, its tilt and a touchpad's scroll belong to the same map (D8). Touchpad taps and gestures are named triggers in it, and vtium owns the touchpad settings a desktop would own (D9). Typing on a laptop's own keyboard pauses its touchpad for a short time (D10). The pointer hides by its head's settings (D11). An input method's preedit is an overlay that vtium draws, and its committed text goes to the pty as text (D12). A Braille display connects through BrlAPI (D13).
-- **Trades away:** vtium.conf gains a section kind, with keys for buttons, the wheel, gestures and touchpad settings, and vtium-config's Flow view gains a part to draw. vtium itself recognizes taps, scrolls and swipes, or else links libinput, and either way it owns heuristics that a desktop gets from its compositor. A binding never passes its key on, so a key bound to an action that has nothing to do is still taken. A mouse button past 11 can never reach a program as a button. Alt+F1 to F12 and Alt with Left or Right stop reaching programs, unless the user empties their bindings. An input method sees keys before vtium's bindings, so a method that takes a binding's key hides it.
-- **One-way?** No. Every new key has a default that keeps today's behaviour where today has one, so a vtium.conf written today still means what it says. The trigger names in a map do not depend on what recognizes the gestures, so a later switch between vtium's own recognizer and libinput changes no configuration line. The map's syntax is what people's files will hold once a release ships it, so it becomes expensive to change after that release.
+- **Decided:** Input reaches a program through fixed stages, each owned by one crate (D1). vtium-platform reads each device's events and applies the device's map. Then xkbcommon gives the key's symbols and compose, and the head file's rules send the device to a head. Next come an input method when one is active, then vtium's own bindings, then vtium-term's encoding under the modes the program set, and the pty. The VT keys and the rescue key act before anything else can take them, and an input method sees every other key before vtium's bindings (D2). A binding always keeps its key, and no program can claim a key vtium binds. Several bindings can share one chord, and pressing it runs all of them (D3). The Linux console's other VT keys, Alt+F1 to F12 and Alt with Left or Right, switch VTs by default, and each can be turned off. kmscon's key names read as aliases (D4). ADR-1005's resets stay, and D5 tabulates them for every input mode. A crashed program's keyboard modes stay set until a reset, and Ctrl+Shift+Delete is the way out. By default that chord runs two bindings: `key-reset`, the full reset of the console, and a new `key-reset-input`, which resets only the keyboard and mouse modes. Each input device can have a map, a `[map NAME]` section of vtium.conf, which says what each code the device reports does (D6). A code can act as a pointer button that a program may track, run a vtium action, type a key or a string, or do nothing. The default map works fully with two buttons, because the right button pastes while no program tracks the mouse (D7). The wheel, its tilt and a touchpad's scroll belong to the same map (D8). For now a touchpad gives the pointer, its click and two-finger scroll, and vtium owns the touchpad settings a desktop would own (D9). Taps, swipes, pinches and holds are named triggers in the map, and they do nothing until a later decision chooses what recognizes them. Typing on a laptop's own keyboard pauses its touchpad for a short time, and palm detection by contact shape waits with the gesture decision (D10). The pointer hides by its head's settings, and by default it hides while the user types (D11). An input method's preedit is an overlay that vtium draws, and its committed text goes to the pty as text (D12). A Braille display connects through BrlAPI (D13).
+- **Trades away:** vtium.conf gains a section kind, with keys for buttons, the wheel, gestures and touchpad settings, and vtium-config's Flow view gains a part to draw. vtium owns the two-finger scroll and the typing pause, heuristics that a desktop gets from its compositor. A laptop's touchpad has no tap-to-click until the gesture recognizer is chosen. A stray right click pastes, in a program that does not track the mouse. A binding never passes its key on, so a key bound to an action that has nothing to do is still taken. A mouse button past 11 can never reach a program as a button. Alt+F1 to F12 and Alt with Left or Right stop reaching programs, unless the user turns their bindings off. By default the way out of a crashed program's keyboard modes also runs the full reset, which clears the screen and the scrollback. A user who wants to keep them gives `key-reset` another chord. A chord bound twice by mistake runs both actions, and vtium-config shows it as a note, not an error. An input method sees keys before vtium's bindings, so a method that takes a binding's key hides it.
+- **One-way?** No. Every new key has a default that keeps today's behaviour where today has one, so a vtium.conf written today still means what it says. The trigger names in a map do not depend on what recognizes the gestures, so the later choice of a recognizer changes no configuration line. The map's syntax is what people's files will hold once a release ships it, so it becomes expensive to change after that release.
 - **Probes:**
-  - *Not confident (who recognizes touchpad gestures):* vtium needs taps, two-finger scroll, swipes, pinches, typing pauses and palm detection from touchpads. There are three ways. vtium can link libinput, the library desktops use, through a thin C binding. It can recognize them in Rust from evdev's multitouch data, as it reads every other event now. Or it can keep touchpads as they are and decide later. For libinput: years of heuristics and per-model quirks. Against: libinput 1.32 also brings libevdev, mtdev, libwacom and lua into vtium's build and its sandbox, and its device handling overlaps what vtium already does. Lean: Rust, starting with taps, two-finger scroll and typing pauses, because the console terminals surveyed read evdev themselves and the map's trigger names leave libinput open later. Which do you want?
-  - *Not confident (the right button):* with a left click and a right click as the default, the right button can extend the selection, paste, or do nothing. For paste: someone with two buttons or a touchpad then selects and pastes with the mouse alone. Against: a stray right click pastes, and in a program that has not turned on bracketed paste a pasted newline runs a command. Extend is harmless, but then pasting needs the middle button or Shift+Insert. Lean: paste. Which one?
-  - *Not confident (hiding the pointer while typing):* `pointer-hide-while-typing` is off today. Turned on by default, the arrow leaves the text as soon as you type into a program, and it comes back when the mouse moves. A key vtium takes for itself, such as a scroll key, leaves it shown. Lean: on by default. On or off?
-  - *Confident (a crashed program's keyboard modes):* when a program inside a session crashes with the kitty keyboard flags or modifyOtherKeys set, vtium leaves them set. They clear at the session's end, at a reset, or with the reset key Ctrl+Shift+Delete, as ADR-1005 decided. vtium cannot tell a program that exited from one that was suspended, and a shell such as fish sets its own flags at each prompt. Lean: keep ADR-1005's answer. Keep it?
-  - *Not confident (whether a binding can pass its key on):* a binding could act only when its action applies and otherwise hand the key to the program. Ctrl+Shift+C could copy when text is selected and reach the program when nothing is. For: one key serves both. Against: whether a key reaches the program then depends on state the user cannot see, and the one terminal surveyed that offers it has a report of a leaked keystroke. Lean: no, a binding always takes its key, and emptying a binding hands the key over. Do you want pass-on?
-  - *Not confident (the Linux console's VT keys):* on the Linux console, Alt+F1 to F12 also switch VTs, and Alt with Left or Right goes to the previous or next VT. vtium could bind them the same way by default, with a vtium.conf key that hands them back to programs. Against: shells and editors use Alt with Left and Right to move by word. Lean: bind them by default, to match the Linux console. Yes or no?
+  - *Not confident (who recognizes touchpad gestures):* vtium needs taps, two-finger scroll, swipes, pinches, typing pauses and palm detection from touchpads. There are three ways. vtium can link libinput, the library desktops use, through a thin C binding. It can recognize them in Rust from evdev's multitouch data, as it reads every other event now. Or it can keep touchpads as they are and decide later. For libinput: years of heuristics and per-model quirks. Against: libinput 1.32 also brings libevdev, mtdev, libwacom and lua into vtium's build and its sandbox, and its device handling overlaps what vtium already does. Lean: Rust, starting with taps, two-finger scroll and typing pauses, because the console terminals surveyed read evdev themselves and the map's trigger names leave libinput open later. Which do you want? (Answered 2026-12-10: decide later. Touchpads stay basic for now, with the pointer, the click and two-finger scroll. The map names the gesture triggers so that configuration files stay valid; see `considered`, D9 and D10.)
+  - *Not confident (the right button):* with a left click and a right click as the default, the right button can extend the selection, paste, or do nothing. For paste: someone with two buttons or a touchpad then selects and pastes with the mouse alone. Against: a stray right click pastes, and in a program that has not turned on bracketed paste a pasted newline runs a command. Extend is harmless, but then pasting needs the middle button or Shift+Insert. Lean: paste. Which one? (Answered 2026-12-10: paste; see `considered` and D7.)
+  - *Not confident (hiding the pointer while typing):* `pointer-hide-while-typing` is off today. Turned on by default, the arrow leaves the text as soon as you type into a program, and it comes back when the mouse moves. A key vtium takes for itself, such as a scroll key, leaves it shown. Lean: on by default. On or off? (Answered 2026-12-10: on; see `considered` and D11.)
+  - *Confident (a crashed program's keyboard modes):* when a program inside a session crashes with the kitty keyboard flags or modifyOtherKeys set, vtium leaves them set. They clear at the session's end, at a reset, or with the reset key Ctrl+Shift+Delete, as ADR-1005 decided. vtium cannot tell a program that exited from one that was suspended, and a shell such as fish sets its own flags at each prompt. Lean: keep ADR-1005's answer. Keep it? (Answered 2026-12-10: keep it, with the reset key as the way out and no lighter chord. A later message lets `key-reset` and a new `key-reset-input` share Ctrl+Shift+Delete; see `considered`, D3 and D5.)
+  - *Not confident (whether a binding can pass its key on):* a binding could act only when its action applies and otherwise hand the key to the program. Ctrl+Shift+C could copy when text is selected and reach the program when nothing is. For: one key serves both. Against: whether a key reaches the program then depends on state the user cannot see, and the one terminal surveyed that offers it has a report of a leaked keystroke. Lean: no, a binding always takes its key, and emptying a binding hands the key over. Do you want pass-on? (Answered 2026-12-10: no, a binding always keeps its key; see `considered` and D3.)
+  - *Not confident (the Linux console's VT keys):* on the Linux console, Alt+F1 to F12 also switch VTs, and Alt with Left or Right goes to the previous or next VT. vtium could bind them the same way by default, with a vtium.conf key that hands them back to programs. Against: shells and editors use Alt with Left and Right to move by word. Lean: bind them by default, to match the Linux console. Yes or no? (Answered 2026-12-10: yes, by default, each binding able to be turned off; see `considered` and D4.)
 - **Inversion:** One end is the desktop terminal's model, where the terminal owns input and a program gets what is left. The other is the Linux console's raw keyboard mode, where the program gets every event raw. vtium keeps the keys and buttons that lead out of a program or act on the console, as bindings the user edits. It gives the program every other event, in the encoding the program asked for. For devices, it sits between one global setting for every mouse and a desktop's settings panel. vtium puts each device's behaviour in the same file and the same flow that already place the device on a head.
 
 ## Context
@@ -118,6 +121,8 @@ The maintainer decided on 2026-12-10 how each pointer device behaves (`basis`). 
 
 The research note `docs/design-notes/input-research-2026-12.md` surveys four terminals, two of them on the Linux console. The `basis` gives the findings this record rests on. The note's claim ledger marks which of them were checked again.
 
+The maintainer answered the record's six probes on 2026-12-10, and in a later message let several bindings share one chord (`considered`). The decisions below carry those answers.
+
 ## Decision
 
 ### D1: the stages and who owns each
@@ -127,7 +132,7 @@ A key press and a pointer event each pass through these stages, in this order.
 | Stage | What happens | Owner | Decided by |
 |---|---|---|---|
 | 1. The device | vtium reads the device's evdev events, which a head file's rules let it open | vtium-platform | ADR-1400, ADR-1401 D3 and D4 |
-| 2. The device's map | a code the map binds becomes a pointer button, an action, a key, text or nothing; touch contacts become taps, scrolls and gestures | vtium-platform recognizes, the binary acts | D6 to D10 |
+| 2. The device's map | a code the map binds becomes a pointer button, an action, a key, text or nothing; a touchpad's contacts become motion, a click and two-finger scroll, and later taps and gestures | vtium-platform recognizes, the binary acts | D6 to D10 |
 | 3. Layout and compose | a key code becomes symbols and characters, through xkbcommon's keymap and compose table | vtium-platform | ADR-1005 D8 and D9 |
 | 4. The head | the head file's rules send the device to a head, or let it roam to the active head | the binary | ADR-1401 D5 |
 | 5. The input method | when one is active, it takes the keys it composes with and returns committed text | the binary, with the method | D12 |
@@ -141,7 +146,7 @@ The encoding in stage 7 depends on the modes the program set. A key goes out in 
 
 ### D2: the key order
 
-vtium handles each key press in this order. The first step that acts takes the key, and its repeats and release follow it, as ADR-1005 D7 decides.
+vtium handles each key press in this order. The first step that acts takes the key, and its repeats and release follow it, as ADR-1005 D7 decides. A chord that several bindings share runs every one of them, as D3 says.
 
 | Step | What acts | Where it is set |
 |---|---|---|
@@ -153,7 +158,7 @@ vtium handles each key press in this order. The first step that acts takes the k
 | 6 | link hints, which take every key while they are on | `key-link-hints` (ADR-1002) |
 | 7 | the head chords: the console keys and, from a roaming keyboard, the roaming keys | `key-console-*`, `key-focus-*` (ADR-1401 D5) |
 | 8 | paste | `key-paste` |
-| 9 | the grabs: scroll, prompt jumps, zoom, rotate and reset, the scroll keys and prompt jumps on the main screen only | `key-*` (ADR-1005 D7 and D10) |
+| 9 | the grabs: scroll, prompt jumps, zoom, rotate, the input reset and the full reset, the scroll keys and prompt jumps on the main screen only | `key-*` (ADR-1005 D7 and D10), `key-reset-input` (D5) |
 | 10 | DECARM drops a repeat while the program turned repeat off | the program's mode 8 |
 | 11 | the encoder | vtium-term |
 
@@ -165,13 +170,15 @@ Steps 5 to 11 are today's order. The record adds steps 1, 3 and 4.
 
 ### D3: a binding takes its key, and a program never claims one
 
-- **A binding takes its key whenever the key matches,** on the screens where the binding acts (ADR-1005 D7). It does not first ask whether its action has anything to do. A paste with nothing to paste, or a prompt jump with no marks, still takes the key. To hand a key to programs, the user empties its binding, or isolates the head (ADR-1401 D5). The fifth probe asks whether to change this.
+- **A binding takes its key whenever the key matches,** on the screens where the binding acts (ADR-1005 D7). It does not first ask whether its action has anything to do. A paste with nothing to paste, or a prompt jump with no marks, still takes the key. To hand a key to programs, the user empties its binding, or isolates the head (ADR-1401 D5). The maintainer decided that a binding never passes its key on (`considered`).
+- **Several bindings can share one chord.** Pressing the chord runs every binding that names it and acts on the screen shown, as the maintainer asked: "pressing ctrl+shift+delete activates anything assigned to it". They run in the key order of D2, and within one step in the order the key table lists them. The program sees neither the chord's press nor its release. When none of the chord's bindings acts on the screen shown, the chord reaches the program. To split a shared chord, the user gives one binding another chord, and an empty value removes a binding.
+- **A shared chord is a note, not an error.** The configuration's reading, which `vtium check-config` prints, names each chord that several bindings share as a note, so that a person sees it. vtium-config shows the same note beside each binding of the chord. This changes ADR-1005 D10, where vtium gave such a chord to the first binding in the key order and reported it as a problem.
 - **No program can claim a key that vtium binds.** No escape sequence moves, disables or adds a binding. The bindings are vtium.conf's, and root owns that file (ADR-1403 D3). A program that needs a key vtium binds tells the user, who changes vtium.conf. The kitty keyboard protocol's flag 8 changes how vtium encodes the keys it sends, and never which keys it sends (ADR-1005 D7).
 - **vtium sets nothing a binding could react to.** The bindings have no condition on a variable a program sets, because such a variable would let program output change which keys vtium keeps.
 
 ### D4: the Linux console's VT keys, and kmscon's key names
 
-- **Alt+F1 to F12 and Alt with Left or Right switch the VT** when their bindings are set, as the Linux console's default keymap does. They take three new keys. `vt-keys-alt` is a switch that turns Alt+F1 to F12 on or off together, because each key goes to its own VT. `key-vt-previous` and `key-vt-next` take key combinations, as every `key-` binding does, with `<Alt>Left` and `<Alt>Right` as defaults. The defaults follow the sixth probe's answer.
+- **Alt+F1 to F12 and Alt with Left or Right switch the VT** when their bindings are set, as the Linux console's default keymap does. They take three new keys. `vt-keys-alt` is a switch that turns Alt+F1 to F12 on or off together, because each key goes to its own VT. `key-vt-previous` and `key-vt-next` take key combinations, as every `key-` binding does. The maintainer decided that the Linux console's keys act by default (`considered`). So `vt-keys-alt` is on by default, and `key-vt-previous` and `key-vt-next` default to `<Alt>Left` and `<Alt>Right`. `vt-keys-alt = off` hands Alt+F1 to F12 to programs, and an empty `key-vt-previous` or `key-vt-next` hands its key over.
 - **A key switches only with no other modifier held,** so Shift+Alt+F1 still reaches the program.
 - **They act from a head that is not isolated,** as Ctrl+Alt+F1 to F12 do (ADR-1401 D5).
 - **During a hand-over of the display** to a graphical program (ADR-1401 D16), only Ctrl+Alt+F1 to F12 and XF86Switch_VT act, so the added keys reach the graphical program alone.
@@ -182,18 +189,22 @@ Steps 5 to 11 are today's order. The record adds steps 1, 3 and 4.
 
 Each console of each head has its own terminal, so each console keeps its own modes. The kitty keyboard flags are also kept for each screen of a console, main and alternate (ADR-1005 D3).
 
-| State | DECSTR | RIS | Switching to or from the alternate screen | A program inside the session ends | The session ends and the console starts again | The reset key | vtium restarts and keeps the session |
-|---|---|---|---|---|---|---|---|
-| kitty flags, both stacks | cleared | cleared | each screen keeps its own | kept | cleared | cleared | kept |
-| modifyOtherKeys | cleared | cleared | kept | kept | cleared | cleared | kept |
-| Cursor and keypad modes: 1, 66, DECKPAM | reset | reset | kept | kept | reset | reset | kept |
-| Alt and Meta: 1034, 1035, 1036 | set again | set again | kept | kept | set again | set again | kept |
-| Mouse tracking and encoding: 9, 1000 to 1003, 1006, 1015, 1016 | reset | reset | kept | kept | reset | reset | kept |
-| Focus reports, 1004; bracketed paste, 2004 | reset | reset | kept | kept | reset | reset | kept |
-| Alternate scroll, 1007 | set again | set again | kept | kept | set again | set again | kept |
-| XTSHIFTESCAPE | kept | cleared | kept | kept | cleared | cleared | kept |
+| State | DECSTR | RIS | Switching to or from the alternate screen | A program inside the session ends | The session ends and the console starts again | `key-reset` | `key-reset-input` | vtium restarts and keeps the session |
+|---|---|---|---|---|---|---|---|---|
+| kitty flags, both stacks | cleared | cleared | each screen keeps its own | kept | cleared | cleared | cleared | kept |
+| modifyOtherKeys | cleared | cleared | kept | kept | cleared | cleared | cleared | kept |
+| Cursor and keypad modes: 1, 66, DECKPAM | reset | reset | kept | kept | reset | reset | reset | kept |
+| Alt and Meta: 1034, 1035, 1036 | set again | set again | kept | kept | set again | set again | set again | kept |
+| Mouse tracking and encoding: 9, 1000 to 1003, 1006, 1015, 1016 | reset | reset | kept | kept | reset | reset | reset | kept |
+| Focus reports, 1004; bracketed paste, 2004 | reset | reset | kept | kept | reset | reset | reset | kept |
+| Alternate scroll, 1007 | set again | set again | kept | kept | set again | set again | set again | kept |
+| XTSHIFTESCAPE | kept | cleared | kept | kept | cleared | cleared | cleared | kept |
 
-- **A program inside the session that ends leaves its modes as they are.** vtium sees the session's process, not the programs that the shell runs. So a crashed editor's kitty flags and modifyOtherKeys stay until a reset, the reset key or the session's end, as ADR-1005 D4 decides. The fourth probe asks the maintainer to confirm it.
+- **A program inside the session that ends leaves its modes as they are.** vtium sees the session's process, not the programs that the shell runs. So a crashed editor's kitty flags and modifyOtherKeys stay until a reset, the reset chord or the session's end, as ADR-1005 D4 decides. The maintainer kept that decision (`considered`).
+- **The way out is the reset chord, Ctrl+Shift+Delete.** vtium already uses chords to leave a console, so the way out of stuck modes is a chord too. By default two bindings share it (D3):
+  - `key-reset`, the full reset of ADR-1005 D10, returns every mode to its initial state as RIS does, and clears the screen and the scrollback. Its meaning does not change, so a vtium.conf that sets it keeps working.
+  - `key-reset-input`, new in this record, returns every mode in the table above to its initial value, as its column shows. Among them are the kitty flags of both screens, modifyOtherKeys, mouse tracking and bracketed paste. It keeps the screen, the scrollback and every other mode.
+- **With both bound to one chord,** `key-reset-input` runs first and then `key-reset`, because the key table lists the input reset first. So the chord resets the whole console. A user who wants to keep the screen gives `key-reset` another chord or empties it, and Ctrl+Shift+Delete then resets the input modes alone. Typing the `reset` command also works while Enter still sends a plain byte, but the chord is the way out that this record names.
 - **The session's own end** restarts the console from a hard reset (ADR-1401 D1), so no mode outlives the session.
 - **A restart of vtium that keeps the sessions** keeps every mode, as ADR-1400 decides for a restart.
 - **A VT switch changes no mode.** It sends a release for every key the program saw pressed, as ADR-1005 D7 decides.
@@ -220,9 +231,10 @@ button-BTN_EXTRA = console-next
 
 [map laptop-pad]
 match = class:touchpad
-tap = on
 click = fingers
+natural-scrolling = on
 typing-pause = 300
+# Valid now, and acts once a recognizer is chosen (D9).
 gesture-swipe-3-left = console-previous
 gesture-swipe-3-right = console-next
 ```
@@ -237,11 +249,11 @@ gesture-swipe-3-right = console-next
   - **`text "STRING"`,** typed to the program as if the user had typed it, never bracketed as a paste. The string holds at most 256 bytes, and `\r`, `\n`, `\t`, `\e`, `\\` and `\"` stand for their characters.
   - **`none`.** vtium drops the code, and no program sees it.
 - **The defaults.** `BTN_LEFT` is button 1, `BTN_MIDDLE` button 2 and `BTN_RIGHT` button 3. `BTN_SIDE`, `BTN_EXTRA`, `BTN_FORWARD` and `BTN_BACK` are buttons 8 to 11, the numbers X servers give them. Any other `BTN_` code is `none`. A `KEY_` code with no line goes on to the keyboard layout, as it does today, so a mouse's key still types its key.
-- **`pointer-N = ACTION` says what button N does** while no program tracks the pointer, or while Shift overrides tracking. The defaults: `pointer-1 = select`, `pointer-2 = paste`, and `pointer-3` as the second probe answers, with `paste` as the lean. Buttons 4 to 7 are the wheel's (D8), and buttons 8 to 11 do nothing until a map gives them an action. The `menu` action opens a pointer menu, which a later decision designs, and no default binds it.
+- **`pointer-N = ACTION` says what button N does** while no program tracks the pointer, or while Shift overrides tracking. The defaults: `pointer-1 = select`, `pointer-2 = paste` and `pointer-3 = paste`, as the maintainer decided for the right button (`considered`). Buttons 4 to 7 are the wheel's (D8), and buttons 8 to 11 do nothing until a map gives them an action. The `menu` action opens a pointer menu, which a later decision designs, and no default binds it.
 - **With Ctrl, buttons 1 and 3 keep ADR-1002's actions.** Ctrl with button 1 on a link copies its address, and Ctrl with button 3 on a command's output selects and copies the output. Elsewhere, Ctrl changes nothing.
 - **What a program that tracks the pointer receives.** While tracking mode 9, 1000, 1002 or 1003 is on, vtium reports each button whose value is a number. Mode 9 carries presses of buttons 1 to 3, and the other modes carry buttons 1 to 11 in every encoding vtium supports, as ctlseqs defines them. A button that the program's mode cannot carry is reported as nothing, and vtium does not act on it either. Shift overrides tracking as it does today: with Shift held, the button does what its `pointer-N` key says, unless the program asked with XTSHIFTESCAPE to receive Shift (ADR-1000, `input.xtshiftescape`, `input.shift-override`). A button whose value is an action, a key, text or `none` behaves the same whether a program tracks the pointer or not.
 - **A button past 11 never reaches a program as a button.** ctlseqs leaves the codes past 11 ambiguous. Such a button maps to an action, a key or text.
-- **The default works with two buttons.** Button 1 selects, and button 3 pastes under the lean, so a two-button mouse, or a touchpad's one- and two-finger taps (D9), select and paste. The middle button still pastes for those who have one, and `key-paste` pastes from the keyboard.
+- **The default works with two buttons.** Button 1 selects and button 3 pastes, so a two-button mouse, or a clickpad pressed with one or two fingers (D9), selects and pastes. The middle button still pastes for those who have one, and `key-paste` pastes from the keyboard. In a program that has not turned on bracketed paste, a stray right click pastes, and a pasted newline runs a command.
 
 ### D8: the wheel
 
@@ -260,17 +272,18 @@ gesture-swipe-3-right = console-next
 
 The console has no desktop whose settings panel owns a touchpad. vtium therefore owns the touchpad's settings itself, for each device, in its map.
 
-- **vtium-platform reads the touchpad's contacts,** each finger's place in the kernel's multitouch slots, the finger count tools `BTN_TOOL_FINGER` to `BTN_TOOL_QUINTTAP`, and whether the pad is a clickpad (`INPUT_PROP_BUTTONPAD`). From them it recognizes named triggers. Who recognizes them, vtium's own Rust or libinput, is the first probe. The trigger names stay the same either way.
-- **The triggers.**
+- **For now a touchpad stays basic.** vtium-platform reads the touchpad's contacts: each finger's place in the kernel's multitouch slots, the finger count tools `BTN_TOOL_FINGER` to `BTN_TOOL_QUINTTAP`, and whether the pad is a clickpad (`INPUT_PROP_BUTTONPAD`). From them it gives three things: the pointer's motion, the click, and two-finger scroll. The maintainer chose to keep touchpads at that until the gesture work starts (`considered`).
+- **Who recognizes gestures is not decided.** Taps, swipes, pinches and holds need a recognizer, and so does palm detection by the contact's shape (D10). The recognizer can be libinput, vtium's own code in Rust reading evdev, or another way. The choice is made when that work starts, and the Alternatives give the evidence for each. Whatever recognizes gestures may then take over two-finger scroll as well.
+- **The triggers.** The map names every trigger now, so a vtium.conf that maps one stays valid when the recognizer arrives. Until then, `scroll-2` is the only trigger that acts. vtium accepts a line that maps any other trigger and does nothing with it, and `vtium check-config` notes that the line has no effect yet.
   - `tap-1`, `tap-2` and `tap-3`: a quick touch and lift with one, two or three fingers. A tap followed at once by a touch that moves drags with the tapped button held.
   - `scroll-2`: two fingers that move together. It scrolls as the wheel does, vertically and horizontally, with parts of a notch (D8).
   - `swipe-3-left`, `swipe-3-right`, `swipe-3-up`, `swipe-3-down`, and the same four with 4: three or four fingers that move together in one direction.
   - `pinch-in` and `pinch-out`: two or more fingers that move together or apart.
   - `hold-1` to `hold-4`: fingers that rest without moving for a moment.
-- **`gesture-TRIGGER = VALUE` maps a trigger.** It takes the values a button takes (D7). The defaults are `gesture-tap-1 = 1`, `gesture-tap-2 = 3`, `gesture-tap-3 = 2`, and `gesture-scroll-2 = wheel`, which scrolls as D8 says. Every other trigger is `none` by default, because a swipe or a pinch made by accident should do nothing.
+- **`gesture-TRIGGER = VALUE` maps a trigger.** It takes the values a button takes (D7). `gesture-scroll-2 = wheel` is the default, and it scrolls as D8 says. Once the recognizer arrives, the taps default to `gesture-tap-1 = 1`, `gesture-tap-2 = 3` and `gesture-tap-3 = 2`. Every other trigger is `none` by default, because a swipe or a pinch made by accident should do nothing.
 - **No program receives a gesture.** No terminal protocol reports one. A trigger mapped to a button number is reported as that button, and one mapped to a key or text reaches the program as that key or text.
 - **The settings vtium owns, for each touchpad:**
-  - `tap`, on by default, turns the tap triggers on or off.
+  - `tap`, on by default, turns the tap triggers on or off once the recognizer arrives.
   - `click` says what pressing a clickpad down does: `fingers`, the default, makes one finger button 1, two fingers button 3 and three fingers button 2. `areas` makes the pad's lower right corner button 3 and its lower middle button 2.
   - `natural-scrolling` reverses `scroll-2`, as it reverses a wheel (D8).
   - `typing-pause` and `pairs-with` set D10's pause.
@@ -280,13 +293,14 @@ The console has no desktop whose settings panel owns a touchpad. vtium therefore
 
 - **After a key press on a keyboard paired with a touchpad,** vtium ignores the touchpad's motion, taps and scrolling for `typing-pause` milliseconds after the last key, 300 by default. A press of a modifier key alone starts no pause, so Ctrl or Shift held with a tap or a click still works. A press on the clickpad's own button still clicks.
 - **The pairing.** By default, a touchpad pairs with the keyboards the kernel reports on the same internal bus as the touchpad, such as a laptop's i8042 keyboard. So an external USB keyboard never pauses a laptop's touchpad. `pairs-with = MATCH` in the touchpad's map names the keyboards that pause it instead, written as a rule's MATCH, and `pairs-with = none` turns the pause off.
-- **Palms and thumbs.** A touch the kernel marks as a palm, through `ABS_MT_TOOL_TYPE`, never moves the pointer or taps. vtium can also recognize a palm or a thumb from a contact's size and pressure, through `ABS_MT_TOUCH_MAJOR` and `ABS_MT_PRESSURE`. That comes with the recognizer's later work, because it needs a pad that reports those data.
+- **The pause needs no gesture recognizer.** It is a timer that a key press starts, so it is decided now, while the gesture recognizer waits (D9).
+- **Palms and thumbs.** A touch the kernel marks as a palm, through `ABS_MT_TOOL_TYPE`, never moves the pointer or scrolls. Detecting a palm or a thumb from the contact's shape, its size and pressure through `ABS_MT_TOUCH_MAJOR` and `ABS_MT_PRESSURE`, waits with the gesture decision. It is the same kind of heuristic, and the same recognizer would own it.
 
 ### D11: hiding the pointer
 
 - **`pointer-hide-timeout` and `pointer-hide-while-typing` become head keys.** A `[head NAME]` section may set them, and a head that does not takes the top level's values (ADR-1403 D5). The arrow belongs to a head, since vtium draws it on the head's displays, so each head hides its own arrow. The timeout counts the activity of the pointers that move on that head.
 - **A device's map can keep a keyboard from hiding the pointer.** `hides-pointer = no` in a keyboard's map means its keys never hide the arrow, as for a barcode scanner or a keypad. The default is `yes`.
-- **`pointer-hide-while-typing`'s default** follows the third probe's answer, with on as the lean. A key vtium takes for itself, such as a scroll key, never hides the arrow.
+- **`pointer-hide-while-typing` is on by default,** as the maintainer decided (`considered`). The arrow leaves the text as soon as the user types into a program, and it comes back when the pointer moves. A key vtium takes for itself, such as a scroll key, never hides the arrow.
 
 ### D12: input methods
 
@@ -319,24 +333,26 @@ This section reads vtium's code at `67d785d7f` against the record, statement by 
 | D1, stage 4: the head | the rules place each device (ADR-1401) | none |
 | D1, stage 5 and D12: the input method | none; ADR-1000's `input.ime` is planned | the whole stage, and the framework's decision |
 | D2: the key order | VT keys, power keys, link hints, chords, paste, grabs, DECARM, encoder (`App::key`) | steps 1, 3 and 4; `check-config`'s report of a map line that binds a fixed key |
-| D3: a binding takes its key | as decided (`App::key`) | none, unless the fifth probe changes it |
-| D4: Alt+F1 to F12, Alt with Left and Right | only Ctrl+Alt+F1 to F12 and XF86Switch_VT switch (`grab::switches_vt`) | the bindings, the hand-over rule, the modifier rule |
+| D3: a binding takes its key | as decided (`App::key`) | none |
+| D3: a shared chord runs every binding | the configuration's reading gives a chord to the first key in the key order and reports each other key that binds it as a problem (`Config::resolve_bindings`, `Problem::BoundTwice`); the binding table returns one action for a chord (`Bindings::action`); a test holds that the defaults share no chord (`crates/vtium/src/grab.rs`) | every binding of a shared chord runs, in the key order; the report becomes a note, in `vtium check-config` and in vtium-config beside the binding; the test allows the default shared by `key-reset` and `key-reset-input` |
+| D4: Alt+F1 to F12, Alt with Left and Right, on by default | only Ctrl+Alt+F1 to F12 and XF86Switch_VT switch (`grab::switches_vt`) | `vt-keys-alt`, `key-vt-previous` and `key-vt-next` with their defaults, the hand-over rule, the modifier rule |
 | D4: kmscon's key names | four `grab-` names are read (`RENAMED` in `crates/vtium-settings/src/keys.rs`) | the other `grab-` aliases |
-| D5: the resets | as tabulated (`soft_reset`, `hard_reset`, `Head::session_ended`) | none |
+| D5: the resets | as tabulated (`soft_reset`, `hard_reset`, `Head::session_ended`); `key-reset` resets the shown console as RIS does (`Grab::Reset`) | `key-reset-input`, its default Ctrl+Shift+Delete, and its place before `key-reset` in the key table |
 | D7: any code can be mapped | `BTN_SIDE` and every code past `BTN_MIDDLE` are dropped (`Pointer::button`); `Button` has three values | buttons 4 to 11 in the platform and the binary, the five value kinds, `pointer-N` |
 | D7: reports of buttons 1 to 11 | vtium-term reports buttons 1 to 3 and the wheel's 4 and 5 (`MouseButton`) | buttons 6 to 11 in the encoder, with mode 9's limit |
-| D7: the right button | untracked, it clears the selection (`Head::select_button`) | its default, from the second probe |
+| D7: the right button | untracked, it clears the selection (`Head::select_button`) | its default, `paste` |
 | D7: Ctrl with buttons 1 and 3 | as decided (`Head::select_button`) | none |
 | D7: Shift override and XTSHIFTESCAPE | as decided (`Head::pointer_event`) | none |
 | D8: high-resolution and horizontal wheels | only `REL_WHEEL` is read (`Pointer::rel`) | `REL_WHEEL_HI_RES`, `REL_HWHEEL`, `REL_HWHEEL_HI_RES` |
 | D8: every notch counts | an event does one thing whatever its step count: three lines, one zoom or one report (`wheel`, `WHEEL_LINES`) | a count of notches; `wheel-lines` and the other wheel keys |
 | D8: Alt with the wheel pages | Alt changes nothing | `wheel-with-alt` |
 | D8: natural scrolling for each device | one top-level switch for every device (`NATURAL_SCROLLING`) | the key in a map |
-| D9: taps and gestures | a touch moves the pointer, and a tap clicks nothing; two or three fingers resting on the pad hold the middle button, so the start of a two-finger scroll pastes when the fingers lift (`Pointer::button`) | the recognizer, the triggers, `tap` and `click`, and the removal of the finger-count middle button |
+| D9: the pointer, the click and two-finger scroll | a touch moves the pointer, and a tap clicks nothing; two or three fingers resting on the pad hold the middle button, so the start of a two-finger scroll pastes when the fingers lift (`Pointer::button`) | two-finger scroll, `click`, and the removal of the finger-count middle button |
+| D9: the gesture triggers | none | the trigger names and `tap` in the map, and `check-config`'s note on a line that has no effect yet; the recognizer waits for its own decision |
 | D9: touchscreens | a touch puts the pointer under the finger and presses no button (`Pointer::button` on `BTN_TOUCH`) | open, by decision |
 | D10: typing pauses the touchpad | none | the pause, the pairing, `typing-pause`, `pairs-with`, palms through `ABS_MT_TOOL_TYPE` |
 | D11: hiding by head | one seat-wide timer hides the arrow on every head (`POINTER_HIDE`, `App::pointer_to`); both keys are top-level | head keys, a timer for each head, `hides-pointer` |
-| D11: hide while typing by default | off (`POINTER_HIDE_WHILE_TYPING`) | its default, from the third probe |
+| D11: hide while typing by default | off (`POINTER_HIDE_WHILE_TYPING`) | its default, on |
 | D6: identifying a device by a press | vtium-config's identify by a key press is held for later (ADR-1401 D12) | a button press, and the code of each button pressed |
 | D13: Braille | none; ADR-1000's `input.braille` is planned | the whole of D13 |
 
@@ -346,8 +362,10 @@ This section reads vtium's code at `67d785d7f` against the record, statement by 
 
 - Every kind of input has a stated place, so a new device or an input method joins the pipeline at a known stage, owned by a known crate.
 - A mouse with any number of buttons, a trackball, a macro pad and a touchpad each get their own behaviour on one machine. Their maps live in the file that places them on a head.
-- A laptop's touchpad taps, scrolls and pauses while its owner types, with no desktop.
-- A two-button mouse or a touchpad alone selects and pastes.
+- A laptop's touchpad scrolls with two fingers and pauses while its owner types, with no desktop.
+- A two-button mouse or a clickpad alone selects and pastes.
+- A vtium.conf that maps a gesture today keeps its meaning when the recognizer arrives.
+- One chord, Ctrl+Shift+Delete, undoes any stuck keyboard or mouse mode, and a user can narrow it to the input modes alone.
 - Programs that read the wheel's tilt or the side buttons receive them, as ctlseqs defines them.
 - A person moving from the Linux console keeps its VT keys.
 - The VT keys and the rescue key stay out of reach of every map and every input method.
@@ -355,27 +373,39 @@ This section reads vtium's code at `67d785d7f` against the record, statement by 
 ### Negative
 
 - vtium.conf grows by a section kind and its keys, and vtium-config's Flow view and Settings view grow with them.
-- vtium owns touchpad heuristics: taps, scrolls, swipes and the typing pause, and later palms. A wrong threshold shows on real hardware only, so tier 3 cannot prove it, and the VT review must.
-- A touchpad gesture that a person makes by accident can act, once a map binds it.
-- Under the lean of the second probe, a stray right click pastes.
-- Alt+F1 to F12 and Alt with Left and Right stop reaching programs by default, under the lean of the sixth probe.
+- vtium owns the heuristics of two-finger scroll and the typing pause. A wrong threshold shows on real hardware only, so tier 3 cannot prove it, and the VT review must.
+- A laptop's touchpad has no tap-to-click until the gesture recognizer is chosen, and a line that maps a gesture does nothing until then.
+- A touchpad gesture that a person makes by accident can act, once a recognizer exists and a map binds it.
+- A stray right click pastes, in a program that does not track the mouse.
+- Alt+F1 to F12 and Alt with Left and Right stop reaching programs by default, so a shell's or an editor's Alt+Left and Alt+Right word motions need `key-vt-previous` and `key-vt-next` emptied.
+- By default Ctrl+Shift+Delete also clears the screen and the scrollback, because the full reset shares the chord.
+- A chord bound twice by mistake runs both actions, where it used to be reported as a problem.
 - The pointer's hide becomes a timer for each head, where it was one for the seat.
 
 ### Neutral
 
 - ADR-1403's D4 and D5 gain the `[map]` section and two head keys, and ADR-1005's D7 gains steps 1, 3 and 4. When this record is accepted, each of those passages gets a dated note that names this record.
+- ADR-1005's D10 gives a chord that two bindings name to the first in the key order. D3 replaces that sentence: every binding of a shared chord runs. ADR-1005 carries a dated note under D10 that says so.
+- `key-reset` keeps its meaning and its default, so a vtium.conf that sets it keeps working.
 - ADR-1000 gains rows for buttons 6 to 11 in mouse reports, for the horizontal wheel, and for the alternate scroll of mode 1007 under several notches.
 - The input method and Braille rows of ADR-1000 stay planned, now with a place in the pipeline.
 
 ## Alternatives Considered
 
-- **Link libinput for every pointer device.** Open as the first probe. libinput would bring tested heuristics and quirks for many models, and with them libevdev, mtdev, libwacom and lua, and a second layer that classifies devices beside vtium's own.
-- **Let a binding pass its key on when its action does not apply.** Open as the fifth probe. It lets one key do two jobs, and makes whether a key reaches a program depend on state the user cannot see.
+- **Choose the gesture recognizer now.** Not taken: the maintainer chose to keep touchpads basic and decide when the gesture work starts (`considered`). Two options are on the table, and the choice can also fall elsewhere.
+- **Link libinput for touchpads, or for every pointer device.** Open until the gesture work starts. libinput brings years of tested heuristics and quirks for many models, palm detection among them. It is C, reached through a thin binding. libinput 1.32 also brings libevdev, mtdev, libwacom and lua into vtium's build and its sandbox, and a second layer that classifies devices beside vtium's own.
+- **Recognize gestures in Rust from evdev's multitouch data.** Open until the gesture work starts. vtium already reads every other event from evdev, and the two console terminals surveyed do the same. vtium would then own each heuristic and tune it on real hardware, without libinput's quirks for each model.
+- **Let a binding pass its key on when its action does not apply.** Rejected by the maintainer (`considered`). It lets one key do two jobs, and makes whether a key reaches a program depend on state the user cannot see. The one terminal surveyed that offers it has a report of a leaked keystroke.
+- **Give a chord to one binding alone, and report a second binding as an error,** as ADR-1005 D10 did. Not taken: the maintainer asked that a chord run everything bound to it (`considered`).
+- **A second, lighter chord that clears only the input modes.** Rejected by the maintainer: "Reset key is enough" (`considered`). The input reset shares the reset chord instead, so the way out stays one chord.
+- **Name typing the `reset` command as the way out of stuck modes.** Not taken: the maintainer found typing a word the wrong remedy when vtium's other ways off a console are chords. Under kitty flag 8, Enter no longer sends a plain byte, so the command cannot always be typed.
+- **Leave Alt+F1 to F12 and Alt with Left and Right to programs by default.** Not taken: the maintainer chose to match the Linux console (`considered`). Each binding can be turned off.
+- **Make the right button extend the selection.** Not taken: the maintainer chose paste (`considered`). Extend is harmless, but then pasting needs the middle button or Shift+Insert.
 - **Let a program ask, by an escape sequence, for a key that vtium binds.** Rejected: program output would change which keys lead off a console, and no specification defines such a request.
 - **Attach a map to a rule, as `input MATCH -> HEAD map=NAME`.** Not taken: it would put two decisions on one line, where the device goes and what it does. A device that roams would also need its map on a rule that names no head.
 - **A map for each head instead of each device.** Not taken: two mice on one head, such as a trackball and a gaming mouse, need different maps, and the maintainer asked for devices.
 - **One global button swap and natural scrolling, as the console terminals surveyed offer.** Not taken: it cannot map a side button or a 34-button mouse, as the maintainer asked.
 - **Report buttons past 11 with the codes ctlseqs leaves ambiguous.** Rejected: a program could not tell such a button from a button with a modifier.
 - **Report gestures to programs through a private sequence of vtium's own.** Rejected: no specification defines one, and no program would read it.
-- **Clear a program's kitty flags when the shell gets the terminal back.** Rejected by ADR-1005, as the fourth probe recalls.
+- **Clear a program's kitty flags when the shell gets the terminal back.** Rejected by ADR-1005, and the maintainer kept that answer (`considered`).
 - **Leave input methods to programs that run inside the session, such as uim-fep.** Not taken as the whole answer: it works today and keeps working, but vtium then has no part in where the preedit and the candidates are drawn. It stays open as one of D12's ways.
