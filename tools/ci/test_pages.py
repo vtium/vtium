@@ -14,6 +14,7 @@ import contextlib
 import importlib.machinery
 import importlib.util
 import io
+import json
 import os
 import re
 import shlex
@@ -214,6 +215,30 @@ class Script(unittest.TestCase):
         self.assertIn("names no commit", out.getvalue())
 
 
+def dependency_graph():
+    """Each package's name, with the names of the packages it depends on,
+    of every kind, from `cargo metadata`, which builds nothing."""
+    out = subprocess.run(
+        ["cargo", "metadata", "--format-version", "1", "--manifest-path", str(ROOT / "Cargo.toml")],
+        check=True, capture_output=True, text=True,
+    ).stdout
+    data = json.loads(out)
+    names = {p["id"]: p["name"] for p in data["packages"]}
+    return {names[n["id"]]: {names[d["pkg"]] for d in n["deps"]} for n in data["resolve"]["nodes"]}
+
+
+def reach(graph, package):
+    """The names of every package that building `package` and its tests
+    builds, `package` included."""
+    seen, todo = set(), [package]
+    while todo:
+        name = todo.pop()
+        if name not in seen:
+            seen.add(name)
+            todo.extend(graph.get(name, ()))
+    return seen
+
+
 def workspace():
     """Each package of the workspace and of the tools beside it, by name:
     its folder and its manifest."""
@@ -308,13 +333,17 @@ class Table(unittest.TestCase):
                 self.assertEqual(faults, [])
 
     def test_no_test_builds_the_vtium_crate(self):
-        # The vtium crate's own tests take the longest build of all, so a
-        # change to pages alone never builds them. A generated row names
-        # the command that writes the page again, which may build it.
+        # A change to pages alone never builds the vtium crate, the longest
+        # build of all, either as the package a command names or as one of
+        # that package's dependencies of any kind. A generated row names the
+        # command that writes the page again, which may build it.
+        graph = dependency_graph()
         for row in self.rows:
-            if row.kind != "generated":
-                with self.subTest(row.line):
-                    self.assertNotRegex(row.command, r"-p vtium(\s|$)")
+            if row.kind != "test":
+                continue
+            for package in re.findall(r"-p (\S+)", row.command):
+                with self.subTest(row=row.line, package=package):
+                    self.assertFalse("vtium" in reach(graph, package), f"{package} builds the vtium crate")
 
     def test_a_later_row_runs_nothing(self):
         for row in self.rows:
@@ -323,7 +352,7 @@ class Table(unittest.TestCase):
 
     def test_the_hand_written_specimen_list_is_tested_and_the_rest_generated(self):
         [provisional] = [r.kind for r in pages.rows_for("docs/specimens/provisional.tsv", self.rows)]
-        self.assertEqual(provisional, "test")
+        self.assertIn(provisional, ("test", "later"))
         for path in ("docs/specimens/640x480/screen-1.png", "docs/specimens/README.md"):
             self.assertEqual([r.kind for r in pages.rows_for(path, self.rows)], ["generated"], path)
 

@@ -14,16 +14,16 @@ docs/configure.md	later	-	vtium runs the page's lines that remove the login pict
 docs/looks.md	test	cargo test -q -p vtium-settings --features filters --test looks_doc	vtium-settings reads each vtlook example of the page with the real vtlook reader.
 docs/scenarios/**	test	cargo build -q -p vtium-font-helper && cargo test -q -p vtium-config --test doc_scenarios --test screens --test scenarios	vtium-config plays each macro of the how-to guide against its TUI, and installs my-look.conf in its screens and scenario tests.
 docs/api/getting-started.md	test	cargo test -q -p vtium-term --doc	vtium-term includes the page as a doc comment, so its examples run as doctests.
-docs/releases/index.md	test	cargo run -q -p vtium-man -- check man	Each man page takes the date of its version from the index, so a new date can leave the committed man pages stale.
-docs/specimens/provisional.tsv	test	cargo test -q -p vtium-specimens --test committed	The specimens' check judges every profile that the file does not list. CI's specimens job judges the seven profiles that need fetched fonts on the next change to the code.
-docs/design-notes/vtium-config/**	test	cargo test -q -p vtium-tui-review --test book	vtium-tui-review draws the screens of the book's chapters again and compares them with the chapters.
+docs/releases/index.md	later	-	Each man page takes the date of its version from the index, so a new date can leave the committed man pages stale. vtium-man builds the vtium crate, which a change to pages alone never builds. alpha.16 (#540) moves the man pages' date check out of its reach; until then the next change to the code runs it.
+docs/specimens/provisional.tsv	later	-	The specimens' check judges every profile that the file does not list. CI's specimens job judges the seven profiles that need fetched fonts on the next change to the code. vtium-specimens builds the vtium crate, which a change to pages alone never builds. alpha.16 (#540) moves the check out of its reach; until then the next change to the code runs it.
+docs/design-notes/vtium-config/**	later	-	vtium-tui-review draws the screens of the book's chapters again and compares them with the chapters. vtium-tui-review builds the vtium crate, which a change to pages alone never builds. alpha.16 (#540) moves the check out of its reach; until then the next change to the code runs it.
 docs/figures/**	test	python3 -I -B tools/tier3/test_t3.py ShowcaseTest	The showcase's tests read its figures, their captions, alt text and claim files.
 docs/concepts/heads.md	test	python3 -I -B tools/tier3/test_t3.py ShowcaseTest	The showcase borrows figures from this page and takes their alt text from it.
 docs/concepts/start-up.md	test	python3 -I -B tools/tier3/test_t3.py ShowcaseTest	The showcase borrows figures from this page and takes their alt text from it.
 docs/acceptance/**	test	python3 -I tools/vt/tests/test_accept.py	The VT review's tests read the acceptance passes.
 docs/architecture/**	test	cargo test -q -p vtium-term --lib -- terminal::sequences terminal::modes	vtium-term's sequence pages link the headings of the records they cite, and its mode table agrees with ADR-1000.
 docs/architecture/term/ADR-1000-*	test	docs/scripts/coverage	The coverage ledger checks each row's tests column against the tests' covers tags.
-docs/architecture/term/ADR-1000-*	test	cargo test -q -p vtium-conformance --lib -- coverage issues	Tier 1's coverage map and its issue check read ADR-1000's tables.
+docs/architecture/term/ADR-1000-*	later	-	Tier 1's coverage map and its issue check read ADR-1000's tables. vtium-conformance builds the vtium crate for its tests, which a change to pages alone never builds. alpha.16 (#540) moves the check out of its reach; until then the next change to the code runs it.
 docs/architecture/term/ADR-1000-*	test	python3 -I -B tools/tier3/test_t3.py ShowcaseTest	The showcase checks that each style its shell scene draws is one ADR-1000 supports.
 docs/architecture/platform/ADR-1403-*	test	cargo test -q -p vtium-config-widgets --test contract --test keys_page	vtium-config-widgets compiles ADR-1403's tables into its code and writes the keys page from them.
 docs/architecture/platform/ADR-1403-*	test	cargo test -q -p vtium-config-tab-help --test topics	The Help tab's topics read ADR-1403's tables.
@@ -31,7 +31,7 @@ docs/architecture/platform/ADR-1403-*	test	cargo build -q -p vtium-font-helper &
 docs/architecture/platform/ADR-1407-*	test	cargo test -q -p vtium-config-widgets --test contract --test keys_page	vtium-config-widgets compiles ADR-1407's command tree and options into its code.
 docs/architecture/font/ADR-1201-*	test	cargo test -q -p vtium-config-widgets --test contract --test keys_page	vtium-config-widgets reads ADR-1201's views table.
 docs/architecture/font/ADR-1201-*	test	cargo test -q -p vtium-config --test plain_words	vtium-config's check of plain words reads ADR-1201's views table.
-docs/architecture/font/ADR-1204-*	test	cargo test -q -p vtium-specimens --lib tiers	The specimens compile in ADR-1204's table of what each built-in look promises.
+docs/architecture/font/ADR-1204-*	later	-	The specimens compile in ADR-1204's table of what each built-in look promises. vtium-specimens builds the vtium crate, which a change to pages alone never builds. alpha.16 (#540) moves the check out of its reach; until then the next change to the code runs it.
 docs/architecture/project/ADR-1501-*	test	python3 -I tools/vt/tests/test_accept.py	The VT review's tests read ADR-1501.
 docs/scripts/claims	test	python3 -I -B docs/scripts/test_claims.py	The claims script's own tests.
 docs/scripts/test_claims.py	test	python3 -I -B docs/scripts/test_claims.py	The claims script's own tests.
