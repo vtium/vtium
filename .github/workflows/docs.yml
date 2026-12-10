@@ -57,9 +57,10 @@ jobs:
       - run: target/site-venv/bin/zensical build --strict --clean
       # Every built page carries the social card's Open Graph and Twitter
       # tags, with the showcase's hero picture as the preview. The test reads
-      # the site in target/site.
+      # the site in target/site. make site-social also fails when the test it
+      # names does not run.
       - name: every built page carries the social card
-        run: cargo test -q -p vtium-site --lib -- --ignored the_built_site
+        run: make site-social
       # The next steps build rustdoc for each crate that has a library and
       # copy it into the site under /api/. Every rustdoc warning is an
       # error, so a broken intra-doc link fails the job. cargo doc runs the
