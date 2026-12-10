@@ -200,7 +200,7 @@ None exists. No file under `crates/`, `tools/`, `packaging/` or the Makefile wri
 - **`help` is a word only where a command would be.** vtium-config reads `help` as a request for help only when every word before it names a node. So `vtium-config look add help` prints `look add`'s card, and a look that is actually named help is written `vtium-config look add -- help`.
 - **What stays.** `vtium-config --help` prints the root card, and `vtium-config --help TOPIC` prints the card of the top command TOPIC, as `--help library` does today. `--help about` still prints the banner and the version.
 - **Topics that are not commands.** `vtium-config help options` prints the global options, `help exit-status` the exit statuses, and `help about` the banner. They are leaves of the tree with no function, so the man page and completion list them too.
-- **A path that names no node.** `vtium-config help libary` writes `vtium-config: no command libary` and the commands that the deepest matched node offers on standard error, and exits 2.
+- **A path that names no node.** `vtium-config help libary` writes `vtium-config: libary is not a command of vtium-config.` and the commands that the deepest matched node offers, in the order its card lists them, on standard error, and exits 2. `vtium-config libary` writes the same lines.
 - **A usage error names the card.** A usage error ends with the deepest node the words reached: `Try vtium-config library take help.`, where today every error says `Try vtium-config --help.`.
 
 ### D3: the help card
