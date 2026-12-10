@@ -1,8 +1,66 @@
 name: CI
+# The application's checks run when a change reaches anything but the
+# hand-written pages. A change to pages alone runs only the Docs workflow,
+# which builds the site and runs the docs' own checks on every change. The
+# paths below re-include what the code reads or generates under docs/: the
+# gates' scripts, the decision records, whose tables and headings tests
+# read, the generated pages and pictures, and each page a test compares
+# with what ships. Both triggers carry the same list, so the specimens job
+# runs wherever the check job's `cargo test` runs.
 on:
   push:
     branches: [main]
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!*.md"
+      - "!zensical.toml"
+      - "docs/scripts/**"
+      - "docs/architecture/**"
+      - "docs/acceptance/**"
+      - "docs/figures/**"
+      - "docs/heads/**"
+      - "docs/releases/**"
+      - "docs/reference/**"
+      - "docs/scenarios/**"
+      - "docs/sequences/**"
+      - "docs/showcase/**"
+      - "docs/specimens/**"
+      - "docs/change-the-configuration.md"
+      - "docs/config.md"
+      - "docs/configure.md"
+      - "docs/contributing/strings.md"
+      - "docs/heads.md"
+      - "docs/looks.md"
+      - "docs/modes.md"
+      - "docs/modes.tsv"
+      - "docs/vt-review.md"
   pull_request:
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!*.md"
+      - "!zensical.toml"
+      - "docs/scripts/**"
+      - "docs/architecture/**"
+      - "docs/acceptance/**"
+      - "docs/figures/**"
+      - "docs/heads/**"
+      - "docs/releases/**"
+      - "docs/reference/**"
+      - "docs/scenarios/**"
+      - "docs/sequences/**"
+      - "docs/showcase/**"
+      - "docs/specimens/**"
+      - "docs/change-the-configuration.md"
+      - "docs/config.md"
+      - "docs/configure.md"
+      - "docs/contributing/strings.md"
+      - "docs/heads.md"
+      - "docs/looks.md"
+      - "docs/modes.md"
+      - "docs/modes.tsv"
+      - "docs/vt-review.md"
 
 jobs:
   # The workspace's checks, in two jobs that run at once: one builds with
@@ -180,12 +238,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docs/scripts/adr lint --check
-      - run: docs/scripts/adr cite --check
-      - run: docs/scripts/issue-refs
-      - run: docs/scripts/fork-refs
-      - run: docs/scripts/claims
-      - run: docs/scripts/prose --check
+      # The docs' own checks (adr lint and cite, issue-refs, fork-refs,
+      # claims, prose) run in the Docs workflow, on every change.
       - name: ADR-1000 coverage ledger
         run: docs/scripts/coverage
 

@@ -13,6 +13,9 @@
 //! text files. The second test fails if CI's workflow stops running that
 //! job on every pull request and push to main, or lets it pass without
 //! judging, so the name this test gives is always a job that judges.
+//! CI skips a change to hand-written pages alone, and the test checks that
+//! the skip never reaches the specimens: both triggers carry one list of
+//! paths, which re-includes `docs/specimens/`.
 
 use std::path::Path;
 
@@ -83,7 +86,8 @@ fn key(line: &str) -> &str {
 }
 
 // The job the first test names runs in CI on every pull request and on each
-// push to main, as the other jobs do: in its own steps it fetches the pinned
+// push to main that reaches more than the hand-written pages, as the other
+// jobs do: in its own steps it fetches the pinned
 // fonts and then runs the check, and nothing in it skips the job or a step
 // or lets either fail without failing the workflow.
 #[test]
@@ -92,13 +96,20 @@ fn ci_runs_the_job_that_judges_what_cargo_test_skips() {
     let ci = std::fs::read_to_string(&ci).unwrap();
     let lines: Vec<&str> = ci.lines().collect();
     let on = block(&lines, "on:").expect("ci.yml has no `on:` block");
+    let pull = block(&on, "  pull_request:").expect("ci.yml must run on pull requests");
+    let push = block(&on, "  push:").expect("ci.yml must run on pushes to main");
     assert!(
-        block(&on, "  pull_request:").is_some_and(|b| b.len() == 1),
-        "ci.yml must run on every pull request, with no filter: {on:?}"
+        push.get(1) == Some(&"    branches: [main]") && push[2..] == pull[1..],
+        "ci.yml must run on each push to main and each pull request, with one list of paths: {on:?}"
     );
+    let paths: Vec<&str> = pull[1..].iter().map(|l| key(l)).collect();
+    let at = |p: &str| paths.iter().rposition(|l| *l == p);
     assert!(
-        block(&on, "  push:").is_some_and(|b| b[1..] == ["    branches: [main]"]),
-        "ci.yml must run on each push to main: {on:?}"
+        paths.first() == Some(&"paths:")
+            && paths.get(1) == Some(&"\"**\"")
+            && at("\"docs/specimens/**\"") > at("\"!docs/**\"")
+            && !paths.iter().any(|l| l.starts_with("\"!docs/specimens")),
+        "ci.yml's paths must start from every file and keep docs/specimens/ in: {paths:?}"
     );
     let jobs = block(&lines, "jobs:").expect("ci.yml has no `jobs:` block");
     let header = concat!("  ", job!(), ":");

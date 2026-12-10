@@ -50,6 +50,18 @@ jobs:
       # leaves a record out fails here. The ADR tool reads adr.yaml with
       # PyYAML, which the pinned install brings and setup-python's Python
       # lacks.
+      # The docs' own gates, on every change: a change to pages alone runs
+      # this workflow and not CI, and a change to the code can break a
+      # claim, a citation or a link these read.
+      - run: docs/scripts/adr lint --check
+      - run: docs/scripts/adr cite --check
+      - run: docs/scripts/issue-refs
+      - run: docs/scripts/fork-refs
+      - run: docs/scripts/claims
+      - run: docs/scripts/prose --check
+      # The site's own tests: its menu, which fails on a page that
+      # zensical.toml does not place, its links and its release notes.
+      - run: cargo test -q -p vtium-site
       - name: the decision records' index is current
         run: |
           target/site-venv/bin/python docs/scripts/adr index -y
