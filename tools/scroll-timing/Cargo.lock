@@ -355,7 +355,7 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "vtium"
-version = "0.1.0-alpha.14"
+version = "0.1.0-alpha.15"
 dependencies = [
  "libc",
  "log",
@@ -375,14 +375,14 @@ dependencies = [
 
 [[package]]
 name = "vtium-broker-protocol"
-version = "0.1.0-alpha.14"
+version = "0.1.0-alpha.15"
 dependencies = [
  "rustix",
 ]
 
 [[package]]
 name = "vtium-devices"
-version = "0.1.0-alpha.14"
+version = "0.1.0-alpha.15"
 dependencies = [
  "vtium-platform",
  "vtium-settings",
@@ -390,18 +390,18 @@ dependencies = [
 
 [[package]]
 name = "vtium-font"
-version = "0.1.0-alpha.14"
+version = "0.1.0-alpha.15"
 dependencies = [
  "miniz_oxide",
 ]
 
 [[package]]
 name = "vtium-parse"
-version = "0.1.0-alpha.14"
+version = "0.1.0-alpha.15"
 
 [[package]]
 name = "vtium-platform"
-version = "0.1.0-alpha.14"
+version = "0.1.0-alpha.15"
 dependencies = [
  "calloop",
  "drm-ffi",
@@ -416,7 +416,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-render"
-version = "0.1.0-alpha.14"
+version = "0.1.0-alpha.15"
 dependencies = [
  "vtium-font",
  "vtium-term",
@@ -424,7 +424,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-sandbox"
-version = "0.1.0-alpha.14"
+version = "0.1.0-alpha.15"
 dependencies = [
  "landlock",
  "rustix",
@@ -447,14 +447,14 @@ dependencies = [
 
 [[package]]
 name = "vtium-session-protocol"
-version = "0.1.0-alpha.14"
+version = "0.1.0-alpha.15"
 dependencies = [
  "rustix",
 ]
 
 [[package]]
 name = "vtium-settings"
-version = "0.1.0-alpha.14"
+version = "0.1.0-alpha.15"
 dependencies = [
  "rustix",
  "vtium-font",
@@ -463,7 +463,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-term"
-version = "0.1.0-alpha.14"
+version = "0.1.0-alpha.15"
 dependencies = [
  "vtium-parse",
 ]
