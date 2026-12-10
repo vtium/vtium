@@ -191,10 +191,11 @@ impl Panel {
 /// A grid shorter than a block's 30 rows, as a 6x9 cell gives 26 at
 /// 320x240, shows each block in slices. Each slice repeats the block's
 /// title row at its top and the block's last row, which holds its number,
-/// at its bottom, and between them shows as many of the block's rows as
-/// fit. Pages take the slices in the card's order, as many side by side
-/// as the grid's width holds blocks, one row of them a page; a grid 53
-/// columns wide holds one.
+/// at its bottom, and between them holds the block's tests that fit, each
+/// whole: a block is cut between two tests, never inside one. Pages take
+/// the slices in the card's order, as many side by side as the grid's
+/// width holds blocks, one row of them a page; a grid 53 columns wide
+/// holds one.
 ///
 /// A screen of its own ([`crate::card::Block::alone`]) shares no page.
 /// After the pages the other blocks share, each such block, or each of
