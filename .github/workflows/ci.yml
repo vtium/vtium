@@ -1,12 +1,12 @@
 name: CI
-# The application's checks run when a change reaches anything but the
-# hand-written pages. A change to pages alone runs only the Docs workflow,
-# which builds the site and runs the docs' own checks on every change. The
-# paths below re-include what the code reads or generates under docs/: the
-# gates' scripts, the decision records, whose tables and headings tests
-# read, the generated pages and pictures, and each page a test compares
-# with what ships. Both triggers carry the same list, so the specimens job
-# runs wherever the check job's `cargo test` runs.
+# The application's checks run on a change that reaches anything but the
+# pages: docs/, the markdown files at the repository's root and
+# zensical.toml. A change to pages alone runs the Docs workflow, which builds
+# the site and runs the docs' own checks. Its pages job runs tools/ci/pages,
+# which runs the tests that read the pages that changed, as
+# tools/ci/pages.tsv lists them, and fails a change to pages alone that
+# edits a page generated from the code. Both triggers carry the same list,
+# so the specimens job runs wherever the check job's `cargo test` runs.
 on:
   push:
     branches: [main]
@@ -15,52 +15,12 @@ on:
       - "!docs/**"
       - "!*.md"
       - "!zensical.toml"
-      - "docs/scripts/**"
-      - "docs/architecture/**"
-      - "docs/acceptance/**"
-      - "docs/figures/**"
-      - "docs/heads/**"
-      - "docs/releases/**"
-      - "docs/reference/**"
-      - "docs/scenarios/**"
-      - "docs/sequences/**"
-      - "docs/showcase/**"
-      - "docs/specimens/**"
-      - "docs/change-the-configuration.md"
-      - "docs/config.md"
-      - "docs/configure.md"
-      - "docs/contributing/strings.md"
-      - "docs/heads.md"
-      - "docs/looks.md"
-      - "docs/modes.md"
-      - "docs/modes.tsv"
-      - "docs/vt-review.md"
   pull_request:
     paths:
       - "**"
       - "!docs/**"
       - "!*.md"
       - "!zensical.toml"
-      - "docs/scripts/**"
-      - "docs/architecture/**"
-      - "docs/acceptance/**"
-      - "docs/figures/**"
-      - "docs/heads/**"
-      - "docs/releases/**"
-      - "docs/reference/**"
-      - "docs/scenarios/**"
-      - "docs/sequences/**"
-      - "docs/showcase/**"
-      - "docs/specimens/**"
-      - "docs/change-the-configuration.md"
-      - "docs/config.md"
-      - "docs/configure.md"
-      - "docs/contributing/strings.md"
-      - "docs/heads.md"
-      - "docs/looks.md"
-      - "docs/modes.md"
-      - "docs/modes.tsv"
-      - "docs/vt-review.md"
 
 jobs:
   # The workspace's checks, in two jobs that run at once: one builds with

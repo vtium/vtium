@@ -1,0 +1,45 @@
+pattern	kind	command	why
+docs/config.md	generated	VTIUM_BLESS=1 cargo test -p vtium generated_files	vtium writes the page from its key table and crates/vtium/src/config/doc.rs.
+docs/modes.md	generated	VTIUM_TERM_BLESS=1 cargo test -p vtium-term generated_documents	vtium-term writes the page from its mode table.
+docs/modes.tsv	generated	VTIUM_TERM_BLESS=1 cargo test -p vtium-term generated_documents	vtium-term writes the table from its mode table.
+docs/sequences/**	generated	VTIUM_TERM_BLESS=1 cargo test -p vtium-term generated_documents	vtium-term writes each sequence page from ADR-1000's features table and crates/vtium-term/src/terminal/sequences.rs.
+docs/reference/vtium-config-keys.md	generated	VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config-widgets --test keys_page	vtium-config-widgets writes the page from ADR-1403's interface tree and key table.
+docs/specimens/**	generated	make specimens-fonts && make specimens	make specimens draws every file here from the profile table, apart from provisional.tsv.
+docs/showcase/**	generated	make showcase	make showcase writes the showcase's screens and pages from tier 3's scenes.
+docs/heads.md	test	cargo test -q -p vtium-settings --test syntax --test template --test write	vtium-settings checks that each block of the page is the head file it links, byte for byte.
+docs/heads/**	test	cargo test -q -p vtium-settings --test syntax --test template --test write	vtium-settings reads each head file and checks that it parses and that the template and the writer keep it.
+docs/heads/**	test	cargo test -q -p vtium-config --test screens	vtium-config draws its screens over kiosk-admin.conf and stations.conf.
+docs/heads/**	later	-	vtium checks each head file with check-config, and draws off.conf, in tests inside the vtium crate. alpha.16 (#540) moves those tests out of the crate; until then the next change to the code runs them.
+docs/configure.md	later	-	vtium runs the page's lines that remove the login picture in a test inside the vtium crate. alpha.16 (#540) moves that test out of the crate; until then the next change to the code runs it.
+docs/looks.md	test	cargo test -q -p vtium-settings --features filters --test looks_doc	vtium-settings reads each vtlook example of the page with the real vtlook reader.
+docs/scenarios/**	test	cargo build -q -p vtium-font-helper && cargo test -q -p vtium-config --test doc_scenarios --test screens --test scenarios	vtium-config plays each macro of the how-to guide against its TUI, and installs my-look.conf in its screens and scenario tests.
+docs/api/getting-started.md	test	cargo test -q -p vtium-term --doc	vtium-term includes the page as a doc comment, so its examples run as doctests.
+docs/releases/index.md	test	cargo run -q -p vtium-man -- check man	Each man page takes the date of its version from the index, so a new date can leave the committed man pages stale.
+docs/specimens/provisional.tsv	test	cargo test -q -p vtium-specimens --test committed	The specimens' check judges every profile that the file does not list. CI's specimens job judges the seven profiles that need fetched fonts on the next change to the code.
+docs/design-notes/vtium-config/**	test	cargo test -q -p vtium-tui-review --test book	vtium-tui-review draws the screens of the book's chapters again and compares them with the chapters.
+docs/figures/**	test	python3 -I -B tools/tier3/test_t3.py ShowcaseTest	The showcase's tests read its figures, their captions, alt text and claim files.
+docs/concepts/heads.md	test	python3 -I -B tools/tier3/test_t3.py ShowcaseTest	The showcase borrows figures from this page and takes their alt text from it.
+docs/concepts/start-up.md	test	python3 -I -B tools/tier3/test_t3.py ShowcaseTest	The showcase borrows figures from this page and takes their alt text from it.
+docs/acceptance/**	test	python3 -I tools/vt/tests/test_accept.py	The VT review's tests read the acceptance passes.
+docs/architecture/**	test	cargo test -q -p vtium-term --lib -- terminal::sequences terminal::modes	vtium-term's sequence pages link the headings of the records they cite, and its mode table agrees with ADR-1000.
+docs/architecture/term/ADR-1000-*	test	docs/scripts/coverage	The coverage ledger checks each row's tests column against the tests' covers tags.
+docs/architecture/term/ADR-1000-*	test	cargo test -q -p vtium-conformance --lib -- coverage issues	Tier 1's coverage map and its issue check read ADR-1000's tables.
+docs/architecture/term/ADR-1000-*	test	python3 -I -B tools/tier3/test_t3.py ShowcaseTest	The showcase checks that each style its shell scene draws is one ADR-1000 supports.
+docs/architecture/platform/ADR-1403-*	test	cargo test -q -p vtium-config-widgets --test contract --test keys_page	vtium-config-widgets compiles ADR-1403's tables into its code and writes the keys page from them.
+docs/architecture/platform/ADR-1403-*	test	cargo test -q -p vtium-config-tab-help --test topics	The Help tab's topics read ADR-1403's tables.
+docs/architecture/platform/ADR-1403-*	test	cargo build -q -p vtium-font-helper && cargo test -q -p vtium-config --test plain_words --test scenarios	vtium-config's scenario walk and its check of plain words read ADR-1403's tables.
+docs/architecture/platform/ADR-1407-*	test	cargo test -q -p vtium-config-widgets --test contract --test keys_page	vtium-config-widgets compiles ADR-1407's command tree and options into its code.
+docs/architecture/font/ADR-1201-*	test	cargo test -q -p vtium-config-widgets --test contract --test keys_page	vtium-config-widgets reads ADR-1201's views table.
+docs/architecture/font/ADR-1201-*	test	cargo test -q -p vtium-config --test plain_words	vtium-config's check of plain words reads ADR-1201's views table.
+docs/architecture/font/ADR-1204-*	test	cargo test -q -p vtium-specimens --lib tiers	The specimens compile in ADR-1204's table of what each built-in look promises.
+docs/architecture/project/ADR-1501-*	test	python3 -I tools/vt/tests/test_accept.py	The VT review's tests read ADR-1501.
+docs/scripts/claims	test	python3 -I -B docs/scripts/test_claims.py	The claims script's own tests.
+docs/scripts/test_claims.py	test	python3 -I -B docs/scripts/test_claims.py	The claims script's own tests.
+docs/scripts/coverage	test	python3 -I -B docs/scripts/test_coverage.py	The coverage script's own tests.
+docs/scripts/test_coverage.py	test	python3 -I -B docs/scripts/test_coverage.py	The coverage script's own tests.
+docs/scripts/coverage	test	docs/scripts/coverage	CI's adr job runs the coverage ledger, and a change to pages alone skips that job.
+docs/scripts/fork-refs	test	python3 -I -B docs/scripts/test_fork_refs.py	The fork-refs script's own tests.
+docs/scripts/test_fork_refs.py	test	python3 -I -B docs/scripts/test_fork_refs.py	The fork-refs script's own tests.
+docs/scripts/prose	test	python3 -I -B docs/scripts/test_prose.py	The prose script's own tests.
+docs/scripts/test_prose.py	test	python3 -I -B docs/scripts/test_prose.py	The prose script's own tests.
+docs/scripts/prose	test	python3 -I -B tools/tier3/test_t3.py ShowcaseTest	The showcase's tests run the prose script on the pages they write.

@@ -11,11 +11,15 @@
 //! specimens-check`, as the job that draws and judges those seven, and
 //! `check` skips them here for that reason. It still judges their
 //! text files. The second test fails if CI's workflow stops running that
-//! job on every pull request and push to main, or lets it pass without
-//! judging, so the name this test gives is always a job that judges.
-//! CI skips a change to hand-written pages alone, and the test checks that
-//! the skip never reaches the specimens: both triggers carry one list of
-//! paths, which re-includes `docs/specimens/`.
+//! job wherever it runs `cargo test`, or lets it pass without judging, so
+//! the name this test gives is always a job that judges.
+//!
+//! CI skips a change to pages alone, files under `docs/` among them. The
+//! second test checks that such a change never edits what the job judges:
+//! both triggers carry one list of paths, so the job runs wherever `cargo
+//! test` runs, and `tools/ci/pages.tsv` marks every file under
+//! `docs/specimens/` but `provisional.tsv` as generated, so the Docs
+//! workflow fails a change to pages alone that edits one.
 
 use std::path::Path;
 
@@ -86,10 +90,10 @@ fn key(line: &str) -> &str {
 }
 
 // The job the first test names runs in CI on every pull request and on each
-// push to main that reaches more than the hand-written pages, as the other
-// jobs do: in its own steps it fetches the pinned
-// fonts and then runs the check, and nothing in it skips the job or a step
-// or lets either fail without failing the workflow.
+// push to main that reaches more than the pages, as the other jobs do, and
+// a change to pages alone cannot edit a specimen. In its own steps the job
+// fetches the pinned fonts and then runs the check, and nothing in it skips
+// the job or a step or lets either fail without failing the workflow.
 #[test]
 fn ci_runs_the_job_that_judges_what_cargo_test_skips() {
     let ci = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/ci.yml");
@@ -102,14 +106,28 @@ fn ci_runs_the_job_that_judges_what_cargo_test_skips() {
         push.get(1) == Some(&"    branches: [main]") && push[2..] == pull[1..],
         "ci.yml must run on each push to main and each pull request, with one list of paths: {on:?}"
     );
-    let paths: Vec<&str> = pull[1..].iter().map(|l| key(l)).collect();
-    let at = |p: &str| paths.iter().rposition(|l| *l == p);
+    let pages = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/ci/pages.tsv");
+    let pages = std::fs::read_to_string(&pages).unwrap();
+    let rows: Vec<Vec<&str>> = pages
+        .lines()
+        .skip(1)
+        .map(|l| l.split('\t').collect())
+        .collect();
+    let generated = rows
+        .iter()
+        .any(|r| r.get(..2) == Some(&["docs/specimens/**", "generated"][..]));
+    // tools/ci/pages lets a row that names a file exactly set aside the
+    // generated row; only the hand-written list may be such a file.
+    let named: Vec<&str> = rows
+        .iter()
+        .map(|r| r[0])
+        .filter(|p| p.starts_with("docs/specimens/") && !p.contains('*'))
+        .collect();
     assert!(
-        paths.first() == Some(&"paths:")
-            && paths.get(1) == Some(&"\"**\"")
-            && at("\"docs/specimens/**\"") > at("\"!docs/**\"")
-            && !paths.iter().any(|l| l.starts_with("\"!docs/specimens")),
-        "ci.yml's paths must start from every file and keep docs/specimens/ in: {paths:?}"
+        generated && named.iter().all(|p| *p == "docs/specimens/provisional.tsv"),
+        "tools/ci/pages.tsv must mark every file under docs/specimens/ but provisional.tsv as generated, \
+         so a change to pages alone, which CI skips, cannot edit a specimen: generated row {generated}, \
+         rows naming a file there {named:?}"
     );
     let jobs = block(&lines, "jobs:").expect("ci.yml has no `jobs:` block");
     let header = concat!("  ", job!(), ":");
