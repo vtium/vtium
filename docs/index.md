@@ -1,5 +1,8 @@
 # VTium
 
+![The VTium logo: vt in white character cells and an amber block cursor that blinks, on blue-green glass seen through red, green and blue subpixels.](assets/logo/vtium-logo-blink-site-light-128.gif#only-light){ width="128" }
+![The VTium logo: vt in white character cells and an amber block cursor that blinks, on blue-green glass seen through red, green and blue subpixels.](assets/logo/vtium-logo-blink-site-dark-128.gif#only-dark){ width="128" }
+
 **vtium is a terminal that runs on the Linux console.**
 
 !!! tip "Try vtium in your browser"
