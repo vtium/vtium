@@ -181,6 +181,100 @@ impl DrawTarget {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Program(pub(super) Handle);
 
+/// A program that the second, desktop OpenGL context compiled, from a
+/// shader in Ghostty's dialect.
+///
+/// The renderer draws everything else in its OpenGL ES 3.0 context. A
+/// Ghostty shader is desktop GLSL, which an OpenGL ES context refuses in
+/// 11 of 37 surveyed shaders, so a second context of desktop OpenGL on the
+/// same display compiles and draws it, and the two contexts hand each
+/// other the frame through EGL images of the renderer's own textures.
+///
+/// References:
+/// - ADR-1304 D20, "desktop GL syntax compiled as desktop GLSL": the second context, made only where the GPU offers desktop OpenGL.
+/// - ADR-1304 D20, "the handoff between the two contexts": EGL images of the renderer's textures, and a fence each way.
+#[derive(Debug, PartialEq, Eq)]
+pub struct DesktopProgram(pub(super) Handle);
+
+/// A uniform that a program of the desktop context reads, as the linked
+/// program lists it. A uniform the code never reads is not listed, so the
+/// list says what a Ghostty shader uses without vtium reading its code.
+///
+/// References:
+/// - ADR-1304 D20, "what the linked program says the shader uses": the active uniforms decide the clock and the translation report's lines.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Active {
+    /// Its name, without the `[0]` that GL adds to an array's.
+    pub name: String,
+    /// The kind of value vtium can set on it, `InputKind::Texture` for a
+    /// 2D sampler, and `None` for any other type, such as a matrix or
+    /// another kind of sampler.
+    pub kind: Option<InputKind>,
+    /// How many elements it has: 1, or an array's length.
+    pub count: u32,
+}
+
+/// What a program of the desktop context gives once it links: the
+/// uniforms it reads, and the driver's log of its fragment shader's
+/// compile, whose lines on a compile that succeeds are the compiler's
+/// warnings. Both feed a Ghostty shader's translation report.
+///
+/// References:
+/// - ADR-1304 D20, "the translation report": its lines come from the linked program's active uniforms and from the compiler's log.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Linked {
+    /// The uniforms the linked program reads.
+    pub actives: Vec<Active>,
+    /// The driver's log of the fragment shader's compile, as the driver
+    /// gives it; empty when it gives none, as when the driver's cache of
+    /// compiled shaders held the text and it skipped the compile.
+    pub log: String,
+}
+
+/// The desktop context's OpenGL, from which a shader's translation chooses
+/// its `#version` line. The context compiles one of the versions Ghostty's
+/// GLSL needs: OpenGL 4.2 or later, or 3.3 to 4.1 with `pack_420`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DesktopGl {
+    /// `GL_VERSION`, such as "4.6 (Core Profile) Mesa 26.2.6", for the log.
+    pub version: String,
+    pub major: u32,
+    pub minor: u32,
+    /// Whether the context offers `GL_ARB_shading_language_420pack`.
+    pub pack_420: bool,
+}
+
+/// One draw of a desktop program over the whole of an upright or
+/// intermediate frame, `target`, reading the texture `input`.
+///
+/// The program sees Ghostty's contract: it reads `input` through the
+/// sampler named `input.0` with its bottom row first, as OpenGL orders a
+/// texture, and `gl_FragCoord` counts from the bottom left. vtium's frames
+/// hold their top row first, so the draw hands the input over turned and
+/// turns the program's output back. The program reads the input as linear
+/// light: the desktop context reads an sRGB copy of it, so the GPU decodes
+/// each pixel before it blends four of them, and the copy has one level,
+/// so a filter reads no mipmap whatever level a read asks for. The program
+/// draws encoded color, which the frame holds as it is. Each value of
+/// `values` is set on the uniform of its name when the program reads that
+/// uniform, and is skipped when it does not. Every other sampler the
+/// program reads samples a texture of one black pixel.
+///
+/// References:
+/// - ADR-1304 D20, its note of 2026-12-08: vtium intercepts nothing of a Ghostty shader's code, so the draw, not the shader, turns the frame over and back.
+/// - ADR-1304 D20, "the handoff between the two contexts": the desktop context reads and draws the ES context's textures through EGL images.
+/// - ADR-1304 D20, "the color" and "where the decode happens": a shader in Ghostty's dialect reads an SRGB8_ALPHA8 copy of its input.
+/// - ADR-1304 D20, "the names": vtium sets each name it supports, leaves the rest at 0, and a sampler other than `iChannel0` reads black.
+#[derive(Clone, Copy, Debug)]
+pub struct DesktopDraw<'a> {
+    pub target: &'a DrawTarget,
+    pub program: &'a DesktopProgram,
+    /// The sampler's name, the texture and its filter.
+    pub input: (&'a str, &'a Texture, Filter),
+    /// The other uniforms' values. A texture or a volume is refused here.
+    pub values: &'a [(&'a str, Value<'a>)],
+}
+
 /// A point in a context's commands that the GPU passes once it has done
 /// every command before it: the end of a frame, which [`Gl::submit`] gives
 /// and [`Gl::wait`] waits on and frees.
@@ -517,6 +611,55 @@ pub trait Gl {
             ErrorKind::Misuse,
             words::GL_CANNOT_WAIT_GPU_FINISH_COMMANDS,
         ))
+    }
+
+    /// The second, desktop OpenGL context's version, making the context at
+    /// the first call; while no look holds a Ghostty shader, no call is
+    /// made and no second context exists. A shader's translation chooses
+    /// its `#version` line from it. A GPU that offers no desktop OpenGL, or
+    /// none whose GLSL takes Ghostty's, or that lacks what the handoff
+    /// needs, refuses the call as a compile error; the default refuses
+    /// every call.
+    fn desktop_version(&mut self) -> Result<DesktopGl, Error> {
+        Err(Error::new(ErrorKind::Compile, words::NO_DESKTOP_GL))
+    }
+
+    /// Compiles and links a program in the second, desktop OpenGL context,
+    /// and gives it with the uniforms it reads and the driver's log of its
+    /// fragment shader's compile, making the context at the first call as
+    /// [`Gl::desktop_version`] does. `vertex` and `fragment` are whole
+    /// shaders, each with its `#version` line.
+    ///
+    /// A GPU that offers no desktop OpenGL, or lacks what the handoff
+    /// needs, refuses the call as a compile error, which puts the display
+    /// on the built-in vtlook; so does a shader the driver refuses, whose
+    /// log the error carries. The default refuses every call, so a GL that
+    /// has no second context draws without the shader.
+    ///
+    /// References:
+    /// - ADR-1304 D20, "desktop GL syntax compiled as desktop GLSL": the version lines, and a GPU whose desktop OpenGL meets none of them.
+    /// - ADR-1304 D6: a refused compile puts the head on the built-in vtlook.
+    fn desktop_compile(
+        &mut self,
+        vertex: &str,
+        fragment: &str,
+    ) -> Result<(DesktopProgram, Linked), Error> {
+        let _ = (vertex, fragment);
+        Err(Error::new(ErrorKind::Compile, words::NO_DESKTOP_GL))
+    }
+
+    /// Draws `draw` in the desktop context: the context waits for the
+    /// commands this context sent before, draws, and this context waits
+    /// for the draw before its next command reads the target.
+    fn desktop_draw(&mut self, draw: &DesktopDraw<'_>) -> Result<(), Error> {
+        let _ = draw;
+        Err(Error::new(ErrorKind::Misuse, words::NO_DESKTOP_GL))
+    }
+
+    /// Frees `program`, a program of the desktop context.
+    fn free_desktop_program(&mut self, program: DesktopProgram) -> Result<(), Error> {
+        let _ = program;
+        Err(Error::new(ErrorKind::Handle, words::NO_DESKTOP_GL))
     }
 
     /// Reads GL's errors since the last check, for the batch that just

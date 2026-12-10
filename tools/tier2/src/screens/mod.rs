@@ -15,6 +15,7 @@ use crate::draw::Screen;
 use bidi::BIDI_CASES;
 use clock::CLOCK_CASES;
 use font_sets::{FONT_SET_CASES, MERGED_CASES};
+use ghostty::GHOSTTY_CASES;
 use grid::GRID_CASES;
 use images::{OUTLINE_PICTURE_CASES, PICTURE_CASES};
 use ink::INK_CASES;
@@ -32,6 +33,7 @@ use text::{MORE_TEXT_CASES, TEXT_CASES};
 mod bidi;
 mod clock;
 mod font_sets;
+pub mod ghostty;
 mod grid;
 mod images;
 mod ink;
@@ -96,6 +98,32 @@ pub enum Judge {
     /// drawings of the screen (`crate::slide`), within the sidecar
     /// `gpu/<name>.tol`.
     Slide(&'static Slide),
+    /// A shader in Ghostty's dialect, drawn through the console's own
+    /// set-up of such a shader, one frame or one at each of its ticks,
+    /// stacked from the top. The picture is judged against its own golden,
+    /// `goldens/<name>.ppm`, which stays provisional until the maintainer
+    /// reviews it. A set-up that logs a warning, or whose translation
+    /// report is not the one `Ghostty` pins, is an error.
+    Ghostty(&'static Ghostty),
+}
+
+/// A shader written for Ghostty, as its author wrote it, and what its
+/// screen draws with it.
+///
+/// References:
+/// - ADR-1304 D20: the file loads unchanged, and its translation report, pinned under llvmpipe in tier 2.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ghostty {
+    /// The shader's name, its file's name without `.glsl`, as a vtlook
+    /// names it in `[spatial NAME]`.
+    pub name: &'static str,
+    /// The author's file.
+    pub code: &'static str,
+    /// Each frame's tick on the frame clock, for a shader that reads the
+    /// time; `None` draws the screen once, as a display off the clock.
+    pub ticks: Option<&'static [ClockTick]>,
+    /// The lines of the shader's translation report under llvmpipe.
+    pub report: &'static [&'static str],
 }
 
 /// The frames of a screen drawn while the grid slides, on a console with
@@ -155,14 +183,17 @@ pub struct ClockTick {
 impl Judge {
     /// Whether the screen has a golden of its own.
     pub fn by_golden(self) -> bool {
-        matches!(self, Judge::Golden | Judge::Clock(_) | Judge::Slide(_))
+        matches!(
+            self,
+            Judge::Golden | Judge::Clock(_) | Judge::Slide(_) | Judge::Ghostty(_)
+        )
     }
 
     /// How the report and the lists' check name it.
     pub fn name(self) -> &'static str {
         match self {
             Judge::Reference => "against its Rust reference",
-            Judge::Golden => "against its golden",
+            Judge::Golden | Judge::Ghostty(_) => "against its golden",
             Judge::OneTile { .. } => "against its drawing in one tile",
             Judge::Clock(_) => "against its golden and against its Rust reference",
             Judge::Slide(_) => "against its golden and against tier 2's model of the slide",
@@ -172,10 +203,10 @@ impl Judge {
 
 /// The screens only the GPU path draws, in the order the report lists
 /// them, after every screen's GPU case: the shaders' screens, then the
-/// frame clock's, then the slide's.
+/// frame clock's, then the slide's, then the Ghostty shaders'.
 pub const GPU_ONLY: &[GpuOnly] = &join_only::<
-    { GPU_ONLY_CASES.len() + CLOCK_CASES.len() + SLIDE_CASES.len() },
->(&[GPU_ONLY_CASES, CLOCK_CASES, SLIDE_CASES]);
+    { GPU_ONLY_CASES.len() + CLOCK_CASES.len() + SLIDE_CASES.len() + GHOSTTY_CASES.len() },
+>(&[GPU_ONLY_CASES, CLOCK_CASES, SLIDE_CASES, GHOSTTY_CASES]);
 
 /// Each of `parts`' cases in order, `N` in all.
 const fn join_only<const N: usize>(parts: &[&[GpuOnly]]) -> [GpuOnly; N] {
@@ -222,7 +253,7 @@ pub fn gpu_only_names(case: &GpuOnly) -> Vec<String> {
     match case.judge {
         Judge::Clock(_) => names.push(formula_name(case.screen.name)),
         Judge::Slide(_) => names.push(model_name(case.screen.name)),
-        Judge::Reference | Judge::Golden | Judge::OneTile { .. } => {}
+        Judge::Reference | Judge::Golden | Judge::OneTile { .. } | Judge::Ghostty(_) => {}
     }
     names
 }

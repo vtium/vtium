@@ -232,6 +232,35 @@ By hand, `vtium check-config` lists the same problems, each with its file and li
 
 ![Fix a problem: the Problems screen, [f] Fix playing on the open document, Undo taking it back, and Save making it real](figures/scenario-fix.svg)
 
+## Make a look and use it on the console
+
+A look is made in the Looks tab and given to a terminal in the Flow tab. Save then tries it on the console before it installs it.
+
+<!-- The site rewrites the video's src and the link's href from this page's folder, and leaves the poster as written, so the poster names the path from the built page. -->
+<figure>
+<video src="figures/howto-make-a-look.webm" poster="../figures/howto-make-a-look.png" width="1280" height="800" autoplay loop muted playsinline aria-describedby="howto-make-a-look-caption"></video>
+<figcaption id="howto-make-a-look-caption">vtium-config on a 1280×800 vtium console, one screen a second: the Looks tab, the new look big and its card, the Flow tab with the terminal console, and Save's review. After k keeps the new configuration, the console redraws in the look's 16×32 font, 80 columns by 25 rows, and shows what Save did. <a href="figures/howto-make-a-look.webm">Open the video at its full size</a>, 1280×800.</figcaption>
+</figure>
+
+1. Press Alt+L for the Looks tab, and press `n` for a new look.
+2. Erase the name, type `big`, and press Enter. The look's card opens with its name, font set, size and color scheme.
+3. Set Font set to `mono`, Size to `24 pt` and Color scheme to `vga`. Press Esc to go back to the list.
+4. Press Alt+O for the Flow tab, choose the terminal `console`, and set its Look to `big`. Press Esc.
+5. Press Ctrl+S to see what saving changes, and Ctrl+S again to save.
+6. The console tries the new configuration and shows a countdown. Press `k` on the console to keep it.
+
+Save writes the look's section and gives it to the terminal in `/etc/vtium/vtium.conf`:
+
+```
+[look big]
+palette = vga
+font-size = 24
+font-name = mono
+
+[head console]
+look = big
+```
+
 ## Use a look on the console
 
 On a vtium console, vtium-config can apply a look to the console at once, and save it only if you keep it:
@@ -304,3 +333,27 @@ $ vtium check-config
 `vtium config restore --default` installs vtium's default configuration instead, after it asks you. [Get a usable console back](get-a-usable-console-back.md) covers a console whose font leaves it too small or unreadable.
 
 ![Restore an earlier version: History, a version loaded as one change, Save installing it, and Undo](figures/scenario-restore-version.svg)
+
+## Complete the commands in your shell
+
+The packages install completion for zsh, bash and fish. Press Tab while you type a vtium-config command, and the shell offers the commands, options and names that can come next. After `vtium-config look set `, for example, Tab offers the looks of your draft. The packages also install `vtcfg`, a shorter name for vtium-config, and Tab completes it the same way.
+
+Each shell loads its script from where the package puts it:
+
+| Shell | Script | When it takes effect |
+|---|---|---|
+| zsh | `/usr/share/zsh/site-functions/_vtium-config` | in a new shell that runs `compinit`, as most zsh setups do |
+| bash | `/usr/share/bash-completion/completions/vtium-config` | in a new shell, once the bash-completion package is installed |
+| fish | `/usr/share/fish/vendor_completions.d/vtium-config.fish` | in a new shell |
+
+At each Tab the script asks vtium-config for the words, so it stays right when vtium-config changes. vtium-config reads your drafts, the library and the font sets for them, and changes nothing.
+
+A vtium-config that you built yourself, or installed under another prefix, prints the script for a folder of your own:
+
+```
+$ vtium-config completion fish > ~/.config/fish/completions/vtium-config.fish
+```
+
+`vtium-config completion zsh` prints zsh's script, which you save as `_vtium-config` in a folder on your `fpath`. `vtium-config completion bash` prints bash's, which you save as `~/.local/share/bash-completion/completions/vtium-config`. For `vtcfg`, bash and fish need the same file under that name too, as a link.
+
+Tab after `vtium config` completes nothing yet, because the scripts complete vtium-config's own command line.

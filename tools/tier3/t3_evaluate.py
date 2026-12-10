@@ -10,9 +10,12 @@ import t3_bench
 import t3_builtin
 import t3_clock
 import t3_fonts
+import t3_legacy
+import t3_ghostty
 import t3_devices
 import t3_handover
 import t3_heads
+import t3_identify
 import t3_images
 import t3_keyecho
 import t3_pictures
@@ -22,6 +25,7 @@ import t3_seat
 import t3_sessions
 import t3_split
 import t3_trial
+import t3_use_cases
 import t3img
 from t3_common import GOLDEN, GUEST, HERE, ROOT, RUNDIR, rel
 
@@ -276,6 +280,7 @@ CHECKS = {
     **t3_power.CHECKS,
     **t3_pointer.CHECKS,
     **t3_devices.CHECKS,
+    **t3_identify.CHECKS,
     **t3_heads.CHECKS,
     **t3_images.CHECKS,
     **t3_seat.CHECKS,
@@ -289,6 +294,9 @@ CHECKS = {
     **t3_seat.CAPTIONS,
     **t3_builtin.CAPTIONS,
     **t3_fonts.CHECKS,
+    **t3_legacy.CHECKS,
+    **t3_use_cases.CHECKS,
+    **t3_ghostty.CHECKS,
 }
 # The checks without a golden: each passes when its capture was taken, or,
 # on a guest with no display to capture, when the scenario reports it
@@ -297,8 +305,9 @@ CHECKS = {
 # that the screen finished.
 NO_GOLDEN = {"vt-switch", "sync-clock", *t3_power.CHECKS, *t3_pointer.CHECKS, *t3_devices.CHECKS,
              *t3_images.CHECKS, *t3_seat.CHECKS, *t3_handover.CHECKS, *t3_keyecho.CHECKS,
-             *t3_heads.CHECKS, *t3_fonts.CHECKS, *t3_apply.CHECKS, *t3_trial.CHECKS,
-             *t3_split.CHECKS, *t3_sessions.CHECKS, *(set(t3_clock.CHECKS) - {t3_clock.OFF})}
+             *t3_heads.CHECKS, *t3_fonts.CHECKS, *t3_legacy.CHECKS, *t3_apply.CHECKS, *t3_trial.CHECKS,
+             *t3_split.CHECKS, *t3_sessions.CHECKS, *(set(t3_clock.CHECKS) - {t3_clock.OFF}),
+             *t3_use_cases.CHECKS, *t3_ghostty.CHECKS}
 
 PROVISIONAL_FILE = os.path.join(HERE, "provisional.tsv")
 
@@ -483,7 +492,10 @@ def evaluate(variant, case, ppm, meta, log, root=None, verdict=None, features=()
     (golden_for). A case of a variant whose
     `verdict` is "capture", the showcase's, has no golden: it carries the
     status capture once captured, which passes and judges nothing, and
-    fails only when it has no capture or the scenario found it wrong."""
+    fails only when it has no capture or the scenario found it wrong. A
+    case that a check found it cannot run on this guest (the metadata's
+    "skipped") carries the status skip and why, which passes, unless the
+    check also gave it an error."""
     golden, tolpath = ((None, None) if verdict == "capture"
                        else golden_for(variant, case, root, features))
     stem = os.path.join(RUNDIR, variant, case)
@@ -510,6 +522,12 @@ def evaluate(variant, case, ppm, meta, log, root=None, verdict=None, features=()
     if ppm is None and golden is None and case in meta.get("passed", ()):
         entry["status"] = "pass"
         entry["note"] = "passed on the guest's state; the guest has no display to capture"
+        return entry
+    if ppm is None and case in meta.get("skipped", {}) and case not in meta.get("errors", {}):
+        # the guest lacks what the case needs, as a device of a kind it has
+        # none of: the case judges nothing here, and fails nothing
+        entry["status"] = "skip"
+        entry["note"] = meta["skipped"][case]
         return entry
     if ppm is None:
         entry["status"] = "fail"

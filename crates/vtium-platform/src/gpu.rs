@@ -33,7 +33,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 pub use context::{
-    Blend, Context, DrawCall, Filter, Instance, Limits, Location, TextureFormat, Uniform,
+    Active, ActiveKind, Blend, Context, DesktopCall, DesktopGl, DrawCall, Filter, Instance, Limits,
+    Linked, Location, TextureFormat, Uniform,
 };
 pub use gbm::{Bo, Gbm, Usage};
 

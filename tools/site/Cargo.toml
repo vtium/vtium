@@ -4,10 +4,11 @@
 # such a page, and on a menu entry that names a missing file.
 # It also checks the index pages of the crates' interfaces and of the
 # releases, and its release-notes command writes a release's GitHub notes
-# from the release's page (ADR-1508).
+# from the release's page (ADR-1508). An ignored test, which make docs runs
+# after the build, checks the social card in each built page's head.
 [package]
 name = "vtium-site"
-description = "Checks the documentation site's menu and index pages against the tree, and writes a release's GitHub notes from its page"
+description = "Checks the documentation site's menu and index pages against the tree and the built site's social card, and writes a release's GitHub notes from its page"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

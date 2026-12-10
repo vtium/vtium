@@ -58,11 +58,13 @@ use rustix::net::{
 use vtium_platform::calloop::generic::Generic;
 use vtium_platform::calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken};
 pub use vtium_settings::control::Request;
-use vtium_settings::control::{Answer, RELOAD, Reason, Wait};
+use vtium_settings::control::{Answer, Reason, Wait};
 
 use crate::app::reload::{Refused, Reloaded, Waits};
 use crate::notice::words::blank as option_words;
 
+pub mod head;
+pub mod identify;
 pub mod words;
 
 /// `vtium reload`'s usage as one text, the lines of [`words::USAGE`].
@@ -71,9 +73,9 @@ pub(crate) const USAGE: &str = crate::joined!(words::USAGE);
 /// The subcommand's word, `vtium reload`.
 pub const WORD: &str = "reload";
 
-/// The longest request vtium reads. A request is a word, so a longer
-/// packet is no request vtium knows.
-const REQUEST_MAX: usize = 64;
+/// The longest request vtium reads: a word, or `head active` and a head's
+/// name, so a longer packet is no request vtium knows.
+const REQUEST_MAX: usize = 128;
 
 /// The longest answer `vtium reload` reads: `ok` and an item for each key
 /// of vtium's key table, with room to spare.
@@ -84,11 +86,12 @@ const ANSWER_MAX: usize = 16 * 1024;
 /// process that connects and never asks cannot keep others out.
 const SILENT_MAX: usize = 16;
 
-/// How long `vtium reload` waits for the answer. A reload answers as soon
-/// as it has applied, which takes well under a second; the bound only
-/// ends a wait on a vtium that has stopped answering, and it stays below
-/// systemd's default 90 s for `ExecReload=`.
-const ANSWER_WAIT: Duration = Duration::from_secs(60);
+/// How long `vtium reload`, `vtium head active` and `vtium identify` wait
+/// for the answer. A reload answers as soon as it has applied, which
+/// takes well under a second; the bound only ends a wait on a vtium that
+/// has stopped answering, and it stays below systemd's default 90 s for
+/// `ExecReload=`.
+pub(crate) const ANSWER_WAIT: Duration = Duration::from_secs(60);
 
 /// The control socket in the run directory of VT `vt` under `dir`,
 /// `/run/vtium/ttyN/control`.
@@ -288,7 +291,7 @@ fn controlling_pts(stat: &str) -> Option<u32> {
 
 /// The real user of the process whose directory under `/proc` is `dir`,
 /// from the `Uid:` line of its `status`.
-fn real_uid(dir: &Path) -> Option<u32> {
+pub(crate) fn real_uid(dir: &Path) -> Option<u32> {
     let status = std::fs::read_to_string(dir.join("status")).ok()?;
     status
         .lines()
@@ -328,7 +331,7 @@ impl Asked {
 }
 
 /// What came on a connection vtium holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Heard {
     /// A line, with the request it holds where vtium knows it.
     Line(Option<Request>),
@@ -367,8 +370,9 @@ impl<D: 'static> Held<D> {
                                 Read::Request(request) => Heard::Line(request),
                                 Read::Closed => Heard::Closed,
                             };
+                            let closed = got == Heard::Closed;
                             theirs.borrow_mut().push(got);
-                            Ok(if got == Heard::Closed {
+                            Ok(if closed {
                                 PostAction::Remove
                             } else {
                                 PostAction::Continue
@@ -548,11 +552,16 @@ enum Read {
     Closed,
 }
 
-/// Reads the packet that waits on `conn`, without waiting.
+/// Reads the packet that waits on `conn`, without waiting. Where the read
+/// reports the end, it reads again, so that a request waiting in front of
+/// the end is not lost; [`past_the_end`] says why.
 fn read(conn: BorrowedFd<'_>) -> Read {
     let mut bytes = [0_u8; REQUEST_MAX];
     loop {
-        return match recv(conn, &mut bytes, RecvFlags::DONTWAIT | RecvFlags::TRUNC) {
+        let got = past_the_end(&mut || {
+            recv(conn, &mut bytes, RecvFlags::DONTWAIT | RecvFlags::TRUNC).map(|(_, full)| full)
+        });
+        return match got.map(|full| (full.min(REQUEST_MAX), full)) {
             // An empty packet reads as the peer's close.
             Ok((_, 0)) => Read::Closed,
             Ok((got, full)) if got == full => Read::Request(bytes.get(..got).and_then(request_of)),
@@ -561,6 +570,38 @@ fn read(conn: BorrowedFd<'_>) -> Read {
             Err(Errno::AGAIN) => Read::Nothing,
             Err(_) => Read::Closed,
         };
+    }
+}
+
+/// What the reads of a connection find, where `recv` makes one read and
+/// gives the length of the packet it read, 0 at the end: the first
+/// read's result, unless that read reported the end of the connection
+/// while a packet still waited in front of the end.
+///
+/// Linux can report the end too soon. A read that does not wait checks in
+/// turn for an error that the peer's close left, for a waiting packet, and
+/// whether the peer has closed. The peer can send its last packet and
+/// close between those checks, as a client that sends its request and
+/// closes without waiting for the answer does, and the read then reports
+/// the end with the packet still waiting. Where the peer closed with
+/// packets of vtium's unread, its close also leaves a reset error, which
+/// one read reports once, in front of any waiting packet. The end is
+/// final, since the peer can send nothing after it, so the reads after it
+/// see everything the peer sent: after an end, a second read finds the
+/// waiting packet, and where that read reports the reset instead, a third
+/// read finds it. Where they find no packet, the first read's end stands.
+fn past_the_end(recv: &mut dyn FnMut() -> rustix::io::Result<usize>) -> rustix::io::Result<usize> {
+    let first = recv();
+    if !matches!(first, Ok(0) | Err(Errno::CONNRESET)) {
+        return first;
+    }
+    let mut again = recv();
+    if again == Err(Errno::CONNRESET) {
+        again = recv();
+    }
+    match again {
+        Ok(full) if full > 0 => again,
+        _ => first,
     }
 }
 
@@ -693,9 +734,10 @@ pub enum Unanswered {
     Late,
 }
 
-/// Asks the vtium whose control socket is at `path` to reload, and waits
-/// at most `wait` for its answer, which it returns as the line it sent.
-pub fn ask(path: &Path, wait: Duration) -> Result<String, Unanswered> {
+/// Sends `request` to the vtium whose control socket is at `path`, and
+/// waits at most `wait` for its answer, which it returns as the line it
+/// sent.
+pub fn ask(path: &Path, request: &Request, wait: Duration) -> Result<String, Unanswered> {
     let conn = seqpacket(SocketFlags::CLOEXEC).map_err(Unanswered::Unreachable)?;
     let addr = SocketAddrUnix::new(path).map_err(|e| Unanswered::Unreachable(e.into()))?;
     match connect(&conn, &addr) {
@@ -705,12 +747,16 @@ pub fn ask(path: &Path, wait: Duration) -> Result<String, Unanswered> {
     }
     sockopt::set_socket_timeout(&conn, sockopt::Timeout::Recv, Some(wait))
         .map_err(|e| Unanswered::Unreachable(e.into()))?;
-    send(&conn, RELOAD.as_bytes(), SendFlags::NOSIGNAL)
+    send(&conn, request.to_string().as_bytes(), SendFlags::NOSIGNAL)
         .map_err(|e| Unanswered::Unreachable(e.into()))?;
     let mut bytes = vec![0_u8; ANSWER_MAX];
     let got = loop {
-        match recv(&conn, &mut bytes, RecvFlags::empty()) {
-            Ok((got, _)) => break got,
+        // A read that waits checks for a waiting packet before it checks
+        // for the end too, so vtium can answer and close between those
+        // checks here as well.
+        match past_the_end(&mut || recv(&conn, &mut bytes, RecvFlags::empty()).map(|(got, _)| got))
+        {
+            Ok(got) => break got,
             // A stop and continue, or a signal, ends the wait early.
             Err(Errno::INTR) => {}
             Err(Errno::AGAIN) => return Err(Unanswered::Late),
@@ -794,7 +840,7 @@ pub fn subcommand(args: &[OsString]) -> Option<i32> {
 /// status, as [`subcommand`] says.
 pub fn run(path: &Path, vt: u16, wait: Duration) -> i32 {
     let shown = path.display().to_string();
-    match ask(path, wait) {
+    match ask(path, &Request::Reload, wait) {
         Ok(answer) => {
             let (lines, applied) = said(vt, &answer);
             if applied {
@@ -832,3 +878,12 @@ pub fn run(path: &Path, vt: u16, wait: Duration) -> i32 {
     reason = "a test fails by panicking"
 )]
 mod tests;
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "a test fails by panicking"
+)]
+mod identify_tests;

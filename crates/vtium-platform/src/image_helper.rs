@@ -43,6 +43,10 @@
 //!   out, the request fails either way. A helper that idles out just as
 //!   vtium sends a request exits 0 with the request unread, and counts no
 //!   crash, since an honest helper never exits 0 once it has read one.
+//!   A helper whose reply says it ends, as one does after a decoder
+//!   panicked on the file, is stopped as soon as the reply is read, with
+//!   no crash counted, so the next request starts a new helper instead of
+//!   reaching one that is exiting.
 //!   After
 //!   [`IMAGE_CRASHES_MAX`] the console starts no more helpers until its
 //!   session ends. The binary's timer stops the helper the same way but
@@ -645,8 +649,15 @@ impl ImageHost {
                 }
             }
             return Some(match self.check(packet) {
-                Ok(reply) => {
+                Ok((reply, ends)) => {
                     self.out = None;
+                    if ends {
+                        // the helper exits 0 once this reply is out; it is
+                        // stopped now, so the next request starts a new
+                        // helper instead of reaching one that is ending
+                        log::debug!("the image helper ends after its reply, as it said it would");
+                        self.kill();
+                    }
                     reply
                 }
                 Err(why) => self.crash(why),
@@ -655,8 +666,9 @@ impl ImageHost {
     }
 
     /// One reply packet checked against the request out, before any byte
-    /// of a picture is read; its picture stays in its file, unread.
-    fn check(&mut self, mut packet: Packet) -> Result<Reply, &'static str> {
+    /// of a picture is read, and whether the helper said it ends once the
+    /// reply is out; its picture stays in its file, unread.
+    fn check(&mut self, mut packet: Packet) -> Result<(Reply, bool), &'static str> {
         let out = self.out.as_ref().ok_or(words::REPLY_NO_REQUEST_OUT)?;
         let header = wire::decode_reply(&packet.bytes).map_err(|m| m.0)?;
         let request = &out.request;
@@ -695,11 +707,12 @@ impl ImageHost {
             return Err(words::REPLY_WHOSE_FRAME_COUNT_DOES_FIT);
         }
         log_reason(out.id, &header);
+        let ends = header.ends;
         if let Some(failure) = header.status.failure() {
-            return Ok(failure);
+            return Ok((failure, ends));
         }
         if request.discard {
-            return Ok(Reply::Ok(Payload::Discarded));
+            return Ok((Reply::Ok(Payload::Discarded), ends));
         }
         let fd = packet
             .fds
@@ -715,19 +728,25 @@ impl ImageHost {
             );
         }
         if count > 1 {
-            return Ok(Reply::Ok(Payload::Frames {
+            return Ok((
+                Reply::Ok(Payload::Frames {
+                    width: header.width,
+                    height: header.height,
+                    delays: header.delays,
+                    loops: header.loops,
+                    data: FrameData::File(file),
+                }),
+                ends,
+            ));
+        }
+        Ok((
+            Reply::Ok(Payload::File {
                 width: header.width,
                 height: header.height,
-                delays: header.delays,
-                loops: header.loops,
-                data: FrameData::File(file),
-            }));
-        }
-        Ok(Reply::Ok(Payload::File {
-            width: header.width,
-            height: header.height,
-            file,
-        }))
+                file,
+            }),
+            ends,
+        ))
     }
 }
 
@@ -874,7 +893,7 @@ struct Packet {
 }
 
 /// Why no packet could be read.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Broken {
     Closed,
     Failed,
@@ -893,9 +912,51 @@ impl Broken {
     }
 }
 
-/// The next packet, `None` while none is waiting. Every descriptor that
-/// arrives is received, so any it should not carry is closed with it.
+/// The next packet, `None` while none is waiting. Where the read reports
+/// that the helper closed its end, the host reads again, so that a packet
+/// waiting in front of the end is not lost; [`past_the_end`] says why.
 fn receive(socket: impl AsFd) -> Result<Option<Packet>, Broken> {
+    past_the_end(&mut || look(socket.as_fd()))
+}
+
+/// What the reads of the helper's socket find, where `look` makes one read
+/// without waiting: the first read's result, unless that read reported the
+/// end of the socket while a packet still waited in front of the end.
+///
+/// Linux can report the end too soon. A read that does not wait checks in
+/// turn for an error that the helper's close left, for a waiting packet,
+/// and whether the helper has closed its end. The helper can send its last
+/// packet and close between those checks, and the read then reports the
+/// end with the packet still waiting. Where the helper closed with a
+/// request unread, its close also leaves a reset error, which one read
+/// reports once, in front of any waiting packet. The end is final, since
+/// the helper can send nothing after it, so the reads after it see
+/// everything the helper sent: after an end, a second read finds the
+/// waiting packet, and where that read reports the reset instead, a third
+/// read finds it. Here the reset and the end both read as
+/// [`Broken::Closed`], so the host makes the third read where the second
+/// reports either. Where they find no packet, the end stands.
+fn past_the_end(
+    look: &mut dyn FnMut() -> Result<Option<Packet>, Broken>,
+) -> Result<Option<Packet>, Broken> {
+    let first = look();
+    if !matches!(first, Err(Broken::Closed)) {
+        return first;
+    }
+    for _ in 0..2 {
+        match look() {
+            Err(Broken::Closed) => {}
+            found @ (Ok(Some(_)) | Err(Broken::Truncated | Broken::Foreign)) => return found,
+            Ok(None) | Err(Broken::Failed) => break,
+        }
+    }
+    first
+}
+
+/// One read of the next packet, without waiting, `None` while none is
+/// waiting. Every descriptor that arrives is received, so any it should
+/// not carry is closed with it.
+fn look(socket: BorrowedFd<'_>) -> Result<Option<Packet>, Broken> {
     let most = REPLY_FIXED
         .saturating_add(REPLY_FRAMES_MAX.saturating_mul(2))
         .saturating_add(REASON_MAX);
@@ -904,7 +965,7 @@ fn receive(socket: impl AsFd) -> Result<Option<Packet>, Broken> {
     let mut control = RecvAncillaryBuffer::new(&mut space);
     let got = loop {
         match rustix::net::recvmsg(
-            &socket,
+            socket,
             &mut [IoSliceMut::new(&mut bytes)],
             &mut control,
             RecvFlags::DONTWAIT | RecvFlags::CMSG_CLOEXEC,

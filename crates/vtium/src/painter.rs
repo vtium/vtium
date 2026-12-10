@@ -261,11 +261,25 @@ enum Message {
 }
 
 /// A note for the log from the GPU path about one of the head's displays,
-/// such as glyph textures at their ceiling.
+/// such as glyph textures at their ceiling, or a shader in Ghostty's
+/// dialect that loaded or did not.
 pub struct Note {
     /// The display the note is about, by its device and its id there.
     pub display: (PathBuf, DisplayId),
     pub text: String,
+    /// The level the loop logs it at: a warning, but for the lines that a
+    /// shader in Ghostty's dialect loaded and its translation report,
+    /// which are information.
+    pub level: log::Level,
+    /// The filter's name when the note is about a shader in Ghostty's
+    /// dialect, which the loop turns into the vtlook, the filter's place
+    /// and the shader's file before the text.
+    pub shader: Option<String>,
+    /// The lines the loop logs at debug after the note, each with the same
+    /// start: the lines of a shader's translation report. One note carries
+    /// them all, so that a long report cannot fill the channel to the loop
+    /// and crowd out a later warning.
+    pub detail: Vec<String>,
 }
 
 /// A head's render thread, and the channels to it and back.
@@ -370,6 +384,14 @@ impl Painter {
     /// D10).
     pub fn take_known(&mut self) -> bool {
         std::mem::take(&mut self.told)
+    }
+
+    /// Whether the render thread has ended, so that a frame it has not
+    /// handed back never comes back: a test's wait for the frames fails
+    /// at once instead of at its bound.
+    #[cfg(test)]
+    pub(crate) fn ended(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
     }
 
     /// Records that the head's GPU path ended during the run: it draws on
@@ -594,11 +616,12 @@ fn draw_frames(
         let mut frame = job.compose(head.as_mut());
         if let Some(h) = &mut head {
             send_notes(h, notes);
-            // the loop stops asking a display for clock frames whose chain
-            // the driver refused
+            // the loop asks a display for clock frames while its
+            // pipeline's chain reads the time, and stops for a chain the
+            // driver refused
             #[cfg(feature = "filters")]
             {
-                frame.chain_dropped = h.dropped_chain(&frame.key);
+                frame.clocked = h.clocked(&frame.key);
                 frame.floor = h.take_judged(&frame.key);
             }
         }

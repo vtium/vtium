@@ -476,6 +476,46 @@ fn a_key_reaches_the_pty_as_the_programs_modes_ask() {
     harness.program_reads(b"\x7f");
 }
 
+// The session process folds a pointer report against the grid of the
+// latest `Size`: a cell past a grid that grew is kept, and a cell past
+// a grid that shrank is refused whole, so the program reads the first
+// and never the second. The program turns on SGR mouse reports, which
+// show each report that reaches it.
+//
+// References:
+// - ADR-1400 D4, the later note of 2026-12-02 on the input: a cell past the console's grid is refused.
+#[test]
+fn the_session_process_folds_a_pointer_against_the_grid_of_the_latest_size() {
+    let harness = Harness::start();
+    let press = |col, row| {
+        harness.send(&ToSession::Pointer(vtium_session_protocol::Pointer {
+            action: vtium_session_protocol::PointerAction::Press,
+            button: vtium_session_protocol::PointerButton::Left,
+            col,
+            row,
+            x: 0,
+            y: 0,
+            mods: 0,
+        }));
+    };
+    let size = |cols, rows| {
+        harness.send(&ToSession::Size(Grid { cols, rows, ..GRID }));
+    };
+    harness.output(b"\x1b[?1000h\x1b[?1006h\x1b[5n");
+    harness.program_reads(b"\x1b[0n");
+    // column 28 and row 7 lie past the 24x6 grid of the start, and
+    // inside the grid of 30x8
+    size(30, 8);
+    press(28, 7);
+    assert_eq!(harness.program_reads(b"M"), b"\x1b[<0;29;8M");
+    // the grid shrinks to 12x3: a cell past it is refused, and one
+    // inside it, sent after, is the only report the program reads
+    size(12, 3);
+    press(20, 1);
+    press(11, 2);
+    assert_eq!(harness.program_reads(b"M"), b"\x1b[<0;12;3M");
+}
+
 // A frame waits for the compositor's `Drawn`: the session process
 // writes no row again until the compositor copied the last frame's rows
 // out, and the output in between goes with the next frame.

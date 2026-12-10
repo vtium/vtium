@@ -51,9 +51,9 @@ use std::rc::Rc;
 use std::sync::mpsc;
 
 use vtium_broker_protocol::{
-    Candidate, ConfFile, ConsoleRef, Courier, Display, Got, Grid, Head, Helper, KeySet, Link,
-    NotApplied, NotTried, Order, PowerKey, Reloaded, Request, SESSIONS_END_MAX, Status,
-    TrialAnswer, TrialKind,
+    Candidate, ConfFile, ConsoleRef, Courier, Display, Got, Grid, Head, HeadActive, Helper,
+    Identified, KeySet, Link, NotApplied, NotTried, Order, PowerKey, Reloaded, Request,
+    SESSIONS_END_MAX, STATE_PART_MAX, Status, TrialAnswer, TrialKind,
 };
 use vtium_platform::calloop::generic::Generic;
 use vtium_platform::calloop::ping::make_ping;
@@ -62,6 +62,7 @@ use vtium_platform::calloop::{Interest, Mode, PostAction};
 use vtium_platform::image_helper;
 use vtium_platform::pty::{Pty, Remote, Size};
 use vtium_platform::vt::BrokerVt;
+use vtium_settings::control::{HeadAnswer, IdentifyAnswer};
 
 use super::reload::{Refused, Waits};
 use super::{App, Exit, words};
@@ -733,6 +734,9 @@ impl App {
             .clone()
             .map(|l| l.with_active(0, &crate::font::gate().batch));
         self.broker = Some(courier);
+        // The root process writes the state file the drawing process sends.
+        self.state_out = super::state::Out::Broker;
+        self.state_due = true;
         Ok(())
     }
 
@@ -1114,6 +1118,30 @@ impl App {
                     );
                 }
             }
+            Order::HeadActive { head } => {
+                let answer = match self.head_active(head.as_str()) {
+                    HeadAnswer::Ok => HeadActive::Ok,
+                    HeadAnswer::NoSuchHead(_) => HeadActive::NoSuchHead,
+                    HeadAnswer::Isolated | HeadAnswer::Other(_) => HeadActive::Isolated,
+                };
+                if let Some(courier) = &self.broker
+                    && let Err(e) = courier.send(&Request::HeadActive { answer })
+                {
+                    log::warn!(target: "broker", "{}", words::head_active_not_answered(&e));
+                }
+            }
+            Order::Identify => {
+                let now = (self.clock)();
+                let answer = match self.identify(now) {
+                    IdentifyAnswer::Ok => Identified::Ok,
+                    IdentifyAnswer::OsdOff | IdentifyAnswer::Other(_) => Identified::OsdOff,
+                };
+                if let Some(courier) = &self.broker
+                    && let Err(e) = courier.send(&Request::Identify { answer })
+                {
+                    log::warn!(target: "broker", "{}", words::identify_not_answered(&e));
+                }
+            }
             Order::Stop => self.request_exit(Exit::Signal),
             Order::SessionExit { console, status } => self.session_exit(&console, status),
             Order::HelperExit { helper, status } => {
@@ -1347,6 +1375,28 @@ impl App {
             }
         };
         self.tell_trial(trial, answer);
+    }
+
+    /// Sends the state file's text `json` to the root process, which owns
+    /// the run directory and writes the file: in parts of at most
+    /// [`STATE_PART_MAX`] bytes, then the end. A send that fails is
+    /// logged, and the next change sends the whole text again.
+    ///
+    /// References:
+    /// - ADR-1401 D12: the state file.
+    /// - ADR-1400 D4: the drawing process asks the root process for what needs root.
+    pub(super) fn send_state(&self, json: &str) -> Result<(), ()> {
+        let Some(courier) = &self.broker else {
+            return Err(());
+        };
+        json.as_bytes()
+            .chunks(STATE_PART_MAX)
+            .map(|part| Request::StatePart {
+                bytes: part.to_vec(),
+            })
+            .chain([Request::StateEnd])
+            .try_for_each(|request| courier.send(&request))
+            .map_err(|e| log::warn!(target: "broker", "{}", words::state_not_sent(&e)))
     }
 
     /// Tells the root process `answer` about trial `trial`.
@@ -1642,6 +1692,12 @@ mod tests {
         // the loop holds its own copy of the socket
         drop((app, lp));
         let seen = seen.join().unwrap();
+        // The drawing process sends its state, in parts and an end, for the
+        // root process to write as the state file.
+        let (state, seen): (Vec<_>, Vec<_>) = seen
+            .into_iter()
+            .partition(|r| matches!(r, Request::StatePart { .. } | Request::StateEnd));
+        assert_eq!(state.last(), Some(&Request::StateEnd), "{state:?}");
         let console = console_ref("console", id).unwrap();
         // With session processes, the drawing process asks for the
         // console's session process once the console's session is open.
@@ -3190,5 +3246,68 @@ mod tests {
         assert_eq!(trial_steps(&mut lp, &mut app, &root, start), []);
         assert_eq!(app.exit, Some(Exit::Restart), "went back by a restart");
         assert!(app.trial_runs(), "the trial stays until vtium has left");
+    }
+
+    /// Turns the seat's loop, each turn's end at `now`, until the stand-in
+    /// root process at `root` has an answer to `identify`, and returns it;
+    /// `None` when none came within a few turns.
+    fn identify_answer(
+        lp: &mut vtium_platform::event_loop::Loop<App>,
+        app: &mut App,
+        root: &Link,
+        now: std::time::Instant,
+    ) -> Option<Identified> {
+        for _ in 0..20 {
+            lp.dispatch(Some(std::time::Duration::from_millis(10)), app)
+                .unwrap();
+            app.turn(now);
+            while let Got::Message(Ok(request)) = root.next_request().unwrap() {
+                if let Request::Identify { answer } = request {
+                    return Some(answer);
+                }
+            }
+        }
+        None
+    }
+
+    // Under the split, the root process's order to identify labels every
+    // lit display in the drawing process, which answers that it labelled
+    // some; under `osd = off` it labels none and answers so.
+    //
+    // References:
+    // - ADR-1401 D12, "The request in code": the drawing process holds the heads and answers `identify`.
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test's seat reads the host's clock, as the seat tests' do"
+    )]
+    fn under_the_split_the_order_to_identify_labels_the_displays_and_is_answered() {
+        use crate::app::reload_tests::{TWO, seat_on};
+        for (osd, answer, labelled) in [("full", Identified::Ok, 2), ("off", Identified::OsdOff, 0)]
+        {
+            let dir = crate::scratch::Scratch::new(&format!("split-identify-{osd}"));
+            let (mut lp, mut app) =
+                seat_on(&dir, &format!("osd = {osd}\n{TWO}"), &[(1, "A"), (2, "B")]);
+            let (root, theirs) = Link::pair().unwrap();
+            app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+                .unwrap();
+            let now = std::time::Instant::now();
+            for _ in 0..5 {
+                lp.dispatch(Some(std::time::Duration::from_millis(10)), &mut app)
+                    .unwrap();
+                app.turn(now);
+            }
+            root.order(&Order::Identify, None).unwrap();
+            assert_eq!(
+                identify_answer(&mut lp, &mut app, &root, now),
+                Some(answer),
+                "{osd}"
+            );
+            assert_eq!(
+                app.heads.iter().map(|h| h.labels.len()).sum::<usize>(),
+                labelled,
+                "{osd}"
+            );
+        }
     }
 }

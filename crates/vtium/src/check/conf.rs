@@ -144,6 +144,14 @@ pub struct Settings<'a> {
     /// The folders where the font helper finds a kbd console font by its
     /// name, which a `font-name` that names no font set is looked up in.
     pub console_fonts: Vec<PathBuf>,
+    /// The top level, which a look's section wins over, for what the rule
+    /// checker's findings read of every display; `None` reads as a
+    /// configuration that states nothing of the displays.
+    pub config: Option<&'a Config>,
+    /// Whether the font helper starts, and how the check asks it for a
+    /// font set's cell, for the rule checker's findings; `None` asks
+    /// nothing, and counts the font helper as one that starts.
+    pub cells: Option<super::rules::Cells<'a>>,
 }
 
 /// How the check asks the glyph helper of a font set for the lines of its
@@ -184,7 +192,7 @@ impl std::fmt::Debug for Squeeze<'_> {
 impl Settings<'_> {
     /// The caps `config` sets, the frits in `frits`, read under `trust`,
     /// and the system's console font folders.
-    pub fn of<'a>(config: &Config, frits: &'a Path, trust: Trust) -> Settings<'a> {
+    pub fn of<'a>(config: &'a Config, frits: &'a Path, trust: Trust) -> Settings<'a> {
         let number = |key, unset: u32| {
             config
                 .number(key)
@@ -203,6 +211,8 @@ impl Settings<'_> {
             gate: None,
             draft: DraftFrits::default(),
             console_fonts: CONSOLE_FONT_FOLDERS.iter().map(PathBuf::from).collect(),
+            config: Some(config),
+            cells: None,
         }
     }
 }

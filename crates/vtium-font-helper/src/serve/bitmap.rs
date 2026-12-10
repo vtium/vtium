@@ -136,6 +136,35 @@ pub(super) fn place_styled(
     (own, ink)
 }
 
+/// A 1-bit glyph `width` cells wide of a font of cell `from`, a part of a
+/// picture split across cells, stretched to fill cells `to.0` by `to.1`
+/// pixels: the glyph's own box, the font's cell across its cells, scaled
+/// across and down to the whole cells, each pixel taking the glyph's pixel
+/// under its centre ([`vtium_font::spacing::stretch_rows`]), as coverage
+/// of 0 or 255. Bold widens each row at the font's own size first, as
+/// [`place_styled`] widens it. The glyph stays upright under italic, as
+/// vtium's own box lines and blocks do, so the parts still meet at the
+/// cells' edges. `None` for rows that are not the glyph's size.
+///
+/// References:
+/// - ADR-1209 D5: the stretch, the pixel under each centre, and the parts
+///   that meet because the font drew them to meet at its box's edges.
+pub(super) fn stretched(
+    glyph: &[u8],
+    width: Width,
+    from: Cell,
+    to: (u32, u32),
+    bold: bool,
+) -> Option<Vec<u8>> {
+    let upright = Style {
+        bold,
+        italic: false,
+    };
+    let (own, _) = place_styled(glyph, width, from, (from, 0), 1, upright, (0, (0, 0)));
+    let span = from.width.checked_mul(width.cells())?;
+    vtium_font::spacing::stretch_rows(&own, (span, from.height), to)
+}
+
 /// What a bitmap glyph drawn in the cells of a text band `span` by
 /// `height` pixels is made from (ADR-1202 D1, D4, D7): a 1-bit source,
 /// whose own box is its font's cell `font`, `cells` cells wide, drawn at

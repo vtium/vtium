@@ -288,6 +288,28 @@ impl<'a> Drawer<'a> {
         Some(self.coverage(path, upright, text))
     }
 
+    /// Glyph `g`'s outline at `ppem`, hinted and moved through
+    /// `transform`, as `place_stretched` maps a part of a picture
+    /// split across cells onto its cells. Synthetic bold grows its
+    /// strokes as it grows any glyph's at `ppem`. Synthetic italic
+    /// leaves it upright, as vtium's own sprites and a bitmap font's
+    /// parts stay upright, so that a slant does not pull its edges off
+    /// the cell and the parts still meet at the cells' edges. The caller
+    /// turns color glyphs away first.
+    pub(crate) fn draw_upright(
+        &mut self,
+        g: u16,
+        ppem: f32,
+        transform: Transform,
+    ) -> Option<Image> {
+        let path = self.path(g, ppem, Some(transform))?;
+        let upright = Style {
+            italic: false,
+            ..self.synth
+        };
+        Some(self.coverage(path, upright, ppem))
+    }
+
     /// `path`, an outline at `ppem` pixels to the em, with `synth`
     /// drawn over it at `ppem` and widened as the drawer widens, as
     /// coverage with its top-left corner above the baseline and right

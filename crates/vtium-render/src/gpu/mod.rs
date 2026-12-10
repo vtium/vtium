@@ -51,10 +51,11 @@ mod words;
 
 pub use compose::{ArrowAt, COPY, Work};
 pub use gl::{
-    Batch, Blend, ContextId, Draw, DrawTarget, Error, ErrorKind, Fence, Filter, Format, Gl, Input,
-    InputKind, Limits, Program, Quad, Size, Source, Texture, VOLUME_SIDE_MAX, Value,
+    Active, Batch, Blend, ContextId, DesktopDraw, DesktopGl, DesktopProgram, Draw, DrawTarget,
+    Error, ErrorKind, Fence, Filter, Format, Gl, Input, InputKind, Limits, Linked, Program, Quad,
+    Size, Source, Texture, VOLUME_SIDE_MAX, Value,
 };
-pub use ledger::{Checked, Ledger, Resolved, TargetInfo, TextureInfo};
+pub use ledger::{Checked, DesktopChecked, Ledger, Resolved, TargetInfo, TextureInfo};
 #[cfg(feature = "images")]
 pub use pictures::PictureStep;
 pub use pipeline::{Color, Config, Pipeline, Spatial};

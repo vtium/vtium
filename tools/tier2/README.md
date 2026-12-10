@@ -11,13 +11,14 @@ make tier2-fonts                 # fetch the outline fonts into their cache
 target/release/tier2 render      # draw every screen into out/render, those only the GPU path draws on llvmpipe, judging nothing
 target/release/tier2 compare GOLDEN ACTUAL [--tol FILE] [--diff OUT.ppm]
 target/release/tier2 fetch-fonts # what make tier2-fonts runs
+target/release/tier2 ghostty FILE.glsl... [--out DIR]   # draw shaders written for Ghostty over the shader card, printing each one's translation report
 ```
 
 `run` takes `--out DIR` (default `out/` here, which git ignores). It writes each drawn screen to `out/actual/`, each difference to `out/diff/`, and the report to `out/report.json`, deleting any earlier report first. The report's `tools` names vtium's commit as `vtium`, `+dirty` with uncommitted changes, which `make tier2` passes in `T2_VTIUM_REV` as tier 3's report records it; a run started by hand records none. It exits 0 when every case passes, 1 when one does not, and 2 when it refuses to run. `compare` exits 0 on pass or near, 1 on fail and 2 on an input it refuses. Nothing here writes a golden.
 
 | Path | What it is |
 |---|---|
-| `src/screens/` | The screens, with where each one's golden lives. `mod.rs` holds `Case` and the list of every screen in the report's order, and each module beside it holds one kind of screen with its bytes and descriptions: `grid.rs` the block screens and the grid on its display, `text.rs` the text screens in unifont, `pointer.rs` the pointer and link screens, `small.rs` the small displays, `overlays.rs` the on-screen display, notices and panic screens, `images.rs` the picture screens, `isolated.rs` the small picture screens that each show one interaction, `outline.rs` the outline screens, `font_sets.rs` the screens of whole font sets, `lines.rs` the line size and sized run screens, `login.rs` the login picture screens, `looks.rs` the color filter, palette and shader screens, `clock.rs` the screens drawn on the frame clock, `slide.rs` the screens drawn while the grid slides, `ink.rs` the ink screens, and `bidi.rs` the right-to-left screens. |
+| `src/screens/` | The screens, with where each one's golden lives. `mod.rs` holds `Case` and the list of every screen in the report's order, and each module beside it holds one kind of screen with its bytes and descriptions: `grid.rs` the block screens and the grid on its display, `text.rs` the text screens in unifont, `pointer.rs` the pointer and link screens, `small.rs` the small displays, `overlays.rs` the on-screen display, notices and panic screens, `images.rs` the picture screens, `isolated.rs` the small picture screens that each show one interaction, `outline.rs` the outline screens, `font_sets.rs` the screens of whole font sets, `lines.rs` the line size and sized run screens, `login.rs` the login picture screens, `looks.rs` the color filter, palette and shader screens, `clock.rs` the screens drawn on the frame clock, `slide.rs` the screens drawn while the grid slides, `ghostty.rs` the screens of shaders written for Ghostty, `ink.rs` the ink screens, and `bidi.rs` the right-to-left screens. |
 | `src/draw.rs` | Drawing a screen: the terminal, the frames, the two buffers, and the configurations that must draw the same bytes. |
 | `src/wire.rs` | The wire option: each frame through the session's encoder, the screen file and the compositor's mirror before it draws. |
 | `src/fonts.rs` | The outline fonts the outline screens draw with, each pinned by its URL and SHA-256 and fetched into a cache, and the console's face over the glyphs vtium-config's engine generates from them. |
@@ -37,6 +38,7 @@ target/release/tier2 fetch-fonts # what make tier2-fonts runs
 | `src/reference.rs` | Tier 2's own Rust versions of the formulas of sharpen, roll and afterglow, which their screens are judged against. |
 | `src/clock.rs` | What the screens drawn on the frame clock draw and should show: the vtlook of each one's shader, built from the shader file's header, and each frame worked out by the shader's Rust version from the CPU path's drawing and the frame's tick. |
 | `src/slide.rs` | What the screens drawn while the grid slides should show: each frame built by tier 2's model of the slide from the CPU path's drawings of the screen at rest. |
+| `ghostty/` | Two shaders written for Ghostty's `custom-shader`, each its author's file byte for byte: `crt.glsl` (Unlicense) and `vhs.glsl` (MIT), from hackrdotsh/ghostty-shaders at 6b3e4d1c, each with its license in its own header. |
 | `gpu/` | The GPU path's sidecars, `<screen>.tol`, one for each screen the GPU path draws and for each screen only the GPU path draws that is judged against a drawing: exact for now, `max_delta=0` and `max_pixels=0`, the maintainer's decision of 2026-11-03, and provisional. |
 | `src/bin/tier2.rs` | The commands. |
 | `pending.tsv` | Each screen tier 2 owes and no screen draws yet, with the issue that owes it: a case the run reports as pending. |
@@ -253,6 +255,21 @@ On the CPU path the pan and the copy draw the slide (ADR-1310 D6). The rows are 
 | `slide-half-row-cpu` | The frames of `slide-half-row`, on the CPU path |
 
 `tests/slide_cpu.rs` judges the screen against the model, which it matches exactly, and its golden equals `slide-half-row`'s byte for byte. The same frames drawn with no lag fail the model.
+
+### Shaders written for Ghostty
+
+vtium runs a shader written for Ghostty's `custom-shader` as its author wrote it, on the desktop OpenGL context of the GPU path (ADR-1304 D20). The Ghostty screens draw two such files from `ghostty/` over the shader card. They are the only two files of the collection the survey measured whose licenses let vtium's tree hold them. Each screen is a `screens::GPU_ONLY` screen judged `Judge::Ghostty`. Its display's pipeline is set up through the console's own set-up of a Ghostty shader, `vtium::gpu::ghostty::pipeline`. That set-up translates the file for llvmpipe's desktop context at every set-up, links it, and gives the shader's translation report from the linked program's active uniforms. Its chain holds the author's file in one piece, as the console's vtlook gives it to the render thread. The case `<screen>@gpu` is judged against its own golden, drawn on llvmpipe and provisional until the maintainer reviews it.
+
+Each screen pins its shader's translation report under llvmpipe, as ADR-1304 D20's "the reports as a test" asks. A set-up that logs a warning is an error: a refused file, a GPU without desktop OpenGL, or a frame too large for one tile, each of which leaves the display on the built-in vtlook. A report that differs from the pinned one is an error too, so new support that removes a line, or a regression that brings one back, shows in a reviewed change.
+
+| Screen | What it draws |
+|---|---|
+| `ghostty-crt` | `crt.glsl`, Timothy Lottes's CRTS as adapted for Ghostty, which reads no time: one frame. Its report is empty |
+| `ghostty-vhs` | `vhs.glsl`, a worn VHS tape on a CRT, which reads `iTime`, so its display draws on the frame clock: three frames at fixed ticks, 0 s, 2.5 s and 12 s, stacked from the top as the frame clock's screens stack theirs. Its report is empty |
+
+`tests/ghostty.rs` checks that each file is its author's by its SHA-256, which `screens::ghostty::SHA256` pins, and that each shader loads on llvmpipe with its pinned report. It also checks that a report other than the pinned one, and a file without `mainImage`, are errors.
+
+`tier2 ghostty FILE.glsl...` draws any shader written for Ghostty over the shader card the same way, at time 0, judging nothing. It prints whether each file loaded and the lines of its translation report, and writes each drawing to `out/ghostty/NAME.ppm`. A person who has a Ghostty shader can see there what vtium draws with it, and attach the report to a bug report. On 2026-12-08 it drew 16 files of hackrdotsh/ghostty-shaders at 6b3e4d1c unchanged: bettercrt, bloom, crt, cursor_blaze, cursor_lightning, dither, drunkard, glitchy, in-game-crt, negative, retro-terminal, smear_cursor_blocks, sparks-from-fire, starfield, tft and vhs. The three cursor shaders report the cursor's uniforms, which read 0 until vtium gives shaders the cursor (vtium/vtium#498).
 
 ## The wire option
 

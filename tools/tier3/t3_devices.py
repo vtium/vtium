@@ -15,6 +15,7 @@ two-cards-mirror-hotplug's second card is pulled out and plugged back in
 through QMP while vtium runs (display-unplug, display-replug).
 """
 
+import json
 import re
 import time
 
@@ -96,6 +97,12 @@ CHECKS = {
                       "the first shows, exactly, before any key; and a screen typed next "
                       "is drawn on both displays exactly as the run drew it before the "
                       "unplug.",
+    "vtium-status": "What the running vtium wrote into /run/vtium/ttyN/state, read by vtium "
+                    "status as the session's user, who is not root. Correct: at least one state "
+                    "file, each mode 644 and owned by root:root; vtium status --json and vtium "
+                    "status exit 0; the JSON holds one running console for each state file, and "
+                    "each running console's state sends a display to a head that a keyboard "
+                    "reaches.",
 }
 
 # The boot's USB keyboard, which keyboard-hotplug pulls out first: QEMU
@@ -104,7 +111,7 @@ CHECKS = {
 # count tells its keys from a USB keyboard's.
 BOOT_ID = "kbd32"
 # The keyboard plugged in and pulled out: its QMP id, its port, and the name
-# the guest's udev gives it, which the guest lists (screens/keyboard-hotplug.sh).
+# udev's path_id gives it, which the guest lists (screens/keyboard-hotplug.sh).
 HOT_ID = "kbd33"
 HOT_PORT = "3.3"
 HOT_NAME = "pci-0000:15:00.0-usb-0:3.3:1.0-event-kbd"
@@ -217,6 +224,34 @@ def run_screen(vm, name, timeout, type_line=None):
             raise RuntimeError("no T3-DONE %s within %d s; see %s" % (name, timeout,
                                                                         rel(vm.events)))
         time.sleep(0.2)
+
+
+def judge_status(lines):
+    """None when the guest's account of the state files and vtium status
+    (screens/vtium-status.sh) is right, else why."""
+    files = [l.split()[1:] for l in lines if l.startswith("T3-STATE-FILE ")]
+    if not files or any(f[1:] != ["644", "root", "root"] for f in files):
+        return "state files: %r" % files
+    exits = {l.split()[0]: l.split()[1:] for l in lines
+             if l.startswith(("T3-STATUS-EXIT ", "T3-STATUS-TEXT-EXIT "))}
+    if exits != {"T3-STATUS-EXIT": ["0"], "T3-STATUS-TEXT-EXIT": ["0"]}:
+        return "vtium status exited: %r" % exits
+    text = next((l[len("T3-STATUS-JSON "):] for l in lines if l.startswith("T3-STATUS-JSON ")), "")
+    try:
+        consoles = json.loads(text)["consoles"]
+    except (ValueError, KeyError, TypeError) as e:
+        return "vtium status --json printed no status: %s" % e
+    running = [c for c in consoles if c.get("running")]
+    if len(running) != len(files):
+        return "running consoles: %d for %d state files: %r" % (len(running), len(files),
+                                                                consoles)
+    for console in running:
+        state = console["state"]
+        heads = {h["name"]: h for h in state["heads"]}
+        shown = [d for d in state["displays"] if d["went"] == "head" and d["head"] in heads]
+        if not any(heads[d["head"]]["keyboards"] for d in shown):
+            return "no display goes to a head that a keyboard reaches: %r" % state
+    return None
 
 
 def parse_udev(lines):

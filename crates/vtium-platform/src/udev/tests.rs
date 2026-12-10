@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use rustix::io::Errno;
 
 use super::{
-    Action, Device, DeviceEvent, DeviceFlags, DeviceKind, InputIdentity, Monitor, Probe, Udev,
-    Uevent, attributes, properties,
+    Action, Device, DeviceEvent, DeviceFlags, DeviceKind, InputIdentity, KERNEL_GROUP, Monitor,
+    Probe, Udev, Uevent, attributes, netlink_groups, properties,
 };
 use crate::bounds::{UDEV_PROPERTIES_MAX, UDEV_PROPERTY_MAX};
 use crate::input::{Class, Classes};
@@ -434,6 +434,23 @@ fn the_scan_reads_this_machines_devices_through_libudev() {
     udev.receive();
 }
 
+/// Without a udev daemon nobody sends udev's events, so the monitor
+/// listens to the kernel's own. With one, it listens to udev alone: the
+/// kernel's event for a device comes before udev has set the device up.
+#[test]
+fn without_a_udev_daemon_the_monitor_listens_to_the_kernel() {
+    let groups = |udev_daemon| {
+        let udev = Udev::listening("seat0", udev_daemon)
+            .unwrap_or_else(|e| panic!("the udev monitor: {e}"));
+        netlink_groups(&udev.socket).unwrap_or_else(|e| panic!("the monitor's address: {e}"))
+    };
+    assert_eq!(groups(false), KERNEL_GROUP);
+    // libudev leaves udev's monitor in no group where it finds no daemon
+    // and no devtmpfs, as in some containers, so only the kernel's group
+    // is ruled out.
+    assert_eq!(groups(true) & KERNEL_GROUP, 0);
+}
+
 fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
     pairs
         .iter()
@@ -530,6 +547,55 @@ fn without_a_udev_daemon_an_event_node_is_classed_from_its_bitmaps() {
     // What sysfs shows still identifies it.
     assert_eq!(id.id, Some((0x2dc8, 0x5204)));
     assert_eq!(id.name.as_deref(), Some("8BitDo Retro 18 Numpad Keyboard"));
+}
+
+/// The numpad plugged in where no udev daemon runs, as the kernel's add
+/// event and sysfs describe it: the kernel's own properties alone, and no
+/// udev setup. The monitor adds it at once, and its identity holds what
+/// `class`, `id`, `name` and `bluetooth` match. `path`, `serial` and
+/// `udev:` find nothing of udev's. The monitor and the identity read such
+/// an event this way from before the monitor listened to the kernel, so
+/// this test pins that behaviour for an event shaped like the kernel's.
+/// The switch to the kernel's events is guarded by
+/// `without_a_udev_daemon_the_monitor_listens_to_the_kernel`.
+#[test]
+fn an_event_shaped_like_the_kernels_add_matches_by_sysfs() {
+    let kernel = map(&[
+        ("ACTION", "add"),
+        ("DEVPATH", "/devices/virtual/input/input24/event24"),
+        ("SUBSYSTEM", "input"),
+        ("DEVNAME", "/dev/input/event24"),
+        ("MAJOR", "13"),
+        ("MINOR", "88"),
+        ("SEQNUM", "4242"),
+    ]);
+    let plugged = Uevent {
+        properties: kernel.clone(),
+        initialized: false,
+        ..numpad(false)
+    };
+    let mut monitor = Monitor::new("seat0").with_udev_daemon(false);
+    monitor.handle(Action::Add, &plugged, &mut answers());
+    let id = match monitor.events().collect::<Vec<_>>().as_slice() {
+        [
+            DeviceEvent::Added(Device {
+                kind: DeviceKind::Input,
+                input: Some(input),
+                ..
+            }),
+        ] => (**input).clone(),
+        other => panic!("the numpad was not added: {other:?}"),
+    };
+    assert_eq!(id.classes, keyboard_classes());
+    assert!(!id.tagged);
+    assert_eq!(id.id, Some((0x2dc8, 0x5204)));
+    assert_eq!(id.name.as_deref(), Some("8BitDo Retro 18 Numpad Keyboard"));
+    assert_eq!(id.uniq.as_deref(), Some("0000000001"));
+    assert_eq!(
+        (&id.id_path, &id.vendor_id, &id.model_id, &id.serial_short),
+        (&None, &None, &None, &None)
+    );
+    assert_eq!(id.properties, kernel);
 }
 
 #[test]
@@ -663,8 +729,9 @@ fn a_card_the_scan_finds_before_udev_set_it_up_comes_with_its_add_event() {
     assert_eq!(monitor.events().collect::<Vec<_>>(), [nvidia_added()]);
 }
 
-// Without a udev daemon nothing sets a device up and no add event comes,
-// so the scan reports every device it finds.
+// Without a udev daemon nothing sets a device up, and the kernel's own add
+// event brings only a device plugged in later, so the scan reports every
+// device it finds.
 #[test]
 fn without_a_udev_daemon_the_scan_reports_a_card_udev_never_set_up() {
     let mut monitor = Monitor::new("seat0").with_udev_daemon(false);

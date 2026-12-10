@@ -129,6 +129,15 @@ WatchdogSec=30s
 NotifyAccess=main
 FileDescriptorStoreMax=50
 KillMode=process
+# The GPU driver keeps the shaders it compiles in a cache on disk, so the
+# next start does not compile them again. systemd makes /var/cache/vtium
+# before it starts vtium, owned by root and of mode 0755, and names it in
+# CACHE_DIRECTORY. vtium makes the folder gpu inside it for the drawing
+# process and points the driver there, and where systemd is absent vtium
+# makes /var/cache/vtium itself. This is no sandboxing directive: it only
+# makes the folder. vtium passes neither CACHE_DIRECTORY nor the driver's
+# cache variables to the sessions it starts (ADR-1304 D20).
+CacheDirectory=vtium
 
 [Install]
 Alias=autovt@.service

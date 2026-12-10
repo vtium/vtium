@@ -15,8 +15,11 @@ import t3_builtin
 import t3_clock
 import t3_devices
 import t3_fonts
+import t3_legacy
+import t3_ghostty
 import t3_handover
 import t3_heads
+import t3_identify
 import t3_images
 import t3_keyecho
 import t3_pointer
@@ -28,6 +31,7 @@ import t3_sessions
 import t3_showcase
 import t3_split
 import t3_trial
+import t3_use_cases
 import t3img
 from t3_common import BASE, BASE_SYSVINIT, GUEST, GUEST_SYSVINIT, ROOT, RUNDIR, rel
 from t3_evaluate import (BENCHMARKS, CASES, DRAWS_PICTURES, IMAGE_SCREENS, KEYED, KEYS_AFTER,
@@ -279,6 +283,20 @@ VARIANTS["gl-1280x800-clock"] = CLOCK
 VARIANTS["gl-1280x800-clock-1cpu"] = dict(CLOCK, cpus=1, checks=[t3_clock.COST])
 CLOCK_VARIANTS = ["gl-1280x800-clock", "gl-1280x800-clock-1cpu"]
 
+# A shader written for Ghostty on the GPU path (ADR-1304 D20, t3_ghostty):
+# gl-1280x800's machine on a console built with filters too, whose
+# vtium.conf names the vtlook t3-ghostty-crt (guest/looks, "looks"). The
+# guest's /etc/vtium/shaders holds crt.glsl, the author's file, which the
+# batch file lists ("ghostty_shaders"). It draws two screens under the
+# shader, each judged by its own golden, switches VT and back, and reads
+# the console's log for the line that says the shader loaded. It runs only
+# when named.
+VARIANTS["gl-1280x800-ghostty"] = dict(
+    VARIANTS["gl-1280x800"], conf="vtium-gl-ghostty.conf",
+    tree_features=["filters", "gpu", "images", "scroll-pan", "split"],
+    looks=True, ghostty_shaders=[t3_ghostty.SHADER], screens=t3_ghostty.SCREENS,
+    checks=[t3_ghostty.CASE])
+
 # A variant judged by another's captures of the same run, case by case and
 # byte for byte, in place of goldens: the GPU path's console by the CPU
 # path's (ADR-1303 D1). Its cases carry the status capture until
@@ -485,6 +503,13 @@ VARIANTS["apply-root"] = dict(POWER, conf="vtium-minimal.conf", login=False, age
 # pixels which font drew each one.
 VARIANTS.update(t3_fonts.variants())
 
+# legacy-computing draws every character of Unicode's Symbols for Legacy
+# Computing and its Supplement, and rectangles built from their pieces, in
+# the look default at an 11x24 cell, where Cullet Mono lacks them, and its
+# check finds that each draws from vtium's sprites or the unifont layer and
+# none as the missing glyph (t3_legacy, vtium/vtium#521).
+VARIANTS.update(t3_legacy.variants())
+
 # boot-claim checks that vtium console enable --direct --all starts vtium at
 # boot on each VT it claims (ADR-1500 D7, "Each claimed VT starts at boot").
 # Its setup makes the claim, then starts the guest's userspace again with
@@ -505,7 +530,10 @@ SEAT_VARIANTS.append("boot-claim")
 # keeps its getty, but for a variant with "two_vts", whose guest runs a
 # second vtium there from the boot, as an inittab does for each VT it runs
 # vtium on. Its udev daemon runs unless the variant says "udev": False,
-# whose guest stops it and removes its database before vtium starts. The
+# whose guest stops it and removes its database before vtium starts.
+# sysvinit-no-udev also plugs a USB keyboard in and pulls it out
+# (keyboard-hotplug), which vtium hears from the kernel's own events, so its
+# display has the id QMP types on and it has usb-keyboards' USB devices. The
 # drawing variants draw at 640x480 in the 8x16 test font, cjk last for
 # vt-restore, judged by vtium's own goldens. sysvinit-two-vts starts
 # two consoles at the boot that open the card at the same time, and
@@ -529,7 +557,9 @@ SYSVINIT = {
 }
 VARIANTS.update({
     "sysvinit-640x480": SYSVINIT,
-    "sysvinit-no-udev": dict(SYSVINIT, udev=False),
+    "sysvinit-no-udev": dict(SYSVINIT, udev=False,
+                             device="virtio-vga,id=video0,xres=640,yres=480,edid=on",
+                             qemu=t3_devices.USB, checks=["keyboard-hotplug"]),
     "sysvinit-two-vts": dict(SYSVINIT, two_vts=True, screens=["cjk"]),
     "sysvinit-reboot": dict(POWER, guest="sysvinit", power=["reboot-sysvinit"]),
     "sysvinit-restart": dict(POWER, guest="sysvinit", power=["reboot-hard"],
@@ -589,7 +619,8 @@ VARIANTS.update({
                                      outputs=[{"suffix": "@card1", "device": "video1"}],
                                      mirror=True, checks=["display-unplug", "display-replug"]),
     "usb-keyboards": dict(DEVICES, qemu=t3_devices.USB, screens=["cjk"],
-                          checks=["udev-examples", "keyboard-hotplug"]),
+                          checks=["vtium-status", t3_identify.CASE, "udev-examples",
+                                  "keyboard-hotplug"]),
 })
 DEVICE_VARIANTS = ["two-outputs-mirror", "two-cards-mirror", "two-cards-mirror-hotplug",
                    "usb-keyboards"]
@@ -805,6 +836,13 @@ VARIANTS["split-survive"] = dict(VARIANTS["heads-survive"], tree_features=["spli
 VARIANTS["trial"] = dict(HEAD_VARIANT, tree_features=["split", "session-processes"],
                          heads="tools/tier3/guest/heads/trial.conf", policy="open",
                          vt_switch=False, checks=list(t3_trial.CASES))
+# use-cases plays every use case of vtium-config against the real console
+# on VT 5, and checks what really happened after each step (t3_use_cases).
+# It runs only when named.
+#
+# References:
+# - ADR-1516: the use cases as live macros in tier 3's VM.
+VARIANTS[t3_use_cases.VARIANT] = t3_use_cases.variant()
 VARIANTS["seat-logind-two"] = dict(VARIANTS["seat-logind-survive"],
                                    checks=["seat", "login-session", "two-logins"])
 # seat-logind-survive's checks under the split in seat mode under logind, on
@@ -856,6 +894,30 @@ VARIANTS.update({
                       shown="text renderer [", checks=["no-vt"]),
 })
 NOVT_VARIANTS = ["novt-closed-unmatched", "novt-closed-broken", "novt-open"]
+
+# The features a variant cannot run under ("tree_without"): one run builds
+# one tree with every feature any of its variants needs, and these variants'
+# checks rest on the console lacking the feature. A run whose tree has one of
+# them is refused before a VM boots (check_tree_without). Each entry has its
+# reason, which the refusal prints.
+SINGLE_PROCESS = ("split", "session-processes")
+TREE_WITHOUT = {
+    "reload-direct": (SINGLE_PROCESS, "vtium runs as one process and listens on its control "
+                      "socket itself"),
+    "hand-over": (SINGLE_PROCESS, "one process holds the card and hands it over"),
+    "boot-claim": (SINGLE_PROCESS, "it reads one vtium's resident memory and the VTs that one "
+                   "process holds, where the drawing process holds them under split"),
+    "heads-open-away": (SINGLE_PROCESS, "its check reads the root process's lines, which the "
+                        "drawing process logs under split"),
+    "use-cases": (SINGLE_PROCESS, "it judges one console process's state"),
+    "split-survive": (("session-processes",), "it checks the split's root process alone, "
+                      "which session processes change"),
+}
+TREE_WITHOUT.update({v: (SINGLE_PROCESS, "the broker refuses to start with no VT, and under "
+                         "split it logs through the drawing process")
+                     for v in NOVT_VARIANTS})
+for _name, (_features, _why) in TREE_WITHOUT.items():
+    VARIANTS[_name]["tree_without"] = list(_features)
 
 # Each guest's base image, the make target that provisions it, the console
 # lines its boot ends with before the driver presses Ctrl+Alt+F2, and the
@@ -990,6 +1052,63 @@ def check_tree_features(variants, impl):
                           "built with %s; make tier3 and make tier3-images build one"
                           % (variant, " ".join(lacking),
                              " ".join(impl["tree_features"]) or "no features"))
+    return errors
+
+
+def forbidden(variant):
+    """The features `variant` cannot run under ("tree_without")."""
+    return set(VARIANTS[variant].get("tree_without", ()))
+
+
+def run_features(variant, declared=()):
+    """The features `variant` runs under when a run names `declared` in
+    FEATURES: those it needs ("tree_features"), and those of `declared` it
+    does not forbid."""
+    return set(VARIANTS[variant].get("tree_features", ())) | (set(declared) - forbidden(variant))
+
+
+def tree_groups(variants, declared=()):
+    """`variants` in order as groups that can share one tree, each variant
+    in the first group whose features no member forbids and whose members'
+    features it does not forbid. A variant's features are its run_features
+    under `declared`."""
+    groups = []
+    for v in variants:
+        need = run_features(v, declared)
+        for g in groups:
+            have = set().union(*(run_features(m, declared) for m in g))
+            if not (need & set().union(*(forbidden(m) for m in g))) and not (forbidden(v) & have):
+                g.append(v)
+                break
+        else:
+            groups.append([v])
+    return groups
+
+
+def check_tree_without(variants, features):
+    """Every reason a tree built with `features` cannot run `variants`: a
+    variant that names one of them in "tree_without". The message names the
+    variants that clash and the separate runs that avoid it. A feature that
+    no variant needs came from FEATURES, so each suggested run names it in
+    FEATURES where its variants can run under it, and leaves it out where
+    they cannot."""
+    errors = []
+    for v in variants:
+        clash = sorted(forbidden(v) & set(features))
+        if clash:
+            reason = TREE_WITHOUT.get(v, ((), "its checks assume a console without them"))[1]
+            errors.append("%s cannot run on a tree built with %s (%s)"
+                          % (v, " ".join(clash), reason))
+    if errors:
+        declared = set(features) - set().union(*(VARIANTS[v].get("tree_features", ())
+                                                 for v in variants))
+        runs = []
+        for g in tree_groups(variants, declared):
+            named = sorted(declared & set().union(*(run_features(m, declared) for m in g)))
+            runs.append('make tier3 %sVARIANTS="%s"'
+                        % ('FEATURES="%s" ' % " ".join(named) if named else "", " ".join(g)))
+        errors.append("Run the variants that clash in separate make tier3 calls, such as: "
+                      + "; ".join(runs))
     return errors
 
 
@@ -1168,13 +1287,16 @@ def build_disc(variant, work, impl):
     signals sent to PID 1 (t3_power), a `no-serial-getty` file if it
     presses the power keys on systemd's guest (guest/setup), the test pictures
     (t3_pictures) in screens/pictures if it draws them, a `two-vts` file
-    if it runs a second vtium on tty3 from the boot, a `udev-examples`
+    if it runs a second vtium on tty3 from the boot, the shaders written for
+    Ghostty that it installs in /etc/vtium/shaders in ghostty-shaders
+    (t3_ghostty), a `udev-examples`
     file if it runs that check, whose guest installs the example hwdb
     fragment, a `soft-reboot` file if its guest starts its userspace again
     once the claim is made, the agent and its unit if it runs it,
     t3-novt, the script that hides /dev/tty0 from vtium, if vtium runs as on
-    a machine without kernel VTs, and the probe t3-probe if the agent runs
-    it (t3_handover)."""
+    a machine without kernel VTs, the probe t3-probe if the agent runs
+    it (t3_handover), and the use cases' plans and scripts in use-cases if
+    it plays them (t3_use_cases)."""
     disc = os.path.join(work, "disc")
     shutil.rmtree(disc, ignore_errors=True)
     os.makedirs(disc)
@@ -1241,6 +1363,11 @@ def build_disc(variant, work, impl):
                         os.path.join(disc, "deferred-frits"))
     if VARIANTS[variant].get("looks"):
         shutil.copytree(os.path.join(GUEST, "looks"), os.path.join(disc, "looks"))
+    if VARIANTS[variant].get("ghostty_shaders"):
+        os.makedirs(os.path.join(disc, "ghostty-shaders"))
+        for name in VARIANTS[variant]["ghostty_shaders"]:
+            shutil.copy(os.path.join(os.path.dirname(t3_ghostty.SOURCE), name + ".glsl"),
+                        os.path.join(disc, "ghostty-shaders"))
     if VARIANTS[variant].get("removed_frits"):
         with open(os.path.join(disc, "removed-frits"), "w") as f:
             f.write("".join(name + "\n" for name in VARIANTS[variant]["removed_frits"]))
@@ -1270,6 +1397,8 @@ def build_disc(variant, work, impl):
         shutil.copy(os.path.join(GUEST, "t3-novt"), disc)
     if VARIANTS[variant].get("probe"):
         shutil.copy(t3_handover.build_probe(), os.path.join(disc, "t3-probe"))
+    if VARIANTS[variant].get("use_cases"):
+        t3_use_cases.write_disc(disc, work)
     iso = os.path.join(work, "t3pkg.iso")
     make_iso(disc, "T3PKG", iso)
     return iso
@@ -1473,7 +1602,8 @@ def run_variant(variant, timing, impl, log):
 
     Returns ({case: capture path}, metadata). A scenario that fails part way
     keeps the captures taken before the failure; metadata carries the error,
-    and per-case errors under "errors". If the console drew with a renderer
+    per-case errors under "errors", and the cases a check could not run on
+    this guest under "skipped", each with why. If the console drew with a renderer
     other than the one the variant tests, no capture is returned: they show
     the wrong path. `timing` gets the seconds from the start of the variant to the
     end of each phase.
@@ -1504,9 +1634,12 @@ def run_variant(variant, timing, impl, log):
               capture=v.get("capture", "screendump"), cpus=v["cpus"], memory_mb=v["memory_mb"],
               extra=v.get("qemu", ()),
               heads=t3_devices.heads(v.get("outputs", []) + ([v["second"]] if "second" in v
-                                                              else [])),
+                                                              else []) + v.get("sized", [])),
               agent=v.get("agent", False))
     caps, errors, notes, error, installed = {}, {}, {}, None, None
+    # the cases a check finds it cannot run on this guest, each with why
+    # (t3_use_cases.run_case)
+    vm.skipped = {}
     try:
         line = wait_install(vm)
         log(line)
@@ -1586,7 +1719,8 @@ def run_variant(variant, timing, impl, log):
     rss = resident_kb(vm)
     meta = {"installed": installed, "kernel": installed and installed["kernel"],
             "passed": passed,
-            "displays": displays, "errors": errors, "notes": notes, "device": v["device"],
+            "displays": displays, "errors": errors, "notes": notes, "skipped": vm.skipped,
+            "device": v["device"],
             "qemu": list(v.get("qemu", ())), "config": conf,
             "cell": console_cell(vm.serial), "cpus": v["cpus"], "memory_mb": v["memory_mb"],
             "bench": bench_figures(vm, caps, conf, v.get("images", True)),
@@ -1909,6 +2043,21 @@ def check_udev_examples(_variant, vm, work, caps, errors, log):
         errors[case] = str(e)
 
 
+def check_vtium_status(_variant, vm, work, caps, errors, log):
+    """The vtium-status check (t3_devices.CHECKS): the session's user lists
+    the state files and runs vtium status (screens/vtium-status.sh), and the
+    account it prints is judged. It keeps no capture, since vtium status
+    names process ids, so a pass sets its capture to None."""
+    case = "vtium-status"
+    try:
+        why = t3_devices.judge_status(t3_devices.run_screen(vm, case, SCREEN_TIMEOUT))
+        log("%s: %s" % (case, why or "as wanted"))
+        if why:
+            raise RuntimeError(why)
+        caps[case] = None
+    except RuntimeError as e:
+        errors[case] = str(e)
+
 def check_keyboard_hotplug(_variant, vm, work, caps, errors, log):
     """The keyboard-hotplug check (t3_devices.CHECKS), after udev-examples,
     which reads the boot's USB keyboard. That keyboard is pulled out, so the
@@ -2077,7 +2226,9 @@ def check_display_replug(variant, vm, work, caps, errors, log):
 # The checks a variant names ("checks"), each run after the VT switch, or
 # after the first screen when the console gives no login; each takes the
 # variant's entry in VARIANTS first.
-CHECK_RUNS = {"udev-examples": check_udev_examples,
+CHECK_RUNS = {"vtium-status": check_vtium_status,
+              t3_identify.CASE: t3_identify.run,
+              "udev-examples": check_udev_examples,
               "keyboard-hotplug": check_keyboard_hotplug,
               "display-unplug": check_display_unplug,
               "display-replug": check_display_replug,
@@ -2091,15 +2242,18 @@ CHECK_RUNS = {"udev-examples": check_udev_examples,
               "login-session": t3_seat.check_login_session,
               "two-logins": t3_seat.check_two_logins,
               t3_fonts.CASE: t3_fonts.run,
+              t3_legacy.CASE: t3_legacy.run,
               **t3_handover.CHECK_RUNS,
               **t3_split.CHECK_RUNS,
               **t3_sessions.CHECK_RUNS,
               **t3_apply.CHECK_RUNS,
               **t3_trial.CHECK_RUNS,
+              **t3_use_cases.CHECK_RUNS,
               **t3_keyecho.CHECK_RUNS,
               **t3_heads.CHECK_RUNS,
               **t3_images.CHECK_RUNS,
-              **t3_clock.CHECK_RUNS}
+              **t3_clock.CHECK_RUNS,
+              **t3_ghostty.CHECK_RUNS}
 
 
 def log_in(vm, tmp, prompt, log):

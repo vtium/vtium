@@ -1,0 +1,32 @@
+# The pages that left tools/vt/sections when the test card took over their
+# checks (ADR-1517 D1), each with the card's tests that hold those checks now.
+# A pass from before that change names the page, and a pass after it names
+# the tests, so feedback.sh --compare reads this file to set each page's
+# answer beside its tests' answers (ADR-1501 D4).
+#
+# One line a page: the page's name as a pass record names it, then the ids of
+# its tests on the card, as `specimens questions` names them, separated by
+# spaces. A page whose checks went to several tests names each of them.
+10-sgr color/sixteen color/backgrounds attributes/each attributes/resets
+12-colors-256 color/256 color/24-bit
+15-color-forms color/forms
+20-underline-styles attributes/underline-styles attributes/together
+25-underline-color attributes/underline-colors attributes/together
+26-ink-scheme screen/ink-scheme
+30-strike attributes/strike
+31-conceal attributes/conceal
+32-overline escapes/overline
+40-boxdraw sprites/boxes sprites/blocks
+45-blocks sprites/blocks sprites/boxes
+47-mosaic sprites/legacy sprites/braille
+50-cjk text/cjk
+51-double-size screen/double-size
+55-wide-margin emoji/wide-margin screen/wide-margin
+60-combining text/combining
+65-charsets escapes/charsets
+66-rectangles escapes/rectangles
+67-scroll-region screen/scroll-region
+68-bidi screen/bidi
+70-emoji emoji/emoji
+77-reverse-screen screen/reverse-screen
+78-palette-change screen/palette-change

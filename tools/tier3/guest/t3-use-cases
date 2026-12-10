@@ -1,0 +1,222 @@
+#!/bin/bash
+# The session's side of tier 3's runner of vtium-config's use cases
+# (t3_use_cases.py), run by the person, tester, in the shell logged in on
+# vtium's console. It plays one step of a case's plan at a time, as the
+# agent hands it over, and keeps what the step left for the agent to read.
+#
+# The plans lie under $plans, one folder a case, each with its plan.tsv as
+# the use-case reader wrote it (tools/use-cases/README.md). The agent, root,
+# writes one request a line into the pipe $ctl, which only root can write:
+#   step CASE N   plays step N of the case CASE: each macro line of the step
+#                 goes to vtium-config, which plays it in its TUI, and each
+#                 command runs at this shell as the person
+#   end CASE      ends vtium-config if it still runs, so the next case
+#                 starts from the shell
+# The request names a case and a number. The text the session plays comes
+# from the plan, so the driver's requests carry no text that runs here.
+#
+# vtium-config runs as `vtium-config --no-banner tui --macro - --live
+# --macro-debug DIR`, its macro's lines from a pipe this script holds open,
+# and draws on the console. The first line it gets is `Set Live`, so Save,
+# Use and Install act for real. After each line the session waits until the
+# player writes the step's file, step-NNNN.txt, once the TUI rests, or its
+# failure.txt, or vtium-config leaves. A command's output and its exit
+# status go to the case's said file, which the agent reads back.
+#
+# A step's results go to $out/ID/step-N/, ID being the case's name with
+# each / as --:
+#   played        ok, or failed and why on the lines after it
+#   screen        the screen vtium-config drew last, from the player's
+#                 latest step file
+#   done          written last, once the step has played
+# and the case's own folder keeps exited, vtium-config's exit status once it
+# left or no while it runs, said, what the commands printed, commands, each
+# command's status, and the player's folders debug-R for each run R of
+# vtium-config.
+#
+# References:
+# - ADR-1516 D6: the session plays a case's steps one at a time, as the
+#   agent hands them over, and saves each command's output and status.
+# - ADR-1516 D7: the evidence of a failed case, the screen vtium-config
+#   drew and the player's step files among it.
+# - ADR-1208 D5, D6: the live run, and the player's debug folder.
+
+plans=${T3_UC_PLANS:-/usr/local/share/tier3/use-cases}
+ctl=${T3_UC_CTL:-/run/t3-use-cases/steps}
+out=${T3_UC_OUT:-$HOME/t3-use-cases}
+config=${T3_UC_CONFIG:-vtium-config}
+events=${T3_EVENTS:-/dev/ttyS1}
+# How long one macro line may take to play, and how long vtium-config may
+# take to leave once a step quit it, before a command runs.
+line_limit=${T3_UC_LINE_LIMIT:-60}
+leave_limit=${T3_UC_LEAVE_LIMIT:-10}
+
+# The running vtium-config: the PID of the subshell that waits for it, its
+# run's number, its debug folder and the count of lines handed to it.
+tui=
+run=0
+dbg=
+lines=0
+
+id_of() { printf '%s\n' "${1//\//--}"; }
+
+# Whether vtium-config still runs. The subshell that started it writes its
+# exit status into the case's exited file once it leaves, so the agent reads
+# the status while the session waits for its next request.
+running() {
+    [ -n "$tui" ] && [ "$(cat "$case_dir/exited" 2>/dev/null)" = no ]
+}
+
+# Starts vtium-config for the case's next run, its macro's lines from the
+# pipe on fd 5, and hands it `Set Live`. Each of the functions that play an
+# action fails with why in $why.
+start_tui() {
+    run=$((run + 1))
+    dbg=$case_dir/debug-$run
+    lines=0
+    # the player makes its debug folder, and refuses one that exists
+    rm -rf "$dbg"
+    rm -f "$case_dir/macro"
+    mkfifo "$case_dir/macro"
+    exec 5<> "$case_dir/macro"
+    echo no > "$case_dir/exited"
+    rm -f "$case_dir/tui.pid"
+    (
+        "$config" --no-banner tui --macro - --live --macro-debug "$dbg" \
+            < "$case_dir/macro" 2> "$case_dir/tui-$run.err" &
+        echo $! > "$case_dir/tui.pid"
+        wait $!
+        echo $? > "$case_dir/exited"
+    ) &
+    tui=$!
+    while [ ! -s "$case_dir/tui.pid" ]; do sleep 0.01; done
+    hand "Set Live"
+}
+
+# Hands vtium-config the macro line $1 and waits until it has played it.
+hand() {
+    local step failure i
+    if ! running; then
+        why="vtium-config left with status $(cat "$case_dir/exited") before the macro line $1
+$(cat "$case_dir/tui-$run.err")"
+        return 1
+    fi
+    lines=$((lines + 1))
+    printf '%s\n' "$1" >&5
+    step=$(printf '%s/step-%04d.txt' "$dbg" "$lines")
+    failure=$dbg/failure.txt
+    for ((i = 0; i < line_limit * 20; i++)); do
+        [ -f "$step" ] && return 0
+        if [ -f "$failure" ]; then
+            why="the macro line $1 failed:
+$(cat "$failure")"
+            return 1
+        fi
+        if ! running; then
+            # a key that quits writes its step's file as the TUI leaves
+            [ -f "$step" ] && return 0
+            why="vtium-config left with status $(cat "$case_dir/exited") during the macro line $1
+$(cat "$case_dir/tui-$run.err")"
+            return 1
+        fi
+        sleep 0.05
+    done
+    why="vtium-config did not finish the macro line $1 within $line_limit s"
+    return 1
+}
+
+# Runs the command $1 at this shell as the person, once vtium-config has
+# left, its output going to the case's said file and its status to the
+# case's commands file.
+command_() {
+    local i status
+    for ((i = 0; i < leave_limit * 20; i++)); do
+        running || break
+        sleep 0.05
+    done
+    if running; then
+        why="the command \`$1\` comes while vtium-config still runs; a case quits it first"
+        return 1
+    fi
+    bash -c "$1" < /dev/null >> "$case_dir/said" 2>&1
+    status=$?
+    echo "status $status of \`$1\`" >> "$case_dir/commands"
+    return 0
+}
+
+# The screen vtium-config drew last: the latest step file of its latest
+# run that wrote one.
+screen() {
+    local r last
+    for ((r = run; r >= 1; r--)); do
+        last=$(ls "$case_dir/debug-$r"/step-*.txt 2>/dev/null | sort | tail -n 1)
+        if [ -n "$last" ]; then
+            cat "$last"
+            return 0
+        fi
+    done
+}
+
+# Plays step $2 of the case $1: its macro lines and commands, in order,
+# from the case's plan.
+play() {
+    local name=$1 n=$2 plan dir kind text
+    plan=$plans/$name/plan.tsv
+    dir=$case_dir/step-$n
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    why=
+    while IFS=$'\t' read -r kind text; do
+        case $kind in
+        macro)
+            if ! running; then
+                start_tui || break
+            fi
+            hand "$text" || break
+            ;;
+        command)
+            command_ "$text" || break
+            ;;
+        esac
+    done < <(awk -F'\t' -v n="$n" '($1 == "macro" || $1 == "command") && $2 == n {
+        print $1 "\t" $3 }' "$plan")
+    if [ -n "$why" ]; then
+        printf 'failed\n%s\n' "$why" > "$dir/played"
+    else
+        echo ok > "$dir/played"
+    fi
+    screen > "$dir/screen"
+    : > "$dir/done"
+}
+
+# Ends the case: vtium-config, if it still runs, and the pipe to it.
+end() {
+    if running; then
+        kill "$(cat "$case_dir/tui.pid")" 2>/dev/null
+        wait "$tui" 2>/dev/null
+    fi
+    tui=
+    exec 5>&-
+    run=0
+    : > "$case_dir/ended"
+}
+
+mkdir -p "$out"
+echo "T3-USE-CASES ready" > "$events"
+while true; do
+    # the pipe closes after each request, so it is opened for each line;
+    # the agent makes it when it hands over the first step, and until then
+    # the session waits without a word on the screen
+    if ! { IFS= read -r request < "$ctl"; } 2>/dev/null; then
+        sleep 0.1
+        continue
+    fi
+    read -r verb name n <<< "$request"
+    case_dir=$out/$(id_of "$name")
+    mkdir -p "$case_dir"
+    [ -f "$case_dir/exited" ] || echo no > "$case_dir/exited"
+    case $verb in
+    step) play "$name" "$n" ;;
+    end) end ;;
+    esac
+done

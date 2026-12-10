@@ -8,7 +8,7 @@
 # that logind starts no console there when the VT is switched to. See
 # docs/vt-review.md.
 #
-#   sudo tools/vt/run-vt.sh --bin=PATH [--helper=PATH] [--config-tool=PATH] [--image=PATH] [--dry-run] [--label=TEXT] [--features=TEXT]
+#   sudo tools/vt/run-vt.sh --bin=PATH [--helper=PATH] [--config-tool=PATH] [--image=PATH] [--specimens=PATH] [--dry-run] [--label=TEXT] [--features=TEXT]
 #        [--render-path=gpu|cpu] [--look=NAME] [--pages=LIST] [--passes=DIR] [--shots=DIR] [--debug=DIR] [--login |
 #        --guide=FILE [--steps=LIST] | --shell [--transcript=FILE]] [--config=FILE] [N] [-- vtium-option...]
 #
@@ -28,9 +28,9 @@
 # the line vtlook = NAME into its copy of the review's vtium.conf, above the
 # file's own lines, and the pass's record names the vtlook. A name is 1 to
 # 64 letters, digits and ._+-, as vtium takes it.
-# --pages="51 56-glyph-fit" makes the acceptance pass walk only those pages:
-# page numbers or file names of tools/vt/sections without .sh, separated by
-# spaces. The list reaches accept.sh as ACCEPT_ONLY, one word of its own, never
+# --pages="card 56-glyph-fit" makes the acceptance pass walk only those pages:
+# card, for the test card's questions, and page numbers or file names of
+# tools/vt/sections without .sh, separated by spaces. The list reaches accept.sh as ACCEPT_ONLY, one word of its own, never
 # as shell code, and accept.sh refuses a name that matches no page.
 # --shots=DIR names the directory of a capture server's FIFOs, which vt.sh
 # makes and serves as the user (tools/vt/shot.sh --serve). It reaches the
@@ -71,6 +71,11 @@
 # pictures, held to the same rules and copied beside it, and the run gives
 # vtium --image-helper naming the copy, so the acceptance pass's helper pages
 # draw their pictures (ADR-1501 D5).
+# --specimens names the specimens binary (tools/specimens), held to the same
+# rules and copied beside the helper as /run/vtium-vt/specimens. vtium never
+# starts it: the acceptance pass runs that copy, as the user, named in
+# ACCEPT_SPECIMENS, to draw the test card's screens and the title cards
+# (ADR-1517 D3).
 # The run also compiles the checkout's terminfo entry, xterm-vtium, the name
 # vtium gives TERM, into /run/vtium-vt/terminfo, and the acceptance pass, the guide and
 # the shell get TERMINFO naming it, so they read the entry the package ships,
@@ -130,6 +135,7 @@ bin=
 helper=
 config_tool=
 image=
+specimens=
 label=
 features=
 render_path=
@@ -152,6 +158,7 @@ while [ $# -gt 0 ]; do
 	--helper=*) helper=${1#*=}; [ -n "$helper" ] || die "--helper needs the glyph helper's path" ;;
 	--config-tool=*) config_tool=${1#*=}; [ -n "$config_tool" ] || die "--config-tool needs vtium-config's path" ;;
 	--image=*) image=${1#*=}; [ -n "$image" ] || die "--image needs the image helper's path" ;;
+	--specimens=*) specimens=${1#*=}; [ -n "$specimens" ] || die "--specimens needs the specimens binary's path" ;;
 	--label=*) label=${1#*=} ;;
 	--features=*) features=${1#*=} ;;
 	--render-path=*) render_path=${1#*=} ;;
@@ -338,6 +345,9 @@ esac
 [ -z "$shell" ] || [ -z "$login$guide" ] || die "--shell runs your shell, with no login and no guide"
 [ -z "$transcript" ] || [ -n "$shell" ] || die "--transcript goes with --shell"
 [ -z "$config" ] || [ -n "$login$shell$guide" ] || die "--config goes with --login, --shell or --guide"
+# The acceptance pass draws the card with the specimens binary, which the run checks and stages.
+[ -n "$login$shell$guide" ] || [ -n "$specimens" ] ||
+	die "the acceptance pass needs the specimens binary: --specimens=PATH (make vt-accept builds it with make specimens-release)"
 # Absolute, and not resolved: a symlink is refused below.
 [ -z "$config" ] || [[ $config == /* ]] || config=$PWD/$config
 if [ -n "$guide" ]; then
@@ -506,6 +516,16 @@ if [ -n "$image" ]; then
 	[ "$fkind" = file ] || die "$image is a symlink; the run copies only the file it checked"
 	check_file "$image" "vtium, as root, would start it"
 	image_src=$fetched
+fi
+# So is the specimens binary, which the acceptance pass runs as the user from
+# the copy in root's directory.
+if [ -n "$specimens" ]; then
+	specimens=$(readlink -m -- "$specimens")
+	[ -f "$specimens" ] && [ -x "$specimens" ] || die "no specimens binary at $specimens: build it first (make specimens-release)"
+	fetch "$specimens" || die "$user cannot read the specimens binary $specimens"
+	[ "$fkind" = file ] || die "$specimens is a symlink; the run copies only the file it checked"
+	check_file "$specimens" "the acceptance pass would run it"
+	specimens_src=$fetched
 fi
 # The acceptance pass switches the console among its own frits with OSC 50, which
 # vtium takes only for a frit in its frits directory (ADR-1200 D5,
@@ -968,6 +988,7 @@ accept=(ACCEPT_LABEL="vtium $label" ACCEPT_VT="$vt" ACCEPT_BINARY="$bin" ACCEPT_
 [ -z "$look" ] || accept+=(ACCEPT_LOOK="$look")
 [ -z "$pages" ] || accept+=(ACCEPT_ONLY="$pages")
 [ -z "$shots" ] || accept+=(ACCEPT_SHOTS="$shots")
+[ -z "$specimens" ] || accept+=(ACCEPT_SPECIMENS="$stage/specimens")
 # The pages that blink text name the style vtium draws it in (blink.inc): from
 # the config this run gives vtium, the copy --configdir names, and from the
 # blink options given to vtium, the last of each winning as it does in vtium.
@@ -1037,6 +1058,7 @@ stage_made=1
 	[ -z "$helper" ] || copy 0755 "$helper_src" "$helper" "$stage/vtium-font-helper"
 	[ -z "$config_tool" ] || copy 0755 "$config_tool_src" "$config_tool" "$stage/vtium-config"
 	[ -z "$image" ] || copy 0755 "$image_src" "$image" "$stage/vtium-image"
+	[ -z "$specimens" ] || copy 0755 "$specimens_src" "$specimens" "$stage/specimens"
 	show tic -x -e xterm-vtium -o "$stage/terminfo" "$terminfo_src"
 	[ -n "$dry" ] || tic -x -e xterm-vtium -o "$stage/terminfo" "$terminfo_copy"
 )

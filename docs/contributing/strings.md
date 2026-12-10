@@ -24,11 +24,11 @@ pub fn settings_count(n: usize) -> String {
 
 Code names each string as `words::NAME`, as in `words::NO_CHANGE`, so a search for that path finds every place that shows it. A test compares against the same item and never repeats the text. A rewording therefore moves only the snapshots and goldens, which show the screen as a person sees it.
 
-A one-word label, such as a menu's title, a tab's name or a key's label, may stay in the code that draws it. Two tables keep their text in their rows, because several generated files read each row. ADR-1403's key table, `docs/architecture/platform/ADR-1403-keys.tsv`, holds what each key of vtium-config means and its label. vtium-settings' key table, `crates/vtium-settings/src/keys.rs`, holds each configuration key's description.
+A one-word label, such as a menu's title, a tab's name or a key's label, may stay in the code that draws it. Three tables keep their text in their rows, because several generated files read each row. ADR-1403's key table, `docs/architecture/platform/ADR-1403-keys.tsv`, holds what each key of vtium-config means and its label. vtium-settings' key table, `crates/vtium-settings/src/keys.rs`, holds each configuration key's description. ADR-1407's command table and options table, `docs/architecture/platform/ADR-1407-commands.tsv` and `docs/architecture/platform/ADR-1407-options.tsv`, hold each command's summary, detail and example and each option's meaning, which the command line's help, the cards and the man page show. To edit a command's help, edit its row in those two files, and not a words.rs.
 
 ## Edit the text
 
-1. **Find the item,** as [Find a string vtium shows](find-a-string.md) describes.
+1. **Find the item,** as [Find a string vtium shows](find-a-string.md) describes. A command's help is a row of the two ADR-1407 tables instead, and `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config-widgets --test contract` writes the compiled tables again after an edit there.
 2. **Edit only the text,** between the quotes. Keep each `{name}` as it is, and write a double quote inside the text as `\"`. Keep the text on one line, because the screen wraps it to its own width. A function that writes each form of a count in full has one text for each form, so edit each one.
 3. **Run `make strings-check`.** It names each rule the edit breaks, as [What the check fails on](#what-the-check-fails-on) lists. A forbidden word, for example, prints the file, the line and what to write instead:
 

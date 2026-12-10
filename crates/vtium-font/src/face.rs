@@ -569,7 +569,7 @@ impl<F: Face> Font<F> {
         let c = self.sprite_base(cluster)?;
         let fit = self.face.fit(c, style);
         let height = match fit {
-            Fit::Fill => cell.height,
+            Fit::Fill | Fit::Stretch => cell.height,
             Fit::Natural | Fit::Room => cell.height.saturating_sub(band.added()),
         };
         let w = cell.width.checked_mul(width.cells())?;

@@ -19,6 +19,10 @@
 #   VTIUM_VT_IMAGE    with a binary that has pictures, the image helper built
 #                     with it, which run-vt.sh copies beside the glyph helper
 #                     and names with --image-helper
+#   VTIUM_VT_SPECIMENS  for the acceptance pass: the specimens binary
+#                     (tools/specimens), which run-vt.sh copies beside the
+#                     glyph helper; the walk draws the test card's screens and
+#                     its title cards with it (ADR-1517 D3)
 #   VTIUM_VT_NR       the VT (VT=); without it, the development VT, the first
 #                     VT whose manifest make vt-install wrote and whose
 #                     vtium-dev@ttyN is enabled, which the run borrows and
@@ -41,8 +45,8 @@
 #                     here with vtium check-config before sudo and handed to
 #                     run-vt.sh as --look, which writes vtlook = NAME into
 #                     the pass's vtium.conf
-#   VTIUM_VT_PAGES    for the acceptance pass: only these pages (PAGES='51
-#                     56'), by number or file name, checked here with
+#   VTIUM_VT_PAGES    for the acceptance pass: only these pages (PAGES='56
+#                     79'), by number or file name, checked here with
 #                     accept.sh --check before sudo and handed to run-vt.sh
 #                     as --pages, one word
 #   VTIUM_VT_GUIDE    for guide: a name in tools/vt/checks (NAME.guide) or a
@@ -150,7 +154,7 @@ fi
 pages_arg=()
 if [ "$mode" = accept ] && [ -n "${VTIUM_VT_PAGES:-}" ]; then
 	ACCEPT_ONLY=$VTIUM_VT_PAGES ACCEPT_PAGES='' "$here/accept.sh" --check >/dev/null ||
-		die "PAGES is refused (above): name pages of tools/vt/sections by number (51) or file name (51-double-size)"
+		die "PAGES is refused (above): name pages of tools/vt/sections by number (56) or file name (56-glyph-fit), or the card's questions by card"
 	read -ra page_words <<<"${VTIUM_VT_PAGES//,/ }"
 	pages_arg=(--pages="${page_words[*]}")
 fi
@@ -190,6 +194,15 @@ if [ -n "$image" ]; then
 	image=$(readlink -m -- "$image")
 	[ -f "$image" ] && [ -x "$image" ] || die "no image helper at $image: build it first (make image-release)"
 	helper_arg+=(--image="$image")
+fi
+# The acceptance pass needs the specimens binary, so the run is refused
+# before sudo when it is missing.
+if [ "$mode" = accept ]; then
+	specimens=${VTIUM_VT_SPECIMENS:-}
+	[ -n "$specimens" ] || die "VTIUM_VT_SPECIMENS names the specimens binary the acceptance pass draws the test card with; make vt-accept sets it"
+	specimens=$(readlink -m -- "$specimens")
+	[ -f "$specimens" ] && [ -x "$specimens" ] || die "no specimens binary at $specimens: build it first (make specimens-release)"
+	helper_arg+=(--specimens="$specimens")
 fi
 
 # The acceptance pass judges each font page in the font sets that the page's

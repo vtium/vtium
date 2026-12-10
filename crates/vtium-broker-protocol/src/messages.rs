@@ -70,6 +70,45 @@ pub enum Request {
     /// its notice is drawn, a person kept or rejected it, it went back by
     /// itself, or the drawer did not try it.
     TrialAnswer { trial: u32, answer: TrialAnswer },
+    /// The next bytes of the state file's text, which the broker gathers
+    /// until [`Request::StateEnd`]: at least one and at most
+    /// [`STATE_PART_MAX`].
+    StatePart { bytes: Vec<u8> },
+    /// The state file's text is whole: the broker checks it, adds its own
+    /// facts and writes the file.
+    StateEnd,
+    /// The drawer's answer to [`Order::HeadActive`], the oldest one it has
+    /// not answered.
+    HeadActive { answer: HeadActive },
+    /// The drawer's answer to [`Order::Identify`], the oldest one it has
+    /// not answered.
+    Identify { answer: Identified },
+}
+
+/// The most bytes of the state file's text that one
+/// [`Request::StatePart`] carries: the message less its kind, its reserved
+/// bytes and the length.
+pub const STATE_PART_MAX: usize = SIZE - 5;
+
+/// What the drawer did with [`Order::HeadActive`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeadActive {
+    /// The head is the active head now.
+    Ok,
+    /// The drawer has no head of that name.
+    NoSuchHead,
+    /// The head cannot be the active head now.
+    Isolated,
+}
+
+/// What the drawer did with [`Order::Identify`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Identified {
+    /// The drawer labelled at least one display.
+    Ok,
+    /// The drawer labelled no display, because `osd = off` or `osd =
+    /// silent` keeps it from drawing on every display it could label.
+    OsdOff,
 }
 
 /// What the broker tells the drawer. The four kinds that answer with a
@@ -157,6 +196,13 @@ pub enum Order {
     /// End the trial that runs with its candidate kept, which vtium-config
     /// has now installed. A drawer that runs no trial does nothing.
     Keep,
+    /// Make the head of this name the active head, as the control socket's
+    /// `head active` asks; the drawer answers [`Request::HeadActive`].
+    HeadActive { head: Head },
+    /// Label every lit display with its name and its head's, as the
+    /// control socket's `identify` asks; the drawer answers
+    /// [`Request::Identify`].
+    Identify,
 }
 
 impl Order {
@@ -194,6 +240,10 @@ const RELOADED: u16 = 15;
 const SESSIONS_END: u16 = 16;
 const START_SESSION_PROCESS: u16 = 17;
 const TRIAL_ANSWER: u16 = 18;
+const STATE_PART: u16 = 19;
+const STATE_END: u16 = 20;
+const HEAD_ACTIVE_ANSWER: u16 = 21;
+const IDENTIFY_ANSWER: u16 = 22;
 
 const DEVICE: u16 = 0x101;
 const MASTER: u16 = 0x102;
@@ -216,6 +266,8 @@ const SESSION_PROCESS_END: u16 = 0x112;
 const TRIAL: u16 = 0x113;
 const GO_BACK: u16 = 0x114;
 const KEEP: u16 = 0x115;
+const HEAD_ACTIVE: u16 = 0x116;
+const IDENTIFY: u16 = 0x117;
 
 impl Request {
     /// The request's bytes.
@@ -348,6 +400,31 @@ impl Request {
                 }
                 o
             }
+            Request::StatePart { bytes } => {
+                let mut o = Out::new(STATE_PART);
+                let len = bytes.len().min(STATE_PART_MAX);
+                o.u8(u8::try_from(len).unwrap_or(u8::MAX));
+                o.put(bytes.get(..len).unwrap_or_default());
+                o
+            }
+            Request::StateEnd => Out::new(STATE_END),
+            Request::HeadActive { answer } => {
+                let mut o = Out::new(HEAD_ACTIVE_ANSWER);
+                o.u8(match answer {
+                    HeadActive::Ok => 0,
+                    HeadActive::NoSuchHead => 1,
+                    HeadActive::Isolated => 2,
+                });
+                o
+            }
+            Request::Identify { answer } => {
+                let mut o = Out::new(IDENTIFY_ANSWER);
+                o.u8(match answer {
+                    Identified::Ok => 0,
+                    Identified::OsdOff => 1,
+                });
+                o
+            }
         };
         out.bytes
     }
@@ -472,6 +549,33 @@ impl Request {
                     5 => TrialAnswer::NotTried(NotTried::TrialRunning),
                     6 => TrialAnswer::NotTried(NotTried::NoSupervisor),
                     _ => return Err(Refusal::Field(words::TRIAL_ANSWER)),
+                },
+            },
+            STATE_PART => {
+                let len = usize::from(r.u8(words::STATE_PART)?);
+                let all = r.array::<STATE_PART_MAX>(words::STATE_PART)?;
+                let (bytes, rest) = all.split_at(len.min(STATE_PART_MAX));
+                if len == 0 || len > STATE_PART_MAX || rest.iter().any(|&b| b != 0) {
+                    return Err(Refusal::Field(words::STATE_PART));
+                }
+                Request::StatePart {
+                    bytes: bytes.to_vec(),
+                }
+            }
+            STATE_END => Request::StateEnd,
+            HEAD_ACTIVE_ANSWER => Request::HeadActive {
+                answer: match r.u8(words::HEAD_ACTIVE)? {
+                    0 => HeadActive::Ok,
+                    1 => HeadActive::NoSuchHead,
+                    2 => HeadActive::Isolated,
+                    _ => return Err(Refusal::Field(words::HEAD_ACTIVE)),
+                },
+            },
+            IDENTIFY_ANSWER => Request::Identify {
+                answer: match r.u8(words::IDENTIFY)? {
+                    0 => Identified::Ok,
+                    1 => Identified::OsdOff,
+                    _ => return Err(Refusal::Field(words::IDENTIFY)),
                 },
             },
             other => return Err(Refusal::Kind(other)),
@@ -608,6 +712,12 @@ impl Order {
             }
             Order::GoBack => Out::new(GO_BACK),
             Order::Keep => Out::new(KEEP),
+            Order::HeadActive { head } => {
+                let mut o = Out::new(HEAD_ACTIVE);
+                o.text(head.as_str(), NAME_MAX);
+                o
+            }
+            Order::Identify => Out::new(IDENTIFY),
         };
         out.bytes
     }
@@ -708,6 +818,10 @@ impl Order {
             }),
             GO_BACK => Order::GoBack,
             KEEP => Order::Keep,
+            HEAD_ACTIVE => Order::HeadActive {
+                head: Head::new(r.text(NAME_MAX, "head")?).ok_or(Refusal::Field("head"))?,
+            },
+            IDENTIFY => Order::Identify,
             other => return Err(Refusal::Kind(other)),
         };
         r.end(order)

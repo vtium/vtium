@@ -6,6 +6,7 @@ The files of a release, such as its source archive and the archive of its depend
 
 | Release | Date | What it is about | Files |
 |---|---|---|---|
+| [0.1.0-alpha.15](0.1.0-alpha.15.md) | 2026-12-09 | Help for every vtium-config command and shell completion, a console you can ask what it did, Ghostty's shaders, and legacy computing characters that vtium draws itself. | [On GitHub](https://github.com/vtium/vtium/releases/tag/v0.1.0-alpha.15) |
 | [0.1.0-alpha.14](0.1.0-alpha.14.md) | 2026-12-04 | A process for each console, reloads that keep your sessions, a new configuration you keep with a key, smooth scrolling, CRT filters, and built-in looks that always load. | [On GitHub](https://github.com/vtium/vtium/releases/tag/v0.1.0-alpha.14) |
 | [0.1.0-alpha.13](0.1.0-alpha.13.md) | 2026-11-30 | vtium-config rebuilt: one document with one Save, fonts as trees, looks you use with a countdown, and a fix for each problem. | [On GitHub](https://github.com/vtium/vtium/releases/tag/v0.1.0-alpha.13) |
 | [0.1.0-alpha.12](0.1.0-alpha.12.md) | 2026-11-27 | Most of vtium running without root, scrolls that move the picture on the CPU, and fonts named by their path. | [On GitHub](https://github.com/vtium/vtium/releases/tag/v0.1.0-alpha.12) |

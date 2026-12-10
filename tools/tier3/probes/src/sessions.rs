@@ -12,7 +12,9 @@
 //! - `session-restart`: sends SIGKILL to the session process of one root
 //!   process, and after each kill waits for the root process to start a
 //!   new one, which it kills as soon as it sees it, up to `--kills` times
-//!   or until no new one comes. Each answer says which process it killed,
+//!   or until no new one comes. The probe first copies the first session
+//!   process's pty master and keeps it, so that no new pty takes its index
+//!   and a replacement on that index holds the same master. Each answer says which process it killed,
 //!   how long after it was seen, which process replaced it and on which
 //!   pty, and whether the other session process still runs.
 //!
@@ -81,6 +83,12 @@ fn role(pid: libc::pid_t) -> Option<String> {
 /// The index of the pty whose master `pid` holds, from the `tty-index`
 /// line of the descriptor's fdinfo.
 fn pty_of(pid: libc::pid_t) -> Option<u32> {
+    pty_fd_of(pid).map(|(index, _)| index)
+}
+
+/// The index of the pty whose master `pid` holds, and the number of the
+/// descriptor that holds it in `pid`.
+fn pty_fd_of(pid: libc::pid_t) -> Option<(u32, c_int)> {
     let fds = std::fs::read_dir(format!("/proc/{pid}/fd")).ok()?;
     for fd in fds.flatten() {
         let Ok(target) = std::fs::read_link(fd.path()) else {
@@ -92,12 +100,37 @@ fn pty_of(pid: libc::pid_t) -> Option<u32> {
         let info =
             std::fs::read_to_string(format!("/proc/{pid}/fdinfo/{}", fd.file_name().display()))
                 .ok()?;
-        return info
+        let index = info
             .lines()
             .find_map(|l| l.strip_prefix("tty-index:"))
-            .and_then(|v| v.trim().parse().ok());
+            .and_then(|v| v.trim().parse().ok())?;
+        return Some((index, fd.file_name().to_str()?.parse().ok()?));
     }
     None
+}
+
+/// Takes a copy of the pty master that `pid` holds, with pidfd_getfd, and
+/// keeps it open for the rest of the probe. While the probe holds the
+/// master, the kernel does not give the pty's index to another pty, so a
+/// session process on that index holds the same master. Gives the index, or
+/// why no copy was taken.
+fn hold_master(pid: libc::pid_t) -> Result<u32, String> {
+    let (index, fd) = pty_fd_of(pid).ok_or("the process holds no pty master")?;
+    // SAFETY: pidfd_open and pidfd_getfd take integers; the descriptor that
+    // pidfd_getfd returns stays open on purpose, and the pidfd is closed.
+    unsafe {
+        let pidfd = libc::syscall(libc::SYS_pidfd_open, pid, 0u32);
+        if pidfd < 0 {
+            return Err(format!("pidfd_open: {}", last_error()));
+        }
+        let got = libc::syscall(libc::SYS_pidfd_getfd, pidfd as c_int, fd, 0u32);
+        let why = last_error();
+        libc::close(pidfd as c_int);
+        if got < 0 {
+            return Err(format!("pidfd_getfd: {why}"));
+        }
+    }
+    Ok(index)
 }
 
 /// Whether `pid` runs as a session process: it exists, is no zombie, and
@@ -183,6 +216,20 @@ pub fn restart(args: &Args) -> i32 {
         format!("pid {} pty {}", current.pid, pty_text(current.pty)),
     );
     answer(&check, "other at the start", other_text(other));
+    // A pty's index is free for another pty as soon as every holder of its
+    // master closed it. The broker closes the master when the session ends
+    // for good, and the login that starts again can then be given the same
+    // index, so an index alone does not tell a session process started
+    // again on the same master from a new login's. The copy keeps the master
+    // open, so a session process on the same index holds the same master.
+    answer(
+        &check,
+        "held master",
+        match hold_master(current.pid) {
+            Ok(index) => format!("pty {index}"),
+            Err(why) => format!("error: {why}"),
+        },
+    );
     for n in 1..=kills {
         let after = seen.elapsed();
         // SAFETY: a signal to a process this check found by its pid.

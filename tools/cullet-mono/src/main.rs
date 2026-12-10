@@ -20,10 +20,15 @@ use std::process::ExitCode;
 mod build;
 mod check;
 mod container;
+mod digits;
 mod finish;
+mod glyphs;
 mod pins;
 mod recipe;
 mod sfnt;
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+mod stand_in;
 
 /// SHA-256 from vtium-font's own implementation, included by path so that
 /// this tool needs no crate and no dependency on the main workspace.

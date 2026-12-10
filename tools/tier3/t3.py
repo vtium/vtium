@@ -236,6 +236,9 @@ def run(args, log):
         declared = None if args.features is None else feature_list(args.features)
         if args.tree_target:
             features = tree_features(declared, variants)
+            errors = t3_scenario.check_tree_without(variants, features)
+            if errors:
+                raise SystemExit("\n".join(errors))
             build_tree(args.tree_target, tree, features, log)
             impl = t3_impl.tree(tree, features=features)
             record_tree(impl)
@@ -243,7 +246,8 @@ def run(args, log):
             impl = t3_impl.tree(tree, features=declared or [])
         else:
             impl = recorded_tree(tree, declared)
-        errors = t3_scenario.check_tree_features(variants, impl)
+        errors = (t3_scenario.check_tree_features(variants, impl)
+                  or t3_scenario.check_tree_without(variants, impl["tree_features"]))
         if errors:
             raise SystemExit("\n".join(errors))
         impl["features"] = build_features(variants, impl["tree_features"], log)
@@ -261,9 +265,10 @@ def run(args, log):
     if interrupted is not None:
         return 130 if isinstance(interrupted, KeyboardInterrupt) else 128 + signal.SIGTERM
     # "near" is a difference within the case's reviewed tolerance,
-    # "provisional" a case whose golden is not yet reviewed, and "capture" a
-    # showcase case, which no golden judges: all pass.
-    passed = all(c["status"] in ("pass", "near", "provisional", "capture")
+    # "provisional" a case whose golden is not yet reviewed, "capture" a
+    # showcase case, which no golden judges, and "skip" a case the guest
+    # lacks what it needs for: all pass.
+    passed = all(c["status"] in ("pass", "near", "provisional", "capture", "skip")
                  for c in cases)
     return 0 if passed and t3_impl.within_budget(impl) else 1
 

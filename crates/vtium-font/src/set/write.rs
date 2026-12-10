@@ -894,23 +894,25 @@ mod tests {
     // the test also shows that formats 2.1 and 2.2 differ only in the
     // version and the two fields each INKX record gains: a set whose
     // strikes are all normal carries 0 in the script field, where 2.0 and
-    // 2.1 reserved it (ADR-1202 D11)
+    // 2.1 reserved it (ADR-1202 D11). POLY records the size of each sprite
+    // range, so the digests move when a range grows: they last moved when
+    // ADR-1209's slice C grew Legacy Computing from 386 characters to 406
     #[test]
     fn a_set_with_no_glyph_past_a_chunk_is_written_as_before() {
         let sha = |bytes: &[u8]| crate::sha256::hex(&crate::sha256::Sha256::digest(bytes));
         let written = |set: &RawSet| encode(set).map(|bytes| sha(&as_format_2_0(&bytes)));
-        let raw = "d1b3685dc145be370440b69d2935969f87711863f6ff28a7c7a636a92887c770";
+        let raw = "c4a974d4f2cfd12a9619a83b5a3744cd50d2d341ebf086b51e96a1040c6129ab";
         assert_eq!(written(&patterned(false)).as_deref(), Ok(raw));
         // deflated only where the build deflates (`deflate`)
         let packed = if cfg!(feature = "deflate") {
-            "e0d026403e03ab1292cffe34b12bd20c9fbd1414cf01f83218339dc2bc7f870a"
+            "2a1b82112655bebeb05526871a68a18015d44263d8a543acb61d59a6909f0ab7"
         } else {
             raw
         };
         assert_eq!(written(&patterned(true)).as_deref(), Ok(packed));
         assert_eq!(
             written(&five_chunks()).as_deref(),
-            Ok("f9589d871394767b3c8ea121db80c43e99e7bb566e08a12b5a14aacefcc17ca3")
+            Ok("99c449c97827d46e7ed00ef6862e78e991234666f0596b16235458bb65f33cb9")
         );
         // the built-in font's three strikes, which build.rs writes with
         // this writer, each chunk deflated, hashed without META
@@ -927,9 +929,9 @@ mod tests {
         assert_eq!(
             digests,
             [
-                "b78c4d8610640f019ae63cf47f735ecbbe09c1f25c0fc9289da19e876687a5a8",
-                "1664f8fdfe4b6a1935728dbccea48b612aed133a75d934b403c9526514bcfc74",
-                "db464739f17c80dd76822b933075c157695df4f027aa702626629514333b9e53",
+                "1eced468da6f195566133ad2ea0d3aa1ec9ee4fef1ca2a1fb600a74f5078848c",
+                "bcb69a155a392cd5b92c44348e7ee8bda2525f91a04fb171b067cc2fc879e248",
+                "7dde986638641d24eae7bde05ba78461c9dfca9082fc9423e10c2dc645937702",
             ]
         );
     }

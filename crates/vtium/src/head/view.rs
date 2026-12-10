@@ -131,7 +131,7 @@ mod scroll;
 #[cfg(feature = "smooth-scroll")]
 mod slide;
 
-pub use overlay::{Overlay, OverlayColors};
+pub use overlay::{Overlay, OverlayColors, box_lines};
 pub use scroll::ScrollDraw;
 #[cfg(feature = "smooth-scroll")]
 pub use slide::{SlideInput, ViewMoves};
@@ -484,7 +484,7 @@ impl Job {
             dropped: false,
             echo: self.echo,
             #[cfg(all(feature = "gpu", feature = "filters"))]
-            chain_dropped: false,
+            clocked: false,
             #[cfg(all(feature = "gpu", feature = "filters"))]
             floor: None,
         }
@@ -568,7 +568,7 @@ impl Job {
             dropped: true,
             echo,
             #[cfg(feature = "filters")]
-            chain_dropped: false,
+            clocked: false,
             #[cfg(feature = "filters")]
             floor: None,
         };
@@ -684,11 +684,14 @@ pub struct Composed {
     dropped: bool,
     /// When the oldest key whose echo this frame carries was sent.
     echo: Option<Instant>,
-    /// The display's pipeline dropped the chain of spatial filters it was
-    /// given, as when the driver refused to compile them, and draws the
-    /// built-in vtlook's.
+    /// The display's pipeline draws on the frame clock while the head
+    /// gives it ticks: its chain holds a filter that declares the time or
+    /// its previous frame, or a shader in Ghostty's dialect whose linked
+    /// program reads the time. A pipeline that dropped its chain, as when
+    /// the driver refused to compile it, draws the built-in vtlook and
+    /// does not.
     #[cfg(all(feature = "gpu", feature = "filters"))]
-    pub chain_dropped: bool,
+    pub clocked: bool,
     /// What the frame-rate floor's run the frame carried found, with the
     /// run's number, when the GPU path made it after the frame.
     #[cfg(all(feature = "gpu", feature = "filters"))]
@@ -834,6 +837,9 @@ pub struct View {
     /// pixels left over, so a layout that does not change logs nothing
     /// more ([`View::fit_changed`]).
     fit_told: std::cell::Cell<Option<vtium_settings::fit::Fit>>,
+    /// The rule checker's findings the log has said for this display, so
+    /// each is logged once here ([`View::untold`]).
+    rules_told: std::cell::RefCell<Vec<String>>,
     /// The picture's slide on this display while smooth scrolling is on
     /// for its head and its path draws the row slot; `None` otherwise
     /// ([`View::slide_frame`]).
@@ -922,11 +928,13 @@ pub struct View {
     /// display does not meet, `None` while it meets them all.
     #[cfg(feature = "filters")]
     unmet: Option<String>,
-    /// The display's pipeline dropped `spatial`, as when the driver
-    /// refused to compile it, and draws the built-in vtlook until the head
-    /// gives the display another chain.
+    /// The display's pipeline, set up with `spatial`, draws on the frame
+    /// clock, as the last frame back from the render thread said; false
+    /// from each new chain until a frame drawn with it comes back, and for
+    /// a chain the pipeline dropped, as when the driver refused to compile
+    /// it.
     #[cfg(all(feature = "filters", feature = "gpu"))]
-    spatial_dropped: bool,
+    clocked: bool,
     /// The frame-rate floor's run the view asks the GPU path for, with
     /// each frame until its answer comes back, and the start of the line
     /// vtium logs if the display misses its floor ([`View::ask_floor`]).
@@ -982,6 +990,7 @@ impl View {
             #[cfg(feature = "scroll-pan")]
             rows_above: Rc::default(),
             fit_told: std::cell::Cell::new(None),
+            rules_told: std::cell::RefCell::default(),
             #[cfg(feature = "smooth-scroll")]
             slide: None,
             #[cfg(feature = "smooth-scroll")]
@@ -1019,7 +1028,7 @@ impl View {
             #[cfg(feature = "filters")]
             unmet: None,
             #[cfg(all(feature = "filters", feature = "gpu"))]
-            spatial_dropped: false,
+            clocked: false,
             #[cfg(all(feature = "filters", feature = "gpu"))]
             floor: None,
             #[cfg(all(feature = "filters", feature = "gpu"))]
@@ -1047,6 +1056,48 @@ impl View {
             ),
         );
         (self.fit_told.replace(Some(fit)) != Some(fit)).then_some(fit)
+    }
+
+    /// The display this view draws, named `name`, as the rule checker
+    /// reads it: its depth, its size and whether it is turned on its side.
+    pub fn rule_display<'a>(&self, name: &'a str) -> vtium_settings::rules::Display<'a> {
+        use vtium_settings::rules::Depth as RuleDepth;
+        vtium_settings::rules::Display {
+            name: Some(name),
+            depth: match self.depth {
+                Depth::Color => RuleDepth::Color,
+                Depth::Gray(_) => RuleDepth::Gray,
+                Depth::One => RuleDepth::One,
+            },
+            size: Some(self.size),
+            turned: matches!(
+                self.orientation,
+                vtium_render::Orientation::Left | vtium_render::Orientation::Right
+            ),
+        }
+    }
+
+    /// Of `findings`, those the log has not said for this display yet,
+    /// which the view then remembers, so each finding is logged once for
+    /// each display.
+    ///
+    /// References:
+    /// - ADR-1301 D8: vtium logs each finding of the rule checker once.
+    pub fn untold(
+        &self,
+        findings: Vec<vtium_settings::rules::Finding>,
+    ) -> Vec<vtium_settings::rules::Finding> {
+        let mut told = self.rules_told.borrow_mut();
+        findings
+            .into_iter()
+            .filter(|f| {
+                let new = !told.contains(&f.text);
+                if new {
+                    told.push(f.text.clone());
+                }
+                new
+            })
+            .collect()
     }
 
     /// The drawing's renderer, the one frames are drawn with from now on.
@@ -1219,16 +1270,16 @@ impl View {
         if *self.spatial != spatial {
             self.spatial = Arc::new(spatial);
             self.colors_held = false;
-            self.spatial_dropped = false;
+            self.clocked = false;
         }
     }
 
-    /// The display's pipeline dropped the chain the view gave it, as when
-    /// the driver refused to compile the chain, and draws the built-in
-    /// vtlook's frame until the head gives the display another chain.
+    /// Takes whether the display's pipeline, set up with the chain the
+    /// view gave it, draws on the frame clock, as a frame back from the
+    /// render thread says. A pipeline that dropped the chain does not.
     #[cfg(all(feature = "filters", feature = "gpu"))]
-    pub fn spatial_dropped(&mut self) {
-        self.spatial_dropped = true;
+    pub fn set_clocked(&mut self, clocked: bool) {
+        self.clocked = clocked;
     }
 
     /// Asks for the frame-rate floor's run `ask`, its run and the start of
@@ -1283,15 +1334,26 @@ impl View {
         Some(format!("{start}{missed}"))
     }
 
-    /// Whether the display draws a chain that holds a filter which reads
-    /// the time or its previous frame: the head's vtlook gave it one on
-    /// the GPU path, and its pipeline did not drop it.
+    /// Whether the display draws a chain that reads the time or its
+    /// previous frame, as its pipeline last said: the head's vtlook gave it
+    /// a chain on the GPU path, and the linked programs of that chain read
+    /// the time, or one of its filters declares the time or its previous
+    /// frame. A chain the view gave since does not, until a frame drawn
+    /// with it comes back.
+    ///
+    /// So a new chain draws its first frame before the clock starts, at
+    /// time 0 and frame 0, as a pipeline draws without a tick. That holds
+    /// for a chain in vtium's own dialect too, whose filter declares the
+    /// time in its header: the clock starts with the frame after the render
+    /// thread says that the chain reads the time, because only the linked
+    /// program of a shader in Ghostty's dialect can say so.
     ///
     /// References:
     /// - ADR-1305 D3: a display draws on the clock only while the look in force on it holds such a filter.
+    /// - ADR-1304 D20, "what the linked program says the shader uses": a Ghostty shader's display draws on the clock only when its linked program reads `iTime`, `iTimeDelta`, `iFrame` or `iTimeCursorChange`.
     #[cfg(all(feature = "filters", feature = "gpu"))]
     pub fn draws_clocked(&self) -> bool {
-        !self.spatial_dropped && self.spatial.clocked()
+        self.clocked
     }
 
     /// Whether the display keeps a frame from a busy swap, which it sends

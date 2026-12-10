@@ -160,10 +160,22 @@ mod enter_switch;
 )]
 mod floor_tests;
 mod fonts;
+#[cfg(all(test, feature = "gpu", feature = "filters"))]
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::disallowed_methods,
+    reason = "a test's clock starts at the host's, and a test fails by panicking"
+)]
+mod ghostty_tests;
 mod glyph_asks;
 mod guard;
 mod hand_over;
+pub(crate) mod head_line;
 mod held;
+mod identify;
+#[cfg(test)]
+mod identify_tests;
 mod input;
 mod key_order;
 #[cfg(feature = "logind")]
@@ -189,6 +201,7 @@ mod sessions;
 )]
 mod slide_tests;
 mod start_glyphs;
+pub mod state;
 mod survive;
 pub(crate) mod trial;
 #[cfg(test)]
@@ -639,6 +652,13 @@ pub struct App {
     dpms_timeout: Option<Duration>,
     /// A blank or wake sent by signal, taken at the turn's end.
     order: Option<Order>,
+    /// Where the state file goes, the guards' last placement it reports,
+    /// whether it may have changed since the last turn, and the text
+    /// vtium wrote last.
+    state_out: state::Out,
+    state_placement: state::Placement,
+    state_due: bool,
+    state_written: String,
     /// The seat's selection buffer: what the user copied last, or OSC 52
     /// set last, held for a paste.
     selection: Option<Vec<u8>>,
@@ -739,6 +759,10 @@ impl App {
             bell: config.switch(&keys::BELL),
             dpms_timeout: dpms,
             order: None,
+            state_out: state::Out::Nowhere,
+            state_placement: state::Placement::default(),
+            state_due: false,
+            state_written: String::new(),
             selection: None,
             bindings: Bindings::of(&config),
             hide_while_typing: config.switch(&keys::POINTER_HIDE_WHILE_TYPING),

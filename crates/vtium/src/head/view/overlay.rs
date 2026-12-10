@@ -335,6 +335,19 @@ impl Overlay {
     }
 }
 
+/// The lines a display's box starts with, one under another, or `None`
+/// for none: the display's label while `identify` shows it, the on-screen
+/// display's line `status`, and the display's render timer line `timer`.
+/// A head puts its notices beneath them, and tier 2 builds its picture of
+/// the label with it.
+///
+/// References:
+/// - ADR-1401 D12, "Where the label sits and what it says": the label first, above the on-screen display's line and the render timer's line.
+pub fn box_lines(label: Option<&str>, status: Option<&str>, timer: Option<&str>) -> Option<String> {
+    let lines: Vec<&str> = label.into_iter().chain(status).chain(timer).collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
 /// The display rectangle of the top-right cell of a `grid` of columns and
 /// rows, as `renderer` places and turns that cell, or `None` for an empty
 /// grid.

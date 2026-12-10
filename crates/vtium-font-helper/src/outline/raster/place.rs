@@ -1,7 +1,8 @@
 //! The placing of each glyph in its cells: by its font's pen and bearing,
 //! squeezed or drawn smaller where it must fit, box lines and block
 //! elements scaled to the box the font designs them in, Powerline
-//! separators stretched or squeezed onto their cells, and a color emoji
+//! separators stretched or squeezed onto their cells, the parts of a
+//! picture split across cells stretched to fill them, and a color emoji
 //! that must draw in one cell fitted to it. The ink past a glyph's cells
 //! goes to its ink box, cut at its reach.
 //!
@@ -34,9 +35,9 @@ pub(crate) struct Cell {
 }
 
 /// What [`place`] reads of a glyph's character to choose how it places
-/// the glyph: whether the character is a Powerline separator, joins its
-/// neighbors, belongs to an Indic script, runs right to left, and
-/// takes two cells. A font can map characters that differ in any of
+/// the glyph: whether the character is a Powerline separator, is
+/// stretched to its cells, joins its neighbors, belongs to an Indic
+/// script, runs right to left, and takes two cells. A font can map characters that differ in any of
 /// these to one glyph, so the helper keeps each placed glyph by its
 /// glyph id and by this, and two characters share a placed glyph only
 /// when they agree on all of it.
@@ -46,6 +47,9 @@ pub(super) struct Placing {
     /// Whether the character is a box line or a block element
     /// ([`block`]).
     block: bool,
+    /// Whether the character's fit is `stretch`
+    /// ([`OutlineRequest::stretch`]).
+    stretch: bool,
     joins: bool,
     indic: bool,
     /// Whether a joining character runs right to left; false for a
@@ -55,11 +59,13 @@ pub(super) struct Placing {
 }
 
 impl Placing {
-    pub(super) fn of(c: u32) -> Placing {
+    /// How `c` is placed, `stretch` when its fit is `stretch`.
+    pub(super) fn of(c: u32, stretch: bool) -> Placing {
         let joins = crate::shaping::joins(c);
         Placing {
             separator: separator(c),
             block: block(c),
+            stretch,
             joins,
             indic: crate::shaping::indic(c),
             backward: joins && crate::shaping::shape::backward(c),
@@ -80,8 +86,9 @@ impl Placing {
 /// read before it: the right edge for a right-to-left script. Any other
 /// glyph whose ink would pass its cells is drawn smaller to fit them
 /// when `fit`, as a later source's glyph is. A Powerline separator is
-/// drawn as [`place_separator`] draws it, and a box line or block
-/// element as [`place_block`] draws it, whatever the source.
+/// drawn as [`place_separator`] draws it, a box line or block element
+/// as [`place_block`] draws it, and a character whose fit is `stretch`
+/// as [`place_stretched`] draws it, whatever the source.
 ///
 /// References:
 /// - ADR-1200 D21: a character the terminal gives two cells is drawn across both.
@@ -113,6 +120,11 @@ pub(super) fn place(
     if how.block
         && let Some(placed) =
             blocks.and_then(|blocks| place_block(drawer, g, (advance, blocks), cells(wide), cell))
+    {
+        return Some(placed);
+    }
+    if how.stretch
+        && let Some(placed) = place_stretched(drawer, g, (advance, design), cells(wide), cell)
     {
         return Some(placed);
     }
@@ -502,6 +514,55 @@ fn place_separator(
     let up = cell.baseline as f32 - ascent * sy;
     let transform = Transform::scale(sx, sy).then_translate(-left * sx, up);
     let mut draw = |ppem, fit| drawer.draw_transformed(g, ppem, fit, Some(transform));
+    place_drawn(&mut draw, cells, None, false, cell)
+}
+
+/// Glyph `g` of a part of a picture split across cells, advancing
+/// `advance` pixels, its outline scaled from the font's own box onto its
+/// cells before it is rasterised: the advance across, from the pen, and
+/// the font's descent to its ascent (`design`, in pixels at the cell's
+/// size) down. A font draws the parts of such a picture to meet at the
+/// edges of that box, so once the box is the cells, the parts meet at
+/// the cells' edges. The pen stays on the cell's left edge, and ink past
+/// the box goes to the glyph's ink box, as any glyph's ink past its
+/// cells does. The outline stays upright under synthetic italic, as
+/// vtium's own box lines do, so the parts still meet.
+///
+/// `None` for a color glyph, which keeps its size, a superscript or
+/// subscript, which keeps the script's size, and a font with no advance
+/// or box for it, which [`place`] then places as any other glyph.
+///
+/// References:
+/// - ADR-1209 D5: the box, and an outline scaled before it is
+///   rasterised.
+/// - ADR-1302 D13: a color glyph is never stretched.
+fn place_stretched(
+    drawer: &mut Drawer<'_>,
+    g: u16,
+    (advance, (ascent, descent)): (f32, (f32, f32)),
+    cells: u32,
+    cell: &Cell,
+) -> Option<Placed> {
+    let span = ascent + descent;
+    if cell.script != Script::Baseline
+        || advance <= 0.0
+        || span <= 0.0
+        || drawer.is_color(g, cell.ppem)
+    {
+        return None;
+    }
+    // The drawer widens a line of double width after this transform, so
+    // the advance is mapped in the drawer's pixels before the widening,
+    // onto the cells' width before it too.
+    let widen = drawer.widen;
+    let width = (cell.width * cells) as f32 / widen;
+    let (sx, sy) = (width / (advance / widen), cell.height as f32 / span);
+    // the box's top lands on the cell's top row, and the outline is placed
+    // on the cell's baseline, so the move up is what the baseline lies
+    // below the box's top
+    let up = cell.baseline as f32 - ascent * sy;
+    let transform = Transform::scale(sx, sy).then_translate(0.0, up);
+    let mut draw = |ppem, _fit| drawer.draw_upright(g, ppem, transform);
     place_drawn(&mut draw, cells, None, false, cell)
 }
 

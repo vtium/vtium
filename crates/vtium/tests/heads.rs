@@ -10105,3 +10105,216 @@ input * -> roaming
         assert_eq!(*switched.borrow(), [12]);
     }
 }
+
+/// The directory a test's control socket goes in: `vtium-<name>-<pid>`
+/// under the system's temporary directory, removed when the test ends.
+/// [`Scratch`] sits under the build's own temporary directory, which can
+/// sit deep enough that the socket's path, with the name `bind_at` binds
+/// before it renames the socket into place, passes the 108 bytes a Unix
+/// socket's address holds, as it does under the gates' target
+/// directories. vtium's own run directory, `/run/vtium`, is short.
+struct ShortDir(PathBuf);
+
+impl ShortDir {
+    fn new(name: &str) -> ShortDir {
+        let dir = std::env::temp_dir().join(format!("vtium-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("the test's short directory");
+        ShortDir(dir)
+    }
+}
+
+impl std::ops::Deref for ShortDir {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for ShortDir {
+    /// Renames the directory away before removing it, as [`Scratch`]
+    /// does, since the seat can still be writing the state file there.
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(scratch::retire(&self.0));
+    }
+}
+
+/// Sends `line` on vtium's control socket at `path`, as `vtium head
+/// active` does, and turns the seat until the answer comes.
+fn ask_control(s: &mut Seat, path: &Path, line: &str) -> String {
+    use rustix::net::{AddressFamily, RecvFlags, SendFlags, SocketAddrUnix, SocketType};
+    let conn = rustix::net::socket(AddressFamily::UNIX, SocketType::SEQPACKET, None).unwrap();
+    rustix::net::connect(&conn, &SocketAddrUnix::new(path).unwrap()).unwrap();
+    rustix::net::send(&conn, line.as_bytes(), SendFlags::empty()).unwrap();
+    let mut bytes = [0_u8; 256];
+    let mut answer = None;
+    s.until(BOUND, |_| {
+        if let Ok((got, _)) = rustix::net::recv(&conn, &mut bytes, RecvFlags::DONTWAIT) {
+            answer = Some(String::from_utf8_lossy(&bytes[..got]).into_owned());
+        }
+        answer.is_some()
+    });
+    answer.expect("no answer on the control socket")
+}
+
+/// A keyboard named `name` at `path`, as the state file names it.
+fn named_keyboard(path: &str, name: &str) -> vtium_settings::Identity {
+    vtium_settings::Identity {
+        name: Some(name.to_owned()),
+        ..keyboard(path)
+    }
+}
+
+/// ADR-1401 D12: `head active NAME` on the control socket makes NAME the
+/// active head, as the roaming chord does, and answers `ok`; the roaming
+/// keyboard then types into it. A head vtium does not have answers
+/// `error no-such-head` and the name, and nothing moves.
+#[test]
+fn head_active_on_the_control_socket_moves_the_active_head() {
+    let [small, (node, large)] = two_displays();
+    let displays = [small, (node, large.lit())];
+    let mut s = Seat::with_heads(&[], Some(TWO_HEADS), displays, "read x");
+    s.app.add_input(Path::new(KBD_FOCUS), keyboard("elsewhere"));
+    assert!(s.until(BOUND, |a| a.cells().len() == 2));
+    assert_eq!(s.app.focus_head(), Some("large"));
+    let dir = ShortDir::new("head-active");
+    let path = dir.join("control");
+    s.app
+        .listen_control(vtium::control::bind_at(&path).unwrap());
+    assert_eq!(ask_control(&mut s, &path, "head active small"), "ok");
+    assert_eq!(s.app.focus_head(), Some("small"));
+    assert_eq!(s.app.take_focus_move().as_deref(), Some("small"));
+    assert_eq!(ask_control(&mut s, &path, "head active small"), "ok");
+    assert_eq!(s.app.take_focus_move(), None, "small was already active");
+    assert_eq!(
+        ask_control(&mut s, &path, "head active desk"),
+        "error no-such-head desk"
+    );
+    assert_eq!(s.app.focus_head(), Some("small"));
+    assert_eq!(
+        ask_control(&mut s, &path, "head active"),
+        "error unknown-request"
+    );
+}
+
+/// ADR-1401 D12 and D5: `head active` moves the active head only to a head
+/// the roaming chord could reach, so an isolated head answers `error
+/// isolated`, and the active head stays.
+#[test]
+fn head_active_refuses_an_isolated_head() {
+    let heads = TWO_HEADS.replace("[head small]\n", "[head small]\nisolated = yes\n");
+    let [small, (node, large)] = two_displays();
+    let displays = [small, (node, large.lit())];
+    let mut s = Seat::with_heads(&[], Some(&heads), displays, "read x");
+    s.app.add_input(Path::new(KBD_FOCUS), keyboard("elsewhere"));
+    assert!(s.until(BOUND, |a| a.cells().len() == 2));
+    let dir = ShortDir::new("head-active-isolated");
+    let path = dir.join("control");
+    s.app
+        .listen_control(vtium::control::bind_at(&path).unwrap());
+    assert_eq!(
+        ask_control(&mut s, &path, "head active small"),
+        "error isolated"
+    );
+    assert_eq!(s.app.focus_head(), Some("large"), "small is isolated");
+    assert_eq!(s.app.take_focus_move(), None);
+}
+
+/// ADR-1401 D12: the state file names each display and input present, the
+/// rule that placed it and where it went, the active head and the
+/// keyboards that reach each head. vtium writes it again when the active
+/// head moves, as a whole new file.
+#[test]
+fn the_state_file_names_each_device_where_it_went_and_the_active_head() {
+    use vtium_settings::state::State;
+    let [small, (node, large)] = two_displays();
+    let displays = [small, (node, large.lit())];
+    let mut s = Seat::with_heads(&[], Some(TWO_HEADS), displays, "read x");
+    s.app.add_input(
+        Path::new(KBD_FOCUS),
+        named_keyboard("kbd-roams", "Roaming keyboard"),
+    );
+    let dir = ShortDir::new("state-file");
+    let path = dir.join("state");
+    s.app.write_state(path.clone());
+    let read = |path: &Path| {
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|t| State::read(&t).ok())
+    };
+    assert!(s.until(BOUND, |a| a.cells().len() == 2
+        && read(&path).is_some_and(|st| st.inputs.len() == 1)));
+    let state = read(&path).unwrap();
+    use std::os::unix::fs::PermissionsExt as _;
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o644, "any user reads it");
+    assert_eq!(state.pid, std::process::id());
+    assert_eq!(state.policy, "open");
+    assert_eq!(state.runs, "file");
+    assert_eq!(state.active_head.as_deref(), Some("large"));
+    let shown: Vec<_> = state
+        .displays
+        .iter()
+        .map(|d| {
+            (
+                d.name.as_str(),
+                d.by.as_str(),
+                d.rule_line,
+                d.went.as_str(),
+                d.head.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("MEM-1", "rule", Some(5), "head", Some("small")),
+            ("MEM-2", "rule", Some(6), "head", Some("large")),
+        ]
+    );
+    let input = &state.inputs[0];
+    assert_eq!(
+        (
+            input.name.as_str(),
+            input.by.as_str(),
+            input.rule_line,
+            input.went.as_str()
+        ),
+        ("Roaming keyboard", "rule", Some(7), "roaming")
+    );
+    assert_eq!(input.keys, ["path:kbd-roams", "class:keyboard"]);
+    let heads: Vec<_> = state
+        .heads
+        .iter()
+        .map(|h| (h.name.as_str(), h.displays.clone(), h.keyboards.clone()))
+        .collect();
+    assert_eq!(
+        heads,
+        [
+            ("small", vec!["MEM-1".to_owned()], vec![]),
+            (
+                "large",
+                vec!["MEM-2".to_owned()],
+                vec!["Roaming keyboard".to_owned()]
+            ),
+        ]
+    );
+    assert!(state.guards.is_empty());
+    let control = dir.join("control");
+    s.app
+        .listen_control(vtium::control::bind_at(&control).unwrap());
+    assert_eq!(ask_control(&mut s, &control, "head active small"), "ok");
+    assert!(s.until(BOUND, |_| {
+        read(&path).is_some_and(|st| st.active_head.as_deref() == Some("small"))
+    }));
+    let state = read(&path).unwrap();
+    assert_eq!(state.heads[0].keyboards, ["Roaming keyboard"]);
+    assert!(state.heads[1].keyboards.is_empty());
+    let left: Vec<_> = std::fs::read_dir(&*dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.starts_with('.'))
+        .collect();
+    assert!(left.is_empty(), "no half-written file is left: {left:?}");
+}

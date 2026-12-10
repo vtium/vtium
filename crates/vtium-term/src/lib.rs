@@ -93,7 +93,9 @@ pub use bounds::{
 };
 pub use cell::{Cell, ClusterOffset, Content, LinkIndex, StyleIndex, Width};
 pub use damage::{Age, Damage, Move, Moves};
-pub use frame::{Cursor, CursorExtent, CursorShape, Frame, FrameCell, LinkHint, Overlay, dim};
+pub use frame::{
+    Cursor, CursorExtent, CursorShape, Frame, FrameCell, LinkHint, Overlay, blank_background, dim,
+};
 pub use line::{
     Glyph, Line, LineFlags, LineId, LineParts, LineSize, LinkId, PartsError, SizedRun, TextSize,
 };

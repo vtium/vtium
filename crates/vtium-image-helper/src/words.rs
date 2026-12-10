@@ -85,6 +85,31 @@ pub const JPEG_NO_SIZE: &str = "a JPEG with no size";
 /// The reason for a JPEG of no pixels.
 pub const JPEG_NO_PIXELS: &str = "a JPEG of no pixels";
 
+/// The reason a worker answers when a decoder crate panicked on the
+/// file, with where in the decoder's source it panicked, `at`, and the
+/// panic's message, `what`.
+pub fn decoder_panicked_at(at: impl fmt::Display, what: &str) -> String {
+    format!("a file the decoder failed on at {at}: {what}")
+}
+
+/// The reason a worker answers when a decoder crate panicked on the
+/// file at a place the panic does not give, with the panic's message,
+/// `what`.
+pub fn decoder_panicked(what: &str) -> String {
+    format!("a file the decoder failed on: {what}")
+}
+
+/// The reason for a JPEG whose first component has a smaller horizontal
+/// sampling factor than another component, which the JPEG decoder lays
+/// out wrongly.
+pub const JPEG_FIRST_COMPONENT_NARROWER: &str = "a JPEG whose first component is sampled less finely across than another, which the decoder cannot lay out";
+
+/// The reason for a JPEG whose frame header the decoder read but the
+/// helper's check of its sampling did not find, so the helper cannot tell
+/// whether the decoder would lay it out wrongly.
+pub const JPEG_FRAME_HEADER_NOT_FOUND: &str =
+    "a JPEG whose frame header the image helper could not find to check its sampling";
+
 /// The reason for a GIF the decoder refuses, with the decoder's words in
 /// `e`.
 pub fn corrupt_gif(e: impl fmt::Display) -> String {

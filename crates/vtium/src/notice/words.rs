@@ -1,5 +1,6 @@
 //! The catalog of what vtium shows a person on its own screen: every
-//! notice (ADR-1401 D7, D8, D9), the on-screen display's full line (D5)
+//! notice (ADR-1401 D7, D8, D9), the on-screen display's full line (D5),
+//! the label `identify` shows on each display (D12)
 //! and the overlay row's lines for link hints, in one place, so they can be reviewed and reworded together, and
 //! tier 2 and the specimens draw the same words the console shows. The head
 //! file's own errors come from vtium-settings's catalog, `messages`.
@@ -274,6 +275,14 @@ pub fn osd_line(active: bool, head: &str, console: usize, of: usize) -> String {
     format!("{dot} {head} \u{b7} console {console} of {of}")
 }
 
+/// The label `identify` shows on a display (ADR-1401 D12), such as
+/// `Left monitor · desk`: the display's label from vtium.conf's
+/// `[labels]`, or else its connector, then the name of the head that
+/// holds it, in the style of the on-screen display's full line.
+pub fn display_label(display: &str, head: &str) -> String {
+    format!("{display} \u{b7} {head}")
+}
+
 /// The overlay row's line while link hints are on: the link hints key,
 /// Ctrl+Shift+O by default, has put a label of letters on each link on the
 /// screen, and typing a label copies that link's address. Escape always ends
@@ -457,7 +466,7 @@ pub mod usage {
     const CONFIG_HELP: &str = crate::joined!(CONFIG_HELP_LINES);
 
     /// Every subcommand, in the order `vtium --help` lists them.
-    pub const COMMANDS: [Command; 6] = [
+    pub const COMMANDS: [Command; 9] = [
         Command {
             word: "check-config",
             forms: &[Form {
@@ -497,6 +506,30 @@ pub mod usage {
                 does: "make the vtium on VT N apply vtium.conf again",
             }],
             help: || crate::control::USAGE,
+        },
+        Command {
+            word: crate::status::WORD,
+            forms: &[Form {
+                synopsis: "status [--json]",
+                does: "show what runs on each VT and what each vtium did",
+            }],
+            help: || crate::status::USAGE,
+        },
+        Command {
+            word: crate::control::head::WORD,
+            forms: &[Form {
+                synopsis: "head active NAME [--vt N]",
+                does: "make the head NAME the active head",
+            }],
+            help: || crate::control::head::USAGE,
+        },
+        Command {
+            word: crate::control::identify::WORD,
+            forms: &[Form {
+                synopsis: "identify [--vt N]",
+                does: "label each display with its name and its head's",
+            }],
+            help: || crate::control::identify::USAGE,
         },
         Command {
             word: "console",
@@ -546,7 +579,7 @@ mod tests {
     fn the_usage_lines_list_each_subcommand_in_a_column() {
         assert_eq!(
             usage::lines(),
-            "Usage: vtium [OPTION]... [--login -- COMMAND...]\n       vtium check-config [OPTION]... [FILE]   check the configuration without applying it\n       vtium config [COMMAND] [ARG]...         run vtium-config, the font and settings tool\n       vtium blank --vt N                      turn off the displays of the vtium on VT N now\n       vtium wake --vt N                       turn on the displays of the vtium on VT N\n       vtium reload --vt N                     make the vtium on VT N apply vtium.conf again\n       vtium console enable N|--all            run vtium on VT N, or on every VT, from the next start\n       vtium console disable N|--all           stop running vtium on VT N, or on every VT\n       vtium console status                    show what runs on each VT\n       vtium console fallback N                start a login prompt on VT N after vtium failed there\n"
+            "Usage: vtium [OPTION]... [--login -- COMMAND...]\n       vtium check-config [OPTION]... [FILE]   check the configuration without applying it\n       vtium config [COMMAND] [ARG]...         run vtium-config, the font and settings tool\n       vtium blank --vt N                      turn off the displays of the vtium on VT N now\n       vtium wake --vt N                       turn on the displays of the vtium on VT N\n       vtium reload --vt N                     make the vtium on VT N apply vtium.conf again\n       vtium status [--json]                   show what runs on each VT and what each vtium did\n       vtium head active NAME [--vt N]         make the head NAME the active head\n       vtium identify [--vt N]                 label each display with its name and its head's\n       vtium console enable N|--all            run vtium on VT N, or on every VT, from the next start\n       vtium console disable N|--all           stop running vtium on VT N, or on every VT\n       vtium console status                    show what runs on each VT\n       vtium console fallback N                start a login prompt on VT N after vtium failed there\n"
         );
         for command in &usage::COMMANDS {
             assert!(
@@ -654,6 +687,12 @@ mod tests {
             session_ended_console(&bound),
             "Session ended. It will not start again."
         );
+    }
+
+    #[test]
+    fn the_label_names_the_display_then_its_head() {
+        assert_eq!(display_label("Left monitor", "desk"), "Left monitor · desk");
+        assert_eq!(display_label("DP-8", "console"), "DP-8 · console");
     }
 
     #[test]

@@ -30,9 +30,26 @@
 //! requests, never time, to start one. The maintainer chose the stream
 //! worker after the measurement in the crate's README.
 //!
-//! The helper exits 0 when vtium closes its end or after
-//! [`HELPER_IDLE_MS`] with no request; 1 when the socket or a worker
-//! fails; 2 on a request vtium would not build.
+//! **A panic in a decoder.** A hostile file can make a decoder crate
+//! panic, and the helper's release build aborts on a panic, which would
+//! kill the worker by a signal and count a crash. Each worker therefore
+//! installs a panic hook before it reads a request. A panic inside a call
+//! that `decode::in_decoder` marks sends a `CORRUPT` outcome, as a file
+//! the decoder refuses gets, marked as a decoder's panic, and ends the
+//! worker with [`EXIT_PANICKED`]. The worker was forked from the helper
+//! and shared its address layout, and a file that corrupted memory before
+//! the decoder panicked may have learnt something of that layout, so the
+//! helper serves no more requests from it. It reaps the worker before it
+//! replies, and when the worker ended with that status, its reply tells
+//! vtium that it ends, and it exits 0 once the reply is out. vtium starts
+//! a new helper, whose layout is chosen afresh, for the next request, and
+//! counts no crash. A panic anywhere else in the worker still ends it
+//! without an outcome, which the helper counts as a crash.
+//!
+//! The helper exits 0 when vtium closes its end, after [`HELPER_IDLE_MS`]
+//! with no request, or once it has answered a request on which a decoder
+//! panicked; 1 when the socket or a worker fails; 2 on a request vtium
+//! would not build.
 
 use std::ffi::OsStr;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
@@ -50,6 +67,7 @@ use crate::bounds::{
     HELPER_IDLE_MS, REPLY_POOL_FILES, SHM_DIR, SOCKET_FD, STREAM_AFTER, STREAM_IDLE_MS,
 };
 use crate::channel::{self, Outcome, Received};
+use crate::decode::panicked_in_decoder;
 use crate::fork::{self, Forked};
 use crate::job::{self, ReplyFile, Source};
 use crate::words;
@@ -59,6 +77,9 @@ use crate::{files, sandbox};
 pub const EXIT_REQUEST: u8 = 2;
 /// The exit status for a broken socket or a worker that failed.
 pub const EXIT_FAILED: u8 = 1;
+/// The exit status of a worker whose panic hook answered a decoder's
+/// panic, which tells the helper to end once its reply is out.
+pub const EXIT_PANICKED: i32 = 3;
 
 /// The first byte of a job a worker is sent: a fresh reply file it sizes
 /// and seals, or a pooled one it only writes.
@@ -169,20 +190,19 @@ impl Run {
 
     /// The run ends: the stream worker's channel is closed, so it exits,
     /// and it is reaped; the pool is freed, and the run counts again from
-    /// nothing. `Err` when the stream worker was killed by a signal.
-    fn end(&mut self) -> Result<(), String> {
+    /// nothing. The stream worker's exit status, `None` when there was
+    /// none; `Err` when it was killed by a signal.
+    fn end(&mut self) -> Result<Option<i32>, String> {
         self.last = None;
         self.count = 0;
         let Some(stream) = self.stream.take() else {
-            return Ok(());
+            return Ok(None);
         };
         drop(stream.channel);
         drop(stream.pool);
-        if reaped(stream.pid) {
-            Ok(())
-        } else {
-            Err(words::WORKER_KILLED.to_owned())
-        }
+        reaped(stream.pid)
+            .map(Some)
+            .ok_or_else(|| words::WORKER_KILLED.to_owned())
     }
 }
 
@@ -315,11 +335,25 @@ pub fn serve(socket: &OwnedFd, settings: &Settings) -> u8 {
             return EXIT_FAILED;
         }
         let outcome = remove_shm(&request, served.outcome);
-        let reply = served.reply.as_ref();
-        if answer(socket, id, &request, &outcome, reply, served.pooled).is_err() {
+        // after a decoder's panic the worker is reaped before the reply,
+        // so the reply says the helper ends only once the worker's panic
+        // hook is known to have ended it
+        let ends = outcome.panicked;
+        if ends && !ended_by_its_hook(served.one_off, &mut run) {
             return EXIT_FAILED;
         }
-        if served.one_off.is_some_and(|w| !reaped(w)) {
+        let reply = served.reply.as_ref();
+        let replied = Replied {
+            pooled: served.pooled,
+            ends,
+        };
+        if answer(socket, id, &request, &outcome, reply, replied).is_err() {
+            return EXIT_FAILED;
+        }
+        if ends {
+            return 0;
+        }
+        if served.one_off.is_some_and(|w| reaped(w).is_none()) {
             return EXIT_FAILED;
         }
         match run.after(&request, &outcome) {
@@ -375,7 +409,9 @@ fn serve_one(
                     filters: sandbox::seccomp_filters_of(pid),
                 });
             }
-            Some((Ok(_), _)) => run.end()?,
+            Some((Ok(_), _)) => {
+                run.end()?;
+            }
             Some((Err(why), _)) => {
                 let _ = run.end();
                 return Err(why);
@@ -417,12 +453,26 @@ fn frame(
     Ok((outcome, pooled))
 }
 
-/// Reaps the worker; `false` when it was killed by a signal.
-fn reaped(worker: Pid) -> bool {
+/// Reaps the worker: its exit status, or `None` when it was killed by a
+/// signal.
+fn reaped(worker: Pid) -> Option<i32> {
     match rustix::process::waitpid(Some(worker), WaitOptions::empty()) {
-        Ok(Some((_, status))) => status.terminating_signal().is_none(),
-        _ => false,
+        Ok(Some((_, status))) => status.exit_status(),
+        _ => None,
     }
+}
+
+/// Whether the worker whose outcome says a decoder panicked, the one-off
+/// worker `one_off` or else the stream worker, whose stream then ends,
+/// ended with [`EXIT_PANICKED`], as its panic hook ends it once the
+/// outcome is sent. A worker that ended any other way, such as one killed
+/// by a signal after its outcome, fails the helper as a crash.
+fn ended_by_its_hook(one_off: Option<Pid>, run: &mut Run) -> bool {
+    let status = match one_off {
+        Some(worker) => reaped(worker),
+        None => run.end().ok().flatten(),
+    };
+    status == Some(EXIT_PANICKED)
 }
 
 /// The outcome after the helper, which is not locked in, removes the
@@ -444,16 +494,25 @@ fn remove_shm(request: &Request, mut outcome: Outcome) -> Outcome {
     outcome
 }
 
+/// What a reply says beside its outcome.
+#[derive(Clone, Copy, Debug)]
+struct Replied {
+    /// Its memory file is one of a stream's pool.
+    pooled: bool,
+    /// The helper ends once the reply is out.
+    ends: bool,
+}
+
 /// Replies to request `id` with `outcome`, carrying the reply's memory
 /// file when the outcome is a picture, marked pooled when it is one of a
-/// stream's.
+/// stream's, and saying whether the helper ends once the reply is out.
 fn answer(
     socket: impl AsFd,
     id: u64,
     request: &Request,
     outcome: &Outcome,
     reply: Option<&OwnedFd>,
-    pooled: bool,
+    Replied { pooled, ends }: Replied,
 ) -> std::io::Result<()> {
     let picture = outcome.status == Status::Ok && !request.discard;
     let header = ReplyHeader {
@@ -467,6 +526,7 @@ fn answer(
             0
         },
         pooled: picture && pooled,
+        ends,
         // a picture counts its frames, one unless it is an animated GIF
         delays: match (picture, outcome.delays.is_empty()) {
             (false, _) => Vec::new(),
@@ -564,6 +624,49 @@ fn confined(settings: &Settings) -> bool {
     }
 }
 
+/// Installs this worker's panic hook, which answers a panic inside a
+/// decoder crate on `channel` with a `CORRUPT` outcome marked as a
+/// decoder's panic and ends the worker with [`EXIT_PANICKED`], before the
+/// release build's abort; the helper then ends once its reply is out. A
+/// panic anywhere else goes on to the default hook, so the worker ends
+/// without an outcome and the helper counts a crash. A panic in a decoder
+/// is the decoder's own check firing on a hostile file, so it is an
+/// answer about the file rather than a crash; the helper still ends,
+/// since the file may have corrupted memory before the check fired.
+/// `false` when the worker cannot keep a copy of its channel for the hook.
+///
+/// The copy takes a descriptor above vtium's socket, descriptor 3, which
+/// must stay closed in every worker.
+pub fn contain_decoder_panics(channel: &OwnedFd) -> bool {
+    let Ok(answer) = rustix::io::fcntl_dupfd_cloexec(channel, SOCKET_FD.saturating_add(1)) else {
+        return false;
+    };
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if !panicked_in_decoder() {
+            default(info);
+            return;
+        }
+        let payload = info.payload();
+        let what = payload
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+            .unwrap_or_default();
+        let reason = match info.location() {
+            Some(at) => words::decoder_panicked_at(at, what),
+            None => words::decoder_panicked(what),
+        };
+        let outcome = attested(Outcome {
+            panicked: true,
+            ..Outcome::failed(Status::Corrupt, reason)
+        });
+        let sent = channel::send(&answer, &channel::encode_outcome(&outcome), &[]);
+        std::process::exit(if sent.is_ok() { EXIT_PANICKED } else { 1 });
+    }));
+    true
+}
+
 /// `outcome` with whether the worker can open a directory as it answers,
 /// probed now, apart from the lock, so the helper sees a worker whose
 /// lock was skipped.
@@ -598,9 +701,10 @@ fn sandboxed(served: &Served, settings: &Settings) -> bool {
 
 /// A one-off worker's life on `channel`: its sandbox checked, then the one
 /// request it is sent carried out and answered. The exit status: 0 once
-/// the request is answered, 1 on a failure.
+/// the request is answered, 1 on a failure, and [`EXIT_PANICKED`] from
+/// the panic hook once it has answered a decoder's panic.
 pub fn worker(channel: &OwnedFd, settings: &Settings) -> i32 {
-    if !confined(settings) {
+    if !confined(settings) || !contain_decoder_panics(channel) {
         return 1;
     }
     let packet = match channel::receive(channel, PACKET_MAX.saturating_add(1)) {
@@ -642,9 +746,11 @@ pub fn worker(channel: &OwnedFd, settings: &Settings) -> i32 {
 /// in before it reads anything, then each frame it is sent written into
 /// the pooled file that comes with it and answered, until the helper
 /// closes the channel. The exit status: 0 when the channel closes, 1 on a
-/// failure, such as a job that is no inline frame with a pooled file.
+/// failure, such as a job that is no inline frame with a pooled file, and
+/// [`EXIT_PANICKED`] from the panic hook once it has answered a decoder's
+/// panic.
 pub fn stream_worker(channel: &OwnedFd, settings: &Settings) -> i32 {
-    if !confined(settings) {
+    if !confined(settings) || !contain_decoder_panics(channel) {
         return 1;
     }
     let Some(locked) = sandbox::lock(&settings.filter) else {

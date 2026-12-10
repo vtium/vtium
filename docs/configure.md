@@ -137,7 +137,7 @@ These commands change the draft. `vtium config --help` lists every command, and 
 
 | Command | What it does |
 |---|---|
-| `vtium config flow [--json]` | prints the draft's flow, from the displays to the input devices. It places the devices plugged in now on the flow, and numbers each rule. `--json` prints the flow for scripts. |
+| `vtium config flow [--json]` | prints the draft's flow, from the displays to the input devices. It places the devices plugged in now on the flow, and numbers each rule. Under each device it prints the match keys that name the device in a rule, and `rule add` takes each key as printed. `--json` prints the flow for scripts. |
 | `vtium config diff` | prints the difference between the installed file and the draft, then each font set and color scheme change the draft holds |
 | `vtium config get KEY` | prints a setting's value in the draft, or its default |
 | `vtium config set KEY VALUE`, `set --unset KEY` | sets a setting at the top of the draft, or leaves it at its default |

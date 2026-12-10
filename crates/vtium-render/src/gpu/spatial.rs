@@ -230,6 +230,9 @@ pub struct Piece {
     time: bool,
     /// Whether its shader declares that it reads its previous frame.
     feedback: bool,
+    /// Whether it is a shader in Ghostty's dialect, whose code is a whole
+    /// fragment shader that the desktop context compiles.
+    desktop: bool,
     params: Vec<(String, Param)>,
 }
 
@@ -272,7 +275,54 @@ impl Piece {
             reads,
             time: false,
             feedback: false,
+            desktop: false,
             params,
+        })
+    }
+
+    /// The shader `name` in Ghostty's dialect, `code` its translation: a
+    /// whole fragment shader of desktop GLSL, which the desktop context
+    /// compiles and draws as a pass of its own. Its `#version` line is
+    /// the one the desktop context's version calls for, which
+    /// [`Gl::desktop_version`](super::Gl::desktop_version) gives.
+    ///
+    /// The pass keeps Ghostty's contract, so the translation adds nothing
+    /// to the author's code: `iChannel0` holds the pass's input with its
+    /// bottom row first and reads it as linear light, through a linear
+    /// filter that reads no mipmap, and `gl_FragCoord` counts from the
+    /// bottom left, one fragment a pixel. The pass turns its output upright
+    /// before the next pass reads it. The pass draws into an RGBA8 texture
+    /// and stores what the program writes as it is, so the translation's
+    /// `main()` must encode the shader's linear light as sRGB: vtium-settings'
+    /// `Options::encode` is true.
+    ///
+    /// It reaches the whole frame, so every present under it is whole, and
+    /// it runs only on a display whose upright frame is one tile. Its
+    /// reach counts 0 toward the chain's cap and its reads 1, since vtium
+    /// counts no reads for it, and its name is any name the chain holds
+    /// once, since no GLSL name is made from it. The linked program, not a
+    /// line of a header, says whether it reads the time.
+    ///
+    /// References:
+    /// - ADR-1304 D20, "the translation": the shader reaches the whole frame and runs as a pass of its own.
+    /// - ADR-1304 D20, "the names": the output is encoded before the pass writes it.
+    /// - ADR-1304 D20, its note of 2026-12-08: vtium does not intercept the shader's reads, so the pass hands the input over bottom row first and turns the output upright.
+    /// - ADR-1304 D20, "the reach on a tiled frame": a display whose upright frame needs more than one tile draws the built-in vtlook.
+    /// - ADR-1304 D20, "no count of reads": vtium counts no reads for a shader in Ghostty's dialect.
+    pub fn ghostty(name: &str, code: Arc<str>) -> Result<Piece, Refused> {
+        if name.is_empty() {
+            return Err(Refused(words::bad_name(name)));
+        }
+        Ok(Piece {
+            name: name.to_owned(),
+            code,
+            reach: 0,
+            reads: 1,
+            smooth: false,
+            time: false,
+            feedback: false,
+            desktop: true,
+            params: Vec::new(),
         })
     }
 
@@ -303,9 +353,23 @@ impl Piece {
         self.feedback
     }
 
+    /// Whether the piece is a shader in Ghostty's dialect, which the
+    /// desktop context draws.
+    pub fn desktop(&self) -> bool {
+        self.desktop
+    }
+
     /// The filter's name.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// The piece's code, as it was given: its piece of GLSL, or for a
+    /// shader in Ghostty's dialect the whole fragment shader. A caller that
+    /// gives a Ghostty piece the author's file reads it back here to
+    /// translate it once the desktop context's version is known.
+    pub fn code(&self) -> &str {
+        &self.code
     }
 
     /// How many pixels from the pixel it writes the piece reads.
@@ -353,6 +417,10 @@ pub(crate) struct Pass {
     /// Whether its last piece reads its previous frame, so that the pass
     /// reads the history and its output is the history's next frame.
     feedback: bool,
+    /// The code of its one piece when that piece is in Ghostty's dialect:
+    /// the pass is the desktop context's draw of it, and has no GLSL of
+    /// the chain's own.
+    desktop: Option<Arc<str>>,
 }
 
 impl Pass {
@@ -364,6 +432,12 @@ impl Pass {
     /// Whether the pass samples its input with the GPU's linear filter.
     pub(crate) fn smooth(&self) -> bool {
         self.smooth
+    }
+
+    /// The fragment shader of the pass's one piece when that piece is in
+    /// Ghostty's dialect, which the desktop context draws.
+    pub(crate) fn desktop(&self) -> Option<&str> {
+        self.desktop.as_deref()
     }
 
     /// Whether its last piece reads its previous frame: the pass reads the
@@ -401,25 +475,27 @@ impl Pass {
 /// that reads other pixels, its reach past 0, but the first such piece of
 /// the chain; at each piece that reads through `SPATIAL_SMOOTH`, since
 /// the GPU's filter blends the pass's input texture and cannot blend what
-/// a piece before it in the same pass gives; and after each piece that
-/// reads its previous frame, whose output the history keeps. After such a
-/// piece last in the chain, a pass with no piece starts at the end, so
-/// present reads the history.
+/// a piece before it in the same pass gives; after each piece that reads
+/// its previous frame, whose output the history keeps; and at and after
+/// each piece in Ghostty's dialect, which the desktop context draws alone.
+/// After such a piece last in the chain, a pass with no piece starts at
+/// the end, so present reads the history or the desktop context's output.
 ///
 /// References:
 /// - ADR-1305 D2: the filters up to and including the feedback shader run in a draw of their own, and present's filters after it read that draw's output.
+/// - ADR-1304 D20, "a chain": a shader in Ghostty's dialect always runs as a pass of its own.
 fn starts(pieces: &[Piece]) -> Vec<usize> {
     let mut out = Vec::new();
     let mut read_others = false;
-    let mut after_feedback = false;
+    let mut after_end = false;
     for (i, p) in pieces.iter().enumerate() {
-        if i == 0 || after_feedback || p.smooth || (p.reach > 0 && read_others) {
+        if i == 0 || after_end || p.smooth || p.desktop || (p.reach > 0 && read_others) {
             out.push(i);
         }
         read_others |= p.reach > 0;
-        after_feedback = p.feedback;
+        after_end = p.feedback || p.desktop;
     }
-    if after_feedback {
+    if after_end {
         out.push(pieces.len());
     }
     out
@@ -476,8 +552,16 @@ impl Chain {
             if reads > u64::from(SPATIAL_READS_MAX) {
                 return Err(Refused(words::reads_past_cap(reads, SPATIAL_READS_MAX)));
             }
+            let desktop = match run {
+                [p] if p.desktop => Some(Arc::clone(&p.code)),
+                _ => None,
+            };
             passes.push(Pass {
-                glsl: join(run, first),
+                glsl: if desktop.is_some() {
+                    String::new()
+                } else {
+                    join(run, first)
+                },
                 uniforms: run
                     .iter()
                     .flat_map(|p| p.params.iter().map(|(n, v)| (p.uniform(n), *v)))
@@ -486,6 +570,7 @@ impl Chain {
                 reads: u32::try_from(reads).unwrap_or(u32::MAX),
                 time: run.iter().any(|p| p.time),
                 feedback: run.last().is_some_and(|p| p.feedback),
+                desktop,
             });
         }
         Ok(Chain { pieces, passes })
@@ -504,6 +589,13 @@ impl Chain {
     /// - ADR-1305 D3: a display draws on the clock only while its look holds such a filter.
     pub fn clocked(&self) -> bool {
         self.pieces.iter().any(|p| p.time || p.feedback)
+    }
+
+    /// Whether a piece of the chain is in Ghostty's dialect, which reaches
+    /// the whole frame: every present under the chain is whole, and the
+    /// chain runs only on an upright frame of one tile.
+    pub fn desktop(&self) -> bool {
+        self.pieces.iter().any(|p| p.desktop)
     }
 
     /// Whether a piece of the chain reads its previous frame, so that a
@@ -1090,6 +1182,48 @@ mod tests {
         let plain = Chain::new(vec![piece("mask", 0, 1), piece("sharpen", 1, 5)]).unwrap();
         assert!(!plain.feedback());
         assert!(!plain.last().unwrap().glsl().contains("vtHistory"));
+    }
+
+    #[test]
+    fn a_shader_in_ghosttys_dialect_is_a_pass_of_its_own_that_the_desktop_context_draws() {
+        let code = "void mainImage(out vec4 c, in vec2 p) { c = vec4(1.0); }";
+        let ghostty = |name: &str| Piece::ghostty(name, Arc::from(code)).unwrap();
+        // between two pieces that would share a pass, it splits them, and
+        // its pass holds no GLSL of the chain's own
+        let c = Chain::new(vec![
+            piece("scanlines", 0, 1),
+            ghostty("Bloom_2"),
+            piece("mask", 0, 1),
+        ])
+        .unwrap();
+        assert_eq!(
+            passes(&c),
+            [vec!["scanlines"], vec!["Bloom_2"], vec!["mask"]]
+        );
+        let desktop: Vec<Option<&str>> = c.before().iter().map(Pass::desktop).collect();
+        assert_eq!(desktop, [None, Some(code)]);
+        assert_eq!(c.before()[1].glsl(), "");
+        assert_eq!(c.before()[1].inputs().count(), 0);
+        assert!(c.last().unwrap().desktop().is_none());
+        // its reach of the whole frame adds nothing to the cap, and every
+        // present under it is whole; the linked program decides the clock
+        assert_eq!((c.reach(), c.reads()), (0, 3));
+        assert!(c.desktop() && !c.clocked());
+        assert!(crate::gpu::Spatial::Chain(c).presents_whole());
+
+        // last in the chain, it leaves present a pass with no piece
+        let c = Chain::new(vec![ghostty("crt")]).unwrap();
+        assert_eq!(c.passes(), 2);
+        assert!(c.before()[0].desktop().is_some());
+        assert_eq!(passes(&c), [vec!["crt"], vec![]]);
+        // two in a row are two passes
+        let c = Chain::new(vec![ghostty("a"), ghostty("b")]).unwrap();
+        assert_eq!(c.passes(), 3);
+        // its name makes no GLSL name, so any name but none goes, once
+        assert!(Piece::ghostty("", Arc::from(code)).is_err());
+        assert!(Chain::new(vec![ghostty("a"), ghostty("a")]).is_err());
+        // a chain without one is not the desktop context's
+        assert!(!Chain::new(vec![piece("mask", 0, 1)]).unwrap().desktop());
     }
 
     #[test]

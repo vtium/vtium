@@ -6,7 +6,8 @@
 //! the top of a drawing of its own: the display, cleared, with one overlay
 //! over it, drawn by the console's own overlay through tier 2's overlay
 //! screens (`tools/tier2/src/draw.rs`), and a line beneath the overlay
-//! saying what it is. The bands are four notices at once, the most a head
+//! saying what it is, in palette color 8, the gray the card draws its
+//! explanations in. The bands are four notices at once, the most a head
 //! shows; the OSD's full line sharing the box with a notice; the full line
 //! alone; and the minimal dot in the top-right cell. Each band is as tall as
 //! the rows its overlay covers, its label's row and a blank row.
@@ -81,7 +82,7 @@ fn band<F: Face>(
 ) -> Result<(Canvas, u32, u32), String> {
     let mut bytes = String::from("\x1b[?25l\x1b[H\x1b[2J");
     if let Some((_, row, label)) = overlay {
-        bytes.push_str(&format!("\x1b[{};1H\x1b[2m{label}\x1b[m", row + 1));
+        bytes.push_str(&format!("\x1b[{};1H\x1b[90m{label}\x1b[m", row + 1));
     }
     let term = terminal(layout, bytes.as_bytes())?;
     let (w, h) = (profile.width, profile.height);
@@ -92,7 +93,7 @@ fn band<F: Face>(
     };
     let mut r = Renderer::new(make()?, w, h, config);
     let state = DrawState {
-        background: term.palette().bg(),
+        background: term.blank_background(),
         ..DrawState::default()
     };
     let frame = term.screen().frame(term.palette(), Age::NEVER);
@@ -110,15 +111,14 @@ fn band<F: Face>(
         }
         bottom = drawn.iter().map(|a| a.y + a.height).max().unwrap_or(0);
     }
-    Ok((canvas, bottom, grid_top(&r, layout)))
+    Ok((canvas, bottom, grid_top(&r, (layout.cols, layout.rows))))
 }
 
-/// The display pixel row where `r` draws the first row of `layout`'s grid,
-/// asked of the renderer rather than worked out here, since the renderer
-/// decides where the spare pixel rows go.
-fn grid_top<F: Face>(r: &Renderer<F>, layout: &Layout) -> u32 {
-    r.cell_rect((layout.cols, layout.rows), 0, 0)
-        .map_or(0, |cell| cell.y)
+/// The display pixel row where `r` draws the first row of a grid of
+/// `grid` columns and rows, asked of the renderer rather than worked out
+/// here, since the renderer decides where the spare pixel rows go.
+fn grid_top<F: Face>(r: &Renderer<F>, grid: (usize, usize)) -> u32 {
+    r.cell_rect(grid, 0, 0).map_or(0, |cell| cell.y)
 }
 
 /// The message bars' screens on `profile`'s display, each its XRGB pixels
@@ -186,18 +186,8 @@ mod tests {
             };
             Renderer::new(Font::new(Unifont::new(16)), 320, 245, config)
         };
-        let layout = Layout {
-            cols: 40,
-            rows: 15,
-            across: 1,
-            down: 1,
-            top: 0,
-            left: 0,
-            pages: 1,
-            slices: 1,
-        };
-        assert_eq!(grid_top(&renderer(Placement::Centred), &layout), 2);
+        assert_eq!(grid_top(&renderer(Placement::Centred), (40, 15)), 2);
         let flush = Placement::Bottom(PartialRow::History);
-        assert_eq!(grid_top(&renderer(flush), &layout), 5);
+        assert_eq!(grid_top(&renderer(flush), (40, 15)), 5);
     }
 }

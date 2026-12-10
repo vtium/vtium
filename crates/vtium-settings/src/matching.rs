@@ -56,6 +56,68 @@ fn hex16(s: &str) -> Option<u16> {
     u16::from_str_radix(digits, 16).ok()
 }
 
+/// The parts of an `edid:` match's value, `MAKER:PRODUCT:SERIAL`, with
+/// the serial as written, which may be empty; `None` when the maker is not
+/// three capital letters or the product not a hex number of 16 bits.
+fn edid_parts(value: &str) -> Option<Edid> {
+    let mut parts = value.splitn(3, ':');
+    let maker = parts
+        .next()
+        .filter(|m| m.len() == 3 && m.bytes().all(|b| b.is_ascii_uppercase()))?;
+    let product = parts.next().and_then(hex16)?;
+    let serial = parts.next()?;
+    Some(Edid {
+        maker: maker.to_owned(),
+        product,
+        serial: serial.to_owned(),
+    })
+}
+
+/// Whether `token` is an `edid:` match whose maker and product read and
+/// whose serial is empty, as `edid:RHT:0x1234:`. The rule reader refuses
+/// it, since two monitors of one model would share it, and its error names
+/// the connector key to match such a display by.
+///
+/// References:
+/// - ADR-1401 D4: the `edid` key binds one monitor.
+pub(crate) fn edid_without_serial(token: &str) -> bool {
+    token
+        .strip_prefix("edid:")
+        .and_then(edid_parts)
+        .is_some_and(|e| e.serial.is_empty())
+}
+
+/// Whether a rule's match reads `token` back as one token, exactly as it
+/// is written. The rule reader refuses a line that holds a control
+/// character, splits a rule into words at its blanks, ends the line at a
+/// comment, and reads each word with [`Token::parse`]; `token` passes each
+/// of those steps whole. A key that fails would be refused in a rule, or
+/// read as something else: an EDID serial with a space in it splits into
+/// two words, and an empty serial is one [`Token::parse`] refuses.
+///
+/// References:
+/// - ADR-1401 D4: the match keys and how a rule writes each one.
+/// - ADR-1403 D4: vtium.conf's one comment rule.
+pub(crate) fn reads_as_one_token(token: &str) -> bool {
+    let one_line = !token.chars().any(char::is_control);
+    let one_word = crate::parse::blanks(token).eq(std::iter::once(token));
+    let no_comment = crate::conf::comment(token.as_bytes()) == (token.len(), Vec::new());
+    one_line && one_word && no_comment && Token::parse(token).is_ok()
+}
+
+/// Whether a rule's match reads `token` back as one token, as
+/// [`reads_as_one_token`] says, and that token holds for `id`, so a rule
+/// that writes `token` takes the device it was written from. A key can
+/// read and still take another device: a `connector:` key whose
+/// connector's name holds a `/` splits at that `/` into another card and
+/// another connector.
+///
+/// References:
+/// - ADR-1401 D4: the match keys and how a rule writes each one.
+pub(crate) fn reads_as_key_of(token: &str, id: &Identity) -> bool {
+    reads_as_one_token(token) && Token::parse(token).is_ok_and(|t| t.matches(id))
+}
+
 impl Token {
     /// Every key D4 names, as the file spells it.
     pub const KEYS: [&'static str; 11] = [
@@ -119,18 +181,11 @@ impl Token {
             "name" => Token::Name(value.to_owned()),
             "class" => Token::Class(Class::from_name(value).ok_or(bad)?),
             "edid" => {
-                let mut parts = value.splitn(3, ':');
-                let maker = parts
-                    .next()
-                    .filter(|m| m.len() == 3 && m.bytes().all(|b| b.is_ascii_uppercase()))
-                    .ok_or(bad)?;
-                let product = parts.next().and_then(hex16).ok_or(bad)?;
-                let serial = parts.next().filter(|s| !s.is_empty()).ok_or(bad)?;
-                Token::Edid(Edid {
-                    maker: maker.to_owned(),
-                    product,
-                    serial: serial.to_owned(),
-                })
+                let edid = edid_parts(value).ok_or(bad)?;
+                if edid.serial.is_empty() {
+                    return Err(bad);
+                }
+                Token::Edid(edid)
             }
             "connector" => {
                 let (card, connector) = value.rsplit_once('/').ok_or(bad)?;
@@ -180,6 +235,25 @@ impl Token {
     /// `path_id` would give it from sysfs.
     pub fn needs_udev(&self) -> bool {
         matches!(self, Token::Path(_) | Token::Serial(_) | Token::Udev { .. })
+    }
+
+    /// Whether the token's value holds a character that [`glob`] reads as
+    /// a pattern, `*` or `?`, in a key that matches by [`glob`], so a rule
+    /// that writes the token may take other devices than the one whose
+    /// name it copies.
+    pub(crate) fn globs(&self) -> bool {
+        let pattern = |s: &str| s.contains(['*', '?']);
+        match self {
+            Token::Name(p) | Token::ConnectorPath(p) | Token::Card(p) => pattern(p),
+            Token::Connector { card, connector } => pattern(card) || pattern(connector),
+            Token::Udev { value, .. } => pattern(value),
+            Token::Path(_)
+            | Token::Serial(_)
+            | Token::Bluetooth(_)
+            | Token::Id(..)
+            | Token::Class(_)
+            | Token::Edid(_) => false,
+        }
     }
 
     /// Whether the token holds for `id`.

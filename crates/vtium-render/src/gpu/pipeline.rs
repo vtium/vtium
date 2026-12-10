@@ -262,10 +262,18 @@ impl Spatial {
     /// pipeline draws on the clock, which [`Pipeline::presents_whole`]
     /// adds.
     ///
+    /// A shader in Ghostty's dialect reaches the whole frame, so a chain
+    /// that holds one makes every present whole too.
+    ///
     /// References:
     /// - ADR-1304 D3: a filter that reads only the pixel it writes keeps damage tracking, and one that reads any other makes every present whole.
+    /// - ADR-1304 D20, "a chain": a translated shader reaches the whole frame, so every present under it is whole.
     pub fn presents_whole(&self) -> bool {
-        self.reach() > 0
+        match self {
+            Spatial::None => false,
+            #[cfg(feature = "filters")]
+            Spatial::Chain(c) => c.reach() > 0 || c.desktop(),
+        }
     }
 
     /// Whether the step holds a filter that reads the time or its previous
@@ -493,11 +501,18 @@ struct Steps {
 impl Steps {
     /// Compiles the passes of `spatial` before present's, then present's
     /// program with the steps of `color` and `spatial` joined in. A
-    /// compile that fails frees what compiled before it.
-    fn new<G: Gl>(gl: &mut G, color: Color, spatial: &Spatial) -> Result<Steps, Error> {
+    /// compile that fails frees what compiled before it. Its error comes
+    /// with the place of the failed pass among the passes before
+    /// present's, counted from 0, or `None` when present's own compile
+    /// failed.
+    fn new<G: Gl>(
+        gl: &mut G,
+        color: Color,
+        spatial: &Spatial,
+    ) -> Result<Steps, (Option<usize>, Error)> {
         #[cfg(feature = "filters")]
         let passes = match spatial {
-            Spatial::Chain(c) => Passes::compile(gl, c)?,
+            Spatial::Chain(c) => Passes::compile(gl, c).map_err(|(i, e)| (Some(i), e))?,
             Spatial::None => Passes::default(),
         };
         match Present::new(gl, color, spatial) {
@@ -510,7 +525,7 @@ impl Steps {
                 // the error that matters is the compile's
                 #[cfg(feature = "filters")]
                 let _ = passes.free(gl);
-                Err(e)
+                Err((None, e))
             }
         }
     }
@@ -580,6 +595,9 @@ pub struct Pipeline {
     /// hands over, until the pipeline is set up again.
     #[cfg(feature = "filters")]
     dropped: bool,
+    /// Why the set-up dropped the vtlook's filters, when it did.
+    #[cfg(feature = "filters")]
+    refusal: Option<Refusal>,
     /// The tick of the frame the pipeline draws next while its display
     /// draws on the frame clock, and `None` while it does not.
     #[cfg(feature = "filters")]
@@ -612,7 +630,14 @@ impl Pipeline {
     /// filters joined, or the ledger finds a piece's uniforms unlike its
     /// parameters, the vtlook's filters fail: present is compiled again
     /// with neither step, the display draws the built-in vtlook, and a note
-    /// for the log carries the driver's log on one line. The set-up fails
+    /// for the log carries the driver's log on one line. So does a chain
+    /// with a shader in Ghostty's dialect where the GL has no desktop
+    /// context, or where the upright frame needs more than one tile, which
+    /// the shader's reach of the whole frame cannot span. The pipeline
+    /// remembers which of these dropped the filters, which
+    /// `Pipeline::refused_ghostty` and `Pipeline::unspanned` give with the
+    /// `filters` feature, so that the head can word its warning for the
+    /// cause. The set-up fails
     /// only when present does not compile even without the steps, as a
     /// failure of the GPU path itself. The upright frame keeps the overlap
     /// it was made with.
@@ -629,22 +654,53 @@ impl Pipeline {
         let turn = Turn::new(orientation, size);
         let composition = Composition::new(gl, turn.upright(), overlap)?;
         let Config { color, spatial } = config;
+        // a shader in Ghostty's dialect reads the whole frame, which only
+        // an upright frame of one tile holds
+        #[cfg(feature = "filters")]
+        let spans = match &spatial {
+            Spatial::Chain(c) if c.desktop() && composition.tiles().nth(1).is_some() => Err(
+                Error::new(ErrorKind::Compile, words::desktop_tiles(turn.upright())),
+            ),
+            _ => Ok(()),
+        };
+        #[cfg(not(feature = "filters"))]
+        let spans: Result<(), Error> = Ok(());
+        #[cfg(feature = "filters")]
+        let unspanned = spans.is_err();
         // the notes for the log: why the vtlook's filters were dropped
-        let (steps, color, spatial, notes) = match Steps::new(gl, color, &spatial) {
+        let compiled = spans
+            .map_err(|e| (None, e))
+            .and_then(|()| Steps::new(gl, color, &spatial));
+        #[cfg(feature = "filters")]
+        let mut refusal = None;
+        let (steps, color, spatial, notes) = match compiled {
             Ok(p) => (p, color, spatial, Vec::new()),
             #[cfg(feature = "filters")]
-            Err(e) if spatial.refused(&e) => match Steps::new(gl, Color::None, &Spatial::None) {
-                Ok(p) => {
-                    let why = words::compiling_spatial(&places(&spatial), &one_line(&e.detail));
-                    (p, Color::None, Spatial::None, vec![words::dropped(&why)])
+            Err((pass, e)) if spatial.refused(&e) => {
+                match Steps::new(gl, Color::None, &Spatial::None) {
+                    Ok(p) => {
+                        let (why, r) = match pass.and_then(|i| desktop_piece(&spatial, i)) {
+                            _ if unspanned => (e.detail, Refusal::Tiles),
+                            Some(name) => (
+                                words::compiling_ghostty(&name, &one_line(&e.detail)),
+                                Refusal::Ghostty(name),
+                            ),
+                            None => (
+                                words::compiling_spatial(&places(&spatial), &one_line(&e.detail)),
+                                Refusal::Own,
+                            ),
+                        };
+                        refusal = Some(r);
+                        (p, Color::None, Spatial::None, vec![words::dropped(&why)])
+                    }
+                    Err((_, e)) => {
+                        // the error that matters is the compile's
+                        let _ = composition.free(gl);
+                        return Err(e);
+                    }
                 }
-                Err(e) => {
-                    // the error that matters is the compile's
-                    let _ = composition.free(gl);
-                    return Err(e);
-                }
-            },
-            Err(e) => {
+            }
+            Err((_, e)) => {
                 // the error that matters is the compile's
                 let _ = composition.free(gl);
                 return Err(e);
@@ -679,6 +735,8 @@ impl Pipeline {
             passes,
             #[cfg(feature = "filters")]
             dropped,
+            #[cfg(feature = "filters")]
+            refusal,
             #[cfg(feature = "filters")]
             tick: None,
             #[cfg(feature = "filters")]
@@ -1055,6 +1113,85 @@ impl Pipeline {
         &self.spatial
     }
 
+    /// Whether the display draws on the frame clock while the head gives
+    /// it ticks: the spatial slot's chain holds a filter that declares the
+    /// time or its previous frame, or a shader in Ghostty's dialect whose
+    /// linked program reads `iTime`, `iTimeDelta`, `iFrame` or
+    /// `iTimeCursorChange`.
+    ///
+    /// References:
+    /// - ADR-1304 D20, "what the linked program says the shader uses": the linked program, not a search of the code, puts a Ghostty shader's display on the clock.
+    #[cfg(feature = "filters")]
+    pub fn clocked(&self) -> bool {
+        self.spatial.clocked() || self.passes.reads_time()
+    }
+
+    /// Each shader in Ghostty's dialect in the spatial slot's chain, by its
+    /// filter's name, with the uniforms its linked program reads and the
+    /// driver's log of its compile, from which the head writes the
+    /// shader's translation report. Empty once the vtlook's filters failed
+    /// on this display.
+    ///
+    /// References:
+    /// - ADR-1304 D20, "the translation report": its lines come from the linked program's active uniforms and from the compiler's log.
+    #[cfg(feature = "filters")]
+    pub fn desktop_linked(&self) -> Vec<(&str, &super::Linked)> {
+        match &self.spatial {
+            Spatial::Chain(c) => self.passes.desktop(c),
+            Spatial::None => Vec::new(),
+        }
+    }
+
+    /// Each shader in Ghostty's dialect in the spatial slot's chain, by its
+    /// filter's name, compiled once more in `gl`'s desktop context as text
+    /// no shader cache holds, with the uniforms that program reads and the
+    /// driver's log of its compile, which then always holds the compiler's
+    /// warnings. The head asks for it when it writes the whole translation
+    /// report. Each such program is freed at once, and the programs that
+    /// draw, which the set-up compiled through the driver's cache, stay as
+    /// they are. Empty once the vtlook's filters failed on this display; an
+    /// error is the first compile's that fails.
+    ///
+    /// References:
+    /// - ADR-1304 D20, "the translation report": each warning the compiler gives is a line, so the report's compile runs even when the driver's cache holds the shader.
+    #[cfg(feature = "filters")]
+    pub fn desktop_recompiled<G: Gl>(
+        &self,
+        gl: &mut G,
+    ) -> Result<Vec<(&str, super::Linked)>, Error> {
+        match &self.spatial {
+            Spatial::Chain(c) => Passes::desktop_again(gl, c),
+            Spatial::None => Ok(Vec::new()),
+        }
+    }
+
+    /// The name of the shader in Ghostty's dialect whose compile the
+    /// desktop context refused at the set-up, which dropped the vtlook's
+    /// filters on this display. The note for the log then carries the
+    /// driver's log, whose lines are the lines of the shader's own file.
+    /// `None` when the set-up dropped the filters for another reason, or
+    /// kept them.
+    #[cfg(feature = "filters")]
+    pub fn refused_ghostty(&self) -> Option<&str> {
+        match &self.refusal {
+            Some(Refusal::Ghostty(name)) => Some(name),
+            _ => None,
+        }
+    }
+
+    /// Whether the set-up dropped the vtlook's filters because the chain
+    /// holds a shader in Ghostty's dialect, which reads the whole frame,
+    /// and the upright frame needs more than one tile. The shader's file
+    /// is not at fault, and the note for the log says that a tuned
+    /// `.vtshader` with a smaller reach can run on this display.
+    ///
+    /// References:
+    /// - ADR-1304 D20, "the reach on a tiled frame": such a display draws the built-in vtlook, and the log line names the shader and the tuned `.vtshader`.
+    #[cfg(feature = "filters")]
+    pub fn unspanned(&self) -> bool {
+        self.refusal == Some(Refusal::Tiles)
+    }
+
     /// Gives the pipeline the tick of the next frame while its display
     /// draws on the frame clock, or `None` once it stops. While the
     /// spatial slot holds a chain that reads the time or its previous
@@ -1159,7 +1296,7 @@ impl Pipeline {
     /// frame.
     fn on_clock(&self) -> bool {
         #[cfg(feature = "filters")]
-        return self.tick.is_some() && self.spatial.clocked();
+        return self.tick.is_some() && self.clocked();
         #[cfg(not(feature = "filters"))]
         false
     }
@@ -1285,8 +1422,51 @@ impl Pipeline {
     }
 }
 
-/// The filters of `spatial`'s chain by their places, as the compiler's log
-/// numbers each filter's lines: `1 scanlines, 2 mask`.
+/// Why a pipeline's set-up dropped the vtlook's filters.
+#[cfg(feature = "filters")]
+#[derive(Debug, PartialEq, Eq)]
+enum Refusal {
+    /// The chain holds a shader in Ghostty's dialect, which reads the
+    /// whole frame, and the upright frame needs more than one tile.
+    Tiles,
+    /// The desktop context refused to compile the shader in Ghostty's
+    /// dialect of this name.
+    Ghostty(String),
+    /// The driver refused present or a pass of the pieces in vtium's own
+    /// dialect, or the ledger found a piece's uniforms unlike its
+    /// parameters.
+    Own,
+}
+
+/// The name of the shader in Ghostty's dialect that the pass `pass` of
+/// `spatial`'s chain draws, counted from 0 among the passes before
+/// present's, or `None` when that pass holds pieces in vtium's own
+/// dialect. Each such shader is a pass of its own, so the pass is the
+/// shader that comes as many shaders in Ghostty's dialect into the chain
+/// as passes of theirs come before it.
+#[cfg(feature = "filters")]
+fn desktop_piece(spatial: &Spatial, pass: usize) -> Option<String> {
+    let Spatial::Chain(c) = spatial else {
+        return None;
+    };
+    let before = c.before();
+    before.get(pass)?.desktop()?;
+    let earlier = before
+        .get(..pass)?
+        .iter()
+        .filter(|p| p.desktop().is_some())
+        .count();
+    c.pieces()
+        .iter()
+        .filter(|p| p.desktop())
+        .nth(earlier)
+        .map(|p| p.name().to_owned())
+}
+
+/// The filters of `spatial`'s chain in vtium's own dialect by their places
+/// in the chain, as the compiler's log numbers each such filter's lines:
+/// `1 scanlines, 2 mask`. A shader in Ghostty's dialect is left out,
+/// since the desktop context compiles it apart from the others.
 #[cfg(feature = "filters")]
 fn places(spatial: &Spatial) -> String {
     let Spatial::Chain(c) = spatial else {
@@ -1295,6 +1475,7 @@ fn places(spatial: &Spatial) -> String {
     c.pieces()
         .iter()
         .enumerate()
+        .filter(|(_, p)| !p.desktop())
         .map(|(i, p)| format!("{} {}", i.saturating_add(1), p.name()))
         .collect::<Vec<_>>()
         .join(", ")
@@ -1371,6 +1552,7 @@ fn identity<G: Gl>(gl: &mut G, color: Color) -> Result<Option<Texture>, Error> {
 }
 
 #[cfg(all(test, feature = "filters"))]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 mod tests {
     use super::*;
 
@@ -1386,5 +1568,105 @@ mod tests {
         assert!(cut.ends_with(words::LOG_CUT), "{cut}");
         assert_eq!(cut.len(), COMPILE_LOG_MAX - 1 + words::LOG_CUT.len());
         assert!(!cut.contains('\n'));
+    }
+
+    /// A chain of a shader in Ghostty's dialect, `bloom`, between two
+    /// pieces of vtium's own, `scanlines` and `mask`: three passes, the
+    /// last present's.
+    fn mixed() -> Spatial {
+        let own = |name| {
+            let code = std::sync::Arc::from("vec4 apply(vec2 at) { return SPATIAL_IN(at); }\n");
+            crate::gpu::Piece::new(name, code, 0, 1, Vec::new()).unwrap()
+        };
+        let code =
+            std::sync::Arc::from("void mainImage(out vec4 c, in vec2 p) { c = vec4(1.0); }\n");
+        Spatial::Chain(
+            Chain::new(vec![
+                own("scanlines"),
+                crate::gpu::Piece::ghostty("bloom", code).unwrap(),
+                own("mask"),
+            ])
+            .unwrap(),
+        )
+    }
+
+    /// The pipeline `gl` sets up for a display of 64 by 32 pixels with
+    /// `spatial`, with its notes.
+    fn set_up(gl: &mut crate::gpu::StandIn, spatial: Spatial) -> (Pipeline, Vec<String>) {
+        let config = Config {
+            spatial,
+            ..Config::default()
+        };
+        let mut p = Pipeline::new(gl, Size::new(64, 32), config).unwrap();
+        let notes = p.take_notes();
+        (p, notes)
+    }
+
+    // The set-up says why it dropped the vtlook's filters, so that the
+    // head words its warning for the cause. The stand-in has no desktop
+    // context, so it refuses the shader in Ghostty's dialect: the pipeline
+    // names that shader, and its note says that the log's lines are the
+    // lines of the shader's own file, not places in the chain.
+    #[test]
+    fn a_refused_ghostty_shader_is_named_and_its_log_is_the_file_s_lines() {
+        let mut gl = crate::gpu::StandIn::new();
+        let (p, notes) = set_up(&mut gl, mixed());
+        assert_eq!(p.spatial(), &Spatial::None);
+        assert_eq!((p.refused_ghostty(), p.unspanned()), (Some("bloom"), false));
+        let log = one_line(crate::gpu::words::NO_DESKTOP_GL);
+        assert_eq!(
+            notes,
+            [words::dropped(&words::compiling_ghostty("bloom", &log))]
+        );
+        p.free(&mut gl).unwrap();
+    }
+
+    // A frame of several tiles drops a chain with a shader in Ghostty's
+    // dialect before any compile, and the pipeline says so: no shader was
+    // refused.
+    #[test]
+    fn a_frame_of_several_tiles_is_its_own_cause() {
+        let mut gl = crate::gpu::StandIn::with_limits(super::super::Limits {
+            texture: 48,
+            ..crate::gpu::StandIn::LIMITS
+        });
+        let (p, notes) = set_up(&mut gl, mixed());
+        assert_eq!(p.spatial(), &Spatial::None);
+        assert_eq!((p.refused_ghostty(), p.unspanned()), (None, true));
+        assert_eq!(
+            notes,
+            [words::dropped(&words::desktop_tiles(Size::new(64, 32)))]
+        );
+        p.free(&mut gl).unwrap();
+    }
+
+    // A pass of pieces in vtium's own dialect that the driver refuses is
+    // neither cause: the note numbers the pieces in vtium's own dialect by
+    // their places in the chain, which the compiler's log numbers them
+    // with, and leaves out the shader in Ghostty's dialect, which the
+    // desktop context compiles apart.
+    #[test]
+    fn a_refused_piece_of_vtium_s_own_dialect_names_its_places() {
+        let programs = {
+            let mut gl = crate::gpu::StandIn::new();
+            let p = Pipeline::new(&mut gl, Size::new(64, 32), Config::default()).unwrap();
+            p.free(&mut gl).unwrap();
+            gl.calls()
+                .iter()
+                .filter(|c| matches!(c, crate::gpu::Call::Compile(_)))
+                .count()
+                .saturating_sub(1)
+        };
+        let mut gl = crate::gpu::StandIn::new();
+        gl.fail_after(crate::gpu::Op::Compile, programs, ErrorKind::Compile);
+        let (p, notes) = set_up(&mut gl, mixed());
+        assert_eq!(p.spatial(), &Spatial::None);
+        assert_eq!((p.refused_ghostty(), p.unspanned()), (None, false));
+        let start = words::dropped(&words::compiling_spatial("1 scanlines, 3 mask", ""));
+        assert!(
+            matches!(notes.as_slice(), [note] if note.starts_with(&start)),
+            "{notes:?}"
+        );
+        p.free(&mut gl).unwrap();
     }
 }

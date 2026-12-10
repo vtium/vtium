@@ -310,7 +310,8 @@ pub(super) struct Output<M> {
     /// modeset that cannot set the displays there moves it back
     /// ([`super::Drm2d::move_back`]).
     pub(super) moved_from: Option<Moved>,
-    /// The connector's physical size in millimetres, 0 where it has none.
+    /// The connector's physical size in millimetres, 0 where it has none,
+    /// as its last scan read it.
     pub(super) mm: (u32, u32),
     pub(super) mode_blob: u32,
     /// One, two or three buffers, as the card's [`super::Buffers`] says.

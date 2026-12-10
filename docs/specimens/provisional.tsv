@@ -2,7 +2,3 @@
 # provisional profile that moves is reported as drift and fails nothing,
 # and may go undrawn where its set cannot be built; a row goes when the
 # operator accepts the profile, which then fails on a moved pixel.
-320x240-tiny5	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
-640x480	moves under #485 (2026-12-04): the built-in look default draws Terminus in 8x16 cells with Unifont's CJK, emoji and Cullet Mono's icons, where Cullet Mono drew 7x16 with hollow boxes; for the maintainer's picture sheet after the release
-800x480	moves under #485 (2026-12-04): Terminus in 8x16 cells with Unifont's CJK and emoji, as 640x480; for the maintainer's picture sheet after the release
-640x480-gray16	moves under #485 (2026-12-04): the simulation of 640x480's new drawing, Terminus in 8x16 cells; for the maintainer's picture sheet after the release

@@ -28,8 +28,9 @@ use vtium_platform::display::{DmaBuf, Rect as PlatformRect};
 use vtium_platform::gpu as platform;
 use vtium_render::Rect;
 use vtium_render::gpu::{
-    Batch, Blend, COPY, Draw, DrawTarget, Error, ErrorKind, Fence, Filter, Format, Gl, Ledger,
-    Limits, Program, Resolved, Size, Source, Texture,
+    Active, Batch, Blend, COPY, DesktopDraw, DesktopGl, DesktopProgram, Draw, DrawTarget, Error,
+    ErrorKind, Fence, Filter, Format, Gl, InputKind, Ledger, Limits, Linked, Program, Resolved,
+    Size, Source, Texture,
 };
 
 use crate::words;
@@ -103,6 +104,44 @@ fn format(f: Format) -> Option<platform::TextureFormat> {
     }
 }
 
+/// vtium-platform's value of `value`.
+fn uniform(value: Resolved) -> platform::Uniform {
+    match value {
+        Resolved::Texture(t, f) => platform::Uniform::Texture(t, filter(f)),
+        Resolved::Volume(t, f) => platform::Uniform::Volume(t, filter(f)),
+        Resolved::Float(v) => platform::Uniform::Float(v),
+        Resolved::Vec2(v) => platform::Uniform::Vec2(v),
+        Resolved::Vec3(v) => platform::Uniform::Vec3(v),
+        Resolved::Vec4(v) => platform::Uniform::Vec4(v),
+        Resolved::Int(v) => platform::Uniform::Int(v),
+        Resolved::Bool(v) => platform::Uniform::Bool(v),
+        Resolved::IVec4(v) => platform::Uniform::IVec4(v),
+        Resolved::UVec4(v) => platform::Uniform::UVec4(v),
+    }
+}
+
+/// A uniform a desktop program reads, as vtium-render names its kind:
+/// `None` for a type vtium never sets.
+fn active(a: platform::Active) -> Active {
+    let kind = match a.kind {
+        platform::ActiveKind::Sampler2D => Some(InputKind::Texture),
+        platform::ActiveKind::Float => Some(InputKind::Float),
+        platform::ActiveKind::Vec2 => Some(InputKind::Vec2),
+        platform::ActiveKind::Vec3 => Some(InputKind::Vec3),
+        platform::ActiveKind::Vec4 => Some(InputKind::Vec4),
+        platform::ActiveKind::Int => Some(InputKind::Int),
+        platform::ActiveKind::Bool => Some(InputKind::Bool),
+        platform::ActiveKind::IVec4 => Some(InputKind::IVec4),
+        platform::ActiveKind::UVec4 => Some(InputKind::UVec4),
+        platform::ActiveKind::Other => None,
+    };
+    Active {
+        name: a.name,
+        kind,
+        count: a.count,
+    }
+}
+
 fn filter(f: Filter) -> platform::Filter {
     match f {
         Filter::Nearest => platform::Filter::Nearest,
@@ -157,6 +196,15 @@ impl PlatformGl {
     #[doc(hidden)]
     pub fn raise(&mut self, kind: platform::ErrorKind) {
         self.gl.raise(kind);
+    }
+
+    /// Lets `calls` steps that make one of the context's two GL contexts
+    /// current go through, and makes the one after fail with `kind`: for
+    /// the tests of a call that fails part way.
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn raise_after(&mut self, calls: u32, kind: platform::ErrorKind) {
+        self.gl.raise_after(calls, kind);
     }
 
     /// The ledger of what the context holds, for the tests of what a head
@@ -371,21 +419,7 @@ impl Gl for PlatformGl {
         let uniforms: Vec<(Option<platform::Location>, platform::Uniform)> = checked
             .inputs
             .iter()
-            .map(|&(name, value)| {
-                let value = match value {
-                    Resolved::Texture(t, f) => platform::Uniform::Texture(t, filter(f)),
-                    Resolved::Volume(t, f) => platform::Uniform::Volume(t, filter(f)),
-                    Resolved::Float(v) => platform::Uniform::Float(v),
-                    Resolved::Vec2(v) => platform::Uniform::Vec2(v),
-                    Resolved::Vec3(v) => platform::Uniform::Vec3(v),
-                    Resolved::Vec4(v) => platform::Uniform::Vec4(v),
-                    Resolved::Int(v) => platform::Uniform::Int(v),
-                    Resolved::Bool(v) => platform::Uniform::Bool(v),
-                    Resolved::IVec4(v) => platform::Uniform::IVec4(v),
-                    Resolved::UVec4(v) => platform::Uniform::UVec4(v),
-                };
-                (place(name), value)
-            })
+            .map(|&(name, value)| (place(name), uniform(value)))
             .collect();
         let instances: Vec<platform::Instance> = draw
             .quads
@@ -481,6 +515,72 @@ impl Gl for PlatformGl {
     fn finish(&mut self) -> Result<(), Error> {
         self.ledger.alive()?;
         self.gl.finish().map_err(|e| self.fail(e))
+    }
+
+    /// A program of vtium-platform's desktop context, which the first call
+    /// makes (`Context::desktop_compile`).
+    fn desktop_compile(
+        &mut self,
+        vertex: &str,
+        fragment: &str,
+    ) -> Result<(DesktopProgram, Linked), Error> {
+        let (gl, mut met) = (&mut self.gl, Met::default());
+        let made = self.ledger.desktop_compile(|| {
+            let linked = gl
+                .desktop_compile(vertex, fragment)
+                .map_err(|e| met.keep(e))?;
+            let actives = linked.actives.into_iter().map(active).collect();
+            Ok((
+                linked.program,
+                Linked {
+                    actives,
+                    log: linked.log,
+                },
+            ))
+        });
+        self.settle(made, met)
+    }
+
+    /// The desktop context's draw between the handoff's two fences
+    /// (`Context::desktop_draw`).
+    fn desktop_draw(&mut self, draw: &DesktopDraw<'_>) -> Result<(), Error> {
+        let checked = self.ledger.desktop_draw(draw)?;
+        let values: Vec<(&str, platform::Uniform)> = checked
+            .values
+            .iter()
+            .map(|&(name, value)| (name, uniform(value)))
+            .collect();
+        let (sampler, input, f) = checked.input;
+        let size = checked.target.size;
+        self.gl
+            .desktop_draw(&platform::DesktopCall {
+                program: checked.program,
+                output: (checked.output, (size.width, size.height)),
+                input: (sampler, input, filter(f)),
+                values: &values,
+            })
+            .map_err(|e| self.fail(e))
+    }
+
+    fn free_desktop_program(&mut self, program: DesktopProgram) -> Result<(), Error> {
+        let (gl, mut met) = (&mut self.gl, Met::default());
+        let freed = self.ledger.free_desktop_program(program, |name| {
+            gl.free_desktop_program(name).map_err(|e| met.keep(e))
+        });
+        self.settle(freed, met)
+    }
+
+    /// The desktop context's OpenGL (`Context::desktop_version`), which the
+    /// first call makes.
+    fn desktop_version(&mut self) -> Result<DesktopGl, Error> {
+        self.ledger.alive()?;
+        let gl = self.gl.desktop_version().map_err(|e| self.fail(e))?;
+        Ok(DesktopGl {
+            version: gl.version,
+            major: gl.major,
+            minor: gl.minor,
+            pack_420: gl.pack_420,
+        })
     }
 
     fn check(&mut self, batch: Batch) -> Result<(), Error> {

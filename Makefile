@@ -101,6 +101,10 @@ endef
 # With images in FEATURES, make vt-install's console also starts its image
 # helper at VTIUM_DEV_IMAGE, and the helper make vt-install installs there,
 # VTIUM_IMAGE_BIN, is the release build of vtium-image unless named.
+# make vt-accept's walk draws the test card's screens and its title cards with
+# the specimens binary, VTIUM_SPECIMENS_BIN, the release build of
+# tools/specimens' specimens unless named: the run copies it beside the
+# helpers as /run/vtium-vt/specimens (ADR-1517 D3).
 VTIUM_MINSPEC := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/minspec/vtium
 VTIUM_DEV_DIR := $(or $(CARGO_TARGET_DIR),target)/vt-dev
 VTIUM_DEV := $(VTIUM_DEV_DIR)/$(X86_TARGET)/minspec/vtium
@@ -113,6 +117,7 @@ CONFIG_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/release/vti
 FONT_HELPER_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/release/vtium-font-helper
 IMAGE_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/release/vtium-image
 CLIPBOARD_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/release/vtium-clipboard
+SPECIMENS_RELEASE := $(or $(CARGO_TARGET_DIR),target)/release/specimens
 VT_GOALS := vt-accept vt-login vt-check vt-shell
 VT_INSTALL_GOALS := vt-install vt-uninstall
 ifneq ($(filter $(VT_GOALS) $(VT_INSTALL_GOALS),$(MAKECMDGOALS)),)
@@ -127,6 +132,9 @@ $(error VTIUM_CONFIG_BIN is set in the environment; the vt targets copy it into 
 endif
 ifneq ($(filter environment%,$(origin VTIUM_IMAGE_BIN)),)
 $(error VTIUM_IMAGE_BIN is set in the environment; make vt-install installs it for vtium, which starts it from root, so name it on make's command line: make $(firstword $(MAKECMDGOALS)) VTIUM_IMAGE_BIN=PATH)
+endif
+ifneq ($(filter environment%,$(origin VTIUM_SPECIMENS_BIN)),)
+$(error VTIUM_SPECIMENS_BIN is set in the environment; the vt targets copy it into root's /run/vtium-vt, so name it on make's command line: make $(firstword $(MAKECMDGOALS)) VTIUM_SPECIMENS_BIN=PATH)
 endif
 endif
 # CONF names the vtium.conf that vtium, as root, reads in a review run, and
@@ -151,10 +159,14 @@ endif
 ifeq ($(origin VTIUM_IMAGE_BIN),undefined)
 VTIUM_IMAGE_BIN := $(IMAGE_RELEASE)
 endif
+ifeq ($(origin VTIUM_SPECIMENS_BIN),undefined)
+VTIUM_SPECIMENS_BIN := $(SPECIMENS_RELEASE)
+endif
 vt_build := $(if $(filter $(VTIUM_MINSPEC),$(VTIUM_BIN)),minspec)
 # config-release builds both vtium-font-helper and vtium-config.
 vt_helper_build := $(if $(filter $(FONT_HELPER_RELEASE),$(VTIUM_HELPER_BIN)),config-release)
 vt_config_build := $(if $(filter $(CONFIG_RELEASE),$(VTIUM_CONFIG_BIN)),config-release)
+vt_specimens_build := $(if $(filter $(SPECIMENS_RELEASE),$(VTIUM_SPECIMENS_BIN)),specimens-release)
 # These two read IMAGES, from FEATURES, below, so they expand where they are
 # used.
 vt_image_build = $(if $(and $(IMAGES),$(filter $(IMAGE_RELEASE),$(VTIUM_IMAGE_BIN))),image-release)
@@ -257,9 +269,9 @@ $(INSTALL_GOALS): export PKG_CONFIG_SYSROOT_DIR_$(subst -,_,$(INSTALL_TARGET)) :
 vt-dev-console: export PKG_CONFIG_SYSROOT_DIR_x86_64_unknown_linux_gnu := $(shell tools/arm/sysroot dir amd64)
 # The VT review, make vt-install and tier 3 run the binaries on this
 # machine or in tier 3's x86_64 guest, so they take no other target.
-ifneq ($(filter $(VT_GOALS) $(VT_INSTALL_GOALS) tier3%,$(MAKECMDGOALS)),)
+ifneq ($(filter $(VT_GOALS) $(VT_INSTALL_GOALS) tier3% demo-video,$(MAKECMDGOALS)),)
 ifneq ($(INSTALL_TARGET),$(X86_TARGET))
-$(error $(firstword $(filter $(VT_GOALS) $(VT_INSTALL_GOALS) tier3%,$(MAKECMDGOALS))) runs its binaries on $(X86_TARGET), so it takes no INSTALL_TARGET=$(INSTALL_TARGET))
+$(error $(firstword $(filter $(VT_GOALS) $(VT_INSTALL_GOALS) tier3% demo-video,$(MAKECMDGOALS))) runs its binaries on $(X86_TARGET), so it takes no INSTALL_TARGET=$(INSTALL_TARGET))
 endif
 endif
 
@@ -349,7 +361,9 @@ minspec: ## Build the minspec binary for INSTALL_TARGET (default x86_64-unknown-
 	$(call check-glibc,$(VTIUM_MINSPEC))
 
 # vtium as a system installs it, staged under DESTDIR: the console binary,
-# built with the minspec profile and FEATURES, vtium-config, the clipboard
+# built with the minspec profile and FEATURES, vtium-config with its short
+# name vtcfg, a link to it, and its completion scripts for zsh, bash and fish
+# in /usr/share (ADR-1407 D8, D9), the clipboard
 # program vtium-clipboard and its short name vticlip, a link to it
 # (ADR-1007 D1), with images in
 # FEATURES the image helper vtium-image and its sysusers file, which creates
@@ -510,6 +524,10 @@ image-release: ## Build vtium-image, the image helper, for INSTALL_TARGET (defau
 	$(build_settings)cargo build --release -p vtium-image-helper --target $(INSTALL_TARGET)
 	$(call check-glibc,$(IMAGE_RELEASE))
 
+.PHONY: specimens-release
+specimens-release: ## Build the specimens binary that make vt-accept stages for its walk, target/release/specimens, which draws the test card's screens and the title cards on the VT
+	cargo build --release -p vtium-specimens --bin specimens
+
 .PHONY: clipboard-release
 clipboard-release: ## Build vtium-clipboard, the program that copies text to the console's clipboard, for INSTALL_TARGET (default x86_64-unknown-linux-gnu) against its glibc 2.36 sysroot, target/INSTALL_TARGET/release/vtium-clipboard
 	tools/arm/sysroot fetch $(INSTALL_ARCH)
@@ -549,12 +567,36 @@ endef
 
 # install-man,DIR installs the man pages every build ships under DIR, the
 # man directory, with vticlip.1 a link to vtium-clipboard.1 as vticlip is to
-# vtium-clipboard. The gallery's page goes with the gallery.
+# vtium-clipboard, and vtcfg.1 a link to vtium-config.1 as vtcfg is to
+# vtium-config. The gallery's page goes with the gallery.
 define install-man
 install -Dm644 -t $(1)/man8 $(MAN_DIR)/vtium.8
 install -Dm644 -t $(1)/man1 $(MAN_DIR)/vtium-config.1 $(MAN_DIR)/vtium-clipboard.1
 ln -sfn vtium-clipboard.1 $(1)/man1/vticlip.1
+ln -sfn vtium-config.1 $(1)/man1/vtcfg.1
 install -Dm644 -t $(1)/man5 $(MAN_DIR)/vtium.conf.5
+endef
+
+# install-completions,SHARE installs vtium-config's completion scripts under
+# SHARE, the data folder, /usr/share for a system, where zsh, bash and fish
+# look for the completions packages ship. The scripts are committed under
+# crates/vtium-config/completions/, because a cross-built package cannot
+# run the binary it builds, and a test fails when one differs from what
+# vtium-config completion SHELL prints. zsh reads every name a script
+# lists on its #compdef line, while bash and fish load a command's
+# completion from a file named after the command, so bash's and fish's
+# script is linked under vtcfg too.
+#
+# References:
+# - ADR-1407 D8, "Where the scripts go".
+# - ADR-1407 D9: the second name vtcfg, whose completion the scripts give.
+COMPLETIONS := crates/vtium-config/completions
+define install-completions
+install -Dm644 $(COMPLETIONS)/_vtium-config $(1)/zsh/site-functions/_vtium-config
+install -Dm644 $(COMPLETIONS)/vtium-config.bash $(1)/bash-completion/completions/vtium-config
+ln -sfn vtium-config $(1)/bash-completion/completions/vtcfg
+install -Dm644 $(COMPLETIONS)/vtium-config.fish $(1)/fish/vendor_completions.d/vtium-config.fish
+ln -sfn vtium-config.fish $(1)/fish/vendor_completions.d/vtcfg.fish
 endef
 
 .PHONY: install-tree
@@ -566,6 +608,8 @@ install-tree: font-files-check minspec config-release clipboard-release $(if $(I
 	install -Dm755 $(CONFIG_RELEASE) $(DESTDIR)/usr/bin/vtium-config
 	$(call check-machine,$(DESTDIR)/usr/bin/vtium-config)
 	$(call check-glibc,$(DESTDIR)/usr/bin/vtium-config)
+	ln -sfn vtium-config $(DESTDIR)/usr/bin/vtcfg
+	$(call install-completions,$(DESTDIR)/usr/share)
 	install -Dm755 $(FONT_HELPER_RELEASE) $(DESTDIR)/usr/bin/vtium-font-helper
 	$(call check-machine,$(DESTDIR)/usr/bin/vtium-font-helper)
 	$(call check-glibc,$(DESTDIR)/usr/bin/vtium-font-helper)
@@ -607,7 +651,9 @@ endif
 # recipe calls install-fonts. make install stages the console, built with the
 # minspec profile and FEATURES and made to start its font helper at
 # PREFIX/bin/vtium-font-helper and to run PREFIX/bin/vtium-config for
-# vtium config, the font helper, the configuration tool, the clipboard program
+# vtium config, the font helper, the configuration tool with its short name
+# PREFIX/bin/vtcfg, a link to it, and its completion scripts for zsh, bash
+# and fish in PREFIX/share (ADR-1407 D8, D9), the clipboard program
 # PREFIX/bin/vtium-clipboard and its short name PREFIX/bin/vticlip, a link to
 # it (ADR-1007 D1), with images in FEATURES the image helper, which the
 # console starts at PREFIX/bin/vtium-image, its sysusers file in
@@ -757,6 +803,8 @@ endif
 install: font-files-check install-build ## Stage what the vtium package ships under DESTDIR=DIR, for PREFIX (default /usr/local), PKGNAME (default vtium) and FRITS='...' (default terminus cullet-mono jetbrains-mono unifont-icons unscii-icons), with the font files make font-files and make cullet-mono stage: make install DESTDIR=DIR PREFIX=/usr
 	install -Dm755 $(INSTALL_TARGET_DIR)/minspec/vtium $(DESTDIR)$(PREFIX)/bin/vtium
 	install -Dm755 $(INSTALL_TARGET_DIR)/release/vtium-config $(DESTDIR)$(PREFIX)/bin/vtium-config
+	ln -sfn vtium-config $(DESTDIR)$(PREFIX)/bin/vtcfg
+	$(call install-completions,$(DESTDIR)$(PREFIX)/share)
 	install -Dm755 $(INSTALL_TARGET_DIR)/release/vtium-font-helper $(DESTDIR)$(PREFIX)/bin/vtium-font-helper
 	install -Dm755 $(INSTALL_TARGET_DIR)/release/vtium-clipboard $(DESTDIR)$(PREFIX)/bin/vtium-clipboard
 	ln -sfn vtium-clipboard $(DESTDIR)$(PREFIX)/bin/vticlip
@@ -1025,7 +1073,7 @@ conformance-issues: ## Check ADR-1000's issue column and the capability list aga
 .PHONY: test-tools
 # shellcheck gates at warning: its info notes differ between versions, and
 # the scripts' `A && B || die` is deliberate.
-test-tools: ## Test the VT review tools and the screen capture with stand-ins for ffmpeg and DRM, the locale mode scripts with the real vtium-config, the tier 3 harness, the gallery tool, the tier 1 pictures tool's selection, naming, manifest and match check and its live path's parity with the pictures in a pty, the fuzz runner, the gate runner, the feature check's plan and the minspec size report, the fork-refs check, the prose check, the docs' claims check, the sysroot fetch, the stage check, the vendor archive's manifest and the release files' check, the font files' staging and check, the vtium-fonts package's list of active fonts and its table, and the Cullet Mono build's checks, what each built-in look draws on each install tier from the staged font files (Cullet Mono built where neither its folder nor the specimens' cache holds it), the shader timing harness on llvmpipe without a VT, sudo, logind, a VM or nightly (shellcheck when installed), the scroll timing tool's ways and its frame loop on a counted display without a KMS device, the set writer without its deflate, the review tools of vtium-config's TUI with the design notes book's chapter 1 drawn again and compared with the book, the key table's crates built as a package names HWACCEL and DISPLAY_BUFFERS, that the console leaves the deflate out, and that make gates runs AGENTS.md's gate line
+test-tools: ## Test the VT review tools and the screen capture with stand-ins for ffmpeg and DRM, the locale mode scripts with the real vtium-config, the tier 3 harness, the gallery tool, the tier 1 pictures tool's selection, naming, manifest and match check and its live path's parity with the pictures in a pty, the fuzz runner, the gate runner, the feature check's plan and the minspec size report, the fork-refs check, the prose check, the docs' claims check, the sysroot fetch, the stage check, the vendor archive's manifest and the release files' check, the font files' staging and check, the vtium-fonts package's list of active fonts and its table, and the Cullet Mono build's checks, what each built-in look draws on each install tier from the staged font files (Cullet Mono built where neither its folder nor the specimens' cache holds it), the shader timing harness on llvmpipe without a VT, sudo, logind, a VM or nightly (shellcheck when installed), the scroll timing tool's ways and its frame loop on a counted display without a KMS device, the set writer without its deflate, the review tools of vtium-config's TUI with the design notes book's chapter 1 drawn again and compared with the book, the use-case reader's reading of every case of vtium-config, its plans and its judge of the files a case expects, the key table's crates built as a package names HWACCEL and DISPLAY_BUFFERS, that the console leaves the deflate out, and that make gates runs AGENTS.md's gate line
 	python3 -I tools/vt/tests/test_vt.py
 	python3 -I tools/vt/tests/test_accept.py
 	python3 -I -B tools/vt/tests/test_shot.py
@@ -1056,6 +1104,7 @@ test-tools: ## Test the VT review tools and the screen capture with stand-ins fo
 	cargo test -q -p vtium-site
 	cargo test -q -p vtium-tui-review
 	cargo test -q -p vtium-picture-sheet
+	cargo test -q -p vtium-use-cases
 	$(FONT_FILES_TOOL) fetch $(FONT_FILES)
 	@(for f in $(CULLET_MONO_FACES); do [ -f $(SPECIMENS_FONTS)/$$f ] || [ -f $(CULLET_MONO_OUT)/$$f ] || exit 1; done) || $(MAKE) cullet-mono
 	VTIUM_FONT_FILES=$(FONT_FILES) VTIUM_CULLET_MONO=$(CULLET_MONO_OUT) cargo test -q -p vtium-specimens --lib tiers
@@ -1065,7 +1114,7 @@ test-tools: ## Test the VT review tools and the screen capture with stand-ins fo
 	$(TEST_BUILD_SETTINGS)
 	@if cargo tree -p vtium --target $(X86_TARGET) -e no-dev,features -i vtium-font | grep -q 'feature "deflate"'; then echo "the console enables vtium-font's deflate feature, which only vtium-config takes (ADR-1200 D19)" >&2; exit 1; else echo "the console links no deflate"; fi
 	@$(check-gate-line)
-	@if command -v shellcheck >/dev/null; then shellcheck -S warning -x tools/vt/*.sh tools/vt/checks/*.sh tools/vt/sections/*.sh tools/vt/locale/*.sh tools/tier3/fetch-image.sh tools/tier3/fetch-debian.sh tools/tier3/showcase.sh tools/gallery/gallery tools/tier3/guest/setup tools/tier3/guest/t3 tools/tier3/guest/t3-agent tools/tier3/guest/t3-novt tools/tier3/guest/tier3-install tools/tier3/guest-sysvinit/setup tools/tier3/guest-sysvinit/tier3-install tools/tier3/guest-sysvinit/t3-console tools/arm/sysroot tools/arm/wrap tools/vendor/archive tools/fonts/files tools/fonts/list && echo "shellcheck: clean at warning"; else echo "shellcheck: not installed, skipped"; fi
+	@if command -v shellcheck >/dev/null; then shellcheck -S warning -x tools/vt/*.sh tools/vt/checks/*.sh tools/vt/sections/*.sh tools/vt/locale/*.sh tools/tier3/fetch-image.sh tools/tier3/fetch-debian.sh tools/tier3/showcase.sh tools/gallery/gallery tools/tier3/guest/setup tools/tier3/guest/t3 tools/tier3/guest/t3-agent tools/tier3/guest/t3-use-cases tools/tier3/guest/t3-use-cases-agent tools/tier3/guest/t3-novt tools/tier3/guest/tier3-install tools/tier3/guest-sysvinit/setup tools/tier3/guest-sysvinit/tier3-install tools/tier3/guest-sysvinit/t3-console tools/arm/sysroot tools/arm/wrap tools/vendor/archive tools/fonts/files tools/fonts/list && echo "shellcheck: clean at warning"; else echo "shellcheck: not installed, skipped"; fi
 
 # The key table's crates' unit tests, built as the vtium package builds
 # them, with VTIUM_HWACCEL=on, VTIUM_DISPLAY_BUFFERS=3 (ADR-1500 D8) and
@@ -1112,6 +1161,8 @@ $(VT_GOALS): export VTIUM_VT_RENDER_PATH =
 $(VT_GOALS): export VTIUM_VT_LOOK =
 # SHOTS is make vt-accept's.
 $(VT_GOALS): export VTIUM_VT_SHOTS =
+# The specimens binary is make vt-accept's, whose walk runs it.
+$(VT_GOALS): export VTIUM_VT_SPECIMENS =
 
 .PHONY: vt-accept
 vt-accept: export VTIUM_VT_SESSION = accept
@@ -1119,7 +1170,8 @@ vt-accept: export VTIUM_VT_RENDER_PATH = $(value RENDER_PATH)
 vt-accept: export VTIUM_VT_LOOK = $(value LOOK)
 vt-accept: export VTIUM_VT_PAGES = $(value PAGES)
 vt-accept: export VTIUM_VT_SHOTS = $(value SHOTS)
-vt-accept: $(vt_build) $(vt_helper_build) $(vt_config_build) $(vt_image_build) ## Run the acceptance pass on the development VT or a free VT, with pictures and bidi unless FEATURES is named, on the CPU path or the GPU path, every page answered and the pass recorded, then print the pass; LOOK runs it with that vtlook, which the record names; PAGES walks only those pages, and the record says the pass is not a full pass; SHOTS=1 saves a PNG of each page's screen beside the record (RENDER_PATH=cpu|gpu, LOOK=crt, PAGES='51 56-glyph-fit', SHOTS=1, VT=N, FEATURES='...', DEMO_ARGS='...', DRY_RUN=1, VT_DEBUG=1)
+vt-accept: export VTIUM_VT_SPECIMENS = $(value VTIUM_SPECIMENS_BIN)
+vt-accept: $(vt_build) $(vt_helper_build) $(vt_config_build) $(vt_image_build) $(vt_specimens_build) ## Run the acceptance pass on the development VT or a free VT, with pictures and bidi unless FEATURES is named, on the CPU path or the GPU path, every page answered and the pass recorded, then print the pass; LOOK runs it with that vtlook, which the record names; PAGES walks only those pages, and the record says the pass is not a full pass; SHOTS=1 saves a PNG of each page's screen beside the record (RENDER_PATH=cpu|gpu, LOOK=crt, PAGES='card 56-glyph-fit', SHOTS=1, VT=N, FEATURES='...', DEMO_ARGS='...', DRY_RUN=1, VT_DEBUG=1)
 	tools/vt/vt.sh
 
 .PHONY: vt-login
@@ -1395,16 +1447,30 @@ tui-macro: ## Play MACRO=FILE with no terminal on the design notes book's laptop
 # tools/site/requirements.txt, installed into a virtual environment under
 # target/ and run from there. Its first run needs Python 3.11 or later and the
 # network. None of these targets is a gate; CI's docs job runs the same strict
-# build.
+# build. After the build, make docs runs make site-social, tools/site's ignored
+# test of the built site, which checks that every page carries the social card,
+# the preview a shared link shows, with the home page's hero as its image. CI's
+# docs job runs make site-social too. A filter that matches no test passes in
+# cargo, so make site-social names the test exactly and fails unless the run
+# reports that one test passed.
 SITE_VENV := target/site-venv
+SITE_SOCIAL_TEST := social::the_built_site_carries_the_social_card_on_every_page
 $(SITE_VENV)/installed: tools/site/requirements.txt
 	python3 -m venv $(SITE_VENV)
 	$(SITE_VENV)/bin/pip install --quiet --require-hashes -r tools/site/requirements.txt
 	touch $@
 
-.PHONY: docs docs-serve showcase showcase-grid
-docs: $(SITE_VENV)/installed ## Build the documentation site into target/site in strict mode, which fails on a broken link or anchor
+.PHONY: docs docs-serve site-social showcase showcase-grid
+docs: $(SITE_VENV)/installed ## Build the documentation site into target/site in strict mode, which fails on a broken link or anchor, and check each page's social card
 	$(SITE_VENV)/bin/zensical build --strict --clean
+	$(MAKE) site-social
+
+site-social: ## Check that each page of the site in target/site carries the social card (run make docs first)
+	@out=$$(cargo test -q -p vtium-site --lib -- --ignored --exact $(SITE_SOCIAL_TEST) 2>&1); \
+	status=$$?; printf '%s\n' "$$out"; \
+	[ $$status -eq 0 ] || exit $$status; \
+	printf '%s\n' "$$out" | grep -q '^test result: ok\. 1 passed;' || \
+	  { echo "make site-social: no test named $(SITE_SOCIAL_TEST) ran" >&2; exit 1; }
 
 docs-serve: $(SITE_VENV)/installed ## Serve the documentation site at http://localhost:8000 and rebuild it as you edit; it checks no links, so run make docs too
 	$(SITE_VENV)/bin/zensical serve
@@ -1480,19 +1546,26 @@ strings-review: ## Write a page of every words item, with its text, its file and
 	cargo run -q --release -p vtium-strings -- review --out $(STRINGS_REVIEW)/index.html
 
 # make picture-sheet writes the picture sheet that the maintainer judges at
-# V3: a card for every pixel golden of tier 2 and the specimens that moved
-# or was added between BASE and HEAD. A moved golden shows its picture at
-# BASE, its picture at HEAD, and a picture of the pixels that changed, in
-# red on black, with their count in its heading. Every picture is at 1:1,
-# and each card has Accepted and Not accepted radios and a note box. The page's Copy verdicts
+# V3: a card for every pixel golden of tier 2, the specimens and tier 3 that
+# moved or was added between BASE and HEAD. A moved golden shows its picture
+# at BASE, its picture at HEAD, and a picture of the pixels that changed, in
+# red on black, with their count in its heading. Each tier 3 golden that
+# tools/tier3/provisional.tsv names gets a card too, even when it did not
+# move, and the tool warns of each row that names no golden. The cards stand
+# under a heading for each tier, specimen profile and tier 3 variant, linked
+# from the top of the page. Every picture is at 1:1, and each card has
+# Accepted and Not accepted radios and a note box. The page's Copy verdicts
 # button puts the picks on the clipboard as text for the session. The text
 # under a card is the golden's row in NOTES, a TSV of a golden's path and
-# the text, or else the subject of the last commit that touched the golden.
-# The tool, tools/picture-sheet, reads the goldens through git, so the
-# working tree does not matter. It writes OUT/index.html, the pictures under
-# OUT/img/, and OUT/files.json, the list of files that the steering session
-# publishes as the sheet. The values reach the tool through the environment,
-# never as recipe text.
+# the text. Without a row, a tier 3 golden's text is its provisional
+# reason, and any other golden's is the subject of the last commit that
+# touched it. ONLY=tier3, or a comma-separated list of tier2, specimens and
+# tier3, limits the sheet to those sources, for a sheet too large to
+# publish at once. The tool, tools/picture-sheet, reads the goldens through
+# git, so the working tree does not matter. It writes OUT/index.html, the
+# pictures under OUT/img/, and OUT/files.json, the list of files that the
+# steering session publishes as the sheet. The values reach the tool
+# through the environment, never as recipe text.
 #
 # References:
 # - ADR-1505: V3, the maintainer's verdict on the picture sheet.
@@ -1501,10 +1574,11 @@ picture-sheet: export PICTURE_SHEET_BASE = $(value BASE)
 picture-sheet: export PICTURE_SHEET_HEAD = $(or $(value HEAD),HEAD)
 picture-sheet: export PICTURE_SHEET_NOTES = $(value NOTES)
 picture-sheet: export PICTURE_SHEET_OUT = $(or $(value OUT),target/picture-sheet)
-picture-sheet: ## Write the V3 picture sheet of every tier 2 golden and specimen that moved or was added between BASE and HEAD, each at 1:1 with a verdict form, to target/picture-sheet/index.html, and the files to publish to files.json beside it (BASE=COMMIT, HEAD=COMMIT, NOTES=TSV, OUT=DIR)
+picture-sheet: export PICTURE_SHEET_ONLY = $(value ONLY)
+picture-sheet: ## Write the V3 picture sheet of every tier 2, tier 3 and specimen golden that moved or was added between BASE and HEAD, and every provisional tier 3 golden, each at 1:1 with a verdict form, to target/picture-sheet/index.html, and the files to publish to files.json beside it (BASE=COMMIT, HEAD=COMMIT, NOTES=TSV, OUT=DIR, ONLY=tier3)
 	@test -n "$$PICTURE_SHEET_BASE" || { echo "make picture-sheet needs BASE=<commit>" >&2; exit 2; }
 	cargo build -q --release -p vtium-picture-sheet
-	$(or $(CARGO_TARGET_DIR),target)/release/picture-sheet --base "$$PICTURE_SHEET_BASE" --head "$$PICTURE_SHEET_HEAD" --out "$$PICTURE_SHEET_OUT" $${PICTURE_SHEET_NOTES:+--notes "$$PICTURE_SHEET_NOTES"}
+	$(or $(CARGO_TARGET_DIR),target)/release/picture-sheet --base "$$PICTURE_SHEET_BASE" --head "$$PICTURE_SHEET_HEAD" --out "$$PICTURE_SHEET_OUT" $${PICTURE_SHEET_NOTES:+--notes "$$PICTURE_SHEET_NOTES"} $${PICTURE_SHEET_ONLY:+--only "$$PICTURE_SHEET_ONLY"}
 
 # make unused runs the unused-code check of ADR-1515, tools/unused. It
 # lists, as path:line: kind: name, every pub item of a workspace library
@@ -1663,6 +1737,21 @@ tier3-rootchecks: tier3-image ## Measure ADR-1400 D4's checks in the tier 3 gues
 .PHONY: tier3-run
 tier3-run: ## Tier 3 on a tree built already: the last run's, or TREE=DIR (VARIANTS=, JOBS= as for tier3; FEATURES= the TREE was built with)
 	$(T3_RUN) $(if $(TREE),--tree $(TREE)) $(VARIANTS)
+
+# A demonstration video of one of vtium-config's use cases (tools/tier3/README.md,
+# "Demonstration videos"): the install tree built for the use-cases variant,
+# which boots once and plays the case CASE on a real vtium console, captured
+# by QMP screendump. MODE=steps keeps a settled frame after each step, each
+# shown a second; MODE=live captures RATE frames a second while the case
+# plays. The guest's displays are SIZE, 1280x800 by default, or 1920x1080 as
+# SIZE=1920x1080. ffmpeg writes OUT/NAME.webm, VP9 at the display's size, and
+# the first settled frame as OUT/NAME.png. It takes tier 3's run lock.
+.PHONY: demo-video
+demo-video: tier3-image ## Play one use case on a real vtium console in tier 3's guest and write it as a WebM video with a poster PNG (CASE=looks/NAME, MODE=steps or live, SIZE=WxH, default 1280x800, OUT=DIR, default target/demo-video, NAME=, RATE= for live)
+	@test -n '$(CASE)' || { echo "demo-video: CASE names the use case, such as CASE=looks/make-a-look-and-use-it-on-the-console" >&2; exit 2; }
+	$(T3_PY) $(T3_DIR)/t3_demo.py --case '$(CASE)' --mode '$(or $(MODE),steps)' \
+		--out '$(or $(OUT),target/demo-video)' $(if $(NAME),--name '$(NAME)') \
+		$(if $(RATE),--rate '$(RATE)') $(if $(SIZE),--size '$(SIZE)') --tree-target install-tree
 
 # Tier 3 on the guest without systemd (tools/tier3/README.md, docs/systemd.md):
 # Debian 13's generic cloud image, pinned by its build and SHA-256, with its

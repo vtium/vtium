@@ -27,9 +27,11 @@ use glow::HasContext;
 use khronos_egl as egl;
 use rustix::fs::{Mode, OFlags};
 
+mod desktop;
 mod draw;
 mod objects;
 
+pub use desktop::{Active, ActiveKind, DesktopCall, DesktopGl, Linked};
 pub use draw::{Blend, DrawCall, Filter, Instance, Location, Uniform};
 
 use super::egl::Egl;
@@ -211,11 +213,17 @@ pub struct Context {
     /// GL's error flags a call read and set aside for the next check, so
     /// that it read only its own; at most `ERRORS_MAX`.
     pending: Vec<u32>,
-    /// An error the next call reports, which a test raised.
-    raised: Cell<Option<ErrorKind>>,
+    /// An error a later call reports, which a test raised, and how many
+    /// calls that reach GL go through before it.
+    raised: Cell<Option<(u32, ErrorKind)>>,
     limits: Limits,
     renderer: String,
     version: String,
+    /// The second, desktop OpenGL context, made at the first compile of a
+    /// shader in Ghostty's dialect, or why it could not be made. Boxed: its
+    /// GL function table is as large as the context's own, and a context
+    /// that never makes it stays its old size wherever it is moved.
+    desktop: Option<Result<Box<desktop::Desktop>, String>>,
     /// Last, so GL's objects go before the context.
     egl: Egl,
     /// Not [`Send`]: the context is current on the thread that made it.
@@ -407,6 +415,7 @@ impl Context {
             limits,
             renderer,
             version,
+            desktop: None,
             egl,
             _thread: PhantomData,
         })
@@ -435,12 +444,25 @@ impl Context {
 
     /// Makes the context current where another is.
     fn current(&self) -> Result<(), Error> {
-        if let Some(kind) = self.raised.take() {
-            return Err(Error::new(kind, words::RAISED_TEST));
-        }
+        self.fault()?;
         self.egl
             .current()
             .map_err(|e| Error::new(ErrorKind::ContextLost, e))
+    }
+
+    /// The error a test raised, where this is the call it is raised at;
+    /// otherwise one call fewer goes through before it. Each step that
+    /// makes one of the two contexts current asks, the ES context's or the
+    /// desktop context's.
+    fn fault(&self) -> Result<(), Error> {
+        match self.raised.take() {
+            Some((0, kind)) => Err(Error::new(kind, words::RAISED_TEST)),
+            Some((calls, kind)) => {
+                self.raised.set(Some((calls.saturating_sub(1), kind)));
+                Ok(())
+            }
+            None => Ok(()),
+        }
     }
 
     // Makes the next call that reaches GL, `check` included, fail with an
@@ -449,7 +471,16 @@ impl Context {
     // vtium-render's stand-in GL raises errors the same way.
     #[doc(hidden)]
     pub fn raise(&mut self, kind: ErrorKind) {
-        self.raised.set(Some(kind));
+        self.raised.set(Some((0, kind)));
+    }
+
+    // Lets `calls` steps that make a context current go through, and makes
+    // the one after fail with an error of `kind`: for the tests of a call
+    // that fails part way, such as a desktop draw after its first fence.
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn raise_after(&mut self, calls: u32, kind: ErrorKind) {
+        self.raised.set(Some((calls, kind)));
     }
 
     /// Reads the error flags GL holds, at most `ERRORS_MAX`. Its callers make
@@ -515,6 +546,7 @@ pub(super) fn bound(errors: &[u32], reset: u32) -> Result<(), Error> {
 
 impl Drop for Context {
     fn drop(&mut self) {
+        self.drop_desktop();
         for sync in std::mem::take(&mut self.fences).into_values().flatten() {
             self.egl.destroy_sync(sync);
         }

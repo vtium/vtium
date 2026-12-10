@@ -63,7 +63,7 @@ pub(crate) fn rules_heading(content: &str) -> bool {
         .is_some_and(|inner| section_words(inner) == ["rules"])
 }
 
-pub(super) fn blanks(s: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn blanks(s: &str) -> impl Iterator<Item = &str> {
     s.split([' ', '\t']).filter(|t| !t.is_empty())
 }
 

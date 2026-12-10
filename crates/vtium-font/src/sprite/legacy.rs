@@ -2,8 +2,12 @@
 //! U+1FBBD-U+1FBBF and U+1FBCE-U+1FBEF) and the one quarter blocks of its
 //! supplement (U+1CEA0-U+1CEAF): smooth mosaics, triangles, eighth, third
 //! and quarter blocks, shades, fills, light diagonals and circles. The
-//! block's pictographs, U+1FBB0-U+1FBBC, U+1FBC0-U+1FBCD and
-//! U+1FBF0-U+1FBFA, are left to the face.
+//! Supplement's other shapes that join their neighbours, the arrows with
+//! one eighth blocks, U+1FBB5-U+1FBB8, the voided Greek cross U+1FBBB and
+//! the right open squared dot U+1FBBC are vtium's own geometry in
+//! `supplement`, `wires`, `large_type` and `circles`, which draw with this
+//! file's shapes. The block's pictographs, U+1FBB0-U+1FBB4, U+1FBB9, U+1FBBA,
+//! U+1FBC0-U+1FBCD and U+1FBF0-U+1FBFA, are left to the face.
 //!
 //! Adapted from Ghostty's sprite font, src/font/sprite/draw/ at 9ee02ae6:
 //!
@@ -64,7 +68,7 @@
 //! - slanted and curved edges are supersampled, as in `sprite.rs`, where
 //!   Ghostty filled paths with z2d.
 
-use super::{Pt, SS, centre, frac_max, frac_min};
+use super::{Pt, SS, centre, circles, frac_max, frac_min, large_type, supplement, wires};
 use crate::glyph::Glyph;
 
 /// Draws `cp` into the empty `buf` with light lines `t` wide.
@@ -73,6 +77,20 @@ pub(super) fn draw(buf: &mut Glyph, cp: u32, t: u32) {
     let index = |first: u32| usize::try_from(cp.saturating_sub(first)).unwrap_or(usize::MAX);
     let n = |first: u32| cp.saturating_sub(first);
     match cp {
+        0x1cc21..=0x1cc2f
+        | 0x1cc40..=0x1cc47
+        | 0x1cc8a..=0x1cc8f
+        | 0x1ce51..=0x1ce9f
+        | 0x1fbb5..=0x1fbb8 => supplement::draw(buf, cp, t),
+        0x1cc05..=0x1cc20
+        | 0x1cc84..=0x1cc85
+        | 0x1cc90..=0x1cc91
+        | 0x1ce03..=0x1ce04
+        | 0x1ce09..=0x1ce0a
+        | 0x1ce0d..=0x1ce19
+        | 0x1fbbb..=0x1fbbc => wires::draw(buf, cp, t),
+        0x1ce1a..=0x1ce50 => large_type::draw(buf, cp),
+        0x1cc30..=0x1cc3f | 0x1ce00..=0x1ce01 | 0x1ce0b..=0x1ce0c => circles::draw(buf, cp, t),
         0x1cea0..=0x1ceaf => {
             if let Some(&[x0, x1, y0, y1]) = QUARTER_BLOCKS.get(index(0x1cea0)) {
                 rect(buf, [x0, x1, 4], [y0, y1, 4], 0xff);
@@ -228,7 +246,7 @@ pub(super) fn draw(buf: &mut Glyph, cp: u32, t: u32) {
 /// common.zig fill(): the block from `x[0]`/`x[2]` to `x[1]`/`x[2]` of the
 /// width and likewise down, its near edges rounded as Fraction.min() and
 /// its far edges as Fraction.max(), set to `alpha`.
-fn rect(buf: &mut Glyph, x: [u32; 3], y: [u32; 3], alpha: u8) {
+pub(super) fn rect(buf: &mut Glyph, x: [u32; 3], y: [u32; 3], alpha: u8) {
     let (w, h) = (buf.width(), buf.height());
     let [x0, x1, xd] = x;
     let [y0, y1, yd] = y;
@@ -303,7 +321,7 @@ fn smooth_mosaic(picture: &[u8; 12], w: u32, h: u32) -> ([Pt; 10], usize) {
     (corners, len)
 }
 
-fn pt(x: f64, y: f64) -> Pt {
+pub(super) fn pt(x: f64, y: f64) -> Pt {
     Pt { x, y }
 }
 
@@ -364,7 +382,7 @@ fn checkerboard(buf: &mut Glyph, odd: u32) {
 /// diagonal from the upper left (or, `rising`, from the upper right), a
 /// whole share of the width apart, as many across as leaves a line's width
 /// clear between them, and at least one.
-fn hatch(w: u32, h: u32, t: u32, rising: bool) -> Region {
+pub(super) fn hatch(w: u32, h: u32, t: u32, rising: bool) -> Region {
     // across the lines they are w h / (n sqrt(w^2 + h^2)) apart; at least
     // 2t when (w h)^2 >= (2 t n)^2 (w^2 + h^2)
     let (w64, h64, t2) = (u64::from(w), u64::from(h), u64::from(t).saturating_mul(2));
@@ -460,7 +478,7 @@ fn cell_diagonals(buf: &mut Glyph, path: &[u8], t: u32) {
 
 /// The points the light diagonals' names give, the centres where box
 /// drawing's light lines run.
-struct Points {
+pub(super) struct Points {
     w: f64,
     h: f64,
     mx: f64,
@@ -473,7 +491,7 @@ struct Points {
 }
 
 impl Points {
-    fn new(buf: &Glyph, t: u32) -> Points {
+    pub(super) fn new(buf: &Glyph, t: u32) -> Points {
         let (w, h) = (f64::from(buf.width()), f64::from(buf.height()));
         let (mx, my) = (centre(buf.width(), t), centre(buf.height(), t));
         Points {
@@ -505,7 +523,7 @@ impl Points {
 
     /// The light line from `a` to `b`, run on far past the ends on the
     /// cell's edge (`a_out`, `b_out`), so the edge cuts it.
-    fn line(&self, a: Pt, b: Pt, a_out: bool, b_out: bool) -> Region {
+    pub(super) fn line(&self, a: Pt, b: Pt, a_out: bool, b_out: bool) -> Region {
         let (dx, dy) = (b.x - a.x, b.y - a.y);
         let long = dx.abs().max(dy.abs());
         // each moved end goes at least the cell's width and height out
@@ -532,7 +550,7 @@ impl Points {
 /// centred on the top, right, bottom and left edges, U+1FBEC-U+1FBEF black
 /// quarter circles centred on the top right, bottom left, bottom right and
 /// top left corners, all as wide as the cell's shorter side.
-fn circle(buf: &mut Glyph, cp: u32, t: u32) {
+pub(super) fn circle(buf: &mut Glyph, cp: u32, t: u32) {
     let (w, h) = (f64::from(buf.width()), f64::from(buf.height()));
     let at = match cp & 0xf {
         0x0 | 0x8 => pt(w / 2.0, 0.0),
@@ -554,13 +572,17 @@ fn circle(buf: &mut Glyph, cp: u32, t: u32) {
 }
 
 /// A shape drawn by sampling: convex, but for the ring and the hatching.
-enum Region {
+pub(super) enum Region {
     /// A convex polygon: the points no edge has outside it.
     Poly(Vec<Edge>),
     /// Within the radius of the segment.
     Line(Pt, Pt, f64),
     /// From the inner radius to the outer one round the centre.
     Ring(Pt, f64, f64),
+    /// Between two ellipses round the centre, each given by its radii
+    /// across and down: inside the outer and outside the inner. An inner
+    /// ellipse with a radius of 0 or less is empty.
+    Oval(Pt, (f64, f64), (f64, f64)),
     /// Within `r` of the lines x + slope y = k space for every whole k. A
     /// point's distance across the lines is its offset from the nearest
     /// along x, times sqrt(h2 / n2); the squares are compared, unscaled.
@@ -576,7 +598,7 @@ enum Region {
 /// A polygon's edge from `a` as the linear function dx (y - a.y) -
 /// dy (x - a.x), positive outside the polygon.
 #[derive(Clone, Copy)]
-struct Edge {
+pub(super) struct Edge {
     a: Pt,
     dx: f64,
     dy: f64,
@@ -599,7 +621,7 @@ impl Edge {
 }
 
 /// The convex polygon with these corners, in either order round.
-fn poly(corners: &[Pt]) -> Region {
+pub(super) fn poly(corners: &[Pt]) -> Region {
     let pairs = || corners.iter().zip(corners.iter().cycle().skip(1));
     let area: f64 = pairs().map(|(a, b)| a.x * b.y - b.x * a.y).sum();
     let sign = if area > 0.0 { -1.0 } else { 1.0 };
@@ -612,6 +634,24 @@ fn poly(corners: &[Pt]) -> Region {
             })
             .collect(),
     )
+}
+
+/// The convex quadrilateral with these four corners, in any order: of the
+/// three ways round them, the one that encloses the most area, which is the
+/// one whose sides do not cross.
+pub(super) fn quad(a: Pt, b: Pt, c: Pt, d: Pt) -> Region {
+    let area = |p: [Pt; 4]| {
+        let pairs = p.iter().zip(p.iter().cycle().skip(1));
+        pairs.map(|(u, v)| u.x * v.y - v.x * u.y).sum::<f64>().abs()
+    };
+    let rounds = [[a, b, c, d], [a, b, d, c], [a, c, b, d]];
+    let mut best = rounds[0];
+    for r in rounds {
+        if area(r) > area(best) {
+            best = r;
+        }
+    }
+    poly(&best)
 }
 
 /// Past half a pixel's diagonal: a pixel whose centre is this much farther
@@ -640,6 +680,9 @@ impl Region {
             Region::Ring(o, r0, r1) => {
                 let d = point_dist2(p, o);
                 d >= r0 * r0 && d <= r1 * r1
+            }
+            Region::Oval(o, outer, inner) => {
+                oval2(p, o, outer) <= 1.0 && (empty(inner) || oval2(p, o, inner) >= 1.0)
             }
             Region::Hatch {
                 space,
@@ -691,6 +734,26 @@ impl Region {
                     d >= far(r0) && corners.iter().all(|&c| point_dist2(c, o) <= r1 * r1),
                 )
             }
+            // the square root of oval2 changes by at most 1 / r for each
+            // pixel of distance, r the ellipse's smaller radius, so a
+            // pixel whose middle is that far past half its diagonal from
+            // the curve lies wholly on one side of it
+            Region::Oval(o, outer, inner) => {
+                let side = |radii: (f64, f64)| {
+                    let reach = HALF_DIAGONAL / radii.0.min(radii.1);
+                    (oval2(mid, o, radii).sqrt(), reach)
+                };
+                let (n_out, k_out) = side(outer);
+                let (n_in, k_in) = if empty(inner) {
+                    (f64::INFINITY, 0.0)
+                } else {
+                    side(inner)
+                };
+                (
+                    n_out - k_out > 1.0 || n_in + k_in < 1.0,
+                    n_out + k_out <= 1.0 && n_in - k_in >= 1.0,
+                )
+            }
             // against the line nearest the pixel's middle
             Region::Hatch {
                 space,
@@ -720,6 +783,18 @@ impl Region {
     }
 }
 
+/// `p`'s place against the ellipse round `o` with `radii` across and
+/// down: below 1 inside it, 1 on it and above 1 outside it.
+fn oval2(p: Pt, o: Pt, radii: (f64, f64)) -> f64 {
+    let (dx, dy) = ((p.x - o.x) / radii.0, (p.y - o.y) / radii.1);
+    dx * dx + dy * dy
+}
+
+/// Whether an ellipse with these radii holds nothing.
+fn empty(radii: (f64, f64)) -> bool {
+    radii.0 <= 0.0 || radii.1 <= 0.0
+}
+
 /// The hatching line nearest `u` along x: the multiple of `space` nearest
 /// it. Rounding down is deterministic in IEEE 754, as the rest of the
 /// arithmetic is.
@@ -730,7 +805,7 @@ fn nearest_line(u: f64, space: f64) -> f64 {
 /// Sets each pixel to the larger of what it holds and `value` scaled by the
 /// share of its samples inside any of `regions` (outside all of them,
 /// `inverse`). A pixel the regions cover whole or all miss is not sampled.
-fn paint(buf: &mut Glyph, regions: &[Region], inverse: bool, value: u8) {
+pub(super) fn paint(buf: &mut Glyph, regions: &[Region], inverse: bool, value: u8) {
     let (w, h) = (buf.width(), buf.height());
     let ss = f64::from(SS);
     let all = SS.saturating_mul(SS);

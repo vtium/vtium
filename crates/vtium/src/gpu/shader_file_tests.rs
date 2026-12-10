@@ -257,7 +257,7 @@ fn drawn(term: &Terminal, spatial: Spatial, size: Size, largest: Option<u32>) ->
     assert!(notes.is_empty(), "{notes:?}");
     let target: DrawTarget = gl.create_buffer(size).unwrap();
     let state = DrawState {
-        background: term.palette().bg(),
+        background: term.blank_background(),
         ..DrawState::default()
     };
     let frame = term.screen().frame(term.palette(), Age::NEVER);
@@ -766,7 +766,7 @@ fn run(
     for (term, tick) in frames {
         pipeline.set_tick(&mut gl, *tick).unwrap();
         let state = DrawState {
-            background: term.palette().bg(),
+            background: term.blank_background(),
             ..DrawState::default()
         };
         let frame = term.screen().frame(term.palette(), Age::NEVER);

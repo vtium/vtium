@@ -85,7 +85,15 @@ fn someone_else() -> Who {
 /// The next packet on `conn`, as text; empty once the peer has closed.
 fn heard(conn: &OwnedFd) -> String {
     let mut bytes = [0_u8; 256];
-    let (got, _) = recv(conn, &mut bytes, RecvFlags::empty()).unwrap();
+    // A receive with a timeout is not restarted after a signal that a
+    // handler takes, and other tests in this process take signals, so an
+    // interrupted receive is made again, as `ask` makes it.
+    let got = loop {
+        match recv(conn, &mut bytes, RecvFlags::empty()) {
+            Err(Errno::INTR) => {}
+            got => break got.unwrap().0,
+        }
+    };
     String::from_utf8_lossy(&bytes[..got]).into_owned()
 }
 
@@ -216,7 +224,7 @@ fn a_stale_socket_is_replaced_and_a_live_one_is_kept() {
     let dir = Scratch::new("control-stale");
     let path = dir.join("control");
     // A crash leaves the file behind with nothing listening.
-    drop(bind_at(&path).unwrap());
+    stop_listening(bind_at(&path).unwrap());
     assert!(path.exists());
     let mut served = Served::new(&dir, me());
     let conn = served.connect();
@@ -449,7 +457,17 @@ fn answering(path: &Path, answer: Option<&'static str>) -> thread::JoinHandle<()
         if let Some(answer) = answer {
             send(&conn, answer.as_bytes(), SendFlags::empty()).unwrap();
         }
+        stop_listening(socket);
     })
+}
+
+/// Ends `socket`'s listening as the end of its process would, so a connect
+/// to it is refused from here on. Dropping the descriptor alone leaves the
+/// socket listening while a child that another test forks still holds a
+/// copy of it, until that child execs or exits, and the next bind at the
+/// same path would then find a vtium answering there.
+fn stop_listening(socket: OwnedFd) {
+    rustix::net::shutdown(&socket, rustix::net::Shutdown::Both).unwrap();
 }
 
 // `vtium reload` exits 0 when the console answers `ok`, and 1 when it
@@ -470,15 +488,70 @@ fn vtium_reloads_exit_status_follows_the_answer() {
         server.join().unwrap();
     }
     let server = answering(&path, None);
-    assert!(matches!(ask(&path, BOUND), Err(Unanswered::Closed)));
+    assert!(matches!(
+        ask(&path, &Request::Reload, BOUND),
+        Err(Unanswered::Closed)
+    ));
     server.join().unwrap();
-    assert!(matches!(ask(&path, BOUND), Err(Unanswered::NoSocket)));
+    assert!(matches!(
+        ask(&path, &Request::Reload, BOUND),
+        Err(Unanswered::NoSocket)
+    ));
     // a console that keeps the connection and never answers
     let server = bind_at(&path).unwrap();
     rustix::io::ioctl_fionbio(&server, false).unwrap();
     let conn = thread::spawn(move || accept_with(&server, SocketFlags::CLOEXEC).unwrap());
-    let late = ask(&path, Duration::from_millis(1));
+    let late = ask(&path, &Request::Reload, Duration::from_millis(1));
     let _held = conn.join().unwrap();
     assert!(matches!(late, Err(Unanswered::Late)), "{late:?}");
     assert_eq!(run(&dir.join("gone"), 5, BOUND), 1);
+}
+
+/// What [`past_the_end`] finds where the reads give `reads` in turn, and
+/// how many of them it made.
+fn found(reads: &[rustix::io::Result<usize>]) -> (rustix::io::Result<usize>, usize) {
+    let mut made = 0;
+    let got = past_the_end(&mut || {
+        let read = reads[made];
+        made = made.saturating_add(1);
+        read
+    });
+    (got, made)
+}
+
+// A client's last packet, which Linux can report behind the end when the
+// client sends it and closes at once, or behind the reset that a close
+// with vtium's packets unread leaves, or behind both, is still read; and
+// so is vtium's answer to `ask`. An end with no packet behind it stays the
+// end it was.
+#[test]
+fn a_packet_queued_in_front_of_the_end_is_read() {
+    let reset = Err(Errno::CONNRESET);
+    assert_eq!(found(&[Ok(0), Ok(6)]), (Ok(6), 2));
+    assert_eq!(found(&[reset, Ok(6)]), (Ok(6), 2));
+    assert_eq!(found(&[Ok(0), reset, Ok(6)]), (Ok(6), 3));
+    assert_eq!(found(&[Ok(6)]), (Ok(6), 1));
+    assert_eq!(found(&[Err(Errno::AGAIN)]), (Err(Errno::AGAIN), 1));
+    assert_eq!(found(&[Ok(0), Ok(0)]), (Ok(0), 2));
+    assert_eq!(found(&[Ok(0), reset, Ok(0)]), (Ok(0), 3));
+    assert_eq!(found(&[reset, Ok(0)]), (reset, 2));
+}
+
+// Over a real socket pair: a client that sends its request and closes
+// with an answer of vtium's unread leaves a reset, which Linux reports in
+// front of the request. The request is still read, and then the end.
+#[test]
+fn a_request_in_front_of_the_client_s_close_is_read() {
+    let (vtium, client) = rustix::net::socketpair(
+        rustix::net::AddressFamily::UNIX,
+        SocketType::SEQPACKET,
+        SocketFlags::CLOEXEC,
+        None,
+    )
+    .unwrap();
+    send(&vtium, b"ok", SendFlags::empty()).unwrap();
+    send(&client, b"reload", SendFlags::empty()).unwrap();
+    drop(client);
+    assert!(matches!(read(vtium.as_fd()), Read::Request(Some(_))));
+    assert!(matches!(read(vtium.as_fd()), Read::Closed));
 }

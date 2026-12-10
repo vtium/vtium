@@ -163,6 +163,20 @@ fn stand_in(role: &str, tmpdir: Option<&str>) -> ! {
                 answer(&socket, role, id, &request);
                 std::process::exit(0);
             }
+            // as the real helper does after a decoder panicked on the
+            // file: the reply says the helper ends; "ends" then holds on
+            // without reading, as a helper that has not exited yet does,
+            // and "ends-exit" exits 0 at once
+            "ends" => {
+                answer(&socket, role, id, &request);
+                loop {
+                    let _ = rustix::event::poll(&mut [], None);
+                }
+            }
+            "ends-exit" => {
+                answer(&socket, role, id, &request);
+                std::process::exit(0);
+            }
             // as the real helper does when its worker is killed by a
             // signal after its outcome is in
             "once-fail" => {
@@ -185,6 +199,7 @@ fn answer(socket: &OwnedFd, role: &str, id: u64, request: &Request) {
         height: h,
         ignored: 0,
         pooled: role.starts_with("pooled"),
+        ends: role.starts_with("ends"),
         delays: Vec::new(),
         loops: None,
         reason: Vec::new(),
@@ -525,7 +540,7 @@ fn every_helper_starts_from_the_program_opened_at_start() {
     let old = std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(&path).unwrap());
     // an upgrade renames a new program into place
     let new = dir.join("vtium-image.new");
-    std::fs::copy(&path, &new).unwrap();
+    script::executable_copy(&path, &new);
     std::fs::rename(&new, &path).unwrap();
     ask(&mut host, &file());
     let report = std::fs::read_to_string(dir.join("report")).unwrap();
@@ -849,6 +864,60 @@ fn a_helper_that_fails_after_its_reply_counts_a_crash() {
     println!("test a_helper_that_fails_after_its_reply_counts_a_crash ... ok");
 }
 
+/// Waits, at most ten seconds, until the helper `pid` is killed and
+/// reaped, which the host may do on a thread of its own.
+fn until_gone(pid: u32) {
+    for _ in 0..1000 {
+        if gone(pid) {
+            return;
+        }
+        let _ = rustix::event::poll(
+            &mut [],
+            Some(&Timespec {
+                tv_sec: 0,
+                tv_nsec: 10_000_000,
+            }),
+        );
+    }
+    panic!("helper {pid} is not killed and reaped in ten seconds");
+}
+
+/// A helper whose reply says it ends, as the real helper's does after a
+/// decoder panicked on the file, is stopped as soon as the reply is read,
+/// whether it has exited by then or not, and counts no crash. The next
+/// request starts a new helper and is answered, so none is lost to the
+/// helper that is ending.
+fn a_helper_whose_reply_says_it_ends_is_replaced_and_no_request_is_lost() {
+    for role in ["ends", "ends-exit"] {
+        let dir = scratch(role);
+        let mut host = host(&dir, role);
+        let mut helpers = Vec::new();
+        for n in 1..=3 {
+            host.send(&file(), &session()).unwrap();
+            helpers.push(host.pid().unwrap());
+            let reply = wait(&mut host);
+            assert!(
+                matches!(reply, Some(Reply::Ok(_))),
+                "{role}, request {n}: {reply:?}"
+            );
+            assert_eq!(
+                host.pid(),
+                None,
+                "{role}, request {n}: the helper is stopped"
+            );
+            assert!(!host.busy(), "{role}, request {n}");
+            assert_eq!(host.crashes(), 0, "{role}, request {n}");
+        }
+        let distinct: std::collections::BTreeSet<u32> = helpers.iter().copied().collect();
+        assert_eq!(distinct.len(), 3, "{role}: a new helper for each request");
+        for pid in helpers {
+            until_gone(pid);
+        }
+        assert!(host.available(), "{role}");
+    }
+    println!("test a_helper_whose_reply_says_it_ends_is_replaced_and_no_request_is_lost ... ok");
+}
+
 /// A helper that idles out just as a request goes out exits 0 with the
 /// request unread: the request fails, and no crash is counted, since an
 /// honest helper exits 0 only before it reads a request. One that exits
@@ -1062,6 +1131,7 @@ fn main() {
     a_helper_that_exited_idle_is_replaced_at_the_next_request();
     a_helper_that_fails_after_its_reply_counts_a_crash();
     a_helper_that_idles_out_as_a_request_goes_out_counts_no_crash();
+    a_helper_whose_reply_says_it_ends_is_replaced_and_no_request_is_lost();
     a_program_others_may_change_is_refused();
     drop(run);
 }

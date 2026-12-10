@@ -18,7 +18,6 @@ use crate::blink::Timer;
 use crate::font::Chosen;
 use crate::head::chord::HeadChord;
 use crate::layout::Zoom;
-#[cfg(all(feature = "filters", feature = "gpu"))]
 use crate::painter::Painter;
 use crate::scratch::Scratch;
 
@@ -905,7 +904,7 @@ fn a_display_on_the_gpu_path_draws_through_its_chain() {
 
 /// The display's pixels, as its buffer holds them.
 #[cfg(feature = "filters")]
-fn pixels(app: &mut App) -> Vec<u8> {
+pub(super) fn pixels(app: &mut App) -> Vec<u8> {
     still(app).pixels.lock().unwrap().clone()
 }
 
@@ -1666,18 +1665,45 @@ fn animated(still: bool) -> Vec<u8> {
         .collect()
 }
 
+/// How long [`settle`] waits at most for the render threads to hand their
+/// frames back. The bound only keeps a test from hanging: the loop wakes
+/// as each frame comes back, so a test waits only as long as its frames
+/// take. The first frame of a head on the GPU path waits for llvmpipe to
+/// make the head's context and compile its programs. With Mesa's shader
+/// cache cold and four tests compiling at once on CI's 4-core ARM runner,
+/// the first four clock tests took from 1.6 s to over 10 s from one run
+/// to the next.
+const SETTLE_BOUND: Duration = Duration::from_secs(60);
+
 /// Turns `app` at `t` until its head's render thread has handed back
-/// every frame it composed, so the next turn's frame can be taken.
+/// every frame it composed, so the next turn's frame can be taken. A
+/// render thread that panicked passes its panic on at the turn, and one
+/// that ended with a frame still out fails the wait at once.
 pub(super) fn settle(lp: &mut Loop<App>, app: &mut App, t: Instant) {
     let back = |app: &App| app.heads.iter().all(|h| h.frames_out() == 0);
-    for _ in 0..1000 {
-        if back(app) {
-            break;
-        }
+    let start = Instant::now();
+    while !back(app) && start.elapsed() < SETTLE_BOUND {
         lp.dispatch(Some(Duration::from_millis(10)), app).unwrap();
+        // a thread that ended has sent every frame it ever will, so the
+        // turn takes them all, and passes a panic on
+        let ended: Vec<bool> = app
+            .heads
+            .iter()
+            .map(|h| h.painter.as_ref().is_some_and(Painter::ended))
+            .collect();
         app.turn(t);
+        for (h, ended) in app.heads.iter().zip(ended) {
+            assert!(
+                !ended || h.frames_out() == 0,
+                "head {}'s render thread ended with a frame not handed back",
+                h.name()
+            );
+        }
     }
-    assert!(back(app), "the render thread handed every frame back");
+    assert!(
+        back(app),
+        "the render thread handed every frame back within {SETTLE_BOUND:?}"
+    );
 }
 
 /// The seat on one display, shown, with `bytes` written to its console

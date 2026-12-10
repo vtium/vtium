@@ -5,7 +5,9 @@
 //! configuration: the trial's start, a candidate not tried or not found,
 //! one refused because nothing would start vtium again, its countdown
 //! shown, a blank it holds off, the person's `k`, going back and why, by a
-//! restart included, and keeping.
+//! restart included, and keeping. The line of a request that moved the
+//! active head, and the lines of a request to identify the displays. The head line, with each head's font set, cell, grid and
+//! palette.
 
 use std::fmt;
 
@@ -629,6 +631,22 @@ pub fn display_frame_failed_gpu<R>(
     ))
 }
 
+/// A line that `gpu_notes` logs about a shader in Ghostty's dialect on a
+/// display of a head: a warning that it did not load, or the information
+/// that it loaded and each line of its translation report. `about` names
+/// the shader's vtlook, its place among the spatial filters and its file.
+pub fn shader_on_display<R>(
+    about: impl fmt::Display,
+    head: impl fmt::Display,
+    name: impl fmt::Display,
+    text: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "{about}, on head {head}, display {name}: {text}"
+    ))
+}
+
 /// A warning that `gpu_notes` logs.
 pub fn head_display<R>(
     head: impl fmt::Display,
@@ -1202,4 +1220,88 @@ pub fn font_covers_part<R>(
     out(format_args!(
         "the font covers {covered} of {total} characters of {range:?}; that range draws the sprites unless glyph-source says otherwise"
     ))
+}
+
+/// The log line of a `head active` request on the control socket that
+/// made the head `head` the active head, the one that roaming keyboards
+/// type into.
+pub fn head_active_asked(head: &str) -> String {
+    format!("Head {head} is the active head now, as a request on the control socket asked.")
+}
+
+/// The log line of a request on the control socket to identify the
+/// displays, which labels `n` displays with their names and their heads'
+/// names.
+pub fn identifying(n: usize) -> String {
+    match n {
+        1 => "vtium labels 1 display with its name and its head's name, as a request on the control socket asked.".to_owned(),
+        n => format!("vtium labels {n} displays with their names and their heads' names, as a request on the control socket asked."),
+    }
+}
+
+/// The log line of a request to identify the displays that labels none,
+/// because `osd = off` or `osd = silent` hides what vtium draws of its own.
+pub const IDENTIFY_OSD_OFF: &str =
+    "vtium labels no display, because osd = off or osd = silent in vtium.conf hides the labels.";
+
+/// The log line of a request to identify the displays that labels none,
+/// because no display that is on shows a head.
+pub const IDENTIFY_NO_DISPLAY: &str =
+    "vtium labels no display, because no display that is on shows a head.";
+
+/// The log line of a blank asked for from outside while the displays show
+/// their labels, which vtium drops, since the person has to see them.
+pub const BLANK_IN_IDENTIFY: &str =
+    "The displays were not blanked, because they show their labels.";
+
+/// The head line ([`super::head_line`]): head `head` draws the font set
+/// `font` in a character cell of `w` by `h` pixels, at a grid of `cols`
+/// columns and `rows` rows, in the palette `palette`. Tier 3's runner of
+/// vtium-config's use cases reads the line, so its form stays as it is.
+pub fn head_line(
+    head: &str,
+    font: &str,
+    (w, h): (u32, u32),
+    (cols, rows): (usize, usize),
+    palette: &str,
+) -> String {
+    format!("head {head}: font set {font}, cell {w}x{h}, grid {cols}x{rows}, palette {palette}")
+}
+
+/// The log line of a state file vtium could not write, with `path`, the
+/// state file, and `error`, why. vtium tries again at the next change.
+pub fn state_not_written(path: &str, error: &dyn fmt::Display) -> String {
+    format!(
+        "vtium cannot write its state file {path}: {error}. vtium status shows the state of the last write until a later change is written."
+    )
+}
+
+/// The log line of a `head active` request under the privilege split
+/// whose answer the drawing process cannot send its root process, with
+/// `error`, why.
+#[cfg(feature = "split")]
+pub fn head_active_not_answered(error: &std::io::Error) -> String {
+    format!(
+        "vtium's drawing process cannot tell its root process the answer to a request to change the active head: {error}"
+    )
+}
+
+/// The log line of a request to identify the displays under the privilege
+/// split whose answer the drawing process cannot send its root process,
+/// with `error`, why.
+#[cfg(feature = "split")]
+pub fn identify_not_answered(error: &std::io::Error) -> String {
+    format!(
+        "vtium's drawing process cannot tell its root process the answer to a request to identify the displays: {error}"
+    )
+}
+
+/// The log line of a state file under the privilege split that the
+/// drawing process cannot send its root process, which writes the file,
+/// with `error`, why.
+#[cfg(feature = "split")]
+pub fn state_not_sent(error: &std::io::Error) -> String {
+    format!(
+        "vtium's drawing process cannot send its state to its root process, which writes the state file: {error}"
+    )
 }

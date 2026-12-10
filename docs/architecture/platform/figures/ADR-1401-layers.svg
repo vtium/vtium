@@ -88,7 +88,7 @@
 <g transform="translate(16,0)">
 <rect x="790" y="16" width="314" height="104" fill="#fbecd0" stroke="#b45309"/>
 <text x="947" y="38" font-size="14" text-anchor="middle" font-weight="bold">vtium-config</text>
-<text x="947" y="58" font-size="12" text-anchor="middle">flow, rule, head, look, check, status</text>
+<text x="947" y="58" font-size="12" text-anchor="middle">flow, rule, head, look, check</text>
 <text x="947" y="76" font-size="12" text-anchor="middle">install: sudo vtium-config apply</text>
 <text x="947" y="94" font-size="12" text-anchor="middle">fonts: new-frit, preview, use-frit</text>
 <text x="947" y="112" font-size="11" text-anchor="middle">as the user</text>
@@ -130,6 +130,6 @@
 <text x="506" y="801" font-size="12">the kernel</text>
 <rect x="612" y="788" width="22" height="16" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="6 4"/>
 <text x="642" y="801" font-size="12">later, not built</text>
-<text x="16" y="830" font-size="12">The running console's state in /run/vtium/&lt;tty&gt;, the staged trial and vtium-config status are not yet built (ADR-1401 D12).</text>
+<text x="16" y="830" font-size="12">vtium status, which any user may run, reads the running console's state in /run/vtium/&lt;tty&gt; (ADR-1401 D12).</text>
 </g>
 </svg>

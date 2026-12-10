@@ -752,7 +752,7 @@ impl Session {
             cursor_on: !mirror.cursor().blink || blink.cursor_shown(),
             blink_hidden: !blink.text_shown(),
             rapid_hidden: !blink.rapid_shown(),
-            background: mirror.palette().bg(),
+            background: mirror.blank_background(),
         }
     }
 
@@ -771,6 +771,15 @@ impl Session {
         match self.framed_mirror() {
             Some(mirror) => mirror.frame(),
             None => self.local.frame_shown(),
+        }
+    }
+
+    /// The colors the screen draws in now, from the newest frame of the
+    /// session process once one came, else from the local terminal.
+    pub fn palette(&self) -> &vtium_term::Palette {
+        match self.framed_mirror() {
+            Some(mirror) => mirror.palette(),
+            None => self.local.palette(),
         }
     }
 

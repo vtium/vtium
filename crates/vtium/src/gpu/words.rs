@@ -51,3 +51,147 @@ pub fn x_buffer_passes_gpus(
 
 /// An error that `HeadGpu::draw_through` gives.
 pub const DISPLAY_DRAWN_BEFORE_SET: &str = "a display drawn before its set-up";
+
+/// The warning that a display draws the built-in vtlook because the
+/// shader in Ghostty's dialect that its chain holds did not load on the
+/// desktop context, `note` the pipeline's own reason, which carries the
+/// driver's log. `ghostty::pipeline` gives it, and the loop logs it with
+/// the shader's vtlook and file before it.
+#[cfg(feature = "filters")]
+pub fn ghostty_refused(note: impl fmt::Display) -> String {
+    format!(
+        "{note}. A shader in Ghostty's dialect must define Ghostty's function mainImage(out vec4 fragColor, in vec2 fragCoord)."
+    )
+}
+
+/// The warning that a display draws the built-in vtlook because its chain
+/// holds a shader in Ghostty's dialect and the GPU gives no desktop OpenGL
+/// context that compiles it, `why` the GPU's reason. `ghostty::pipeline`
+/// gives it, and the loop logs it with the shader's vtlook and file
+/// before it.
+#[cfg(feature = "filters")]
+pub fn ghostty_needs_desktop(why: impl fmt::Display) -> String {
+    format!(
+        "vtium draws this display without the vtlook's filters, because a shader in Ghostty's dialect cannot run on this GPU: {why}"
+    )
+}
+
+/// The reason a GPU's desktop OpenGL context, `version` as the driver
+/// names it, cannot compile a shader in Ghostty's dialect. The warning
+/// that the display draws the built-in vtlook carries it.
+#[cfg(feature = "filters")]
+pub fn desktop_gl_too_old(version: impl fmt::Display) -> String {
+    format!(
+        "the GPU's desktop OpenGL, {version}, is older than 4.2 and lacks GL_ARB_shading_language_420pack, so it cannot compile Ghostty's GLSL"
+    )
+}
+
+/// The line, at info, that a shader in Ghostty's dialect loaded on the
+/// desktop OpenGL context `version`, with the count of each kind of line
+/// in its translation report: `uniforms` lines about a uniform that reads
+/// 0, `samplers` about a sampler that reads black, and `warnings` about a
+/// compiler warning. `warnings` is `None` when vtium does not log at
+/// debug, so that no compile gave the warnings: the line then counts the
+/// rest and says that the debug setting logs the whole report.
+/// `ghostty::pipeline` gives it once at each set-up of a display's
+/// pipeline.
+#[cfg(feature = "filters")]
+pub fn ghostty_loaded(
+    version: impl fmt::Display,
+    uniforms: usize,
+    samplers: usize,
+    warnings: Option<usize>,
+) -> String {
+    let counts = [
+        (uniforms > 0).then(|| uniforms_set_to_0(uniforms)),
+        (samplers > 0).then(|| samplers_read_black(samplers)),
+        warnings.filter(|&w| w > 0).map(compiler_warnings),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(", ");
+    let lines = uniforms.saturating_add(samplers);
+    match (warnings, lines.saturating_add(warnings.unwrap_or(0))) {
+        (Some(_), 0) => format!(
+            "loaded in Ghostty's dialect on the desktop OpenGL context {version}, and its translation report is empty"
+        ),
+        (Some(_), 1) => format!(
+            "loaded in Ghostty's dialect on the desktop OpenGL context {version}, 1 line in its translation report: {counts}; vtium's debug log lists it"
+        ),
+        (Some(_), n) => format!(
+            "loaded in Ghostty's dialect on the desktop OpenGL context {version}, {n} lines in its translation report: {counts}; vtium's debug log lists them"
+        ),
+        (None, 0) => format!(
+            "loaded in Ghostty's dialect on the desktop OpenGL context {version}, and its translation report names no uniform or sampler; with the debug setting on, vtium logs the whole report, the compiler's warnings included"
+        ),
+        (None, 1) => format!(
+            "loaded in Ghostty's dialect on the desktop OpenGL context {version}, 1 line in its translation report, not counting the compiler's warnings: {counts}; with the debug setting on, vtium logs the whole report, the compiler's warnings included"
+        ),
+        (None, n) => format!(
+            "loaded in Ghostty's dialect on the desktop OpenGL context {version}, {n} lines in its translation report, not counting the compiler's warnings: {counts}; with the debug setting on, vtium logs the whole report, the compiler's warnings included"
+        ),
+    }
+}
+
+/// How [`ghostty_loaded`] counts `n` lines of a translation report about a
+/// uniform that reads 0.
+#[cfg(feature = "filters")]
+fn uniforms_set_to_0(n: usize) -> String {
+    match n {
+        1 => "1 uniform set to 0".to_owned(),
+        n => format!("{n} uniforms set to 0"),
+    }
+}
+
+/// How [`ghostty_loaded`] counts `n` lines of a translation report about a
+/// sampler that reads black.
+#[cfg(feature = "filters")]
+fn samplers_read_black(n: usize) -> String {
+    match n {
+        1 => "1 sampler that reads black".to_owned(),
+        n => format!("{n} samplers that read black"),
+    }
+}
+
+/// How [`ghostty_loaded`] counts `n` lines of a translation report about a
+/// compiler warning.
+#[cfg(feature = "filters")]
+fn compiler_warnings(n: usize) -> String {
+    match n {
+        1 => "1 compiler warning".to_owned(),
+        n => format!("{n} compiler warnings"),
+    }
+}
+
+/// A line of a translation report: the shader reads `name`, which Ghostty
+/// gives a value and vtium does not yet.
+#[cfg(feature = "filters")]
+pub fn uniform_not_provided(name: impl fmt::Display) -> String {
+    format!("uniform {name}: vtium does not provide it, so it reads as 0")
+}
+
+/// A line of a translation report: the shader reads `name`, a uniform it
+/// declares itself, which nothing sets.
+#[cfg(feature = "filters")]
+pub fn uniform_of_its_own(name: impl fmt::Display) -> String {
+    format!("uniform {name}: the shader's own uniform, which vtium does not set, so it reads as 0")
+}
+
+/// A line of a translation report: the shader reads the sampler `name`,
+/// which is not `iChannel0` and samples a texture of one black pixel.
+#[cfg(feature = "filters")]
+pub fn sampler_reads_black(name: impl fmt::Display) -> String {
+    format!("sampler {name}: vtium provides only iChannel0, so each read of it returns black")
+}
+
+/// A line of a translation report: the compiler warned `message`, as the
+/// driver words it, about the line `line` of the shader's file, or about
+/// no line the driver's log names.
+#[cfg(feature = "filters")]
+pub fn compiler_warning(line: Option<u32>, message: impl fmt::Display) -> String {
+    match line {
+        Some(line) => format!("line {line}: compiler warning: {message}"),
+        None => format!("compiler warning: {message}"),
+    }
+}

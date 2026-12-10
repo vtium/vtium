@@ -341,7 +341,7 @@ checksum() {
 # Whether file $1 is one install wrote: a regular file whose checksum the
 # record holds.
 written() {
-	[ -f "$root$1" ] && [ ! -L "$root$1" ] && recorded "$1" | grep -qxF -- "$(checksum "$1")"
+	[ -f "$root$1" ] && [ ! -L "$root$1" ] && grep -qxF -- "$(checksum "$1")" < <(recorded "$1")
 }
 
 # remove FILE: removes a file install wrote, and the drop-in's directory

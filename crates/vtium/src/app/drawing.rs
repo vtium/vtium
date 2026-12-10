@@ -55,14 +55,18 @@ impl App {
     /// display that left the head logs nothing, and one that joined it logs
     /// its own line. So after a turn, a new mode, a display that comes or
     /// goes, or a change of font or size, the log says how each display
-    /// draws now. While the head's
+    /// draws now. Each display in `before` that the head still draws is
+    /// judged again by the rule checker, moved or not, since its size, its
+    /// turn and the font can each change what the rules find: the log says
+    /// each finding it has not said for the display yet. While the head's
     /// render thread has not yet said which path draws it, vtium logs
-    /// nothing here, since every display line of the head follows once the
-    /// thread has said so.
+    /// nothing here, since every display line of the head, and the findings
+    /// after it, follow once the thread has said so.
     ///
     /// References:
     /// - ADR-1303 D10: the display line names the path that draws the display.
     /// - ADR-1310 D12, "vtium logs it": the line on the pixels left over, again at a mode change.
+    /// - ADR-1301 D8: vtium checks the font set it draws against each display it reads, and logs each finding once.
     pub(super) fn layout_moved(&self, h: usize, before: &Layout) {
         let Some((head, path)) = self.told_path(h) else {
             return;
@@ -73,11 +77,14 @@ impl App {
                 continue;
             };
             let fit = view.fit_changed();
-            if (regrid || fit.is_some() || view.cell() != *cell || view.orientation != *orientation)
-                && let Some(video) = self.videos.get(&key.0)
-            {
-                display_line_fit(&video.name(key.1), video.backend(), path, view, fit);
+            let Some(video) = self.videos.get(&key.0) else {
+                continue;
+            };
+            let name = video.name(key.1);
+            if regrid || fit.is_some() || view.cell() != *cell || view.orientation != *orientation {
+                display_line_fit(&name, video.backend(), path, view, fit);
             }
+            rule_lines(head, &name, view);
         }
     }
 
@@ -370,12 +377,11 @@ impl App {
                 if let Some(straight) = composed.straight {
                     tell_straight(view, video.as_ref(), composed.key.1, straight);
                 }
-                // A display whose pipeline dropped its chain draws the
-                // built-in vtlook, and stops asking for clock frames.
+                // The display's pipeline says whether it draws on the
+                // clock: a chain it dropped draws the built-in vtlook and
+                // stops asking for clock frames.
                 #[cfg(all(feature = "gpu", feature = "filters"))]
-                if composed.chain_dropped {
-                    view.spatial_dropped();
-                }
+                view.set_clocked(composed.clocked);
                 // A display that missed its frame-rate floor draws the
                 // built-in vtlook from its next frame.
                 #[cfg(all(feature = "gpu", feature = "filters"))]
@@ -470,11 +476,14 @@ fn draw_head(
     now: Instant,
 ) {
     let state = head.draw_state();
-    // each display draws its own render timer's line in the box
+    // each display draws its own label and render timer's line in the box
     let overlays: Vec<crate::head::view::Overlay> = head
         .views
-        .values()
-        .map(|v| head.overlay(v.timer_line.as_deref()))
+        .iter()
+        .map(|(k, v)| {
+            let label = head.labels.get(k).map(|(text, _)| text.as_str());
+            head.overlay(label, v.timer_line.as_deref())
+        })
         .collect();
     // The notice screen's notice stays for as long as it is lit (D7).
     if head.has_notices()
@@ -558,6 +567,11 @@ fn draw_head(
         };
         let hook = head.draw_hook.as_ref();
         view.overlay.clone_from(overlay);
+        // a label of `identify` shows for its time from this, its first
+        // frame
+        if let Some((_, due @ None)) = head.labels.get_mut(key) {
+            *due = Some(after(now, super::identify::LABEL_SHOWN));
+        }
         if let Some(way) = scroll {
             view.scroll = way;
         }
@@ -729,17 +743,30 @@ fn tell_straight(view: &mut View, video: &dyn Video, id: DisplayId, straight: bo
 
 /// Logs the GPU path's `notes` about the displays of `head`, each under
 /// its display's connector, so that on a head of several displays the log
-/// says which display a note is about.
+/// says which display a note is about, and at the note's level, followed
+/// by its detail at debug. A note about a shader in Ghostty's dialect
+/// starts with the shader's vtlook, its place among the vtlook's spatial
+/// filters and its file.
 fn gpu_notes(head: &Head, videos: &BTreeMap<PathBuf, Box<dyn Video>>, notes: Vec<Note>) {
     for note in notes {
         let (node, id) = &note.display;
         let name = videos.get(node).map(|v| v.name(*id)).unwrap_or_default();
-        words::head_display(
-            head.name(),
-            &name,
-            &note.text,
-            crate::log_to::warn(module_path!()),
-        );
+        #[cfg(feature = "filters")]
+        let about = note
+            .shader
+            .as_deref()
+            .and_then(|shader| head.vtlook.about_shader(shader));
+        #[cfg(not(feature = "filters"))]
+        let about: Option<String> = None;
+        let lines = std::iter::once((note.level, &note.text))
+            .chain(note.detail.iter().map(|text| (log::Level::Debug, text)));
+        for (level, text) in lines {
+            let out = crate::log_to::at(level, module_path!());
+            match &about {
+                Some(about) => words::shader_on_display(about, head.name(), &name, text, out),
+                None => words::head_display(head.name(), &name, text, out),
+            }
+        }
     }
 }
 
@@ -794,7 +821,24 @@ fn display_lines(head: &Head, videos: &BTreeMap<PathBuf, Box<dyn Video>>) {
     let path = head.painter.as_ref().map(Painter::path).unwrap_or_default();
     for ((node, id), view) in &head.views {
         if let Some(video) = videos.get(node) {
-            display_line(&video.name(*id), video.backend(), path, view);
+            let name = video.name(*id);
+            display_line(&name, video.backend(), path, view);
+            rule_lines(head, &name, view);
+        }
+    }
+}
+
+/// The rule checker's findings on the font `head` draws on the display
+/// named `name` that `view` draws, each logged once for the display: a
+/// warning as a warning, and a note as information.
+///
+/// References:
+/// - ADR-1301 D8: vtium logs each finding once.
+pub(super) fn rule_lines(head: &Head, name: &str, view: &View) {
+    for found in view.untold(head.rule_findings(name, view)) {
+        match found.rule.severity {
+            vtium_settings::rules::Severity::Warning => log::warn!("{}", found.text),
+            vtium_settings::rules::Severity::Note => log::info!("{}", found.text),
         }
     }
 }
@@ -848,6 +892,15 @@ pub(super) fn power_down(video: &mut dyn Video) {
 pub fn render_timer_line(report: &vtium_render::Report, node: &Path, id: DisplayId) -> String {
     words::display_report(report, node.display(), id.0)
 }
+
+#[cfg(test)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::disallowed_methods,
+    clippy::unwrap_used,
+    reason = "a test's clock is the host's, and a test fails by panicking"
+)]
+mod rule_tests;
 
 #[cfg(test)]
 mod tests {

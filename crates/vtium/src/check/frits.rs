@@ -40,8 +40,9 @@ pub(super) const CONSOLE_PACKAGE_SETS: [&str; 5] = [
 ///
 /// References:
 /// - ADR-1204 D9: vtium-fonts ships the catalog beside the fonts it names.
-pub(super) const FONTS_PACKAGE_SETS: [&str; 33] = [
+pub(super) const FONTS_PACKAGE_SETS: [&str; 34] = [
     "dec-vt220",
+    "dec-vt420",
     "ibm-vga",
     "sun-gallant",
     "cascadia-code",
@@ -446,6 +447,18 @@ pub(super) fn look_frits(out: &mut HeadCheck, path: &Path, parsed: &Parsed, sett
             }
             for said in needs.notes {
                 out.notes.push(at(path, line, said).to_string());
+            }
+            // the rule checker's findings on the font set the look draws,
+            // which never count against the file
+            if let Ok((frit, _)) =
+                helper::FritText::read_noting(&file, settings.frits, &settings.trust)
+            {
+                let found = super::rules::findings(Some((path, look)), &frit, settings);
+                out.notes.extend(
+                    super::rules::texts(found)
+                        .into_iter()
+                        .map(|said| at(path, line, said).to_string()),
+                );
             }
             // a built-in look's section keeps the look's layers behind its
             // font set

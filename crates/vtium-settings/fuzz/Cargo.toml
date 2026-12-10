@@ -1,6 +1,6 @@
 # The section reader's, the split's, the section writer's, the vtlook
-# reader's, the palette reader's, the .cube reader's and the shader file
-# reader's fuzz targets,
+# reader's, the palette reader's, the .cube reader's, the shader file
+# reader's and the state file reader's fuzz targets,
 # run with cargo-fuzz on nightly:
 #   cargo +nightly fuzz run reading
 #   cargo +nightly fuzz run split
@@ -9,6 +9,7 @@
 #   cargo +nightly fuzz run palette
 #   cargo +nightly fuzz run cube
 #   cargo +nightly fuzz run vtshader
+#   cargo +nightly fuzz run state
 # Its own workspace, so the main workspace and CI do not build it.
 [package]
 name = "vtium-settings-fuzz"
@@ -69,6 +70,13 @@ bench = false
 [[bin]]
 name = "vtshader"
 path = "fuzz_targets/vtshader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "state"
+path = "fuzz_targets/state.rs"
 test = false
 doc = false
 bench = false

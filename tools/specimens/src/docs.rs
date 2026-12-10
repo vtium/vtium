@@ -182,10 +182,10 @@ fn row(p: &Profile, provisional: bool) -> Result<String, String> {
 
 fn profile_readme(p: &Profile, names: &[String]) -> Result<String, String> {
     let l = p.layout()?;
-    let card = match (l.pages, l.slices) {
+    let card = match (l.pages, l.sliced()) {
         (1, _) => "the whole card on one screen".to_owned(),
-        (pages, 1) => format!("the card on {pages} screens"),
-        (pages, slices) => format!("the card on {pages} screens, each block on {slices},"),
+        (pages, false) => format!("the card on {pages} screens"),
+        (pages, true) => format!("the card on {pages} screens, its blocks cut between tests,"),
     };
     let bars = match p.bar_screens {
         1 => "vtium's message bars on one more",
@@ -267,10 +267,17 @@ fn fetched() -> String {
 }
 
 fn index(rows: &[String], simulated: &[String]) -> String {
-    let titles = card::TITLES
+    let titles = card::CARD
         .iter()
         .enumerate()
-        .map(|(i, t)| format!("{}. {t}", i + 1))
+        .map(|(i, b)| {
+            let tests: String = b
+                .tests
+                .iter()
+                .map(|t| format!("\n    - {}", t.heading))
+                .collect();
+            format!("{}. {}{tests}", i + 1, b.title)
+        })
         .collect::<Vec<_>>()
         .join("\n");
     format!(
@@ -288,7 +295,7 @@ fn index(rows: &[String], simulated: &[String]) -> String {
          |---|---|---|---|---|---|---|---|\n\
          {simulated}\n\n\
          ## The card\n\n\
-         The card is one byte stream of vtium's own, written by `tools/specimens`, in blocks of 40×30 cells. A block is one 320×240 screen at 8×8, and a page holds as many blocks as its grid fits, centered. A grid shorter than a block, such as the 53×26 that 6×9 cells give at 320×240, shows each block over more than one screen: the rows that fit, then the block's title again and the rows after them:\n\n\
+         The card is one byte stream of vtium's own, written by `tools/specimens`, in blocks of 40×30 cells. A block is one 320×240 screen at 8×8, and a page holds as many blocks as its grid fits, centered. Each block holds tests, and each test opens with its heading in yellow, with the words that explain it in gray. A grid shorter than a block, such as the 53×26 that 6×9 cells give at 320×240, shows each block over more than one screen. Each screen repeats the block's title and number, and holds the tests that fit, so a test is never split. The blocks and their tests:\n\n\
          {titles}\n\n\
          `tools/specimens/README.md` lists what the card leaves out and why.\n\n\
          ## The message bars\n\n\

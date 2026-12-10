@@ -176,6 +176,26 @@ fn requests() -> Vec<Request> {
             trial: 3,
             answer: TrialAnswer::NotTried(NotTried::NoSupervisor),
         },
+        Request::StatePart { bytes: vec![b'{'] },
+        Request::StatePart {
+            bytes: vec![0xff; STATE_PART_MAX],
+        },
+        Request::StateEnd,
+        Request::HeadActive {
+            answer: HeadActive::Ok,
+        },
+        Request::HeadActive {
+            answer: HeadActive::NoSuchHead,
+        },
+        Request::HeadActive {
+            answer: HeadActive::Isolated,
+        },
+        Request::Identify {
+            answer: Identified::Ok,
+        },
+        Request::Identify {
+            answer: Identified::OsdOff,
+        },
     ]
 }
 
@@ -316,6 +336,10 @@ fn orders() -> Vec<Order> {
         }),
         Order::GoBack,
         Order::Keep,
+        Order::HeadActive {
+            head: Head::new("desk").unwrap(),
+        },
+        Order::Identify,
     ]
 }
 
@@ -798,12 +822,12 @@ fn the_frame_around_the_fields_is_checked() {
         Err(Refusal::Kind(0))
     );
     assert_eq!(
-        Request::decode(&with(ready, 0, &[19, 0])),
-        Err(Refusal::Kind(19))
+        Request::decode(&with(ready, 0, &[23, 0])),
+        Err(Refusal::Kind(23))
     );
     assert_eq!(
-        Order::decode(&with(ready, 0, &[0x16, 1])),
-        Err(Refusal::Kind(0x116))
+        Order::decode(&with(ready, 0, &[0x18, 1])),
+        Err(Refusal::Kind(0x118))
     );
     assert_eq!(
         Request::decode(&with(ready, 2, &[1])),
@@ -833,6 +857,62 @@ fn the_frame_around_the_fields_is_checked() {
         Order::decode(&with(Order::Stop.encode(), 4, &[1])),
         Err(Refusal::Padding)
     );
+}
+
+/// A part of the state file carries one byte at least and at most
+/// [`STATE_PART_MAX`], with zeros after them, and an answer to `head
+/// active` is one of three.
+#[test]
+fn a_state_part_and_a_head_active_answer_are_refused_out_of_range() {
+    let part = Request::StatePart { bytes: vec![b'x'] }.encode();
+    let max = u8::try_from(STATE_PART_MAX).unwrap();
+    for (at, value) in [(4, 0), (4, max + 1), (4, u8::MAX), (6, b'y'), (SIZE - 1, 1)] {
+        assert_eq!(
+            Request::decode(&with(part, at, &[value])),
+            Err(Refusal::Field(words::STATE_PART)),
+            "{at} {value}"
+        );
+    }
+    let full = Request::StatePart {
+        bytes: vec![b'x'; STATE_PART_MAX],
+    }
+    .encode();
+    assert!(Request::decode(&with(full, 4, &[max])).is_ok());
+    let answer = Request::HeadActive {
+        answer: HeadActive::Ok,
+    }
+    .encode();
+    assert_eq!(
+        Request::decode(&with(answer, 4, &[3])),
+        Err(Refusal::Field(words::HEAD_ACTIVE))
+    );
+    let order = Order::HeadActive {
+        head: Head::new("desk").unwrap(),
+    }
+    .encode();
+    assert_eq!(
+        Order::decode(&with(order, 6, b" ")),
+        Err(Refusal::Field("head"))
+    );
+}
+
+/// An answer to `identify` is one of two, and the order to identify
+/// carries no field, so a byte after its kind is refused.
+#[test]
+fn an_identify_answer_is_refused_out_of_range() {
+    let answer = Request::Identify {
+        answer: Identified::OsdOff,
+    }
+    .encode();
+    for value in [2, u8::MAX] {
+        assert_eq!(
+            Request::decode(&with(answer, 4, &[value])),
+            Err(Refusal::Field(words::IDENTIFY)),
+            "{value}"
+        );
+    }
+    let order = Order::Identify.encode();
+    assert_eq!(Order::decode(&with(order, 4, &[1])), Err(Refusal::Padding));
 }
 
 /// Every descriptor that comes with a request reaches the broker, so
@@ -951,6 +1031,37 @@ fn the_socket_carries_messages_and_descriptors_and_refuses_the_rest() {
     drop(drawer);
     broker.wait_for_close();
     assert!(matches!(broker.next_request().unwrap(), Got::Closed));
+}
+
+/// Over a real socket pair: a side that sends its last message and closes
+/// with the other side's messages unread leaves a reset, which Linux
+/// reports in front of that last message. The request and the order are
+/// still read, and then the end.
+#[test]
+fn the_last_message_in_front_of_a_close_is_read() {
+    let (broker, theirs) = Link::pair().unwrap();
+    let drawer = Link::passed(theirs).unwrap();
+    broker.order(&Order::Stop, None).unwrap();
+    drawer.request(&Request::Ready).unwrap();
+    drop(drawer);
+    broker.wait_for_close();
+    assert!(matches!(
+        broker.next_request().unwrap(),
+        Got::Message(Ok(Request::Ready))
+    ));
+    assert!(matches!(broker.next_request().unwrap(), Got::Closed));
+
+    let (broker, theirs) = Link::pair().unwrap();
+    let drawer = Link::passed(theirs).unwrap();
+    drawer.request(&Request::Ready).unwrap();
+    broker.order(&Order::Stop, None).unwrap();
+    drop(broker);
+    drawer.wait_for_close();
+    assert!(matches!(
+        drawer.next_order().unwrap(),
+        Got::Message(Ok((Order::Stop, None)))
+    ));
+    assert!(matches!(drawer.next_order().unwrap(), Got::Closed));
 }
 
 /// A console's session opened under session processes comes without
@@ -1292,7 +1403,7 @@ fn the_fuzz_seeds_are_accepted_messages() {
         );
         seen += 1;
     }
-    assert_eq!(seen, 44);
+    assert_eq!(seen, 50);
 }
 
 /// Each kind of message that either reader takes has a fuzz seed of its

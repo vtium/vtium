@@ -336,7 +336,7 @@ impl Serve {
             return;
         };
         let mut changed = false;
-        let input = Input::fold(message, text, &mut self.display, &mut |input| {
+        let input = Input::fold(message, text, &mut self.display, &self.grid, &mut |input| {
             changed |= session.input_changed(input).1;
         });
         let answer = Answer::fold(message, text, &mut |answer| session.answer(answer));
@@ -373,7 +373,7 @@ impl Serve {
             Rc::clone(&self.clock),
         );
         let size = ToSession::Size(grid);
-        Input::fold(&size, &[], &mut self.display, &mut |input| {
+        Input::fold(&size, &[], &mut self.display, &grid, &mut |input| {
             session.input(input);
         })
         .ok();
@@ -402,7 +402,7 @@ impl Serve {
         self.grid = grid;
         if let Some(session) = &mut self.session {
             let message = ToSession::Size(grid);
-            Input::fold(&message, &[], &mut self.display, &mut |input| {
+            Input::fold(&message, &[], &mut self.display, &grid, &mut |input| {
                 session.input(input);
             })
             .ok();

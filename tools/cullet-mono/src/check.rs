@@ -37,6 +37,10 @@ pub fn face(face: &Face, bytes: &[u8], pin: &Pin) -> (Measure, Vec<String>) {
                 Ok(names) => problems.extend(name_problems(face, &names)),
             }
             problems.extend(reserved_word_elsewhere(file, &font));
+            match digit_problems(file, &font) {
+                Err(why) => problems.push(format!("{file}: {why}")),
+                Ok(p) => problems.extend(p),
+            }
             match font.characters() {
                 Err(why) => problems.push(format!("{file}: {why}")),
                 Ok(chars) => {
@@ -151,6 +155,70 @@ fn reserved_word_elsewhere(file: &str, font: &Font) -> Vec<String> {
     problems
 }
 
+/// The segmented digits: the face maps each of them, each is as wide as
+/// the eight and lies inside the eight's box, and the segmented eight,
+/// which lights every segment, has the eight's box. So the digits sit on
+/// the figures' baseline with the figures' height.
+///
+/// References:
+/// - ADR-1209 D4: the segmented digits, at the height of Cullet Mono's
+///   figures.
+fn digit_problems(file: &str, font: &Font) -> Result<Vec<String>, String> {
+    let map = font.mapping()?;
+    let missing: Vec<String> = recipe::SEGMENTED_DIGITS
+        .filter(|c| !map.contains_key(c))
+        .map(|c| format!("U+{c:04X}"))
+        .collect();
+    let mut problems = Vec::new();
+    if !missing.is_empty() {
+        problems.push(format!(
+            "{file} lacks the segmented digits {}",
+            missing.join(", ")
+        ));
+    }
+    let eight = *map
+        .get(&recipe::EIGHT)
+        .ok_or("the face maps no eight, U+0038")?;
+    let width = font.advance(eight)?;
+    let (x0, y0, x1, y1) = font
+        .bounds(eight)?
+        .ok_or("the eight, U+0038, has no outline")?;
+    for c in recipe::SEGMENTED_DIGITS {
+        let Some(&glyph) = map.get(&c) else {
+            continue;
+        };
+        let advance = font.advance(glyph)?;
+        if advance != width {
+            problems.push(format!(
+                "{file}: U+{c:04X} is {advance} units wide, not {width} as the eight is"
+            ));
+        }
+        let Some(bounds) = font.bounds(glyph)? else {
+            problems.push(format!("{file}: U+{c:04X} has no outline"));
+            continue;
+        };
+        let (a0, b0, a1, b1) = bounds;
+        for (out, side) in [
+            (b0 < y0, "below"),
+            (b1 > y1, "above"),
+            (a0 < x0, "left of"),
+            (a1 > x1, "right of"),
+        ] {
+            if out {
+                problems.push(format!(
+                    "{file}: U+{c:04X} reaches {side} the eight's box ({x0}, {y0}, {x1}, {y1}), with the box {bounds:?}"
+                ));
+            }
+        }
+        if c == *recipe::SEGMENTED_DIGITS.start() + 8 && bounds != (x0, y0, x1, y1) {
+            problems.push(format!(
+                "{file}: the segmented eight U+{c:04X} has the box {bounds:?}, not the eight's ({x0}, {y0}, {x1}, {y1})"
+            ));
+        }
+    }
+    Ok(problems)
+}
+
 /// `cullet-mono check DIR`: checks each face in `dir` against the recipe
 /// and `pins.tsv`.
 pub fn dir(dir: &Path) -> Result<(), Vec<String>> {
@@ -186,7 +254,7 @@ pub fn dir(dir: &Path) -> Result<(), Vec<String>> {
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 mod tests {
     use super::*;
-    use crate::sfnt::tests::{font, font_with};
+    use crate::sfnt::tests::{FIGURE, Metric, font, font_of, font_with};
 
     const REGULAR: Face = recipe::FACES[0];
 
@@ -201,9 +269,17 @@ mod tests {
         ]
     }
 
+    /// The characters of a face that passes, with `extra` in place of as
+    /// many of its CJK characters: the eight, the segmented digits, and
+    /// CJK characters up to the count.
     fn chars(extra: &[u32]) -> Vec<u32> {
-        let n = u32::try_from(recipe::CHARACTERS - extra.len()).unwrap();
-        (0x4E00..0x4E00 + n).chain(extra.iter().copied()).collect()
+        let digits: Vec<u32> = recipe::SEGMENTED_DIGITS.collect();
+        let n = u32::try_from(recipe::CHARACTERS - extra.len() - digits.len() - 1).unwrap();
+        std::iter::once(recipe::EIGHT)
+            .chain(digits)
+            .chain(0x4E00..0x4E00 + n)
+            .chain(extra.iter().copied())
+            .collect()
     }
 
     fn pin_for(bytes: &[u8]) -> Pin {
@@ -346,7 +422,8 @@ mod tests {
         let bytes = font(&names("Cullet Mono"), &c);
         let p = problems(&bytes, &pin_for(&bytes));
         assert_eq!(p.len(), 1, "{p:?}");
-        assert!(p[0].contains("maps 11637 characters"), "{p:?}");
+        let fewer = format!("maps {} characters", recipe::CHARACTERS - 1);
+        assert!(p[0].contains(&fewer), "{p:?}");
     }
 
     #[test]
@@ -360,6 +437,70 @@ mod tests {
         assert!(
             p[0].contains("bytes, not") && p[1].contains("as pins.tsv pins it"),
             "{p:?}"
+        );
+    }
+
+    #[test]
+    fn a_missing_segmented_digit_fails() {
+        // two CJK characters in place of the two digits, so the count holds
+        let mut c = chars(&[]);
+        c.retain(|&c| c != 0x1FBF3 && c != 0x1FBF9);
+        c.extend([0x4DFE, 0x4DFF]);
+        let bytes = font(&names("Cullet Mono"), &c);
+        let p = problems(&bytes, &pin_for(&bytes));
+        assert_eq!(
+            p,
+            [format!(
+                "{} lacks the segmented digits U+1FBF3, U+1FBF9",
+                REGULAR.output
+            )]
+        );
+    }
+
+    /// The problems of a face whose glyph for `c` has `metric`, and whose
+    /// other glyphs all have the eight's.
+    fn with_glyph(c: u32, metric: Metric) -> Vec<String> {
+        let all = chars(&[]);
+        let at = all.iter().position(|&x| x == c).unwrap();
+        let glyph = u16::try_from(at + 1).unwrap();
+        let bytes = font_of(&names("Cullet Mono"), &all, &[], &|g| {
+            if g == glyph { metric } else { FIGURE }
+        });
+        problems(&bytes, &pin_for(&bytes))
+    }
+
+    #[test]
+    fn a_segmented_digit_off_the_figures_fails() {
+        let (advance, (x0, y0, x1, y1)) = FIGURE;
+        let wider = with_glyph(0x1FBF0, (advance + 100, (x0, y0, x1, y1)));
+        assert_eq!(
+            wider,
+            [format!(
+                "{}: U+1FBF0 is 600 units wide, not 500 as the eight is",
+                REGULAR.output
+            )]
+        );
+        for (box_, why) in [
+            ((x0, y0 - 1, x1, y1), "below"),
+            ((x0, y0, x1, y1 + 30), "above"),
+            ((x0 - 1, y0, x1, y1), "left of"),
+        ] {
+            let p = with_glyph(0x1FBF1, (advance, box_));
+            assert_eq!(p.len(), 1, "{p:?}");
+            assert!(
+                p[0].contains("U+1FBF1 reaches") && p[0].contains(why),
+                "{p:?}"
+            );
+        }
+        let inside = with_glyph(0x1FBF1, (advance, (300, 50, 400, 600)));
+        assert_eq!(inside, Vec::<String>::new());
+        let p = with_glyph(0x1FBF8, (advance, (x0 + 31, y0, x1, y1)));
+        assert_eq!(
+            p,
+            [format!(
+                "{}: the segmented eight U+1FBF8 has the box (93, 20, 438, 646), not the eight's (62, 20, 438, 646)",
+                REGULAR.output
+            )]
         );
     }
 }

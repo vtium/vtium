@@ -46,8 +46,11 @@
 //! reader found there and needs. Each is an error of the checking stage.
 //!
 //! vtium looks a shader up in two folders, the administrator's,
-//! [`SHADERS`](super::SHADERS), and then the package's, [`PACKAGE_SHADERS`](super::PACKAGE_SHADERS), and reads
-//! one only when it is active: the batch lists it, and it passes the trust
+//! [`SHADERS`](super::SHADERS), and then the package's, [`PACKAGE_SHADERS`](super::PACKAGE_SHADERS).
+//! In each folder it looks for `NAME.vtshader` and then `NAME.glsl`, a
+//! shader written for the terminal Ghostty, which [`super::ghostty`]
+//! reads without a header and without a check. vtium reads a file only
+//! when it is active: the batch lists it, and it passes the trust
 //! rule every resource passes, which [`crate::cullet`] checks on the
 //! descriptor vtium then reads from. A file the batch does not list is no
 //! candidate, so an inactive copy in the administrator's folder leaves the
@@ -62,6 +65,7 @@
 //! - ADR-1304 D1: a spatial filter's declaration comes from its shader file's header.
 //! - ADR-1304 D3: the caps of 25 reads and of a reach of 256 pixels.
 //! - ADR-1205 D4: the trust rule and the batch, one gate for every resource.
+//! - ADR-1304 D20: `NAME.glsl`, a shader in Ghostty's dialect, after `NAME.vtshader` in each folder.
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -71,6 +75,7 @@ use std::sync::{Mutex, PoisonError};
 use vtium_render::filter::{self, Declaration, Fixed, Given, Kind, Layer, Param};
 
 use super::cube::{Fault, Faults};
+use super::ghostty::{GHOSTTY_SUFFIX, read_ghostty};
 use super::read::{Value, integer, number};
 use super::report::quoted;
 use super::requires::{KEYS, Requires, list, needs as requires_needs};
@@ -145,6 +150,20 @@ pub struct ShaderParam {
     pub line: usize,
 }
 
+/// The language a shader file is written in, which its suffix says.
+///
+/// References:
+/// - ADR-1304 D20: a `.glsl` file is in Ghostty's dialect, and a `.vtshader` file in vtium's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dialect {
+    /// vtium's own, a `.vtshader` file: GLSL ES 3.00 that defines
+    /// `apply`, after a header of `#pragma vtium` lines.
+    Vtium,
+    /// Ghostty's, a `.glsl` file: GLSL that defines `mainImage`, which
+    /// vtium compiles after the translation of [`super::translate`].
+    Ghostty,
+}
+
 /// A shader file that reads cleanly.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shader {
@@ -157,18 +176,24 @@ pub struct Shader {
     /// unknown license.
     pub license: Option<String>,
     pub reach: Reach,
+    /// How many texels it reads for each pixel it writes, from 1 to 25,
+    /// or 0 for a shader in Ghostty's dialect, whose reads vtium does not
+    /// count.
     pub reads: u32,
     /// The display requirements the shader adds to a vtlook that names
     /// it.
     pub requires: Requires,
     pub params: Vec<ShaderParam>,
-    /// Whether it reads the time.
+    /// Whether its header declares that it reads the time. For a shader
+    /// in Ghostty's dialect, false: its linked program's active uniforms
+    /// say whether it reads the time.
     pub time: bool,
     /// Whether it reads its previous frame.
     pub feedback: bool,
     /// The whole file, header included, which the GLSL compiler reads as
-    /// it is.
+    /// it is in vtium's dialect, and after the translation in Ghostty's.
     pub source: String,
+    pub dialect: Dialect,
 }
 
 /// A shader's reach: how many pixels away from the pixel it writes it
@@ -256,6 +281,12 @@ fn gcd(mut a: u128, mut b: u128) -> u128 {
 }
 
 impl Reach {
+    /// The reach of the whole frame, `max(width, height)`, which lets a
+    /// shader read any pixel of it.
+    pub(super) fn whole_frame() -> Reach {
+        Reach(Expr::Op('M', Box::new(Expr::Width), Box::new(Expr::Height)))
+    }
+
     /// The reach in whole pixels, rounded up, for a frame `width` by
     /// `height` and the parameters' `values`, as a vtlook's filter holds
     /// them. `None` when the expression divides by zero, is negative, or
@@ -571,6 +602,7 @@ pub fn read_shader(name: &str, file: &Path, bytes: &[u8]) -> Result<Shader, Faul
             time: h.time.is_some(),
             feedback: h.feedback.is_some(),
             source,
+            dialect: Dialect::Vtium,
         }),
         _ => {
             if r.faults.is_empty() {
@@ -1410,15 +1442,30 @@ pub(super) enum Found {
 }
 
 /// Looks up the shader `name` in `shaders`' folders, in order, among the
-/// files the batch lists, and reads the first it finds.
+/// files the batch lists, and reads the first it finds. In each folder,
+/// vtium looks for `NAME.vtshader` and then `NAME.glsl`, a shader in
+/// Ghostty's dialect, so a `.vtshader` tuned from a Ghostty shader takes
+/// the place of the `.glsl` beside it, and taking it out of the batch
+/// brings the `.glsl` back. The administrator's `.glsl` still comes before the package's
+/// `.vtshader`, as every file of the administrator's folder does.
+///
+/// References:
+/// - ADR-1304 D20, "the file" and "a tuned override": `NAME.vtshader` first and `NAME.glsl` second in each folder, and the administrator's folder before the package's.
 pub(super) fn find_shader(name: &str, shaders: &Shaders) -> Found {
     let file = format!("{name}{SHADER_SUFFIX}");
+    let glsl = format!("{name}{GHOSTTY_SUFFIX}");
     if !filter::good_name(name) {
         return Found::Unnamed(words::bad_shader_name(quoted(name)));
     }
-    let paths: Vec<PathBuf> = shaders.folders.iter().map(|d| d.join(&file)).collect();
+    let paths: Vec<PathBuf> = shaders
+        .folders
+        .iter()
+        .flat_map(|d| [d.join(&file), d.join(&glsl)])
+        .collect();
     if let Some(path) = paths.iter().find(|p| shaders.gate.holds(p)) {
+        let ghostty = path.ends_with(&glsl);
         return match load(path, shaders.gate) {
+            Ok(bytes) if ghostty => Found::Shader(read_ghostty(name, path, &bytes)),
             Ok(bytes) => match read_shader(name, path, &bytes) {
                 Ok(shader) => Found::Shader(shader),
                 Err(faults) => Found::Faults {
@@ -1455,7 +1502,7 @@ pub(super) fn find_shader(name: &str, shaders: &Shaders) -> Found {
     } else {
         list(&names)
     };
-    Found::Nowhere(words::no_shader_file(file, within))
+    Found::Nowhere(words::no_shader_file(file, glsl, within))
 }
 
 /// The bytes of the shader file `file`, read through `gate`, which the
@@ -1851,7 +1898,7 @@ vec4 apply(vec2 at) {
     // A planned filter's name with no shader file still reads as planned,
     // with its values checked against the planned declaration, and a
     // name that is neither a shader file's nor a planned filter's fails at
-    // the reading stage, naming both folders.
+    // the reading stage, naming both files it looked for and both folders.
     #[test]
     fn a_planned_name_with_no_file_still_reads_as_planned() {
         let f = Fixture::new("shader-planned");
@@ -1877,7 +1924,7 @@ vec4 apply(vec2 at) {
         assert_eq!(
             said,
             [format!(
-                "{}:2: spatial filter 1 of 1, bloom: reading: There is no shader file bloom.vtshader in {} or {}.",
+                "{}:2: spatial filter 1 of 1, bloom: reading: There is no shader file bloom.vtshader or bloom.glsl in {} or {}.",
                 f.root.join("looks/plan.vtlook").display(),
                 f.etc().display(),
                 f.share().display()
@@ -1907,6 +1954,97 @@ vec4 apply(vec2 at) {
             .unwrap_or_default();
         let file = f.share().join("bloom.vtshader").display().to_string();
         assert_eq!(said, super::super::words::inactive_shader(&file));
+    }
+
+    // In each folder vtium looks for `NAME.vtshader` and then `NAME.glsl`,
+    // and the administrator's folder comes first: a `.glsl` alone reads in
+    // Ghostty's dialect as its author wrote it, a `.vtshader` beside it
+    // takes its place, and removing that brings the `.glsl` back. A
+    // `.glsl` declares no parameter, so a value in its section is an
+    // error, and an inactive `.glsl` is named as any inactive shader is.
+    #[test]
+    fn a_glsl_file_comes_after_the_vtshader_of_its_folder() {
+        const GLOW: &str = "void mainImage(out vec4 fragColor, in vec2 fragCoord) {\n    fragColor = texture(iChannel0, fragCoord / iResolution.xy);\n}\n";
+        let f = Fixture::new("shader-ghostty");
+        let text = "version = 1\n[spatial glow]\n";
+        let found = |active: &[&str]| {
+            let look = f
+                .look("bright", text, active)
+                .unwrap_or_else(|e| panic!("{e:?}"));
+            assert!(look.planned.is_empty());
+            let shader = look
+                .spatial
+                .first()
+                .and_then(|g| g.shader.clone())
+                .unwrap_or_else(|| panic!("no glow"));
+            (shader.file.clone(), shader.dialect, shader.source.clone())
+        };
+        f.write("etc/glow.glsl", GLOW, 0o644);
+        assert_eq!(
+            found(&["etc/glow.glsl"]),
+            (f.etc().join("glow.glsl"), Dialect::Ghostty, GLOW.to_owned())
+        );
+        // a tuned .vtshader beside it takes its place
+        f.write("etc/glow.vtshader", MASK, 0o644);
+        assert_eq!(
+            found(&["etc/glow.glsl", "etc/glow.vtshader"]),
+            (
+                f.etc().join("glow.vtshader"),
+                Dialect::Vtium,
+                MASK.to_owned()
+            )
+        );
+        // and taking it out of the batch, or removing it as well, brings
+        // the .glsl back
+        assert_eq!(found(&["etc/glow.glsl"]).0, f.etc().join("glow.glsl"));
+        std::fs::remove_file(f.etc().join("glow.vtshader")).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(found(&["etc/glow.glsl"]).0, f.etc().join("glow.glsl"));
+        // the administrator's .glsl comes before the package's .vtshader,
+        // and the administrator's .vtshader before the package's .glsl
+        f.write("share/glow.vtshader", MASK, 0o644);
+        assert_eq!(
+            found(&["etc/glow.glsl", "share/glow.vtshader"]).0,
+            f.etc().join("glow.glsl")
+        );
+        std::fs::remove_file(f.etc().join("glow.glsl")).unwrap_or_else(|e| panic!("{e}"));
+        f.write("etc/glow.vtshader", MASK, 0o644);
+        f.write("share/glow.glsl", GLOW, 0o644);
+        assert_eq!(
+            found(&["etc/glow.vtshader", "share/glow.glsl"]).0,
+            f.etc().join("glow.vtshader")
+        );
+        assert_eq!(
+            found(&["share/glow.vtshader", "share/glow.glsl"]).0,
+            f.share().join("glow.vtshader")
+        );
+        assert_eq!(found(&["share/glow.glsl"]).1, Dialect::Ghostty);
+        // a Ghostty shader declares no parameter
+        let Err(failure) = f.look(
+            "bright",
+            "version = 1\n[spatial glow]\nstrength = 1\n",
+            &["share/glow.glsl"],
+        ) else {
+            panic!("a value for a Ghostty shader read");
+        };
+        let said: Vec<String> = failure.reports.iter().map(ToString::to_string).collect();
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(
+            said.iter()
+                .all(|l| l.starts_with("spatial filter 1 of 1, glow: checking: ")
+                    && l.contains("strength")),
+            "{said:?}"
+        );
+        // an inactive .glsl is named with the command that activates it
+        std::fs::remove_file(f.etc().join("glow.vtshader")).unwrap_or_else(|e| panic!("{e}"));
+        std::fs::remove_file(f.share().join("glow.vtshader")).unwrap_or_else(|e| panic!("{e}"));
+        let Err(failure) = f.look("bright", text, &[]) else {
+            panic!("an inactive glow read");
+        };
+        let file = f.share().join("glow.glsl").display().to_string();
+        assert_eq!(
+            failure.reports.first().map(|r| r.message.clone()),
+            Some(super::super::words::inactive_shader(&file))
+        );
     }
 
     // A planned filter's name whose shader file is installed and not

@@ -1,4 +1,4 @@
-//! The words of the overlay screens (ADR-1401 D5, D7, D8, D9), each from
+//! The words of the overlay screens (ADR-1401 D5, D7, D8, D9, D12), each from
 //! the console function that gives it, so a reworded notice moves its
 //! golden. The names and the device are the screens' own: the head `desk`,
 //! active and showing console 2 of 3, the head `side` beside it, and the
@@ -43,6 +43,17 @@ const ONE_ERROR_CLOSED: &str =
 /// `osd = full`'s line on the active head.
 pub fn osd_active() -> Result<String, String> {
     Ok(notice::words::osd_line(true, "desk", 2, 3))
+}
+
+/// The box's first lines while `identify` labels a display of the head
+/// `desk` under `osd = full` (ADR-1401 D12): the display's label `Left
+/// monitor · desk`, then the on-screen display's line, as a head puts them
+/// together.
+pub fn identify_full() -> Result<String, String> {
+    let label = notice::words::display_label("Left monitor", "desk");
+    let line = notice::words::osd_line(true, "desk", 2, 3);
+    vtium::head::view::box_lines(Some(&label), Some(&line), None)
+        .ok_or_else(|| "the label's box holds no line".to_owned())
 }
 
 /// `osd = full`'s line on a head that is not the active one.

@@ -553,6 +553,38 @@ fn a_section_removed_from_a_text_past_the_bound_leaves_the_rest_as_it_was() {
     assert!(unclosed(&out), "within the bound the line's error shows");
 }
 
+// A text with a head and no `version` line is a flow that misses its
+// version, and the writer reads the whole text, so a look it adds goes
+// before the head and gives the text no `version` line. The reader stops
+// at FILE_MAX: while the head's line ends past the bound it sees no
+// section and names no missing version, and once the look's heading sits
+// within the bound it names the text's missing version. The `sections`
+// fuzz target once took that error for the edit's.
+#[test]
+fn a_look_added_before_a_head_past_the_bound_shows_the_missing_version() {
+    let mut top = String::new();
+    while top.len() < FILE_MAX - 100 {
+        top.push_str("# a comment\n");
+    }
+    let head = format!("[head a] # {}\n", "x".repeat(200));
+    let text = format!("{top}{head}");
+    let missing = |t: &str| {
+        reading(t.as_bytes())
+            .errors
+            .errors
+            .iter()
+            .any(|e| e.problem == Problem::MissingVersion)
+    };
+    assert!(missing(&head), "a head with no version misses it");
+    assert!(!missing(&text), "the bound hides the head from the reader");
+    let out = add_section(&text, Of::Look("b")).expect("the edit");
+    assert_eq!(out, format!("{top}[look b]\n\n{head}"));
+    assert!(
+        missing(&out),
+        "within the bound the look's heading shows it"
+    );
+}
+
 #[test]
 fn a_removed_look_leaves_its_heads_naming_it() {
     let out = remove_section(TWO, Of::Look("big")).expect("the edit");

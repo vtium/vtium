@@ -22,14 +22,16 @@
 #
 # arch-check needs pacman's file database (pacman -Fy). It fails on each
 # row whose package does not install its file, so a package that renames
-# a file fails before a release. The rows of vtium-fonts itself name the
-# four fonts the recipe carries, which no repository lists; the check
-# leaves them to the recipe.
+# a file fails before a release. Two packages' rows name files that no
+# repository lists, and the check leaves them to their recipes: those of
+# vtium-fonts itself, the four fonts the recipe carries, and those of
+# ttf-vt420, the VT420 font's package of its own on the AUR.
 #
 # References:
 # - ADR-1205 D4, as amended on 2026-11-27: what vtium-fonts's list holds,
 #   how it is made from a table in vtium's tree, and the check of the
 #   table on an Arch machine.
+# - ADR-1500 D8: the VT420 font's package of its own, apart from vtium's.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 table=$here/packages.tsv
@@ -82,7 +84,7 @@ write() {
 arch_check() {
     command -v pacman >/dev/null || die "arch-check needs pacman"
     bad=0
-    pkgs=$(awk -F'\t' '!/^#/ && $2 != "vtium-fonts" { print $2 }' "$table" | LC_ALL=C sort -u)
+    pkgs=$(awk -F'\t' '!/^#/ && $2 != "vtium-fonts" && $2 != "ttf-vt420" { print $2 }' "$table" | LC_ALL=C sort -u)
     for pkg in $pkgs; do
         if ! have=$(pacman -Fl "$pkg" 2>/dev/null); then
             echo "fonts: pacman lists no files of $pkg; run pacman -Fy, or the package is gone" >&2

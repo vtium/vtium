@@ -219,8 +219,9 @@ impl App {
     /// Runs the reload asked for, at the end of a turn: by SIGHUP, or by
     /// requests on the control socket, which it answers once the reload
     /// has applied. Several requests before the turn's end share one
-    /// reload and its answer. The control socket's other requests, and
-    /// the trial they run, are served first (`conf_trial.rs`). While a
+    /// reload and its answer. `head active` and `identify` are answered at once, and the
+    /// control socket's other requests, and the trial they run, are served
+    /// first (`conf_trial.rs`). While a
     /// trial of a candidate runs, nothing reloads, each request gets
     /// `error trial-running`, and systemd hears the reload begin and end.
     ///
@@ -233,11 +234,18 @@ impl App {
         };
         let mut trials = Vec::new();
         for (request, asked) in taken {
-            if request == crate::control::Request::Reload {
-                self.reload_due = true;
-                self.asking.push(asked);
-            } else {
-                trials.push((request, asked));
+            match request {
+                crate::control::Request::Reload => {
+                    self.reload_due = true;
+                    self.asking.push(asked);
+                }
+                crate::control::Request::HeadActive(name) => {
+                    asked.answer(&self.head_active(&name).to_string());
+                }
+                crate::control::Request::Identify => {
+                    asked.answer(&self.identify(now).to_string());
+                }
+                request => trials.push((request, asked)),
             }
         }
         self.serve_trial(trials, now);
@@ -257,6 +265,7 @@ impl App {
                 return;
             }
             let reloaded = self.reload_at(now);
+            self.state_due = true;
             let line = crate::control::answer(&reloaded);
             for asked in std::mem::take(&mut self.asking) {
                 asked.answer(&line);

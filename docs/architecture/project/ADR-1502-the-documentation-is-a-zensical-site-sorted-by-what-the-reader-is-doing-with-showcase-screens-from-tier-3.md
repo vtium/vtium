@@ -302,6 +302,8 @@ The 23 relative links that leave `docs/` today change to full addresses in the w
 
 ### D6: the showcase screens
 
+> Note 2026-12-08: the docs site carries Open Graph and Twitter card tags on every page, through the Zensical theme override `tools/site/theme/main.html`, and the hero picture of the showcase is the preview a shared link shows. The docs workflow checks every built page for the tags.
+
 > Edited 2026-11-04: the maintainer chose Iosevka in place of JetBrains Mono, and asked for a scene that shows several fonts side by side, bitmap and outline (`considered`). It read: "JetBrains Mono, Noto Sans CJK, Noto Sans Devanagari, Noto Naskh Arabic, Noto Color Emoji, and Symbols Nerd Font Mono for the prompt's symbols", and seven scenes, without the fonts scene.
 
 > Edited 2026-11-14: the maintainer decided that the showcase is sorted by category, with a hero screen for each category in place of one long list, and that a card which draws something new adds a screen to its category (`considered`). The bullets "The categories", "The header lines", "The page" and "The hero rule" are new. The edited bullets below each carry a note with what they read before.
@@ -406,6 +408,8 @@ The first list of candidates follows, grouped by category. "Today" means the beh
 ### D7: a video of vtium, later
 
 A video or screen recording of vtium is a later how-to guide, "Record a VT", and nothing in this record builds it. On a real VT, ffmpeg's `kmsgrab` input reads the frame the display shows straight from KMS; it needs the `CAP_SYS_ADMIN` capability, so it runs as root, and its frames are copied to memory with ffmpeg's `hwdownload` filter and encoded to WebM for the site. The maintainer records on their own machine, and an agent never does, since the recording reads the display as root. Whether `kmsgrab` works inside tier 3's guest, where vtium draws into dumb buffers on `virtio-gpu`, is untested; if it does, recordings can come from the guest as the screenshots do.
+
+> Note 2026-12-08: recordings now come from tier 3's guest, by another route than `kmsgrab`. `make demo-video` plays one of vtium-config's use cases on a real vtium console in the guest, with the case's checks. It captures the console's display through QEMU's `screendump`, as tier 3 captures its screenshots. It keeps one frame after each step, or frames at a fixed rate, and encodes them with ffmpeg as a WebM video with a poster image. Nobody records as root, so an agent can make a recording. The docs carry its first video, in the how-to guide on changing vtium's configuration: making a look and using it on the console. The how-to guide "Record a VT", for recordings on a real VT, is still unwritten.
 
 ### The maintainer's answers
 

@@ -85,6 +85,9 @@ class Qemu:
         # a VNC server of its own, through which the size is set.
         heads = [(dev, head, size, os.path.join(self.sockets, "vnc%d.sock" % n))
                  for n, (dev, head, size) in enumerate(heads, 1)]
+        # each head's VNC server by (device, head), through which a check may
+        # ask the head for another size later (vnc_set_size)
+        self.vnc_heads = {(dev, head): path for dev, head, _, path in heads}
         # ttyS0 is the guest's console. ttyS1 carries the scenario's events
         # (guest/setup), so the driver can wait for a login or a drawn screen.
         self.serial = os.path.join(workdir, "serial.log")
@@ -222,13 +225,16 @@ class Qemu:
         tmp = path + ".tmp"
         self.cmd("screendump", filename=tmp, format="ppm", **(output or {}))
         # screendump returns before the file is complete on some backends.
-        for _ in range(100):
+        # The file is read again every 10 ms, for up to 10 s, so a capture
+        # costs little more than QEMU's own write: a demonstration video's
+        # live mode captures many a second (t3_demo).
+        for _ in range(1000):
             try:
                 img = t3img.read(tmp)
                 os.replace(tmp, path)
                 return img
             except (ValueError, IndexError, OSError):
-                time.sleep(0.1)
+                time.sleep(0.01)
         raise RuntimeError("screendump did not produce a readable image")
 
     def wait_serial(self, marker, timeout, log_path=None, fail=None, since=0):

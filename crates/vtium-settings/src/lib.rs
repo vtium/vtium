@@ -92,9 +92,11 @@ pub mod palette;
 mod parse;
 mod place;
 mod route;
+pub mod rules;
 #[cfg(test)]
 mod scratch;
 mod split;
+pub mod state;
 pub mod translation;
 pub mod vtlook;
 pub mod words;

@@ -43,6 +43,7 @@ nav = [
       { "Get a usable console back" = "get-a-usable-console-back.md" },
       { "Choose a font" = "fonts.md" },
       { "Fonts for other scripts" = "fonts-for-scripts.md" },
+      { "Use a shader written for Ghostty" = "ghostty-shaders.md" },
       { "Set up heads" = "heads.md" },
       { "Find out what went wrong" = "troubleshooting.md" },
   ] },
@@ -155,6 +156,9 @@ not_in_nav = """
 """
 
 [project.theme]
+# The theme's main.html, overridden in tools/site/theme to add the social
+# card that [project.extra.social_image] describes to every page's head.
+custom_dir = "tools/site/theme"
 language = "en"
 # The reader's own fonts: the theme loads none from Google.
 font = false
@@ -179,6 +183,18 @@ media = "(prefers-color-scheme: dark)"
 scheme = "slate"
 toggle.icon = "lucide/moon"
 toggle.name = "Switch to light mode"
+
+# The social card: the preview image a chat program or a social network
+# shows for a link to any page of the site. It is the home page's hero, the
+# capture of vtium drawing a shell session that make showcase makes, so it
+# never drifts from what the home page shows. width and height are the
+# PNG's own, and alt is the hero's alt text in docs/index.md. tools/site's
+# test of the built site fails when any of the three no longer matches.
+[project.extra.social_image]
+path = "showcase/hero.png"
+width = 1920
+height = 1080
+alt = "A shell session on a Linux console in a smooth monospaced font: a colored prompt, a directory listing, a git log with a branch graph, a row of six images with their file names, greetings in several languages and scripts with emoji, and a line of underline and text styles."
 
 [project.markdown_extensions]
 tables = {}

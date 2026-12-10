@@ -145,6 +145,12 @@ fi
 if [ -d "$disc"/looks ]; then
     install -Dm644 -t /etc/vtium/looks "$disc"/looks/*.vtlook
 fi
+# A variant that draws a shader written for Ghostty (t3_ghostty.py) installs
+# the author's file, owned by root, where vtium reads the administrator's
+# shaders, as an administrator would.
+if [ -d "$disc"/ghostty-shaders ]; then
+    install -Dm644 -t /etc/vtium/shaders "$disc"/ghostty-shaders/*.glsl
+fi
 # A variant that checks vtium without a shipped frit removes it from the
 # install tree's frits, so it shows that the built-in looks read none
 # (t3_fonts.py).
@@ -311,8 +317,27 @@ if [ "$mode" = seat ] && [ -f /usr/lib/systemd/system/vtium-seat-split@.service 
 fi
 systemctl daemon-reload
 rm -rf /usr/local/share/tier3
-cp -r "$disc"/screens /usr/local/share/tier3
+cp -R "$disc"/screens /usr/local/share/tier3
 install -m755 "$disc"/t3 /usr/local/bin/t3
+# The use cases' variant (t3_use_cases.py) carries each case's plan, the
+# session's script that plays them and the agent's requests for them. The
+# person may run the privileged step of Save and Install, sudo vtium-config
+# apply, without a password, as a person who saves would type theirs
+# (ADR-1208 D5, ADR-1516 D6).
+usecases=none
+if [ -d "$disc"/use-cases ]; then
+    cp -R "$disc"/use-cases/plans /usr/local/share/tier3/use-cases
+    install -m755 "$disc"/use-cases/t3-use-cases /usr/local/bin/t3-use-cases
+    install -m755 "$disc"/use-cases/t3-use-cases-agent /usr/local/sbin/t3-use-cases-agent
+    if ! command -v sudo > /dev/null; then
+        printf 'TIER3-INSTALL-FAIL the guest has no sudo, which Save and Install run\n' > /dev/ttyS0
+        exit 1
+    fi
+    mkdir -p /etc/sudoers.d
+    printf 'tester ALL=(root) NOPASSWD: /usr/bin/vtium-config apply *\n' > /etc/sudoers.d/t3-use-cases
+    chmod 440 /etc/sudoers.d/t3-use-cases
+    usecases="$(find /usr/local/share/tier3/use-cases -name plan.tsv | wc -l) plans"
+fi
 # ttyS1 is the harness's event port: the scenario reports a login and each
 # drawn screen there, and the driver waits for those lines.
 stty -F /dev/ttyS1 clocal
@@ -328,6 +353,7 @@ report=$(echo "TIER3-INSTALL-OK packages: $(pacman -Q | grep -e kmscon -e libtsm
     "images: $images;" \
     "split: $split;" \
     "vconsole: $vconsole;" \
+    "usecases: $usecases;" \
     "tree: $tree")
 if [ -f "$disc"/soft-reboot ]; then
     mkdir -p "${claimed%/*}"

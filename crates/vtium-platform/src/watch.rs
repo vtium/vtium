@@ -1,15 +1,19 @@
-//! A watch on udev's events for displays and input devices, for a program
+//! A watch on the events for displays and input devices, for a program
 //! that only needs to know that a device came, went or changed, such as
-//! vtium-config's Flow view (ADR-1403 D7). It reads each event's action,
-//! subsystem and name from the netlink socket and opens no device node,
-//! unlike [`crate::udev::Udev`], which opens a card to learn its driver.
-//! With no udev daemon running no event arrives.
+//! vtium-config's Flow view. It reads each event's action, subsystem and
+//! name from the netlink socket and opens no device node, unlike
+//! [`crate::udev::Udev`], which opens a card to learn its driver. It
+//! listens where the console's monitor listens: to udev while a udev
+//! daemon runs, else to the kernel's own events.
+//!
+//! References:
+//! - ADR-1403 D7: the Flow view that the watch tells of a device.
 
 use std::ffi::OsStr;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
 
-/// What one udev event says happened.
+/// What one event says happened.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
     Came(Device),
@@ -43,7 +47,7 @@ pub fn change(action: Option<&str>, subsystem: Option<&str>, name: &str) -> Opti
     }
 }
 
-/// The watch: udev's monitor socket for the `drm` and `input` subsystems.
+/// The watch: a monitor socket for the `drm` and `input` subsystems.
 pub struct Watch {
     socket: udev::MonitorSocket,
 }
@@ -55,10 +59,15 @@ impl std::fmt::Debug for Watch {
 }
 
 impl Watch {
-    /// Listens to udev's events for displays and input devices, without
-    /// blocking.
+    /// Listens to the events for displays and input devices, without
+    /// blocking: udev's while a udev daemon runs, else the kernel's.
     pub fn new() -> io::Result<Watch> {
-        let socket = udev::MonitorBuilder::new()?
+        Watch::listening(crate::udev::udev_daemon_runs())
+    }
+
+    /// [`Watch::new`] on a machine where a udev daemon runs or not.
+    pub(crate) fn listening(udev_daemon: bool) -> io::Result<Watch> {
+        let socket = crate::udev::monitor(udev_daemon)?
             .match_subsystem("drm")?
             .match_subsystem("input")?
             .listen()?;
@@ -129,6 +138,20 @@ mod tests {
                     && !t.starts_with("/dev/ptmx")
             })
             .collect()
+    }
+
+    /// Without a udev daemon the watch listens to the kernel's own
+    /// events, and with one to udev's alone, as the console's monitor
+    /// does. Where netlink is refused, as in some sandboxes, there is
+    /// nothing to check.
+    #[test]
+    fn without_a_udev_daemon_the_watch_listens_to_the_kernel() {
+        use crate::udev::{KERNEL_GROUP, netlink_groups};
+        let (Ok(kernel), Ok(udev)) = (Watch::listening(false), Watch::listening(true)) else {
+            return;
+        };
+        assert_eq!(netlink_groups(&kernel).unwrap(), KERNEL_GROUP);
+        assert_eq!(netlink_groups(&udev).unwrap() & KERNEL_GROUP, 0);
     }
 
     /// Reading the watch opens no device, whatever the events. Where

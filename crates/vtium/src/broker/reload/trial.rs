@@ -246,6 +246,12 @@ impl Reloads {
         self.trials.supervisor = supervisor;
     }
 
+    /// The name of the supervisor that starts vtium again, as the state
+    /// file names it.
+    pub(super) fn trials_supervisor(&self) -> &'static str {
+        self.trials.supervisor.name()
+    }
+
     /// Whether a trial went back by a restart, so the root process stops
     /// its drawing process and exits with the status 100.
     pub fn restarts(&self) -> bool {

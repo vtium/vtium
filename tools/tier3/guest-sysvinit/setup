@@ -44,7 +44,7 @@ if [ -f "$disc"/sysctl.conf ]; then
 fi
 install -m755 "$disc"/t3-console /usr/local/sbin/t3-console
 rm -rf /usr/local/share/tier3
-cp -r "$disc"/screens /usr/local/share/tier3
+cp -R "$disc"/screens /usr/local/share/tier3
 install -m755 "$disc"/t3 /usr/local/bin/t3
 # ttyS1 is the harness's event port: the scenario reports a login and each
 # drawn screen there, and the driver waits for those lines.

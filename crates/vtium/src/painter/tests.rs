@@ -1155,3 +1155,75 @@ fn the_figures_line_gives_the_key_to_present_times() {
     assert_eq!(f.line("desk", &mut echoes, t0), None, "not due");
     assert_eq!(echoes.count, 1, "kept for the line that is due");
 }
+
+/// A file in Ghostty's dialect whose translation report holds seven
+/// lines: three uniforms that Ghostty gives and vtium leaves at 0, two
+/// uniforms of its own and two samplers of its own.
+#[cfg(all(feature = "gpu", feature = "filters"))]
+const SEVEN: &str = "uniform float glowAmount;
+uniform float spread;
+uniform sampler2D iChannel1;
+uniform sampler2D iChannel2;
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec3 c = iBackgroundColor + iForegroundColor + iCursorColor + vec3(glowAmount + spread)
+        + texture(iChannel1, fragCoord).rgb + texture(iChannel2, fragCoord).rgb;
+    fragColor = vec4(c, 1.0);
+}";
+
+// ADR-1304 D20: each display a shader in Ghostty's dialect loads on sends
+// the loop one note at information, which counts the lines of the
+// shader's translation report by kind and carries the lines for the debug
+// log. Two displays set up between two takes of the notes, with a report
+// of seven lines each, leave room in the channel for a later warning: a
+// third display, whose frame needs two of the GPU's largest textures,
+// says that it draws the built-in vtlook, and the loop gets that warning.
+#[cfg(all(feature = "gpu", feature = "filters"))]
+#[test]
+fn a_long_translation_report_crowds_out_no_warning() {
+    use vtium_render::gpu::{Chain, Gl, Piece, Spatial};
+
+    let gpu = Arc::new(TestGpu::default());
+    *gpu.largest_texture.lock().unwrap() = Some(64);
+    let mut painter =
+        Painter::start("test", Some(GpuSource::Test(Arc::clone(&gpu))), || {}).unwrap();
+    assert_eq!(set_up(&mut painter), Path::Gpu);
+    let glow = Piece::ghostty("glow", Arc::from(SEVEN)).unwrap();
+    let spatial = Spatial::Chain(Chain::new(vec![glow]).unwrap());
+    for (id, width) in [(0, 32), (1, 32), (2, 96)] {
+        let mut shown = Shown::new(DisplayId(id), (width, 16), (4, 1));
+        shown.view.set_spatial(spatial.clone());
+        one(&mut painter, shown.job(b"", 0));
+    }
+    let version = {
+        let context = vtium_platform::gpu::Context::software().unwrap();
+        crate::gpu::PlatformGl::new(context)
+            .desktop_version()
+            .unwrap()
+            .version
+    };
+    let notes = painter.take_notes();
+    let about = |id: u32| {
+        notes
+            .iter()
+            .filter(|n| n.display.1 == DisplayId(id))
+            .map(|n| (n.level, n.shader.clone(), n.text.clone(), n.detail.len()))
+            .collect::<Vec<_>>()
+    };
+    let warned = about(2);
+    assert!(
+        matches!(
+            warned.as_slice(),
+            [(log::Level::Warn, Some(shader), text, 0)]
+                if shader == "glow" && text.contains(".vtshader")
+        ),
+        "{warned:?}"
+    );
+    let loaded = crate::gpu::words::ghostty_loaded(&version, 5, 2, None);
+    for id in [0, 1] {
+        assert_eq!(
+            about(id),
+            [(log::Level::Info, Some("glow".to_owned()), loaded.clone(), 7)],
+            "display {id}"
+        );
+    }
+}

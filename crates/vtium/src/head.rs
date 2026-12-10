@@ -22,6 +22,7 @@ pub(crate) mod pointer;
 #[cfg(feature = "session-processes")]
 pub mod remote;
 pub(crate) mod route;
+mod rules;
 pub(crate) mod session;
 mod start;
 pub mod view;
@@ -193,6 +194,11 @@ pub struct Head {
     /// When its sessions hang up, while it has no display.
     pub(crate) hangup_due: Option<Instant>,
     pub(crate) views: BTreeMap<(PathBuf, DisplayId), View>,
+    /// The label `identify` shows on each display of the head, `Left
+    /// monitor · desk`, by the display, and when it goes, armed at the
+    /// first frame that draws it. A display whose view is made again, as
+    /// at a VT's acquire, keeps its label (`app/identify.rs`).
+    pub(crate) labels: BTreeMap<(PathBuf, DisplayId), (String, Option<Instant>)>,
     /// What each console's running program was told about 24-bit color
     /// when it started, which [`session::Colorterm`] keeps.
     colorterm: session::Colorterm,
@@ -276,6 +282,9 @@ pub struct Head {
     /// The cell the head's look states, `cell`, which the frit the head
     /// draws takes over its own `cell=` (ADR-1403 D5).
     look_cell: Option<vtium_font::Cell>,
+    /// The frits' directory, `font-frits`, whose layers' roles the rule
+    /// checker reads ([`Head::rule_findings`]).
+    frits: std::path::PathBuf,
     /// `font-line-spacing`, vtium.conf's or the head's look's, which
     /// overrides the frit's `line-spacing=` (ADR-1302 D13); `None` when
     /// neither sets it.
@@ -393,6 +402,10 @@ pub struct Head {
     pub(crate) kept_for_sessions: bool,
     /// The report the notice screen shows, the panic screen's.
     report: Option<vtium_render::NoticeReport>,
+    /// The font set, cell, grid and palette that vtium last logged for
+    /// the head ([`crate::app::head_line`]); `None` until the head's first
+    /// line.
+    pub(crate) said: Option<crate::app::head_line::Said>,
     /// What the image keys give the head's consoles (ADR-1100 D11).
     #[cfg(feature = "images")]
     pub(crate) image_settings: images::Settings,
@@ -707,6 +720,7 @@ impl Head {
             scroll_draw: view::ScrollDraw::configured(config),
             hangup_due: None,
             views: BTreeMap::new(),
+            labels: BTreeMap::new(),
             colorterm: session::Colorterm::default(),
             attached: Attached::NotYet,
             draw_now: false,
@@ -730,6 +744,7 @@ impl Head {
             zoom_stop_logged: None,
             sized,
             look_cell: look_cell(config),
+            frits: crate::font::frits(config),
             line_spacing: config.font_line_spacing().map(u32::from),
             ligatures: config.font_ligatures(),
             placement: placement(config),
@@ -768,6 +783,7 @@ impl Head {
             look_changed: false,
             notice_only: false,
             report: None,
+            said: None,
             #[cfg(feature = "images")]
             image_settings: images::Settings::read(config),
             #[cfg(feature = "images")]
@@ -1314,6 +1330,81 @@ mod tests;
 #[cfg(all(test, feature = "smooth-scroll"))]
 mod slide_tests;
 pub(crate) mod words;
+
+// The margin around the grid is the strip of pixels left when the display
+// is not a whole number of cells. It takes the color a blank cell shows now,
+// so under DECSCNM the reversed screen fills the display to its edges, on
+// the CPU path as on the GPU path, and the normal background returns when
+// the mode is reset.
+//
+// References:
+// - ADR-1000, DECSCNM (mode 5): the whole screen in reverse video.
+#[cfg(test)]
+mod margin_tests {
+    use vtium_font::Unifont;
+    use vtium_render::{Canvas, Config as RenderConfig, Renderer};
+    use vtium_term::Age;
+
+    use crate::term::Local;
+
+    use super::*;
+
+    /// The display, three pixels wider and taller than the grid of 8 by 16
+    /// pixel cells, which leaves a margin.
+    const DISPLAY: (u32, u32) = (643, 387);
+
+    #[expect(clippy::disallowed_methods, reason = "a test's clock is the host's")]
+    fn clock() -> Clock {
+        std::rc::Rc::new(Instant::now)
+    }
+
+    /// The display's corner pixel, in the margin, and a pixel of a blank
+    /// cell, after the terminal takes `bytes`, and the phases' background.
+    fn corner(term: &mut Local, bytes: &[u8]) -> (Option<u32>, Option<u32>, vtium_term::Rgb) {
+        let _ = term.term_mut().terminal.input(bytes);
+        let phases = term.phases();
+        let (w, h) = (DISPLAY.0, DISPLAY.1);
+        let mut renderer =
+            Renderer::new(Font::new(Unifont::new(16)), w, h, RenderConfig::default());
+        let mut canvas = Canvas::new(w, h, 0);
+        let state = DrawState {
+            background: phases.background,
+            ..DrawState::default()
+        };
+        let terminal = &term.term().terminal;
+        let frame = terminal.screen().frame(terminal.palette(), Age::NEVER);
+        renderer.draw(&frame, &mut canvas, 0, &state);
+        (
+            canvas.pixel(0, 0),
+            canvas.pixel(w / 2, h / 2),
+            phases.background,
+        )
+    }
+
+    #[test]
+    fn reverse_video_for_the_screen_colors_the_margin_like_a_blank_cell() {
+        let config = crate::config::load(&[], &mut |_: &std::path::Path| Ok(None)).config;
+        let mut term = Local::new(terminal(&config, (4000, 300), 1 << 20, clock()));
+        let normal = term.term().terminal.palette().bg();
+        let reversed = term.term().terminal.palette().fg();
+        assert_ne!(normal, reversed);
+        let (pixel, blank, phase) = corner(&mut term, b"");
+        assert_eq!((phase, pixel), (normal, blank));
+        let plain = pixel;
+        // DECSCNM set: the margin, the phases and a blank cell agree
+        let (pixel, blank, phase) = corner(&mut term, b"\x1b[?5h");
+        assert_eq!(phase, reversed, "the phases' background under DECSCNM");
+        assert_eq!(pixel, blank, "the margin and a blank cell, reversed");
+        assert_ne!(
+            pixel, plain,
+            "the margin's pixel moved off the normal background"
+        );
+        // DECSCNM reset: the normal background returns
+        let (back, _, phase) = corner(&mut term, b"\x1b[?5l");
+        assert_eq!(phase, normal, "the phases' background after reset");
+        assert_eq!(back, plain, "the margin's pixel is the normal one again");
+    }
+}
 
 /// The settings record a console's terminal takes. Each test sets one key
 /// away from its default and checks that the key reaches two terminals

@@ -17,7 +17,9 @@ use vtium_image::decode::{Medium, Reply, Request};
 
 use super::identity::Account;
 use super::start::{self, Program, refusal};
-use super::{checked_file, inline_file, memory_cap, without_helper};
+use super::{
+    Broken, Packet, checked_file, inline_file, memory_cap, past_the_end, receive, without_helper,
+};
 use crate::image_helper::words;
 
 /// The bytes of the reply file `fd` once [`checked_file`] has checked it,
@@ -138,6 +140,7 @@ fn header(pooled: bool) -> ReplyHeader {
         height: 1,
         ignored: 0,
         pooled,
+        ends: false,
         delays: vec![0],
         loops: None,
         reason: Vec::new(),
@@ -767,4 +770,67 @@ fn a_helper_that_ends_before_the_request_goes_out_fails_it() {
     let sent = host.send(&request(Medium::Direct(vec![1, 2, 3])), &session);
     assert!(matches!(sent, Err(Reply::Failed)), "{sent:?}");
     assert_eq!(host.crashes(), 1, "the helper's end counts as a crash");
+}
+
+/// What [`past_the_end`] finds where the reads give `reads` in turn, as
+/// the packet's bytes, and how many reads it made.
+fn found(reads: &[Result<Option<&[u8]>, Broken>]) -> (Result<Option<Vec<u8>>, Broken>, usize) {
+    let mut made = 0;
+    let got = past_the_end(&mut || {
+        let read = reads.get(made).unwrap();
+        made = made.saturating_add(1);
+        match read {
+            Ok(bytes) => Ok(bytes.map(|b| Packet {
+                bytes: b.to_vec(),
+                fds: Vec::new(),
+            })),
+            Err(why) => Err(*why),
+        }
+    });
+    (got.map(|p| p.map(|p| p.bytes)), made)
+}
+
+// The helper's last packet, which Linux can report behind the end when the
+// helper sends it and closes at once, or behind the reset that a close
+// with a request unread leaves, or behind both, is still read. An end with
+// no packet behind it stays the end.
+#[test]
+fn a_packet_queued_in_front_of_the_end_is_read() {
+    let reply = Ok(Some(&b"reply"[..]));
+    let got = || Ok(Some(b"reply".to_vec()));
+    let closed = Err(Broken::Closed);
+    assert_eq!(found(&[closed, reply]), (got(), 2));
+    assert_eq!(found(&[closed, closed, reply]), (got(), 3));
+    assert_eq!(found(&[reply]), (got(), 1));
+    assert_eq!(found(&[Ok(None)]), (Ok(None), 1));
+    assert_eq!(
+        found(&[closed, Err(Broken::Truncated)]),
+        (Err(Broken::Truncated), 2)
+    );
+    assert_eq!(found(&[closed, closed, closed]), (Err(Broken::Closed), 3));
+    assert_eq!(found(&[closed, Ok(None)]), (Err(Broken::Closed), 2));
+    assert_eq!(found(&[Err(Broken::Failed)]), (Err(Broken::Failed), 1));
+}
+
+// Over a real socket pair: a helper that sends its last packet and closes
+// with a request unread leaves a reset, which Linux reports in front of
+// that packet. The packet is still read, and then the end.
+#[test]
+fn the_helper_s_last_packet_in_front_of_its_close_is_read() {
+    use rustix::net::{AddressFamily, SendFlags, SocketFlags, SocketType, send, socketpair};
+    let (host, helper) = socketpair(
+        AddressFamily::UNIX,
+        SocketType::SEQPACKET,
+        SocketFlags::CLOEXEC,
+        None,
+    )
+    .unwrap();
+    send(&host, b"request", SendFlags::empty()).unwrap();
+    send(&helper, b"reply", SendFlags::empty()).unwrap();
+    drop(helper);
+    match receive(&host) {
+        Ok(Some(packet)) => assert_eq!(packet.bytes, b"reply"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(receive(&host).map(|p| p.is_some()), Err(Broken::Closed));
 }

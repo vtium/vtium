@@ -1002,8 +1002,11 @@ fn check_config_names_a_line_spacing_the_frit_reader_refuses() {
     }
 }
 
+// A frit whose cell= vtium cannot read draws in the built-in font, which
+// vtium says; whether a readable cell suits the frit's fonts is the rule
+// checker's cell-fit rule, in vtium-settings.
 #[test]
-fn check_config_names_a_cell_that_does_not_suit_its_frit() {
+fn check_config_names_a_cell_it_cannot_read() {
     assert!(frit_warnings("f", "source=kbd:x\n").is_empty());
     assert!(frit_warnings("f", "source=builtin:unifont\ncell=8x16\n").is_empty());
     assert_eq!(
@@ -1012,16 +1015,13 @@ fn check_config_names_a_cell_that_does_not_suit_its_frit() {
             "font set f: line 1: cell=8 is not WIDTHxHEIGHT in pixels, each from 6 to 96, so vtium uses its built-in font"
         ]
     );
-    assert_eq!(
+    assert!(
         frit_warnings(
             "f",
             "source=outline:/f.ttf\nsource=builtin:unifont\nsource=builtin:unscii-8\ncell=6x12\n"
-        ),
-        [
-            "font set f: its 6x12 character cell is smaller than the built-in font's 8x8, so the built-in font is cut to fit until the font set's characters are ready",
-            "font set f: line 2: the characters of source=builtin:unifont (8x16) do not fit the 6x12 character cell, so vtium does not use that source",
-            "font set f: line 3: the characters of source=builtin:unscii-8 (8x8) do not fit the 6x12 character cell, so vtium does not use that source",
-        ]
+        )
+        .is_empty(),
+        "a readable cell is the rule checker's to judge"
     );
 }
 

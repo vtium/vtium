@@ -11,6 +11,11 @@
 //! repeating its top and bottom pixel rows outward and an outline glyph by
 //! scaling vertically. A color glyph always keeps its size.
 //!
+//! A `stretch` glyph is a part of a picture split across cells. It is
+//! scaled from its font's own box to the whole cell, across and down, with
+//! or without line spacing, so the parts of the picture meet at the cells'
+//! edges ([`stretch_rows`]).
+//!
 //! The console and the glyph helper place glyphs with the same functions,
 //! so a glyph the helper draws and one the console draws itself land on
 //! the same rows.
@@ -106,17 +111,56 @@ pub enum Fit {
     /// The letter as under `Natural`, and its marks may also use the
     /// added height above and below the text band.
     Room,
+    /// The glyph's own box, the cell its font draws it in, scaled to the
+    /// whole cell, across and down, so that the parts of a picture split
+    /// across cells meet. A 1-bit glyph takes the pixel under each cell
+    /// pixel's centre and stays 1-bit; an outline is scaled before it is
+    /// rasterised. Under line spacing the glyph keeps filling the whole
+    /// cell.
+    ///
+    /// References:
+    /// - ADR-1209 D5: the fit and the 80 characters it is the default for.
+    Stretch,
 }
 
 /// The characters that are `fill` when a frit gives their set no `fit=`:
 /// box drawing, block elements and shades, Braille, Powerline, and the
 /// two Legacy Computing blocks, which hold the sextants and the octants.
+/// The segmented digits, U+1FBF0 to U+1FBF9, are left out: they are a
+/// style of the digits they stand for, so they are `natural`, as those
+/// digits are. The parts of pictures split across cells
+/// ([`STRETCH_DEFAULT`]) are looked up first.
+///
+/// References:
+/// - ADR-1209 D4: the segmented digits are `natural`.
 const FILL_DEFAULT: &[(u32, u32)] = &[
     (0x2500, 0x259f),
     (0x2800, 0x28ff),
     (0xe0a0, 0xe0d7),
     (0x1cc00, 0x1cebf),
-    (0x1fb00, 0x1fbff),
+    (0x1fb00, 0x1fbef),
+    (0x1fbfa, 0x1fbff),
+];
+
+/// The characters that are `stretch` when a frit gives their set no
+/// `fit=`: the 80 parts of pictures that Unicode's two Legacy Computing
+/// blocks split across two, three or four cells. They are the top and
+/// bottom halves of robots, people and runners, the parts side by side of
+/// the running man, the folder, the pointing index and the flying saucer,
+/// and the quadrants of the faces, the television, the microcomputer and
+/// the chess pieces.
+///
+/// References:
+/// - ADR-1209 D2: the three rows of the table that the font draws
+///   stretched, which list these characters.
+const STRETCH_DEFAULT: &[(u32, u32)] = &[
+    (0x1cc5a, 0x1cc5f),
+    (0x1cca4, 0x1ccd5),
+    (0x1cde6, 0x1cdf4),
+    (0x1cdf6, 0x1cdf7),
+    (0x1fbb2, 0x1fbb3),
+    (0x1fbb9, 0x1fbba),
+    (0x1fbc1, 0x1fbc3),
 ];
 
 /// The scripts whose characters are `room` when a frit gives their set no
@@ -137,8 +181,9 @@ fn within(spans: &[(u32, u32)], c: u32) -> bool {
 
 impl Fit {
     /// Each value's name as a frit spells it.
-    pub const NAMES: [(&'static str, Fit); 3] = [
+    pub const NAMES: [(&'static str, Fit); 4] = [
         ("fill", Fit::Fill),
+        ("stretch", Fit::Stretch),
         ("natural", Fit::Natural),
         ("room", Fit::Room),
     ];
@@ -155,19 +200,23 @@ impl Fit {
     pub fn name(self) -> &'static str {
         match self {
             Fit::Fill => "fill",
+            Fit::Stretch => "stretch",
             Fit::Natural => "natural",
             Fit::Room => "room",
         }
     }
 
-    /// How `c` uses the taller row when its set has no `fit=`: line and
-    /// block characters are `fill`; Arabic, Hebrew, Syriac, Thaana, N'Ko
-    /// and a combining mark of any script ([`crate::marks::is_mark`]) are
+    /// How `c` uses the taller row when its set has no `fit=`: the parts
+    /// of a picture split across cells are `stretch`; line and block
+    /// characters are `fill`; Arabic, Hebrew, Syriac, Thaana, N'Ko and a
+    /// combining mark of any script ([`crate::marks::is_mark`]) are
     /// `room`; everything else is `natural`. The console and the font
     /// helper both call this, so a glyph either of them draws takes the
     /// same default.
     pub fn default_for(c: u32) -> Fit {
-        if within(FILL_DEFAULT, c) {
+        if within(STRETCH_DEFAULT, c) {
+            Fit::Stretch
+        } else if within(FILL_DEFAULT, c) {
             Fit::Fill
         } else if crate::marks::is_mark(c) || within(ROOM_DEFAULT, c) {
             Fit::Room
@@ -255,6 +304,50 @@ pub fn scale_rows(rows: &[u8], width: usize, band: Band) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// `rows` of a 1-bit glyph, one byte a pixel and `from.0` pixels across,
+/// `from.1` rows down, stretched to `to.0` by `to.1`: each pixel of the
+/// result takes the pixel of `rows` under its centre, so the result holds
+/// only values `rows` holds, and a glyph of 0 and 255 stays one of 0 and
+/// 255. Columns and rows of `rows` are repeated where `to` is larger and
+/// dropped where it is smaller, spread as evenly as whole pixels allow:
+/// 8 columns stretched to 11 draw three of them twice. `None` for a size
+/// of 0 or rows that are not `from`'s.
+///
+/// References:
+/// - ADR-1209 D5: the pixel under each centre, and the uneven pixels it
+///   gives at a cell that is no whole multiple of the glyph's box.
+pub fn stretch_rows(rows: &[u8], from: (u32, u32), to: (u32, u32)) -> Option<Vec<u8>> {
+    let (fw, fh) = (u64::from(from.0), u64::from(from.1));
+    let (tw, th) = (u64::from(to.0), u64::from(to.1));
+    if fw == 0 || fh == 0 || tw == 0 || th == 0 {
+        return None;
+    }
+    let stride = usize::try_from(fw).ok()?;
+    if rows.len() != stride.checked_mul(usize::try_from(fh).ok()?)? {
+        return None;
+    }
+    // the source pixel under the centre of pixel `i` of `n`, of `m` source
+    // pixels: (i + 1/2) * m / n, rounded down
+    let under = |i: u64, m: u64, n: u64| -> Option<usize> {
+        let at = i
+            .checked_mul(2)?
+            .checked_add(1)?
+            .checked_mul(m)?
+            .checked_div(n.checked_mul(2)?)?;
+        usize::try_from(at).ok()
+    };
+    let columns: Vec<usize> = (0..tw).map(|x| under(x, fw, tw)).collect::<Option<_>>()?;
+    let mut out = Vec::with_capacity(usize::try_from(tw.checked_mul(th)?).ok()?);
+    for y in 0..th {
+        let start = under(y, fh, th)?.checked_mul(stride)?;
+        let row = rows.get(start..start.checked_add(stride)?)?;
+        for &x in &columns {
+            out.push(*row.get(x)?);
+        }
+    }
+    Some(out)
+}
+
 /// An ink box's rows: `width` columns from `left` and `height` rows from
 /// `top`, each offset from the glyph's first cell's top left corner and 0
 /// or negative, one byte of coverage a pixel, row by row ([`crate::Ink`]).
@@ -304,8 +397,10 @@ pub fn place(glyph: &Glyph, band: Band, fit: Fit, bitmap: bool) -> Option<Glyph>
 /// `format`, drawn at the text band's height, and its ink box `ink`,
 /// placed in a cell taller by `band` as `fit` says (ADR-1302 D13): `fill`
 /// stretches a `bitmap` glyph by repeating its top and bottom rows and
-/// scales any other mask vertically, and `natural` and `room` pad it with
-/// blank rows. A color glyph is always padded, never stretched. The
+/// scales any other mask vertically, `stretch` scales a `bitmap` glyph
+/// by the pixel under each centre ([`stretch_rows`]) and any other mask
+/// vertically, and `natural` and `room` pad it with blank rows. A color
+/// glyph is always padded, never stretched. The
 /// console and the glyph helper both place glyphs with this function.
 /// Gives the placed rows and the placed box, `None` for the box when the
 /// placed ink stays inside the taller cell; `None` past the bounds.
@@ -324,13 +419,18 @@ pub fn place_rows(
     (band, fit, bitmap): (Band, Fit, bool),
 ) -> Option<(Vec<u8>, Option<InkRows>)> {
     let bpp = usize::try_from(format.bytes_per_pixel()).ok()?;
-    let fill = fit == Fit::Fill && format == Format::Mask;
+    let fill = matches!(fit, Fit::Fill | Fit::Stretch) && format == Format::Mask;
     let stretch = |rows: &[u8], width: u32, bpp: usize| -> Option<Vec<u8>> {
         let stride = usize::try_from(width).ok()?.checked_mul(bpp)?;
-        match (fill, bitmap) {
-            (true, true) => repeat_rows(rows, stride, band),
-            (true, false) => scale_rows(rows, stride, band),
-            (false, _) => pad_rows(rows, stride, band),
+        match (fill, fit, bitmap) {
+            (true, Fit::Stretch, true) => {
+                let h = u32::try_from(rows.len().checked_div(stride)?).ok()?;
+                let to = h.checked_add(band.added())?;
+                stretch_rows(rows, (width, h), (width, to))
+            }
+            (true, _, true) => repeat_rows(rows, stride, band),
+            (true, _, false) => scale_rows(rows, stride, band),
+            (false, ..) => pad_rows(rows, stride, band),
         }
     };
     let pixels = stretch(rows, width, bpp)?;
@@ -482,6 +582,88 @@ mod tests {
             assert_eq!(fit.name(), name);
         }
         assert_eq!(Fit::parse("Fill"), None);
+    }
+
+    // ADR-1209 D4: the segmented digits are a style of the digits they
+    // stand for, so they sit on the baseline as the digits do, while the
+    // rest of the Legacy Computing block around them still fills
+    #[test]
+    fn the_segmented_digits_are_natural() {
+        for c in 0x1fbf0..=0x1fbf9 {
+            assert_eq!(Fit::default_for(c), Fit::Natural, "{c:x}");
+        }
+        for c in [0x1fbef, 0x1fbfa, 0x1fbff] {
+            assert_eq!(Fit::default_for(c), Fit::Fill, "{c:x}");
+        }
+    }
+
+    // ADR-1209 D2, D5: the 80 parts of pictures split across cells are
+    // `stretch`, and the pictures in one cell beside them are not
+    #[test]
+    fn the_parts_of_pictures_split_across_cells_stretch() {
+        let stretched = (0x1cc00..=0x1cebf)
+            .chain(0x1fb00..=0x1fbff)
+            .filter(|&c| Fit::default_for(c) == Fit::Stretch)
+            .count();
+        assert_eq!(stretched, 80);
+        for c in [
+            0x1cc5a, 0x1cc5f, 0x1cca4, 0x1cca5, 0x1cca6, 0x1ccd5, 0x1cde6, 0x1cdf4, 0x1cdf6,
+            0x1cdf7, 0x1fbb2, 0x1fbb3, 0x1fbb9, 0x1fbba, 0x1fbc1, 0x1fbc3,
+        ] {
+            assert_eq!(Fit::default_for(c), Fit::Stretch, "{c:x}");
+        }
+        for c in [
+            0x1cc59, 0x1cc60, 0x1cca3, 0x1ccd6, 0x1cdf5, 0x1cdf8, 0x1fbb4, 0x1fbbb, 0x1fbc0,
+            0x1fbc4,
+        ] {
+            assert_ne!(Fit::default_for(c), Fit::Stretch, "{c:x}");
+        }
+    }
+
+    // ADR-1209 D5: 8 columns stretched to 11 draw three of them twice,
+    // and 16 rows stretched to 24 draw every other one twice; each pixel
+    // is one of the glyph's own, so a 1-bit glyph stays 1-bit
+    #[test]
+    fn a_stretch_takes_the_pixel_under_each_centre() {
+        let row: Vec<u8> = (0..8).collect();
+        let rows: Vec<u8> = (0..16u8)
+            .flat_map(|y| row.iter().map(move |x| y * 8 + x))
+            .collect();
+        let out = stretch_rows(&rows, (8, 16), (11, 24)).unwrap();
+        assert_eq!(out.len(), 11 * 24);
+        assert_eq!(out[..11], [0, 1, 1, 2, 3, 4, 4, 5, 6, 6, 7]);
+        let firsts: Vec<u8> = out.chunks(11).map(|r| r[0] / 8).collect();
+        assert_eq!(
+            firsts,
+            [
+                0, 1, 1, 2, 3, 3, 4, 5, 5, 6, 7, 7, 8, 9, 9, 10, 11, 11, 12, 13, 13, 14, 15, 15
+            ]
+        );
+        // a whole multiple repeats each pixel evenly, and the same size
+        // gives the glyph back
+        let two = stretch_rows(&[0, 255, 255, 0], (2, 2), (4, 4)).unwrap();
+        assert_eq!(
+            two,
+            [
+                0, 0, 255, 255, 0, 0, 255, 255, 255, 255, 0, 0, 255, 255, 0, 0
+            ]
+        );
+        assert_eq!(stretch_rows(&rows, (8, 16), (8, 16)).unwrap(), rows);
+        assert_eq!(stretch_rows(&rows, (8, 15), (11, 24)), None);
+        assert_eq!(stretch_rows(&rows, (8, 16), (0, 24)), None);
+    }
+
+    // under line spacing a bitmap `stretch` glyph is scaled to the taller
+    // cell by the pixel under each centre, not padded or repeated at its
+    // ends
+    #[test]
+    fn a_bitmap_stretch_glyph_scales_to_the_taller_cell() {
+        let g = mask(1, &[&[255], &[0]]);
+        let p = place(&g, Band { above: 1, below: 1 }, Fit::Stretch, true).unwrap();
+        assert_eq!(rows(&p), [vec![255], vec![255], vec![0], vec![0]]);
+        // 2 rows to 3: the middle row's centre lies in the glyph's second
+        let p = place(&g, Band { above: 1, below: 0 }, Fit::Stretch, true).unwrap();
+        assert_eq!(rows(&p), [vec![255], vec![0], vec![0]]);
     }
 
     fn mask(width: u32, rows: &[&[u8]]) -> Glyph {
