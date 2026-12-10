@@ -4,7 +4,7 @@ pages - run the tests that read the pages a change to pages alone touches
 
 Usage:
 
-    tools/ci/pages --base REV [--head REV] [--dry-run]
+    tools/ci/pages --base REV [--head REV] [--dry-run | --scope]
 
 CI's workflow, .github/workflows/ci.yml, skips a change that touches only
 the pages: files under docs/, the markdown files at the repository's root
@@ -12,7 +12,10 @@ and zensical.toml. The Docs workflow runs on every change and builds the
 site. This script is its narrow check of the code that reads the pages.
 
 The script lists the files that change between REV and HEAD, with
-`git diff --name-only --no-renames BASE...HEAD`. When any of them lies
+`git diff --name-only -z --no-renames BASE...HEAD`. It reads the names
+separated by NUL with core.quotePath off, so git writes a name with a
+character outside ASCII as it is, and never in quotes with escapes that
+would hide the folder the name starts with. When any of them lies
 outside the pages, the change reaches the code, so CI runs its full checks.
 The script says so and exits 0.
 
@@ -35,6 +38,10 @@ file. So docs/specimens/provisional.tsv, which a person edits, is not one
 of the generated specimens around it.
 
 --dry-run prints what the script would run without running it.
+
+--scope prints one word and runs nothing: `code` when the change reaches
+beyond the pages, and `pages` otherwise. The Docs workflow reads it to skip
+setting up Rust for a change that CI checks in full.
 
 The script exits 0 when the change reaches the code, or when every test it
 runs passes and no generated file changed. It exits 1 when a generated file
@@ -184,11 +191,16 @@ def changed(base, head, root=ROOT):
                             cwd=root, capture_output=True, text=True)
         if ok.returncode != 0:
             raise RuntimeError(f"{rev} names no commit in this clone; a shallow clone may lack it, so fetch the whole history")
-    out = subprocess.run(["git", "diff", "--name-only", "--no-renames", f"{base}...{head}"],
-                         cwd=root, capture_output=True, text=True)
+    # With core.quotePath on, as git sets it by default, git writes
+    # "docs/caf\303\251.png" for docs/café.png, quotes included, and the
+    # name no longer starts with docs/. -z ends each name with NUL, so a
+    # name with a newline in it stays one name.
+    out = subprocess.run(["git", "-c", "core.quotePath=false", "diff", "--name-only", "-z", "--no-renames",
+                          f"{base}...{head}"], cwd=root, capture_output=True)
     if out.returncode != 0:
-        raise RuntimeError(f"git cannot list the change from {base} to {head}: {out.stderr.strip()}")
-    return [line for line in out.stdout.splitlines() if line]
+        raise RuntimeError(f"git cannot list the change from {base} to {head}: "
+                           f"{out.stderr.decode('utf-8', 'replace').strip()}")
+    return [name for name in out.stdout.decode("utf-8", "surrogateescape").split("\0") if name]
 
 
 def say(message):
@@ -203,7 +215,10 @@ def main(argv=None, root=ROOT):
         epilog="The module's docstring, at the top of tools/ci/pages, explains the table and its kinds.")
     parser.add_argument("--base", required=True, help="the commit the change starts from")
     parser.add_argument("--head", default="HEAD", help="the commit the change ends at (default HEAD)")
-    parser.add_argument("--dry-run", action="store_true", help="print the plan and run nothing")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="print the plan and run nothing")
+    mode.add_argument("--scope", action="store_true",
+                      help="print code when the change reaches beyond the pages, otherwise pages, and run nothing")
     args = parser.parse_args(argv)
 
     try:
@@ -213,10 +228,13 @@ def main(argv=None, root=ROOT):
         print(f"pages: {e}", file=sys.stderr)
         return 2
 
+    code = [f for f in files if not in_pages(f)]
+    if args.scope:
+        print("code" if code else "pages")
+        return 0
     if not files:
         say(f"nothing changes between {args.base} and {args.head}.")
         return 0
-    code = [f for f in files if not in_pages(f)]
     if code:
         shown = ", ".join(code[:5]) + (f" and {len(code) - 5} more" if len(code) > 5 else "")
         say(f"the change reaches beyond the pages ({shown}), so CI runs the full checks and this check has nothing to add.")

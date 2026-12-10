@@ -20,7 +20,7 @@ docs/design-notes/vtium-config/**	later	-	vtium-tui-review draws the screens of 
 docs/figures/**	test	python3 -I -B tools/tier3/test_t3.py ShowcaseTest	The showcase's tests read its figures, their captions, alt text and claim files.
 docs/concepts/heads.md	test	python3 -I -B tools/tier3/test_t3.py ShowcaseTest	The showcase borrows figures from this page and takes their alt text from it.
 docs/concepts/start-up.md	test	python3 -I -B tools/tier3/test_t3.py ShowcaseTest	The showcase borrows figures from this page and takes their alt text from it.
-docs/acceptance/**	test	python3 -I tools/vt/tests/test_accept.py	The VT review's tests read the acceptance passes.
+docs/acceptance/**	later	-	The VT review's tests read the acceptance passes. They build vtium-specimens when they load, and vtium-specimens builds the vtium crate, which a change to pages alone never builds. alpha.16 (#540) moves the check out of its reach; until then the next change to the code runs it.
 docs/architecture/**	test	cargo test -q -p vtium-term --lib -- terminal::sequences terminal::modes	vtium-term's sequence pages link the headings of the records they cite, and its mode table agrees with ADR-1000.
 docs/architecture/term/ADR-1000-*	test	docs/scripts/coverage	The coverage ledger checks each row's tests column against the tests' covers tags.
 docs/architecture/term/ADR-1000-*	later	-	Tier 1's coverage map and its issue check read ADR-1000's tables. vtium-conformance builds the vtium crate for its tests, which a change to pages alone never builds. alpha.16 (#540) moves the check out of its reach; until then the next change to the code runs it.
@@ -32,7 +32,7 @@ docs/architecture/platform/ADR-1407-*	test	cargo test -q -p vtium-config-widgets
 docs/architecture/font/ADR-1201-*	test	cargo test -q -p vtium-config-widgets --test contract --test keys_page	vtium-config-widgets reads ADR-1201's views table.
 docs/architecture/font/ADR-1201-*	test	cargo test -q -p vtium-config --test plain_words	vtium-config's check of plain words reads ADR-1201's views table.
 docs/architecture/font/ADR-1204-*	later	-	The specimens compile in ADR-1204's table of what each built-in look promises. vtium-specimens builds the vtium crate, which a change to pages alone never builds. alpha.16 (#540) moves the check out of its reach; until then the next change to the code runs it.
-docs/architecture/project/ADR-1501-*	test	python3 -I tools/vt/tests/test_accept.py	The VT review's tests read ADR-1501.
+docs/architecture/project/ADR-1501-*	later	-	The VT review's tests read ADR-1501. They build vtium-specimens when they load, and vtium-specimens builds the vtium crate, which a change to pages alone never builds. alpha.16 (#540) moves the check out of its reach; until then the next change to the code runs it.
 docs/scripts/claims	test	python3 -I -B docs/scripts/test_claims.py	The claims script's own tests.
 docs/scripts/test_claims.py	test	python3 -I -B docs/scripts/test_claims.py	The claims script's own tests.
 docs/scripts/coverage	test	python3 -I -B docs/scripts/test_coverage.py	The coverage script's own tests.
@@ -43,3 +43,7 @@ docs/scripts/test_fork_refs.py	test	python3 -I -B docs/scripts/test_fork_refs.py
 docs/scripts/prose	test	python3 -I -B docs/scripts/test_prose.py	The prose script's own tests.
 docs/scripts/test_prose.py	test	python3 -I -B docs/scripts/test_prose.py	The prose script's own tests.
 docs/scripts/prose	test	python3 -I -B tools/tier3/test_t3.py ShowcaseTest	The showcase's tests run the prose script on the pages they write.
+AGENTS.md	test	make gate-line-check	make gates runs the gate line that AGENTS.md lists, and make gate-line-check fails when the two differ.
+docs/AGENTS.md	test	python3 -I -B tools/ci/test_pages.py Table	This table's own tests read the page's table of generated pages.
+docs/figures/showcase-borrowed.tsv	test	python3 -I -B tools/ci/test_pages.py Table	This table's own tests check that each page the showcase borrows from runs the showcase's tests.
+zensical.toml	test	python3 -I -B tools/tier3/test_t3.py ShowcaseTest	The showcase's tests check that the menu keeps each category page of the showcase out of it by name.

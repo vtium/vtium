@@ -5,9 +5,10 @@
 
 The first tests run the script on small git repositories they make, each
 with a table of its own, and read its exit status and its output. The rest
-read the real table: each command it runs names a package and a test that
-exist, none builds the vtium crate, and each docs path that the code in
-crates/ and tools/ names is matched by a row or listed in ALLOWED with why.
+read the real table: each command it runs names a package, a test or a make
+target that exists, none builds the vtium crate, and each page that the code
+in crates/ and tools/ and the Makefile names is matched by a row or listed
+in ALLOWED with why.
 """
 
 import contextlib
@@ -35,12 +36,19 @@ _loader.exec_module(pages)
 
 HEADER = "pattern\tkind\tcommand\twhy\n"
 
-# Docs paths that the code in crates/ and tools/ names, which no row of the
-# table needs to match: each is a file and a pattern of docs paths it names,
-# with why no test that a change to pages alone could break reads them.
+# Pages that the Makefile and the code in crates/ and tools/ name, which no
+# row of the table needs to match: each is a file or a folder, a pattern of
+# the pages it names, and why no test that a change to pages alone could
+# break reads them.
 ALLOWED = [
     ("tools/site/", "docs/**", "vtium-site reads the pages, and the Docs workflow runs its tests on every change."),
     ("tools/site/", "docs", "vtium-site reads the pages, and the Docs workflow runs its tests on every change."),
+    ("tools/site/", "*.md", "vtium-site's tests link the root's pages, and the Docs workflow runs its tests on every change."),
+    ("tools/site/", "zensical.toml", "vtium-site reads the menu, and the Docs workflow runs its tests on every change."),
+    ("Makefile", "docs/scripts/adr", "the gate line names the script, and the Docs workflow runs it on every change."),
+    ("Makefile", "docs/scripts/issue-refs", "the gate line names the script, and the Docs workflow runs it on every change."),
+    ("crates/vtium-settings/tests/syntax.rs", "docs", "the test reads the head files that docs/heads.md links, which the rows of docs/heads/** match."),
+    ("tools/tier3/guest/screens/showcase-glyph-fit.sh", "README.md", "the screen draws the name in a listing of a folder; no code reads the page."),
     ("crates/", "docs/architecture.md", "a message and a test's name quote the page; no code reads it."),
     ("crates/vtium/src/", "docs/systemd.md", "vtium's message names the page, and a test checks the message; no code reads the page."),
     ("crates/vtium/src/check/tests.rs", "docs", "a fixture's folder is named docs."),
@@ -117,6 +125,33 @@ class Matching(unittest.TestCase):
                 with self.assertRaises(ValueError) as e:
                     self.rows(*lines)
                 self.assertIn(want, str(e.exception))
+
+
+class Scan(unittest.TestCase):
+    """How the completeness test finds the pages that code names."""
+
+    def test_each_way_of_naming_a_page_is_found(self):
+        for kind, text, want in (
+            ("rust", 'let d = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs");', {"docs"}),
+            ("rust", 'Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs")).join("looks.md")', {"docs/looks.md"}),
+            ("rust", 'read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../AGENTS.md"))', {"AGENTS.md"}),
+            ("rust", 'read(concat!(env!("CARGO_MANIFEST_DIR"), "/README.md"))', set()),
+            ("rust", '"see https://example.com/docs and README.md"', set()),
+            ("rust", '// reads "docs/looks.md"', set()),
+            ("python", "open('docs/looks.md')", {"docs/looks.md"}),
+            ("python", 'shutil.copytree(f"{ROOT}/docs", out)', {"docs"}),
+            ("line", 'cp -r "$ROOT/docs" "$out"', {"docs"}),
+            ("line", 'cp -r "$HERE/docs" "$out"', set()),
+            ("python", "os.path.join(HERE, '..', 'docs', 'heads.md')", {"docs/heads.md"}),
+            ("python", 'name = "README.md"', set()),
+            ("line", "\tawk '/x/' AGENTS.md", {"AGENTS.md"}),
+            ("line", 'cat > "$stage/vendor/README.md"', set()),
+            ("line", "specimens: ## Draw the card into docs/specimens", set()),
+            # in this tool's own folder, only a path joined onto the root
+            ("rooted", "x = " + "RO" + "OT / 'docs' / 'AGENTS.md'\nfixture = 'docs/a.md'", {"docs/AGENTS.md"}),
+        ):
+            with self.subTest(text):
+                self.assertEqual(pages_named(kind, text), want)
 
 
 class Script(unittest.TestCase):
@@ -200,6 +235,28 @@ class Script(unittest.TestCase):
         self.assertEqual(status, 0, out)
         self.assertIn("docs/wait.md: checked later, after #540", out)
 
+    def test_a_name_outside_ascii_is_still_a_page(self):
+        # git quotes such a name by default, and the quoted name would look
+        # like code, so the change would pass with CI skipped.
+        self.commit({"docs/gen.md": "edited by hand\n", "docs/café.png": "x\n"})
+        status, out = self.run_script()
+        self.assertEqual(status, 1, out)
+        self.assertIn("docs/gen.md is generated from the code", out)
+        self.assertIn("docs/café.png: no code reads it.", out)
+
+    def test_the_scope_says_pages_or_code_and_runs_nothing(self):
+        self.commit({"docs/read.md": "x\n", "docs/café.png": "x\n"})
+        self.assertEqual(self.run_script("--scope"), (0, "pages\n"))
+        self.assertFalse((self.repo / "read-ran").exists())
+        self.commit({"src/main.rs": "fn main() {}\n"})
+        self.assertEqual(self.run_script("--scope"), (0, "code\n"))
+
+    def test_a_dry_run_of_a_generated_page_fails(self):
+        self.commit({"docs/gen.md": "edited by hand\n"})
+        status, out = self.run_script("--dry-run")
+        self.assertEqual(status, 1, out)
+        self.assertIn("`make gen`", out)
+
     def test_a_dry_run_runs_nothing(self):
         self.commit({"docs/read.md": "x\n"})
         status, out = self.run_script("--dry-run")
@@ -271,6 +328,90 @@ def has_bin(folder, data):
     return bool(data.get("bin")) or (folder / "src" / "main.rs").is_file()
 
 
+def make_recipe(target):
+    """The recipe lines of the Makefile's target `target`, or None when the
+    Makefile defines no such target."""
+    lines = (ROOT / "Makefile").read_text().splitlines()
+    head = re.compile(rf"^(?:[\w.-]+ +)*{re.escape(target)}(?: +[\w.-]+)* *:(?!=)")
+    for i, line in enumerate(lines):
+        if head.match(line):
+            recipe = []
+            for body in lines[i + 1:]:
+                if not body.startswith("\t"):
+                    break
+                recipe.append(body)
+            return recipe
+    return None
+
+
+CARGO = re.compile(r"\bcargo\b")
+PACKAGE = re.compile(r"""(?<![\w-])(?:-p|--package)(?:=|\s+|["']\s*,\s*["'])([A-Za-z][\w-]*)""")
+
+
+def cargo_calls(text):
+    """Each stretch of `text` that starts at the word cargo and ends with
+    its statement: at the bracket that closes around it, or at the end of a
+    line outside brackets that does not end in a comma or a backslash."""
+    for m in CARGO.finditer(text):
+        depth, i = 0, m.end()
+        while i < len(text):
+            c = text[i]
+            if c in "([{":
+                depth += 1
+            elif c in ")]}":
+                if depth == 0:
+                    break
+                depth -= 1
+            elif c == "\n" and depth == 0 and not text[:i].rstrip(" \t").endswith((",", "\\")):
+                break
+            i += 1
+        yield text[m.start():i]
+
+
+def packages_named(text):
+    """The packages that the cargo commands in `text` name with -p or
+    --package, as shell words or as items of a Python list."""
+    return {name for call in cargo_calls(text) for name in PACKAGE.findall(call)}
+
+
+def python_source(path, keep=None):
+    """The text of the Python file `path`. When `keep` names one of its
+    test classes, the file's other test classes are left out, because
+    unittest runs only the class named."""
+    text = path.read_text()
+    if keep is None:
+        return text
+    blocks = re.split(r"(?m)^(?=\S)", text)
+    out = []
+    for block in blocks:
+        m = re.match(r"class (\w+)\(.*TestCase", block)
+        if m is None or m.group(1) == keep:
+            out.append(block)
+    return "".join(out)
+
+
+def packages_run(command):
+    """The packages that the row's command builds: those it names, those
+    that each Python file it runs names in a cargo command, and those that
+    each make target it runs names in its recipe."""
+    found = packages_named(command)
+    for part in command.split("&&"):
+        words = shlex.split(part)
+        while words and re.fullmatch(r"[A-Z_]+=.*", words[0]):
+            words.pop(0)
+        if not words:
+            continue
+        if words[0].startswith("python3"):
+            files = [w for w in words[1:] if not w.startswith("-")]
+            if files and (ROOT / files[0]).is_file():
+                found |= packages_named(python_source(ROOT / files[0], files[1] if len(files) > 1 else None))
+        elif words[0] == "make":
+            for target in words[1:]:
+                if not target.startswith("-") and "=" not in target:
+                    found |= packages_named("\n".join(make_recipe(target) or []))
+    return found
+
+
 class Table(unittest.TestCase):
     """The real table, read without building anything."""
 
@@ -288,6 +429,11 @@ class Table(unittest.TestCase):
             return ["it is empty"]
         if words[0] == "cargo":
             return self.cargo_faults(words)
+        if words[0] == "make":
+            targets = [w for w in words[1:] if not w.startswith("-") and "=" not in w]
+            if not targets:
+                return ["it names no make target"]
+            return [f"the Makefile has no target {t}" for t in targets if make_recipe(t) is None]
         if words[0].startswith("python3"):
             files = [w for w in words[1:] if not w.startswith("-")]
             if not files or not (ROOT / files[0]).is_file():
@@ -297,7 +443,7 @@ class Table(unittest.TestCase):
             return []
         if (ROOT / words[0]).is_file():
             return [] if os.access(ROOT / words[0], os.X_OK) else [f"{words[0]} is not executable"]
-        return [f"{words[0]} is neither cargo, python3 nor a script of the repository"]
+        return [f"{words[0]} is neither cargo, python3, make nor a script of the repository"]
 
     def cargo_faults(self, words):
         if words[1] not in ("test", "build", "run"):
@@ -334,16 +480,33 @@ class Table(unittest.TestCase):
 
     def test_no_test_builds_the_vtium_crate(self):
         # A change to pages alone never builds the vtium crate, the longest
-        # build of all, either as the package a command names or as one of
-        # that package's dependencies of any kind. A generated row names the
+        # build of all, either as a package a command builds or as one of
+        # that package's dependencies of any kind. A command builds the
+        # packages it names, and those that a Python file or a make target
+        # it runs names in a cargo command. A generated row names the
         # command that writes the page again, which may build it.
         graph = dependency_graph()
         for row in self.rows:
             if row.kind != "test":
                 continue
-            for package in re.findall(r"-p (\S+)", row.command):
+            for package in sorted(packages_run(row.command)):
                 with self.subTest(row=row.line, package=package):
                     self.assertFalse("vtium" in reach(graph, package), f"{package} builds the vtium crate")
+
+    def test_the_packages_a_command_builds_include_those_its_files_build(self):
+        # positive controls for packages_run, on the files themselves
+        self.assertIn("vtium-specimens", packages_run("python3 -I tools/vt/tests/test_accept.py"))
+        self.assertEqual(packages_run("python3 -I -B tools/tier3/test_t3.py ShowcaseTest") & {"vtium"}, set())
+        self.assertIn("vtium", packages_run("python3 -I -B tools/tier3/test_t3.py ImplementationTest"))
+        self.assertIn("vtium-config", packages_run("make test-tools"))
+        text = (
+            'p = run(["cargo", "build", "-q",\n'
+            '         "-p", "one"], cwd=ROOT)\n'
+            'q = "cargo test --package two --lib"\n'
+            'r = ["cargo", "test", "--package=three"]\n'
+            'os.makedirs("x") or run("mkdir -p four")\n'
+        )
+        self.assertEqual(packages_named(text), {"one", "two", "three"})
 
     def test_a_later_row_runs_nothing(self):
         for row in self.rows:
@@ -361,13 +524,16 @@ class Table(unittest.TestCase):
         # from the code; each is a generated row here.
         text = (ROOT / "docs" / "AGENTS.md").read_text()
         section = text.split("## Generated pages", 1)[1].split("\n## ", 1)[0]
-        listed = re.findall(r"^\| (.+?) \|", section, re.M)[2:]
-        self.assertTrue(listed)
-        for cell in listed:
-            for name in re.findall(r"`([^`]+)`", cell):
-                path = "docs/" + name + ("x.png" if name.endswith("/") else "")
-                with self.subTest(path):
-                    self.assertIn("generated", [r.kind for r in pages.rows_for(path, self.rows)])
+        cells = [[c.strip() for c in line.strip().strip("|").split("|")]
+                 for line in section.splitlines() if line.startswith("|")]
+        # the header names its columns, and the line under it is dashes
+        listed = [row[0] for row in cells if row[0] != "Page" and not re.fullmatch(r":?-+:?", row[0])]
+        names = {name for cell in listed for name in re.findall(r"`([^`]+)`", cell)}
+        self.assertIn("config.md", names)
+        for name in sorted(names):
+            path = "docs/" + name + ("x.png" if name.endswith("/") else "")
+            with self.subTest(path):
+                self.assertIn("generated", [r.kind for r in pages.rows_for(path, self.rows)])
 
     def test_each_page_the_showcase_borrows_from_runs_its_tests(self):
         borrowed = ROOT / "docs" / "figures" / "showcase-borrowed.tsv"
@@ -424,29 +590,63 @@ def allowed(source, path):
 
 
 LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
-DOCS = re.compile(r"docs/")
-JOIN = re.compile(r'"docs"((?:\s*(?:,|/|\)\s*\.join\()\s*"[^"]+")*)')
-SEGMENT = re.compile(r'"([^"]+)"')
+# Python's strings may be single-quoted too; in Rust a single quote starts a
+# character or a lifetime, so only Python reads these.
+LITERAL_PY = re.compile(r'"((?:[^"\\\n]|\\.)*)"|' + r"'((?:[^'\\\n]|\\.)*)'")
+# docs/ and what follows it, or docs at the end of a path such as
+# "/../../docs"
+DOCS = re.compile(r"docs(?:/|(?![\w.-]))")
+# A tail of path segments joined on with /, a comma, .join( or .joinpath(.
+TAIL = r"""(?:\s*(?:,|/|\)*\s*\.join\(|\)*\s*\.joinpath\()\s*["'][^"'\n]+["'])"""
+# "docs", "../docs" or "/../../docs", and the segments joined after it
+JOIN = re.compile(r"""["'](?:\.\./|/)*docs["'](""" + TAIL + "*)")
+# a variable or a function that holds the repository's root, and the
+# segments joined after it; a lower-case name after a full stop is a field
+# of an object, such as a test's own folder, and not the root
+ROOTED = re.compile(r"(?:(?<![\w.])(?:root|repo|repo_root)(?:\(\))?|(?<!\w)(?:ROOT|REPO|REPO_ROOT))(?!\w)("
+                    + TAIL + "+)")
+# a variable that holds the repository's root, as a path's first folder
+ROOT_VAR = re.compile(r"\$?\{?(?:ROOT|REPO|REPO_ROOT|root|repo|repo_root)\}?")
+SEGMENT = re.compile(r"""["']([^"'\n]+)["']""")
+# the markdown files at the repository's root, which are pages too
+ROOT_PAGES = sorted(p.name for p in ROOT.glob("*.md"))
+ROOT_PAGE = re.compile(r"(?<![\w.-])(" + "|".join(map(re.escape, ROOT_PAGES)) + r")(?![\w.-])")
+# a Makefile target's line, whose help after ## names no file it reads
+MAKE_HELP = re.compile(r"^([\w.-][\w. -]*:[^=#]*?)\s*##.*$")
 
 
 def scanned_files():
-    """The source files under crates/ and tools/ whose docs paths count:
-    Rust, Python and shell, and each script without a suffix that starts
-    with #!. This tool and its table are left out, and so are fuzz inputs,
-    goldens and build output."""
+    """The files whose pages count, each with how its pages are read: the
+    Rust, Python and shell under crates/ and tools/, each script without a
+    suffix that starts with #!, and the Makefile. Fuzz inputs, goldens and
+    build output are left out. This tool's own folder is read only for the
+    paths it joins onto the repository's root, because its tests and their
+    fixtures spell out page names that no code reads."""
+    yield "Makefile", ROOT / "Makefile", "line"
     for top in ("crates", "tools"):
         for path in sorted((ROOT / top).rglob("*")):
             rel = path.relative_to(ROOT).as_posix()
-            if not path.is_file() or rel.startswith("tools/ci/"):
+            if not path.is_file():
                 continue
             if any(p in ("target", "corpus", "goldens", "fuzz") for p in path.parts):
                 continue
-            if path.suffix in (".rs", ".py", ".sh"):
-                yield rel, path
+            if rel.startswith("tools/ci/"):
+                kind = "rooted"
+            elif path.suffix == ".sh":
+                kind = "line"
+            elif path.suffix == ".rs":
+                kind = "rust"
+            elif path.suffix == ".py":
+                kind = "python"
             elif path.suffix == "":
                 with open(path, "rb") as f:
-                    if f.read(2) == b"#!":
-                        yield rel, path
+                    first = f.readline()
+                if not first.startswith(b"#!"):
+                    continue
+                kind = "python" if b"python" in first else "line"
+            else:
+                continue
+            yield rel, path, kind
 
 
 def is_comment(line):
@@ -466,30 +666,100 @@ def normal(rest):
     return "docs/" + rest if rest else "docs"
 
 
-def docs_paths():
-    """Each (file, docs path) that the code under crates/ and tools/ names
-    outside comments: in a string literal (in a shell script, anywhere on
-    the line), or as a path joined from "docs" and the literals after it."""
+def joined(tail):
+    """The path that the segments in `tail` join to."""
+    return "/".join(s.strip("/") for s in SEGMENT.findall(tail) if s.strip("/"))
+
+
+def last_path(before):
+    """The path that `before` ends in: on a line, a path starts after the
+    last space, quote or opening bracket."""
+    return re.split(r"[\s\"'(=`\[]", before)[-1]
+
+
+def after_folder(before):
+    """Whether a docs/ that `before` precedes in its literal may start at
+    the repository's root: `before` ends in a folder named .. or in a
+    word, such as a variable."""
+    segment = last_path(before).rstrip("/").rsplit("/", 1)[-1]
+    return segment in ("", "..") or re.fullmatch(r"\$?\{?\w*\}?", segment) is not None
+
+
+def at_root(before, on_a_line):
+    """Whether a name that `before` precedes in its literal is a file or a
+    folder at the repository's root: `before` climbs two folders or more,
+    as from a crate's folder, or ends in a variable that holds the root,
+    or, on a line of the Makefile or of a shell script, the name stands as
+    a word of its own."""
+    if before.endswith("/"):
+        segments = last_path(before).rstrip("/").split("/")
+        trailing = 0
+        for segment in reversed(segments):
+            if segment != "..":
+                break
+            trailing += 1
+        return trailing >= 2 or ROOT_VAR.fullmatch(segments[-1]) is not None
+    return on_a_line and (not before or before[-1] in " \t(`'\"=[")
+
+
+def pages_named(kind, text):
+    """Each page that one file's `text` names outside comments, for a file
+    read as `kind`: rust, python, line (the Makefile and shell scripts,
+    where a whole line counts) or rooted (only the paths joined onto a
+    variable that holds the repository's root)."""
     found = set()
-    for rel, path in scanned_files():
+    for line in text.splitlines():
+        if is_comment(line):
+            continue
+        for m in ROOTED.finditer(line):
+            path = joined(m.group(1))
+            if pages.in_pages(path):
+                found.add(path)
+        if kind == "rooted":
+            continue
+        if kind == "line":
+            line = MAKE_HELP.sub(r"\1", line)
+            pieces = [(0, line)]
+        else:
+            literal = LITERAL_PY if kind == "python" else LITERAL
+            pieces = [(m.start(), m.group(1) if m.group(1) is not None else m.group(2))
+                      for m in literal.finditer(line)]
+        heads = set()
+        for m in JOIN.finditer(line):
+            tail = joined(m.group(1))
+            found.add("docs/" + tail if tail else "docs")
+            if tail:
+                heads.add(m.start())
+        for start, piece in pieces:
+            if start in heads:
+                continue
+            for m in DOCS.finditer(piece):
+                before = piece[:m.start()]
+                bare = not m.group(0).endswith("/")
+                if bare and not at_root(before, False):
+                    continue
+                if before and before[-1] not in " \t(`'=[" and not after_folder(before):
+                    continue
+                found.add("docs" if bare else normal(piece[m.end():]))
+            for m in ROOT_PAGE.finditer(piece):
+                if at_root(piece[:m.start()], kind == "line"):
+                    found.add(m.group(1))
+    return found
+
+
+def docs_paths():
+    """Each (file, page) that the Makefile and the code under crates/ and
+    tools/ name outside comments: a path under docs/ or a markdown file at
+    the root, in a string literal (in the Makefile or a shell script,
+    anywhere on the line), as a path joined from "docs" and the literals
+    after it, or as a path joined onto the repository's root."""
+    found = set()
+    for rel, path, kind in scanned_files():
         try:
             text = path.read_text()
         except UnicodeDecodeError:
             continue
-        for line in text.splitlines():
-            if is_comment(line):
-                continue
-            pieces = [line] if rel.endswith(".sh") else LITERAL.findall(line)
-            for piece in pieces:
-                for m in DOCS.finditer(piece):
-                    before = piece[:m.start()]
-                    segment = before.rstrip("/").rsplit("/", 1)[-1] if before.endswith("/") else None
-                    if before and not before[-1] in " \t(`'=[" and not (
-                            segment is not None and (segment in ("", "..") or re.fullmatch(r"\$?\{?\w*\}?", segment))):
-                        continue
-                    found.add((rel, normal(piece[m.end():])))
-            for m in JOIN.finditer(line):
-                found.add((rel, "/".join(["docs"] + SEGMENT.findall(m.group(1)))))
+        found |= {(rel, page) for page in pages_named(kind, text)}
     return found
 
 
