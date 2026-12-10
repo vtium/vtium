@@ -203,6 +203,8 @@ None exists. No file under `crates/`, `tools/`, `packaging/` or the Makefile wri
 - **A path that names no node.** `vtium-config help libary` writes `vtium-config: libary is not a command of vtium-config.` and the commands that the deepest matched node offers, in the order its card lists them, on standard error, and exits 2. `vtium-config libary` writes the same lines.
 - **A usage error names the card.** A usage error ends with the deepest node the words reached: `Try vtium-config library take help.`, where today every error says `Try vtium-config --help.`.
 
+> Edited 2026-12-09: alpha.15's code review found that `vtium-config libary` and `vtium-config help libary` named the same mistake in two wordings, neither a whole sentence, so both now write one sentence and list the commands in the card's order. The bullet read: "`vtium-config help libary` writes `vtium-config: no command libary` and the commands that the deepest matched node offers on standard error, and exits 2."
+
 ### D3: the help card
 
 - **Its parts.** Every card has the same parts in the same order, and leaves out a part the node does not have:
