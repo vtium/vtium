@@ -525,7 +525,8 @@ fn place_separator(
 /// edges of that box, so once the box is the cells, the parts meet at
 /// the cells' edges. The pen stays on the cell's left edge, and ink past
 /// the box goes to the glyph's ink box, as any glyph's ink past its
-/// cells does.
+/// cells does. The outline stays upright under synthetic italic, as
+/// vtium's own box lines do, so the parts still meet.
 ///
 /// `None` for a color glyph, which keeps its size, a superscript or
 /// subscript, which keeps the script's size, and a font with no advance
@@ -561,7 +562,7 @@ fn place_stretched(
     // below the box's top
     let up = cell.baseline as f32 - ascent * sy;
     let transform = Transform::scale(sx, sy).then_translate(0.0, up);
-    let mut draw = |ppem, fit| drawer.draw_transformed(g, ppem, fit, Some(transform));
+    let mut draw = |ppem, _fit| drawer.draw_upright(g, ppem, transform);
     place_drawn(&mut draw, cells, None, false, cell)
 }
 
