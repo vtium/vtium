@@ -46,10 +46,22 @@ jobs:
       # leaves out bin/pip, so --clear empties the directory first.
       - run: python -m venv --clear target/site-venv
       - run: target/site-venv/bin/pip install --require-hashes -r tools/site/requirements.txt
+      # The docs' own gates, on every change: a change to pages alone runs
+      # this workflow and not CI, and a change to the code can break a
+      # claim, a citation or a link these read. They run with the site
+      # venv's Python, because the ADR tool reads adr.yaml with PyYAML,
+      # which the pinned install brings and setup-python's Python lacks.
+      - run: target/site-venv/bin/python docs/scripts/adr lint --check
+      - run: target/site-venv/bin/python docs/scripts/adr cite --check
+      - run: target/site-venv/bin/python docs/scripts/issue-refs
+      - run: target/site-venv/bin/python docs/scripts/fork-refs
+      - run: target/site-venv/bin/python docs/scripts/claims
+      - run: target/site-venv/bin/python docs/scripts/prose --check
+      # The site's own tests: its menu, which fails on a page that
+      # zensical.toml does not place, its links and its release notes.
+      - run: cargo test -q -p vtium-site
       # The Decisions section is the index of the records, so an index that
-      # leaves a record out fails here. The ADR tool reads adr.yaml with
-      # PyYAML, which the pinned install brings and setup-python's Python
-      # lacks.
+      # leaves a record out fails here.
       - name: the decision records' index is current
         run: |
           target/site-venv/bin/python docs/scripts/adr index -y
@@ -77,6 +89,52 @@ jobs:
         uses: actions/upload-pages-artifact@v4
         with:
           path: target/site
+
+  # The tests that read the pages a change touches, when the change touches
+  # pages alone: CI's workflow skips such a change, and tools/ci/pages runs
+  # the rows of tools/ci/pages.tsv that match its files. It fails a change
+  # to pages alone that edits a page generated from the code. On a change
+  # that reaches the code it says that CI runs the full checks, and passes.
+  # The job compares the change with the pull request's base, or on a push
+  # to main with the commit main held before, so it fetches the whole
+  # history. Its own job, so that a failing test never holds back the
+  # deploy of the site. Its first step asks the script whether the change
+  # reaches the code. When it does, CI checks the change in full, and the
+  # job skips setting up Rust and the libraries, so most changes cost it a
+  # checkout. Its last step runs either way, and passes at once on a change
+  # that reaches the code.
+  pages:
+    runs-on: ubuntu-latest
+    env:
+      BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Prints pages or code; a base the clone lacks fails the step.
+      - id: scope
+        run: |
+          scope=$(python3 -I -B tools/ci/pages --base "$BASE" --scope)
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+      - id: toolchain
+        if: steps.scope.outputs.scope == 'pages'
+        run: echo "channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - if: steps.scope.outputs.scope == 'pages'
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+      - if: steps.scope.outputs.scope == 'pages'
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: pages
+      # The crates the tests build find libudev and libxkbcommon through
+      # pkg-config, and the specimens' tests load EGL and Mesa, as in CI's
+      # specimens job.
+      - if: steps.scope.outputs.scope == 'pages'
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev libxkbcommon-dev libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1
+      - name: the tests that read the changed pages
+        run: python3 -I -B tools/ci/pages --base "$BASE"
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

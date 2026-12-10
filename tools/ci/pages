@@ -1,0 +1,280 @@
+#!/usr/bin/env python3
+"""
+pages - run the tests that read the pages a change to pages alone touches
+
+Usage:
+
+    tools/ci/pages --base REV [--head REV] [--dry-run | --scope]
+
+CI's workflow, .github/workflows/ci.yml, skips a change that touches only
+the pages: files under docs/, the markdown files at the repository's root
+and zensical.toml. The Docs workflow runs on every change and builds the
+site. This script is its narrow check of the code that reads the pages.
+
+The script lists the files that change between REV and HEAD, with
+`git diff --name-only -z --no-renames BASE...HEAD`. It reads the names
+separated by NUL with core.quotePath off, so git writes a name with a
+character outside ASCII as it is, and never in quotes with escapes that
+would hide the folder the name starts with. When any of them lies
+outside the pages, the change reaches the code, so CI runs its full checks.
+The script says so and exits 0.
+
+Otherwise it matches each file against the rows of tools/ci/pages.tsv. Each
+row names a pattern, a kind, a command and why the row exists:
+
+- generated: the file is written from the code by the command. A change to
+  pages alone must not edit it, so the script fails and names the command
+  that writes the file again.
+- test: the command runs a test that reads the file. The script runs each
+  such command once, in the order of the table, and fails if any fails.
+- later: a test reads the file, but this script cannot run that test yet.
+  The script prints the row's reason and goes on.
+
+A file that no row matches is a page that no code reads, and passes. A
+pattern is a path from the repository's root, in which `*` matches within
+one folder and `**` matches across folders. When a row names a file
+exactly, a generated row whose pattern has a `*` does not apply to that
+file. So docs/specimens/provisional.tsv, which a person edits, is not one
+of the generated specimens around it.
+
+--dry-run prints what the script would run without running it.
+
+--scope prints one word and runs nothing: `code` when the change reaches
+beyond the pages, and `pages` otherwise. The Docs workflow reads it to skip
+setting up Rust for a change that CI checks in full.
+
+The script exits 0 when the change reaches the code, or when every test it
+runs passes and no generated file changed. It exits 1 when a generated file
+changed or a test failed, and 2 when it cannot read the table or git
+cannot list the change.
+"""
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+TABLE = os.path.join(ROOT, "tools", "ci", "pages.tsv")
+COLUMNS = ["pattern", "kind", "command", "why"]
+KINDS = ("test", "generated", "later")
+
+
+class Row:
+    """One row of pages.tsv, with the line it is on."""
+
+    def __init__(self, line, pattern, kind, command, why):
+        self.line = line
+        self.pattern = pattern
+        self.kind = kind
+        self.command = command
+        self.why = why
+        self.regex = glob_regex(pattern)
+        self.exact = "*" not in pattern
+
+    def matches(self, path):
+        return self.regex.fullmatch(path) is not None
+
+
+def glob_regex(pattern):
+    """The regular expression for `pattern`, where `**/` matches any number
+    of folders, `**` anything, `*` anything within one folder and `?` one
+    character within one folder."""
+    out = []
+    i = 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif pattern[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif pattern[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(pattern[i]))
+            i += 1
+    return re.compile("".join(out))
+
+
+def read_table(path=TABLE):
+    """The rows of the table at `path`. Raises ValueError with a sentence
+    that names the line when the table is malformed."""
+    with open(path, encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    name = "tools/ci/pages.tsv"
+    if not lines or lines[0].split("\t") != COLUMNS:
+        raise ValueError(f"{name}: the first line must be the header {chr(9).join(COLUMNS)!r}")
+    rows = []
+    for n, line in enumerate(lines[1:], start=2):
+        if not line.strip():
+            continue
+        cells = line.split("\t")
+        if len(cells) != len(COLUMNS):
+            raise ValueError(f"{name}:{n}: a row has {len(COLUMNS)} cells separated by tabs, and this one has {len(cells)}")
+        pattern, kind, command, why = cells
+        if kind not in KINDS:
+            raise ValueError(f"{name}:{n}: the kind {kind!r} is none of {', '.join(KINDS)}")
+        if not pattern or not why:
+            raise ValueError(f"{name}:{n}: the row has no pattern or no reason")
+        if kind != "later" and not command:
+            raise ValueError(f"{name}:{n}: a {kind} row names its command")
+        rows.append(Row(n, pattern, kind, command, why))
+    return rows
+
+
+def in_pages(path):
+    """Whether `path` is one of the pages: under docs/, a markdown file at
+    the root, or zensical.toml."""
+    return path.startswith("docs/") or ("/" not in path and path.endswith(".md")) or path == "zensical.toml"
+
+
+def rows_for(path, rows):
+    """The rows that apply to `path`: every row whose pattern matches it,
+    apart from a generated row with a wildcard when a row names `path`
+    exactly."""
+    found = [r for r in rows if r.matches(path)]
+    if any(r.exact for r in found):
+        found = [r for r in found if r.exact or r.kind != "generated"]
+    return found
+
+
+class Plan:
+    """What a change to pages alone asks for."""
+
+    def __init__(self):
+        self.generated = []  # (path, row)
+        self.commands = []  # commands in the table's order, each once
+        self.later = []  # (path, row)
+        self.tested = []  # (path, [rows])
+        self.unread = []  # paths no row matches
+
+
+def plan(files, rows):
+    """The plan for `files`, a change to pages alone."""
+    p = Plan()
+    wanted = set()
+    for path in files:
+        decide = rows_for(path, rows)
+        if not decide:
+            p.unread.append(path)
+            continue
+        tests = []
+        for row in decide:
+            if row.kind == "generated":
+                p.generated.append((path, row))
+            elif row.kind == "later":
+                p.later.append((path, row))
+            else:
+                tests.append(row)
+                wanted.add(row.command)
+        if tests:
+            p.tested.append((path, tests))
+    for row in rows:
+        if row.kind == "test" and row.command in wanted and row.command not in p.commands:
+            p.commands.append(row.command)
+    return p
+
+
+def changed(base, head, root=ROOT):
+    """The files that change between the merge base of `base` and `head`,
+    and `head`, in the clone at `root`. Raises RuntimeError when git cannot
+    list them."""
+    for rev in (base, head):
+        ok = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"],
+                            cwd=root, capture_output=True, text=True)
+        if ok.returncode != 0:
+            raise RuntimeError(f"{rev} names no commit in this clone; a shallow clone may lack it, so fetch the whole history")
+    # With core.quotePath on, as git sets it by default, git writes
+    # "docs/caf\303\251.png" for docs/café.png, quotes included, and the
+    # name no longer starts with docs/. -z ends each name with NUL, so a
+    # name with a newline in it stays one name.
+    out = subprocess.run(["git", "-c", "core.quotePath=false", "diff", "--name-only", "-z", "--no-renames",
+                          f"{base}...{head}"], cwd=root, capture_output=True)
+    if out.returncode != 0:
+        raise RuntimeError(f"git cannot list the change from {base} to {head}: "
+                           f"{out.stderr.decode('utf-8', 'replace').strip()}")
+    return [name for name in out.stdout.decode("utf-8", "surrogateescape").split("\0") if name]
+
+
+def say(message):
+    print(f"pages: {message}", flush=True)
+
+
+def main(argv=None, root=ROOT):
+    """Run the check with the arguments `argv` in the clone at `root`, and
+    return its exit status."""
+    parser = argparse.ArgumentParser(
+        description="Run the tests that read the pages a change to pages alone touches.",
+        epilog="The module's docstring, at the top of tools/ci/pages, explains the table and its kinds.")
+    parser.add_argument("--base", required=True, help="the commit the change starts from")
+    parser.add_argument("--head", default="HEAD", help="the commit the change ends at (default HEAD)")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="print the plan and run nothing")
+    mode.add_argument("--scope", action="store_true",
+                      help="print code when the change reaches beyond the pages, otherwise pages, and run nothing")
+    args = parser.parse_args(argv)
+
+    try:
+        rows = read_table(os.path.join(root, "tools", "ci", "pages.tsv"))
+        files = changed(args.base, args.head, root)
+    except (OSError, ValueError, RuntimeError) as e:
+        print(f"pages: {e}", file=sys.stderr)
+        return 2
+
+    code = [f for f in files if not in_pages(f)]
+    if args.scope:
+        print("code" if code else "pages")
+        return 0
+    if not files:
+        say(f"nothing changes between {args.base} and {args.head}.")
+        return 0
+    if code:
+        shown = ", ".join(code[:5]) + (f" and {len(code) - 5} more" if len(code) > 5 else "")
+        say(f"the change reaches beyond the pages ({shown}), so CI runs the full checks and this check has nothing to add.")
+        return 0
+
+    p = plan(files, rows)
+    say("1 file changes, a page." if len(files) == 1 else f"{len(files)} files change, all of them pages.")
+    for path in p.unread:
+        say(f"{path}: no code reads it.")
+    for path, tests in p.tested:
+        say(f"{path}: read by {'; '.join(r.command for r in tests)}")
+    for path, row in p.later:
+        say(f"{path}: {row.why}")
+    for path, row in p.generated:
+        say(f"{path} is generated from the code, so a change to pages alone must not edit it. "
+            f"Change its source in the code and run `{row.command}` to write it again.")
+
+    if args.dry_run:
+        for command in p.commands:
+            say(f"would run: {command}")
+        return 1 if p.generated else 0
+
+    failed = []
+    for command in p.commands:
+        say(f"running: {command}")
+        start = time.monotonic()
+        result = subprocess.run(command, shell=True, cwd=root)
+        took = time.monotonic() - start
+        if result.returncode != 0:
+            failed.append(command)
+            say(f"failed with exit status {result.returncode} after {took:.0f} s: {command}")
+        else:
+            say(f"passed in {took:.0f} s: {command}")
+    for command in failed:
+        say(f"failed: {command}")
+    if p.generated or failed:
+        return 1
+    say("every test that reads the changed pages passes.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

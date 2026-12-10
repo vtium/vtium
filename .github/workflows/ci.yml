@@ -1,8 +1,26 @@
 name: CI
+# The application's checks run on a change that reaches anything but the
+# pages: docs/, the markdown files at the repository's root and
+# zensical.toml. A change to pages alone runs the Docs workflow, which builds
+# the site and runs the docs' own checks. Its pages job runs tools/ci/pages,
+# which runs the tests that read the pages that changed, as
+# tools/ci/pages.tsv lists them, and fails a change to pages alone that
+# edits a page generated from the code. Both triggers carry the same list,
+# so the specimens job runs wherever the check job's `cargo test` runs.
 on:
   push:
     branches: [main]
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!*.md"
+      - "!zensical.toml"
   pull_request:
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!*.md"
+      - "!zensical.toml"
 
 jobs:
   # The workspace's checks, in two jobs that run at once: one builds with
@@ -180,12 +198,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docs/scripts/adr lint --check
-      - run: docs/scripts/adr cite --check
-      - run: docs/scripts/issue-refs
-      - run: docs/scripts/fork-refs
-      - run: docs/scripts/claims
-      - run: docs/scripts/prose --check
+      # The docs' own checks (adr lint and cite, issue-refs, fork-refs,
+      # claims, prose) run in the Docs workflow, on every change.
       - name: ADR-1000 coverage ledger
         run: docs/scripts/coverage
 
