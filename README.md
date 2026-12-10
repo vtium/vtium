@@ -1,5 +1,7 @@
 # VTium
 
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/vtium-logo-blink-on-dark-128.gif"><img src="docs/assets/logo/vtium-logo-blink-on-light-128.gif" alt="The VTium logo: vt in white character cells with an amber block cursor that blinks, on blue-green glass with red, green and blue subpixels" width="128" height="128"></picture></p>
+
 [![CI](https://github.com/vtium/vtium/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vtium/vtium/actions/workflows/ci.yml)
 [![Docs](https://github.com/vtium/vtium/actions/workflows/docs.yml/badge.svg?branch=main)](https://vtium.github.io/vtium/)
 [![Release](https://img.shields.io/github/v/release/vtium/vtium?include_prereleases&label=release)](https://github.com/vtium/vtium/releases)
