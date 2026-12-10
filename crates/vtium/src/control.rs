@@ -86,10 +86,11 @@ const ANSWER_MAX: usize = 16 * 1024;
 /// process that connects and never asks cannot keep others out.
 const SILENT_MAX: usize = 16;
 
-/// How long `vtium reload` and `vtium head active` wait for the answer. A reload answers as soon
-/// as it has applied, which takes well under a second; the bound only
-/// ends a wait on a vtium that has stopped answering, and it stays below
-/// systemd's default 90 s for `ExecReload=`.
+/// How long `vtium reload`, `vtium head active` and `vtium identify` wait
+/// for the answer. A reload answers as soon as it has applied, which
+/// takes well under a second; the bound only ends a wait on a vtium that
+/// has stopped answering, and it stays below systemd's default 90 s for
+/// `ExecReload=`.
 pub(crate) const ANSWER_WAIT: Duration = Duration::from_secs(60);
 
 /// The control socket in the run directory of VT `vt` under `dir`,

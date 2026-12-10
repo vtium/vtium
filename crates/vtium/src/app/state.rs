@@ -11,7 +11,7 @@
 //! Under the privilege split, the drawing process cannot write the run
 //! directory, which belongs to root, so it sends the state's text to the
 //! root process, which checks it, adds its own process id and supervisor,
-//! and writes the file the same way (`broker/state.rs`).
+//! and writes the file the same way (`broker/reload/state.rs`).
 //!
 //! References:
 //! - ADR-1401 D12: the state file, what it holds, and that vtium writes it at start and on each change.
