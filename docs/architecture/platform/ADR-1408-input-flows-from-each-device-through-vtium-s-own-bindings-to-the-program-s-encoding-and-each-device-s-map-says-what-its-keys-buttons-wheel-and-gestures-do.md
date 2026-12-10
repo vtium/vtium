@@ -89,6 +89,12 @@ considered:
   - operator: aaronsb
     said: "key-reset = ctrl+shift+delete, console-reset = ctrl+shift+delete : pressing ctrl+shift+delete activates anything assigned to it"
     via: "the maintainer's message to the steering session, 2026-12-10, reviewing the pull request that proposes this record"
+  - operator: aaronsb
+    said: "I don't want to get into 'press keys to bind' because that's complicated. I'd rather leave it more single purpose. the operator can figure out on their own (maybe we add a comment on a common tool that they can use to discover their keys). the rescue keys and vt keys could technically be shared. I think what we really want to do is make actions all declareative, and allow shared chords. we should group all the key definitons in one section of the canonical configuration file, and also, this should give us one configuration key system (one crate?) to operate this rather than spread all over the place"
+    via: the maintainer's message to the steering session, 2026-12-10, reviewing the pull request that proposes this record
+  - operator: aaronsb
+    said: "rebind or share, and if they're invalid (like, poorly written in the config, or reference a key that doesn't exist) they always land on the config we have now, as the default, like a builtin. this is so having a missing config file survives"
+    via: the steering session's question tool, 2026-12-10, to the question whether a config may unbind the VT-switch keys and the rescue key
 status: proposed
 date: 2026-12-10
 deciders:
