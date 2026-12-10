@@ -52,9 +52,10 @@
 //!   light line wide, each centred on its share of the line, so the ticks
 //!   keep their spacing from cell to cell: four across, or three, or one.
 //!   The left and right halves, and the upper and lower halves, draw three
-//!   ticks two thirds of a cell apart across their two cells: the half
-//!   that ends the line holds two, a sixth of a cell in from each of its
-//!   ends, and the other half one, in its middle.
+//!   ticks two thirds of a cell apart across their two cells. The right
+//!   half, U+1CE11, and the upper half, U+1CE14, each hold two, a sixth of
+//!   a cell in from each of their ends. The left half, U+1CE10, and the
+//!   lower half, U+1CE13, each hold one, in their middle.
 //! - The half triple dashes draw U+2504's three dashes across two cells,
 //!   each half the part inside its cell.
 //! - The half heavy white squares are one square three quarters of a cell
