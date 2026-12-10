@@ -161,6 +161,11 @@ not_in_nav = """
 # card that [project.extra.social_image] describes to every page's head.
 custom_dir = "tools/site/theme"
 language = "en"
+# The working logo in the header and as the browser tab's icon. The
+# header is drawn in the theme's primary color, so it takes the version
+# whose rim is drawn for a dark ground.
+logo = "assets/logo/vtium-logo-on-dark.svg"
+favicon = "assets/logo/vtium-logo-on-dark.svg"
 # The reader's own fonts: the theme loads none from Google.
 font = false
 features = [
