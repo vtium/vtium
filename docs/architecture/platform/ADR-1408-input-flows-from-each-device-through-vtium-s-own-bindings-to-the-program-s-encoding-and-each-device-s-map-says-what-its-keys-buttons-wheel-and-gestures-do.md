@@ -102,7 +102,10 @@ considered:
   - operator: aaronsb
     said: "= sets yours; fixed always added [every [bindings] line uses plain =; for vt-1 to vt-12 and rescue, Ctrl+Alt+Fn and XF86Switch_VT_n are fixed and always work in addition; the line sets only the removable chords, which default to Alt+Fn; an empty line removes Alt+Fn but never the fixed chords; additivity shown by the table's Fixed column, the example config's comment and check-config's output]"
     via: the steering session's question tool, 2026-12-10, on how a [bindings] line for a VT action works
-status: proposed
+  - operator: aaronsb
+    said: "lets accept"
+    via: the maintainer's message to the steering session, 2026-12-10
+status: accepted
 date: 2026-12-10
 deciders:
   - aaronsb
