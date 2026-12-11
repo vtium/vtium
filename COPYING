@@ -141,8 +141,7 @@ the Unicode Character Database 18.0.0 and Unicode's emoji data files of the
 same version, Copyright © 1991-2026 Unicode, Inc., under the Unicode License
 v3, whose text is at the end of this file and in
 crates/vtium-term/gen-unicode/src/unicode-license.txt. Each table carries the
-notice. There are four tables, and each is written by the generator beside
-its crate:
+notice. There are six tables, each listed with the generator that writes it:
 	crates/vtium-term/src/unicode/data.rs, by vtium-term's gen-unicode: each
 	codepoint's grapheme cluster break property, cell width and emoji
 	properties.
@@ -156,6 +155,12 @@ its crate:
 	crates/vtium-font-helper/src/shaping/data.rs, by vtium-config's
 	gen-shaping: the emoji sequences, the letters that join to their
 	neighbors and the script ranges that the font helper's shaping reads.
+	crates/vtium-font/src/marks/data.rs, by vtium's gen-lookup: the
+	combining marks of every script, which the console and the font helper
+	both read, so the two agree on which characters are marks.
+	crates/vtium-font/src/syllable/data.rs, by vtium-config's gen-shaping:
+	the characters that link the clusters of a syllable and the characters
+	that follow a link, with the scripts each belongs to.
 
 The locale data table, built into vtium: crates/vtium-font/src/letters/data.rs,
 which vtium-config's gen-shaping makes from the main exemplar characters of
@@ -198,6 +203,20 @@ vtium: the capabilities of crates/vtium/install/xterm-vtium.ti, vtium's own
 entry, and of crates/vtium/install/kmscon.ti, the entry for the released
 kmscon's name, which a test in crates/vtium/src/termcap.rs writes into the
 table. They come under vtium's and kmscon's notices above and need no other.
+
+vtium-config's table of font packages
+(crates/vtium-config-core/src/packages/table.rs), built into vtium-config:
+the first two columns of tools/fonts/packages.tsv, vtium's own list of the
+Arch Linux package that installs each font of vtium's catalog, which a test
+in crates/vtium-config-core/src/packages/mod.rs writes into the table. It
+comes under vtium's notice above and needs no other.
+
+vtium-config's key table and command tree
+(crates/vtium-config-widgets/src/contract/text.rs), built into vtium-config:
+the rows of ADR-1403's interface tree and key table and of ADR-1407's command
+tree and options, vtium's own decision records in docs/architecture/platform/,
+which a test in crates/vtium-config-widgets/tests/contract.rs writes into the
+table. It comes under vtium's notice above and needs no other.
 
 DejaVu Sans Mono's subsets, the test fixtures
 crates/vtium-font-helper/tests/fixtures/DejaVuSansMono-W-M-0.ttf,
