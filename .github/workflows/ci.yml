@@ -1,26 +1,25 @@
 name: CI
-# The application's checks run on a change that reaches anything but the
-# pages: docs/, the markdown files at the repository's root and
-# zensical.toml. A change to pages alone runs the Docs workflow, which builds
-# the site and runs the docs' own checks. Its pages job runs tools/ci/pages,
-# which runs the tests that read the pages that changed, as
-# tools/ci/pages.tsv lists them, and fails a change to pages alone that
-# edits a page generated from the code. Both triggers carry the same list,
-# so the specimens job runs wherever the check job's `cargo test` runs.
+# The application's checks on GitHub's runners, as a backstop that nothing
+# waits on. The gate line runs on the maintainer's machine with `make gates`,
+# and `make gates-status` posts its pass as the commit status
+# `gates (local)`, on which a pull request merges (AGENTS.md, "The gates").
+# This workflow runs once a day on main, and by hand from the Actions tab or
+# with `gh workflow run ci.yml --ref <branch>`. The steering session runs it
+# on `stage` before a release is tagged, because `arm-native` runs the suite
+# on ARM hardware, which the maintainer's machine cannot
+# (docs/contributing/steering.md, step 10); the same page says what the
+# steering session does with a failed run. CI does not run on a pull
+# request; the Docs workflow does.
+#
+# References:
+# - ADR-1505, its note of 2026-12-10: the gates run locally, and this
+#   workflow runs nightly, on demand, and on each release candidate.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "**"
-      - "!docs/**"
-      - "!*.md"
-      - "!zensical.toml"
-  pull_request:
-    paths:
-      - "**"
-      - "!docs/**"
-      - "!*.md"
-      - "!zensical.toml"
+  schedule:
+    # 04:43 UTC, away from the top of the hour and from the Schedule
+    # workflow's 03:17.
+    - cron: "43 4 * * *"
+  workflow_dispatch:
 
 jobs:
   # The workspace's checks, in two jobs that run at once: one builds with

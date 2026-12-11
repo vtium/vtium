@@ -10,14 +10,15 @@
 //! specimens job, which runs `make specimens-fonts` and then `make
 //! specimens-check`, as the job that draws and judges those seven, and
 //! `check` skips them here for that reason. It still judges their
-//! text files. The second test fails if CI's workflow stops running that
-//! job wherever it runs `cargo test`, or lets it pass without judging, so
-//! the name this test gives is always a job that judges.
+//! text files. CI's workflow runs once a day on main and by hand, and the
+//! release candidate's run is part of V4 (AGENTS.md, "The verification
+//! levels"). The second test fails if the workflow stops running on that
+//! schedule or by hand, or stops running that job, or lets it pass without
+//! judging, so the name this test gives is always a job that judges.
 //!
-//! CI skips a change to pages alone, files under `docs/` among them. The
-//! second test checks that such a change never edits what the job judges:
-//! both triggers carry one list of paths, so the job runs wherever `cargo
-//! test` runs, and `tools/ci/pages.tsv` marks every file under
+//! A change to pages alone merges on the Docs workflow's checks, without
+//! the gates. The second test checks that such a change never edits what
+//! the job judges: `tools/ci/pages.tsv` marks every file under
 //! `docs/specimens/` but `provisional.tsv` as generated, so the Docs
 //! workflow fails a change to pages alone that edits one.
 
@@ -89,22 +90,26 @@ fn key(line: &str) -> &str {
     t.strip_prefix("- ").unwrap_or(t)
 }
 
-// The job the first test names runs in CI on every pull request and on each
-// push to main that reaches more than the pages, as the other jobs do, and
-// a change to pages alone cannot edit a specimen. In its own steps the job
-// fetches the pinned fonts and then runs the check, and nothing in it skips
-// the job or a step or lets either fail without failing the workflow.
+// The job the first test names runs in CI on its daily schedule and by
+// hand, as the other jobs do, and a change to pages alone cannot edit a
+// specimen. In its own steps the job fetches the pinned fonts and then runs
+// the check, and nothing in it skips the job or a step or lets either fail
+// without failing the workflow.
 #[test]
 fn ci_runs_the_job_that_judges_what_cargo_test_skips() {
     let ci = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/ci.yml");
     let ci = std::fs::read_to_string(&ci).unwrap();
     let lines: Vec<&str> = ci.lines().collect();
     let on = block(&lines, "on:").expect("ci.yml has no `on:` block");
-    let pull = block(&on, "  pull_request:").expect("ci.yml must run on pull requests");
-    let push = block(&on, "  push:").expect("ci.yml must run on pushes to main");
+    let schedule = block(&on, "  schedule:").expect("ci.yml must run on a schedule");
+    let cron = schedule
+        .iter()
+        .filter(|l| key(l).starts_with("cron: "))
+        .count();
     assert!(
-        push.get(1) == Some(&"    branches: [main]") && push[2..] == pull[1..],
-        "ci.yml must run on each push to main and each pull request, with one list of paths: {on:?}"
+        cron > 0 && on.contains(&"  workflow_dispatch:"),
+        "ci.yml must run on a schedule and by hand (workflow_dispatch), so the steering session can \
+         run it on a release candidate: {on:?}"
     );
     let pages = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/ci/pages.tsv");
     let pages = std::fs::read_to_string(&pages).unwrap();

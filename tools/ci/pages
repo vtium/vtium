@@ -6,18 +6,21 @@ Usage:
 
     tools/ci/pages --base REV [--head REV] [--dry-run | --scope]
 
-CI's workflow, .github/workflows/ci.yml, skips a change that touches only
-the pages: files under docs/, the markdown files at the repository's root
-and zensical.toml. The Docs workflow runs on every change and builds the
-site. This script is its narrow check of the code that reads the pages.
+A change that touches only the pages, files under docs/, the markdown
+files at the repository's root and zensical.toml, merges on the Docs
+workflow's checks alone. Any other change merges on the commit status
+`gates (local)`, which `make gates-status` posts once `make gates` passed on
+the change's tree (AGENTS.md, "The gates"). The Docs workflow runs on every
+change and builds the site. This script is its narrow check of the code
+that reads the pages.
 
 The script lists the files that change between REV and HEAD, with
 `git diff --name-only -z --no-renames BASE...HEAD`. It reads the names
 separated by NUL with core.quotePath off, so git writes a name with a
 character outside ASCII as it is, and never in quotes with escapes that
 would hide the folder the name starts with. When any of them lies
-outside the pages, the change reaches the code, so CI runs its full checks.
-The script says so and exits 0.
+outside the pages, the change reaches the code, so the gates judge it in
+full. The script says so and exits 0.
 
 Otherwise it matches each file against the rows of tools/ci/pages.tsv. Each
 row names a pattern, a kind, a command and why the row exists:
@@ -41,7 +44,7 @@ of the generated specimens around it.
 
 --scope prints one word and runs nothing: `code` when the change reaches
 beyond the pages, and `pages` otherwise. The Docs workflow reads it to skip
-setting up Rust for a change that CI checks in full.
+setting up Rust for a change that the gates judge in full.
 
 The script exits 0 when the change reaches the code, or when every test it
 runs passes and no generated file changed. It exits 1 when a generated file
@@ -237,7 +240,7 @@ def main(argv=None, root=ROOT):
         return 0
     if code:
         shown = ", ".join(code[:5]) + (f" and {len(code) - 5} more" if len(code) > 5 else "")
-        say(f"the change reaches beyond the pages ({shown}), so CI runs the full checks and this check has nothing to add.")
+        say(f"the change reaches beyond the pages ({shown}), so the gates judge it in full and this check has nothing to add.")
         return 0
 
     p = plan(files, rows)
