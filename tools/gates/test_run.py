@@ -187,6 +187,108 @@ class Gates(unittest.TestCase):
                 self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
                 self.assertFalse((self.tmp / "ran").exists())
 
+    def git(self, *args):
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+        p = subprocess.run(["git", *args], cwd=self.tmp, env=env, capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, f"git {' '.join(args)}: {p.stderr}")
+        return p.stdout.strip()
+
+    def repo(self):
+        """Makes the scratch directory a git repository with one commit,
+        which ignores the gates' directory, as vtium's ignores target/. The
+        tests read no git configuration of this machine's, and sign
+        nothing."""
+        self.git("init", "-q")
+        (self.tmp / ".gitignore").write_text("gates/\nrecord.tsv\n")
+        (self.tmp / "src.rs").write_text("fn main() {}\n")
+        self.git("add", ".")
+        self.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-q", "-m", "first")
+        return self.git("rev-parse", "HEAD^{tree}"), self.git("rev-parse", "HEAD")
+
+    def recorded(self):
+        try:
+            return [line.split("\t") for line in (self.tmp / "record.tsv").read_text().splitlines()]
+        except FileNotFoundError:
+            return []
+
+    def test_a_pass_on_a_clean_tree_records_heads_tree(self):
+        tree, head = self.repo()
+        p = self.run_gates("true", "echo two", args=("--record", "record.tsv"))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        lines = self.recorded()
+        self.assertEqual([line[:3] for line in lines], [[tree, head, "2"]])
+        self.assertRegex(lines[0][3], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertIn(f"gates: recorded tree {tree} (HEAD {head}) as passing 2 gates in {self.tmp}/record.tsv",
+                      p.stdout)
+        self.assertEqual(p.stdout.splitlines()[-1], "gates: all passed")
+        # A second pass adds a line and keeps the first.
+        p = self.run_gates("true", args=("--record", "record.tsv"))
+        self.assertEqual([line[:3] for line in self.recorded()], [[tree, head, "2"], [tree, head, "1"]])
+
+    def test_the_record_keeps_its_last_lines(self):
+        tree, head = self.repo()
+        keep = 200
+        (self.tmp / "record.tsv").write_text("".join(f"old{i}\thead\t1\twhen\n" for i in range(keep)))
+        p = self.run_gates("true", args=("--record", "record.tsv"))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        lines = self.recorded()
+        self.assertEqual(len(lines), keep)
+        self.assertEqual(lines[0][0], "old1")
+        self.assertEqual(lines[-1][:3], [tree, head, "1"])
+
+    def test_a_failed_run_records_nothing(self):
+        self.repo()
+        p = self.run_gates("true", "false", args=("--record", "record.tsv"))
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertEqual(self.recorded(), [])
+        self.assertNotIn("recorded tree", p.stdout)
+
+    def test_a_tree_with_changes_records_nothing(self):
+        for change in ("untracked", "edited", "staged"):
+            with self.subTest(change=change):
+                self._tmp.cleanup()
+                self._tmp = tempfile.TemporaryDirectory()
+                self.tmp = Path(self._tmp.name)
+                self.dir = self.tmp / "gates"
+                self.repo()
+                if change == "untracked":
+                    (self.tmp / "new.rs").write_text("\n")
+                else:
+                    (self.tmp / "src.rs").write_text("fn main() { }\n")
+                    if change == "staged":
+                        self.git("add", "src.rs")
+                p = self.run_gates("true", args=("--record", "record.tsv"))
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                self.assertEqual(self.recorded(), [])
+                self.assertIn("gates: the working tree has changes, so the gates did not test HEAD's tree; "
+                              "a pass of this run records no tested tree", p.stdout)
+
+    def test_a_change_during_the_run_records_nothing(self):
+        # One gate leaves a file git does not ignore; another commits it, so
+        # the tree is clean again at the end but is not the tree the run
+        # started on.
+        self.repo()
+        p = self.run_gates(": > left", args=("--record", "record.tsv"), jobs="1")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.recorded(), [])
+        self.assertIn("gates: the working tree has changes, so the gates did not test HEAD's tree as the run "
+                      "ended; it records no tested tree", p.stdout)
+        (self.tmp / "left").unlink()
+        commit = ("git add -A && git -c user.name=Test -c user.email=test@example.invalid "
+                  "commit -q -m moved")
+        p = self.run_gates(": > later", commit, args=("--record", "record.tsv"), jobs="1",
+                           GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.recorded(), [])
+        self.assertIn("during the run; it records no tested tree", p.stdout)
+
+    def test_without_record_a_pass_records_nothing(self):
+        self.repo()
+        p = self.run_gates("true")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.recorded(), [])
+        self.assertNotIn("record", p.stdout)
+
     def test_two_gates_of_one_name_are_refused(self):
         p = self.run_gates(": > ran", ":  >  ran")
         self.assertEqual(p.returncode, 2)
@@ -198,7 +300,8 @@ class Make(unittest.TestCase):
     """make gates hands the script JOBS, half the cores and at least 8 unless
     set, a log directory under the target directory in use, and
     VTIUM_GATES_DIR as the build root: on the build volume when it exists and
-    the caller set no CARGO_TARGET_DIR, and the log directory otherwise. Each
+    the caller set no CARGO_TARGET_DIR, and the log directory otherwise. It
+    hands it the record file only when it runs this file's gate line. Each
     test names BUILD_VOLUME, so none depends on this machine's volume."""
 
     def setUp(self):
@@ -227,7 +330,8 @@ class Make(unittest.TestCase):
     def test_the_gates_build_on_the_volume_under_the_checkouts_name(self):
         root = f"{self.volume}/vtium/{ROOT.name}/gates"
         out = self.dry_run(f"BUILD_VOLUME={self.volume}")
-        self.assertIn(f"--dir {ROOT}/target/gates --build-root {root} --keep minspec-size;", out)
+        self.assertIn(f"--dir {ROOT}/target/gates --build-root {root} --keep minspec-size "
+                      f"--record {ROOT}/target/gates/passed.tsv;", out)
         self.assertIn(f"CARGO_TARGET_DIR={root}/minspec-size CARGO_BUILD_BUILD_DIR={root}/minspec-size ", out)
 
     def test_without_the_volume_the_gates_build_in_the_target_directory(self):
@@ -240,6 +344,24 @@ class Make(unittest.TestCase):
                       self.dry_run(volume, CARGO_TARGET_DIR="/elsewhere/build"))
         self.assertIn(f"--dir {ROOT}/relative/gates --build-root {ROOT}/relative/gates ",
                       self.dry_run(volume, "CARGO_TARGET_DIR=relative"))
+
+    def test_only_the_gate_line_of_this_file_records_a_pass(self):
+        record = f"--record {ROOT}/target/gates/passed.tsv;"
+        for args in ((), ("JOBS=4",), ("RUSTC_WRAPPER=", "VTIUM_GATES_DIR=/chosen/gates")):
+            with self.subTest(args=args):
+                out = self.dry_run(f"BUILD_VOLUME={self.volume}", *args)
+                self.assertIn(record, out)
+                self.assertNotIn("records no tested tree", out)
+        for args, why in ((("GATE_LINE=true",), "GATE_LINE comes from the command line"),
+                          (("FEATURES=images",), "the command line sets FEATURES=images"),
+                          (("JOBS=2", "HWACCEL=gpu"), "the command line sets HWACCEL=gpu")):
+            with self.subTest(args=args):
+                out = self.dry_run(f"BUILD_VOLUME={self.volume}", *args)
+                self.assertNotIn("--record", out)
+                self.assertIn(f"note: {why}, so a pass of this run records no tested tree for "
+                              "make gates-status", out)
+        self.assertIn("--record /elsewhere/build/gates/passed.tsv;",
+                      self.dry_run(f"BUILD_VOLUME={self.volume}", CARGO_TARGET_DIR="/elsewhere/build"))
 
     def test_vtium_gates_dir_wins(self):
         volume = f"BUILD_VOLUME={self.volume}"
