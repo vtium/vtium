@@ -75,6 +75,8 @@ observable:
 
 > Note 2026-12-09: the guest's density does not change with the display's size. After a case grows the display to 1600x960, the guest's EDID gives 406x243 mm, still about 100 DPI. The change the note of 2026-12-08 saw came from vtium, which kept the physical size it read when it first bound the display. vtium now takes the size the connector reports at each scan, and keeps the size from the EDID in sysfs only for a connector that reports none, so a case whose look is in points draws the cell its comment expects. The cases that check a cell in points still state `display-dpi`, because the density a display reports differs between machines.
 
+> Note 2026-12-10: the maintainer decided on 2026-12-09 that vtium's tests use standard testing terms (ADR-1503 D11). In those terms each use case is a semi-automated test. A script drives vtium-config, the runner verifies the declared end state after each step, and a tester judges the steps that judge a picture (D8). Played by tier 3's runner, a case is an end-to-end system test. vtium-config's text screens join the one test repository after its image tests.
+
 ## Context
 
 vtium-config's use cases are how-tos written from the person's side, such as "How do I create a new look?". Each is a file of numbered steps in the person's words, with checks of what must hold after a step. A runner once played every case against a stand-in console, in a folder that stood in for the machine. That runner left with the old TUI, so today no test plays the cases.
