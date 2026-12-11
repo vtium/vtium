@@ -1,0 +1,429 @@
+#!/usr/bin/env python3
+"""
+ci-parity - check that GitHub's CI workflow and the gate line run the same checks
+
+Usage:
+
+    make gate-line-check
+    GATE_LINE="$(...)" tools/gates/ci-parity [--ci FILE] [--docs FILE] [--makefile FILE]
+
+The gates run on the maintainer's machine with `make gates`, and
+.github/workflows/ci.yml runs nightly on GitHub's runners, where a clean
+Ubuntu runner and native ARM catch what that machine hides. The two must
+check the same things, so this script fails when they drift apart. It holds
+two rules:
+
+- Each gate of the gate line, which reaches the script through the
+  environment variable GATE_LINE, one gate to a line, as the Makefile
+  exports it, is run by a job of ci.yml. A job runs a gate when one of its
+  steps runs the gate's command, or runs a make target that runs the gate's
+  make target as a prerequisite or through `$(MAKE)` in its recipe.
+- Each check that a job of ci.yml runs is a gate, or a make target that a
+  gate runs.
+
+A command that breaks either rule on purpose has a row in EXEMPT, below,
+with a one-line reason. A row whose `runs_in` names the Docs workflow says
+that the gate runs there instead of in ci.yml, and the script checks that
+docs.yml does run it. A row that matches no gate and no command of ci.yml
+fails, and so does a row for a gate that ci.yml runs after all.
+
+The script reads each step's `run:` script from the workflows, splits it
+into simple commands at newlines, `&&`, `||`, `;`, `|` and parentheses,
+and drops leading variable assignments, `sudo` and `env`. A command is a
+check when its program is one of these:
+
+- make: each target it names is one check, `make TARGET`.
+- cargo with any subcommand but `install`, which only installs a tool.
+- a script under docs/scripts/ or tools/, run directly or through python or
+  sh; the interpreter and its options are dropped, so
+  `target/site-venv/bin/python docs/scripts/claims` is
+  `docs/scripts/claims`.
+
+Every other program is a setup step: apt-get, echo, sed, rm, df, pip,
+`python -m venv`. A step with `uses:` runs an action, such as a toolchain,
+a cache or an upload, and is a setup step too.
+
+The script exits 0 when both rules hold, 1 when one fails, naming each gate
+or command and the job, and 2 when it cannot read its inputs or finds no
+gate or no check, since then it has checked nothing. It uses Python's
+standard library alone, so it runs on any machine and in the Docs
+workflow's pages job.
+"""
+
+import argparse
+import os
+import re
+import shlex
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+DOCS_YML = "docs.yml"
+
+# The gates that ci.yml leaves out and the checks of ci.yml that are no gate,
+# each with the reason. `runs_in` is DOCS_YML when the Docs workflow runs the
+# gate on every pull request, and the script then checks that it does; it is
+# None for a command that runs only on one side. A row matches a gate or a
+# command whose words start with the row's words.
+EXEMPT = [
+    # (command, runs_in, reason)
+    ("docs/scripts/adr lint --check", DOCS_YML, "The Docs workflow runs it on every pull request."),
+    ("docs/scripts/adr cite --check", DOCS_YML, "The Docs workflow runs it on every pull request."),
+    ("docs/scripts/issue-refs", DOCS_YML, "The Docs workflow runs it on every pull request."),
+    ("docs/scripts/fork-refs", DOCS_YML, "The Docs workflow runs it on every pull request."),
+    ("docs/scripts/claims", DOCS_YML, "The Docs workflow runs it on every pull request."),
+    ("docs/scripts/notices", DOCS_YML, "The Docs workflow runs it on every pull request."),
+    ("docs/scripts/prose --check", DOCS_YML, "The Docs workflow runs it on every pull request."),
+    ("make api", DOCS_YML,
+     "The Docs workflow runs it on every pull request, through make site-api, which puts the interfaces in the site."),
+    ("make advisories", None,
+     "No gate: it downloads the RustSec database, and an advisory published today can fail a tree that did not change."),
+    ("tools/ci/nightly", None, "No check of the tree: it decides whether tonight's jobs run at all."),
+]
+
+
+class Unreadable(Exception):
+    """An input the script cannot read as it expects."""
+
+
+def indent_of(line):
+    return len(line) - len(line.lstrip(" "))
+
+
+def scalar(value, lines, i, key_indent):
+    """The value of a `run:` key whose text after the colon is VALUE, on
+    line I of LINES, and the index of the line after it. A block scalar (`|`
+    or `>`) takes the lines indented deeper than the key, and a plain scalar
+    takes its continuation lines joined with spaces."""
+    if value[:1] in ("|", ">"):
+        body = []
+        j = i + 1
+        while j < len(lines) and (not lines[j].strip() or indent_of(lines[j]) > key_indent):
+            body.append(lines[j])
+            j += 1
+        while body and not body[-1].strip():
+            body.pop()
+        cut = min((indent_of(b) for b in body if b.strip()), default=0)
+        body = [b[cut:] for b in body]
+        return ("\n" if value[0] == "|" else " ").join(body), j
+    j = i + 1
+    while j < len(lines) and lines[j].strip() and indent_of(lines[j]) > key_indent \
+            and not lines[j].strip().startswith("#"):
+        value += " " + lines[j].strip()
+        j += 1
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        value = value[1:-1].replace("''", "'") if value[0] == "'" else value[1:-1]
+    return value, j
+
+
+def steps_run(text):
+    """[(job, script)] for each step of each job of a workflow that has a
+    `run:` key, in the file's order. It reads the subset of YAML that the
+    workflows use: block mappings and lists, comments, quoted and plain
+    scalars and block scalars."""
+    lines = text.splitlines()
+    out = []
+    in_jobs = False
+    job_indent = job = None
+    steps_indent = item_indent = key_indent = None
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            i += 1
+            continue
+        ind = indent_of(line)
+        if ind == 0:
+            in_jobs = stripped == "jobs:"
+            job_indent = job = steps_indent = item_indent = key_indent = None
+            i += 1
+            continue
+        if not in_jobs:
+            i += 1
+            continue
+        if job_indent is None:
+            job_indent = ind
+        if ind < job_indent:
+            raise Unreadable(f"line {i + 1}: a key under jobs: indented less than the first job")
+        if ind == job_indent:
+            if not stripped.endswith(":"):
+                raise Unreadable(f"line {i + 1}: a job's name that is no mapping key: {stripped}")
+            job = stripped[:-1].strip()
+            steps_indent = item_indent = key_indent = None
+            i += 1
+            continue
+        item = stripped.startswith("- ")
+        if steps_indent is not None:
+            # A line indented less than the steps, or a key beside them,
+            # ends the job's steps.
+            edge = steps_indent if item_indent is None else item_indent
+            if ind < edge or (ind == edge and not item):
+                steps_indent = item_indent = key_indent = None
+        if steps_indent is None:
+            if stripped == "steps:":
+                steps_indent = ind
+            i += 1
+            continue
+        # Inside a job's steps: a step starts at `- ` at the items' indent,
+        # and its keys sit where the text after the dash starts.
+        if item and (item_indent is None or ind == item_indent):
+            item_indent = ind
+            rest = stripped[1:].lstrip()
+            key_indent = ind + len(stripped) - len(rest)
+            ind, stripped = key_indent, rest
+        if ind == key_indent:
+            m = re.match(r"run:(\s+(.*))?$", stripped)
+            if m:
+                script, i = scalar((m.group(2) or "").strip(), lines, i, ind)
+                out.append((job, script))
+                continue
+        i += 1
+    return out
+
+
+def words(script):
+    """The simple commands of a shell script, each a list of its words."""
+    commands = []
+    joined = re.sub(r"\\\n", " ", script)
+    for line in joined.splitlines():
+        lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        lexer.commenters = "#"
+        try:
+            tokens = list(lexer)
+        except ValueError as e:
+            raise Unreadable(f"cannot split {line.strip()!r}: {e}") from None
+        current = []
+        for t in tokens:
+            if t in ("&&", "||", ";", "|", "(", ")", "&", ";;"):
+                if current:
+                    commands.append(current)
+                current = []
+            else:
+                current.append(t)
+        if current:
+            commands.append(current)
+    # A redirection and its file are no words of the command.
+    cleaned = []
+    for c in commands:
+        kept, skip = [], False
+        for t in c:
+            if skip:
+                skip = False
+            elif t in (">", ">>", "<"):
+                skip = True
+            else:
+                kept.append(t)
+        cleaned.append(kept)
+    return cleaned
+
+
+MAKE_ARG_OPTIONS = {"-C", "-f", "-o", "-W", "-I", "--directory", "--file"}
+PYTHON = re.compile(r"(.*/)?python3?(\.\d+)?$")
+SHELLS = {"sh", "bash"}
+
+
+def checks(command):
+    """The checks one simple command runs, each a tuple of words: one for
+    each target of make, the command itself for cargo or a script under
+    docs/scripts/ or tools/, and none for a setup step."""
+    c = list(command)
+    while c and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", c[0]) or c[0] in ("sudo", "env")):
+        c.pop(0)
+    if not c:
+        return []
+    if PYTHON.match(c[0]) or c[0] in SHELLS:
+        c.pop(0)
+        while c and c[0].startswith("-"):
+            if c[0] in ("-m", "-c"):
+                return []
+            c.pop(0)
+        if not c:
+            return []
+    program = c[0]
+    if program == "make":
+        targets, skip = [], False
+        for t in c[1:]:
+            if skip:
+                skip = False
+            elif t in MAKE_ARG_OPTIONS:
+                skip = True
+            elif t.startswith("-") or "=" in t:
+                continue
+            else:
+                targets.append(("make", t))
+        return targets
+    if program == "cargo":
+        sub = next((t for t in c[1:] if not t.startswith(("-", "+"))), None)
+        return [] if sub in (None, "install") else [tuple(c)]
+    path = program[2:] if program.startswith("./") else program
+    if path.startswith(("docs/scripts/", "tools/")):
+        return [(path, *c[1:])]
+    return []
+
+
+def workflow_checks(text):
+    """[(job, check)] for every check the steps of a workflow run."""
+    found = []
+    for job, script in steps_run(text):
+        for command in words(script):
+            for check in checks(command):
+                found.append((job, check))
+    return found
+
+
+def make_graph(text):
+    """{target: set of the targets it runs}: its prerequisites and the
+    targets its recipe names after `$(MAKE)`."""
+    rule = re.compile(r"^([A-Za-z0-9_.%/][A-Za-z0-9_.%/ -]*?)\s*:(?![=:])(.*)$")
+    graph = {}
+    current = []
+    recipes = {}
+    in_define = False
+    for line in text.splitlines():
+        if in_define:
+            in_define = not line.startswith("endef")
+            continue
+        if line.startswith("define "):
+            in_define = True
+            current = []
+            continue
+        if line.startswith("\t"):
+            for t in current:
+                recipes.setdefault(t, []).append(line)
+            continue
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        m = rule.match(line)
+        if not m:
+            current = []
+            continue
+        prereqs = re.split(r"##|;", m.group(2), maxsplit=1)[0]
+        if "=" in prereqs:
+            # A target-specific variable, which names no prerequisite.
+            current = []
+            continue
+        current = [t for t in m.group(1).split() if not t.startswith(".")]
+        for t in current:
+            graph.setdefault(t, set()).update(p for p in prereqs.split() if "$" not in p and p != "|")
+    for target, lines in recipes.items():
+        for line in lines:
+            for call in re.finditer(r"\$\(MAKE\)([^;|&]*)", line):
+                for t in call.group(1).split():
+                    if t in graph:
+                        graph[target].add(t)
+    return graph
+
+
+def closure(graph, target):
+    seen, todo = set(), [target]
+    while todo:
+        t = todo.pop()
+        if t not in seen:
+            seen.add(t)
+            todo.extend(graph.get(t, ()))
+    return seen
+
+
+def starts_with(words_, row):
+    return tuple(words_[:len(row)]) == row
+
+
+def runs(gate, found, graph):
+    """The jobs among FOUND, [(job, check)], that run GATE: its command, or
+    a make target that runs its make target."""
+    jobs = []
+    for job, check in found:
+        if check == gate or (gate[0] == "make" and len(gate) == 2 and check[0] == "make"
+                             and gate[1] in closure(graph, check[1])):
+            jobs.append(job)
+    return jobs
+
+
+def parity(gate_line, ci_text, docs_text, make_text, exempt=EXEMPT):
+    """(problems, notes): what breaks the two rules, and a line of counts."""
+    gates = [tuple(shlex.split(g)) for g in gate_line.splitlines() if g.strip()]
+    graph = make_graph(make_text)
+    ci = workflow_checks(ci_text)
+    docs = workflow_checks(docs_text)
+    if not gates:
+        raise Unreadable("the gate line names no gate")
+    if not ci:
+        raise Unreadable("ci.yml runs no check")
+    rows = [(tuple(shlex.split(c)), where, why) for c, where, why in exempt]
+    used = set()
+    problems = []
+    in_ci = in_docs = 0
+    for gate in gates:
+        name = " ".join(gate)
+        row = next((r for r in rows if starts_with(gate, r[0])), None)
+        jobs = runs(gate, ci, graph)
+        if jobs:
+            in_ci += 1
+            if row:
+                used.add(row[0])
+                problems.append(f"the exemption of `{' '.join(row[0])}` is stale: the job {jobs[0]} of ci.yml "
+                                f"runs the gate `{name}`; remove the row")
+            continue
+        if not row:
+            problems.append(f"no job of ci.yml runs the gate `{name}`: add it to a job, or give it a row "
+                            f"of EXEMPT in tools/gates/ci-parity with the reason")
+            continue
+        used.add(row[0])
+        if row[1] == DOCS_YML:
+            if runs(gate, docs, graph):
+                in_docs += 1
+            else:
+                problems.append(f"the exemption of `{name}` says the Docs workflow runs it, and no step "
+                                f"of docs.yml does")
+    gate_targets = set()
+    for gate in gates:
+        if gate[0] == "make" and len(gate) == 2:
+            gate_targets |= closure(graph, gate[1])
+    for job, check in ci:
+        if check in gates or (check[0] == "make" and len(check) == 2 and check[1] in gate_targets):
+            continue
+        row = next((r for r in rows if starts_with(check, r[0])), None)
+        if row:
+            used.add(row[0])
+            continue
+        problems.append(f"the job {job} of ci.yml runs `{' '.join(check)}`, which is no gate and no make "
+                        f"target a gate runs: add it to the gate line, or give it a row of EXEMPT in "
+                        f"tools/gates/ci-parity with the reason")
+    for r in rows:
+        if r[0] not in used:
+            problems.append(f"the exemption of `{' '.join(r[0])}` matches no gate and no check of ci.yml; "
+                            f"remove the row")
+    note = (f"ci.yml runs {in_ci} of the gate line's {len(gates)} gates, the Docs workflow {in_docs} more; "
+            f"each of ci.yml's {len(ci)} checks is a gate, run by one, or exempt")
+    return problems, note
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description="Check that ci.yml and the gate line run the same checks.")
+    ap.add_argument("--ci", type=Path, default=ROOT / ".github/workflows/ci.yml")
+    ap.add_argument("--docs", type=Path, default=ROOT / ".github/workflows/docs.yml")
+    ap.add_argument("--makefile", type=Path, default=ROOT / "Makefile")
+    args = ap.parse_args(argv)
+    gate_line = os.environ.get("GATE_LINE")
+    if gate_line is None:
+        print("ci-parity: GATE_LINE is not set; run make gate-line-check", file=sys.stderr)
+        return 2
+    try:
+        problems, note = parity(gate_line, args.ci.read_text(), args.docs.read_text(),
+                                args.makefile.read_text())
+    except (OSError, Unreadable) as e:
+        print(f"ci-parity: {e}", file=sys.stderr)
+        return 2
+    if problems:
+        print("ci.yml and the gate line check different things:", file=sys.stderr)
+        for p in problems:
+            print(f"- {p}", file=sys.stderr)
+        return 1
+    print(note)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

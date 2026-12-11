@@ -46,9 +46,9 @@ jobs:
       # leaves out bin/pip, so --clear empties the directory first.
       - run: python -m venv --clear target/site-venv
       - run: target/site-venv/bin/pip install --require-hashes -r tools/site/requirements.txt
-      # The docs' own gates, on every change: a change to pages alone runs
-      # this workflow and not CI, and a change to the code can break a
-      # claim, a citation or a link these read. They run with the site
+      # The docs' own gates, on every change: a change to pages alone
+      # merges on this workflow's checks without the gates, and a change to
+      # the code can break a claim, a citation or a link these read. They run with the site
       # venv's Python, because the ADR tool reads adr.yaml with PyYAML,
       # which the pinned install brings and setup-python's Python lacks.
       - run: target/site-venv/bin/python docs/scripts/adr lint --check
@@ -92,18 +92,19 @@ jobs:
           path: target/site
 
   # The tests that read the pages a change touches, when the change touches
-  # pages alone: CI's workflow skips such a change, and tools/ci/pages runs
-  # the rows of tools/ci/pages.tsv that match its files. It fails a change
-  # to pages alone that edits a page generated from the code. On a change
-  # that reaches the code it says that CI runs the full checks, and passes.
+  # pages alone: such a change merges on this workflow's checks without the
+  # gates, and tools/ci/pages runs the rows of tools/ci/pages.tsv that match
+  # its files. It fails a change to pages alone that edits a page generated
+  # from the code. On a change that reaches the code it says that the gates
+  # judge the change in full, and passes; that change merges on the commit
+  # status `gates (local)` (AGENTS.md, "The gates").
   # The job compares the change with the pull request's base, or on a push
   # to main with the commit main held before, so it fetches the whole
   # history. Its own job, so that a failing test never holds back the
   # deploy of the site. Its first step asks the script whether the change
-  # reaches the code. When it does, CI checks the change in full, and the
-  # job skips setting up Rust and the libraries, so most changes cost it a
-  # checkout. Its last step runs either way, and passes at once on a change
-  # that reaches the code.
+  # reaches the code. When it does, the job skips setting up Rust and the
+  # libraries, so most changes cost it a checkout. Its last step runs either
+  # way, and passes at once on a change that reaches the code.
   pages:
     runs-on: ubuntu-latest
     env:

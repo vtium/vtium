@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""
+nightly - decide whether CI's nightly run has a new tree to test
+
+Usage:
+
+    tools/ci/nightly --event EVENT --repo OWNER/NAME [--output FILE] [--summary FILE]
+
+The first job of .github/workflows/ci.yml, `changes`, runs this script, and
+every other job but `advisories` runs only when the script says `run=true`.
+A nightly run that would test the same files as the night before spends an
+hour of runner time and learns nothing, so it skips its jobs.
+
+The script compares two git trees. A tree is the content of every file of a
+commit, and its hash, `git rev-parse HEAD^{tree}`, is the same for two
+commits that hold the same files. The script reads HEAD's tree from the
+checkout it runs in.
+
+When EVENT is `schedule`, the script asks GitHub, through `gh api`, for the
+last scheduled runs of ci.yml on main that completed. It keeps the runs that
+ended in success or failure, and passes over a run that was cancelled, timed
+out or never started, because such a run did not test its tree in full.
+When the newest of those runs tested HEAD's tree, the night skips, whether
+that run passed or failed: a broken tree fails again when it changes, not
+every night until then. A night that skipped completes as a run of its own,
+so the script walks back over the newer runs with the same tree and names
+the oldest of them, the run that tested the tree, with its conclusion. The
+output then says `run=false`. When the trees differ, or no earlier run
+completed, it says `run=true`.
+
+Any other EVENT, such as `workflow_dispatch`, a run started by hand, says
+`run=true` without asking GitHub.
+
+When gh fails or GitHub's answer cannot be read, the script says
+`run=true` and why: a night that cannot tell runs every job.
+
+The script prints its decision and why. With --output it appends `run=true`
+or `run=false` to FILE, which in the workflow is $GITHUB_OUTPUT. With
+--summary it appends the same line to FILE, which in the workflow is
+$GITHUB_STEP_SUMMARY, so the run's page shows why the jobs ran or skipped.
+It exits 0 with either decision, and 2 when it cannot read HEAD's tree or
+its arguments.
+"""
+
+import argparse
+import json
+import subprocess
+import sys
+
+# The workflow whose runs the script reads, and how many of its runs one
+# request returns, which bounds how far back the walk can go.
+WORKFLOW = "ci.yml"
+PAGE = 30
+
+# The conclusions of a run that tested its tree.
+TESTED = ("success", "failure")
+
+
+def gh_json(path):
+    """GitHub's answer to `gh api PATH`, parsed. Raises RuntimeError when gh
+    fails or its answer is not JSON."""
+    try:
+        p = subprocess.run(["gh", "api", path], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise RuntimeError(f"gh api {path}: {e}") from e
+    if p.returncode != 0:
+        raise RuntimeError(f"gh api {path} exited {p.returncode}: {p.stderr.strip()}")
+    try:
+        return json.loads(p.stdout)
+    except ValueError as e:
+        raise RuntimeError(f"gh api {path} gave no JSON: {e}") from e
+
+
+def tree_of(repo, sha):
+    """The tree of commit SHA in REPO, from GitHub."""
+    tree = gh_json(f"repos/{repo}/git/commits/{sha}").get("tree", {}).get("sha")
+    if not isinstance(tree, str) or not tree:
+        raise RuntimeError(f"GitHub names no tree for commit {sha}")
+    return tree
+
+
+def runs_of(repo):
+    """The last completed scheduled runs of the workflow on main that
+    tested their tree, newest first."""
+    path = (f"repos/{repo}/actions/workflows/{WORKFLOW}/runs"
+            f"?event=schedule&status=completed&branch=main&per_page={PAGE}")
+    runs = gh_json(path).get("workflow_runs")
+    if not isinstance(runs, list):
+        raise RuntimeError("GitHub's answer holds no workflow_runs")
+    return [r for r in runs if isinstance(r, dict) and r.get("conclusion") in TESTED]
+
+
+def describe(run):
+    return f"scheduled run #{run.get('run_number')} ({run.get('html_url')})"
+
+
+def decide(event, repo, head_tree):
+    """(run, why): whether the jobs run, and the line that says why."""
+    if event != "schedule":
+        return True, f"A {event} run runs every job."
+    try:
+        runs = runs_of(repo)
+        if not runs:
+            return True, "No earlier scheduled run of ci.yml on main completed, so every job runs."
+        newest = runs[0]
+        newest_tree = tree_of(repo, newest["head_sha"])
+        if newest_tree != head_tree:
+            return True, (f"Tree {head_tree[:12]} differs from tree {newest_tree[:12]}, which the last "
+                          f"{describe(newest)} tested. Every job runs.")
+        # The newer runs with this tree skipped; the oldest of them tested it.
+        tested = newest
+        for run in runs[1:]:
+            if tree_of(repo, run["head_sha"]) != head_tree:
+                break
+            tested = run
+        return False, (f"Tree {head_tree[:12]} is the tree that {describe(tested)} tested, and that run "
+                       f"ended in {tested['conclusion']}. Every job but advisories skips.")
+    except (RuntimeError, KeyError) as e:
+        return True, f"The script cannot tell whether the tree changed ({e}), so every job runs."
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="nightly", description="Decide whether CI's nightly run has a new tree.")
+    ap.add_argument("--event", required=True)
+    ap.add_argument("--repo", required=True)
+    ap.add_argument("--output")
+    ap.add_argument("--summary")
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit:
+        return 2
+    p = subprocess.run(["git", "rev-parse", "HEAD^{tree}"], capture_output=True, text=True)
+    if p.returncode != 0:
+        print(f"nightly: git cannot read HEAD's tree: {p.stderr.strip()}", file=sys.stderr)
+        return 2
+    head_tree = p.stdout.strip()
+    run, why = decide(args.event, args.repo, head_tree)
+    line = f"run={'true' if run else 'false'}"
+    print(why)
+    print(line)
+    if args.output:
+        with open(args.output, "a") as f:
+            f.write(line + "\n")
+    if args.summary:
+        with open(args.summary, "a") as f:
+            f.write(why + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

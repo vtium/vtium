@@ -48,6 +48,7 @@ ALLOWED = [
     ("Makefile", "docs/scripts/adr", "the gate line names the script, and the Docs workflow runs it on every change."),
     ("Makefile", "docs/scripts/issue-refs", "the gate line names the script, and the Docs workflow runs it on every change."),
     ("Makefile", "docs/scripts/notices", "the gate line names the script, and the Docs workflow runs it on every change."),
+    ("tools/gates/ci-parity", "docs/scripts/**", "the script names the docs checks as commands of the gate line and the workflows; it reads no file under docs/."),
     ("crates/vtium-settings/tests/syntax.rs", "docs", "the test reads the head files that docs/heads.md links, which the rows of docs/heads/** match."),
     ("tools/tier3/guest/screens/showcase-glyph-fit.sh", "README.md", "the screen draws the name in a listing of a folder; no code reads the page."),
     ("crates/", "docs/architecture.md", "a message and a test's name quote the page; no code reads it."),
@@ -204,7 +205,7 @@ class Script(unittest.TestCase):
         status, out = self.run_script()
         self.assertEqual(status, 0, out)
         self.assertIn("src/main.rs", out)
-        self.assertIn("CI runs the full checks", out)
+        self.assertIn("the gates judge it in full", out)
         self.assertFalse((self.repo / "read-ran").exists())
 
     def test_a_generated_page_fails_and_names_its_command(self):
@@ -545,19 +546,6 @@ class Table(unittest.TestCase):
             with self.subTest(path):
                 commands = [r.command for r in pages.rows_for(path, self.rows)]
                 self.assertTrue(any("ShowcaseTest" in c for c in commands), commands)
-
-    def test_ci_skips_exactly_the_pages_this_script_checks(self):
-        # ci.yml's two triggers carry the same paths: every file but the
-        # pages, as in_pages sorts them. A path that CI's filter takes back
-        # would leave a page to both workflows, and a page this script did
-        # not know would be left to neither.
-        ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
-        on = ci.split("\non:\n", 1)[1].split("\njobs:", 1)[0]
-        lists = re.findall(r"    paths:\n((?:      - .*\n)+)", on)
-        self.assertEqual(len(lists), 2, on)
-        want = ['"**"', '"!docs/**"', '"!*.md"', '"!zensical.toml"']
-        for found in lists:
-            self.assertEqual([line.strip()[2:] for line in found.splitlines()], want)
 
     def test_every_docs_path_the_code_names_has_a_row(self):
         found = docs_paths()

@@ -1073,7 +1073,7 @@ conformance-issues: ## Check ADR-1000's issue column and the capability list aga
 .PHONY: test-tools
 # shellcheck gates at warning: its info notes differ between versions, and
 # the scripts' `A && B || die` is deliberate.
-test-tools: ## Test the VT review tools and the screen capture with stand-ins for ffmpeg and DRM, the locale mode scripts with the real vtium-config, the tier 3 harness, the gallery tool, the tier 1 pictures tool's selection, naming, manifest and match check and its live path's parity with the pictures in a pty, the fuzz runner, the gate runner, the feature check's plan and the minspec size report, the fork-refs check, the prose check, the docs' claims check, the sysroot fetch, the stage check, the Docs workflow's check of a change to pages alone and its table, the vendor archive's manifest and the release files' check, the font files' staging and check, the vtium-fonts package's list of active fonts and its table, and the Cullet Mono build's checks, what each built-in look draws on each install tier from the staged font files (Cullet Mono built where neither its folder nor the specimens' cache holds it), the shader timing harness on llvmpipe without a VT, sudo, logind, a VM or nightly (shellcheck when installed), the scroll timing tool's ways and its frame loop on a counted display without a KMS device, the set writer without its deflate, the review tools of vtium-config's TUI with the design notes book's chapter 1 drawn again and compared with the book, the use-case reader's reading of every case of vtium-config, its plans and its judge of the files a case expects, the key table's crates built as a package names HWACCEL and DISPLAY_BUFFERS, that the console leaves the deflate out, and that make gates runs AGENTS.md's gate line
+test-tools: ## Test the VT review tools and the screen capture with stand-ins for ffmpeg and DRM, the locale mode scripts with the real vtium-config, the tier 3 harness, the gallery tool, the tier 1 pictures tool's selection, naming, manifest and match check and its live path's parity with the pictures in a pty, the fuzz runner, the gate runner and its record of a passing tree, the posting of that pass as a commit status, the feature check's plan and the minspec size report, the fork-refs check, the prose check, the docs' claims check, the sysroot fetch, the stage check, the Docs workflow's check of a change to pages alone and its table, the nightly CI run's check of whether its tree changed, the vendor archive's manifest and the release files' check, the font files' staging and check, the vtium-fonts package's list of active fonts and its table, and the Cullet Mono build's checks, what each built-in look draws on each install tier from the staged font files (Cullet Mono built where neither its folder nor the specimens' cache holds it), the shader timing harness on llvmpipe without a VT, sudo, logind, a VM or nightly (shellcheck when installed), the scroll timing tool's ways and its frame loop on a counted display without a KMS device, the set writer without its deflate, the review tools of vtium-config's TUI with the design notes book's chapter 1 drawn again and compared with the book, the use-case reader's reading of every case of vtium-config, its plans and its judge of the files a case expects, the key table's crates built as a package names HWACCEL and DISPLAY_BUFFERS, that the console leaves the deflate out, and that make gates runs AGENTS.md's gate line and ci.yml the same checks
 	python3 -I tools/vt/tests/test_vt.py
 	python3 -I tools/vt/tests/test_accept.py
 	python3 -I -B tools/vt/tests/test_shot.py
@@ -1087,7 +1087,9 @@ test-tools: ## Test the VT review tools and the screen capture with stand-ins fo
 	python3 -I -B tools/gallery/tests/test_gallery.py
 	python3 -I -B tools/fuzz/test_run.py
 	python3 -I -B tools/gates/test_run.py
+	python3 -I -B tools/gates/test_status.py
 	python3 -I -B tools/gates/test_features.py
+	python3 -I -B tools/gates/test_ci_parity.py
 	python3 -I -B docs/scripts/test_fork_refs.py
 	python3 -I -B docs/scripts/test_prose.py
 	python3 -I -B docs/scripts/test_claims.py
@@ -1095,6 +1097,7 @@ test-tools: ## Test the VT review tools and the screen capture with stand-ins fo
 	python3 -I -B tools/arm/test_sysroot.py
 	python3 -I -B tools/stage/test_check.py
 	python3 -I -B tools/ci/test_pages.py
+	python3 -I -B tools/ci/test_nightly.py
 	python3 -I -B tools/vendor/test_manifest.py
 	python3 -I -B tools/vendor/test_archive.py
 	python3 -I -B tools/release/test_check.py
@@ -1307,13 +1310,15 @@ tier2-fonts: ## Fetch tier 2's pinned outline fonts and its pinned Adwaita curso
 # $XDG_CACHE_HOME/vtium/specimens/fonts. The profiles a default install
 # draws take Cullet Mono's faces, which specimens-fonts copies there from
 # what make cullet-mono builds, and builds when neither has them.
+# specimens-check runs specimens-fonts first, so the gate make specimens-check
+# fetches the fonts on its first run and finds them in the cache after that.
 SPECIMENS_FONTS = $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/vtium/specimens/fonts
 .PHONY: specimens specimens-check specimens-fonts
 specimens: ## Draw the test card for each display profile into docs/specimens (REVIEW=DIR copies each collage there)
 	cargo build --release -p vtium-specimens -p vtium-config --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/specimens draw --helper $(or $(CARGO_TARGET_DIR),target)/release/vtium-config $(if $(REVIEW),--review $(REVIEW))
 
-specimens-check: ## Draw the specimens again: an accepted profile that moved fails, a provisional one reports drift
+specimens-check: specimens-fonts ## Draw the specimens again, after make specimens-fonts: an accepted profile that moved fails, a provisional one reports drift
 	cargo build --release -p vtium-specimens -p vtium-config --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/specimens check --helper $(or $(CARGO_TARGET_DIR),target)/release/vtium-config
 
@@ -1806,6 +1811,7 @@ make conformance
 make conformance-probes
 make conformance-issues
 make tier2
+make specimens-check
 make arm
 make arm-memory
 endef
@@ -1818,12 +1824,16 @@ define check-gate-line
 awk 'f && /^```/ { f = 0; done = 1 } f { sub(/^ *(&& )?/, ""); sub(/ \\$$/, ""); got = got $$0 "\n" } /^## The gates$$/ { g = 1 } g && !done && /^```sh$$/ { f = 1 } END { want = ENVIRON["GATE_LINE"] "\n"; if (got == "" || got != want) { printf "make gates runs another gate line than AGENTS.md lists.\nAGENTS.md:\n%sGATE_LINE:\n%s", got, want > "/dev/stderr"; exit 1 } print "make gates runs AGENTS.md'"'"'s gate line" }' AGENTS.md
 endef
 
-# gate-line-check runs check-gate-line alone and builds nothing, so the
-# Docs workflow can run it on a change to AGENTS.md alone
-# (tools/ci/pages.tsv), and make test-tools runs it too.
+# gate-line-check runs check-gate-line and builds nothing, so the Docs
+# workflow can run it on a change to AGENTS.md alone (tools/ci/pages.tsv),
+# and make test-tools runs it too. It then runs tools/gates/ci-parity, which
+# fails when GitHub's CI workflow, ci.yml, and GATE_LINE check different
+# things: a gate that no job of ci.yml runs, or a check of ci.yml that is no
+# gate, unless the script's table of exemptions gives the reason.
 .PHONY: gate-line-check
-gate-line-check: ## Check that make gates runs the gate line AGENTS.md lists, building nothing
+gate-line-check: ## Check that make gates runs the gate line AGENTS.md lists and that ci.yml runs the same checks, building nothing
 	@$(check-gate-line)
+	@python3 -I -B tools/gates/ci-parity
 
 # make gates runs the gate line's gates through tools/gates/run, up to
 # JOBS=N at once: half the machine's cores, and at least 8, unless JOBS is
@@ -1857,11 +1867,30 @@ gate-line-check: ## Check that make gates runs the gate line AGENTS.md lists, bu
 # The report follows each run in which the gates ran, passed or failed. An
 # interrupted run and a usage error of tools/gates/run skip it.
 #
+# A run in which every gate passed on a clean working tree records HEAD's
+# tree in $(GATES_RECORD), and make gates-status posts that pass on GitHub
+# as the commit status `gates (local)`, which a pull request merges on;
+# tools/gates/run and tools/gates/status describe the two. make gates
+# passes the record file only when it runs the gate line as this file
+# defines it: GATE_LINE comes from this file, and the command line sets no
+# variable but those GATES_RECORD_ALLOWS names, which choose where the gates
+# build and how many run at once. A run with another gate line, or with
+# FEATURES or another variable that the gates' own makes would read, tests
+# something else, so it records nothing and make gates says why.
+#
 # References:
 # - ADR-1200 D19: the minspec binary's size budget.
+# - ADR-1505, its note of 2026-12-10: the gates' result, posted as a commit
+#   status, is what a pull request merges on.
 GATES_JOBS = $(if $(filter command line environment,$(origin JOBS)),$(JOBS),$(shell echo $$(( $(CORES) / 2 > 8 ? $(CORES) / 2 : 8 ))))
 GATES_DIR  = $(abspath $(or $(CARGO_TARGET_DIR),target))/gates
 VTIUM_GATES_DIR ?= $(if $(and $(VTIUM_BUILDS),$(if $(CARGO_TARGET_DIR),,yes)),$(VTIUM_BUILDS)/gates,$(GATES_DIR))
+GATES_RECORD = $(GATES_DIR)/passed.tsv
+GATES_RECORD_ALLOWS = JOBS CARGO_TARGET_DIR VTIUM_GATES_DIR BUILD_VOLUME RUSTC_WRAPPER
+GATES_OVERRIDES = $(strip $(foreach v,$(MAKEOVERRIDES),$(if $(filter $(GATES_RECORD_ALLOWS),$(firstword $(subst =, ,$(v)))),,$(v))))
+GATES_RECORD_WHY = $(if $(filter-out file,$(origin GATE_LINE)),GATE_LINE comes from the $(origin GATE_LINE),$(if $(GATES_OVERRIDES),the command line sets $(GATES_OVERRIDES)))
+GATES_RECORD_ARG = $(if $(GATES_RECORD_WHY),,--record $(GATES_RECORD))
+GATES_RECORD_NOTE = note: $(GATES_RECORD_WHY), so a pass of this run records no tested tree for make gates-status
 GATES_SIZE_DIR = $(abspath $(VTIUM_GATES_DIR))/minspec-size
 GATES_SIZE_LOG = $(GATES_DIR)/logs/minspec-size.log
 # The recipe names make through this variable rather than as $(MAKE): make
@@ -1880,7 +1909,7 @@ gates: export CARGO_PROFILE_DEV_DEBUG ?= line-tables-only
 .PHONY: gates
 gates: ## Run every gate of the gate line, up to JOBS=N at once (default half the cores, at least 8), each to the end and each in a build directory of its own under VTIUM_GATES_DIR (default /data/1/cargo/vtium/CHECKOUT/gates when that volume exists, otherwise target/gates), report each exit code and fail if any failed; then report the minspec binary's size against tier 3's budget
 	$(sccache-note)
-	@python3 -I -B tools/gates/run --jobs $(GATES_JOBS) --dir $(GATES_DIR) --build-root $(abspath $(VTIUM_GATES_DIR)) --keep minspec-size; code=$$?; \
+	@$(if $(GATES_RECORD_WHY),echo "$(GATES_RECORD_NOTE)";)python3 -I -B tools/gates/run --jobs $(GATES_JOBS) --dir $(GATES_DIR) --build-root $(abspath $(VTIUM_GATES_DIR)) --keep minspec-size $(GATES_RECORD_ARG); code=$$?; \
 	[ $$code -eq 0 ] || [ $$code -eq 1 ] || exit $$code; \
 	echo; echo "==> make minspec, for the size of the binary tier 3 measures (log: $(GATES_SIZE_LOG))"; \
 	if $(GATES_SIZE_BUILD) >$(GATES_SIZE_LOG) 2>&1 </dev/null; then \
@@ -1889,6 +1918,10 @@ gates: ## Run every gate of the gate line, up to JOBS=N at once (default half th
 		echo "warning: make minspec failed, so make gates cannot report the minspec binary's size. Its log is $(GATES_SIZE_LOG)."; \
 	fi; \
 	exit $$code
+
+.PHONY: gates-status
+gates-status: ## Post the recorded pass of make gates on COMMIT's tree (default HEAD, pushed to GitHub) as its GitHub commit status `gates (local)`; refuse when no pass of that tree is recorded (needs gh and the network)
+	@python3 -I -B tools/gates/status --record $(GATES_RECORD) '$(COMMIT)'
 
 # make ci-local runs the tests in a container with the userland of CI's
 # runner, Ubuntu 24.04, so a test that only fails there shows up before a
