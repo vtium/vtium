@@ -56,6 +56,7 @@ jobs:
       - run: target/site-venv/bin/python docs/scripts/issue-refs
       - run: target/site-venv/bin/python docs/scripts/fork-refs
       - run: target/site-venv/bin/python docs/scripts/claims
+      - run: target/site-venv/bin/python docs/scripts/notices
       - run: target/site-venv/bin/python docs/scripts/prose --check
       # The site's own tests: its menu, which fails on a page that
       # zensical.toml does not place, its links and its release notes.

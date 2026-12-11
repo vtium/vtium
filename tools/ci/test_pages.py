@@ -47,6 +47,7 @@ ALLOWED = [
     ("tools/site/", "zensical.toml", "vtium-site reads the menu, and the Docs workflow runs its tests on every change."),
     ("Makefile", "docs/scripts/adr", "the gate line names the script, and the Docs workflow runs it on every change."),
     ("Makefile", "docs/scripts/issue-refs", "the gate line names the script, and the Docs workflow runs it on every change."),
+    ("Makefile", "docs/scripts/notices", "the gate line names the script, and the Docs workflow runs it on every change."),
     ("crates/vtium-settings/tests/syntax.rs", "docs", "the test reads the head files that docs/heads.md links, which the rows of docs/heads/** match."),
     ("tools/tier3/guest/screens/showcase-glyph-fit.sh", "README.md", "the screen draws the name in a listing of a folder; no code reads the page."),
     ("crates/", "docs/architecture.md", "a message and a test's name quote the page; no code reads it."),
