@@ -1308,13 +1308,15 @@ tier2-fonts: ## Fetch tier 2's pinned outline fonts and its pinned Adwaita curso
 # $XDG_CACHE_HOME/vtium/specimens/fonts. The profiles a default install
 # draws take Cullet Mono's faces, which specimens-fonts copies there from
 # what make cullet-mono builds, and builds when neither has them.
+# specimens-check runs specimens-fonts first, so the gate make specimens-check
+# fetches the fonts on its first run and finds them in the cache after that.
 SPECIMENS_FONTS = $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/vtium/specimens/fonts
 .PHONY: specimens specimens-check specimens-fonts
 specimens: ## Draw the test card for each display profile into docs/specimens (REVIEW=DIR copies each collage there)
 	cargo build --release -p vtium-specimens -p vtium-config --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/specimens draw --helper $(or $(CARGO_TARGET_DIR),target)/release/vtium-config $(if $(REVIEW),--review $(REVIEW))
 
-specimens-check: ## Draw the specimens again: an accepted profile that moved fails, a provisional one reports drift
+specimens-check: specimens-fonts ## Draw the specimens again, after make specimens-fonts: an accepted profile that moved fails, a provisional one reports drift
 	cargo build --release -p vtium-specimens -p vtium-config --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/specimens check --helper $(or $(CARGO_TARGET_DIR),target)/release/vtium-config
 
@@ -1806,6 +1808,7 @@ make conformance
 make conformance-probes
 make conformance-issues
 make tier2
+make specimens-check
 make arm
 make arm-memory
 endef

@@ -6,15 +6,14 @@
 //! `cargo test` fetches no fonts, so it generates no glyphs for the
 //! profiles drawn from them: those a default install draws in the built-in
 //! look default, 640x480, 640x480-gray16, 800x480 and 1366x768; the outline
-//! profiles 1920x1080 and 2560x1440; and 320x240-tiny5. It names CI's
-//! specimens job, which runs `make specimens-fonts` and then `make
-//! specimens-check`, as the job that draws and judges those seven, and
-//! `check` skips them here for that reason. It still judges their
-//! text files. CI's workflow runs once a day on main and by hand, and the
-//! release candidate's run is part of V4 (AGENTS.md, "The verification
-//! levels"). The second test fails if the workflow stops running on that
-//! schedule or by hand, or stops running that job, or lets it pass without
-//! judging, so the name this test gives is always a job that judges.
+//! profiles 1920x1080 and 2560x1440; and 320x240-tiny5. It names `make
+//! specimens-check`, which fetches the fonts with `make specimens-fonts`
+//! first, as the check that draws and judges those seven, and `check` skips
+//! them here for that reason. It still judges their text files. `make
+//! specimens-check` is a gate of `make gates` (AGENTS.md, "The gates"), and
+//! CI's specimens job runs it once a day on main and by hand. The second
+//! test fails if the workflow stops running on that schedule or by hand, or
+//! stops running that job, or lets it pass without judging.
 //!
 //! A change to pages alone merges on the Docs workflow's checks, without
 //! the gates. The second test checks that such a change never edits what
@@ -36,7 +35,11 @@ macro_rules! job {
 }
 
 /// The job that draws and judges the profiles this test cannot draw.
-const JUDGE: &str = concat!("`make specimens-check` in CI's ", job!(), " job");
+const JUDGE: &str = concat!(
+    "`make specimens-check`, a gate of `make gates` and CI's ",
+    job!(),
+    " job"
+);
 
 #[test]
 fn every_accepted_specimen_matches_its_drawing() {
