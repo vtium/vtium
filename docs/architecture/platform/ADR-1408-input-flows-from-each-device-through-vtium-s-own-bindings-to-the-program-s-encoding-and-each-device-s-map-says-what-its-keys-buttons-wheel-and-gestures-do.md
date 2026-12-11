@@ -99,6 +99,9 @@ considered:
   - operator: aaronsb
     said: "bindings is fine, instead of keys. (good catch) crate isolation is probably good. don't want monolith code bricks declarative configuration is something people probably would like. fallback is good, and the fallback to default configuration is a known item, so it's sort of a self healing loop we don't need to offer any kind of migration code. nobody uses vtium really. we can just change it discovering key names suggestion is good. something that occurs to me is if the key name tokens were used in the config, that would make it very easy to check/parse vt switch and rescue chords add to the builtins. we should clearly indicate that it's additve though"
     via: the maintainer's message to the steering session, 2026-12-10, reviewing the restructured record
+  - operator: aaronsb
+    said: "= sets yours; fixed always added [every [bindings] line uses plain =; for vt-1 to vt-12 and rescue, Ctrl+Alt+Fn and XF86Switch_VT_n are fixed and always work in addition; the line sets only the removable chords, which default to Alt+Fn; an empty line removes Alt+Fn but never the fixed chords; additivity shown by the table's Fixed column, the example config's comment and check-config's output]"
+    via: the steering session's question tool, 2026-12-10, on how a [bindings] line for a VT action works
 status: proposed
 date: 2026-12-10
 deciders:
