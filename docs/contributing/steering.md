@@ -13,7 +13,7 @@ A small change to pages for readers only skips this loop. It changes files under
 
 ## CI's nightly run
 
-GitHub's CI workflow runs once a day on main, as a backstop that nothing waits on. When a nightly run fails, the steering session reads the failed job's log. A defect in vtium goes to the next wave as a bug, as the table in [Scope on the way to a release](#scope-on-the-way-to-a-release) says. A failure of the runner itself, such as a download that timed out, is run again with `gh run rerun <run-id> --failed`. A job that fails nightly and passes under `make gates` shows a gap between this machine and GitHub's runner, and `make ci-local` is the first place to look for it.
+GitHub's CI workflow runs once a day on main, as a backstop that nothing waits on. Its first job, `changes`, compares main's git tree with the tree of the last nightly run that completed, whether that run passed or failed. When the trees match, every job but `advisories` skips, and the run's summary names the earlier run and how it ended. So a failed night stays in view until the tree changes. `advisories` runs every night, because the RustSec database changes on its own. A run started by hand runs every job. When a nightly run fails, the steering session reads the failed job's log. A defect in vtium goes to the next wave as a bug, as the table in [Scope on the way to a release](#scope-on-the-way-to-a-release) says. A failure of the runner itself, such as a download that timed out, is run again with `gh run rerun <run-id> --failed`. A job that fails nightly and passes under `make gates` shows a gap between this machine and GitHub's runner, and `make ci-local` is the first place to look for it.
 
 ## Scope on the way to a release
 

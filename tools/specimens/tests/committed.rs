@@ -64,6 +64,12 @@ fn every_accepted_specimen_matches_its_drawing() {
     );
 }
 
+/// The one condition on which ci.yml's jobs skip, a night whose tree the
+/// last completed scheduled run tested, and the job that decides it, each
+/// as a line of a job's block.
+const NIGHTLY_IF: &str = "    if: needs.changes.outputs.run == 'true'";
+const NIGHTLY_NEEDS: &str = "    needs: changes";
+
 /// The lines of the block that `header` opens in `lines`: the header and
 /// each line after it up to the next line, not blank and not a comment,
 /// indented no deeper than the header, without the blank lines and
@@ -96,8 +102,10 @@ fn key(line: &str) -> &str {
 // The job the first test names runs in CI on its daily schedule and by
 // hand, as the other jobs do, and a change to pages alone cannot edit a
 // specimen. In its own steps the job fetches the pinned fonts and then runs
-// the check, and nothing in it skips the job or a step or lets either fail
-// without failing the workflow.
+// the check, and nothing in it skips a step or lets the job or a step fail
+// without failing the workflow. The job skips only as every job but
+// advisories does: on a night whose tree the last completed scheduled run
+// already tested, which the job `changes` decides (tools/ci/nightly).
 #[test]
 fn ci_runs_the_job_that_judges_what_cargo_test_skips() {
     let ci = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/ci.yml");
@@ -143,11 +151,19 @@ fn ci_runs_the_job_that_judges_what_cargo_test_skips() {
     for line in &job {
         let k = key(line);
         assert!(
-            !k.starts_with("if:") && !k.starts_with("continue-on-error:"),
-            "the job {} must not skip or excuse itself or a step: {line}",
-            job!()
+            (!k.starts_with("if:") || *line == NIGHTLY_IF) && !k.starts_with("continue-on-error:"),
+            "the job {} must not skip or excuse itself or a step, but for `{}` on the job: {line}",
+            job!(),
+            NIGHTLY_IF.trim()
         );
     }
+    assert!(
+        !job.contains(&NIGHTLY_IF) || job.contains(&NIGHTLY_NEEDS),
+        "the job {} skips on `{}`, so it must carry `{}`",
+        job!(),
+        NIGHTLY_IF.trim(),
+        NIGHTLY_NEEDS.trim()
+    );
     let runs: Vec<&str> = job
         .iter()
         .filter_map(|l| key(l).strip_prefix("run: "))

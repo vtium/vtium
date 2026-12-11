@@ -11,9 +11,21 @@ name: CI
 # steering session does with a failed run. CI does not run on a pull
 # request; the Docs workflow does.
 #
+# A night whose tree has not changed skips its jobs. The first job,
+# `changes`, runs tools/ci/nightly, which compares HEAD's git tree with the
+# tree of the last scheduled run of this workflow on main that completed,
+# whether that run passed or failed. When the two match, every other job
+# skips, so a broken tree fails again once it changes and not every night
+# until then. The job's summary names the run that tested the tree and how
+# that run ended, so a skipped night still shows an earlier failure. A run
+# started by hand always runs every job. `advisories` runs every night
+# whatever the tree, because the RustSec database changes without the tree
+# changing, and the job takes seconds.
+#
 # References:
 # - ADR-1505, its note of 2026-12-10: the gates run locally, and this
-#   workflow runs nightly, on demand, and on each release candidate.
+#   workflow runs nightly, on demand, and on each release candidate; a
+#   night whose tree has not changed skips every job but advisories.
 on:
   schedule:
     # 04:43 UTC, away from the top of the hour and from the Schedule
@@ -22,12 +34,32 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Whether tonight's tree differs from the tree the last completed
+  # scheduled run tested: `run` is `true` or `false`, and the step's summary
+  # says why (tools/ci/nightly). The shallow checkout is enough to read
+  # HEAD's tree, and gh reads the earlier runs through the workflow's token.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.nightly.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: nightly
+        run: python3 -I -B tools/ci/nightly --event "$GITHUB_EVENT_NAME" --repo "$GITHUB_REPOSITORY" --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   # The workspace's checks, in two jobs that run at once: one builds with
   # every feature (fmt, clippy and the tests), the other the default build,
   # which is the minspec console's (its tests and the minspec profile).
   # --all-features never compiles or tests what a feature leaves out, so
   # both builds are checked.
   check:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -99,6 +131,8 @@ jobs:
   # and runs vtium-term's memory tests for armv7 under qemu-user, where the
   # 32-bit figures are pinned.
   arm-native:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
@@ -129,6 +163,8 @@ jobs:
         run: cargo build --profile minspec
 
   arm-cross:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -171,6 +207,8 @@ jobs:
   # --all-targets keeps the tests building too; the gates run the tests on
   # the pinned toolchain in the jobs above.
   msrv:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -194,6 +232,8 @@ jobs:
       - run: make msrv
 
   adr:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -203,18 +243,11 @@ jobs:
         run: docs/scripts/coverage
 
   # The license and the source of every crate that a lock file of vtium's
-  # names, against deny.toml (make deny, a gate), and the workspace's crates
-  # against the RustSec advisory database (make advisories), each with
-  # cargo-deny at the version the Makefile's DENY_VERSION names. The
-  # advisories are a job of their own because cargo-deny downloads the
-  # database, and an advisory published today can fail a change that did not
-  # touch the crate; the gate never waits on the network for it.
+  # names, against deny.toml (make deny, a gate), with cargo-deny at the
+  # version the Makefile's DENY_VERSION names.
   deny:
-    strategy:
-      fail-fast: false
-      matrix:
-        check: [deny, advisories]
-    name: ${{ matrix.check }}
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -226,18 +259,43 @@ jobs:
         with:
           toolchain: ${{ steps.toolchain.outputs.channel }}
       # Cache the cargo registry and ~/.cargo/bin, which holds cargo-deny
-      # once it is installed; the key follows Cargo.lock, the toolchain, this
-      # job and its check.
+      # once it is installed; the key follows Cargo.lock, the toolchain and
+      # this job.
       - uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.check }}
       # cargo install skips the build when the cache restored this version.
       - run: cargo install --locked cargo-deny --version "$(sed -n 's/^DENY_VERSION *= *//p' Makefile)"
-      - run: make ${{ matrix.check }}
+      - run: make deny
+
+  # The workspace's crates against the RustSec advisory database (make
+  # advisories), with cargo-deny as the deny job's. cargo-deny downloads the
+  # database, and an advisory published today can fail a change that did
+  # not touch the crate, so it is not a gate and the gate never waits on the
+  # network for it. It runs every night, whether or not the tree changed,
+  # because the database changes on its own.
+  advisories:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The toolchain rust-toolchain.toml pins, which cargo-deny's cargo
+      # metadata runs on.
+      - id: toolchain
+        run: echo "channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+      # Cache the cargo registry and ~/.cargo/bin, which holds cargo-deny
+      # once it is installed; the key follows Cargo.lock, the toolchain and
+      # this job.
+      - uses: Swatinem/rust-cache@v2
+      # cargo install skips the build when the cache restored this version.
+      - run: cargo install --locked cargo-deny --version "$(sed -n 's/^DENY_VERSION *= *//p' Makefile)"
+      - run: make advisories
 
   # Tier 1 and the capability probes, against the goldens and probes
   # tools/conformance/ holds.
   conformance:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -258,6 +316,8 @@ jobs:
   # The VT review tools and tier 3's harness, whose tests read the goldens
   # in tools/tier3/goldens; vtium is the only checkout.
   tools:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -299,6 +359,8 @@ jobs:
   # tools/tier2/goldens, and the GPU path's drawing of each against the CPU
   # path's, on llvmpipe; vtium is the only checkout. The report and the images are kept whatever the result.
   tier2:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -349,9 +411,12 @@ jobs:
 
   # The specimens: the test card drawn for each display profile, against
   # what docs/specimens holds. `cargo test` in the check job judges every
-  # profile but the three drawn from fetched fonts, 1920x1080, 2560x1440
-  # and 320x240-tiny5, and names this job as the one that judges those.
+  # profile but the seven drawn from fetched fonts, and names `make
+  # specimens-check`, which this job runs and `make gates` runs as a gate,
+  # as their judge.
   specimens:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
