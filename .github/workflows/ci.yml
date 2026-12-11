@@ -231,6 +231,44 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: make msrv
 
+  # The gates that read the code past the check job's clippy: the words
+  # check, the pub items and dead_code allowances that nothing uses, and
+  # clippy and rustdoc on each crate with no feature and with each feature
+  # alone.
+  lints:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      # make features-check builds each crate's sets of features in target
+      # directories of their own, which fill much of the runner's disk. The
+      # runner's preinstalled .NET, Android, Haskell and CodeQL toolchains,
+      # which vtium never uses, are removed to make room.
+      - name: free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: actions/checkout@v4
+      # libudev and libxkbcommon, which vtium-platform links, libsystemd,
+      # which its logind feature links, and libseat, which its libseat
+      # feature links; make features-check builds each feature alone.
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libxkbcommon-dev libsystemd-dev libseat-dev
+      # The toolchain rust-toolchain.toml pins.
+      - id: toolchain
+        run: echo "channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+          components: clippy
+      # Only the cargo registry: the target directories of make
+      # features-check would make an entry of many gigabytes.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-targets: false
+      - run: make strings-check
+      - run: make unused
+      - run: make features-check
+
   adr:
     needs: changes
     if: needs.changes.outputs.run == 'true'

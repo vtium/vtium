@@ -1073,7 +1073,7 @@ conformance-issues: ## Check ADR-1000's issue column and the capability list aga
 .PHONY: test-tools
 # shellcheck gates at warning: its info notes differ between versions, and
 # the scripts' `A && B || die` is deliberate.
-test-tools: ## Test the VT review tools and the screen capture with stand-ins for ffmpeg and DRM, the locale mode scripts with the real vtium-config, the tier 3 harness, the gallery tool, the tier 1 pictures tool's selection, naming, manifest and match check and its live path's parity with the pictures in a pty, the fuzz runner, the gate runner and its record of a passing tree, the posting of that pass as a commit status, the feature check's plan and the minspec size report, the fork-refs check, the prose check, the docs' claims check, the sysroot fetch, the stage check, the Docs workflow's check of a change to pages alone and its table, the nightly CI run's check of whether its tree changed, the vendor archive's manifest and the release files' check, the font files' staging and check, the vtium-fonts package's list of active fonts and its table, and the Cullet Mono build's checks, what each built-in look draws on each install tier from the staged font files (Cullet Mono built where neither its folder nor the specimens' cache holds it), the shader timing harness on llvmpipe without a VT, sudo, logind, a VM or nightly (shellcheck when installed), the scroll timing tool's ways and its frame loop on a counted display without a KMS device, the set writer without its deflate, the review tools of vtium-config's TUI with the design notes book's chapter 1 drawn again and compared with the book, the use-case reader's reading of every case of vtium-config, its plans and its judge of the files a case expects, the key table's crates built as a package names HWACCEL and DISPLAY_BUFFERS, that the console leaves the deflate out, and that make gates runs AGENTS.md's gate line
+test-tools: ## Test the VT review tools and the screen capture with stand-ins for ffmpeg and DRM, the locale mode scripts with the real vtium-config, the tier 3 harness, the gallery tool, the tier 1 pictures tool's selection, naming, manifest and match check and its live path's parity with the pictures in a pty, the fuzz runner, the gate runner and its record of a passing tree, the posting of that pass as a commit status, the feature check's plan and the minspec size report, the fork-refs check, the prose check, the docs' claims check, the sysroot fetch, the stage check, the Docs workflow's check of a change to pages alone and its table, the nightly CI run's check of whether its tree changed, the vendor archive's manifest and the release files' check, the font files' staging and check, the vtium-fonts package's list of active fonts and its table, and the Cullet Mono build's checks, what each built-in look draws on each install tier from the staged font files (Cullet Mono built where neither its folder nor the specimens' cache holds it), the shader timing harness on llvmpipe without a VT, sudo, logind, a VM or nightly (shellcheck when installed), the scroll timing tool's ways and its frame loop on a counted display without a KMS device, the set writer without its deflate, the review tools of vtium-config's TUI with the design notes book's chapter 1 drawn again and compared with the book, the use-case reader's reading of every case of vtium-config, its plans and its judge of the files a case expects, the key table's crates built as a package names HWACCEL and DISPLAY_BUFFERS, that the console leaves the deflate out, and that make gates runs AGENTS.md's gate line and ci.yml the same checks
 	python3 -I tools/vt/tests/test_vt.py
 	python3 -I tools/vt/tests/test_accept.py
 	python3 -I -B tools/vt/tests/test_shot.py
@@ -1089,6 +1089,7 @@ test-tools: ## Test the VT review tools and the screen capture with stand-ins fo
 	python3 -I -B tools/gates/test_run.py
 	python3 -I -B tools/gates/test_status.py
 	python3 -I -B tools/gates/test_features.py
+	python3 -I -B tools/gates/test_ci_parity.py
 	python3 -I -B docs/scripts/test_fork_refs.py
 	python3 -I -B docs/scripts/test_prose.py
 	python3 -I -B docs/scripts/test_claims.py
@@ -1823,12 +1824,16 @@ define check-gate-line
 awk 'f && /^```/ { f = 0; done = 1 } f { sub(/^ *(&& )?/, ""); sub(/ \\$$/, ""); got = got $$0 "\n" } /^## The gates$$/ { g = 1 } g && !done && /^```sh$$/ { f = 1 } END { want = ENVIRON["GATE_LINE"] "\n"; if (got == "" || got != want) { printf "make gates runs another gate line than AGENTS.md lists.\nAGENTS.md:\n%sGATE_LINE:\n%s", got, want > "/dev/stderr"; exit 1 } print "make gates runs AGENTS.md'"'"'s gate line" }' AGENTS.md
 endef
 
-# gate-line-check runs check-gate-line alone and builds nothing, so the
-# Docs workflow can run it on a change to AGENTS.md alone
-# (tools/ci/pages.tsv), and make test-tools runs it too.
+# gate-line-check runs check-gate-line and builds nothing, so the Docs
+# workflow can run it on a change to AGENTS.md alone (tools/ci/pages.tsv),
+# and make test-tools runs it too. It then runs tools/gates/ci-parity, which
+# fails when GitHub's CI workflow, ci.yml, and GATE_LINE check different
+# things: a gate that no job of ci.yml runs, or a check of ci.yml that is no
+# gate, unless the script's table of exemptions gives the reason.
 .PHONY: gate-line-check
-gate-line-check: ## Check that make gates runs the gate line AGENTS.md lists, building nothing
+gate-line-check: ## Check that make gates runs the gate line AGENTS.md lists and that ci.yml runs the same checks, building nothing
 	@$(check-gate-line)
+	@python3 -I -B tools/gates/ci-parity
 
 # make gates runs the gate line's gates through tools/gates/run, up to
 # JOBS=N at once: half the machine's cores, and at least 8, unless JOBS is
