@@ -50,17 +50,20 @@ matches() {
 fetch() {
     out=$1
     mkdir -p "$cache" "$out"
+    # Each fetch writes to a part file named for its own process and
+    # renames it into place, so two fetches that run at once, as gates do
+    # on a fresh checkout, never write into the same part file.
     rows source "$pins" | {
         IFS='	' read -r _ file bytes sha from
         archive=$cache/$file
         if [ ! -f "$archive" ]; then
             echo "fonts: fetching $from"
             curl -fsSL --proto =https --proto-redir =https --retry 3 --connect-timeout 30 \
-                --max-time 600 -o "$archive.part" "$from" || {
-                rm -f "$archive.part"
+                --max-time 600 -o "$archive.part.$$" "$from" || {
+                rm -f "$archive.part.$$"
                 die "curl could not fetch $from"
             }
-            mv "$archive.part" "$archive"
+            mv "$archive.part.$$" "$archive"
         fi
         if ! why=$(matches "$archive" "$bytes" "$sha"); then
             rm -f "$archive"
@@ -71,13 +74,13 @@ fetch() {
         tar -xzf "$archive" -C "$work"
         rows gzip "$pins" | while IFS='	' read -r _ name _ _ member; do
             [ -f "$work/$member" ] || die "$file holds no $member"
-            gzip -n -9 -c "$work/$member" > "$out/$name.part"
-            mv "$out/$name.part" "$out/$name"
+            gzip -n -9 -c "$work/$member" > "$out/$name.part.$$"
+            mv "$out/$name.part.$$" "$out/$name"
         done
     }
     rows copy "$pins" | while IFS='	' read -r _ name _ _ from; do
-        cp "$root/$from" "$out/$name.part"
-        mv "$out/$name.part" "$out/$name"
+        cp "$root/$from" "$out/$name.part.$$"
+        mv "$out/$name.part.$$" "$out/$name"
     done
     check "$out" ""
 }

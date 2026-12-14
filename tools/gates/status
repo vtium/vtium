@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""
+status - post a passing run of make gates on GitHub as a commit's status
+
+Usage:
+
+    make gates-status [COMMIT=<commit>]
+    tools/gates/status --record FILE [--repo OWNER/NAME] [COMMIT]
+
+`make gates` runs the gate line on this machine, and a run in which every
+gate passed on a clean working tree records the tree it tested in FILE
+(tools/gates/run describes the record). This script posts that result on
+GitHub, so that a pull request can merge on it in place of GitHub's runners.
+
+The script reads COMMIT (default HEAD) and its tree with git, in the
+directory it starts in. It looks in FILE for the last line whose tree is
+COMMIT's tree. Two commits with one tree hold the same files, so a pass on
+the wave's candidate also stands for the merge of that candidate into
+`integration` when the merge brings no other change.
+
+When a line matches, the script posts the status with
+`gh api repos/OWNER/NAME/statuses/<commit>`: state success, context
+`gates (local)`, and a description that names the number of gates and the
+tree. OWNER/NAME is vtium/vtium unless --repo names another repository.
+GitHub accepts a status only for a commit it holds, so push the commit first.
+
+The script exits 0 when GitHub took the status. It exits 1 and posts nothing
+when no line of FILE matches COMMIT's tree, and names the fix: run
+`make gates` on a clean checkout of that tree. It exits 2 when it cannot
+post: COMMIT names no commit, gh is not installed, or gh fails, as it does
+without the network, without `gh auth login`, or for a commit GitHub does
+not hold.
+"""
+
+import argparse
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+CONTEXT = "gates (local)"
+
+
+def git(*args):
+    """git's output with ARGS, stripped, or None when git fails."""
+    p = subprocess.run(["git", *args], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    return p.stdout.strip() if p.returncode == 0 else None
+
+
+def fail(message, code):
+    print(f"gates-status: {message}", file=sys.stderr)
+    return code
+
+
+def passing(file, tree):
+    """The last line of FILE that records TREE, as its fields, or None."""
+    try:
+        lines = file.read_text().splitlines()
+    except FileNotFoundError:
+        return None
+    for line in reversed(lines):
+        fields = line.split("\t")
+        if len(fields) == 4 and fields[0] == tree:
+            return fields
+    return None
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Post a recorded pass of make gates as a GitHub commit status.")
+    ap.add_argument("commit", nargs="?", default="HEAD", help="the commit to post the status on (default HEAD)")
+    ap.add_argument("--record", required=True, type=Path, metavar="FILE",
+                    help="the file in which make gates records each tree that passed")
+    ap.add_argument("--repo", default="vtium/vtium", help="the GitHub repository, OWNER/NAME (default vtium/vtium)")
+    args = ap.parse_args()
+
+    commit = git("rev-parse", "--verify", "--quiet", f"{args.commit}^{{commit}}")
+    if commit is None:
+        return fail(f"{args.commit} names no commit in this repository.", 2)
+    tree = git("rev-parse", "--verify", "--quiet", f"{commit}^{{tree}}")
+    found = passing(args.record, tree)
+    if found is None:
+        return fail(f"no passing run of make gates is recorded for the tree of {commit} (tree {tree}) "
+                    f"in {args.record}, so nothing was posted. Run make gates on a clean checkout of that "
+                    "tree, then run this again.", 1)
+    _, head, count, when = found
+
+    if shutil.which("gh") is None:
+        return fail("posting the status needs gh, GitHub's command line tool, which is not installed. "
+                    "Install it, run gh auth login, and run this again.", 2)
+    description = f"make gates: all {count} gates passed on tree {tree[:12]}"
+    posted = subprocess.run(
+        ["gh", "api", "--method", "POST", f"repos/{args.repo}/statuses/{commit}",
+         "-f", "state=success", "-f", f"context={CONTEXT}", "-f", f"description={description}"],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    if posted.returncode != 0:
+        return fail(f"gh could not post the status on {commit}: {posted.stderr.strip()}\n"
+                    "Posting needs the network, gh auth login, and the commit pushed to "
+                    f"{args.repo}.", 2)
+    print(f"gates-status: posted {CONTEXT!r} on {commit}: {description} "
+          f"(the run on {head} ended {when})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

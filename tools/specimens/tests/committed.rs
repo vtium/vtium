@@ -6,18 +6,18 @@
 //! `cargo test` fetches no fonts, so it generates no glyphs for the
 //! profiles drawn from them: those a default install draws in the built-in
 //! look default, 640x480, 640x480-gray16, 800x480 and 1366x768; the outline
-//! profiles 1920x1080 and 2560x1440; and 320x240-tiny5. It names CI's
-//! specimens job, which runs `make specimens-fonts` and then `make
-//! specimens-check`, as the job that draws and judges those seven, and
-//! `check` skips them here for that reason. It still judges their
-//! text files. The second test fails if CI's workflow stops running that
-//! job wherever it runs `cargo test`, or lets it pass without judging, so
-//! the name this test gives is always a job that judges.
+//! profiles 1920x1080 and 2560x1440; and 320x240-tiny5. It names `make
+//! specimens-check`, which fetches the fonts with `make specimens-fonts`
+//! first, as the check that draws and judges those seven, and `check` skips
+//! them here for that reason. It still judges their text files. `make
+//! specimens-check` is a gate of `make gates` (AGENTS.md, "The gates"), and
+//! CI's specimens job runs it once a day on main and by hand. The second
+//! test fails if the workflow stops running on that schedule or by hand, or
+//! stops running that job, or lets it pass without judging.
 //!
-//! CI skips a change to pages alone, files under `docs/` among them. The
-//! second test checks that such a change never edits what the job judges:
-//! both triggers carry one list of paths, so the job runs wherever `cargo
-//! test` runs, and `tools/ci/pages.tsv` marks every file under
+//! A change to pages alone merges on the Docs workflow's checks, without
+//! the gates. The second test checks that such a change never edits what
+//! the job judges: `tools/ci/pages.tsv` marks every file under
 //! `docs/specimens/` but `provisional.tsv` as generated, so the Docs
 //! workflow fails a change to pages alone that edits one.
 
@@ -35,7 +35,11 @@ macro_rules! job {
 }
 
 /// The job that draws and judges the profiles this test cannot draw.
-const JUDGE: &str = concat!("`make specimens-check` in CI's ", job!(), " job");
+const JUDGE: &str = concat!(
+    "`make specimens-check`, a gate of `make gates` and CI's ",
+    job!(),
+    " job"
+);
 
 #[test]
 fn every_accepted_specimen_matches_its_drawing() {
@@ -59,6 +63,12 @@ fn every_accepted_specimen_matches_its_drawing() {
         faults.simulations
     );
 }
+
+/// The one condition on which ci.yml's jobs skip, a night whose tree the
+/// last completed scheduled run tested, and the job that decides it, each
+/// as a line of a job's block.
+const NIGHTLY_IF: &str = "    if: needs.changes.outputs.run == 'true'";
+const NIGHTLY_NEEDS: &str = "    needs: changes";
 
 /// The lines of the block that `header` opens in `lines`: the header and
 /// each line after it up to the next line, not blank and not a comment,
@@ -89,22 +99,28 @@ fn key(line: &str) -> &str {
     t.strip_prefix("- ").unwrap_or(t)
 }
 
-// The job the first test names runs in CI on every pull request and on each
-// push to main that reaches more than the pages, as the other jobs do, and
-// a change to pages alone cannot edit a specimen. In its own steps the job
-// fetches the pinned fonts and then runs the check, and nothing in it skips
-// the job or a step or lets either fail without failing the workflow.
+// The job the first test names runs in CI on its daily schedule and by
+// hand, as the other jobs do, and a change to pages alone cannot edit a
+// specimen. In its own steps the job fetches the pinned fonts and then runs
+// the check, and nothing in it skips a step or lets the job or a step fail
+// without failing the workflow. The job skips only as every job but
+// advisories does: on a night whose tree the last completed scheduled run
+// already tested, which the job `changes` decides (tools/ci/nightly).
 #[test]
 fn ci_runs_the_job_that_judges_what_cargo_test_skips() {
     let ci = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/ci.yml");
     let ci = std::fs::read_to_string(&ci).unwrap();
     let lines: Vec<&str> = ci.lines().collect();
     let on = block(&lines, "on:").expect("ci.yml has no `on:` block");
-    let pull = block(&on, "  pull_request:").expect("ci.yml must run on pull requests");
-    let push = block(&on, "  push:").expect("ci.yml must run on pushes to main");
+    let schedule = block(&on, "  schedule:").expect("ci.yml must run on a schedule");
+    let cron = schedule
+        .iter()
+        .filter(|l| key(l).starts_with("cron: "))
+        .count();
     assert!(
-        push.get(1) == Some(&"    branches: [main]") && push[2..] == pull[1..],
-        "ci.yml must run on each push to main and each pull request, with one list of paths: {on:?}"
+        cron > 0 && on.contains(&"  workflow_dispatch:"),
+        "ci.yml must run on a schedule and by hand (workflow_dispatch), so the steering session can \
+         run it on a release candidate: {on:?}"
     );
     let pages = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/ci/pages.tsv");
     let pages = std::fs::read_to_string(&pages).unwrap();
@@ -135,11 +151,19 @@ fn ci_runs_the_job_that_judges_what_cargo_test_skips() {
     for line in &job {
         let k = key(line);
         assert!(
-            !k.starts_with("if:") && !k.starts_with("continue-on-error:"),
-            "the job {} must not skip or excuse itself or a step: {line}",
-            job!()
+            (!k.starts_with("if:") || *line == NIGHTLY_IF) && !k.starts_with("continue-on-error:"),
+            "the job {} must not skip or excuse itself or a step, but for `{}` on the job: {line}",
+            job!(),
+            NIGHTLY_IF.trim()
         );
     }
+    assert!(
+        !job.contains(&NIGHTLY_IF) || job.contains(&NIGHTLY_NEEDS),
+        "the job {} skips on `{}`, so it must carry `{}`",
+        job!(),
+        NIGHTLY_IF.trim(),
+        NIGHTLY_NEEDS.trim()
+    );
     let runs: Vec<&str> = job
         .iter()
         .filter_map(|l| key(l).strip_prefix("run: "))

@@ -54,7 +54,7 @@ The maintainer then judges each new capability by eye, on a step of the VT tour 
 
 After the maintainer's verdict, fresh reviewers read the whole wave's code as one change. They check its code paths and the places where one change meets another. They also check how it is built, its safety and security, and its performance. They run the tests of what the wave touched, and plant the defects that its changes claim to catch. Freshly briefed agents fix every finding in one round. The steering session checks that round by planting the defects again. If the wave needs a second round, it goes to the maintainer, who judges it by looking at the result.
 
-At a merge point, the steering session picks a commit of integration that passed the gates. It moves a branch called stage to that commit, and opens one pull request from stage to main. The maintainer reads a diff that does not move, while new work goes on in integration. The pull request merges only when every CI job passes, including the one that runs on ARM hardware. It also waits until every change in it has had its review.
+At a merge point, the steering session picks a commit of integration that passed the gates. It moves a branch called stage to that commit, and opens one pull request from stage to main. The maintainer reads a diff that does not move, while new work goes on in integration. The pull request merges only when the gates have passed on its commit, on the maintainer's machine, and the commit carries that result as a status on GitHub. It also waits until every change in it has had its review. GitHub's own runners run the checks once a day, and once on each release candidate, including the job that runs on ARM hardware.
 
 ## A report is a claim
 

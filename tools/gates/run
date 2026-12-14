@@ -7,6 +7,7 @@ Usage:
     make gates
     make gates JOBS=4
     GATE_LINE="$(...)" tools/gates/run --jobs N --dir DIR [--build-root ROOT] [--keep NAME ...]
+        [--record FILE]
 
 `make gates` runs this script. The Makefile's GATE_LINE lists the gates, one
 command per line in the gate line's order, and reaches the script through the
@@ -58,6 +59,20 @@ the gate line's order: the gate's exit code, two spaces and the gate. Then it
 prints "gates: all passed" and exits 0, or names the log of each gate that
 failed, prints "gates: FAILED" and exits 1. It exits 2 before it runs anything
 when the gate list is empty or --jobs is not a whole number of 1 or more.
+
+With --record FILE, a run in which every gate passed records the tree it
+tested as a line of FILE, so that tools/gates/status can post the result on
+GitHub as the commit status `gates (local)`. The script reads git in the
+directory it starts in. The tested tree is HEAD's tree, and it is the tree
+the gates read only when the working tree is clean: no change to a tracked
+file and no untracked file that git does not ignore. So the script records
+nothing when the working tree has changes as the run starts or as it ends,
+or when HEAD's tree moved during the run, and says why. A failed run records
+nothing. Each line holds four fields, separated by tabs: the tree's hash,
+HEAD's commit, the number of gates and the time the run ended, in UTC as
+YYYY-MM-DDTHH:MM:SSZ. The script appends the line and keeps the last
+RECORD_KEEP lines. `make gates` passes --record only when it runs the gate
+line itself, as the Makefile describes.
 """
 
 import argparse
@@ -69,6 +84,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -123,12 +139,55 @@ def read_durations(path):
     return out
 
 
+# The most lines a record file keeps; older lines go first.
+RECORD_KEEP = 200
+
+
+def git(*args):
+    """git's output with ARGS, stripped, or None when git fails."""
+    try:
+        p = subprocess.run(["git", *args], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    except OSError:
+        return None
+    return p.stdout.strip() if p.returncode == 0 else None
+
+
+def tested_tree():
+    """(tree, head) of HEAD when the working tree is clean, or (None, why)."""
+    tree = git("rev-parse", "--verify", "--quiet", "HEAD^{tree}")
+    head = git("rev-parse", "--verify", "--quiet", "HEAD")
+    if tree is None or head is None:
+        return None, "git finds no commit here"
+    status = git("status", "--porcelain", "--untracked-files=normal")
+    if status is None:
+        return None, "git cannot read the working tree's status"
+    if status:
+        return None, "the working tree has changes, so the gates did not test HEAD's tree"
+    return (tree, head), None
+
+
+def record(file, tree, head, count):
+    """Appends a passing run's line to FILE and keeps its last RECORD_KEEP
+    lines."""
+    when = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        lines = file.read_text().splitlines()
+    except FileNotFoundError:
+        lines = []
+    lines.append(f"{tree}\t{head}\t{count}\t{when}")
+    file.parent.mkdir(parents=True, exist_ok=True)
+    part = file.with_name(file.name + ".part")
+    part.write_text("".join(line + "\n" for line in lines[-RECORD_KEEP:]))
+    part.replace(file)
+
+
 class Run:
     """One run of the gates: where their logs and target directories go, and
     the lock that keeps the lines the script prints whole."""
 
-    def __init__(self, gates, jobs, dir, build_root=None, keep=()):
+    def __init__(self, gates, jobs, dir, build_root=None, keep=(), record=None):
         self.gates = gates
+        self.record = record
         self.keep = set(keep)
         self.jobs = jobs
         self.dir = dir
@@ -180,7 +239,26 @@ class Run:
             sys.stdout.buffer.flush()
         return p.wait()
 
+    def record_pass(self, before):
+        """Records the tree of a passing run, when the working tree was
+        clean as the run started and still holds that tree."""
+        after, why = tested_tree()
+        if after is None:
+            print(f"gates: {why} as the run ended; it records no tested tree")
+        elif after[0] != before[0]:
+            print(f"gates: HEAD's tree moved from {before[0]} to {after[0]} during the run; "
+                  "it records no tested tree")
+        else:
+            record(self.record, after[0], after[1], len(self.gates))
+            print(f"gates: recorded tree {after[0]} (HEAD {after[1]}) as passing {len(self.gates)} gates "
+                  f"in {self.record}")
+
     def run(self):
+        before = None
+        if self.record:
+            before, why = tested_tree()
+            if before is None:
+                print(f"gates: {why}; a pass of this run records no tested tree", flush=True)
         self.logs.mkdir(parents=True, exist_ok=True)
         self.root.mkdir(parents=True, exist_ok=True)
         if self.root != self.dir:
@@ -211,6 +289,8 @@ class Run:
             print(f"{code}  {gate}")
         failed = [i for i, code in enumerate(codes) if code != 0]
         if not failed:
+            if before is not None:
+                self.record_pass(before)
             print("gates: all passed")
             return 0
         for i in failed:
@@ -230,6 +310,8 @@ def main():
                     help="where each gate's cargo directories go (default DIR)")
     ap.add_argument("--keep", action="append", default=[], metavar="NAME",
                     help="a directory under ROOT that the run keeps although no gate owns it")
+    ap.add_argument("--record", metavar="FILE", type=Path,
+                    help="when every gate passes on a clean working tree, append HEAD's tree to FILE")
     args = ap.parse_args()
     if not re.fullmatch(r"[1-9][0-9]*", args.jobs):
         print(f"gates: JOBS={args.jobs}: a whole number of 1 or more", file=sys.stderr)
@@ -244,7 +326,8 @@ def main():
         return 2
     dir = args.dir.resolve()
     root = args.build_root.resolve() if args.build_root else dir
-    return Run(gates, int(args.jobs), dir, root, args.keep).run()
+    record = args.record.resolve() if args.record else None
+    return Run(gates, int(args.jobs), dir, root, args.keep, record).run()
 
 if __name__ == "__main__":
     sys.exit(main())

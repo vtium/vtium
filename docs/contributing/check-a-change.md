@@ -70,6 +70,6 @@ Every commit to vtium is signed with an SSH key. The section [Licence](https://g
 
 ## Open the pull request
 
-Push the branch, to your fork of vtium or to vtium's repository if you can push there. Then open a pull request against `main`, on GitHub's page for the branch or with `gh pr create --base main`. Its body lists each check you ran and its result, as [The pull request](https://github.com/vtium/vtium/blob/main/CONTRIBUTING.md#the-pull-request) asks. CI runs the gate line on the pull request, and the change merges once CI passes and a reviewer accepts it.
+Push the branch, to your fork of vtium or to vtium's repository if you can push there. Then open a pull request against `main`, on GitHub's page for the branch or with `gh pr create --base main`. Its body lists each check you ran and its result, as [The pull request](https://github.com/vtium/vtium/blob/main/CONTRIBUTING.md#the-pull-request) asks. GitHub runs the Docs workflow on the pull request. The maintainer runs the gate line on its commit with `make gates`, and `make gates-status` posts the pass as the commit status `gates (local)`. The change merges once that status and the Docs workflow's checks pass, and a reviewer accepts it.
 
 Back to [the guides for contributors](index.md). See also [Edit the words vtium shows](strings.md).

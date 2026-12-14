@@ -30,7 +30,7 @@ Each new test or check is seen to fail before it is trusted: it fails without th
 
 ### The gates
 
-The gates are the checks every change passes before review. [AGENTS.md](AGENTS.md#the-gates) lists them in order as one command line, and `make gates` runs the same commands and reports each one's result. CI runs them on every pull request. A gate that cannot run where you work, such as one that needs the network, is reported as not run, with the reason.
+The gates are the checks every change passes before review. [AGENTS.md](AGENTS.md#the-gates) lists them in order as one command line, and `make gates` runs the same commands and reports each one's result. The maintainer runs them on a pull request's commit, and `make gates-status` posts the pass on GitHub as the commit status `gates (local)`. GitHub's CI runs the same checks once a day on main. A gate that cannot run where you work, such as one that needs the network, is reported as not run, with the reason.
 
 `rust-toolchain.toml` pins the Rust toolchain that the gates and CI run on, and rustup installs it the first time you run cargo in the checkout. `rust-version` in `Cargo.toml` is the oldest Rust that vtium builds on, and `make msrv`, one of the gates, builds the workspace, its tests included, and the minspec profile with it. To move the pin, change `channel` in `rust-toolchain.toml`, fix what the gates then report, and put both in one commit.
 
