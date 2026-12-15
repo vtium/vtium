@@ -15,6 +15,11 @@ beyond the harness:
   the gallery tool, which t3_showcase_gallery.py puts on the disc;
 - vtium's named palettes, read from vtium-term's table for the color scene
   (`palettes`);
+- the run views: a scene that shows test cases of vtium's test repository
+  names them and its grid on a line `run_view GRID ID...` (`run_views`),
+  and the specimens tool lays them out side by side and writes their
+  bytes, which the disc carries in run-views/ (`specimens_run_view`); the
+  scene's requirements are its test cases' (`run_view_links`);
 - the scenes, which it finds by the category and hero lines in their
   headers (`scenes`), and the figures of behaviours in docs/figures/
   (`figures`), with the check of both sets of header lines
@@ -742,17 +747,97 @@ def palettes(path=PALETTE_RS):
     return out
 
 
-def disc_screens(screens):
+# The run views: a scene of test cases calls `run_view GRID ID...`
+# (screens/showcase.inc) on a line of its own, GRID written COLSxROWS, and
+# the IDs the test cases of vtium's test repository, tools/testcases/.
+RUN_VIEW = re.compile(r"^run_view (\d+)x(\d+)((?: \S+)+)$", re.M)
+TESTCASES = os.path.join(ROOT, "tools", "testcases", "cases")
+
+
+def run_views(screens=SCREENS_DIR):
+    """{scene: (cols, rows, [id])} for each scene in `screens` that draws a
+    run view, from its `run_view` line. The scene names the test cases and
+    the grid; nothing here lists them.
+
+    References:
+    - ADR-1503 D11: a run view holds as many test cases side by side as the
+      terminal's columns hold."""
+    out = {}
+    for script in sorted(os.listdir(screens)):
+        if not (script.startswith("showcase-") and script.endswith(".sh")):
+            continue
+        with open(os.path.join(screens, script)) as f:
+            m = RUN_VIEW.search(f.read())
+        if m:
+            out[script[:-len(".sh")]] = (int(m.group(1)), int(m.group(2)), m.group(3).split())
+    return out
+
+
+def testcase(id, cases=TESTCASES):
+    """{field: value} of the test case `id`: the lines of its file above
+    `fixture:`, each `NAME: VALUE`. tools/testcases/README.md describes the
+    fields; the requirements are the field `covers`."""
+    out = {}
+    with open(os.path.join(cases, id + ".testcase")) as f:
+        for line in f:
+            if line.strip() == "fixture:":
+                break
+            name, sep, value = line.partition(": ")
+            if sep and not line.startswith("#"):
+                out[name] = value.strip()
+    return out
+
+
+def run_view_links(screens=SCREENS_DIR):
+    """{scene: link} for each scene that draws a run view: the requirements
+    its test cases' `covers` fields name, each once, in the form of a
+    screen's `# covers:` line (t3_requirements). The scene carries no link
+    of its own, since its test cases carry theirs. `none`, an orphan test
+    case's word, adds nothing."""
+    out = {}
+    for scene, (_, _, ids) in run_views(screens).items():
+        named = []
+        for id in ids:
+            for part in testcase(id).get("covers", "").split(","):
+                part = part.strip()
+                if part and part != "none" and part not in named:
+                    named.append(part)
+        out[scene] = ", ".join(named)
+    return out
+
+
+def specimens_run_view(cols, rows, ids):
+    """The bytes of the run view of the test cases `ids` on a grid `cols`
+    by `rows`, as the specimens tool lays it out and checks it
+    (tools/specimens, `specimens run-view`). It raises when the tool
+    refuses them, saying why."""
+    r = subprocess.run(["cargo", "run", "--release", "--quiet", "-p", "vtium-specimens",
+                        "--bin", "specimens", "--", "run-view", str(cols), str(rows)] + ids,
+                       cwd=ROOT, capture_output=True)
+    if r.returncode != 0:
+        raise RuntimeError("specimens run-view %dx%d %s: %s"
+                           % (cols, rows, " ".join(ids), r.stderr.decode(errors="replace").strip()))
+    return r.stdout
+
+
+def disc_screens(screens, run_view=specimens_run_view):
     """What the scenes read beside the screen scripts on the disc, in
     `screens`/showcase: the pictures, the gallery's pictures in pictures/
-    and the gallery tool in bin/, and palettes.txt, one named palette a
-    line, its name then its 16 colors as r;g;b."""
+    and the gallery tool in bin/, palettes.txt, one named palette a line,
+    its name then its 16 colors as r;g;b, and in run-views/ the bytes of
+    each scene's run view, under the scene's name, from `run_view(cols,
+    rows, ids)`."""
     out = os.path.join(screens, "showcase")
     pictures(out)
     gallery.disc(out)
     with open(os.path.join(out, "palettes.txt"), "w") as f:
         for name, colors, _, _ in palettes():
             f.write("%s %s\n" % (name, " ".join("%d;%d;%d" % c for c in colors)))
+    views = os.path.join(out, "run-views")
+    os.makedirs(views, exist_ok=True)
+    for scene, (cols, rows, ids) in run_views(screens).items():
+        with open(os.path.join(views, scene), "wb") as f:
+            f.write(run_view(cols, rows, ids))
 
 
 def faults(events, name):
@@ -761,8 +846,10 @@ def faults(events, name):
     vtium did not take (T3-FONT-REFUSED FRIT NAMED, showcase.inc), pictures
     missing from the disc (T3-NO-PICTURES), a gallery the gallery tool did
     not draw (T3-NO-GALLERY, showcase-shell.sh), and a pointer the scene
-    could not aim (T3-NO-POINT, showcase.inc). The scenario fails the case
-    on any of them."""
+    could not aim (T3-NO-POINT, showcase.inc), and a run view drawn on a
+    terminal of another grid than the one it was laid out for
+    (T3-RUN-VIEW-GRID LAID DRAWN) or missing from the disc (T3-NO-RUN-VIEW,
+    showcase.inc). The scenario fails the case on any of them."""
     seen = []
     for e in events:
         if e == "T3-DONE %s" % name:
@@ -779,6 +866,12 @@ def faults(events, name):
         elif e == "T3-NO-POINT":
             seen.append("the scene asked for the pointer, and the terminal did not report "
                         "its cell size, so the pointer was not moved")
+        elif e.startswith("T3-RUN-VIEW-GRID "):
+            laid, drawn = (e.split()[1:] + ["?", "?"])[:2]
+            seen.append("the run view is laid out for a grid of %s, and the terminal is %s"
+                        % (laid, drawn))
+        elif e == "T3-NO-RUN-VIEW":
+            seen.append("the scene's run view is not on the disc")
     return []
 
 

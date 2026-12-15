@@ -7314,8 +7314,8 @@ class ShowcaseTest(unittest.TestCase):
                 self.assertNotRegex(text, r"(?i)\bas (the )?[\w ]*terminals? (did|do|does)\b")
                 sent = set()
                 for case in scene.cases:
-                    sent |= set(re.findall(r"\x1b\[([0-9;:]*)m",
-                                           self.scene_bytes(case).decode(errors="replace")))
+                    data = self.scene_bytes(case) + self.fixtures(case)
+                    sent |= set(re.findall(r"\x1b\[([0-9;:]*)m", data.decode(errors="replace")))
                 params = {p for seq in sent for p in seq.split(";")}
                 for sgr, pattern in words.items():
                     if re.search(pattern, text):
@@ -7384,6 +7384,21 @@ class ShowcaseTest(unittest.TestCase):
                                    **(env or {})}).stdout
 
     @staticmethod
+    def fixtures(screen):
+        """The fixtures of the test cases that scene `screen` shows as a
+        run view, their rows' text joined, with each `\\e` written as ESC;
+        empty for a scene that draws its own bytes. On the host a run view
+        scene prints only that its bytes are not on the disc, so the
+        checks of what a scene sends read its test cases' fixtures."""
+        ids = t3_showcase.run_views().get(screen, (0, 0, []))[2]
+        out = b""
+        for id in ids:
+            with open(os.path.join(t3_showcase.TESTCASES, id + ".testcase"), "rb") as f:
+                rows = f.read().split(b"\nfixture:\n", 1)[1]
+            out += rows.replace(b"\\e", b"\x1b")
+        return out
+
+    @staticmethod
     def styles(data):
         """The SGR parameters `data` sets, the colors' own parameters left
         out: 38, 48 and 58 with 5 take one more, with 2 three more."""
@@ -7408,7 +7423,7 @@ class ShowcaseTest(unittest.TestCase):
                          {"1", "3", "4:3", "58:2::1:3:5"})
         for screen in self.SCREENS:
             with self.subTest(screen):
-                data = self.scene_bytes(screen)
+                data = self.scene_bytes(screen) + self.fixtures(screen)
                 self.assertGreater(len(data), 100)
                 self.assertFalse(self.styles(data) & {"1", "5", "6"})
 
@@ -7423,23 +7438,6 @@ class ShowcaseTest(unittest.TestCase):
                 self.assertLessEqual({"3", "9", "2", "4:3", "73", "74"}, styles)
         self.assertLessEqual({"53", "73;4", "74;9"}, set(re.findall(
             r"\x1b\[([0-9;:]*)m", self.scene_bytes("showcase-text").decode())))
-
-    def test_double_size_scene_pairs_its_tall_lines(self):
-        # The double-size scene draws each line twice as tall as a top half
-        # (ESC # 3) followed at once by its bottom half (ESC # 4) with the
-        # same text, draws lines twice as wide (ESC # 6), and keeps each
-        # doubled line within half of the 120 columns, so none wraps.
-        lines = self.scene_bytes("showcase-double-size").split(b"\n")
-        sizes = [line[:3] for line in lines]
-        self.assertIn(b"\x1b#6", sizes)
-        tops = [n for n, size in enumerate(sizes) if size == b"\x1b#3"]
-        self.assertEqual(len(tops), 2)
-        for n in tops:
-            self.assertEqual(lines[n + 1], b"\x1b#4" + lines[n][3:])
-        for line in lines:
-            if line[:3] in (b"\x1b#3", b"\x1b#4", b"\x1b#6"):
-                text = re.sub(rb"\x1b\[[0-9;:]*m", b"", line[3:]).decode()
-                self.assertLessEqual(len(text), 60, text)
 
     def test_syllables_scene_keeps_one_color_in_each_syllable(self):
         # A change of foreground color or style inside a syllable draws its
@@ -7521,7 +7519,8 @@ class ShowcaseTest(unittest.TestCase):
                   "T3-DONE showcase-fonts-terminus", "T3-FONT-REFUSED showcase-unifont",
                   "T3-NO-PICTURES", "T3-DONE showcase-fonts-unifont",
                   "T3-DONE showcase-fonts-jetbrains", "T3-NO-POINT",
-                  "T3-DONE showcase-pointer"]
+                  "T3-DONE showcase-pointer", "T3-RUN-VIEW-GRID 120x27 128x28",
+                  "T3-DONE showcase-boxes", "T3-NO-RUN-VIEW", "T3-DONE showcase-emoji"]
         self.assertEqual(t3_showcase.faults(events, "showcase-shell"),
                          ["the gallery tool drew no gallery"])
         self.assertEqual(t3_showcase.faults(events, "showcase-fonts-terminus"),
@@ -7535,6 +7534,11 @@ class ShowcaseTest(unittest.TestCase):
         self.assertEqual(t3_showcase.faults(events, "showcase-pointer"),
                          ["the scene asked for the pointer, and the terminal did not report "
                           "its cell size, so the pointer was not moved"])
+        self.assertEqual(t3_showcase.faults(events, "showcase-boxes"),
+                         ["the run view is laid out for a grid of 120x27, and the terminal is "
+                          "128x28"])
+        self.assertEqual(t3_showcase.faults(events, "showcase-emoji"),
+                         ["the scene's run view is not on the disc"])
         with open(os.path.join(t3_common.HERE, "t3_scenario.py")) as f:
             self.assertIn("why = t3_showcase.faults(events, name)", f.read())
 
@@ -8127,16 +8131,87 @@ class ShowcaseTest(unittest.TestCase):
             t3_showcase.disc_fonts(os.path.join(self.dir.name, "disc"), cache)
         self.assertEqual(sorted(os.listdir(os.path.join(self.dir.name, "disc",
                                                         "showcase-fonts"))), sorted(fonts))
+        shutil.copy(os.path.join(t3_common.GUEST, "screens", "showcase-emoji.sh"), self.dir.name)
+        asked = []
+
+        def run_view(cols, rows, ids):
+            asked.append((cols, rows, ids))
+            return b"\x1b[Hbytes"
         with mock.patch.object(t3_showcase, "pictures",
                                lambda d: os.makedirs(d, exist_ok=True)), \
                 mock.patch.object(t3_showcase_gallery, "disc") as gallery:
-            t3_showcase.disc_screens(self.dir.name)
+            t3_showcase.disc_screens(self.dir.name, run_view)
         gallery.assert_called_once_with(os.path.join(self.dir.name, "showcase"))
+        # each scene's run view, from the test cases and grid its line names
+        self.assertEqual(asked, [(120, 27, ["text/combining", "text/cjk", "emoji/emoji",
+                                            "emoji/utf-8"])])
+        with open(os.path.join(self.dir.name, "showcase", "run-views", "showcase-emoji"),
+                  "rb") as f:
+            self.assertEqual(f.read(), b"\x1b[Hbytes")
         with open(os.path.join(self.dir.name, "showcase", "palettes.txt")) as f:
             first = f.readline().split()
         self.assertEqual(first[0], "legacy")
         self.assertEqual(len(first), 17)
         self.assertEqual(first[2], "205;0;0")
+
+    def test_run_view_scenes(self):
+        # Three scenes are run views of test cases of vtium's test
+        # repository (move 13 of the alpha.16 inventory): the boxes, the
+        # emoji and the double-size scene. Each names a grid that the font
+        # it switches to gives on the variant's display, and ids the
+        # repository lists. Its requirements come from its test cases, so
+        # it carries no covers line of its own.
+        views = t3_showcase.run_views()
+        self.assertEqual(views, {
+            "showcase-boxes": (120, 27, ["sprites/boxes", "sprites/blocks", "sprites/braille",
+                                         "sprites/legacy", "sprites/nerd-fonts"]),
+            "showcase-double-size": (120, 27, ["screen/double-size"]),
+            "showcase-emoji": (120, 27, ["text/combining", "text/cjk", "emoji/emoji",
+                                         "emoji/utf-8"])})
+        width, height = t3_scenario.display_size(self.VARIANT)
+        with open(os.path.join(t3_showcase.TESTCASES, "cases.list")) as f:
+            listed = {line.strip() for line in f if line.strip() and not line.startswith("#")}
+        links = t3_showcase.run_view_links()
+        for scene, (cols, rows, ids) in views.items():
+            with self.subTest(scene):
+                path = os.path.join(t3_common.GUEST, "screens", scene + ".sh")
+                with open(path) as f:
+                    frit = re.search(r"\n\s*switch_font (\S+)\n", f.read()).group(1)
+                with open(os.path.join(t3_common.GUEST, "frits", frit + ".vtfrit")) as f:
+                    cell = re.search(r"^cell=(\d+)x(\d+)$", f.read(), re.M)
+                self.assertEqual((cols, rows), (width // int(cell.group(1)),
+                                                height // int(cell.group(2))))
+                self.assertLessEqual(set(ids), listed)
+                self.assertEqual(t3_evaluate.header(None, path)["covers"], [])
+                self.assertTrue(links[scene])
+                self.assertEqual(t3_requirements.check({scene: links[scene]}), [])
+        self.assertEqual(links["showcase-boxes"], "text.sprites, text.font-merge")
+
+    def test_a_run_view_scene_draws_the_bytes_on_the_disc(self):
+        # On the host, with no terminal, the scene takes the grid of 120 by
+        # 27 and finds no bytes, and says so. With its bytes beside it, as
+        # the disc carries them, it writes them and puts the cursor on the
+        # grid's last row; on a grid other than its own it writes none.
+        screens = os.path.join(self.dir.name, "screens")
+        os.makedirs(os.path.join(screens, "showcase", "run-views"))
+        for name in ("showcase.inc", "showcase-boxes.sh"):
+            shutil.copy(os.path.join(t3_common.GUEST, "screens", name), screens)
+        missing = self.scene_bytes("showcase-boxes", screens)
+        self.assertIn(b"The run view %s/showcase/run-views/showcase-boxes is not on the disc."
+                      % os.path.realpath(screens).encode(), missing)
+        with open(os.path.join(screens, "showcase", "run-views", "showcase-boxes"), "wb") as f:
+            f.write(b"\x1b[Hthe run view")
+        drawn = self.scene_bytes("showcase-boxes", screens)
+        self.assertTrue(drawn.endswith(b"\x1b[Hthe run view\x1b[27;1H"), drawn)
+        script = os.path.join(screens, "showcase-boxes.sh")
+        with open(script) as f:
+            text = f.read()
+        with open(script, "w") as f:
+            f.write(text.replace("run_view 120x27 ", "run_view 80x25 "))
+        other = self.scene_bytes("showcase-boxes", screens)
+        self.assertNotIn(b"the run view", other)
+        self.assertIn(b"The run view is laid out for 80x25 cells, and the terminal has 120x27.",
+                      other)
 
 
 
