@@ -84,14 +84,14 @@ impl Drop for Keys {
 }
 
 /// Plays `s` for a reviewer: `on_file` is its transcript on file, if any,
-/// `provisional` the reason the provisional list gives, and `wait` waits
+/// `unapproved` the reason the unapproved list gives, and `wait` waits
 /// for the reviewer's key after each command. Returns whether the
 /// reviewer played it to its end.
 pub fn play(
     runner: &Runner,
     s: &Scenario,
     on_file: Option<&str>,
-    provisional: Option<&str>,
+    unapproved: Option<&str>,
     out: &mut dyn Write,
     wait: &mut dyn FnMut() -> Step,
 ) -> Result<bool, String> {
@@ -120,8 +120,8 @@ pub fn play(
     })
     .map_err(|f| format!("the replay exited {}: {}", f.code, f.message))?;
     let mut text = format!("\x1b[1mscenario {}\x1b[0m  {}\n", s.name, s.file);
-    text.push_str(&match provisional {
-        Some(reason) => format!("provisional: {reason}\n"),
+    text.push_str(&match unapproved {
+        Some(reason) => format!("unapproved: {reason}\n"),
         None => "reviewed: its transcript judges\n".to_owned(),
     });
     for line in &s.header {

@@ -1045,10 +1045,10 @@ LP_NUM_THREADS   ?= 0
 gpu-scroll-bench: ## Time the frame after a scroll, a scroll in margins or on the alternate screen, IL, DL, one row or every row rewritten, on the GPU path on llvmpipe at 1024×768 and 1920×1080 (GPU_SCROLL_BENCH='scroll region alternate il dl one-row every-row')
 	LP_NUM_THREADS=$(LP_NUM_THREADS) cargo run --release -p vtium-gpu --example scroll_bench -- $(GPU_SCROLL_BENCH)
 
-# Tier 1 and the capability probes, against the goldens and probes in
+# Tier 1 and the capability probes, against the baselines and probes in
 # tools/conformance/.
 .PHONY: conformance
-conformance: ## Judge vtium against tier 1's goldens
+conformance: ## Judge vtium against tier 1's baselines
 	cargo build --release -p vtium-conformance --features images,bidi,smooth-scroll --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/conformance run
 
