@@ -6,7 +6,6 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::card;
 use crate::draw::{self, Absent, Image, Sources};
 use crate::profiles::{Glyphs, PROFILES, Profile};
 
@@ -182,10 +181,9 @@ fn row(p: &Profile, provisional: bool) -> Result<String, String> {
 
 fn profile_readme(p: &Profile, names: &[String]) -> Result<String, String> {
     let l = p.layout()?;
-    let card = match (l.pages, l.sliced()) {
-        (1, _) => "the whole card on one screen".to_owned(),
-        (pages, false) => format!("the card on {pages} screens"),
-        (pages, true) => format!("the card on {pages} screens, its blocks cut between tests,"),
+    let card = match l.pages {
+        1 => "the whole card on one screen".to_owned(),
+        pages => format!("the card on {pages} screens"),
     };
     let bars = match p.bar_screens {
         1 => "vtium's message bars on one more",
@@ -267,17 +265,10 @@ fn fetched() -> String {
 }
 
 fn index(rows: &[String], simulated: &[String]) -> String {
-    let titles = card::CARD
+    let titles = vtium_testcases::cases()
         .iter()
         .enumerate()
-        .map(|(i, b)| {
-            let tests: String = b
-                .tests
-                .iter()
-                .map(|t| format!("\n    - {}", t.heading))
-                .collect();
-            format!("{}. {}{tests}", i + 1, b.title)
-        })
+        .map(|(i, c)| format!("{}. {} (`{}`)", i + 1, c.title, c.id))
         .collect::<Vec<_>>()
         .join("\n");
     format!(
@@ -295,7 +286,7 @@ fn index(rows: &[String], simulated: &[String]) -> String {
          |---|---|---|---|---|---|---|---|\n\
          {simulated}\n\n\
          ## The card\n\n\
-         The card is one byte stream of vtium's own, written by `tools/specimens`, in blocks of 40×30 cells. A block is one 320×240 screen at 8×8, and a page holds as many blocks as its grid fits, centered. Each block holds tests, and each test opens with its heading in yellow, with the words that explain it in gray. A grid shorter than a block, such as the 53×26 that 6×9 cells give at 320×240, shows each block over more than one screen. Each screen repeats the block's title and number, and holds the tests that fit, so a test is never split. The blocks and their tests:\n\n\
+         The card lays out the test cases of vtium's test repository, `tools/testcases`. A test case is at most 40 columns wide and 25 rows tall: its title in yellow on a row of its own, then its fixture, the bytes it writes to the terminal, with the words that explain it in gray. A page holds as many columns of test cases side by side as its grid fits, centered, and each column holds the test cases that fit its height, so a test case is never split. The first page starts with the title card. An isolated test case, one that changes a whole row or the whole screen or judges the grid's right edge, takes a page of its own after the others. The test cases, in order:\n\n\
          {titles}\n\n\
          `tools/specimens/README.md` lists what the card leaves out and why.\n\n\
          ## The message bars\n\n\

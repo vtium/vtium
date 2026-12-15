@@ -40,6 +40,8 @@ miniz_oxide = "0.8.9"
 # the message bars' screen: the console's overlay, through the overlay
 # screens and notice words tier 2 draws
 vtium-tier2 = { path = "../tier2" }
+# the test cases the card lays out, from vtium's test repository
+vtium-testcases = { path = "../testcases" }
 
 [dev-dependencies]
 # an outline font of known glyphs, as vtium-config's tests write theirs
