@@ -1318,7 +1318,7 @@ specimens: ## Draw the test card for each display profile into docs/specimens (R
 	cargo build --release -p vtium-specimens -p vtium-config --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/specimens draw --helper $(or $(CARGO_TARGET_DIR),target)/release/vtium-config $(if $(REVIEW),--review $(REVIEW))
 
-specimens-check: specimens-fonts ## Draw the specimens again, after make specimens-fonts: an accepted profile that moved fails, a provisional one reports drift
+specimens-check: specimens-fonts ## Draw the specimens again, after make specimens-fonts: an accepted profile that moved fails, an unapproved one reports drift
 	cargo build --release -p vtium-specimens -p vtium-config --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/specimens check --helper $(or $(CARGO_TARGET_DIR),target)/release/vtium-config
 

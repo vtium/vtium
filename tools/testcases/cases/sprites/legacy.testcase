@@ -1,0 +1,16 @@
+title: Symbols for Legacy Computing
+covers: text.sprites
+expected: Sextants, octants, wedges and the other block shapes, each filling its cell with no seam. The last three rows stack a sextant band, an octant band and solid Braille. The octant band has teeth and a row of square holes, which is its shape.
+fail: A box in place of a shape, a seam between cells or rows, or Braille dots off their grid.
+size: 40x10
+fixture:
+1 🬀🬁🬂🬃🬄🬅🬆🬇🬈🬉🬊🬋🬌🬍🬎🬏🬐🬑🬒🬓🬔🬕🬖🬗🬘🬙🬚🬛🬜🬝🬞🬟🬠🬡🬢🬣🬤🬥🬦🬧
+2 🬨🬩🬪🬫🬬🬭🬮🬯🬰🬱🬲🬳🬴🬵🬶🬷🬸🬹🬺🬻 𜴀𜴁𜴂𜴃𜴄𜴅𜴆𜴇𜴈𜴉𜴊𜴋𜴌𜴍𜴎𜴏𜴐𜴑𜴒
+3 𜴓𜴙𜴟𜴥𜴫𜴱𜴷𜴽𜵃𜵉𜵏𜵕𜵛𜵡𜵧𜵭𜵳𜵹𜵿𜶅𜶋𜶑𜶗𜶝𜶣𜶩𜶯𜶵𜶻𜷁𜷇𜷍𜷓𜷙𜷟𜷥
+4 🬼🬽🬾🬿🭀🭁🭂🭃🭄🭅🭆🭇🭈🭉🭊🭋🭌🭍🭎🭏🭐🭑🭒🭓🭔🭕🭖🭗🭘🭙🭚🭛🭜🭝🭞🭟🭠🭡🭢🭣
+5 🭤🭥🭦🭧🭨🭩🭪🭫🭬🭭🭮🭯🭰🭱🭲🭳🭴🭵🭶🭷🭸🭹🭺🭻🭼🭽🭾🭿🮀🮁🮂🮃🮄🮅🮆🮇🮈🮉🮊🮋
+6 🮌🮍🮎🮏🮐🮑🮒🮔🮕🮖🮗🮘🮙🮚🮛🮜🮝🮞🮟🮠🮡🮢🮣🮤🮥🮦🮧🮨🮩🮪🮫🮬🮭🮮🮯🮽🮾🮿𜺠𜺡
+7 🯎🯏🯐🯑🯒🯓🯔🯕🯖🯗🯘🯙🯚🯛🯜🯝🯞🯟🯠🯡🯢🯣🯤🯥🯦🯧🯨🯩🯪🯫🯬🯭🯮🯯𜺢𜺣𜺤𜺥𜺦𜺧
+8 🬭🬭🬭🬭🬭🬭 𜷋𜷋𜷋𜷋𜷋𜷋 ⣿⣿⣿⣿⣿⣿⣿⣿
+9 🬰🬰🬰🬰🬰🬰 𜷒𜷒𜷒𜷒𜷒𜷒 ⣿⣿⣿⣿⣿⣿⣿⣿
+10 🬂🬂🬂🬂🬂🬂 𜴂𜴂𜴂𜴂𜴂𜴂 ⣿⣿⣿⣿⣿⣿⣿⣿

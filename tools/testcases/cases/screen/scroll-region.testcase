@@ -1,0 +1,17 @@
+title: DECSTBM: a region of six rows
+covers: ctl.decstbm
+expected: Between the two marker lines, lines 7 to 12 of 12, in order. The markers, the heading and everything above them stay where they were.
+fail: Lines 1 to 6 still showing, a marker line or the heading scrolled away, or numbered lines outside the markers.
+isolated: DECSTBM's region scrolls every column of its rows.
+size: 40x9
+fixture:
+1 \e[90mtwelve lines printed into six rows:
+2 --------- above the region ---------
+9 --------- below the region ---------
+3 \e[{row 3};{row 8}r\e[{row 3};{col 1}Hline  1 of 12, into the region\x0a
++ \e[{col 1}Gline  2 of 12, into the region\x0a\e[{col 1}Gline  3 of 12, into the region\x0a
++ \e[{col 1}Gline  4 of 12, into the region\x0a\e[{col 1}Gline  5 of 12, into the region\x0a
++ \e[{col 1}Gline  6 of 12, into the region\x0a\e[{col 1}Gline  7 of 12, into the region\x0a
++ \e[{col 1}Gline  8 of 12, into the region\x0a\e[{col 1}Gline  9 of 12, into the region\x0a
++ \e[{col 1}Gline 10 of 12, into the region\x0a\e[{col 1}Gline 11 of 12, into the region\x0a
++ \e[{col 1}Gline 12 of 12, into the region\e[r

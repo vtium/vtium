@@ -1,0 +1,15 @@
+title: Each attribute, then two together
+covers: sgr.bold, sgr.dim, sgr.italic, sgr.inverse, sgr.conceal, sgr.strike
+expected: Each sample drawn as its SGR on the left names it: bold, dim, italic, reversed, concealed as blank, struck, and the two combinations.
+fail: A sample drawn plain or in another line's attribute, or concealed text that shows.
+size: 40x9
+fixture:
+1 \e[90mplain     \e[m\e[mSphinx of black quartz
+2 \e[90m1 bold    \e[m\e[1mSphinx of black quartz
+3 \e[90m2 dim     \e[m\e[2mSphinx of black quartz
+4 \e[90m3 italic  \e[m\e[3mSphinx of black quartz
+5 \e[90m7 reverse \e[m\e[7mSphinx of black quartz
+6 \e[90m8 conceal \e[m\e[8mSphinx of black quartz
+7 \e[90m9 strike  \e[m\e[9mSphinx of black quartz
+8 \e[90m1;2       \e[m\e[1;2mSphinx of black quartz
+9 \e[90m1;7;9     \e[m\e[1;7;9mSphinx of black quartz

@@ -1,0 +1,12 @@
+title: Conceal, SGR 8, ended by 28
+covers: sgr.conceal
+expected: Each pair of brackets holds an empty stretch: no letter, line or mark shows, but the yellow background stays. After SGR 28, shown shows.
+fail: A letter, underline or strike of a concealed run, the yellow background gone, or shown still hidden.
+size: 40x6
+fixture:
+1 \e[90m8;31      \e[m[\e[m\e[8;31mhidden red\e[m]
+2 \e[90m8;30;43   \e[m[\e[m\e[8;30;43mon yellow\e[m]
+3 \e[90m8;7       \e[m[\e[m\e[8;7mreversed\e[m]
+4 \e[90m8;4;9     \e[m[\e[m\e[8;4;9munder, struck\e[m]
+5 \e[90m8 wide    \e[m[\e[m\e[8m中文 wide\e[m]
+6 \e[90m8, 28     \e[m[\e[m\e[8mhidden\e[28m shown\e[m]

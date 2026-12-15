@@ -1,0 +1,11 @@
+title: DECSCNM: CSI ? 5 h
+covers: DEC-5
+expected: The whole screen inverted to its edges, the heading too: dark text on a light background. Each colored word turns to dark letters on its color, yellow on blue to blue on yellow, and reversed to light letters on dark.
+fail: Only some rows inverted, a dark background left at the edges, or a colored word that lost its color.
+isolated: DECSCNM reverses the whole screen.
+size: 40x4
+fixture:
+1 \e[90mCSI ? 5 h reverses the whole screen:
+2 a light background and dark text
+3 \e[90mcolors \e[m\e[31mred\e[m \e[m\e[32mgreen\e[m\e[90m and \e[m\e[33;44myellow on blue
+4 \e[90mSGR 7 turns back \e[m\e[7mreversed\e[m\e[?5h

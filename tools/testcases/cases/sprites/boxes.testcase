@@ -1,0 +1,12 @@
+title: Box drawing
+covers: text.sprites
+expected: Light, heavy, double and rounded boxes closed at every corner, their sides running unbroken down four rows through a junction, then junctions and dashes, each line joining its neighbours.
+fail: A gap at a corner or between cells, a dark line between the rows of a side, or a line off the middle of its cell.
+size: 40x6
+fixture:
+1 ┌───────┐ ┏━━━━━━━┓ ╔═══════╗ ╭───────╮
+2 │\e[90m light \e[m│ ┃\e[90m heavy \e[m┃ ║\e[90mdouble \e[m║ │\e[90m round \e[m│
+3 ├───────┤ ┣━━━━━━━┫ ╠═══════╣ ├───────┤
+4 │       │ ┃       ┃ ║       ║ │       │
+5 └───────┘ ┗━━━━━━━┛ ╚═══════╝ ╰───────╯
+6 ┼┬┴├┤╋┳┻┣┫╬╦╩╠╣╪╫┿╂ ┄┅┈┉╌╍ ╱╲╳ ╴╵╶╷
