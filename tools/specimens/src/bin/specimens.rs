@@ -381,18 +381,20 @@ fn layout(cols: &str, rows: &str) -> Result<Layout, ExitCode> {
 }
 
 /// Each test case's id, title, expected result, what a failure looks
-/// like and the configurations it narrows to, one a line: the card's test
-/// cases in the card's order, then the others in the repository's order.
+/// like and the VT review's font sets among the configurations it narrows
+/// to ([`card::vt_font_sets`]), one a line: the card's test cases in the
+/// card's order, then the others that name a font set of the VT review in
+/// the repository's order.
 fn questions() -> ExitCode {
     let mut text = String::new();
+    let frits = Path::new(HERE).join("../vt/sections/frits");
+    // a test case that narrows its configurations to none of the VT
+    // review's font sets is not asked
     let narrowed = vtium_testcases::cases()
         .iter()
-        .filter(|c| c.configurations.is_some());
+        .filter(|c| !card::on_card(c) && !card::vt_font_sets(c, &frits).is_empty());
     for case in card::cases().iter().chain(narrowed) {
-        let narrowed = case
-            .configurations
-            .as_ref()
-            .map_or(String::new(), |n| n.names.join(","));
+        let narrowed = card::vt_font_sets(case, &frits).join(",");
         text.push_str(&format!(
             "{}\t{}\t{}\t{}\t{}\n",
             field(&case.id),
