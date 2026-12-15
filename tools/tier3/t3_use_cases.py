@@ -542,12 +542,10 @@ COMMAND_STATUS = re.compile(r"^status (\d+) of `(.*)`$")
 
 
 def shown(value):
-    """A field's value without the marks after it, words with no letter or
-    digit such as the ◂ ▸ of a highlighted line, its words one space apart."""
-    words = value.split()
-    while words and not any(c.isalnum() for c in words[-1]):
-        words.pop()
-    return " ".join(words)
+    """A field's value, its words one space apart. The player writes it
+    without the marks the screen draws beside it, such as the ◂ ▸ of a
+    highlighted line, so the whole value counts."""
+    return " ".join(value.split())
 
 
 def waiting(top):

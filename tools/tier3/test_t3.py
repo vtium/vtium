@@ -12996,19 +12996,21 @@ done
         self.assertIn("has drawn no screen", judge("screen shows \"Looks\"", self.state(screen="")))
         self.assertIn("logged no line", judge("console cell 8x16", self.state(log="")))
 
-    FIELDS = ("big\tused by the terminal console\nName\tbig\nFont set\tmono ◂ ▸\n"
+    FIELDS = ("big\tused by the terminal console\nName\tbig\nFont set\tmono\n"
               "Size\tautomatic, from vtium.conf\n")
     BAR = " File ▾  Actions ▾ │ Fonts  Effects  Looks  Flow  Settings  Help      "
 
     def test_a_field_the_top_row_and_a_command_s_status_hold_or_fail(self):
         judge = t3_use_cases.judge
-        # a field, by its label, from the fields file; the marks after its
-        # value are not part of it
+        # a field, by its label, from the fields file, whose value counts
+        # whole: the player leaves out the marks the screen draws beside it
         fields = self.state(fields=self.FIELDS)
+        self.assertIsNotNone(judge("field \"Font set\" shows \"mono\"",
+                                   self.state(fields="Font set\tmono ◂ ▸\n")))
         self.assertIsNone(judge("field \"Font set\" shows \"mono\"", fields))
         self.assertIsNone(judge("field \"Size\" shows \"automatic, from vtium.conf\"", fields))
         self.assertEqual(judge("field \"Font set\" shows \"wide\"", fields),
-                         "the field \"Font set\" shows \"mono ◂ ▸\", not \"wide\"")
+                         "the field \"Font set\" shows \"mono\", not \"wide\"")
         self.assertEqual(judge("field \"Size\" shows \"automatic\"", fields),
                          "the field \"Size\" shows \"automatic, from vtium.conf\", "
                          "not \"automatic\"")
