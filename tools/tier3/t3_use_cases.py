@@ -1,5 +1,5 @@
-"""Tier 3's runner of vtium-config's use cases: every case under
-crates/vtium-config/tests/scenarios/cases/ played against a real vtium
+"""Tier 3's runner of vtium-config's use cases: every acceptance test case
+under crates/vtium-config/tests/acceptance/ played against a real vtium
 console in the guest, with the real install, and checked after each step
 against the console's own account of itself, the screen vtium-config drew,
 what the case's commands printed and the real files.
@@ -25,7 +25,10 @@ the session's script guest/t3-use-cases at the shell. Then, for each case:
    (`uc-step`). The session plays the step's macro lines in vtium-config's
    TUI, `vtium-config --no-banner tui --macro - --live --macro-debug DIR`,
    whose first line is `Set Live`, and runs its commands at the shell as
-   the person. The driver asks `uc-wait` until the step has played. A
+   the person. Before the key of a `Press` step that names a label, the
+   session reads the latest screen the player wrote and presses the key
+   only when the screen offers it with that label, `[KEY] Label`;
+   otherwise the step fails, naming the key and the label. The driver asks `uc-wait` until the step has played. A
    restart of vtium is the agent's (`uc-restart`).
 3. A Save or an Install tries the new configuration on the console first,
    and writes /etc/vtium only once k is pressed on the console (ADR-1401
@@ -38,13 +41,19 @@ the session's script guest/t3-use-cases at the shell. Then, for each case:
 4. After the step, each check reads its fact (ADR-1516 D4): the console's
    font set, cell, grid and palette from the lines vtium logs since the
    case began, the head line of ADR-1516 D5 among them; the grid also from
-   the session's pty, which the agent's `ptys` reports; the text on screen
-   from the player's step file; what the commands printed and vtium-config's
-   exit status from the session; and the files under /etc/vtium and the
-   draft, which the agent copies out and `use-cases judge` judges. A check
+   the session's pty, which the agent's `ptys` reports; the text on screen,
+   and the top row's count of the changes not saved, from the player's step
+   file; a field from the fields file the player writes beside it, which
+   the session keeps and the agent's `uc-evidence` copies out; what the
+   commands printed, each command's exit status and vtium-config's exit
+   status from the session; and the files under /etc/vtium and the draft,
+   which the agent copies out and `use-cases judge` judges. A check
    that a fact holds reads it again until it holds, for up to 10 s; a check
    that something is absent reads once. A check of the bytes vtium-config
-   sent the console is the stand-in runner's alone, and is skipped here.
+   sent the console, and a check of the whole screen against the case's
+   state baseline, are the stand-in runner's alone: each is skipped here,
+   and the log says so. This runner maps the case's devices onto the
+   guest's, so its screens differ from the stand-in's.
 
 After a step with a `look-for` line, the driver keeps the real screen as
 look-N.png beside the words, for the maintainer's verdict (ADR-1516 D8).
@@ -73,6 +82,13 @@ References:
 - ADR-1401 D12: the trial of a saved configuration, which k keeps.
 - ADR-1516, its note of 2026-12-08: the cases name their console's display
   by its connector, and keep a trial through a step of their own.
+- ADR-1518 D2: the acceptance test cases' folder.
+- ADR-1518 D3: the runner checks a `Press` step's label before the key,
+  and a step plays a macro by its name, whose lines the plan carries.
+- ADR-1518 D2, D4: a field read by its label from the fields file, the top
+  row's count of the changes not saved, and a command's exit status.
+- ADR-1518 D2, "The whole screen": the stand-in runner alone judges a
+  screen against its baseline, so this runner skips the check.
 """
 
 import base64
@@ -91,7 +107,7 @@ from t3_common import ROOT, rel
 from t3_qemu import char_qcodes as t3_qemu_char_qcodes, not_blank, vnc_set_size, wait_stable
 
 VARIANT = "use-cases"
-CASES_DIR = os.path.join(ROOT, "crates", "vtium-config", "tests", "scenarios", "cases")
+CASES_DIR = os.path.join(ROOT, "crates", "vtium-config", "tests", "acceptance")
 # The VT the cases' head runs on: each case's vtium.conf names VT 5 for the
 # head `console`, and the driver logs in there.
 VT = 5
@@ -232,7 +248,8 @@ def read_plan(path):
     """The plan at `path` as a dict: case, waits_for, terminal, head,
     devices, the checks at the start, and each step with its number, line,
     sentence, actions (kind, text), checks and look-for lines. A check is
-    {"line", "at", "text"}."""
+    {"line", "at", "text"}. A label check's text is what the screen must
+    offer, `[KEY] Label`."""
     plan = {"case": None, "waits_for": None, "terminal": (100, 30), "head": "console",
             "devices": [], "start": [], "steps": []}
     steps = {}
@@ -258,6 +275,9 @@ def read_plan(path):
                 plan["steps"].append(step)
             elif kind in ("macro", "command"):
                 steps[int(fields[1])]["actions"].append((kind, fields[2]))
+            elif kind == "offered":
+                steps[int(fields[1])]["actions"].append(
+                    ("offered", "[%s] %s" % (fields[2], fields[3])))
             elif kind == "restart":
                 steps[int(fields[1])]["actions"].append(("restart", None))
             elif kind == "trial":
@@ -325,10 +345,10 @@ def plain(device):
 
 
 def for_session(step):
-    """Whether the session plays something of `step`: a macro line or a
-    command. A restart of vtium is the agent's, and a key on the console the
-    driver's."""
-    return any(kind in ("macro", "command") for kind, _ in step["actions"])
+    """Whether the session plays something of `step`: a label check, a
+    macro line or a command. A restart of vtium is the agent's, and a key on
+    the console the driver's."""
+    return any(kind in ("offered", "macro", "command") for kind, _ in step["actions"])
 
 
 def on_console(step):
@@ -415,16 +435,32 @@ def unpack(lines, dest):
 
 # The checks.
 
+# The check of the whole screen against the case's state baseline. Only the
+# stand-in runner judges it: this runner maps the case's devices onto the
+# guest's, so its screens differ from the stand-in's, and one baseline cannot
+# serve both (ADR-1518 D2).
+BASELINE = "the screen matches its baseline"
+
+
 def kind_of(text):
     """Who judges the check `text`: "files", the use-case reader's judge of
-    the files; "stand-in", a check of the bytes vtium-config sent, which only
-    the stand-in runner reads; or "runner", this runner."""
+    the files; "stand-in", a check that only the stand-in runner judges, of
+    the bytes vtium-config sent or of the screen against its baseline; or
+    "runner", this runner."""
     word = text.split(" ", 1)[0]
     if word in ("draft", "installed", "batch") or text == "nothing changed":
         return "files"
-    if text.startswith(("console received ", "console never-received ")):
+    if text.startswith(("console received ", "console never-received ")) or text == BASELINE:
         return "stand-in"
     return "runner"
+
+
+def stand_in_only(text):
+    """Why this runner skips the check `text`, which only the stand-in runner
+    judges."""
+    if text == BASELINE:
+        return "only the stand-in runner judges a screen against its baseline"
+    return "only the stand-in runner reads the bytes vtium-config sent"
 
 
 def reads_once(text):
@@ -515,13 +551,83 @@ def flat(text):
     return " ".join(text.split())
 
 
+FIELD = re.compile(r'^field "([^"]+)" shows "([^"]*)"$')
+# The document's facts at the top row's right end, as the frame draws them
+# (crates/vtium-config-widgets/src/frame/top.rs, facts): the mode of the
+# macro's run, then ● and the count not saved, or ● alone where the row is
+# short, then the problems. The use-case reader's own reads.rs reads it the
+# same way for the stand-in runner.
+TOP_FACTS = re.compile(r"(?:^|(?<= ))(?:LIVE|scratch copy)( ●(?: ([1-9]\d*) not saved)?)?"
+                       r"(?: · \d+ problems?)?$")
+COMMAND_STATUS = re.compile(r"^status (\d+) of `(.*)`$")
+
+
+def shown(value):
+    """A field's value, its words one space apart. The player writes it
+    without the marks the screen draws beside it, such as the ◂ ▸ of a
+    highlighted line, so the whole value counts."""
+    return " ".join(value.split())
+
+
+def waiting(top):
+    """Whether the top row `top` says that changes wait to be saved, or None
+    when its end is not the document's facts as the frame draws them, or a
+    ● or a count stands before them, as when the count moved."""
+    top = top.rstrip()
+    m = TOP_FACTS.search(top)
+    if m is None:
+        return None
+    before = top[:m.start()]
+    if "●" in before or "not saved" in before:
+        return None
+    return m.group(1) is not None
+
+
 def judge(text, state):
     """Why the runner's check `text` does not hold in `state`, or None.
-    `state` holds the screen vtium-config drew ("screen"), what the
-    commands printed ("said"), vtium-config's exit status ("exited"), the
-    console's log since the case began ("log"), the case's head ("head")
-    and the session's pty's size ("grid")."""
+    `state` holds the screen vtium-config drew ("screen"), the fields of
+    that screen ("fields", None when the player wrote none), what the
+    commands printed ("said") and each command's status ("commands"),
+    vtium-config's exit status ("exited"), the console's log since the case
+    began ("log"), the case's head ("head") and the session's pty's size
+    ("grid")."""
     words = text.split()
+    if words[0] == "field":
+        m = FIELD.match(text)
+        if m is None:
+            return "tier 3's runner cannot read the check %r" % text
+        label, want = m.groups()
+        if state.get("fields") is None:
+            return "the player wrote no fields file beside the screen"
+        pairs = [line.split("\t", 1) for line in state["fields"].splitlines() if "\t" in line]
+        values = [value for name, value in pairs if name == label]
+        if not values:
+            labels = ", ".join('"%s"' % name for name, _ in pairs)
+            if not labels:
+                return 'the screen has no field "%s", and no field at all' % label
+            return 'the screen has no field "%s"; its fields are %s' % (label, labels)
+        if shown(values[0]) != " ".join(want.split()):
+            return 'the field "%s" shows "%s", not "%s"' % (label, values[0], want)
+        return None
+    if text in ("changes wait to be saved", "no change waits to be saved"):
+        top = state["screen"].split("\n", 1)[0]
+        got = waiting(top)
+        if got is None:
+            return ("the top row does not end with the document's facts as the frame draws "
+                    "them, the mode LIVE or scratch copy, then ● and the count not saved when "
+                    "changes wait: \"%s\"" % top.strip())
+        if got != (words[0] == "changes"):
+            return "the top row says that %s to be saved: \"%s\"" % (
+                "changes wait" if got else "no change waits", top.strip())
+        return None
+    if words[:2] == ["command", "exited"]:
+        last = state.get("commands") or []
+        m = COMMAND_STATUS.match(last[-1]) if last else None
+        if m is None:
+            return "the case has run no command"
+        if m.group(1) != words[2]:
+            return "the command `%s` exited %s, not %s" % (m.group(2), m.group(1), words[2])
+        return None
     if words[0] == "screen":
         if not state["screen"].strip():
             return "vtium-config has drawn no screen yet"
@@ -680,6 +786,8 @@ class Run:
         self.left = None
         self.wait = {"done": True, "ok": True, "screen": "", "said": "", "exited": "no",
                      "commands": []}
+        # the step whose account self.wait holds
+        self.waited = 0
         self.start_facts = None
 
     def log_text(self):
@@ -723,6 +831,7 @@ class Run:
         while True:
             self.wait = parse_wait(self.ask("uc-wait %s %d" % (self.name, number)))
             if self.wait["done"]:
+                self.waited = number
                 break
             if time.time() > deadline:
                 raise RuntimeError("the step did not play within %d s" % STEP_TIMEOUT)
@@ -888,11 +997,29 @@ class Run:
         exit status."""
         if self.step and for_session(self.plan["steps"][self.step - 1]):
             self.wait = parse_wait(self.ask("uc-wait %s %d" % (self.name, self.step)))
+            self.waited = self.step
+
+    def fields(self):
+        """The fields of the screen vtium-config drew last, which the session
+        keeps beside the step's screen, from the session's folder that the
+        agent copies out; None when the session kept none."""
+        if not self.waited:
+            return None
+        dest = os.path.join(self.dir, "session")
+        unpack(self.ask("uc-evidence " + self.name), dest)
+        path = os.path.join(dest, "step-%d" % self.waited, "fields")
+        if not os.path.exists(path):
+            return None
+        with open(path) as f:
+            return f.read()
 
     def state(self, text):
         state = {"screen": self.wait.get("screen", ""), "said": self.wait.get("said", ""),
+                 "commands": self.wait.get("commands", []),
                  "exited": self.wait.get("exited", "no"), "log": self.log_text(),
-                 "head": self.plan["head"], "grid": None}
+                 "head": self.plan["head"], "grid": None, "fields": None}
+        if text.startswith("field "):
+            state["fields"] = self.fields()
         if text.startswith("exited "):
             self.refresh()
             state["exited"] = self.wait.get("exited", "no")
@@ -922,8 +1049,7 @@ class Run:
         text = check["text"]
         kind = kind_of(text)
         if kind == "stand-in":
-            self.log("%s: %s: only the stand-in runner reads the bytes vtium-config sent"
-                     % (self.name, text))
+            self.log("%s: %s: %s" % (self.name, text, stand_in_only(text)))
             return None
         once = reads_once(text)
         if once:

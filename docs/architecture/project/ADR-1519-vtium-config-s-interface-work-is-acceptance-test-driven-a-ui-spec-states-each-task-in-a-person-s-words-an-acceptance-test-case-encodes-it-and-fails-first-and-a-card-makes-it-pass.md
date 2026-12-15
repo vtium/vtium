@@ -41,13 +41,16 @@ considered:
     said: "Yes (Recommended) [one card may build several tasks, each with its own case failing in the card's first commit]"
     via: question tool, 2026-12-15, steering session 8fb25dae
     covers: [several tasks in one card]
+  - operator: aaronsb
+    said: "yes [accept ADR-1519 and merge it]"
+    via: chat, 2026-12-15, steering session 8fb25dae
 observable:
   - The UI spec's index has one section for each folder of acceptance test cases, and a page for the rules that hold on every screen
   - Each task that the spec states names the acceptance test case that encodes it, once that case passes
   - In each card that builds a task of the spec, the first commit holds the task's case and the case fails there, and the last commit makes the case pass
   - No commit on integration's first-parent line holds a failing acceptance test case
   - The gap review of the cases sets each case's steps beside the keys each step costs, and flags each detour, the five in this record's basis among them
-status: proposed
+status: accepted
 date: 2026-12-15
 deciders:
   - aaronsb
