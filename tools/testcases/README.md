@@ -43,6 +43,10 @@ fixture:
 
 The first five fields are in every test case. Each field is named once, and an optional field is named only where it applies. A test case runs in every test configuration unless it names `configurations`.
 
+### Configuration names
+
+A configuration name names one test configuration of a tier, and the tiers share one set of names. Tier 2's configurations are the rows of `tools/tier2/configurations.tsv`, such as `unifont` and `outline`. The VT review's are its font sets, the files `tools/vt/sections/frits/<name>.vtfrit`, such as `acceptance-bitmap`. A name means the same in each tier that holds it: tier 2's `acceptance-outline` draws the VT review's font set of that name, from tier 2's own copies of its fonts. The crate's tests fail on a name in `configurations` that is neither tier 2's nor the VT review's. A tier runs a narrowed test case in each of its configurations that the test case names. Tier 2's summary names each test case it draws in none of its configurations, with the test case's reason, and the VT review asks such a test case in each font set it names.
+
 `expected` and `fail` are the test case's acceptance criteria. Its verification step is the one question the VT review asks of it: does the drawing look as `expected` says, and show none of what `fail` names? The tester answers pass, fail or blocked, and may add notes.
 
 ### The fixture
@@ -75,6 +79,8 @@ A line may not end in a space, because an editor may remove it. A final space is
 - `configurations` without its reason, and `isolated` beside `right-edge`;
 - a row outside the fixture's size, a `+` line that continues no row, and a placeholder outside the fixture;
 - an escape it does not know, and a line that ends in a space.
+
+The crate's tests also fail on a configuration name that no tier holds (see [Configuration names](#configuration-names)).
 
 The parser cannot measure how wide a row draws, because that needs a terminal. `tools/specimens` draws every fixture on a terminal of its own and fails a test case that draws outside its size.
 

@@ -611,6 +611,102 @@ pub fn scripts_frit_text(dir: &Path) -> String {
     text
 }
 
+/// The font files the VT review's font sets name that tier 2 pins a copy
+/// of: the path a set in `tools/vt/sections/frits/` names, and the pinned
+/// file that stands in for it. Arch Linux's Noto Sans CJK is one
+/// collection, whose first face is the Japanese one, so the Japanese file
+/// stands in for it. A set whose every source is here, or is GNU Unifont,
+/// is a test configuration tier 2 can draw.
+const VT_STAND_INS: [(&str, &str); 7] = [
+    (
+        "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+        "DejaVuSansMono.ttf",
+    ),
+    (
+        "/usr/share/fonts/noto/NotoSansHebrew-Regular.ttf",
+        "NotoSansHebrew-Regular.ttf",
+    ),
+    (
+        "/usr/share/fonts/noto/NotoSansArabic-Regular.ttf",
+        "NotoSansArabic-Regular.ttf",
+    ),
+    (
+        "/usr/share/fonts/noto/NotoSansDevanagari-Regular.ttf",
+        "NotoSansDevanagari-Regular.ttf",
+    ),
+    (
+        "/usr/share/fonts/noto/NotoSansThai-Regular.ttf",
+        "NotoSansThai-Regular.ttf",
+    ),
+    (
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "NotoSansCJKjp-Regular.otf",
+    ),
+    (
+        "/usr/share/fonts/noto/NotoColorEmoji.ttf",
+        "NotoColorEmoji.ttf",
+    ),
+];
+
+/// Where the file of GNU Unifont that every build installs is, as the VT
+/// review's font sets name it.
+const UNIFONT_INSTALLED: &str = "/usr/share/vtium/fonts/unifont_all-17.0.03.hex";
+
+/// The VT review's font set `name`, the file
+/// `tools/vt/sections/frits/<name>.vtfrit`.
+pub fn vt_frit_path(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../vt/sections/frits/{name}.vtfrit"))
+}
+
+/// The text of a VT review's font set, `text`, with each source's path
+/// replaced by its pinned stand-in in `dir` ([`VT_STAND_INS`]), and GNU
+/// Unifont's by the tree's file; or why tier 2 cannot draw it: the first
+/// source that has no stand-in.
+pub fn vt_frit_text(text: &str, dir: &Path) -> Result<String, String> {
+    let mut out = String::new();
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some(source) = line.strip_prefix("source=") else {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        };
+        let (kind, path) = source
+            .split_once(':')
+            .ok_or_else(|| format!("{line:?} is no source: write source=KIND:PATH"))?;
+        let stand_in = if path == UNIFONT_INSTALLED {
+            UNIFONT_HEX.to_owned()
+        } else {
+            let (_, file) = VT_STAND_INS
+                .iter()
+                .find(|(p, _)| *p == path)
+                .ok_or_else(|| format!("tier 2 pins no copy of {path}"))?;
+            dir.join(file).display().to_string()
+        };
+        out.push_str(&format!("source={kind}:{stand_in}\n"));
+    }
+    Ok(out)
+}
+
+/// Why the pinned stand-ins in `dir` cannot be drawn from, as [`check`]
+/// says it for the test frit's.
+pub fn check_stand_ins(dir: &Path) -> Result<(), String> {
+    let pinned = || FONTS.iter().chain(&SCRIPT_FONTS).chain(&SHIPPED_FONTS);
+    for (_, file) in VT_STAND_INS {
+        let font = pinned()
+            .find(|f| f.file == file)
+            .ok_or_else(|| format!("{file} is no font tier 2 pins"))?;
+        if let Some(why) = fault(dir, font.file, font.sha256) {
+            return Err(format!(
+                "{why}; `make tier2-fonts` fetches the pinned fonts"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Downloads `url` into `dir` as `file` with curl, through a `.part` file,
 /// so a download that stops leaves no file of that name.
 pub(crate) fn download(dir: &Path, file: &str, url: &str) -> Result<(), String> {
@@ -1462,5 +1558,39 @@ mod tests {
             [(0x61, 3), (0x78, 1), (0x7a, 1)]
         );
         assert!(runs(&[]).is_empty());
+    }
+
+    // Each of the VT review's font sets whose sources tier 2 pins draws
+    // from the pinned stand-ins and the tree's GNU Unifont; a set that
+    // names a file tier 2 does not pin, such as Terminus, is refused,
+    // naming the file. Each stand-in is a font tier 2 fetches.
+    #[test]
+    fn a_vt_review_font_set_draws_from_the_pinned_stand_ins() {
+        let dir = Path::new("/c");
+        let read = |name: &str| std::fs::read_to_string(vt_frit_path(name)).unwrap();
+        let text = vt_frit_text(&read("acceptance-outline"), dir).unwrap();
+        let sources: Vec<&str> = text.lines().filter(|l| l.starts_with("source=")).collect();
+        assert_eq!(
+            sources,
+            [
+                "source=outline:/c/DejaVuSansMono.ttf",
+                "source=outline:/c/NotoSansHebrew-Regular.ttf",
+                "source=outline:/c/NotoSansArabic-Regular.ttf",
+                "source=outline:/c/NotoSansDevanagari-Regular.ttf",
+                "source=outline:/c/NotoSansThai-Regular.ttf",
+                "source=outline:/c/NotoSansCJKjp-Regular.otf",
+                "source=outline:/c/NotoColorEmoji.ttf",
+                &format!("source=hex:{UNIFONT_HEX}"),
+            ]
+        );
+        assert!(text.contains("cover=U+F900-U+EFFFF\n"), "{text}");
+        assert_eq!(
+            vt_frit_text(&read("acceptance-bitmap"), dir),
+            Err("tier 2 pins no copy of /usr/share/kbd/consolefonts/ter-v16n.psf.gz".to_owned())
+        );
+        let pinned = || FONTS.iter().chain(&SCRIPT_FONTS).chain(&SHIPPED_FONTS);
+        for (_, file) in VT_STAND_INS {
+            assert!(pinned().any(|f| f.file == file), "{file}");
+        }
     }
 }

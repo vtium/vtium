@@ -137,6 +137,11 @@ pub enum FontKind {
     /// 2D variants draw it at 16 and 32 points at 86 DPI, which are 19 and
     /// 38 pixels.
     Tier3Text { height: u32 },
+    /// The VT review's font set `name`, `tools/vt/sections/frits/`, made
+    /// of the pinned stand-ins for its files ([`crate::fonts::vt_frit_text`]),
+    /// at `height` pixels in the cell its first source gives there, drawn
+    /// as the console draws a frit, as for [`FontKind::Tier3Text`].
+    VtFrit { name: &'static str, height: u32 },
 }
 
 /// What draws the emoji of a [`FontKind::Outline`] screen's test frit.
@@ -984,24 +989,16 @@ pub fn draw_on(screen: &Screen, painter: &mut impl Paint) -> Result<Image, Strin
             let dir = crate::fonts::cache_dir();
             crate::fonts::check(&dir)?;
             let text = crate::fonts::tier3_text_frit_text(&dir);
-            let chosen =
-                crate::fonts::chosen_frit(("tier3-text", text.clone()), &dir, height, |cell| {
-                    shown(screen, cell)
-                })?;
-            crate::fonts::face_at(&chosen, height)?;
-            // the font as the console builds a frit's font, with the sprite
-            // policy of the frit's `glyph-source=` lines over the face's own
-            draw_with(
-                screen,
-                || {
-                    let face =
-                        crate::fonts::face_at(&chosen, height).expect("a face, as it was before");
-                    let font = Font::new(face);
-                    let own = vtium::font::frit_policy(&text, font.policy());
-                    font.with_policy(own)
-                },
-                p,
-            )
+            draw_frit(screen, ("tier3-text", text), &dir, height, p)
+        }
+        FontKind::VtFrit { name, height } => {
+            let dir = crate::fonts::cache_dir();
+            crate::fonts::check_stand_ins(&dir)?;
+            let path = crate::fonts::vt_frit_path(name);
+            let text =
+                std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let text = crate::fonts::vt_frit_text(&text, &dir)?;
+            draw_frit(screen, (name, text), &dir, height, p)
         }
         FontKind::Ink {
             takes,
@@ -1208,6 +1205,32 @@ fn draw_held(
         screen,
         || Font::new(crate::fonts::face_at(&chosen, height).expect("a face, as it was before")),
         painter,
+    )
+}
+
+/// Draws `screen` in the frit `name` of `text`, whose fonts are in `dir`,
+/// at `height` pixels, as the console builds a frit's font: with the
+/// sprite policy of the frit's `glyph-source=` lines over the face's own.
+fn draw_frit(
+    screen: &Screen,
+    (name, text): (&str, String),
+    dir: &std::path::Path,
+    height: u32,
+    p: &mut impl Paint,
+) -> Result<Image, String> {
+    let chosen = crate::fonts::chosen_frit((name, text.clone()), dir, height, |cell| {
+        shown(screen, cell)
+    })?;
+    crate::fonts::face_at(&chosen, height)?;
+    draw_with(
+        screen,
+        || {
+            let face = crate::fonts::face_at(&chosen, height).expect("a face, as it was before");
+            let font = Font::new(face);
+            let own = vtium::font::frit_policy(&text, font.policy());
+            font.with_policy(own)
+        },
+        p,
     )
 }
 

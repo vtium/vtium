@@ -4,12 +4,16 @@
 # which axis each configuration varies.
 #
 # NAME     the configuration, the folder of its baselines under
-#          tools/testcases/baselines/tier2/
+#          tools/testcases/baselines/tier2/, and the name a test case's
+#          configurations line gives it
 # FONT     unifont: GNU Unifont as vtium compiles it in, at HEIGHT, a whole
 #          multiple of 16, in cells of HEIGHT/2 by HEIGHT;
 #          outline: tier 2's test font set at 16 pixels, DejaVu Sans Mono's
 #          9x16 cell; tier3-text: tier 3's font set tier3-text at HEIGHT, in
-#          the cell DejaVu Sans Mono gives there
+#          the cell DejaVu Sans Mono gives there; vt-frit: the VT review's
+#          font set NAME, tools/vt/sections/frits/NAME.vtfrit, each of its
+#          files tier 2's pinned copy (VT_STAND_INS in src/fonts.rs), at
+#          HEIGHT in the cell its first source gives there
 # HEIGHT   the font's height in pixels
 # DEPTH    color, or 1-bit
 # PATHS    cpu, or cpu,gpu: the GPU path draws each test case too, on Mesa's
@@ -24,3 +28,4 @@ unifont-1bit	unifont	16	1-bit	cpu	-
 outline	outline	16	color	cpu,gpu	-
 tier3-text-19	tier3-text	19	color	cpu,gpu	2d-1280x800,2d-1366x768-potato,2d-7680x2160
 tier3-text-38	tier3-text	38	color	cpu,gpu	2d-7680x2160-font32
+acceptance-outline	vt-frit	16	color	cpu,gpu	-

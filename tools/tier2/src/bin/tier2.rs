@@ -237,6 +237,14 @@ fn run(opts: &[(String, String)]) -> ExitCode {
         configs.len(),
         bad(case_cases),
     );
+    let undrawn = testcases::undrawn(vtium_testcases::cases(), &configs);
+    println!(
+        "tier2: test cases: {} drawn in none of the configurations",
+        undrawn.len()
+    );
+    for (case, why) in &undrawn {
+        println!("tier2:   {}: {why}", case.id);
+    }
     if bad(&cases) > 0 {
         ExitCode::from(1)
     } else {

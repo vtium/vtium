@@ -87,8 +87,69 @@ fn the_committed_configurations_read() {
             "unifont-1bit",
             "outline",
             "tier3-text-19",
-            "tier3-text-38"
+            "tier3-text-38",
+            "acceptance-outline"
         ]
+    );
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    assert_eq!(testcases::load_configurations(&root).unwrap(), configs);
+}
+
+// A vt-frit configuration names a font set of the VT review whose every
+// file tier 2 pins a copy of: a set that names a file it does not pin, or
+// a name that is no set, is refused.
+#[test]
+fn a_vt_frit_configuration_names_a_font_set_tier_2_can_draw() {
+    let tree = dir("vt-frit");
+    let frits = tree.join("tools/vt/sections/frits");
+    fs::create_dir_all(&frits).unwrap();
+    fs::create_dir_all(tree.join("tools/tier2")).unwrap();
+    fs::write(
+        frits.join("pinned.vtfrit"),
+        "name=pinned\nsource=outline:/usr/share/fonts/TTF/DejaVuSansMono.ttf\n",
+    )
+    .unwrap();
+    fs::write(
+        frits.join("terminus.vtfrit"),
+        "name=terminus\nsource=file:/usr/share/kbd/consolefonts/ter-v16n.psf.gz\n",
+    )
+    .unwrap();
+    let tsv = tree.join("tools/tier2/configurations.tsv");
+    for (name, why) in [
+        ("pinned", None),
+        ("terminus", Some("tier 2 pins no copy of")),
+        ("absent", Some("absent.vtfrit")),
+    ] {
+        fs::write(&tsv, format!("{name}\tvt-frit\t16\tcolor\tcpu\t-\n")).unwrap();
+        match (testcases::load_configurations(&tree), why) {
+            (Ok(c), None) => assert_eq!(c[0].name, name),
+            (Err(e), Some(why)) => assert!(e.contains(why), "{name}: {e}"),
+            (got, _) => panic!("{name}: {got:?}"),
+        }
+    }
+}
+
+// A test case that names none of the configurations is named, with the
+// configurations it runs in and its reason, so it is not left undrawn
+// unseen; one that names a configuration, or none at all, is not.
+#[test]
+fn a_test_case_drawn_in_no_configuration_is_named() {
+    let cases = [
+        case("t/elsewhere", Some(&["tier3-only", "vt-only"])),
+        case("t/narrowed", Some(&["color"])),
+        case("t/all", None),
+    ];
+    let undrawn = testcases::undrawn(&cases, &configs());
+    let named: Vec<(&str, &str)> = undrawn
+        .iter()
+        .map(|(c, why)| (c.id.as_str(), why.as_str()))
+        .collect();
+    assert_eq!(
+        named,
+        [(
+            "t/elsewhere",
+            "it runs only in tier3-only, vt-only: it judges color alone"
+        )]
     );
 }
 

@@ -48,6 +48,9 @@ pub enum Font {
     Outline,
     /// Tier 3's font set `tier3-text`.
     Tier3Text,
+    /// The VT review's font set of the configuration's name, in
+    /// `tools/vt/sections/frits/`, its files tier 2's pinned copies.
+    VtFrit,
 }
 
 /// One test configuration, a row of `configurations.tsv`.
@@ -75,6 +78,11 @@ impl Configuration {
                 spacing: None,
             },
             Font::Tier3Text => FontKind::Tier3Text {
+                height: self.height,
+            },
+            // a screen's font lives as long as the run, as its text does
+            Font::VtFrit => FontKind::VtFrit {
+                name: Box::leak(self.name.clone().into_boxed_str()),
                 height: self.height,
             },
         }
@@ -126,9 +134,10 @@ pub fn configurations(text: &str) -> Result<Vec<Configuration>, String> {
                 )));
             }
             "tier3-text" if height > 0 => Font::Tier3Text,
+            "vt-frit" if height > 0 => Font::VtFrit,
             _ => {
                 return Err(at(format!(
-                    "{font:?} at {height} is not unifont, outline or tier3-text"
+                    "{font:?} at {height} is not unifont, outline, tier3-text or vt-frit"
                 )));
             }
         };
@@ -176,9 +185,18 @@ fn read(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// The test configurations of the tree at `root`.
+/// The test configurations of the tree at `root`. A `vt-frit`
+/// configuration's name must be a font set of the VT review whose every
+/// file tier 2 pins a copy of.
 pub fn load_configurations(root: &Path) -> Result<Vec<Configuration>, String> {
-    configurations(&read(&root.join("tools/tier2/configurations.tsv"))?)
+    let configs = configurations(&read(&root.join("tools/tier2/configurations.tsv"))?)?;
+    for c in configs.iter().filter(|c| c.font == Font::VtFrit) {
+        let path = root.join(format!("tools/vt/sections/frits/{}.vtfrit", c.name));
+        let text = read(&path).map_err(|e| format!("configurations.tsv: {}: {e}", c.name))?;
+        crate::fonts::vt_frit_text(&text, Path::new("."))
+            .map_err(|e| format!("configurations.tsv: {}: {e}", c.name))?;
+    }
+    Ok(configs)
 }
 
 /// The test configurations and the unapproved list of the tree at `root`.
@@ -256,6 +274,29 @@ pub fn plan<'a>(cases: &'a [TestCase], configs: &'a [Configuration]) -> Vec<Plan
                     Some(format!("the test case runs {runs}: {}", n.reason))
                 });
                 Planned { case, config, skip }
+            })
+        })
+        .collect()
+}
+
+/// Each of `cases` that runs in none of `configs`, because it narrows its
+/// configurations to names none of them has, with why: the names it runs
+/// in and its reason. A run names each in its summary, so no test case
+/// goes undrawn unseen.
+pub fn undrawn<'a>(
+    cases: &'a [TestCase],
+    configs: &[Configuration],
+) -> Vec<(&'a TestCase, String)> {
+    cases
+        .iter()
+        .filter_map(|case| {
+            let n = case.configurations.as_ref()?;
+            let drawn = configs.iter().any(|c| n.names.contains(&c.name));
+            (!drawn).then(|| {
+                (
+                    case,
+                    format!("it runs only in {}: {}", n.names.join(", "), n.reason),
+                )
             })
         })
         .collect()
