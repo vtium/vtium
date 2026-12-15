@@ -77,6 +77,13 @@ considered:
   - operator: aaronsb
     said: "snapshot (Recommended) [an earlier copy of vtium.conf that File › History lists is a snapshot; version means a release or format number only]"
     via: question tool, 2026-12-15, steering session 8fb25dae; the option's label and the bracketed text were written by the steering session, and the maintainer chose that option
+  - operator: aaronsb
+    said: "1. yes [file names such as NAME.vtfrit take the term's spelling]"
+    via: chat, 2026-12-15, steering session 8fb25dae
+    covers: [file names]
+  - operator: aaronsb
+    said: "2. yes [accept ADR-1520 and merge it]"
+    via: chat, 2026-12-15, steering session 8fb25dae
 observable:
   - The four vtium-config screens that the maintainer marked not approved for their wording on 2026-12-15 show reworded text, and the maintainer approves them on the picture sheet
   - "`make strings-check` fails on a words.rs item that holds a sentence of 26 words, and on one whose sentence opens with \"It\", and passes on \"This terminal is not a vtium console.\""
@@ -85,7 +92,7 @@ observable:
   - docs/contributing/strings.md's section "How the words read" lists the two allowances and the hard rules, and links the dictionary
   - tools/strings/dictionary.tsv's `config` and `code` columns name, for each term, the spelling and the place that the configuration and the code use today, and each card that renames a spelling writes the term into the cell it settles
   - "After a configuration card renames a key or a section, vtium runs a vtium.conf that holds the old spelling as written, `vtium check-config` warns on that line and names the new spelling, and vtium-config's Save writes the new spelling"
-status: proposed
+status: accepted
 date: 2026-12-15
 deciders:
   - aaronsb
