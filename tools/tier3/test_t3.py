@@ -65,6 +65,7 @@ import t3_impl  # noqa: E402
 import t3_pictures  # noqa: E402
 import t3_sessions  # noqa: E402
 import t3_split  # noqa: E402
+import t3_testcases  # noqa: E402
 import t3_trial  # noqa: E402
 import t3_use_cases  # noqa: E402
 import t3_pointer  # noqa: E402
@@ -2198,14 +2199,20 @@ class VariantTest(unittest.TestCase):
 
     def test_failed_variant_fails_every_case(self):
         # A variant that could not run fails every case, the image ones too.
+        # A variant that plays the test repository's test cases fails each
+        # one it plays too, and the ones it skips stay skipped.
         meta = t3_scenario.failure_meta("no boot")
         for variant in ("gl-1280x800", "2d-1280x800"):
             cases = {c["name"].split("/", 1)[1]: c
                      for c in t3_scenario.evaluate_variant(variant, {}, meta, LOG)}
-            self.assertEqual(list(cases), t3_evaluate.CASES)
+            played = [n for n in cases if n.startswith(t3_testcases.PREFIX)]
+            self.assertEqual([n for n in cases if n not in played], t3_evaluate.CASES)
+            self.assertEqual(bool(played), variant == "2d-1280x800")
             for name, c in cases.items():
                 with self.subTest(variant=variant, case=name):
-                    self.assertEqual(c["status"], "fail")
+                    self.assertEqual(c["status"], "skip" if c.get("note") else "fail")
+                    if c["status"] == "fail" and name in played:
+                        self.assertEqual(c["error"], "no boot")
 
     def test_image_screens(self):
         # A screen that sends a picture sources sixel-common.inc or
@@ -13759,6 +13766,247 @@ class TreeWithoutTest(unittest.TestCase):
                         t3.run(args, LOG)
                     build.assert_not_called()
                     run.assert_not_called()
+
+
+def tc_case(id, cols, rows, title=None, **fields):
+    """A synthetic test case as t3_testcases.testcases gives one."""
+    return dict({"id": id, "title": title or id.upper(), "covers": "sgr.bold",
+                 "expected": "it is right", "fail": "it is wrong", "size": "%dx%d" % (cols, rows),
+                 "cols": cols, "rows": rows}, **fields)
+
+
+def tc_run_view(fits=2, refuse=None):
+    """A stand-in for `specimens run-view`: up to `fits` test cases share a
+    screen, side by side, each as wide as its columns, its title on row 0
+    and its fixture below; more are refused as the tool refuses them, and
+    `refuse` names an id refused for another reason."""
+    def run_view(cols, rows, ids):
+        if refuse in ids:
+            raise RuntimeError("specimens run-view: %s takes more than the grid" % refuse)
+        if len(ids) > fits:
+            raise RuntimeError("specimens run-view %dx%d: specimens: these test cases take 2 "
+                               "run views on a grid of %dx%d" % (cols, rows, cols, rows))
+        out, left = b"\x1b[H\x1b[2J", 1
+        for id in ids:
+            out += b"\x1b[1;%dH\x1b[33m%s\x1b[m\x1b[2;%dHfixture" % (left, id.upper().encode(),
+                                                                   left)
+            left += 3
+        return out
+    return run_view
+
+
+def tc_ppm(path, width, height, pixel):
+    """Write a PPM of `width` by `height` whose pixel (x, y) is pixel(x, y)."""
+    data = bytes(v for y in range(height) for x in range(width) for v in pixel(x, y))
+    with open(path, "wb") as f:
+        f.write(b"P6\n%d %d\n255\n" % (width, height) + data)
+
+
+class TestCasesTest(unittest.TestCase):
+    """Tier 3 plays the test repository's test cases and judges each by
+    tier 2's baseline (t3_testcases, ADR-1503 D11)."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+
+    def path(self, *parts):
+        path = os.path.join(self.dir.name, *parts)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        return path
+
+    def test_the_variants_draw_tier_2s_configurations(self):
+        # Tier 2's column TIER3 names the four 2D variants of tier 3's text
+        # font set, each a variant that exists.
+        got = t3_testcases.configurations()
+        self.assertEqual(got, {"2d-1280x800": "tier3-text-19",
+                               "2d-1366x768-potato": "tier3-text-19",
+                               "2d-7680x2160": "tier3-text-19",
+                               "2d-7680x2160-font32": "tier3-text-38"})
+        for variant in got:
+            self.assertIn(variant, t3_scenario.VARIANTS)
+        self.assertIsNone(t3_testcases.configuration_of("2d-potato-min"))
+
+    def test_a_variant_in_two_configurations_is_refused(self):
+        path = self.path("configurations.tsv")
+        with open(path, "w") as f:
+            f.write("# NAME\tFONT\tHEIGHT\tDEPTH\tPATHS\tTIER3\n"
+                    "a\tunifont\t16\tcolor\tcpu\t2d-x\n"
+                    "b\tunifont\t32\tcolor\tcpu\t-\n"
+                    "c\tunifont\t48\tcolor\tcpu\t2d-y, 2d-x\n")
+        with self.assertRaisesRegex(ValueError, "2d-x draws in both a and c"):
+            t3_testcases.configurations(path)
+
+    def test_a_narrowed_test_case_is_skipped_with_its_reason(self):
+        cases = [tc_case("g/a", 2, 2),
+                 tc_case("g/b", 2, 2, configurations="other, more",
+                         **{"configurations-reason": "it needs a font of its own"})]
+        played, skipped = t3_testcases.selection("tier3-text-19", cases)
+        self.assertEqual([c["id"] for c in played], ["g/a"])
+        self.assertEqual(skipped, {"g/b": "runs only in other, more: it needs a font of its own"})
+
+    def test_every_played_test_case_has_a_tier_2_baseline(self):
+        # Tier 2 draws each test case in each configuration a variant
+        # plays, and the cells of its baselines are the variant's cell.
+        cases = t3_testcases.testcases()
+        for configuration, cell in (("tier3-text-19", (10, 19)), ("tier3-text-38", (20, 38))):
+            played, skipped = t3_testcases.selection(configuration, cases)
+            self.assertTrue(skipped)
+            for c in played:
+                with self.subTest(configuration=configuration, case=c["id"]):
+                    self.assertTrue(os.path.exists(
+                        t3_testcases.baseline_of(configuration, c["id"])))
+            self.assertEqual(t3_testcases.cell_of(configuration, played), cell)
+
+    def test_baselines_in_two_cells_are_refused(self):
+        cases = [tc_case("g/a", 2, 2), tc_case("g/b", 2, 1)]
+        tc_ppm(self.path("c", "g", "a.ppm"), 4, 6, lambda x, y: (0, 0, 0))
+        tc_ppm(self.path("c", "g", "b.ppm"), 6, 3, lambda x, y: (0, 0, 0))
+        with self.assertRaisesRegex(ValueError, "several cells: 2x3 .g/a., 3x3 .g/b."):
+            t3_testcases.cell_of("c", cases, self.dir.name)
+
+    def test_the_layout_fills_screens_and_isolates(self):
+        # Shared test cases fill a screen until the next one needs another;
+        # an isolated one, and one that judges the right edge, has a screen
+        # of its own; the grid's last row is the prompt's.
+        cases = [tc_case("g/a", 2, 2), tc_case("g/b", 2, 3),
+                 tc_case("g/r", 2, 2, **{"right-edge": "it judges the edge"}), tc_case("g/c", 2, 2),
+                 tc_case("g/i", 3, 2, isolated="it changes the screen")]
+        grids = []
+
+        def run_view(cols, rows, ids):
+            grids.append((cols, rows))
+            return tc_run_view()(cols, rows, ids)
+        screens = t3_testcases.layout(20, 9, cases, run_view)
+        self.assertEqual([s["ids"] for s in screens],
+                         [["g/a", "g/b"], ["g/c"], ["g/r"], ["g/i"]])
+        self.assertEqual(screens[0]["placed"], {"g/a": [0, 1, 2, 2], "g/b": [3, 1, 2, 3]})
+        self.assertEqual(screens[3]["placed"], {"g/i": [0, 1, 3, 2]})
+        self.assertEqual(set(grids), {(20, 8)})
+
+    def test_a_refusal_other_than_more_screens_raises(self):
+        cases = [tc_case("g/a", 2, 2), tc_case("g/b", 2, 2)]
+        with self.assertRaisesRegex(RuntimeError, "g/b takes more"):
+            t3_testcases.layout(20, 9, cases, tc_run_view(refuse="g/b"))
+
+    def test_a_title_written_twice_is_refused(self):
+        data = b"\x1b[1;1H\x1b[33mG/A\x1b[m\x1b[5;1H\x1b[33mG/A\x1b[m"
+        with self.assertRaisesRegex(ValueError, "title of g/a 2 times"):
+            t3_testcases.placed(data, [tc_case("g/a", 2, 2)])
+
+    def test_the_disc_holds_each_screen_and_the_plan(self):
+        cases = [tc_case("g/a", 2, 2), tc_case("g/i", 2, 2, isolated="it changes the screen"),
+                 tc_case("g/n", 2, 2, configurations="other",
+                         **{"configurations-reason": "why"})]
+        for id in ("g/a", "g/i"):
+            tc_ppm(self.path("base", "tier3-text-19", id + ".ppm"), 20, 38, lambda x, y: (0,) * 3)
+        screens, work = self.path("screens", "x"), self.path("work", "x")
+        screens, work = os.path.dirname(screens), os.path.dirname(work)
+        plan = t3_testcases.disc("2d-1280x800", screens, work, (205, 410), False,
+                                 run_view=tc_run_view(), cases=cases,
+                                 root=self.path("base", "x")[:-2])
+        self.assertEqual(plan, t3_testcases.load_plan(work))
+        self.assertEqual((plan["cell"], plan["grid"], plan["origin"]), ([10, 19], [20, 21], [2, 5]))
+        self.assertEqual(plan["skipped"], {"g/n": "runs only in other: why"})
+        self.assertEqual([s["name"] for s in plan["screens"]], ["testcases-1", "testcases-2"])
+        with open(os.path.join(screens, "testcases", "2"), "rb") as f:
+            self.assertEqual(f.read(), tc_run_view()(20, 20, ["g/i"]))
+        with open(os.path.join(screens, "testcases-1.sh")) as f:
+            self.assertIn("\ntestcases 20x21 1\n", f.read())
+
+    def run_screen(self, size, present=True):
+        """The bytes testcases.inc's screen 1 draws on a terminal whose
+        `stty size` says `size`, and the events it reports."""
+        screens = self.path("screens", "testcases", "x")[:-len("/testcases/x")]
+        shutil.copy(os.path.join(t3_evaluate.GUEST, "screens", "testcases.inc"), screens)
+        if present:
+            with open(os.path.join(screens, "testcases", "1"), "wb") as f:
+                f.write(b"\x1b[1;1Hdrawn")
+        elif os.path.exists(os.path.join(screens, "testcases", "1")):
+            os.unlink(os.path.join(screens, "testcases", "1"))
+        with open(os.path.join(screens, "testcases-1.sh"), "w") as f:
+            f.write(t3_testcases.script(1, (6, 4), ["g/a"]))
+        events = self.path("events")
+        open(events, "w").close()
+        out = subprocess.run(
+            ["bash", "-c", 'stty() { echo "%s"; }; export -f stty; bash "$1"' % size, "-",
+             os.path.join(screens, "testcases-1.sh")],
+            capture_output=True, check=True, env=dict(os.environ, T3_EVENTS=events)).stdout
+        with open(events) as f:
+            return out, f.read().splitlines()
+
+    def test_a_screen_draws_its_bytes_on_its_grid(self):
+        self.assertEqual(self.run_screen("4 6"), (b"\x1b[1;1Hdrawn\x1b[4;1H", []))
+
+    def test_a_screen_on_another_grid_or_without_bytes_reports_it(self):
+        out, events = self.run_screen("5 6")
+        self.assertEqual(events, ["T3-TESTCASE-GRID testcases-1 6x4 6x5"])
+        self.assertEqual(t3_testcases.faults(events, "testcases-1"),
+                         "the screen is laid out for 6x4 cells, and the terminal has 6x5")
+        self.assertIsNone(t3_testcases.faults(events, "testcases-2"))
+        out, events = self.run_screen("4 6", present=False)
+        self.assertEqual(events, ["T3-NO-TESTCASES testcases-1"])
+
+    def judge(self, at, unapproved=(), cell=(2, 3), errors=None, baseline=True):
+        """The report entries of a synthetic run: a 7x5 grid of 2x3 cells at
+        (1, 2) on a 15x18 display, its capture showing test case g/a, 2x2
+        cells, at column 2 and row 1 in the pixels of its baseline, the plan
+        placing it at `at`, beside g/n, which a narrowing skips."""
+        def baseline_pixel(x, y):
+            return (10 * x, 20 * y, 7)
+
+        def display_pixel(x, y):
+            bx, by = x - 1 - 2 * 2, y - 2 - 1 * 3
+            return baseline_pixel(bx, by) if 0 <= bx < 4 and 0 <= by < 6 else (1, 1, 1)
+        work = os.path.dirname(self.path("work", "x"))
+        base = os.path.dirname(os.path.dirname(self.path("base", "tier3-text-19", "x")))
+        if baseline:
+            tc_ppm(self.path("base", "tier3-text-19", "g", "a.ppm"), 4, 6, baseline_pixel)
+        elif os.path.exists(self.path("base", "tier3-text-19", "g", "a.ppm")):
+            os.unlink(self.path("base", "tier3-text-19", "g", "a.ppm"))
+        tc_ppm(self.path("work", "testcases-1.ppm"), 15, 18, display_pixel)
+        with open(os.path.join(work, t3_testcases.PLAN), "w") as f:
+            json.dump({"configuration": "tier3-text-19", "cell": [2, 3], "grid": [7, 5],
+                       "origin": [1, 2], "skipped": {"g/n": "runs only in other: why"},
+                       "screens": [{"name": "testcases-1", "placed": {"g/a": at + [2, 2]}}]}, f)
+        cases = [tc_case("g/a", 2, 2), tc_case("g/n", 2, 2, configurations="other",
+                                               **{"configurations-reason": "why"})]
+        meta = {"cell": list(cell), "errors": errors or {}}
+        caps = {"testcase:g/a": os.path.join(work, "testcases-1.ppm")}
+        return {e["name"]: e for e in t3_testcases.evaluate(
+            "2d-1280x800", caps, meta, work, base,
+            {"tier3-text-19/" + id: "not yet" for id in unapproved}, cases)}
+
+    def test_a_crop_on_its_cells_passes(self):
+        got = self.judge([2, 1])
+        a, n = got["2d-1280x800/testcase:g/a"], got["2d-1280x800/testcase:g/n"]
+        self.assertEqual((a["status"], a["stats"]["pixels"], a["cells"]), ("pass", 0, [2, 1, 2, 2]))
+        self.assertEqual((a["covers"], a["configuration"]), ("sgr.bold", "tier3-text-19"))
+        self.assertEqual((n["status"], n["note"]), ("skip", "runs only in other: why"))
+        self.assertEqual(t3img.read(os.path.join(t3_common.ROOT, a["actual"])).width, 4)
+
+    def test_a_crop_one_cell_off_fails(self):
+        for at in ([3, 1], [1, 1], [2, 2], [2, 0]):
+            with self.subTest(at=at):
+                a = self.judge(at)["2d-1280x800/testcase:g/a"]
+                self.assertEqual(a["status"], "fail")
+                self.assertGreater(a["stats"]["pixels"], 12)
+
+    def test_an_unapproved_baseline_is_compared_and_fails_nothing(self):
+        a = self.judge([3, 1], unapproved=["g/a"])["2d-1280x800/testcase:g/a"]
+        self.assertEqual(a["status"], "unapproved")
+        self.assertIn("judged, it would be fail", a["note"])
+        self.assertEqual(self.judge([2, 1], ["g/a"])["2d-1280x800/testcase:g/a"]["note"][-4:],
+                         "pass")
+
+    def test_another_cell_an_error_or_no_baseline_fails(self):
+        a = self.judge([2, 1], cell=(3, 3))["2d-1280x800/testcase:g/a"]
+        self.assertEqual(a["status"], "fail")
+        self.assertIn("a 3x3 cell, and tier 2's configuration tier3-text-19 in 2x3", a["error"])
+        a = self.judge([2, 1], errors={"testcase:g/a": "screen did not settle"})
+        self.assertEqual(a["2d-1280x800/testcase:g/a"]["error"], "screen did not settle")
+        a = self.judge([2, 1], baseline=False)["2d-1280x800/testcase:g/a"]
+        self.assertEqual(a["status"], "missing")
 
 
 if __name__ == "__main__":
