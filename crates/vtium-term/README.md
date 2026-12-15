@@ -629,7 +629,7 @@ vtium's binary is the host. It feeds the terminal a program's output, reports th
 - **Rows from another process** (ADR-1400 D4). A process that holds no terminal draws rows it receives. `Line::to_parts` takes a line apart in its compact form: its tables hold only what its cells name. `Line::from_parts` builds the line again and refuses parts that no line could hold. It checks the tables' sizes, each index, the cluster arena, the wide characters and the sized runs. `SizedRun::from_parts` refuses a share of a run that OSC 66 never writes. With the `bidi` feature, `Order::to_parts` and `Order::from_parts` do the same for the drawing order. Each row's order must be a permutation of its columns, so the receiver draws right-to-left text without running the bidirectional algorithm.
 - **The renderer.** A frame's `hovered()` is the link under the pointer, and each of that link's visible cells is `FrameCell::hovered`. Such a cell draws a dashed underline in its underline color, in place of its own style. `overlay()` is the row and the URI that vtium-render draws inverted over that row, cut at the row's end with `…`.
 
-Tier 1, `make conformance`, judges vtium-term against the conformance goldens through the replay interface that `tools/conformance/corpus/INTERFACE.md` describes.
+Tier 1, `make conformance`, judges vtium-term against the conformance baselines through the replay interface that `tools/conformance/corpus/INTERFACE.md` describes.
 
 ## Bounds
 
