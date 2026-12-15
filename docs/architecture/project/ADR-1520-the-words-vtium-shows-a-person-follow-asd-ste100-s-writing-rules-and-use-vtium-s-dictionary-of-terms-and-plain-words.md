@@ -65,6 +65,18 @@ considered:
   - operator: aaronsb
     said: "having consistency all the way through is important"
     via: chat, 2026-12-15, steering session 8fb25dae
+  - operator: aaronsb
+    said: "head (Recommended) [the screens say head where the Flow tab said terminal; a head is what one or more displays show: its terminal, VT and look]"
+    via: question tool, 2026-12-15, steering session 8fb25dae; the option's label and the bracketed text were written by the steering session, and the maintainer chose that option
+  - operator: aaronsb
+    said: "live trial (Recommended) [trying a configuration on the console before k keeps it is a live trial; preview keeps one meaning, the Looks card's pane that shows how a look draws]"
+    via: question tool, 2026-12-15, steering session 8fb25dae; the option's label and the bracketed text were written by the steering session, and the maintainer chose that option
+  - operator: aaronsb
+    said: "route (Recommended) [the Flow tab's link from an input to a head to a display is a route, as in Add route; path means a file's path, and the path: selector and font-paths keep their spelling]"
+    via: question tool, 2026-12-15, steering session 8fb25dae; the option's label and the bracketed text were written by the steering session, and the maintainer chose that option
+  - operator: aaronsb
+    said: "snapshot (Recommended) [an earlier copy of vtium.conf that File › History lists is a snapshot; version means a release or format number only]"
+    via: question tool, 2026-12-15, steering session 8fb25dae; the option's label and the bracketed text were written by the steering session, and the maintainer chose that option
 observable:
   - The four vtium-config screens that the maintainer marked not approved for their wording on 2026-12-15 show reworded text, and the maintainer approves them on the picture sheet
   - "`make strings-check` fails on a words.rs item that holds a sentence of 26 words, and on one whose sentence opens with \"It\", and passes on \"This terminal is not a vtium console.\""
@@ -126,13 +138,23 @@ After reading the dictionary's draft, the maintainer asked whether the code and 
 
 > Edited 2026-12-15: the record first proposed STE's own dictionary, and the maintainer chose a dictionary of terms plus plain words: "I think a dictionary of terms plus plain words. this way we have a core vocabulary that is common and known." D2 was titled "STE, the ninth issue", and its first and third items read: "**The writing rules and the dictionary.** On-screen words follow STE's writing rules and use the words its dictionary approves, each in the meaning and part of speech it approves. Where the dictionary approves a synonym, the writer uses that word, as 'start' for 'begin'. STE's rule for technical verbs applies as STE writes it, because it is part of STE and not an allowance." and "**The dictionary stays outside the tree.** STE's licence (CC BY-NC-ND 4.0, and ASD's copyright) keeps a copy of its dictionary out of vtium's tree. A writer reads the dictionary in ASD's PDF." Its second item ended "because a new issue can change a rule or a dictionary entry."
 
+> Added 2026-12-15: the maintainer chose four of the dictionary's terms through the question tool (`considered`, the fifth to eighth entries), and the steering session made a fifth call. Each row of tools/strings/dictionary.tsv now holds its choice.
+>
+> - **head.** A head is what one or more displays show: its terminal, its VT and its look. Every screen says head, and the Flow tab no longer calls a head a terminal.
+> - **live trial.** vtium on a VT that runs a changed configuration until [k] keeps it is a live trial. Preview keeps one meaning: the picture in vtium-config's own window, such as the Looks card's pane that shows how a look draws.
+> - **route.** The Flow tab's link from an input device to a head to a display is a route, as in `Add route`. Path means a file's path, and the `path:` selector and the key `font-paths` keep their spelling.
+> - **snapshot.** An earlier copy of vtium.conf that File › History lists is a snapshot. Version names only a release or a format number.
+> - **undo.** Undo means only [Ctrl+Z], and putting back an earlier file is restore. The steering session told the maintainer that it would take this reading unless the maintainer said otherwise, and the maintainer did not object. So the record holds it as the steering session's call, and `considered` has no entry for it.
+>
+> The code renames that follow, by D8's order, are the Flow tab's names that say terminal for a head and path for a route, the module that runs a route's live trial, and History's module `versions` and type `Version`. The dictionary's `code` column names each one. In the configuration, the draft's MANIFEST line `preview` asks for a live trial, and the command table's group `versions` holds history and restore. A configuration card decides whether either takes the term (D8). D3's key hint `[a] Add path` and the label in the first alternative, `[a] Add a path`, now say route.
+
 - **Articles in a sentence.** STE asks a writer not to leave out words, articles included, to shorten a sentence, as secondary accounts give the rule. So "the" stays where a sentence needs it. A name takes no article, so "vtium", not "the vtium". A sentence that opens with who acts, such as "vtium" or "Save", also does not open with "the". The maintainer's objection to a "the" at the start of each sentence is met that way.
 
 ### D3: the soft edge, two allowances
 
 The soft edge is a closed list of exactly two allowances, and both come from STE's own scope.
 
-1. **A label is not a sentence.** ASD describes STE's writing rules as rules for grammar, sentence structure and style, and this record reads them as rules for sentences. A label, a menu's or a tab's name, a key hint such as `[a] Add path`, a field name such as `Font set`, a column heading, and a label before a value, such as `More errors: 3`, are not sentences. They may stay terse, and an article or a verb may drop there. A label still uses vtium's terms, its names and plain words. When a text holds a label and then a sentence, as "policy open: …" does, the part after the label is a sentence and follows D4.
+1. **A label is not a sentence.** ASD describes STE's writing rules as rules for grammar, sentence structure and style, and this record reads them as rules for sentences. A label, a menu's or a tab's name, a key hint such as `[a] Add route`, a field name such as `Font set`, a column heading, and a label before a value, such as `More errors: 3`, are not sentences. They may stay terse, and an article or a verb may drop there. A label still uses vtium's terms, its names and plain words. When a text holds a label and then a sentence, as "policy open: …" does, the part after the label is a sentence and follows D4.
 2. **vtium's terms and names are technical nouns.** The dictionary's terms and vtium's names of things are STE technical nouns and technical verbs. The terms include font set, look, head, VT, vtlook, install and activate, and the names include batch.conf, Save, Live trial, and each configuration key, command and file name. A term enters a text only in the meaning that its row gives (D2), and a name enters as it is written (D1). ASD's page on the ninth issue says that it introduced the designations technical nouns and technical verbs. Every other word is a plain common word in one meaning (D2).
 
 Anything outside these two allowances is a change to this record, not a call in a card. A card that finds a text it cannot write under D2 to D4 reports the text to the steering session, and the steering session brings it to the maintainer as a proposed edit to this record. The maintainer named scope creep as the risk of a soft edge, so the list stays closed until the maintainer opens it.
@@ -234,7 +256,7 @@ ADR-1505's slices name what each slice proves.
 - **docs/AGENTS.md's Writing rules alone, applied with more care.** These are the rules the four rejected screens were written under. They suit a page that explains, and they ask a writer to judge by ear. The maintainer asked for STE because the result read poorly.
 - **STE's own dictionary,** which this record first proposed. Every word on screen would be one that STE's dictionary approves, in the meaning it approves. A writer would look each word up in ASD's PDF, and no check could read the list, because STE's licence keeps it out of vtium's tree. STE's dictionary also holds general words, so it says nothing about vtium's own terms. The maintainer chose a dictionary of vtium's terms plus plain words, which gives vtium "a core vocabulary that is common and known" (`basis`).
 - **Plain words with no dictionary.** Every word would be a common word in one meaning, judged by the writer. But "one meaning" with no list to check it against drifts with each writer, as the screens show today, where "monitor" stands beside "display" and "directory" beside "folder" (`basis`). The dictionary fixes the terms, where drift costs the most.
-- **STE for every string, labels included.** Each key hint, field name and column heading would gain articles and verbs, as in `[a] Add a path`, and cost columns on an 80-column screen. STE's writing rules govern sentences, so D3's first allowance keeps labels terse.
+- **STE for every string, labels included.** Each key hint, field name and column heading would gain articles and verbs, as in `[a] Add a route`, and cost columns on an 80-column screen. STE's writing rules govern sentences, so D3's first allowance keeps labels terse.
 - **A commercial STE checker in the gates.** A checker would read every rule, dictionary included. But it would add a dependency and a licence to the gate line, and ASD endorses no checker and says that no tool replaces the standard.
 - **The screens alone.** The configuration and the code would keep their spellings, and only the screens would follow the dictionary. That costs no format change. But a person would read "font set" on a screen and type `frit` in the file. The maintainer asked for consistency all the way through (`basis`).
 - **A `version = 2` of vtium.conf, which vtium-config rewrites.** D8 gives the reasons against it. vtium would still read version 1 at boot, and an older vtium would drop every head, look and rule of the new file.
