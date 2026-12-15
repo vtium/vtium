@@ -1,0 +1,79 @@
+# vtium's dictionary of terms: the words that mean one vtium thing on
+# every screen that shows them (ADR-1520 D2). Every word that is not a term
+# here is a plain common word, used in one meaning.
+#
+# DRAFT for the maintainer's review, 2026-12-15. The rows below are the
+# terms that more than one of vtium-config's screens uses, read from the
+# words.rs files of vtium-config's crates at 81cb72f17.
+#
+# Each row gives the term, its one meaning on vtium's screens, and the
+# words not to use for it, separated by tabs. The "not" column lists words
+# or phrases, separated by ", ", and may be empty. A "not" word is never
+# right on vtium's screens in any meaning, so the words check can refuse it
+# without a false alarm. A word that is right in another meaning, such as
+# "trial" or "preview", stays out of the column, and review holds it. Each
+# form of a word is its own entry, as "monitor, monitors".
+#
+# Lines that start with "# today:" name where a "not" word appears now, and
+# lines that start with "# open:" name a place where the screens use one
+# word in two meanings, or two words for one thing. Both are for the
+# maintainer's review, and the card that rewords a crate removes the lines
+# its rewording settles.
+#
+# Adding or changing a term is a reviewed change to this file.
+term	meaning	not
+activate	Make a font, an effect, a color scheme or a pointer theme available to looks. [Space] activates and deactivates, and Save writes the change to batch.conf.	
+check	Read a configuration and find its problems, as vtium check-config does. "The check" is that reading.	
+color scheme	The 16 colors that a look draws text with, held in a file NAME.palette.	palette, palettes
+configuration	What vtium.conf holds: the displays, rules, heads, looks and settings that vtium runs with.	
+# open: "config" is not in the "not" column, because the command "vtium config" holds it as a word of its own, and the check would refuse each mention of the command.
+console	vtium as it runs on a VT, in place of the login prompt of getty. "This terminal is not a vtium console" uses the word in this meaning.	
+display	A monitor or a panel that a port of the graphics card drives, and that a head shows on.	monitor, monitors
+# today: monitor in crates/vtium-config-tab-flow/src/edit/words.rs (THIS_MONITOR, THIS_MONITOR_ABOUT, and the "edid" selector's text) and crates/vtium-config-core/src/report/words.rs (HOLDS, MONITOR_NO_NAME and the function monitor).
+# open: crates/vtium-config/src/words.rs uses "display" as a verb ("can display {covered} of the preview's {of} characters"). Write "show" there.
+draft	Your copy of the configuration, in ~/.config/vtium/drafts/, which holds your changes until you install it.	
+effect	A filter that changes how a look draws its picture: a color map or a shader. A vtlook lists the effects a look uses.	takes effect
+# today: "takes effect" in crates/vtium-config-core/src/words.rs (twice), crates/vtium-config-core/src/effect/words.rs and crates/vtium-config-tui/src/save/words.rs. Write "applies" or say what vtium does.
+# open: "No effect" in crates/vtium-config-tab-flow/src/edit/words.rs (the five SWITCH_ texts) uses the word in its everyday meaning.
+# open: "filter" also names the Fonts tab's list filter ("Show: {filter}", "No font passes this filter."), so it is not in the "not" column.
+error	A problem that stops an install: vtium check-config refuses a configuration that has one.	
+# open: "standard error" in crates/vtium-config/src/words.rs names the output stream, not a problem.
+fix	A list of steps that vtium-config offers for a problem. It takes you to the place of the problem, and where it can, it makes the change.	
+folder	A directory of the file system.	directory, directories
+# today: directory in crates/vtium-config-core/src/words.rs (eight texts, among them the options' descriptions CONFIGDIR_DOES, FRITS_DOES, KBD_DIR_DOES and ROOT_DOES, and NO_HOME_FOR_ROOT) and crates/vtium-config-core/src/report/words.rs (HOLDS).
+font	A font file that vtium can draw text with, as the font helper reads it.	
+font helper	The program that reads font files for vtium.	the helper
+font set	A set of fonts, each in a role such as regular or bold, that a look names. A frit file holds it, and the word frit appears only inside a name, such as the command new-frit.	frit, frits
+head	A [head NAME] section of vtium.conf: one terminal and the displays that show it.	
+# open: the Flow tab calls a head a terminal (its column TERMINALS, "the terminal {head}"), and other screens call it a head ("A head is a terminal for one or more displays."). The maintainer picks the word for the screens.
+history	History, the list of the earlier vtium.conf files that each install replaced.	
+input device	A keyboard, a mouse or another device that sends input, and that a rule sends to a head.	
+install	Put a file where vtium reads it for every user: a draft as /etc/vtium/vtium.conf, or a font into the system's font folder.	
+live trial	vtium on one VT runs a changed configuration or font for a short time. [k] keeps the change, and any other key puts back what ran before.	
+# open: "preview" names a live trial in crates/vtium-config-core/src/apply/words.rs ("during the preview on VT {vt}") and in crates/vtium-config-tab-flow/src/edit/words.rs ("[k] on the console kept the preview", PREVIEW_NOT_KEPT), and "trial" alone names it in crates/vtium-config-core/src/words.rs. Both words also have other meanings, so review holds them.
+look	A [look NAME] section of vtium.conf: the font set, size, color scheme, pointer theme and vtlook that a head draws with.	
+part	One piece that a path can hold: a display, a terminal, an input device or a font set.	
+path	One head with its rules, as the Flow tab draws it: the displays, the terminal and the input devices that type into it.	
+# open: "path" also means a file's path ("Set {key} to an absolute path") and a device's path selector ("path:"). The maintainer picks which meaning keeps the word.
+pointer theme	A folder of mouse pointer pictures that a look can use.	
+policy	Open or closed: what vtium does with an input device that no rule names.	
+preview	The picture that vtium-config draws in its own window to show how a font or an effect looks.	
+problem	Anything that the check finds wrong in a configuration: an error or a warning.	
+reload	vtium on a VT reads vtium.conf again and keeps running.	
+restart	vtium on a VT stops and starts again, and reads vtium.conf as it starts.	
+restore	Put back an earlier vtium.conf from History, through your draft.	
+revert	Drop the changes that are not saved, so the draft is the installed file again.	
+rule	A line of vtium.conf that sends a display or an input device to a head, by what matches the device.	
+save	Save, the action of vtium-config that checks the draft and installs it, with the font sets and fonts it changes. "Not saved" means a change that Save has not installed yet.	
+# open: crates/vtium-config-core/src/batch/words.rs says "nothing was saved (--dry-run)" for a command that installs.
+setting	One key of vtium.conf and its value. Settings is the tab that changes them.	
+system font	A font installed in the system's font folder, which every look can use.	
+terminal	A text screen that programs run in: a head on a vtium console, or the terminal that vtium-config runs in.	
+trust rule	root owns the file and each folder above it, and nobody else can write them. vtium reads only a file that passes it.	
+undo	Take back the last change that you made in vtium-config. [Ctrl+Z] undoes.	
+# open: "undo" names a restore or a lost change in crates/vtium-config-core/src/words.rs ("Undo the install"), crates/vtium-config-core/src/apply/words.rs ("would undo that change") and crates/vtium-config-core/src/batch/words.rs ("to undo the change").
+version	The number that names a release of a program or a font.	
+# open: crates/vtium-config-tui/src/save/words.rs ("Use this version", "the version they replace") and crates/vtium-config-core/src/help/words.rs ("a version that File › History lists") use "version" for an earlier file of History.
+VT	One of the Linux kernel's virtual terminals, the text screens that Ctrl+Alt and a function key switch to.	
+vtlook	A file that lists the effects a look uses, in their order.	
+warning	A problem that Save allows: you can install with it, or fix it first.	

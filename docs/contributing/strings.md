@@ -28,12 +28,14 @@ A one-word label, such as a menu's title, a tab's name or a key's label, may sta
 
 ## How the words read
 
-Every word vtium shows a person is written in ASD-STE100 Simplified Technical English (STE), Issue 9. That covers the words.rs items, the text columns of the three tables above, and vtium-settings' key descriptions. A text follows STE's writing rules and uses the words its dictionary approves, each in the one meaning the dictionary gives it. ASD gives the standard away free, from [its site](https://asd-ste100.org/about_STE.html) or [Zenodo](https://doi.org/10.5281/zenodo.23666005). [ADR-1520](../architecture/project/ADR-1520-the-words-vtium-shows-a-person-are-written-in-asd-ste100-simplified-technical-english-with-two-allowances-from-ste-s-own-scope.md) records the decision.
+Every word vtium shows a person follows the writing rules of ASD-STE100 Simplified Technical English (STE), Issue 9. That covers the words.rs items, the text columns of the three tables above, and vtium-settings' key descriptions. ASD gives the standard away free, from [its site](https://asd-ste100.org/about_STE.html) or [Zenodo](https://doi.org/10.5281/zenodo.23666005). [ADR-1520](../architecture/project/ADR-1520-the-words-vtium-shows-a-person-follow-asd-ste100-s-writing-rules-and-use-vtium-s-dictionary-of-terms-and-plain-words.md) records the decision.
+
+The words come from vtium's own dictionary of terms and from plain words. The dictionary, [`tools/strings/dictionary.tsv`](https://github.com/vtium/vtium/blob/main/tools/strings/dictionary.tsv), lists each term that names a vtium thing, such as look, font set, head or draft. Each row gives the term, its one meaning, and the words not to use for it, so a text says "display" and never "monitor". Use a term only in the meaning its row gives. Every other word is a plain common word, used in one meaning. To add a term or change its meaning, change its row in the same pull request as the text that needs it, and review accepts or refuses the row.
 
 Two allowances hold, and only these two:
 
 - **A label is not a sentence.** Labels include a menu's or a tab's name, a key hint such as `[a] Add path`, a field name such as `Font set` and a column heading. A label may stay terse and drop an article or a verb. In `policy open: …`, the part after the label is a sentence.
-- **vtium's names are technical nouns.** Names such as font set, look, head, VT, vtlook and batch.conf need not be in STE's dictionary.
+- **vtium's terms and names are technical nouns.** The dictionary's terms, and names such as batch.conf, Save and each configuration key, command and file name, enter a text as STE's technical nouns and verbs do.
 
 A text that needs anything else is a change to ADR-1520, and not a call made in the edit. Inside a sentence, these rules hold:
 
@@ -42,7 +44,7 @@ A text that needs anything else is a change to ADR-1520, and not a call made in 
 - The active voice, and the imperative for an instruction: "Press [Ctrl+S] to save."
 - An "it" or a "this" refers only to a noun in the same text, where nothing else could be meant. A sentence never opens with "It", and opens with "This" only before its noun, as in "This terminal".
 - No noun cluster of more than three words.
-- No "-ing" form of a verb, except a word the dictionary approves, such as "during", or one inside a vtium name.
+- No "-ing" form of a verb. A word that only ends in "-ing", such as "during", is not one, and neither is a vtium name.
 - The fact first, then the reason: "Save restarts no console. vtium does not read this folder."
 - A name takes no article: "vtium", not "the vtium".
 
