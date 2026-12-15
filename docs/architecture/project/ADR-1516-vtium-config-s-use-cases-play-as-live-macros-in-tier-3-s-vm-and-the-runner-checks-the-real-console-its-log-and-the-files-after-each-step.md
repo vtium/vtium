@@ -79,6 +79,8 @@ observable:
 
 > Note 2026-12-14: ADR-1518, proposed for the maintainer, makes each case a test case in three parts: preconditions (the case's machine), steps in the person's words, and expected results. The cases keep their file type, their place and both runners. Their expected results gain the whole screen against a state baseline and one field found by its label, and D4's checks stay as expected results that each runner reads. The test runner reaches the macro player through one interface, and macros keep only `Expect At` of their checks.
 
+> Note 2026-12-15: under ADR-1518, proposed for the maintainer, help is no longer generated from the cases, as this record's basis and D8 have it. A case is a test case, and no package carries it or anything generated from it. Help's automations are macros that ship, each with help text of its own, and a case may play one (ADR-1518 D2).
+
 ## Context
 
 vtium-config's use cases are how-tos written from the person's side, such as "How do I create a new look?". Each is a file of numbered steps in the person's words, with checks of what must hold after a step. A runner once played every case against a stand-in console, in a folder that stood in for the machine. That runner left with the old TUI, so today no test plays the cases.

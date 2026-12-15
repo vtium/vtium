@@ -8,6 +8,7 @@ amends:
   - 'ADR-1208#D8: the scenario tests play macros'
   - 'ADR-1516#D3: a step in a person''s words becomes macro steps'
   - 'ADR-1516#D4: what a step may check, and how each runner reads it'
+  - 'ADR-1516#D8: steps that judge a picture stay with the maintainer'
 basis:
   - operator: aaronsb
     level: directed
@@ -41,6 +42,15 @@ basis:
 agent:
   name: Claude
   model: claude-opus-5-5
+considered:
+  - operator: aaronsb
+    said: "I don't ever want to ship in the package that people use for daily driving the given/when/then files"
+    via: the steering session, 2026-12-15, in conversation
+    covers: ['one file, two readers']
+  - operator: aaronsb
+    said: "help files that aren't a test but are automations should persist."
+    via: the steering session, 2026-12-15, in conversation
+    covers: ['one file, two readers']
 observable:
   - A macro with `Expect "TEXT"`, `Expect Not`, `Expect Saved`, `Expect Unsaved` or `Expect Exited` is refused before its first step, with the file, the line and a sentence saying that a check belongs in a test case
   - Every macro and tape in the tree parses and plays, and holds no check but `Expect At`
@@ -49,6 +59,7 @@ observable:
   - A `Press` step whose label the screen does not offer fails at that step, naming the key and the label
   - Both runners play the 29 cases in the three-part form
   - vtium-config's binary holds no code of the test case reader or the runners
+  - No package that the build makes holds a test case file, or a file generated from one
   - A test case whose first step is a labelled `Press` reads the screen vtium-config opened on, and fails there when the screen does not offer the label
   - Each check that leaves a macro fails in its new place when the defect it caught is planted
 status: proposed
@@ -62,16 +73,18 @@ related: [ADR-1208, ADR-1516, ADR-1503, ADR-1505, ADR-1403, ADR-1206]
 
 ## Summary
 
-- **Decided by the maintainer (2026-12-14):** a macro acts, and a test case checks. A macro keeps its action steps, and `Expect At` as a synchronization point, so that in-app help and a fix never press a key on the wrong screen. Its other `Expect` steps leave the grammar, which gains no command step, no variables, no branches and no loops. A test of whether vtium-config delivers what a person asked for is a test case in three parts: preconditions, steps and expected results. That is the structure of Gherkin's Given, When and Then, kept in vtium's own file type. The test runner runs the file, and the help pages render it. An expected result reads the whole screen against a state baseline, one field found by its label, the configuration, or a command's exit status and output. The test runner reaches the macro player through one interface, and the player knows nothing of test cases. The test runner lives in test code, while macros and the player ship. Each part carries its standard testing name.
+- **Decided by the maintainer (2026-12-14):** a macro acts, and a test case checks. A macro keeps its action steps, and `Expect At` as a synchronization point, so that in-app help and a fix never press a key on the wrong screen. Its other `Expect` steps leave the grammar, which gains no command step, no variables, no branches and no loops. A test of whether vtium-config delivers what a person asked for is a test case in three parts: preconditions, steps and expected results. That is the structure of Gherkin's Given, When and Then, kept in vtium's own file type. An expected result reads the whole screen against a state baseline, one field found by its label, the configuration, or a command's exit status and output. The test runner reaches the macro player through one interface, and the player knows nothing of test cases. The test runner lives in test code, while macros and the player ship. Each part carries its standard testing name.
+- **Decided by the maintainer (2026-12-15):** a test case is test material only. No package carries a test case file or anything generated from one, the package for daily use included. In-app help is automations: macros that the help plays, with help text of their own. They ship and persist. A help macro is not derived from a test case, and a test case may play one as it plays any macro (D2).
 - **Proposed by this record's agent, for the maintainer to confirm:** the player writes the fields it finds on each screen to a file of its own beside debug mode's step file, so a runner in another process reads a field as an in-process runner does (D4). Before the first step, the runner starts vtium-config and waits for it to rest, and the player writes that first screen (D3). A `Press` step that names a label checks the label in the test runner, not in a macro step (D3). `Expect Saved` and `Expect Unsaved` become an expected result of their own on the top row's count of changes not saved (D2). The stand-in runner judges a screen against its state baseline, and tier 3's runner does not (D2). A check of the player itself, or of a macro that plays on a fixture a test case cannot write, becomes a Rust assertion on the screen, not an expected result of a test case (D1). The spelling in D6's examples stands until the build settles the grammar.
-- **Trades away:** a macro on its own no longer says whether its action worked. A fix whose action silently does nothing ends at its `Expect At` without a failure, and only the fix's own test catches it. A macro that is a test today becomes a macro and a test that plays it, so one test is two files. The file is not Gherkin, so Cucumber's tools and editors cannot read it.
+- **Trades away:** a macro on its own no longer says whether its action worked. A fix whose action silently does nothing ends at its `Expect At` without a failure, and only the fix's own test catches it. A macro that is a test today becomes a macro and a test that plays it, so one test is two files. Help's text is written beside its macro, so a test that plays the macro checks the steps and not the text. The file is not Gherkin, so Cucumber's tools and editors cannot read it.
 - **One-way?** No. The grammar loses five steps in one crate, and the test case format is the use-case reader's own. The costly part is the rewrite: 103 steps in 26 macro files, 91 in 10 test files, 31 lines of the macro crate's own tests, five pages, and 29 cases.
 - **Probes:**
   - *Open, for the maintainer (two kinds of file called "test case"):* ADR-1503 D11 made `tools/testcases/` vtium's one test repository. A test case there is a `.testcase` file: bytes written to the terminal, at most 40×25 cells, that tiers 1 to 3 run. This record also calls vtium-config's `.case` files test cases. Each holds preconditions, steps and expected results, and the test runner plays it against vtium-config's TUI. Which files should the name "test case" mean?
     - *(A) One repository, two kinds.* vtium-config's test cases move into `tools/testcases/` as a second kind of test case beside the fixtures. For: one place to look, and one way to link each test to the requirement it verifies. Against: the two kinds run on different harnesses and differ in shape and size. D11 defines the repository as visual test cases at 40×25, and A would stretch that definition.
     - *(B) Two stores with distinct names.* vtium-config's files become acceptance test cases, or scenarios, in a folder of their own. "Test case" alone then means a test case of the repository. For: each name says what its file is, and D11's definition stays as it is. Against: there are two places to look, and the check of links to requirements reads two stores.
     - *Lean, the steering session's:* B, because the two run on different harnesses, differ in shape and size, and D11 defines its repository as visual test cases at 40×25.
-  - *Confident (one file, two readers):* the help page shows the same file that the test runs, so a help page cannot describe steps that no longer work. Is that the test case that can be consumed, as you asked? Lean: yes, because the use cases already carry `intro`, `note` and `look-for` lines for a help page. Against: a help writer can use only the sentence forms that have a keyword behind them (D3).
+    - The shipping rule of D2 holds under either answer, because both keep vtium-config's test cases in the source tree.
+  - *Confident (one file, two readers):* this probe asked whether a help page should show the same file that the test runs. (Answered 2026-12-15; see `considered`.) The maintainer answered that no package carries a test case, and that help's automations are macros that ship (D2).
   - *Not confident (a field read from another process):* the player finds a field in the screen it draws, as `Choose … For` finds its line. In process, it knows the viewer's area, the boxes inside it and which choice is marked ●. The stand-in runner and tier 3's runner play the real binary, and the step file gives them only the screen's text. So the player writes the fields it finds, each with its label and value, to a file beside each step file. For: every runner reads the answer that the in-process player finds. Against: debug mode writes one more file for each step, and a run without debug mode cannot read a field from outside. The other way finds a field in the step file's text, as the line that begins with the label. It needs nothing new, but it cannot tell the viewer from a pane or a box, or tell which choice is marked. Lean: the fields file (D4).
 - **Inversion:** The decision sits between two ends. At one end the macro grows into a scripting language that acts, checks and runs commands, so help and the tests share one system and help carries the tests' machinery. At the other end the tests drive the TUI's state machine in Rust, and macros stay a feature for people that no test plays. Here a product feature, the macro player, serves as the tests' adaptation layer, and every check stays on the test side of one interface.
 
@@ -103,7 +116,7 @@ The build rewrites every step that leaves, wherever it is written, and each chec
 | The macro crate's fuzz seeds `cullet-11`, `every-step` and `refuse-builtin` | 10 | Nothing: each seed follows the grammar, and `every-step` holds every step that remains. |
 | The fixes `fonts-not-active` and `look-fonts-not-active` under `crates/vtium-config-core/src/fixes/`, which end with `Expect "Activated"` | 2 | Each fix ends with `Expect At` at the place it promises, as ADR-1208 D11 asks. `scenarios/fixes.rs`, which plays each fix in process, asserts the line that says what the fix did. The test in `fixes/mod.rs` that asks each fix to end with an `Expect` asks for `Expect At`. |
 | The eight chapter macros under `tools/tui-review/book/`, which check a screen before a `Screenshot` | 33 | `Expect At` with the place the check waited for. Each chapter's screenshot, which `tools/tui-review/tests/book.rs` compares with the chapter, already judges the result. |
-| The eight tapes under `docs/scenarios/`, the how-to guide's steps, which `doc_scenarios.rs` plays | 44 | Rust assertions on the screen in `doc_scenarios.rs`, and the tapes stay the guide's steps. Turning them into test cases, which would give the guide D2's one file with two readers, belongs to Help's work. |
+| The eight tapes under `docs/scenarios/`, the how-to guide's steps, which `doc_scenarios.rs` plays | 44 | Rust assertions on the screen in `doc_scenarios.rs`, and the tapes stay the guide's steps. |
 | The player's tests (`player.rs`, `player_choose.rs`, `player_scroll.rs`, `player_rest.rs` and `fix.rs` under `crates/vtium-config-tui/tests/`) and `scenarios/pairs.rs` | 75 | Rust assertions on the screen once the macro has played. They test the player, and that a key does what its command does, which is not a person's request. |
 | `crates/vtium-config/tests/macro_cli.rs` | 6 | Assertions on the step files and the exit status that the binary leaves. |
 | `tools/use-cases/tests/plan.rs` and `cases.rs`, and `tools/tier3/test_t3.py` | 10 | Tests that a labelled `Press` reaches the runner as a check of its label, and that a plan holds no check but `Expect At` (D3). |
@@ -121,7 +134,9 @@ vtium-config's acceptance tests decide whether it delivers what a person asked f
 
 The parts follow the structure of Gherkin, the language of Cucumber's feature files, so that a reader who knows Gherkin knows the shape. The file is not Gherkin, and Gherkin's tools do not read it. It keeps vtium's own file type, `.case` today, and its own spelling, which the build settles.
 
-One file has two readers. The test runner runs it as an acceptance test. The help pages render it as instructions, with its title, its introduction, its steps and its notes. A help page then shows only steps that a test runs. In the words of behaviour-driven development, the test case is an executable specification and living documentation. The renderer of the help pages comes with Help's own work (ADR-1208 D9).
+A test case is test material only, and the test runner is its one reader. In the words of behaviour-driven development, the test case is an executable specification. No package carries a test case file, the package for daily use included. No package carries anything generated from a test case either, such as help text built from one at build time. This replaces the 2026-12-14 answer that one file has two readers, the test runner and the help pages.
+
+In-app help is automations: macros that the help plays, each with help text of its own. They ship and persist, as the fixes do. A help macro is written as a macro, not derived from a test case. A test case may play a help macro through the player's interface, as it plays any macro (D3, D4), so the test checks what help plays and help carries nothing of the test. So a how-to that today is one use case becomes two files: the help page's automation is a macro that ships, and its test is a test case that does not. Help's pages and their macros come with Help's own work (ADR-1208 D9).
 
 An expected result reads one of four things:
 
@@ -332,14 +347,14 @@ Each slice names what it proves. The parser's refusal of the five steps lands la
 4. **The parser refuses.** The macro crate refuses the five steps with the line and D1's sentence, and the player loses its judgement of them. This proves that each of the five is refused, and that every macro in the tree still parses and plays.
 5. **The text screens as baselines.** alpha.16's consolidation folds vtium-config's text-screen stores into the test cases' state baselines (ADR-1503 D11). This record adds nothing to that work.
 
-The renderer of the help pages belongs to Help's work (ADR-1208 D9), and reads the same files.
+Help's macros and their text belong to Help's work (ADR-1208 D9), which reads no test case (D2).
 
 ## Consequences
 
 ### Positive
 
-- Help, the fixes and the tests drive the TUI through one player, so a test that passes plays what a person sees in help.
-- A help page is a test case, so it cannot describe steps that no longer work.
+- Help, the fixes and the tests drive the TUI through one player, and a test case can play a help macro as it ships, so a test that passes plays what a person sees in help.
+- The package for daily use carries no test material: no test case file, and nothing generated from one.
 - The macro grammar stays small: actions and synchronization points, with nothing of a scripting language.
 - A test case reads one field when only that field matters, so a change elsewhere on the screen does not break it.
 - A reader who knows standard testing terms knows each part by its name.
@@ -351,7 +366,8 @@ The renderer of the help pages belongs to Help's work (ADR-1208 D9), and reads t
 - The rewrite touches 26 macro files, 10 test files, the macro crate's own tests, 29 cases, two decision records' examples and five pages.
 - Debug mode writes the fields of each screen in a file beside the screen, and the first screen before any step (the last probe).
 - A screen baseline judges only the stand-in runner's screens, so tier 3's runner checks fields and text but no whole screen.
-- A help writer can use only the sentence forms the use-case reader knows, and each new form needs a keyword.
+- A test case's author can use only the sentence forms the use-case reader knows, and each new form needs a keyword.
+- Help's text is written by hand beside its macro, so it can describe steps that no longer work while the macro still passes its test.
 
 ### Neutral
 
@@ -361,7 +377,8 @@ The renderer of the help pages belongs to Help's work (ADR-1208 D9), and reads t
 ## Alternatives Considered
 
 - **A command step and checks in the macro grammar.** This was the earlier answer to the inventory's first question. One file would then act, check and run commands, and every test could be a macro. But help and the fixes would carry the tests' machinery, and the grammar would grow toward variables and branches as tests asked for more. The maintainer asked not to over-build a scripting engine, and chose the split.
-- **Gherkin itself, run by a Cucumber implementation for Rust.** Feature files would open in Cucumber's tools and editors. But each step needs a step definition in Rust, the runner adds a dependency, and the maintainer does not want the format named Gherkin. The 29 cases already have a format that the help pages and both runners can read. This record keeps Gherkin's structure without its syntax.
+- **Gherkin itself, run by a Cucumber implementation for Rust.** Feature files would open in Cucumber's tools and editors. But each step needs a step definition in Rust, the runner adds a dependency, and the maintainer does not want the format named Gherkin. The 29 cases already have a format that both runners read. This record keeps Gherkin's structure without its syntax.
+- **Help generated from the test cases.** One file would describe the steps to a person and test them, so a help page could show only steps that a test runs. But the package for daily use would then carry test material. The maintainer decided on 2026-12-15 that no package carries a test case or anything generated from one, and that help's automations are macros of their own.
 - **Checks in both.** Macros keep `Expect "TEXT"`, and test cases check as well, so nothing is rewritten. But a check would then live in two places that can disagree, and a macro written for help would fail on wording that the help page never promised.
 - **No checks in macros, `Expect At` included.** A macro would be actions alone. But a help page or a fix would then press keys on whatever screen the TUI shows after a slow step or a refusal. `Expect At` costs one line and keeps the keys on their screen.
 - **A test runner that drives the TUI's state machine directly.** It would run faster and need no step files. But help would play macros that no test plays, and tier 3's runner, which plays the real binary in a VM, could not use it.
