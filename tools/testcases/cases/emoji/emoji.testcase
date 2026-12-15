@@ -1,0 +1,14 @@
+title: Emoji: skin tones, ZWJ, flags, keycaps
+covers: text.emoji, text.grapheme, text.vs-width
+expected: Each emoji whole in two cells: each tone, family, profession, flag and keycap one picture, and each symbol as text with VS15 and as emoji with VS16. The bars of the last two rows line up, as they do only when each emoji takes two cells.
+fail: An emoji in pieces or over more than two cells, a sequence drawn as its parts, or bars out of line.
+size: 40x7
+fixture:
+1 😀 😂 🥲 🤖 👻 🦀 🌍 🍕 ⚡ 🎉
+2 👋 👋\u{1f3fb} 👋\u{1f3fc} 👋\u{1f3fd} 👋\u{1f3fe} 👋\u{1f3ff} 👍\u{1f3fd} 🧑\u{1f3ff}
+3 👨\u{200d}👩\u{200d}👧\u{200d}👦 👩\u{200d}💻 🧑\u{200d}🚀 👨\u{200d}🍳 🏳\u{fe0f}\u{200d}🌈 🐻\u{200d}❄\u{fe0f}
+4 🇫🇮 🇯🇵 🇧🇷 🇺🇦 🇰🇪 🇺🇸 🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}
+5 1\u{fe0f}\u{20e3} #\u{fe0f}\u{20e3} *\u{fe0f}\u{20e3} \e[m\e[90mVS15|16
++ \e[m ☺\u{fe0e}|☺\u{fe0f}| ✈\u{fe0e}|✈\u{fe0f}| ♥\u{fe0e}|♥\u{fe0f}|
+6 |😀|👨\u{200d}👩\u{200d}👧|🇳🇴|1\u{fe0f}\u{20e3}|👍\u{1f3fd}|❤\u{fe0f}|
+7 |ab|cd|ef|gh|ij|kl|

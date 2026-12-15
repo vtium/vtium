@@ -1,0 +1,9 @@
+title: Punctuation and symbols
+covers: none
+expected: Quotes, dashes, arrows, maths, currency, fractions, superscripts, subscripts and suits, each in one cell.
+fail: A box in place of a symbol, or a symbol cut or spilling into the next cell.
+size: 40x3
+fixture:
+1 ‘’ “” – — … • † ‡ ‰ ′ ″ ‹› ¶ § © ® ™
+2 ←↑→↓↔↕⇐⇒⇔ ∀∂∃∅∇∈∉∏∑−√∞∧∨∩∪≈≠≡≤≥
+3 €£¥¢₹₽₩₿ ½¼¾ ⁰¹²³ⁿ ₀₁₂ ♠♣♥♦ ★☆
