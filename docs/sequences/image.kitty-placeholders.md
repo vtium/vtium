@@ -76,6 +76,7 @@ These tests check what vtium does with the sequences on this page.
 - `cells_that_leave_their_marks_out_read_as_cells_that_carry_them` in [crates/vtium-term/tests/placeholders.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/placeholders.rs)
 - `the_walk_back_through_wrapped_rows_stops_at_the_longest_picture_row` in [crates/vtium-term/tests/placeholders.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/placeholders.rs)
 - [tools/conformance/corpus/cases/kit-placeholders.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/kit-placeholders.case)
+- [tools/conformance/corpus/cases/kit-refused.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/kit-refused.bin)
 
 ## Where to read more
 
