@@ -7,6 +7,7 @@
 //! specimens fetch-fonts --cullet-mono DIR --font-files DIR
 //! specimens card PROFILE [PAGE]
 //! specimens questions
+//! specimens case ID TOP
 //! specimens screens COLS ROWS
 //! specimens screen COLS ROWS SCREEN TOP [LABEL [NAME VALUE]...]
 //! specimens title WIDTH TITLE LABEL [NAME VALUE]...
@@ -30,9 +31,18 @@
 //! of that size.
 //!
 //! The VT review's walk (`tools/vt/accept.sh`) asks its questions on the
-//! card's screens through the last five. `questions` prints one line for
-//! each of the card's test cases, in the card's order: its id, its title,
-//! its expected result and what a failure looks like, parted by tabs.
+//! card's screens through the last six. `questions` prints one line for
+//! each test case of the repository: its id, its title, its expected
+//! result, what a failure looks like, and the test configurations it
+//! narrows to, parted by commas and empty when it runs in every one,
+//! parted by tabs. The card lays out the test cases that run in every
+//! configuration, and they come first, in the card's order
+//! ([`card::cases`]); the others follow in the repository's order. `case`
+//! prints the test case ID alone below the
+//! TOP rows the walk keeps, its title then its fixture from the left edge,
+//! and leaves the cursor at the start of the row after it; the walk shows
+//! each test case the card leaves out that way, once in each font set it
+//! names.
 //! `screens` prints, for a grid COLS by ROWS, the screen that shows each
 //! test case, from 1, and its id, parted by a tab, in the card's order; it
 //! exits 1 when the card has no layout for that grid. `screen` prints the
@@ -71,7 +81,7 @@ fn usage() -> ExitCode {
     eprintln!(
         "usage: specimens draw [--review DIR]\n       specimens check\n       \
          specimens fetch-fonts --cullet-mono DIR --font-files DIR\n       specimens card PROFILE [PAGE]\n       \
-         specimens questions\n       specimens screens COLS ROWS\n       \
+         specimens questions\n       specimens case ID TOP\n       specimens screens COLS ROWS\n       \
          specimens screen COLS ROWS SCREEN TOP [LABEL [NAME VALUE]...]\n       \
          specimens title WIDTH TITLE LABEL [NAME VALUE]...\n       specimens reset"
     );
@@ -195,6 +205,7 @@ fn main() -> ExitCode {
         ("card", [name]) => print_card(name, "1"),
         ("card", [name, page]) => print_card(name, page),
         ("questions", []) => questions(),
+        ("case", [id, top]) => one_case(id, top),
         ("screens", [cols, rows]) => screens(cols, rows),
         ("screen", [cols, rows, n, top, head @ ..]) => screen(cols, rows, n, top, head),
         ("title", [width, title, label, facts @ ..]) => title_card(width, title, label, facts),
@@ -354,20 +365,42 @@ fn layout(cols: &str, rows: &str) -> Result<Layout, ExitCode> {
     })
 }
 
-/// Each test case's id, title, expected result and what a failure looks
-/// like, one a line, in the card's order.
+/// Each test case's id, title, expected result, what a failure looks
+/// like and the configurations it narrows to, one a line: the card's test
+/// cases in the card's order, then the others in the repository's order.
 fn questions() -> ExitCode {
     let mut text = String::new();
-    for case in vtium_testcases::cases() {
+    let narrowed = vtium_testcases::cases()
+        .iter()
+        .filter(|c| c.configurations.is_some());
+    for case in card::cases().iter().chain(narrowed) {
+        let narrowed = case
+            .configurations
+            .as_ref()
+            .map_or(String::new(), |n| n.names.join(","));
         text.push_str(&format!(
-            "{}\t{}\t{}\t{}\n",
+            "{}\t{}\t{}\t{}\t{}\n",
             field(&case.id),
             field(&case.title),
             field(&case.expected),
-            field(&case.fail)
+            field(&case.fail),
+            field(&narrowed)
         ));
     }
     out(text.as_bytes())
+}
+
+/// Test case `id` alone below `top` rows ([`card::alone`]).
+fn one_case(id: &str, top: &str) -> ExitCode {
+    let Some(case) = vtium_testcases::cases().iter().find(|c| c.id == id) else {
+        eprintln!("specimens: the test repository has no test case {id:?}");
+        return ExitCode::from(2);
+    };
+    let Ok(top) = top.parse::<usize>() else {
+        eprintln!("specimens: TOP is a number of rows, not {top:?}");
+        return ExitCode::from(2);
+    };
+    out(&card::alone(case, top))
 }
 
 /// The screen that shows each test case on a grid `cols` by `rows`, and
@@ -380,7 +413,7 @@ fn screens(cols: &str, rows: &str) -> ExitCode {
     let mut text = String::new();
     for page in 0..layout.pages {
         for placed in layout.placed(page) {
-            let id = &vtium_testcases::cases()[placed.case].id;
+            let id = &card::cases()[placed.case].id;
             text.push_str(&format!("{}\t{}\n", page + 1, field(id)));
         }
     }

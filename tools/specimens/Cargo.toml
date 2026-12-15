@@ -23,7 +23,10 @@ workspace = true
 # cargo test --workspace --all-features all draw the same pixels; without
 # it, --all-features alone would turn it on and the committed drawings
 # would differ from the test's (the maintainer's decision, 2026-11-06).
-vtium-term = { workspace = true, features = ["bidi"] }
+# Always with pictures too: the card's kitty test cases draw their raw
+# pixels as a build with pictures draws them, and vtium-tier2, below,
+# turns the feature on in every build of this crate already.
+vtium-term = { workspace = true, features = ["bidi", "images"] }
 # the console's reading of what a display shows, joined Arabic letters'
 # keys among it, and the presentation forms its lookup draws them by where
 # no font holds a joined form (ADR-1004 D6)
@@ -31,7 +34,8 @@ vtium = { path = "../../crates/vtium", features = ["bidi"] }
 # GNU Unifont, which the tools read from vtium-font's data/unifont.hex at
 # run time; vtium compiles no copy of it (ADR-1204 D1)
 vtium-font = { workspace = true, features = ["test-unifont"] }
-vtium-render = { workspace = true, features = ["bidi"] }
+# with right-to-left text and pictures, as vtium-term above
+vtium-render = { workspace = true, features = ["bidi", "images"] }
 # generates the desktop frit's glyphs through the engine the helper runs
 vtium-font-helper.workspace = true
 # deflates the PNGs written and inflates the ones checked; vtium-font

@@ -216,7 +216,7 @@ pub struct Layout {
 /// A test case as a page places it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placed {
-    /// The test case, by its index in [`vtium_testcases::cases`].
+    /// The test case, by its index in [`crate::card::cases`].
     pub case: usize,
     /// The grid's row of its title, the row above its fixture, and the
     /// grid's column of its left edge, each from 0.
@@ -228,7 +228,7 @@ impl Layout {
     /// The layout of a grid `cols` by `rows`; `None` for a grid narrower
     /// than a test case, or too short for the tallest one with its title.
     pub fn new(cols: usize, rows: usize) -> Option<Layout> {
-        let cases = vtium_testcases::cases();
+        let cases = crate::card::cases();
         let across = cols / COLS;
         let tall = |i: usize| 1 + cases[i].size.rows;
         if across == 0 || (0..cases.len()).any(|i| tall(i) > rows) || TITLE_CARD_ROWS > rows {
@@ -651,7 +651,7 @@ mod tests {
     // it judges the right edge.
     #[test]
     fn an_isolated_test_case_has_a_page_to_itself() {
-        let cases = vtium_testcases::cases();
+        let cases = crate::card::cases();
         let isolated: Vec<usize> = (0..cases.len())
             .filter(|&i| cases[i].isolated.is_some())
             .collect();

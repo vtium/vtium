@@ -18,12 +18,21 @@
 //! shares no page: the reset ([`RESET`]) puts back what such a test case
 //! sets.
 //!
+//! The card draws the test cases that run in every test configuration
+//! ([`cases`]). A test case that names the configurations it runs in, such
+//! as the font sets of the VT review, runs in none of the profiles, so the
+//! card leaves it out. The VT review asks it once in each of its font sets.
+//!
 //! References:
 //! - ADR-1503 D11 and ADR-1517 D5: the card's tests are test cases of 40
 //!   columns and up to 25 rows, side by side in a run view.
 //! - ADR-1517 D1: an isolated test case takes a screen of its own after
 //!   the pages the others share.
 //! - ADR-1517 D2: the roles and their colors.
+
+use std::sync::OnceLock;
+
+use vtium_testcases::TestCase;
 
 use crate::profiles::{Layout, Profile};
 use crate::title;
@@ -41,14 +50,30 @@ const HEADING: &str = "\x1b[33m";
 /// What an isolated test case sets that outlives it on a terminal, put
 /// back as a terminal starts: OSC 104 the 16 colors, OSC 110 and OSC 111
 /// the default foreground and background, which the ink scheme and the
-/// palette change set; CSI ? 5 l reverse video for the screen; and CSI r
-/// the scroll region, which its test case ends already. The VT review
+/// palette change set; CSI ? 5 l reverse video for the screen; CSI r the
+/// scroll region, which its test case ends already; and CSI 0 SP q the
+/// cursor's shape, which the cursor shape's test case sets. The VT review
 /// sends it after each card screen, and each page of the card starts with
 /// it. The paragraph direction's test case puts mode 2501 back itself with
 /// XTRESTORE, as the terminal had it, so a terminal set to detect the
 /// direction keeps detecting it. The double-size lines go when the screen
 /// is erased.
-pub const RESET: &[u8] = b"\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b[?5l\x1b[r";
+pub const RESET: &[u8] = b"\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b[?5l\x1b[r\x1b[0 q";
+
+/// The test cases the card lays out, each one that runs in every test
+/// configuration, in the card's order: those that share pages, then the
+/// isolated ones, each in the repository's order, as the card's pages
+/// show them.
+pub fn cases() -> &'static [TestCase] {
+    static CASES: OnceLock<Vec<TestCase>> = OnceLock::new();
+    CASES.get_or_init(|| {
+        let every = vtium_testcases::cases().iter();
+        let on = every.filter(|c| c.configurations.is_none());
+        let (alone, shared): (Vec<&TestCase>, Vec<&TestCase>) =
+            on.partition(|c| c.isolated.is_some());
+        shared.into_iter().chain(alone).cloned().collect()
+    })
+}
 
 /// What the title card at the top of the first page names: the label at
 /// the right of its bar, and its facts, each a label and a value.
@@ -96,9 +121,21 @@ pub fn page_at(head: &Head, layout: &Layout, page: usize, origin: usize) -> Vec<
     write(head, layout, page, origin, HEADING)
 }
 
+/// Test case `case` alone, as the VT review shows a test case that the
+/// card leaves out: its title on the grid's row `origin`, from 0, in the
+/// title's color, its fixture below it from the grid's left edge, and the
+/// cursor at the start of the row after the fixture. It neither clears the
+/// screen nor puts back what an earlier screen set.
+pub fn alone(case: &TestCase, origin: usize) -> Vec<u8> {
+    let mut out = format!("\x1b[{};1H{HEADING}{}\x1b[m", origin + 1, case.title).into_bytes();
+    out.extend(case.fixture.placed(origin + 1, 0));
+    out.extend(format!("\x1b[{};1H", origin + case.size.rows + 2).bytes());
+    out
+}
+
 /// The page's test cases with each title drawn in the SGR `heading`.
 fn write(head: &Head, layout: &Layout, page: usize, origin: usize, heading: &str) -> Vec<u8> {
-    let cases = vtium_testcases::cases();
+    let cases = cases();
     let mut out = Vec::new();
     // `text` at the page's `row` and the grid's `col`, then SGR 0
     let put = |out: &mut Vec<u8>, row: usize, col: usize, text: &str| {
@@ -129,7 +166,7 @@ mod tests {
     use crate::draw::terminal;
     use crate::profiles::{PROFILES, Placed, profile};
     use vtium_term::{Age, Attrs, Glyph, Palette, Rgb, Terminal};
-    use vtium_testcases::{TestCase, cases};
+    use vtium_testcases::TestCase;
 
     /// The test case `id`.
     fn case(id: &str) -> &'static TestCase {
@@ -139,7 +176,7 @@ mod tests {
     // Each title fits the width of its test case, on a row of its own.
     #[test]
     fn every_title_fits_its_test_case() {
-        for c in cases() {
+        for c in vtium_testcases::cases() {
             assert!(c.title.chars().count() <= c.size.cols, "{}", c.id);
             assert!(c.size.cols <= COLS, "{}", c.id);
         }
@@ -287,7 +324,7 @@ mod tests {
     fn each_fixture_draws_inside_its_size() {
         let (cols, rows) = (80, 30);
         let l = Layout::new(cols, rows).unwrap();
-        for c in cases() {
+        for c in vtium_testcases::cases() {
             let left = if c.right_edge { cols - c.size.cols } else { 0 };
             let term = terminal(&l, &c.fixture.placed(0, left)).unwrap();
             for row in 0..rows {
@@ -724,7 +761,7 @@ mod tests {
     }
 
     /// The isolated test cases, by their ids, in the repository's order.
-    const ALONE: [&str; 8] = [
+    const ALONE: [&str; 12] = [
         "emoji/wide-margin",
         "screen/wide-margin",
         "screen/ink-scheme",
@@ -733,6 +770,10 @@ mod tests {
         "screen/bidi",
         "screen/reverse-screen",
         "screen/palette-change",
+        "attributes/blink",
+        "attributes/rapid-blink",
+        "screen/cursor-shape",
+        "pictures/kitty-animation",
     ];
 
     // The isolated test cases end the card, after the pages the others
@@ -785,9 +826,9 @@ mod tests {
     }
 
     // Each screen of its own, followed by RESET, leaves the terminal as it
-    // started. The ink scheme, reverse video and the palette change keep
-    // what they set until RESET; the scroll region and the paragraph
-    // direction put back theirs themselves.
+    // started. The ink scheme, reverse video, the palette change and the
+    // cursor's shape keep what they set until RESET; the scroll region and
+    // the paragraph direction put back theirs themselves.
     #[test]
     fn the_reset_puts_back_what_each_screen_sets() {
         for (p, l) in grids() {
@@ -817,7 +858,8 @@ mod tests {
                 [
                     "screen/ink-scheme",
                     "screen/reverse-screen",
-                    "screen/palette-change"
+                    "screen/palette-change",
+                    "screen/cursor-shape"
                 ],
                 "{at}"
             );
