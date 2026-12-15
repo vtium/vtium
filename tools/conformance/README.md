@@ -105,12 +105,12 @@ The output goes to `OUT`, `target/tier1-shots/` by default. `OUT` must be new, e
 | `width`, `height` | The picture's size in pixels. |
 | `cell` | The size in pixels of the picture's character cell, or `[0, 0]` when there is no picture. |
 | `font` | `unifont` for the console's built-in face, or `tier2-scripts` for tier 2's scripts font set, which draws a screen that shows Arabic. |
-| `provisional` | The reason the unapproved list gives, or `null` for a reviewed baseline. |
+| `unapproved` | The reason the unapproved list gives, or `null` for a reviewed baseline. |
 | `matches` | Whether the output equals every baseline that judges the picture. |
 | `error` | Why a replay or a drawing stopped, or `null`. |
 | `play` | The exact command that plays the picture's case or scenario live, as `make tier1-play CASE=NAME` or `make tier1-play SCENARIO=NAME`. |
 | `live` | `matches`, whether the live path's bytes for this screen draw this picture, and `file`, the live path's drawing when it differs, or `null`. |
-| `goldens` | One object for each baseline: `view` (`screen`, `frame`, `display` or `transcript`), `path` (from the repository's root), `matches`, and `differs`, the lines that differ. Each line has `side` (`golden` for the baseline or `output`), `line` (its number on its side) and `text` (the line as its file holds it). |
+| `baselines` | One object for each baseline: `view` (`screen`, `frame`, `display` or `transcript`), `path` (from the repository's root), `matches`, and `differs`, the lines that differ. Each line has `side` (`baseline` for the baseline or `output`), `line` (its number on its side) and `text` (the line as its file holds it). |
 
 ## The copies
 
@@ -226,6 +226,6 @@ Alternate scroll (mode 1007), one of the first scenarios the gap-check named, ca
 
 A capability scenario uses the assertions of ADR-1504 D2: `check`, `want`, `want-re`, `reject`, `reject-re`, `reply`, `reply-re`, `example` and `placeholder`. A `test` line belongs to the block whose `checkpoint` follows it, and the `want` and `want-re` assertions on `test` lines take them in order: each matches a line after the one the assertion before it matched. A regular expression uses no backreference or lookaround.
 
-Every line the replay prints must parse under the interface's grammar for the view, or the scenario fails. Unless the scenario needs `damage-exact` and the replay declares it, which vtium-replay does not, the output and the `want` and `reject` lines are masked as the interface's "Comparing with the goldens" says, and an expectation writes such a count as `N`.
+Every line the replay prints must parse under the interface's grammar for the view, or the scenario fails. Unless the scenario needs `damage-exact` and the replay declares it, which vtium-replay does not, the output and the `want` and `reject` lines are masked as the interface's "Comparing with the baselines" says, and an expectation writes such a count as `N`.
 
 Before anything runs, each capability scenario is checked: each test command it sends is a command of the interface and each feature its `needs` line names is a feature of it; each `want` and `reject` line, and each `want-re` example, parses under the grammar for the scenario's view, with the reserved keys allowed only for a missing capability; and each `want-re` and `reply-re` matches its example, so a missing capability's expectations are lines and replies the feature could print and a typo reads as malformed instead of as still missing. A nonzero count or a placement's `changed` flag in a scenario that does not need `damage-exact` is refused with the advice to write `N`. Each assertion follows a `check` with no command between, and each capability scenario has a `want`, `want-re`, `reply` or `reply-re`, or is a placeholder.

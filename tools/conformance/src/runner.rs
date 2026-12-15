@@ -2,7 +2,7 @@
 //! and judged against its baselines.
 //!
 //! A case passes when vtium's output equals its baseline, after the masking
-//! INTERFACE.md's "Comparing with the goldens" asks for. Any difference
+//! INTERFACE.md's "Comparing with the baselines" asks for. Any difference
 //! fails, unless the unapproved list ([`unapproved`]) names the case, whose
 //! baseline then judges nothing until the maintainer reviews it.
 

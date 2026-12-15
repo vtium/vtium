@@ -1,4 +1,4 @@
-//! Draws every tier 1 golden as a PNG through vtium's own renderer, for
+//! Draws every tier 1 baseline as a PNG through vtium's own renderer, for
 //! the maintainer's review (ADR-1505, V3):
 //!
 //! ```text
@@ -7,13 +7,13 @@
 //!
 //! Each case of `tools/conformance/corpus/cases.list` is replayed through
 //! vtium-replay's code, with its test commands and the fixture host, and
-//! checked against its goldens. The terminal it leaves is drawn into
+//! checked against its baselines. The terminal it leaves is drawn into
 //! `OUT/corpus/NAME.png`. Each
 //! screen a behaviour scenario of `tools/conformance/scenarios/` dumps is
 //! drawn into `OUT/scenarios/NAME-NN.png`, and the scenario's transcript is
 //! checked. `OUT/manifest.json` lists every picture (tools/conformance's
 //! README, "Tier 1's pictures"). A picture whose output differs from its
-//! golden is drawn, and the tool prints the lines that differ. Each
+//! baseline is drawn, and the tool prints the lines that differ. Each
 //! picture is checked against its live path, `make tier1-play`, from the
 //! same replay: when the live path's bytes, read back through a terminal,
 //! draw another picture, the tool prints its name and writes that drawing
@@ -121,12 +121,12 @@ fn shots(tier1: &Path) -> Result<(Vec<Drawn>, Vec<String>), String> {
     Ok((out, undumped))
 }
 
-/// Prints a shot whose output differs from a golden, or that failed, with
+/// Prints a shot whose output differs from a baseline, or that failed, with
 /// the lines that differ.
 fn report(shot: &Shot) {
-    let state = match &shot.provisional {
-        Some(_) => "provisional",
-        None => "reviewed",
+    let state = match &shot.unapproved {
+        Some(_) => "an unapproved",
+        None => "a reviewed",
     };
     let what = match &shot.dump {
         Some(d) => format!(
@@ -141,14 +141,14 @@ fn report(shot: &Shot) {
     if let Some(why) = &shot.error {
         println!("FAIL {what}: {why}");
     }
-    for g in shot.goldens.iter().filter(|g| !g.differs.is_empty()) {
+    for g in shot.baselines.iter().filter(|g| !g.differs.is_empty()) {
         println!(
-            "differs {what}: the {} output differs from {}, a {state} golden",
+            "differs {what}: the {} output differs from {}, {state} baseline",
             g.view, g.path
         );
         for l in &g.differs {
             let sign = match l.side {
-                Side::Golden => '-',
+                Side::Baseline => '-',
                 Side::Output => '+',
             };
             println!("    {sign} {:>5} {}", l.number, l.text);
@@ -194,7 +194,7 @@ fn run(out: &Path) -> Result<bool, String> {
     let differ = list.iter().filter(|s| !s.matches()).count();
     let live = list.iter().filter(|s| !s.live.matches).count();
     println!(
-        "tier1-shots: {} pictures in {}: corpus {}, scenarios {}; {differ} differ from their goldens or failed; the live play draws {live} differently",
+        "tier1-shots: {} pictures in {}: corpus {}, scenarios {}; {differ} differ from their baselines or failed; the live play draws {live} differently",
         list.len(),
         out.display(),
         count(Group::Corpus),
@@ -214,7 +214,7 @@ fn main() -> ExitCode {
         eprintln!("usage: tier1-shots OUT");
         return ExitCode::from(2);
     };
-    // the goldens hold what vtium-replay built with images and bidi prints
+    // the baselines hold what vtium-replay built with images and bidi prints
     if !vtium_conformance::command::IMAGES || !vtium_conformance::BIDI {
         eprintln!(
             "tier1-shots draws vtium-replay built with images and bidi: build it with --features draw, as make tier1-shots does"

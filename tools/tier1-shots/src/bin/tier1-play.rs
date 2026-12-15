@@ -79,7 +79,7 @@ fn scenario(tier1: &Path, name: &str) -> Result<(), String> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // the goldens hold what vtium-replay built with images and bidi prints
+    // the baselines hold what vtium-replay built with images and bidi prints
     if !vtium_conformance::command::IMAGES || !vtium_conformance::BIDI {
         eprintln!(
             "tier1-play plays vtium-replay built with images and bidi: build it with --features draw, as make tier1-play does"
