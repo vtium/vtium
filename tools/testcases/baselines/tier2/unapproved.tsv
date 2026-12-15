@@ -17,48 +17,18 @@ tier3-text-38/screen/bidi	redrawn 2026-12-15 after the maintainer's review: tier
 unifont/attributes/blink	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
 unifont/attributes/rapid-blink	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/screen/cursor-shape	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont/pictures/kitty-below	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont/pictures/kitty-above	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont/pictures/kitty-layers	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont/pictures/kitty-placeholders	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont/pictures/kitty-relative	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont/pictures/kitty-animation	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/attributes/blink	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
 unifont-1bit/attributes/rapid-blink	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/screen/cursor-shape	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont-1bit/pictures/kitty-below	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont-1bit/pictures/kitty-above	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont-1bit/pictures/kitty-layers	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont-1bit/pictures/kitty-placeholders	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont-1bit/pictures/kitty-relative	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont-1bit/pictures/kitty-animation	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 outline/attributes/blink	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 outline/attributes/rapid-blink	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 outline/screen/cursor-shape	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-outline/pictures/kitty-below	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-outline/pictures/kitty-above	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-outline/pictures/kitty-layers	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-outline/pictures/kitty-placeholders	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-outline/pictures/kitty-relative	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-outline/pictures/kitty-animation	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/attributes/blink	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/attributes/rapid-blink	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/screen/cursor-shape	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-19/pictures/kitty-below	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-19/pictures/kitty-above	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-19/pictures/kitty-layers	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-19/pictures/kitty-placeholders	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-19/pictures/kitty-relative	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-19/pictures/kitty-animation	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/attributes/blink	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/attributes/rapid-blink	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/screen/cursor-shape	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-38/pictures/kitty-below	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-38/pictures/kitty-above	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-38/pictures/kitty-layers	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-38/pictures/kitty-placeholders	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-38/pictures/kitty-relative	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-38/pictures/kitty-animation	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 acceptance-outline/text/ascii	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 acceptance-outline/text/latin	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 acceptance-outline/text/greek-cyrillic	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
@@ -115,12 +85,6 @@ acceptance-outline/languages/korean	drawn by tier 2 on 2026-12-14; waits for the
 acceptance-outline/languages/emoji	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 acceptance-outline/screen/double-size-scripts	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 acceptance-outline/screen/cursor-shape	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-acceptance-outline/pictures/kitty-below	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-acceptance-outline/pictures/kitty-above	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-acceptance-outline/pictures/kitty-layers	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-acceptance-outline/pictures/kitty-placeholders	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-acceptance-outline/pictures/kitty-relative	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-acceptance-outline/pictures/kitty-animation	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/text/combining	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
 unifont/emoji/emoji	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
 unifont/screen/bidi	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
@@ -129,3 +93,39 @@ unifont-1bit/emoji/emoji	redrawn 2026-12-15 after the maintainer's review: drawn
 outline/text/symbols	redrawn 2026-12-15 after the maintainer's review: the outline font set ends with the layers every catalog set ends with, so Symbols Nerd Font Mono and GNU Unifont draw what were boxes
 tier3-text-19/text/symbols	redrawn 2026-12-15 after the maintainer's review: tier3-text ends with GNU Unifont, as every catalog font set does, so Unifont draws the Hebrew, the scripts and the symbols that were boxes
 tier3-text-38/text/symbols	redrawn 2026-12-15 after the maintainer's review: tier3-text ends with GNU Unifont, as every catalog font set does, so Unifont draws the Hebrew, the scripts and the symbols that were boxes
+unifont/pictures/kitty-below	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+unifont/pictures/kitty-above	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+unifont/pictures/kitty-layers	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+unifont/pictures/kitty-placeholders	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+unifont/pictures/kitty-relative	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+unifont/pictures/kitty-animation	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+unifont-1bit/pictures/kitty-below	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+unifont-1bit/pictures/kitty-above	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+unifont-1bit/pictures/kitty-layers	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+unifont-1bit/pictures/kitty-placeholders	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+unifont-1bit/pictures/kitty-relative	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+unifont-1bit/pictures/kitty-animation	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+outline/pictures/kitty-below	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+outline/pictures/kitty-above	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+outline/pictures/kitty-layers	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+outline/pictures/kitty-placeholders	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+outline/pictures/kitty-relative	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+outline/pictures/kitty-animation	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+tier3-text-19/pictures/kitty-below	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+tier3-text-19/pictures/kitty-above	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+tier3-text-19/pictures/kitty-layers	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+tier3-text-19/pictures/kitty-placeholders	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+tier3-text-19/pictures/kitty-relative	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+tier3-text-19/pictures/kitty-animation	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+tier3-text-38/pictures/kitty-below	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+tier3-text-38/pictures/kitty-above	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+tier3-text-38/pictures/kitty-layers	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+tier3-text-38/pictures/kitty-placeholders	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+tier3-text-38/pictures/kitty-relative	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+tier3-text-38/pictures/kitty-animation	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+acceptance-outline/pictures/kitty-below	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+acceptance-outline/pictures/kitty-above	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+acceptance-outline/pictures/kitty-layers	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+acceptance-outline/pictures/kitty-placeholders	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+acceptance-outline/pictures/kitty-relative	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
+acceptance-outline/pictures/kitty-animation	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw

@@ -610,6 +610,11 @@ pub struct Screen {
     pub pointer_file: Option<PointerFile>,
     /// Link hints on, set after the bytes and the pointer.
     pub link_hints: Option<LinkHints>,
+    /// Whether sixel and kitty graphics are on before the bytes, as a host
+    /// turns them on as it starts the terminal, their pictures made in the
+    /// font's cell, so the pictures the bytes send draw: a test case's
+    /// screen has them on, as the console and the specimens' card do.
+    pub graphics: bool,
     /// The pictures, fed with the terminal's sixel and kitty handlers on
     /// (`crate::pictures`): before the first frame, after the bytes, and,
     /// for a screen with a second part, before each later frame too, the
@@ -733,6 +738,7 @@ impl Screen {
             arrow: None,
             pointer_file: None,
             link_hints: None,
+            graphics: false,
             pictures: None,
             made_cell: None,
             selection: None,
@@ -1150,24 +1156,37 @@ fn spaced_as_plain(
 /// ask the helper for their glyphs: in each style a cell draws its glyph
 /// in, bold, italic, both or neither, the characters, every character of
 /// a cluster among them, and the clusters whole, each sorted and once,
-/// white space left out. The regular style comes first.
+/// white space left out. The regular style comes first. The rows of
+/// history above the screen are read too, as the console reads them from
+/// the frame its displays draw: every row of the screen's scrollback,
+/// which holds the rows the spare lines above the grid show.
+///
+/// References:
+/// - ADR-1310 D10: the spare lines show the rows of history above the screen.
 pub fn shown(screen: &Screen, cell: Cell) -> Result<Vec<Shown>, String> {
     let made = picture_cell(screen, cell);
     let mut term = terminal(screen, made)?;
     let mut all = vec![Shown::default()];
-    let read = |term: &Terminal, all: &mut Vec<Shown>| {
-        let frame = term.screen().frame(term.palette(), Age::NEVER);
+    let read = |term: &mut Terminal, all: &mut Vec<Shown>| {
+        let reach = vtium_term::Reach {
+            above: screen.scrollback,
+            ..vtium_term::Reach::default()
+        };
+        term.screen_mut().set_reach(reach);
+        let frame = term
+            .screen()
+            .frame_reaching(term.palette(), Age::NEVER, reach);
         vtium::deferred::read_shown(&frame, all, screen.ligatures);
     };
-    read(&term, &mut all);
+    read(&mut term, &mut all);
     if let Some(next) = screen.next {
         later(screen, &mut term, 1, made)?;
-        read(&term, &mut all);
+        read(&mut term, &mut all);
         feed(&mut term, next)?;
         later(screen, &mut term, 2, made)?;
-        read(&term, &mut all);
+        read(&mut term, &mut all);
         later(screen, &mut term, 3, made)?;
-        read(&term, &mut all);
+        read(&mut term, &mut all);
     }
     vtium::deferred::settle(&mut all);
     Ok(all)
@@ -1740,19 +1759,15 @@ fn terminal(screen: &Screen, made: (u32, u32)) -> Result<Terminal, String> {
     // returns to
     term.set_default_width_method(screen.width_method);
     term.screen_mut().set_width_method(screen.width_method);
+    if screen.graphics {
+        graphics_on(&mut term, made)?;
+    }
     // the cursor's blink state is not part of what is compared
     feed(&mut term, b"\x1b[?25l")?;
     feed(&mut term, screen.bytes)?;
     feed(&mut term, screen.tail)?;
     if let Some(pictures) = screen.pictures {
-        term.screen_mut().set_image_limit(1 << 26);
-        term.set_image_switches(Switches {
-            sixel: true,
-            kitty: true,
-            iterm2: false,
-        });
-        term.set_image_handler(ImageString::Sixel, Some(Box::new(Sixel::default())));
-        term.set_image_handler(ImageString::Kitty, Some(Box::new(Kitty::default())));
+        graphics_on(&mut term, made)?;
         run_pictures(pictures, &mut term, 0, made)?;
         if term
             .screen()
@@ -1764,6 +1779,22 @@ fn terminal(screen: &Screen, made: (u32, u32)) -> Result<Terminal, String> {
         }
     }
     Ok(term)
+}
+
+/// Turns sixel and kitty graphics on in `term`, as a host does, their
+/// pictures made in cells of `made`.
+fn graphics_on(term: &mut Terminal, (width, height): (u32, u32)) -> Result<(), String> {
+    term.screen_mut().set_image_limit(1 << 26);
+    term.set_image_switches(Switches {
+        sixel: true,
+        kitty: true,
+        iterm2: false,
+    });
+    term.set_image_handler(ImageString::Sixel, Some(Box::new(Sixel::default())));
+    term.set_image_handler(ImageString::Kitty, Some(Box::new(Kitty::default())));
+    term.screen_mut()
+        .set_image_cell(width, height)
+        .map_err(|e| format!("the picture cell {width}x{height}: {e:?}"))
 }
 
 /// Feeds `pictures` before frame `frame`, made in cells of `made`, and
@@ -2105,6 +2136,89 @@ fn draw_slide<F: Face>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The pixels of cell `col` of `img`, a row of cells `width` pixels
+    /// wide, top to bottom.
+    fn cell_pixels(img: &Image, col: u32, width: u32) -> Vec<u8> {
+        let (from, to) = (col * width * 3, (col + 1) * width * 3);
+        (0..img.height())
+            .flat_map(|y| img.row(y)[from as usize..to as usize].to_vec())
+            .collect()
+    }
+
+    // A character that no source of a frit holds draws as the frit's own
+    // U+25A1, as the console draws it: the console's font draws U+25A1
+    // for a character its face lacks, and the console's face holds the
+    // frit's U+25A1 once the helper's fill has brought it, the glyph it
+    // holds when U+25A1 itself is on the screen. GNU Unifont, the tree's
+    // file, holds no Private Use Area, so U+F303 draws as Unifont's
+    // U+25A1, a square of seven pixels, and not as the built-in font's
+    // hollow box, six pixels wide and twelve high.
+    //
+    // References:
+    // - ADR-1200 D22, step 6: the replacement glyph is U+25A1.
+    #[test]
+    fn a_character_no_source_holds_draws_as_the_frits_own_replacement() {
+        let text = format!(
+            "source=hex:{}/../../crates/vtium-font/data/unifont.hex\n",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let drawn = |bytes: &'static str| {
+            let screen = Screen::new("missing", "a missing glyph", bytes.as_bytes(), 3, 1);
+            draw_frit(&screen, ("unifont", text.clone()), dir, 16, &mut Cpu).unwrap()
+        };
+        let lit = |p: &[u8]| {
+            p.as_chunks::<3>()
+                .0
+                .iter()
+                .filter(|p| p.iter().any(|&v| v > 0))
+                .count()
+        };
+        let missing = cell_pixels(&drawn("A\u{f303}B"), 1, 8);
+        let replacement = cell_pixels(&drawn("A\u{25a1}B"), 1, 8);
+        assert!(
+            missing == replacement,
+            "U+F303 lights {} pixels, and Unifont's U+25A1 {}",
+            lit(&missing),
+            lit(&replacement)
+        );
+        let built_in = vtium_font::sprite::hollow_box(
+            Cell {
+                width: 8,
+                height: 16,
+            },
+            vtium_font::Width::Narrow,
+        )
+        .unwrap();
+        let boxed = (0..16)
+            .flat_map(|y| (0..8).map(move |x| (x, y)))
+            .filter(|&(x, y)| built_in.pixel(x, y).is_some_and(|p| p[0] > 0))
+            .count();
+        assert_ne!(lit(&missing), boxed, "the built-in font's hollow box");
+    }
+
+    // The rows of history above the screen are read with it, as the
+    // console reads them from the frame its displays draw, so the helper
+    // draws the glyphs the spare lines above the grid show: the hooked f
+    // has scrolled off a grid of one row.
+    //
+    // References:
+    // - ADR-1310 D10: the spare lines show the rows of history above the screen.
+    #[test]
+    fn what_a_screen_shows_holds_the_rows_above_it() {
+        let screen = Screen {
+            scrollback: 100,
+            ..Screen::new("above", "a row above", "\u{192}\r\nA".as_bytes(), 4, 1)
+        };
+        let cell = Cell {
+            width: 8,
+            height: 16,
+        };
+        let chars = &shown(&screen, cell).unwrap()[0].chars;
+        assert!(chars.contains(&'\u{192}'), "{chars:?}");
+        assert!(chars.contains(&'A'), "{chars:?}");
+    }
 
     /// A glyph's size and pixels, for comparing.
     type Drawn = (u32, u32, Vec<u8>);

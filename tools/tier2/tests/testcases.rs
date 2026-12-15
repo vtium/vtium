@@ -339,3 +339,41 @@ fn a_test_case_writing_a_character_no_font_draws_fails_and_is_not_recorded() {
     let (st, note) = status(&reports, "color/pictures/kitty-placeholders");
     assert_eq!(st, Status::Missing, "{note}");
 }
+
+/// How many of `img`'s pixels are `rgb`.
+fn pixels_of(img: &Image, rgb: [u8; 3]) -> usize {
+    img.rgb()
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .filter(|p| **p == rgb)
+        .count()
+}
+
+// A test case's terminal has sixel and kitty graphics on, as the console
+// starts one, so the pictures its bytes send draw: kitty-above's stripes
+// are yellow, F0D21E, and blue, 2850E6, colors no text of it draws, and
+// kitty-placeholders' picture has a red square, E02020, where its
+// placeholder characters are.
+#[test]
+fn a_kitty_test_case_draws_its_pictures() {
+    let configs = configs();
+    for (id, rgb) in [
+        ("pictures/kitty-above", [0xf0, 0xd2, 0x1e]),
+        ("pictures/kitty-above", [0x28, 0x50, 0xe6]),
+        ("pictures/kitty-placeholders", [0xe0, 0x20, 0x20]),
+    ] {
+        let cases = [committed(id)];
+        for p in testcases::plan(&cases, &configs)
+            .iter()
+            .filter(|p| p.config.name == "color")
+        {
+            let img = vtium_tier2::draw::draw(&p.screen()).unwrap();
+            assert!(
+                pixels_of(&img, rgb) > 0,
+                "{}: no pixel of {rgb:02X?}",
+                p.name()
+            );
+        }
+    }
+}

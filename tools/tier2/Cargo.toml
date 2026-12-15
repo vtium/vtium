@@ -39,8 +39,10 @@ vtium-testfont = { path = "../testfont" }
 # from vtium's shipped color schemes and vtlooks
 vtium-settings = { workspace = true, features = ["filters"] }
 # the console's own overlay, which draws the notices and the on-screen
-# display, and the words of its notices and of the OSD's line
-vtium = { path = "../../crates/vtium", features = ["bidi"] }
+# display, and the words of its notices and of the OSD's line; with
+# `scroll-pan`, the console's reading of what its displays show takes in
+# the rows of history above the screen, as the console's build does
+vtium = { path = "../../crates/vtium", features = ["bidi", "scroll-pan"] }
 # the screen file and the frame message that the wire option's frames
 # cross, as a session process and the compositor read and write them
 vtium-session-protocol = { path = "../../crates/vtium-session-protocol", optional = true }
