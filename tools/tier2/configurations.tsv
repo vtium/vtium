@@ -6,10 +6,13 @@
 # NAME     the configuration, the folder of its baselines under
 #          tools/testcases/baselines/tier2/, and the name a test case's
 #          configurations line gives it
-# FONT     unifont: GNU Unifont as vtium compiles it in, at HEIGHT, a whole
-#          multiple of 16, in cells of HEIGHT/2 by HEIGHT;
+# FONT     unifont: GNU Unifont, the tree's file that every build installs,
+#          through the console's own face, at HEIGHT, a whole multiple of
+#          16, in cells of HEIGHT/2 by HEIGHT;
 #          outline: tier 2's test font set at 16 pixels, DejaVu Sans Mono's
-#          9x16 cell; tier3-text: tier 3's font set tier3-text at HEIGHT, in
+#          9x16 cell, ended by the layers every catalog font set ends with,
+#          nerd-symbols, noto-emoji and unifont;
+#          tier3-text: tier 3's font set tier3-text at HEIGHT, in
 #          the cell DejaVu Sans Mono gives there; vt-frit: the VT review's
 #          font set NAME, tools/vt/sections/frits/NAME.vtfrit, each of its
 #          files tier 2's pinned copy (VT_STAND_INS in src/fonts.rs), at
