@@ -41,10 +41,11 @@ pub struct TestCase {
     /// The words a run view draws above the fixture, which name the test
     /// case for the tester.
     pub title: String,
-    /// The requirements it verifies: rows of ADR-1000's tables by their ids,
-    /// such as `sgr.strike`, or numbered decisions of a record, such as
-    /// `ADR-1004 D6`. Empty for an orphan test, which verifies none yet.
-    pub covers: Vec<String>,
+    /// The requirements it verifies, from its file's covers field: rows of
+    /// ADR-1000's tables by their ids, such as `sgr.strike`, or numbered
+    /// decisions of a record, such as `ADR-1004 D6`. Empty for an orphan
+    /// test, which verifies none yet.
+    pub requirements: Vec<String>,
     /// What the fixture looks like when vtium draws it right.
     pub expected: String,
     /// What it looks like when vtium draws it wrong. The tester passes the
@@ -257,14 +258,14 @@ fn parse(id: &str, text: &str) -> Result<TestCase, Error> {
         }
         (_, reason) => reason.map(|(why, _)| why.to_owned()),
     };
-    let covers = list(&value("covers").expect("required"));
-    let covers = match covers.as_slice() {
+    let requirements = list(&value("covers").expect("required"));
+    let requirements = match requirements.as_slice() {
         [none] if none == "none" => Vec::new(),
-        _ if covers.iter().any(|c| c == "none") => {
+        _ if requirements.iter().any(|c| c == "none") => {
             let (_, n) = field("covers").expect("required");
             return Err(fault(n, "none stands alone, for an orphan test".to_owned()));
         }
-        _ => covers,
+        _ => requirements,
     };
     let configurations = match (field("configurations"), field("configurations-reason")) {
         (None, None) => None,
@@ -337,7 +338,7 @@ fn parse(id: &str, text: &str) -> Result<TestCase, Error> {
     Ok(TestCase {
         id: id.to_owned(),
         title: value("title").expect("required"),
-        covers,
+        requirements,
         expected: value("expected").expect("required"),
         fail: value("fail").expect("required"),
         isolated,
@@ -460,12 +461,29 @@ fn pieces(text: &str, size: Size) -> Result<Vec<Piece>, String> {
 mod tests {
     use super::*;
 
-    /// A test case's file whose fields are all well formed, with `fixture`
-    /// as its fixture's lines.
+    /// A well formed test case's file of size `size`, with `fixture` as
+    /// its fixture's lines.
     fn file(size: &str, fixture: &str) -> String {
-        format!(
-            "title: A title\ncovers: sgr.strike\nexpected: right\nfail: wrong\nsize: {size}\nfixture:\n{fixture}"
-        )
+        with("size", size, fixture)
+    }
+
+    /// A well formed test case's file with `fixture` as its fixture's
+    /// lines, its field `name` taking `value`.
+    fn with(name: &str, value: &str, fixture: &str) -> String {
+        let fields = [
+            ("title", "A title"),
+            ("covers", "sgr.strike"),
+            ("expected", "right"),
+            ("fail", "wrong"),
+            ("size", "40x1"),
+        ];
+        let mut text: String = fields
+            .iter()
+            .map(|&(k, v)| format!("{k}: {}\n", if k == name { value } else { v }))
+            .collect();
+        text.push_str("fixture:\n");
+        text.push_str(fixture);
+        text
     }
 
     #[test]
@@ -520,16 +538,19 @@ mod tests {
             case.fixture.placed(10, 40),
             b"\x1b[11;41H\x1b[31mred end\x1b[m\x1b[13;41H\x1b[12;44H{x}\xcc\x81\x1b[m"
         );
-        assert_eq!(case.covers, ["sgr.strike"]);
+        assert_eq!(case.requirements, ["sgr.strike"]);
         assert_eq!(case.size, Size { cols: 40, rows: 3 });
         assert!(case.isolated.is_none() && !case.right_edge && case.configurations.is_none());
     }
 
     #[test]
     fn an_orphan_covers_none() {
-        let text = file("40x1", "1 x\n").replace("covers: sgr.strike", "covers: none");
-        assert_eq!(parse("t", &text).unwrap().covers, Vec::<String>::new());
-        let text = file("40x1", "1 x\n").replace("covers: sgr.strike", "covers: none, sgr.bold");
+        let text = with("covers", "none", "1 x\n");
+        assert_eq!(
+            parse("t", &text).unwrap().requirements,
+            Vec::<String>::new()
+        );
+        let text = with("covers", "none, sgr.bold", "1 x\n");
         assert_eq!(parse("t", &text).unwrap_err().line, 2);
     }
 

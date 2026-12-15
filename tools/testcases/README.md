@@ -87,7 +87,7 @@ for case in vtium_testcases::cases() {
 }
 ```
 
-`vtium_testcases::cases()` returns every test case, in the order `cases.list` gives, as a `TestCase` with the fields above. `Fixture::placed(top, left)` gives a fixture's bytes with its top left cell on the grid's row `top` and column `left`, each from 0. `placed(0, 0)` gives the bytes for a terminal of the fixture's own size, which a tier that runs one test case at a time writes to a terminal it has just started. A run view places test cases side by side, as `tools/specimens` does, and draws each title above its fixture.
+`vtium_testcases::cases()` returns every test case, in the order `cases.list` gives, as a `TestCase` with the fields above; the `covers` field is its `requirements`. `Fixture::placed(top, left)` gives a fixture's bytes with its top left cell on the grid's row `top` and column `left`, each from 0. `placed(0, 0)` gives the bytes for a terminal of the fixture's own size, which a tier that runs one test case at a time writes to a terminal it has just started. A run view places test cases side by side, as `tools/specimens` does, and draws each title above its fixture.
 
 An isolated test case changes what outlives it on a terminal, such as the palette or reverse video for the screen. A tier that runs test cases one after another starts each on a fresh terminal, or sends a reset after it, as `RESET` in `tools/specimens/src/card.rs` does.
 
