@@ -279,7 +279,7 @@ class RequirementsTest(unittest.TestCase):
                          [])
         for link, error in (("sgr.bolt", "a: sgr.bolt is no row of ADR-1000's tables"),
                             ("ADR-1401 D99", "a: ADR-1401 has no decision D99"),
-                            ("ADR-9999 D1", "a: ADR-9999 D1 names no record"),
+                            ("ADR-9999 D1", "a: ADR-9999 D1 names no record"),  # adr-cite-ignore: no such record, on purpose
                             ("ADR-1401", "a: ADR-1401 is no row of ADR-1000's tables"),
                             ("sgr.bold DEC-2026", "a: 'sgr.bold DEC-2026' is neither a row's id "
                                                   "nor a decision written as ADR-NNNN DN"),
