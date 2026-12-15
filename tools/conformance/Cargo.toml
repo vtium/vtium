@@ -17,6 +17,9 @@ workspace = true
 
 [dependencies]
 vtium-term.workspace = true
+# the test repository's test cases, whose fixtures tier 1 writes to a
+# terminal and judges against their state baselines
+vtium-testcases = { path = "../testcases" }
 # with images, the pixels the renderer draws for each placed picture, which
 # the live path sends at their display size
 vtium-render = { workspace = true, optional = true }

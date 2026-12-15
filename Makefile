@@ -1057,6 +1057,13 @@ conformance-probes: ## Run the capability probes through vtium-replay
 	cargo build --release -p vtium-conformance --features images,bidi,smooth-scroll --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/conformance probes
 
+# Writes tier 1's state baselines of the test repository's test cases from
+# vtium's output, into tools/testcases/baselines/tier1/; not a gate.
+.PHONY: conformance-testcases-write
+conformance-testcases-write: ## Write tier 1's state baselines of the test cases IDS='attributes/strike ...' (default: each without one), listed as unapproved; REPLACE=1 rewrites existing ones
+	cargo build --release -p vtium-conformance --features images,bidi,smooth-scroll --bins
+	$(or $(CARGO_TARGET_DIR),target)/release/conformance testcases --write $(if $(REPLACE),--replace) --date $$(date +%F) $(IDS)
+
 # Records real programs through a pty with this machine's bash, less, vim
 # and tmux; not a gate.
 .PHONY: conformance-record
