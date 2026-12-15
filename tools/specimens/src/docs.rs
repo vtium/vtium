@@ -17,10 +17,10 @@ pub enum Content {
     Text(String),
 }
 
-/// The profiles the operator has not reviewed, from `provisional.tsv`
+/// The profiles the operator has not reviewed, from `unapproved.tsv`
 /// beside the specimens: one name to a line, `#` starting a comment.
-pub fn provisional(dir: &Path) -> Result<Vec<String>, String> {
-    let path = dir.join("provisional.tsv");
+pub fn unapproved(dir: &Path) -> Result<Vec<String>, String> {
+    let path = dir.join("unapproved.tsv");
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut names = Vec::new();
     for line in text
@@ -29,7 +29,7 @@ pub fn provisional(dir: &Path) -> Result<Vec<String>, String> {
     {
         let name = line.split('\t').next().unwrap_or_default();
         if PROFILES.iter().all(|p| p.name != name) {
-            return Err(format!("provisional.tsv: no profile {name}"));
+            return Err(format!("unapproved.tsv: no profile {name}"));
         }
         names.push(name.to_owned());
     }
@@ -83,7 +83,7 @@ pub fn dir(p: &Profile) -> String {
 }
 
 /// What `docs/specimens/` holds, by each file's path there, but
-/// `provisional.tsv`, which the operator keeps; and the profiles whose
+/// `unapproved.tsv`, which the operator keeps; and the profiles whose
 /// screens could not be drawn here, each with why, whose images are
 /// neither drawn nor judged.
 #[derive(Debug)]
@@ -94,7 +94,7 @@ pub struct Drawn {
 
 /// Every file under `docs/specimens/`. Its text comes from the profile
 /// table alone, so it is the same whether a profile is drawn or skipped.
-pub fn files(provisional: &[String], sources: &Sources) -> Result<Drawn, String> {
+pub fn files(unapproved: &[String], sources: &Sources) -> Result<Drawn, String> {
     let mut files = BTreeMap::new();
     let mut skipped = Vec::new();
     let (mut rows, mut simulated) = (Vec::new(), Vec::new());
@@ -121,7 +121,7 @@ pub fn files(provisional: &[String], sources: &Sources) -> Result<Drawn, String>
             Content::Text(profile_readme(p, &names)?),
         );
         files.insert(format!("{d}/vtium.conf"), Content::Text(p.conf.to_owned()));
-        let r = row(p, provisional.iter().any(|n| n == p.name))?;
+        let r = row(p, unapproved.iter().any(|n| n == p.name))?;
         match p.panel {
             Some(_) => simulated.push(r),
             None => rows.push(r),
@@ -155,12 +155,12 @@ fn font_cell(p: &Profile) -> String {
     }
 }
 
-fn row(p: &Profile, provisional: bool) -> Result<String, String> {
+fn row(p: &Profile, unapproved: bool) -> Result<String, String> {
     let l = p.layout()?;
-    let status = match (p.panel, provisional) {
-        (Some(_), true) => "simulation, provisional",
+    let status = match (p.panel, unapproved) {
+        (Some(_), true) => "simulation, unapproved",
         (Some(_), false) => "simulation",
-        (None, true) => "provisional",
+        (None, true) => "unapproved",
         (None, false) => "accepted",
     };
     let screens = screen_count(p, &l);
@@ -195,13 +195,13 @@ fn profile_readme(p: &Profile, names: &[String]) -> Result<String, String> {
             "The console chooses this font by itself. The screens here draw vtium-font's built-in font directly."
         }
         Glyphs::Default { .. } => {
-            "With no font named, the console draws its built-in look `default`, which is compiled into vtium and reads no font set file. The specimens choose the look's font with the console's own code, and the screens here draw the glyphs that the font helper, vtium-config, generates in the profile's character cell. It generates them from the fonts every vtium build installs, Cullet Mono, Terminus and GNU Unifont, and leaves out the layers whose fonts a default install lacks. `make specimens-fonts` keeps those fonts in its cache, each pinned by its SHA-256. It copies Cullet Mono from `make cullet-mono` and Terminus from `make font-files`. `tools/specimens/README.md` describes how. Where those fonts are missing, the check skips this profile while it is provisional, and fails it once it is accepted."
+            "With no font named, the console draws its built-in look `default`, which is compiled into vtium and reads no font set file. The specimens choose the look's font with the console's own code, and the screens here draw the glyphs that the font helper, vtium-config, generates in the profile's character cell. It generates them from the fonts every vtium build installs, Cullet Mono, Terminus and GNU Unifont, and leaves out the layers whose fonts a default install lacks. `make specimens-fonts` keeps those fonts in its cache, each pinned by its SHA-256. It copies Cullet Mono from `make cullet-mono` and Terminus from `make font-files`. `tools/specimens/README.md` describes how. Where those fonts are missing, the check skips this profile while it is unapproved, and fails it once it is accepted."
         }
         Glyphs::Desktop { .. } => {
-            "The console loads the font set that `font-name` names from `/etc/vtium/fonts`. See [the issue that loads the configured font set](https://github.com/vtium/vtium/issues/126). The screens here draw the glyphs that the font helper, vtium-config, generates in the profile's character cell. It generates them from the font set and from the fonts that `make specimens-fonts` fetches, each pinned by its SHA-256. `tools/specimens/README.md` describes how. Where those fonts are missing, the check skips this profile while it is provisional, and fails it once it is accepted."
+            "The console loads the font set that `font-name` names from `/etc/vtium/fonts`. See [the issue that loads the configured font set](https://github.com/vtium/vtium/issues/126). The screens here draw the glyphs that the font helper, vtium-config, generates in the profile's character cell. It generates them from the font set and from the fonts that `make specimens-fonts` fetches, each pinned by its SHA-256. `tools/specimens/README.md` describes how. Where those fonts are missing, the check skips this profile while it is unapproved, and fails it once it is accepted."
         }
         Glyphs::Tiny5 { .. } => {
-            "The screens here draw the glyphs that the font helper, vtium-config, generates from the shipped font set and Tiny5 Mono's BDF file. `make specimens-fonts` fetches that file, pinned by commit and SHA-256, and the font set's `source=` line points at the fetched copy. `tools/specimens/README.md` describes how. Where that file is missing, the check skips this profile while it is provisional, and fails it once it is accepted."
+            "The screens here draw the glyphs that the font helper, vtium-config, generates from the shipped font set and Tiny5 Mono's BDF file. `make specimens-fonts` fetches that file, pinned by commit and SHA-256, and the font set's `source=` line points at the fetched copy. `tools/specimens/README.md` describes how. Where that file is missing, the check skips this profile while it is unapproved, and fails it once it is accepted."
         }
     };
     let images = names
@@ -279,7 +279,7 @@ fn index(rows: &[String], simulated: &[String]) -> String {
          |---|---|---|---|---|---|---|---|\n\
          {rows}\n\n\
          `320x240-tiny5` shows an example font set, `tiny5`, the smallest font. vtium does not use it by default. vtium's own choice at 320×240 is the profile `320x240`.\n\n\
-         A provisional profile waits on the operator's review, and `provisional.tsv` lists it: a drawing that moves it is reported as drift and fails nothing. An accepted profile fails on a moved pixel.\n\n\
+         An unapproved profile waits on the operator's review, and `unapproved.tsv` lists it: a drawing that moves it is reported as drift and fails nothing. An accepted profile fails on a moved pixel.\n\n\
          ## Gray panels, simulated\n\n\
          vtium draws a gray panel exactly as it draws a color display, and the panel's driver converts each pixel. See [the issue about 1-bit and gray displays](https://github.com/vtium/vtium/issues/135). These renders take vtium's color drawing through that conversion, as Linux v7.3's drivers make it, to show what such a panel shows. They are simulations, not vtium's output, and judge nothing of vtium's drawing; a stale one is reported as its own kind of fault.\n\n\
          | Profile | Depth | Cell | Grid | Font | Screens | Status | Preview |\n\
@@ -292,7 +292,7 @@ fn index(rows: &[String], simulated: &[String]) -> String {
          ## The message bars\n\n\
          After the card, each profile draws vtium's message bars: its notices and its on-screen display. The console's own overlay code draws them, on one screen, or on two on the 320×240 displays, where the four notices fill a screen of their own. See [the on-screen display issue](https://github.com/vtium/vtium/issues/169) and [the heads tracker](https://github.com/vtium/vtium/issues/156). A display shows one box, across its top, so the screens stack four bands, each the top of a drawing of its own with a line beneath the bar saying what it is: four notices at once, the most a head shows; the on-screen display's full line sharing the box with a notice; the full line alone; and the minimal dot in the top-right cell.\n\n\
          ## Drawing and judging\n\n\
-         `make specimens` draws every file here from the profile table. `make specimens-check` draws them again and compares them with what is committed: an image by its pixels, a text by its bytes, and a file here that the table does not draw. A difference in an accepted profile fails; one in a provisional profile is drift, reported and not failed; a stale simulation is reported as its own kind of fault. These profiles draw from fonts that `make specimens-fonts` fetches: {fetched}. `make specimens-check` runs `make specimens-fonts` first, so it judges every profile. It is a gate of `make gates`, and CI's specimens job runs it too. `cargo test` runs the same check through `tools/specimens/tests/` but fetches no fonts: it judges every other profile and the text of all of them, and skips the images of those, naming `make specimens-check` as their judge. When `make specimens-check` cannot draw a profile because a pinned font is missing, it skips a provisional one with why and fails an accepted one. A branch that moves specimens regenerates them in their own commit, listing what moved; `provisional.tsv` is the only file here written by hand, and a conflict in the rest resolves by `make specimens-fonts && make specimens`.\n",
+         `make specimens` draws every file here from the profile table. `make specimens-check` draws them again and compares them with what is committed: an image by its pixels, a text by its bytes, and a file here that the table does not draw. A difference in an accepted profile fails; one in an unapproved profile is drift, reported and not failed; a stale simulation is reported as its own kind of fault. These profiles draw from fonts that `make specimens-fonts` fetches: {fetched}. `make specimens-check` runs `make specimens-fonts` first, so it judges every profile. It is a gate of `make gates`, and CI's specimens job runs it too. `cargo test` runs the same check through `tools/specimens/tests/` but fetches no fonts: it judges every other profile and the text of all of them, and skips the images of those, naming `make specimens-check` as their judge. When `make specimens-check` cannot draw a profile because a pinned font is missing, it skips an unapproved one with why and fails an accepted one. A branch that moves specimens regenerates them in their own commit, listing what moved; `unapproved.tsv` is the only file here written by hand, and a conflict in the rest resolves by `make specimens-fonts && make specimens`.\n",
         rows = rows.join("\n"),
         simulated = simulated.join("\n"),
         fetched = fetched(),

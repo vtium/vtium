@@ -8,11 +8,11 @@ use crate::png;
 use crate::profiles::{PROFILES, Profile};
 
 /// Writes every file `docs::files` draws under `dir`, and removes each
-/// file there it does not draw but `provisional.tsv` and a skipped
+/// file there it does not draw but `unapproved.tsv` and a skipped
 /// profile's images. Returns the files written and the profiles skipped,
 /// each with why.
 pub fn write(dir: &Path, sources: &Sources) -> Result<Drawn, String> {
-    let drawn = docs::files(&docs::provisional(dir)?, sources)?;
+    let drawn = docs::files(&docs::unapproved(dir)?, sources)?;
     for stray in strays(dir, &drawn)? {
         std::fs::remove_file(dir.join(&stray)).map_err(|e| format!("{stray}: {e}"))?;
     }
@@ -31,16 +31,16 @@ pub fn write(dir: &Path, sources: &Sources) -> Result<Drawn, String> {
 }
 
 /// What `check` finds. A difference in an accepted profile fails, in
-/// `goldens` or, for a simulated render, in `simulations`, kept apart from
-/// the goldens that judge vtium's drawing. A difference in a provisional
+/// `baselines` or, for a simulated render, in `simulations`, kept apart from
+/// the baselines that judge vtium's drawing. A difference in an unapproved
 /// profile is `drift`: reported, failing nothing (the operator,
 /// 2026-10-28). A profile whose screens are not drawn here is `skipped`,
-/// with why, when it is provisional or when the caller names the other
+/// with why, when it is unapproved or when the caller names the other
 /// job that judges it ([`Absent::JudgedBy`]). An accepted profile that
-/// the caller tried and failed to draw is a fault in `goldens`.
+/// the caller tried and failed to draw is a fault in `baselines`.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Faults {
-    pub goldens: Vec<String>,
+    pub baselines: Vec<String>,
     pub simulations: Vec<String>,
     pub drift: Vec<String>,
     pub skipped: Vec<String>,
@@ -49,17 +49,17 @@ pub struct Faults {
 impl Faults {
     /// Whether the check fails.
     pub fn failed(&self) -> bool {
-        !self.goldens.is_empty() || !self.simulations.is_empty()
+        !self.baselines.is_empty() || !self.simulations.is_empty()
     }
 
-    fn push(&mut self, name: &str, provisional: &[String], fault: String) {
-        let provisional = owner(name).is_some_and(|p| provisional.iter().any(|n| n == p.name));
-        if provisional {
+    fn push(&mut self, name: &str, unapproved: &[String], fault: String) {
+        let unapproved = owner(name).is_some_and(|p| unapproved.iter().any(|n| n == p.name));
+        if unapproved {
             self.drift.push(fault);
         } else if simulated(name) {
             self.simulations.push(fault);
         } else {
-            self.goldens.push(fault);
+            self.baselines.push(fault);
         }
     }
 }
@@ -74,8 +74,8 @@ fn owner(name: &str) -> Option<&'static Profile> {
 /// Each fault of `dir` against what `docs::files` draws: a file missing,
 /// differing, unreadable, or there and not drawn, each in its kind.
 pub fn check(dir: &Path, sources: &Sources) -> Result<Faults, String> {
-    let provisional = docs::provisional(dir)?;
-    let drawn = docs::files(&provisional, sources)?;
+    let unapproved = docs::unapproved(dir)?;
+    let drawn = docs::files(&unapproved, sources)?;
     let mut faults = Faults::default();
     // an accepted profile goes undrawn here only when the caller names
     // the job that draws and judges it; one the caller failed to draw
@@ -83,7 +83,7 @@ pub fn check(dir: &Path, sources: &Sources) -> Result<Faults, String> {
     // regression
     for (p, why) in &drawn.skipped {
         match why {
-            _ if provisional.iter().any(|n| n == p.name) => {
+            _ if unapproved.iter().any(|n| n == p.name) => {
                 faults.skipped.push(format!("{}: {why}", p.name));
             }
             Absent::JudgedBy(judge) => faults.skipped.push(format!(
@@ -91,14 +91,14 @@ pub fn check(dir: &Path, sources: &Sources) -> Result<Faults, String> {
                 p.name
             )),
             Absent::Failed(why) => faults
-                .goldens
+                .baselines
                 .push(format!("{}: accepted, and not drawn here: {why}", p.name)),
         }
     }
     for stray in strays(dir, &drawn)? {
         faults.push(
             &stray,
-            &provisional,
+            &unapproved,
             format!("{stray}: not drawn by the profile table"),
         );
     }
@@ -106,7 +106,7 @@ pub fn check(dir: &Path, sources: &Sources) -> Result<Faults, String> {
         let bytes = match std::fs::read(dir.join(name)) {
             Ok(b) => b,
             Err(e) => {
-                faults.push(name, &provisional, format!("{name}: {e}"));
+                faults.push(name, &unapproved, format!("{name}: {e}"));
                 continue;
             }
         };
@@ -133,16 +133,16 @@ pub fn check(dir: &Path, sources: &Sources) -> Result<Faults, String> {
             },
         };
         if let Some(f) = fault {
-            faults.push(name, &provisional, f);
+            faults.push(name, &unapproved, f);
         }
     }
-    faults.goldens.sort();
+    faults.baselines.sort();
     faults.simulations.sort();
     faults.drift.sort();
     Ok(faults)
 }
 
-/// The files under `dir` that `drawn` does not hold, but `provisional.tsv`
+/// The files under `dir` that `drawn` does not hold, but `unapproved.tsv`
 /// and the screens and collage of a profile skipped here, which are
 /// neither drawn nor judged.
 fn strays(dir: &Path, drawn: &Drawn) -> Result<Vec<String>, String> {
@@ -160,7 +160,7 @@ fn strays(dir: &Path, drawn: &Drawn) -> Result<Vec<String>, String> {
     };
     Ok(found
         .into_iter()
-        .filter(|f| f != "provisional.tsv" && !drawn.files.contains_key(f) && !skipped_image(f))
+        .filter(|f| f != "unapproved.tsv" && !drawn.files.contains_key(f) && !skipped_image(f))
         .collect())
 }
 
@@ -191,7 +191,7 @@ mod tests {
 
     /// The sources a test draws with: no default set, no desktop set and no
     /// tiny5 set, each failed with no other job named, so the profiles
-    /// drawn from them are skipped while provisional and fail once
+    /// drawn from them are skipped while unapproved and fail once
     /// accepted.
     fn sources() -> Sources {
         Sources {
@@ -201,7 +201,7 @@ mod tests {
         }
     }
 
-    /// The profiles drawn from fetched fonts as provisional, so a test that
+    /// The profiles drawn from fetched fonts as unapproved, so a test that
     /// does not draw them may skip them.
     const OUTLINE: &str = concat!(
         "320x240-tiny5\tnew\n640x480-gray16\tnew\n640x480\tnew\n800x480\tnew\n",
@@ -243,13 +243,13 @@ mod tests {
     }
 
     /// A fresh drawing of the specimens in a directory of this test's own,
-    /// with `provisional` as its provisional.tsv.
-    fn drawn(name: &str, provisional: &str) -> Scratch {
+    /// with `unapproved` as its unapproved.tsv.
+    fn drawn(name: &str, unapproved: &str) -> Scratch {
         let dir =
             std::env::temp_dir().join(format!("vtium-specimens-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("provisional.tsv"), provisional).unwrap();
+        std::fs::write(dir.join("unapproved.tsv"), unapproved).unwrap();
         let dir = Scratch(dir);
         write(&dir, &sources()).unwrap();
         dir
@@ -263,7 +263,7 @@ mod tests {
     }
 
     // A simulated render that is stale, missing or stray is a fault of its
-    // own kind, apart from the goldens that judge vtium's drawing.
+    // own kind, apart from the baselines that judge vtium's drawing.
     #[test]
     fn a_stale_or_stray_simulation_is_its_own_fault() {
         let dir = drawn("sim", OUTLINE);
@@ -273,7 +273,7 @@ mod tests {
         plant(&sim.join("screen-1.png"));
         std::fs::write(sim.join("extra.png"), b"").unwrap();
         let faults = check(&dir, &sources()).unwrap();
-        assert!(faults.goldens.is_empty(), "{:?}", faults.goldens);
+        assert!(faults.baselines.is_empty(), "{:?}", faults.baselines);
         assert_eq!(
             faults.simulations,
             [
@@ -284,9 +284,9 @@ mod tests {
     }
 
     // A moved pixel fails an accepted profile, and is drift in a
-    // provisional one, which fails nothing (the operator, 2026-10-28).
+    // unapproved one, which fails nothing (the operator, 2026-10-28).
     #[test]
-    fn a_provisional_profile_drifts_and_an_accepted_one_fails() {
+    fn an_unapproved_profile_drifts_and_an_accepted_one_fails() {
         let dir = drawn("drift", &format!("{OUTLINE}320x240\tunder review\n"));
         plant(&dir.join("320x240/screen-1.png"));
         plant(&dir.join("480x320/screen-1.png"));
@@ -296,17 +296,17 @@ mod tests {
             ["320x240/screen-1.png: 1 pixels differ from the drawing"]
         );
         assert_eq!(
-            faults.goldens,
+            faults.baselines,
             ["480x320/screen-1.png: 1 pixels differ from the drawing"]
         );
         assert!(faults.failed());
     }
 
-    // A provisional profile whose set is not at hand is skipped and says
+    // An unapproved profile whose set is not at hand is skipped and says
     // why; its committed screens and collage are neither judged nor
     // strays, any other file there is, and its text is judged still.
     #[test]
-    fn a_provisional_profile_not_drawn_here_is_skipped_with_why() {
+    fn an_unapproved_profile_not_drawn_here_is_skipped_with_why() {
         let dir = drawn("skip", OUTLINE);
         std::fs::write(dir.join("1920x1080/screen-1.png"), b"anything").unwrap();
         std::fs::write(dir.join("1920x1080/collage.png"), b"anything").unwrap();
@@ -338,14 +338,14 @@ mod tests {
     // accepted profile's regression.
     #[test]
     fn an_accepted_profile_not_drawn_here_fails() {
-        let provisional = OUTLINE.replace("1920x1080\tnew\n", "");
-        let dir = drawn("skip-accepted", &provisional);
+        let unapproved = OUTLINE.replace("1920x1080\tnew\n", "");
+        let dir = drawn("skip-accepted", &unapproved);
         let faults = check(&dir, &sources()).unwrap();
         let mut skipped = outline_skipped("not built in this test");
         skipped.retain(|s| !s.starts_with("1920x1080"));
         assert_eq!(faults.skipped, skipped);
         assert_eq!(
-            faults.goldens,
+            faults.baselines,
             ["1920x1080: accepted, and not drawn here: not built in this test"]
         );
         assert!(faults.failed());
@@ -368,7 +368,7 @@ mod tests {
         skipped.retain(|s| !s.starts_with("320x240-tiny5"));
         assert_eq!(faults.skipped, skipped);
         assert_eq!(
-            faults.goldens,
+            faults.baselines,
             ["320x240-tiny5: accepted, and not drawn here: not built in this test"]
         );
         let sources = Sources {
@@ -382,7 +382,7 @@ mod tests {
         std::fs::write(dir.join("1920x1080/vtium.conf"), b"").unwrap();
         let faults = check(&dir, &sources).unwrap();
         assert_eq!(
-            faults.goldens,
+            faults.baselines,
             ["1920x1080/vtium.conf: differs from what the profile table writes"]
         );
     }
@@ -394,7 +394,7 @@ mod tests {
         std::os::unix::fs::symlink(&*dir, dir.join("320x240/loop")).unwrap();
         let faults = check(&dir, &sources()).unwrap();
         assert_eq!(
-            faults.goldens,
+            faults.baselines,
             ["320x240/loop: not drawn by the profile table"]
         );
     }

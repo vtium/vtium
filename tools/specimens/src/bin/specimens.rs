@@ -215,9 +215,9 @@ fn check_all() -> ExitCode {
         println!("specimens: skipped {s}");
     }
     for d in &faults.drift {
-        println!("specimens: drift in a provisional profile: {d}");
+        println!("specimens: drift in an unapproved profile: {d}");
     }
-    for f in &faults.goldens {
+    for f in &faults.baselines {
         eprintln!("specimens: {f}");
     }
     for f in &faults.simulations {
@@ -226,7 +226,7 @@ fn check_all() -> ExitCode {
     if faults.failed() {
         eprintln!(
             "specimens: {} faults in accepted specimens, {} in simulations; `make specimens` redraws them",
-            faults.goldens.len(),
+            faults.baselines.len(),
             faults.simulations.len()
         );
         ExitCode::FAILURE
