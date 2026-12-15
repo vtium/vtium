@@ -1450,6 +1450,105 @@ class VerdictTest(unittest.TestCase):
                           f.read())
 
 
+class CropTest(unittest.TestCase):
+    """A test case's cells cropped from a captured display and compared with
+    the test case's baseline under tier 3's tolerance (t3img.compare_cells),
+    on synthetic images. The display is 44x41 pixels of 5x7 cells: a grid of
+    8 by 5 cells, which t3_pointer.origin centres at (2, 3)."""
+
+    CELL = (5, 7)
+    DISPLAY = (44, 41)
+    GRID = (8, 5)
+    CASE = (2, 1, 4, 3)
+
+    @staticmethod
+    def pixel(x, y):
+        """The color of the grid's pixel (x, y). It differs from each of its
+        neighbours' in every channel by at least 7 levels, so a crop a pixel
+        or a cell off differs at every pixel."""
+        return bytes(((x * 37 + y * 11) % 251, (x * 13 + y * 59) % 241, (x * 7 + y * 31) % 233))
+
+    def setUp(self):
+        # The grid's origin as tier 3's scenes place it, smooth scrolling
+        # off; the display around the grid is a gray no cell shows.
+        self.origin = t3_pointer.origin(self.DISPLAY, self.CELL)
+        self.assertEqual(self.origin, (2, 3))
+        (w, h), (ox, oy) = self.DISPLAY, self.origin
+        gw, gh = self.GRID[0] * self.CELL[0], self.GRID[1] * self.CELL[1]
+        self.capture = t3img.Image(w, h, b"".join(
+            self.pixel(x - ox, y - oy) if ox <= x < ox + gw and oy <= y < oy + gh
+            else b"\x80\x80\x80"
+            for y in range(h) for x in range(w)))
+
+    def baseline(self, case=CASE):
+        """The test case's cells alone, as tier 2 draws them."""
+        column, row, width, height = case
+        cw, ch = self.CELL
+        return t3img.Image(width * cw, height * ch, b"".join(
+            self.pixel(column * cw + x, row * ch + y)
+            for y in range(height * ch) for x in range(width * cw)))
+
+    def status(self, origin=None, case=CASE, baseline=None, tol=None):
+        stats, _ = t3img.compare_cells(
+            self.capture, baseline or self.baseline(case), self.CELL,
+            origin or self.origin, self.GRID, case, tol)
+        return stats["status"]
+
+    def test_the_box_of_a_test_cases_cells(self):
+        self.assertEqual(t3img.cell_box(self.CELL, self.origin, self.GRID, self.CASE),
+                         (2 + 2 * 5, 3 + 1 * 7, 2 + 6 * 5, 3 + 4 * 7))
+
+    def test_the_cells_cropped_from_the_capture_are_the_baseline(self):
+        self.assertEqual(self.status(), "pass")
+        # Other test cases: one cell, one at the grid's far corner, and the
+        # whole grid.
+        for case in ((0, 0, 1, 1), (4, 2, 4, 3), (0, 0, 8, 5)):
+            with self.subTest(case=case):
+                self.assertEqual(self.status(case=case), "pass")
+
+    def test_a_crop_one_pixel_off_fails_within_the_tolerance(self):
+        tol = {"max_delta": 2, "max_pixels": 8, "masks": []}
+        x, y = self.origin
+        for origin in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            with self.subTest(origin=origin):
+                self.assertEqual(self.status(origin=origin, tol=tol), "fail")
+
+    def test_a_crop_one_cell_off_fails(self):
+        column, row, width, height = self.CASE
+        for case in ((column + 1, row, width, height), (column, row + 1, width, height)):
+            with self.subTest(case=case):
+                self.assertEqual(self.status(case=case, baseline=self.baseline()), "fail")
+
+    def test_the_tolerance_is_tier_3s(self):
+        # Three pixels of the baseline's top row one level off: a fail with
+        # no sidecar, near within both limits, a fail past either, and a
+        # pass under a mask over them.
+        moved = bytearray(self.baseline().data)
+        for i in (0, 3 * 3, 3 * 10):
+            moved[i] = moved[i] + 1 if moved[i] < 255 else 254
+        moved = t3img.Image(self.baseline().width, self.baseline().height, bytes(moved))
+        self.assertEqual(self.status(baseline=moved), "fail")
+        near = {"max_delta": 1, "max_pixels": 3, "masks": []}
+        self.assertEqual(self.status(baseline=moved, tol=near), "near")
+        self.assertEqual(self.status(baseline=moved, tol=dict(near, max_pixels=2)), "fail")
+        self.assertEqual(self.status(baseline=moved, tol=dict(near, max_delta=0)), "fail")
+        masked = {"max_delta": 0, "max_pixels": 0, "masks": [[0, 0, 11, 1]]}
+        self.assertEqual(self.status(baseline=moved, tol=masked), "pass")
+
+    def test_a_baseline_of_another_size_fails(self):
+        self.assertEqual(self.status(baseline=self.baseline((2, 1, 4, 2)),
+                                     tol={"max_delta": 255, "max_pixels": 10 ** 6, "masks": []}),
+                         "fail")
+
+    def test_a_test_case_outside_the_grid_or_the_display_is_refused(self):
+        for case in ((5, 1, 4, 3), (2, 3, 4, 3), (-1, 0, 2, 2), (0, 0, 0, 1)):
+            with self.subTest(case=case), self.assertRaises(ValueError):
+                self.status(case=case)
+        # An origin that puts the test case's cells past the display's edge.
+        with self.assertRaises(ValueError):
+            self.status(origin=(40, 3), case=(0, 0, 1, 1))
+
+
 class VtiumBaselineTest(unittest.TestCase):
     """vtium's baselines: the unapproved list, and a baseline no case draws."""
 

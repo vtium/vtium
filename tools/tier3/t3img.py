@@ -17,6 +17,10 @@ No sidecar means exact. An absent max_delta or max_pixels is 0. The verdict is
 "pass" when nothing differs outside the masks, "near" when something does but
 within both limits, and "fail" otherwise.
 
+A test case of the test repository fills only some of a display's cells, so
+`compare_cells` crops a capture to the test case's cells before it compares
+the crop with the test case's baseline, with the same tolerance.
+
 Tier 2 is building its own compare tool, pixcmp, in parallel. The two should
 be merged once both exist.
 
@@ -349,6 +353,48 @@ def compare(actual, baseline, masks=()):
         i = (y * w + x) * 3
         out[i:i + 3] = b"\xff\x00\x00"
     return stats, Image(w, actual.height, bytes(out)), points
+
+
+# --- a test case's cells ----------------------------------------------------
+
+def crop(img, box):
+    """The pixels of `img` inside `box`, (x0, y0, x1, y1) end-exclusive. A
+    box that is empty or reaches outside the image is refused."""
+    x0, y0, x1, y1 = box
+    if not (0 <= x0 < x1 <= img.width and 0 <= y0 < y1 <= img.height):
+        raise ValueError("the box %r is not inside a %dx%d image" % (box, img.width, img.height))
+    return Image(x1 - x0, y1 - y0,
+                 b"".join(img.row(y)[x0 * 3:x1 * 3] for y in range(y0, y1)))
+
+
+def cell_box(cell, origin, grid, case):
+    """The display pixels, (x0, y0, x1, y1) end-exclusive, of a test case's
+    cells. `cell` is the cell's size (width, height) in pixels, `origin` the
+    display pixel (x, y) where the grid's top left lies, as t3_pointer.origin
+    places it, and `grid` the grid's size (columns, rows) in cells. `case` is
+    the test case's first cell and size in cells, (column, row, columns,
+    rows), counted from 0 at the grid's top left. A test case that does not
+    fit in the grid is refused."""
+    (cw, ch), (ox, oy), (columns, rows) = cell, origin, grid
+    column, row, width, height = case
+    if not (width > 0 and height > 0 and 0 <= column and column + width <= columns
+            and 0 <= row and row + height <= rows):
+        raise ValueError("a test case of %dx%d cells at column %d, row %d is not inside a "
+                         "grid of %dx%d cells" % (width, height, column, row, columns, rows))
+    return (ox + column * cw, oy + row * ch,
+            ox + (column + width) * cw, oy + (row + height) * ch)
+
+
+def compare_cells(capture, baseline, cell, origin, grid, case, tol=None):
+    """Compare a test case's cells in the display `capture` with its
+    `baseline`, under the tolerance `tol` that load_tol reads, or exactly
+    when it is None. The crop is cell_box's, and the masks of `tol` are in
+    the baseline's pixels. Returns (stats, diff_image_or_None) as compare
+    does, with stats["status"] the verdict."""
+    stats, diff, _ = compare(crop(capture, cell_box(cell, origin, grid, case)), baseline,
+                             tol["masks"] if tol else ())
+    stats["status"] = verdict(stats, tol)
+    return stats, diff
 
 
 def main(argv=None):

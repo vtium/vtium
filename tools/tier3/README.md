@@ -558,6 +558,8 @@ The baselines are `baselines/<variant>/<screen>.png`, full resolution and lossle
 | `missing` | no baseline | fails |
 | `capture` | a case of the showcase, which no baseline judges, captured (The showcase) | passes |
 
+A test case of the test repository fills only part of a display (ADR-1503 D11). `compare_cells` in `t3img.py` crops a capture to one test case's cells and compares the crop with the test case's baseline under the same tolerance. It takes the cell's size, the grid's origin on the display as `t3_pointer.origin` places it, the grid's size in cells, and the test case's first cell and size in cells. A crop one pixel off differs at almost every pixel, so it fails within any tolerance a sidecar sets. Today's runs compare whole displays with tier 3's own baselines.
+
 The run exits 1 on any `fail` or `missing`, or a minspec tree's binary over the budget. Nothing here writes a baseline. A new baseline is a capture of vtium's, added in a commit of its own that lists it and what it shows, as `baselines/README.md` does. It stays in `unapproved.tsv`, as `VARIANT/SCREEN` and why, until the operator has reviewed it; removing its row makes it judge. A run refuses to start when a baseline or sidecar under `baselines/` is one no case compares with, or `unapproved.tsv` lists a baseline that does not exist. A case whose baseline does not exist yet is `missing`, so its first capture is in the report.
 
 ## The copies
