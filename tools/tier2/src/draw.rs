@@ -2198,6 +2198,28 @@ mod tests {
         assert_ne!(lit(&missing), boxed, "the built-in font's hollow box");
     }
 
+    // The rows of history above the screen are read with it, as the
+    // console reads them from the frame its displays draw, so the helper
+    // draws the glyphs the spare lines above the grid show: the hooked f
+    // has scrolled off a grid of one row.
+    //
+    // References:
+    // - ADR-1310 D10: the spare lines show the rows of history above the screen.
+    #[test]
+    fn what_a_screen_shows_holds_the_rows_above_it() {
+        let screen = Screen {
+            scrollback: 100,
+            ..Screen::new("above", "a row above", "\u{192}\r\nA".as_bytes(), 4, 1)
+        };
+        let cell = Cell {
+            width: 8,
+            height: 16,
+        };
+        let chars = &shown(&screen, cell).unwrap()[0].chars;
+        assert!(chars.contains(&'\u{192}'), "{chars:?}");
+        assert!(chars.contains(&'A'), "{chars:?}");
+    }
+
     /// A glyph's size and pixels, for comparing.
     type Drawn = (u32, u32, Vec<u8>);
 
