@@ -226,7 +226,8 @@ impl Planned<'_> {
 
     /// The screen that draws the test case in its configuration: its
     /// fixture placed at the top left of a grid of its own size, on a
-    /// display of that size.
+    /// display of that size, with sixel and kitty graphics on and their
+    /// pictures made in the font's cell, as the console starts a terminal.
     pub fn screen(&self) -> Screen {
         // a screen's text lives as long as the run, as the screens' do
         fn kept(text: String) -> &'static str {
@@ -243,6 +244,7 @@ impl Planned<'_> {
         );
         s.font = self.config.font_kind();
         s.depth = self.config.depth;
+        s.graphics = true;
         s
     }
 }

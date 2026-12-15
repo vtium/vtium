@@ -610,6 +610,11 @@ pub struct Screen {
     pub pointer_file: Option<PointerFile>,
     /// Link hints on, set after the bytes and the pointer.
     pub link_hints: Option<LinkHints>,
+    /// Whether sixel and kitty graphics are on before the bytes, as a host
+    /// turns them on as it starts the terminal, their pictures made in the
+    /// font's cell, so the pictures the bytes send draw: a test case's
+    /// screen has them on, as the console and the specimens' card do.
+    pub graphics: bool,
     /// The pictures, fed with the terminal's sixel and kitty handlers on
     /// (`crate::pictures`): before the first frame, after the bytes, and,
     /// for a screen with a second part, before each later frame too, the
@@ -733,6 +738,7 @@ impl Screen {
             arrow: None,
             pointer_file: None,
             link_hints: None,
+            graphics: false,
             pictures: None,
             made_cell: None,
             selection: None,
@@ -1740,19 +1746,15 @@ fn terminal(screen: &Screen, made: (u32, u32)) -> Result<Terminal, String> {
     // returns to
     term.set_default_width_method(screen.width_method);
     term.screen_mut().set_width_method(screen.width_method);
+    if screen.graphics {
+        graphics_on(&mut term, made)?;
+    }
     // the cursor's blink state is not part of what is compared
     feed(&mut term, b"\x1b[?25l")?;
     feed(&mut term, screen.bytes)?;
     feed(&mut term, screen.tail)?;
     if let Some(pictures) = screen.pictures {
-        term.screen_mut().set_image_limit(1 << 26);
-        term.set_image_switches(Switches {
-            sixel: true,
-            kitty: true,
-            iterm2: false,
-        });
-        term.set_image_handler(ImageString::Sixel, Some(Box::new(Sixel::default())));
-        term.set_image_handler(ImageString::Kitty, Some(Box::new(Kitty::default())));
+        graphics_on(&mut term, made)?;
         run_pictures(pictures, &mut term, 0, made)?;
         if term
             .screen()
@@ -1764,6 +1766,22 @@ fn terminal(screen: &Screen, made: (u32, u32)) -> Result<Terminal, String> {
         }
     }
     Ok(term)
+}
+
+/// Turns sixel and kitty graphics on in `term`, as a host does, their
+/// pictures made in cells of `made`.
+fn graphics_on(term: &mut Terminal, (width, height): (u32, u32)) -> Result<(), String> {
+    term.screen_mut().set_image_limit(1 << 26);
+    term.set_image_switches(Switches {
+        sixel: true,
+        kitty: true,
+        iterm2: false,
+    });
+    term.set_image_handler(ImageString::Sixel, Some(Box::new(Sixel::default())));
+    term.set_image_handler(ImageString::Kitty, Some(Box::new(Kitty::default())));
+    term.screen_mut()
+        .set_image_cell(width, height)
+        .map_err(|e| format!("the picture cell {width}x{height}: {e:?}"))
 }
 
 /// Feeds `pictures` before frame `frame`, made in cells of `made`, and
