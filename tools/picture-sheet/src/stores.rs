@@ -124,6 +124,14 @@ pub static STORES: &[Store] = &[
         key: Key::Stem,
     },
     Store {
+        source: Source::Tier2,
+        kind: Kind::Image,
+        root: "tools/testcases/baselines/tier2/",
+        patterns: &["tools/testcases/baselines/tier2/**/*.ppm"],
+        list: List::At("tools/testcases/baselines/tier2/unapproved.tsv"),
+        key: Key::Below,
+    },
+    Store {
         source: Source::Render,
         kind: Kind::Image,
         root: "crates/vtium-render/tests/pictures/",
@@ -343,6 +351,16 @@ mod tests {
             )
         );
         assert_eq!(key("tools/tier2/baselines/edges.ppm").2, "edges");
+        assert_eq!(
+            key("tools/testcases/baselines/tier2/tier3-text-19/attributes/strike.ppm"),
+            (
+                Source::Tier2,
+                "tools/testcases/baselines/tier2/unapproved.tsv".into(),
+                "tier3-text-19/attributes/strike".into()
+            )
+        );
+        assert!(store_of("tools/testcases/baselines/tier2/unapproved.tsv").is_none());
+        assert!(store_of("tools/testcases/cases/text/ascii.testcase").is_none());
         assert!(store_of("docs/specimens/640x480/collage.png").is_none());
         assert!(store_of("tools/tier2/baselines/README.md").is_none());
     }
