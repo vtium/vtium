@@ -760,10 +760,10 @@ fn reworded_tsv_names_only_covered_crates_and_known_tables() {
     assert!(err.contains("reworded.tsv lists other"), "{err}");
     let root = tree(
         "reworded-table",
-        &[("tools/strings/reworded.tsv", "docs/none-such.tsv\n")],
+        &[("tools/strings/reworded.tsv", "tables/none-such.tsv\n")],
     );
     let err = check(&root).expect_err("an unknown table stops the check");
-    assert!(err.contains("docs/none-such.tsv"), "{err}");
+    assert!(err.contains("tables/none-such.tsv"), "{err}");
     let root = tree(
         "reworded-missing",
         &[("tools/strings/reworded.tsv", "none-such\n")],
