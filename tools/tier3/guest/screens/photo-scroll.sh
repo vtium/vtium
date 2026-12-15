@@ -17,7 +17,7 @@
 # Shift+PageUp, which scrolls kmscon's view back a page and shows the picture
 # again, and Shift+PageDown, which must give back exactly this screen; the
 # screen after it is drawn after clear, which empties the screen and the
-# scrollback, and its golden shows that nothing is left.
+# scrollback, and its baseline shows that nothing is left.
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/acceptance.inc"
 sixel_offered
 needs chafa chafa

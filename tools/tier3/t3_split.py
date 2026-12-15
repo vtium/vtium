@@ -4,8 +4,8 @@ A console built with the feature split starts as root and runs everything
 but the jobs that need root as its drawing process, under the account vtium
 that the tree's sysusers file makes. The variant split-direct runs such a
 tree in direct mode on the minspec machine, logs in, draws its screens and
-switches VTs as 2d-potato-min does, and is judged by its goldens
-(t3_evaluate.GOLDENS_OF). Then its checks ask the agent (guest/t3-agent),
+switches VTs as 2d-potato-min does, and is judged by its baselines
+(t3_evaluate.BASELINES_OF). Then its checks ask the agent (guest/t3-agent),
 which runs as root, about the two processes:
 
 - drawer-status reads the drawing process's /proc/PID/status: it runs as

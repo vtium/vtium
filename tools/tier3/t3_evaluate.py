@@ -1,5 +1,5 @@
 """Tier 3's cases and their verdicts: what each case shows, the text drawn
-on its screen, and its capture compared with its golden."""
+on its screen, and its capture compared with its baseline."""
 
 import os
 import re
@@ -27,13 +27,13 @@ import t3_split
 import t3_trial
 import t3_use_cases
 import t3img
-from t3_common import GOLDEN, GUEST, HERE, ROOT, RUNDIR, rel
+from t3_common import BASELINE, GUEST, HERE, ROOT, RUNDIR, rel
 
 # Screens drawn by `t3 NAME` in the guest (guest/screens/NAME.sh), in the
 # the order the guided demo shows them in, then sixel-bound and
 # the benchmark scenarios, which have no demo page, except that cjk
-# stays last: vt-restore is compared with the last screen's golden, and its
-# golden is the cjk one (test_t3.py holds the two together).
+# stays last: vt-restore is compared with the last screen's baseline, and its
+# baseline is the cjk one (test_t3.py holds the two together).
 SCREENS = ["sgr", "colour-forms", "underline-styles", "underline-colour", "strike",
            "boxdraw", "blocks", "mosaic", "wide-margin", "combining", "emoji", "sync-hold", "sixel",
            "sixel-ramps", "sixel-article", "sixel-bound", "sixel-evict", "photos",
@@ -88,24 +88,24 @@ RATE_CHECKED = ["mpv-sixel"]
 # it is gone, so the entry goes with the fix. None today: both 7680x2160
 # variants once waited on a console bottleneck that is fixed.
 KNOWN_BOTTLENECKS = {}
-# A case compared with another case's golden: back from the scrollback, and
+# A case compared with another case's baseline: back from the scrollback, and
 # back from tty3 (vt-restore, with the last screen's).
 SAME_AS = {"photo-scrollforward": "photo-scroll", "img-scrollforward": "img-scroll",
            "vt-restore": SCREENS[-1]}
 # The variants whose last screen is not SCREENS[-1], by variant: the screen
 # their vt-restore is compared with, the last they draw.
 RESTORED = {"images-640x480": PICTURE_SCREENS[-1]}
-# The variants judged by another variant's goldens, by variant: the
-# directory under goldens/ their cases compare with. gl-1280x800 draws on the
-# GPU path, which draws the CPU path's bytes, so 2d-1280x800's goldens judge
+# The variants judged by another variant's baselines, by variant: the
+# directory under baselines/ their cases compare with. gl-1280x800 draws on the
+# GPU path, which draws the CPU path's bytes, so 2d-1280x800's baselines judge
 # it exactly (ADR-1303 D1, D11). two-cards-mirror-hotplug draws the same
 # screens as two-cards-mirror, and its second card is a bochs-display in place
-# of a virtio-gpu card, so two-cards-mirror's goldens judge it. A variant on a
+# of a virtio-gpu card, so two-cards-mirror's baselines judge it. A variant on a
 # machine without kernel VTs draws the screens of the variant on a VT whose
 # machine, configuration and head file it runs, since vtium.conf decides what
 # each display shows in the same way with or without VTs (ADR-1401 D3, D9),
-# so that variant's goldens judge it.
-GOLDENS_OF = {"gl-1280x800": "2d-1280x800", "seat-seatd": "2d-potato-min",
+# so that variant's baselines judge it.
+BASELINES_OF = {"gl-1280x800": "2d-1280x800", "seat-seatd": "2d-potato-min",
               "seat-logind": "2d-potato-min", "direct-logind": "2d-potato-min",
               "seat-seatd-wait": "2d-potato-min", "seat-seatd-stop": "2d-potato-min",
               "hand-over": "2d-potato-min", "reload-direct": "2d-potato-min",
@@ -116,18 +116,18 @@ GOLDENS_OF = {"gl-1280x800": "2d-1280x800", "seat-seatd": "2d-potato-min",
               "novt-closed-broken": "heads-closed-broken", "novt-open": "2d-640x480-psf16"}
 
 
-# The screens whose golden depends on a feature of the tree's console, by
+# The screens whose baseline depends on a feature of the tree's console, by
 # screen: the feature. The panic screen shows the maintainer's drawing of
 # Tux, as ASCII art in a console built without images and as a sprite in one
 # built with images (ADR-1401 D7), and the head variants run on whichever
-# tree the run builds. Such a screen has one golden for each build:
+# tree the run builds. Such a screen has one baseline for each build:
 # SCREEN.png judges it on a tree built without the feature, and
-# SCREEN+FEATURE.png on a tree built with it (golden_name).
+# SCREEN+FEATURE.png on a tree built with it (baseline_name).
 BY_FEATURE = {"panic": "images", "policy-panic": "images"}
 
 
 def same_as(case, variant=None):
-    """The case whose golden `case` of `variant` is compared with (SAME_AS,
+    """The case whose baseline `case` of `variant` is compared with (SAME_AS,
     RESTORED), on the same output (t3_devices.split)."""
     screen, output = t3_devices.split(case)
     if screen == "vt-restore" and variant in RESTORED:
@@ -135,8 +135,8 @@ def same_as(case, variant=None):
     return SAME_AS.get(screen, screen) + output
 
 
-def golden_name(case, variant=None, features=()):
-    """The name under the variant's goldens of the golden `case` of
+def baseline_name(case, variant=None, features=()):
+    """The name under the variant's baselines of the baseline `case` of
     `variant` is compared with, on a tree whose console is built with
     `features`: the case it is compared with (same_as), with "+FEATURE"
     after its screen when BY_FEATURE names a feature of that screen and the
@@ -147,8 +147,8 @@ def golden_name(case, variant=None, features=()):
     return screen + output
 
 
-def golden_names(case, variant=None):
-    """Every name golden_name gives `case` of `variant`, whatever the tree's
+def baseline_names(case, variant=None):
+    """Every name baseline_name gives `case` of `variant`, whatever the tree's
     features."""
     screen, output = t3_devices.split(same_as(case, variant))
     names = [screen + output]
@@ -175,7 +175,7 @@ DRAWS_PICTURES = IMAGE_SCREENS + PICTURE_SCREENS
 # placements (img-placeholder); and each
 # iTerm2 picture left the cursor on the row of its last pixel row, at its
 # left column, where a dropped picture leaves it at row 3 (img-iterm2). A
-# screen that reports anything else fails, whether or not its golden is
+# screen that reports anything else fails, whether or not its baseline is
 # reviewed yet.
 REPLIES = {
     "img-png": ["i=41;OK", "i=42;OK", "i=43;OK", "removed", "i=44;OK",
@@ -197,7 +197,7 @@ REPLIES = {
 # it still played, or of an animation that never played, does not show, and
 # the pictures drawn through placeholder cells, which a console that drew
 # the cells as glyphs does not show. The driver captures such a screen once
-# it has settled showing them, and the case fails, whatever its golden says,
+# it has settled showing them, and the case fails, whatever its baseline says,
 # when it never does (t3_scenario.capture_screen).
 SHOWS = {
     "img-animation": [("anim-stopped", 5, 3), ("anim-ended", 20, 3)],
@@ -228,7 +228,7 @@ def keyed(name):
 def cases(screens=None):
     """Every case of a variant's report: each of `screens` (default SCREENS)
     and the keyed cases after it, then the VT switch (a check without a
-    golden) and the restore after it."""
+    baseline) and the restore after it."""
     out = []
     for name in SCREENS if screens is None else screens:
         out += [name] + keyed(name)
@@ -241,7 +241,7 @@ CASES = cases()
 def restore_caption(screen):
     """What the vt-restore case shows when `screen` was the last screen drawn."""
     return ("Back on tty2 after Ctrl+Alt+F2, the %s screen redrawn by the first instance. "
-            "Correct: identical to the %s golden." % (screen, screen))
+            "Correct: identical to the %s baseline." % (screen, screen))
 
 # What each check shows and what correct looks like, for the conformance run
 # page; a screen's comes from the header comment of its script (describe).
@@ -251,7 +251,7 @@ CHECKS = {
                         "picture travelling with its lines. Correct: the photograph whole, "
                         "at the rows it was drawn on, nothing over the lines below it.",
     "photo-scrollforward": "After Shift+PageDown, back from the scrollback. Correct: identical "
-                           "to the photo-scroll golden, nothing of the photograph left on "
+                           "to the photo-scroll baseline, nothing of the photograph left on "
                            "the lines.",
     "sixel-evict-rotated": "The sixel-evict screen turned with Logo+=: a scaled copy of the last "
                            "picture, which on bbulk fits the full image budget only once picture "
@@ -271,7 +271,7 @@ CHECKS = {
                       "having travelled into the scrollback with their lines. Correct: both "
                       "pictures whole and at the rows they were drawn on.",
     "img-scrollforward": "After Shift+PageDown, back from the scrollback. Correct: identical "
-                         "to the img-scroll golden, the top two bands of each picture out of "
+                         "to the img-scroll baseline, the top two bands of each picture out of "
                          "view again.",
     "vt-switch": "After Ctrl+Alt+F3, the second kmscon instance on tty3 with its login "
                  "prompt. Correct: a drawn screen that is neither blank nor the tty2 "
@@ -298,23 +298,23 @@ CHECKS = {
     **t3_use_cases.CHECKS,
     **t3_ghostty.CHECKS,
 }
-# The checks without a golden: each passes when its capture was taken, or,
+# The checks without a baseline: each passes when its capture was taken, or,
 # on a guest with no display to capture, when the scenario reports it
 # passed (the variant's metadata, "passed"). sync-clock is a benchmark
 # whose figures are reported, not judged, and whose picture judges only
 # that the screen finished.
-NO_GOLDEN = {"vt-switch", "sync-clock", *t3_power.CHECKS, *t3_pointer.CHECKS, *t3_devices.CHECKS,
+NO_BASELINE = {"vt-switch", "sync-clock", *t3_power.CHECKS, *t3_pointer.CHECKS, *t3_devices.CHECKS,
              *t3_images.CHECKS, *t3_seat.CHECKS, *t3_handover.CHECKS, *t3_keyecho.CHECKS,
              *t3_heads.CHECKS, *t3_fonts.CHECKS, *t3_legacy.CHECKS, *t3_apply.CHECKS, *t3_trial.CHECKS,
              *t3_split.CHECKS, *t3_sessions.CHECKS, *(set(t3_clock.CHECKS) - {t3_clock.OFF}),
              *t3_use_cases.CHECKS, *t3_ghostty.CHECKS}
 
-PROVISIONAL_FILE = os.path.join(HERE, "provisional.tsv")
+UNAPPROVED_FILE = os.path.join(HERE, "unapproved.tsv")
 
 
-def read_provisional(path=PROVISIONAL_FILE):
-    """provisional.tsv as {golden "VARIANT/SCREEN": why}: vtium's goldens the
-    operator has not reviewed. A malformed line, or a golden listed twice, is
+def read_unapproved(path=UNAPPROVED_FILE):
+    """unapproved.tsv as {baseline "VARIANT/SCREEN": why}: vtium's baselines the
+    operator has not reviewed. A malformed line, or a baseline listed twice, is
     refused."""
     out = {}
     with open(path) as f:
@@ -331,19 +331,19 @@ def read_provisional(path=PROVISIONAL_FILE):
     return out
 
 
-PROVISIONAL = read_provisional()
+UNAPPROVED = read_unapproved()
 
 
-def check_goldens(cases_of, root, provisional=()):
-    """Every reason the goldens under `root` cannot judge a run: a golden or
+def check_baselines(cases_of, root, unapproved=()):
+    """Every reason the baselines under `root` cannot judge a run: a baseline or
     sidecar no case of a variant they judge compares with (`cases_of` maps
-    each such variant to its cases, and GOLDENS_OF names the directory a
-    variant compares with), and a `provisional` row (vtium's
-    provisional.tsv) for a golden that does not exist."""
+    each such variant to its cases, and BASELINES_OF names the directory a
+    variant compares with), and a `unapproved` row (vtium's
+    unapproved.tsv) for a baseline that does not exist."""
     used = {}
     for variant, cases_of_variant in cases_of.items():
-        used.setdefault(GOLDENS_OF.get(variant, variant), set()).update(
-            name for c in cases_of_variant for name in golden_names(c, variant))
+        used.setdefault(BASELINES_OF.get(variant, variant), set()).update(
+            name for c in cases_of_variant for name in baseline_names(c, variant))
     errors = []
     for dirpath, _, names in os.walk(root):
         for name in names:
@@ -353,10 +353,10 @@ def check_goldens(cases_of, root, provisional=()):
                 continue
             directory, _, screen = stem.partition(os.sep)
             if screen not in used.get(directory, ()):
-                errors.append("%s is a golden no case draws" % rel(path))
-    for golden in provisional:
-        if not os.path.exists(os.path.join(root, golden + ".png")):
-            errors.append("provisional.tsv lists %s, which has no golden" % golden)
+                errors.append("%s is a baseline no case draws" % rel(path))
+    for baseline in unapproved:
+        if not os.path.exists(os.path.join(root, baseline + ".png")):
+            errors.append("unapproved.tsv lists %s, which has no baseline" % baseline)
     return sorted(errors)
 
 # Seconds a screen script may run on the host before its text is given up.
@@ -468,15 +468,15 @@ def screen_text(case, log, variant=None):
     return text.rstrip("\n").split("\n")
 
 
-def golden_for(variant, case, root=None, features=()):
-    """(golden, tolerance sidecar) paths for a case under `root` (default
-    GOLDEN), in the variant's directory or the one GOLDENS_OF names, on a
-    tree whose console is built with `features` (golden_name), or (None,
-    None) for a check without a golden (NO_GOLDEN)."""
-    if case in NO_GOLDEN:
+def baseline_for(variant, case, root=None, features=()):
+    """(baseline, tolerance sidecar) paths for a case under `root` (default
+    BASELINE), in the variant's directory or the one BASELINES_OF names, on a
+    tree whose console is built with `features` (baseline_name), or (None,
+    None) for a check without a baseline (NO_BASELINE)."""
+    if case in NO_BASELINE:
         return None, None
-    base = golden_name(case, variant, features)
-    directory = os.path.join(root or GOLDEN, GOLDENS_OF.get(variant, variant))
+    base = baseline_name(case, variant, features)
+    directory = os.path.join(root or BASELINE, BASELINES_OF.get(variant, variant))
     return (os.path.join(directory, base + ".png"),
             os.path.join(directory, base + ".tol"))
 
@@ -488,38 +488,38 @@ def write_thumb(img, path):
 
 def evaluate(variant, case, ppm, meta, log, root=None, verdict=None, features=()):
     """The report entry for one case, from its capture (or None), judged by
-    its golden under `root` on a tree whose console is built with `features`
-    (golden_for). A case of a variant whose
-    `verdict` is "capture", the showcase's, has no golden: it carries the
+    its baseline under `root` on a tree whose console is built with `features`
+    (baseline_for). A case of a variant whose
+    `verdict` is "capture", the showcase's, has no baseline: it carries the
     status capture once captured, which passes and judges nothing, and
     fails only when it has no capture or the scenario found it wrong. A
     case that a check found it cannot run on this guest (the metadata's
     "skipped") carries the status skip and why, which passes, unless the
     check also gave it an error."""
-    golden, tolpath = ((None, None) if verdict == "capture"
-                       else golden_for(variant, case, root, features))
+    baseline, tolpath = ((None, None) if verdict == "capture"
+                       else baseline_for(variant, case, root, features))
     stem = os.path.join(RUNDIR, variant, case)
     description, wrong = describe(case)
     if t3_devices.split(case)[0] == "vt-restore" and variant in RESTORED:
         description = restore_caption(RESTORED[variant])
     entry = {"name": "%s/%s" % (variant, case), "description": description,
-             "wrong": wrong, "text": screen_text(case, log, variant), "golden": rel(golden),
+             "wrong": wrong, "text": screen_text(case, log, variant), "baseline": rel(baseline),
              "actual": None, "diff": None, "tolerance": None,
-             "thumb_actual": None, "thumb_golden": None, "thumb_diff": None,
+             "thumb_actual": None, "thumb_baseline": None, "thumb_diff": None,
              "stats": {"pixels": 0, "bbox": [], "max_delta": 0}}
-    # The golden's thumbnail comes first, so a case that fails without a
+    # The baseline's thumbnail comes first, so a case that fails without a
     # capture still shows on the contact sheet what it should have drawn.
     gimg = None
-    if golden is not None and os.path.exists(golden):
-        gimg = t3img.read(golden)
+    if baseline is not None and os.path.exists(baseline):
+        gimg = t3img.read(baseline)
         os.makedirs(os.path.dirname(stem), exist_ok=True)
-        entry["thumb_golden"] = write_thumb(t3img.thumbnail(gimg), stem + ".golden.thumb.png")
+        entry["thumb_baseline"] = write_thumb(t3img.thumbnail(gimg), stem + ".baseline.thumb.png")
     try:
         tol = entry["tolerance"] = t3img.load_tol(tolpath)
     except ValueError as e:  # a malformed sidecar fails its case, loudly
         entry["status"], entry["error"] = "fail", str(e)
         return entry
-    if ppm is None and golden is None and case in meta.get("passed", ()):
+    if ppm is None and baseline is None and case in meta.get("passed", ()):
         entry["status"] = "pass"
         entry["note"] = "passed on the guest's state; the guest has no display to capture"
         return entry
@@ -544,7 +544,7 @@ def evaluate(variant, case, ppm, meta, log, root=None, verdict=None, features=()
         if error:
             entry["status"], entry["error"] = "fail", error
         return entry
-    if golden is None:  # a check, passed when the capture was taken
+    if baseline is None:  # a check, passed when the capture was taken
         entry["status"] = "pass"
         if meta.get("notes", {}).get(case):
             entry["note"] = meta["notes"][case]
@@ -560,16 +560,16 @@ def evaluate(variant, case, ppm, meta, log, root=None, verdict=None, features=()
         entry["thumb_diff"] = write_thumb(t3img.diff_thumbnail(img, points),
                                           stem + ".diff.thumb.png")
     entry["status"] = t3img.verdict(stats, tol)
-    reviewed = "%s/%s" % (GOLDENS_OF.get(variant, variant), golden_name(case, variant, features))
-    if reviewed in PROVISIONAL:
-        entry["note"] = ("provisional: not yet reviewed, so not judged; judged, it would be %s"
+    reviewed = "%s/%s" % (BASELINES_OF.get(variant, variant), baseline_name(case, variant, features))
+    if reviewed in UNAPPROVED:
+        entry["note"] = ("unapproved: not yet reviewed, so not judged; judged, it would be %s"
                          % entry["status"])
-        entry["status"] = "provisional"
+        entry["status"] = "unapproved"
     figures = meta.get("bench", {}).get(case, {})
     if figures.get("error"):  # drawn, but not measured
         entry["status"], entry["error"] = "fail", figures["error"]
     elif case in RATE_CHECKED:
-        # judged whatever the pixels said, a provisional golden's included:
+        # judged whatever the pixels said, an unapproved baseline's included:
         # judge_rate only fails the case or adds a note
         judge_rate(entry, variant, case, figures)
     error = meta.get("errors", {}).get(case)

@@ -4,7 +4,7 @@ switch.
 
 The variant hand-over runs the minspec tree in direct mode on the minspec
 machine, logs in, draws its screens and switches VTs as 2d-potato-min does,
-and is judged by its goldens (t3_evaluate.GOLDENS_OF). Then its check
+and is judged by its baselines (t3_evaluate.BASELINES_OF). Then its check
 `hand-over` types `t3 hand-over` in the logged-in shell. The script
 (guest/screens/hand-over.sh) turns on focus reporting (mode 1004) and sends
 setBackground, so vtium lets go of the card. The agent (guest/t3-agent),
@@ -18,7 +18,7 @@ The check passes when the probe became the card's master and drew, the VT
 shown stayed 2, the script received a focus-out (CSI O) and then a focus-in
 (CSI I), vtium logged that it handed the display over and that the
 hand-over ended, and vtium draws the console again: the screen after the
-hand-over is not one color. The capture is that screen, judged by no golden.
+hand-over is not one color. The capture is that screen, judged by no baseline.
 """
 
 import os

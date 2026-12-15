@@ -32,7 +32,7 @@
 # square is a kmscon fault, and a pair off alike is the display's doing: a
 # colour profile, or dimming of a small bright patch on a black screen. The
 # swatches repeat the pairs on mid-grey (128;128;128), so no colour is judged
-# against black alone. The tier 3 goldens are compared exactly, so they pin
+# against black alone. The tier 3 baselines are compared exactly, so they pin
 # each colour. The last line is the cell size the terminal reports.
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/sixel-common.inc"
 sixel_offered

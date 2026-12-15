@@ -12,7 +12,7 @@ A `# kit:` line names the VT demo's review kit the page belongs to (`sixel` or `
 
 `key-echo.sh` draws no screen of the scenario either: tier 3's key-echo check (`t3_keyecho.py`) runs it. A program in raw mode echoes the keys the driver types. The script reports its window and the keys the program read on the event port, as a benchmark screen does.
 
-`clock.sh` draws no screen of the scenario either: tier 3's frame clock checks (`t3_clock.py`) run it to draw the idle screen they leave on the display while they change the vtlook and `look-clock`, and `clock-off`'s capture of it under `t3-roll-afterglow` is judged by its golden.
+`clock.sh` draws no screen of the scenario either: tier 3's frame clock checks (`t3_clock.py`) run it to draw the idle screen they leave on the display while they change the vtlook and `look-clock`, and `clock-off`'s capture of it under `t3-roll-afterglow` is judged by its baseline.
 
 `pointer.sh` draws no screen of the scenario: tier 3's pointer case (`t3_pointer.py`) runs it after each move of the pointer, and it prints the guest's DRM atomic state on the event port, where the case checks that no plane besides the primary shows the arrow.
 

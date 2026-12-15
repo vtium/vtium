@@ -3,7 +3,7 @@
 by tier 3's variant showcase-1920x1080 for the documentation (ADR-1502 D6).
 
 The variant's cases carry the status `capture`: they pass and judge
-nothing, and no golden judges them. This module holds what the variant needs
+nothing, and no baseline judges them. This module holds what the variant needs
 beyond the harness:
 
 - the fonts, each pinned by its URL and SHA-256 and fetched into a cache
@@ -21,7 +21,7 @@ beyond the harness:
   (`header_faults`);
 - the pages: each scene's capture copied into docs/showcase/, the fonts
   scene's four captures cropped to their bands and stacked, the two
-  small-machine goldens copied beside them, the grid of nine panes cut
+  small-machine baselines copied beside them, the grid of nine panes cut
   out of nine screens (`grid`), the showcase page with each category's
   hero, and a page for each category with its scenes and figures, with
   the source of each font and each photograph (`compose`).
@@ -537,7 +537,7 @@ def header_faults(screens=SCREENS_DIR, figure_dir=FIGURES):
             if scene.hero:
                 named.append(scene.script)
     if SMALL_MACHINES in heroes:
-        # the small machines' hero is a golden, which carries no header
+        # the small machines' hero is a baseline, which carries no header
         heroes[SMALL_MACHINES].append(SMALL_HERO)
     for category, named in heroes.items():
         if not named:
@@ -566,19 +566,19 @@ def header_faults(screens=SCREENS_DIR, figure_dir=FIGURES):
 # for each screen of every scene, in that order.
 SCENES = scenes()
 SCREENS = [case for scene in SCENES for case in scene.cases]
-# The two small-machine goldens of the category small machines, copied into
+# The two small-machine baselines of the category small machines, copied into
 # docs/showcase/small/ so the README and the site share one copy: each its
-# golden, the copy's name, its alt text and its caption. They are tier 3
-# goldens, not scenes of the variant, so they carry no header lines. The
+# baseline, the copy's name, its alt text and its caption. They are tier 3
+# baselines, not scenes of the variant, so they carry no header lines. The
 # category's hero is the 320x240 screen, the smallest display vtium
 # supports (SMALL_HERO), so each caption stands on its own: the page shows
 # either one without the other.
 SMALL_INTRO = ("The same console runs on a machine with 512 MB of memory and no GPU. These "
-               "screens come from vtium's smallest build, minspec. They are tier 3 goldens: "
+               "screens come from vtium's smallest build, minspec. They are tier 3 baselines: "
                "saved screens that vtium's tests in a virtual machine compare its output "
                "against.")
 SMALL = [
-    ("tools/tier3/goldens/2d-640x480-psf16/sgr.png", "small/sgr.png",
+    ("tools/tier3/baselines/2d-640x480-psf16/sgr.png", "small/sgr.png",
      "vtium on a 640×480 display: the labels fg30 to fg97 in their own colors and bg40 to "
      "bg107 on their own backgrounds, each set wrapped over two rows, with fg30 and bg40 "
      "drawn black on black; the words bold, underline, reverse, bold-underline-red, faint "
@@ -589,7 +589,7 @@ SMALL = [
      "Unifont's glyphs, and the grid is 80 by 30 cells. The font has no italic face, so "
      "vtium slants the word `italic` itself. It moves the upper rows of each letter to the "
      "right in steps of one pixel, and the lowest rows stay where they are."),
-    ("tools/tier3/goldens/2d-320x240-psf8/small-console.png", "small/small-console.png",
+    ("tools/tier3/baselines/2d-320x240-psf8/small-console.png", "small/small-console.png",
      "vtium on a 320×240 display: a ruler of 40 columns, a colored directory listing, the 16 "
      "background colors, six color names, bold, faint, underlined, reversed and struck "
      "words, a box of sprite lines around cpu, mem and load figures, a line of Latin-1, "
@@ -783,7 +783,7 @@ def faults(events, name):
 
 
 # The page: the scenes' captures, the fonts scene's bands stacked, the
-# small-machine goldens, and docs/showcase/README.md.
+# small-machine baselines, and docs/showcase/README.md.
 
 def bands(events):
     """{frit: (rows, cell height)} from the event port's lines `T3-BAND FRIT
@@ -999,7 +999,7 @@ def shown(screens, figure_dir):
     """{category: ([(alt, image, caption)], [Figure])}: what each category
     of CATEGORIES shows, its hero first and its other scenes in the order of
     their names, then its figures in the order `figures` gives them. The
-    small machines show their goldens, the hero first. A category that
+    small machines show their baselines, the hero first. A category that
     shows nothing is left out."""
     out = {}
     for scene in scenes(screens):
@@ -1028,7 +1028,7 @@ def kinds(images, figs):
 
 def made(report, date):
     """The section "How these screens are made": the build's commit, the
-    date, the machine, each font, each photograph and each copied golden."""
+    date, the machine, each font, each photograph and each copied baseline."""
     v = report["variants"][VARIANT]
     commit = report["tools"]["vtium"]
     console = v.get("console") or {}
@@ -1071,7 +1071,7 @@ def made(report, date):
               "| File | What it shows | Author | License | Source | Made by | "
               "SHA-256 of the file |", "|---|---|---|---|---|---|---|"]
     lines += ["| %s |" % " | ".join(row) for row in photo_rows()]
-    lines += ["", "The small-machine screens are copies of these goldens:", "",
+    lines += ["", "The small-machine screens are copies of these baselines:", "",
               "| Image | Copied from | SHA-256 |", "|---|---|---|"]
     for src, name, _, _ in SMALL:
         lines.append("| `%s` | [`%s`](https://github.com/vtium/vtium/blob/main/%s) | `%s` |"
@@ -1139,7 +1139,7 @@ def category_page(category, images, figs):
 def compose(run=None, report=REPORT, out=OUT, screens=SCREENS_DIR, figure_dir=FIGURES,
             panes=GRID_PANES, size=GRID_PANE):
     """Writes the showcase into `out` from the last run of the variant: each
-    scene's image, the small-machine goldens in small/, the grid of `panes`
+    scene's image, the small-machine baselines in small/, the grid of `panes`
     cut from those images (write_grid), README.md and a page for each
     category that shows something. Refuses while a scene's or a
     figure's header lines are wrong (header_faults), and refuses a run in

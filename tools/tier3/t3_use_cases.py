@@ -57,7 +57,7 @@ the console's log since the case began in console.log, the session's
 folder with the player's step files and vtium-config's live.log in session/,
 and the files under /etc/vtium and the draft in files/. The next case
 starts from its own machine. A case that passes keeps the real screen at
-its end as its capture, judged by no golden. A case whose plan has a
+its end as its capture, judged by no baseline. A case whose plan has a
 `waits-for` line passes while it fails, and fails once it passes, as the
 stand-in runner reports it.
 

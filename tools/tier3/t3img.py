@@ -2,10 +2,10 @@
 """Image I/O and masked comparison with tolerances for the tier 3 harness.
 
 Stdlib only. Reads binary PPM (P6, what QEMU's screendump writes) and 8-bit
-RGB/RGBA PNG; writes PNG through zlib, so goldens of very large screens stay
+RGB/RGBA PNG; writes PNG through zlib, so baselines of very large screens stay
 small enough to commit.
 
-A golden may have a tolerance sidecar beside it, `<screen>.tol`, of key=value
+A baseline may have a tolerance sidecar beside it, `<screen>.tol`, of key=value
 lines (`#` starts a comment):
 
     max_delta=1          largest per-channel difference allowed
@@ -21,7 +21,7 @@ Tier 2 is building its own compare tool, pixcmp, in parallel. The two should
 be merged once both exist.
 
 Usage:
-    t3img.py compare ACTUAL GOLDEN [--tol FILE] [--diff OUT.png]
+    t3img.py compare ACTUAL BASELINE [--tol FILE] [--diff OUT.png]
     t3img.py topng IN OUT.png
 """
 
@@ -308,22 +308,22 @@ def regions_merged(points, cell=16, limit=MAX_REGIONS):
     return len(_cluster(points, cell)) > limit
 
 
-def compare(actual, golden, masks=()):
+def compare(actual, baseline, masks=()):
     """Compare two images exactly outside the mask rectangles.
 
     Returns (stats, diff_image_or_None, points). stats has pixels, bbox (the
     clustered regions) and max_delta; a size mismatch counts every pixel and
     boxes the whole larger frame.
     """
-    if (actual.width, actual.height) != (golden.width, golden.height):
-        w, h = max(actual.width, golden.width), max(actual.height, golden.height)
+    if (actual.width, actual.height) != (baseline.width, baseline.height):
+        w, h = max(actual.width, baseline.width), max(actual.height, baseline.height)
         return {"pixels": w * h, "bbox": [[0, 0, w, h]], "max_delta": 255,
                 "size_mismatch": [[actual.width, actual.height],
-                                  [golden.width, golden.height]]}, None, []
+                                  [baseline.width, baseline.height]]}, None, []
     w = actual.width
     points, max_delta = [], 0
     for y in range(actual.height):
-        ra, rg = actual.row(y), golden.row(y)
+        ra, rg = actual.row(y), baseline.row(y)
         if ra == rg:
             continue
         for x in range(w):
@@ -354,9 +354,9 @@ def compare(actual, golden, masks=()):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    c = sub.add_parser("compare", help="compare ACTUAL with GOLDEN; exit 1 on fail")
+    c = sub.add_parser("compare", help="compare ACTUAL with BASELINE; exit 1 on fail")
     c.add_argument("actual")
-    c.add_argument("golden")
+    c.add_argument("baseline")
     c.add_argument("--tol", help="tolerance sidecar (default: none, exact)")
     c.add_argument("--diff")
     t = sub.add_parser("topng", help="convert a PPM or PNG to PNG")
@@ -367,7 +367,7 @@ def main(argv=None):
         write_png(args.dst, read(args.src))
         return 0
     tol = load_tol(args.tol)
-    stats, diff, _ = compare(read(args.actual), read(args.golden),
+    stats, diff, _ = compare(read(args.actual), read(args.baseline),
                              tol["masks"] if tol else ())
     if diff is not None and args.diff:
         write_png(args.diff, diff)

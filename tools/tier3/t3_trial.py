@@ -64,7 +64,7 @@ out, whatever apply did. So in the four palette checks vtium must not log
 that the trial's time ran out, and a trial that went back must have gone
 back for the reason its check drove, as the root process logs it.
 
-Each check keeps the screen after the shell answered, judged by no golden.
+Each check keeps the screen after the shell answered, judged by no baseline.
 
 References:
 - ADR-1401 D12, with its note of 2026-12-03: the trial, k, the count, the revert when the connection closes, `trial-running`, and the restart with exit status 100 for a closed candidate under an open policy.

@@ -24,7 +24,7 @@ reloads vtium (`clock-conf`):
   line of a second inside a 4 s window reports a flip, and two screenshots
   taken a second apart are identical. The render timer must have logged
   lines before the window, so it is known to log. The second screenshot is
-  the case's capture, which its golden judges: roll's bar at time 0 and
+  the case's capture, which its baseline judges: roll's bar at time 0 and
   afterglow with no frame before (ADR-1305 D5, "Tier 3 judges a
   time-reading or feedback look under `look-clock=off`").
 - clock-refresh: sets the vtlook t3-roll, roll alone, under
@@ -91,8 +91,8 @@ import t3_heads
 import t3_split
 
 # The idle screen, which each check draws on (guest/screens/clock.sh), and
-# the checks. clock-off's capture is judged by its golden; the others are
-# checks without one (t3_evaluate.NO_GOLDEN).
+# the checks. clock-off's capture is judged by its baseline; the others are
+# checks without one (t3_evaluate.NO_BASELINE).
 SCREEN = "clock"
 OFF = "clock-off"
 REFRESH = "clock-refresh"
@@ -549,7 +549,7 @@ def draw_idle(vm):
 
 
 def check_off(v, vm, work, caps, errors, log):
-    """The clock-off check (CHECKS). Its capture is judged by its golden."""
+    """The clock-off check (CHECKS). Its capture is judged by its baseline."""
     shots = (os.path.join(work, OFF + "-a.ppm"), os.path.join(work, OFF + ".ppm"))
     try:
         draw_idle(vm)

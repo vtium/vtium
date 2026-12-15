@@ -10,7 +10,7 @@ Cullet Mono holds the ten segmented digits, U+1FBF0 to U+1FBF9, and none
 of the other characters, so vtium's sprites and the look's layers, GNU
 Unifont last, draw the rest.
 
-The variant draws two screens, each judged by its golden:
+The variant draws two screens, each judged by its baseline:
 
 - CHART, a grid of every character of both blocks that Unicode 18.0
   assigns, 64 to a row, each row labelled with its range of codepoints,
@@ -750,7 +750,7 @@ def variants():
 def run(v, vm, work, caps, errors, log):
     """The check CASE, after the screens: judges CHART's capture, logs the
     count of each source and writes SOURCES. Like every check without a
-    golden, it keeps a capture, CHART's, only when it passes."""
+    baseline, it keeps a capture, CHART's, only when it passes."""
     try:
         path = caps.get(CHART)
         if not path:
