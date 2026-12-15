@@ -9,7 +9,8 @@ use vtium_font::set::{Set, SetFace};
 use vtium_font::sprite::Range;
 use vtium_font::{Cell, Decorations, Face, Font, Glyph, RangeCoverage, SpritePolicy, Style};
 use vtium_render::{Canvas, Config, DrawState, Renderer};
-use vtium_term::{Age, Terminal, WidthMethod};
+use vtium_term::images::{Kitty, Sixel, Switches};
+use vtium_term::{Age, ImageString, Terminal, WidthMethod};
 
 use crate::profiles::{Glyphs, Layout, Profile};
 use crate::{bars, card};
@@ -419,11 +420,43 @@ pub fn clusters_shown(profiles: &[&Profile]) -> Result<Vec<StyleClusters>, Strin
 }
 
 /// A terminal of `layout`'s grid that has taken `bytes`, as a host starts
-/// one: the Unicode width method, and what RIS returns to.
+/// one: the Unicode width method, what RIS returns to, and sixel and kitty
+/// graphics on, their pictures made in cells of 8x16 pixels.
 pub fn terminal(layout: &Layout, bytes: &[u8]) -> Result<Terminal, String> {
-    let mut term = Terminal::new(layout.cols, layout.rows, 0);
+    terminal_in(layout, (8, 16), bytes)
+}
+
+/// A terminal as [`terminal`] starts one, its pictures made in cells of
+/// `cell` pixels, as the console makes them in its font's cell. The card's
+/// kitty test cases send raw pixels, which the terminal decodes itself; a
+/// picture that needs the image helper is not on the card.
+pub fn terminal_in(layout: &Layout, cell: (u32, u32), bytes: &[u8]) -> Result<Terminal, String> {
+    start(layout.cols, layout.rows, cell, bytes)
+}
+
+/// A terminal of a grid `cols` by `rows` that has taken `bytes`, as
+/// [`terminal`] starts one. A run view draws on it.
+pub fn grid_terminal(cols: usize, rows: usize, bytes: &[u8]) -> Result<Terminal, String> {
+    start(cols, rows, (8, 16), bytes)
+}
+
+/// A terminal of a grid `cols` by `rows`, its pictures made in cells of
+/// `cell` pixels, that has taken `bytes`, as [`terminal`] starts one.
+fn start(cols: usize, rows: usize, cell: (u32, u32), bytes: &[u8]) -> Result<Terminal, String> {
+    let mut term = Terminal::new(cols, rows, 0);
     term.set_default_width_method(WidthMethod::Unicode);
     term.screen_mut().set_width_method(WidthMethod::Unicode);
+    term.screen_mut().set_image_limit(1 << 26);
+    term.set_image_switches(Switches {
+        sixel: true,
+        kitty: true,
+        iterm2: false,
+    });
+    term.set_image_handler(ImageString::Sixel, Some(Box::new(Sixel::default())));
+    term.set_image_handler(ImageString::Kitty, Some(Box::new(Kitty::default())));
+    term.screen_mut()
+        .set_image_cell(cell.0, cell.1)
+        .map_err(|e| format!("the picture cell {}x{}: {e:?}", cell.0, cell.1))?;
     let mut rest = bytes;
     while !rest.is_empty() {
         let taken = term.input(rest);
@@ -450,7 +483,7 @@ pub fn screens(profile: &Profile, sources: &Sources) -> Result<Vec<Image>, Strin
     (0..layout.pages)
         .map(|page| {
             let bytes = card::page(profile, &layout, page);
-            let term = terminal(&layout, &bytes)?;
+            let term = terminal_in(&layout, profile.cell, &bytes)?;
             let mut canvas = Canvas::new(profile.width, profile.height, 0);
             let config = Config {
                 depth: profile.display,

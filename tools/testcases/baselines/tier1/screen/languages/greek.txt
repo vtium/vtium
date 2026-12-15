@@ -1,0 +1,59 @@
+size 40x22
+cursor 24,21
+flags AUTO_WRAP
+row 0 |The UDHR, Article 1:|
+attr 0 0-19 fg=8
+row 1 |Όλοι οι άνθρωποι γεννιούνται ελεύθεροι|
+row 2 |και ίσοι στην αξιοπρέπεια και τα|
+row 3 |δικαιώματα.|
+row 4 |Words for "free and equal":|
+attr 4 0-26 fg=8
+row 5 |plain     ελεύθεροι και ίσοι|
+attr 5 0-9 fg=8
+row 6 |bold      ελεύθεροι και ίσοι|
+attr 6 0-9 fg=8
+attr 6 10-27 bold
+row 7 |italic    ελεύθεροι και ίσοι|
+attr 7 0-9 fg=8
+attr 7 10-27 italic
+row 8 |b italic  ελεύθεροι και ίσοι|
+attr 8 0-9 fg=8
+attr 8 10-27 bold italic
+row 9 |dim       ελεύθεροι και ίσοι|
+attr 9 0-9 fg=8
+attr 9 10-27 dim
+row 10 |reverse   ελεύθεροι και ίσοι|
+attr 10 0-9 fg=8
+attr 10 10-27 inverse
+row 11 |underline ελεύθεροι και ίσοι|
+attr 11 0-9 fg=8
+attr 11 10-27 underline
+row 12 |double    ελεύθεροι και ίσοι|
+attr 12 0-9 fg=8
+attr 12 10-27 underline=double
+row 13 |curly     ελεύθεροι και ίσοι|
+attr 13 0-9 fg=8
+attr 13 10-27 underline=curly
+row 14 |dotted    ελεύθεροι και ίσοι|
+attr 14 0-9 fg=8
+attr 14 10-27 underline=dotted
+row 15 |dashed    ελεύθεροι και ίσοι|
+attr 15 0-9 fg=8
+attr 15 10-27 underline=dashed
+row 16 |red line  ελεύθεροι και ίσοι|
+attr 16 0-9 fg=8
+attr 16 10-27 underline ul=#ff0000
+row 17 |struck    ελεύθεροι και ίσοι|
+attr 17 0-9 fg=8
+attr 17 10-27 strike
+row 18 |overline  ελεύθεροι και ίσοι|
+attr 18 0-9 fg=8
+attr 18 10-27 overline
+row 19 |raised    ελεύθεροι και ίσοι|
+attr 19 0-9 fg=8
+attr 19 10-27 superscript
+row 20 |lowered   ελεύθεροι και ίσοι|
+attr 20 0-9 fg=8
+attr 20 10-27 subscript
+row 21 |Unicode:  x² H₂O ᵝᵞᵟ ᵦᵧᵨ|
+attr 21 0-9 fg=8

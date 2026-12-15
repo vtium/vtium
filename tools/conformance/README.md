@@ -1,6 +1,6 @@
 # conformance
 
-Tier 1 for vtium. `vtium-replay` meets the replay interface, interface 1.14: `corpus/INTERFACE.md`, interface 1.0, with vtium's additions in `INTERFACE-vtium.md`, over `vtium-parse` and `vtium-term`. `conformance` replays every case of tier 1's case list, `corpus/cases.list`, through it and judges each against its baselines, plays every behaviour scenario through it and judges each against its transcript, and plays every capability scenario through it, each judged by vtium's capability list. The baselines are the judge: every difference from a baseline fails, unless the unapproved list, `unapproved.tsv`, names the case or the scenario.
+Tier 1 for vtium. `vtium-replay` meets the replay interface, interface 1.14: `corpus/INTERFACE.md`, interface 1.0, with vtium's additions in `INTERFACE-vtium.md`, over `vtium-parse` and `vtium-term`. `conformance` replays every case of tier 1's case list, `corpus/cases.list`, through it and judges each against its baselines, plays every behaviour scenario through it and judges each against its transcript, plays every capability scenario through it, each judged by vtium's capability list. The baselines are the judge: every difference from a baseline fails, unless the unapproved list, `unapproved.tsv`, names the case or the scenario.
 
 The corpus, its baselines, the interface and the scenarios are kept here (The copies). The tools that make and check them are written here in Rust: the generator of the synthetic cases, the recorder of the programs' cases, and the interface check. Nothing here reads another repository or runs code from outside the tree.
 
@@ -11,6 +11,7 @@ make conformance          # every case, both views and the chunking check
 make conformance-probes   # the capability list, through the capability scenarios
 make conformance-issues   # the capability list and ADR-1000 agree with GitHub (gh)
 make conformance-record OUT=DIR [NAMES='prog-shell ...']   # records the programs' cases; not a gate
+make conformance-testcases-write [IDS='attributes/strike ...'] [REPLACE=1]   # writes test cases' state baselines; not a gate
 make tier1-shots [OUT=DIR]  # draws every baseline as a picture for review; not a gate
 make tier1-play CASE=NAME   # plays a case in this terminal, one screen at a time; or SCENARIO=NAME
 target/release/conformance generate DIR   # writes every synthetic case and prints its cases.list lines
@@ -38,6 +39,7 @@ target/release/conformance cases --bin NAME DIR              # writes a case's r
 | `src/spec.rs` | The interface's `describe` and `grammar` blocks, over 1.0 and vtium's additions, and the check of a line against the grammar. |
 | `src/runner.rs` | The case list, the masking and the verdict on each case. |
 | `src/runner/chunking.rs` | The chunking check: each case with extra cuts at random offsets. |
+| `src/runner/testcases.rs` | The test repository's test cases: each fixture's replay input, its state baselines and their unapproved list, the verdict in each view, and the writer of new baselines. |
 | `src/scenario.rs`, `src/scenario/` | The scenarios: the reader and its commands (`commands.rs`), the key names (`keys.rs`), the string syntax that the scenarios and the worked examples share (`strings.rs`), the transcript printer and its check (`transcript.rs`), the play through vtium-replay's code (`run.rs`), the capability rules (`capability.rs`) and the player for review and the key reader both players share (`play.rs`). |
 | `src/bin/conformance/scenarios.rs` | `conformance scenarios`, and the scenarios' part of `conformance run` and `conformance interface`. |
 | `scenarios/` | The scenarios, each `NAME.scenario` with a behaviour scenario's transcript `NAME.transcript` beside it. |
@@ -153,6 +155,24 @@ A case is a stream or a readable case. A stream is `cases/NAME.bin`, with its cu
 A test case is at most 40 columns wide and 25 rows tall (ADR-1503 D11). A case of another size gives its reason on its line in `cases.list`, after `# size:`, and the runner refuses a larger case whose line gives none. The 45 copied cases at 80×24 keep that size, because their streams were written for it and their baselines record it, as the maintainer decided on 2026-12-14. Three of vtium's own cases give their reasons too: `cursor-cnl-cpl-clamp` and `osc-long` came from the outside collection at 80×24, and `scroll-large-counts` needs 300 rows for its counts.
 
 A case links to the ADR-1000 rows it checks, its requirements. A readable case names them in its `# covers:` line. A stream has no header, so `corpus/covers.tsv` names a stream's rows, `NAME` and the row ids a line, separated by a tab, the ids written as in a `# covers:` line. `docs/scripts/coverage` reads both. It names the case's file, `cases/NAME.case` or `cases/NAME.bin`, in each row's `tests` column, once `unapproved.tsv` no longer lists the case. It fails on a line of `covers.tsv` whose case has no stream, and on an id no row has. A case that neither names is an orphan test: it traces to no requirement.
+
+## The test repository's test cases
+
+`conformance run` also replays every test case of the test repository, `tools/testcases/`, whose README describes a test case and its fixture. For each test case, the runner writes the fixture's bytes to a fresh terminal of the fixture's own size, with the fixture at the top left as `Fixture::placed(0, 0)` gives it. The bytes have no cut, so the replay prints one block, after the last byte. The runner compares that block with the test case's state baselines in the screen and frame views, whose blocks hold the grid, the cursor and the replies. The display view judges the test case too when its baseline is kept.
+
+Tier 1 draws nothing, so a test case's state is the same in every test configuration. The display profile, the font, the look and the render path change what tier 2 and tier 3 draw, but not the grid, the cursor or the replies. Each test case therefore runs once here, on the reference host, including a test case that narrows its configurations.
+
+The state baselines live in the test repository, under `tools/testcases/baselines/tier1/`:
+
+| Path | What it is |
+|---|---|
+| `screen/ID.txt`, `frame/ID.txt` | The screen and frame views of the test case ID, such as `screen/attributes/strike.txt`. |
+| `display/ID.txt` | The display view, kept for a test case whose display view draws a row in another order than the screen view holds it, as right-to-left text draws. |
+| `unapproved.tsv` | The store's unapproved list, `ID REASON` a line. It works as tier 1's list does (The unapproved list), and names only test cases. |
+
+A test case with no screen or frame baseline fails the run, and the failure names the command that writes the baseline. A baseline whose test case is gone fails too. Each baseline must parse under the interface's grammar, and each test case goes through the chunking check (The judge). The report counts the test cases apart from the corpus, on its `testcases` lines.
+
+`make conformance-testcases-write` writes the baselines from vtium's output, for the test cases that `IDS` names or for each test case that has none. A new baseline goes on the store's unapproved list, with the day it was written in its reason. An existing baseline is refused unless `REPLACE=1` is given. `REPLACE=1` rewrites the baseline in a baseline commit and leaves the list as it is.
 
 ## The unapproved list
 

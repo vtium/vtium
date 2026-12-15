@@ -1,0 +1,15 @@
+size 40x4
+cursor 22,3
+flags AUTO_WRAP
+row 0 |9 wide    中文 日本語|
+attr 0 0-9 fg=8
+attr 0 10-20 strike
+row 1 |9;7       struck, reversed|
+attr 1 0-9 fg=8
+attr 1 10-25 inverse strike
+row 2 |9;4:3;58  struck, red curl|
+attr 2 0-9 fg=8
+attr 2 10-25 underline=curly ul=#ff0000 strike
+row 3 |9, 29     struck plain|
+attr 3 0-9 fg=8
+attr 3 10-15 strike

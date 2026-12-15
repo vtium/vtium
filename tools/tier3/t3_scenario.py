@@ -30,6 +30,7 @@ import t3_seat
 import t3_sessions
 import t3_showcase
 import t3_split
+import t3_testcases
 import t3_trial
 import t3_use_cases
 import t3img
@@ -65,16 +66,21 @@ FRIT_SCREENS = ["small-console", "cjk"]
 
 # tier 3's text font set (ADR-1503 D9), the frit tier3-text
 # (guest/frits/tier3-text.vtfrit): DejaVu Sans Mono with its bold and oblique
-# faces, Noto Sans CJK SC, then Noto Color Emoji. The default 2D variants and
-# the GPU variants draw from it (TEXT_SET). guest/setup installs the frit
-# with no set built ("deferred_frits"), so the helper generates its glyphs at
-# run time. The guest image holds DejaVu Sans Mono and Noto Color Emoji; the
-# run's disc carries the set's other font, Noto Sans CJK SC, pinned by
-# t3_showcase (TEXT_FONTS, "text_fonts"), which t3.py fetches into the
-# showcase's cache and guest/setup installs into TEXT_FONTS_DIR, where the
-# frit names it.
+# faces, Noto Sans CJK SC, then Noto Color Emoji, then the tree's GNU
+# Unifont. The default 2D variants and the GPU variants draw from it
+# (TEXT_SET). guest/setup installs the frit with no set built
+# ("deferred_frits"), so the helper generates its glyphs at run time. Tier 2
+# draws the test cases that tier 3 judges by in this font set (its
+# configurations tier3-text-19 and tier3-text-38), so both tiers draw the
+# same font files: those tools/tier2/src/fonts.rs pins (TEXT_FONTS), which
+# t3.py fetches into the showcase's cache, the run's disc carries
+# ("text_fonts"), and guest/setup installs into TEXT_FONTS_DIR, where the
+# frit names them. The guest image's own DejaVu Sans Mono and Noto Color
+# Emoji are other versions, and the frit names neither.
 TEXT_FRIT = "tier3-text.vtfrit"
-TEXT_FONTS = [t3_showcase.pinned("NotoSansCJKsc-Regular.otf")]
+TEXT_FONTS = [t3_showcase.tier2_pinned(f) for f in (
+    "DejaVuSansMono.ttf", "DejaVuSansMono-Bold.ttf", "DejaVuSansMono-Oblique.ttf",
+    "DejaVuSansMono-BoldOblique.ttf", "NotoSansCJKsc-Regular.otf", "NotoColorEmoji.ttf")]
 TEXT_FONTS_DIR = "/usr/local/share/fonts/vtium-tier3"
 TEXT_SET = {"deferred_frits": [TEXT_FRIT], "text_fonts": True}
 
@@ -87,7 +93,7 @@ VARIANTS = {
         "renderer": "cpu",
         "cpus": 4,
         "memory_mb": 4096,
-        "tree_features": ["images", "scroll-pan", "split"],
+        "tree_features": ["bidi", "images", "scroll-pan", "split"],
     },
     # The minspec machine: one vCPU and 512 MB at a common laptop size.
     # The vCPU is a core of the host, so it bounds parallelism and memory
@@ -100,7 +106,7 @@ VARIANTS = {
         "renderer": "cpu",
         "cpus": 1,
         "memory_mb": 512,
-        "tree_features": ["images", "scroll-pan", "split"],
+        "tree_features": ["bidi", "images", "scroll-pan", "split"],
     },
     # The same machine with the minimal configuration: unifont, and a PSF
     # console font, which make tier3-minimal runs. Their image screens draw
@@ -207,7 +213,7 @@ VARIANTS = {
         "renderer": "cpu",
         "cpus": 4,
         "memory_mb": 4096,
-        "tree_features": ["images", "scroll-pan", "split"],
+        "tree_features": ["bidi", "images", "scroll-pan", "split"],
     },
     # The 7680x2160 display with DejaVu Sans Mono at 32 points, a 20x38 cell
     # near the 20x40 of Monoid at 30 the
@@ -221,7 +227,7 @@ VARIANTS = {
         "renderer": "cpu",
         "cpus": 4,
         "memory_mb": 4096,
-        "tree_features": ["images", "scroll-pan", "split"],
+        "tree_features": ["bidi", "images", "scroll-pan", "split"],
     },
     # The GL variant, run on vtium's GPU path: 2d-1280x800's
     # display on virtio-gpu with virgl, with hwaccel on (vtium-gl.conf).
@@ -1253,10 +1259,15 @@ def evaluate_variant(variant, caps, meta, log, features=()):
     """The report entries of `variant`'s cases from their captures, each
     judged by its baseline for a tree whose console is built with `features`
     (t3_evaluate.baseline_for), or given the variant's own verdict
-    ("verdict"), which no baseline decides."""
-    return [evaluate(variant, case, caps.get(case), meta, log,
-                     verdict=VARIANTS[variant].get("verdict"), features=features)
-            for case in variant_cases(variant)]
+    ("verdict"), which no baseline decides, then the test cases of the
+    test repository it plays, each judged by tier 2's baseline
+    (t3_testcases.evaluate)."""
+    out = [evaluate(variant, case, caps.get(case), meta, log,
+                    verdict=VARIANTS[variant].get("verdict"), features=features)
+           for case in variant_cases(variant)]
+    if t3_testcases.configuration_of(variant):
+        out += t3_testcases.evaluate(variant, caps, meta)
+    return out
 
 
 def wait_install(vm):
@@ -1384,7 +1395,8 @@ def build_disc(variant, work, impl):
     t3-novt, the script that hides /dev/tty0 from vtium, if vtium runs as on
     a machine without kernel VTs, the probe t3-probe if the agent runs
     it (t3_handover), and the use cases' plans and scripts in use-cases if
-    it plays them (t3_use_cases)."""
+    it plays them (t3_use_cases), and the screens of the test repository's
+    test cases if it plays them, with their plan in `work` (t3_testcases)."""
     disc = os.path.join(work, "disc")
     shutil.rmtree(disc, ignore_errors=True)
     os.makedirs(disc)
@@ -1403,6 +1415,9 @@ def build_disc(variant, work, impl):
     if VARIANTS[variant].get("showcase"):
         t3_showcase.disc_fonts(disc)
         t3_showcase.disc_screens(os.path.join(disc, "screens"))
+    if t3_testcases.configuration_of(variant):
+        t3_testcases.disc(variant, os.path.join(disc, "screens"), work, display_size(variant),
+                          t3_pointer.variant_smooth(VARIANTS[variant]))
     if VARIANTS[variant].get("image_account") == "nobody":
         open(os.path.join(disc, "no-image-account"), "w").close()
     if VARIANTS[variant].get("rpc_pipefs"):
@@ -1861,7 +1876,8 @@ def check_prelogin(variant, vm, work, prompt, caps, errors, log):
 def draw_screens(variant, vm, work, prompt, caps, errors, log, phase):
     """Log in at the console's `prompt`, draw every screen and its keyed
     cases, then switch VTs away and back unless the variant switches none,
-    and run its checks, filling `caps` with each case's capture and
+    play the test cases of the test repository if it plays them
+    (t3_testcases), and run its checks, filling `caps` with each case's capture and
     `errors` with each case's error."""
     v = VARIANTS[variant]
     outputs = v.get("outputs", [])
@@ -1929,6 +1945,8 @@ def draw_screens(variant, vm, work, prompt, caps, errors, log, phase):
     if v.get("pointer"):
         check_pointer(variant, vm, work, caps, errors, log)
         phase(t3_pointer.CASE)
+    if t3_testcases.configuration_of(variant):
+        t3_testcases.play(vm, work, caps, errors, log, phase)
     run_checks(variant, vm, work, caps, errors, log, phase)
 
 

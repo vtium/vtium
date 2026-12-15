@@ -13,6 +13,7 @@ use std::process::ExitCode;
 use vtium_conformance::generate::{self, Inputs};
 use vtium_conformance::interface;
 use vtium_conformance::issues;
+use vtium_conformance::runner::testcases::{self, Item, Outcome, Store};
 use vtium_conformance::runner::{self, Corpus, VIEWS, Verdict, chunking, unapproved};
 use vtium_conformance::scenario::capability;
 use vtium_conformance::scenario::run::Runner;
@@ -23,6 +24,9 @@ const TOOL: &str = env!("CARGO_MANIFEST_DIR");
 /// Tier 1's cases: `cases.list`, the streams and readable cases in
 /// `cases/`, and their baselines.
 const CORPUS: &str = "corpus";
+/// Tier 1's state baselines of the test repository's test cases, with
+/// their unapproved list, from the folder that holds this tool.
+const TESTCASES: &str = "testcases/baselines/tier1";
 /// The interface's documents, each a later version of the one before.
 const INTERFACE: [&str; 2] = ["corpus/INTERFACE.md", "INTERFACE-vtium.md"];
 /// The build features the capability list names, each with whether this
@@ -63,7 +67,8 @@ const USAGE: &str = "usage: conformance [run] [--seed N] [--rounds N]
        conformance scenarios --write [--replace] NAME...
        conformance scenarios --play NAME...
        conformance scenarios --bin NAME DIR
-       conformance cases --bin NAME DIR";
+       conformance cases --bin NAME DIR
+       conformance testcases --write [--replace] --date YYYY-MM-DD [ID...]";
 
 struct Options {
     seed: u64,
@@ -320,7 +325,184 @@ fn run(o: &Options) -> Result<bool, String> {
     }
     let runner = runner(&spec)?;
     ok &= scenarios::judge(&runner, &all, &unapproved, o.seed, o.rounds);
+    ok &= judge_testcases(&spec, o)?;
     Ok(ok)
+}
+
+/// The store of the test cases' state baselines.
+fn store() -> Result<Store, String> {
+    let tools = Path::new(TOOL).parent().unwrap_or(Path::new(TOOL));
+    Store::open(&tools.join(TESTCASES), Item::repository())
+}
+
+/// The views a test case is judged in, each with its directory in the
+/// store: the screen and frame views, and in a build with the bidi feature
+/// the display view, for the test cases whose baseline of it is kept.
+fn testcase_views() -> Vec<(View, &'static str)> {
+    #[cfg(feature = "bidi")]
+    return testcases::VIEWS
+        .into_iter()
+        .chain([testcases::DISPLAY])
+        .collect();
+    #[cfg(not(feature = "bidi"))]
+    testcases::VIEWS.to_vec()
+}
+
+/// Judges every test case of the test repository in each view against its
+/// state baseline, and puts each through the chunking check. Prints each
+/// failure, each unapproved baseline that differs, and a summary of each
+/// view apart from the corpus's. Returns whether every verdict holds.
+fn judge_testcases(spec: &Spec, o: &Options) -> Result<bool, String> {
+    let store = store()?;
+    let list = store.unapproved()?;
+    let views = testcase_views();
+    println!(
+        "testcases: {} test cases of tools/testcases/, in tier 1's state baselines under tools/testcases/baselines/tier1/",
+        store.items.len()
+    );
+    let mut ok = true;
+    let dirs: Vec<&str> = views.iter().map(|(_, d)| *d).collect();
+    for stray in store.strays(&dirs) {
+        ok = false;
+        println!(
+            "FAIL testcases {}: a baseline of no test case of tools/testcases/cases/cases.list. Remove it, or restore its test case.",
+            stray.display()
+        );
+    }
+    for (view, dir) in views {
+        let (mut pass, mut drift, mut fail, mut chunked) = (0, 0, 0, 0);
+        let required = testcases::VIEWS.iter().any(|(_, d)| *d == dir);
+        let items: Vec<&Item> = store
+            .items
+            .iter()
+            .filter(|i| required || store.path(i, dir).is_file())
+            .collect();
+        for item in items.iter().copied() {
+            let reason = list.get(&item.id).map(String::as_str);
+            let grammar = store.baseline(item, dir).ok().and_then(|text| {
+                interface::check_output(spec, dir, &text, item.cols, item.rows, false)
+            });
+            match (store.judge(item, view, dir, reason), grammar) {
+                (_, Some(fault)) => {
+                    fail += 1;
+                    ok = false;
+                    println!(
+                        "FAIL testcases {dir} {}: its baseline breaks the interface's grammar: {fault}",
+                        item.id
+                    );
+                }
+                (Outcome::Pass, None) => pass += 1,
+                (Outcome::Unapproved(_), None) => {
+                    drift += 1;
+                    println!(
+                        "unapproved testcases {dir} {}: differs from its baseline, which judges nothing until it is reviewed ({})",
+                        item.id,
+                        reason.unwrap_or_default()
+                    );
+                }
+                (Outcome::Fail(why), None) => {
+                    fail += 1;
+                    ok = false;
+                    println!("FAIL testcases {dir} {}: {why}", item.id);
+                }
+            }
+            match chunking::check(&store.input(item, view), o.seed, o.rounds) {
+                Ok(()) => chunked += 1,
+                // the replay refuses the test case: the verdict above
+                // judged the refusal
+                Err(why) if why.starts_with("exits ") => {}
+                Err(why) => {
+                    ok = false;
+                    println!("FAIL chunking testcases {dir} {}: {why}", item.id);
+                }
+            }
+        }
+        let listed = items.iter().filter(|i| list.contains_key(&i.id)).count();
+        println!(
+            "testcases {dir}: {} test cases, {pass} match their baselines, {fail} FAIL, {listed} unapproved, {drift} differ from an unapproved baseline; {chunked} unchanged by extra cuts",
+            items.len()
+        );
+    }
+    Ok(ok)
+}
+
+/// `conformance testcases --write [--replace] --date DATE [ID...]`: writes the state
+/// baselines of the test cases named, or of every test case with no
+/// baseline when none is named, from vtium-replay built as make
+/// conformance builds it. A new baseline goes on the store's unapproved
+/// list, with DATE in its reason. `--replace` rewrites existing
+/// baselines, and needs the test cases named.
+fn testcases_command(args: &[String]) -> Result<bool, String> {
+    if !vtium_conformance::command::IMAGES
+        || !vtium_conformance::BIDI
+        || !vtium_conformance::SMOOTH_SCROLL
+    {
+        return Err(
+            "conformance testcases writes what vtium-replay built with images, bidi and smooth-scroll prints: build with --features images,bidi,smooth-scroll, as make conformance-testcases-write does"
+                .to_owned(),
+        );
+    }
+    let [flag, rest @ ..] = args else {
+        return Err(USAGE.to_owned());
+    };
+    if flag != "--write" {
+        return Err(USAGE.to_owned());
+    }
+    let (mut replace, mut date, mut ids) = (false, None, Vec::new());
+    let mut it = rest.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--replace" => replace = true,
+            "--date" => date = it.next(),
+            a if a.starts_with("--") => return Err(format!("unknown option {a}\n{USAGE}")),
+            id => ids.push(id.to_owned()),
+        }
+    }
+    // the day goes into each new line of the unapproved list; the tool
+    // reads no clock, so make conformance-testcases-write passes it
+    let date = date
+        .filter(|d| {
+            d.len() == 10
+                && d.bytes().enumerate().all(|(i, b)| {
+                    if i == 4 || i == 7 {
+                        b == b'-'
+                    } else {
+                        b.is_ascii_digit()
+                    }
+                })
+        })
+        .ok_or("`--write` takes the day the baselines are written, as --date YYYY-MM-DD")?;
+    if replace && ids.is_empty() {
+        return Err("`--write --replace` rewrites the baselines of the test cases it names, and names none.".to_owned());
+    }
+    let store = store()?;
+    let items: Vec<&Item> = if ids.is_empty() {
+        store
+            .items
+            .iter()
+            .filter(|i| !store.path(i, testcases::VIEWS[0].1).exists())
+            .collect()
+    } else {
+        ids.iter()
+            .map(|id| {
+                store.items.iter().find(|i| &i.id == id).ok_or_else(|| {
+                    format!("No test case is named {id}. A test case's id is its line in tools/testcases/cases/cases.list.")
+                })
+            })
+            .collect::<Result<_, _>>()?
+    };
+    let reason = testcases::recorded(date);
+    for item in &items {
+        let (written, listed) = store.write(item, replace, &reason)?;
+        for path in written {
+            println!("wrote {}", path.display());
+        }
+        if listed {
+            println!("listed {} in {}", item.id, unapproved::FILE);
+        }
+    }
+    println!("{} test cases written", items.len());
+    Ok(true)
 }
 
 /// vtium-replay's code as the scenarios meet it, with the fixtures in
@@ -586,6 +768,8 @@ fn main() -> ExitCode {
         scenario_command(args.get(1..).unwrap_or_default())
     } else if args.first().is_some_and(|a| a == "cases") {
         cases_command(args.get(1..).unwrap_or_default())
+    } else if args.first().is_some_and(|a| a == "testcases") {
+        testcases_command(args.get(1..).unwrap_or_default())
     } else {
         options(&args).and_then(|mut o| {
             let command = if o.rest.is_empty() {

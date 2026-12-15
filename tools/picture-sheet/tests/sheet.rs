@@ -250,6 +250,22 @@ fn names_and_groups_follow_the_paths() {
     );
     assert_eq!(group("tools/tier2/baselines/ascii.ppm"), "Tier 2");
     assert_eq!(
+        group("tools/testcases/baselines/tier2/outline/attributes/strike.ppm"),
+        "Tier 2: test cases, outline"
+    );
+    assert_eq!(
+        group("tools/testcases/baselines/tier1/frame/attributes/strike.txt"),
+        "Tier 1: test cases"
+    );
+    assert_eq!(
+        group("tools/conformance/corpus/baselines-frame/autowrap.txt"),
+        "Tier 1"
+    );
+    assert_eq!(
+        card_name("tools/testcases/baselines/tier1/frame/attributes/strike.txt"),
+        "frame/attributes/strike"
+    );
+    assert_eq!(
         group("docs/specimens/simulated/320x240-gray4/screen-5.png"),
         "Specimens: simulated-320x240-gray4"
     );

@@ -4,9 +4,9 @@
 # in file name order, each with one key.
 #
 # The card's questions come first, in the card's order (ADR-1517 D1). The
-# specimens binary (tools/specimens) names them, one for each of the card's
-# tests, and draws the card's screens for the terminal's grid, less the rows
-# the walk keeps above and below them. The walk shows each question on the
+# specimens binary (tools/specimens) names them, one for each test case of
+# vtium's test repository (tools/testcases), and draws the card's screens for
+# the terminal's grid, less the rows the walk keeps above and below them. The walk shows each question on the
 # card's screen that holds its test, whole, and its footer names the test by
 # its heading, in the card's heading color, with its guidance: what it looks
 # like right and what it looks like wrong. The questions on one screen share
@@ -16,6 +16,19 @@
 # its own. A terminal too small for the card records each question as skip,
 # and says why. In the record a card question is named by its test's id, as
 # in attributes/underline-styles, and its guidance is the test's look-for.
+#
+# A test case that names the test configurations it runs in, such as
+# languages/hindi with acceptance-outline and acceptance-bitmap, is not on
+# the card. The walk asks it after the card's questions, once in each font
+# set it names, as it walks a page with a "# frits:" line: it switches the
+# console to the font set, draws the test case alone with `specimens case`,
+# and asks its question below it. The record names such a question by the
+# test's id, @ and the font set's name.
+#
+# card.map names the pages whose checks test cases hold now. A page it names
+# that is still in sections/ is retired: the walk leaves it out, unless the
+# pass names it, until the maintainer has run the review once on the test
+# cases that replace it.
 #
 # Above each screen a title card names the page or the test, the terminal
 # and what the pass runs on (title_card); the specimens binary draws it, as
@@ -168,7 +181,7 @@ clear_screen() {
 # found.
 card_reset=
 reset_terminal() {
-	printf '\033[0m%s\033[0 q\033[?25h\033_Ga=d,d=A,q=2\033\\' "$card_reset"
+	printf '\033[0m%s\033[7 q\033[?25h\033_Ga=d,d=A,q=2\033\\' "$card_reset"
 }
 
 read_size() {
@@ -381,23 +394,30 @@ id_of() {
 }
 
 # Entry I's id in the record: a card question's test id, as in
-# attributes/underline-styles; a page's file name without .sh, and for a
-# page walked in a frit, @ and the frit's name.
+# attributes/underline-styles; a page's file name without .sh; and for a
+# page or a test case walked in a frit, @ and the frit's name.
 entry_id() {
 	if [ -n "${tests[$1]}" ]; then
-		printf '%s' "${tests[$1]}"
+		printf '%s%s' "${tests[$1]}" "${frits[$1]:+@${frits[$1]}}"
 		return
 	fi
 	printf '%s%s' "$(id_of "${pages[$1]}")" "${frits[$1]:+@${frits[$1]}}"
 }
 
-# Entry I's name on the screen: a card question's test id, or the page's name.
+# Entry I's name on the screen: a card question's test id, or the page's
+# name, and the frit it is walked in.
 entry_name() {
 	if [ -n "${tests[$1]}" ]; then
-		printf '%s' "${tests[$1]}"
+		printf '%s%s' "${tests[$1]}" "${frits[$1]:+ @ ${frits[$1]}}"
 		return
 	fi
 	printf '%s%s' "$(name_of "${pages[$1]}")" "${frits[$1]:+ @ ${frits[$1]}}"
+}
+
+# Whether entry I is asked on the card's screens: a test case the card shows,
+# not one the walk draws alone in a frit.
+on_card() {
+	[ -n "${tests[$1]}" ] && [ -z "${frits[$1]}" ]
 }
 
 # A page's metadata lines "# KEY: text", joined into one line.
@@ -436,19 +456,25 @@ footer_lines() {
 	)
 }
 
-# The card's questions (ADR-1517 D1): one for each of the card's tests, in
-# the card's order, from `specimens questions`. card_ids lists the tests' ids,
-# and q_heading, q_right and q_wrong give each id's heading and guidance.
+# The card's questions (ADR-1517 D1): one for each test case, in the
+# repository's order, from `specimens questions`. card_ids lists the tests'
+# ids, and q_heading, q_right and q_wrong give each id's heading and
+# guidance. q_sets gives the font sets a test case the card leaves out is
+# asked in, from the test configurations it names, separated by spaces, and
+# is empty for a test case on the card.
 card_ids=()
-declare -A q_heading=() q_right=() q_wrong=()
+declare -A q_heading=() q_right=() q_wrong=() q_sets=()
 load_card() {
-	local line id h r
+	local line id h r w
 	while IFS= read -r line; do
 		id=${line%%$'\t'*} line=${line#*$'\t'}
 		h=${line%%$'\t'*} line=${line#*$'\t'}
-		r=${line%%$'\t'*}
+		r=${line%%$'\t'*} line=${line#*$'\t'}
+		w=${line%%$'\t'*}
 		card_ids+=("$id")
-		q_heading[$id]=$h q_right[$id]=$r q_wrong[$id]=${line#*$'\t'}
+		q_heading[$id]=$h q_right[$id]=$r q_wrong[$id]=$w q_sets[$id]=
+		[ "$w" = "$line" ] || q_sets[$id]=${line#*$'\t'}
+		q_sets[$id]=${q_sets[$id]//,/ }
 	done < <("$specimens" questions)
 	[ ${#card_ids[@]} -gt 0 ] ||
 		{ printf 'accept: %s questions names no test on the card\n' "$specimens" >&2; exit 2; }
@@ -475,6 +501,7 @@ screen_plan() {
 	screen_grid=$grid screen_mode=none screen_why='' screen_of=()
 	# the tallest footer: the test's heading, then its guidance
 	for id in "${!q_heading[@]}"; do
+		[ -z "${q_sets[$id]}" ] || continue
 		lines=$({
 			wrapped 'right:' "${q_right[$id]}"
 			wrapped 'wrong:' "${q_wrong[$id]}"
@@ -530,7 +557,6 @@ bidi_shown() {
 draw_card() {
 	local id=${tests[$1]} n head=() title
 	title="[$(($1 + 1))/${#pages[@]}] $(entry_name "$1")"
-	reset_terminal
 	unshown_why=
 	restore_font || unshown_why=$why unshown_status=$why_status
 	read_size
@@ -550,6 +576,9 @@ draw_card() {
 		printf '\033[1;1H%s\033[%d;1H\033[J' "${title_rows[0]}" $((card_top + screen_rows))
 		return
 	fi
+	# a screen drawn anew: what the screen before it set goes, its pictures
+	# among it; a kept screen keeps its own
+	reset_terminal
 	screen_shown=
 	clear_screen
 	if [ -n "$unshown_why" ]; then
@@ -597,7 +626,8 @@ refit() {
 
 # Draws page I under its title card; status is the page's exit status, 77
 # when this build cannot show it, 78 when a review run should show it and it
-# cannot (a regression).
+# cannot (a regression). A test case the walk shows in a frit is drawn the
+# same way, its title and fixture from `specimens case` in place of a page.
 status=0
 unshown_why=
 unshown_status=
@@ -635,7 +665,11 @@ draw_page() {
 		return
 	fi
 	[ -z "$why_file" ] || : >"$why_file"
-	ACCEPT_TOP=$card_top ACCEPT_FRIT=$frit ACCEPT_WHY=$why_file bash "${pages[$1]}" || status=$?
+	if [ -n "${tests[$1]}" ]; then
+		"$specimens" case "${tests[$1]}" $((card_top - 1)) || status=$?
+	else
+		ACCEPT_TOP=$card_top ACCEPT_FRIT=$frit ACCEPT_WHY=$why_file bash "${pages[$1]}" || status=$?
+	fi
 	# A page that cannot show itself says why in the file ACCEPT_WHY names
 	# (common.inc's cannot_show and regression), and the record keeps that
 	# reason.
@@ -1070,8 +1104,11 @@ write_record() {
 		done
 		for f in "${extra[@]}"; do printf '%s\n' "$f"; done
 		printf '\n## What each page shows when it is right\n\n'
+		local -A said=()
 		for i in "${!pages[@]}"; do
-			[ -z "${tests[$i]}" ] || printf -- '- %s: %s\n' "${tests[$i]}" "$(one_line "${q_right[${tests[$i]}]}")"
+			[ -n "${tests[$i]}" ] && [ -z "${said[${tests[$i]}]:-}" ] || continue
+			said[${tests[$i]}]=1
+			printf -- '- %s: %s\n' "${tests[$i]}" "$(one_line "${q_right[${tests[$i]}]}")"
 		done
 		for f in "${files[@]}"; do
 			printf -- '- %s: %s\n' "$(id_of "$f")" "$(meta look-for "$f")"
@@ -1251,7 +1288,7 @@ ask() {
 	note=${notes[$i]:-}
 	while :; do
 		read_size
-		if [ -n "${tests[$i]}" ]; then
+		if on_card "$i"; then
 			draw_card "$i"
 		else
 			draw_page "$i"
@@ -1261,7 +1298,7 @@ ask() {
 			unshown "$i"
 			return
 		fi
-		if [ -n "${tests[$i]}" ]; then
+		if on_card "$i"; then
 			# the card's screen keeps the footer's rows below it, or
 			# leaves the footer a screen of its own
 			row=
@@ -1276,8 +1313,10 @@ ask() {
 		fi
 		if [ -z "$row" ] || [ $((row + ${#foot[@]})) -gt "$rows" ]; then
 			drain
-			if [ -n "${tests[$i]}" ]; then
+			if on_card "$i"; then
 				printf '\033[7m %s \033[0m' 'press a key for the question on this test'
+			elif [ -n "${tests[$i]}" ]; then
+				printf '\n\033[7m %s \033[0m' 'press a key for the question on this test'
 			else
 				printf '\n\033[7m %s \033[0m' 'press a key for the questions on this page'
 			fi
@@ -1301,7 +1340,7 @@ ask() {
 				*) rate "$i" skip ;;
 				esac
 				# the next question on this screen keeps it
-				[ -z "${tests[$i]}" ] || keep_screen=1
+				! on_card "$i" || keep_screen=1
 				go=next
 				return
 				;;
@@ -1416,14 +1455,28 @@ names_page() {
 only_text=${ACCEPT_ONLY:-}
 read -ra wanted <<<"${only_text//,/ }"
 wanted+=("$@")
-all=("${ACCEPT_PAGES:-$here/sections}"/*.sh)
+every=("${ACCEPT_PAGES:-$here/sections}"/*.sh)
 for want in "${wanted[@]}"; do
 	found=
 	[ "$want" != card ] || found=1
-	for f in "${all[@]}"; do
+	for f in "${every[@]}"; do
 		! names_page "$f" "$want" || found=1
 	done
 	[ -n "$found" ] || { printf 'accept: no such page: %s\n' "$want" >&2; exit 2; }
+done
+
+# The retired pages: each page card.map gives to test cases, by its file name
+# without .sh, whatever frit its record names it in. all holds the pages a
+# full pass walks, every page but those.
+declare -A retired=()
+if [ -f "$here/card.map" ]; then
+	while read -r line; do
+		[[ $line == '#'* || $line != *' '* ]] || retired[${line%%[@ ]*}]=1
+	done <"$here/card.map"
+fi
+all=()
+for f in "${every[@]}"; do
+	[ -n "${retired[$(id_of "$f")]:-}" ] || all+=("$f")
 done
 
 # The card is walked in a full pass, and in a pass that names it, unless
@@ -1443,10 +1496,10 @@ tests=()
 chosen=()
 [ -z "$walk_card" ] || chosen+=(card)
 frit_dir=${ACCEPT_PAGES:-$here/sections}/frits
-for f in "${all[@]}"; do
+for f in "${every[@]}"; do
 	take=
 	if [ ${#wanted[@]} -eq 0 ]; then
-		take=1
+		[ -n "${retired[$(id_of "$f")]:-}" ] || take=1
 	else
 		for want in "${wanted[@]}"; do
 			! names_page "$f" "$want" || take=1
@@ -1465,11 +1518,56 @@ for f in "${all[@]}"; do
 	fi
 done
 [ ${#pages[@]} -gt 0 ] || [ -n "$walk_card" ] || { echo "accept: no page in ${ACCEPT_PAGES:-$here/sections}" >&2; exit 2; }
+
+# The specimens binary draws the title card and the card's screens, and
+# names the card's questions: ACCEPT_SPECIMENS names it, which a review run
+# stages, else the specimens on PATH. A review run, which names its vtium.conf,
+# runs only the binary it staged, so it never takes one from PATH.
+find_specimens() {
+	if [ -n "${ACCEPT_SPECIMENS:-}" ] || [ -n "${ACCEPT_VTIUM_CONF:-}" ]; then
+		specimens=${ACCEPT_SPECIMENS:-}
+	else
+		specimens=$(command -v specimens || true)
+	fi
+	if [ -z "$specimens" ] || [ ! -f "$specimens" ] || [ ! -x "$specimens" ]; then
+		printf 'accept: no specimens binary%s: build it with cargo build --release -p vtium-specimens --bin specimens, and name it in ACCEPT_SPECIMENS\n' \
+			"${specimens:+ at $specimens}" >&2
+		exit 2
+	fi
+}
+
+# The card's entries, before the pages: a question for each test case on the
+# card, in the card's order, then each test case the card leaves out, once in
+# each font set it names.
+card_entries() {
+	local id fr ep=() ef=() es=() et=()
+	load_card
+	for id in "${card_ids[@]}"; do
+		[ -z "${q_sets[$id]}" ] || continue
+		ep+=("") ef+=("") es+=("") et+=("$id")
+	done
+	for id in "${card_ids[@]}"; do
+		for fr in ${q_sets[$id]}; do
+			ep+=("") ef+=("$fr") es+=("") et+=("$id")
+		done
+	done
+	pages=("${ep[@]}" "${pages[@]}")
+	frits=("${ef[@]}" "${frits[@]}")
+	switches=("${es[@]}" "${switches[@]}")
+	tests=("${et[@]}" "${tests[@]}")
+}
+
 case $check in
 --check)
 	printf '%s\n' "${chosen[@]}"
 	exit 0 ;;
 --frits)
+	# the card's test cases name font sets too, which the specimens binary
+	# gives
+	if [ -n "$walk_card" ]; then
+		find_specimens
+		card_entries
+	fi
 	printf '%s\n' "${frits[@]}" "${switches[@]}" | tr ' ' '\n' | sed '/^$/d' | sort -u
 	exit 0 ;;
 esac
@@ -1490,32 +1588,11 @@ for f in "${pages[@]}"; do
 	[ "${files[*]: -1}" = "$f" ] || files+=("$f")
 done
 
-# The specimens binary draws the title card and the card's screens, and
-# names the card's questions: ACCEPT_SPECIMENS names it, which a review run
-# stages, else the specimens on PATH. A review run, which names its vtium.conf,
-# runs only the binary it staged, so it never takes one from PATH.
-if [ -n "${ACCEPT_SPECIMENS:-}" ] || [ -n "${ACCEPT_VTIUM_CONF:-}" ]; then
-	specimens=${ACCEPT_SPECIMENS:-}
-else
-	specimens=$(command -v specimens || true)
-fi
-if [ -z "$specimens" ] || [ ! -f "$specimens" ] || [ ! -x "$specimens" ]; then
-	printf 'accept: no specimens binary%s: build it with cargo build --release -p vtium-specimens --bin specimens, and name it in ACCEPT_SPECIMENS\n' \
-		"${specimens:+ at $specimens}" >&2
-	exit 2
-fi
+find_specimens
 card_reset=$("$specimens" reset) && [ -n "$card_reset" ] ||
 	{ printf 'accept: %s reset prints no reset for the card'"'"'s screens\n' "$specimens" >&2; exit 2; }
 # The card's questions come first, in the card's order.
-if [ -n "$walk_card" ]; then
-	load_card
-	blank=()
-	for id in "${card_ids[@]}"; do blank+=(""); done
-	pages=("${blank[@]}" "${pages[@]}")
-	frits=("${blank[@]}" "${frits[@]}")
-	switches=("${blank[@]}" "${switches[@]}")
-	tests=("${card_ids[@]}" "${tests[@]}")
-fi
+[ -z "$walk_card" ] || card_entries
 
 [ -n "$noprompt" ] || init_passes
 read_size
@@ -1548,7 +1625,7 @@ fi
 
 if [ -n "$noprompt" ]; then
 	for i in "${!pages[@]}"; do
-		if [ -n "${tests[$i]}" ]; then
+		if on_card "$i"; then
 			read_size
 			draw_card "$i"
 			if [ "$status" -ne 77 ] && [ "$status" -ne 78 ]; then

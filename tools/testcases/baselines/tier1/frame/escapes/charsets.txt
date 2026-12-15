@@ -1,0 +1,33 @@
+size 40x8
+cursor 39,7
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 320
+frame-cursor 39,7 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |┌───┬───┐  ┌───┬───┐  ESC ( 0, ESC ( B|
+cells 0 20-37 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 1 |│   │   │  │   │   │|
+row 2 |├───┼───┤  ├───┼───┤|
+row 3 |└───┴───┘  └───┴───┘|
+row 4 |◆▒°±┘┐┌└┼⎺⎻─  ◆▒°±┘┐┌└┼⎺⎻─|
+row 5 |⎼⎽├┤┴┬│≤≥π≠£·  ⎼⎽├┤┴┬│≤≥π≠£·|
+row 6 |abc┌──┐abc  abc┌──┐abc  SO, SI|
+cells 6 22-29 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 7 |xxxxxx|中中中中|  xxxxxx|中中中中|  REP|
+cells 7 7-7 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 7 8-8 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 7 9-9 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 7 10-10 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 7 11-11 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 7 12-12 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 7 13-13 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 7 14-14 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 7 25-25 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 7 26-26 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 7 27-27 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 7 28-28 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 7 29-29 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 7 30-30 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 7 31-31 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 7 32-32 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 7 34-38 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f

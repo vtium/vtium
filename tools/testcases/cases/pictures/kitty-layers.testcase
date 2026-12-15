@@ -1,0 +1,35 @@
+# Layers by z-index and a delete, through kitty graphics. One raw RGBA
+# picture is sent once (a=t, i=5) and placed three times with a=p, each
+# with its own placement id (p), 12x6 cells, the cursor kept (C=1): at the
+# left with z=-1, below text, so the words draw over it; in the middle
+# with z=1, above text, so it hides them; at the right with z=-1 again.
+# Then a=d with d=i, i=5, p=3 deletes the right placement only, which
+# leaves the words there on the plain background.
+title: kitty z-index and a deleted placement
+covers: image.kitty, image.overlap
+expected: Three places over rows of words. Left: a color gradient with every word drawn over it. Middle: the same gradient hiding the words inside it. Right: the words alone, no picture at all.
+fail: Words hidden on the left, words through the middle picture, any part of a picture at the right, or a picture over the labels under them.
+size: 40x7
+fixture:
+1 \e_Ga=t,i=5,f=32,s=16,v=12,q=2;AAD//xAA7/8gAN//MADP/0AAv/9QAK//YACf/3A
++ Aj/+AAH//kABv/6AAX/+wAE//wAA//9AAL//gAB//8AAP/wAV//8QFe//IBXf/zAVz/9AFb//U
++ BWv/2AVn/9wFY//gBV//5AVb/+gFV//sBVP/8AVP//QFS//4BUf//AVD/8AKv//ECrv/yAq3/8
++ wKs//QCq//1Aqr/9gKp//cCqP/4Aqf/+QKm//oCpf/7AqT//AKj//0Cov/+AqH//wKg//AD///
++ xA/7/8gP9//MD/P/0A/v/9QP6//YD+f/3A/j/+AP3//kD9v/6A/X/+wP0//wD8//9A/L//gPx/
++ /8D8P/wBU//8QVO//IFTf/zBUz/9AVL//UFSv/2BUn/9wVI//gFR//5BUb/+gVF//sFRP/8BUP
++ //QVC//4FQf//BUD/8Aaf//EGnv/yBp3/8wac//QGm//1Bpr/9gaZ//cGmP/4Bpf/+QaW//oGl
++ f/7BpT//AaT//0Gkv/+BpH//waQ//AH7//xB+7/8gft//MH7P/0B+v/9Qfq//YH6f/3B+j/+Af
++ n//kH5v/6B+X/+wfk//wH4//9B+L//gfh//8H4P/wCT//8Qk+//IJPf/zCTz/9Ak7//UJOv/2C
++ Tn/9wk4//gJN//5CTb/+gk1//sJNP/8CTP//Qky//4JMf//CTD/8AqP//EKjv/yCo3/8wqM//Q
++ Ki//1Cor/9gqJ//cKiP/4Cof/+QqG//oKhf/7CoT//AqD//0Kgv/+CoH//wqA//AL3//xC97/8
++ gvd//ML3P/0C9v/9Qva//YL2f/3C9j/+AvX//kL1v/6C9X/+wvU//wL0//9C9L//gvR//8L0P/
++ wDS//8Q0u//INLf/zDSz/9A0r//UNKv/2DSn/9w0o//gNJ//5DSb/+g0l//sNJP/8DSP//Q0i/
++ /4NIf//DSD/8A5///EOfv/yDn3/8w58//QOe//1Dnr/9g55//cOeP/4Dnf/+Q52//oOdf/7DnT
++ //A5z//0Ocv/+DnH//w5w//\e\\\e[{row 1};{col 1}H
++ \e_Ga=p,i=5,p=1,c=12,r=6,z=-1,C=1,q=2\e\\\e[{row 1};{col 14}H
++ \e_Ga=p,i=5,p=2,c=12,r=6,z=1,C=1,q=2\e\\\e[{row 1};{col 27}H
++ \e_Ga=p,i=5,p=3,c=12,r=6,z=-1,C=1,q=2\e\\\e_Ga=d,d=i,i=5,p=3,q=2\e\\
+2 words row 1 words row 1 words row 1
+4 words row 2 words row 2 words row 2
+6 words row 3 words row 3 words row 3
+7 \e[90munder, z=-1  over, z=1    deleted, p=3

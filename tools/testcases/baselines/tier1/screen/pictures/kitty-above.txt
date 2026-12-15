@@ -1,0 +1,20 @@
+size 40x8
+cursor 33,7
+flags AUTO_WRAP
+row 0 ||
+row 1 | blue  and  green|
+attr 1 0-5 bg=4
+attr 1 11-17 bg=2
+row 2 ||
+row 3 | blue  and  green|
+attr 3 0-5 bg=4
+attr 3 11-17 bg=2
+row 4 ||
+row 5 |above text|
+attr 5 0-9 fg=8
+row 6 |a=p moves the cursor:|
+attr 6 0-20 fg=8
+row 7 |                          <cursor|
+placement 0 row 0 col 0 box 18x5 at 0,4 size 144x72 src 0,0 16x8 cell 8x16 z 0 above-text kitty image 0 opaque
+placement 1 row 6 col 22 box 4x2 at 0,8 size 32x16 src 0,0 16x8 cell 8x16 z 0 above-text kitty image 0 opaque
+image 0 16x8 digest 1b758ac5

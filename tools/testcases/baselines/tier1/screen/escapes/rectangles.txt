@@ -1,0 +1,13 @@
+size 40x5
+cursor 34,4
+flags AUTO_WRAP
+row 0 |+------+  +------+  ########  xxxxxxxx|
+row 1 ||source|  |source|  ########  xx    xx|
+attr 1 1-6 fg=3 bg=4 bold
+attr 1 11-16 fg=3 bg=4 bold
+row 2 ||box 12|  |box 12|  ########  xx    xx|
+attr 2 1-6 fg=2 underline
+attr 2 11-16 fg=2 underline
+row 3 |+------+  +------+  ########  xxxxxxxx|
+row 4 |source    copy      fill #    hole|
+attr 4 0-33 fg=8

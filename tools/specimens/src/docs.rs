@@ -265,7 +265,7 @@ fn fetched() -> String {
 }
 
 fn index(rows: &[String], simulated: &[String]) -> String {
-    let titles = vtium_testcases::cases()
+    let titles = crate::card::cases()
         .iter()
         .enumerate()
         .map(|(i, c)| format!("{}. {} (`{}`)", i + 1, c.title, c.id))
@@ -286,7 +286,7 @@ fn index(rows: &[String], simulated: &[String]) -> String {
          |---|---|---|---|---|---|---|---|\n\
          {simulated}\n\n\
          ## The card\n\n\
-         The card lays out the test cases of vtium's test repository, `tools/testcases`. A test case is at most 40 columns wide and 25 rows tall: its title in yellow on a row of its own, then its fixture, the bytes it writes to the terminal, with the words that explain it in gray. A page holds as many columns of test cases side by side as its grid fits, centered, and each column holds the test cases that fit its height, so a test case is never split. The first page starts with the title card. An isolated test case, one that changes a whole row or the whole screen or judges the grid's right edge, takes a page of its own after the others. The test cases, in order:\n\n\
+         The card lays out the test cases of vtium's test repository, `tools/testcases`. A test case is at most 40 columns wide and 25 rows tall: its title in yellow on a row of its own, then its fixture, the bytes it writes to the terminal, with the words that explain it in gray. A page holds as many columns of test cases side by side as its grid fits, centered, and each column holds the test cases that fit its height, so a test case is never split. The first page starts with the title card. An isolated test case, one that changes a whole row or the whole screen, animates, or judges the grid's right edge, takes a page of its own after the others. A test case that runs only in the font sets it names is not on the card: the VT review asks it in each of them. The test cases, in order:\n\n\
          {titles}\n\n\
          `tools/specimens/README.md` lists what the card leaves out and why.\n\n\
          ## The message bars\n\n\

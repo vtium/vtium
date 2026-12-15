@@ -1,0 +1,14 @@
+size 40x8
+cursor 39,7
+flags AUTO_WRAP
+row 0 |┌───┬───┐  ┌───┬───┐  ESC ( 0, ESC ( B|
+attr 0 20-37 fg=8
+row 1 |│   │   │  │   │   │|
+row 2 |├───┼───┤  ├───┼───┤|
+row 3 |└───┴───┘  └───┴───┘|
+row 4 |◆▒°±┘┐┌└┼⎺⎻─  ◆▒°±┘┐┌└┼⎺⎻─|
+row 5 |⎼⎽├┤┴┬│≤≥π≠£·  ⎼⎽├┤┴┬│≤≥π≠£·|
+row 6 |abc┌──┐abc  abc┌──┐abc  SO, SI|
+attr 6 22-29 fg=8
+row 7 |xxxxxx|中中中中|  xxxxxx|中中中中|  REP|
+attr 7 34-38 fg=8

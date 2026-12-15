@@ -1,0 +1,13 @@
+size 40x9
+cursor 0,0
+flags AUTO_WRAP
+row 0 |twelve lines printed into six rows:|
+attr 0 0-34 fg=8
+row 1 |--------- above the region ---------|
+row 2 |line  7 of 12, into the region|
+row 3 |line  8 of 12, into the region|
+row 4 |line  9 of 12, into the region|
+row 5 |line 10 of 12, into the region|
+row 6 |line 11 of 12, into the region|
+row 7 |line 12 of 12, into the region|
+row 8 |--------- below the region ---------|

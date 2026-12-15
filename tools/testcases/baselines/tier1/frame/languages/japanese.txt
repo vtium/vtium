@@ -1,0 +1,579 @@
+size 40x22
+cursor 16,21
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 880
+frame-cursor 16,21 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |The UDHR, Article 1:|
+cells 0 0-19 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 1 |すべての人間は、生まれながらにして自由で|
+cells 1 0-0 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 1-1 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 2-2 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 3-3 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 4-4 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 5-5 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 6-6 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 7-7 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 8-8 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 9-9 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 10-10 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 11-11 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 12-12 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 13-13 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 14-14 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 15-15 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 16-16 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 17-17 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 18-18 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 19-19 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 20-20 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 21-21 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 22-22 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 23-23 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 24-24 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 25-25 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 26-26 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 27-27 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 28-28 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 29-29 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 30-30 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 31-31 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 32-32 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 33-33 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 34-34 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 35-35 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 36-36 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 37-37 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 38-38 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 39-39 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+row 2 |あり、かつ、尊厳と権利とについて平等であ|
+cells 2 0-0 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 1-1 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 2-2 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 3-3 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 4-4 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 5-5 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 6-6 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 7-7 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 8-8 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 9-9 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 10-10 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 11-11 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 12-12 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 13-13 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 14-14 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 15-15 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 16-16 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 17-17 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 18-18 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 19-19 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 20-20 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 21-21 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 22-22 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 23-23 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 24-24 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 25-25 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 26-26 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 27-27 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 28-28 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 29-29 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 30-30 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 31-31 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 32-32 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 33-33 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 34-34 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 35-35 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 36-36 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 37-37 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 38-38 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 39-39 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+row 3 |る。|
+cells 3 0-0 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 3 1-1 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 3 2-2 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 3 3-3 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+row 4 |Words for "are born free":|
+cells 4 0-25 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 5 |plain     生まれながらにして自由であり|
+cells 5 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 5 10-10 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 11-11 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 12-12 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 13-13 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 14-14 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 15-15 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 16-16 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 17-17 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 18-18 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 19-19 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 20-20 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 21-21 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 22-22 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 23-23 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 24-24 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 25-25 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 26-26 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 27-27 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 28-28 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 29-29 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 30-30 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 31-31 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 32-32 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 33-33 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 34-34 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 35-35 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 36-36 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 37-37 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+row 6 |bold      生まれながらにして自由であり|
+cells 6 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 6 10-10 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 11-11 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 12-12 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 13-13 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 14-14 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 15-15 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 16-16 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 17-17 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 18-18 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 19-19 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 20-20 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 21-21 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 22-22 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 23-23 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 24-24 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 25-25 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 26-26 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 27-27 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 28-28 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 29-29 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 30-30 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 31-31 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 32-32 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 33-33 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 34-34 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 35-35 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 36-36 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 6 37-37 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+row 7 |italic    生まれながらにして自由であり|
+cells 7 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 7 10-10 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 11-11 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 12-12 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 13-13 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 14-14 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 15-15 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 16-16 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 17-17 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 18-18 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 19-19 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 20-20 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 21-21 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 22-22 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 23-23 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 24-24 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 25-25 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 26-26 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 27-27 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 28-28 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 29-29 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 30-30 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 31-31 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 32-32 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 33-33 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 34-34 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 35-35 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 36-36 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+cells 7 37-37 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+row 8 |b italic  生まれながらにして自由であり|
+cells 8 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 8 10-10 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 11-11 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 12-12 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 13-13 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 14-14 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 15-15 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 16-16 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 17-17 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 18-18 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 19-19 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 20-20 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 21-21 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 22-22 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 23-23 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 24-24 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 25-25 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 26-26 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 27-27 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 28-28 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 29-29 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 30-30 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 31-31 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 32-32 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 33-33 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 34-34 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 35-35 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 36-36 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+cells 8 37-37 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold italic
+row 9 |dim       生まれながらにして自由であり|
+cells 9 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 9 10-10 w=2 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 11-11 w=0 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 12-12 w=2 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 13-13 w=0 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 14-14 w=2 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 15-15 w=0 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 16-16 w=2 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 17-17 w=0 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 18-18 w=2 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 19-19 w=0 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 20-20 w=2 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 21-21 w=0 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 22-22 w=2 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 23-23 w=0 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 24-24 w=2 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 25-25 w=0 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 26-26 w=2 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 27-27 w=0 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 28-28 w=2 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 29-29 w=0 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 30-30 w=2 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 31-31 w=0 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 32-32 w=2 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 33-33 w=0 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 34-34 w=2 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 35-35 w=0 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 36-36 w=2 fg=#727272 bg=#000000 ul=#727272 dim
+cells 9 37-37 w=0 fg=#727272 bg=#000000 ul=#727272 dim
+row 10 |reverse   生まれながらにして自由であり|
+cells 10 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 10 10-10 w=2 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 11-11 w=0 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 12-12 w=2 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 13-13 w=0 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 14-14 w=2 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 15-15 w=0 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 16-16 w=2 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 17-17 w=0 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 18-18 w=2 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 19-19 w=0 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 20-20 w=2 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 21-21 w=0 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 22-22 w=2 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 23-23 w=0 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 24-24 w=2 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 25-25 w=0 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 26-26 w=2 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 27-27 w=0 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 28-28 w=2 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 29-29 w=0 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 30-30 w=2 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 31-31 w=0 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 32-32 w=2 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 33-33 w=0 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 34-34 w=2 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 35-35 w=0 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 36-36 w=2 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 10 37-37 w=0 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+row 11 |underline 生まれながらにして自由であり|
+cells 11 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 11 10-10 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 11-11 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 12-12 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 13-13 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 14-14 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 15-15 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 16-16 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 17-17 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 18-18 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 19-19 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 20-20 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 21-21 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 22-22 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 23-23 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 24-24 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 25-25 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 26-26 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 27-27 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 28-28 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 29-29 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 30-30 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 31-31 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 32-32 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 33-33 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 34-34 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 35-35 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 36-36 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 11 37-37 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+row 12 |double    生まれながらにして自由であり|
+cells 12 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 12 10-10 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 11-11 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 12-12 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 13-13 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 14-14 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 15-15 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 16-16 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 17-17 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 18-18 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 19-19 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 20-20 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 21-21 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 22-22 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 23-23 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 24-24 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 25-25 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 26-26 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 27-27 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 28-28 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 29-29 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 30-30 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 31-31 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 32-32 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 33-33 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 34-34 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 35-35 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 36-36 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+cells 12 37-37 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+row 13 |curly     生まれながらにして自由であり|
+cells 13 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 13 10-10 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 11-11 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 12-12 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 13-13 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 14-14 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 15-15 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 16-16 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 17-17 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 18-18 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 19-19 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 20-20 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 21-21 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 22-22 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 23-23 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 24-24 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 25-25 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 26-26 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 27-27 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 28-28 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 29-29 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 30-30 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 31-31 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 32-32 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 33-33 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 34-34 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 35-35 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 36-36 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 13 37-37 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+row 14 |dotted    生まれながらにして自由であり|
+cells 14 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 14 10-10 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 11-11 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 12-12 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 13-13 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 14-14 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 15-15 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 16-16 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 17-17 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 18-18 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 19-19 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 20-20 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 21-21 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 22-22 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 23-23 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 24-24 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 25-25 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 26-26 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 27-27 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 28-28 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 29-29 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 30-30 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 31-31 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 32-32 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 33-33 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 34-34 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 35-35 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 36-36 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+cells 14 37-37 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+row 15 |dashed    生まれながらにして自由であり|
+cells 15 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 15 10-10 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 11-11 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 12-12 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 13-13 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 14-14 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 15-15 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 16-16 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 17-17 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 18-18 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 19-19 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 20-20 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 21-21 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 22-22 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 23-23 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 24-24 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 25-25 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 26-26 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 27-27 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 28-28 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 29-29 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 30-30 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 31-31 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 32-32 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 33-33 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 34-34 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 35-35 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 36-36 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+cells 15 37-37 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+row 16 |red line  生まれながらにして自由であり|
+cells 16 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 16 10-10 w=2 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 11-11 w=0 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 12-12 w=2 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 13-13 w=0 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 14-14 w=2 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 15-15 w=0 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 16-16 w=2 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 17-17 w=0 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 18-18 w=2 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 19-19 w=0 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 20-20 w=2 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 21-21 w=0 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 22-22 w=2 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 23-23 w=0 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 24-24 w=2 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 25-25 w=0 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 26-26 w=2 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 27-27 w=0 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 28-28 w=2 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 29-29 w=0 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 30-30 w=2 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 31-31 w=0 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 32-32 w=2 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 33-33 w=0 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 34-34 w=2 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 35-35 w=0 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 36-36 w=2 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+cells 16 37-37 w=0 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+row 17 |struck    生まれながらにして自由であり|
+cells 17 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 17 10-10 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 11-11 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 12-12 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 13-13 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 14-14 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 15-15 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 16-16 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 17-17 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 18-18 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 19-19 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 20-20 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 21-21 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 22-22 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 23-23 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 24-24 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 25-25 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 26-26 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 27-27 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 28-28 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 29-29 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 30-30 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 31-31 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 32-32 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 33-33 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 34-34 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 35-35 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 36-36 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 17 37-37 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+row 18 |overline  生まれながらにして自由であり|
+cells 18 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 18 10-10 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 11-11 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 12-12 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 13-13 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 14-14 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 15-15 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 16-16 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 17-17 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 18-18 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 19-19 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 20-20 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 21-21 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 22-22 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 23-23 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 24-24 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 25-25 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 26-26 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 27-27 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 28-28 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 29-29 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 30-30 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 31-31 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 32-32 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 33-33 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 34-34 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 35-35 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 36-36 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 18 37-37 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+row 19 |raised    生まれながらにして自由であり|
+cells 19 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 19 10-10 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 11-11 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 12-12 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 13-13 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 14-14 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 15-15 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 16-16 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 17-17 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 18-18 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 19-19 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 20-20 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 21-21 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 22-22 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 23-23 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 24-24 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 25-25 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 26-26 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 27-27 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 28-28 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 29-29 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 30-30 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 31-31 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 32-32 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 33-33 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 34-34 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 35-35 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 36-36 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 19 37-37 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+row 20 |lowered   生まれながらにして自由であり|
+cells 20 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 20 10-10 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 11-11 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 12-12 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 13-13 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 14-14 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 15-15 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 16-16 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 17-17 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 18-18 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 19-19 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 20-20 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 21-21 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 22-22 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 23-23 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 24-24 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 25-25 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 26-26 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 27-27 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 28-28 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 29-29 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 30-30 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 31-31 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 32-32 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 33-33 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 34-34 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 35-35 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 36-36 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 20 37-37 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+row 21 |Unicode:  x² H₂O|
+cells 21 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f

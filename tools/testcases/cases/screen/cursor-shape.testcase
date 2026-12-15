@@ -1,0 +1,13 @@
+# The cursor's shape, DECSCUSR (CSI n SP q): 4 is a steady underline.
+# vtium keeps the shape until a program sets another. A run view puts the
+# default back (CSI 0 SP q) before the next test case.
+title: DECSCUSR 4, a steady underline cursor
+covers: cursor.style
+expected: The cursor, wherever it stands once the test case is drawn, is a steady underline one cell wide; it does not blink.
+fail: A block or a bar, an underline that blinks, or no cursor.
+isolated: DECSCUSR sets the cursor's shape for the whole screen.
+size: 40x3
+fixture:
+1 \e[90mDECSCUSR 4 sets the cursor to a steady
+2 \e[90munderline. vtium draws a blinking block
+3 \e[90muntil a program asks for another.\e[4 q

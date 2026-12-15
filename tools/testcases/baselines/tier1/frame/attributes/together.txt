@@ -1,0 +1,17 @@
+size 40x5
+cursor 27,4
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 200
+frame-cursor 27,4 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |cyan, a red curl red, struck|
+cells 0 0-15 w=1 fg=#00d7ff bg=#000000 ul=#ff0000 ulset underline=curly
+cells 0 17-27 w=1 fg=#cd0000 bg=#000000 ul=#cd0000 strike
+row 1 |cyan struck, yellow underline|
+cells 1 0-28 w=1 fg=#00cdcd bg=#000000 ul=#ffff00 ulset underline=single strike
+row 2 |reversed, magenta underline|
+cells 2 0-26 w=1 fg=#000000 bg=#e5e5e5 ul=#ff00ff ulset underline=single inverse
+row 3 |dim yellow, underlined|
+cells 3 0-21 w=1 fg=#666600 bg=#000000 ul=#666600 underline=single dim
+row 4 |bold orange, SGR 21 doubled|
+cells 4 0-26 w=1 fg=#ffa000 bg=#000000 ul=#ffa000 underline=double bold

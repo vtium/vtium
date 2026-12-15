@@ -70,6 +70,11 @@ pub enum Key {
     Below,
     /// The last folder's name, as the specimens' profile.
     Profile,
+    /// The path under the store's first folder below its root, without
+    /// its extension: a test case's id, as tier 1's `VIEW/ID` baselines of
+    /// the test cases name it, so one row names the test case in each
+    /// view.
+    Case,
 }
 
 /// Where a store's unapproved list is.
@@ -116,12 +121,28 @@ pub static STORES: &[Store] = &[
         key: Key::Stem,
     },
     Store {
+        source: Source::Tier1,
+        kind: Kind::Text,
+        root: "tools/testcases/baselines/tier1/",
+        patterns: &["tools/testcases/baselines/tier1/*/**/*.txt"],
+        list: List::At("tools/testcases/baselines/tier1/unapproved.tsv"),
+        key: Key::Case,
+    },
+    Store {
         source: Source::Tier2,
         kind: Kind::Image,
         root: "tools/tier2/baselines/",
         patterns: &["tools/tier2/baselines/*.ppm", "tools/tier2/baselines/*.png"],
         list: List::At("tools/tier2/unapproved.tsv"),
         key: Key::Stem,
+    },
+    Store {
+        source: Source::Tier2,
+        kind: Kind::Image,
+        root: "tools/testcases/baselines/tier2/",
+        patterns: &["tools/testcases/baselines/tier2/**/*.ppm"],
+        list: List::At("tools/testcases/baselines/tier2/unapproved.tsv"),
+        key: Key::Below,
     },
     Store {
         source: Source::Render,
@@ -212,6 +233,13 @@ impl Store {
             Key::Profile => {
                 let (dir, _) = stem(rest);
                 dir.rsplit('/').next().unwrap_or("").to_string()
+            }
+            Key::Case => {
+                let (dir, file) = stem(rest);
+                match dir.split_once('/') {
+                    Some((_, below)) => format!("{below}/{file}"),
+                    None => file,
+                }
             }
         }
     }
@@ -343,6 +371,29 @@ mod tests {
             )
         );
         assert_eq!(key("tools/tier2/baselines/edges.ppm").2, "edges");
+        assert_eq!(
+            key("tools/testcases/baselines/tier2/tier3-text-19/attributes/strike.ppm"),
+            (
+                Source::Tier2,
+                "tools/testcases/baselines/tier2/unapproved.tsv".into(),
+                "tier3-text-19/attributes/strike".into()
+            )
+        );
+        assert_eq!(
+            key("tools/testcases/baselines/tier1/frame/attributes/strike.txt"),
+            (
+                Source::Tier1,
+                "tools/testcases/baselines/tier1/unapproved.tsv".into(),
+                "attributes/strike".into()
+            )
+        );
+        assert_eq!(
+            key("tools/testcases/baselines/tier1/display/languages/hindi.txt").2,
+            "languages/hindi"
+        );
+        assert!(store_of("tools/testcases/baselines/tier1/unapproved.tsv").is_none());
+        assert!(store_of("tools/testcases/baselines/tier2/unapproved.tsv").is_none());
+        assert!(store_of("tools/testcases/cases/text/ascii.testcase").is_none());
         assert!(store_of("docs/specimens/640x480/collage.png").is_none());
         assert!(store_of("tools/tier2/baselines/README.md").is_none());
     }

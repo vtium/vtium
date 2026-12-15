@@ -1,0 +1,34 @@
+size 40x6
+cursor 25,5
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 240
+frame-cursor 25,5 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |53        overlined text|
+cells 0 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 0 10-23 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+row 1 |53;31     overlined red|
+cells 1 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 1 10-22 w=1 fg=#cd0000 bg=#000000 ul=#cd0000 overline
+row 2 |53;4      overlined, under|
+cells 2 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 2 10-25 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single overline
+row 3 |53;9      overlined, struck|
+cells 3 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 3 10-26 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike overline
+row 4 |53 wide   中文 日本語|
+cells 4 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 4 10-10 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 4 11-11 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 4 12-12 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 4 13-13 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 4 14-14 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 4 15-15 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 4 16-16 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 4 17-17 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 4 18-18 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 4 19-19 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+cells 4 20-20 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline
+row 5 |53, 55    overlined plain|
+cells 5 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 5 10-18 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline

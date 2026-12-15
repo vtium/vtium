@@ -288,18 +288,27 @@ fn folder(path: &str) -> &str {
     rest.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
-/// The heading a card stands under: `Tier 1` or `Tier 1: scenarios`,
-/// `Tier 2`, `vtium-render's pictures`, `Specimens: ` and the profile with
-/// its slashes turned into dashes, `Tier 3: ` and the variant,
-/// `vtium-config's screens`, or a crate's snapshots, the walk's under
-/// `vtium-config's walk`.
+/// The heading a card stands under: `Tier 1`, `Tier 1: scenarios` or
+/// `Tier 1: test cases`, `Tier 2` or `Tier 2: test cases, ` and the test
+/// configuration, `vtium-render's pictures`, `Specimens: ` and the
+/// profile with its slashes turned into dashes, `Tier 3: ` and the
+/// variant, `vtium-config's screens`, or a crate's snapshots, the walk's
+/// under `vtium-config's walk`. The test cases' baselines are those of
+/// the test repository's stores, under `tools/testcases/`.
 pub fn group(path: &str) -> String {
     let Some(store) = store_of(path) else {
         return String::new();
     };
+    let test_cases = store.root.starts_with("tools/testcases/");
     match store.source {
+        Source::Tier1 if test_cases => "Tier 1: test cases".to_string(),
         Source::Tier1 if path.ends_with(".transcript") => "Tier 1: scenarios".to_string(),
         Source::Tier1 => "Tier 1".to_string(),
+        Source::Tier2 if test_cases => {
+            let config = rest(store, path);
+            let config = config.split('/').next().unwrap_or("");
+            format!("Tier 2: test cases, {config}")
+        }
         Source::Tier2 => "Tier 2".to_string(),
         Source::Render => "vtium-render's pictures".to_string(),
         Source::Specimens => match folder(path) {

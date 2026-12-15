@@ -1,0 +1,34 @@
+# Underlines skip the ink of descenders: each style of underline leaves out
+# the pixels within one pixel of a letter's ink, so g, j, p, q and y stay
+# readable. Strike-through and overline skip nothing. A double-width line
+# magnifies the cell, and its gap with it.
+#
+# References:
+# - ADR-1302 D7: the underline's gap around the glyph's ink.
+# - ADR-1308 D9: the gap scales with a magnified cell.
+title: Underlines skip the ink of descenders
+covers: sgr.underline-style, ADR-1302 D7, ADR-1308 D9
+expected: Every underline breaks around the descenders of g, j, p, q and y, about a pixel each side, and runs whole between the letters, the double-width line's gap twice as wide. Strike and overline run unbroken. Judge it on the CPU path and on the GPU path.
+fail: A line drawn through a descender, a gap with no letter above it, a break in a strike or an overline, or a style that skips on one path and not on the other.
+isolated: Its last row is a double-width line, which takes its whole row, counted from the grid's left edge.
+configurations: acceptance-outline, acceptance-bitmap
+configurations-reason: The gap follows each glyph's own ink, so the test case runs in an outline font set, whose descenders are smooth, and a bitmap one, whose descenders are whole pixels: the VT review's acceptance-outline and acceptance-bitmap.
+size: 40x17
+fixture:
+1 \e[90mEach underline under descenders:
+2 \e[90m4:1 single \e[m\e[4:1mjog, pygmy, quip, yoga
+3 \e[90m4:2 double \e[m\e[4:2mjog, pygmy, quip, yoga
+4 \e[90m4:3 curly  \e[m\e[4:3mjog, pygmy, quip, yoga
+5 \e[90m4:4 dotted \e[m\e[4:4mjog, pygmy, quip, yoga
+6 \e[90m4:5 dashed \e[m\e[4:5mjog, pygmy, quip, yoga
+7 \e[90m21 double  \e[m\e[21mjog, pygmy, quip, yoga
+8 \e[90mIn color, on color, bold and italic:
+9 \e[90m58 red     \e[m\e[4;58:5:196mjog, pygmy, quip, yoga
+10 \e[90mon blue    \e[m\e[4:2;44mjog, pygmy, quip, yoga
+11 \e[90mbold       \e[m\e[1;4mjog, pygmy, quip, yoga
+12 \e[90mitalic     \e[m\e[3;4:3mjog, pygmy, quip, yoga
+13 \e[90mLines that skip nothing:
+14 \e[90m9 strike   \e[m\e[9mjog, pygmy, quip, yoga
+15 \e[90m53 overline\e[m\e[53mjog, pygmy, quip, yoga
+16 \e[90mThe single underline, double width:
+17 \e#6\e[4mgjpqy pygmy quip

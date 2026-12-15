@@ -1,0 +1,24 @@
+size 40x6
+cursor 28,5
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 240
+frame-cursor 28,5 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |58;5;196        quartz judge|
+cells 0 0-15 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 0 16-27 w=1 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=single
+row 1 |58:2::0:192:255 quartz judge|
+cells 1 0-15 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 1 16-27 w=1 fg=#e5e5e5 bg=#000000 ul=#00c0ff ulset underline=double
+row 2 |58;5;46         quartz judge|
+cells 2 0-15 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 2 16-27 w=1 fg=#e5e5e5 bg=#000000 ul=#00ff00 ulset underline=curly
+row 3 |58:5:226        quartz judge|
+cells 3 0-15 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 3 16-27 w=1 fg=#e5e5e5 bg=#000000 ul=#ffff00 ulset underline=dotted
+row 4 |58;2;255;128;0  quartz judge|
+cells 4 0-15 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 4 16-27 w=1 fg=#e5e5e5 bg=#000000 ul=#ff8000 ulset underline=dashed
+row 5 |58;5;196 alone  quartz judge|
+cells 5 0-15 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 5 16-27 w=1 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset

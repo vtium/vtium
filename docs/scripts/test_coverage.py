@@ -1,6 +1,7 @@
 """Tests of docs/scripts/coverage's reading of tier 1 scenarios (ADR-1504 D7), cases and
-the streams' tags in tools/conformance/corpus/covers.tsv, and of how
---update runs cargo to regenerate tools/conformance/COVERAGE.md.
+the streams' tags in tools/conformance/corpus/covers.tsv, of the one form of a link and
+the stores of visual test cases it reads with the report of orphan tests (ADR-1503 D11),
+and of how --update runs cargo to regenerate tools/conformance/COVERAGE.md.
 
 Run with `python3 -I -B docs/scripts/test_coverage.py`.
 """
@@ -27,7 +28,8 @@ def load():
 
 coverage = load()
 
-TAG = '# cov' + 'ers: DEC-1, input.legacy\n'
+COVERS = 'cov' + 'ers'
+TAG = f'# {COVERS}: DEC-1, input.legacy\n'
 
 
 class Scenarios(unittest.TestCase):
@@ -152,10 +154,40 @@ class Scenarios(unittest.TestCase):
             coverage.read_tag(coverage.RUST_TAG, line, 'f.rs:1', [], errors)
             self.assertEqual(bool(errors), wrong, line)
 
-    def test_the_trees_scenarios_read_without_error(self):
-        found, errors = [], []
-        counts = coverage.scan(found, errors)
+    def test_a_tag_whose_ids_are_parted_by_spaces_is_refused(self):
+        rel = 'tools/conformance/scenarios/key-cursor.scenario'
+        found, errors = self.scan(rel, f'# {COVERS}: DEC-1 input.legacy\nsize 4 1\n')
+        self.assertEqual(found, [])
+        self.assertEqual(len(errors), 1)
+        self.assertIn('`DEC-1 input.legacy` is not an id', errors[0])
+
+    def test_a_streams_tag_whose_ids_are_parted_by_spaces_is_refused(self):
+        count, found, errors = self.streams('alt-screen\tDEC-1049 ctl.edit\n')
+        self.assertEqual((count, found), (1, []))
+        self.assertEqual(len(errors), 1)
+        self.assertIn('`DEC-1049 ctl.edit` is not an id', errors[0])
+
+    def test_a_capability_scenario_is_linked_to_its_capabilitys_rows(self):
+        self.write(coverage.CAPABILITIES,
+                   '# NAME STATUS ISSUE ROWS NOTE\nda1 works - query.da1,query.da2 DA1\n'
+                   'none works - - no rows\n')
+        errors = []
+        capabilities = coverage.capability_rows(self.root, errors)
         self.assertEqual(errors, [])
+        links = {}
+        for name in ('da1', 'none'):
+            rel = f'tools/conformance/scenarios/{name}.scenario'
+            coverage.scan_scenario(self.write(rel, f'# capability: {name}\nsize 4 1\n'), rel,
+                                   [], errors, set(), links, capabilities)
+        self.assertEqual(errors, [])
+        self.assertEqual(links['scenarios/da1.scenario'][0], ['query.da1', 'query.da2'])
+        self.assertEqual(links['scenarios/none.scenario'][0], [])
+
+    def test_the_trees_scenarios_read_without_error(self):
+        found, errors, links = [], [], {}
+        counts = coverage.scan(found, errors, links)
+        self.assertEqual(errors, [])
+        self.assertEqual(coverage.empty_stores(links), [])
         self.assertGreater(counts['.scenario'], 0)
         self.assertGreater(counts['.case'], 0)
         self.assertGreater(counts['streams'], 0)
@@ -167,6 +199,247 @@ class Scenarios(unittest.TestCase):
                 self.assertEqual(test is None, name in listed, where)
             if where.startswith(coverage.STREAM_TAGS) and test is not None:
                 self.assertNotIn(Path(test).stem, listed, where)
+
+
+class LinkForm(unittest.TestCase):
+    """The one form of a link: ids parted by commas, each a row's id or ADR-NNNN DN."""
+
+    def ids(self, text):
+        errors = []
+        return coverage.link_ids(text, 'f:1', errors), errors
+
+    def test_ids_parted_by_commas_read_rows_and_decisions(self):
+        self.assertEqual(self.ids('sgr.bold, DEC-2026,ADR-1401 D16'),
+                         (['sgr.bold', 'DEC-2026', 'ADR-1401 D16'], []))
+
+    def test_a_comma_may_end_a_link_that_goes_on_in_the_next_tag_line(self):
+        self.assertEqual(self.ids('sgr.bold, sgr.dim,'), (['sgr.bold', 'sgr.dim'], []))
+
+    def test_spaces_an_empty_id_and_a_malformed_decision_are_refused(self):
+        for text, part in (('sgr.bold sgr.dim', 'sgr.bold sgr.dim'),
+                           ('ADR-1401 D16 sgr.bold', 'ADR-1401 D16 sgr.bold'),
+                           ('ADR-1401', 'ADR-1401'), ('ADR-1401 D0', 'ADR-1401 D0'),
+                           ('sgr.bold; sgr.dim', 'sgr.bold; sgr.dim'), ('Sgr.Bold', 'Sgr.Bold')):
+            ids, errors = self.ids(text)
+            self.assertEqual(ids, [], text)
+            self.assertEqual(len(errors), 1, text)
+            self.assertIn(f'`{part}` is not an id', errors[0])
+        ids, errors = self.ids('sgr.bold,, sgr.dim')
+        self.assertEqual(ids, ['sgr.bold', 'sgr.dim'])
+        self.assertIn('an empty id between commas', errors[0])
+
+    def test_an_id_naming_no_row_or_decision_is_refused(self):
+        decisions = {'ADR-1401': {16}}
+        self.assertIsNone(coverage.unknown_decision('ADR-1401 D16', decisions))
+        self.assertIn('has no decision D17', coverage.unknown_decision('ADR-1401 D17', decisions))
+        self.assertIn('which no record is', coverage.unknown_decision('ADR-9998 D1', decisions))  # adr-cite-ignore: no such record, on purpose
+        errors = []
+        links = {'tier 2': {'bold': (['sgr.bold', 'sgr.no-such-row', 'ADR-1401 D17'], 't:3')},
+                 'tier 1': {'x': (['sgr.no-such-row'], 'u:1')}}
+        coverage.check_links(links, {'sgr.bold': None}, decisions, errors)
+        self.assertEqual(errors, ['t:3: unknown id `sgr.no-such-row`',
+                                  't:3: `ADR-1401 D17`: ADR-1401 has no decision D17'])
+
+    def test_a_tier_1_tag_may_name_a_decision(self):
+        errors = []
+        found = [('ADR-1401 D16', 'a.case', 'a:1'), ('ADR-1401 D99', 'a.case', 'a:2')]
+        coverage.tests_by_row(found, {'sgr.bold': None}, errors, {'ADR-1401': {16}})
+        self.assertEqual(errors, ['a:2: `ADR-1401 D99`: ADR-1401 has no decision D99'])
+
+
+class Stores(unittest.TestCase):
+    """The stores of visual test cases besides tier 1, each read as text."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.dir.name)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def write(self, rel, text):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+        return rel
+
+    def test_tier_2s_rows_read_their_ids_and_orphans(self):
+        self.write(coverage.TIER2_TRACES, (
+            'const fn t(name: &\'static str, requirement: Requirement) -> Trace {}\n'
+            'const TRACES: &[Trace] = &[\n'
+            '    t("blocks", Verifies(&["text.sprites"]), NONE),\n'
+            '    t(\n        "edges",\n        Verifies(&["platform.compositor", "ADR-1310 D10"]),\n'
+            '        n(None, None, None),\n    ),\n'
+            '    t("redraw", Orphan, NONE),\n];\n'))
+        errors = []
+        links = coverage.tier2_links(self.root, errors)
+        self.assertEqual(errors, [])
+        self.assertEqual(links, {
+            'blocks': (['text.sprites'], f'{coverage.TIER2_TRACES}:3'),
+            'edges': (['platform.compositor', 'ADR-1310 D10'], f'{coverage.TIER2_TRACES}:4'),
+            'redraw': ([], f'{coverage.TIER2_TRACES}:9')})
+
+    def test_tier_2s_string_of_two_ids_and_an_unreadable_row_are_refused(self):
+        self.write(coverage.TIER2_TRACES, (
+            't("bold", Verifies(&["sgr.bold, sgr.dim"]), NONE),\n'
+            't("dim", Verifies(&[DIM]), NONE),\n'
+            't("blink", Unstated, NONE),\n'))
+        errors = []
+        links = coverage.tier2_links(self.root, errors)
+        self.assertEqual(links, {'bold': ([], f'{coverage.TIER2_TRACES}:1')})
+        self.assertEqual(len(errors), 3)
+        self.assertIn('`sgr.bold, sgr.dim` is not an id', errors[0])
+        self.assertIn('Verifies of dim is not a list of ids', errors[1])
+        self.assertIn('requirement of blink is neither Orphan nor', errors[2])
+
+    def test_tier_3s_screens_read_their_leading_covers_lines(self):
+        files = [
+            self.write(coverage.TIER3_SCREENS + 'sgr.sh',
+                       f'#!/bin/bash\n# {COVERS}: sgr.bold, ADR-1302 D5\n# The caption.\n'
+                       f'echo\n# {COVERS}: sgr.dim\n'),
+            self.write(coverage.TIER3_SCREENS + 'flood.sh', '# A timing.\necho\n'),
+            self.write(coverage.TIER3_SCREENS + 'acceptance.inc', f'# {COVERS}: sgr.dim\n'),
+        ]
+        errors = []
+        links = coverage.tier3_screen_links(self.root, files, errors)
+        self.assertEqual(errors, [])
+        self.assertEqual(links, {
+            'sgr': (['sgr.bold', 'ADR-1302 D5'], f'{coverage.TIER3_SCREENS}sgr.sh:2'),
+            'flood': ([], f'{coverage.TIER3_SCREENS}flood.sh')})
+
+    def test_tier_3s_run_view_scene_takes_its_test_cases_links(self):
+        files = [
+            self.write(coverage.TIER3_SCREENS + 'showcase-emoji.sh',
+                       '#!/bin/sh\n# The caption.\n. ./common.inc\n'
+                       'run_view 120x27 text/cjk emoji/emoji text/ascii\n'),
+            self.write(coverage.TIER3_SCREENS + 'showcase-gone.sh',
+                       'run_view 120x27 text/cjk text/gone\n'),
+        ]
+        testcases = {'text/cjk': (['text.wide', 'text.cluster'], 'a'),
+                     'emoji/emoji': (['text.wide', 'emoji.color'], 'b'),
+                     'text/ascii': ([], 'c')}
+        errors = []
+        links = coverage.tier3_screen_links(self.root, files, errors, testcases)
+        self.assertEqual(links, {
+            'showcase-emoji': (['text.wide', 'text.cluster', 'emoji.color'],
+                               f'{coverage.TIER3_SCREENS}showcase-emoji.sh:4'),
+            'showcase-gone': (['text.wide', 'text.cluster'],
+                              f'{coverage.TIER3_SCREENS}showcase-gone.sh:1')})
+        self.assertEqual(len(errors), 1)
+        self.assertIn('names text/gone, which is no test case', errors[0])
+
+    def test_tier_3s_malformed_and_misspelt_covers_lines_are_refused(self):
+        files = [
+            self.write(coverage.TIER3_SCREENS + 'a.sh', f'# {COVERS}: sgr.bold sgr.dim\n'),
+            self.write(coverage.TIER3_SCREENS + 'b.sh', f'#{COVERS}:sgr.bold\n'),
+            self.write(coverage.TIER3_SCREENS + 'c.sh', f'# Covers: sgr.bold\n'),
+        ]
+        errors = []
+        links = coverage.tier3_screen_links(self.root, files, errors)
+        self.assertEqual([ids for ids, _ in links.values()], [[], [], []])
+        self.assertEqual(len(errors), 3)
+        self.assertIn('`sgr.bold sgr.dim` is not an id', errors[0])
+        self.assertIn("form the screen's header cannot read", errors[1])
+        self.assertIn("form the screen's header cannot read", errors[2])
+
+    def test_tier_3s_variants_read_as_text(self):
+        self.write('tools/tier3/t3_use_cases.py', 'VARIANT = "use-cases"\n')
+        self.write(coverage.TIER3_REQUIREMENTS, (
+            'x = 1\n'
+            'REQUIREMENTS = {\n'
+            '    # a comment\n'
+            '    "seat": "platform.libseat, ADR-1400 D3",\n'
+            '    "power-off": "",\n'
+            '    **{name: "ADR-1204 D16" for name in t3_fonts.variants()},\n'
+            '    t3_use_cases.VARIANT: "ADR-1516 D6",\n'
+            '}\n'
+            'OTHER = {\n    "not": "read",\n}\n'))
+        errors = []
+        links = coverage.tier3_variant_links(self.root, errors)
+        self.assertEqual(errors, [])
+        where = coverage.TIER3_REQUIREMENTS
+        self.assertEqual(links, {
+            'seat': (['platform.libseat', 'ADR-1400 D3'], f'{where}:4'),
+            'power-off': ([], f'{where}:5'),
+            't3_fonts.variants()': (['ADR-1204 D16'], f'{where}:6'),
+            'use-cases': (['ADR-1516 D6'], f'{where}:7')})
+
+    def test_tier_3s_malformed_or_unreadable_variant_entries_are_refused(self):
+        self.write(coverage.TIER3_REQUIREMENTS, (
+            'REQUIREMENTS = {\n'
+            '    "seat": "platform.libseat ADR-1400 D3",\n'
+            '    "split": LINK,\n'
+            '}\n'))
+        errors = []
+        links = coverage.tier3_variant_links(self.root, errors)
+        self.assertEqual(links, {'seat': ([], f'{coverage.TIER3_REQUIREMENTS}:2')})
+        self.assertEqual(len(errors), 2)
+        self.assertIn('is not an id', errors[0])
+        self.assertIn('cannot read as text', errors[1])
+
+    def test_the_test_repositorys_covers_field_and_none(self):
+        files = [
+            self.write(coverage.TESTCASES_DIR + 'attributes/each.testcase',
+                       f'title: Each\n{COVERS}: sgr.bold, ADR-1004 D6\nfixture:\n'
+                       f'1 {COVERS}: sgr.dim\n'),
+            self.write(coverage.TESTCASES_DIR + 'text/ascii.testcase',
+                       f'title: ASCII\n{COVERS}: none\nfixture:\n1 x\n'),
+        ]
+        errors = []
+        links = coverage.testcase_links(self.root, files, errors)
+        self.assertEqual(errors, [])
+        self.assertEqual(links, {
+            'attributes/each': (['sgr.bold', 'ADR-1004 D6'],
+                                f'{coverage.TESTCASES_DIR}attributes/each.testcase:2'),
+            'text/ascii': ([], f'{coverage.TESTCASES_DIR}text/ascii.testcase:2')})
+
+    def test_the_test_repositorys_malformed_missing_or_doubled_field_is_refused(self):
+        files = [
+            self.write(coverage.TESTCASES_DIR + 'a/one.testcase', f'{COVERS}: sgr.bold sgr.dim\n'),
+            self.write(coverage.TESTCASES_DIR + 'a/two.testcase', 'title: Two\nfixture:\n'),
+            self.write(coverage.TESTCASES_DIR + 'a/three.testcase',
+                       f'{COVERS}: sgr.bold\n{COVERS}: sgr.dim\n'),
+        ]
+        errors = []
+        links = coverage.testcase_links(self.root, files, errors)
+        self.assertEqual(links['a/three'][0], ['sgr.bold'])
+        self.assertEqual(len(errors), 3)
+        self.assertIn('is not an id', errors[0])
+        self.assertIn('no covers field', errors[1])
+        self.assertIn('a second covers field', errors[2])
+
+
+class Report(unittest.TestCase):
+    def test_the_report_lists_orphans_with_counts_and_each_rows_test_cases(self):
+        table = coverage.Table.__new__(coverage.Table)
+        table.header = ['id', 'status', 'layer', 'tests']
+        counted = [(table, ['sgr.bold', 'supported', 'text', '']),
+                   (table, ['sgr.dim', 'supported', 'text', ''])]
+        links = {
+            'tier 1': {'cases/a.case': (['sgr.bold'], 'a'), 'cases/b.bin': ([], 'b')},
+            'tier 2': {'bold': (['sgr.bold', 'ADR-1302 D5'], 'c')},
+            "tier 3's screens": {'flood': ([], 'd')},
+            "tier 3's variants": {'seat': (['ADR-1400 D3'], 'e')},
+            'the test repository': {'text/ascii': ([], 'f')},
+        }
+        out = io.StringIO()
+        coverage.report(links, counted, out)
+        text = out.getvalue()
+        self.assertIn('  tier 1: 1 of 2\n    cases/b.bin\n', text)
+        self.assertIn('  tier 2: 0 of 1\n', text)
+        self.assertIn("  tier 3's screens: 1 of 1\n    flood\n", text)
+        self.assertIn('  the test repository: 1 of 1\n    text/ascii\n', text)
+        self.assertIn('  sgr.bold: tier 1 cases/a.case; tier 2 bold\n', text)
+        self.assertIn('  sgr.dim: none, a coverage gap\n', text)
+        self.assertIn('  coverage gaps: 1 of 2 rows have no visual test case\n', text)
+        self.assertIn("  ADR-1302 D5: tier 2 bold\n  ADR-1400 D3: tier 3's variants seat\n", text)
+
+    def test_a_store_that_yields_no_test_case_is_named(self):
+        links = {store: {'x': ([], 'w')} for store in coverage.STORES}
+        self.assertEqual(coverage.empty_stores(links), [])
+        links['tier 2'] = {}
+        del links["tier 3's variants"]
+        self.assertEqual(coverage.empty_stores(links), ['tier 2', "tier 3's variants"])
 
 
 # A stand-in for cargo. Like the real test, it writes COVERAGE.md only when

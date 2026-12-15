@@ -1917,6 +1917,7 @@ dependencies = [
  "vtium-platform",
  "vtium-render",
  "vtium-term",
+ "vtium-testcases",
 ]
 
 [[package]]
@@ -2187,6 +2188,7 @@ dependencies = [
  "vtium-session-protocol",
  "vtium-settings",
  "vtium-term",
+ "vtium-testcases",
  "vtium-testfont",
 ]
 
