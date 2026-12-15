@@ -4,9 +4,9 @@
 //! Each screen the GPU path draws is drawn through `Renderer::draw_gpu` on
 //! a GL, presented into buffers the GL makes in memory and read back, and
 //! judged against the CPU path's drawing of the same screen. The CPU path
-//! is the standard, judged exactly against the screen's golden by the run;
+//! is the standard, judged exactly against the screen's baseline by the run;
 //! the GPU path is judged within its own sidecar, `gpu/<screen>.tol` in
-//! this tree, never the golden's, and no mask hides a GPU difference. The
+//! this tree, never the baseline's, and no mask hides a GPU difference. The
 //! sidecars are exact for now, the maintainer's decision of 2026-11-03,
 //! since every screen measured no difference on llvmpipe.
 //!
@@ -23,18 +23,18 @@
 //! their screens are judged as the others are. The screens only the GPU
 //! path draws, [`GpuOnly`], are judged by [`only_reports`]: against tier
 //! 2's own Rust version of the formula ([`crate::reference`]), against a
-//! golden of their own, or against their drawing in one tile. A screen
+//! baseline of their own, or against their drawing in one tile. A screen
 //! drawn on the frame clock draws its frames at the ticks its
 //! [`Clock`] gives, set on the pipeline as the head sets them, and is
-//! judged against its golden and against tier 2's Rust version of its
+//! judged against its baseline and against tier 2's Rust version of its
 //! shader's formula ([`crate::clock`]). A screen drawn while the grid
 //! slides sets each frame's lag on the renderer through
 //! `Renderer::set_slide`, as the head sets it, and is judged against its
-//! golden and against tier 2's model of the slide ([`crate::slide`]). A
+//! baseline and against tier 2's model of the slide ([`crate::slide`]). A
 //! screen of a shader in Ghostty's dialect sets its display's pipeline up
 //! through the console's own set-up of such a shader
 //! (`vtium::gpu::ghostty::pipeline`), which translates the author's file
-//! for the desktop OpenGL context, and is judged against its golden.
+//! for the desktop OpenGL context, and is judged against its baseline.
 //!
 //! References:
 //! - ADR-1304 D3: the spatial filters' chain, and scanlines and the mask on the CPU path.
@@ -60,7 +60,7 @@ use crate::compare::{Comparison, Verdict, compare, diff_image};
 use crate::draw::{self, Paint, Screen};
 use crate::ppm::Image;
 use crate::report::{CaseReport, Status};
-use crate::runner::{self, Judged as GoldenJudged};
+use crate::runner::{self, Judged as BaselineJudged};
 use crate::screens::{
     Clock, ClockTick, Ghostty, GpuOnly, Judge, Slide, formula_name, gpu_only_name, model_name,
 };
@@ -983,7 +983,7 @@ pub fn draw_only<G: Gl>(
         Judge::Clock(clock) => (Some(clock), None, None),
         Judge::Slide(slide) => (None, Some(slide), None),
         Judge::Ghostty(ghostty) => (None, None, Some(ghostty)),
-        Judge::Reference | Judge::Golden | Judge::OneTile { .. } => (None, None, None),
+        Judge::Reference | Judge::Baseline | Judge::OneTile { .. } => (None, None, None),
     };
     match largest {
         None => draw::draw_on(
@@ -1021,17 +1021,17 @@ pub enum OnlyJudged {
     /// Against a picture this run drew: the Rust reference, or the frame
     /// drawn in one tile, within the sidecar.
     Drawn(Judged),
-    /// Against its golden, which [`only_reports`] judges as the run
-    /// judges every golden.
-    Golden(Image),
-    /// A screen drawn on the frame clock: against its golden, which
+    /// Against its baseline, which [`only_reports`] judges as the run
+    /// judges every baseline.
+    Baseline(Image),
+    /// A screen drawn on the frame clock: against its baseline, which
     /// [`only_reports`] judges, and against tier 2's Rust version of its
     /// shader's formula, within the sidecar.
-    Clock { golden: Image, formula: Judged },
-    /// A screen drawn while the grid slides: against its golden, which
+    Clock { baseline: Image, formula: Judged },
+    /// A screen drawn while the grid slides: against its baseline, which
     /// [`only_reports`] judges, and against tier 2's model of the slide,
     /// within the sidecar.
-    Slide { golden: Image, model: Judged },
+    Slide { baseline: Image, model: Judged },
 }
 
 /// Draws `case` on `gl` with the shader files `shaders` and judges it as
@@ -1044,8 +1044,8 @@ pub fn judge_only<G: Gl>(
 ) -> Result<OnlyJudged, String> {
     let screen = &case.screen;
     let (want, largest) = match case.judge {
-        Judge::Golden | Judge::Ghostty(_) => {
-            return draw_only(case, gl, shaders, None).map(OnlyJudged::Golden);
+        Judge::Baseline | Judge::Ghostty(_) => {
+            return draw_only(case, gl, shaders, None).map(OnlyJudged::Baseline);
         }
         Judge::Clock(clock) => {
             if screen.orientation != Orientation::Normal {
@@ -1062,7 +1062,7 @@ pub fn judge_only<G: Gl>(
                 area: u64::from(want.width()) * u64::from(want.height()),
             };
             return Ok(OnlyJudged::Clock {
-                golden: image,
+                baseline: image,
                 formula,
             });
         }
@@ -1078,7 +1078,7 @@ pub fn judge_only<G: Gl>(
                 area: u64::from(want.width()) * u64::from(want.height()),
             };
             return Ok(OnlyJudged::Slide {
-                golden: image,
+                baseline: image,
                 model,
             });
         }
@@ -1106,14 +1106,14 @@ pub fn judge_only<G: Gl>(
     }))
 }
 
-/// Where [`only_reports`] reads the goldens and writes the drawings: the
-/// tool's root, where `gpu/` holds the sidecars; the goldens and those
+/// Where [`only_reports`] reads the baselines and writes the drawings: the
+/// tool's root, where `gpu/` holds the sidecars; the baselines and those
 /// not yet reviewed; the drawings' and the differences' folders; and what
 /// the report's paths are relative to.
 pub struct OnlyRun<'a> {
     pub root: &'a Path,
-    pub goldens: &'a Path,
-    pub provisional: &'a [String],
+    pub baselines: &'a Path,
+    pub unapproved: &'a [String],
     pub actual_dir: &'a Path,
     pub diff_dir: &'a Path,
     pub rel: &'a Path,
@@ -1122,11 +1122,11 @@ pub struct OnlyRun<'a> {
 /// The report's case for each screen only the GPU path draws, `cases`,
 /// drawn on `gl` with the shader files `shaders`: pass, near or fail
 /// against its Rust reference or its drawing in one tile, as its sidecar
-/// says; against its golden as the run judges every golden, provisional
+/// says; against its baseline as the run judges every baseline, unapproved
 /// until reviewed; an error when it did not draw. A screen drawn on the
-/// frame clock gives two cases: its frames against its golden, then the
+/// frame clock gives two cases: its frames against its baseline, then the
 /// same frames against its Rust reference; a screen drawn while the grid
-/// slides gives its frames against its golden, then the same frames
+/// slides gives its frames against its baseline, then the same frames
 /// against tier 2's model of the slide. With no GL, `gl` is the
 /// reason, and each case is not run, never a pass.
 pub fn only_reports<G: Gl>(
@@ -1148,11 +1148,17 @@ pub fn only_reports<G: Gl>(
             c.judge.name()
         );
         match judge_only(c, run.root, gl, shaders) {
-            Ok(OnlyJudged::Golden(img)) => {
-                out.push(golden_report(c, &name, description, &img, run))
+            Ok(OnlyJudged::Baseline(img)) => {
+                out.push(baseline_report(c, &name, description, &img, run))
             }
-            Ok(OnlyJudged::Clock { golden, formula }) => {
-                out.push(golden_report(c, &name, description.clone(), &golden, run));
+            Ok(OnlyJudged::Clock { baseline, formula }) => {
+                out.push(baseline_report(
+                    c,
+                    &name,
+                    description.clone(),
+                    &baseline,
+                    run,
+                ));
                 out.push(report(
                     &formula_name(c.screen.name),
                     description,
@@ -1160,8 +1166,14 @@ pub fn only_reports<G: Gl>(
                     (run.actual_dir, run.diff_dir),
                 ));
             }
-            Ok(OnlyJudged::Slide { golden, model }) => {
-                out.push(golden_report(c, &name, description.clone(), &golden, run));
+            Ok(OnlyJudged::Slide { baseline, model }) => {
+                out.push(baseline_report(
+                    c,
+                    &name,
+                    description.clone(),
+                    &baseline,
+                    run,
+                ));
                 out.push(report(
                     &model_name(c.screen.name),
                     description,
@@ -1193,8 +1205,8 @@ pub fn only_reports<G: Gl>(
 }
 
 /// The report's case `name` for `case`'s drawing `img`, judged against
-/// its golden as the run judges every golden, provisional until reviewed.
-fn golden_report(
+/// its baseline as the run judges every baseline, unapproved until reviewed.
+fn baseline_report(
     case: &GpuOnly,
     name: &str,
     description: String,
@@ -1203,24 +1215,24 @@ fn golden_report(
 ) -> CaseReport {
     let mut r = CaseReport::new(name, Status::Error);
     r.description = Some(description);
-    let golden = run.goldens.join(format!("{}.ppm", case.screen.name));
-    r.golden = Some(golden.display().to_string());
+    let baseline = run.baselines.join(format!("{}.ppm", case.screen.name));
+    r.baseline = Some(baseline.display().to_string());
     let actual = run.actual_dir.join(format!("{name}.ppm"));
     if fs::write(&actual, img.to_ppm()).is_ok() {
         r.actual = Some(actual.display().to_string());
     }
-    if golden.exists() {
-        let judged = GoldenJudged {
+    if baseline.exists() {
+        let judged = BaselineJudged {
             screen: case.screen.name,
-            golden: &golden,
-            provisional: run.provisional,
+            baseline: &baseline,
+            unapproved: run.unapproved,
             diff_dir: run.diff_dir,
             root: run.rel,
         };
-        runner::judge_golden(&mut r, &judged, img);
+        runner::judge_baseline(&mut r, &judged, img);
     } else {
         r.status = Status::Missing;
-        r.note = Some("no golden".to_owned());
+        r.note = Some("no baseline".to_owned());
     }
     r
 }

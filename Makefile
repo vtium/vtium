@@ -1289,13 +1289,13 @@ vt-uninstall: ## Undo make vt-install on VT N: vtium-dev off, its getty back, th
 MESA_CACHES = $(abspath $(or $(CARGO_TARGET_DIR),target))/mesa-shader-cache
 tier2 arm-test test-tools gates: export MESA_SHADER_CACHE_DIR = $(MESA_CACHES)/$@
 
-# Tier 2 against its goldens in tools/tier2/goldens. The report names this checkout's commit, as tier 3's
+# Tier 2 against its baselines in tools/tier2/baselines. The report names this checkout's commit, as tier 3's
 # does (T3_REV). tier2 runs tier2-fonts first, which fetches the outline fonts the outline screens draw
 # with into $XDG_CACHE_HOME/vtium/tier2/fonts, and Adwaita's default cursor file the pointer-file-adwaita
 # screen draws into $XDG_CACHE_HOME/vtium/tier2/pointers, and checks each against its SHA-256; once they
 # are cached, it fetches nothing.
 .PHONY: tier2 tier2-fonts
-tier2: tier2-fonts ## Draw tier 2's screens and judge them against their goldens
+tier2: tier2-fonts ## Draw tier 2's screens and judge them against their baselines
 	cargo build --release -p vtium-tier2 --features gpu --bins
 	T2_VTIUM_REV=$(T3_REV) $(or $(CARGO_TARGET_DIR),target)/release/tier2 run
 

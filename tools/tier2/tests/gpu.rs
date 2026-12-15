@@ -59,10 +59,9 @@ fn every_screen_the_gpu_path_draws_has_its_own_exact_sidecar() {
         }
         // a screen only the GPU path draws, judged against a drawing,
         // has a sidecar too, which tests/shaders.rs holds to its judge
-        if GPU_ONLY
-            .iter()
-            .any(|c| c.screen.name == name && !matches!(c.judge, Judge::Golden | Judge::Ghostty(_)))
-        {
+        if GPU_ONLY.iter().any(|c| {
+            c.screen.name == name && !matches!(c.judge, Judge::Baseline | Judge::Ghostty(_))
+        }) {
             continue;
         }
         let waiting = CASES
