@@ -4,7 +4,7 @@
 //! drawn at three ticks; `afterglow` reads its previous frame and is drawn
 //! through eight frames in sequence from an empty history. Each screen's
 //! frames are stacked from the top into one picture, judged against its
-//! own golden and against tier 2's Rust version of the shader's formula,
+//! own baseline and against tier 2's Rust version of the shader's formula,
 //! with a gray band between two frames (`crate::clock::stack`).
 //!
 //! References:

@@ -62,7 +62,7 @@ const OVERLAY_SHELL: &[u8] = concat!(
 /// small panel, 800x480 in unifont's 8x16 cells, 100 by 30; and a large
 /// display in the 24x54 cell of the operator's 7680x2160 one, as its top
 /// band where the bars are: 3840x540, 160 by 10 cells, which keeps a large
-/// golden small. Each glyph is unifont's tripled on its cell's bottom rows,
+/// baseline small. Each glyph is unifont's tripled on its cell's bottom rows,
 /// as vtium-config places a bitmap font in a larger cell.
 const fn small(name: &'static str, desc: &'static str, overlay: Overlay) -> Case {
     Case {

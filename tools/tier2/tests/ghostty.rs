@@ -39,7 +39,7 @@ fn cases() -> Vec<(&'static GpuOnly, &'static Ghostty)> {
 /// error at the display's set-up, whatever the font, and no pixel is
 /// judged, so the test needs none of the fonts `make tier2-fonts` fetches
 /// and runs wherever the workspace's tests run. `make tier2` draws each
-/// screen in its own font, against its golden.
+/// screen in its own font, against its baseline.
 fn with(case: &GpuOnly, shader: Ghostty) -> GpuOnly {
     GpuOnly {
         screen: Screen {

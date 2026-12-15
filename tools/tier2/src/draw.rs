@@ -37,6 +37,8 @@ use vtium_term::{Age, Glyph as Text, ImageString, Rgb, Terminal, WidthMethod};
 
 use crate::pointers::PointerFile;
 use crate::ppm::Image;
+use crate::screens::traces;
+use crate::trace::{Narrowing, Requirement};
 
 /// The font a screen is drawn with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,9 +62,9 @@ pub enum FontKind {
     /// character outside the font's list as a hollow box as wide as its
     /// cells (ADR-1204 D1).
     Floor,
-    /// Sprites only, in the cell size of the outline font the golden was
+    /// Sprites only, in the cell size of the outline font the baseline was
     /// drawn with: the screen holds nothing but sprites and spaces, which draw
-    /// the same in any font of that cell, so the golden judges it while
+    /// the same in any font of that cell, so the baseline judges it while
     /// vtium has no outline font (vtium/vtium#23).
     Sprites { width: u32, height: u32 },
     /// A PSF font `tools/testfont` writes, read through vtium-font's PSF
@@ -88,7 +90,7 @@ pub enum FontKind {
     /// screen shows in each style and script ([`crate::fonts::chosen_frit`]):
     /// each superscript and subscript glyph the one the helper drew for
     /// its variant (ADR-1202 D3, D7, D11). The in-process unifont of
-    /// [`FontKind::UnifontAt`] draws the same screen, so its goldens judge
+    /// [`FontKind::UnifontAt`] draws the same screen, so its baselines judge
     /// this one too.
     HelperUnifontAt(u32),
     /// The vitrified set [`crate::colorset`] builds, unifont's ASCII in a
@@ -442,7 +444,7 @@ impl Decorations {
 }
 
 /// A line of text vtium builds as it runs, such as a notice: a function of
-/// the console's that gives it, so a reworded notice moves its golden.
+/// the console's that gives it, so a reworded notice moves its baseline.
 pub type Words = fn() -> Result<String, String>;
 
 /// The notice of a screen the display guard lights for it alone, built as
@@ -728,6 +730,24 @@ impl Screen {
             placement: Placement::Centred,
             slide: None,
         }
+    }
+
+    /// The requirements the screen verifies, from its row in
+    /// `screens::traces`, which it reads by its name.
+    ///
+    /// References:
+    /// - ADR-1503 D11: each test case traces to a requirement.
+    pub fn requirement(&self) -> Requirement {
+        traces::of(self.name).0
+    }
+
+    /// Why the screen narrows its test configurations, from its row in
+    /// `screens::traces`.
+    ///
+    /// References:
+    /// - ADR-1503 D11: a test case runs in every test configuration unless it states a reason.
+    pub fn narrowing(&self) -> Narrowing {
+        traces::of(self.name).1
     }
 }
 
@@ -2181,7 +2201,7 @@ mod tests {
     }
     // ADR-1200 D10: a PSF test font's glyphs as the engine generates them
     // draw every small screen exactly as the PSF loader draws it, so the
-    // small displays' goldens judge the engine too.
+    // small displays' baselines judge the engine too.
     #[test]
     fn a_generated_test_font_draws_as_the_psf_loader_does() {
         let mut compared = Vec::new();

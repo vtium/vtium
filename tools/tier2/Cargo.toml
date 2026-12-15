@@ -1,10 +1,10 @@
 # Tier 2 for vtium: the renderer draws known screens into memory, and each
-# is compared pixel for pixel with its golden. A workspace member, so cargo
+# is compared pixel for pixel with its baseline. A workspace member, so cargo
 # test builds and checks the harness; `make tier2` judges every screen
-# against the goldens in this tree.
+# against the baselines in this tree.
 [package]
 name = "vtium-tier2"
-description = "Tier 2: the renderer's screens against the pixel goldens"
+description = "Tier 2: the renderer's screens against the pixel baselines"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

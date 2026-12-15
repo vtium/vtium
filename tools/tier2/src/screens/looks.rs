@@ -6,11 +6,11 @@
 //! the shader card.
 //!
 //! Scanlines and the mask draw on both paths, so their screens are cases
-//! of the CPU path with a golden, and the GPU path is judged against the
+//! of the CPU path with a baseline, and the GPU path is judged against the
 //! CPU path's drawing as every screen's is. Sharpen, curvature and glow
 //! draw on the GPU path alone, so their screens are [`GpuOnly`]: sharpen
 //! judged against tier 2's own Rust version of its formula, curvature,
-//! glow and the `crt` preset against goldens of their own, and two screens
+//! glow and the `crt` preset against baselines of their own, and two screens
 //! drawn in tiles against their drawing in one tile.
 //!
 //! References:
@@ -113,7 +113,7 @@ const SEPIA: &[(&str, &[Given])] = &[("cube", &[])];
 
 const LOOK_AMBER_DESC: &str = "A vtlook's color filters on the CPU path (ADR-1304 D2): tint toward amber, 255,176,0, at full amount, then a contrast of 1.15, merged into one color table that every pixel is looked up in. The screen is 40 by 6 cells: a title, the sixteen ANSI background colors, colored words, a gradient from green at the left to red at the right over a mid blue, a gray ramp from black to white and a prompt, with vtium's pointer over the word green. Correct: every pixel is a shade of amber or black, with no other hue anywhere: the text, each color block, both gradients and the pointer, whose outline stays black. Each shade follows its color's lightness, so the gray ramp runs evenly from black to a bright amber, the blue block and the word blue are nearly black, yellow and white are the brightest, and the green-to-red gradient darkens from left to right because green is lighter than red.";
 
-const LOOK_DEUTERANOPIA_DESC: &str = "A vtlook's color filters on the CPU path (ADR-1304 D2): color-blind simulating deuteranopia at full amount, through Machado, Oliveira and Fernandes's matrix in linear light. The screen is look-amber's, with vtium's pointer over the word green. Correct: red and green no longer stand apart. Red, green and yellow, as blocks and as words, become olive and golden yellows, blue stays a strong blue, magenta becomes a mid blue and cyan a pale blue gray. The gradient runs from a pale khaki at the left through a blue gray to a gray olive at the right. Every gray of the gray ramp, the white text, the black background and the white pointer with its black outline stay as they are.";
+const LOOK_DEUTERANOPIA_DESC: &str = "A vtlook's color filters on the CPU path (ADR-1304 D2): color-blind simulating deuteranopia at full amount, through Machado, Oliveira and Fernandes's matrix in linear light. The screen is look-amber's, with vtium's pointer over the word green. Correct: red and green no longer stand apart. Red, green and yellow, as blocks and as words, become olive and baseline yellows, blue stays a strong blue, magenta becomes a mid blue and cyan a pale blue gray. The gradient runs from a pale khaki at the left through a blue gray to a gray olive at the right. Every gray of the gray ramp, the white text, the black background and the white pointer with its black outline stay as they are.";
 
 const LOOK_AMBER_FLOOR_DESC: &str = "A vtlook's color filters on the CPU path (ADR-1304 D2, D21): look-amber's tint and contrast, with the tint's brightness floor at 0.15. The screen is look-amber's, with vtium's pointer over the word green. Correct: as look-amber, every pixel is a shade of amber or black, with no other hue, and the shades keep look-amber's order. Every color above black is lighter than in look-amber, most of all the dark ones: the blue block and the word blue are a dim but plainly visible amber where look-amber shows them nearly black, and the darkest steps of the gray ramp lift off black. The black background, the black outline of the pointer and the first step of the gray ramp stay black, and white and yellow stay about as bright as in look-amber.";
 
@@ -271,31 +271,31 @@ const SHADER_SHARPEN_STRONG_DESC: &str = concat!(
 );
 
 const SHADER_CURVATURE_DESC: &str = concat!(
-    "The curvature shader at its defaults, sides that bow out by 0.031 of half the width and 0.042 of half the height, with the corners darkened by a quarter, drawn on the GPU path alone on llvmpipe, through the GPU's smooth reads, and judged against its own golden (ADR-1304 D8, D18). ",
+    "The curvature shader at its defaults, sides that bow out by 0.031 of half the width and 0.042 of half the height, with the corners darkened by a quarter, drawn on the GPU path alone on llvmpipe, through the GPU's smooth reads, and judged against its own baseline (ADR-1304 D8, D18). ",
     card!(),
     " Correct: the card as on a CRT's curved glass. The picture shrinks toward its middle more the nearer a point lies to a corner, so straight rows and columns bow outward and the box's lines curve. Black wedges fill the edges near each corner, widest at the corners, about 7 pixels at the left and right and 5 at the top and bottom, and none at the middle of each side. The corners darken to three quarters of their brightness, the middle of each side to about 94 per cent, and the center not at all. The letters stay smooth, with no stair steps, and look slightly softer than in shader-plain."
 );
 
 const SHADER_CURVATURE_STRONG_DESC: &str = concat!(
-    "The curvature shader at 0.1 each way, with the corners darkened by 0.6, on the GPU path alone and judged against its own golden as shader-curvature. ",
+    "The curvature shader at 0.1 each way, with the corners darkened by 0.6, on the GPU path alone and judged against its own baseline as shader-curvature. ",
     card!(),
     " Correct: shader-curvature bent about three times as far: black wedges about 20 pixels wide at the left and right corners and 10 at the top and bottom, the rows and columns plainly bowed, and the corners at 40 per cent of their brightness; the middle of the card stays unbent and its letters smooth. The pointer is drawn into the picture before the bend, as on a display whose look holds a filter, so it bends and moves with the word green, and its tip stays on the g where shader-plain shows it (ADR-1304 D7)."
 );
 
 const SHADER_GLOW_DESC: &str = concat!(
-    "The glow shader at its defaults, a strength of 0.3, a radius of 4 pixels and a threshold of 0.5 in linear light, drawn on the GPU path alone on llvmpipe and judged against its own golden (ADR-1304 D8, D17). ",
+    "The glow shader at its defaults, a strength of 0.3, a radius of 4 pixels and a threshold of 0.5 in linear light, drawn on the GPU path alone on llvmpipe and judged against its own baseline (ADR-1304 D8, D17). ",
     card!(),
     " Correct: a soft, smooth haze of light spreads up to about 4 pixels from the brightest pixels onto their neighbours: most around the white block, the white and bright letters, the light grays and the light cube colors, and none around dark ones. The haze fades evenly with distance, with no faint copies of a line or letter beside it. The bright areas themselves grow a little brighter; dark areas away from bright ones are unchanged; the letters keep their shapes."
 );
 
 const SHADER_GLOW_WIDE_DESC: &str = concat!(
-    "The glow shader at a strength of 0.8, a radius of 8 pixels and a threshold of 0.2, on the GPU path alone and judged against its own golden as shader-glow. ",
+    "The glow shader at a strength of 0.8, a radius of 8 pixels and a threshold of 0.2, on the GPU path alone and judged against its own baseline as shader-glow. ",
     card!(),
     " Correct: shader-glow's haze much brighter and wider, reaching about 8 pixels, and coming from many more colors, since the lower threshold lets mid-bright colors glow; the white block and white text bloom strongly, and the dark background between bright rows lightens. The haze still fades evenly, with no copies of an edge at steps of a few pixels."
 );
 
 const LOOK_CRT_DESC: &str = concat!(
-    "The crt preset, crates/vtium/install/looks/crt.vtlook, which chains scanlines, curvature, glow and the mask, each at its defaults, drawn on the GPU path alone on llvmpipe in the chain's passes and judged against its own golden (ADR-1304 D3, D8). ",
+    "The crt preset, crates/vtium/install/looks/crt.vtlook, which chains scanlines, curvature, glow and the mask, each at its defaults, drawn on the GPU path alone on llvmpipe in the chain's passes and judged against its own baseline (ADR-1304 D3, D8). ",
     card!(),
     " Correct: shader-curvature's bent picture with its black corner wedges and darkened corners. Its scanlines, dark every third row, bend with the picture, since curvature reads the lines scanlines drew. A soft glow spreads around the bright areas as in shader-glow. Over everything, the mask's fine red, green and blue stripes run straight down the display, unbent, since the mask lies on the display's own pixels."
 );
@@ -329,7 +329,7 @@ pub(super) const GPU_ONLY_CASES: &[GpuOnly] = &[
     },
     GpuOnly {
         screen: card("shader-curvature", SHADER_CURVATURE_DESC, Some(CURVATURE)),
-        judge: Judge::Golden,
+        judge: Judge::Baseline,
     },
     GpuOnly {
         screen: card(
@@ -337,19 +337,19 @@ pub(super) const GPU_ONLY_CASES: &[GpuOnly] = &[
             SHADER_CURVATURE_STRONG_DESC,
             Some(CURVATURE_STRONG),
         ),
-        judge: Judge::Golden,
+        judge: Judge::Baseline,
     },
     GpuOnly {
         screen: card("shader-glow", SHADER_GLOW_DESC, Some(GLOW)),
-        judge: Judge::Golden,
+        judge: Judge::Baseline,
     },
     GpuOnly {
         screen: card("shader-glow-wide", SHADER_GLOW_WIDE_DESC, Some(GLOW_WIDE)),
-        judge: Judge::Golden,
+        judge: Judge::Baseline,
     },
     GpuOnly {
         screen: card("look-crt", LOOK_CRT_DESC, Some(CRT_PRESET)),
-        judge: Judge::Golden,
+        judge: Judge::Baseline,
     },
     GpuOnly {
         screen: card(
