@@ -84,6 +84,18 @@ TEXT_FONTS = [t3_showcase.tier2_pinned(f) for f in (
 TEXT_FONTS_DIR = "/usr/local/share/fonts/vtium-tier3"
 TEXT_SET = {"deferred_frits": [TEXT_FRIT], "text_fonts": True}
 
+# The screens of a 2D variant that plays the test repository's test cases
+# (t3_testcases): SCREENS less those the test cases replace
+# (t3_testcases.REPLACED). 2d-1280x800 draws every screen still, since
+# gl-1280x800 is judged by its baselines (t3_evaluate.BASELINES_OF) and
+# gpu-1280x800 by its captures (SAME_AS_CAPTURE), and neither plays the
+# test cases.
+#
+# References:
+# - ADR-1503 D11: tier 3 keeps no image baseline of its own and compares
+#   its capture with tier 2's.
+PLAYING_SCREENS = [s for s in SCREENS if s not in t3_testcases.REPLACED]
+
 VARIANTS = {
     "2d-1280x800": {
         **TEXT_SET,
@@ -100,6 +112,7 @@ VARIANTS = {
     # rather than reproducing slow hardware.
     "2d-1366x768-potato": {
         **TEXT_SET,
+        "screens": PLAYING_SCREENS,
         "device": "virtio-vga,xres=1366,yres=768,edid=on",
         "display": "none",
         "conf": "vtium.conf",
@@ -205,6 +218,7 @@ VARIANTS = {
     },
     "2d-7680x2160": {
         **TEXT_SET,
+        "screens": PLAYING_SCREENS,
         # Each 7680x2160 XRGB buffer is 63 MiB; the console, two terminal
         # instances and their double buffers exceed the 256 MiB default.
         "device": "virtio-vga,xres=7680,yres=2160,edid=on,max_hostmem=1G",
@@ -221,6 +235,7 @@ VARIANTS = {
     # cell other than the 10x19 of the rest.
     "2d-7680x2160-font32": {
         **TEXT_SET,
+        "screens": PLAYING_SCREENS,
         "device": "virtio-vga,xres=7680,yres=2160,edid=on,max_hostmem=1G",
         "display": "none",
         "conf": "vtium-font32.conf",
