@@ -25,7 +25,7 @@ vtium prints the last character it printed Ps more times, even when controls cam
 These tests check what vtium does with the sequences on this page.
 
 - `rep_repeats_the_last_printed_base` in [crates/vtium-term/tests/screen.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/screen.rs)
-- [tools/conformance/vtium/cases/print-rep.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/print-rep.case)
+- [tools/conformance/corpus/cases/print-rep.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/print-rep.case)
 
 ## Where to read more
 

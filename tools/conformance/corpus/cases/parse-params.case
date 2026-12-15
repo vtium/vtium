@@ -4,6 +4,7 @@
 # CUP with one do nothing. Finals with no function do nothing, and HPA
 # and HPR move the cursor.
 # spec: ECMA-48 5.4, 8.3.57 HPA and 8.3.59 HPR
+# covers: ctl.edit
 size 10 5
 send "\e[1;2;3;4;5;6;7;8;9;10;11;12;13;14;15;16;17;18H"
 dump state

@@ -6,16 +6,15 @@
 //! tier1-play scenario NAME
 //! ```
 //!
-//! A case is one of `tools/conformance/corpus/` or
-//! `tools/conformance/vtium/`. The player waits for a key after each
-//! screen, and q stops it. On a standard input that is not a terminal it
+//! A case is one of `tools/conformance/corpus/cases.list`. The player
+//! waits for a key after each screen, and q stops it. On a standard input that is not a terminal it
 //! does not wait. It exits 0 when it played the case or the scenario, and
 //! 2 when it refuses to run or cannot find the name.
 
 use std::path::Path;
 use std::process::ExitCode;
 
-use vtium_conformance::runner::{Corpus, own};
+use vtium_conformance::runner::{Corpus, unapproved};
 use vtium_conformance::scenario::play::{self, Keys};
 use vtium_conformance::scenario::run::Runner;
 use vtium_conformance::spec::Spec;
@@ -44,7 +43,7 @@ fn case(tier1: &Path, name: &str) -> Result<(), String> {
         }
     }
     Err(format!(
-        "{name} is no case of {CONFORMANCE}/corpus/cases.list or {CONFORMANCE}/vtium/cases.list"
+        "{name} is no case of {CONFORMANCE}/corpus/cases.list"
     ))
 }
 
@@ -64,7 +63,7 @@ fn scenario(tier1: &Path, name: &str) -> Result<(), String> {
         &vtium_conformance::describe(),
         tier1.join("fixtures"),
     )?;
-    let listed = own::provisional(&read(&dir.join("provisional.tsv"))?)?;
+    let listed = unapproved::parse(&read(&tier1.join(unapproved::FILE))?)?;
     let on_file = std::fs::read_to_string(dir.join(format!("{name}.transcript"))).ok();
     let keys = Keys::new();
     play::play(

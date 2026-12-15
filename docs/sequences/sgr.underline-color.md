@@ -28,6 +28,12 @@ vtium draws every underline style in the color SGR 58 sets, and SGR 59 returns t
 These tests check what vtium does with the sequences on this page.
 
 - `sgr_58_and_59_set_the_underline_color` in [crates/vtium-term/tests/sgr.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/sgr.rs)
+- [tools/conformance/corpus/cases/colour-resolve.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/colour-resolve.bin)
+- [tools/conformance/corpus/cases/sgr-58-semicolon-no-blink.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-58-semicolon-no-blink.bin)
+- [tools/conformance/corpus/cases/sgr-color-colon-out-of-range.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-color-colon-out-of-range.bin)
+- [tools/conformance/corpus/cases/sgr-color-forms-ul.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-color-forms-ul.bin)
+- [tools/conformance/corpus/cases/sgr-underline-color-reset.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-underline-color-reset.bin)
+- [tools/conformance/corpus/cases/sgr-underline-extended.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-underline-extended.bin)
 
 ## Where to read more
 

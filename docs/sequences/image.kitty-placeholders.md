@@ -75,7 +75,7 @@ These tests check what vtium does with the sequences on this page.
 - `a_two_by_two_grid_reads_as_the_pictures_four_quarters` in [crates/vtium-term/tests/placeholders.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/placeholders.rs)
 - `cells_that_leave_their_marks_out_read_as_cells_that_carry_them` in [crates/vtium-term/tests/placeholders.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/placeholders.rs)
 - `the_walk_back_through_wrapped_rows_stops_at_the_longest_picture_row` in [crates/vtium-term/tests/placeholders.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/placeholders.rs)
-- [tools/conformance/vtium/cases/kit-placeholders.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/kit-placeholders.case)
+- [tools/conformance/corpus/cases/kit-placeholders.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/kit-placeholders.case)
 
 ## Where to read more
 

@@ -32,6 +32,7 @@ These tests check what vtium does with the sequences on this page.
 
 - `decbi_and_decfi_move_the_cursor_or_the_columns` in [crates/vtium-term/tests/margins.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/margins.rs)
 - `decic_and_decdc_insert_and_delete_columns` in [crates/vtium-term/tests/margins.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/margins.rs)
+- [tools/conformance/corpus/cases/margins-columns.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/margins-columns.bin)
 
 ## Where to read more
 

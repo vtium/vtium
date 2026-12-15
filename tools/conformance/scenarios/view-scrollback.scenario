@@ -3,6 +3,7 @@
 # to the bottom; the state shows how far back the view is, and new output
 # leaves the view where it is.
 # spec: ADR-1000 DEC-1010; INTERFACE-vtium.md, The state
+# covers: DEC-1010
 size 6 2
 scrollback 4
 send "1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7"

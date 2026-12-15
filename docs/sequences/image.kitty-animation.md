@@ -100,8 +100,9 @@ These tests check what vtium does with the sequences on this page.
 - `the_loop_wakes_for_an_animations_frames_and_never_for_a_still_picture` in [crates/vtium/src/app/tests.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/src/app/tests.rs)
 - `the_display_draws_the_frame_the_clock_chose` in [crates/vtium/src/head/view/tests.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/src/head/view/tests.rs)
 - `a_kitty_animation_plays_in_a_session_process` in [crates/vtium/src/session_process/serve/tests.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/src/session_process/serve/tests.rs)
-- [tools/conformance/vtium/cases/kit-anim-refusals.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/kit-anim-refusals.case)
-- [tools/conformance/vtium/cases/kit-spec-anim-numbers.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/kit-spec-anim-numbers.case)
+- [tools/conformance/corpus/cases/kit-anim-refusals.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/kit-anim-refusals.case)
+- [tools/conformance/corpus/cases/kit-refused.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/kit-refused.bin)
+- [tools/conformance/corpus/cases/kit-spec-anim-numbers.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/kit-spec-anim-numbers.case)
 
 ## Where to read more
 

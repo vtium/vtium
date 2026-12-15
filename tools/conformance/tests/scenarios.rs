@@ -989,7 +989,7 @@ fn every_scenario_in_the_tree_reads() {
 }
 
 #[test]
-fn a_provisional_transcript_that_differs_judges_nothing_but_its_assertions_still_do() {
+fn a_unapproved_transcript_that_differs_judges_nothing_but_its_assertions_still_do() {
     use vtium_conformance::scenario::run::{Played, Verdict, verdict};
     let played = |assertions: Outcome| -> Result<Played, String> {
         Ok(Played {
@@ -1006,7 +1006,7 @@ fn a_provisional_transcript_that_differs_judges_nothing_but_its_assertions_still
         matches!(verdict(&played(Outcome::Pass), Some(&moved), false), Verdict::Fail(why) if why.contains("after `key Up`"))
     );
     assert!(
-        matches!(verdict(&played(Outcome::Pass), Some(&moved), true), Verdict::Provisional(why) if why.contains("after `key Up`"))
+        matches!(verdict(&played(Outcome::Pass), Some(&moved), true), Verdict::Unapproved(why) if why.contains("after `key Up`"))
     );
     let failing = played(Outcome::Fail("line 9: no reply".to_owned()));
     assert!(
@@ -1039,7 +1039,7 @@ fn play_shows_each_command_its_side_effects_and_each_dumped_screen_then_waits() 
     assert!(done);
     assert_eq!(waits, 4, "one wait after each command");
     for want in [
-        "provisional: new",
+        "unapproved: new",
         "no transcript on file yet",
         "> send \"\\e[31mred\"",
         "< reply \"\\e[0n\"",
@@ -1073,7 +1073,7 @@ fn play_shows_each_command_its_side_effects_and_each_dumped_screen_then_waits() 
 fn write_refuses_an_existing_transcript_without_replace_and_lists_a_new_scenario() {
     use vtium_conformance::scenario::run::{NEW_SCENARIO, write_transcript};
     let dir = Scratch::new("scenarios-write");
-    let list = dir.join("provisional.tsv");
+    let list = dir.join("unapproved.tsv");
     let head = "# NAME<TAB>REASON\nkey-old\treviewed later\n";
     std::fs::write(&list, head).unwrap_or_else(|e| panic!("{e}"));
     let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();

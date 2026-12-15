@@ -25,6 +25,7 @@ vtium draws two lines under the text, as `CSI 4 : 2 m` does. SGR 24 removes them
 These tests check what vtium does with the sequences on this page.
 
 - `sgr_21_double_underlines` in [crates/vtium-term/tests/sgr.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/sgr.rs)
+- [tools/conformance/corpus/cases/sgr-underline-styles.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-underline-styles.bin)
 
 ## Where to read more
 

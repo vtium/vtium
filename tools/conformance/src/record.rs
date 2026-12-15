@@ -2,7 +2,7 @@
 //! of a fixed size with a fixed environment, a script of keys is typed
 //! into it, and every byte it writes is kept, with a cut where each screen
 //! had settled, after start-up and after each key. The recordings are
-//! committed, and their goldens reviewed as their own change.
+//! committed, and their baselines reviewed as their own change.
 //!
 //! The corpus's `prog-*` cases were first recorded the same way inside a
 //! dev container, so they carry that image's program versions; a recording

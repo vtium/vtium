@@ -2,6 +2,7 @@
 # between printed letters, and so does DEL. ENQ answers nothing, and BEL
 # rings the bell.
 # spec: ECMA-48 8.2, the C0 set; vt100.net, "terminals only claiming VT220 compatibility can always ignore 7F"
+# covers: ctl.bel, query.enq
 size 20 4
 send "a\x00b\x01c\x02d\x03e\x04f"
 send "\x05"

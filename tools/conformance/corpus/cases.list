@@ -1,57 +1,63 @@
-# Conformance cases: <name> <cols> <rows>. Streams in cases/, goldens in golden/.
+# Tier 1's cases: NAME COLS ROWS, one a line. A case is cases/NAME.bin, a stream with its
+# cuts in cases/NAME.cuts, or cases/NAME.case, a readable case. Its baselines are
+# baselines/NAME.txt (the screen view), baselines-frame/NAME.txt (the frame view) and, for
+# right-to-left text, baselines-display/NAME.txt (the display view).
+# A case is at most 40 columns wide and 25 rows tall (ADR-1503 D11), unless its line gives
+# the reason for its size after `# size:`. The copied cases at 80x24 keep that size, as the
+# maintainer decided on 2026-12-14.
 # Synthetic streams, written by gen-synthetic.py:
-sgr-basic 80 24
-sgr-extended-color 80 24
-sgr-underline-extended 80 24
-sgr-color-forms-fg 80 24
-sgr-color-forms-bg 80 24
-sgr-color-forms-ul 80 24
-sgr-underline-styles 80 24
-sgr-strike 80 24
-sgr-underline-color-reset 80 24
-sgr-subparam-unknown 80 24
-sgr-color-colon-out-of-range 80 24
-sgr-color-semicolon-subparams 80 24
-colour-resolve 80 24
-sgr-58-semicolon-no-blink 80 24
-sgr-subparam-overflow 80 24
-csi-subparam-non-sgr 80 24
-cursor-motion 80 24
-erase 80 24
+sgr-basic 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+sgr-extended-color 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+sgr-underline-extended 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+sgr-color-forms-fg 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+sgr-color-forms-bg 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+sgr-color-forms-ul 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+sgr-underline-styles 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+sgr-strike 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+sgr-underline-color-reset 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+sgr-subparam-unknown 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+sgr-color-colon-out-of-range 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+sgr-color-semicolon-subparams 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+colour-resolve 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+sgr-58-semicolon-no-blink 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+sgr-subparam-overflow 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+csi-subparam-non-sgr 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+cursor-motion 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+erase 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
 erase-display-above 20 6
-insert-delete 80 24
+insert-delete 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
 scroll-region 20 8
 origin-mode 20 8
 autowrap 10 4
-tabs 80 24
+tabs 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
 wide-chars 12 4
-combining 80 24
-emoji 80 24
-emoji-sequences 80 24
-vs16-widen 80 24
+combining 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+emoji 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+emoji-sequences 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+vs16-widen 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
 vs16-margin 10 4
-vs16-unlisted-base 80 24
-vs15-width 80 24
-width-methods 80 24
-mode-2027-decrqm 80 24
-mode-2027-resets 80 24
-mode-2026 80 24
-combining-after-move 80 24
-cluster-reuse-erase 80 24
-cluster-max 80 24
-prepend-width 80 24
+vs16-unlisted-base 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+vs15-width 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+width-methods 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+mode-2027-decrqm 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+mode-2027-resets 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+mode-2026 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+combining-after-move 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+cluster-reuse-erase 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+cluster-max 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+prepend-width 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
 vs16-insert-mode 8 2
 insert-wide-one-column 1 3
 alt-screen 20 4
-replies 80 24
-replies-da1 80 24
-dec-graphics 80 24
-osc-sequences 80 24
-dcs-sixel 80 24
-apc-kitty-graphics 80 24
+replies 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+replies-da1 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+dec-graphics 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+osc-sequences 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+dcs-sixel 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+apc-kitty-graphics 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
 scrollback 20 5
 reset 20 4
-utf8-ill-formed 80 24
+utf8-ill-formed 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
 # Images (ADR-103 step 3a), made by tsm-replay's test commands:
 img-print 12 4
 img-sixel-over 12 4
@@ -163,7 +169,213 @@ host-palette 18 2
 host-identify 20 2
 query-frames 10 2
 # Real programs, recorded by record-programs.py (checkpoints in cases/<name>.cuts):
-prog-shell 80 24
-prog-less 80 24
-prog-vim 80 24
-prog-tmux 80 24
+prog-shell 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+prog-less 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+prog-vim 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+prog-tmux 80 24  # size: copied at 80x24: the stream was written for this size, and its baselines record it
+# vtium's own cases:
+sixel-over 16 5
+kit-g14-su-sd 12 4
+kit-g14-margins 12 4
+kit-g14-point-deletes 12 4
+kit-g14-tall-cursor 12 4
+kit-relative 12 6
+kit-relative-refusals 12 4
+kit-placeholders 12 6
+chafa-grid 40 12
+kit-anim 12 4
+kit-anim-refusals 12 4
+iterm2-place 12 6
+iterm2-sizes 16 14
+iterm2-refusals 12 4
+iterm2-parts 12 6
+iterm2-scroll 12 6
+iterm2-gif 12 10
+iterm2-bound 12 4
+iterm2-loops 12 6
+iterm2-frames-max 12 4
+kit-png-frames 12 4
+sixel-margins 12 6
+sixel-margins-cursor 12 6
+kit-margins 12 6
+iterm2-margins 12 6
+bidi-01-mixed 30 4
+bidi-02-all-arabic 30 4
+bidi-03-all-hebrew 30 4
+bidi-04-prompt-arabic 30 4
+bidi-05-joining 30 4
+bidi-06-mirror 30 4
+bidi-07-numbers 30 4
+bidi-08-wrap 30 4
+bidi-09-explicit-bdsm 30 4
+bidi-10-scp-rtl 30 4
+bidi-11-autodetect-2501 30 4
+bidi-12-box-mirror-2500 30 4
+bidi-13-cursor-end 30 4
+bidi-14-double-size 10 4
+margins-decslrm 10 5
+margins-print 10 5
+margins-scroll 10 5
+margins-edit 10 5
+margins-columns 10 5
+margins-origin 10 5
+margins-rect 10 5
+sgr-rapid-blink 10 2
+sgr-blink-reset 10 2
+sgr-conceal 10 2
+sgr-reveal 10 2
+# Imported from an outside collection of terminal test scenarios, written as readable cases (cases/NAME.case).
+cursor-cha-vpa-vpr 10 6
+cursor-cnl-cpl 10 6
+cursor-cnl-cpl-clamp 80 24  # size: imported at 80x24: CNL and CPL by 34 clamp at the first and last of 24 rows, and the baselines record that size; cursor-cnl-cpl checks the same moves at 10x6
+cursor-cup-bounds 10 6
+cursor-cuu-cud-cuf-cub 10 6
+cursor-origin-mode 10 8
+cursor-decsc-origin 10 8
+cursor-decsc-decrc 10 5
+erase-ech 8 2
+erase-ed 6 4
+erase-decsed-decsel 6 3
+erase-el 6 3
+erase-bce 6 7
+edit-ich-dch 8 3
+edit-il-dl 4 6
+edit-irm 8 3
+edit-irm-wrap 6 3
+print-rep 10 4
+tabs-cht-cbt-tbc 30 3
+tabs-hts 30 3
+margins-decstbm 10 6
+scroll-large-counts 3 300  # size: SU and SD by 140, 200 and 299 need more rows than the largest count; 3 columns keep each row short
+scroll-lf-ri-margins 4 6
+scroll-su-sd 4 6
+scroll-ind-nel-ri 10 5
+c0-can-sub 20 4
+c0-cursor-moves 10 4
+c0-each 20 4
+c0-inside-sequences 10 5
+c1-raw-bytes 20 3
+c1-utf8-unused 20 3
+c1-utf8-controls 10 5
+c1-utf8-introducers 20 4
+esc-st-alone 10 2
+charset-decscl 20 4
+charset-dec-special 40 3
+charset-ss2-ss3 20 3
+charset-gr 40 5
+charset-nrcs 20 9
+charset-so-si 20 3
+charset-locking-shifts 30 6
+charset-7bit-8bit 20 4
+parse-interrupted 10 4
+parse-non-ascii 10 4
+parse-params 10 5
+parse-shell-session 30 8
+parse-esc-unknown 10 4
+osc-aborted 20 3
+osc-long 80 24  # size: imported at 80x24: the case came from the outside collection at this size, and its baselines record it
+strings-dcs-sos-pm-apc 20 3
+sgr-malformed 12 5
+wide-edges 6 5
+alt-1047-1048 6 3
+alt-bce 4 3
+alt-cursor-origin 10 8
+kit-spec-indexed 12 4
+kit-spec-feature-query 12 2
+kit-spec-placeholder-ids 16 8
+kit-spec-placeholder-deletes 12 4
+kit-spec-relative-virtual 12 6
+kit-spec-ids 12 4
+kit-spec-anim-numbers 12 2
+kit-spec-transient 12 2
+kit-spec-refusals 12 2
+kitty-featq-animation 20 10
+kitty-featq-bad-values 20 10
+kitty-featq-compose 20 10
+kitty-featq-defaults 20 10
+kitty-featq-delete 20 10
+kitty-featq-media 20 10
+kitty-featq-more 20 10
+kitty-featq-no-id 20 10
+kitty-featq-on-transmit 20 10
+kitty-featq-palette 20 10
+kitty-featq-payload 20 10
+kitty-featq-quiet 20 10
+kitty-featq-relative 20 10
+kitty-featq-spec-f 20 10
+kitty-featq-spec-capital-t 20 10
+kitty-featq-unknown-action 20 10
+kitty-featq-wrong-action 20 10
+kitty-upload-alt-elsewhere 20 10
+kitty-upload-alt-return 20 10
+kitty-upload-alt-two 20 10
+kitty-upload-budget-fits 20 10
+kitty-upload-budget-refused 20 10
+kitty-upload-cap-edge 20 10
+kitty-upload-cap-passed 20 10
+kitty-upload-chunks 20 10
+kitty-upload-compose-between 20 10
+kitty-upload-control-between 20 10
+kitty-upload-delete 20 10
+kitty-upload-delete-then-whole 20 10
+kitty-upload-ed2 20 10
+kitty-upload-feature-query-between 20 10
+kitty-upload-file 20 10
+kitty-upload-file-more 20 10
+kitty-upload-frame-between 20 10
+kitty-upload-frame-chunks 20 10
+kitty-upload-frame-chunks-short 20 10
+kitty-upload-keys-ignored 20 10
+kitty-upload-no-id 20 10
+kitty-upload-number 20 10
+kitty-upload-odd-chunk 20 10
+kitty-upload-old-kept 20 10
+kitty-upload-old-kept-on-refusal 20 10
+kitty-upload-other-image 20 10
+kitty-upload-output-between 20 10
+kitty-upload-put-between 20 10
+kitty-upload-q-last-wins 20 10
+kitty-upload-q-on-middle 20 10
+kitty-upload-query-between 20 10
+kitty-upload-query-chunks 20 10
+kitty-upload-q-zero-keeps 20 10
+kitty-upload-refused-first 20 10
+kitty-upload-ris 20 10
+kitty-upload-short 20 10
+kitty-upload-sixel-between 20 10
+kitty-upload-stray 20 10
+kitty-upload-capital-t-cursor 20 10
+kitty-upload-cut-chunk 20 10
+width-tamil 10 3
+width-devanagari 12 3
+width-malayalam 10 2
+width-kannada 10 2
+width-single 12 2
+line-size-wrap 10 4
+line-size-erase 10 4
+line-size-edit 10 3
+kit-spec-indexed-recolor 12 4
+kit-spec-indexed-media 12 4
+kit-spec-replies 12 4
+kit-spec-no-id-order 12 4
+cursor-pair-top-block 10 4
+cursor-pair-bottom-bar 10 4
+cursor-dwl-underline 10 4
+cursor-dhl-alone 10 4
+cursor-dwl-wide 10 4
+line-size-select 10 4
+line-size-reverse-wrap 10 4
+line-size-irm-wide 10 3
+line-size-irm-tall 10 3
+line-size-irm-widen 10 3
+osc66-scale 10 4
+osc66-width 14 3
+osc66-fraction 12 2
+osc66-margin 10 4
+osc66-overwrite 10 3
+osc66-erase 10 4
+osc66-edit 10 4
+osc66-bottom 6 3
+osc66-line-size 10 3
+osc66-reflow 10 6
+decsclm 8 2

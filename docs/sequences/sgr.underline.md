@@ -26,6 +26,7 @@ vtium draws a single line under the text that follows SGR 4, in the text's color
 These tests check what vtium does with the sequences on this page.
 
 - `underline_is_set_and_cleared` in [crates/vtium-term/tests/sgr.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/sgr.rs)
+- [tools/conformance/corpus/cases/sgr-basic.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-basic.bin)
 
 ## Where to read more
 

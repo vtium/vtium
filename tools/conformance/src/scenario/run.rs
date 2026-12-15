@@ -20,13 +20,13 @@ pub struct Played {
     pub assertions: Outcome,
 }
 
-/// The reason `--write` gives a new scenario on the provisional list.
+/// The reason `--write` gives a new scenario on the unapproved list.
 pub const NEW_SCENARIO: &str = "a new scenario; its transcript waits for the maintainer's review";
 
 /// Writes `transcript` as the transcript of the scenario `name` in `dir`,
-/// and returns whether it added the scenario to the provisional list at
+/// and returns whether it added the scenario to the unapproved list at
 /// `list`. A transcript that exists is refused unless `replace` says to
-/// rewrite it, in a golden commit; a new one goes on the list, and a
+/// rewrite it, in a baseline commit; a new one goes on the list, and a
 /// rewritten one leaves the list as it is.
 pub fn write_transcript(
     dir: &std::path::Path,
@@ -38,11 +38,11 @@ pub fn write_transcript(
     let path = dir.join(format!("{name}.transcript"));
     if path.exists() && !replace {
         return Err(format!(
-            "{name}.transcript exists. A transcript changes only in a golden commit, written with `--write --replace {name}`."
+            "{name}.transcript exists. A transcript changes only in a baseline commit, written with `--write --replace {name}`."
         ));
     }
     let text = std::fs::read_to_string(list).map_err(|e| format!("{}: {e}", list.display()))?;
-    let listed = crate::runner::own::provisional(&text)?;
+    let listed = crate::runner::unapproved::parse(&text)?;
     std::fs::write(&path, transcript).map_err(|e| format!("{}: {e}", path.display()))?;
     if replace || listed.contains_key(name) {
         return Ok(false);
@@ -61,21 +61,21 @@ pub fn write_transcript(
 pub enum Verdict {
     /// The transcript matches, and the assertions pass.
     Pass,
-    /// The transcript differs, with where, but the provisional list names
+    /// The transcript differs, with where, but the unapproved list names
     /// the scenario, so it judges nothing.
-    Provisional(String),
+    Unapproved(String),
     /// Why the scenario fails the run.
     Fail(String),
 }
 
 /// Judges a play of a behaviour scenario: `played` is the play or why it
-/// did not run, `on_file` the transcript on file, and `provisional`
-/// whether the provisional list names the scenario. Its assertions fail
-/// the run even while its transcript is provisional.
+/// did not run, `on_file` the transcript on file, and `unapproved`
+/// whether the unapproved list names the scenario. Its assertions fail
+/// the run even while its transcript is unapproved.
 pub fn verdict(
     played: &Result<Played, String>,
     on_file: Option<&str>,
-    provisional: bool,
+    unapproved: bool,
 ) -> Verdict {
     let played = match played {
         Ok(p) => p,
@@ -91,7 +91,7 @@ pub fn verdict(
     };
     match transcript::differs(want, &played.transcript) {
         None => Verdict::Pass,
-        Some(why) if provisional => Verdict::Provisional(why),
+        Some(why) if unapproved => Verdict::Unapproved(why),
         Some(why) => Verdict::Fail(why),
     }
 }

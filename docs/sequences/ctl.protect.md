@@ -28,7 +28,7 @@ These tests check what vtium does with the sequences on this page.
 
 - `decsca_protects_printed_cells_from_decsed_and_decsel` in [crates/vtium-term/tests/rect.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/rect.rs)
 - `decsera_leaves_protected_cells` in [crates/vtium-term/tests/rect.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/rect.rs)
-- [tools/conformance/vtium/cases/erase-decsed-decsel.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/erase-decsed-decsel.case)
+- [tools/conformance/corpus/cases/erase-decsed-decsel.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/erase-decsed-decsel.case)
 
 ## Where to read more
 

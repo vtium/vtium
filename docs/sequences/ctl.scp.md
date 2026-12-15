@@ -29,6 +29,8 @@ These tests check what vtium does with the sequences on this page.
 - `decstr_and_ris_return_the_paragraph_to_its_defaults` in [crates/vtium-term/tests/bidi.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/bidi.rs)
 - `scp_sets_the_paragraph_direction_at_its_first_position` in [crates/vtium-term/tests/bidi.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/bidi.rs)
 - `a_mixed_line_draws_from_the_right_edge_in_a_right_to_left_paragraph` in [crates/vtium-term/tests/bidi_frame.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/bidi_frame.rs)
+- [tools/conformance/corpus/cases/bidi-10-scp-rtl.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/bidi-10-scp-rtl.bin)
+- [tools/conformance/corpus/cases/bidi-12-box-mirror-2500.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/bidi-12-box-mirror-2500.bin)
 
 ## Where to read more
 

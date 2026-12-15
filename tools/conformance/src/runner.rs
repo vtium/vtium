@@ -1,29 +1,29 @@
-//! The runner: every case of the corpus replayed
-//! through vtium and judged against its golden.
+//! The runner: every case of tier 1's case list replayed through vtium
+//! and judged against its baselines.
 //!
-//! A case passes when vtium's output equals its golden, after the masking
+//! A case passes when vtium's output equals its baseline, after the masking
 //! INTERFACE.md's "Comparing with the goldens" asks for. Any difference
-//! fails, unless the provisional list ([`own`]) names the case, whose
-//! golden then judges nothing until the maintainer reviews it.
+//! fails, unless the unapproved list ([`unapproved`]) names the case, whose
+//! baseline then judges nothing until the maintainer reviews it.
 
 pub mod chunking;
-pub mod own;
+pub mod unapproved;
 
 use std::path::{Path, PathBuf};
 
 use crate::replay::{self, Input};
 use crate::view::View;
 
-/// The views vtium owes, with the golden directory of each.
+/// The views vtium owes, with the baseline directory of each.
 pub const VIEWS: [(View, &str, &str); 2] = [
-    (View::Screen, "screen", "golden"),
-    (View::Frame, "frame", "golden-frame"),
+    (View::Screen, "screen", "baselines"),
+    (View::Frame, "frame", "baselines-frame"),
 ];
 
-/// The display view of a build with the bidi feature, with its golden
-/// directory, which holds a golden only for the cases judged in it.
+/// The display view of a build with the bidi feature, with its baseline
+/// directory, which holds a baseline only for the cases judged in it.
 #[cfg(feature = "bidi")]
-pub const DISPLAY: (View, &str, &str) = (View::Display, "display", "golden-display");
+pub const DISPLAY: (View, &str, &str) = (View::Display, "display", "baselines-display");
 
 /// A case of `cases.list`: its name and the screen it starts with.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,7 +33,12 @@ pub struct Case {
     pub rows: usize,
 }
 
-/// The conformance corpus: `cases.list`, `cases/` and the goldens.
+/// The size a test case fits in (ADR-1503 D11): 40 columns and up to 25
+/// rows. A line of `cases.list` with a larger size gives its reason after
+/// `# size:`.
+pub const FIT: (usize, usize) = (40, 25);
+
+/// Tier 1's case list: `cases.list`, `cases/` and the baselines.
 #[derive(Debug)]
 pub struct Corpus {
     pub root: PathBuf,
@@ -48,7 +53,8 @@ impl Corpus {
             std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let mut cases = Vec::new();
         for (n, line) in text.lines().enumerate() {
-            let line = line.split('#').next().unwrap_or_default().trim();
+            let (line, comment) = line.split_once('#').unwrap_or((line, ""));
+            let line = line.trim();
             if line.is_empty() {
                 continue;
             }
@@ -63,13 +69,16 @@ impl Corpus {
                     }),
                 _ => None,
             };
-            cases.push(case.ok_or_else(|| {
-                format!(
-                    "{}:{}: want NAME COLS ROWS",
-                    path.display(),
-                    n.saturating_add(1)
-                )
-            })?);
+            let at = format!("{}:{}", path.display(), n.saturating_add(1));
+            let case = case.ok_or_else(|| format!("{at}: want NAME COLS ROWS"))?;
+            let reason = comment.trim().strip_prefix("size:").unwrap_or_default();
+            if (case.cols > FIT.0 || case.rows > FIT.1) && reason.trim().is_empty() {
+                return Err(format!(
+                    "{at}: {} is {} by {}, larger than a test case's {} by {} (ADR-1503 D11). Write the case to fit, or give the reason for its size after `# size:` on its line.",
+                    case.name, case.cols, case.rows, FIT.0, FIT.1
+                ));
+            }
+            cases.push(case);
         }
         if cases.is_empty() {
             return Err(format!(
@@ -156,10 +165,22 @@ impl Corpus {
         })
     }
 
-    pub fn golden(&self, case: &Case, golden_dir: &str) -> Result<String, String> {
+    /// The case named `name`. The refusal says where the names are, and
+    /// names the command for a behaviour scenario, which has no line in
+    /// `cases.list`.
+    pub fn find(&self, name: &str) -> Result<&Case, String> {
+        self.cases.iter().find(|c| c.name == name).ok_or_else(|| {
+            format!(
+                "No case is named {name}. A case's name is the first word of its line in {}. For a behaviour scenario, run `conformance scenarios --bin NAME DIR` instead.",
+                self.root.join("cases.list").display()
+            )
+        })
+    }
+
+    pub fn baseline(&self, case: &Case, baseline_dir: &str) -> Result<String, String> {
         let path = self
             .root
-            .join(golden_dir)
+            .join(baseline_dir)
             .join(format!("{}.txt", case.name));
         std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
     }
@@ -174,29 +195,6 @@ pub struct Written {
     pub cuts: PathBuf,
     /// The fixture directory, `NAME.files`, when the case has fixtures.
     pub fixtures: Option<PathBuf>,
-}
-
-/// The case named `name`, in the first of `sets` whose `cases.list` holds
-/// it. The refusal says where the names are, and names the command for a
-/// behaviour scenario, which has no line in a `cases.list`.
-pub fn find<'a>(sets: &[&'a Corpus], name: &str) -> Result<(&'a Corpus, &'a Case), String> {
-    sets.iter()
-        .find_map(|set| {
-            set.cases
-                .iter()
-                .find(|c| c.name == name)
-                .map(|case| (*set, case))
-        })
-        .ok_or_else(|| {
-            let lists: Vec<String> = sets
-                .iter()
-                .map(|set| set.root.join("cases.list").display().to_string())
-                .collect();
-            format!(
-                "No case is named {name}. A case's name is the first word of its line in {}. For a behaviour scenario, run `conformance scenarios --bin NAME DIR` instead.",
-                lists.join(" or ")
-            )
-        })
 }
 
 /// The stream and cuts of a readable case, compiled from the scenario
@@ -256,20 +254,20 @@ fn is_frame_since(head: &str) -> bool {
 /// A case's verdict in one view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Verdict {
-    /// The output matches the golden.
+    /// The output matches the baseline.
     Pass,
     /// Anything else, with why.
     Fail(String),
 }
 
-/// Judges vtium's output, or its failure, against the golden.
-pub fn judge(got: &Result<String, crate::Failure>, golden: &str) -> Verdict {
-    let golden = mask(golden);
+/// Judges vtium's output, or its failure, against the baseline.
+pub fn judge(got: &Result<String, crate::Failure>, baseline: &str) -> Verdict {
+    let baseline = mask(baseline);
     match got {
-        Ok(out) if mask(out) == golden => Verdict::Pass,
+        Ok(out) if mask(out) == baseline => Verdict::Pass,
         Ok(out) => Verdict::Fail(format!(
-            "differs from the golden\n{}",
-            diff(&golden, &mask(out))
+            "differs from the baseline\n{}",
+            diff(&baseline, &mask(out))
         )),
         Err(f) => Verdict::Fail(format!("exits {}: {}", f.code, f.message)),
     }

@@ -26,6 +26,7 @@ These tests check what vtium does with the sequences on this page.
 
 - `no_reply_carries_the_requests_bytes` in [crates/vtium-term/src/terminal/reply.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/src/terminal/reply.rs)
 - `xtversion_reports_the_hosts_text` in [crates/vtium-term/tests/replies.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/replies.rs)
+- [tools/conformance/corpus/cases/host-identify.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/host-identify.bin)
 
 ## Where to read more
 

@@ -1,0 +1,194 @@
+# The ADR-1000 rows each stream case of cases.list checks: NAME<TAB>IDS, one case a line.
+# A stream, cases/NAME.bin, has no header for a `# covers:` line, so its tag is here; the
+# ids are written as in a `# covers:` line. A readable case, cases/NAME.case, carries its
+# own tag. docs/scripts/coverage reads both. A case named nowhere is an orphan test.
+sgr-basic	sgr.bold, sgr.dim, sgr.italic, sgr.underline, sgr.blink, sgr.inverse, sgr.strike, sgr.palette
+sgr-extended-color	sgr.extended-color
+sgr-underline-extended	sgr.underline-style, sgr.underline-color
+sgr-color-forms-fg	sgr.extended-color
+sgr-color-forms-bg	sgr.extended-color
+sgr-color-forms-ul	sgr.underline-color
+sgr-underline-styles	sgr.underline-style, sgr.double-underline
+sgr-strike	sgr.strike
+sgr-underline-color-reset	sgr.underline-color, sgr.underline-style
+sgr-color-colon-out-of-range	sgr.extended-color, sgr.underline-color
+sgr-color-semicolon-subparams	sgr.extended-color
+colour-resolve	sgr.bold, sgr.dim, sgr.inverse, sgr.underline-color
+sgr-58-semicolon-no-blink	sgr.underline-color
+sgr-subparam-overflow	sgr.extended-color
+cursor-motion	ctl.edit, ctl.decsc, ctl.decslrm
+erase	ctl.edit
+erase-display-above	ctl.edit
+insert-delete	ctl.edit
+scroll-region	ctl.decstbm, ctl.edit
+origin-mode	DEC-6
+autowrap	DEC-7
+tabs	ctl.tabs
+wide-chars	text.grapheme, text.vs-width
+combining	text.grapheme
+emoji	text.grapheme, text.vs-width
+emoji-sequences	text.grapheme
+vs16-widen	text.vs-width
+vs16-margin	text.vs-width
+vs16-unlisted-base	text.vs-width
+vs15-width	text.vs-width
+width-methods	DEC-2027
+mode-2027-decrqm	DEC-2027
+mode-2027-resets	DEC-2027, ctl.decstr
+mode-2026	DEC-2026
+combining-after-move	text.grapheme
+cluster-reuse-erase	text.grapheme
+cluster-max	text.grapheme
+prepend-width	text.grapheme
+vs16-insert-mode	text.vs-width, ANSI-4
+insert-wide-one-column	text.vs-width, ANSI-4
+alt-screen	DEC-1049
+replies	query.da2, query.dsr
+replies-da1	query.da1
+dec-graphics	text.charsets
+apc-kitty-graphics	image.kitty
+reset	ctl.decstr
+img-print	image.pipeline
+img-sixel-over	image.overlap, image.sixel
+img-el0	image.pipeline
+img-el1	image.pipeline
+img-el2	image.pipeline
+img-ech	image.pipeline
+img-ed0	image.pipeline
+img-ed1	image.pipeline
+img-decsed	image.pipeline
+img-decsel	image.pipeline
+img-ich	image.pipeline
+img-dch	image.pipeline
+img-ed2	image.pipeline
+img-ed3	image.pipeline
+img-scroll-up	image.pipeline
+img-scroll-up-bottom	image.pipeline
+img-scroll-down	image.pipeline
+img-scroll-down-sb	image.pipeline
+img-region	image.pipeline
+img-il	image.pipeline
+img-dl	image.pipeline
+img-discard-sb	image.pipeline
+img-discard-alt	image.pipeline
+img-resize	image.pipeline
+img-resize-shrink	image.pipeline
+img-alt-1049	image.pipeline, DEC-1049
+img-alt-47	image.pipeline, DEC-47
+img-alt-1047	image.pipeline, DEC-1047
+img-alt-shown	image.pipeline, DEC-1049
+img-ris	image.pipeline, ctl.decstr
+img-decstr	image.pipeline, ctl.decstr
+six-cursor-xterm	image.sixel, DEC-8452, DEC-80
+six-cursor	image.sixel
+six-cursor-8452	image.sixel, DEC-8452
+six-scroll-bottom	image.sixel
+six-scroll-region	image.sixel
+six-decsdm	image.sixel, DEC-80
+six-colours	image.sixel
+six-raster	image.sixel
+six-registers	image.sixel, DEC-1070
+six-registers-ris	image.sixel, DEC-1070
+six-max-size	image.sixel
+six-cancel	image.sixel
+six-text	image.sixel
+six-scrollback	image.sixel
+six-clear	image.sixel
+six-replies	query.da1, query.xtsmgraphics, window.size-report
+six-off	image.sixel, query.da1, query.xtsmgraphics
+six-img2sixel-palette16	image.sixel
+six-img2sixel-gradient	image.sixel
+six-img2sixel-highcolor	image.sixel
+kit-transmit	image.kitty
+kit-chunk-large	image.kitty
+kit-ids	image.kitty
+kit-replace	image.kitty
+kit-replace-refused	image.kitty
+kit-place-size	image.kitty
+kit-bands	image.kitty
+kit-cursor	image.kitty
+kit-delete-a	image.kitty
+kit-delete-i	image.kitty
+kit-delete-n	image.kitty
+kit-delete-c	image.kitty
+kit-delete-p	image.kitty
+kit-delete-q	image.kitty
+kit-delete-r	image.kitty
+kit-delete-x	image.kitty
+kit-delete-y	image.kitty
+kit-delete-z	image.kitty
+kit-delete-f	image.kitty
+kit-delete-sb	image.kitty
+kit-replies	image.kitty
+kit-query	image.kitty
+kit-query-number	image.kitty
+kit-refused	image.kitty, image.kitty-animation, image.kitty-relative
+kit-cancel	image.kitty
+kit-evict	image.kitty, image.pipeline
+kit-evict-stamp	image.kitty, image.pipeline
+kit-ed2	image.kitty
+kit-host-media	image.kitty
+kit-host-names	image.kitty
+kit-host-mpv	image.kitty
+kit-host-icat	image.kitty
+kit-host-icat-gif	image.kitty
+kit-host-pause	image.kitty
+kit-host-errors	image.kitty
+kit-host-requests	image.kitty
+kit-host-outcomes	image.kitty
+kit-host-lengths	image.kitty
+kit-host-media-nohook	image.kitty
+kit-host-names-nohook	image.kitty
+kit-host-mpv-nohook	image.kitty
+kit-host-icat-nohook	image.kitty
+kit-host-icat-gif-nohook	image.kitty
+kit-host-pause-nohook	image.kitty
+kit-host-errors-nohook	image.kitty
+kit-host-requests-nohook	image.kitty
+kit-host-outcomes-nohook	image.kitty
+kit-host-lengths-nohook	image.kitty
+input-key	input.legacy, DEC-1, ctl.deckpam, ANSI-20, input.modify-other-keys
+input-mouse	DEC-9, DEC-1000, DEC-1002, DEC-1003, DEC-1006, DEC-1016
+input-paste	DEC-2004, input.paste-end-marker
+input-focus	DEC-1004
+host-palette	color.palette.named, color.palette.query, color.dynamic.query
+host-identify	query.xtversion, query.xtgettcap, query.da1
+query-frames	DEC-2026
+sixel-over	image.overlap, image.sixel
+chafa-grid	image.sixel
+iterm2-place	image.iterm2
+iterm2-sizes	image.iterm2
+iterm2-refusals	image.iterm2
+iterm2-parts	image.iterm2
+iterm2-scroll	image.iterm2
+iterm2-gif	image.iterm2
+iterm2-bound	image.iterm2
+iterm2-loops	image.iterm2
+iterm2-frames-max	image.iterm2
+sixel-margins	image.sixel
+sixel-margins-cursor	image.sixel, DEC-8452, DEC-80
+iterm2-margins	image.iterm2
+bidi-01-mixed	text.bidi
+bidi-02-all-arabic	text.bidi
+bidi-03-all-hebrew	text.bidi
+bidi-04-prompt-arabic	text.bidi
+bidi-05-joining	text.bidi
+bidi-06-mirror	text.bidi
+bidi-07-numbers	text.bidi
+bidi-08-wrap	text.bidi
+bidi-09-explicit-bdsm	text.bidi, ANSI-8
+bidi-10-scp-rtl	text.bidi, ctl.scp
+bidi-11-autodetect-2501	text.bidi, DEC-2501
+bidi-12-box-mirror-2500	text.bidi, DEC-2500, ctl.scp
+bidi-13-cursor-end	text.bidi
+margins-decslrm	ctl.decslrm, DEC-69
+margins-print	ctl.decslrm
+margins-scroll	ctl.decslrm
+margins-edit	ctl.decslrm
+margins-columns	ctl.decic, ctl.decslrm
+margins-origin	ctl.decslrm, DEC-6
+margins-rect	ctl.rect, ctl.decslrm
+sgr-rapid-blink	sgr.rapid-blink, sgr.blink
+sgr-blink-reset	sgr.blink, sgr.rapid-blink
+sgr-conceal	sgr.conceal
+sgr-reveal	sgr.conceal
