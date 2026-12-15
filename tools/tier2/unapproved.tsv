@@ -1,6 +1,3 @@
 # vtium's baselines the operator has not reviewed: NAME and why. An
 # unapproved case is drawn and compared, and a difference is noted but
 # does not fail the run; the row goes when the operator accepts the baseline.
-rows-above-ink	redrawn 2026-12-15: the row above the screen draws its cedillas and its hooked f from the ink test font, as the console asks the helper for the rows above the screen and holds the fill's first answer
-shader-scanlines	the maintainer approved the stored baseline on 2026-12-14; today's drawing differs from it by a channel delta of 1 in 11,575 pixels, which no eye can see; redrawn 2026-12-15 for a second look
-shader-mask	the maintainer approved the stored baseline on 2026-12-14; today's drawing differs from it by a channel delta of 1 in 32,083 pixels, which no eye can see; redrawn 2026-12-15 for a second look
