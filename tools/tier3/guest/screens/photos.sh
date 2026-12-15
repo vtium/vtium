@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: image.sixel
 # kit: sixel
 # look-for: One photograph twice side by side below the page's first line,
 # look-for: chafa left and libsixel (mpv) right, each named under it: a street

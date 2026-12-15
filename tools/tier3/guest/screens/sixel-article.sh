@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: image.sixel
 # kit: sixel
 # look-for: A short article: a bold, double-underlined title, a paragraph whose
 # look-for: words are styled as they describe themselves, a landscape centred

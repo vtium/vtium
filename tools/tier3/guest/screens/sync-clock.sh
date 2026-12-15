@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: DEC-2026, ADR-1401 D2
 # look-for: A reversed bar on the top row that reads "sync-clock: done",
 # look-for: then the prompt.
 # wrong-looks-like: A bar drawn in part, or rows left from different updates.

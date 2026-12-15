@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: text.sprites
 # look-for: Full blocks stack into solid shapes, halves into solid columns;
 # look-for: light, double, heavy and rounded box lines run unbroken down rows.
 # wrong-looks-like: A dark line between rows of blocks or across vertical box

@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: text.psf, text.font-change
 # The fonts scene's band in the frit showcase-terminus: Terminus 4.49.1, ter-v32n, a bitmap console font, PSF, 16x32.
 # The scene's caption is showcase-fonts.inc's.
 

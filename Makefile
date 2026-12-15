@@ -1666,8 +1666,8 @@ man-check: ## Fail when a man page in man/ is stale or mandoc -T lint finds a wa
 	fi
 
 # Tier 3: vtium's install tree in a QEMU/KVM guest with a real kernel VT and
-# KMS device, its screens captured and compared with the goldens in
-# tools/tier3/goldens (tools/tier3/README.md). QEMU runs headless as the invoking user. Each
+# KMS device, its screens captured and compared with the baselines in
+# tools/tier3/baselines (tools/tier3/README.md). QEMU runs headless as the invoking user. Each
 # variant boots the machine tools/tier3/t3_scenario.py names; JOBS=N runs up to
 # N variants at once, and with JOBS above 1, T3_DEADLINE=S stops a variant
 # still running after S seconds. The default, JOBS=auto, runs as many at once

@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: ADR-1006 D1, ADR-1203 D1
 # category: scripts and emoji
 # hero: yes
 # vtium draws the syllables of South Asian scripts whole. The upper rows

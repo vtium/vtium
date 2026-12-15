@@ -11,7 +11,7 @@ leaves out is ENOSYS. Its pty master comes from the root process.
 The variant split-sessions runs the minspec machine's direct mode with
 vtium built with session-processes (t3.build_features), logs in on tty2,
 draws its screens and switches to tty3 and back as 2d-potato-min does,
-judged by its goldens. The switch starts vtium on tty3 too, so two
+judged by its baselines. The switch starts vtium on tty3 too, so two
 consoles, each with a root process and a session process, run on two VTs.
 Then its checks ask the agent (guest/t3-agent), which runs as root:
 

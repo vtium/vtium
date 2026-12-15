@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: image.kitty, image.helper
 # kit: kitty
 # look-for: A banner saying what to expect, then each reply marked. Logged in:
 # look-for: the street at sunset three times, i=2, i=3 and i=4;OK, then
