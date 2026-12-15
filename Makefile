@@ -1402,10 +1402,10 @@ scroll-timing: ## Time ADR-1310 D6's three ways to scroll on DEVICE (default tie
 		$(SCROLL_TIMING_TARGET)/release/scroll-timing run --device '$(DEVICE)' --tsv '$(SCROLL_TIMING_OUT)/$(notdir $(DEVICE)).tsv' $(ARGS); \
 	fi
 
-# What the maintainer reviews tier 1's goldens on (ADR-1505, V3); not a
+# What the maintainer reviews tier 1's baselines on (ADR-1505, V3); not a
 # gate. tier1-shots replays every case of the corpus and of vtium's own
 # cases, and every behaviour scenario, through vtium-replay's code, checks
-# each against its goldens, and draws the terminal through vtium's renderer
+# each against its baselines, and draws the terminal through vtium's renderer
 # into PNGs with a manifest (tools/conformance/README.md, "Tier 1's
 # pictures"). A screen that shows Arabic draws in tier 2's scripts font
 # set, which make tier2-fonts fetches. OUT must be new, empty or an earlier run's output.
@@ -1414,7 +1414,7 @@ scroll-timing: ## Time ADR-1310 D6's three ways to scroll on DEVICE (default tie
 # console draws each screen itself.
 TIER1_SHOTS := $(or $(OUT),$(or $(CARGO_TARGET_DIR),target)/tier1-shots)
 .PHONY: tier1-shots tier1-play
-tier1-shots: ## Draw every tier 1 golden as a PNG through vtium's renderer in unifont, and Arabic in tier 2's scripts fonts, with manifest.json, into OUT=DIR (default target/tier1-shots)
+tier1-shots: ## Draw every tier 1 baseline as a PNG through vtium's renderer in unifont, and Arabic in tier 2's scripts fonts, with manifest.json, into OUT=DIR (default target/tier1-shots)
 	cargo build --release -p vtium-tier1-shots --features draw --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/tier1-shots $(TIER1_SHOTS)
 
@@ -1423,10 +1423,10 @@ tier1-play: ## Play one tier 1 case (CASE=NAME) or scenario (SCENARIO=NAME) in t
 	cargo build --release -p vtium-tier1-shots --features draw --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/tier1-play $(if $(CASE),case $(CASE),scenario $(SCENARIO))
 
-# What the maintainer reviews vtium-config's TUI screen goldens and the
+# What the maintainer reviews vtium-config's TUI screen baselines and the
 # design notes book on (tools/tui-review/README.md); none is a gate.
-# tui-shots plays the bytes the golden tests capture through vtium's
-# renderer into PNGs; tui-demo opens the TUI on the goldens' fixtures or the
+# tui-shots plays the bytes the baseline tests capture through vtium's
+# renderer into PNGs; tui-demo opens the TUI on the baselines' fixtures or the
 # book's laptop in a throwaway home that tools/tui-review/demo removes
 # afterwards; tui-macro plays a macro with no terminal and writes each
 # screenshot as text, as the book's screens were drawn.
@@ -1439,7 +1439,7 @@ tui-shots: ## Draw every TUI screen baseline as a PNG through vtium's renderer i
 	cargo build --release -p vtium-tui-review --bin tui-shots
 	$(or $(CARGO_TARGET_DIR),target)/release/tui-shots crates/vtium-config/tests/screens $(TUI_SHOTS)/bytes $(TUI_SHOTS)
 
-tui-demo: ## Open vtium-config's TUI in this terminal on a screen goldens' fixture or the design notes book's laptop, in a throwaway home removed afterwards (FIXTURE=draft, the default, large or book)
+tui-demo: ## Open vtium-config's TUI in this terminal on a screen baselines' fixture or the design notes book's laptop, in a throwaway home removed afterwards (FIXTURE=draft, the default, large or book)
 	cargo build -p vtium-config -p vtium-tui-review --bins
 	tools/tui-review/demo $(or $(FIXTURE),draft) $(or $(CARGO_TARGET_DIR),target)/debug/tui-demo $(or $(CARGO_TARGET_DIR),target)/debug/vtium-config
 

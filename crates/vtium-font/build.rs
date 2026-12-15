@@ -186,7 +186,7 @@ fn encode_set(
     let set = RawSet {
         meta,
         // the sprites for every range: they line up exactly at every cell
-        // size, and the goldens show them
+        // size, and the baselines show them
         policy: [SOURCE_SPRITES; 6],
         strikes: vec![strike],
     };

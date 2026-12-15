@@ -1,4 +1,4 @@
-# vtium's baselines the operator has not reviewed: NAME and why. A
+# vtium's baselines the operator has not reviewed: NAME and why. An
 # unapproved case is drawn and compared, and a difference is noted but
 # does not fail the run; the row goes when the operator accepts the baseline.
 palette-ink	the shipped color scheme Ink (crates/vtium/install/palettes/ink.palette), drawn on 2026-11-20 by tier2 render from feat/w5-look-keys at 4110c2ce; every color is black, red or white
