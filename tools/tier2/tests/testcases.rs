@@ -298,3 +298,44 @@ fn an_unapproved_row_that_names_no_drawn_case_is_refused() {
         "{e}"
     );
 }
+
+/// The repository's test case `id` as it is, run in every configuration.
+fn committed(id: &str) -> TestCase {
+    let mut c = vtium_testcases::cases()
+        .iter()
+        .find(|c| c.id == id)
+        .unwrap_or_else(|| panic!("no test case {id}"))
+        .clone();
+    c.configurations = None;
+    c
+}
+
+// A test case that writes a character no font of its configuration draws
+// fails, naming the character, and is not recorded: GNU Unifont leaves out
+// the private-use area where Nerd Fonts' icons are, such as the Arch Linux
+// logo, U+F303. A kitty placeholder, U+10EEEE, draws a picture and no text,
+// so it asks for no glyph.
+#[test]
+fn a_test_case_writing_a_character_no_font_draws_fails_and_is_not_recorded() {
+    let tree = dir("glyphless");
+    let cases = [
+        committed("sprites/nerd-fonts"),
+        committed("pictures/kitty-placeholders"),
+    ];
+    let configs = configs();
+    let planned = testcases::plan(&cases, &configs);
+    let e = testcases::record(&planned, &tree.join("baselines"), "drawn here").unwrap_err();
+    assert!(e.contains("sprites/nerd-fonts: not recorded"), "{e}");
+    assert!(!tree.join("baselines/color/sprites/nerd-fonts.ppm").exists());
+
+    let reports = run(&tree, &cases, &configs, &[]);
+    let (st, note) = status(&reports, "color/sprites/nerd-fonts");
+    assert_eq!(st, Status::Fail);
+    assert!(
+        note.contains("U+F303") && note.contains("no font of color"),
+        "{note}"
+    );
+    assert!(!note.contains("U+0041"), "{note}");
+    let (st, note) = status(&reports, "color/pictures/kitty-placeholders");
+    assert_eq!(st, Status::Missing, "{note}");
+}

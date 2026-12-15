@@ -84,6 +84,22 @@ pub fn on_card(case: &TestCase) -> bool {
     case.configurations.is_none()
 }
 
+/// The font sets of the VT review that test case `case` names among the
+/// configurations it narrows to, in its order: each name that is a file
+/// `<name>.vtfrit` in `frits`, the VT review's `tools/vt/sections/frits`.
+/// A name of another tier's configuration, such as tier 2's `outline`, is
+/// left out, as each tier runs a narrowed test case in its own
+/// configurations alone. Empty for a test case on the card.
+pub fn vt_font_sets<'a>(case: &'a TestCase, frits: &std::path::Path) -> Vec<&'a str> {
+    case.configurations.as_ref().map_or(Vec::new(), |n| {
+        n.names
+            .iter()
+            .map(String::as_str)
+            .filter(|name| frits.join(format!("{name}.vtfrit")).is_file())
+            .collect()
+    })
+}
+
 /// What the title card at the top of the first page names: the label at
 /// the right of its bar, and its facts, each a label and a value.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -197,6 +213,35 @@ mod tests {
     /// The test case `id`.
     fn case(id: &str) -> &'static TestCase {
         cases().iter().find(|c| c.id == id).unwrap()
+    }
+
+    // A narrowed test case is asked in the VT review's font sets it names,
+    // and a name of another tier's configuration, such as tier 2's
+    // `outline`, is no font set of the VT review.
+    #[test]
+    fn a_narrowed_case_is_asked_in_the_vt_font_sets_it_names_alone() {
+        let frits = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../vt/sections/frits");
+        let mut c = vtium_testcases::cases()
+            .iter()
+            .find(|c| c.id == "text/ascii")
+            .unwrap()
+            .clone();
+        assert_eq!(vt_font_sets(&c, &frits), Vec::<&str>::new());
+        c.configurations = Some(vtium_testcases::Narrowed {
+            names: [
+                "outline",
+                "glyph-fit-default",
+                "unifont",
+                "acceptance-bitmap",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+            reason: "a test".to_owned(),
+        });
+        assert_eq!(
+            vt_font_sets(&c, &frits),
+            ["glyph-fit-default", "acceptance-bitmap"]
+        );
     }
 
     // Each title fits the width of its test case, on a row of its own.

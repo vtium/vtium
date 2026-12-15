@@ -41,10 +41,12 @@ pub const RECORD: &str = "make tier2-record";
 /// The font a test configuration draws with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Font {
-    /// GNU Unifont as vtium compiles it in, at a whole multiple of 16
-    /// pixels.
+    /// GNU Unifont, the tree's file that every build installs, at a whole
+    /// multiple of 16 pixels, through the console's own face.
     Unifont,
-    /// Tier 2's test font set of outline fonts at 16 pixels.
+    /// Tier 2's test font set of outline fonts at 16 pixels, ended by the
+    /// layers every catalog font set ends with: Nerd Fonts' icons, color
+    /// emoji and GNU Unifont.
     Outline,
     /// Tier 3's font set `tier3-text`.
     Tier3Text,
@@ -71,12 +73,10 @@ impl Configuration {
     /// The font a screen of this configuration draws with.
     pub fn font_kind(&self) -> FontKind {
         match self.font {
-            Font::Unifont if self.height == 16 => FontKind::Unifont,
-            Font::Unifont => FontKind::UnifontAt(self.height / 16),
-            Font::Outline => FontKind::Outline {
-                emoji: draw::Emoji::Color,
-                spacing: None,
-            },
+            // the console's own face, which draws a joined Arabic letter
+            // as the console does
+            Font::Unifont => FontKind::Builtin(self.height / 16),
+            Font::Outline => FontKind::OutlineLayers,
             Font::Tier3Text => FontKind::Tier3Text {
                 height: self.height,
             },
@@ -447,7 +447,31 @@ fn each<T: Send>(planned: &[Planned<'_>], f: impl Fn(&Planned<'_>) -> T + Sync) 
     done.into_iter().map(|(_, t)| t).collect()
 }
 
+/// Why the planned case may not be drawn in its configuration: the
+/// characters it writes that no font of the configuration draws, each
+/// named by its codepoint ([`draw::glyphless`]); `None` when its font
+/// draws every one. The test case shows its text in full in each
+/// configuration it runs in, or narrows its configurations with why.
+pub fn glyphless(p: &Planned<'_>) -> Result<Option<String>, String> {
+    let lacking = draw::glyphless(&p.screen())?;
+    if lacking.is_empty() {
+        return Ok(None);
+    }
+    let named: Vec<String> = lacking
+        .iter()
+        .map(|&c| format!("U+{:04X}", u32::from(c)))
+        .collect();
+    Ok(Some(format!(
+        "it writes {} that no font of {} draws: give the configuration a font that does, \
+         or narrow the test case's configurations with why",
+        named.join(" "),
+        p.config.name
+    )))
+}
+
 /// One planned case's report: skipped with its reason, or drawn and judged.
+/// A case that writes a character its configuration's fonts do not draw
+/// fails, whatever its baseline ([`glyphless`]).
 fn one(
     p: &Planned<'_>,
     store: &Store<'_>,
@@ -466,6 +490,13 @@ fn one(
     r.description = Some(screen.desc.to_owned());
     let baseline = store.baselines.join(format!("{name}.ppm"));
     r.baseline = Some(rel(store.root, &baseline));
+    let lacking = match glyphless(p) {
+        Ok(lacking) => lacking,
+        Err(e) => {
+            r.note = Some(format!("its glyphs not checked: {e}"));
+            return Ok(r);
+        }
+    };
     match draw::draw(&screen) {
         Ok(img) => {
             let actual = actual_dir.join(format!("{name}.ppm"));
@@ -489,6 +520,12 @@ fn one(
             }
         }
         Err(e) => r.note = Some(format!("not drawn: {e}")),
+    }
+    // drawn, so the drawing shows the boxes, and failed whatever its
+    // baseline
+    if let Some(why) = lacking {
+        r.status = Status::Fail;
+        r.note = Some(why);
     }
     Ok(r)
 }
@@ -544,8 +581,9 @@ pub fn gpu_reports<G: vtium_render::gpu::Gl>(
 
 /// Draws the baseline of each planned case that has none, writes it under
 /// `baselines`, and adds its row to `baselines/unapproved.tsv` with
-/// `reason`. A baseline that exists is kept as it is. Returns the names of
-/// the baselines written.
+/// `reason`. A baseline that exists is kept as it is, and a case that
+/// writes a character its configuration's fonts do not draw is not
+/// recorded ([`glyphless`]). Returns the names of the baselines written.
 pub fn record(
     planned: &[Planned<'_>],
     baselines: &Path,
@@ -561,7 +599,11 @@ pub fn record(
         .collect();
     let drawn = each(
         &wanted.iter().map(|p| (*p).clone()).collect::<Vec<_>>(),
-        |p| draw::draw(&p.screen()).map_err(|e| format!("{}: {e}", p.name())),
+        |p| match glyphless(p) {
+            Ok(None) => draw::draw(&p.screen()).map_err(|e| format!("{}: {e}", p.name())),
+            Ok(Some(why)) => Err(format!("{}: not recorded: {why}", p.name())),
+            Err(e) => Err(format!("{}: {e}", p.name())),
+        },
     );
     let list = baselines.join("unapproved.tsv");
     if !list.exists() {

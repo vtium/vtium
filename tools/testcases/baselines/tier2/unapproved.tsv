@@ -2,23 +2,19 @@
 # CONFIGURATION/ID and why. An unapproved case is drawn and compared,
 # and a difference is noted but fails no run; the row goes when the
 # maintainer approves the baseline on the approval page.
-unifont/sprites/nerd-fonts	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont/emoji/utf-8	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont-1bit/sprites/nerd-fonts	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont-1bit/emoji/utf-8	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont-1bit/screen/bidi	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-outline/sprites/nerd-fonts	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-outline/escapes/charsets	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-outline/emoji/utf-8	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-19/sprites/nerd-fonts	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-19/escapes/charsets	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-19/emoji/utf-8	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-19/screen/bidi	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-38/sprites/nerd-fonts	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-38/escapes/charsets	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-38/emoji/utf-8	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-38/screen/bidi	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont/attributes/blink	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
+unifont/emoji/utf-8	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
+unifont-1bit/emoji/utf-8	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
+unifont-1bit/screen/bidi	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
+outline/sprites/nerd-fonts	redrawn 2026-12-15 after the maintainer's review: the outline font set ends with the layers every catalog set ends with, so Symbols Nerd Font Mono and GNU Unifont draw what were boxes
+outline/escapes/charsets	redrawn 2026-12-15 after the maintainer's review: the outline font set ends with the layers every catalog set ends with, so Symbols Nerd Font Mono and GNU Unifont draw what were boxes
+outline/emoji/utf-8	redrawn 2026-12-15 after the maintainer's review: the outline font set ends with the layers every catalog set ends with, so Symbols Nerd Font Mono and GNU Unifont draw what were boxes
+tier3-text-19/escapes/charsets	redrawn 2026-12-15 after the maintainer's review: tier3-text ends with GNU Unifont, as every catalog font set does, so Unifont draws the Hebrew, the scripts and the symbols that were boxes
+tier3-text-19/emoji/utf-8	redrawn 2026-12-15 after the maintainer's review: tier3-text ends with GNU Unifont, as every catalog font set does, so Unifont draws the Hebrew, the scripts and the symbols that were boxes
+tier3-text-19/screen/bidi	redrawn 2026-12-15 after the maintainer's review: tier3-text ends with GNU Unifont, as every catalog font set does, so Unifont draws the Hebrew, the scripts and the symbols that were boxes
+tier3-text-38/escapes/charsets	redrawn 2026-12-15 after the maintainer's review: tier3-text ends with GNU Unifont, as every catalog font set does, so Unifont draws the Hebrew, the scripts and the symbols that were boxes
+tier3-text-38/emoji/utf-8	redrawn 2026-12-15 after the maintainer's review: tier3-text ends with GNU Unifont, as every catalog font set does, so Unifont draws the Hebrew, the scripts and the symbols that were boxes
+tier3-text-38/screen/bidi	redrawn 2026-12-15 after the maintainer's review: tier3-text ends with GNU Unifont, as every catalog font set does, so Unifont draws the Hebrew, the scripts and the symbols that were boxes
+unifont/attributes/blink	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
 unifont/attributes/rapid-blink	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/screen/cursor-shape	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/pictures/kitty-below	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
@@ -27,7 +23,7 @@ unifont/pictures/kitty-layers	drawn by tier 2 on 2026-12-14; waits for the maint
 unifont/pictures/kitty-placeholders	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/pictures/kitty-relative	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/pictures/kitty-animation	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont-1bit/attributes/blink	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
+unifont-1bit/attributes/blink	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
 unifont-1bit/attributes/rapid-blink	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/screen/cursor-shape	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/pictures/kitty-below	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
@@ -87,7 +83,6 @@ acceptance-outline/sprites/boxes	drawn by tier 2 on 2026-12-14; waits for the ma
 acceptance-outline/sprites/blocks	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 acceptance-outline/sprites/braille	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 acceptance-outline/sprites/legacy	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-acceptance-outline/sprites/nerd-fonts	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 acceptance-outline/escapes/overline	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 acceptance-outline/escapes/charsets	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 acceptance-outline/escapes/rectangles	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
@@ -126,3 +121,11 @@ acceptance-outline/pictures/kitty-layers	drawn by tier 2 on 2026-12-14; waits fo
 acceptance-outline/pictures/kitty-placeholders	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 acceptance-outline/pictures/kitty-relative	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 acceptance-outline/pictures/kitty-animation	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
+unifont/text/combining	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
+unifont/emoji/emoji	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
+unifont/screen/bidi	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
+unifont-1bit/text/combining	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
+unifont-1bit/emoji/emoji	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
+outline/text/symbols	redrawn 2026-12-15 after the maintainer's review: the outline font set ends with the layers every catalog set ends with, so Symbols Nerd Font Mono and GNU Unifont draw what were boxes
+tier3-text-19/text/symbols	redrawn 2026-12-15 after the maintainer's review: tier3-text ends with GNU Unifont, as every catalog font set does, so Unifont draws the Hebrew, the scripts and the symbols that were boxes
+tier3-text-38/text/symbols	redrawn 2026-12-15 after the maintainer's review: tier3-text ends with GNU Unifont, as every catalog font set does, so Unifont draws the Hebrew, the scripts and the symbols that were boxes

@@ -543,6 +543,7 @@ fn fetch_fonts() -> ExitCode {
         .iter()
         .chain(&vtium_tier2::fonts::SCRIPT_FONTS)
         .chain(&vtium_tier2::fonts::SHIPPED_FONTS)
+        .chain(&vtium_tier2::fonts::LAYER_FONTS)
         .copied()
         .collect::<Vec<_>>();
     let pointers = vtium_tier2::pointers::cache_dir();

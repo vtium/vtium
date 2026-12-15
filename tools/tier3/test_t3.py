@@ -756,7 +756,8 @@ class ImplementationTest(unittest.TestCase):
         self.assertNotIn("text-fonts", os.listdir(disc))
         # The frit names DejaVu Sans Mono's four faces, each style by
         # style=, then the CJK font where guest/setup installs it, then Noto
-        # Color Emoji, and states no size or cell, so each configuration's
+        # Color Emoji, then GNU Unifont with the layer unifont's two cover=
+        # lines, and states no size or cell, so each configuration's
         # font-size sets the cell by the W rule.
         with open(os.path.join(t3_common.GUEST, "frits", "tier3-text.vtfrit")) as f:
             frit = [line for line in f.read().splitlines() if line and not line.startswith("#")]
@@ -769,7 +770,9 @@ class ImplementationTest(unittest.TestCase):
             "source=outline:/usr/share/fonts/TTF/DejaVuSansMono-BoldOblique.ttf",
             "style=bold-italic",
             "source=outline:" + cjk,
-            "source=outline:/usr/share/fonts/noto/NotoColorEmoji.ttf"])
+            "source=outline:/usr/share/fonts/noto/NotoColorEmoji.ttf",
+            "source=hex:/usr/share/vtium/fonts/unifont_all-17.0.03.hex",
+            "cover=U+0000-U+DFFF", "cover=U+F900-U+EFFFF"])
         with open(os.path.join(t3_common.GUEST, "setup")) as f:
             self.assertIn('install -Dm644 -t %s "$disc"/text-fonts/*' % t3_scenario.TEXT_FONTS_DIR,
                           f.read())

@@ -48,14 +48,17 @@ pub enum FontKind {
     /// The built-in unifont at the whole multiple `k` of its size, in
     /// cells of 8k by 16k, as a high-DPI display draws it.
     UnifontAt(u32),
-    /// GNU Unifont at 16 pixels, read from the tree's unifont.hex, drawn
-    /// through the console's own face over a store that holds nothing
+    /// GNU Unifont at the whole multiple `k` of 16 pixels, in cells of 8k
+    /// by 16k, read from the tree's unifont.hex, drawn through the
+    /// console's own face over a store that holds nothing
     /// (`vtium::deferred::DeferredFace`), as the console draws its fallback
     /// font: in a build with the bidi feature that face draws a joined
     /// Arabic letter by the Arabic presentation form of its joined form
-    /// (ADR-1004 D6). The console's own built-in font holds no Arabic, so
-    /// GNU Unifont stands in for a font that does.
-    Builtin,
+    /// (ADR-1004 D6), where [`FontKind::UnifontAt`]'s face, which draws a
+    /// cluster's first character alone, draws the joiner the renderer's
+    /// key for the letter starts with. The console's own built-in font
+    /// holds no Arabic, so GNU Unifont stands in for a font that does.
+    Builtin(u32),
     /// vtium's built-in font alone, as the console draws with no font
     /// file at all, only its binary: the 8x16 strike at 16 pixels, in
     /// 8x16 cells, through the console's own face, which draws each
@@ -130,6 +133,14 @@ pub enum FontKind {
         spacing: Option<Spacing>,
         fonts: InkFonts,
     },
+    /// The font set of the test configuration `outline`
+    /// ([`crate::fonts::outline_layers_frit_text`]): the test frit's fonts
+    /// but its color emoji font, then the layers every catalog font set
+    /// ends with, Nerd Fonts' icons, color emoji and GNU Unifont, at
+    /// [`crate::fonts::HEIGHT`] pixels in the cell its first source gives
+    /// there, drawn as the console draws a frit, as for
+    /// [`FontKind::Tier3Text`].
+    OutlineLayers,
     /// Tier 3's font set `tier3-text`, made of the outline fonts
     /// [`crate::fonts`] fetches ([`crate::fonts::tier3_text_frit_text`]),
     /// at `height` pixels in the cell its first source gives there, drawn
@@ -889,21 +900,7 @@ pub fn draw_on(screen: &Screen, painter: &mut impl Paint) -> Result<Image, Strin
             );
             draw_held(screen, ("script-unifont", text), 16 * k, p)
         }
-        FontKind::Builtin => {
-            let cell = Cell {
-                width: 8,
-                height: 16,
-            };
-            let face = || {
-                vtium::deferred::DeferredFace::new(
-                    Box::new(Unifont::new(16)),
-                    cell,
-                    16,
-                    vtium::deferred::Shared::default(),
-                )
-            };
-            draw_with(screen, || Font::new(face()), p)
-        }
+        FontKind::Builtin(k) => draw_with(screen, || Font::new(console_unifont(k)), p),
         FontKind::Floor => {
             let cell = Cell {
                 width: 8,
@@ -985,20 +982,10 @@ pub fn draw_on(screen: &Screen, painter: &mut impl Paint) -> Result<Image, Strin
             }
             Ok(img)
         }
-        FontKind::Tier3Text { height } => {
-            let dir = crate::fonts::cache_dir();
-            crate::fonts::check(&dir)?;
-            let text = crate::fonts::tier3_text_frit_text(&dir);
-            draw_frit(screen, ("tier3-text", text), &dir, height, p)
-        }
-        FontKind::VtFrit { name, height } => {
-            let dir = crate::fonts::cache_dir();
-            crate::fonts::check_stand_ins(&dir)?;
-            let path = crate::fonts::vt_frit_path(name);
-            let text =
-                std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let text = crate::fonts::vt_frit_text(&text, &dir)?;
-            draw_frit(screen, (name, text), &dir, height, p)
+        kind @ (FontKind::OutlineLayers | FontKind::Tier3Text { .. } | FontKind::VtFrit { .. }) => {
+            let (name, text, height) =
+                configuration_frit(kind)?.ok_or("a test configuration's frit")?;
+            draw_frit(screen, (name, text), &crate::fonts::cache_dir(), height, p)
         }
         FontKind::Ink {
             takes,
@@ -1208,30 +1195,176 @@ fn draw_held(
     )
 }
 
+/// GNU Unifont at 16k pixels through the console's own face over a store
+/// that holds nothing, as [`FontKind::Builtin`] draws it.
+fn console_unifont(k: u32) -> vtium::deferred::DeferredFace {
+    let cell = Cell {
+        width: 8 * k,
+        height: 16 * k,
+    };
+    vtium::deferred::DeferredFace::new(
+        Box::new(Unifont::new(16 * k)),
+        cell,
+        16 * k,
+        vtium::deferred::Shared::default(),
+    )
+}
+
 /// Draws `screen` in the frit `name` of `text`, whose fonts are in `dir`,
 /// at `height` pixels, as the console builds a frit's font: with the
 /// sprite policy of the frit's `glyph-source=` lines over the face's own.
 fn draw_frit(
     screen: &Screen,
-    (name, text): (&str, String),
+    frit: (&str, String),
     dir: &std::path::Path,
     height: u32,
     p: &mut impl Paint,
 ) -> Result<Image, String> {
+    let font = frit_font(screen, frit, dir, height)?;
+    draw_with(screen, font, p)
+}
+
+/// The font `screen` draws with in the frit `name` of `text`, as
+/// [`draw_frit`] draws it: a maker of the console's face for the frit,
+/// holding what the helper drew for what the screen shows, with the sprite
+/// policy of the frit's `glyph-source=` lines over the face's own.
+fn frit_font(
+    screen: &Screen,
+    (name, text): (&str, String),
+    dir: &std::path::Path,
+    height: u32,
+) -> Result<impl Fn() -> Font<vtium::font::DisplayFace>, String> {
     let chosen = crate::fonts::chosen_frit((name, text.clone()), dir, height, |cell| {
         shown(screen, cell)
     })?;
     crate::fonts::face_at(&chosen, height)?;
-    draw_with(
-        screen,
-        || {
-            let face = crate::fonts::face_at(&chosen, height).expect("a face, as it was before");
-            let font = Font::new(face);
-            let own = vtium::font::frit_policy(&text, font.policy());
-            font.with_policy(own)
-        },
-        p,
-    )
+    Ok(move || {
+        let face = crate::fonts::face_at(&chosen, height).expect("a face, as it was before");
+        let font = Font::new(face);
+        let own = vtium::font::frit_policy(&text, font.policy());
+        font.with_policy(own)
+    })
+}
+
+/// The frit of a test configuration's font kind: its name, its text and
+/// the folder of its fonts, or `None` for a kind no test configuration
+/// draws through a frit.
+fn configuration_frit(kind: FontKind) -> Result<Option<(&'static str, String, u32)>, String> {
+    let dir = crate::fonts::cache_dir();
+    Ok(match kind {
+        FontKind::OutlineLayers => {
+            crate::fonts::check_outline_layers(&dir)?;
+            Some((
+                "tier2-outline-layers",
+                crate::fonts::outline_layers_frit_text(&dir),
+                crate::fonts::HEIGHT,
+            ))
+        }
+        FontKind::Tier3Text { height } => {
+            crate::fonts::check(&dir)?;
+            Some((
+                "tier3-text",
+                crate::fonts::tier3_text_frit_text(&dir),
+                height,
+            ))
+        }
+        FontKind::VtFrit { name, height } => {
+            crate::fonts::check_stand_ins(&dir)?;
+            let path = crate::fonts::vt_frit_path(name);
+            let text =
+                std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            Some((name, crate::fonts::vt_frit_text(&text, &dir)?, height))
+        }
+        _ => None,
+    })
+}
+
+/// Each character `screen` writes that its font draws no glyph of its own
+/// for, in codepoint order, once: neither a sprite under the font's policy
+/// nor a glyph of any of its fonts, the built-in font's included, so it
+/// draws as a box. White space, controls and default ignorables, which
+/// draw as nothing, are not asked about. A combining mark is: a font set
+/// that lacks it leaves it out of its cluster. Only the fonts of tier 2's
+/// test configurations are known here; another font is an error.
+///
+/// References:
+/// - ADR-1503 D11: tier 2 draws each test case in each test configuration
+///   it runs in; a test case narrows its configurations, with a reason,
+///   where one of them is not meant to draw it.
+pub fn glyphless(screen: &Screen) -> Result<Vec<char>, String> {
+    let written = written(screen)?;
+    let lacks = |has: &dyn Fn(char) -> bool| -> Vec<char> {
+        written.iter().copied().filter(|&c| !has(c)).collect()
+    };
+    match screen.font {
+        FontKind::Unifont => {
+            let font = Font::new(Unifont::new(16));
+            Ok(lacks(&|c| font.has_glyph(c)))
+        }
+        FontKind::UnifontAt(k) => {
+            let font = Font::new(Unifont::new(16 * k));
+            Ok(lacks(&|c| font.has_glyph(c)))
+        }
+        FontKind::Builtin(k) => {
+            let font = Font::new(console_unifont(k));
+            Ok(lacks(&|c| font.has_glyph(c)))
+        }
+        FontKind::Outline { emoji, spacing } => {
+            let dir = crate::fonts::cache_dir();
+            let percent = spacing.map_or(0, |s| s.percent);
+            let chosen = crate::fonts::chosen(&dir, (emoji, percent), |cell| shown(screen, cell))?;
+            let font = Font::new(crate::fonts::face(&chosen)?);
+            Ok(lacks(&|c| font.has_glyph(c)))
+        }
+        kind => {
+            let dir = crate::fonts::cache_dir();
+            let Some((name, text, height)) = configuration_frit(kind)? else {
+                return Err(format!(
+                    "{kind:?} is no font of a test configuration, whose glyphs tier 2 checks"
+                ));
+            };
+            let font = frit_font(screen, (name, text), &dir, height)?();
+            Ok(lacks(&|c| font.has_glyph(c)))
+        }
+    }
+}
+
+/// Each character `screen`'s cells hold once its bytes are written, in
+/// codepoint order, once, every character of a cluster among them: white
+/// space, controls and default ignorables left out, and the clusters of a
+/// kitty Unicode placeholder, U+10EEEE, where a picture draws and no text.
+///
+/// References:
+/// - ADR-1100 D13: a cell holding U+10EEEE marks where a virtual
+///   placement's picture draws, and draws no text of its own.
+fn written(screen: &Screen) -> Result<Vec<char>, String> {
+    const PLACEHOLDER: char = '\u{10EEEE}';
+    let cell = Cell {
+        width: 8,
+        height: 16,
+    };
+    let term = terminal(screen, picture_cell(screen, cell))?;
+    let frame = term.screen().frame(term.palette(), Age::NEVER);
+    let mut out = std::collections::BTreeSet::new();
+    for row in 0..frame.rows() {
+        for col in 0..frame.cols() {
+            let mut buf = [0u8; 4];
+            let text = match frame.cell(row, col).map(|c| c.glyph) {
+                Some(Text::Char(c)) => &*c.encode_utf8(&mut buf),
+                Some(Text::Cluster(s)) => s,
+                _ => continue,
+            };
+            if text.starts_with(PLACEHOLDER) {
+                continue;
+            }
+            out.extend(text.chars().filter(|&c| {
+                let ignorable =
+                    vtium::deferred::droppable(c) && !vtium_font::marks::is_mark(u32::from(c));
+                !c.is_whitespace() && !c.is_control() && !ignorable
+            }));
+        }
+    }
+    Ok(out.into_iter().collect())
 }
 
 fn draw_with<F: Face>(

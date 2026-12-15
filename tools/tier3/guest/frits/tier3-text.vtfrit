@@ -3,8 +3,11 @@
 # script, so the set names one well-known open font for each script, in
 # fallback order: DejaVu Sans Mono for Latin and box drawing, with its bold,
 # oblique and bold oblique faces, then Noto Sans CJK SC for Chinese,
-# Japanese and Korean, then Noto Color Emoji. A character that none of them
-# holds draws in the built-in font.
+# Japanese and Korean, then Noto Color Emoji, then GNU Unifont, the file
+# every vtium build installs, which ends every catalog font set and draws
+# what none of the others holds, the private-use areas left out as the
+# layer unifont leaves them out. A test case's text thus shows in full, as
+# the maintainer's rule for a harness font set asks.
 #
 # The guest image holds DejaVu Sans Mono and Noto Color Emoji. Noto Sans CJK
 # SC comes on the run's disc, pinned by t3_showcase.py, and guest/setup
@@ -25,3 +28,6 @@ source=outline:/usr/share/fonts/TTF/DejaVuSansMono-BoldOblique.ttf
 style=bold-italic
 source=outline:/usr/local/share/fonts/vtium-tier3/NotoSansCJKsc-Regular.otf
 source=outline:/usr/share/fonts/noto/NotoColorEmoji.ttf
+source=hex:/usr/share/vtium/fonts/unifont_all-17.0.03.hex
+cover=U+0000-U+DFFF
+cover=U+F900-U+EFFFF

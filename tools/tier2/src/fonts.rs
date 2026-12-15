@@ -516,6 +516,25 @@ pub const FONTS: [Pinned; 8] = [
     },
 ];
 
+/// The fonts of the layers that end every catalog font set that tier 2
+/// fetches beside [`FONTS`]: Symbols Nerd Font Mono 3.4.0, the font of the
+/// layer `nerd-symbols`, which draws Nerd Fonts' icons, the file the
+/// specimens pin. The layers name their fonts by family, and the engine
+/// finds each family in the cache, its only font directory. Its licenses
+/// are those the layer's file gives: MIT, CC-BY-4.0 and Apache-2.0 for
+/// its icon sets, and no license grant for its Font Logos. vtium ships no
+/// copy, and tier 2 commits none.
+pub const LAYER_FONTS: [Pinned; 1] = [Pinned {
+    file: "SymbolsNerdFontMono-Regular.ttf",
+    sha256: "f0f624d9b474bea1662cf7e862d44aebe1ae1f6c7f9cb7a0ca5d0e5ac9561c60",
+    origin: Origin::Url(
+        "https://github.com/ryanoasis/nerd-fonts/raw/v3.4.0/patched-fonts/NerdFontsSymbolsOnly/SymbolsNerdFontMono-Regular.ttf",
+    ),
+    style: FritStyle::Regular,
+    cover: &[],
+    color: false,
+}];
+
 /// The height in pixels the outline screens draw at, which gives DejaVu
 /// Sans Mono its own 9x16 cell.
 pub const HEIGHT: u32 = 16;
@@ -815,12 +834,61 @@ pub fn frit_text(dir: &Path, color: bool, spacing: u32) -> String {
     text
 }
 
+/// The font set of the test configuration `outline`, its sources the fonts
+/// in `dir`: the test frit's fonts but its color emoji font, then the
+/// layers every catalog font set ends with, in their order: `nerd-symbols`,
+/// Nerd Fonts' icons, `noto-emoji`, the color emoji, and `unifont`, GNU
+/// Unifont from the tree's file, which draws every character the fonts
+/// before it lack but the private-use areas. So a test case draws each
+/// character a catalog set draws, from the same layers.
+///
+/// References:
+/// - ADR-1204 D5 and D6: the layers and their place at the end of a set.
+pub fn outline_layers_frit_text(dir: &Path) -> String {
+    let text = format!(
+        "{}layer=nerd-symbols\nlayer=noto-emoji\nlayer=unifont\n",
+        frit_text(dir, false, 0)
+    );
+    vtium_font::set::layer::expand(&text, &mut |name| {
+        Ok(match name {
+            "nerd-symbols" => Some(
+                include_str!("../../../crates/vtium-config/frits/layers/nerd-symbols.vtlayer")
+                    .to_owned(),
+            ),
+            "noto-emoji" => Some(
+                include_str!("../../../crates/vtium-config/frits/layers/noto-emoji.vtlayer")
+                    .to_owned(),
+            ),
+            "unifont" => Some(unifont_layer()),
+            _ => None,
+        })
+    })
+    .text
+}
+
+/// Why the fonts of the test configuration `outline` in `dir` cannot be
+/// drawn from, as [`check`] says it for the test frit's.
+pub fn check_outline_layers(dir: &Path) -> Result<(), String> {
+    check(dir)?;
+    match LAYER_FONTS
+        .iter()
+        .find_map(|f| fault(dir, f.file, f.sha256))
+    {
+        Some(why) => Err(format!(
+            "{why}; `make tier2-fonts` fetches the pinned fonts"
+        )),
+        None => Ok(()),
+    }
+}
+
 /// The text of tier 3's font set `tier3-text`, its sources the fonts in
 /// `dir`: DejaVu Sans Mono's four faces, each with its `style=` line and
-/// no `cover=` line, then Noto Sans CJK SC, then Noto Color Emoji, as
-/// `tools/tier3/guest/frits/tier3-text.vtfrit` names them. The test frit's
-/// Noto Sans Hebrew and Noto Sans Arabic are not in it, so DejaVu Sans
-/// Mono draws the Hebrew and Arabic it holds.
+/// no `cover=` line, then Noto Sans CJK SC, then Noto Color Emoji, then
+/// GNU Unifont from the tree's file with the layer `unifont`'s two
+/// `cover=` lines, as `tools/tier3/guest/frits/tier3-text.vtfrit` names
+/// them. The test frit's Noto Sans Hebrew and Noto Sans Arabic are not in
+/// it, so DejaVu Sans Mono draws the Arabic it holds, and Unifont the
+/// Hebrew and every other character the fonts before it lack.
 pub fn tier3_text_frit_text(dir: &Path) -> String {
     let mut text = String::new();
     for font in FONTS
@@ -835,6 +903,9 @@ pub fn tier3_text_frit_text(dir: &Path) -> String {
             text.push_str(&format!("style={style}\n"));
         }
     }
+    text.push_str(&format!(
+        "source=hex:{UNIFONT_HEX}\ncover=U+0000-U+DFFF\ncover=U+F900-U+EFFFF\n"
+    ));
     text
 }
 
