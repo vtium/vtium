@@ -1,12 +1,13 @@
-//! vtium's own goldens of a few frames with pictures (issue #30): a picture
-//! at its own size, the same zoomed, on a turned display, and text over a
-//! picture under a picture, and a selection over a picture. Each screen is drawn, written to
-//! `$CARGO_TARGET_TMPDIR/pictures/<name>.ppm`, and compared with
-//! `tests/pictures/<name>.ppm`. While `tests/pictures/provisional.tsv`
-//! lists a golden, the maintainer has not reviewed it: a difference is
-//! printed and judges nothing. A golden the list does not name judges its
-//! screen exactly. No test writes a golden; a golden is a drawn screen
-//! copied into `tests/pictures/` in a commit of its own.
+//! vtium's own baselines of a few frames with pictures (issue #30): a
+//! picture at its own size, the same zoomed, on a turned display, text over
+//! a picture under a picture, and a selection over a picture. Each screen is
+//! drawn, written to `$CARGO_TARGET_TMPDIR/pictures/<name>.ppm`, and
+//! compared with `tests/pictures/<name>.ppm`. While
+//! `tests/pictures/unapproved.tsv` lists a baseline, the maintainer has not
+//! approved it: a difference is printed and judges nothing. A baseline the
+//! list does not name judges its screen exactly. No test writes a baseline;
+//! a baseline is a drawn screen copied into `tests/pictures/` in a commit of
+//! its own.
 #![cfg(feature = "images")]
 
 mod common;
@@ -239,10 +240,9 @@ fn here(rel: &str) -> PathBuf {
 }
 
 #[test]
-fn picture_screens_against_their_goldens() {
-    let listed =
-        std::fs::read_to_string(here("tests/pictures/provisional.tsv")).unwrap_or_default();
-    let provisional: Vec<&str> = listed
+fn picture_screens_against_their_baselines() {
+    let listed = std::fs::read_to_string(here("tests/pictures/unapproved.tsv")).unwrap_or_default();
+    let unapproved: Vec<&str> = listed
         .lines()
         .filter(|l| !l.starts_with('#') && !l.is_empty())
         .filter_map(|l| l.split('\t').next())
@@ -253,22 +253,22 @@ fn picture_screens_against_their_goldens() {
         let drawn = ppm(&canvas);
         let actual = out.join(format!("{name}.ppm"));
         std::fs::write(&actual, &drawn).unwrap();
-        let golden = here(&format!("tests/pictures/{name}.ppm"));
-        let judged = !provisional.contains(&name);
-        match std::fs::read(&golden) {
+        let baseline = here(&format!("tests/pictures/{name}.ppm"));
+        let judged = !unapproved.contains(&name);
+        match std::fs::read(&baseline) {
             Ok(g) if g == drawn => {}
             Ok(_) if judged => panic!(
-                "{name} differs from its golden; drawn: {}",
+                "{name} differs from its baseline; drawn: {}",
                 actual.display()
             ),
-            Err(e) if judged => panic!("{name} has no golden ({e}); drawn: {}", actual.display()),
+            Err(e) if judged => panic!("{name} has no baseline ({e}); drawn: {}", actual.display()),
             _ => println!(
-                "{name}: provisional, differs from its golden or has none; drawn: {}",
+                "{name}: unapproved, differs from its baseline or has none; drawn: {}",
                 actual.display()
             ),
         }
     }
-    for name in &provisional {
+    for name in &unapproved {
         assert!(
             screens().iter().any(|(n, _)| n == name),
             "{name} is listed and no screen draws it"
