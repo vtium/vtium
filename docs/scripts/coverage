@@ -110,7 +110,10 @@ The visual test cases:
     - tier 2: each row of tools/tier2/src/screens/traces.rs, linked by
       Verifies(&["id", ...]) or marked Orphan.
     - tier 3's screens: each script of tools/tier3/guest/screens/, linked
-      by a `# covers:` line among its leading comment lines.
+      by a `# covers:` line among its leading comment lines. A showcase
+      scene that draws a run view, its `run_view COLSxROWS ID...` line,
+      has none, and is linked to the requirements of the test cases it
+      names.
     - tier 3's variants: each entry of REQUIREMENTS in
       tools/tier3/t3_scenario.py, "variant": "ids", an empty link marking
       an orphan.
@@ -208,6 +211,9 @@ TIER2_ROW = re.compile(r'\bt\(\s*"([^"]*)"\s*,\s*'
 # A leading comment line of a tier 3 screen that names covers in a form its header
 # does not read, such as `#covers:x` or `# Covers: x`.
 TIER3_NEAR_MISS = re.compile(r'^#\s*covers\s*:', re.IGNORECASE)
+# A showcase scene's run view: the grid and the test cases it draws, as
+# tools/tier3/t3_showcase.py reads it.
+TIER3_RUN_VIEW = re.compile(r'^run_view \d+x\d+((?: \S+)+)$', re.MULTILINE)
 # An entry of tier 3's REQUIREMENTS: "variant": "ids", or MODULE.NAME: "ids",
 # and the entries **{v: "ids" for v in EXPR}.
 TIER3_ENTRY = re.compile(r'(?P<name>"[^"]+"|[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*)'
@@ -546,11 +552,15 @@ def leading_comments(path):
     return out
 
 
-def tier3_screen_links(root, files, errors):
+def tier3_screen_links(root, files, errors, testcases=None):
     """{screen: (ids, where)} for each script of tier 3's screens, linked by its
     `# covers: ` lines among its leading comment lines, as t3_evaluate.header reads
     them. A leading line that names covers in another form is refused, since the
-    header would read it as caption."""
+    header would read it as caption. A showcase scene with no such line that draws a
+    run view, its `run_view COLSxROWS ID...` line, is linked to the ids its test
+    cases name in testcases, {id: (ids, where)} as testcase_links gives them, each
+    once; a test case it names that testcases lacks is refused."""
+    testcases = testcases or {}
     out = {}
     for rel in files:
         if not (rel.startswith(TIER3_SCREENS) and rel.endswith('.sh')
@@ -571,8 +581,29 @@ def tier3_screen_links(root, files, errors):
             elif TIER3_NEAR_MISS.match(line):
                 errors.append(f'{where}: a covers line in a form the screen\'s header cannot '
                               'read; write it as `# covers: ` and the ids')
+        if not first:
+            ids, first = run_view_links(path, rel, testcases, errors)
         out[Path(rel).stem] = (ids, first or rel)
     return out
+
+
+def run_view_links(path, rel, testcases, errors):
+    """The ids of the test cases that the run view of the tier 3 screen at path
+    names, each once, and where its `run_view` line is; ([], None) for a screen
+    that draws no run view."""
+    text = path.read_text(encoding='utf-8')
+    match = TIER3_RUN_VIEW.search(text)
+    if not match:
+        return [], None
+    where = f'{rel}:{text.count(chr(10), 0, match.start()) + 1}'
+    ids = []
+    for case in match.group(1).split():
+        if case not in testcases:
+            errors.append(f'{where}: the run view names {case}, which is no test case of '
+                          f'{TESTCASES_DIR}')
+            continue
+        ids += [i for i in testcases[case][0] if i not in ids]
+    return ids, where
 
 
 def tier3_variant_links(root, errors):
@@ -684,9 +715,10 @@ def scan(found, errors, links=None, root=ROOT):
             scan_scenario(path, rel, found, errors, unapproved, tier1, capabilities)
     counts['streams'] = scan_stream_tags(root, found, errors, unapproved, tier1)
     links['tier 2'] = tier2_links(root, errors)
-    links["tier 3's screens"] = tier3_screen_links(root, files, errors)
+    testcases = testcase_links(root, files, errors)
+    links["tier 3's screens"] = tier3_screen_links(root, files, errors, testcases)
     links["tier 3's variants"] = tier3_variant_links(root, errors)
-    links['the test repository'] = testcase_links(root, files, errors)
+    links['the test repository'] = testcases
     return counts
 
 

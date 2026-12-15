@@ -7,7 +7,10 @@ A requirement is a row of ADR-1000's tables, named by its id (`sgr.bold`,
 Tier 3 links its test cases to requirements in two places:
 
 - a screen script's `# covers:` line (guest/screens/NAME.sh), in the form
-  of tier 1's `# covers:` tags: the requirements separated by commas;
+  of tier 1's `# covers:` tags: the requirements separated by commas. A
+  showcase scene that draws a run view (its `run_view GRID ID...` line)
+  has none: its link is the requirements its test cases' `covers` fields
+  name;
 - `t3_scenario.REQUIREMENTS`, the same form for each variant that is an
   end-to-end system test, one that checks what the installed vtium does on
   the guest beyond drawing its screens. `t3_scenario.CONFIGURATIONS` names
@@ -106,11 +109,15 @@ def check(links, known_rows=None, records=RECORDS):
 
 def screen_links(screens=SCREENS):
     """{screen: link} for each screen script, "" for one with no
-    `# covers:` line; several lines join."""
+    `# covers:` line; several lines join. A showcase scene that draws a run
+    view carries no line of its own: its link is its test cases'
+    (t3_showcase.run_view_links)."""
+    import t3_showcase  # its own imports reach far, so only when asked
+    views = t3_showcase.run_view_links(screens)
     out = {}
     for path in sorted(glob.glob(os.path.join(screens, "*.sh"))):
         name = os.path.basename(path)[:-3]
-        out[name] = ", ".join(t3_evaluate.header(None, path)["covers"])
+        out[name] = ", ".join(t3_evaluate.header(None, path)["covers"]) or views.get(name, "")
     return out
 
 

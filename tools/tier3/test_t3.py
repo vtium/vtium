@@ -272,6 +272,11 @@ class RequirementsTest(unittest.TestCase):
         self.assertEqual(screens["sgr"].split(", ")[0], "sgr.bold")
         self.assertIn("DEC-2026", t3_requirements.parse(screens["sync-hold"]))
         self.assertIn("ADR-1401 D16", t3_requirements.parse(screens["hand-over"]))
+        # A run view scene has no line of its own, and links its test
+        # cases' requirements.
+        for scene, link in t3_showcase.run_view_links().items():
+            self.assertTrue(link, scene)
+            self.assertEqual(screens[scene], link, scene)
 
     def test_an_unknown_row_or_decision_is_refused(self):
         rows = {"sgr.bold", "DEC-2026"}

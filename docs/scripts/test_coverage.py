@@ -307,6 +307,27 @@ class Stores(unittest.TestCase):
             'sgr': (['sgr.bold', 'ADR-1302 D5'], f'{coverage.TIER3_SCREENS}sgr.sh:2'),
             'flood': ([], f'{coverage.TIER3_SCREENS}flood.sh')})
 
+    def test_tier_3s_run_view_scene_takes_its_test_cases_links(self):
+        files = [
+            self.write(coverage.TIER3_SCREENS + 'showcase-emoji.sh',
+                       '#!/bin/sh\n# The caption.\n. ./common.inc\n'
+                       'run_view 120x27 text/cjk emoji/emoji text/ascii\n'),
+            self.write(coverage.TIER3_SCREENS + 'showcase-gone.sh',
+                       'run_view 120x27 text/cjk text/gone\n'),
+        ]
+        testcases = {'text/cjk': (['text.wide', 'text.cluster'], 'a'),
+                     'emoji/emoji': (['text.wide', 'emoji.color'], 'b'),
+                     'text/ascii': ([], 'c')}
+        errors = []
+        links = coverage.tier3_screen_links(self.root, files, errors, testcases)
+        self.assertEqual(links, {
+            'showcase-emoji': (['text.wide', 'text.cluster', 'emoji.color'],
+                               f'{coverage.TIER3_SCREENS}showcase-emoji.sh:4'),
+            'showcase-gone': (['text.wide', 'text.cluster'],
+                              f'{coverage.TIER3_SCREENS}showcase-gone.sh:1')})
+        self.assertEqual(len(errors), 1)
+        self.assertIn('names text/gone, which is no test case', errors[0])
+
     def test_tier_3s_malformed_and_misspelt_covers_lines_are_refused(self):
         files = [
             self.write(coverage.TIER3_SCREENS + 'a.sh', f'# {COVERS}: sgr.bold sgr.dim\n'),
