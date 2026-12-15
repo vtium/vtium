@@ -12807,8 +12807,9 @@ class UseCasesTest(unittest.TestCase):
 
     # vtium-config's stand-in: it records each macro line it reads, writes
     # each line's fields file and then its step file as the player does, its
-    # action bar offering [q] Quit, writes failure.txt for the line Fail, and
-    # leaves with status 0 at the line q.
+    # action bar offering [q] Quit, writes no fields file for the line Bare,
+    # as the player writes none for a screen with no viewer, writes
+    # failure.txt for the line Fail, and leaves with status 0 at the line q.
     FAKE = """#!/bin/bash
 while [ $# -gt 0 ]; do [ "$1" = --macro-debug ] && dbg=$2; shift; done
 # the player refuses a debug folder that exists, and makes it
@@ -12819,7 +12820,8 @@ while IFS= read -r line; do
     n=$((n + 1))
     echo "$line" >> "$dbg/../lines"
     if [ "$line" = Fail ]; then echo "no such label" > "$dbg/failure.txt"; continue; fi
-    printf 'Line\\t%s\\n' "$line" > "$(printf '%s/step-%04d.fields' "$dbg" "$n")"
+    [ "$line" = Bare ] ||
+        printf 'Line\\t%s\\n' "$line" > "$(printf '%s/step-%04d.fields' "$dbg" "$n")"
     printf 'screen after %s\\n [q]   Quit\\n' "$line" > "$(printf '%s/step-%04d.txt' "$dbg" "$n")"
     [ "$line" = q ] && exit 0
 done
@@ -12861,6 +12863,40 @@ done
             self.assertEqual(f.read(), "status 3 of `echo installed; exit 3`\n")
         tell2("step looks/use-it 4", "step-4/done")
         self.assertFalse(os.path.exists(os.path.join(case2, "lines")))
+
+    def test_a_step_whose_screen_has_no_fields_file_keeps_none(self):
+        # the session keeps a fields file for the step only when the player
+        # wrote one beside the screen, so the host reports a field check
+        # after a screen with none as the stand-in runner does
+        plan = self.PLAN.replace("macro\t1\tClick \"Looks\"", "macro\t1\tBare")
+        tell, case = self.session(plan, self.FAKE)
+        tell("step looks/use-it 1", "step-1/done")
+        self.assertEqual(self.read(os.path.join(case, "step-1", "screen")),
+                         "screen after Bare\n [q]   Quit\n")
+        self.assertFalse(os.path.exists(os.path.join(case, "step-1", "fields")))
+        # the agent's uc-evidence sends the session's folder as it is
+        out = subprocess.run(["bash", "-c", "tar -C \"$1\" --exclude=macro -czf - . | "
+                              "base64 -w 76 | sed 's/^/files /'", "bash", case],
+                             capture_output=True, text=True, check=True)
+        evidence = out.stdout.splitlines()
+
+        def ask(request, timeout=30):
+            if request.startswith("uc-wait"):
+                return ["played ok", "screen screen after Bare", "exited no"]
+            return evidence if request.startswith("uc-evidence") else []
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        serial = os.path.join(d.name, "serial.log")
+        open(serial, "w").close()
+        run = t3_use_cases.Run.__new__(t3_use_cases.Run)
+        run.vm, run.name, run.since, run.dir = (types.SimpleNamespace(serial=serial, ask=ask),
+                                                "looks/use-it", 0, d.name)
+        run.plan, run.waited = {"head": "console"}, 0
+        run.wait_step(1)
+        check = "field \"Line\" shows \"Bare\""
+        self.assertIsNone(run.fields())
+        self.assertEqual(t3_use_cases.judge(check, run.state(check)),
+                         "the player wrote no fields file beside the screen")
 
     def test_the_session_stops_a_step_at_a_macro_line_that_fails(self):
         plan = self.PLAN.replace("macro\t1\tClick \"Looks\"", "macro\t1\tFail\nmacro\t1\tq")
@@ -13055,6 +13091,32 @@ done
         self.assertEqual(t3_use_cases.kind_of("field \"Size\" shows \"24 pt\""), "runner")
         self.assertEqual(t3_use_cases.kind_of(wait), "runner")
         self.assertEqual(t3_use_cases.kind_of("command exited 0"), "runner")
+
+    def test_the_runner_reads_each_check_in_the_form_the_plan_writes(self):
+        # the use-case reader writes each check into the plan in its one
+        # form, which its tests/canonical-checks lists, so this runner's
+        # whole-text matches meet the same text the stand-in runner reads
+        path = os.path.join(t3_common.ROOT, "tools", "use-cases", "tests", "canonical-checks")
+        with open(path) as f:
+            lines = [line.rstrip("\n") for line in f
+                     if line.strip() and not line.startswith("#")]
+        state = self.state(fields=self.FIELDS, commands=["status 0 of `true`"])
+        kinds = {}
+        for text in lines:
+            kind = t3_use_cases.kind_of(text)
+            kinds.setdefault(kind, []).append(text)
+            if kind == "runner":
+                with self.subTest(text):
+                    self.assertNotIn("cannot read the check", t3_use_cases.judge(text, state) or "")
+        self.assertEqual(kinds["stand-in"], ["console received \"\\e]50;mono\"",
+                                             "console never-received \"x\"",
+                                             t3_use_cases.BASELINE])
+        self.assertEqual(kinds["files"], [
+            "nothing changed", "draft has \"mono\"", "installed lacks \"big\"",
+            "batch has \"fonts/mono.bdf\"", "draft head console font-name mono",
+            "installed look big font-name mono", "draft display Virtual-1 reaches console",
+            "draft input USB Keyboard reaches roams"])
+        self.assertEqual(len(kinds["runner"]), 16, kinds["runner"])
 
     def test_a_field_check_reads_the_fields_the_session_kept_for_its_step(self):
         # the agent's uc-evidence copies out the session's folder, where the
