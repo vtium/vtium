@@ -5,7 +5,6 @@
 unifont/text/ascii	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/text/latin	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/text/greek-cyrillic	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont/text/combining	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/text/cjk	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/text/symbols	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/attributes/each	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
@@ -26,24 +25,19 @@ unifont/sprites/boxes	drawn by tier 2 on 2026-12-14; waits for the maintainer's 
 unifont/sprites/blocks	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/sprites/braille	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/sprites/legacy	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont/sprites/nerd-fonts	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/escapes/overline	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/escapes/charsets	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/escapes/rectangles	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont/emoji/emoji	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont/emoji/utf-8	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/emoji/wide-margin	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/screen/wide-margin	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/screen/ink-scheme	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/screen/double-size	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/screen/scroll-region	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont/screen/bidi	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/screen/reverse-screen	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/screen/palette-change	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/text/ascii	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/text/latin	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/text/greek-cyrillic	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont-1bit/text/combining	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/text/cjk	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/text/symbols	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/attributes/each	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
@@ -64,18 +58,14 @@ unifont-1bit/sprites/boxes	drawn by tier 2 on 2026-12-14; waits for the maintain
 unifont-1bit/sprites/blocks	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/sprites/braille	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/sprites/legacy	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont-1bit/sprites/nerd-fonts	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/escapes/overline	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/escapes/charsets	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/escapes/rectangles	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont-1bit/emoji/emoji	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont-1bit/emoji/utf-8	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/emoji/wide-margin	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/screen/wide-margin	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/screen/ink-scheme	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/screen/double-size	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/screen/scroll-region	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont-1bit/screen/bidi	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/screen/reverse-screen	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/screen/palette-change	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 outline/text/ascii	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
@@ -83,7 +73,6 @@ outline/text/latin	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 outline/text/greek-cyrillic	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 outline/text/combining	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 outline/text/cjk	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-outline/text/symbols	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 outline/attributes/each	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 outline/attributes/resets	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 outline/attributes/underline-styles	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
@@ -102,12 +91,9 @@ outline/sprites/boxes	drawn by tier 2 on 2026-12-14; waits for the maintainer's 
 outline/sprites/blocks	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 outline/sprites/braille	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 outline/sprites/legacy	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-outline/sprites/nerd-fonts	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 outline/escapes/overline	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-outline/escapes/charsets	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 outline/escapes/rectangles	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 outline/emoji/emoji	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-outline/emoji/utf-8	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 outline/emoji/wide-margin	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 outline/screen/wide-margin	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 outline/screen/ink-scheme	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
@@ -140,7 +126,6 @@ tier3-text-19/sprites/boxes	drawn by tier 2 on 2026-12-14; waits for the maintai
 tier3-text-19/sprites/blocks	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/sprites/braille	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/sprites/legacy	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-19/sprites/nerd-fonts	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/escapes/overline	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/escapes/charsets	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/escapes/rectangles	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
@@ -178,7 +163,6 @@ tier3-text-38/sprites/boxes	drawn by tier 2 on 2026-12-14; waits for the maintai
 tier3-text-38/sprites/blocks	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/sprites/braille	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/sprites/legacy	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-38/sprites/nerd-fonts	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/escapes/overline	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/escapes/charsets	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/escapes/rectangles	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
@@ -192,7 +176,6 @@ tier3-text-38/screen/scroll-region	drawn by tier 2 on 2026-12-14; waits for the 
 tier3-text-38/screen/bidi	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/screen/reverse-screen	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/screen/palette-change	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont/attributes/blink	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/attributes/rapid-blink	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/screen/cursor-shape	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/pictures/kitty-below	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
@@ -201,7 +184,6 @@ unifont/pictures/kitty-layers	drawn by tier 2 on 2026-12-14; waits for the maint
 unifont/pictures/kitty-placeholders	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/pictures/kitty-relative	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/pictures/kitty-animation	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-unifont-1bit/attributes/blink	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/attributes/rapid-blink	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/screen/cursor-shape	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont-1bit/pictures/kitty-below	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
@@ -261,7 +243,6 @@ acceptance-outline/sprites/boxes	drawn by tier 2 on 2026-12-14; waits for the ma
 acceptance-outline/sprites/blocks	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 acceptance-outline/sprites/braille	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 acceptance-outline/sprites/legacy	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-acceptance-outline/sprites/nerd-fonts	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 acceptance-outline/escapes/overline	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 acceptance-outline/escapes/charsets	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 acceptance-outline/escapes/rectangles	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
@@ -300,3 +281,17 @@ acceptance-outline/pictures/kitty-layers	drawn by tier 2 on 2026-12-14; waits fo
 acceptance-outline/pictures/kitty-placeholders	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 acceptance-outline/pictures/kitty-relative	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 acceptance-outline/pictures/kitty-animation	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
+unifont/text/combining	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
+unifont/emoji/emoji	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
+unifont/emoji/utf-8	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
+unifont/screen/bidi	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
+unifont/attributes/blink	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
+unifont-1bit/text/combining	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
+unifont-1bit/emoji/emoji	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
+unifont-1bit/emoji/utf-8	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
+unifont-1bit/screen/bidi	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
+unifont-1bit/attributes/blink	redrawn 2026-12-15 after the maintainer's review: drawn through the console's own face, which joins the Arabic letters and draws the combining marks on their letters
+outline/text/symbols	redrawn 2026-12-15 after the maintainer's review: the outline font set ends with the layers every catalog set ends with, so Symbols Nerd Font Mono and GNU Unifont draw what were boxes
+outline/sprites/nerd-fonts	redrawn 2026-12-15 after the maintainer's review: the outline font set ends with the layers every catalog set ends with, so Symbols Nerd Font Mono and GNU Unifont draw what were boxes
+outline/escapes/charsets	redrawn 2026-12-15 after the maintainer's review: the outline font set ends with the layers every catalog set ends with, so Symbols Nerd Font Mono and GNU Unifont draw what were boxes
+outline/emoji/utf-8	redrawn 2026-12-15 after the maintainer's review: the outline font set ends with the layers every catalog set ends with, so Symbols Nerd Font Mono and GNU Unifont draw what were boxes
