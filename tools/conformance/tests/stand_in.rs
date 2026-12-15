@@ -1,4 +1,4 @@
-//! The image store judged against the image cases' goldens without the
+//! The image store judged against the image cases' baselines without the
 //! sixel handler (ADR-1100, D12 step 1).
 //!
 //! Each `img-` case draws its sixels as real sixel strings, which only the
@@ -6,7 +6,7 @@
 //! replay's `image` and `place` commands can make as well: this test
 //! replaces each such string with those two commands, at the cursor the
 //! string was sent at, and replays the case. The store's events then judge
-//! the screen events' rules against the case's goldens, which the output
+//! the screen events' rules against the case's baselines, which the output
 //! must match exactly. A case whose sixels are not all one solid color is
 //! left to the sixel handler.
 
@@ -105,12 +105,15 @@ fn stand_in(stream: &[u8]) -> Option<Vec<u8>> {
 
 // covers: image.pipeline
 #[test]
-fn the_store_meets_the_image_goldens_with_its_solid_sixels_stood_in() {
+fn the_store_meets_the_image_baselines_with_its_solid_sixels_stood_in() {
     let corpus = Corpus::open(&Path::new(TOOL).join("corpus")).unwrap_or_else(|e| panic!("{e}"));
     let mut skipped = Vec::new();
     let mut failures = Vec::new();
     for case in corpus.cases.iter().filter(|c| c.name.starts_with("img-")) {
-        for (view, dir) in [(View::Screen, "golden"), (View::Frame, "golden-frame")] {
+        for (view, dir) in [
+            (View::Screen, "baselines"),
+            (View::Frame, "baselines-frame"),
+        ] {
             let input = corpus.input(case, view).unwrap_or_else(|e| panic!("{e}"));
             let data = stand_in(&input.data).filter(|_| input.cuts.is_empty());
             let Some(data) = data else {
@@ -128,10 +131,10 @@ fn the_store_meets_the_image_goldens_with_its_solid_sixels_stood_in() {
                     continue;
                 }
             };
-            let want = mask(&corpus.golden(case, dir).unwrap_or_else(|e| panic!("{e}")));
+            let want = mask(&corpus.baseline(case, dir).unwrap_or_else(|e| panic!("{e}")));
             if got != want {
                 failures.push(format!(
-                    "{} {dir}:\n--- golden\n{want}--- vtium\n{got}",
+                    "{} {dir}:\n--- baseline\n{want}--- vtium\n{got}",
                     case.name
                 ));
             }
@@ -142,7 +145,7 @@ fn the_store_meets_the_image_goldens_with_its_solid_sixels_stood_in() {
     // background, which waits for the sixel handler
     assert_eq!(
         skipped,
-        ["img-sixel-over golden", "img-sixel-over golden-frame"]
+        ["img-sixel-over baselines", "img-sixel-over baselines-frame"]
     );
 }
 

@@ -530,7 +530,7 @@ pub fn collage(screens: &[Image]) -> Image {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::card::{BLOCK_COLS, BLOCK_ROWS};
+    use crate::card::COLS;
     use crate::profiles::PROFILES;
     use vtium_term::Glyph;
 
@@ -685,7 +685,7 @@ mod tests {
 
     /// The grids the card is laid on in these tests: each profile's, and
     /// the grids of the VT review's walk on an 80x25 terminal and others,
-    /// some shorter than a block and some holding several blocks.
+    /// some holding one column of test cases and some several.
     fn grids() -> Vec<(&'static Profile, Layout)> {
         let mut out: Vec<(&Profile, Layout)> =
             PROFILES.iter().map(|p| (p, p.layout().unwrap())).collect();
@@ -695,57 +695,38 @@ mod tests {
         out
     }
 
-    /// The rows below the heading of each of `block`'s tests that reach
-    /// past the block to the grid's right edge ([`card::Test::edge`]).
-    fn edges(block: usize) -> Vec<std::ops::Range<usize>> {
-        card::units(block)
-            .into_iter()
-            .filter(|u| u.test.is_some_and(|i| card::CARD[block].tests[i].edge))
-            .map(|u| u.start + 1..u.end)
-            .collect()
-    }
-
-    // Each block draws the same cells wherever a page puts it: on a grid of
-    // its own, 40x30, and in the place each profile's layout gives it, and
-    // the walk's grids, so no line overflows its block. The title card's
-    // facts, which name the grid, and the tests that reach the grid's
-    // right edge are the exceptions: the wide characters at the margin
-    // and in the last column, whose dots run to the edge and whose wrap lands in the first two
-    // columns of the row below, a right-to-left paragraph, and the cursor
-    // stopped at the end of a double-width line.
+    // Each test case that shares pages draws the same cells wherever a
+    // page puts it as on a terminal of its own, 40 columns wide, its title
+    // on the first row and its fixture below: on each profile's grid and
+    // the walk's, so no row overflows its test case. An isolated test case
+    // may reach past its columns, so its own tests judge it.
     #[test]
-    fn every_block_draws_the_same_cells_on_every_page() {
+    fn every_test_case_draws_the_same_cells_on_every_page() {
+        let cases = vtium_testcases::cases();
+        let alone = Layout::new(COLS, 30).unwrap();
         for (p, l) in grids() {
-            let alone = Layout::new(BLOCK_COLS, BLOCK_ROWS).unwrap();
             for page in 0..l.pages {
                 let placed = cells(&terminal(&l, &card::page(p, &l, page)).unwrap());
-                let wrapped = l
-                    .blocks(page)
-                    .last()
-                    .and_then(|b| l.row(b.block, b.slice, BLOCK_ROWS - 1).map(|r| b.top + r));
-                for b in l.blocks(page) {
-                    let (n, left) = (b.block, b.left);
-                    let own = cells(&terminal(&alone, &card::page(p, &alone, n)).unwrap());
-                    let edges = edges(n);
-                    let facts = if card::CARD[n].title_card { 1..4 } else { 0..0 };
-                    let compared =
-                        |r: &usize| !facts.contains(r) && !edges.iter().any(|e| e.contains(r));
-                    for row in (0..BLOCK_ROWS).filter(compared) {
-                        let Some(at) = l.row(n, b.slice, row).map(|r| b.top + r) else {
-                            continue;
-                        };
-                        let from = if Some(at) == wrapped && left == 0 {
-                            2
-                        } else {
-                            0
-                        };
+                for at in l.placed(page) {
+                    let c = &cases[at.case];
+                    if c.isolated.is_some() {
+                        continue;
+                    }
+                    let own = [
+                        format!("\x1b[1;1H\x1b[33m{}\x1b[m", c.title).into_bytes(),
+                        c.fixture.placed(1, 0),
+                    ]
+                    .concat();
+                    let own = cells(&terminal(&alone, &own).unwrap());
+                    for row in 0..=c.size.rows {
                         assert_eq!(
-                            placed[at][left + from..left + BLOCK_COLS],
-                            own[row][from..],
-                            "{} {}x{} block {n} row {row}",
+                            placed[at.top + row][at.left..at.left + COLS],
+                            own[row][..],
+                            "{} {}x{} {} row {row}",
                             p.name,
                             l.cols,
-                            l.rows
+                            l.rows,
+                            c.id
                         );
                     }
                 }
@@ -753,34 +734,32 @@ mod tests {
         }
     }
 
-    // The wide characters at the grid's right edge, on the last block that
-    // shares its page, the last on it: placed in the last two columns, it
-    // fits; typed after dots that leave two columns, it fits; typed where
-    // only the last column is left, it wraps whole to the first column of
-    // the row below, and the last column stays blank.
+    // The wide characters at the grid's right edge, a test case drawn with
+    // its last column on the grid's last: placed in the last two columns,
+    // it fits; typed after dots that leave two columns, it fits; typed
+    // where only the last column is left, it wraps whole to the first
+    // column of the row below, and the last column stays blank.
     #[test]
     fn the_wide_characters_at_the_margin_fit_or_wrap_whole() {
+        let cases = vtium_testcases::cases();
         for (p, l) in grids() {
-            let (page, b, i) = (0..l.pages)
+            let (page, at) = (0..l.pages)
                 .find_map(|page| {
-                    l.tests(page)
-                        .find(|&(b, i)| card::CARD[b.block].tests[i].id == "emoji/wide-margin")
-                        .map(|(b, i)| (page, b, i))
+                    l.placed(page)
+                        .iter()
+                        .find(|at| cases[at.case].id == "emoji/wide-margin")
+                        .map(|at| (page, *at))
                 })
                 .expect("the wide characters at the margin");
-            assert_eq!(l.blocks(page).last(), Some(b), "{}", p.name);
-            assert!(card::CARD[b.block + 1].alone, "{}", p.name);
-            let unit = card::units(b.block).into_iter().find(|u| u.test == Some(i));
-            let first = unit.unwrap().start + 1;
-            let at = |row| b.top + l.row(b.block, b.slice, row).unwrap();
+            assert_eq!(l.placed(page).len(), 1, "{}", p.name);
             let grid = cells(&terminal(&l, &card::page(p, &l, page)).unwrap());
-            let (placed, fits, wraps) = (at(first), at(first + 1), at(first + 2));
-            assert_eq!(grid[placed][l.cols - 2], "中", "{}", p.name);
-            assert_eq!(grid[fits][l.cols - 2], "字", "{}", p.name);
-            assert_eq!(grid[fits][l.cols - 3], "·", "{}", p.name);
-            assert_eq!(grid[wraps][l.cols - 1], "", "{}", p.name);
-            assert_eq!(grid[wraps][l.cols - 2], "·", "{}", p.name);
-            assert_eq!(grid[at(first + 3)][0], "界", "{}", p.name);
+            let row = |n: usize| at.top + n;
+            assert_eq!(grid[row(1)][l.cols - 2], "中", "{}", p.name);
+            assert_eq!(grid[row(2)][l.cols - 2], "字", "{}", p.name);
+            assert_eq!(grid[row(2)][l.cols - 3], "·", "{}", p.name);
+            assert_eq!(grid[row(3)][l.cols - 1], "", "{}", p.name);
+            assert_eq!(grid[row(3)][l.cols - 2], "·", "{}", p.name);
+            assert_eq!(grid[row(4)][0], "界", "{}", p.name);
         }
     }
 
@@ -799,8 +778,9 @@ mod tests {
         let l = p.layout().unwrap();
         let page = (0..l.pages)
             .find(|&page| {
-                l.tests(page)
-                    .any(|(b, i)| card::CARD[b.block].tests[i].id == "screen/reverse-screen")
+                l.placed(page)
+                    .iter()
+                    .any(|at| vtium_testcases::cases()[at.case].id == "screen/reverse-screen")
             })
             .expect("the reverse screen's page");
         let term = terminal(&l, &card::page(&p, &l, page)).unwrap();

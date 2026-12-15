@@ -1,5 +1,5 @@
 //! The tool's replays and drawings on a case and a scenario written here:
-//! each picture's size, its match check against goldens written here, and
+//! each picture's size, its match check against baselines written here, and
 //! the same bytes from two drawings. The pictures' pixels are the
 //! renderer's, which tier 2 judges; these tests judge what the tool adds.
 #![cfg(feature = "draw")]
@@ -36,34 +36,34 @@ row 1 |c|
 cells 1 0-0 w=1 fg=#cd0000 bg=#000000 ul=#cd0000
 ";
 
-/// A set of one case, `t`, with `frame` as its frame golden, in a
+/// A set of one case, `t`, with `frame` as its frame baseline, in a
 /// directory of its own under the temporary directory.
 fn set(tag: &str, frame: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("tier1-shots-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    for sub in ["cases", "golden", "golden-frame"] {
+    for sub in ["cases", "baselines", "baselines-frame"] {
         std::fs::create_dir_all(dir.join(sub)).unwrap();
     }
     std::fs::write(dir.join("cases.list"), "t 4 2\n").unwrap();
     std::fs::write(dir.join("cases/t.bin"), STREAM).unwrap();
-    std::fs::write(dir.join("golden/t.txt"), SCREEN).unwrap();
-    std::fs::write(dir.join("golden-frame/t.txt"), frame).unwrap();
+    std::fs::write(dir.join("baselines/t.txt"), SCREEN).unwrap();
+    std::fs::write(dir.join("baselines-frame/t.txt"), frame).unwrap();
     dir
 }
 
 #[test]
-fn a_case_equal_to_its_goldens_matches_and_draws_at_8x16_cells() {
+fn a_case_equal_to_its_baselines_matches_and_draws_at_8x16_cells() {
     let dir = set("match", FRAME);
     let corpus = Corpus::open(&dir).unwrap();
     let shoot::Drawn { shot, picture, .. } =
-        shoot::case(&corpus, Group::Vtium, &corpus.cases[0], None);
+        shoot::case(&corpus, Group::Corpus, &corpus.cases[0], None);
     assert_eq!(shot.error, None);
-    let views: Vec<&str> = shot.goldens.iter().map(|g| g.view.as_str()).collect();
+    let views: Vec<&str> = shot.baselines.iter().map(|g| g.view.as_str()).collect();
     assert_eq!(views, ["screen", "frame"]);
-    assert!(shot.matches(), "{:?}", shot.goldens);
+    assert!(shot.matches(), "{:?}", shot.baselines);
     assert_eq!(
-        shot.goldens[1].path,
-        format!("{CONFORMANCE}/vtium/golden-frame/t.txt")
+        shot.baselines[1].path,
+        format!("{CONFORMANCE}/corpus/baselines-frame/t.txt")
     );
     let img = picture.expect("a picture");
     assert_eq!((img.width(), img.height()), (32, 32));
@@ -71,22 +71,22 @@ fn a_case_equal_to_its_goldens_matches_and_draws_at_8x16_cells() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-// a golden that says `changed 0` where the output says `changed 8` is a
+// a baseline that says `changed 0` where the output says `changed 8` is a
 // difference the masking keeps, and the case is still drawn
 #[test]
-fn a_case_that_differs_from_a_golden_is_drawn_and_names_the_lines() {
+fn a_case_that_differs_from_a_baseline_is_drawn_and_names_the_lines() {
     let dir = set("differs", &FRAME.replace("changed 8", "changed 0"));
     let corpus = Corpus::open(&dir).unwrap();
     let shoot::Drawn { shot, picture, .. } =
-        shoot::case(&corpus, Group::Vtium, &corpus.cases[0], None);
+        shoot::case(&corpus, Group::Corpus, &corpus.cases[0], None);
     assert!(picture.is_some());
     assert!(!shot.matches());
-    assert_eq!(shot.goldens[0].differs, []);
+    assert_eq!(shot.baselines[0].differs, []);
     assert_eq!(
-        shot.goldens[1].differs,
+        shot.baselines[1].differs,
         [
             Line {
-                side: Side::Golden,
+                side: Side::Baseline,
                 number: 5,
                 text: "changed 0".to_owned(),
             },
@@ -105,7 +105,7 @@ fn two_drawings_of_a_case_write_the_same_bytes() {
     let dir = set("twice", FRAME);
     let corpus = Corpus::open(&dir).unwrap();
     let png = || {
-        let picture = shoot::case(&corpus, Group::Vtium, &corpus.cases[0], None).picture;
+        let picture = shoot::case(&corpus, Group::Corpus, &corpus.cases[0], None).picture;
         shoot::png(&picture.unwrap())
     };
     assert_eq!(png(), png());

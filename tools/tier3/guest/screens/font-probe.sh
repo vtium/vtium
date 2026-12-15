@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: ADR-1204 D16
 # The probe row of tier 3's font-sources case (t3_fonts.py): the letter g,
 # the Powerline separator U+E0B0, the Han character U+4E2D, U+20000 beyond
 # the Basic Multilingual Plane, the emoji U+1F600, the Nerd Fonts icon U+F121

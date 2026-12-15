@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: text.sprites
 # category: lines and blocks
 # hero: yes
 # vtium draws box drawing, block elements, Braille and sextants itself, edge

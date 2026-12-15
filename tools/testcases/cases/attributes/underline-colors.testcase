@@ -1,0 +1,12 @@
+title: Underline colors, SGR 58
+covers: sgr.underline-color
+expected: Each underline in the color its SGR 58 names, red, sky blue, green, yellow and orange, under text in the default color. SGR 58 alone, on the last row, draws no line.
+fail: An underline in the text's color, text in the underline's color, or a line under the last row.
+size: 40x6
+fixture:
+1 \e[90m58;5;196        \e[m\e[4:1;58;5;196mquartz judge
+2 \e[90m58:2::0:192:255 \e[m\e[4:2;58:2::0:192:255mquartz judge
+3 \e[90m58;5;46         \e[m\e[4:3;58;5;46mquartz judge
+4 \e[90m58:5:226        \e[m\e[4:4;58:5:226mquartz judge
+5 \e[90m58;2;255;128;0  \e[m\e[4:5;58;2;255;128;0mquartz judge
+6 \e[90m58;5;196 alone  \e[m\e[58;5;196mquartz judge

@@ -2036,6 +2036,8 @@ name = "vtium-picture-sheet"
 version = "0.1.0-alpha.15.1"
 dependencies = [
  "png",
+ "unicode-width",
+ "vtium-tier2",
 ]
 
 [[package]]
@@ -2119,6 +2121,7 @@ dependencies = [
  "vtium-render",
  "vtium-settings",
  "vtium-term",
+ "vtium-testcases",
  "vtium-testfont",
  "vtium-tier2",
 ]
@@ -2136,6 +2139,10 @@ dependencies = [
  "vtium-parse",
  "vtium-term",
 ]
+
+[[package]]
+name = "vtium-testcases"
+version = "0.1.0-alpha.15.1"
 
 [[package]]
 name = "vtium-testfont"

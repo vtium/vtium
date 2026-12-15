@@ -1,3 +1,4 @@
+# covers: text.sprites
 # Box drawing and block elements, which the font renderer must join cell to
 # cell without gaps. Correct: unbroken frames, and blocks that fill their cells.
 printf '┌'; for i in $(seq 30); do printf '─'; done; printf '┐\n'

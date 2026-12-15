@@ -1,0 +1,185 @@
+# vtium's tier 3 baselines the operator has not reviewed: VARIANT/SCREEN, the
+# baseline under baselines/, and why. A case compared with an unapproved baseline
+# is drawn and compared, and its difference is noted but does not fail the
+# run; the row goes when the operator accepts the baseline.
+2d-1280x800/blocks	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/boxdraw	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/cjk	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/colour-forms	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/combining	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/emoji	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/flood	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/kitty-files	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/kitty-layers	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/kitty-photo	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/kitty	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/mosaic	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/mpv-sixel	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/photo-scrollback	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/photo-scroll	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/photos	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/s1-scroll	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/sgr	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/sixel-article	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/sixel-bound	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/sixel-evict-history	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/sixel-evict	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/sixel-evict-rotated	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/sixel-evict-zoomed	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/sixel	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/sixel-ramps	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/strike	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/sync-hold	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/tmux-2x2	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/tmux-3x3	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/underline-colour	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/underline-styles	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/wide-margin	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/blocks	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/boxdraw	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/cjk	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/colour-forms	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/combining	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/emoji	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/flood	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/kitty-files	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/kitty-layers	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/kitty-photo	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/kitty	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/mosaic	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/mpv-sixel	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/photo-scrollback	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/photo-scroll	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/photos	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/s1-scroll	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/sgr	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/sixel-article	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/sixel-bound	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/sixel-evict-history	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/sixel-evict	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/sixel-evict-rotated	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/sixel-evict-zoomed	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/sixel	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/sixel-ramps	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/strike	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/sync-hold	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/tmux-2x2	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/tmux-3x3	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/underline-colour	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/underline-styles	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/wide-margin	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/blocks	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/boxdraw	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/cjk	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/colour-forms	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/combining	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/emoji	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/flood	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/kitty-files	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/kitty-layers	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/kitty-photo	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/kitty	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/mosaic	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/mpv-sixel	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/photo-scrollback	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/photo-scroll	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/photos	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/s1-scroll	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/sgr	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/sixel-article	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/sixel-bound	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/sixel-evict-history	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/sixel-evict	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/sixel-evict-rotated	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/sixel-evict-zoomed	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/sixel	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/sixel-ramps	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/strike	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/sync-hold	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/tmux-2x2	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/tmux-3x3	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/underline-colour	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/underline-styles	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/wide-margin	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/blocks	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/boxdraw	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/cjk	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/colour-forms	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/combining	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/emoji	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/flood	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/kitty-files	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/kitty-layers	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/kitty-photo	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/kitty	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/mosaic	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/mpv-sixel	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/photo-scrollback	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/photo-scroll	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/photos	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/s1-scroll	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/sgr	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/sixel-article	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/sixel-bound	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/sixel-evict-history	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/sixel-evict	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/sixel-evict-rotated	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/sixel-evict-zoomed	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/sixel	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/sixel-ramps	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/strike	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/sync-hold	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/tmux-2x2	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/tmux-3x3	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/underline-colour	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/underline-styles	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/wide-margin	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/blocks	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/boxdraw	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/cjk	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/colour-forms	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/combining	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/emoji	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/flood	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/kitty-files	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/kitty-layers	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/kitty-photo	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/kitty	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/mosaic	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/mpv-sixel	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/photo-scroll	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/photos	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/s1-scroll	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/sgr	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/sixel-article	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/sixel-bound	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/sixel-evict	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/sixel	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/sixel-ramps	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/strike	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/sync-hold	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/tmux-2x2	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/tmux-3x3	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/underline-colour	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/underline-styles	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-potato-min/wide-margin	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+gl-1280x800-clock/clock-off	new with the frame clock checks, card T3: roll and afterglow under look-clock = off on the GPU path, for the maintainer to review
+builtin-font/builtin-login	new with card 5b of ADR-1204 D14: the login prompt in vtium built-in's 8×16 strike, cut from Terminus, where the compiled-in GNU Unifont drew it; for the maintainer's V3 sheet
+2d-potato-min-psf/underline-styles	moves with card 5b of ADR-1204 D14: the set default8x16 names the unifont layer, whose glyphs sit on default8x16's baseline, 2 pixels higher than the compiled-in Unifont drew them; for the maintainer's V3 sheet
+2d-potato-min-psf/strike	moves with card 5b of ADR-1204 D14: the set default8x16 names the unifont layer, whose glyphs sit on default8x16's baseline, 2 pixels higher than the compiled-in Unifont drew them; for the maintainer's V3 sheet
+2d-potato-min-psf/wide-margin	moves with card 5b of ADR-1204 D14: the set default8x16 names the unifont layer, whose glyphs sit on default8x16's baseline, 2 pixels higher than the compiled-in Unifont drew them; for the maintainer's V3 sheet
+2d-potato-min-psf/combining	moves with card 5b of ADR-1204 D14: the set default8x16 names the unifont layer, whose glyphs sit on default8x16's baseline, 2 pixels higher than the compiled-in Unifont drew them; for the maintainer's V3 sheet
+2d-potato-min-psf/emoji	moves with card 5b of ADR-1204 D14: the set default8x16 names the unifont layer, whose glyphs sit on default8x16's baseline, 2 pixels higher than the compiled-in Unifont drew them; for the maintainer's V3 sheet
+2d-potato-min-psf/cjk	moves with card 5b of ADR-1204 D14: the set default8x16 names the unifont layer, whose glyphs sit on default8x16's baseline, 2 pixels higher than the compiled-in Unifont drew them; for the maintainer's V3 sheet
+2d-320x240-psf8/underline-styles	moves with card 5b of ADR-1204 D14: what the 8x8 test font lacks draws in vtium built-in's 8x8 strike, CJK as a hollow box two cells wide, where the compiled-in Unscii-8 drew its U+25A1 in each cell; for the maintainer's V3 sheet
+2d-320x240-psf8/strike	moves with card 5b of ADR-1204 D14: what the 8x8 test font lacks draws in vtium built-in's 8x8 strike, CJK as a hollow box two cells wide, where the compiled-in Unscii-8 drew its U+25A1 in each cell; for the maintainer's V3 sheet
+2d-320x240-psf8/wide-margin	moves with card 5b of ADR-1204 D14: what the 8x8 test font lacks draws in vtium built-in's 8x8 strike, CJK as a hollow box two cells wide, where the compiled-in Unscii-8 drew its U+25A1 in each cell; for the maintainer's V3 sheet
+2d-320x240-psf8/cjk	moves with card 5b of ADR-1204 D14: what the 8x8 test font lacks draws in vtium built-in's 8x8 strike, CJK as a hollow box two cells wide, where the compiled-in Unscii-8 drew its U+25A1 in each cell; for the maintainer's V3 sheet
+2d-640x480-frit/cjk	moves with card 5b of ADR-1204 D14: the set dejavu-mono names the unifont layer, whose CJK glyphs sit on DejaVu Sans Mono's baseline, 1 to 2 pixels from where the compiled-in Unifont drew them; for the maintainer's V3 sheet
+2d-640x480-frit-held/small-console	moves with card 5b of ADR-1204 D14: before the helper answers, the screen draws in vtium built-in's 8×16 strike, CJK as hollow boxes, where the compiled-in Unifont drew it; for the maintainer's V3 sheet
+2d-640x480-frit-held/cjk	moves with card 5b of ADR-1204 D14: before the helper answers, the screen draws in vtium built-in's 8×16 strike, CJK as hollow boxes, where the compiled-in Unifont drew it; for the maintainer's V3 sheet
+heads-policy-typo/policy-panic	redrawn from tier 3's capture: the panic text gained its "Did you mean `open`?" sentence before "Change it to one of `open`, `closed`.", and only those two rows of text moved (710 px); the maintainer has not seen the redraw
+heads-policy-typo/policy-panic+images	redrawn from tier 3's capture on a tree with images: the panic text gained its "Did you mean `open`?" sentence before "Change it to one of `open`, `closed`.", and only those two rows of text moved (710 px); the maintainer has not seen the redraw
+gl-1280x800-ghostty/sgr	new under ADR-1304 D20, card G4 of #497: the sgr screen under crt.glsl, Ghostty's CRT shader as its author wrote it, installed in /etc/vtium/shaders and drawn on virgl's desktop OpenGL context, captured on 2026-12-08
+gl-1280x800-ghostty/cjk	new under ADR-1304 D20, card G4 of #497: the cjk screen under crt.glsl, as gl-1280x800-ghostty/sgr; vt-restore compares with it, and the run of 2026-12-08 restored it byte for byte
+usb-keyboards/identify	new with vtium identify (vtium/vtium#367, ADR-1401 D12): the label of the guest display and its head on real DRM, unapproved until the maintainer reviews it

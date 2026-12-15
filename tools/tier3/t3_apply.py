@@ -46,7 +46,7 @@ The new vtium must log that its font is the frit t3-apply, that its cell
 is 8x8, and that the font helper generated the set's glyphs at 8x8. It must
 log no warning about the frit and no failure of the font helper, which
 would leave it drawing its built-in font. Last it must draw a screen that
-is not blank. The capture is that screen, judged by no golden.
+is not blank. The capture is that screen, judged by no baseline.
 
 The variant's first case, apply-revert, comes before apply-root and runs
 the trial no key answers. The agent's request `apply-revert` runs apply on
@@ -61,7 +61,7 @@ vtium goes back by itself at that limit of 30 s whatever apply did. Then
 the login prompt must still answer: a letter typed on the console shows,
 and BackSpace takes it away again, so the keys reach the session once
 more. The capture is the login prompt once the letter is gone, judged by
-no golden.
+no baseline.
 
 References:
 - ADR-1403 D8, "What `install` does": apply's check reads root's copies of the bundle's font sets from a private folder under /run, and apply checks the frits' directory with the console's walk before it writes there.

@@ -254,7 +254,7 @@ OFF_LINE = "display %s stays off: no rule in vtium.conf matches it"
 # drm2d), before the state: On or Off.
 DPMS_LINE = "setting DPMS of %s to "
 
-# The cases judged by a golden that no screen script draws: the console's
+# The cases judged by a baseline that no screen script draws: the console's
 # first screen, before any key.
 FIRST = {
     "panic": "The panic screen on the boot display of a vtium.conf whose closed flow is "
@@ -1069,7 +1069,7 @@ def check_session_survives(variant, vm, work, caps, errors, log):
         if why:
             raise RuntimeError("after the stop: %s" % why)
     except RuntimeError as e:
-        # A case with a capture and no golden passes on the capture, so a
+        # A case with a capture and no baseline passes on the capture, so a
         # failure after the capture drops it.
         caps.pop(case, None)
         errors[case] = str(e)
@@ -1200,7 +1200,7 @@ def check_opened_survives(variant, vm, work, caps, errors, log):
         if left:
             raise RuntimeError("after the stop, sessions still run: %s" % left)
     except RuntimeError as e:
-        # A case with a capture and no golden passes on the capture, so a
+        # A case with a capture and no baseline passes on the capture, so a
         # failure after the capture drops it.
         caps.pop(case, None)
         errors[case] = str(e)

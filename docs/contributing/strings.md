@@ -22,7 +22,7 @@ pub fn settings_count(n: usize) -> String {
 }
 ```
 
-Code names each string as `words::NAME`, as in `words::NO_CHANGE`, so a search for that path finds every place that shows it. A test compares against the same item and never repeats the text. A rewording therefore moves only the snapshots and goldens, which show the screen as a person sees it.
+Code names each string as `words::NAME`, as in `words::NO_CHANGE`, so a search for that path finds every place that shows it. A test compares against the same item and never repeats the text. A rewording therefore moves only the snapshots and baselines, which show the screen as a person sees it.
 
 A one-word label, such as a menu's title, a tab's name or a key's label, may stay in the code that draws it. Three tables keep their text in their rows, because several generated files read each row. ADR-1403's key table, `docs/architecture/platform/ADR-1403-keys.tsv`, holds what each key of vtium-config means and its label. vtium-settings' key table, `crates/vtium-settings/src/keys.rs`, holds each configuration key's description. ADR-1407's command table and options table, `docs/architecture/platform/ADR-1407-commands.tsv` and `docs/architecture/platform/ADR-1407-options.tsv`, hold each command's summary, detail and example and each option's meaning, which the command line's help, the cards and the man page show. To edit a command's help, edit its row in those two files, and not a words.rs.
 
@@ -72,6 +72,6 @@ A test is a file under a crate's `tests/`, `benches/`, `examples/` or `fuzz/` fo
 
 ## Moving a crate
 
-A change that moves a crate's words into words.rs files adds the crate to `tools/strings/crates.tsv` in the same change. A crate whose words move in more than one change may be listed in part: a line such as `vtium/src/check` names a folder or file of the crate, and the check covers only that part until the crate's words have all moved. A line that starts with `!` names a part the check passes over, such as vtium-settings' key table, which keeps its text in its rows. The change rewords nothing, so no snapshot and no golden moves. A snapshot that moves means a word changed, so find out why and put the word back. The tool is `tools/strings`, and `cargo test -p vtium-strings` runs its own tests, each of which plants one kind of problem in a small tree and checks that the check names it.
+A change that moves a crate's words into words.rs files adds the crate to `tools/strings/crates.tsv` in the same change. A crate whose words move in more than one change may be listed in part: a line such as `vtium/src/check` names a folder or file of the crate, and the check covers only that part until the crate's words have all moved. A line that starts with `!` names a part the check passes over, such as vtium-settings' key table, which keeps its text in its rows. The change rewords nothing, so no snapshot and no baseline moves. A snapshot that moves means a word changed, so find out why and put the word back. The tool is `tools/strings`, and `cargo test -p vtium-strings` runs its own tests, each of which plants one kind of problem in a small tree and checks that the check names it.
 
 Next: [Check a change before it lands](check-a-change.md). See also [Find a string vtium shows](find-a-string.md).

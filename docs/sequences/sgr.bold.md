@@ -36,6 +36,8 @@ These tests check what vtium does with the sequences on this page.
 - `bold_brightens_the_first_eight_palette_colors_of_the_foreground` in [crates/vtium-term/src/frame.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/src/frame.rs)
 - `bold_is_set_and_cleared` in [crates/vtium-term/tests/sgr.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/sgr.rs)
 - `italic_and_bold_text_is_asked_for_in_its_style` in [crates/vtium/tests/boot.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/tests/boot.rs)
+- [tools/conformance/corpus/cases/colour-resolve.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/colour-resolve.bin)
+- [tools/conformance/corpus/cases/sgr-basic.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-basic.bin)
 
 ## Where to read more
 

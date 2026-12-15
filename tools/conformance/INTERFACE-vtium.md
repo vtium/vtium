@@ -1,6 +1,6 @@
 # vtium's additions to the replay interface
 
-Interface 1.14 is `corpus/INTERFACE.md`, interface 1.0, with the additions below. Each is a command, a feature, a view, or a line that only a new command, feature or view prints, so it raises MINOR under 1.0's "Versioning and features", and every golden stays as it is. The runner and the probe runner read the fenced blocks here after 1.0's: this `describe` block's version line replaces 1.0's, and its view, feature and command lines follow 1.0's lines of the same kind; this `grammar` block's lines join 1.0's, using its fragments.
+Interface 1.14 is `corpus/INTERFACE.md`, interface 1.0, with the additions below. Each is a command, a feature, a view, or a line that only a new command, feature or view prints, so it raises MINOR under 1.0's "Versioning and features", and every baseline stays as it is. The runner and the probe runner read the fenced blocks here after 1.0's: this `describe` block's version line replaces 1.0's, and its view, feature and command lines follow 1.0's lines of the same kind; this `grammar` block's lines join 1.0's, using its fragments.
 
 ## The fixture host checks a picture's size
 
@@ -8,7 +8,7 @@ vtium's fixture host answers a `png` request as 1.0's table says, with one check
 
 ## iTerm2's pictures
 
-The reference host also installs vtium-image's iTerm2 handler and turns it on, so a case's OSC `1337;File=` strings and its transfers in parts (`MultipartFile=`, `FilePart=`, `FileEnd`) show pictures (ADR-1103). No case of 1.0 holds such a string, so no golden of 1.0 changes. The handler hands each picture's file to the fixture host as a direct request with the any-image flag, and with the frames flag when the store's frame allowance is above 0. Its `host:` line has the flags `any`, or `any,frames`, and the fixture host answers it from the case's fixture files: `NAME.rgba` holds a still picture, as for `png`, and is checked against the request's bounds the same way; `NAME.frames` holds an animated GIF's frames, as the width, the height, the frame count and the loop count, each a little-endian `u32` with the loop count `4294967295` for none, then a little-endian `u16` delay in hundredths of a second for each frame, then each frame's straight RGBA. The fixture host answers frames the request did not ask for, more frames than its `max_frames`, or frames past the first over its `max_frame_bytes` with the first frame alone, as the image helper does. A request with neither file is answered `CORRUPT`, as a file the helper cannot decode is.
+The reference host also installs vtium-image's iTerm2 handler and turns it on, so a case's OSC `1337;File=` strings and its transfers in parts (`MultipartFile=`, `FilePart=`, `FileEnd`) show pictures (ADR-1103). No case of 1.0 holds such a string, so no baseline of 1.0 changes. The handler hands each picture's file to the fixture host as a direct request with the any-image flag, and with the frames flag when the store's frame allowance is above 0. Its `host:` line has the flags `any`, or `any,frames`, and the fixture host answers it from the case's fixture files: `NAME.rgba` holds a still picture, as for `png`, and is checked against the request's bounds the same way; `NAME.frames` holds an animated GIF's frames, as the width, the height, the frame count and the loop count, each a little-endian `u32` with the loop count `4294967295` for none, then a little-endian `u16` delay in hundredths of a second for each frame, then each frame's straight RGBA. The fixture host answers frames the request did not ask for, more frames than its `max_frames`, or frames past the first over its `max_frame_bytes` with the first frame alone, as the image helper does. A request with neither file is answered `CORRUPT`, as a file the helper cannot decode is.
 
 ## The clipboard
 
@@ -61,7 +61,7 @@ anim 0 frame 2 gap 80 digest f052c40d
 
 ## Right-to-left text: the display view
 
-vtium keeps every row in the order the program wrote it, and draws each paragraph (the rows a wrap joins) in the order Unicode's bidirectional algorithm gives (ADR-1004). The screen and frame views print each row in the order it was written, with each cell where the program wrote it and its damage as the screen keeps it, so their goldens are the same in a build with right-to-left text and one without. The display view prints the rows as vtium draws them, so a case can judge the drawn order without pixels.
+vtium keeps every row in the order the program wrote it, and draws each paragraph (the rows a wrap joins) in the order Unicode's bidirectional algorithm gives (ADR-1004). The screen and frame views print each row in the order it was written, with each cell where the program wrote it and its damage as the screen keeps it, so their baselines are the same in a build with right-to-left text and one without. The display view prints the rows as vtium draws them, so a case can judge the drawn order without pixels.
 
 `--display` prints the display view. A block of it starts with the head every view prints (`size`, `cursor`, `flags` and the replies), then a `display-cursor` line, then one `row` line for each row of the screen, and prints no runs, placements or images.
 
@@ -92,11 +92,11 @@ row 0 |abc (1) םולש def|
 
 ## The key command's modifiers
 
-The `key` command's `mods` takes 0 to 255, where 1.0 stops at 31. The bits 1.0 names keep their meaning: 1 Shift, 2 Lock, 4 Ctrl, 8 Alt and 16 Logo. The new bits are 32, NumLock is on, 64 Hyper and 128 Meta, which a host reports where the keymap gives Hyper or Meta a modifier of its own. The kitty keyboard protocol reports each of them in a key's modifiers (ADR-1005, D2), and xterm's encoding reads NumLock under mode 1035. A `key` line with a `mods` of 31 or less presses the key it pressed before, so every golden stays as it is. The `mouse` command's `mods` still stops at 31.
+The `key` command's `mods` takes 0 to 255, where 1.0 stops at 31. The bits 1.0 names keep their meaning: 1 Shift, 2 Lock, 4 Ctrl, 8 Alt and 16 Logo. The new bits are 32, NumLock is on, 64 Hyper and 128 Meta, which a host reports where the keymap gives Hyper or Meta a modifier of its own. The kitty keyboard protocol reports each of them in a key's modifiers (ADR-1005, D2), and xterm's encoding reads NumLock under mode 1035. A `key` line with a `mods` of 31 or less presses the key it pressed before, so every baseline stays as it is. The `mouse` command's `mods` still stops at 31.
 
 ## A key's event
 
-The kitty keyboard protocol reports when a key repeats and when it is let go (ADR-1005, D2 and D12). With the feature `key-events`, the `key` command takes `event`, which says what happened to the key. A `key` line with no `event` is a press, as in 1.0, so every golden stays as it is.
+The kitty keyboard protocol reports when a key repeats and when it is let go (ADR-1005, D2 and D12). With the feature `key-events`, the `key` command takes `event`, which says what happened to the key. A `key` line with no `event` is a press, as in 1.0, so every baseline stays as it is.
 
 | Key of `key` | Form | What it means |
 |---|---|---|
@@ -104,7 +104,7 @@ The kitty keyboard protocol reports when a key repeats and when it is let go (AD
 
 ## A key's unshifted key and its base layout key
 
-The kitty keyboard protocol also reports a key's unshifted form and its key on the US PC-101 layout (ADR-1005, D2, D9 and D12). With the feature `key-forms`, the `key` command takes both. A `key` line with neither presses the key it pressed before, so every golden stays as it is.
+The kitty keyboard protocol also reports a key's unshifted form and its key on the US PC-101 layout (ADR-1005, D2, D9 and D12). With the feature `key-forms`, the `key` command takes both. A `key` line with neither presses the key it pressed before, so every baseline stays as it is.
 
 | Key of `key` | Form | Feature | What it means |
 |---|---|---|---|
@@ -120,7 +120,7 @@ In a build that does not declare a feature, a `key` command that gives one of it
 
 ## Overline, superscript and subscript
 
-Interface 1.0 reserves three keys for features it lacks: `overline`, `superscript` and `subscript` (1.0's "Reserved keys"). vtium-term keeps the overline that SGR 53 sets and SGR 55 clears, and the superscript and subscript that SGR 73 and 74 set and SGR 75 clears, as mintty defines them. With the feature `attrs-renditions`, the screen view's `attr` lines and the frame view's `cells` and `frame-cursor` lines print these keys where 1.0 reserves them, after `strike`: `overline` when the overline is set, then `superscript` or `subscript` when one of them is set. A cell holds at most one of the two. No case of 1.0 sets them, so no golden of 1.0 changes.
+Interface 1.0 reserves three keys for features it lacks: `overline`, `superscript` and `subscript` (1.0's "Reserved keys"). vtium-term keeps the overline that SGR 53 sets and SGR 55 clears, and the superscript and subscript that SGR 73 and 74 set and SGR 75 clears, as mintty defines them. With the feature `attrs-renditions`, the screen view's `attr` lines and the frame view's `cells` and `frame-cursor` lines print these keys where 1.0 reserves them, after `strike`: `overline` when the overline is set, then `superscript` or `subscript` when one of them is set. A cell holds at most one of the two. No case of 1.0 sets them, so no baseline of 1.0 changes.
 
 | Feature | What declaring it means |
 |---|---|
@@ -316,7 +316,7 @@ row 0 ||
 
 ## The bell
 
-A program rings the bell with BEL (0x07). vtium passes each BEL to the host while mode 1042 is set, and it is set at start (ADR-1000's `DEC-1042`). A block prints `bell N` after its replies when N bells reached the host since the previous block, and prints no `bell` line when none did. Each BEL counts, wherever the stream is cut. A BEL that ends a string, as it ends OSC 0's, rings no bell. No case of 1.0 rings the bell, so no golden of 1.0 changes.
+A program rings the bell with BEL (0x07). vtium passes each BEL to the host while mode 1042 is set, and it is set at start (ADR-1000's `DEC-1042`). A block prints `bell N` after its replies when N bells reached the host since the previous block, and prints no `bell` line when none did. Each BEL counts, wherever the stream is cut. A BEL that ends a string, as it ends OSC 0's, rings no bell. No case of 1.0 rings the bell, so no baseline of 1.0 changes.
 
 | Feature | What declaring it means |
 |---|---|
@@ -436,7 +436,7 @@ Interface 1.14 adds two kinds of name to `font-name`, so that a case can name th
 - An outline font family's name: 1 to 128 bytes. The name starts with a letter or a digit of any script and does not end in a space. Its other characters are letters and digits, the space, and `- _ . + ' &`.
 - A font file's path: absolute and in its plain form, with no empty, `.` or `..` component. The path has at most 4095 bytes of UTF-8, and holds no control character and no `#`. It has no whitespace at either end.
 
-The query then reports that name. The `font-request` line prints a family's name, or any text that holds `/`, which a program sent as a path. Every line that parsed under 1.13 still parses, and every golden stays as it is, so the addition raises MINOR.
+The query then reports that name. The `font-request` line prints a family's name, or any text that holds `/`, which a program sent as a path. Every line that parsed under 1.13 still parses, and every baseline stays as it is, so the addition raises MINOR.
 ## Display operations
 
 A program hands the display to a graphical program with setBackground, and takes it back with setForeground (`osc.kmscon-display` in ADR-1000). These are kmscon's private OSC strings, `OSC setBackground ST` and `OSC setForeground ST`, with no number. The terminal takes each only while the host turns display operations on, as vtium's `allow-display-ops` key does, and keeps the request until the host takes it. The input call returns after each request, so a host that takes the request at each return takes each one in order. The reference host starts with display operations off and takes a request only when asked, with the `display-request` command, so of two requests in one write it keeps the later. It acts on none.
@@ -478,7 +478,7 @@ row 3 ||
 
 ## The width of a cluster with a spacing mark or a virama conjunct
 
-vtium.conf's `cluster-width` chooses how many cells a grapheme cluster takes when a spacing mark (General_Category Mc) follows its first character, or when a virama joins a consonant to it (ADR-1006). Under `double`, such a cluster takes two cells, by Python wcwidth's rules, and widens as the character that widens it arrives. Under `single`, every cluster takes its first character's cells, or two for an emoji-style base with U+FE0F. The reference host measures by `double` until the `cluster-width` command chooses otherwise. No case of 1.0 holds such a cluster, so no golden of 1.0 changes.
+vtium.conf's `cluster-width` chooses how many cells a grapheme cluster takes when a spacing mark (General_Category Mc) follows its first character, or when a virama joins a consonant to it (ADR-1006). Under `double`, such a cluster takes two cells, by Python wcwidth's rules, and widens as the character that widens it arrives. Under `single`, every cluster takes its first character's cells, or two for an emoji-style base with U+FE0F. The reference host measures by `double` until the `cluster-width` command chooses otherwise. No case of 1.0 holds such a cluster, so no baseline of 1.0 changes.
 
 | Command | Keys | Feature | What it does |
 |---|---|---|---|
@@ -509,7 +509,7 @@ row 0 |கொ|கொ||
 
 ESC # 6 makes a line double width. ESC # 3 and ESC # 4 make a line the top or the bottom half of a double-height line, which is double width too. vtium draws each character of such a line twice as wide, and the cursor scales with the character, as ADR-1308 D1 decides. On a double-width line, the cursor covers both display cells of the character. A double-height pair is a top line directly followed by a bottom line. On a pair, the cursor covers the character on both lines, whichever line it stands on. On a top or a bottom line with no partner, the cursor covers its own line. The terminal's cursor stays on its own line, so the position in the head's `cursor` line and in the `frame-cursor` line does not change.
 
-With the feature `cursor-extent`, the frame view's `frame-cursor` line says how far the cursor's drawing reaches. Two keys stand between `visible` and the cell. `span=N` is the number of display cells the cursor covers across. On a double-size line it is twice the cell's `w=`: 2 for a narrow character and 4 for a wide one. `rows=A-B` names the first and the last view row the cursor covers, and appears only on a double-height pair. A block cursor fills that area. A bar runs down its left edge, and an underline runs along the bottom of row B, each twice as thick on a double-size line. On a single-size line, the frame view prints neither key, so the line reads as 1.0 prints it. No case of 1.0 holds a double-size line, so no golden of 1.0 changes.
+With the feature `cursor-extent`, the frame view's `frame-cursor` line says how far the cursor's drawing reaches. Two keys stand between `visible` and the cell. `span=N` is the number of display cells the cursor covers across. On a double-size line it is twice the cell's `w=`: 2 for a narrow character and 4 for a wide one. `rows=A-B` names the first and the last view row the cursor covers, and appears only on a double-height pair. A block cursor fills that area. A bar runs down its left edge, and an underline runs along the bottom of row B, each twice as thick on a double-size line. On a single-size line, the frame view prints neither key, so the line reads as 1.0 prints it. No case of 1.0 holds a double-size line, so no baseline of 1.0 changes.
 
 | Feature | What declaring it means |
 |---|---|

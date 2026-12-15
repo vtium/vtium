@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: ADR-1204 D16
 # The probe row of font-probe.sh drawn with the reference set cullet-alone,
 # which holds Cullet Mono Regular alone (t3_fonts.py). vtium-config use-frit
 # switches the console to it for this login session, and the script reports

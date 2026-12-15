@@ -34,6 +34,7 @@ These tests check what vtium does with the sequences on this page.
 - `xtgettcap_answers_sixteen_names` in [crates/vtium-term/tests/replies.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/replies.rs)
 - `xtgettcap_replies_up_to_its_bound` in [crates/vtium-term/tests/replies.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/replies.rs)
 - `each_entrys_name_gets_its_own_table` in [crates/vtium/src/termcap/terminfo.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/src/termcap/terminfo.rs)
+- [tools/conformance/corpus/cases/host-identify.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/host-identify.bin)
 
 ## Where to read more
 

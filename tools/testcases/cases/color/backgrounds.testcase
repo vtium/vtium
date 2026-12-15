@@ -1,0 +1,8 @@
+title: Backgrounds: SGR 40-47 and 100-107
+covers: sgr.palette
+expected: The eight background colors, then their bright forms, each behind its number.
+fail: A background missing or repeated, or a gap between neighbouring cells.
+size: 40x2
+fixture:
+1 \e[40m 40  \e[41m 41  \e[42m 42  \e[43m 43  \e[44m 44  \e[45m 45  \e[46m 46  \e[47m 47 \x20
+2 \e[100m 100 \e[101m 101 \e[102m 102 \e[103m 103 \e[104m 104 \e[105m 105 \e[106m 106 \e[107m 107\x20

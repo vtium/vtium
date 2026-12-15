@@ -1,0 +1,7 @@
+title: Nerd Font private use
+covers: text.font-merge
+expected: The branch, Powerline arrows and icons where the font set holds Nerd Fonts' symbols, and boxes where it does not.
+fail: Half an icon, or an icon spilling into the next cell.
+size: 40x1
+fixture:
+1 \u{e0a0} \u{e0b0}\u{e0b1}\u{e0b2}\u{e0b3} \u{f015} \u{f07b} \u{f09b} \u{e7a8} \u{f121} \u{f0e7} \u{f303}

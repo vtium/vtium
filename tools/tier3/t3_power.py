@@ -1,7 +1,7 @@
 """Tier 3's power cases: the power keys pressed on vtium's VT, and the guest
 seen to reboot, power off, or suspend and resume.
 
-Each case is a check without a golden. Its capture is the screen vtium
+Each case is a check without a baseline. Its capture is the screen vtium
 drew before the key (after the resume, for suspend), and it passes when the console log shows
 vtium asked for the action and the guest carried it out the way the action
 promises, with no kernel panic. QEMU runs with -no-reboot, so a reboot ends

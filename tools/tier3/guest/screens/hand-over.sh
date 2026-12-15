@@ -1,3 +1,4 @@
+# covers: ADR-1401 D16, platform.hand-back
 # The display hand-over (ADR-1401 D16), which tier 3's hand-over check
 # (t3_handover.py) runs; it is no screen of the scenario's. It turns on
 # focus reporting and sends setBackground, so vtium lets go of the card.

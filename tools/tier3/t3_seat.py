@@ -5,8 +5,8 @@ vtium/vtium#34) on the minspec machine, with the seat manager the variant
 names: seatd, which guest/setup starts, or logind. guest/setup holds libseat
 to that backend with LIBSEAT_BACKEND, so a seat that opens through another
 backend fails the variant. The variants log in, draw screens and switch VTs
-through the seat as 2d-potato-min does, and are judged by its goldens
-(t3_evaluate.GOLDENS_OF). Their check `seat` passes when the console's log
+through the seat as 2d-potato-min does, and are judged by its baselines
+(t3_evaluate.BASELINES_OF). Their check `seat` passes when the console's log
 shows that the seat opened, that each keyboard opened through the seat
 manager, and that vtium never fell back to the kernel's VT.
 
@@ -38,7 +38,7 @@ screen has settled after it.
 The kernel-message variant makes the guest's kernel log an error while vtium
 shows its login prompt, through the agent's request `kmsg`, and captures the
 screen once vtium has drawn it (ADR-1401 D15). The case `kernel-message` is
-judged by its golden: the message in vtium's notice box on the boot display,
+judged by its baseline: the message in vtium's notice box on the boot display,
 captured at the count's first value (first_count).
 """
 
@@ -127,7 +127,7 @@ KMSG_SHOWN = 15
 # first second, so the capture shows the count at 15.
 KMSG_POLL = 0.1
 
-# The cases judged by a golden, and what each shows.
+# The cases judged by a baseline, and what each shows.
 CAPTIONS = {
     "kernel-message": "The login prompt on tty2 after the kernel logged an error of its own, "
                       "tmpfs: Unknown parameter 'vtium_tier3_warning', at level err. Correct: "
@@ -763,7 +763,7 @@ def check_boot_claim(v, vm, work, caps, errors, log):
     """The boot-claim check (CHECKS), on the agent's answer `vts`, asked
     again until vtium holds every claimed VT or BOOT_CLAIM_TIMEOUT passes,
     then on each VT from 2 to 6 once it is shown. It keeps a capture of
-    each VT as evidence, which no golden judges."""
+    each VT as evidence, which no baseline judges."""
     case = "boot-claim"
     deadline = time.time() + BOOT_CLAIM_TIMEOUT
     while True:

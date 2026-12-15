@@ -28,8 +28,8 @@ DECRQSS reports the level that DECSCL set, and 62 until a program sets one.
 These tests check what vtium does with the sequences on this page.
 
 - `decscl_resets_and_sets_the_input` in [crates/vtium-term/tests/replies.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/replies.rs)
-- [tools/conformance/vtium/cases/charset-7bit-8bit.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/charset-7bit-8bit.case)
-- [tools/conformance/vtium/cases/charset-decscl.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/charset-decscl.case)
+- [tools/conformance/corpus/cases/charset-7bit-8bit.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/charset-7bit-8bit.case)
+- [tools/conformance/corpus/cases/charset-decscl.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/charset-decscl.case)
 
 ## Where to read more
 

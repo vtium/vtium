@@ -22,7 +22,7 @@ and they go into the variant's records under "bench".
 
 The check passes when the program read every key typed and vtium measured
 at least one key echo, and no more echoes than keys. Its capture is the
-screen the script leaves, judged by no golden.
+screen the script leaves, judged by no baseline.
 """
 
 import os
@@ -64,7 +64,7 @@ def figures(vm, conf):
 
 
 def check_key_echo(v, vm, work, caps, errors, log):
-    """The key-echo check (CHECKS). As with every check without a golden,
+    """The key-echo check (CHECKS). As with every check without a baseline,
     the case keeps its capture only when it passes."""
     path = os.path.join(work, CASE + ".ppm")
     try:

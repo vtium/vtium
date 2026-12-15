@@ -1,8 +1,8 @@
 # The replay interface
 
-Interface 1.0. This document is the contract a replay implementation meets, and the implementation it is written for is vtium's. A replay implementation plays a byte stream, as a program wrote it to a terminal, into a terminal implementation and prints the screen state that results as text. The goldens in `golden/`, `golden-draw2/` and `golden-frame/` are that text for the streams in `cases/`, made by `tsm-replay`, the reference implementation in the frozen C code, whose header holds the C notes. This document defines the command line, the input, the test commands, the reference host and the output by what they do. The goldens define the terminal's behaviour.
+Interface 1.0. This document is the contract a replay implementation meets, and the implementation it is written for is vtium's. A replay implementation plays a byte stream, as a program wrote it to a terminal, into a terminal implementation and prints the screen state that results as text. The baselines in `baselines/`, `baselines-frame/` and `baselines-display/` are that text for the streams in `cases/`. The first of them were made by `tsm-replay`, the reference implementation in the frozen C code, whose header holds the C notes. This document defines the command line, the input, the test commands, the reference host and the output by what they do. The baselines define the terminal's behaviour.
 
-The fenced blocks named `describe`, `grammar`, `palettes`, `example` and `output` are machine-readable. The meson test `replay-interface` (`interface-check.py`) checks the reference implementation's `--describe` against the describe block, every golden against the grammar and the numbering rules, the palettes against the frame view, every example against its output, and the exit status of malformed and edge inputs. It also checks itself: the grammar must reject a fixed set of bad outputs on every run.
+The fenced blocks named `describe`, `grammar`, `palettes`, `example` and `output` are machine-readable. The meson test `replay-interface` (`interface-check.py`) checks the reference implementation's `--describe` against the describe block, every baseline against the grammar and the numbering rules, the palettes against the frame view, every example against its output, and the exit status of malformed and edge inputs. It also checks itself: the grammar must reject a fixed set of bad outputs on every run.
 
 ## Command line
 
@@ -75,7 +75,7 @@ Every implementation of interface 1 has the commands with no feature. A command'
 | `paste` | `hex`: the pasted bytes, two hex digits each, none of them 00 | `input` | Pastes the bytes, as a host does. |
 | `focus` | `in`: flag | `focus` | Reports that the terminal gained (1) or lost (0) focus. |
 | `palette` | `name`: name, one of the palettes below | `palette` | Chooses the palette, as a host does. The `palette` line of the draw2 and frame views names it. |
-| `frame-since` | `caller`: decimal, 0 to 7 | `query` | Takes a frame for caller `caller` and prints `test frame-since K changed N`, K being the caller and N the number of cells that changed since that caller's previous frame. Each caller keeps its own frame age, starting with none, so its first frame counts every cell. N follows the age rule of `changed N` and is informative (Comparing with the goldens). |
+| `frame-since` | `caller`: decimal, 0 to 7 | `query` | Takes a frame for caller `caller` and prints `test frame-since K changed N`, K being the caller and N the number of cells that changed since that caller's previous frame. Each caller keeps its own frame age, starting with none, so its first frame counts every cell. N follows the age rule of `changed N` and is informative (Comparing with the baselines). |
 
 The modifier bits of `mods` are 1 Shift, 2 Lock, 4 Ctrl, 8 Alt and 16 Logo.
 
@@ -110,11 +110,11 @@ The fixture a request names is the last `/`-separated part of its path or name a
 | `FIXTURE`, for a request with neither | The data, read from OFFSET for at most MAX bytes (0: to the end): OK with the first MIN of them; UNREADABLE for an OFFSET at or past the end; TOO_SHORT for fewer than MIN. |
 | none of these | UNREADABLE for `f`, `t` and `s`; CORRUPT for `d`. |
 
-The host returns the pixels of `f=8` and `f=16` unconverted, as palette indices: each pixel's index with its alpha, which is 255 for `f=8`. The terminal looks each index up in its own palette. A discard is answered OK, and the host deletes nothing. The outcomes are the host's terms. The terminal turns each into the kitty reply the goldens show.
+The host returns the pixels of `f=8` and `f=16` unconverted, as palette indices: each pixel's index with its alpha, which is 255 for `f=8`. The terminal looks each index up in its own palette. A discard is answered OK, and the host deletes nothing. The outcomes are the host's terms. The terminal turns each into the kitty reply the baselines show.
 
 ## Reference host
 
-A terminal has settings that a host chooses. The goldens were made with these values, and a case that needs another value sets it with a command.
+A terminal has settings that a host chooses. The baselines were made with these values, and a case that needs another value sets it with a command.
 
 | Setting | Value |
 |---|---|
@@ -143,7 +143,7 @@ A block is the screen at one point. Every view starts it with `size`, `cursor` a
 - draw2: `palette`, then for each row a `row` line and its `cells` lines; then `placement` and `image` lines.
 - frame: `palette`, `changed`, `frame-cursor`, then for each row a `row` line and its `cells` lines; then `placement` lines, each with its changed flag, and `image` lines.
 
-Rows are numbered from 0 at the top of the view and printed in order, as many as the screen has. In the screen view the goldens `img-resize` and `img-resize-shrink` record the ROWS rows of the command line, each COLS cells wide, whatever size a `resize` had given the screen since, so that a cell past COLS is not printed there and a row past the screen's height is empty; an implementation may list that as a departure. A run is a maximal span of consecutive cells A to B on one row whose description is the same, and the view prints the runs that differ from its default cell, left to right. In the screen view a cell's description is its attributes: a cell outside the screen has none, and an empty cell keeps the attributes it was erased with. In the draw2 and frame views it is everything the `cells` line prints. Placements are numbered from 0 in draw order and images from 0 in the order placements first show them, each image listed once.
+Rows are numbered from 0 at the top of the view and printed in order, as many as the screen has. In the screen view the baselines `img-resize` and `img-resize-shrink` record the ROWS rows of the command line, each COLS cells wide, whatever size a `resize` had given the screen since, so that a cell past COLS is not printed there and a row past the screen's height is empty; an implementation may list that as a departure. A run is a maximal span of consecutive cells A to B on one row whose description is the same, and the view prints the runs that differ from its default cell, left to right. In the screen view a cell's description is its attributes: a cell outside the screen has none, and an empty cell keeps the attributes it was erased with. In the draw2 and frame views it is everything the `cells` line prints. Placements are numbered from 0 in draw order and images from 0 in the order placements first show them, each image listed once.
 
 ### Lines
 
@@ -153,11 +153,11 @@ Rows are numbered from 0 at the top of the view and printed in order, as many as
 
 `attr N A-B KEY...` is a run of the screen view. Its keys come in this order, each only when it differs from the default: `fg=` and `bg=` with a colour code, `bold`, `italic`, `underline` or `underline=STYLE` (`double`, `curly`, `dotted` or `dashed`), `ul=` (the underline colour set by SGR 58) with a colour code, `inverse`, `protect`, `blink`, `dim`, `strike`. A colour code, for `fg=`, `bg=` and `ul=` alike, is the palette index 0 to 15 for a colour chosen by an index below 16 (SGR 30 to 37, 40 to 47, 90 to 97 or 100 to 107, or 38, 48 or 58 with 5 and an index below 16), and `#rrggbb` in lowercase for every other colour.
 
-`palette NAME fg=#rrggbb bg=#rrggbb` names the palette in force and its default colours. Every colour of the draw2 and frame views is `#rrggbb` in lowercase, resolved through that palette: indexes 0 to 15 and the defaults from the palettes block, 16 to 231 the 6x6x6 cube with levels 0, 95, 135, 175, 215 and 255, and 232 to 255 the grey ramp 8, 18, ..., 238. The goldens judge how bold, dim and inverse change the colours.
+`palette NAME fg=#rrggbb bg=#rrggbb` names the palette in force and its default colours. Every colour of the draw2 and frame views is `#rrggbb` in lowercase, resolved through that palette: indexes 0 to 15 and the defaults from the palettes block, 16 to 231 the 6x6x6 cube with levels 0, 95, 135, 175, 215 and 255, and 232 to 255 the grey ramp 8, 18, ..., 238. The baselines judge how bold, dim and inverse change the colours.
 
 `cells N A-B fg= bg= ul=[ ulset] FLAG...` is a run of the draw2 view: its colours after the palette, reverse video, dim and the underline colour are applied, `ulset` when SGR 58 set the underline colour, and its flags in the order `bold`, `italic`, `underline`, `blink`. The default cell has the default colours, an underline colour equal to the foreground, and no flag.
 
-`changed N` is the number of cells the frame flags as changed since the view's previous block, by an age rule: a cell changes when it is written or erased, or when a whole-screen redraw such as a scroll, a resize or a palette change covers it, and the first block counts every cell. It is informative (Comparing with the goldens), as is a placement's `changed` flag. `frame-cursor X,Y STYLE visible|hidden[ CELL]` is where the cursor draws, its style (`default`, `block-blink`, `block-steady`, `underline-blink`, `underline-steady`, `bar-blink` or `bar-steady`) and, when visible, the cell as the cursor draws it. A cursor at the pending-wrap position draws on the last column of its own row, as the goldens `tabs` and `host-palette` and INTERFACE-vtium.md's `selection-frame` example show.
+`changed N` is the number of cells the frame flags as changed since the view's previous block, by an age rule: a cell changes when it is written or erased, or when a whole-screen redraw such as a scroll, a resize or a palette change covers it, and the first block counts every cell. It is informative (Comparing with the baselines), as is a placement's `changed` flag. `frame-cursor X,Y STYLE visible|hidden[ CELL]` is where the cursor draws, its style (`default`, `block-blink`, `block-steady`, `underline-blink`, `underline-steady`, `bar-blink` or `bar-steady`) and, when visible, the cell as the cursor draws it. A cursor at the pending-wrap position draws on the last column of its own row, as the baselines `tabs` and `host-palette` and INTERFACE-vtium.md's `selection-frame` example show.
 
 `cells N A-B CELL` is a run of the frame view, and CELL is `w=W fg= bg= ul=` then its keys in the order `ulset`, `underline=STYLE` (`single`, `double`, `curly`, `dotted` or `dashed`), `bold`, `italic`, `dim`, `blink`, `inverse`, `protect`, `strike`. W is 1 or 2, and 0 for the trailing half of a wide character. The default cell has width 1, the default colours, an underline colour equal to the foreground, and no key.
 
@@ -167,9 +167,9 @@ Rows are numbered from 0 at the top of the view and printed in order, as many as
 
 `checkpoint N` heads the block printed at offset N. `test ...` lines are under Test commands.
 
-### Comparing with the goldens
+### Comparing with the baselines
 
-A runner compares an implementation's output with a golden byte for byte. The N of a `changed N` line and of a `test frame-since K changed N` line, and a placement's ` changed` flag, follow the age rule above, which another implementation may draw differently and still draw correctly. Unless both the implementation and the golden's reference host declare the feature `damage-exact`, the runner masks them on both sides before comparing: each such N greater than 0 becomes the letter `N`, and each placement's ` changed` flag is removed. Zero against nonzero stays comparable, so a probe can still check that each frame-since caller keeps its own changes. The reference host declares `damage-exact`.
+A runner compares an implementation's output with a baseline byte for byte. The N of a `changed N` line and of a `test frame-since K changed N` line, and a placement's ` changed` flag, follow the age rule above, which another implementation may draw differently and still draw correctly. Unless both the implementation and the baseline's reference host declare the feature `damage-exact`, the runner masks them on both sides before comparing: each such N greater than 0 becomes the letter `N`, and each placement's ` changed` flag is removed. Zero against nonzero stays comparable, so a probe can still check that each frame-since caller keeps its own changes. The reference host declares `damage-exact`.
 
 ### Grammar
 
@@ -241,7 +241,7 @@ base16-dark 000000 ab4642 a1b56c f7ca88 7cafc2 ba8baf 86c1b9 aaaaaa 555555 ab464
 base16-light 000000 ab4642 a1b56c f7ca88 7cafc2 ba8baf 86c1b9 aaaaaa 555555 ab4642 a1b56c f7ca88 7cafc2 ba8baf 86c1b9 ffffff 181818 d8d8d8
 ```
 
-The golden `host-palette` records that choosing a palette erases the screen and resets the current attributes; an implementation may list a different behaviour as a departure.
+The baseline `host-palette` records that choosing a palette erases the screen and resets the current attributes; an implementation may list a different behaviour as a departure.
 
 ### Reserved keys
 
@@ -319,9 +319,9 @@ command frame-since query
 | `query` | `frame-since`. |
 | `damage-exact` | `changed N` lines, frame-since counts and placement `changed` flags follow the age rule, so a runner compares them unmasked. An implementation may decline it. |
 
-Interface 1 makes every feature mandatory except `view-draw2`, whose goldens retire with the draw2 view, `damage-exact`, and the image features `images`, `sixel`, `kitty-graphics` and `image-host`, which an implementation built with images owes.
+Interface 1 makes every feature mandatory except `view-draw2`, whose baselines retire with the draw2 view, `damage-exact`, and the image features `images`, `sixel`, `kitty-graphics` and `image-host`, which an implementation built with images owes.
 
-A change that adds a command, a key, a feature, or a line that only a new command or feature prints raises MINOR, and every existing golden stays as it is. A change to an existing line raises MAJOR, and the goldens re-made for it land in a commit of their own. A runner refuses an implementation of another MAJOR. A probe that needs a feature the implementation does not declare fails as absent.
+A change that adds a command, a key, a feature, or a line that only a new command or feature prints raises MINOR, and every existing baseline stays as it is. A change to an existing line raises MAJOR, and the baselines re-made for it land in a commit of their own. A runner refuses an implementation of another MAJOR. A probe that needs a feature the implementation does not declare fails as absent.
 
 ## Worked examples
 

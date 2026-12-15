@@ -266,6 +266,8 @@ The TUI follows the Elm architecture, as ratatui's documentation describes it: a
 
   > Note 2026-12-10: the maintainer decided on 2026-12-09 that vtium's tests use standard testing terms (ADR-1503 D11). In those terms these snapshots are state baselines, and a provisional one is an unapproved baseline. vtium-config's text screens join the one test repository of visual tests after its image tests. Until then they stay as this bullet describes.
 
+  > Note 2026-12-14: the list this bullet names is `unapproved.tsv` now. The screens' list is `crates/vtium-config/tests/screens/unapproved.tsv`, each tab crate keeps one beside its `tests/snapshots/`, and the walk keeps one in `tests/scenarios/snapshots/`.
+
 - **A wrong table passes both walks.** The exhaustive walk and the property test both read ADR-1403's tables, so a wrong row makes the TUI and both checks agree. The tables are judged by the maintainer's reading of ADR-1403.
 - **The harnesses are dev-dependencies.** proptest-state-machine 0.9.0, proptest 1.12.0 and insta 1.49.0 build with the workspace's Rust 1.88. proptest builds with its default features, `std`, `fork`, `timeout` and `bit-set`, because proptest-state-machine asks for them. cargo-deny's checks pass with them, and they leave the release binary as it is.
 - **The pty tests keep checking every byte.** vtium-config's Backend writes every byte of a frame through the loop, and every other byte stays an effect. So the four requests at start, each OSC 50 switch and its query, the switch back on every way out, and the kitty graphics bytes are written exactly as today. The tests check them unchanged.

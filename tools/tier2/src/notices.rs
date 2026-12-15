@@ -1,6 +1,6 @@
 //! The words of the overlay screens (ADR-1401 D5, D7, D8, D9, D12), each from
 //! the console function that gives it, so a reworded notice moves its
-//! golden. The names and the device are the screens' own: the head `desk`,
+//! baseline. The names and the device are the screens' own: the head `desk`,
 //! active and showing console 2 of 3, the head `side` beside it, and the
 //! keyboard at `/dev/input/event3`.
 

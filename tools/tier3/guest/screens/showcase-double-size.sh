@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: text.line-size
 # category: text and fonts
 # hero: yes
 # vtium draws lines of double size when a program asks for them. A title

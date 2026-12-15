@@ -1045,10 +1045,10 @@ LP_NUM_THREADS   ?= 0
 gpu-scroll-bench: ## Time the frame after a scroll, a scroll in margins or on the alternate screen, IL, DL, one row or every row rewritten, on the GPU path on llvmpipe at 1024×768 and 1920×1080 (GPU_SCROLL_BENCH='scroll region alternate il dl one-row every-row')
 	LP_NUM_THREADS=$(LP_NUM_THREADS) cargo run --release -p vtium-gpu --example scroll_bench -- $(GPU_SCROLL_BENCH)
 
-# Tier 1 and the capability probes, against the goldens and probes in
+# Tier 1 and the capability probes, against the baselines and probes in
 # tools/conformance/.
 .PHONY: conformance
-conformance: ## Judge vtium against tier 1's goldens
+conformance: ## Judge vtium against tier 1's baselines
 	cargo build --release -p vtium-conformance --features images,bidi,smooth-scroll --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/conformance run
 
@@ -1289,13 +1289,13 @@ vt-uninstall: ## Undo make vt-install on VT N: vtium-dev off, its getty back, th
 MESA_CACHES = $(abspath $(or $(CARGO_TARGET_DIR),target))/mesa-shader-cache
 tier2 arm-test test-tools gates: export MESA_SHADER_CACHE_DIR = $(MESA_CACHES)/$@
 
-# Tier 2 against its goldens in tools/tier2/goldens. The report names this checkout's commit, as tier 3's
+# Tier 2 against its baselines in tools/tier2/baselines. The report names this checkout's commit, as tier 3's
 # does (T3_REV). tier2 runs tier2-fonts first, which fetches the outline fonts the outline screens draw
 # with into $XDG_CACHE_HOME/vtium/tier2/fonts, and Adwaita's default cursor file the pointer-file-adwaita
 # screen draws into $XDG_CACHE_HOME/vtium/tier2/pointers, and checks each against its SHA-256; once they
 # are cached, it fetches nothing.
 .PHONY: tier2 tier2-fonts
-tier2: tier2-fonts ## Draw tier 2's screens and judge them against their goldens
+tier2: tier2-fonts ## Draw tier 2's screens and judge them against their baselines
 	cargo build --release -p vtium-tier2 --features gpu --bins
 	T2_VTIUM_REV=$(T3_REV) $(or $(CARGO_TARGET_DIR),target)/release/tier2 run
 
@@ -1318,7 +1318,7 @@ specimens: ## Draw the test card for each display profile into docs/specimens (R
 	cargo build --release -p vtium-specimens -p vtium-config --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/specimens draw --helper $(or $(CARGO_TARGET_DIR),target)/release/vtium-config $(if $(REVIEW),--review $(REVIEW))
 
-specimens-check: specimens-fonts ## Draw the specimens again, after make specimens-fonts: an accepted profile that moved fails, a provisional one reports drift
+specimens-check: specimens-fonts ## Draw the specimens again, after make specimens-fonts: an accepted profile that moved fails, an unapproved one reports drift
 	cargo build --release -p vtium-specimens -p vtium-config --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/specimens check --helper $(or $(CARGO_TARGET_DIR),target)/release/vtium-config
 
@@ -1402,10 +1402,10 @@ scroll-timing: ## Time ADR-1310 D6's three ways to scroll on DEVICE (default tie
 		$(SCROLL_TIMING_TARGET)/release/scroll-timing run --device '$(DEVICE)' --tsv '$(SCROLL_TIMING_OUT)/$(notdir $(DEVICE)).tsv' $(ARGS); \
 	fi
 
-# What the maintainer reviews tier 1's goldens on (ADR-1505, V3); not a
+# What the maintainer reviews tier 1's baselines on (ADR-1505, V3); not a
 # gate. tier1-shots replays every case of the corpus and of vtium's own
 # cases, and every behaviour scenario, through vtium-replay's code, checks
-# each against its goldens, and draws the terminal through vtium's renderer
+# each against its baselines, and draws the terminal through vtium's renderer
 # into PNGs with a manifest (tools/conformance/README.md, "Tier 1's
 # pictures"). A screen that shows Arabic draws in tier 2's scripts font
 # set, which make tier2-fonts fetches. OUT must be new, empty or an earlier run's output.
@@ -1414,7 +1414,7 @@ scroll-timing: ## Time ADR-1310 D6's three ways to scroll on DEVICE (default tie
 # console draws each screen itself.
 TIER1_SHOTS := $(or $(OUT),$(or $(CARGO_TARGET_DIR),target)/tier1-shots)
 .PHONY: tier1-shots tier1-play
-tier1-shots: ## Draw every tier 1 golden as a PNG through vtium's renderer in unifont, and Arabic in tier 2's scripts fonts, with manifest.json, into OUT=DIR (default target/tier1-shots)
+tier1-shots: ## Draw every tier 1 baseline as a PNG through vtium's renderer in unifont, and Arabic in tier 2's scripts fonts, with manifest.json, into OUT=DIR (default target/tier1-shots)
 	cargo build --release -p vtium-tier1-shots --features draw --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/tier1-shots $(TIER1_SHOTS)
 
@@ -1423,23 +1423,23 @@ tier1-play: ## Play one tier 1 case (CASE=NAME) or scenario (SCENARIO=NAME) in t
 	cargo build --release -p vtium-tier1-shots --features draw --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/tier1-play $(if $(CASE),case $(CASE),scenario $(SCENARIO))
 
-# What the maintainer reviews vtium-config's TUI screen goldens and the
+# What the maintainer reviews vtium-config's TUI screen baselines and the
 # design notes book on (tools/tui-review/README.md); none is a gate.
-# tui-shots plays the bytes the golden tests capture through vtium's
-# renderer into PNGs; tui-demo opens the TUI on the goldens' fixtures or the
+# tui-shots plays the bytes the baseline tests capture through vtium's
+# renderer into PNGs; tui-demo opens the TUI on the baselines' fixtures or the
 # book's laptop in a throwaway home that tools/tui-review/demo removes
 # afterwards; tui-macro plays a macro with no terminal and writes each
 # screenshot as text, as the book's screens were drawn.
 TUI_SHOTS := $(or $(OUT),$(or $(CARGO_TARGET_DIR),target)/tui-shots)
 TUI_MACRO_OUT := $(or $(OUT),$(or $(CARGO_TARGET_DIR),target)/tui-macro/$(basename $(notdir $(MACRO))))
 .PHONY: tui-shots tui-demo tui-macro
-tui-shots: ## Draw every TUI screen golden as a PNG through vtium's renderer in unifont, into OUT=DIR (default target/tui-shots), the provisional ones included and marked
+tui-shots: ## Draw every TUI screen baseline as a PNG through vtium's renderer in unifont, into OUT=DIR (default target/tui-shots), the unapproved ones included and marked
 	rm -rf $(TUI_SHOTS)/bytes
 	VTIUM_CONFIG_SHOTS=$(abspath $(TUI_SHOTS))/bytes cargo test -p vtium-config --test screens
 	cargo build --release -p vtium-tui-review --bin tui-shots
 	$(or $(CARGO_TARGET_DIR),target)/release/tui-shots crates/vtium-config/tests/screens $(TUI_SHOTS)/bytes $(TUI_SHOTS)
 
-tui-demo: ## Open vtium-config's TUI in this terminal on a screen goldens' fixture or the design notes book's laptop, in a throwaway home removed afterwards (FIXTURE=draft, the default, large or book)
+tui-demo: ## Open vtium-config's TUI in this terminal on a screen baselines' fixture or the design notes book's laptop, in a throwaway home removed afterwards (FIXTURE=draft, the default, large or book)
 	cargo build -p vtium-config -p vtium-tui-review --bins
 	tools/tui-review/demo $(or $(FIXTURE),draft) $(or $(CARGO_TARGET_DIR),target)/debug/tui-demo $(or $(CARGO_TARGET_DIR),target)/debug/vtium-config
 
@@ -1551,29 +1551,43 @@ STRINGS_REVIEW := $(or $(OUT),target/strings-review)
 strings-review: ## Write a page of every words item, with its text, its file and line, and where it shows, to target/strings-review/index.html, to find a text to edit (OUT=DIR)
 	cargo run -q --release -p vtium-strings -- review --out $(STRINGS_REVIEW)/index.html
 
-# make picture-sheet writes the picture sheet that the maintainer judges at
-# V3: a card for every pixel golden of tier 2, the specimens and tier 3 that
-# moved or was added between BASE and HEAD. A moved golden shows its picture
-# at BASE, its picture at HEAD, and a picture of the pixels that changed, in
-# red on black, with their count in its heading. Each tier 3 golden that
-# tools/tier3/provisional.tsv names gets a card too, even when it did not
-# move, and the tool warns of each row that names no golden. The cards stand
-# under a heading for each tier, specimen profile and tier 3 variant, linked
-# from the top of the page. Every picture is at 1:1, and each card has
-# Accepted and Not accepted radios and a note box. The page's Copy verdicts
-# button puts the picks on the clipboard as text for the session. The text
-# under a card is the golden's row in NOTES, a TSV of a golden's path and
-# the text. Without a row, a tier 3 golden's text is its provisional
-# reason, and any other golden's is the subject of the last commit that
-# touched it. ONLY=tier3, or a comma-separated list of tier2, specimens and
-# tier3, limits the sheet to those sources, for a sheet too large to
-# publish at once. The tool, tools/picture-sheet, reads the goldens through
-# git, so the working tree does not matter. It writes OUT/index.html, the
-# pictures under OUT/img/, and OUT/files.json, the list of files that the
-# steering session publishes as the sheet. The values reach the tool
-# through the environment, never as recipe text.
+# make picture-sheet writes the picture sheet on which the maintainer
+# approves vtium's baselines at V3: a card for every baseline that an
+# unapproved list names, and for every baseline that moved or was added
+# between BASE and HEAD, from every store of tools/picture-sheet's table:
+# tier 1's state baselines and transcripts, tier 2's, vtium-render's, the
+# specimens' and tier 3's pictures, and vtium-config's text screens and
+# snapshots. A text screen is drawn by vtium itself in unifont, each screen
+# of a snapshot under its caption, and tier 1's baselines show as text. A
+# moved picture shows its picture at BASE, its picture at HEAD, and a
+# picture of the pixels that changed, in red on black, with their count in
+# its heading. The tool warns of each list row that names no baseline. The
+# cards stand under a heading for each tier, store, crate, specimen profile
+# and tier 3 variant, linked from the top of the page. Every picture is at
+# 1:1, each card has Approved and Not approved radios and a note box, and
+# each heading a button that approves its unmarked cards. The page's Copy
+# verdicts button puts the picks on the clipboard as text for the session,
+# ending with the rows to take off the unapproved lists, and Download
+# approvals saves those rows as a file. A row goes only when every card it
+# names is approved. The text under a card is the baseline's row in NOTES,
+# a TSV of a baseline's path and the text; without a row, an unapproved
+# baseline's text is its list's reason, and any other baseline's the
+# subject of the last commit that touched it. ONLY=tier3, or a
+# comma-separated list of tier1, tier2, render, specimens, tier3, screens
+# and snapshots, limits the sheet to those sources, for a sheet too large
+# to publish at once. The tool, tools/picture-sheet, reads the baselines
+# through git, so the working tree does not matter. It writes
+# OUT/index.html, the pictures under OUT/img/, and OUT/files.json, the list
+# of files that the steering session publishes as the sheet.
+#
+# make picture-sheet APPLY=FILE takes the approved rows that FILE names off
+# their unapproved lists in the working tree, and warns of each row a list
+# does not hold; FILE may be the page's approvals file or its whole verdict
+# text. The values reach the tool through the environment, never as recipe
+# text.
 #
 # References:
+# - ADR-1503 D10: only the maintainer approves a pixel baseline, by eye.
 # - ADR-1505: V3, the maintainer's verdict on the picture sheet.
 .PHONY: picture-sheet
 picture-sheet: export PICTURE_SHEET_BASE = $(value BASE)
@@ -1581,10 +1595,15 @@ picture-sheet: export PICTURE_SHEET_HEAD = $(or $(value HEAD),HEAD)
 picture-sheet: export PICTURE_SHEET_NOTES = $(value NOTES)
 picture-sheet: export PICTURE_SHEET_OUT = $(or $(value OUT),target/picture-sheet)
 picture-sheet: export PICTURE_SHEET_ONLY = $(value ONLY)
-picture-sheet: ## Write the V3 picture sheet of every tier 2, tier 3 and specimen golden that moved or was added between BASE and HEAD, and every provisional tier 3 golden, each at 1:1 with a verdict form, to target/picture-sheet/index.html, and the files to publish to files.json beside it (BASE=COMMIT, HEAD=COMMIT, NOTES=TSV, OUT=DIR, ONLY=tier3)
-	@test -n "$$PICTURE_SHEET_BASE" || { echo "make picture-sheet needs BASE=<commit>" >&2; exit 2; }
+picture-sheet: export PICTURE_SHEET_APPLY = $(value APPLY)
+picture-sheet: ## Write the V3 picture sheet of every unapproved baseline and every baseline that moved or was added between BASE and HEAD, each at 1:1 with an approval form, to target/picture-sheet/index.html, and the files to publish to files.json beside it (BASE=COMMIT, HEAD=COMMIT, NOTES=TSV, OUT=DIR, ONLY=tier1,tier2,render,specimens,tier3,screens,snapshots); APPLY=FILE takes the page's approved rows off the unapproved lists instead
 	cargo build -q --release -p vtium-picture-sheet
-	$(or $(CARGO_TARGET_DIR),target)/release/picture-sheet --base "$$PICTURE_SHEET_BASE" --head "$$PICTURE_SHEET_HEAD" --out "$$PICTURE_SHEET_OUT" $${PICTURE_SHEET_NOTES:+--notes "$$PICTURE_SHEET_NOTES"} $${PICTURE_SHEET_ONLY:+--only "$$PICTURE_SHEET_ONLY"}
+	@if [ -n "$$PICTURE_SHEET_APPLY" ]; then \
+		$(or $(CARGO_TARGET_DIR),target)/release/picture-sheet --apply "$$PICTURE_SHEET_APPLY"; \
+	else \
+		test -n "$$PICTURE_SHEET_BASE" || { echo "make picture-sheet needs BASE=<commit>, or APPLY=<file>" >&2; exit 2; }; \
+		$(or $(CARGO_TARGET_DIR),target)/release/picture-sheet --base "$$PICTURE_SHEET_BASE" --head "$$PICTURE_SHEET_HEAD" --out "$$PICTURE_SHEET_OUT" $${PICTURE_SHEET_NOTES:+--notes "$$PICTURE_SHEET_NOTES"} $${PICTURE_SHEET_ONLY:+--only "$$PICTURE_SHEET_ONLY"}; \
+	fi
 
 # make unused runs the unused-code check of ADR-1515, tools/unused. It
 # lists, as path:line: kind: name, every pub item of a workspace library
@@ -1666,8 +1685,8 @@ man-check: ## Fail when a man page in man/ is stale or mandoc -T lint finds a wa
 	fi
 
 # Tier 3: vtium's install tree in a QEMU/KVM guest with a real kernel VT and
-# KMS device, its screens captured and compared with the goldens in
-# tools/tier3/goldens (tools/tier3/README.md). QEMU runs headless as the invoking user. Each
+# KMS device, its screens captured and compared with the baselines in
+# tools/tier3/baselines (tools/tier3/README.md). QEMU runs headless as the invoking user. Each
 # variant boots the machine tools/tier3/t3_scenario.py names; JOBS=N runs up to
 # N variants at once, and with JOBS above 1, T3_DEADLINE=S stops a variant
 # still running after S seconds. The default, JOBS=auto, runs as many at once

@@ -6,7 +6,7 @@ udev (ADR-1401 D4).
 
 A variant's "outputs" lists the outputs it captures besides the first, each
 {"suffix", "device", "head", "size"}: a case drawn on one is the screen's
-case with the output's suffix (`cjk@1`), judged by its own golden. A head
+case with the output's suffix (`cjk@1`), judged by its own baseline. A head
 after a device's first shows nothing until a display asks for its size, so
 an output naming "size" is asked for it over a VNC server of its own
 (t3_qemu.vnc_set_size).

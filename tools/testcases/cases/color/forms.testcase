@@ -1,0 +1,27 @@
+title: Colon and semicolon forms, SGR 38 48
+covers: sgr.extended-color
+expected: Each colon row draws the same colors as the semicolon row above it, swatch for swatch. Both halves of the last row are bold green on blue.
+fail: A colon row in the default color or with empty backgrounds, or one half of the last row plain.
+size: 40x9
+fixture:
+1 \e[90m38;5;n      \e[m\e[38;5;196m██\e[m \e[38;5;208m██\e[m \e[38;5;226m██\e[m \e[38;5;46m██\e[m\x20
++ \e[38;5;51m██\e[m \e[38;5;21m██\e[m \e[38;5;129m██\e[m \e[38;5;201m██\e[m\x20
+2 \e[90m38:5:n      \e[m\e[38:5:196m██\e[m \e[38:5:208m██\e[m \e[38:5:226m██\e[m \e[38:5:46m██\e[m\x20
++ \e[38:5:51m██\e[m \e[38:5:21m██\e[m \e[38:5:129m██\e[m \e[38:5:201m██\e[m\x20
+3 \e[90m48;5;n      \e[m\e[48;5;196m  \e[m \e[48;5;208m  \e[m \e[48;5;226m  \e[m \e[48;5;46m  \e[m\x20
++ \e[48;5;51m  \e[m \e[48;5;21m  \e[m \e[48;5;129m  \e[m \e[48;5;201m  \e[m\x20
+4 \e[90m48:5:n      \e[m\e[48:5:196m  \e[m \e[48:5:208m  \e[m \e[48:5:226m  \e[m \e[48:5:46m  \e[m\x20
++ \e[48:5:51m  \e[m \e[48:5:21m  \e[m \e[48:5:129m  \e[m \e[48:5:201m  \e[m\x20
+5 \e[90m38;2;r;g;b  \e[m\e[38;2;255;40;40m██\e[m \e[38;2;255;150;0m██\e[m \e[38;2;230;220;0m██\e[m\x20
++ \e[38;2;40;200;80m██\e[m \e[38;2;0;200;220m██\e[m \e[38;2;40;80;255m██\e[m \e[38;2;150;60;220m██
++ \e[m \e[38;2;240;60;180m██\e[m\x20
+6 \e[90m38:2::r:g:b \e[m\e[38:2::255:40:40m██\e[m \e[38:2::255:150:0m██\e[m \e[38:2::230:220:0m██\e[m\x20
++ \e[38:2::40:200:80m██\e[m \e[38:2::0:200:220m██\e[m \e[38:2::40:80:255m██\e[m \e[38:2::150:60:220m██
++ \e[m \e[38:2::240:60:180m██\e[m\x20
+7 \e[90m48;2;r;g;b  \e[m\e[48;2;255;40;40m  \e[m \e[48;2;255;150;0m  \e[m \e[48;2;230;220;0m  \e[m\x20
++ \e[48;2;40;200;80m  \e[m \e[48;2;0;200;220m  \e[m \e[48;2;40;80;255m  \e[m \e[48;2;150;60;220m \x20
++ \e[m \e[48;2;240;60;180m  \e[m\x20
+8 \e[90m48:2::r:g:b \e[m\e[48:2::255:40:40m  \e[m \e[48:2::255:150:0m  \e[m \e[48:2::230:220:0m  \e[m\x20
++ \e[48:2::40:200:80m  \e[m \e[48:2::0:200:220m  \e[m \e[48:2::40:80:255m  \e[m \e[48:2::150:60:220m \x20
++ \e[m \e[48:2::240:60:180m  \e[m\x20
+9 \e[1;38:5:46;48;5;19mbold green on blue\e[m\e[90m = \e[m\e[1;38;5;46;48;5;19mbold green on blue

@@ -69,10 +69,10 @@ Tags:
 
     A tier 1 scenario (*.scenario, ADR-1504 D7) carries the tag in its
     header as a # comment, and the tag names the scenario's file. A tag of
-    a scenario that tools/conformance/scenarios/provisional.tsv lists does
-    not count yet, since a provisional transcript judges nothing: its ids
-    are checked, and the row's tests column leaves the scenario out until
-    it leaves the list. A capability scenario, one with a
+    a scenario that tools/conformance/unapproved.tsv lists does not count
+    yet, since an unapproved transcript judges nothing: its ids are
+    checked, and the row's tests column leaves the scenario out until it
+    leaves the list. A capability scenario, one with a
     `# capability:` line, carries no tag, since capabilities.list names
     its rows; a tag there is an error. Ids in one tag
     are separated by commas or spaces, and a test may carry several tag
@@ -80,11 +80,15 @@ Tags:
     other form, such as /* covers: x */, is an error, unless the word is
     the end of a longer name, such as the constant D_COVERS.
 
-    One of vtium's own replay cases written in the scenario language,
-    tools/conformance/vtium/cases/NAME.case, carries the tag the same way,
-    and the tag names the case's file. A tag of a case that
-    tools/conformance/vtium/provisional.tsv lists does not count yet, since
-    a provisional golden judges nothing.
+    A tier 1 replay case written in the scenario language,
+    tools/conformance/corpus/cases/NAME.case, carries the tag the same way,
+    and the tag names the case's file. A replay case that is a stream,
+    tools/conformance/corpus/cases/NAME.bin, has no header, so a line of
+    tools/conformance/corpus/covers.tsv carries its tag: the case's NAME, a
+    tab, and the ids, written as in a tag. The tag names the stream's file.
+    A line whose case has no stream, or a case named on two lines, is an
+    error. A tag of a case that tools/conformance/unapproved.tsv lists does
+    not count yet, since an unapproved baseline judges nothing.
 
 The `tests` column lists each row's tests sorted by name, joined by ", ".
 
@@ -139,12 +143,13 @@ RUST_FN = re.compile(
     r'^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?'
     r'(?:extern\s+"[^"]*"\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)')
 SCENARIO_CAPABILITY = re.compile(r'^\s*#+\s*capability:', re.IGNORECASE)
-# the behaviour scenarios whose transcripts wait for review, NAME<TAB>REASON
-SCENARIO_PROVISIONAL = 'tools/conformance/scenarios/provisional.tsv'
-# vtium's own replay cases written in the scenario language, and the cases
-# whose goldens wait for review, CASE<TAB>REASON
-CASES_DIR = 'tools/conformance/vtium/cases/'
-CASE_PROVISIONAL = 'tools/conformance/vtium/provisional.tsv'
+# tier 1's unapproved list: the cases and the behaviour scenarios whose
+# baselines wait for review, NAME<TAB>REASON
+UNAPPROVED = 'tools/conformance/unapproved.tsv'
+# tier 1's replay cases: readable cases, NAME.case, and streams, NAME.bin
+CASES_DIR = 'tools/conformance/corpus/cases/'
+# the tags of the streams, which have no header: NAME<TAB>IDS
+STREAM_TAGS = 'tools/conformance/corpus/covers.tsv'
 
 
 class Table:
@@ -275,16 +280,11 @@ def scan_rust(path, rel, found, errors):
         unbound('is not above a fn')
 
 
-def provisional_scenarios(root, errors):
-    """The names tools/conformance/scenarios/provisional.tsv lists, or none."""
-    return provisional_names(root, SCENARIO_PROVISIONAL, errors)
-
-
-def provisional_names(root, rel, errors):
-    """The names the provisional list at `rel` gives, or none when it is missing. A line
+def unapproved_names(root, errors):
+    """The names tools/conformance/unapproved.tsv gives, or none when it is missing. A line
     that is not NAME, a tab and a reason is an error, as the conformance tool reads the
     list."""
-    path = root / rel
+    path = root / UNAPPROVED
     if not path.is_file():
         return set()
     names = set()
@@ -293,16 +293,51 @@ def provisional_names(root, rel, errors):
             continue
         name, tab, reason = line.partition('\t')
         if not name or not tab or not reason.strip():
-            errors.append(f'{rel}:{number}: this line is not NAME, a tab and '
+            errors.append(f'{UNAPPROVED}:{number}: this line is not NAME, a tab and '
                           'a reason, so coverage cannot tell which file it lists')
             continue
         names.add(name)
     return names
 
 
-def scan_scenario(path, rel, found, errors, provisional):
+def scan_stream_tags(root, found, errors, unapproved):
+    """Add the tags of tools/conformance/corpus/covers.tsv to found, each naming its
+    stream's file. A tag of a case the unapproved list names goes in with no test, so
+    main checks its ids and counts it for no row. Returns the count of lines read."""
+    path = root / STREAM_TAGS
+    if not path.is_file():
+        return 0
+    seen = {}
+    count = 0
+    for number, line in enumerate(path.read_text(encoding='utf-8').split('\n'), start=1):
+        if not line.strip() or line.startswith('#'):
+            continue
+        where = f'{STREAM_TAGS}:{number}'
+        name, tab, ids = line.partition('\t')
+        ids = tag_ids(ids)
+        if not name or not tab or not ids:
+            errors.append(f'{where}: this line is not NAME, a tab and the ids of a covers tag')
+            continue
+        if name in seen:
+            errors.append(f'{where}: {name} is tagged again; its first line is {seen[name]}')
+            continue
+        seen[name] = where
+        stream = f'{CASES_DIR}{name}.bin'
+        if not (root / stream).is_file():
+            readable = (root / f'{CASES_DIR}{name}.case').is_file()
+            errors.append(f'{where}: {name} has no stream, {stream}' + (
+                f'; it is a readable case, so its tag goes in its # covers: line' if readable
+                else '; name a case of tools/conformance/corpus/cases.list'))
+            continue
+        count += 1
+        test = None if name in unapproved else stream
+        found.extend((row_id, test, where) for row_id in ids)
+    return count
+
+
+def scan_scenario(path, rel, found, errors, unapproved):
     """Add a scenario's tags to found, each naming the scenario's file. A tag of a scenario
-    the provisional list names goes in with no test, so main checks its ids and counts it for
+    the unapproved list names goes in with no test, so main checks its ids and counts it for
     no row."""
     lines = path.read_text(encoding='utf-8', errors='replace').split('\n')
     pending = []
@@ -318,7 +353,7 @@ def scan_scenario(path, rel, found, errors, provisional):
         return
     name = Path(rel).stem
     for where, row_id in pending:
-        found.append((row_id, None if name in provisional else rel, where))
+        found.append((row_id, None if name in unapproved else rel, where))
 
 
 def scan(found, errors):
@@ -329,8 +364,7 @@ def scan(found, errors):
     read, so a tag in such a copy can't count toward vtium's coverage.
     """
     counts = {'.rs': 0, '.scenario': 0, '.case': 0}
-    provisional = provisional_scenarios(ROOT, errors)
-    cases = provisional_names(ROOT, CASE_PROVISIONAL, errors)
+    unapproved = unapproved_names(ROOT, errors)
     listed = subprocess.run(
         ['git', '-C', str(ROOT), 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
         capture_output=True, check=False)
@@ -347,10 +381,9 @@ def scan(found, errors):
         counts[suffix] += 1
         if suffix == '.rs':
             scan_rust(path, rel, found, errors)
-        elif suffix == '.case':
-            scan_scenario(path, rel, found, errors, cases)
         else:
-            scan_scenario(path, rel, found, errors, provisional)
+            scan_scenario(path, rel, found, errors, unapproved)
+    counts['streams'] = scan_stream_tags(ROOT, found, errors, unapproved)
     return counts
 
 
@@ -537,8 +570,9 @@ def main():
     scope = f'layer {args.layer}' if args.layer else 'all layers'
     waiting = sum(1 for _, test, _ in found if test is None)
     print(f"coverage: scanned {counts['.rs']} Rust, "
-          f"{counts['.scenario']} scenario and {counts['.case']} case files, {len(found)} tags, "
-          f"{waiting} of them on provisional scenarios and cases, which do not count yet; "
+          f"{counts['.scenario']} scenario and {counts['.case']} case files and "
+          f"{counts['streams']} streams' lines of {STREAM_TAGS}, {len(found)} tags, "
+          f"{waiting} of them on unapproved scenarios and cases, which do not count yet; "
           f'{scope}: {covered} of {len(counted)} rows that need a test have one')
     return fail(errors) if errors else 0
 

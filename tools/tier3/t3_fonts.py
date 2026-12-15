@@ -676,7 +676,7 @@ def draw(vm, work, screen, last, log):
 def run(v, vm, work, caps, errors, log):
     """The check CASE on a logged-in console: draws the probes, and where
     Cullet Mono draws the text draws them again with the reference set,
-    then judges the capture. As with every check without a golden, the case
+    then judges the capture. As with every check without a baseline, the case
     keeps its capture only when it passes, since a check with a capture
     passes; when it fails, `errors` says why, and the capture stays in
     WORK."""

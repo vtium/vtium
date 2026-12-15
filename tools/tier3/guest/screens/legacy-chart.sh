@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: text.sprites
 # Every character of Unicode's Symbols for Legacy Computing (U+1FB00-U+1FBFF)
 # and its Supplement (U+1CC00-U+1CEBF) that Unicode 18.0 assigns, 64 to a
 # row, each row labelled with its codepoints, then U+1FB93, which Unicode
