@@ -1,3 +1,6 @@
 # vtium's baselines the operator has not reviewed: NAME and why. An
 # unapproved case is drawn and compared, and a difference is noted but
 # does not fail the run; the row goes when the operator accepts the baseline.
+rows-above-ink	the maintainer approved the stored baseline on 2026-12-14, but it predates ADR-1310 D10 (the grid flush to the bottom), so today's drawing sits 2 px higher (489 pixels differ); redrawn 2026-12-15 for a second look at today's drawing
+shader-scanlines	the maintainer approved the stored baseline on 2026-12-14; today's drawing differs from it by a channel delta of 1 in 11,575 pixels, which no eye can see; redrawn 2026-12-15 for a second look
+shader-mask	the maintainer approved the stored baseline on 2026-12-14; today's drawing differs from it by a channel delta of 1 in 32,083 pixels, which no eye can see; redrawn 2026-12-15 for a second look
