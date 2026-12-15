@@ -14182,6 +14182,31 @@ class RetiredScreensTest(unittest.TestCase):
         self.assertEqual(t3_scenario.PLAYING_SCREENS[-1], t3_evaluate.SAME_AS["vt-restore"])
 
 
+class TmuxCleanupTest(unittest.TestCase):
+    # tmux can exit without its restore sequences, and a page that leaves
+    # mode 2031 on lets the console type its color scheme report into the
+    # driver's next command (#154). Each page that attaches tmux calls
+    # after_tmux from acceptance.inc once tmux has exited, and after_tmux
+    # turns mode 2031 off.
+    def test_every_tmux_page_cleans_up(self):
+        screens = os.path.join(t3_common.GUEST, "screens")
+        pages = []
+        for name in sorted(os.listdir(screens)):
+            path = os.path.join(screens, name)
+            if not os.path.isfile(path):
+                continue
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            if re.search(r"\btmux\b.*\battach\b", text):
+                pages.append(name)
+                with self.subTest(name):
+                    self.assertRegex(text, r"(?m)^\s*after_tmux\s*$")
+        self.assertEqual(pages, ["img-tmux-pane.sh", "tmux-grid.inc"])
+        with open(os.path.join(screens, "acceptance.inc"), encoding="utf-8") as f:
+            helper = f.read().split("after_tmux() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("\\033[?2031l", helper)
+
+
 if __name__ == "__main__":
     # A skipped test says why, so a skip is never read as a pass.
     result = unittest.main(exit=False).result

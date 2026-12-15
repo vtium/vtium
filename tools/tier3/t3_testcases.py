@@ -146,7 +146,8 @@ NOT_PLAYED = {
 # none of them (t3_scenario.PLAYING_SCREENS), and keeps no baseline of
 # them. A screen joins this table only once each of its test cases has an
 # approved tier 2 baseline in the configuration of every variant that
-# drops it, and passes there (test_t3.py, RetiredScreensTest).
+# drops it, which test_t3.py's RetiredScreensTest checks. Whether each
+# test case also passes in those variants shows only in a run of tier 3.
 REPLACED = {
     "sgr": ["color/sixteen", "color/backgrounds", "color/256", "color/24-bit",
             "attributes/each", "attributes/together"],

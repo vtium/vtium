@@ -48,19 +48,7 @@ grid() {
 	wait
 }
 measure grid
-# tmux, exiting, drops the output it still holds, which can cut a sixel
-# picture off inside its DCS, and gives up its restore sequences (cursor
-# shown, alternate screen left, mode 2031's color scheme reports off) when
-# the pty is full (#154). So the page closes any DCS left open, leaves the
-# alternate screen, shows the cursor, turns mode 2031 off and clears the
-# screen and the scrollback itself, and what follows does not depend on
-# what tmux managed to write. With mode 2031 left on, a later screen that
-# turns the background light, or dark again, makes the console type its
-# report, CSI ? 997 ; Ps n, into the shell's input, in front of the next
-# command the driver types.
-printf '\033\\\033[?1049l\033[?25h\033[?2031l'
-clear
-printf '\033[3J'
+after_tmux
 read -r frames dropped < <(mpv_counts "$dir"/[0-9]*)
 read -r sixels <"$dir/sixels" || sixels=0
 rm -rf "$dir"
