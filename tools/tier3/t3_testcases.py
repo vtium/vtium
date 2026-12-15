@@ -13,14 +13,24 @@ on the host, as run views on the variant's grid (`layout`), and puts each
 screen's bytes on the disc with a screen script that draws them (`disc`,
 screens/testcases.inc). The shared test cases fill as few screens as the
 grid holds, side by side, and each isolated test case has a screen of its
-own, as a run view lays them out. The grid's last row stays free for the
-shell's prompt. The driver draws each screen after the variant's own screens
-and its VT switch, and captures it once it has settled (`play`).
+own, as a run view lays them out: from the grid's left edge, or with its
+last column on the grid's last when it judges the right edge. The grid's
+last row stays free for the shell's prompt. The driver draws each screen
+after the variant's own screens and its VT switch, and captures it once it
+has settled (`play`). A test case tier 3 cannot capture is skipped with its
+reason (NOT_PLAYED).
 
 Each test case's cells are cropped from its screen's capture
 (t3img.compare_cells) and compared with tier 2's baseline of it in the
-variant's configuration, under TOLERANCE (`evaluate`). A test case whose
-tier 2 baseline is unapproved is compared and reported, and fails no run.
+variant's configuration, under TOLERANCE (`evaluate`). Tier 2 draws each
+test case on a grid as wide as the test case, where its first and last
+columns are the grid's. An isolated test case on tier 3's wider grid can
+reach both edges: a right-edge test case wraps characters to the grid's
+first column, and a double-width line or a right-to-left paragraph from the
+left edge sends characters to the grid's last. So an isolated test case's
+whole rows are folded into the test case's width (t3img.fold) before the
+comparison. A test case whose tier 2 baseline is unapproved is compared and
+reported, and fails no run.
 
 References:
 - ADR-1503 D11: tier 3 runs the installed binary on DRM in its virtual
@@ -120,14 +130,28 @@ def isolated(case):
     return bool(case.get("isolated") or case.get("right-edge"))
 
 
+# The test cases tier 3 cannot judge, with why, each skipped in every
+# variant. A test case narrows its configurations in its own file; this
+# list holds only what tier 3's capture cannot do.
+NOT_PLAYED = {
+    "pictures/kitty-animation": (
+        "its left square changes color every half second for as long as it shows, so its "
+        "screen never settles, and which frame a capture catches depends on how fast the "
+        "guest ran, which no baseline can fix"),
+}
+
+
 def selection(configuration, cases):
     """(the test cases of `cases` that run in `configuration`, {id: why}
     for each one skipped): a test case whose `configurations` field leaves
-    the configuration out is skipped with its `configurations-reason`."""
+    the configuration out is skipped with its `configurations-reason`, and
+    one that NOT_PLAYED names with the reason there."""
     played, skipped = [], {}
     for c in cases:
         named = [n.strip() for n in c.get("configurations", "").split(",") if n.strip()]
-        if named and configuration not in named:
+        if c["id"] in NOT_PLAYED:
+            skipped[c["id"]] = "tier 3 does not play it: " + NOT_PLAYED[c["id"]]
+        elif named and configuration not in named:
             skipped[c["id"]] = "runs only in %s: %s" % (", ".join(named),
                                                          c.get("configurations-reason", ""))
         else:
@@ -198,13 +222,22 @@ def layout(cols, rows, cases, run_view=t3_showcase.specimens_run_view):
     shared test cases fill each screen in their order until the next one
     would need another, and each isolated test case has a screen of its
     own, as `specimens run-view` lays them out. The grid's last row stays
-    free for the shell's prompt."""
+    free for the shell's prompt. A test case that judges the grid's right
+    edge must end on the grid's last column, as tier 2's grid of the test
+    case's own width has it, and a run view that puts it elsewhere is
+    refused."""
     room = rows - 1
     screens = []
 
     def add(ids, data):
         picked = [c for c in cases if c["id"] in ids]
-        screens.append({"ids": list(ids), "bytes": data, "placed": placed(data, picked)})
+        where = placed(data, picked)
+        for c in picked:
+            if c.get("right-edge") and where[c["id"]][0] + c["cols"] != cols:
+                raise ValueError("the run view puts %s, which judges the right edge, at column "
+                                 "%d, so its last column is not the grid's %d"
+                                 % (c["id"], where[c["id"]][0] + 1, cols))
+        screens.append({"ids": list(ids), "bytes": data, "placed": where})
 
     current, data = [], None
     for c in cases:
@@ -387,11 +420,16 @@ def evaluate(variant, caps, meta, work=None, root=BASELINES, unapproved=None, ca
         e["screen"], e["cells"] = rel(path), where[id]
         stem = os.path.join(work, "testcases", id)
         os.makedirs(os.path.dirname(stem), exist_ok=True)
-        box = t3img.cell_box(plan["cell"], plan["origin"], plan["grid"], where[id])
-        crop = t3img.crop(images[path], box)
         gimg = t3img.read(baseline)
-        stats, diff = t3img.compare_cells(images[path], gimg, plan["cell"], plan["origin"],
-                                          plan["grid"], where[id], TOLERANCE)
+        try:
+            stats, diff, crop = t3img.compare_cells(images[path], gimg, plan["cell"],
+                                                    plan["origin"], plan["grid"], where[id],
+                                                    TOLERANCE, isolated(case))
+        except ValueError as err:
+            e["status"], e["error"] = "fail", str(err)
+            continue
+        if "faults" in stats:
+            e["error"] = "; ".join(stats.pop("faults"))
         t3img.write_png(stem + ".png", crop)
         e["actual"] = rel(stem + ".png")
         e["thumb_actual"] = e["actual"]

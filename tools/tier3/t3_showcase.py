@@ -207,13 +207,40 @@ BUILTIN = {"name": "GNU Unifont", "version": "17.0.03, built into vtium",
 
 
 def pinned(file):
-    """The font of FONTS whose file is `file`. Tier 3's text font set takes
-    its CJK font from here (t3_scenario.TEXT_FONTS), so one font that both
-    draw with is pinned once."""
+    """The font of FONTS whose file is `file`."""
     for font in FONTS:
         if font.file == file:
             return font
     raise ValueError("t3_showcase.FONTS pins no font %s" % file)
+
+
+def tier2_pinned(file, rs=TIER2_FONTS):
+    """The font `file` as tools/tier2/src/fonts.rs (`rs`) pins it, its
+    `Pinned` block naming its file, its SHA-256 and where it comes from: a
+    URL (`Origin::Url`), or a member of an archive (`Origin::Member`) whose
+    `Archive` block in the same source names the archive's URL and
+    SHA-256. Tier 3's text font set takes its fonts from here
+    (t3_scenario.TEXT_FONTS), so tier 2 and tier 3 draw the same files."""
+    with open(rs) as f:
+        text = f.read()
+    for block in re.findall(r"Pinned \{(.*?)\}", text, re.S):
+        fields = dict(re.findall(r'(\w+): "([^"]*)"', block))
+        if fields.get("file") != file:
+            continue
+        url = re.search(r'Origin::Url\(\s*"([^"]*)"', block)
+        if url:
+            return Font(file, None, None, "tier 3's text font set",
+                        "pinned by tools/tier2/src/fonts.rs", url.group(1), fields["sha256"], file)
+        member = re.search(r'Origin::Member\(\s*&(\w+),\s*"([^"]*)"', block)
+        if member:
+            archive = re.search(r"const %s: Archive = Archive \{(.*?)\}" % member.group(1),
+                                text, re.S)
+            if archive:
+                a = dict(re.findall(r'(\w+): "([^"]*)"', archive.group(1)))
+                return Font(file, None, None, "tier 3's text font set",
+                            "pinned by tools/tier2/src/fonts.rs", a["url"], a["sha256"], file,
+                            fields["sha256"], member=member.group(2))
+    raise ValueError("%s pins no font %s by a URL or an archive" % (rel(rs), file))
 
 
 def sha256_file(path):
@@ -238,11 +265,14 @@ def fault(directory, font):
 
 def extract(font, download):
     """The bytes of `font`'s file in the archive `download`: a zip archive,
-    or a pacman package (a tar archive compressed with zstd, which the
-    zstd program decompresses)."""
+    a tar archive compressed with bzip2, or a pacman package (a tar archive
+    compressed with zstd, which the zstd program decompresses)."""
     if download.endswith(".zip"):
         with zipfile.ZipFile(download) as z:
             return z.read(font.member)
+    if download.endswith(".tar.bz2"):
+        with tarfile.open(download, "r:bz2") as t:
+            return t.extractfile(font.member).read()
     if download.endswith(".tar.zst"):
         tar = subprocess.run(["zstd", "-dc", download], check=True,
                              capture_output=True).stdout

@@ -9,9 +9,12 @@
 # layer unifont leaves them out. A test case's text thus shows in full, as
 # the maintainer's rule for a harness font set asks.
 #
-# The guest image holds DejaVu Sans Mono and Noto Color Emoji. Noto Sans CJK
-# SC comes on the run's disc, pinned by t3_showcase.py, and guest/setup
-# installs it into /usr/local/share/fonts/vtium-tier3.
+# Tier 2 draws the test cases tier 3 judges by in this font set, so both
+# draw the same font files: every outline font here is the file
+# tools/tier2/src/fonts.rs pins, by its SHA-256. The run's disc carries them
+# (t3_scenario.py, TEXT_FONTS), and guest/setup installs them into
+# /usr/local/share/fonts/vtium-tier3. The guest image's own DejaVu Sans Mono
+# and Noto Color Emoji are other versions, and this set names neither.
 #
 # The set states no size and no cell: each variant's font-size sets the
 # size, and DejaVu Sans Mono, the first source, gives the cell by the W rule
@@ -19,15 +22,15 @@
 # configurations' 86 DPI.
 name=tier3-text
 license=Bitstream-Vera AND OFL-1.1
-source=outline:/usr/share/fonts/TTF/DejaVuSansMono.ttf
-source=outline:/usr/share/fonts/TTF/DejaVuSansMono-Bold.ttf
+source=outline:/usr/local/share/fonts/vtium-tier3/DejaVuSansMono.ttf
+source=outline:/usr/local/share/fonts/vtium-tier3/DejaVuSansMono-Bold.ttf
 style=bold
-source=outline:/usr/share/fonts/TTF/DejaVuSansMono-Oblique.ttf
+source=outline:/usr/local/share/fonts/vtium-tier3/DejaVuSansMono-Oblique.ttf
 style=italic
-source=outline:/usr/share/fonts/TTF/DejaVuSansMono-BoldOblique.ttf
+source=outline:/usr/local/share/fonts/vtium-tier3/DejaVuSansMono-BoldOblique.ttf
 style=bold-italic
 source=outline:/usr/local/share/fonts/vtium-tier3/NotoSansCJKsc-Regular.otf
-source=outline:/usr/share/fonts/noto/NotoColorEmoji.ttf
+source=outline:/usr/local/share/fonts/vtium-tier3/NotoColorEmoji.ttf
 source=hex:/usr/share/vtium/fonts/unifont_all-17.0.03.hex
 cover=U+0000-U+DFFF
 cover=U+F900-U+EFFFF

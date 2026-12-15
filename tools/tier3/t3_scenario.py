@@ -66,16 +66,21 @@ FRIT_SCREENS = ["small-console", "cjk"]
 
 # tier 3's text font set (ADR-1503 D9), the frit tier3-text
 # (guest/frits/tier3-text.vtfrit): DejaVu Sans Mono with its bold and oblique
-# faces, Noto Sans CJK SC, then Noto Color Emoji. The default 2D variants and
-# the GPU variants draw from it (TEXT_SET). guest/setup installs the frit
-# with no set built ("deferred_frits"), so the helper generates its glyphs at
-# run time. The guest image holds DejaVu Sans Mono and Noto Color Emoji; the
-# run's disc carries the set's other font, Noto Sans CJK SC, pinned by
-# t3_showcase (TEXT_FONTS, "text_fonts"), which t3.py fetches into the
-# showcase's cache and guest/setup installs into TEXT_FONTS_DIR, where the
-# frit names it.
+# faces, Noto Sans CJK SC, then Noto Color Emoji, then the tree's GNU
+# Unifont. The default 2D variants and the GPU variants draw from it
+# (TEXT_SET). guest/setup installs the frit with no set built
+# ("deferred_frits"), so the helper generates its glyphs at run time. Tier 2
+# draws the test cases that tier 3 judges by in this font set (its
+# configurations tier3-text-19 and tier3-text-38), so both tiers draw the
+# same font files: those tools/tier2/src/fonts.rs pins (TEXT_FONTS), which
+# t3.py fetches into the showcase's cache, the run's disc carries
+# ("text_fonts"), and guest/setup installs into TEXT_FONTS_DIR, where the
+# frit names them. The guest image's own DejaVu Sans Mono and Noto Color
+# Emoji are other versions, and the frit names neither.
 TEXT_FRIT = "tier3-text.vtfrit"
-TEXT_FONTS = [t3_showcase.pinned("NotoSansCJKsc-Regular.otf")]
+TEXT_FONTS = [t3_showcase.tier2_pinned(f) for f in (
+    "DejaVuSansMono.ttf", "DejaVuSansMono-Bold.ttf", "DejaVuSansMono-Oblique.ttf",
+    "DejaVuSansMono-BoldOblique.ttf", "NotoSansCJKsc-Regular.otf", "NotoColorEmoji.ttf")]
 TEXT_FONTS_DIR = "/usr/local/share/fonts/vtium-tier3"
 TEXT_SET = {"deferred_frits": [TEXT_FRIT], "text_fonts": True}
 
@@ -88,7 +93,7 @@ VARIANTS = {
         "renderer": "cpu",
         "cpus": 4,
         "memory_mb": 4096,
-        "tree_features": ["images", "scroll-pan", "split"],
+        "tree_features": ["bidi", "images", "scroll-pan", "split"],
     },
     # The minspec machine: one vCPU and 512 MB at a common laptop size.
     # The vCPU is a core of the host, so it bounds parallelism and memory
@@ -101,7 +106,7 @@ VARIANTS = {
         "renderer": "cpu",
         "cpus": 1,
         "memory_mb": 512,
-        "tree_features": ["images", "scroll-pan", "split"],
+        "tree_features": ["bidi", "images", "scroll-pan", "split"],
     },
     # The same machine with the minimal configuration: unifont, and a PSF
     # console font, which make tier3-minimal runs. Their image screens draw
@@ -208,7 +213,7 @@ VARIANTS = {
         "renderer": "cpu",
         "cpus": 4,
         "memory_mb": 4096,
-        "tree_features": ["images", "scroll-pan", "split"],
+        "tree_features": ["bidi", "images", "scroll-pan", "split"],
     },
     # The 7680x2160 display with DejaVu Sans Mono at 32 points, a 20x38 cell
     # near the 20x40 of Monoid at 30 the
@@ -222,7 +227,7 @@ VARIANTS = {
         "renderer": "cpu",
         "cpus": 4,
         "memory_mb": 4096,
-        "tree_features": ["images", "scroll-pan", "split"],
+        "tree_features": ["bidi", "images", "scroll-pan", "split"],
     },
     # The GL variant, run on vtium's GPU path: 2d-1280x800's
     # display on virtio-gpu with virgl, with hwaccel on (vtium-gl.conf).
