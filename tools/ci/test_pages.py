@@ -516,7 +516,7 @@ class Table(unittest.TestCase):
                 self.assertEqual(row.command, "-", row.line)
 
     def test_the_hand_written_specimen_list_is_tested_and_the_rest_generated(self):
-        [provisional] = [r.kind for r in pages.rows_for("docs/specimens/provisional.tsv", self.rows)]
+        [provisional] = [r.kind for r in pages.rows_for("docs/specimens/unapproved.tsv", self.rows)]
         self.assertIn(provisional, ("test", "later"))
         for path in ("docs/specimens/640x480/screen-1.png", "docs/specimens/README.md"):
             self.assertEqual([r.kind for r in pages.rows_for(path, self.rows)], ["generated"], path)
