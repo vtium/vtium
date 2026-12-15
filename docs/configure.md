@@ -432,7 +432,7 @@ The Help tab has a page for each tab, for the menus and Save, for the mouse, and
 
 ### Macros
 
-A macro is a short text file, usually named `NAME.vtmacro`, that drives the TUI with one step on each line. A step presses a key, such as `Alt+N` or `Ctrl+S`, types text, as in `Type "cullet"`, or clicks a label, as in `Click "built-in"`. `Expect` checks what the screen shows, `Sleep` pauses, and `Screenshot` writes the screen. A line that starts with `#` is a comment. This macro opens the Settings tab, searches its settings for the font size, and checks that the screen shows it:
+A macro is a short text file, usually named `NAME.vtmacro`, that drives the TUI with one step on each line. A step presses a key, such as `Alt+N` or `Ctrl+S`, types text, as in `Type "cullet"`, or clicks a label, as in `Click "built-in"`. `Expect At` makes sure the TUI is where the macro expects it, `Sleep` pauses, and `Screenshot` writes the screen. A line that starts with `#` is a comment. This macro opens the Settings tab and searches its settings for the font size:
 
 ```
 # Find the font size among the settings.
@@ -440,8 +440,10 @@ Alt+S
 Expect At settings
 Type "?font-size"
 Enter
-Expect "font-size"
+Expect At any.filter
 ```
+
+A macro acts, as a person at the keyboard does. `Expect At` names a place in the TUI, such as `settings` for the Settings tab or `any.filter` for a filtered list. When the TUI comes to rest somewhere else, the macro stops there, so the keys after it never reach a screen they were not written for. A macro makes sure of its place and checks nothing else. vtium-config's acceptance test cases, in `crates/vtium-config/tests/acceptance/`, check what it gives a person. Each case lists the steps a person takes, then checks the screen, a field, the configuration or a command's exit status.
 
 `vtium config tui --macro FILE` plays the macro in the TUI, and any key you press stops it. A macro plays on a scratch copy of your draft, so its Save and its actions only say what they would do. `--macro -` reads the steps from standard input as they arrive, for example over ssh. `--macro-debug DIR` writes the screen after each step into a new folder DIR. The command exits 0 when every step passed, 1 when a step failed or the run was refused, and 2 when the macro does not parse.
 
