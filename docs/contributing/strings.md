@@ -26,6 +26,28 @@ Code names each string as `words::NAME`, as in `words::NO_CHANGE`, so a search f
 
 A one-word label, such as a menu's title, a tab's name or a key's label, may stay in the code that draws it. Three tables keep their text in their rows, because several generated files read each row. ADR-1403's key table, `docs/architecture/platform/ADR-1403-keys.tsv`, holds what each key of vtium-config means and its label. vtium-settings' key table, `crates/vtium-settings/src/keys.rs`, holds each configuration key's description. ADR-1407's command table and options table, `docs/architecture/platform/ADR-1407-commands.tsv` and `docs/architecture/platform/ADR-1407-options.tsv`, hold each command's summary, detail and example and each option's meaning, which the command line's help, the cards and the man page show. To edit a command's help, edit its row in those two files, and not a words.rs.
 
+## How the words read
+
+Every word vtium shows a person follows the writing rules of ASD-STE100 Simplified Technical English (STE), Issue 9. That covers the words.rs items, the text columns of the three tables above, and vtium-settings' key descriptions. ASD gives the standard away free, from [its site](https://asd-ste100.org/about_STE.html) or [Zenodo](https://doi.org/10.5281/zenodo.23666005). [ADR-1520](../architecture/project/ADR-1520-the-words-vtium-shows-a-person-follow-asd-ste100-s-writing-rules-and-use-vtium-s-dictionary-of-terms-and-plain-words.md) records the decision.
+
+The words come from vtium's own dictionary of terms and from plain words. The dictionary, [`tools/strings/dictionary.tsv`](https://github.com/vtium/vtium/blob/main/tools/strings/dictionary.tsv), lists each term that names a vtium thing, such as look, font set, head or draft. Each row gives the term, its one meaning, and the words not to use for it, so a text says "display" and never "monitor". Use a term only in the meaning its row gives. Every other word is a plain common word, used in one meaning. To add a term or change its meaning, change its row in the same pull request as the text that needs it, and review accepts or refuses the row. Two more columns, `config` and `code`, give the spelling that vtium's configuration and its code use for the thing today. A change to the words never renames a key or an identifier. A rename is a change of its own, and a renamed key brings a migration that lets vtium read the old spelling for one release.
+
+Two allowances hold, and only these two:
+
+- **A label is not a sentence.** Labels include a menu's or a tab's name, a key hint such as `[a] Add path`, a field name such as `Font set` and a column heading. A label may stay terse and drop an article or a verb. In `policy open: …`, the part after the label is a sentence.
+- **vtium's terms and names are technical nouns.** The dictionary's terms, and names such as batch.conf, Save and each configuration key, command and file name, enter a text as STE's technical nouns and verbs do.
+
+A text that needs anything else is a change to ADR-1520, and not a call made in the edit. Inside a sentence, these rules hold:
+
+- One statement per sentence.
+- At most 20 words in an instruction, and at most 25 in a description. A `{name}` and a key in brackets count as one word each.
+- The active voice, and the imperative for an instruction: "Press [Ctrl+S] to save."
+- An "it" or a "this" refers only to a noun in the same text, where nothing else could be meant. A sentence never opens with "It", and opens with "This" only before its noun, as in "This terminal".
+- No noun cluster of more than three words.
+- No "-ing" form of a verb. A word that only ends in "-ing", such as "during", is not one, and neither is a vtium name.
+- The fact first, then the reason: "Save restarts no console. vtium does not read this folder."
+- A name takes no article: "vtium", not "the vtium".
+
 ## Edit the text
 
 1. **Find the item,** as [Find a string vtium shows](find-a-string.md) describes. A command's help is a row of the two ADR-1407 tables instead, and `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config-widgets --test contract` writes the compiled tables again after an edit there.
