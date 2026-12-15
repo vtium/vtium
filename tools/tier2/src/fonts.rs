@@ -719,6 +719,29 @@ pub fn frit_text(dir: &Path, color: bool, spacing: u32) -> String {
     text
 }
 
+/// The text of tier 3's font set `tier3-text`, its sources the fonts in
+/// `dir`: DejaVu Sans Mono's four faces, each with its `style=` line and
+/// no `cover=` line, then Noto Sans CJK SC, then Noto Color Emoji, as
+/// `tools/tier3/guest/frits/tier3-text.vtfrit` names them. The test frit's
+/// Noto Sans Hebrew and Noto Sans Arabic are not in it, so DejaVu Sans
+/// Mono draws the Hebrew and Arabic it holds.
+pub fn tier3_text_frit_text(dir: &Path) -> String {
+    let mut text = String::new();
+    for font in FONTS
+        .iter()
+        .filter(|f| f.file.starts_with("DejaVu") || f.file == NOTO_SANS_CJK_SC.file || f.color)
+    {
+        text.push_str(&format!(
+            "source=outline:{}\n",
+            dir.join(font.file).display()
+        ));
+        if let Some(style) = font.style.line() {
+            text.push_str(&format!("style={style}\n"));
+        }
+    }
+    text
+}
+
 /// The proportional frit's text, its one source Noto Sans CJK SC in `dir`,
 /// a pinned face of the test frit that does not mark itself fixed-pitch
 /// and whose printable ASCII advances by many widths. As the first source

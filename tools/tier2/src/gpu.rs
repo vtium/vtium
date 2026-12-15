@@ -718,6 +718,19 @@ fn judge_by<G: Gl>(
     tolerance: Tolerance,
 ) -> Result<Judged, String> {
     let cpu = draw::draw(screen)?;
+    judge_against(screen, &cpu, gl, step, tolerance)
+}
+
+/// Draws `screen` on the GPU path on `gl`, its pictures by `step`, and
+/// judges the drawing within `tolerance` against `cpu`, the CPU path's
+/// drawing of the same screen.
+pub fn judge_against<G: Gl>(
+    screen: &Screen,
+    cpu: &Image,
+    gl: &mut G,
+    step: PictureStep,
+    tolerance: Tolerance,
+) -> Result<Judged, String> {
     let image = draw::draw_on(
         screen,
         &mut Gpu {
@@ -729,7 +742,7 @@ fn judge_by<G: Gl>(
             ghostty: None,
         },
     )?;
-    let comparison = compare(&cpu, &image, &tolerance)?;
+    let comparison = compare(cpu, &image, &tolerance)?;
     Ok(Judged {
         comparison,
         tolerance,
@@ -806,7 +819,7 @@ pub fn reports<G: Gl>(
 }
 
 /// The report's case `name` for a judgement of the GPU path.
-fn report(
+pub(crate) fn report(
     name: &str,
     description: String,
     judged: Result<Judged, String>,

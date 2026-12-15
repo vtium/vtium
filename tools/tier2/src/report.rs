@@ -14,9 +14,11 @@
 //! operator has not reviewed: compared, its difference noted, never
 //! failing), `not-run` (a screen only the GPU path draws, on a run with
 //! no GL to draw it on, with the reason: never a pass, and counted apart
-//! from the judged cases), `fail`, `missing` (no baseline, or a baseline
-//! no screen draws) and `error` (a case that could not be compared). The
-//! run fails on `fail`, `missing` and `error`.
+//! from the judged cases), `skip` (a test case in a test configuration it
+//! does not run in, with its reason, as tier 3 reports a case it skips),
+//! `fail`, `missing` (no baseline, or a baseline no screen draws) and
+//! `error` (a case that could not be compared). The run fails on `fail`,
+//! `missing` and `error`.
 
 use std::fmt::Write as _;
 
@@ -30,6 +32,7 @@ pub enum Status {
     Pending,
     Unapproved,
     NotRun,
+    Skip,
     Fail,
     Missing,
     Error,
@@ -43,6 +46,7 @@ impl Status {
             Status::Pending => "pending",
             Status::Unapproved => "unapproved",
             Status::NotRun => "not-run",
+            Status::Skip => "skip",
             Status::Fail => "fail",
             Status::Missing => "missing",
             Status::Error => "error",
@@ -52,11 +56,17 @@ impl Status {
     /// Whether the run passes with a case of this status. A case not run
     /// leaves the run's verdict to the others: a build without the GPU
     /// path draws none of the GPU's screens, and a run whose GL could not
-    /// be set up fails on that error of its own.
+    /// be set up fails on that error of its own. A test case skipped in a
+    /// configuration it does not run in leaves it to the others too.
     pub fn passes(self) -> bool {
         matches!(
             self,
-            Status::Pass | Status::Near | Status::Pending | Status::Unapproved | Status::NotRun
+            Status::Pass
+                | Status::Near
+                | Status::Pending
+                | Status::Unapproved
+                | Status::NotRun
+                | Status::Skip
         )
     }
 }
