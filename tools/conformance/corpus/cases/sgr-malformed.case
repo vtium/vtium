@@ -3,6 +3,7 @@
 # markers. CSI ? 4 m is XTQMODKEYS and answers with the key modifier
 # option that CSI > 4 ; 1 m set.
 # spec: ECMA-48 8.3.117 SGR and 5.4.2; ctlseqs, SGR, XTMODKEYS and XTQMODKEYS
+# covers: input.modify-other-keys
 size 12 5
 send "\e[38:5:1mA\e[4:3mB\e[1:mC\e[m"
 send "\r\n\e[1;mD\e[;1mE\e[;mF\e[m"

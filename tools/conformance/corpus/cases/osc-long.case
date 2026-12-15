@@ -2,6 +2,7 @@
 # many parameters, end at their BEL and print nothing. The OSC 4 query
 # that follows them answers for each color it names.
 # spec: ctlseqs, OSC 4
+# covers: color.palette.query
 size 80 24
 send "\e]2;xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\a"
 send "\e]2;xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u{e9}y\a"

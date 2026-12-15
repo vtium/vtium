@@ -2,6 +2,7 @@
 # nothing in UTF-8 input: the cursor stays on its row, no tab stop is set,
 # and no character set is shifted in.
 # spec: ECMA-48 5.3, which defines C1 for 7-bit and 8-bit codes only; vtium-parse's README, "C1 controls do nothing in UTF-8 mode"
+# covers: text.c1
 size 10 5
 send "ab\u{84}c"
 dump state

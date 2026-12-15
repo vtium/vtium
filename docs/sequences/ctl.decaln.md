@@ -24,6 +24,7 @@ These tests check what vtium does with the sequences on this page.
 
 - `decaln_returns_a_double_width_line_to_single_size` in [crates/vtium-term/src/screen/rect.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/src/screen/rect.rs)
 - `decaln_fills_the_screen_with_e_and_resets_the_margins_and_cursor` in [crates/vtium-term/tests/modes.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/modes.rs)
+- [tools/conformance/corpus/cases/parse-esc-unknown.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/parse-esc-unknown.case)
 
 ## Where to read more
 

@@ -50,9 +50,10 @@ These tests check what vtium does with the sequences on this page.
 - `ed_2_on_the_alternate_screen_leaves_the_main_buffers_child` in [crates/vtium-term/tests/placeholder_pictures.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/placeholder_pictures.rs)
 - `ed_2_removes_a_child_of_a_virtual_parent` in [crates/vtium-term/tests/placeholder_pictures.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/placeholder_pictures.rs)
 - `on_the_alternate_screen_a_delete_of_every_placement_removes_a_virtual_parents_child` in [crates/vtium-term/tests/placeholder_pictures.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/placeholder_pictures.rs)
-- [tools/conformance/vtium/cases/kit-relative-refusals.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/kit-relative-refusals.case)
-- [tools/conformance/vtium/cases/kit-relative.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/kit-relative.case)
-- [tools/conformance/vtium/cases/kit-spec-replies.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/kit-spec-replies.case)
+- [tools/conformance/corpus/cases/kit-refused.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/kit-refused.bin)
+- [tools/conformance/corpus/cases/kit-relative-refusals.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/kit-relative-refusals.case)
+- [tools/conformance/corpus/cases/kit-relative.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/kit-relative.case)
+- [tools/conformance/corpus/cases/kit-spec-replies.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/kit-spec-replies.case)
 
 ## Where to read more
 

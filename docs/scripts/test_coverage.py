@@ -1,4 +1,5 @@
-"""Tests of docs/scripts/coverage's reading of tier 1 scenarios (ADR-1504 D7), and of how
+"""Tests of docs/scripts/coverage's reading of tier 1 scenarios (ADR-1504 D7), cases and
+the streams' tags in tools/conformance/corpus/covers.tsv, and of how
 --update runs cargo to regenerate tools/conformance/COVERAGE.md.
 
 Run with `python3 -I -B docs/scripts/test_coverage.py`.
@@ -43,9 +44,9 @@ class Scenarios(unittest.TestCase):
         path.write_text(text, encoding='utf-8')
         return path
 
-    def scan(self, rel, text, provisional=()):
+    def scan(self, rel, text, unapproved=()):
         found, errors = [], []
-        coverage.scan_scenario(self.write(rel, text), rel, found, errors, set(provisional))
+        coverage.scan_scenario(self.write(rel, text), rel, found, errors, set(unapproved))
         return found, errors
 
     def test_a_reviewed_scenarios_tag_names_its_file(self):
@@ -54,9 +55,9 @@ class Scenarios(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(found, [('DEC-1', rel, f'{rel}:2'), ('input.legacy', rel, f'{rel}:2')])
 
-    def test_a_provisional_scenarios_tag_is_read_but_does_not_count(self):
+    def test_an_unapproved_scenarios_tag_is_read_but_does_not_count(self):
         rel = 'tools/conformance/scenarios/key-cursor.scenario'
-        found, errors = self.scan(rel, '# spec: x\n' + TAG + 'size 4 1\n', provisional={'key-cursor'})
+        found, errors = self.scan(rel, '# spec: x\n' + TAG + 'size 4 1\n', unapproved={'key-cursor'})
         self.assertEqual(errors, [])
         self.assertEqual(found, [('DEC-1', None, f'{rel}:2'), ('input.legacy', None, f'{rel}:2')])
 
@@ -67,20 +68,20 @@ class Scenarios(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn('a capability scenario carries no covers tag', errors[0])
 
-    def test_the_provisional_list_gives_its_names_and_skips_its_comments(self):
-        self.write(coverage.SCENARIO_PROVISIONAL,
-                   '# NAME<TAB>REASON\nkey-cursor\tnew\n\nmouse-sgr\tnew\n')
+    def test_the_unapproved_list_gives_its_names_and_skips_its_comments(self):
+        self.write(coverage.UNAPPROVED,
+                   '# NAME<TAB>REASON\nkey-cursor\tnew\n\ntabs-hts\tnew\n')
         errors = []
-        self.assertEqual(coverage.provisional_scenarios(self.root, errors), {'key-cursor', 'mouse-sgr'})
+        self.assertEqual(coverage.unapproved_names(self.root, errors), {'key-cursor', 'tabs-hts'})
         self.assertEqual(errors, [])
-        self.assertEqual(coverage.provisional_scenarios(self.root / 'none', errors), set())
+        self.assertEqual(coverage.unapproved_names(self.root / 'none', errors), set())
 
-    def test_a_provisional_line_without_a_tab_and_a_reason_is_refused(self):
-        self.write(coverage.SCENARIO_PROVISIONAL, 'key-cursor\nmouse-sgr\t \npaste-plain\tnew\n')
+    def test_an_unapproved_line_without_a_tab_and_a_reason_is_refused(self):
+        self.write(coverage.UNAPPROVED, 'key-cursor\nmouse-sgr\t \npaste-plain\tnew\n')
         errors = []
-        self.assertEqual(coverage.provisional_scenarios(self.root, errors), {'paste-plain'})
+        self.assertEqual(coverage.unapproved_names(self.root, errors), {'paste-plain'})
         self.assertEqual([e.split(': ')[0] for e in errors],
-                         [f'{coverage.SCENARIO_PROVISIONAL}:1', f'{coverage.SCENARIO_PROVISIONAL}:2'])
+                         [f'{coverage.UNAPPROVED}:1', f'{coverage.UNAPPROVED}:2'])
 
     def test_a_reviewed_cases_tag_names_its_file(self):
         rel = coverage.CASES_DIR + 'tabs-hts.case'
@@ -89,14 +90,14 @@ class Scenarios(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(found, [('DEC-1', rel, f'{rel}:2'), ('input.legacy', rel, f'{rel}:2')])
 
-    def test_the_case_provisional_list_keeps_a_cases_tag_from_counting(self):
+    def test_the_unapproved_list_keeps_a_cases_tag_from_counting(self):
         (self.root / coverage.CASES_DIR).mkdir(parents=True)
-        self.write(coverage.CASE_PROVISIONAL, '# CASE<TAB>REASON\ntabs-hts\tnot reviewed yet\n')
+        self.write(coverage.UNAPPROVED, '# NAME<TAB>REASON\ntabs-hts\tnot reviewed yet\n')
         errors = []
-        listed = coverage.provisional_names(self.root, coverage.CASE_PROVISIONAL, errors)
+        listed = coverage.unapproved_names(self.root, errors)
         self.assertEqual((listed, errors), ({'tabs-hts'}, []))
         rel = coverage.CASES_DIR + 'tabs-hts.case'
-        found, errors = self.scan(rel, '# spec: x\n' + TAG + 'size 4 1\n', provisional=listed)
+        found, errors = self.scan(rel, '# spec: x\n' + TAG + 'size 4 1\n', unapproved=listed)
         self.assertEqual(errors, [])
         self.assertEqual(found, [('DEC-1', None, f'{rel}:2'), ('input.legacy', None, f'{rel}:2')])
 
@@ -108,6 +109,38 @@ class Scenarios(unittest.TestCase):
         tests = coverage.tests_by_row(found, {'ctl.tabs': None}, errors)
         self.assertEqual(tests, {'ctl.tabs': set()})
         self.assertEqual(errors, [f'{rel}:2: unknown id `ctl.no-such-row`'])
+
+    def streams(self, table, unapproved=()):
+        (self.root / coverage.CASES_DIR).mkdir(parents=True)
+        for name in ('alt-screen', 'six-cursor'):
+            self.write(coverage.CASES_DIR + name + '.bin', '')
+        self.write(coverage.CASES_DIR + 'tabs-hts.case', '')
+        self.write(coverage.STREAM_TAGS, table)
+        found, errors = [], []
+        count = coverage.scan_stream_tags(self.root, found, errors, set(unapproved))
+        return count, found, errors
+
+    def test_a_streams_tag_names_its_file_unless_the_case_is_unapproved(self):
+        count, found, errors = self.streams(
+            '# NAME<TAB>IDS\nalt-screen\tDEC-1049, ctl.edit\nsix-cursor\timage.sixel\n',
+            unapproved={'six-cursor'})
+        where = coverage.STREAM_TAGS
+        stream = coverage.CASES_DIR + 'alt-screen.bin'
+        self.assertEqual((count, errors), (2, []))
+        self.assertEqual(found, [('DEC-1049', stream, f'{where}:2'), ('ctl.edit', stream, f'{where}:2'),
+                                 ('image.sixel', None, f'{where}:3')])
+
+    def test_a_streams_tag_on_no_stream_twice_or_without_ids_is_an_error(self):
+        count, found, errors = self.streams(
+            'alt-screen\tDEC-1049\nalt-screen\tctl.edit\nno-such-case\tctl.edit\n'
+            'tabs-hts\tctl.tabs\nsix-cursor\t\n')
+        self.assertEqual((count, found), (1, [('DEC-1049', coverage.CASES_DIR + 'alt-screen.bin',
+                                               f'{coverage.STREAM_TAGS}:1')]))
+        self.assertEqual([e.split(': ', 1)[0] for e in errors],
+                         [f'{coverage.STREAM_TAGS}:{n}' for n in (2, 3, 4, 5)])
+        self.assertIn('tagged again', errors[0])
+        self.assertIn('has no stream', errors[1])
+        self.assertIn('readable case', errors[2])
 
     def test_covers_inside_a_name_is_no_tag_and_a_block_comment_tag_is_an_error(self):
         for line, wrong in (
@@ -125,15 +158,15 @@ class Scenarios(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertGreater(counts['.scenario'], 0)
         self.assertGreater(counts['.case'], 0)
-        listed = coverage.provisional_scenarios(coverage.ROOT, errors)
-        cases = coverage.provisional_names(coverage.ROOT, coverage.CASE_PROVISIONAL, errors)
+        self.assertGreater(counts['streams'], 0)
+        listed = coverage.unapproved_names(coverage.ROOT, errors)
         self.assertEqual(errors, [])
         for _, test, where in found:
             name = Path(where.split(':')[0]).stem
-            if where.startswith('tools/conformance/scenarios/'):
+            if where.startswith(('tools/conformance/scenarios/', coverage.CASES_DIR)):
                 self.assertEqual(test is None, name in listed, where)
-            if where.startswith(coverage.CASES_DIR):
-                self.assertEqual(test is None, name in cases, where)
+            if where.startswith(coverage.STREAM_TAGS) and test is not None:
+                self.assertNotIn(Path(test).stem, listed, where)
 
 
 # A stand-in for cargo. Like the real test, it writes COVERAGE.md only when

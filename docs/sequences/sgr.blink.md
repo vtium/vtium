@@ -27,6 +27,9 @@ These tests check what vtium does with the sequences on this page.
 
 - `blinking_text_hides_as_blank_cells_but_under_the_cursor` in [crates/vtium-render/tests/blink.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-render/tests/blink.rs)
 - `blink_is_set_and_cleared` in [crates/vtium-term/tests/sgr.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/sgr.rs)
+- [tools/conformance/corpus/cases/sgr-basic.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-basic.bin)
+- [tools/conformance/corpus/cases/sgr-blink-reset.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-blink-reset.bin)
+- [tools/conformance/corpus/cases/sgr-rapid-blink.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-rapid-blink.bin)
 
 ## Where to read more
 

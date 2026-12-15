@@ -2,6 +2,7 @@
 # names, and an editor that opens on the alternate screen and quits. The
 # screens show the editor and then the next prompt.
 # spec: ctlseqs, the sequences the session sends
+# covers: DEC-1049
 size 30 8
 scrollback 20
 send "\e]0;user@host: ~\a\e[01;32muser@host\e[00m:\e[01;34m~\e[00m$ ls\r\n"
