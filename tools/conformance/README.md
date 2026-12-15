@@ -110,7 +110,7 @@ The output goes to `OUT`, `target/tier1-shots/` by default. `OUT` must be new, e
 | `error` | Why a replay or a drawing stopped, or `null`. |
 | `play` | The exact command that plays the picture's case or scenario live, as `make tier1-play CASE=NAME` or `make tier1-play SCENARIO=NAME`. |
 | `live` | `matches`, whether the live path's bytes for this screen draw this picture, and `file`, the live path's drawing when it differs, or `null`. |
-| `baselines` | One object for each baseline: `view` (`screen`, `frame`, `display` or `transcript`), `path` (from the repository's root), `matches`, and `differs`, the lines that differ. Each line has `side` (`baseline` or `output`), `line` (its number on its side) and `text` (the line as its file holds it). |
+| `goldens` | One object for each baseline: `view` (`screen`, `frame`, `display` or `transcript`), `path` (from the repository's root), `matches`, and `differs`, the lines that differ. Each line has `side` (`golden` for the baseline or `output`), `line` (its number on its side) and `text` (the line as its file holds it). |
 
 ## The copies
 
