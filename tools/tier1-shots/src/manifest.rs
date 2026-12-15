@@ -1,11 +1,10 @@
 //! Each picture's name and file, and `manifest.json`, which lists them.
 //!
-//! The pictures sit in three directories of the output: `corpus/NAME.png`
-//! and `vtium/NAME.png` for the replay cases, and `scenarios/NAME-NN.png`
-//! for the screens a scenario dumps, NN its dump's number from 01. The
-//! manifest lists every picture in the order the tool draws them: the
-//! corpus's cases in `cases.list`'s order, then vtium's, then the
-//! scenarios by name with each one's dumps in order. tools/conformance's
+//! The pictures sit in two directories of the output: `corpus/NAME.png`
+//! for the replay cases, and `scenarios/NAME-NN.png` for the screens a
+//! scenario dumps, NN its dump's number from 01. The manifest lists every
+//! picture in the order the tool draws them: the cases in `cases.list`'s
+//! order, then the scenarios by name with each one's dumps in order. tools/conformance's
 //! README describes each field.
 
 use crate::judge::Line;
@@ -13,10 +12,8 @@ use crate::judge::Line;
 /// The set a picture belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
-    /// A case of the copied corpus, `tools/conformance/corpus/`.
+    /// A case of tier 1's case list, `tools/conformance/corpus/`.
     Corpus,
-    /// One of vtium's own cases, `tools/conformance/vtium/`.
-    Vtium,
     /// A screen a behaviour scenario dumps, `tools/conformance/scenarios/`.
     Scenarios,
 }
@@ -27,7 +24,6 @@ impl Group {
     pub fn name(self) -> &'static str {
         match self {
             Group::Corpus => "corpus",
-            Group::Vtium => "vtium",
             Group::Scenarios => "scenarios",
         }
     }
@@ -259,10 +255,6 @@ mod tests {
             "corpus/sgr-basic.png"
         );
         assert_eq!(
-            file_name(Group::Vtium, "kit-anim", None),
-            "vtium/kit-anim.png"
-        );
-        assert_eq!(
             file_name(Group::Scenarios, "key-function", Some(3)),
             "scenarios/key-function-03.png"
         );
@@ -275,7 +267,7 @@ mod tests {
     fn shots() -> Vec<Shot> {
         vec![
             Shot {
-                group: Group::Vtium,
+                group: Group::Corpus,
                 name: "kit-anim".to_owned(),
                 dump: None,
                 width: 96,
@@ -286,12 +278,12 @@ mod tests {
                 goldens: vec![
                     Judged {
                         view: "screen".to_owned(),
-                        path: "tools/conformance/vtium/golden/kit-anim.txt".to_owned(),
+                        path: "tools/conformance/corpus/baselines/kit-anim.txt".to_owned(),
                         differs: Vec::new(),
                     },
                     Judged {
                         view: "frame".to_owned(),
-                        path: "tools/conformance/vtium/golden-frame/kit-anim.txt".to_owned(),
+                        path: "tools/conformance/corpus/baselines-frame/kit-anim.txt".to_owned(),
                         differs: vec![
                             Line {
                                 side: Side::Golden,
@@ -347,8 +339,8 @@ mod tests {
   "font": "unifont",
   "pictures": [
     {
-      "file": "vtium/kit-anim.png",
-      "group": "vtium",
+      "file": "corpus/kit-anim.png",
+      "group": "corpus",
       "name": "kit-anim",
       "dump": null,
       "width": 96,
@@ -361,8 +353,8 @@ mod tests {
       "play": "make tier1-play CASE=kit-anim",
       "live": {"matches": true, "file": null},
       "goldens": [
-        {"view": "screen", "path": "tools/conformance/vtium/golden/kit-anim.txt", "matches": true, "differs": []},
-        {"view": "frame", "path": "tools/conformance/vtium/golden-frame/kit-anim.txt", "matches": false, "differs": [
+        {"view": "screen", "path": "tools/conformance/corpus/baselines/kit-anim.txt", "matches": true, "differs": []},
+        {"view": "frame", "path": "tools/conformance/corpus/baselines-frame/kit-anim.txt", "matches": false, "differs": [
           {"side": "golden", "line": 7, "text": "anim 1 changed 0"},
           {"side": "output", "line": 7, "text": "anim 1 changed 1"}
         ]}

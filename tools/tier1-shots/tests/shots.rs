@@ -41,13 +41,13 @@ cells 1 0-0 w=1 fg=#cd0000 bg=#000000 ul=#cd0000
 fn set(tag: &str, frame: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("tier1-shots-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    for sub in ["cases", "golden", "golden-frame"] {
+    for sub in ["cases", "baselines", "baselines-frame"] {
         std::fs::create_dir_all(dir.join(sub)).unwrap();
     }
     std::fs::write(dir.join("cases.list"), "t 4 2\n").unwrap();
     std::fs::write(dir.join("cases/t.bin"), STREAM).unwrap();
-    std::fs::write(dir.join("golden/t.txt"), SCREEN).unwrap();
-    std::fs::write(dir.join("golden-frame/t.txt"), frame).unwrap();
+    std::fs::write(dir.join("baselines/t.txt"), SCREEN).unwrap();
+    std::fs::write(dir.join("baselines-frame/t.txt"), frame).unwrap();
     dir
 }
 
@@ -56,14 +56,14 @@ fn a_case_equal_to_its_goldens_matches_and_draws_at_8x16_cells() {
     let dir = set("match", FRAME);
     let corpus = Corpus::open(&dir).unwrap();
     let shoot::Drawn { shot, picture, .. } =
-        shoot::case(&corpus, Group::Vtium, &corpus.cases[0], None);
+        shoot::case(&corpus, Group::Corpus, &corpus.cases[0], None);
     assert_eq!(shot.error, None);
     let views: Vec<&str> = shot.goldens.iter().map(|g| g.view.as_str()).collect();
     assert_eq!(views, ["screen", "frame"]);
     assert!(shot.matches(), "{:?}", shot.goldens);
     assert_eq!(
         shot.goldens[1].path,
-        format!("{CONFORMANCE}/vtium/golden-frame/t.txt")
+        format!("{CONFORMANCE}/corpus/baselines-frame/t.txt")
     );
     let img = picture.expect("a picture");
     assert_eq!((img.width(), img.height()), (32, 32));
@@ -78,7 +78,7 @@ fn a_case_that_differs_from_a_golden_is_drawn_and_names_the_lines() {
     let dir = set("differs", &FRAME.replace("changed 8", "changed 0"));
     let corpus = Corpus::open(&dir).unwrap();
     let shoot::Drawn { shot, picture, .. } =
-        shoot::case(&corpus, Group::Vtium, &corpus.cases[0], None);
+        shoot::case(&corpus, Group::Corpus, &corpus.cases[0], None);
     assert!(picture.is_some());
     assert!(!shot.matches());
     assert_eq!(shot.goldens[0].differs, []);
@@ -105,7 +105,7 @@ fn two_drawings_of_a_case_write_the_same_bytes() {
     let dir = set("twice", FRAME);
     let corpus = Corpus::open(&dir).unwrap();
     let png = || {
-        let picture = shoot::case(&corpus, Group::Vtium, &corpus.cases[0], None).picture;
+        let picture = shoot::case(&corpus, Group::Corpus, &corpus.cases[0], None).picture;
         shoot::png(&picture.unwrap())
     };
     assert_eq!(png(), png());

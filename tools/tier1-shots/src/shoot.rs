@@ -312,7 +312,7 @@ pub fn case(set: &Corpus, group: Group, case: &Case, provisional: Option<&String
             }
         };
         let path = format!("{CONFORMANCE}/{}/{dir}/{}.txt", group.name(), case.name);
-        let differs = match set.golden(case, dir) {
+        let differs = match set.baseline(case, dir) {
             Ok(golden) => differing(&golden, &output, Masking::Counts),
             Err(why) => {
                 shot.error.get_or_insert(why);

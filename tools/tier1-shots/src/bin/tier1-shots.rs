@@ -5,10 +5,10 @@
 //! tier1-shots OUT
 //! ```
 //!
-//! Each case of `tools/conformance/corpus/` and `tools/conformance/vtium/`
-//! is replayed through vtium-replay's code, with its test commands and the
-//! fixture host, and checked against its goldens. The terminal it leaves
-//! is drawn into `OUT/corpus/NAME.png` or `OUT/vtium/NAME.png`. Each
+//! Each case of `tools/conformance/corpus/cases.list` is replayed through
+//! vtium-replay's code, with its test commands and the fixture host, and
+//! checked against its goldens. The terminal it leaves is drawn into
+//! `OUT/corpus/NAME.png`. Each
 //! screen a behaviour scenario of `tools/conformance/scenarios/` dumps is
 //! drawn into `OUT/scenarios/NAME-NN.png`, and the scenario's transcript is
 //! checked. `OUT/manifest.json` lists every picture (tools/conformance's
@@ -28,7 +28,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use vtium_conformance::runner::{Corpus, own};
+use vtium_conformance::runner::{Corpus, unapproved};
 use vtium_conformance::scenario::Sort;
 use vtium_conformance::scenario::run::Runner;
 use vtium_conformance::spec::Spec;
@@ -41,10 +41,6 @@ use vtium_tier1_shots::{CONFORMANCE, root};
 /// The interface's documents, each a later version of the one before, as
 /// `conformance` reads them.
 const INTERFACE: [&str; 2] = ["corpus/INTERFACE.md", "INTERFACE-vtium.md"];
-/// The lists of provisional goldens: the cases', which covers both sets,
-/// and the scenarios'.
-const CASES_PROVISIONAL: &str = "vtium/provisional.tsv";
-const SCENARIOS_PROVISIONAL: &str = "scenarios/provisional.tsv";
 /// What a run writes in OUT, and so what the next run removes.
 const MANIFEST: &str = "manifest.json";
 
@@ -82,12 +78,19 @@ fn ready(out: &Path) -> Result<(), String> {
 /// Every picture: each set's cases, then each behaviour scenario's dumps;
 /// and the behaviour scenarios that dump no screen, which have none.
 fn shots(tier1: &Path) -> Result<(Vec<Drawn>, Vec<String>), String> {
-    let cases = own::provisional(&read(&tier1.join(CASES_PROVISIONAL))?)?;
+    // the unapproved list, which the cases and the scenarios share
+    let listed: BTreeMap<String, String> =
+        unapproved::parse(&read(&tier1.join(unapproved::FILE))?)?;
     let mut out = Vec::new();
-    for (set, group) in SETS.iter().zip([Group::Corpus, Group::Vtium]) {
+    for set in SETS {
         let corpus = Corpus::open(&tier1.join(set))?;
         for case in &corpus.cases {
-            out.push(shoot::case(&corpus, group, case, cases.get(&case.name)));
+            out.push(shoot::case(
+                &corpus,
+                Group::Corpus,
+                case,
+                listed.get(&case.name),
+            ));
         }
     }
     let texts = INTERFACE
@@ -100,8 +103,6 @@ fn shots(tier1: &Path) -> Result<(Vec<Drawn>, Vec<String>), String> {
         &vtium_conformance::describe(),
         tier1.join("fixtures"),
     )?;
-    let listed: BTreeMap<String, String> =
-        own::provisional(&read(&tier1.join(SCENARIOS_PROVISIONAL))?)?;
     let dir = tier1.join(SCENARIOS);
     let mut undumped = Vec::new();
     for s in select::scenarios(&dir)? {
@@ -193,11 +194,10 @@ fn run(out: &Path) -> Result<bool, String> {
     let differ = list.iter().filter(|s| !s.matches()).count();
     let live = list.iter().filter(|s| !s.live.matches).count();
     println!(
-        "tier1-shots: {} pictures in {}: corpus {}, vtium {}, scenarios {}; {differ} differ from their goldens or failed; the live play draws {live} differently",
+        "tier1-shots: {} pictures in {}: corpus {}, scenarios {}; {differ} differ from their goldens or failed; the live play draws {live} differently",
         list.len(),
         out.display(),
         count(Group::Corpus),
-        count(Group::Vtium),
         count(Group::Scenarios),
     );
     println!(
@@ -266,7 +266,7 @@ mod tests {
         assert!(!dir.join("scenarios/old-01.png").exists());
         assert!(!dir.join(MANIFEST).exists());
         assert!(dir.join("notes.txt").is_file());
-        assert!(dir.join("corpus").is_dir() && dir.join("vtium").is_dir());
+        assert!(dir.join("corpus").is_dir() && dir.join("scenarios").is_dir());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
