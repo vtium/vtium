@@ -1,0 +1,239 @@
+//! The test cases' run on a tree of baselines written here: each test case
+//! in each configuration, skipped with its reason where it narrows them,
+//! and judged against its baseline, approved or not.
+
+use std::fs;
+use std::path::PathBuf;
+
+use vtium_testcases::{Narrowed, TestCase};
+use vtium_tier2::ppm::{self, Image};
+use vtium_tier2::report::{CaseReport, Status};
+use vtium_tier2::testcases::{self, Configuration, Store};
+
+fn dir(name: &str) -> PathBuf {
+    let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("testcases")
+        .join(name);
+    if d.exists() {
+        fs::remove_dir_all(&d).unwrap();
+    }
+    fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// Two configurations in unifont, on a color display and on a 1-bit one.
+fn configs() -> Vec<Configuration> {
+    testcases::configurations(
+        "color\tunifont\t16\tcolor\tcpu\t-\nmono\tunifont\t16\t1-bit\tcpu\t-\n",
+    )
+    .unwrap()
+}
+
+/// The repository's `text/ascii`, as `group/id`, narrowed to `narrowed`
+/// when it is given.
+fn case(id: &str, narrowed: Option<&[&str]>) -> TestCase {
+    let mut c = vtium_testcases::cases()
+        .iter()
+        .find(|c| c.id == "text/ascii")
+        .unwrap()
+        .clone();
+    c.id = id.to_owned();
+    c.configurations = narrowed.map(|names| Narrowed {
+        names: names.iter().map(|n| (*n).to_owned()).collect(),
+        reason: "it judges color alone".to_owned(),
+    });
+    c
+}
+
+/// Each case's report from a run of `cases` in `configs` against the
+/// baselines in `tree`, with `unapproved` not yet approved.
+fn run(
+    tree: &std::path::Path,
+    cases: &[TestCase],
+    configs: &[Configuration],
+    unapproved: &[String],
+) -> Vec<CaseReport> {
+    let planned = testcases::plan(cases, configs);
+    let (baselines, out) = (tree.join("baselines"), tree.join("out"));
+    let store = Store {
+        baselines: &baselines,
+        unapproved,
+        out: &out,
+        root: tree,
+    };
+    testcases::check_lists(&planned, &store).unwrap();
+    testcases::run(&planned, &store).unwrap()
+}
+
+fn status(reports: &[CaseReport], name: &str) -> (Status, String) {
+    let r = reports
+        .iter()
+        .find(|r| r.name == name)
+        .unwrap_or_else(|| panic!("no case {name}"));
+    (r.status, r.note.clone().unwrap_or_default())
+}
+
+#[test]
+fn the_committed_configurations_read() {
+    let text =
+        fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("configurations.tsv"))
+            .unwrap();
+    let configs = testcases::configurations(&text).unwrap();
+    let names: Vec<&str> = configs.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "unifont",
+            "unifont-1bit",
+            "outline",
+            "tier3-text-19",
+            "tier3-text-38"
+        ]
+    );
+}
+
+#[test]
+fn a_malformed_configuration_is_refused() {
+    for (row, why) in [
+        ("a\tunifont\t16\tcolor\tcpu", "want NAME"),
+        ("a\tunifont\t20\tcolor\tcpu\t-", "multiple of 16"),
+        ("a\toutline\t19\tcolor\tcpu\t-", "draws at 16"),
+        ("a\tterminus\t16\tcolor\tcpu\t-", "is not unifont"),
+        ("a\tunifont\t16\tgray\tcpu\t-", "not color or 1-bit"),
+        ("a\tunifont\t16\t1-bit\tcpu,gpu\t-", "depth reduction"),
+        ("a\tunifont\t16\tcolor\tgpu\t-", "not cpu or cpu,gpu"),
+        ("A\tunifont\t16\tcolor\tcpu\t-", "lowercase"),
+    ] {
+        let e = testcases::configurations(row).unwrap_err();
+        assert!(e.contains(why), "{row:?}: {e}");
+    }
+    let e =
+        testcases::configurations("a\tunifont\t16\tcolor\tcpu\t-\na\tunifont\t32\tcolor\tcpu\t-")
+            .unwrap_err();
+    assert!(e.contains("listed twice"), "{e}");
+    assert!(testcases::configurations("# none\n").is_err());
+}
+
+// A test case that names its configurations runs in those, and in each of
+// the others it is skipped with its reason; one that names none runs in
+// every configuration.
+#[test]
+fn a_narrowed_test_case_is_skipped_with_its_reason_where_it_does_not_run() {
+    let tree = dir("narrowed");
+    let cases = [
+        case("t/narrowed", Some(&["color", "tier3-only"])),
+        case("t/all", None),
+    ];
+    let configs = configs();
+    let planned = testcases::plan(&cases, &configs);
+    let written = testcases::record(&planned, &tree.join("baselines"), "drawn here").unwrap();
+    assert_eq!(written, ["color/t/narrowed", "color/t/all", "mono/t/all"]);
+    let reports = run(&tree, &cases, &configs, &[]);
+    let (st, note) = status(&reports, "mono/t/narrowed");
+    assert_eq!(st, Status::Skip);
+    assert_eq!(
+        note,
+        "skipped: the test case runs only in color: it judges color alone"
+    );
+    for name in ["color/t/narrowed", "color/t/all", "mono/t/all"] {
+        assert_eq!(status(&reports, name).0, Status::Pass, "{name}");
+    }
+    assert!(Status::Skip.passes());
+    // a narrowing that names none of tier 2's configurations skips them all
+    let elsewhere = [case("t/elsewhere", Some(&["tier3-only"]))];
+    let planned = testcases::plan(&elsewhere, &configs);
+    assert!(planned.iter().all(|p| p.skip.as_deref()
+        == Some("the test case runs in none of tier 2's configurations: it judges color alone")));
+}
+
+// An approved baseline judges its case: a pixel that moved fails it. Listed
+// as unapproved, the same difference is noted and fails nothing.
+#[test]
+fn a_moved_pixel_fails_an_approved_baseline_and_is_noted_on_an_unapproved_one() {
+    let tree = dir("moved");
+    let cases = [case("t/a", None)];
+    let configs = configs();
+    let planned = testcases::plan(&cases, &configs);
+    testcases::record(&planned, &tree.join("baselines"), "drawn here").unwrap();
+    let list = fs::read_to_string(tree.join("baselines/unapproved.tsv")).unwrap();
+    assert!(
+        list.ends_with("color/t/a\tdrawn here\nmono/t/a\tdrawn here\n"),
+        "{list}"
+    );
+    let path = tree.join("baselines/color/t/a.ppm");
+    let img = ppm::parse(&fs::read(&path).unwrap()).unwrap();
+    let mut rgb = img.rgb().to_vec();
+    rgb[(5 * img.width() as usize + 3) * 3] ^= 0x40;
+    let moved = Image::new(img.width(), img.height(), rgb).unwrap();
+    fs::write(&path, moved.to_ppm()).unwrap();
+
+    let reports = run(&tree, &cases, &configs, &[]);
+    let (st, _) = status(&reports, "color/t/a");
+    assert_eq!(st, Status::Fail);
+    assert_eq!(status(&reports, "mono/t/a").0, Status::Pass);
+    assert!(tree.join("out/testcases/diff/color/t/a.ppm").exists());
+
+    let unapproved = ["color/t/a".to_owned()];
+    let reports = run(&tree, &cases, &configs, &unapproved);
+    let (st, note) = status(&reports, "color/t/a");
+    assert_eq!(st, Status::Unapproved);
+    assert!(note.contains("judged, it would be fail"), "{note}");
+}
+
+// A case with no baseline is missing and names the command that records
+// it; a baseline that no case draws is missing too; record keeps a
+// baseline that exists.
+#[test]
+fn a_missing_baseline_names_its_record_command_and_record_keeps_what_exists() {
+    let tree = dir("missing");
+    let cases = [case("t/a", None)];
+    let configs = configs();
+    let reports = run(&tree, &cases, &configs, &[]);
+    let (st, note) = status(&reports, "color/t/a");
+    assert_eq!(st, Status::Missing);
+    assert_eq!(
+        note,
+        "no baseline: `make tier2-record` draws it, unapproved"
+    );
+
+    let planned = testcases::plan(&cases, &configs);
+    let baselines = tree.join("baselines");
+    fs::create_dir_all(baselines.join("color/t")).unwrap();
+    fs::write(baselines.join("color/t/a.ppm"), b"kept").unwrap();
+    fs::write(baselines.join("color/t/gone.ppm"), b"P6 1 1 255\n\0\0\0").unwrap();
+    let written = testcases::record(&planned, &baselines, "drawn here").unwrap();
+    assert_eq!(written, ["mono/t/a"]);
+    assert_eq!(fs::read(baselines.join("color/t/a.ppm")).unwrap(), b"kept");
+    fs::write(baselines.join("color/t/a.ppm"), b"P6 1 1 255\n\0\0\0").unwrap();
+    let reports = run(&tree, &cases, &configs, &["mono/t/a".to_owned()]);
+    let (st, note) = status(&reports, "color/t/gone");
+    assert_eq!(st, Status::Missing);
+    assert_eq!(
+        note,
+        "a baseline that no test case draws in that configuration"
+    );
+    assert!(testcases::record(&planned, &baselines, "two\tfields").is_err());
+}
+
+// An unapproved row must name a case the run draws, so a row left behind
+// by a removed or narrowed test case is refused before any case runs.
+#[test]
+fn an_unapproved_row_that_names_no_drawn_case_is_refused() {
+    let tree = dir("rows");
+    let cases = [case("t/narrowed", Some(&["color"]))];
+    let configs = configs();
+    let planned = testcases::plan(&cases, &configs);
+    let (baselines, out) = (tree.join("baselines"), tree.join("out"));
+    let unapproved = ["mono/t/narrowed".to_owned()];
+    let store = Store {
+        baselines: &baselines,
+        unapproved: &unapproved,
+        out: &out,
+        root: &tree,
+    };
+    let e = testcases::check_lists(&planned, &store).unwrap_err();
+    assert!(
+        e.ends_with("lists mono/t/narrowed, which no test case draws in that configuration"),
+        "{e}"
+    );
+}

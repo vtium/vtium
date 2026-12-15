@@ -1,0 +1,26 @@
+# Tier 2's test configurations: each test case of the test repository,
+# tools/testcases/, is drawn in every one of them, unless its .testcase file
+# narrows its configurations with a reason (ADR-1503 D11). README.md says
+# which axis each configuration varies.
+#
+# NAME     the configuration, the folder of its baselines under
+#          tools/testcases/baselines/tier2/
+# FONT     unifont: GNU Unifont as vtium compiles it in, at HEIGHT, a whole
+#          multiple of 16, in cells of HEIGHT/2 by HEIGHT;
+#          outline: tier 2's test font set at 16 pixels, DejaVu Sans Mono's
+#          9x16 cell; tier3-text: tier 3's font set tier3-text at HEIGHT, in
+#          the cell DejaVu Sans Mono gives there
+# HEIGHT   the font's height in pixels
+# DEPTH    color, or 1-bit
+# PATHS    cpu, or cpu,gpu: the GPU path draws each test case too, on Mesa's
+#          llvmpipe, and is judged exactly against the CPU path's drawing.
+#          A 1-bit display waits for present's depth reduction, so it is cpu.
+# TIER3    the variants of tier 3 whose grid this configuration draws: their
+#          font and cell, whatever their display's size; - for none
+#
+# NAME	FONT	HEIGHT	DEPTH	PATHS	TIER3
+unifont	unifont	16	color	cpu,gpu	-
+unifont-1bit	unifont	16	1-bit	cpu	-
+outline	outline	16	color	cpu,gpu	-
+tier3-text-19	tier3-text	19	color	cpu,gpu	2d-1280x800,2d-1366x768-potato,2d-7680x2160
+tier3-text-38	tier3-text	38	color	cpu,gpu	2d-7680x2160-font32
