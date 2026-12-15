@@ -33,7 +33,7 @@
 #                 latest step file
 #   fields        the fields of that screen, from the fields file the
 #                 player writes beside the step file, one LABEL<TAB>VALUE
-#                 line each
+#                 line each; absent when the player wrote none
 #   done          written last, once the step has played
 # and the case's own folder keeps exited, vtium-config's exit status once it
 # left or no while it runs, said, what the commands printed, commands, each
@@ -172,12 +172,15 @@ screen() {
     [ -z "$last" ] || cat "$last"
 }
 
-# The fields of the screen vtium-config drew last: the fields file the
-# player wrote beside its step file.
+# Copies the fields of the screen vtium-config drew last, the fields file
+# the player wrote beside its step file, to $1. It copies nothing when the
+# player wrote none, so the agent reports a field check there as the
+# stand-in runner does.
 fields() {
     local last
     last=$(latest)
-    [ -z "$last" ] || cat "${last%.txt}.fields" 2>/dev/null
+    [ -n "$last" ] && [ -f "${last%.txt}.fields" ] || return 0
+    cp "${last%.txt}.fields" "$1"
 }
 
 # Whether the screen vtium-config drew last offers the key $1 with the
@@ -228,7 +231,7 @@ play() {
         echo ok > "$dir/played"
     fi
     screen > "$dir/screen"
-    fields > "$dir/fields"
+    fields "$dir/fields"
     : > "$dir/done"
 }
 
