@@ -232,7 +232,7 @@ class LinkForm(unittest.TestCase):
         decisions = {'ADR-1401': {16}}
         self.assertIsNone(coverage.unknown_decision('ADR-1401 D16', decisions))
         self.assertIn('has no decision D17', coverage.unknown_decision('ADR-1401 D17', decisions))
-        self.assertIn('which no record is', coverage.unknown_decision('ADR-9998 D1', decisions))
+        self.assertIn('which no record is', coverage.unknown_decision('ADR-9998 D1', decisions))  # adr-cite-ignore: no such record, on purpose
         errors = []
         links = {'tier 2': {'bold': (['sgr.bold', 'sgr.no-such-row', 'ADR-1401 D17'], 't:3')},
                  'tier 1': {'x': (['sgr.no-such-row'], 'u:1')}}

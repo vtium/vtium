@@ -87,6 +87,21 @@ check
 reply \"\\e[200~x\\e[201~\"
 ";
 
+// A covers tag parts its ids by commas only, as docs/scripts/coverage
+// reads it, so a decision of a record stays one id.
+#[test]
+fn a_covers_tag_parts_its_ids_by_commas() {
+    // `# covers` and the colon apart, so the coverage lint reads no tag here
+    let text = CURSOR.replacen(
+        concat!("# covers", ": DEC-1"),
+        concat!("# covers", ": DEC-1, ADR-1401 D16,sgr.bold"),
+        1,
+    );
+    assert_ne!(text, CURSOR);
+    let s = parse("key-cursor-decckm", &text);
+    assert_eq!(s.row_ids, ["ADR-1401 D16", "DEC-1", "sgr.bold"]);
+}
+
 #[test]
 fn a_behaviour_scenario_reads_with_its_header_and_echoes_each_command() {
     let s = parse("key-cursor-decckm", CURSOR);

@@ -8,6 +8,9 @@ vtium's test repository: the visual test cases that every tier runs, each kept o
 | `cases/GROUP/NAME.testcase` | One test case. Its id is its path under `cases/` without the extension, such as `attributes/strike`. |
 | `src/lib.rs` | The library: it reads the files, refuses a malformed one, and places a fixture on a grid. |
 | `build.rs` | Compiles the files that `cases.list` names into the library, so a binary built from it reads no file at run time. |
+| `baselines/tier1/VIEW/ID.txt` | Tier 1's state baselines of each test case, one for each view of the terminal's state that tier 1 compares for it, such as `screen` and `frame`. `make conformance-testcases-write` writes those a test case lacks. |
+| `baselines/tier2/CONFIGURATION/ID.ppm` | Tier 2's image baselines of each test case, one for each test configuration it runs in. `make tier2-record` draws those a test case lacks. |
+| `baselines/tier1/unapproved.tsv`, `baselines/tier2/unapproved.tsv` | The baselines of each store that are not yet approved. A tier 1 row names a test case by its id, and a tier 2 row names it as `CONFIGURATION/ID`. |
 
 ```
 cargo test -p vtium-testcases   # parse every committed test case, and check the parser's refusals
@@ -99,8 +102,11 @@ An isolated test case changes what outlives it on a terminal, such as the palett
 
 ## Who reads it
 
-- `tools/specimens` lays the test cases out as the test card, draws them for each display profile into `docs/specimens/`, and gives the VT review its questions and screens.
-- Tier 1, tier 2 and tier 3 read the same test cases in the work that follows: tier 1 writes each fixture and compares the terminal's state, tier 2 draws it in each test configuration, and tier 3 plays it in its virtual machine.
+- `tools/specimens` lays out the test cases that run in every configuration as the test card, and draws them for each display profile into `docs/specimens/`. It gives the VT review its questions and screens. `specimens run-view` lays out any test cases side by side on a grid of any size, as a run view.
+- Tier 1 writes each fixture and compares the terminal's state against the test case's state baselines.
+- Tier 2 draws each test case in each of its test configurations, and compares the drawing against the test case's image baselines.
+- Tier 3's showcase draws three of its scenes as run views, whose bytes `specimens run-view` writes, and links each scene to its test cases' requirements.
+- The VT review asks one question for each test case. It asks those the card lays out on the card's screens. It asks a test case that narrows its configurations once in each font set it names, alone on the screen (`specimens case`).
 
 ## The test cases
 
@@ -110,5 +116,7 @@ The 38 test cases came from the test card's tests, which were blocks of 40×30 c
 - `screen/wide-margin` does the same, where its dots ran from the grid's left edge to its right one.
 
 On a grid wider than 40 columns, the character that wraps lands at the start of the row below, the grid's first column, so it stands left of the test case.
+
+Twenty-nine more test cases came from 27 pages of the VT review, `tools/vt/sections/`, whose checks each one keeps. They are the attributes `skip-ink`, `script`, `blink` and `rapid-blink`; the fonts `ligatures`, `glyph-fit` and `bitmap-outline`; thirteen languages under `languages/`; six kitty pictures under `pictures/`; and `screen/cursor-shape`, `screen/double-size-scripts` and `screen/double-size-powerline`. A page's checks that differ by font set went to a test case that narrows its configurations to those font sets. `tools/vt/card.map` pairs each page with its test cases, so a pass from before the change compares with a pass after it.
 
 Four test cases are orphans: `text/ascii`, `text/latin`, `text/greek-cyrillic` and `text/symbols`. They check that the font set draws each character of a script, and no row of ADR-1000's tables or decision of a record states that requirement yet.
