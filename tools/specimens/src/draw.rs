@@ -421,7 +421,13 @@ pub fn clusters_shown(profiles: &[&Profile]) -> Result<Vec<StyleClusters>, Strin
 /// A terminal of `layout`'s grid that has taken `bytes`, as a host starts
 /// one: the Unicode width method, and what RIS returns to.
 pub fn terminal(layout: &Layout, bytes: &[u8]) -> Result<Terminal, String> {
-    let mut term = Terminal::new(layout.cols, layout.rows, 0);
+    grid_terminal(layout.cols, layout.rows, bytes)
+}
+
+/// A terminal of a grid `cols` by `rows` that has taken `bytes`, as
+/// [`terminal`] starts one.
+pub fn grid_terminal(cols: usize, rows: usize, bytes: &[u8]) -> Result<Terminal, String> {
+    let mut term = Terminal::new(cols, rows, 0);
     term.set_default_width_method(WidthMethod::Unicode);
     term.screen_mut().set_width_method(WidthMethod::Unicode);
     let mut rest = bytes;
