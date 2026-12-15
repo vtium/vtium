@@ -2011,8 +2011,11 @@ class VariantTest(unittest.TestCase):
                 self.assertNotIn("sixel-evict-zoomed", cases)
                 self.assertIn("photo-scroll", cases)
                 self.assertIn("vt-restore", cases)
+        # a default variant's cases are its screens' (PLAYING_SCREENS for a
+        # variant that plays the test cases)
         for name in t3_scenario.DEFAULT_VARIANTS:
-            self.assertEqual(t3_scenario.variant_cases(name), t3_evaluate.CASES)
+            self.assertEqual(t3_scenario.variant_cases(name),
+                             t3_evaluate.cases(t3_scenario.screens_of(name)))
         with open(os.path.join(t3_common.GUEST, "vtium-minimal-psf.conf")) as f:
             self.assertIn("font-engine=psf\n", f.read())
 
@@ -6809,7 +6812,7 @@ class DefaultVariantsTest(unittest.TestCase):
                        for e in t3_scenario.evaluate_variant(self.VARIANT, {}, meta, LOG)}
         named = lambda screen: t3_common.rel(os.path.join(self.root, self.VARIANT,
                                                           screen + ".png"))
-        for case, screen in (("cjk", "cjk"), ("vt-restore", "cjk"), ("sgr", "sgr"),
+        for case, screen in (("cjk", "cjk"), ("vt-restore", "cjk"), ("emoji", "emoji"),
                              ("photo-scrollforward", "photo-scroll")):
             with self.subTest(case):
                 self.assertEqual(baselines[case], named(screen))
@@ -14137,6 +14140,46 @@ class TestCasesTest(unittest.TestCase):
         self.assertEqual(a["2d-1280x800/testcase:g/a"]["error"], "screen did not settle")
         a = self.judge([2, 1], baseline=False)["2d-1280x800/testcase:g/a"]
         self.assertEqual(a["status"], "missing")
+
+
+class RetiredScreensTest(unittest.TestCase):
+    """A variant that plays the test cases draws none of the screens they
+    replace (t3_testcases.REPLACED), and a screen retires only where each
+    test case that replaces it runs on an approved tier 2 baseline
+    (ADR-1503 D11)."""
+
+    def test_each_replacing_test_case_runs_on_an_approved_baseline(self):
+        unapproved = t3_testcases.read_unapproved()
+        cases = t3_testcases.testcases()
+        narrowed = [v for v in t3_scenario.VARIANTS
+                    if t3_scenario.screens_of(v) is t3_scenario.PLAYING_SCREENS]
+        self.assertEqual(sorted(narrowed),
+                         ["2d-1366x768-potato", "2d-7680x2160", "2d-7680x2160-font32"])
+        for variant in narrowed:
+            configuration = t3_testcases.configuration_of(variant)
+            self.assertIsNotNone(configuration, variant)
+            played = {c["id"] for c in t3_testcases.selection(configuration, cases)[0]}
+            for screen, replacing in t3_testcases.REPLACED.items():
+                self.assertNotIn(screen, t3_scenario.screens_of(variant))
+                for id in replacing:
+                    with self.subTest(variant=variant, screen=screen, testcase=id):
+                        self.assertIn(id, played)
+                        self.assertTrue(os.path.exists(t3_testcases.baseline_of(configuration, id)))
+                        self.assertNotIn("%s/%s" % (configuration, id), unapproved)
+
+    def test_a_variant_others_are_judged_by_keeps_their_screens(self):
+        # gl-1280x800 is judged by 2d-1280x800's baselines and gpu-1280x800
+        # by its captures, so 2d-1280x800 draws every screen they draw.
+        judged_by = list(t3_evaluate.BASELINES_OF.items()) + list(
+            t3_scenario.SAME_AS_CAPTURE.items())
+        for variant, other in judged_by:
+            if variant in t3_scenario.VARIANTS:
+                with self.subTest(variant=variant, judged_by=other):
+                    self.assertLessEqual(set(t3_scenario.screens_of(variant)),
+                                         set(t3_scenario.screens_of(other)))
+
+    def test_vt_restore_keeps_its_screen(self):
+        self.assertEqual(t3_scenario.PLAYING_SCREENS[-1], t3_evaluate.SAME_AS["vt-restore"])
 
 
 if __name__ == "__main__":
