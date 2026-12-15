@@ -138,6 +138,7 @@ not_in_nav = """
 /acceptance/*.md
 /design-notes/*.md
 /design-notes/vtium-config/*.md
+/design-notes/vtium-config/ui-spec/*.md
 /specimens/*/README.md
 /specimens/simulated/*/README.md
 /assets/logo/README.md
