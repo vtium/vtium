@@ -13019,6 +13019,13 @@ done
                          "\"Name\", \"Font set\", \"Size\"")
         self.assertIn("no field at all", judge("field \"Name\" shows \"big\"",
                                                self.state(fields="")))
+        # the line being typed with nothing typed: the label, a tab and no value
+        typed = self.state(fields="Name\t\nFont set\tmono\n")
+        self.assertIsNone(judge("field \"Name\" shows \"\"", typed))
+        self.assertEqual(judge("field \"Name\" shows \"big\"", typed),
+                         "the field \"Name\" shows \"\", not \"big\"")
+        self.assertEqual(judge("field \"Name\" shows \"\"", fields),
+                         "the field \"Name\" shows \"big\", not \"\"")
         self.assertIn("no fields file", judge("field \"Name\" shows \"big\"",
                                               self.state(fields=None)))
         # the top row's count of the changes not saved
