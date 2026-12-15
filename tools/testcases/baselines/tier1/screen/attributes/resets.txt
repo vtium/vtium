@@ -1,0 +1,9 @@
+size 40x1
+cursor 32,0
+flags AUTO_WRAP
+row 0 |22-29 off Sphinx of black quartz|
+attr 0 0-9 fg=8
+attr 0 10-12 bold italic underline blink strike
+attr 0 13-15 bold underline blink strike
+attr 0 16-18 bold blink strike
+attr 0 19-24 bold blink

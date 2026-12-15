@@ -1,0 +1,19 @@
+size 40x15
+cursor 28,14
+flags AUTO_WRAP
+display-cursor 28,14 left
+row 0 |2 Latin      ä̧́ ŏ̤̃ ệ̀ ǘ̈ x̴̵̶|
+row 1 |2 Armenian   Բարեւ աշխարհ|
+row 2 |2 Hebrew     םלָוֹע םוֹלשָׁ|
+row 3 |2 Arabic     ملاعلاب ابحرم|
+row 4 |3 Polytonic  ἀρχὴ ᾅδης ῥῆμα|
+row 5 |3 Devanagari नमस्ते दुनिया|
+row 6 |3 Tamil      வணக்கம் உலகம்|
+row 7 |3 Thai       สวัสดีชาวโลก|
+row 8 |3 Georgian   გამარჯობა|
+row 9 |3 Ethiopic   ሰላም ለዓለም|
+row 10 |3 Jamo       ᄒᆞᆫ ᄀᆞᆯ ᄋᆞᆫ|
+row 11 |4 CJK Ext B  𠀀 𠀋 𡈽 𠀃 𠜎|
+row 12 |4 Math       𝐀𝐁𝐂 𝑥𝑦𝑧 𝔄𝔅 𝕏𝕐 𝟘𝟙𝟚|
+row 13 |4 Gothic     𐌲𐌿𐍄𐌹𐍃𐌺|
+row 14 |4 Legacy     🯰🯱🯲🯳🯴🯵🯶🯷🯸🯹 🯀🯁🯂🯃|

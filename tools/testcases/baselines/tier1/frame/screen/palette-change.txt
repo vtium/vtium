@@ -1,0 +1,20 @@
+size 40x6
+cursor 34,5
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 240
+frame-cursor 34,5 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |written in color 1, red when written:|
+cells 0 0-36 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 1 |color 1, color 1, color 1, color 1|
+cells 1 0-33 w=1 fg=#ffa500 bg=#000000 ul=#ffa500
+row 2 | on color 1  and underlined in 1|
+cells 2 0-11 w=1 fg=#000000 bg=#ffa500 ul=#000000
+cells 2 12-16 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 2 17-31 w=1 fg=#ffa500 bg=#000000 ul=#ffa500 underline=single
+row 3 |in color 9, bright red, which stays:|
+cells 3 0-35 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 4 |color 9, color 9, color 9, color 9|
+cells 4 0-33 w=1 fg=#ff0000 bg=#000000 ul=#ff0000
+row 5 |then OSC 4 sets color 1 to orange.|
+cells 5 0-33 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f

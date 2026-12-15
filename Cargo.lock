@@ -1917,6 +1917,7 @@ dependencies = [
  "vtium-platform",
  "vtium-render",
  "vtium-term",
+ "vtium-testcases",
 ]
 
 [[package]]

@@ -1,0 +1,21 @@
+size 40x6
+cursor 25,5
+flags AUTO_WRAP
+row 0 |53        overlined text|
+attr 0 0-9 fg=8
+attr 0 10-23 overline
+row 1 |53;31     overlined red|
+attr 1 0-9 fg=8
+attr 1 10-22 fg=1 overline
+row 2 |53;4      overlined, under|
+attr 2 0-9 fg=8
+attr 2 10-25 underline overline
+row 3 |53;9      overlined, struck|
+attr 3 0-9 fg=8
+attr 3 10-26 strike overline
+row 4 |53 wide   中文 日本語|
+attr 4 0-9 fg=8
+attr 4 10-20 overline
+row 5 |53, 55    overlined plain|
+attr 5 0-9 fg=8
+attr 5 10-18 overline

@@ -1,0 +1,41 @@
+# Tier 1's unapproved state baselines of the test repository (ADR-1503 D10, D11): ID<TAB>REASON, one line a test case.
+# An ID is a line of tools/testcases/cases/cases.list, whose screen, frame and display baselines here wait for review.
+# An unapproved baseline is compared and reported, and fails no run. make conformance-testcases-write adds each new one.
+text/ascii	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+text/latin	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+text/greek-cyrillic	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+text/combining	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+text/cjk	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+text/symbols	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+attributes/each	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+attributes/resets	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+attributes/underline-styles	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+attributes/underline-colors	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+attributes/together	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+attributes/strike	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+attributes/conceal	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+color/sixteen	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+color/backgrounds	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+color/256	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+color/24-bit	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+color/reverse-dim	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+color/forms	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+color/grays	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+sprites/boxes	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+sprites/blocks	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+sprites/braille	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+sprites/legacy	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+sprites/nerd-fonts	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+escapes/overline	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+escapes/charsets	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+escapes/rectangles	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+emoji/emoji	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+emoji/utf-8	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+emoji/wide-margin	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+screen/wide-margin	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+screen/ink-scheme	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+screen/double-size	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+screen/scroll-region	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+screen/bidi	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+screen/reverse-screen	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review
+screen/palette-change	recorded from vtium's output on 2026-12-14; its state baseline waits for D10's review

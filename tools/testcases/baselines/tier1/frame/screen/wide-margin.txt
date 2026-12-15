@@ -1,0 +1,18 @@
+size 40x4
+cursor 19,3
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 160
+frame-cursor 19,3 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |placed with CHA in the last column·····|
+cells 0 0-33 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 1 |文 <- wrapped whole|
+cells 1 0-0 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 1-1 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 2-18 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 2 |an emoji in the last column············|
+cells 2 0-26 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 3 |😀 <- wrapped whole|
+cells 3 0-0 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 3 1-1 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 3 2-18 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f

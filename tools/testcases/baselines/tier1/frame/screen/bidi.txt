@@ -1,0 +1,21 @@
+size 40x9
+cursor 9,8
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 360
+frame-cursor 9,8 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |Hebrew, typed alef first:|
+cells 0 0-24 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 1 |among Latin abc אבג xyz|
+cells 1 0-11 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 2 |a number    abc אבג 123 xyz|
+cells 2 0-11 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 3 |brackets    abc (אבג) xyz|
+cells 3 0-11 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 4 |all Hebrew  אבג (דהו) אבג|
+cells 4 0-11 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 5 ||
+row 6 |mode 2501, from the right edge:|
+cells 6 0-30 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 7 |אבג 123 דהו|
+row 8 |سلام 2026|
