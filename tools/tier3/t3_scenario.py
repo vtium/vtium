@@ -35,7 +35,7 @@ import t3_use_cases
 import t3img
 from t3_common import BASE, BASE_SYSVINIT, GUEST, GUEST_SYSVINIT, ROOT, RUNDIR, rel
 from t3_evaluate import (BENCHMARKS, CASES, DRAWS_PICTURES, IMAGE_SCREENS, KEYED, KEYS_AFTER,
-                         NO_GOLDEN, PICTURE_SCREENS, REPLIES, SCREENS, SHOWS, SMALL_SCREENS,
+                         NO_BASELINE, PICTURE_SCREENS, REPLIES, SCREENS, SHOWS, SMALL_SCREENS,
                          cases, evaluate, not_shown)
 from t3_qemu import Qemu, char_qcodes, make_iso, not_blank, wait_stable
 
@@ -46,11 +46,11 @@ from t3_qemu import Qemu, char_qcodes, make_iso, not_blank, wait_stable
 # screen, the image ones included (t3_evaluate.IMAGE_SCREENS), so its
 # console is built with images ("tree_features"). The five default variants
 # build it with scroll-pan and split too, as the packages do, so their
-# goldens show the rows of history above the screen in the spare lines above
+# baselines show the rows of history above the screen in the spare lines above
 # the grid, and their console runs as a root process and a drawing process
 # that runs as the account vtium.
-# Every variant's cases are judged by the goldens in goldens/VARIANT/, but
-# those of a variant judged by another's goldens (t3_evaluate.GOLDENS_OF)
+# Every variant's cases are judged by the baselines in baselines/VARIANT/, but
+# those of a variant judged by another's baselines (t3_evaluate.BASELINES_OF)
 # and those of a variant judged another way ("verdict").
 #
 # References:
@@ -226,9 +226,9 @@ VARIANTS = {
     # The GL variant, run on vtium's GPU path: 2d-1280x800's
     # display on virtio-gpu with virgl, with hwaccel on (vtium-gl.conf).
     # The log must name the gpu renderer for every display, and each case
-    # is judged by 2d-1280x800's golden of it, exactly
-    # (t3_evaluate.GOLDENS_OF), since the GPU path draws the CPU path's
-    # bytes (ADR-1303 D1, D11), so the variant has no goldens of its own.
+    # is judged by 2d-1280x800's baseline of it, exactly
+    # (t3_evaluate.BASELINES_OF), since the GPU path draws the CPU path's
+    # bytes (ADR-1303 D1, D11), so the variant has no baselines of its own.
     "gl-1280x800": {
         **TEXT_SET,
         "device": "virtio-vga-gl,xres=1280,yres=800,edid=on",
@@ -247,7 +247,7 @@ VARIANTS = {
     # The log must name the gpu renderer for every display, and each case
     # is judged by 2d-1280x800's capture of it in the same run, byte for
     # byte (SAME_AS_CAPTURE), since the GPU path draws the CPU path's bytes
-    # (ADR-1303 D1), as tier 2 judges it; no golden judges it.
+    # (ADR-1303 D1), as tier 2 judges it; no baseline judges it.
     "gpu-1280x800": {
         **TEXT_SET,
         "device": "virtio-vga-gl,xres=1280,yres=800,edid=on",
@@ -269,7 +269,7 @@ VARIANTS = {
 # switches no VT in the scenario. Then its checks (t3_clock.CHECKS) draw an
 # idle screen and have the agent change the vtlook, look-clock and
 # dpms-timeout through vtium reload. They read the render timer's flips
-# under off, whose capture of t3-roll-afterglow its golden judges, under
+# under off, whose capture of t3-roll-afterglow its baseline judges, under
 # refresh, while the displays are blank and while tty3 is shown, and
 # measure a clock frame's CPU time. The second runs the same machine with
 # one vCPU and measures the cost alone (ADR-1305 D4's note of 2026-12-01).
@@ -288,7 +288,7 @@ CLOCK_VARIANTS = ["gl-1280x800-clock", "gl-1280x800-clock-1cpu"]
 # vtium.conf names the vtlook t3-ghostty-crt (guest/looks, "looks"). The
 # guest's /etc/vtium/shaders holds crt.glsl, the author's file, which the
 # batch file lists ("ghostty_shaders"). It draws two screens under the
-# shader, each judged by its own golden, switches VT and back, and reads
+# shader, each judged by its own baseline, switches VT and back, and reads
 # the console's log for the line that says the shader loaded. It runs only
 # when named.
 VARIANTS["gl-1280x800-ghostty"] = dict(
@@ -298,7 +298,7 @@ VARIANTS["gl-1280x800-ghostty"] = dict(
     checks=[t3_ghostty.CASE])
 
 # A variant judged by another's captures of the same run, case by case and
-# byte for byte, in place of goldens: the GPU path's console by the CPU
+# byte for byte, in place of baselines: the GPU path's console by the CPU
 # path's (ADR-1303 D1). Its cases carry the status capture until
 # judge_by_capture judges them, which a run that leaves the other variant
 # out refuses to do.
@@ -351,21 +351,21 @@ POWER_VARIANTS = ["power-reboot", "power-reboot-hard", "power-off", "power-suspe
 # the same tree in direct mode under logind with no LIBSEAT_BACKEND, and
 # checks that vtium leaves libseat's logind backend alone there and runs on
 # the kernel's VT (t3_seat.CHECKS "direct"). Each logs in, draws two screens and switches VTs through the seat as
-# 2d-potato-min does, judged by its goldens (t3_evaluate.GOLDENS_OF), and
+# 2d-potato-min does, judged by its baselines (t3_evaluate.BASELINES_OF), and
 # checks the console's log for the seat and the keyboards opened through it
 # (t3_seat.CHECKS "seat"). The panic variant crashes the kernel while vtium
 # shows its login prompt and keeps the screen the panic leaves
 # (t3_seat.CHECKS "kernel-panic"). The kernel-message variant makes the
 # kernel log an error while vtium shows its login prompt, and judges the
-# screen by its golden (t3_seat.CAPTIONS "kernel-message").
+# screen by its baseline (t3_seat.CAPTIONS "kernel-message").
 SEAT = {
     "device": "virtio-vga,xres=1366,yres=768,edid=on",
     "display": "none",
     "conf": "vtium-minimal.conf",
-    # 2d-potato-min's goldens show terminus, the font the minspec console
+    # 2d-potato-min's baselines show terminus, the font the minspec console
     # draws with no font named. A console built with features draws
     # cullet-mono then (ADR-1204 D2), so these variants name terminus to
-    # draw what those goldens show on any tree.
+    # draw what those baselines show on any tree.
     "conf_extra": ["font-name=terminus"],
     "renderer": "cpu",
     "cpus": 1,
@@ -401,7 +401,7 @@ VARIANTS["hand-over"] = dict(SEAT, tree_features=[], checks=["hand-over"], agent
 # split-direct runs the minspec machine's direct mode on a tree built with
 # split, whose console runs as a root process and a drawing process under
 # the account vtium (ADR-1400 D4). It logs in, draws its screens and
-# switches VTs as 2d-potato-min does, judged by its goldens, then its checks
+# switches VTs as 2d-potato-min does, judged by its baselines, then its checks
 # (t3_split.CHECKS) read the drawing process's status, switch away while a
 # graphical program run as root takes the card, reload vtium.conf with a new
 # color scheme through vtium reload, and kill the drawing process. The
@@ -415,7 +415,7 @@ VARIANTS["split-direct"] = dict(SEAT, tree_features=["split"],
 # runs one session process for each console as the account vtium-session
 # and draws each console from it (ADR-1400 D4, the third slice). It logs
 # in, draws its screens and switches to tty3 and back as 2d-potato-min
-# does, judged by its goldens; the switch starts vtium on tty3 too, so two
+# does, judged by its baselines; the switch starts vtium on tty3 too, so two
 # consoles run on two VTs. Its checks (t3_sessions.CHECKS) read each session
 # process's confinement and the drawing process's descriptors from /proc,
 # type into tty2's shell, draw a sixel picture and play a kitty animation
@@ -470,7 +470,7 @@ SEAT_VARIANTS = ["seat-seatd", "seat-logind", "direct-logind", "seat-seatd-wait"
 # minimal configuration; once it shows its login prompt, the agent stops it,
 # removes /etc/vtium, the font files tier 3 installs for vtium and the font
 # helper, and starts it again. Its cases are the new vtium's login prompt and
-# the notice of a kernel message, both judged by their goldens.
+# the notice of a kernel message, both judged by their baselines.
 VARIANTS["builtin-font"] = dict(POWER, conf="vtium-minimal.conf", builtin=True, agent=True)
 
 # apply-root checks vtium-config's privileged step as root (t3_apply) on
@@ -482,7 +482,7 @@ VARIANTS["builtin-font"] = dict(POWER, conf="vtium-minimal.conf", builtin=True, 
 # frits' directory at mode 0777, which apply must refuse, and starts vtium
 # again. Before that, the case apply-revert runs a trial that no key
 # answers, which must go back and leave /etc/vtium as it was. Each case is
-# a check without a golden: the login prompt after the trial went back,
+# a check without a baseline: the login prompt after the trial went back,
 # and the new vtium's screen, each kept when its check passes.
 #
 # References:
@@ -535,7 +535,7 @@ SEAT_VARIANTS.append("boot-claim")
 # (keyboard-hotplug), which vtium hears from the kernel's own events, so its
 # display has the id QMP types on and it has usb-keyboards' USB devices. The
 # drawing variants draw at 640x480 in the 8x16 test font, cjk last for
-# vt-restore, judged by vtium's own goldens. sysvinit-two-vts starts
+# vt-restore, judged by vtium's own baselines. sysvinit-two-vts starts
 # two consoles at the boot that open the card at the same time, and
 # checks that each draws its own login (vtium/vtium#139). The power variants press one
 # key each, as each ends the VM: key-reboot, whose SIGINT runs the
@@ -581,14 +581,14 @@ VARIANTS["busybox-power-off"] = dict(POWER, guest="sysvinit", init="busybox",
 SYSVINIT_VARIANTS.append("busybox-power-off")
 
 # Displays and keyboards beyond one of each (t3_devices), on the minspec
-# machine at 640x480 in the 8x16 test font, judged by vtium's own goldens,
+# machine at 640x480 in the 8x16 test font, judged by vtium's own baselines,
 # each run only when named. two-outputs-mirror is one card with two outputs
 # and two-cards-mirror two cards with one each: each screen is captured
 # from every output ("outputs"), and the mirror check holds every output's
 # capture to the first's, the one grid vtium draws on every display today.
 # two-cards-mirror-hotplug is two-cards-mirror with a second card that QEMU
-# can hotplug (t3_devices.SECOND_CARD), judged by two-cards-mirror's goldens
-# (t3_evaluate.GOLDENS_OF): it pulls the card out and plugs it back in
+# can hotplug (t3_devices.SECOND_CARD), judged by two-cards-mirror's baselines
+# (t3_evaluate.BASELINES_OF): it pulls the card out and plugs it back in
 # through QMP ("checks").
 # usb-keyboards puts a keyboard in the USB port ADR-1401's example rule
 # names, has the guest's udev read the example files the tree installs, and
@@ -626,7 +626,7 @@ DEVICE_VARIANTS = ["two-outputs-mirror", "two-cards-mirror", "two-cards-mirror-h
                    "usb-keyboards"]
 
 # vtium's pictures on the minspec machine at 640x480 in the 8x16 test font,
-# judged by vtium's own goldens, run by make tier3-images. The tree's
+# judged by vtium's own baselines, run by make tier3-images. The tree's
 # console must be built with images ("tree_features"), which puts the image
 # helper and its sysusers file in the tree (ADR-1101 D1, D2), and the disc
 # carries the test pictures t3_pictures.py writes ("pictures"). It draws
@@ -698,7 +698,7 @@ VARIANTS["sandbox-off-640x480"] = {
 # helper generates at run time ("deferred_frits"). The fonts scene
 # switches the console to each of the other frits with OSC 50. Its cases
 # carry the status capture ("verdict"): each passes once it is captured and
-# judges nothing, and no golden judges it. It switches no VT, and runs only
+# judges nothing, and no baseline judges it. It switches no VT, and runs only
 # when named, by tools/tier3/showcase.sh. A scene that asks for the mouse
 # pointer (t3_pointer.pointed) gets it moved onto the cell it names, and its
 # capture shows the arrow, which vtium draws into the frame.
@@ -723,7 +723,7 @@ VARIANTS["showcase-1920x1080"] = {
 # (t3_heads), on the device variants' machine, each run only when named.
 # A variant names its head file ("heads", from the repository's root), the
 # policy its checks expect ("policy"), and the case of the console's first
-# screen, judged by vtium's provisional golden ("first"). One whose console
+# screen, judged by vtium's unapproved baseline ("first"). One whose console
 # gives no login ("login": False) draws no screen and switches no VT; its
 # checks follow the first screen. Each runs the agent (t3_heads), and the
 # getty-fallback check fails vtium in the ways "failures" names; the
@@ -870,7 +870,7 @@ HEAD_VARIANTS = ["heads-two-heads", "heads-partly-open", "heads-closed-broken",
 # VT (t3_heads CHECKS "no-vt"), which it shows at once without
 # --no-switchvt. Each runs the machine, configuration and head
 # file of a variant on a VT, and the screens it shares with that variant are
-# judged by that variant's goldens (t3_evaluate.GOLDENS_OF).
+# judged by that variant's baselines (t3_evaluate.BASELINES_OF).
 # novt-closed-unmatched is heads-closed-unmatched without VTs: vtium turns
 # the display's output off, sets up no display and draws no notice (t3_heads
 # CHECKS "display-off"). novt-closed-broken is
@@ -918,6 +918,94 @@ TREE_WITHOUT.update({v: (SINGLE_PROCESS, "the broker refuses to start with no VT
                      for v in NOVT_VARIANTS})
 for _name, (_features, _why) in TREE_WITHOUT.items():
     VARIANTS[_name]["tree_without"] = list(_features)
+
+# The variants that are only test configurations: each draws screens in a
+# display, font and build of its own, and its cases are those screens,
+# judged by its baselines. The screens' `# covers:` lines link them to the
+# requirements they verify (t3_requirements).
+CONFIGURATIONS = {"2d-1280x800", "2d-1366x768-potato", "2d-7680x2160", "2d-7680x2160-font32",
+                  "2d-potato-min-psf", "2d-320x240-psf8", "2d-640x480-psf16",
+                  "showcase-1920x1080"}
+# Every other variant is an end-to-end system test (ADR-1503 D11): it
+# checks what the installed vtium does on the guest beyond drawing screens,
+# such as a seat, a power key, a hand-over or a session that survives a
+# restart. Each names the requirements its checks verify, in the form of a
+# screen's `# covers:` line: rows of ADR-1000's tables and decisions of
+# records, separated by commas. An empty entry is an orphan test, which no
+# record or row its checks cite covers yet: the power keys, which no
+# decision describes. 2d-potato-min's pointer case is linked, and its
+# key-echo check, a measurement, is not. An end-to-end variant draws few
+# screens or none, often sgr and cjk: its checks judge the system, and the
+# test configurations draw every screen.
+REQUIREMENTS = {
+    "2d-potato-min": "ADR-1304 D7",
+    "2d-640x480-frit": "ADR-1301 D2, ADR-1204 D5",
+    "2d-640x480-frit-held": "ADR-1301 D2",
+    "gl-1280x800": "ADR-1303 D1",
+    "gpu-1280x800": "ADR-1303 D1",
+    "gl-1280x800-clock": "ADR-1305 D3, ADR-1305 D4, ADR-1305 D5",
+    "gl-1280x800-clock-1cpu": "ADR-1305 D4",
+    "gl-1280x800-ghostty": "ADR-1304 D20",
+    "power-reboot": "",
+    "power-reboot-hard": "",
+    "power-off": "",
+    "power-suspend-off": "",
+    "power-suspend-logind": "",
+    "seat-seatd": "platform.libseat",
+    "seat-logind": "platform.libseat, ADR-1400 D3",
+    "direct-logind": "ADR-1400 D3",
+    "seat-seatd-wait": "platform.libseat",
+    "seat-seatd-stop": "platform.libseat",
+    "panic-sysrq": "ADR-1401 D15",
+    "kmsg-notice": "ADR-1401 D15",
+    "hand-over": "ADR-1401 D16, platform.hand-back",
+    "split-direct": "ADR-1400 D4, ADR-1406 D1, ADR-1406 D8",
+    "split-sessions": "ADR-1400 D4",
+    "reload-direct": "ADR-1406 D1, ADR-1406 D8",
+    "split-seatd": "platform.libseat, ADR-1400 D4, ADR-1406 D1, ADR-1406 D8",
+    "split-logind": "platform.libseat, ADR-1400 D3, ADR-1400 D4, ADR-1406 D1, ADR-1406 D8",
+    "builtin-font": "ADR-1204 D1, ADR-1401 D15",
+    "apply-root": "ADR-1401 D12, ADR-1403 D8",
+    **{name: "ADR-1204 D16" for name in t3_fonts.variants()},
+    "legacy-computing": "ADR-1204 D16, ADR-1209 D5",
+    "boot-claim": "ADR-1500 D7",
+    "sysvinit-640x480": "ADR-1500 D7",
+    "sysvinit-no-udev": "ADR-1500 D7, ADR-1401 D8",
+    "sysvinit-two-vts": "ADR-1500 D7",
+    "sysvinit-reboot": "",
+    "sysvinit-restart": "",
+    "sysvinit-power-off": "",
+    "busybox-power-off": "",
+    "two-outputs-mirror": "platform.heads",
+    "two-cards-mirror": "platform.heads",
+    "two-cards-mirror-hotplug": "ADR-1401 D8",
+    "usb-keyboards": "ADR-1401 D4, ADR-1401 D8, ADR-1401 D10, ADR-1401 D12",
+    "images-640x480": "ADR-1101 D2",
+    "images-640x480-nobody": "ADR-1101 D2, ADR-1101 D10",
+    "images-login-640x480": "image.login, ADR-1100 D17",
+    "sandbox-off-640x480": "ADR-1200 D15, ADR-1101 D9",
+    "heads-partly-open": "ADR-1401 D7, ADR-1401 D9",
+    "heads-closed-broken": "ADR-1401 D7, ADR-1401 D9",
+    "heads-policy-typo": "ADR-1401 D7, ADR-1401 D9",
+    "heads-closed-unmatched": "ADR-1401 D3, ADR-1401 D9",
+    "heads-two-heads": "platform.heads, ADR-1401 D1",
+    "heads-off": "ADR-1401 D9",
+    "heads-kiosk": "ADR-1401 D3",
+    "heads-closed-nodisplay": "ADR-1401 D8, ADR-1401 D9",
+    "heads-open-nodisplay": "ADR-1401 D8",
+    "heads-open-away": "ADR-1401 D8",
+    "heads-survive": "ADR-1401 D13",
+    "seat-logind-survive": "platform.libseat, ADR-1400 D3, ADR-1401 D13",
+    "seat-logind-two": "platform.libseat, ADR-1400 D3",
+    "split-logind-survive": "platform.libseat, ADR-1400 D3, ADR-1400 D4, ADR-1401 D13",
+    "split-fallback": "ADR-1400 D4, ADR-1401 D9",
+    "split-survive": "ADR-1400 D4, ADR-1401 D13",
+    "trial": "ADR-1401 D12, ADR-1401 D13",
+    t3_use_cases.VARIANT: "ADR-1516 D6",
+    "novt-closed-unmatched": "ADR-1401 D3, ADR-1401 D9",
+    "novt-closed-broken": "ADR-1401 D3, ADR-1401 D7",
+    "novt-open": "ADR-1401 D3",
+}
 
 # Each guest's base image, the make target that provisions it, the console
 # lines its boot ends with before the driver presses Ctrl+Alt+F2, and the
@@ -1003,7 +1091,7 @@ def variant_cases(variant):
     """The cases of `variant`'s report: a power variant's own; otherwise
     every case of its screens, but for a variant without images the keyed
     cases of the image screens, whose keys act on pictures, each case with
-    a golden followed by the same case on each of its other outputs, then
+    a baseline followed by the same case on each of its other outputs, then
     the mirror check for a variant that runs it, the pointer case for one
     that runs it, and its other checks (t3_devices.CHECKS, t3_heads.CHECKS).
     A head-file variant's first screen comes first, as does an images
@@ -1031,7 +1119,7 @@ def variant_cases(variant):
         out = [c for c in out if c not in skipped]
     outputs = v.get("outputs", [])
     out = [c for case in out for c in [case] + (
-        t3_devices.output_cases(case, outputs) if case not in NO_GOLDEN else [])]
+        t3_devices.output_cases(case, outputs) if case not in NO_BASELINE else [])]
     if v.get("mirror"):
         out = out + ["mirror"]
     if v.get("pointer"):
@@ -1112,8 +1200,8 @@ def check_tree_without(variants, features):
     return errors
 
 
-def golden_cases():
-    """{variant: its cases} for every variant whose cases goldens judge: all
+def baseline_cases():
+    """{variant: its cases} for every variant whose cases baselines judge: all
     but those given a verdict of their own ("verdict")."""
     return {v: variant_cases(v) for v in VARIANTS if not VARIANTS[v].get("verdict")}
 
@@ -1148,7 +1236,7 @@ def judge_by_capture(variants, results):
                 entry["error"] = "%s drew no capture of %s" % (other, case)
                 continue
             a, b = t3img.read(mine), t3img.read(other_ppm)
-            entry["golden"] = rel(other_ppm)
+            entry["baseline"] = rel(other_ppm)
             if (a.width, a.height) != (b.width, b.height):
                 entry["error"] = ("%dx%d, where %s's is %dx%d"
                                   % (a.width, a.height, other, b.width, b.height))
@@ -1163,9 +1251,9 @@ def judge_by_capture(variants, results):
 
 def evaluate_variant(variant, caps, meta, log, features=()):
     """The report entries of `variant`'s cases from their captures, each
-    judged by its golden for a tree whose console is built with `features`
-    (t3_evaluate.golden_for), or given the variant's own verdict
-    ("verdict"), which no golden decides."""
+    judged by its baseline for a tree whose console is built with `features`
+    (t3_evaluate.baseline_for), or given the variant's own verdict
+    ("verdict"), which no baseline decides."""
     return [evaluate(variant, case, caps.get(case), meta, log,
                      verdict=VARIANTS[variant].get("verdict"), features=features)
             for case in variant_cases(variant)]
@@ -1805,7 +1893,7 @@ def draw_screens(variant, vm, work, prompt, caps, errors, log, phase):
         # not pressed and its keyed cases fail with the refusal; the
         # screens after it still run. In a variant with images, the
         # screen's own case fails with the refusal too, whatever its
-        # golden, provisional or not.
+        # baseline, unapproved or not.
         events = read_events(vm)
         refused = name in DRAWS_PICTURES and reported_not_offered(events, name)
         if refused and v.get("images", True):
@@ -1878,7 +1966,7 @@ def capture_screen(vm, name, path, last):
 
     A screen with pictures to show that settles without them, or never
     settles, gives the capture it ended on and the reason, so its case
-    fails whatever its golden says and the screens after it still run.
+    fails whatever its baseline says and the screens after it still run.
     Any other screen that never gets there raises, as before."""
     def want(img):
         return img.data != last.data and not_shown(name, img) is None
@@ -1961,7 +2049,7 @@ def switch_vts(variant, vm, work, last, caps, errors, phase):
     restored = wait_stable(vm, path, want=lambda img: img.data != away.data)
     caps["vt-restore"] = path
     # The restored screen must also be the one tty2 showed before the
-    # switch, pixel for pixel, whether or not its golden is reviewed yet: a
+    # switch, pixel for pixel, whether or not its baseline is reviewed yet: a
     # console that draws its text again and drops its pictures fails here.
     why = restore_differs(last, restored)
     if why:
@@ -2002,14 +2090,14 @@ def capture_outputs(vm, outputs, work, case, caps, lasts):
 
 
 def check_mirror(variant, caps, errors):
-    """The mirror check (t3_devices.CHECKS): every case with a golden that
+    """The mirror check (t3_devices.CHECKS): every case with a baseline that
     the first output drew, against the same case on each other output. Its
     capture is the last screen's on the last output, kept only when every
     capture matched; `errors` gets the cases that differ otherwise."""
     outputs = VARIANTS[variant]["outputs"]
     images, missing = {}, []
     for case in variant_cases(variant):
-        if case in NO_GOLDEN or t3_devices.split(case)[1] or case not in caps:
+        if case in NO_BASELINE or t3_devices.split(case)[1] or case not in caps:
             continue
         others = t3_devices.output_cases(case, outputs)
         missing += [c for c in others if c not in caps]

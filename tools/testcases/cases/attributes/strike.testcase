@@ -1,0 +1,10 @@
+title: Strike, SGR 9, ended by 29
+covers: sgr.strike
+expected: A line through the middle of each struck run, in the text's color: across the CJK, in reverse video, and over a red curly underline. It stops at SGR 29, before plain.
+fail: No strike, a strike off the middle or in another color, a CJK character struck only in half, or plain struck.
+size: 40x4
+fixture:
+1 \e[90m9 wide    \e[m\e[9m中文 日本語
+2 \e[90m9;7       \e[m\e[9;7mstruck, reversed
+3 \e[90m9;4:3;58  \e[m\e[9;4:3;58;5;196mstruck, red curl
+4 \e[90m9, 29     \e[m\e[9mstruck\e[29m plain

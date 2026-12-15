@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: image.sixel, ADR-1100 D5
 # kit: sixel
 # look-for: The last of N pictures under its caption. Logo+= once turns the
 # look-for: screen a quarter and the picture shows turned. Do not scroll while

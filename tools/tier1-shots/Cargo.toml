@@ -1,12 +1,12 @@
-# make tier1-shots: every tier 1 golden drawn as a picture through vtium's
+# make tier1-shots: every tier 1 baseline drawn as a picture through vtium's
 # own renderer, for the maintainer's review (ADR-1505, V3). Each replay case
 # and each screen a scenario dumps is replayed through vtium-replay's code,
-# checked against its golden, and drawn through the console's built-in face
+# checked against its baseline, and drawn through the console's built-in face
 # in unifont at 8x16, or, for a screen that shows Arabic, in tier 2's scripts
-# font set at 16x40. The pictures are review renderings, not goldens.
+# font set at 16x40. The pictures are review renderings, not baselines.
 [package]
 name = "vtium-tier1-shots"
-description = "Tier 1's goldens drawn as pictures through vtium's renderer"
+description = "Tier 1's baselines drawn as pictures through vtium's renderer"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -43,7 +43,7 @@ vtium-platform.workspace = true
 
 [features]
 # vtium-replay with images, right-to-left text and DECSCLM, the build tier
-# 1's goldens hold, which make tier1-shots turns on. Opt-in, so a workspace
+# 1's baselines hold, which make tier1-shots turns on. Opt-in, so a workspace
 # build without features keeps vtium-conformance without images, as its
 # README describes
 draw = ["vtium-conformance/images", "vtium-conformance/bidi", "vtium-conformance/smooth-scroll"]

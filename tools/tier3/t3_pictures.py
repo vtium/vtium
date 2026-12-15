@@ -100,7 +100,7 @@ class Picture:
 
 
 def shows(img, name, col, row, rows=None, part=None, cell=(8, 16)):
-    """Where `img`, a capture or golden (t3img.Image), fails to show picture
+    """Where `img`, a capture or baseline (t3img.Image), fails to show picture
     `name` at its own size with its top left corner at cell (`col`, `row`),
     counted from 1, in cells of `cell` pixels: the (x, y) of each opaque
     pixel of the picture that is not its color there, so an empty list
@@ -191,7 +191,7 @@ def fill(width, height, color):
 # animations of img-animation.sh show once they stop: the quarters with
 # their top left and bottom right made cyan and magenta by PATCHES, and the
 # child with its top left and bottom right made yellow. No file holds them;
-# the self-tests read the goldens for them.
+# the self-tests read the baselines for them.
 PICTURES = {
     "quad": quad(64, 48, RED, GREEN, BLUE, YELLOW),
     "bands": bands(64, 96, [RED, ORANGE, YELLOW, GREEN, BLUE, VIOLET]),
@@ -204,7 +204,7 @@ PICTURES = {
     "anim-ended": quad(32, 32, YELLOW, MAGENTA, MAGENTA, YELLOW),
 }
 # The pictures that existed before the animation, iTerm2 and placeholder
-# screens; the goldens of the screens before them hold these alone.
+# screens; the baselines of the screens before them hold these alone.
 FIRST_PICTURES = ("quad", "bands", "parent", "child", "disc")
 
 # The frames of quad.gif, in order, and each frame's delay in hundredths of
@@ -322,7 +322,7 @@ def write(directory):
 
 def digest(names=None):
     """One SHA-256 over the size and pixels of each picture `names` names,
-    or of every picture and patch, which the self-tests pin: the goldens of
+    or of every picture and patch, which the self-tests pin: the baselines of
     the images variant hold these pixels."""
     every = dict(PICTURES, **PATCHES)
     h = hashlib.sha256()

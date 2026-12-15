@@ -1,0 +1,13 @@
+title: OSC 4 after the text is written
+covers: sgr.draw-time-color, color.palette.set
+expected: Every word written in color 1 shows orange, the background of on color 1 too, though color 1 was red when they were written. The color 9 words stay bright red.
+fail: A color 1 word still red, only some of them orange, or the color 9 words changed too.
+isolated: OSC 4 changes color 1 on the whole screen.
+size: 40x6
+fixture:
+1 \e[90mwritten in color 1, red when written:
+2 \e[31mcolor 1, color 1, color 1, color 1
+3 \e[30;41m on color 1 \e[m\e[90m and \e[m\e[4;31munderlined in 1
+4 \e[90min color 9, bright red, which stays:
+5 \e[91mcolor 9, color 9, color 9, color 9
+6 \e[90mthen OSC 4 sets color 1 to orange.\e[m\e]4;1;rgb:ff/a5/00\e\\

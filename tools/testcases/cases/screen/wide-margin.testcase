@@ -1,0 +1,9 @@
+title: A wide character put in the last column
+covers: text.vs-width
+expected: On the first and third rows, dots run from the label to the screen's right edge and stop one column short of it. The CJK character and the emoji, each put with CHA in that empty last column, wrap whole to the start of the row below, before its arrow.
+fail: Half a character or half an emoji in the last column, one lost or drawn over the dots or its label, or a gap in the dots before the last column.
+right-edge: It judges the grid's last column, so its last column is the grid's last.
+size: 40x4
+fixture:
+1 \e[90mplaced with CHA in the last column\e[m·····\e[{col 40}G文\e[m\e[90m <- wrapped whole
+3 \e[90man emoji in the last column\e[m············\e[{col 40}G😀\e[m\e[90m <- wrapped whole

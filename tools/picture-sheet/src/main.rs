@@ -1,21 +1,26 @@
 //! `picture-sheet --base REV [--head REV] [--notes FILE] [--out DIR]
 //! [--title TEXT] [--root DIR] [--only SOURCES]`: writes the picture sheet
-//! of every pixel golden that moved or was added between BASE and HEAD, and
-//! of every tier 3 golden on tier 3's provisional list, to DIR/index.html.
-//! The pictures go under DIR/img/ and the list of files to publish in
+//! of every baseline that an unapproved list names, and of every baseline
+//! that moved or was added between BASE and HEAD, to DIR/index.html. The
+//! pictures go under DIR/img/ and the list of files to publish in
 //! DIR/files.json. HEAD is `HEAD` by default, DIR is `target/picture-sheet`,
 //! and ROOT, the checkout git reads, is the current folder. SOURCES is a
-//! comma-separated list of `tier2`, `specimens` and `tier3`, and the sheet
-//! holds every source without it. The tool warns of each provisional row
-//! that names no golden, and exits 2 when it cannot write the sheet. `make
-//! picture-sheet` runs it.
+//! comma-separated list of `tier1`, `tier2`, `render`, `specimens`,
+//! `tier3`, `screens` and `snapshots`, and the sheet holds every source
+//! without it. The tool warns of each list row that names no baseline.
+//!
+//! `picture-sheet --apply FILE [--root DIR]` takes the rows the sheet's
+//! page wrote into FILE, `LIST<TAB>NAME` each, off their unapproved lists
+//! in ROOT's working tree, and warns of each row its list does not hold.
+//!
+//! The tool exits 2 when it cannot do either. `make picture-sheet` runs it.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use vtium_picture_sheet::{Change, Options, Source};
 
-const USAGE: &str = "usage: picture-sheet --base REV [--head REV] [--notes FILE] [--out DIR] [--title TEXT] [--root DIR] [--only tier2,specimens,tier3]";
+const USAGE: &str = "usage: picture-sheet --base REV [--head REV] [--notes FILE] [--out DIR] [--title TEXT] [--root DIR] [--only tier1,tier2,render,specimens,tier3,screens,snapshots]\n       picture-sheet --apply FILE [--root DIR]";
 
 fn main() -> ExitCode {
     let mut options = Options {
@@ -27,6 +32,7 @@ fn main() -> ExitCode {
         only: Vec::new(),
     };
     let mut out = PathBuf::from("target/picture-sheet");
+    let mut approvals = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let Some(value) = args.next() else {
@@ -40,6 +46,7 @@ fn main() -> ExitCode {
             "--out" => out = PathBuf::from(value),
             "--title" => options.title = value,
             "--root" => options.root = PathBuf::from(value),
+            "--apply" => approvals = Some(PathBuf::from(value)),
             "--only" => {
                 for name in value.split(',').filter(|n| !n.is_empty()) {
                     match Source::parse(name) {
@@ -56,6 +63,9 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             }
         }
+    }
+    if let Some(file) = approvals {
+        return apply(&options.root, &file);
     }
     if options.base.is_empty() || options.head.is_empty() {
         eprintln!("{USAGE}");
@@ -75,15 +85,17 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    for name in &sheet.missing {
-        eprintln!(
-            "picture-sheet: warning: tools/tier3/provisional.tsv names {name}, but the head commit has no such golden"
-        );
+    for row in &sheet.missing {
+        eprintln!("picture-sheet: warning: {row} names no baseline at the head commit");
     }
     let count = |change| sheet.cards.iter().filter(|c| c.change == change).count();
-    let provisional = sheet.cards.iter().filter(|c| c.provisional).count();
+    let unapproved = sheet
+        .cards
+        .iter()
+        .filter(|c| c.unapproved.is_some())
+        .count();
     println!(
-        "picture-sheet: {} cards, {} moved, {} new and {} only on a provisional list, {provisional} of them provisional",
+        "picture-sheet: {} cards, {} moved, {} new and {} only on an unapproved list, {unapproved} of them unapproved",
         sheet.cards.len(),
         count(Change::Moved),
         count(Change::Added),
@@ -96,6 +108,36 @@ fn main() -> ExitCode {
             written.files.len(),
             index.with_file_name("files.json").display()
         );
+    }
+    ExitCode::SUCCESS
+}
+
+/// Takes the rows `file` names off their lists under `root`.
+fn apply(root: &std::path::Path, file: &std::path::Path) -> ExitCode {
+    let text = match std::fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(e) => {
+            eprintln!("picture-sheet: cannot read {}: {e}", file.display());
+            return ExitCode::from(2);
+        }
+    };
+    let applied = match vtium_picture_sheet::apply::apply(root, &text) {
+        Ok(applied) => applied,
+        Err(e) => {
+            eprintln!("picture-sheet: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    for row in &applied.absent {
+        eprintln!("picture-sheet: warning: the list holds no row {row}");
+    }
+    let rows: usize = applied.removed.values().map(Vec::len).sum();
+    println!(
+        "picture-sheet: took {rows} approved rows off {} unapproved lists",
+        applied.removed.len()
+    );
+    for (list, names) in &applied.removed {
+        println!("{list}: {}", names.join(", "));
     }
     ExitCode::SUCCESS
 }

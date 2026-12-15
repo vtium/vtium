@@ -16,11 +16,9 @@ use scratch::Scratch;
 
 const TOOL: &str = env!("CARGO_MANIFEST_DIR");
 
-/// The corpus and vtium's own cases, as the runner opens them.
-fn sets() -> [Corpus; 2] {
-    ["corpus", "vtium"].map(|dir| {
-        Corpus::open(&Path::new(TOOL).join(dir)).unwrap_or_else(|e| panic!("{dir}: {e}"))
-    })
+/// Tier 1's case list, as the runner opens it.
+fn corpus() -> Corpus {
+    Corpus::open(&Path::new(TOOL).join("corpus")).unwrap_or_else(|e| panic!("corpus: {e}"))
 }
 
 /// Each file of a fixture directory, by name, with its bytes.
@@ -44,13 +42,13 @@ fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
 }
 
 /// The views the runner judges a case in: the display view too in a build
-/// with bidi, when the case has a golden of it.
+/// with bidi, when the case has a baseline of it.
 fn views(set: &Corpus, case: &runner::Case) -> Vec<(View, &'static str)> {
     let both = [(View::Screen, ""), (View::Frame, "--frame")];
     #[cfg(feature = "bidi")]
     if set
         .root
-        .join("golden-display")
+        .join("baselines-display")
         .join(format!("{}.txt", case.name))
         .is_file()
     {
@@ -63,8 +61,7 @@ fn views(set: &Corpus, case: &runner::Case) -> Vec<(View, &'static str)> {
     both.to_vec()
 }
 
-// Every case of the corpus and of vtium's own cases, readable or a
-// stream, is written as the stream, cuts and fixtures the runner feeds the
+// Every case of tier 1's case list, readable or a stream, is written as the stream, cuts and fixtures the runner feeds the
 // replay. vtium-replay, given the written files on its command line,
 // prints in each view what the runner's replay of that case prints.
 #[test]
@@ -72,65 +69,64 @@ fn each_case_written_for_vtium_replay_is_the_input_the_runner_replays() {
     let out = Scratch::new("cases-bin-each");
     let mut readable = 0usize;
     let mut fixtures = 0usize;
-    for set in &sets() {
-        for case in &set.cases {
-            let want = set
-                .input(case, View::Screen)
-                .unwrap_or_else(|e| panic!("{e}"));
-            let written = set
-                .write_input(case, &out)
-                .unwrap_or_else(|e| panic!("{}: {e}", case.name));
-            assert_eq!(written.bin, out.join(format!("{}.bin", case.name)));
-            assert_eq!(written.cuts, out.join(format!("{}.cuts", case.name)));
-            let data = std::fs::read(&written.bin).unwrap_or_else(|e| panic!("{e}"));
+    let set = &corpus();
+    for case in &set.cases {
+        let want = set
+            .input(case, View::Screen)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let written = set
+            .write_input(case, &out)
+            .unwrap_or_else(|e| panic!("{}: {e}", case.name));
+        assert_eq!(written.bin, out.join(format!("{}.bin", case.name)));
+        assert_eq!(written.cuts, out.join(format!("{}.cuts", case.name)));
+        let data = std::fs::read(&written.bin).unwrap_or_else(|e| panic!("{e}"));
+        assert!(
+            data == want.data,
+            "{}: the written stream differs from the stream the runner replays",
+            case.name
+        );
+        let cuts = std::fs::read(&written.cuts).unwrap_or_else(|e| panic!("{e}"));
+        let cuts = replay::cuts(&cuts, data.len())
+            .unwrap_or_else(|f| panic!("{}: {}", case.name, f.message));
+        assert_eq!(cuts, want.cuts, "{}: the written cuts", case.name);
+        let theirs = files(&want.fixtures);
+        assert_eq!(
+            files(&replay::Input::fixtures_for(&written.bin)),
+            theirs,
+            "{}: the written fixtures",
+            case.name
+        );
+        if !theirs.is_empty() {
+            fixtures += 1;
+        }
+        if set
+            .root
+            .join("cases")
+            .join(format!("{}.case", case.name))
+            .is_file()
+        {
+            readable += 1;
+        }
+        for (view, flag) in views(set, case) {
+            let mut args: Vec<String> = flag
+                .split_whitespace()
+                .map(str::to_owned)
+                .chain([case.cols.to_string(), case.rows.to_string()])
+                .collect();
+            args.push(written.bin.display().to_string());
+            args.push(written.cuts.display().to_string());
+            let by_hand = vtium_conformance::main(&args);
+            let runner = replay::run(&set.input(case, view).unwrap_or_else(|e| panic!("{e}")));
             assert!(
-                data == want.data,
-                "{}: the written stream differs from the stream the runner replays",
-                case.name
+                by_hand == runner,
+                "{} in the view {view:?}: vtium-replay {} prints what the runner's replay does not",
+                case.name,
+                args.join(" ")
             );
-            let cuts = std::fs::read(&written.cuts).unwrap_or_else(|e| panic!("{e}"));
-            let cuts = replay::cuts(&cuts, data.len())
-                .unwrap_or_else(|f| panic!("{}: {}", case.name, f.message));
-            assert_eq!(cuts, want.cuts, "{}: the written cuts", case.name);
-            let theirs = files(&want.fixtures);
-            assert_eq!(
-                files(&replay::Input::fixtures_for(&written.bin)),
-                theirs,
-                "{}: the written fixtures",
-                case.name
-            );
-            if !theirs.is_empty() {
-                fixtures += 1;
-            }
-            if set
-                .root
-                .join("cases")
-                .join(format!("{}.case", case.name))
-                .is_file()
-            {
-                readable += 1;
-            }
-            for (view, flag) in views(set, case) {
-                let mut args: Vec<String> = flag
-                    .split_whitespace()
-                    .map(str::to_owned)
-                    .chain([case.cols.to_string(), case.rows.to_string()])
-                    .collect();
-                args.push(written.bin.display().to_string());
-                args.push(written.cuts.display().to_string());
-                let by_hand = vtium_conformance::main(&args);
-                let runner = replay::run(&set.input(case, view).unwrap_or_else(|e| panic!("{e}")));
-                assert!(
-                    by_hand == runner,
-                    "{} in the view {view:?}: vtium-replay {} prints what the runner's replay does not",
-                    case.name,
-                    args.join(" ")
-                );
-            }
         }
     }
-    // the corpus's two readable cases, vtium's own, and the cases with
-    // fixtures all went through the check above
+    // the readable cases and the cases with fixtures all went through the
+    // check above
     assert!(readable > 100, "{readable} readable cases");
     assert!(fixtures > 10, "{fixtures} cases with fixtures");
 }
@@ -139,26 +135,19 @@ fn each_case_written_for_vtium_replay_is_the_input_the_runner_replays() {
 // with the command for a behaviour scenario, whose name is often meant.
 #[test]
 fn an_unknown_case_name_says_where_the_case_names_are() {
-    let [corpus, own] = sets();
-    let Err(why) = runner::find(&[&corpus, &own], "key-no-such-case") else {
+    let corpus = corpus();
+    let Err(why) = corpus.find("key-no-such-case") else {
         panic!("key-no-such-case is found");
     };
     assert!(
         why.starts_with("No case is named key-no-such-case."),
         "{why}"
     );
-    for want in [
-        "corpus/cases.list",
-        "vtium/cases.list",
-        "conformance scenarios --bin",
-    ] {
+    for want in ["corpus/cases.list", "conformance scenarios --bin"] {
         assert!(why.contains(want), "{want:?} is not in {why:?}");
     }
-    let (set, case) = runner::find(&[&corpus, &own], "alt-bce").unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(
-        (set.root.as_path(), case.name.as_str()),
-        (own.root.as_path(), "alt-bce")
-    );
+    let case = corpus.find("alt-bce").unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(case.name, "alt-bce");
 }
 
 // The command line: `conformance cases --bin NAME DIR` writes the files
@@ -188,12 +177,10 @@ fn conformance_cases_bin_writes_the_files_and_prints_how_to_play_them() {
         out.join("kitty-upload-file.files").is_dir(),
         "the fixtures are not written:\n{stdout}"
     );
-    let [_, own] = sets();
-    let case = own
-        .cases
-        .iter()
-        .find(|c| c.name == "kitty-upload-file")
-        .unwrap_or_else(|| panic!("kitty-upload-file is not in vtium/cases.list"));
+    let case = corpus()
+        .find("kitty-upload-file")
+        .unwrap_or_else(|e| panic!("{e}"))
+        .clone();
     for flag in ["", "--frame "] {
         let line = format!(
             "vtium-replay {flag}{} {} {} {}",
@@ -208,7 +195,7 @@ fn conformance_cases_bin_writes_the_files_and_prints_how_to_play_them() {
         );
     }
     assert!(
-        stdout.contains("vtium/golden/kitty-upload-file.txt"),
+        stdout.contains("corpus/baselines/kitty-upload-file.txt"),
         "{stdout}"
     );
 

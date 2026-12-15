@@ -40,15 +40,15 @@ fn screens(set: &str, name: &str) -> Vec<Screen> {
 #[test]
 fn each_screen_the_live_path_writes_reads_back_as_the_picture_of_its_block() {
     for (set, name) in [
-        ("vtium", "iterm2-place"),
-        ("vtium", "sixel-margins-cursor"),
-        ("vtium", "kit-relative"),
-        ("vtium", "kit-g14-tall-cursor"),
+        ("corpus", "iterm2-place"),
+        ("corpus", "sixel-margins-cursor"),
+        ("corpus", "kit-relative"),
+        ("corpus", "kit-g14-tall-cursor"),
         ("corpus", "kit-place-size"),
         ("corpus", "six-cursor-xterm"),
         ("corpus", "sgr-basic"),
         ("corpus", "width-methods"),
-        ("vtium", "bidi-08-wrap"),
+        ("corpus", "bidi-08-wrap"),
     ] {
         for (k, screen) in screens(set, name).iter().enumerate() {
             let picture = screen.picture.as_ref().unwrap();
@@ -67,7 +67,7 @@ fn each_screen_the_live_path_writes_reads_back_as_the_picture_of_its_block() {
 // that, read back through a terminal, draw each block's picture
 #[test]
 fn the_live_play_writes_every_blocks_screen_in_order_and_waits_after_each() {
-    for (set, name) in [("corpus", "prog-vim"), ("vtium", "iterm2-place")] {
+    for (set, name) in [("corpus", "prog-vim"), ("corpus", "iterm2-place")] {
         let corpus = Corpus::open(&root().join(CONFORMANCE).join(set)).unwrap();
         let case = corpus.cases.iter().find(|c| c.name == name).unwrap();
         let screens = screens(set, name);
@@ -170,7 +170,7 @@ fn onlcr(bytes: &[u8]) -> Vec<u8> {
 #[test]
 fn tier1_play_writes_each_screen_in_a_pty_and_waits_for_a_key() {
     const HINT: &[u8] = b"(any key: next screen, q: stop)";
-    let screens = screens("vtium", "iterm2-place");
+    let screens = screens("corpus", "iterm2-place");
     let bin = Path::new(env!("CARGO_BIN_EXE_tier1-play"));
     let mut command = Command::new(bin);
     command.args(["case", "iterm2-place"]);

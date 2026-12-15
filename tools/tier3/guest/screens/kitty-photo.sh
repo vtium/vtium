@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: image.kitty, image.helper
 # kit: kitty
 # look-for: The street at sunset, 20 cells by 8 rows under the first line, sky
 # look-for: orange to blue, the photograph's shape kept, then the reply

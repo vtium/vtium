@@ -1,0 +1,9 @@
+title: Blocks, eighths, quadrants and shades
+covers: text.sprites
+expected: Each block filling its part of the cell exactly, quadrants in place, and shades from light to dark. The last row draws blocks, shades and lines in yellow on blue.
+fail: A seam between neighbouring blocks, a block of the wrong size, or the last row without its blue.
+size: 40x3
+fixture:
+1 ▀▄█▌▐ ▁▂▃▄▅▆▇█ ▏▎▍▌▋▊▉ ▖▗▘▙▚▛▜▝▞▟
+2 ░░▒▒▓▓██ ▔▕ \e[32m▓▒░\e[33m░▒▓\e[m ⣿⡇⠿⠛
+3 \e[33;44m██▀▄▌▐░▒▓ ┼╋╬ ╭╮╰╯ ▖▗▘▝

@@ -1,10 +1,11 @@
 //! The picture sheet on a throwaway git repository of its own. The base
-//! commit holds tier 2 goldens in PPM and PNG, a specimen profile with a
-//! screen and a collage, and both provisional lists. A second repository
-//! holds tier 3's goldens and its provisional list. The head commits move
-//! some goldens, add others, delete one, and touch files that are not
-//! goldens. The tests check which goldens the sheet shows, their names and
-//! groups, the text under each card, the provisional tags, that a PPM
+//! commit holds tier 2 baselines in PPM and PNG, a specimen profile with a
+//! screen and a collage, and both unapproved lists. A second repository
+//! holds tier 3's baselines and its unapproved list, and a third the stores
+//! of text baselines. The head commits move some baselines, add others,
+//! delete one, and touch files that are not baselines. The tests check
+//! which baselines the sheet shows, their names and groups, the text under
+//! each card, the unapproved tags, that a PPM
 //! becomes a PNG of the same pixels, and that the page holds every card
 //! with both of its radios.
 
@@ -14,10 +15,26 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use vtium_picture_sheet::stores::{STORES, Store};
 use vtium_picture_sheet::{
-    CHANGED, Change, Diff, Git, Golden, Options, Pixels, Source, card_name, decode_ppm, decode_rgb,
-    encode_png, gather, group, image_name, json_string, page, write,
+    Baseline, CHANGED, Card, Change, Diff, Git, Options, Picture, Pixels, Source, View, card_id,
+    card_name, decode_ppm, decode_rgb, encode_png, gather, group, json_string, page, write,
 };
+
+/// Every store, as the sheet reads them without `--only`.
+fn all() -> Vec<&'static Store> {
+    STORES.iter().collect()
+}
+
+/// A card's picture at the head commit, in its first panel.
+fn after(card: &Card) -> &Picture {
+    card.panels[0].after.picture().expect("a picture")
+}
+
+/// A card's picture at the base commit, in its first panel.
+fn before(card: &Card) -> Option<&Picture> {
+    card.panels[0].before.as_ref().and_then(View::picture)
+}
 
 /// A git repository in a folder of its own under cargo's temporary folder.
 struct Repo {
@@ -119,12 +136,12 @@ struct Fixture {
 
 fn fixture(name: &str) -> Fixture {
     let repo = Repo::new(name);
-    repo.put("tools/tier2/goldens/moved.ppm", &ppm(3, 2, 1));
-    repo.put("tools/tier2/goldens/deleted.ppm", &ppm(2, 2, 2));
-    repo.put("tools/tier2/goldens/same.png", &png(2, 2, 3));
-    repo.put("tools/tier2/goldens/drawn.png", &png(2, 1, 4));
+    repo.put("tools/tier2/baselines/moved.ppm", &ppm(3, 2, 1));
+    repo.put("tools/tier2/baselines/deleted.ppm", &ppm(2, 2, 2));
+    repo.put("tools/tier2/baselines/same.png", &png(2, 2, 3));
+    repo.put("tools/tier2/baselines/drawn.png", &png(2, 1, 4));
     repo.put(
-        "tools/tier2/provisional.tsv",
+        "tools/tier2/unapproved.tsv",
         b"# NAME\twhy\nmoved\tnot yet seen\n",
     );
     repo.put("tools/tier2/README.md", b"tier 2\n");
@@ -132,15 +149,15 @@ fn fixture(name: &str) -> Fixture {
     repo.put("docs/specimens/640x480/collage.png", &png(4, 3, 6));
     repo.put("docs/specimens/640x480/README.md", b"one\n");
     repo.put(
-        "docs/specimens/provisional.tsv",
+        "docs/specimens/unapproved.tsv",
         b"# PROFILE\twhy\n320x240\tnot yet seen\n320x240-gray4\tsimulated, not yet seen\n",
     );
     let base = repo.commit("the base");
 
-    repo.put("tools/tier2/goldens/moved.ppm", &ppm(3, 2, 9));
-    repo.remove("tools/tier2/goldens/deleted.ppm");
-    repo.put("tools/tier2/goldens/new.ppm", &ppm(5, 1, 10));
-    repo.put("tools/tier2/goldens/drawn.png", &png(2, 1, 11));
+    repo.put("tools/tier2/baselines/moved.ppm", &ppm(3, 2, 9));
+    repo.remove("tools/tier2/baselines/deleted.ppm");
+    repo.put("tools/tier2/baselines/new.ppm", &ppm(5, 1, 10));
+    repo.put("tools/tier2/baselines/drawn.png", &png(2, 1, 11));
     repo.put("tools/tier2/README.md", b"tier 2, again\n");
     repo.put("docs/specimens/640x480/screen-1.png", &png(4, 3, 12));
     repo.put("docs/specimens/640x480/collage.png", &png(4, 3, 13));
@@ -150,10 +167,10 @@ fn fixture(name: &str) -> Fixture {
         "docs/specimens/simulated/320x240-gray4/screen-1.png",
         &png(2, 2, 15),
     );
-    repo.put("crates/elsewhere/golden.ppm", &ppm(1, 1, 16));
+    repo.put("crates/elsewhere/baseline.ppm", &ppm(1, 1, 16));
     repo.commit("the first redraw");
-    repo.put("tools/tier2/goldens/moved.ppm", &ppm(3, 2, 17));
-    let head = repo.commit("the moved golden, drawn again");
+    repo.put("tools/tier2/baselines/moved.ppm", &ppm(3, 2, 17));
+    let head = repo.commit("the moved baseline, drawn again");
     Fixture { repo, base, head }
 }
 
@@ -169,68 +186,69 @@ fn options(f: &Fixture) -> Options {
 }
 
 #[test]
-fn the_sheet_lists_moved_and_added_goldens_and_leaves_out_the_rest() {
+fn the_sheet_lists_moved_and_added_baselines_and_leaves_out_the_rest() {
     let f = fixture("list");
-    let goldens = Git::new(&f.repo.root).goldens(&f.base, &f.head).unwrap();
-    let golden = |change, path: &str| Golden {
+    let baselines = Git::new(&f.repo.root)
+        .changed(&f.base, &f.head, &all())
+        .unwrap();
+    let baseline = |change, path: &str| Baseline {
         change,
         path: path.to_string(),
     };
     assert_eq!(
-        goldens,
+        baselines,
         vec![
-            golden(Change::Added, "docs/specimens/320x240/screen-2.png"),
-            golden(Change::Moved, "docs/specimens/640x480/screen-1.png"),
-            golden(
+            baseline(Change::Added, "docs/specimens/320x240/screen-2.png"),
+            baseline(Change::Moved, "docs/specimens/640x480/screen-1.png"),
+            baseline(
                 Change::Added,
                 "docs/specimens/simulated/320x240-gray4/screen-1.png"
             ),
-            golden(Change::Moved, "tools/tier2/goldens/drawn.png"),
-            golden(Change::Moved, "tools/tier2/goldens/moved.ppm"),
-            golden(Change::Added, "tools/tier2/goldens/new.ppm"),
+            baseline(Change::Moved, "tools/tier2/baselines/drawn.png"),
+            baseline(Change::Moved, "tools/tier2/baselines/moved.ppm"),
+            baseline(Change::Added, "tools/tier2/baselines/new.ppm"),
         ]
     );
 }
 
 #[test]
-fn a_renamed_golden_is_a_new_golden() {
+fn a_renamed_baseline_is_a_new_baseline() {
     let f = fixture("rename");
     f.repo.git(&[
         "mv",
-        "tools/tier2/goldens/same.png",
-        "tools/tier2/goldens/renamed.png",
+        "tools/tier2/baselines/same.png",
+        "tools/tier2/baselines/renamed.png",
     ]);
-    let head = f.repo.commit("rename a golden");
-    let goldens = Git::new(&f.repo.root).goldens(&f.head, &head).unwrap();
+    let head = f.repo.commit("rename a baseline");
+    let baselines = Git::new(&f.repo.root)
+        .changed(&f.head, &head, &all())
+        .unwrap();
     assert_eq!(
-        goldens,
-        vec![Golden {
+        baselines,
+        vec![Baseline {
             change: Change::Added,
-            path: "tools/tier2/goldens/renamed.png".into()
+            path: "tools/tier2/baselines/renamed.png".into()
         }]
     );
 }
 
 #[test]
 fn names_and_groups_follow_the_paths() {
+    assert_eq!(card_id("tools/tier2/baselines/ascii.ppm"), "tier2-ascii");
     assert_eq!(
-        image_name("tools/tier2/goldens/ascii.ppm"),
-        "tier2-ascii.png"
+        card_id("docs/specimens/640x480/screen-1.png"),
+        "640x480-screen-1"
     );
     assert_eq!(
-        image_name("docs/specimens/640x480/screen-1.png"),
-        "640x480-screen-1.png"
+        card_id("docs/specimens/simulated/320x240-gray4/screen-5.png"),
+        "simulated-320x240-gray4-screen-5"
     );
-    assert_eq!(
-        image_name("docs/specimens/simulated/320x240-gray4/screen-5.png"),
-        "simulated-320x240-gray4-screen-5.png"
-    );
-    assert_eq!(card_name("tools/tier2/goldens/ascii.ppm"), "ascii");
+    assert_eq!(card_name("tools/tier2/baselines/ascii.ppm"), "ascii");
     assert_eq!(
         card_name("docs/specimens/640x480/screen-1.png"),
         "640x480-screen-1"
     );
-    assert_eq!(group("tools/tier2/goldens/ascii.ppm"), "Tier 2");
+    assert_eq!(group("tools/tier2/baselines/ascii.ppm"), "Tier 2");
     assert_eq!(
         group("docs/specimens/simulated/320x240-gray4/screen-5.png"),
         "Specimens: simulated-320x240-gray4"
@@ -249,7 +267,7 @@ fn cards_come_in_order_with_their_text_and_tags() {
                 c.group.as_str(),
                 c.name.as_str(),
                 c.change,
-                c.provisional,
+                c.unapproved.is_some(),
                 c.why.as_str(),
             )
         })
@@ -259,19 +277,13 @@ fn cards_come_in_order_with_their_text_and_tags() {
         vec![
             ("Tier 2", "new", Change::Added, false, "the first redraw"),
             ("Tier 2", "drawn", Change::Moved, false, "the first redraw"),
-            (
-                "Tier 2",
-                "moved",
-                Change::Moved,
-                true,
-                "the moved golden, drawn again"
-            ),
+            ("Tier 2", "moved", Change::Moved, true, "not yet seen"),
             (
                 "Specimens: 320x240",
                 "320x240-screen-2",
                 Change::Added,
                 true,
-                "the first redraw"
+                "not yet seen"
             ),
             (
                 "Specimens: 640x480",
@@ -285,7 +297,7 @@ fn cards_come_in_order_with_their_text_and_tags() {
                 "simulated-320x240-gray4-screen-1",
                 Change::Added,
                 true,
-                "the first redraw"
+                "simulated, not yet seen"
             ),
         ]
     );
@@ -293,17 +305,17 @@ fn cards_come_in_order_with_their_text_and_tags() {
         sheet
             .cards
             .iter()
-            .all(|c| c.before.is_some() == (c.change == Change::Moved))
+            .all(|c| before(c).is_some() == (c.change == Change::Moved))
     );
 }
 
 #[test]
-fn a_notes_file_gives_the_text_under_its_goldens() {
+fn a_notes_file_gives_the_text_under_its_baselines() {
     let f = fixture("notes");
     let notes = f.repo.root.join("notes.tsv");
     fs::write(
         &notes,
-        "# path\ttext\ntools/tier2/goldens/new.ppm\tA new case, <b>bold</b> as text.\n",
+        "# path\ttext\ntools/tier2/baselines/new.ppm\tA new case, <b>bold</b> as text.\n",
     )
     .unwrap();
     let sheet = gather(&Options {
@@ -330,17 +342,17 @@ fn a_ppm_becomes_a_png_of_the_same_pixels() {
     let f = fixture("pixels");
     let sheet = gather(&options(&f)).unwrap();
     let moved = sheet.cards.iter().find(|c| c.name == "moved").unwrap();
-    assert_eq!(decode_png(&moved.after.png), (3, 2, rgb(3, 2, 17)));
+    assert_eq!(decode_png(&after(moved).png), (3, 2, rgb(3, 2, 17)));
     assert_eq!(
-        decode_png(&moved.before.as_ref().unwrap().png),
+        decode_png(&before(moved).unwrap().png),
         (3, 2, rgb(3, 2, 1))
     );
     let new = sheet.cards.iter().find(|c| c.name == "new").unwrap();
-    assert_eq!((new.after.width, new.after.height), (5, 1));
-    assert_eq!(decode_png(&new.after.png), (5, 1, rgb(5, 1, 10)));
-    // A PNG golden goes on the sheet as it is.
+    assert_eq!((after(new).width, after(new).height), (5, 1));
+    assert_eq!(decode_png(&after(new).png), (5, 1, rgb(5, 1, 10)));
+    // A PNG baseline goes on the sheet as it is.
     let drawn = sheet.cards.iter().find(|c| c.name == "drawn").unwrap();
-    assert_eq!(drawn.after.png, png(2, 1, 11));
+    assert_eq!(after(drawn).png, png(2, 1, 11));
 }
 
 #[test]
@@ -368,20 +380,20 @@ fn the_page_holds_every_card_with_both_radios() {
         );
         assert!(
             html.contains(&format!(
-                "<input type=\"radio\" name=\"{id}\" value=\"ok\"> Accepted"
+                "<input type=\"radio\" name=\"{id}\" value=\"ok\"> Approved"
             )),
             "{id}"
         );
         assert!(
             html.contains(&format!(
-                "<input type=\"radio\" name=\"{id}\" value=\"no\"> Not accepted"
+                "<input type=\"radio\" name=\"{id}\" value=\"no\"> Not approved"
             )),
             "{id}"
         );
         assert!(html.contains(&format!("<textarea data-n=\"{id}\"")), "{id}");
         assert!(
             html.contains(&format!(
-                "{{\"id\":{},\"name\":{}}}",
+                "{{\"id\":{},\"name\":{},",
                 json_string(id),
                 json_string(&card.name)
             )),
@@ -390,7 +402,7 @@ fn the_page_holds_every_card_with_both_radios() {
     }
     assert_eq!(html.matches("<span class=\"tag\">new</span>").count(), 3);
     assert_eq!(
-        html.matches("<span class=\"tag p\">provisional</span>")
+        html.matches("<span class=\"tag p\">unapproved</span>")
             .count(),
         3
     );
@@ -470,7 +482,7 @@ fn an_unknown_commit_is_an_error() {
 }
 
 #[test]
-fn a_moved_golden_shows_its_changed_pixels_and_their_count() {
+fn a_moved_baseline_shows_its_changed_pixels_and_their_count() {
     let repo = Repo::new("diff");
     // Black 4x3 pictures. At the head, (1, 0) differs in all three channels
     // and (3, 2) in its blue alone; the PNG pair differs at (0, 1).
@@ -492,15 +504,15 @@ fn a_moved_golden_shows_its_changed_pixels_and_their_count() {
         })
         .unwrap()
     };
-    repo.put("tools/tier2/goldens/dots.ppm", &black(4, 3));
-    repo.put("tools/tier2/goldens/resized.ppm", &black(2, 2));
+    repo.put("tools/tier2/baselines/dots.ppm", &black(4, 3));
+    repo.put("tools/tier2/baselines/resized.ppm", &black(2, 2));
     repo.put(
         "docs/specimens/640x480/screen-1.png",
         &gray([10, 20, 30, 40]),
     );
     let base = repo.commit("the base");
-    repo.put("tools/tier2/goldens/dots.ppm", &dots);
-    repo.put("tools/tier2/goldens/resized.ppm", &black(3, 2));
+    repo.put("tools/tier2/baselines/dots.ppm", &dots);
+    repo.put("tools/tier2/baselines/resized.ppm", &black(3, 2));
     repo.put(
         "docs/specimens/640x480/screen-1.png",
         &gray([10, 20, 99, 40]),
@@ -517,7 +529,7 @@ fn a_moved_golden_shows_its_changed_pixels_and_their_count() {
     let sheet = gather(&options).unwrap();
     let card = |name: &str| sheet.cards.iter().find(|c| c.name == name).unwrap();
 
-    let Some(Diff::Pixels { count, picture }) = &card("dots").diff else {
+    let Some(Diff::Pixels { count, picture }) = &card("dots").panels[0].diff else {
         panic!("dots has no changed-pixels picture");
     };
     assert_eq!(*count, 2);
@@ -526,7 +538,7 @@ fn a_moved_golden_shows_its_changed_pixels_and_their_count() {
     expected[11 * 3..12 * 3].copy_from_slice(&CHANGED);
     assert_eq!(decode_png(&picture.png), (4, 3, expected));
 
-    let Some(Diff::Pixels { count, picture }) = &card("640x480-screen-1").diff else {
+    let Some(Diff::Pixels { count, picture }) = &card("640x480-screen-1").panels[0].diff else {
         panic!("the gray specimen has no changed-pixels picture");
     };
     assert_eq!(*count, 1);
@@ -535,7 +547,7 @@ fn a_moved_golden_shows_its_changed_pixels_and_their_count() {
     assert_eq!(decode_png(&picture.png), (2, 2, expected));
 
     assert!(matches!(
-        card("resized").diff,
+        card("resized").panels[0].diff,
         Some(Diff::Sizes {
             before: (2, 2),
             after: (3, 2)
@@ -573,31 +585,34 @@ fn a_png_with_alpha_compares_by_its_colour_alone() {
     assert_eq!(pixels, decode_rgb("x.png", &rgba(0)).unwrap());
 }
 
-/// A repository of tier 3 goldens. At the base it holds three screens of
-/// one variant, a tier 2 golden, tier 3's README and a tolerance file. At the
-/// head one screen moved, another variant's screen is new, the tier 2 golden
-/// moved, and tier 3's provisional list names the new screen, a screen that
+/// A repository of tier 3 baselines. At the base it holds three screens of
+/// one variant, a tier 2 baseline, tier 3's README and a tolerance file. At the
+/// head one screen moved, another variant's screen is new, the tier 2 baseline
+/// moved, and tier 3's unapproved list names the new screen, a screen that
 /// did not move, and a screen that does not exist.
 fn tier3_fixture(name: &str) -> Fixture {
     let repo = Repo::new(name);
-    repo.put("tools/tier3/goldens/2d-1280x800/sgr.png", &png(3, 2, 1));
-    repo.put("tools/tier3/goldens/2d-1280x800/cjk.png", &png(2, 2, 2));
-    repo.put("tools/tier3/goldens/2d-1280x800/blocks.png", &png(2, 2, 3));
-    repo.put("tools/tier3/goldens/README.md", b"goldens\n");
-    repo.put("tools/tier3/goldens/builtin-font/login.tol", b"0\n");
-    repo.put("tools/tier2/goldens/ascii.ppm", &ppm(2, 1, 4));
-    repo.put("tools/tier3/provisional.tsv", b"# VARIANT/SCREEN\twhy\n");
-    let base = repo.commit("the base");
-    repo.put("tools/tier3/goldens/2d-1280x800/sgr.png", &png(3, 2, 9));
+    repo.put("tools/tier3/baselines/2d-1280x800/sgr.png", &png(3, 2, 1));
+    repo.put("tools/tier3/baselines/2d-1280x800/cjk.png", &png(2, 2, 2));
     repo.put(
-        "tools/tier3/goldens/usb-keyboards/identify.png",
+        "tools/tier3/baselines/2d-1280x800/blocks.png",
+        &png(2, 2, 3),
+    );
+    repo.put("tools/tier3/baselines/README.md", b"baselines\n");
+    repo.put("tools/tier3/baselines/builtin-font/login.tol", b"0\n");
+    repo.put("tools/tier2/baselines/ascii.ppm", &ppm(2, 1, 4));
+    repo.put("tools/tier3/unapproved.tsv", b"# VARIANT/SCREEN\twhy\n");
+    let base = repo.commit("the base");
+    repo.put("tools/tier3/baselines/2d-1280x800/sgr.png", &png(3, 2, 9));
+    repo.put(
+        "tools/tier3/baselines/usb-keyboards/identify.png",
         &png(4, 1, 5),
     );
-    repo.put("tools/tier2/goldens/ascii.ppm", &ppm(2, 1, 6));
-    repo.put("tools/tier3/goldens/README.md", b"goldens, again\n");
-    repo.put("tools/tier3/goldens/builtin-font/login.tol", b"1\n");
+    repo.put("tools/tier2/baselines/ascii.ppm", &ppm(2, 1, 6));
+    repo.put("tools/tier3/baselines/README.md", b"baselines, again\n");
+    repo.put("tools/tier3/baselines/builtin-font/login.tol", b"1\n");
     repo.put(
-        "tools/tier3/provisional.tsv",
+        "tools/tier3/unapproved.tsv",
         b"# VARIANT/SCREEN\twhy\n\
 usb-keyboards/identify\tnew with vtium identify\n\
 2d-1280x800/cjk\tmoves with the grid at rest\n\
@@ -608,21 +623,23 @@ usb-keyboards/identify\tnew with vtium identify\n\
 }
 
 #[test]
-fn tier3_goldens_that_moved_or_were_added_are_listed() {
+fn tier3_baselines_that_moved_or_were_added_are_listed() {
     let f = tier3_fixture("tier3-list");
-    let goldens = Git::new(&f.repo.root).goldens(&f.base, &f.head).unwrap();
-    let paths: Vec<_> = goldens
+    let baselines = Git::new(&f.repo.root)
+        .changed(&f.base, &f.head, &all())
+        .unwrap();
+    let paths: Vec<_> = baselines
         .iter()
         .map(|g| (g.change, g.path.as_str()))
         .collect();
     assert_eq!(
         paths,
         vec![
-            (Change::Moved, "tools/tier2/goldens/ascii.ppm"),
-            (Change::Moved, "tools/tier3/goldens/2d-1280x800/sgr.png"),
+            (Change::Moved, "tools/tier2/baselines/ascii.ppm"),
+            (Change::Moved, "tools/tier3/baselines/2d-1280x800/sgr.png"),
             (
                 Change::Added,
-                "tools/tier3/goldens/usb-keyboards/identify.png"
+                "tools/tier3/baselines/usb-keyboards/identify.png"
             ),
         ]
     );
@@ -630,14 +647,14 @@ fn tier3_goldens_that_moved_or_were_added_are_listed() {
 
 #[test]
 fn tier3_names_and_groups_follow_the_variant_and_the_screen() {
-    let path = "tools/tier3/goldens/gl-1280x800-ghostty/sgr.png";
-    assert_eq!(image_name(path), "tier3-gl-1280x800-ghostty-sgr.png");
+    let path = "tools/tier3/baselines/gl-1280x800-ghostty/sgr.png";
+    assert_eq!(card_id(path), "tier3-gl-1280x800-ghostty-sgr");
     assert_eq!(card_name(path), "gl-1280x800-ghostty/sgr");
     assert_eq!(group(path), "Tier 3: gl-1280x800-ghostty");
 }
 
 #[test]
-fn tier3_cards_come_by_variant_with_the_provisional_reason_as_their_text() {
+fn tier3_cards_come_by_variant_with_the_unapproved_reason_as_their_text() {
     let f = tier3_fixture("tier3-cards");
     let sheet = gather(&options(&f)).unwrap();
     let seen: Vec<_> = sheet
@@ -648,7 +665,7 @@ fn tier3_cards_come_by_variant_with_the_provisional_reason_as_their_text() {
                 c.group.as_str(),
                 c.name.as_str(),
                 c.change,
-                c.provisional,
+                c.unapproved.is_some(),
                 c.why.as_str(),
             )
         })
@@ -681,30 +698,30 @@ fn tier3_cards_come_by_variant_with_the_provisional_reason_as_their_text() {
         ]
     );
     let card = |name: &str| sheet.cards.iter().find(|c| c.name == name).unwrap();
-    // A golden that only the list names shows its picture at the head alone.
+    // A baseline that only the list names shows its picture at the head alone.
     let cjk = card("2d-1280x800/cjk");
-    assert!(cjk.before.is_none() && cjk.diff.is_none());
-    assert_eq!(cjk.after.png, png(2, 2, 2));
+    assert!(before(cjk).is_none() && cjk.panels[0].diff.is_none());
+    assert_eq!(after(cjk).png, png(2, 2, 2));
     assert!(matches!(
-        card("2d-1280x800/sgr").diff,
+        card("2d-1280x800/sgr").panels[0].diff,
         Some(Diff::Pixels { count: 6, .. })
     ));
     let html = page(&sheet);
     assert!(html.contains("<article class=\"c\" id=\"tier3-2d-1280x800-cjk\">"));
     assert!(html.contains("<span class=\"px\">the same at both commits</span>"));
     // The contents link each group's heading, with its number of cards.
-    assert!(html.contains("<h2 id=\"g-tier-3-2d-1280x800\">Tier 3: 2d-1280x800</h2>"));
+    assert!(html.contains("<h2 id=\"g-tier-3-2d-1280x800\">Tier 3: 2d-1280x800 <button"));
     assert!(html.contains("<a href=\"#g-tier-3-2d-1280x800\">Tier 3: 2d-1280x800</a> 2"));
     assert!(html.contains("<a href=\"#g-tier-3-usb-keyboards\">Tier 3: usb-keyboards</a> 1"));
 }
 
 #[test]
-fn a_notes_row_wins_over_the_provisional_reason() {
+fn a_notes_row_wins_over_the_unapproved_reason() {
     let f = tier3_fixture("tier3-notes");
     let notes = f.repo.root.join("notes.tsv");
     fs::write(
         &notes,
-        "tools/tier3/goldens/2d-1280x800/cjk.png\tAccepted on 2026-12-09.\n",
+        "tools/tier3/baselines/2d-1280x800/cjk.png\tAccepted on 2026-12-09.\n",
     )
     .unwrap();
     let sheet = gather(&Options {
@@ -721,14 +738,17 @@ fn a_notes_row_wins_over_the_provisional_reason() {
 }
 
 #[test]
-fn a_provisional_row_that_names_no_golden_is_reported() {
+fn an_unapproved_row_that_names_no_baseline_is_reported() {
     let f = tier3_fixture("tier3-missing");
     let sheet = gather(&options(&f)).unwrap();
-    assert_eq!(sheet.missing, vec!["2d-1280x800/gone".to_string()]);
+    assert_eq!(
+        sheet.missing,
+        vec!["tools/tier3/unapproved.tsv: 2d-1280x800/gone".to_string()]
+    );
     assert!(sheet.cards.iter().all(|c| c.name != "2d-1280x800/gone"));
     let html = page(&sheet);
     assert!(
-        html.contains("<li><code>2d-1280x800/gone</code></li>"),
+        html.contains("<li><code>tools/tier3/unapproved.tsv: 2d-1280x800/gone</code></li>"),
         "{html}"
     );
 }
@@ -759,4 +779,332 @@ fn only_tier3_leaves_the_other_sources_out() {
     assert_eq!(names, vec!["ascii"]);
     assert!(sheet.missing.is_empty());
     assert!(Source::parse("tier4").is_err());
+}
+
+/// A repository of every store that a wave of renames moved, under its new
+/// name, with text baselines. At the base it holds a TUI screen and a
+/// snapshot that no list names, a listed snapshot of two screens with
+/// their attributes, a listed walk snapshot, tier 1's case in two views
+/// and a scenario, a vtium-render picture and a tier 2 baseline, each of
+/// them listed. At the head the unlisted snapshot's second screen moved.
+fn text_fixture(name: &str) -> Fixture {
+    let repo = Repo::new(name);
+    let screens = "crates/vtium-config/tests/screens";
+    repo.put(&format!("{screens}/help-6x2.txt"), b"ab\n\n");
+    repo.put(&format!("{screens}/approved-6x2.txt"), b"cd\n\n");
+    repo.put(
+        &format!("{screens}/unapproved.tsv"),
+        b"# NAME\twhy\nhelp-6x2\tthe Help tab, not yet approved\n",
+    );
+    let tab = "crates/vtium-config-tab-x/tests/snapshots";
+    repo.put(
+        &format!("{tab}/two.txt"),
+        "== map 4x2 ==\nab  \n─┐  \n-- attributes without color --\nrr..\nb...\n== large 3x1 ==\nxyz\n-- attributes without color --\n...\n".as_bytes(),
+    );
+    repo.put(
+        &format!("{tab}/settled.txt"),
+        b"== map 2x1 ==\nab\n== large 2x1 ==\ncd\n",
+    );
+    repo.put(
+        &format!("{tab}/unapproved.tsv"),
+        b"# NAME\twhy\ntwo\tnot yet approved\n",
+    );
+    let walk = "crates/vtium-config/tests/scenarios/snapshots";
+    repo.put(
+        &format!("{walk}/any.about.txt"),
+        b"== map machine, 3\xc3\x971: any.about (keys: F1)\nabc\n",
+    );
+    repo.put(
+        &format!("{walk}/unapproved.tsv"),
+        b"any.about\twalked, not yet approved\n",
+    );
+    repo.put(
+        "tools/conformance/corpus/baselines/case.txt",
+        b"size 4x3\nrow 0 |ab|\n",
+    );
+    repo.put(
+        "tools/conformance/corpus/baselines-frame/case.txt",
+        b"frame 1\n",
+    );
+    repo.put(
+        "tools/conformance/unapproved.tsv",
+        b"case\tnot reviewed yet\nsc\tnot reviewed yet\n",
+    );
+    repo.put("tools/conformance/scenarios/sc.transcript", b"> a\n< b\n");
+    repo.put("crates/vtium-render/tests/pictures/p.ppm", &ppm(2, 2, 1));
+    repo.put(
+        "crates/vtium-render/tests/pictures/unapproved.tsv",
+        b"p\tnot reviewed\n",
+    );
+    repo.put("tools/tier2/baselines/still.ppm", &ppm(1, 1, 2));
+    repo.put("tools/tier2/unapproved.tsv", b"still\tnot reviewed\n");
+    let base = repo.commit("the base");
+    repo.put(
+        &format!("{tab}/settled.txt"),
+        b"== map 2x1 ==\nab\n== large 2x1 ==\nce\n",
+    );
+    let head = repo.commit("a screen moves");
+    Fixture { repo, base, head }
+}
+
+#[test]
+fn every_store_under_its_new_name_shows_its_unapproved_and_moved_baselines() {
+    let f = text_fixture("text-cards");
+    let sheet = gather(&options(&f)).unwrap();
+    let seen: Vec<_> = sheet
+        .cards
+        .iter()
+        .map(|c| {
+            (
+                c.group.as_str(),
+                c.name.as_str(),
+                c.change,
+                c.unapproved
+                    .as_ref()
+                    .map(|r| (r.list.as_str(), r.name.as_str())),
+            )
+        })
+        .collect();
+    let row = |list, name| Some((list, name));
+    assert_eq!(
+        seen,
+        vec![
+            (
+                "Tier 1",
+                "corpus/baselines-frame/case",
+                Change::Listed,
+                row("tools/conformance/unapproved.tsv", "case")
+            ),
+            (
+                "Tier 1",
+                "corpus/baselines/case",
+                Change::Listed,
+                row("tools/conformance/unapproved.tsv", "case")
+            ),
+            (
+                "Tier 1: scenarios",
+                "scenarios/sc",
+                Change::Listed,
+                row("tools/conformance/unapproved.tsv", "sc")
+            ),
+            (
+                "Tier 2",
+                "still",
+                Change::Listed,
+                row("tools/tier2/unapproved.tsv", "still")
+            ),
+            (
+                "vtium-render's pictures",
+                "p",
+                Change::Listed,
+                row("crates/vtium-render/tests/pictures/unapproved.tsv", "p")
+            ),
+            (
+                "vtium-config's screens",
+                "help-6x2",
+                Change::Listed,
+                row(
+                    "crates/vtium-config/tests/screens/unapproved.tsv",
+                    "help-6x2"
+                )
+            ),
+            (
+                "vtium-config's walk",
+                "vtium-config/walk/any.about",
+                Change::Listed,
+                row(
+                    "crates/vtium-config/tests/scenarios/snapshots/unapproved.tsv",
+                    "any.about"
+                )
+            ),
+            (
+                "vtium-config-tab-x's snapshots",
+                "vtium-config-tab-x/settled",
+                Change::Moved,
+                None
+            ),
+            (
+                "vtium-config-tab-x's snapshots",
+                "vtium-config-tab-x/two",
+                Change::Listed,
+                row(
+                    "crates/vtium-config-tab-x/tests/snapshots/unapproved.tsv",
+                    "two"
+                )
+            ),
+        ]
+    );
+    assert!(sheet.missing.is_empty(), "{:?}", sheet.missing);
+    let card = |name: &str| sheet.cards.iter().find(|c| c.name == name).unwrap();
+    // Tier 1's state baselines show as their text.
+    assert!(
+        matches!(&card("corpus/baselines/case").panels[0].after, View::Text(t) if t == "size 4x3\nrow 0 |ab|\n")
+    );
+    // Each screen of a snapshot is drawn by vtium in unifont, 8x16 pixels
+    // a cell, under its caption, at its grid's size.
+    let two = card("vtium-config-tab-x/two");
+    let sizes: Vec<_> = two
+        .panels
+        .iter()
+        .map(|p| {
+            (
+                p.caption.as_str(),
+                p.after.picture().map(|p| (p.width, p.height)),
+            )
+        })
+        .collect();
+    assert_eq!(
+        sizes,
+        vec![("map 4x2", Some((32, 32))), ("large 3x1", Some((24, 16)))]
+    );
+    let screen = card("help-6x2");
+    assert_eq!(screen.panels.len(), 1);
+    assert_eq!((after(screen).width, after(screen).height), (48, 32));
+    // Only the screen that moved shows a before and its changed pixels.
+    let settled = card("vtium-config-tab-x/settled");
+    assert!(settled.panels[0].before.is_none() && settled.panels[0].diff.is_none());
+    assert!(settled.panels[1].before.is_some());
+    assert!(matches!(settled.panels[1].diff, Some(Diff::Pixels { count, .. }) if count > 0));
+    assert!(sheet.cards.iter().all(|c| c.name != "approved-6x2"));
+
+    let html = page(&sheet);
+    assert!(html.contains(&format!(
+        "\"list\":{},\"row\":{}",
+        json_string("crates/vtium-config-tab-x/tests/snapshots/unapproved.tsv"),
+        json_string("two")
+    )));
+    assert!(html.contains("<p class=\"cap\">large 3x1</p>"));
+    assert!(html.contains(
+        "<img src=\"img/1/after-vtium-config-tab-x-two.png\" width=\"24\" height=\"16\""
+    ));
+    assert!(html.contains("<pre>size 4x3\nrow 0 |ab|\n</pre>"));
+    assert!(html.contains("data-g=\"g-vtium-config-s-screens\">Approve the group"));
+    let out = f.repo.root.join("out");
+    let written = write(&sheet, &out).unwrap();
+    let served: Vec<_> = written.files.iter().map(|(s, _)| s.as_str()).collect();
+    assert!(served.contains(&"img/1/diff-vtium-config-tab-x-settled.png"));
+    assert!(served.contains(&"img/1/before-vtium-config-tab-x-settled.png"));
+    assert!(!served.contains(&"img/before-vtium-config-tab-x-settled.png"));
+    let drawn = fs::read(out.join("img/after-vtium-config-tab-x-two.png")).unwrap();
+    assert_eq!(decode_png(&drawn).0, 32);
+}
+
+#[test]
+fn only_the_text_sources_leave_the_pictures_out() {
+    let f = text_fixture("text-only");
+    let sheet = gather(&Options {
+        only: vec![Source::Screens, Source::Snapshots],
+        ..options(&f)
+    })
+    .unwrap();
+    let groups: std::collections::BTreeSet<_> =
+        sheet.cards.iter().map(|c| c.group.as_str()).collect();
+    assert_eq!(
+        groups.into_iter().collect::<Vec<_>>(),
+        vec![
+            "vtium-config's screens",
+            "vtium-config's walk",
+            "vtium-config-tab-x's snapshots"
+        ]
+    );
+    assert!(Source::parse("snapshots").is_ok() && Source::parse("render").is_ok());
+}
+
+#[test]
+fn approvals_take_their_rows_off_the_lists_and_leave_the_rest() {
+    use vtium_picture_sheet::apply::apply;
+    let f = text_fixture("apply");
+    let root = &f.repo.root;
+    let tab = "crates/vtium-config-tab-x/tests/snapshots/unapproved.tsv";
+    fs::write(
+        root.join(tab),
+        "# NAME\twhy\ntwo\tnot yet approved\nthree\tnor this\n",
+    )
+    .unwrap();
+    // the page's whole verdict text, pasted, with its rows at the end
+    let text = format!(
+        "approved: vtium-config-tab-x/two, help-6x2\nnot approved: none\n\n# picture-sheet approvals: each row LIST<TAB>NAME\n{tab}\ttwo\ncrates/vtium-config/tests/screens/unapproved.tsv\thelp-6x2\ntools/tier2/unapproved.tsv\tnever-listed\n"
+    );
+    let applied = apply(root, &text).unwrap();
+    assert_eq!(
+        fs::read_to_string(root.join(tab)).unwrap(),
+        "# NAME\twhy\nthree\tnor this\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("crates/vtium-config/tests/screens/unapproved.tsv")).unwrap(),
+        "# NAME\twhy\n"
+    );
+    assert_eq!(applied.removed.len(), 2);
+    assert_eq!(applied.removed[tab], vec!["two".to_string()]);
+    assert_eq!(
+        applied.absent,
+        vec!["tools/tier2/unapproved.tsv\tnever-listed".to_string()]
+    );
+    // Once applied, the sheet no longer shows the approved baselines.
+    let approved = f.repo.commit("approved");
+    let sheet = gather(&Options {
+        head: approved,
+        ..options(&f)
+    })
+    .unwrap();
+    assert!(
+        sheet
+            .cards
+            .iter()
+            .all(|c| c.name != "help-6x2" && c.name != "vtium-config-tab-x/two")
+    );
+    // A list outside the checkout is refused.
+    let err = apply(root, "../elsewhere/unapproved.tsv\ttwo\n").unwrap_err();
+    assert!(
+        err.to_string().contains("not a path under the checkout"),
+        "{err}"
+    );
+    assert!(apply(root, "/etc/unapproved.tsv\ttwo\n").is_err());
+}
+
+/// The unapproved lists of the text stores in this checkout name only
+/// baselines that are there, so a removed screen leaves no row behind.
+#[test]
+fn the_checkouts_text_lists_name_only_baselines_on_disk() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut lists = 0;
+    for store in STORES
+        .iter()
+        .filter(|s| s.kind == vtium_picture_sheet::Kind::Screen)
+    {
+        let mut files = Vec::new();
+        let mut walk = vec![root.join(store.root)];
+        while let Some(dir) = walk.pop() {
+            for entry in fs::read_dir(&dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk.push(path);
+                } else if let Ok(rel) = path.strip_prefix(&root) {
+                    let rel = rel.to_string_lossy().into_owned();
+                    if store.holds(&rel) {
+                        files.push(rel);
+                    }
+                }
+            }
+        }
+        let by_list: std::collections::BTreeSet<_> = files
+            .iter()
+            .map(|f| (store.list_of(f), store.key_of(f)))
+            .collect();
+        let list_paths: std::collections::BTreeSet<_> =
+            files.iter().map(|f| store.list_of(f)).collect();
+        for list in list_paths {
+            let Ok(text) = fs::read_to_string(root.join(&list)) else {
+                continue;
+            };
+            lists += 1;
+            for name in vtium_picture_sheet::list_rows(&text).keys() {
+                assert!(
+                    by_list.contains(&(list.clone(), name.clone())),
+                    "{list} names {name}, which is no baseline there"
+                );
+            }
+        }
+    }
+    assert!(lists > 0, "no list of a text store was read");
 }

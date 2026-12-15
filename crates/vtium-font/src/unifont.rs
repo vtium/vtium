@@ -106,7 +106,7 @@ fn pack(hex: &[u8]) -> Option<Set> {
     let set = RawSet {
         meta: meta.map(|(k, v)| (k.to_owned(), v)).into(),
         // the sprites for every range, though unifont covers all six: the
-        // sprites line up exactly at every cell size, and the goldens show
+        // sprites line up exactly at every cell size, and the baselines show
         // that look
         policy: [SOURCE_SPRITES; 6],
         strikes: vec![strike],
@@ -182,7 +182,7 @@ impl Face for Unifont {
     }
 
     /// The sprites, though unifont covers every range: they line up exactly
-    /// at every cell size, and the goldens show that look. The set carries
+    /// at every cell size, and the baselines show that look. The set carries
     /// this policy.
     fn sprite_policy(&self) -> SpritePolicy {
         set().map_or(SpritePolicy::SPRITES, Set::policy)

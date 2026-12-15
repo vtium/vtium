@@ -35,6 +35,8 @@ These tests check what vtium does with the sequences on this page.
 - `the_shared_registers_start_again_after_each_change_of_their_settings` in [crates/vtium-term/tests/sixel.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/sixel.rs)
 - `xtsmgraphics_answers_status_1_in_a_build_without_images` in [crates/vtium-term/tests/sixel.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/sixel.rs)
 - `xtsmgraphics_reads_sets_and_resets_the_register_count` in [crates/vtium-term/tests/sixel.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/sixel.rs)
+- [tools/conformance/corpus/cases/six-off.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/six-off.bin)
+- [tools/conformance/corpus/cases/six-replies.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/six-replies.bin)
 
 ## Where to read more
 

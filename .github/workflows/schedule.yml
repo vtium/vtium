@@ -259,7 +259,7 @@ jobs:
           path: target/tier3/report.json
           if-no-files-found: ignore
           retention-days: 30
-      # Each variant's PNG captures and their goldens' thumbnails, its serial
+      # Each variant's PNG captures and their baselines' thumbnails, its serial
       # log and its event log; the raw frames, the disks and the tree are
       # left out.
       - uses: actions/upload-artifact@v4

@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: image.sixel, image.kitty
 # category: pictures
 # hero: yes
 # vtium shows pictures in the console. On the left is a sixel picture of

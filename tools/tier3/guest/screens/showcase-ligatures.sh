@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: text.ligatures, ADR-1308 D8
 # category: text and fonts
 # With font-ligatures on, vtium draws a programming font's ligatures: Iosevka
 # Term joins operators such as ->, =>, !=, ===, <= and && into one shape

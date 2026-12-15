@@ -14,7 +14,7 @@
 # own: one line of a tall pair edited alone. That step has no right or
 # wrong answer, quotes the manual, and asks only for a note.
 # Tier 1 checks the rule in the cases line-size-edit and line-size-irm-tall
-# in tools/conformance/vtium. The step after it is a check: it runs the pad
+# in tools/conformance/corpus. The step after it is a check: it runs the pad
 # in pair mode, which edits both lines of a double-height pair, as a
 # program written for the VT510 does, so the tall letters stay whole.
 #

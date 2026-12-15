@@ -451,7 +451,7 @@ Tests:
 
 - The `gpu_path` boot tests draw a head on Mesa's llvmpipe, and match the CPU path's frame byte for byte. When asked with `--ignored`, they also draw on this machine's render node.
 - Tier 3's `gpu-1280x800` runs the installed console with `hwaccel` on a guest render node, through virgl. It judges each screen by `2d-1280x800`'s capture of that screen in the same run, byte for byte.
-- Tier 3's `gl-1280x800` runs the installed console the same way. It judges each screen by `2d-1280x800`'s golden of that screen, exactly.
+- Tier 3's `gl-1280x800` runs the installed console the same way. It judges each screen by `2d-1280x800`'s baseline of that screen, exactly.
 
 A DRM display keeps `video::BUILD_BUFFERS` buffers (ADR-1401 D2). A build can name that count, 1, 2 or 3, with `VTIUM_DISPLAY_BUFFERS`, which `make DISPLAY_BUFFERS=N` sets (ADR-1500 D8). A build that names no count keeps three buffers when it adds features on top of minspec, and two in the minspec build. Today a build adds features when it has any of `bidi`, `filters`, `gpu`, `images`, `libseat`, `logind`, `scroll-pan`, `smooth-scroll`, or `split`. One buffer is for a build smaller than minspec, and no build is smaller yet. vtium.conf's `display-buffers`, 1, 2, or 3, sets the count in place of the build's count. The seat passes that count to each card it opens. A framebuffer keeps one buffer, whatever `display-buffers` says.
 

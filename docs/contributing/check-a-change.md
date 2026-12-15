@@ -40,19 +40,19 @@ Run the failing test again with the variable it names. Then read every changed f
 | What you changed | What writes the pinned files again |
 |---|---|
 | The words of a tab, under `crates/vtium-config-tab-<tab>/` | `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config-tab-<tab>` |
-| Any words that vtium-config's TUI shows | `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config --test scenarios every_screen` writes the snapshots of every screen. `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config --test screens` writes the screen goldens. See [the scenarios' README](https://github.com/vtium/vtium/blob/main/crates/vtium-config/tests/scenarios/README.md) for details. |
+| Any words that vtium-config's TUI shows | `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config --test scenarios every_screen` writes the snapshots of every screen. `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config --test screens` writes the screen baselines. See [the scenarios' README](https://github.com/vtium/vtium/blob/main/crates/vtium-config/tests/scenarios/README.md) for details. |
 | A key's label or meaning, in the key table `docs/architecture/platform/ADR-1403-keys.tsv` | `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config-widgets --test contract`, and then `--test keys_page`, which writes the page [vtium-config's keys](../reference/vtium-config-keys.md) |
 | A configuration key's description, in `crates/vtium-settings/src/keys.rs` | `VTIUM_BLESS=1 cargo test -p vtium generated_files`, which writes [config.md](../config.md) and `vtium.conf.example`, and then `make man` |
 | vtium-config's help on the command line, in `crates/vtium-config-core/src/help/words.rs` | `make man`, which writes `man/vtium-config.1` |
 | A screen that chapter 1 of the design notes shows | `make tui-macro MACRO=tools/tui-review/book/01-first-run.vtmacro CONSOLE=vtium`, and then copy each moved screen from `target/tui-macro/01-first-run/` into `docs/design-notes/vtium-config/01-first-run.md` by hand |
 
-Some screen goldens are provisional: their layout is not accepted yet, so they judge nothing. Their test passes, and it prints `provisional golden NAME drifted` for each one your words moved. Write them again all the same, with the command in the table, so that they show the new words.
+Some screen baselines are unapproved, because the maintainer has not approved their layout yet. Their test passes, and it prints `unapproved baseline NAME drifted` for each one your words moved. Write them again all the same, with the command in the table, so that they show the new words.
 
 The test of the design notes, `cargo test -p vtium-tui-review --test book`, fails when a screen of chapter 1 moved, and prints the screen as the TUI now draws it. `make man-check` fails while a man page is out of date. Pages under `docs/` can quote a screen's words too, such as the guide [Configure vtium](../configure.md). Search them for the old words with `rg -F 'old words' docs README.md`, and change each page that quotes them.
 
 ## Commit the change
 
-Make two commits on a branch of your own. The first holds the words. The second holds the files the commands above wrote, so its diff shows each screen your edit moved. A golden that the maintainer has already accepted changes only in a commit of that kind. See [The goldens](https://github.com/vtium/vtium/blob/main/CONTRIBUTING.md#the-goldens) for details.
+Make two commits on a branch of your own. The first holds the words. The second holds the files the commands above wrote, so its diff shows each screen your edit moved. A baseline that the maintainer has already approved changes only in a commit of that kind. See [The baselines](https://github.com/vtium/vtium/blob/main/CONTRIBUTING.md#the-baselines) for details.
 
 ```sh
 git switch -c words/flow-roaming main

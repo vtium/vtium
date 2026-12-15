@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: text.font-merge
 # category: text and fonts
 # vtium merges a symbol font behind the text font and fits its symbols to
 # the text font's character cell. Symbols Nerd Font Mono's Powerline

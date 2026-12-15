@@ -78,7 +78,7 @@ vtium drives every display of the machine from one VT, as a set of heads. A head
 
 ## Small machines
 
-The same console runs on a machine with 512 MB of memory and no GPU. These screens come from vtium's smallest build, minspec. They are tier 3 goldens: saved screens that vtium's tests in a virtual machine compare its output against.
+The same console runs on a machine with 512 MB of memory and no GPU. These screens come from vtium's smallest build, minspec. They are tier 3 baselines: saved screens that vtium's tests in a virtual machine compare its output against.
 
 ![vtium on a 320×240 display: a ruler of 40 columns, a colored directory listing, the 16 background colors, six color names, bold, faint, underlined, reversed and struck words, a box of sprite lines around cpu, mem and load figures, a line of Latin-1, four underline styles, a progress bar at 50%, and a prompt](small/small-console.png)
 
@@ -122,9 +122,9 @@ In the hero, vtium's gallery tool, `tools/gallery/gallery`, shows six pictures. 
 | `earthrise.png` | Earthrise, the Earth rising over the Moon's horizon, photograph AS08-14-2383, 24 December 1968 | Bill Anders, Apollo 8, NASA | public domain, a work of NASA | [the original](https://upload.wikimedia.org/wikipedia/commons/a/a8/NASA-Apollo8-Dec24-Earthrise.jpg) ([its page](https://commons.wikimedia.org/wiki/File:NASA-Apollo8-Dec24-Earthrise.jpg)), SHA-256 `24fd2a4f833534ca6741ed96d03b028ac1d8fda2cd129ded4d208535f541d4da` | the 2400x2400 original cropped to 1760x1100 at 480,1000 and scaled to 256x160 with ImageMagick 7.1.2's Lanczos filter | `b2474765e226e3ba5d2b305d56e7a60e2ee2eca13e4bc9eb1d8f78ebf76c6438` |
 | `whole-earth.png` | The Blue Marble, the whole Earth, photograph AS17-148-22727, 7 December 1972 | the crew of Apollo 17, NASA | public domain, a work of NASA | [the original](https://upload.wikimedia.org/wikipedia/commons/9/97/The_Earth_seen_from_Apollo_17.jpg) ([its page](https://commons.wikimedia.org/wiki/File:The_Earth_seen_from_Apollo_17.jpg)), SHA-256 `51049ed4e34514880bfbe39d34e2dd2c56e31f55919e7f4f0b34ef1698cb9f50` | the 3000x3002 original scaled to 160x160 with ImageMagick 7.1.2's Lanczos filter and set on black, 48 pixels each side, to 256x160 | `7bcd13a03aa710cf37f95e02895465c7de8125e57a6ab35665eb060729a7c98f` |
 
-The small-machine screens are copies of these goldens:
+The small-machine screens are copies of these baselines:
 
 | Image | Copied from | SHA-256 |
 |---|---|---|
-| `small/sgr.png` | [`tools/tier3/goldens/2d-640x480-psf16/sgr.png`](https://github.com/vtium/vtium/blob/main/tools/tier3/goldens/2d-640x480-psf16/sgr.png) | `f7d9f673449306ad012d2f63a86c04f82b0a264f6bea02e774c429ab343084d7` |
-| `small/small-console.png` | [`tools/tier3/goldens/2d-320x240-psf8/small-console.png`](https://github.com/vtium/vtium/blob/main/tools/tier3/goldens/2d-320x240-psf8/small-console.png) | `0d5d548832339fa655c6d8b6d8759bd1f6074c737d596e66f59335165fb006fe` |
+| `small/sgr.png` | [`tools/tier3/baselines/2d-640x480-psf16/sgr.png`](https://github.com/vtium/vtium/blob/main/tools/tier3/baselines/2d-640x480-psf16/sgr.png) | `f7d9f673449306ad012d2f63a86c04f82b0a264f6bea02e774c429ab343084d7` |
+| `small/small-console.png` | [`tools/tier3/baselines/2d-320x240-psf8/small-console.png`](https://github.com/vtium/vtium/blob/main/tools/tier3/baselines/2d-320x240-psf8/small-console.png) | `0d5d548832339fa655c6d8b6d8759bd1f6074c737d596e66f59335165fb006fe` |

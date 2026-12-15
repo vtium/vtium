@@ -1,0 +1,10 @@
+title: Combining marks beside precomposed
+covers: text.grapheme
+expected: Each mark on its letter in one cell, so the bars of the marks row stand over those of the precomposed row and the row of x. The two halves of the words row are the same width.
+fail: A mark beside its letter or in a cell of its own, a bare letter, or bars out of line.
+size: 40x4
+fixture:
+1 \e[90mmarks \e[m|e\u{301}|a\u{300}|o\u{302}|n\u{303}|u\u{308}|c\u{327}|A\u{30a}|z\u{30c}|a\u{303}\u{300}|
+2 \e[90msingle\e[m|é|à|ô|ñ|ü|ç|Å|ž|ã\u{300}|
+3 \e[90mx     \e[m|x|x|x|x|x|x|x|x|x|
+4 \e[90mwords \e[m|cafe\u{301} man\u{303}ana|café mañana|

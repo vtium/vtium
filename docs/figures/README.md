@@ -29,39 +29,39 @@ The figures of vtium's documentation pages outside the decision records, which k
 | `concepts-screen-palette.png` | [concepts/what-vtium-is.md](../concepts/what-vtium-is.md): tier 2's `palette-unifont` screen as vtium draws it | Drawn by vtium's own renderer, below |
 | `concepts-screen-cjk.png` | [concepts/what-vtium-is.md](../concepts/what-vtium-is.md): tier 2's `cjk-unifont` screen as vtium draws it | Drawn by vtium's own renderer, below |
 | `concepts-screen-underline.png` | [concepts/what-vtium-is.md](../concepts/what-vtium-is.md): tier 2's `underline-unifont` screen as vtium draws it | Drawn by vtium's own renderer, below |
-| `concepts-screen-small-320x240.png` | [concepts/what-vtium-is.md](../concepts/what-vtium-is.md): tier 2's `small-320x240` screen, minspec's display floor | Converted from tier 2's golden, below |
-| `concepts-screen-small-640x480.png` | [concepts/what-vtium-is.md](../concepts/what-vtium-is.md): tier 2's `small-640x480` screen | Converted from tier 2's golden, below |
-| `concepts-judged-golden-crop.png` | [concepts/how-vtium-is-judged.md](../concepts/how-vtium-is-judged.md): the row of tier 2's `small-320x240` golden that holds `notes.txt`, cropped and enlarged 8× | Cropped from tier 2's golden, below |
+| `concepts-screen-small-320x240.png` | [concepts/what-vtium-is.md](../concepts/what-vtium-is.md): tier 2's `small-320x240` screen, minspec's display floor | Converted from tier 2's baseline, below |
+| `concepts-screen-small-640x480.png` | [concepts/what-vtium-is.md](../concepts/what-vtium-is.md): tier 2's `small-640x480` screen | Converted from tier 2's baseline, below |
+| `concepts-judged-golden-crop.png` | [concepts/how-vtium-is-judged.md](../concepts/how-vtium-is-judged.md): the row of tier 2's `small-320x240` baseline that holds `notes.txt`, cropped and enlarged 8× | Cropped from tier 2's baseline, below |
 | `concepts-judged-actual-crop.png` | [concepts/how-vtium-is-judged.md](../concepts/how-vtium-is-judged.md): the same row as vtium draws it with one letter planted, `notas.txt`, cropped and enlarged 8× | Cropped from a tier 2 run with the planted letter, below |
 | `concepts-judged-diff-crop.png` | [concepts/how-vtium-is-judged.md](../concepts/how-vtium-is-judged.md): the same row of the diff image that tier 2 writes for that run, three pixels in red, cropped and enlarged 8× | Cropped from the same run, below |
 | `concepts-judged-diff.png` | [concepts/how-vtium-is-judged.md](../concepts/how-vtium-is-judged.md): that whole diff image at its real size, 320×240 | Converted from the same run, below |
-| `concepts-flow-default.png` | [concepts/flows.md](../concepts/flows.md): vtium-config's Flow view of the built-in configuration | Drawn from the TUI golden `flow-default-120x32`, provisional, below |
-| `concepts-flow-kiosk-admin.png` | [concepts/flows.md](../concepts/flows.md): the Flow view of [heads/kiosk-admin.conf](../heads/kiosk-admin.conf) on a machine with both its monitors and two keyboards | Drawn from the TUI golden `flow-kiosk-admin-120x32`, provisional, below |
-| `concepts-flow-stations.png` | [concepts/flows.md](../concepts/flows.md): the Flow view of [heads/stations.conf](../heads/stations.conf) on a machine with its three monitors and a keyboard and mouse on each station's port | Drawn from the TUI golden `flow-stations-120x32`, provisional, below |
-| `concepts-flow-two-vts.png` | [concepts/flows.md](../concepts/flows.md): the Flow view of two heads on VT 3 and VT 4, both showing every display | Drawn from the TUI golden `flow-shared-vts-120x32`, provisional, below |
-| `concepts-notice-head-file-two.png` | [concepts/start-up.md](../concepts/start-up.md): vtium's notice that it does not use vtium.conf and runs the built-in configuration, over a shell session | Converted from tier 2's golden `notice-head-file-two-800x480`, below |
-| `concepts-notice-head-file.png` | [concepts/start-up.md](../concepts/start-up.md): vtium's notice that vtium.conf has errors and vtium runs the parts without errors, over a shell session | Converted from tier 2's golden `notice-head-file-800x480`, below |
-| `concepts-notice-alone-partly.png` | [concepts/start-up.md](../concepts/start-up.md): the same notice alone on the boot display, under the closed policy, with no session behind it | Converted from tier 2's golden `notice-alone-partly-800x480`, below |
-| `concepts-notice-no-keyboard.png` | [concepts/start-up.md](../concepts/start-up.md): vtium's notice that it found no keyboard at start, over a shell session | Converted from tier 2's golden `notice-no-keyboard-800x480`, below |
-| `concepts-notice-oneshot.png` | [concepts/heads.md](../concepts/heads.md): vtium's notice that a session ended under `oneshot`, over the session's last screen | Converted from tier 2's golden `notice-oneshot-800x480`, below |
-| `concepts-notice-no-console-opened.png` | [concepts/heads.md](../concepts/heads.md): vtium's notice that a console the open chord opened did not open, over a shell session | Converted from tier 2's golden `notice-no-console-opened-800x480`, below |
-| `concepts-notice-alone-stopped.png` | [concepts/heads.md](../concepts/heads.md): vtium's notice that a crash loop stopped every head under the closed policy, alone on the boot display | Converted from tier 2's golden `notice-alone-stopped-800x480`, below |
-| `concepts-notice-anti-lockout.png` | [concepts/flows.md](../concepts/flows.md): the anti-lockout guard's notice, over a shell session | Converted from tier 2's golden `notice-anti-lockout-800x480`, below |
-| `concepts-notice-rescue.png` | [concepts/flows.md](../concepts/flows.md): the rescue key's notice while the head `desk` is active, over a shell session | Converted from tier 2's golden `notice-rescue-800x480`, below |
-| `concepts-notice-rescue-no-head.png` | [concepts/flows.md](../concepts/flows.md): the rescue key's notice while no head is active, over a shell session | Converted from tier 2's golden `notice-rescue-no-head-800x480`, below |
-| `concepts-osd-full.png` | [concepts/osd-and-notices.md](../concepts/osd-and-notices.md): vtium's on-screen display under `osd = full` on the active head, over a shell session | Converted from tier 2's golden `osd-full-800x480`, below |
-| `concepts-osd-minimal.png` | [concepts/osd-and-notices.md](../concepts/osd-and-notices.md): vtium's on-screen display under `osd = minimal` on the active head, over a shell session | Converted from tier 2's golden `osd-minimal-800x480`, below |
-| `concepts-panic.png` | [concepts/start-up.md](../concepts/start-up.md): vtium's panic screen for a closed vtium.conf whose errors leave no head, alone on the boot display, with the ASCII drawing of a panicked Tux beside the report | Converted from tier 2's golden `panic-800x480`, below |
-| `howto-save.png` | [change-the-configuration.md](../change-the-configuration.md): Save's review of one change, the size 11 pt added to the look big, with the warning the check reports | Drawn from the TUI golden `save-100x30`, provisional, below |
-| `howto-fresh-install.png` | [change-the-configuration.md](../change-the-configuration.md): the Settings tab with Fonts and text open and a value typed for font-name | Drawn from the TUI golden `settings-typing-100x30`, provisional, below |
-| `howto-cullet-mono-11.png` | [change-the-configuration.md](../change-the-configuration.md): a look's card with the list box of its font sets open under the Font set line | Drawn from the TUI golden `looks-card-list-100x30`, provisional, below |
-| `howto-jetbrains-mono.png` | [change-the-configuration.md](../change-the-configuration.md): the look my-look's card on a fresh machine with the font set jetbrains-mono, whose fonts are not active, and [f] Fix | Drawn from the TUI golden `fresh-look-fix-100x30`, provisional, below |
-| `howto-activate-family.png` | [change-the-configuration.md](../change-the-configuration.md): the Fonts tab's tree, Monospace and the family DejaVu Sans Mono open, its style Regular highlighted | Drawn from the TUI golden `fonts-list-100x30`, provisional, below |
-| `howto-fix.png` | [change-the-configuration.md](../change-the-configuration.md): the Problems screen with one warning, its whole text and [f] Fix | Drawn from the TUI golden `problems-100x30`, provisional, below |
-| `howto-use-look.png` | [change-the-configuration.md](../change-the-configuration.md): Use's question on the message row over the Looks tab: keep the look, go back, and the seconds left | Drawn from the TUI golden `looks-use-100x30`, provisional, below |
+| `concepts-flow-default.png` | [concepts/flows.md](../concepts/flows.md): vtium-config's Flow view of the built-in configuration | Drawn from the TUI baseline `flow-default-120x32`, unapproved, below |
+| `concepts-flow-kiosk-admin.png` | [concepts/flows.md](../concepts/flows.md): the Flow view of [heads/kiosk-admin.conf](../heads/kiosk-admin.conf) on a machine with both its monitors and two keyboards | Drawn from the TUI baseline `flow-kiosk-admin-120x32`, unapproved, below |
+| `concepts-flow-stations.png` | [concepts/flows.md](../concepts/flows.md): the Flow view of [heads/stations.conf](../heads/stations.conf) on a machine with its three monitors and a keyboard and mouse on each station's port | Drawn from the TUI baseline `flow-stations-120x32`, unapproved, below |
+| `concepts-flow-two-vts.png` | [concepts/flows.md](../concepts/flows.md): the Flow view of two heads on VT 3 and VT 4, both showing every display | Drawn from the TUI baseline `flow-shared-vts-120x32`, unapproved, below |
+| `concepts-notice-head-file-two.png` | [concepts/start-up.md](../concepts/start-up.md): vtium's notice that it does not use vtium.conf and runs the built-in configuration, over a shell session | Converted from tier 2's baseline `notice-head-file-two-800x480`, below |
+| `concepts-notice-head-file.png` | [concepts/start-up.md](../concepts/start-up.md): vtium's notice that vtium.conf has errors and vtium runs the parts without errors, over a shell session | Converted from tier 2's baseline `notice-head-file-800x480`, below |
+| `concepts-notice-alone-partly.png` | [concepts/start-up.md](../concepts/start-up.md): the same notice alone on the boot display, under the closed policy, with no session behind it | Converted from tier 2's baseline `notice-alone-partly-800x480`, below |
+| `concepts-notice-no-keyboard.png` | [concepts/start-up.md](../concepts/start-up.md): vtium's notice that it found no keyboard at start, over a shell session | Converted from tier 2's baseline `notice-no-keyboard-800x480`, below |
+| `concepts-notice-oneshot.png` | [concepts/heads.md](../concepts/heads.md): vtium's notice that a session ended under `oneshot`, over the session's last screen | Converted from tier 2's baseline `notice-oneshot-800x480`, below |
+| `concepts-notice-no-console-opened.png` | [concepts/heads.md](../concepts/heads.md): vtium's notice that a console the open chord opened did not open, over a shell session | Converted from tier 2's baseline `notice-no-console-opened-800x480`, below |
+| `concepts-notice-alone-stopped.png` | [concepts/heads.md](../concepts/heads.md): vtium's notice that a crash loop stopped every head under the closed policy, alone on the boot display | Converted from tier 2's baseline `notice-alone-stopped-800x480`, below |
+| `concepts-notice-anti-lockout.png` | [concepts/flows.md](../concepts/flows.md): the anti-lockout guard's notice, over a shell session | Converted from tier 2's baseline `notice-anti-lockout-800x480`, below |
+| `concepts-notice-rescue.png` | [concepts/flows.md](../concepts/flows.md): the rescue key's notice while the head `desk` is active, over a shell session | Converted from tier 2's baseline `notice-rescue-800x480`, below |
+| `concepts-notice-rescue-no-head.png` | [concepts/flows.md](../concepts/flows.md): the rescue key's notice while no head is active, over a shell session | Converted from tier 2's baseline `notice-rescue-no-head-800x480`, below |
+| `concepts-osd-full.png` | [concepts/osd-and-notices.md](../concepts/osd-and-notices.md): vtium's on-screen display under `osd = full` on the active head, over a shell session | Converted from tier 2's baseline `osd-full-800x480`, below |
+| `concepts-osd-minimal.png` | [concepts/osd-and-notices.md](../concepts/osd-and-notices.md): vtium's on-screen display under `osd = minimal` on the active head, over a shell session | Converted from tier 2's baseline `osd-minimal-800x480`, below |
+| `concepts-panic.png` | [concepts/start-up.md](../concepts/start-up.md): vtium's panic screen for a closed vtium.conf whose errors leave no head, alone on the boot display, with the ASCII drawing of a panicked Tux beside the report | Converted from tier 2's baseline `panic-800x480`, below |
+| `howto-save.png` | [change-the-configuration.md](../change-the-configuration.md): Save's review of one change, the size 11 pt added to the look big, with the warning the check reports | Drawn from the TUI baseline `save-100x30`, unapproved, below |
+| `howto-fresh-install.png` | [change-the-configuration.md](../change-the-configuration.md): the Settings tab with Fonts and text open and a value typed for font-name | Drawn from the TUI baseline `settings-typing-100x30`, unapproved, below |
+| `howto-cullet-mono-11.png` | [change-the-configuration.md](../change-the-configuration.md): a look's card with the list box of its font sets open under the Font set line | Drawn from the TUI baseline `looks-card-list-100x30`, unapproved, below |
+| `howto-jetbrains-mono.png` | [change-the-configuration.md](../change-the-configuration.md): the look my-look's card on a fresh machine with the font set jetbrains-mono, whose fonts are not active, and [f] Fix | Drawn from the TUI baseline `fresh-look-fix-100x30`, unapproved, below |
+| `howto-activate-family.png` | [change-the-configuration.md](../change-the-configuration.md): the Fonts tab's tree, Monospace and the family DejaVu Sans Mono open, its style Regular highlighted | Drawn from the TUI baseline `fonts-list-100x30`, unapproved, below |
+| `howto-fix.png` | [change-the-configuration.md](../change-the-configuration.md): the Problems screen with one warning, its whole text and [f] Fix | Drawn from the TUI baseline `problems-100x30`, unapproved, below |
+| `howto-use-look.png` | [change-the-configuration.md](../change-the-configuration.md): Use's question on the message row over the Looks tab: keep the look, go back, and the seconds left | Drawn from the TUI baseline `looks-use-100x30`, unapproved, below |
 | `howto-make-a-look.webm`, `howto-make-a-look.png` | [change-the-configuration.md](../change-the-configuration.md): vtium-config on a 1280×800 vtium console making the look big, giving it to the terminal console and saving it, one screen a second, and its poster, the Looks tab before the new look; the recording draws the case's font set mono in Terminus's 16×32 bitmap font, in place of the case's test font, which draws every character as a box, so the video ends on Save's result at 80×25 | Recorded in tier 3's guest from the use case `looks/make-a-look-and-use-it-on-the-console`: `make demo-video CASE=looks/make-a-look-and-use-it-on-the-console OUT=docs/figures NAME=howto-make-a-look` (tools/tier3/README.md, Demonstration videos) |
-| `howto-hand-edit-draft.png` | [change-the-configuration.md](../change-the-configuration.md): Save's screen when the installed vtium.conf changed on disk, with Update, Overwrite and Revert | Drawn from the TUI golden `save-changed-100x30`, provisional, below |
-| `howto-restore-version.png` | [change-the-configuration.md](../change-the-configuration.md): the sheet of an earlier version from History, with [v] View changes and [a] Use this version | Drawn from the TUI golden `history-version-100x30`, provisional, below |
+| `howto-hand-edit-draft.png` | [change-the-configuration.md](../change-the-configuration.md): Save's screen when the installed vtium.conf changed on disk, with Update, Overwrite and Revert | Drawn from the TUI baseline `save-changed-100x30`, unapproved, below |
+| `howto-restore-version.png` | [change-the-configuration.md](../change-the-configuration.md): the sheet of an earlier version from History, with [v] View changes and [a] Use this version | Drawn from the TUI baseline `history-version-100x30`, unapproved, below |
 | `scenario-cullet-mono-11.svg` | [change-the-configuration.md](../change-the-configuration.md): a look set to draw Cullet Mono at 11 pt: the keys on the look's card, the `font-name` and `font-size` lines Save writes to vtium.conf with one sudo, and the same lines written by hand and checked with `vtium check-config` | Written by hand, its claims in `scenario-cullet-mono-11.claims.tsv`; `rsvg-convert scenario-cullet-mono-11.svg -o OUT.png` renders it to check |
 | `scenario-jetbrains-mono.svg` | [change-the-configuration.md](../change-the-configuration.md): a look's font set changed to jetbrains-mono, whose fonts are not active: the card's marks, the problem, `[f] Fix` activating the fonts that are installed and trusted, and the lines Save writes to vtium.conf and batch.conf | Written by hand, its claims in `scenario-jetbrains-mono.claims.tsv`; `rsvg-convert scenario-jetbrains-mono.svg -o OUT.png` renders it to check |
 | `scenario-activate-family.svg` | [change-the-configuration.md](../change-the-configuration.md): Space on a family in the Fonts tree: the tree's levels, each trusted file of the family activated as one change, the fence on the upper levels, and the lines Save writes to batch.conf | Written by hand, its claims in `scenario-activate-family.claims.tsv`; `rsvg-convert scenario-activate-family.svg -o OUT.png` renders it to check |
@@ -82,11 +82,11 @@ for n in palette cjk underline; do
 done
 ```
 
-The two small-display screens are tier 2's own goldens for #75, reviewed by the operator, converted the same way:
+The two small-display screens are tier 2's own baselines for #75, reviewed by the operator, converted the same way:
 
 ```sh
 for s in 320x240 640x480; do
-  magick tools/tier2/goldens/small-$s.ppm -strip docs/figures/concepts-screen-small-$s.png
+  magick tools/tier2/baselines/small-$s.ppm -strip docs/figures/concepts-screen-small-$s.png
 done
 ```
 
@@ -98,13 +98,13 @@ sed -i 's/  notes.txt  \\x1b\[36mlib/  notas.txt  \\x1b[36mlib/' tools/tier2/src
 make tier2
 mv small.rs.bak tools/tier2/src/screens/small.rs && touch tools/tier2/src/screens/small.rs
 O=tools/tier2/out
-for p in golden:tools/tier2/goldens/small-320x240.ppm actual:$O/actual/small-320x240.ppm diff:$O/diff/small-320x240.ppm; do
+for p in golden:tools/tier2/baselines/small-320x240.ppm actual:$O/actual/small-320x240.ppm diff:$O/diff/small-320x240.ppm; do
   magick ${p#*:} -crop 88x8+96+24 +repage -filter point -scale 800% -strip docs/figures/concepts-judged-${p%%:*}-crop.png
 done
 magick $O/diff/small-320x240.ppm -strip docs/figures/concepts-judged-diff.png
 ```
 
-The four pictures of the Flow view are vtium-config's own screen goldens in `crates/vtium-config/tests/screens/`, drawn through vtium's renderer in unifont by `make tui-shots` (crates/vtium-config's README, "Reviewing the screens"). The table `FLOW` in `crates/vtium-config/tests/screens.rs` names the keys that reach each screen, and the test `each_screen_at_its_sizes` plays them. The kiosk and the stations draw the files under `docs/heads/` themselves, so a change to one of those files moves its golden. `crates/vtium-config/tests/screens/provisional.tsv` lists the goldens the maintainer has not yet reviewed. From the repository's root:
+The four pictures of the Flow view are vtium-config's own screen baselines in `crates/vtium-config/tests/screens/`, drawn through vtium's renderer in unifont by `make tui-shots` (crates/vtium-config's README, "Reviewing the screens"). The table `FLOW` in `crates/vtium-config/tests/screens.rs` names the keys that reach each screen, and the test `each_screen_at_its_sizes` plays them. The kiosk and the stations draw the files under `docs/heads/` themselves, so a change to one of those files moves its baseline. `crates/vtium-config/tests/screens/unapproved.tsv` lists the baselines the maintainer has not yet reviewed. From the repository's root:
 
 ```sh
 make tui-shots OUT=DIR
@@ -114,24 +114,24 @@ cp DIR/flow-stations-120x32.png docs/figures/concepts-flow-stations.png
 cp DIR/flow-shared-vts-120x32.png docs/figures/concepts-flow-two-vts.png
 ```
 
-The pictures of vtium's notices are tier 2's own goldens. Each one is settled, which means that `tools/tier2/provisional.tsv` does not list it. Each golden is drawn at 800×480 in unifont's 8×16 cells, and converted the same way, at its own size. From the repository's root:
+The pictures of vtium's notices are tier 2's own baselines. Each one is approved, which means that `tools/tier2/unapproved.tsv` does not list it. Each baseline is drawn at 800×480 in unifont's 8×16 cells, and converted the same way, at its own size. From the repository's root:
 
 ```sh
 for n in notice-head-file-two notice-head-file notice-alone-partly notice-no-keyboard notice-oneshot notice-no-console-opened notice-alone-stopped notice-anti-lockout notice-rescue notice-rescue-no-head; do
-  magick tools/tier2/goldens/$n-800x480.ppm -strip docs/figures/concepts-$n.png
+  magick tools/tier2/baselines/$n-800x480.ppm -strip docs/figures/concepts-$n.png
 done
-magick tools/tier2/goldens/panic-800x480.ppm -strip docs/figures/concepts-panic.png
+magick tools/tier2/baselines/panic-800x480.ppm -strip docs/figures/concepts-panic.png
 ```
 
-The two pictures of the on-screen display are tier 2's own goldens too, settled and drawn the same way, converted from the repository's root:
+The two pictures of the on-screen display are tier 2's own baselines too, approved and drawn the same way, converted from the repository's root:
 
 ```sh
 for n in osd-full osd-minimal; do
-  magick tools/tier2/goldens/$n-800x480.ppm -strip docs/figures/concepts-$n.png
+  magick tools/tier2/baselines/$n-800x480.ppm -strip docs/figures/concepts-$n.png
 done
 ```
 
-The pictures of the how-to guide "Change vtium's configuration" are vtium-config's own screen goldens in `crates/vtium-config/tests/screens/`, drawn the same way as the Flow view's. Two of them, `save-changed` and `fresh-look-fix`, exist for the guide. The guide's steps are macros in `docs/scenarios/`, which `crates/vtium-config/tests/doc_scenarios.rs` plays. From the repository's root:
+The pictures of the how-to guide "Change vtium's configuration" are vtium-config's own screen baselines in `crates/vtium-config/tests/screens/`, drawn the same way as the Flow view's. Two of them, `save-changed` and `fresh-look-fix`, exist for the guide. The guide's steps are macros in `docs/scenarios/`, which `crates/vtium-config/tests/doc_scenarios.rs` plays. From the repository's root:
 
 ```sh
 make tui-shots OUT=DIR

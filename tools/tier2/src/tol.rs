@@ -1,5 +1,5 @@
-//! Tolerance sidecars: `<screen>.tol` beside a golden, the format tier 3's
-//! goldens use.
+//! Tolerance sidecars: `<screen>.tol` beside a baseline, the format tier 3's
+//! baselines use.
 //!
 //! `key=value` lines, `#` starting a comment:
 //!
@@ -58,7 +58,7 @@ impl fmt::Display for Rect {
     }
 }
 
-/// How far a case may differ from its golden.
+/// How far a case may differ from its baseline.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Tolerance {
     pub max_delta: u8,

@@ -4,7 +4,7 @@
 //! ```text
 //! tier2 run [--out DIR] [--wire]
 //! tier2 render [--out DIR] [--wire]
-//! tier2 compare GOLDEN ACTUAL [--tol FILE] [--diff OUT.ppm]
+//! tier2 compare BASELINE ACTUAL [--tol FILE] [--diff OUT.ppm]
 //! tier2 fetch-fonts
 //! tier2 ghostty FILE.glsl... [--out DIR]
 //! ```
@@ -31,7 +31,11 @@
 //! tier2` runs it, each frame of each screen crosses the screen's codec
 //! before it draws: the session process's encoder writes it into a screen
 //! file, and the compositor's mirror reads it back (`wire`). The screens
-//! are judged against the same goldens.
+//! are judged against the same baselines.
+//!
+//! `run` first checks that each screen names the requirements it verifies
+//! and why it narrows its test configurations (`trace`), refusing to run
+//! when one does not, and names the orphans.
 //!
 //! `run` exits 0 when every case passes, 1 when one does not and 2 when it
 //! refuses to run; `compare` exits 0 on pass or near, 1 on fail and 2 on
@@ -49,13 +53,14 @@ use vtium_tier2::report::Status;
 use vtium_tier2::runner::{self, Run};
 use vtium_tier2::screens::{CASES, GPU_ONLY, WAITING};
 use vtium_tier2::tol::Tolerance;
+use vtium_tier2::trace;
 
 const HERE: &str = env!("CARGO_MANIFEST_DIR");
 
 fn usage() -> ExitCode {
     eprintln!(
         "usage: tier2 run [--out DIR] [--wire]\n       tier2 render [--out DIR] [--wire]\n       \
-         tier2 compare GOLDEN ACTUAL [--tol FILE] [--diff OUT.ppm]\n       \
+         tier2 compare BASELINE ACTUAL [--tol FILE] [--diff OUT.ppm]\n       \
          tier2 fetch-fonts\n       tier2 ghostty FILE.glsl... [--out DIR]"
     );
     ExitCode::from(2)
@@ -111,25 +116,34 @@ fn run(opts: &[(String, String)]) -> ExitCode {
         Ok(x) => x,
         Err(e) => return refuse(e),
     };
-    let goldens = here.join("goldens");
+    let baselines = here.join("baselines");
     let r = Run {
         cases: CASES,
         gpu_only: GPU_ONLY,
-        goldens: &goldens,
+        baselines: &baselines,
         pending: &lists.pending,
-        provisional: &lists.provisional,
+        unapproved: &lists.unapproved,
         out: &out,
         root: &out,
     };
     if let Err(e) = r.check_lists() {
         return refuse(e);
     }
+    match trace::check(&root, CASES, GPU_ONLY) {
+        Ok(orphans) => println!(
+            "tier2: {} screen(s) trace to a requirement, {} orphan(s): {}",
+            CASES.len() + GPU_ONLY.len() - orphans.len(),
+            orphans.len(),
+            orphans.join(", ")
+        ),
+        Err(errors) => return refuse(errors.join("\n")),
+    }
     let mut cases = match r.cases() {
         Ok(c) => c,
         Err(e) => return refuse(e),
     };
     #[cfg(feature = "gpu")]
-    cases.extend(gpu_cases(here, &out, &goldens, &lists.provisional));
+    cases.extend(gpu_cases(here, &out, &baselines, &lists.unapproved));
     #[cfg(not(feature = "gpu"))]
     {
         println!(
@@ -166,11 +180,11 @@ fn run(opts: &[(String, String)]) -> ExitCode {
     }
     let bad = cases.iter().filter(|c| !c.status.passes()).count();
     let count = |st: Status| cases.iter().filter(|c| c.status == st).count();
-    let (pending, provisional) = (count(Status::Pending), count(Status::Provisional));
+    let (pending, unapproved) = (count(Status::Pending), count(Status::Unapproved));
     let not_run = count(Status::NotRun);
     println!(
-        "tier2: {} case(s) judged, {provisional} provisional, {pending} pending, {not_run} not run, {bad} not passing; report {}",
-        cases.len() - pending - provisional - not_run,
+        "tier2: {} case(s) judged, {unapproved} unapproved, {pending} pending, {not_run} not run, {bad} not passing; report {}",
+        cases.len() - pending - unapproved - not_run,
         report.display()
     );
     if bad > 0 {
@@ -185,14 +199,14 @@ fn run(opts: &[(String, String)]) -> ExitCode {
 /// be set up, one error case, which fails the run, and each screen only
 /// the GPU path draws is not run, with the reason.
 #[cfg(feature = "gpu")]
-fn gpu_cases(here: &Path, out: &Path, goldens: &Path, provisional: &[String]) -> Vec<CaseReport> {
+fn gpu_cases(here: &Path, out: &Path, baselines: &Path, unapproved: &[String]) -> Vec<CaseReport> {
     use vtium_tier2::gpu;
     let screens: Vec<_> = CASES.iter().map(|c| c.screen).collect();
     let (actual_dir, diff_dir) = (out.join("actual"), out.join("diff"));
     let only = gpu::OnlyRun {
         root: here,
-        goldens,
-        provisional,
+        baselines,
+        unapproved,
         actual_dir: &actual_dir,
         diff_dir: &diff_dir,
         rel: out,
@@ -259,7 +273,7 @@ fn render(opts: &[(String, String)]) -> ExitCode {
 }
 
 /// Draws each screen only the GPU path draws on Mesa's llvmpipe into
-/// `out`, under the screen's own name, as its golden would hold it: a
+/// `out`, under the screen's own name, as its baseline would hold it: a
 /// screen drawn on the frame clock as its frames stacked from the top.
 #[cfg(feature = "gpu")]
 fn render_gpu_only(out: &Path) -> Result<(), String> {
@@ -360,7 +374,7 @@ fn ghostty(_opts: &[(String, String)], _files: &[String]) -> ExitCode {
 }
 
 fn compare_cmd(opts: &[(String, String)], files: &[String]) -> ExitCode {
-    let [golden, actual] = files else {
+    let [baseline, actual] = files else {
         return usage();
     };
     let load = |p: &str| -> Result<ppm::Image, String> {
@@ -372,7 +386,7 @@ fn compare_cmd(opts: &[(String, String)], files: &[String]) -> ExitCode {
             Some(p) => Tolerance::parse(&read(&p)?, &p.display().to_string())?,
             None => Tolerance::default(),
         };
-        let (g, a) = (load(golden)?, load(actual)?);
+        let (g, a) = (load(baseline)?, load(actual)?);
         let c = compare::compare(&g, &a, &tol)?;
         if let Some(d) = opt(opts, "--diff")
             && c.pixels > 0
@@ -394,7 +408,7 @@ fn compare_cmd(opts: &[(String, String)], files: &[String]) -> ExitCode {
         c.max_delta
     );
     if let Some(((gw, gh), (aw, ah))) = c.size_mismatch {
-        println!("  size differs: golden {gw}x{gh}, actual {aw}x{ah}");
+        println!("  size differs: baseline {gw}x{gh}, actual {aw}x{ah}");
     }
     for b in &c.regions {
         println!("  region x={}..{} y={}..{}", b.x0, b.x1, b.y0, b.y1);

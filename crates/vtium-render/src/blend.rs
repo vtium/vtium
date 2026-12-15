@@ -1,6 +1,6 @@
 //! The per-pixel arithmetic (ADR-1300, "Carried forward"), in whole
 //! numbers, so a frame draws to the same bytes on every machine and tier
-//! 2's goldens judge it exactly.
+//! 2's baselines judge it exactly.
 //!
 //! A display pixel is `0x00RRGGBB`. The composing pixel is premultiplied
 //! `0xAARRGGBB`, its colors already multiplied by its alpha.

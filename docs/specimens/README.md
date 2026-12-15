@@ -6,19 +6,19 @@ A profile whose vtium.conf names no font shows what vtium draws on that display 
 
 | Profile | Depth | Cell | Grid | Font | Screens | Status | Preview |
 |---|---|---|---|---|---|---|---|
-| [320x240-1bit](320x240-1bit/) | 1-bit | 8×8 | 40×30 | `vtium-builtin` | 18 | accepted | [<img src="320x240-1bit/collage.png" width="160">](320x240-1bit/collage.png) |
-| [320x240](320x240/) | 24-bit color | 8×8 | 40×30 | `vtium-builtin` | 18 | accepted | [<img src="320x240/collage.png" width="160">](320x240/collage.png) |
-| [320x240-tiny5](320x240-tiny5/) | 24-bit color | 6×9 | 53×26 | `tiny5` | 22 | accepted | [<img src="320x240-tiny5/collage.png" width="160">](320x240-tiny5/collage.png) |
-| [480x320](480x320/) | 24-bit color | 8×8 | 60×40 | `vtium-builtin` | 17 | accepted | [<img src="480x320/collage.png" width="160">](480x320/collage.png) |
-| [640x480](640x480/) | 24-bit color | 8×16 | 80×30 | `terminus` | 13 | accepted | [<img src="640x480/collage.png" width="160">](640x480/collage.png) |
-| [800x480](800x480/) | 24-bit color | 8×16 | 100×30 | `terminus` | 13 | accepted | [<img src="800x480/collage.png" width="160">](800x480/collage.png) |
-| [1366x768](1366x768/) | 24-bit color | 8×19 | 170×40 | `cullet-mono` | 11 | accepted | [<img src="1366x768/collage.png" width="160">](1366x768/collage.png) |
-| [1920x1080](1920x1080/) | 24-bit color | 11×24 | 174×45 | `jetbrains-mono` | 11 | accepted | [<img src="1920x1080/collage.png" width="160">](1920x1080/collage.png) |
-| [2560x1440](2560x1440/) | 24-bit color | 14×32 | 182×45 | `jetbrains-mono` | 11 | accepted | [<img src="2560x1440/collage.png" width="160">](2560x1440/collage.png) |
+| [320x240-1bit](320x240-1bit/) | 1-bit | 8×8 | 40×30 | `vtium-builtin` | 17 | unapproved | [<img src="320x240-1bit/collage.png" width="160">](320x240-1bit/collage.png) |
+| [320x240](320x240/) | 24-bit color | 8×8 | 40×30 | `vtium-builtin` | 17 | unapproved | [<img src="320x240/collage.png" width="160">](320x240/collage.png) |
+| [320x240-tiny5](320x240-tiny5/) | 24-bit color | 6×9 | 53×26 | `tiny5` | 18 | unapproved | [<img src="320x240-tiny5/collage.png" width="160">](320x240-tiny5/collage.png) |
+| [480x320](480x320/) | 24-bit color | 8×8 | 60×40 | `vtium-builtin` | 15 | unapproved | [<img src="480x320/collage.png" width="160">](480x320/collage.png) |
+| [640x480](640x480/) | 24-bit color | 8×16 | 80×30 | `terminus` | 13 | unapproved | [<img src="640x480/collage.png" width="160">](640x480/collage.png) |
+| [800x480](800x480/) | 24-bit color | 8×16 | 100×30 | `terminus` | 13 | unapproved | [<img src="800x480/collage.png" width="160">](800x480/collage.png) |
+| [1366x768](1366x768/) | 24-bit color | 8×19 | 170×40 | `cullet-mono` | 11 | unapproved | [<img src="1366x768/collage.png" width="160">](1366x768/collage.png) |
+| [1920x1080](1920x1080/) | 24-bit color | 11×24 | 174×45 | `jetbrains-mono` | 11 | unapproved | [<img src="1920x1080/collage.png" width="160">](1920x1080/collage.png) |
+| [2560x1440](2560x1440/) | 24-bit color | 14×32 | 182×45 | `jetbrains-mono` | 11 | unapproved | [<img src="2560x1440/collage.png" width="160">](2560x1440/collage.png) |
 
 `320x240-tiny5` shows an example font set, `tiny5`, the smallest font. vtium does not use it by default. vtium's own choice at 320×240 is the profile `320x240`.
 
-A provisional profile waits on the operator's review, and `provisional.tsv` lists it: a drawing that moves it is reported as drift and fails nothing. An accepted profile fails on a moved pixel.
+An unapproved profile waits on the operator's review, and `unapproved.tsv` lists it: a drawing that moves it is reported as drift and fails nothing. An accepted profile fails on a moved pixel.
 
 ## Gray panels, simulated
 
@@ -26,68 +26,52 @@ vtium draws a gray panel exactly as it draws a color display, and the panel's dr
 
 | Profile | Depth | Cell | Grid | Font | Screens | Status | Preview |
 |---|---|---|---|---|---|---|---|
-| [320x240-gray4](simulated/320x240-gray4/) | gray4, simulated | 8×8 | 40×30 | `vtium-builtin` | 18 | simulation | [<img src="simulated/320x240-gray4/collage.png" width="160">](simulated/320x240-gray4/collage.png) |
-| [320x240-gray16](simulated/320x240-gray16/) | gray16, simulated | 8×8 | 40×30 | `vtium-builtin` | 18 | simulation | [<img src="simulated/320x240-gray16/collage.png" width="160">](simulated/320x240-gray16/collage.png) |
-| [640x480-gray16](simulated/640x480-gray16/) | gray16, simulated | 8×16 | 80×30 | `terminus` | 13 | simulation | [<img src="simulated/640x480-gray16/collage.png" width="160">](simulated/640x480-gray16/collage.png) |
+| [320x240-gray4](simulated/320x240-gray4/) | gray4, simulated | 8×8 | 40×30 | `vtium-builtin` | 17 | simulation, unapproved | [<img src="simulated/320x240-gray4/collage.png" width="160">](simulated/320x240-gray4/collage.png) |
+| [320x240-gray16](simulated/320x240-gray16/) | gray16, simulated | 8×8 | 40×30 | `vtium-builtin` | 17 | simulation, unapproved | [<img src="simulated/320x240-gray16/collage.png" width="160">](simulated/320x240-gray16/collage.png) |
+| [640x480-gray16](simulated/640x480-gray16/) | gray16, simulated | 8×16 | 80×30 | `terminus` | 13 | simulation, unapproved | [<img src="simulated/640x480-gray16/collage.png" width="160">](simulated/640x480-gray16/collage.png) |
 
 ## The card
 
-The card is one byte stream of vtium's own, written by `tools/specimens`, in blocks of 40×30 cells. A block is one 320×240 screen at 8×8, and a page holds as many blocks as its grid fits, centered. Each block holds tests, and each test opens with its heading in yellow, with the words that explain it in gray. A grid shorter than a block, such as the 53×26 that 6×9 cells give at 320×240, shows each block over more than one screen. Each screen repeats the block's title and number, and holds the tests that fit, so a test is never split. The blocks and their tests:
+The card lays out the test cases of vtium's test repository, `tools/testcases`. A test case is at most 40 columns wide and 25 rows tall: its title in yellow on a row of its own, then its fixture, the bytes it writes to the terminal, with the words that explain it in gray. A page holds as many columns of test cases side by side as its grid fits, centered, and each column holds the test cases that fit its height, so a test case is never split. The first page starts with the title card. An isolated test case, one that changes a whole row or the whole screen or judges the grid's right edge, takes a page of its own after the others. The test cases, in order:
 
-1. Text
-    - ASCII
-    - Latin-1 and Latin Extended
-    - Greek and Cyrillic
-    - Combining marks beside precomposed
-    - CJK and Hangul, two cells each
-2. Text
-    - Punctuation and symbols
-3. Attributes
-    - Each attribute, then two together
-    - Resets, SGR 22 to 29, one a word
-    - Underline styles, SGR 4:n
-    - Underline colors, SGR 58
-4. Attributes
-    - Underline, strike and colors together
-    - Strike, SGR 9, ended by 29
-    - Conceal, SGR 8, ended by 28
-5. Color
-    - 16 colors: SGR 30-37 and 90-97, bold
-    - Backgrounds: SGR 40-47 and 100-107
-    - 256 colors: the cube, the 16, the grays
-    - 24-bit color: SGR 38;2 and 48;2
-    - Reverse, dim, and SGR 39 and 49
-6. Color
-    - Colon and semicolon forms, SGR 38 48
-    - Grays: 232-255, then 24-bit steps
-7. Sprites and symbols
-    - Box drawing
-    - Blocks, eighths, quadrants and shades
-    - Braille
-    - Symbols for Legacy Computing
-    - Nerd Font private use
-8. Overline, charsets and rectangles
-    - Overline, SGR 53, ended by 55
-    - DEC special graphics, and REP
-    - DECCRA, DECFRA and DECERA
-9. Emoji and scripts
-    - Emoji: skin tones, ZWJ, flags, keycaps
-    - UTF-8: bytes, script; font shaping
-    - Wide characters at the right edge
-10. Wide characters in the last column
-    - A wide character put in the last column
-11. Ink, the scheme for e-paper
-    - Ink's colors, set with OSC 4, 10 and 11
-12. Double-width and double-height lines
-    - DECDWL, DECDHL and DECSWL: ESC # 3 to 6
-13. Scroll region
-    - DECSTBM: a region of six rows
-14. Right-to-left text
-    - Bidirectional text, and mode 2501
-15. Reverse video for the screen
-    - DECSCNM: CSI ? 5 h
-16. Palette change
-    - OSC 4 after the text is written
+1. ASCII (`text/ascii`)
+2. Latin-1 and Latin Extended (`text/latin`)
+3. Greek and Cyrillic (`text/greek-cyrillic`)
+4. Combining marks beside precomposed (`text/combining`)
+5. CJK and Hangul, two cells each (`text/cjk`)
+6. Punctuation and symbols (`text/symbols`)
+7. Each attribute, then two together (`attributes/each`)
+8. Resets, SGR 22 to 29, one a word (`attributes/resets`)
+9. Underline styles, SGR 4:n (`attributes/underline-styles`)
+10. Underline colors, SGR 58 (`attributes/underline-colors`)
+11. Underline, strike and colors together (`attributes/together`)
+12. Strike, SGR 9, ended by 29 (`attributes/strike`)
+13. Conceal, SGR 8, ended by 28 (`attributes/conceal`)
+14. 16 colors: SGR 30-37 and 90-97, bold (`color/sixteen`)
+15. Backgrounds: SGR 40-47 and 100-107 (`color/backgrounds`)
+16. 256 colors: the cube, the 16, the grays (`color/256`)
+17. 24-bit color: SGR 38;2 and 48;2 (`color/24-bit`)
+18. Reverse, dim, and SGR 39 and 49 (`color/reverse-dim`)
+19. Colon and semicolon forms, SGR 38 48 (`color/forms`)
+20. Grays: 232-255, then 24-bit steps (`color/grays`)
+21. Box drawing (`sprites/boxes`)
+22. Blocks, eighths, quadrants and shades (`sprites/blocks`)
+23. Braille (`sprites/braille`)
+24. Symbols for Legacy Computing (`sprites/legacy`)
+25. Nerd Font private use (`sprites/nerd-fonts`)
+26. Overline, SGR 53, ended by 55 (`escapes/overline`)
+27. DEC special graphics, and REP (`escapes/charsets`)
+28. DECCRA, DECFRA and DECERA (`escapes/rectangles`)
+29. Emoji: skin tones, ZWJ, flags, keycaps (`emoji/emoji`)
+30. UTF-8: bytes, script; font shaping (`emoji/utf-8`)
+31. Wide characters at the right edge (`emoji/wide-margin`)
+32. A wide character put in the last column (`screen/wide-margin`)
+33. Ink's colors, set with OSC 4, 10 and 11 (`screen/ink-scheme`)
+34. DECDWL, DECDHL and DECSWL: ESC # 3 to 6 (`screen/double-size`)
+35. DECSTBM: a region of six rows (`screen/scroll-region`)
+36. Bidirectional text, and mode 2501 (`screen/bidi`)
+37. DECSCNM: CSI ? 5 h (`screen/reverse-screen`)
+38. OSC 4 after the text is written (`screen/palette-change`)
 
 `tools/specimens/README.md` lists what the card leaves out and why.
 
@@ -97,4 +81,4 @@ After the card, each profile draws vtium's message bars: its notices and its on-
 
 ## Drawing and judging
 
-`make specimens` draws every file here from the profile table. `make specimens-check` draws them again and compares them with what is committed: an image by its pixels, a text by its bytes, and a file here that the table does not draw. A difference in an accepted profile fails; one in a provisional profile is drift, reported and not failed; a stale simulation is reported as its own kind of fault. These profiles draw from fonts that `make specimens-fonts` fetches: `320x240-tiny5`, `640x480-gray16`, `640x480`, `800x480`, `1366x768`, `1920x1080` and `2560x1440`. `make specimens-check` runs `make specimens-fonts` first, so it judges every profile. It is a gate of `make gates`, and CI's specimens job runs it too. `cargo test` runs the same check through `tools/specimens/tests/` but fetches no fonts: it judges every other profile and the text of all of them, and skips the images of those, naming `make specimens-check` as their judge. When `make specimens-check` cannot draw a profile because a pinned font is missing, it skips a provisional one with why and fails an accepted one. A branch that moves specimens regenerates them in their own commit, listing what moved; `provisional.tsv` is the only file here written by hand, and a conflict in the rest resolves by `make specimens-fonts && make specimens`.
+`make specimens` draws every file here from the profile table. `make specimens-check` draws them again and compares them with what is committed: an image by its pixels, a text by its bytes, and a file here that the table does not draw. A difference in an accepted profile fails; one in an unapproved profile is drift, reported and not failed; a stale simulation is reported as its own kind of fault. These profiles draw from fonts that `make specimens-fonts` fetches: `320x240-tiny5`, `640x480-gray16`, `640x480`, `800x480`, `1366x768`, `1920x1080` and `2560x1440`. `make specimens-check` runs `make specimens-fonts` first, so it judges every profile. It is a gate of `make gates`, and CI's specimens job runs it too. `cargo test` runs the same check through `tools/specimens/tests/` but fetches no fonts: it judges every other profile and the text of all of them, and skips the images of those, naming `make specimens-check` as their judge. When `make specimens-check` cannot draw a profile because a pinned font is missing, it skips an unapproved one with why and fails an accepted one. A branch that moves specimens regenerates them in their own commit, listing what moved; `unapproved.tsv` is the only file here written by hand, and a conflict in the rest resolves by `make specimens-fonts && make specimens`.

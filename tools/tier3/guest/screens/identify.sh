@@ -1,3 +1,4 @@
+# covers: ADR-1401 D12
 # vtium identify, run with no --vt by the session's user, for tier 3's
 # identify check (ADR-1401 D12). The command asks the vtium on the VT on
 # screen to label each of its displays for 5 seconds. Two empty lines come

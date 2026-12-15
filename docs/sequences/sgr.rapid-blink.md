@@ -32,6 +32,8 @@ These tests check what vtium does with the sequences on this page.
 - `the_rapid_timer_stops_when_no_cell_carries_sgr_6` in [crates/vtium/src/app/rapid.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/src/app/rapid.rs)
 - `what_stops_the_text_blink_stops_the_rapid_blink` in [crates/vtium/src/app/rapid.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/src/app/rapid.rs)
 - `the_rapid_phase_flips_every_200_ms_while_a_cell_carries_sgr_6` in [crates/vtium/src/blink.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/src/blink.rs)
+- [tools/conformance/corpus/cases/sgr-blink-reset.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-blink-reset.bin)
+- [tools/conformance/corpus/cases/sgr-rapid-blink.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-rapid-blink.bin)
 
 ## Where to read more
 

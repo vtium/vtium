@@ -1,0 +1,8 @@
+title: Reverse, dim, and SGR 39 and 49
+covers: sgr.inverse, sgr.dim, sgr.palette
+expected: Red on blue, then reversed and dimmed; orange on navy, dimmed, reversed, then the default colors.
+fail: A reversal that does not swap the colors, dim that does not darken, or a default that keeps the colors before it.
+size: 40x2
+fixture:
+1 \e[31;44m red on blue \e[7m reversed \e[27;2m dimmed\x20
+2 \e[38;5;208;48;5;18m orange on navy \e[2m dim \e[22;7m reversed \e[27;39;49m default

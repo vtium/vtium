@@ -371,7 +371,7 @@ pub fn changed(term: &mut Terminal, since: Option<Age>) -> (usize, Age) {
 
 /// `frame` with every row in the order it was written, its cells' damage
 /// as the screen keeps it: the frame view prints the cells as the program
-/// wrote them, as interface 1.0's goldens hold, and the display view prints
+/// wrote them, as interface 1.0's baselines hold, and the display view prints
 /// the order a build with the bidi feature draws.
 fn written(frame: vtium_term::Frame<'_>) -> vtium_term::Frame<'_> {
     #[cfg(feature = "bidi")]

@@ -1,7 +1,7 @@
 //! Replaying and drawing: each case and each scenario dump through
 //! vtium-replay's code, the terminal it leaves drawn by vtium's renderer.
 //!
-//! A case is replayed once in each view it has a golden for, and the
+//! A case is replayed once in each view it has a baseline for, and the
 //! terminal at its last block, after every test command, is drawn. A
 //! scenario is played as `conformance run` plays it, for its transcript,
 //! and replayed once more in the screen view, where the terminal at each
@@ -80,13 +80,13 @@ pub struct Drawn {
     pub live: Option<Image>,
 }
 
-/// `term` drawn as the picture of a tier 1 golden, with tier 2's scripts
+/// `term` drawn as the picture of a tier 1 baseline, with tier 2's scripts
 /// font set read from tier 2's font cache when the screen shows Arabic.
 pub fn draw(term: &Terminal) -> Result<Image, String> {
     draw_from(term, &fonts::cache_dir())
 }
 
-/// `term` drawn as the picture of a tier 1 golden, with tier 2's scripts
+/// `term` drawn as the picture of a tier 1 baseline, with tier 2's scripts
 /// font set read from `dir` when the screen shows Arabic: in the console's
 /// built-in face at 16 pixels, else, for a screen that shows Arabic, in
 /// the scripts font set at 40 pixels. The error names the font that
@@ -255,9 +255,9 @@ pub fn replay(
 }
 
 /// The picture of `case`, a case of `set` in `group`, and its shot:
-/// replayed in each view it has a golden for, judged against each golden,
+/// replayed in each view it has a baseline for, judged against each baseline,
 /// and drawn as its last block leaves the terminal.
-pub fn case(set: &Corpus, group: Group, case: &Case, provisional: Option<&String>) -> Drawn {
+pub fn case(set: &Corpus, group: Group, case: &Case, unapproved: Option<&String>) -> Drawn {
     let mut shot = Shot {
         group,
         name: case.name.clone(),
@@ -266,8 +266,8 @@ pub fn case(set: &Corpus, group: Group, case: &Case, provisional: Option<&String
         height: 0,
         typeface: Typeface::Unifont,
         cell: (0, 0),
-        provisional: provisional.cloned(),
-        goldens: Vec::new(),
+        unapproved: unapproved.cloned(),
+        baselines: Vec::new(),
         error: None,
         live: Live {
             command: format!("make tier1-play CASE={}", case.name),
@@ -312,14 +312,14 @@ pub fn case(set: &Corpus, group: Group, case: &Case, provisional: Option<&String
             }
         };
         let path = format!("{CONFORMANCE}/{}/{dir}/{}.txt", group.name(), case.name);
-        let differs = match set.golden(case, dir) {
-            Ok(golden) => differing(&golden, &output, Masking::Counts),
+        let differs = match set.baseline(case, dir) {
+            Ok(baseline) => differing(&baseline, &output, Masking::Counts),
             Err(why) => {
                 shot.error.get_or_insert(why);
                 Vec::new()
             }
         };
-        shot.goldens.push(Judged {
+        shot.baselines.push(Judged {
             view: name.to_owned(),
             path,
             differs,
@@ -346,7 +346,7 @@ pub fn scenario(
     runner: &Runner,
     s: &Scenario,
     transcript: &Path,
-    provisional: Option<&String>,
+    unapproved: Option<&String>,
 ) -> Vec<Drawn> {
     let dumps: Vec<Dumped> = select::dumps(s);
     let path = format!("{CONFORMANCE}/{}/{}.transcript", select::SCENARIOS, s.name);
@@ -386,8 +386,8 @@ pub fn scenario(
                 height: 0,
                 typeface: Typeface::Unifont,
                 cell: (0, 0),
-                provisional: provisional.cloned(),
-                goldens: vec![Judged {
+                unapproved: unapproved.cloned(),
+                baselines: vec![Judged {
                     view: "transcript".to_owned(),
                     path: path.clone(),
                     differs: differs.clone(),

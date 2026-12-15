@@ -31,6 +31,8 @@ These tests check what vtium does with the sequences on this page.
 - `no_reply_carries_the_requests_bytes` in [crates/vtium-term/src/terminal/reply.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/src/terminal/reply.rs)
 - `modify_other_keys_encodes_modified_keys` in [crates/vtium-term/tests/input.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/input.rs)
 - `xtmodkeys_sets_and_reports_the_level` in [crates/vtium-term/tests/replies.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/replies.rs)
+- [tools/conformance/corpus/cases/input-key.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/input-key.bin)
+- [tools/conformance/corpus/cases/sgr-malformed.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-malformed.case)
 - [tools/conformance/scenarios/key-modify-other-keys.scenario](https://github.com/vtium/vtium/blob/main/tools/conformance/scenarios/key-modify-other-keys.scenario)
 
 ## Where to read more

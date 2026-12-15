@@ -415,7 +415,7 @@ fn repeated(
                 line: l.line,
                 rule: Rule::Repeated,
                 message: format!(
-                    "this test repeats the text of {item}. Compare against the words item instead, so that a rewording moves only the snapshots and goldens."
+                    "this test repeats the text of {item}. Compare against the words item instead, so that a rewording moves only the snapshots and baselines."
                 ),
             });
         }

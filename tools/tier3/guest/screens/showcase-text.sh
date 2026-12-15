@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: text.outline, sgr.script, sgr.underline-style
 # category: styles and modes
 # hero: yes
 # vtium draws outline fonts smoothly at any size, here Iosevka Term at 30

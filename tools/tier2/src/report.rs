@@ -3,18 +3,18 @@
 //!
 //! ```text
 //! {"tier": 2, "run_id": "...", "tools": {...}, "cases": [
-//!   {"name", "status", "description", "golden", "actual", "diff",
+//!   {"name", "status", "description", "baseline", "actual", "diff",
 //!    "tolerance": null | {"max_delta", "max_pixels", "masks"},
 //!    "stats": {"pixels", "bbox", "max_delta"}, "note"}]}
 //! ```
 //!
 //! Statuses: `pass` (identical outside the masks), `near` (within the
 //! tolerance), `pending` (a screen tier 2 owes and does not draw yet,
-//! with the issue that owes it), `provisional` (a golden of vtium's the
+//! with the issue that owes it), `unapproved` (a baseline of vtium's the
 //! operator has not reviewed: compared, its difference noted, never
 //! failing), `not-run` (a screen only the GPU path draws, on a run with
 //! no GL to draw it on, with the reason: never a pass, and counted apart
-//! from the judged cases), `fail`, `missing` (no golden, or a golden
+//! from the judged cases), `fail`, `missing` (no baseline, or a baseline
 //! no screen draws) and `error` (a case that could not be compared). The
 //! run fails on `fail`, `missing` and `error`.
 
@@ -28,7 +28,7 @@ pub enum Status {
     Pass,
     Near,
     Pending,
-    Provisional,
+    Unapproved,
     NotRun,
     Fail,
     Missing,
@@ -41,7 +41,7 @@ impl Status {
             Status::Pass => "pass",
             Status::Near => "near",
             Status::Pending => "pending",
-            Status::Provisional => "provisional",
+            Status::Unapproved => "unapproved",
             Status::NotRun => "not-run",
             Status::Fail => "fail",
             Status::Missing => "missing",
@@ -56,7 +56,7 @@ impl Status {
     pub fn passes(self) -> bool {
         matches!(
             self,
-            Status::Pass | Status::Near | Status::Pending | Status::Provisional | Status::NotRun
+            Status::Pass | Status::Near | Status::Pending | Status::Unapproved | Status::NotRun
         )
     }
 }
@@ -67,7 +67,7 @@ pub struct CaseReport {
     pub name: String,
     pub status: Status,
     pub description: Option<String>,
-    pub golden: Option<String>,
+    pub baseline: Option<String>,
     pub actual: Option<String>,
     pub diff: Option<String>,
     pub tolerance: Option<Tolerance>,
@@ -83,7 +83,7 @@ impl CaseReport {
             name: name.to_owned(),
             status,
             description: None,
-            golden: None,
+            baseline: None,
             actual: None,
             diff: None,
             tolerance: None,
@@ -153,14 +153,14 @@ pub fn json(run_id: &str, tools: &[(&str, String)], cases: &[CaseReport]) -> Str
         );
         let _ = write!(
             out,
-            "{}\n    {{\"name\": {}, \"status\": {}, \"description\": {}, \"golden\": {}, \
+            "{}\n    {{\"name\": {}, \"status\": {}, \"description\": {}, \"baseline\": {}, \
              \"actual\": {}, \"diff\": {}, \"tolerance\": {}, \"stats\": {{\"pixels\": {}, \
              \"bbox\": {}, \"max_delta\": {}}}, \"note\": {}}}",
             if i == 0 { "" } else { "," },
             string(&c.name),
             string(c.status.name()),
             opt(&c.description),
-            opt(&c.golden),
+            opt(&c.baseline),
             opt(&c.actual),
             opt(&c.diff),
             tol,

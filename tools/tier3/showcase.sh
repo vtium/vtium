@@ -3,7 +3,7 @@
 # fetches the fonts t3_showcase.py pins, runs tier 3's variant
 # showcase-1920x1080 in the QEMU/KVM guest, and writes docs/showcase/: each
 # scene's capture, the fonts scene's four bands cropped and stacked, the two
-# small-machine goldens, the grid of nine panes cropped from nine screens,
+# small-machine baselines, the grid of nine panes cropped from nine screens,
 # the showcase page, and a page for each category that shows a scene or a
 # figure. An image whose pixels did not change is left as it is. `make
 # showcase` runs it; tools/tier3/README.md (The showcase) describes the

@@ -62,7 +62,7 @@ const EMOJI_SPACED: &[u8] = concat!(
 )
 .as_bytes();
 
-/// A picture screen: vtium's golden, drawn by vtium.
+/// A picture screen: vtium's baseline, drawn by vtium.
 /// A screen of `cols` by `rows` in the test frit of outline fonts
 /// (ADR-1503 D9), with its color emoji font.
 pub(super) const fn outline(
