@@ -388,7 +388,7 @@ vtium uses standard testing terms from now on, in place of the words it used bef
 | checking one line of the screen | assertion on a field found by a label-based locator | The value on the line that a label names. The player finds it as a page object would. |
 | help's Show me, a fix | no testing term | An in-app guided walkthrough. The tests reuse its macros and player as their adaptation layer. |
 
-> Added 2026-12-14 by ADR-1518, proposed for the maintainer: the rows from "a use case" on name the parts of vtium-config's acceptance tests. ADR-1518 cites the source of each term.
+> Added 2026-12-14 by ADR-1518, proposed for the maintainer: the rows from "a use case" on name the parts of vtium-config's acceptance tests. ADR-1518 cites the source of each term. Those rows call vtium-config's files test cases, as this table calls the repository's fixtures with their titles and expected results. Which of the two keeps the name is ADR-1518's first question for the maintainer, and the rows follow the answer.
 
 The tiers are levels of the test matrix. Each tier runs the same test cases and shows one thing that the tier below it cannot show.
 

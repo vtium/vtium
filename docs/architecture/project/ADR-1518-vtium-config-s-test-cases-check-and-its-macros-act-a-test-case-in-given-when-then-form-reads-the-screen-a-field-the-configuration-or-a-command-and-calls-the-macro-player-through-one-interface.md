@@ -37,6 +37,7 @@ basis:
   - precedent: ADR-1516
   - precedent: ADR-1503
   - precedent: ADR-1505
+  - evidence: 'Read by a gap-check of this record on 2026-12-14 at integration 3f236f9cd. Beside the 103 steps in 26 macro files, 91 such steps are written inline in 10 test files (scenarios/pairs.rs 37, the player tests player_choose.rs 17, player.rs 11, player_scroll.rs 5, fix.rs 3 and player_rest.rs 2, macro_cli.rs 6, tools/use-cases/tests/plan.rs 4 and cases.rs 2, and tools/tier3/test_t3.py 4), and 31 lines of the macro crate''s own tests hold one (errors.rs 13, grammar.rs 12, examples.rs 5, path.rs 1). Five pages outside docs/architecture show one: docs/configure.md, crates/vtium-config-macro/README.md, tools/use-cases/README.md, and the design notes 10-problems-and-fonts.md and 11-macros.md. Choose … For finds its line in the screen as the view draws it into a test backend, inside the viewer''s area and outside its boxes, and a line of choices shows its value as the choice marked ● (crates/vtium-config-tui/src/player/label.rs). The top row''s count of changes not saved lies outside the viewer. Debug mode writes step-NNNN.txt only after a step that acts, and three readers wait for that file and read it as the screen. Four cases start with a labelled Press. The macros look-size and delete-configuration play on the fixture machine Machine::Map. tools/use-cases/src/plan.rs builds Expectation::Shows for a labelled Press. The stand-in runner drops a command''s exit status, and tier 3''s runner records it without judging it.'
 agent:
   name: Claude
   model: claude-opus-5-5
@@ -48,6 +49,8 @@ observable:
   - A `Press` step whose label the screen does not offer fails at that step, naming the key and the label
   - Both runners play the 29 cases in the three-part form
   - vtium-config's binary holds no code of the test case reader or the runners
+  - A test case whose first step is a labelled `Press` reads the screen vtium-config opened on, and fails there when the screen does not offer the label
+  - Each check that leaves a macro fails in its new place when the defect it caught is planted
 status: proposed
 date: 2026-12-14
 deciders:
@@ -60,12 +63,16 @@ related: [ADR-1208, ADR-1516, ADR-1503, ADR-1505, ADR-1403, ADR-1206]
 ## Summary
 
 - **Decided by the maintainer (2026-12-14):** a macro acts, and a test case checks. A macro keeps its action steps, and `Expect At` as a synchronization point, so that in-app help and a fix never press a key on the wrong screen. Its other `Expect` steps leave the grammar, which gains no command step, no variables, no branches and no loops. A test of whether vtium-config delivers what a person asked for is a test case in three parts: preconditions, steps and expected results. That is the structure of Gherkin's Given, When and Then, kept in vtium's own file type. The test runner runs the file, and the help pages render it. An expected result reads the whole screen against a state baseline, one field found by its label, the configuration, or a command's exit status and output. The test runner reaches the macro player through one interface, and the player knows nothing of test cases. The test runner lives in test code, while macros and the player ship. Each part carries its standard testing name.
-- **Proposed by this record's agent, for the maintainer to confirm:** the player lists each screen's fields beside the screen in debug mode's step file, so a runner in another process reads a field as an in-process runner does (D4). A `Press` step that names a label checks the label in the test runner, not in a macro step (D3). `Expect Saved` and `Expect Unsaved` become expected results on the top row's count of changes not saved (D2). The spelling in D6's examples stands until the build settles the grammar.
-- **Trades away:** a macro on its own no longer says whether its action worked. A fix whose action silently does nothing ends at its `Expect At` without a failure, and only the fix's test case catches it. A macro that is a test today becomes a macro and a test case that plays it, so one test is two files. The file is not Gherkin, so Cucumber's tools and editors cannot read it.
-- **One-way?** No. The grammar loses five steps in one crate, and the test case format is the use-case reader's own. The costly part is the rewrite: 103 steps in 26 macro files, and 29 cases.
+- **Proposed by this record's agent, for the maintainer to confirm:** the player writes the fields it finds on each screen to a file of its own beside debug mode's step file, so a runner in another process reads a field as an in-process runner does (D4). Before the first step, the runner starts vtium-config and waits for it to rest, and the player writes that first screen (D3). A `Press` step that names a label checks the label in the test runner, not in a macro step (D3). `Expect Saved` and `Expect Unsaved` become an expected result of their own on the top row's count of changes not saved (D2). The stand-in runner judges a screen against its state baseline, and tier 3's runner does not (D2). A check of the player itself, or of a macro that plays on a fixture a test case cannot write, becomes a Rust assertion on the screen, not an expected result of a test case (D1). The spelling in D6's examples stands until the build settles the grammar.
+- **Trades away:** a macro on its own no longer says whether its action worked. A fix whose action silently does nothing ends at its `Expect At` without a failure, and only the fix's own test catches it. A macro that is a test today becomes a macro and a test that plays it, so one test is two files. The file is not Gherkin, so Cucumber's tools and editors cannot read it.
+- **One-way?** No. The grammar loses five steps in one crate, and the test case format is the use-case reader's own. The costly part is the rewrite: 103 steps in 26 macro files, 91 in 10 test files, 31 lines of the macro crate's own tests, five pages, and 29 cases.
 - **Probes:**
+  - *Open, for the maintainer (two kinds of file called "test case"):* ADR-1503 D11 made `tools/testcases/` vtium's one test repository. A test case there is a `.testcase` file: bytes written to the terminal, at most 40×25 cells, that tiers 1 to 3 run. This record also calls vtium-config's `.case` files test cases. Each holds preconditions, steps and expected results, and the test runner plays it against vtium-config's TUI. Which files should the name "test case" mean?
+    - *(A) One repository, two kinds.* vtium-config's test cases move into `tools/testcases/` as a second kind of test case beside the fixtures. For: one place to look, and one way to link each test to the requirement it verifies. Against: the two kinds run on different harnesses and differ in shape and size. D11 defines the repository as visual test cases at 40×25, and A would stretch that definition.
+    - *(B) Two stores with distinct names.* vtium-config's files become acceptance test cases, or scenarios, in a folder of their own. "Test case" alone then means a test case of the repository. For: each name says what its file is, and D11's definition stays as it is. Against: there are two places to look, and the check of links to requirements reads two stores.
+    - *Lean, the steering session's:* B, because the two run on different harnesses, differ in shape and size, and D11 defines its repository as visual test cases at 40×25.
   - *Confident (one file, two readers):* the help page shows the same file that the test runs, so a help page cannot describe steps that no longer work. Is that the test case that can be consumed, as you asked? Lean: yes, because the use cases already carry `intro`, `note` and `look-for` lines for a help page. Against: a help writer can use only the sentence forms that have a keyword behind them (D3).
-  - *Not confident (a field read from another process):* tier 3's runner and the stand-in runner play the real binary, so they read a field from the player's step file, which would list the fields the TUI shows with their labels and values. For: the player finds a field from the TUI's state, as `Choose … For` does, so every runner reads the same answer. Against: debug mode writes one more list for each step, and a run without debug mode cannot read a field from outside. The other way takes a field from the screen's text, as the line that begins with the label. It needs nothing new, but it guesses where the TUI knows. Lean: the step file (D4).
+  - *Not confident (a field read from another process):* the player finds a field in the screen it draws, as `Choose … For` finds its line. In process, it knows the viewer's area, the boxes inside it and which choice is marked ●. The stand-in runner and tier 3's runner play the real binary, and the step file gives them only the screen's text. So the player writes the fields it finds, each with its label and value, to a file beside each step file. For: every runner reads the answer that the in-process player finds. Against: debug mode writes one more file for each step, and a run without debug mode cannot read a field from outside. The other way finds a field in the step file's text, as the line that begins with the label. It needs nothing new, but it cannot tell the viewer from a pane or a box, or tell which choice is marked. Lean: the fields file (D4).
 - **Inversion:** The decision sits between two ends. At one end the macro grows into a scripting language that acts, checks and runs commands, so help and the tests share one system and help carries the tests' machinery. At the other end the tests drive the TUI's state machine in Rust, and macros stay a feature for people that no test plays. Here a product feature, the macro player, serves as the tests' adaptation layer, and every check stays on the test side of one interface.
 
 ## Context
@@ -82,19 +89,27 @@ A macro's steps are actions, with one kind of check. The actions stay as ADR-120
 
 `Expect At` is a synchronization point. The player already waits before each step until the TUI rests (ADR-1208 D3), so `Expect At` reads the place where the TUI came to rest. When that place is another one, the macro stops. So the keys after it reach only the screen they were written for, whether a test, a help page or a fix plays them. It checks the application's state at that point, not what a test probes. That is the one kind of check that Fowler's page object pattern keeps in the layer that drives a user interface.
 
-Five steps leave the grammar: `Expect "TEXT"`, `Expect Not "TEXT"`, `Expect Saved`, `Expect Unsaved` and `Expect Exited N`. The parser refuses each one with its line and a sentence saying that a check belongs in a test case. Each check they made moves into a test case as an expected result (D2).
+Five steps leave the grammar: `Expect "TEXT"`, `Expect Not "TEXT"`, `Expect Saved`, `Expect Unsaved` and `Expect Exited N`. The parser refuses each one with its line and a sentence saying that a check belongs in a test case. Each check they made moves to the place that the table below names.
 
 The grammar gains no step that runs a command, and no variables, branches or loops. A test case runs a command as a step of its own (D3). A macro stays a list of what a person would press, with the places where it makes sure of the screen.
 
-The build rewrites the macros that hold the steps that leave, 103 steps in 26 files:
+The build rewrites every step that leaves, wherever it is written, and each check becomes one of three things. A check that only waited for a screen becomes `Expect At` with that screen's place. A check of what vtium-config delivers to a person becomes an expected result of a test case. A check of the player itself, or of a macro that plays on a fixture that a test case's preconditions cannot write, becomes a Rust assertion on the screen in the test that plays the macro. A test case is an acceptance test, and the player's own tests sit below the interface through which a test case reaches the player (D4).
 
-- the three macros under `crates/vtium-config/tests/scenarios/macros/`, and `cullet-11.vtmacro` and `refuse-builtin.vtmacro` under `crates/vtium-config-tui/tests/macros/`;
-- the macro crate's fuzz seeds `cullet-11`, `every-step` and `refuse-builtin`;
-- the fixes `fonts-not-active` and `look-fonts-not-active` under `crates/vtium-config-core/src/fixes/`, which end with `Expect "Activated"`;
-- the eight chapter macros under `tools/tui-review/book/`, which check a screen before a `Screenshot`;
-- the eight tapes under `docs/scenarios/`.
+| Where the steps are written | Steps | What their checks become |
+|---|---|---|
+| `refuse-builtin.vtmacro` under `crates/vtium-config/tests/scenarios/macros/` | 2 | Expected results of a test case that plays the macro (D6). |
+| `look-size.vtmacro` and `delete-configuration.vtmacro` beside it | 7 | Rust assertions in `scenarios/macros/mod.rs`. Both macros play on the fixture machine `Machine::Map`, a saved draft and fonts that vtium-config-core builds, which a test case's preconditions cannot write. |
+| `cullet-11.vtmacro` and `refuse-builtin.vtmacro` under `crates/vtium-config-tui/tests/macros/` | 5 | Rust assertions in the player tests that play them. |
+| The macro crate's fuzz seeds `cullet-11`, `every-step` and `refuse-builtin` | 10 | Nothing: each seed follows the grammar, and `every-step` holds every step that remains. |
+| The fixes `fonts-not-active` and `look-fonts-not-active` under `crates/vtium-config-core/src/fixes/`, which end with `Expect "Activated"` | 2 | Each fix ends with `Expect At` at the place it promises, as ADR-1208 D11 asks. `scenarios/fixes.rs`, which plays each fix in process, asserts the line that says what the fix did. The test in `fixes/mod.rs` that asks each fix to end with an `Expect` asks for `Expect At`. |
+| The eight chapter macros under `tools/tui-review/book/`, which check a screen before a `Screenshot` | 33 | `Expect At` with the place the check waited for. Each chapter's screenshot, which `tools/tui-review/tests/book.rs` compares with the chapter, already judges the result. |
+| The eight tapes under `docs/scenarios/`, the how-to guide's steps, which `doc_scenarios.rs` plays | 44 | Rust assertions on the screen in `doc_scenarios.rs`, and the tapes stay the guide's steps. Turning them into test cases, which would give the guide D2's one file with two readers, belongs to Help's work. |
+| The player's tests (`player.rs`, `player_choose.rs`, `player_scroll.rs`, `player_rest.rs` and `fix.rs` under `crates/vtium-config-tui/tests/`) and `scenarios/pairs.rs` | 75 | Rust assertions on the screen once the macro has played. They test the player, and that a key does what its command does, which is not a person's request. |
+| `crates/vtium-config/tests/macro_cli.rs` | 6 | Assertions on the step files and the exit status that the binary leaves. |
+| `tools/use-cases/tests/plan.rs` and `cases.rs`, and `tools/tier3/test_t3.py` | 10 | Tests that a labelled `Press` reaches the runner as a check of its label, and that a plan holds no check but `Expect At` (D3). |
+| The macro crate's own tests: `grammar.rs`, `errors.rs`, `examples.rs` and `path.rs` | 31 lines | Tests that the parser refuses each of the five steps with its line and the sentence above. `examples.rs` follows ADR-1208 D2's rewritten macros. |
 
-The macro that `docs/configure.md` shows, ADR-1208 D2's two macros and D6's example of a failure change with them. A check that only waited for a screen becomes `Expect At` with that screen's place. A check that tested a result becomes an expected result of a test case that plays the macro. A fix ends at the place it promises, as ADR-1208 D11 asks, and the fix's own test reads the line that says what it did.
+Five pages show a step that leaves and change with the macros: `docs/configure.md`, `crates/vtium-config-macro/README.md`, `tools/use-cases/README.md`, and the design notes `10-problems-and-fonts.md` and `11-macros.md` under `docs/design-notes/vtium-config/`. ADR-1208 D2's two macros and D6's example of a failure change with them.
 
 ### D2: a test case checks
 
@@ -102,7 +117,7 @@ vtium-config's acceptance tests decide whether it delivers what a person asked f
 
 - **Preconditions,** Gherkin's Given: the state of the machine and of vtium-config before the first step. These are the case's files, fonts, font sets, devices, draft and terminal, as the use cases set them up today.
 - **Steps,** Gherkin's When: what the person does, in the person's words and in order (D3).
-- **Expected results,** Gherkin's Then: what must hold after a step. Each one reads one thing and compares it with what the test case states, or with the state baseline that the test oracle provides.
+- **Expected results,** Gherkin's Then: what must hold after a step. Each one reads one thing and compares it with what the test case states, or with the state baseline that the test oracle provides. A `Then` may also follow the preconditions directly, to check the machine before the first step, as `fonts/use-a-font-file-that-is-not-active.case` checks the console today.
 
 The parts follow the structure of Gherkin, the language of Cucumber's feature files, so that a reader who knows Gherkin knows the shape. The file is not Gherkin, and Gherkin's tools do not read it. It keeps vtium's own file type, `.case` today, and its own spelling, which the build settles.
 
@@ -110,10 +125,10 @@ One file has two readers. The test runner runs it as an acceptance test. The hel
 
 An expected result reads one of four things:
 
-- **The whole screen,** compared with the test case's state baseline for that step: a snapshot test. vtium-config's stores of text screens fold into these baselines in alpha.16's consolidation, the fourth move of its test inventory (ADR-1503 D11). Each baseline is reviewed as ADR-1503 D10 and D11 review a state baseline.
-- **One field,** found by its label: the value that the line labelled FIELD shows, such as `mono` on the line `Font set`. The player finds the line from the TUI's state, as `Choose "VALUE" For "FIELD"` finds the line it changes (ADR-1208 D2). This is a label-based locator, as Playwright's `getByLabel` finds a form control by the text of its label. A test that reads one field keeps passing when the rest of the screen changes.
-- **The configuration:** the open document, the person's draft or the installed files, as the use cases' `draft`, `installed` and `batch` checks read them today (ADR-1516 D4). Whether the open document holds changes that are not saved is read from the top row, which shows their count. That is where `Expect Saved` and `Expect Unsaved` go.
-- **A command:** its exit status and what it printed. vtium-config's own exit status, where `Expect Exited` goes, is read the same way.
+- **The whole screen,** compared with the test case's state baseline for that step: a snapshot test. vtium-config's stores of text screens fold into these baselines in alpha.16's consolidation, the fourth move of its test inventory (ADR-1503 D11). Each baseline is reviewed as ADR-1503 D10 and D11 review a state baseline. The stand-in runner judges a screen against its baseline, and tier 3's runner does not. Tier 3's runner maps the case's devices onto those of its VM, so its screens differ from the stand-in's, and one baseline cannot serve both. A baseline masks what changes from run to run, such as the path of a run's temporary folder and the time of a version.
+- **One field,** found by its label: the value that the line labelled FIELD shows, such as `mono` on the line `Font set`. The player finds the line in the screen it draws, as `Choose "VALUE" For "FIELD"` finds the line it changes (ADR-1208 D2). It looks only inside the viewer, the part of the screen that shows the tab's lines, and a line inside a box counts as the box's. On a line of choices, the field's value is the choice marked ●. On any other line, the value is the text after the label. This is a label-based locator, as Playwright's `getByLabel` finds a form control by the text of its label. A test that reads one field keeps passing when the rest of the screen changes.
+- **The configuration:** the open document, the person's draft or the installed files, as the use cases' `draft`, `installed` and `batch` checks read them today (ADR-1516 D4). Whether the open document holds changes that are not saved is an expected result of its own, read from the top row's count of those changes. The top row lies outside the viewer, so the field read cannot find it. That is where `Expect Saved` and `Expect Unsaved` go.
+- **A command:** its exit status and what it printed. The use cases check a command's output today, and both runners gain a check of its exit status. vtium-config's own exit status, where `Expect Exited` goes, is read the same way.
 
 The checks of the console that ADR-1516 D4 lists stay as they are: the font set, the cell, the grid, the palette, and the bytes vtium-config sent. The stand-in runner reads them from the stand-in console, and tier 3's runner reads them from the real console in its VM.
 
@@ -123,9 +138,11 @@ A step says what the person does, not which keys they press: "Set Font set to mo
 
 - A step may run a command at the person's shell, as ``Run `vtium-config install`.`` does today.
 - A step may restart vtium, or press a key on the console's keyboard, as ADR-1516 D3 and its note of 2026-12-08 decide.
-- A step may play a macro file by its name, so that a macro that a fix, a help page or a demonstration plays is tested as it stands.
+- A step may play a macro file by its name, as in `Play the macro refuse-builtin.`, so that a macro that a fix, a help page or a demonstration plays is tested as it stands. This keyword is new. The build settles how a name finds its file, and how a case plays a macro that holds `Set Live` or a fix that fills a placeholder from its problem.
 
-A `Press` step that names a label, such as `Press Ctrl-S to save.`, became an `Expect` of the label and then the key. That check moves into the test runner. The runner reads the screen through the interface (D4) and plays the key only when the screen offers it with that label. Otherwise the step fails, naming the key and the label.
+A `Press` step that names a label, such as `Press Ctrl-S to save.`, becomes an `Expect` of the label and then the key today. That check moves into the test runner. The runner reads the screen through the interface (D4) and plays the key only when the screen offers it with that label. Otherwise the step fails, naming the key and the label.
+
+Four cases start with a labelled `Press`, `Press q to quit.`, so a screen must exist before the first step. Today the player writes a screen only after a step that acts. Under this record, each runner starts vtium-config and waits for it to rest before it plays the first step, and the screen it reads then is the screen vtium-config opened on. In process, the runner reads that screen through the interface. Out of process, the player writes it to debug mode's folder once the TUI first rests, as the screen of step 0, `step-0000.txt`, whose number no line of a macro has.
 
 ### D4: one interface between the test runner and the player
 
@@ -133,11 +150,13 @@ The test runner reaches the player through one interface, which has three operat
 
 1. **Play** a macro or one macro step, and return once the TUI rests.
 2. **Read the screen** as text, one line for each row.
-3. **Find a field** by its label, and read the value it shows.
+3. **Find a field** by its label, and read the value it shows (D2).
 
 The player knows nothing of test cases, preconditions or expected results. It plays steps and answers the two reads. The test runner knows nothing of keys or of the TUI's state, and reaches them only through the three operations.
 
-The same interface serves a runner in another process. Both runners play the real binary, the stand-in runner on a pty and tier 3's runner in its VM. For them, the first operation is the macro stream, `--macro -`, and the two reads come from debug mode's step file, which the player writes once the TUI rests (ADR-1208 D6). The step file holds the screen today. It gains the fields the screen shows, each with its label and its value, which is this record's agent's proposal (the second probe).
+In process, the player and its label finder already play a step and read the screen: the scenario tests play each macro by the player's own loop, and `Screen::of` draws the screen as text. The field read is new. It reads the screen as the view draws it, with the viewer's area, the boxes inside it and the marks of its cells, which the screen's text does not carry.
+
+The same interface serves a runner in another process. Both runners play the real binary, the stand-in runner on a pty and tier 3's runner in its VM. For them, the first operation is the macro stream, `--macro -`, and the two reads come from debug mode's folder, where the player writes each step's screen once the TUI rests (ADR-1208 D6). The step file, `step-NNNN.txt`, holds the screen. The player also writes the fields it finds on that screen, each with its label and its value, to a file of its own beside the step file, which is this record's agent's proposal (the last probe). It writes the fields file first. Three readers wait for the step file and read it whole as the screen: the stand-in runner, tier 3's guest script and the stand-in for that script in tier 3's tests. So the step file keeps its form, and the fields are in place by the time it appears.
 
 The ISTQB's test automation syllabus describes a generic test automation architecture in layers. In its terms, the test cases are the test definition layer, the runners the test execution layer, and the player the test adaptation layer. The interface is the boundary between them, and nothing of a test case crosses it. The player and its label finder work as a page object: they let a test press and read what a person can, and hide how the screen is built.
 
@@ -145,7 +164,7 @@ The ISTQB's test automation syllabus describes a generic test automation archite
 
 ### D5: the parts in standard terms
 
-The player is the test driver. The stand-in desk and console of `sim.rs` are test doubles that give predefined answers, which the ISTQB calls stubs. Together they are the test harness, which the ISTQB glossary defines as "a collection of drivers and test doubles needed to execute a test suite". ADR-1503 D11's table of terms gains a row for each part this record names, with a dated note.
+The player is the test driver. The stand-in desk and console of `sim.rs` are test doubles that give predefined answers, which the ISTQB calls stubs. Together they are the test harness, which the ISTQB glossary defines as "a collection of drivers and test doubles needed to execute a test suite". ADR-1503 D11's table of terms gains a row for each part this record names, with a dated note. Those rows call vtium-config's files test cases, which D11 already uses for the fixtures of its test repository. Which files keep the name is the first probe, and the rows follow the maintainer's answer.
 
 One part has no standard testing name. Help's Show me and the fixes play macros for a person, which user-interface design calls an in-app guided walkthrough. The tests reuse that product feature as their adaptation layer, so the code that drives the TUI in a test is the code that drives it for a person. A test automation framework usually builds its adaptation layer for the tests alone. vtium reuses the product's on purpose, so that the tests exercise what help plays.
 
@@ -301,16 +320,16 @@ check screen shows "always active"
 check no change waits to be saved
 ```
 
-`Expect "always active"` becomes an expected result on the screen, and `Expect Saved` an expected result on the top row's count of changes not saved. The plan of a "Check if" case also ends with `check nothing changed`, as every such plan does today.
+`Expect "always active"` becomes an expected result on the screen, and `Expect Saved` an expected result on the top row's count of changes not saved. Both, and the step `Play the macro`, are new in the case format (D2, D3). The plan of a "Check if" case also ends with `check nothing changed`, as every such plan does today.
 
 ### D7: what the build does
 
-Each slice names what it proves.
+Each slice names what it proves. The parser's refusal of the five steps lands last, once every check they made has its new place. Until then, the use-case reader's planner (`tools/use-cases/src/plan.rs`) writes a labelled `Press` as an `Expect` of the label, and the tree would stop building if the grammar lost that step first.
 
-1. **The player's reads.** The player answers the screen as text and a field by its label, in process and in debug mode's step file. This proves that a field read in process and the same field read from the step file give the same value, and that a label the screen lacks fails with that label.
-2. **The macro grammar acts.** The parser refuses the five steps that leave, with the line and D1's sentence. The 26 macro files are rewritten, and each check they lose becomes an expected result in a test case. This proves that every macro in the tree parses and plays, and that each moved check fails in its test case when the defect it catches is planted.
-3. **The test case reader and the runners.** The use-case reader reads the three parts and the four reads, and both runners judge them. The 29 cases move to the new form. This proves that each case plays the same steps as before, and that a screen baseline and a field each fail on a planted defect.
-4. **The label check of `Press`.** The runner checks a `Press` step's label before it plays the key (D3). This proves that a step whose label is missing fails at that step.
+1. **The player's reads.** The player answers the screen as text and a field by its label, in process and in debug mode's folder. It writes the fields file beside each step file, and the first screen once the TUI rests (D3, D4). This proves that a field read in process and the same field read from the fields file give the same value, and that a label the screen lacks fails with that label.
+2. **The test case reader and the runners, with the label check of `Press`.** The use-case reader reads the three parts, the four reads and the step that plays a macro, and both runners judge them. The 29 cases move to the new form. The runner checks a `Press` step's label before it plays the key, so the planner writes no `Expect` (D3). The label check shares this slice because both edit the planner and both runners. This proves that each case plays the same steps as before, that a screen baseline and a field each fail on a planted defect, and that a step whose label is missing fails at that step.
+3. **The macros act.** Every step that leaves is rewritten as D1's table says, in macro files, test code and pages. This proves that each moved check fails in its new place when the defect it caught is planted, and that no macro in the tree holds a step that leaves.
+4. **The parser refuses.** The macro crate refuses the five steps with the line and D1's sentence, and the player loses its judgement of them. This proves that each of the five is refused, and that every macro in the tree still parses and plays.
 5. **The text screens as baselines.** alpha.16's consolidation folds vtium-config's text-screen stores into the test cases' state baselines (ADR-1503 D11). This record adds nothing to that work.
 
 The renderer of the help pages belongs to Help's work (ADR-1208 D9), and reads the same files.
@@ -327,10 +346,11 @@ The renderer of the help pages belongs to Help's work (ADR-1208 D9), and reads t
 
 ### Negative
 
-- A fix no longer checks its own result while it plays. A fix whose action changes nothing ends without a failure, and only its test case shows the defect.
-- A macro that serves as a test needs a test case beside it.
-- The rewrite touches 26 macro files, 29 cases, two decision records' examples and the page that shows a macro.
-- Debug mode writes the fields of each screen beside the screen (the second probe).
+- A fix no longer checks its own result while it plays. A fix whose action changes nothing ends without a failure, and only its test in `scenarios/fixes.rs` shows the defect.
+- A macro that serves as a test needs a test case or a Rust assertion beside it.
+- The rewrite touches 26 macro files, 10 test files, the macro crate's own tests, 29 cases, two decision records' examples and five pages.
+- Debug mode writes the fields of each screen in a file beside the screen, and the first screen before any step (the last probe).
+- A screen baseline judges only the stand-in runner's screens, so tier 3's runner checks fields and text but no whole screen.
 - A help writer can use only the sentence forms the use-case reader knows, and each new form needs a keyword.
 
 ### Neutral
@@ -345,4 +365,5 @@ The renderer of the help pages belongs to Help's work (ADR-1208 D9), and reads t
 - **Checks in both.** Macros keep `Expect "TEXT"`, and test cases check as well, so nothing is rewritten. But a check would then live in two places that can disagree, and a macro written for help would fail on wording that the help page never promised.
 - **No checks in macros, `Expect At` included.** A macro would be actions alone. But a help page or a fix would then press keys on whatever screen the TUI shows after a slow step or a refusal. `Expect At` costs one line and keeps the keys on their screen.
 - **A test runner that drives the TUI's state machine directly.** It would run faster and need no step files. But help would play macros that no test plays, and tier 3's runner, which plays the real binary in a VM, could not use it.
-- **A field read from the screen's text.** A field would be the line that begins with its label, and the player would need no change. But the player knows the TUI's lines from its state, and a match on text can find a label inside another line (the second probe).
+- **A field read from the step file's text.** A field would be the line that begins with its label, and the player would need no change. But the text loses the viewer's area, the boxes and the marks of the cells. A match on it can find a label in a pane or a box, and cannot tell which choice is marked ● (the last probe).
+- **Every moved check as an expected result of a test case.** One kind of oracle would judge every check. But most of the checks in test code test the player itself, below the interface a test case reaches it through, and two scenario macros play on a fixture machine that a case's preconditions cannot write. Those stay Rust assertions (D1).

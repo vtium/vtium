@@ -135,7 +135,7 @@ Three steps are new to ADR-1208's grammar, because each needs the TUI's state, w
 
 The player resolves each one through the label finder that `Click` uses (ADR-1208 D3), so a failure names its keys from the start in the same way. The card that builds the three steps amends ADR-1208 D2's table.
 
-> Note 2026-12-14: the `Press` row writes an `Expect` of the label, a step that ADR-1518 takes out of the macro grammar. Under ADR-1518 the runner reads the screen through the player and plays the key only when the screen offers it with that label.
+> Note 2026-12-14: the `Press` row writes an `Expect` of the label, a step that ADR-1518 takes out of the macro grammar. Under ADR-1518 the runner reads the screen through the player and plays the key only when the screen offers it with that label. For a first step, the runner reads the screen vtium-config opened on, once it rests.
 
 ### D4: what a step may check, and how each runner reads it
 
