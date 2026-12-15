@@ -181,7 +181,7 @@ clear_screen() {
 # found.
 card_reset=
 reset_terminal() {
-	printf '\033[0m%s\033[0 q\033[?25h\033_Ga=d,d=A,q=2\033\\' "$card_reset"
+	printf '\033[0m%s\033[7 q\033[?25h\033_Ga=d,d=A,q=2\033\\' "$card_reset"
 }
 
 read_size() {

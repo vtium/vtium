@@ -51,14 +51,17 @@ const HEADING: &str = "\x1b[33m";
 /// back as a terminal starts: OSC 104 the 16 colors, OSC 110 and OSC 111
 /// the default foreground and background, which the ink scheme and the
 /// palette change set; CSI ? 5 l reverse video for the screen; CSI r the
-/// scroll region, which its test case ends already; and CSI 0 SP q the
-/// cursor's shape, which the cursor shape's test case sets. The VT review
+/// scroll region, which its test case ends already; and CSI 7 SP q the
+/// cursor's shape, which the cursor shape's test case sets. Ps 7 is the
+/// style the host configured (ctlseqs: "Ps = 7 ⇒ initial resources"),
+/// where Ps 0 would leave a blinking block in place of the console's own
+/// cursor. The VT review
 /// sends it after each card screen, and each page of the card starts with
 /// it. The paragraph direction's test case puts mode 2501 back itself with
 /// XTRESTORE, as the terminal had it, so a terminal set to detect the
 /// direction keeps detecting it. The double-size lines go when the screen
 /// is erased.
-pub const RESET: &[u8] = b"\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b[?5l\x1b[r\x1b[0 q";
+pub const RESET: &[u8] = b"\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b[?5l\x1b[r\x1b[7 q";
 
 /// The test cases the card lays out, each one that runs in every test
 /// configuration, in the card's order: those that share pages, then the
@@ -841,6 +844,7 @@ mod tests {
         modes: Vec<(bool, u32)>,
         margins: (usize, usize),
         reverse: bool,
+        cursor_style: vtium_term::CursorStyle,
     }
 
     fn state(term: &Terminal) -> State {
@@ -849,6 +853,7 @@ mod tests {
             modes: term.modes_in_force(),
             margins: term.screen().margins(),
             reverse: term.screen().reverse_video(),
+            cursor_style: term.cursor_style(),
         }
     }
 

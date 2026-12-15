@@ -380,7 +380,7 @@ class Walk(Case):
         self.assertEqual(d.finish(), 0)
         seen = d.seen
         after = seen[seen.index(b"page four"):seen.index(b"page one")]
-        for reset in (b"\x1b[?5l", b"\x1b[0 q", b"\x1b]104\x1b\\", b"\x1b[r", b"\x1b_Ga=d,d=A,q=2\x1b\\"):
+        for reset in (b"\x1b[?5l", b"\x1b[7 q", b"\x1b]104\x1b\\", b"\x1b[r", b"\x1b_Ga=d,d=A,q=2\x1b\\"):
             self.assertIn(reset, after)
 
     def test_the_walk_puts_back_what_a_card_screen_set_with_the_cards_own_reset(self):
@@ -389,7 +389,7 @@ class Walk(Case):
         # and the cursor's default shape. `specimens reset` prints it, and
         # the walk sends it whole before each page, so the walk and the card
         # share one reset (ADR-1517 D1).
-        card_reset = b"\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b[?5l\x1b[r\x1b[0 q"
+        card_reset = b"\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b[?5l\x1b[r\x1b[7 q"
         p = subprocess.run([SPECIMENS, "reset"], capture_output=True, timeout=WAIT_BOUND)
         self.assertEqual((p.returncode, p.stdout), (0, card_reset))
         write(os.path.join(self.pages, "05-reverse.sh"), PAGES["40-reverse.sh"])
