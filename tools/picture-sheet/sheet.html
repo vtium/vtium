@@ -3,7 +3,7 @@
 <style>
 /* VOICE: a reviewer's light table, calm, every picture at 1:1.
    IDEA: a contact sheet: before beside after, a verdict tick under each.
-   PICTURE: the goldens themselves, unscaled, on black.
+   PICTURE: the baselines themselves, unscaled, on black.
    COLOUR and TYPE: white, emerald #00a86b, pale pink #ffd6e0, black; night #04140d. Schibsted Grotesk.
    LAYOUT: one column of cards, each with its before and after side by side where they fit, stacked otherwise. */
 :root{color-scheme:light dark;--bg:light-dark(#fff,#04140d);--ink:light-dark(#111,#eef6f1);--soft:light-dark(#5b6560,#a6b8ae);--line:light-dark(#d9dfdc,#1f3a2d);--em:#00a86b;--pink:light-dark(#ffd6e0,#5a2a37);--card:light-dark(#f6faf8,#0a2118)}
@@ -20,6 +20,9 @@ h1{font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0 0 10px;font-weight:8
 figure{margin:0;max-width:100%}figcaption{font-size:13px;color:var(--soft)}
 .sc{overflow:auto;max-width:100%;background:#000;border:1px solid var(--line);border-radius:6px;padding:4px}
 .sc img{display:block;image-rendering:pixelated;max-width:none}
+.tx pre{margin:0;padding:4px;color:#e5e5e5;font:14px/1.25 ui-monospace,"DejaVu Sans Mono",monospace;white-space:pre}
+.cap{margin:10px 14px 0;font-size:14px;font-weight:600}
+h2 .grp{margin-left:12px;font-size:14px;padding:6px 12px;min-height:36px;vertical-align:middle}
 .v{display:flex;flex-wrap:wrap;gap:8px;padding:0 14px 14px;align-items:center}
 .v label{display:flex;gap:6px;align-items:center;padding:6px 12px;border:1px solid var(--line);border-radius:8px;min-height:44px;background:var(--bg);cursor:pointer}
 .v label:has(input:checked){border-color:var(--em);box-shadow:inset 0 0 0 1px var(--em)}.v input{accent-color:var(--em);width:18px;height:18px}
@@ -34,11 +37,11 @@ pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);bor
 textarea:focus,input:focus-visible,button:focus-visible{outline:3px solid var(--em);outline-offset:2px}
 </style></head><body>
 <section class="band"><div class="wrap"><h1>__TITLE__</h1>
-<p class="lede">Every golden that moved or was added between __RANGE__, at 1:1, and every tier 3 golden still on tier 3's provisional list. Each picture shows one image pixel per screen pixel, so on a sharper display it looks smaller than its size in the caption. Moved pictures show before, after, and the changed pixels in red on black; new ones show alone. A provisional golden that did not move shows its picture at the second commit, with the list's reason under it. A golden tagged provisional is still on its tier's provisional list, and accepting it takes it off. Scroll a picture sideways if it is wider than your window. Mark each accepted or not, add a note where something looks wrong, then press Copy verdicts and paste the text into the session. Your picks stay in this browser until you copy them.</p>__CONTENTS__</div></section>
+<p class="lede">Every baseline that an unapproved list names, and every baseline that moved or was added between __RANGE__. Each picture shows one image pixel per screen pixel, so on a sharper display it looks smaller than its size in the caption. vtium-config's text screens are drawn by vtium itself in unifont, without colour, because their baselines keep none; a snapshot shows each of its screens under its own caption. Tier 1's state baselines show as their text. Moved pictures show before, after, and the changed pixels in red on black; new ones show alone. An unapproved baseline that did not move shows its picture at the second commit, with its list's reason under it. Scroll a picture sideways if it is wider than your window. Mark each approved or not, or approve a group's unmarked cards at once, and add a note where something looks wrong. Copy verdicts gives the text to paste into the session; it ends with the rows to take off the unapproved lists, which Download approvals saves as a file for <code>make picture-sheet APPLY=FILE</code>. A row goes only when every card it names is approved. Your picks stay in this browser until you copy them.</p>__CONTENTS__</div></section>
 <main class="band" style="padding-top:0"><div class="wrap" id="qs">
 __CARDS__
 </div></main>
-<div class="out"><div class="wrap"><button id="all" type="button" class="g">Accept all not yet marked</button><button id="copy" type="button">Copy verdicts</button><span id="msg"></span></div><div class="wrap"><pre id="text" hidden></pre></div></div>
+<div class="out"><div class="wrap"><button id="all" type="button" class="g">Approve all not yet marked</button><button id="copy" type="button">Copy verdicts</button><button id="save" type="button" class="g">Download approvals</button><span id="msg"></span></div><div class="wrap"><pre id="text" hidden></pre></div></div>
 <script>
 {
 /* one image pixel per device pixel: size each picture by its own size over devicePixelRatio */
@@ -53,10 +56,17 @@ for(const e of q.querySelectorAll("input[type=radio]"))if(S[e.name]===e.value)e.
 for(const e of q.querySelectorAll("textarea"))e.value=S["n:"+e.dataset.n]||"";
 q.addEventListener("change",e=>{if(e.target.type==="radio"){S[e.target.name]=e.target.value;save()}});
 q.addEventListener("input",e=>{if(e.target.dataset.n){S["n:"+e.target.dataset.n]=e.target.value;save()}});
-document.getElementById("all").addEventListener("click",()=>{for(const c of C)if(!S[c.id])S[c.id]="ok";save();for(const e of q.querySelectorAll("input[value=ok]"))if(S[e.name]==="ok")e.checked=true});
+/* approve the unmarked cards of every group, or of the group g */
+const approve=g=>{for(const c of C)if(!S[c.id]&&(!g||c.g===g))S[c.id]="ok";save();for(const e of q.querySelectorAll("input[value=ok]"))if(S[e.name]==="ok")e.checked=true};
+document.getElementById("all").addEventListener("click",()=>approve(""));
+for(const b of q.querySelectorAll("button.grp"))b.addEventListener("click",()=>approve(b.dataset.g));
+/* a list row goes only when every card it names is approved */
+const rows=()=>{const by=new Map();for(const c of C){if(!c.list)continue;const k=c.list+"\t"+c.row;by.set(k,(by.get(k)??true)&&S[c.id]==="ok")}return[...by].filter(([,ok])=>ok).map(([k])=>k)};
+const approvals=()=>`# picture-sheet approvals: each row LIST<TAB>NAME leaves its unapproved list; make picture-sheet APPLY=FILE takes them off\n${rows().join("\n")}\n`;
 const text=()=>{const a=[],n=[],u=[],notes=[];for(const c of C){const v=S[c.id],t=(S["n:"+c.id]||"").trim();(v==="ok"?a:v==="no"?n:u).push(c.name);if(t)notes.push(`${c.name}: ${t}`)}
- return `accepted: ${a.join(", ")||"none"}\nnot accepted: ${n.join(", ")||"none"}\nnot marked: ${u.join(", ")||"none"}`+(notes.length?`\nnotes:\n- ${notes.join("\n- ")}`:"")};
+ return `approved: ${a.join(", ")||"none"}\nnot approved: ${n.join(", ")||"none"}\nnot marked: ${u.join(", ")||"none"}`+(notes.length?`\nnotes:\n- ${notes.join("\n- ")}`:"")+"\n\n"+approvals()};
 const pre=document.getElementById("text"),msg=document.getElementById("msg");
 document.getElementById("copy").addEventListener("click",async()=>{pre.textContent=text();try{await navigator.clipboard.writeText(pre.textContent);msg.textContent="Copied. Paste it into the session."}catch(e){pre.hidden=false;msg.textContent="Copy was blocked; select the text below."}});
+document.getElementById("save").addEventListener("click",()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([approvals()],{type:"text/tab-separated-values"}));a.download="approvals.tsv";a.click();URL.revokeObjectURL(a.href);msg.textContent=`${rows().length} rows saved as approvals.tsv.`});
 }
 </script></body></html>
