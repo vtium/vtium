@@ -348,13 +348,19 @@ done
 # $VTIUM_CONSOLE replaced by its value). Asked check-config, it runs
 # CHECK_CONFIG instead.
 # The stand-in specimens binary (tools/specimens), as the acceptance pass
-# runs it: a card of one test, stand-in/one, on one screen, and a title card
-# of a bar, the facts when given, and a rule.
+# runs it: a card of one test, stand-in/one, on one screen; a test case the
+# card leaves out, stand-in/fonts, which names the font sets of the review's
+# test cases that no page of its own uses; and a title card of a bar, the
+# facts when given, and a rule.
 SPECIMENS = r"""#!/bin/bash
 case $1 in
-questions) printf 'stand-in/one\tThe stand-in test\tthe stand-in card\tanything else\n' ;;
+questions)
+	printf 'stand-in/one\tThe stand-in test\tthe stand-in card\tanything else\t\n'
+	printf 'stand-in/fonts\tThe stand-in in font sets\tthe stand-in test case\tanything else\t%s\n' \
+		bitmap-outline,bitmap-outline-smooth,glyph-fit-default,glyph-fit-natural,ligatures-jetbrains,script-terminus ;;
 screens) printf '1\tstand-in/one\n' ;;
 screen) printf 'the stand-in card\r\n' ;;
+case) printf 'the stand-in test case\r\n' ;;
 title)
 	printf '\033[1;7m %s  %s \033[m\n' "$3" "$4"
 	[ $# -le 4 ] || printf 'facts\033[m\n'
@@ -2474,9 +2480,9 @@ class VtSh(Case):
         d.wait_for(b"Switch to VT 5 now")
         d.wait_for(b"press a key to start the pass", timeout=WAIT_BOUND)
         d.send(b" ")
-        # the card's one question, on the stand-in's screen, then the first
-        # page of its own, whose font set the stand-in terminal does not
-        # switch to
+        # the card's one question, on the stand-in's screen, then the test
+        # case the card leaves out, in its first font set, which the
+        # stand-in terminal does not switch to
         d.wait_for(b"the stand-in card")
         d.wait_for(b"y yes  n no")
         d.send(b"y")
