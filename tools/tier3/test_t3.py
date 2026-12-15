@@ -13099,11 +13099,26 @@ done
         self.assertEqual(kind("nothing changed"), "files")
         self.assertEqual(kind("console received \"\\e]50;mono\""), "stand-in")
         self.assertEqual(kind("console never-received \"x\""), "stand-in")
+        self.assertEqual(kind("the screen matches its baseline"), "stand-in")
         # a check that something is absent reads once
         self.assertTrue(t3_use_cases.reads_once("screen lacks \"x\""))
         self.assertTrue(t3_use_cases.reads_once("said lacks \"x\""))
         self.assertFalse(t3_use_cases.reads_once("console draws mono"))
         self.assertFalse(t3_use_cases.reads_once("installed has \"x\""))
+
+    def test_a_screen_baseline_is_skipped_and_the_log_says_why(self):
+        # tier 3's guest has devices of its own, so its screens differ from
+        # the stand-in runner's, and only the stand-in runner judges them
+        logged = []
+        run = t3_use_cases.Run.__new__(t3_use_cases.Run)
+        run.name, run.log = "looks/use-it", logged.append
+        self.assertIsNone(run.check(3, {"text": "the screen matches its baseline", "line": 12}))
+        self.assertEqual(logged, ["looks/use-it: the screen matches its baseline: only the "
+                                  "stand-in runner judges a screen against its baseline"])
+        logged.clear()
+        self.assertIsNone(run.check(3, {"text": "console received \"x\"", "line": 13}))
+        self.assertEqual(logged, ["looks/use-it: console received \"x\": only the stand-in "
+                                  "runner reads the bytes vtium-config sent"])
 
     def test_the_judge_s_lines_read_back_by_the_check_s_line(self):
         got = t3_use_cases.judged([

@@ -50,7 +50,10 @@ the session's script guest/t3-use-cases at the shell. Then, for each case:
    which the agent copies out and `use-cases judge` judges. A check
    that a fact holds reads it again until it holds, for up to 10 s; a check
    that something is absent reads once. A check of the bytes vtium-config
-   sent the console is the stand-in runner's alone, and is skipped here.
+   sent the console, and a check of the whole screen against the case's
+   state baseline, are the stand-in runner's alone: each is skipped here,
+   and the log says so. This runner maps the case's devices onto the
+   guest's, so its screens differ from the stand-in's.
 
 After a step with a `look-for` line, the driver keeps the real screen as
 look-N.png beside the words, for the maintainer's verdict (ADR-1516 D8).
@@ -84,6 +87,8 @@ References:
   and a step plays a macro by its name, whose lines the plan carries.
 - ADR-1518 D2, D4: a field read by its label from the fields file, the top
   row's count of the changes not saved, and a command's exit status.
+- ADR-1518 D2, "The whole screen": the stand-in runner alone judges a
+  screen against its baseline, so this runner skips the check.
 """
 
 import base64
@@ -430,16 +435,32 @@ def unpack(lines, dest):
 
 # The checks.
 
+# The check of the whole screen against the case's state baseline. Only the
+# stand-in runner judges it: this runner maps the case's devices onto the
+# guest's, so its screens differ from the stand-in's, and one baseline cannot
+# serve both (ADR-1518 D2).
+BASELINE = "the screen matches its baseline"
+
+
 def kind_of(text):
     """Who judges the check `text`: "files", the use-case reader's judge of
-    the files; "stand-in", a check of the bytes vtium-config sent, which only
-    the stand-in runner reads; or "runner", this runner."""
+    the files; "stand-in", a check that only the stand-in runner judges, of
+    the bytes vtium-config sent or of the screen against its baseline; or
+    "runner", this runner."""
     word = text.split(" ", 1)[0]
     if word in ("draft", "installed", "batch") or text == "nothing changed":
         return "files"
-    if text.startswith(("console received ", "console never-received ")):
+    if text.startswith(("console received ", "console never-received ")) or text == BASELINE:
         return "stand-in"
     return "runner"
+
+
+def stand_in_only(text):
+    """Why this runner skips the check `text`, which only the stand-in runner
+    judges."""
+    if text == BASELINE:
+        return "only the stand-in runner judges a screen against its baseline"
+    return "only the stand-in runner reads the bytes vtium-config sent"
 
 
 def reads_once(text):
@@ -1028,8 +1049,7 @@ class Run:
         text = check["text"]
         kind = kind_of(text)
         if kind == "stand-in":
-            self.log("%s: %s: only the stand-in runner reads the bytes vtium-config sent"
-                     % (self.name, text))
+            self.log("%s: %s: %s" % (self.name, text, stand_in_only(text)))
             return None
         once = reads_once(text)
         if once:
