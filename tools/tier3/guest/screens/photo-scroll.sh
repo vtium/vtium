@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: image.sixel, ADR-1100 D8
 # kit: sixel
 # look-for: Numbered lines filling the screen and the photograph gone above
 # look-for: them. Shift+PageUp shows it again, above line 1, with its caption;

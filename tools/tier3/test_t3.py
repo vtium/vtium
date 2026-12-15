@@ -69,6 +69,7 @@ import t3_trial  # noqa: E402
 import t3_use_cases  # noqa: E402
 import t3_pointer  # noqa: E402
 import t3_power  # noqa: E402
+import t3_requirements  # noqa: E402
 import t3_rootchecks  # noqa: E402
 import t3_scrolltiming  # noqa: E402
 import t3_seat  # noqa: E402
@@ -245,6 +246,71 @@ class DescribeTest(unittest.TestCase):
         # The demo's kit line names the review kit a page belongs to.
         self.assertEqual(self.describe("# A screen.\n# kit: sixel\n# look-for: Lines.\n"),
                          ("A screen. Correct: Lines.", None))
+
+    def test_covers_not_in_caption(self):
+        # The requirement link stays out of the caption, after the
+        # interpreter line or before the caption.
+        self.assertEqual(self.describe("#!/bin/bash\n# covers: sgr.bold\n# A screen.\n"),
+                         ("A screen.", None))
+        caption, _ = t3_evaluate.describe("sgr")
+        self.assertTrue(caption.startswith("SGR attributes and colours"), caption)
+        self.assertNotIn("covers", caption)
+
+
+class RequirementsTest(unittest.TestCase):
+    """The requirement each screen and each end-to-end variant links to
+    (t3_requirements, ADR-1503 D11)."""
+
+    def test_every_link_names_a_row_or_a_decision(self):
+        screens = t3_requirements.screen_links()
+        self.assertEqual(len(screens), len(glob.glob(os.path.join(t3_common.GUEST, "screens",
+                                                                   "*.sh"))))
+        self.assertEqual(t3_requirements.check(screens), [])
+        self.assertEqual(t3_requirements.check(t3_requirements.variant_links()), [])
+        # Links that the tables and records hold, so the checks above read
+        # them: a feature's row, a mode's row and a decision.
+        self.assertEqual(screens["sgr"].split(", ")[0], "sgr.bold")
+        self.assertIn("DEC-2026", t3_requirements.parse(screens["sync-hold"]))
+        self.assertIn("ADR-1401 D16", t3_requirements.parse(screens["hand-over"]))
+
+    def test_an_unknown_row_or_decision_is_refused(self):
+        rows = {"sgr.bold", "DEC-2026"}
+        self.assertEqual(t3_requirements.check({"a": "sgr.bold, DEC-2026, ADR-1401 D16"}, rows),
+                         [])
+        for link, error in (("sgr.bolt", "a: sgr.bolt is no row of ADR-1000's tables"),
+                            ("ADR-1401 D99", "a: ADR-1401 has no decision D99"),
+                            ("ADR-9999 D1", "a: ADR-9999 D1 names no record"),
+                            ("ADR-1401", "a: ADR-1401 is no row of ADR-1000's tables"),
+                            ("sgr.bold DEC-2026", "a: 'sgr.bold DEC-2026' is neither a row's id "
+                                                  "nor a decision written as ADR-NNNN DN"),
+                            (",", "a: the link ',' names no requirement")):
+            with self.subTest(link=link):
+                self.assertEqual(t3_requirements.check({"a": link}, rows), [error])
+
+    def test_each_variant_is_a_configuration_or_an_end_to_end_test(self):
+        # A new variant says which it is; an end-to-end test names its
+        # requirements, or stays an orphan with an empty entry.
+        configurations = t3_scenario.CONFIGURATIONS
+        linked = set(t3_scenario.REQUIREMENTS)
+        self.assertEqual(configurations | linked, set(t3_scenario.VARIANTS))
+        self.assertEqual(configurations & linked, set())
+        # A configuration's cases are its screens: no check, power key or
+        # case of the guest's own.
+        for name in configurations:
+            v = t3_scenario.VARIANTS[name]
+            with self.subTest(variant=name):
+                self.assertFalse({"checks", "power", "panic", "kmsg", "builtin", "login_shot",
+                                  "heads", "pointer"} & set(v), sorted(v))
+                self.assertTrue(t3_scenario.screens_of(name))
+
+    def test_the_report_lists_the_orphans(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(t3_requirements.main(), 0)
+        lines = out.getvalue().splitlines()
+        self.assertRegex(lines[0], r"^screens: \d+ linked, \d+ orphans: ")
+        self.assertIn("power-off", lines[1])
+        self.assertNotIn("2d-1280x800", out.getvalue())
 
 
 class AcceptanceTest(unittest.TestCase):
@@ -1278,7 +1344,7 @@ class PreflightTest(unittest.TestCase):
         # the tree is one a case compares with, in the one directory of
         # baselines.
         cases_of = t3_scenario.baseline_cases()
-        self.assertEqual(t3_evaluate.check_baselines(cases_of, t3_common.BASELINE), [])
+        self.assertEqual(t3_evaluate.check_baselines(cases_of, t3_common.BASELINES), [])
         # a screen whose baseline depends on the tree's build has a baseline
         # for each build (BY_FEATURE)
         builds = [()] + [[f] for f in sorted(set(t3_evaluate.BY_FEATURE.values()))]
@@ -1286,7 +1352,7 @@ class PreflightTest(unittest.TestCase):
                   for c in cases for b in builds} - {None}
         self.assertTrue(wanted)
         self.assertEqual(sorted(t3_common.rel(p) for p in wanted if not os.path.exists(p)), [])
-        self.assertEqual(os.path.basename(t3_common.BASELINE), "baselines")
+        self.assertEqual(os.path.basename(t3_common.BASELINES), "baselines")
 
     def planted(self):
         """A planted baselines directory c holding two baselines 2d-potato-min's
@@ -1326,7 +1392,7 @@ class PreflightTest(unittest.TestCase):
         with mock.patch.dict(t3_scenario.GUESTS["arch"], base=base), \
                 mock.patch.object(t3_runner, "raise_on_sigterm", lambda log: None), \
                 mock.patch.object(t3_runner, "run_lock", contextlib.nullcontext), \
-                mock.patch.object(t3_common, "BASELINE", self.copied), \
+                mock.patch.object(t3_common, "BASELINES", self.copied), \
                 mock.patch.object(t3, "build_tree", side_effect=AssertionError("built")):
             with self.assertRaisesRegex(SystemExit, "stray.png is a baseline no case draws"):
                 t3.run(args, LOG)
@@ -1642,7 +1708,7 @@ class VtiumBaselineTest(unittest.TestCase):
         identify = ["usb-keyboards/" + t3_identify.CASE]
         expected = sorted(
             ["%s/%s" % (v, os.path.splitext(n)[0]) for v in moving
-             for n in os.listdir(os.path.join(t3_evaluate.BASELINE, v))
+             for n in os.listdir(os.path.join(t3_evaluate.BASELINES, v))
              if n.endswith(".png")] + new + builtin + redrawn + ghostty + identify)
         prov = t3_evaluate.read_unapproved()
         self.assertEqual(sorted(prov), expected)
@@ -1654,7 +1720,7 @@ class VtiumBaselineTest(unittest.TestCase):
         self.assertTrue(all("Did you mean" in prov[g] for g in redrawn))
         self.assertTrue(all("card 5b of ADR-1204 D14" in prov[g] for g in builtin))
         self.assertEqual(t3_evaluate.check_baselines(t3_scenario.baseline_cases(),
-                                                   t3_evaluate.BASELINE, prov), [])
+                                                   t3_evaluate.BASELINES, prov), [])
         with open(os.path.join(t3_common.HERE, "baselines", "README.md")) as f:
             self.assertIn("unapproved.tsv", f.read())
 
@@ -1716,8 +1782,8 @@ class VtiumBaselineTest(unittest.TestCase):
         # With its row removed, the baseline judges.
         self.assertEqual(self.judged("cjk", True, {})["status"], "fail")
         self.assertEqual(self.judged("cjk", False, {})["status"], "pass")
-        # The row holds for the baseline in the default directory, BASELINE, too.
-        with mock.patch.object(t3_evaluate, "BASELINE", self.root):
+        # The row holds for the baseline in the default directory, BASELINES, too.
+        with mock.patch.object(t3_evaluate, "BASELINES", self.root):
             self.baseline("cjk")
             cap = os.path.join(self.dir.name, "cap.png")
             t3img.write_png(cap, t3img.Image(8, 8, bytes([200]) + bytes(8 * 8 * 3 - 1)))
@@ -3564,8 +3630,8 @@ class BenchTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             ppm = os.path.join(d, "a.ppm")
             t3_qemu.write_ppm(ppm, t3img.Image(2, 1, b"\0" * 6))
-            saved = t3_evaluate.BASELINE, t3_evaluate.RUNDIR
-            t3_evaluate.BASELINE, t3_evaluate.RUNDIR = d, d
+            saved = t3_evaluate.BASELINES, t3_evaluate.RUNDIR
+            t3_evaluate.BASELINES, t3_evaluate.RUNDIR = d, d
             try:
                 os.makedirs(os.path.join(d, "v"))
                 t3img.write_png(os.path.join(d, "v", "s1-scroll.png"), t3img.Image(2, 1, b"\0" * 6))
@@ -3583,7 +3649,7 @@ class BenchTest(unittest.TestCase):
                     entry = t3_evaluate.evaluate("v", "mpv-sixel", ppm, meta, LOG)
                 self.assertEqual(entry["status"], "pass")
             finally:
-                t3_evaluate.BASELINE, t3_evaluate.RUNDIR = saved
+                t3_evaluate.BASELINES, t3_evaluate.RUNDIR = saved
 
 
 class BottleneckTest(unittest.TestCase):
@@ -3612,8 +3678,8 @@ class BottleneckTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             ppm = os.path.join(d, "a.ppm")
             t3_qemu.write_ppm(ppm, t3img.Image(2, 1, b"\0" * 6))
-            saved = t3_evaluate.BASELINE, t3_evaluate.RUNDIR
-            t3_evaluate.BASELINE, t3_evaluate.RUNDIR = d, d
+            saved = t3_evaluate.BASELINES, t3_evaluate.RUNDIR
+            t3_evaluate.BASELINES, t3_evaluate.RUNDIR = d, d
             try:
                 os.makedirs(os.path.join(d, variant))
                 t3img.write_png(os.path.join(d, variant, "mpv-sixel.png"),
@@ -3621,7 +3687,7 @@ class BottleneckTest(unittest.TestCase):
                 with contextlib.redirect_stderr(io.StringIO()):
                     return t3_evaluate.evaluate(variant, "mpv-sixel", ppm, meta, LOG)
             finally:
-                t3_evaluate.BASELINE, t3_evaluate.RUNDIR = saved
+                t3_evaluate.BASELINES, t3_evaluate.RUNDIR = saved
 
     def test_case(self):
         self.assertEqual(self.evaluate("v", self.FINE)["status"], "pass")
@@ -3812,7 +3878,7 @@ class DevicesTest(unittest.TestCase):
                           "-device", "bochs-display,id=video1,bus=rp1,xres=640,yres=480,edid=on"])
         # The hotplug variant is judged by two-cards-mirror's baselines and has
         # none of its own.
-        root = t3_evaluate.BASELINE
+        root = t3_evaluate.BASELINES
         for case in ("sgr@card1", "cjk", "vt-restore@card1"):
             self.assertEqual(t3_evaluate.baseline_for("two-cards-mirror-hotplug", case, root)[0],
                              t3_evaluate.baseline_for("two-cards-mirror", case, root)[0])
@@ -3879,7 +3945,7 @@ class DevicesTest(unittest.TestCase):
         self.assertEqual(t3_devices.split("cjk"), ("cjk", ""))
 
     def test_a_case_on_another_output_has_its_own_baseline(self):
-        root = t3_evaluate.BASELINE
+        root = t3_evaluate.BASELINES
         self.assertEqual(t3_evaluate.baseline_for("two-outputs-mirror", "cjk@1", root)[0],
                          os.path.join(root, "two-outputs-mirror", "cjk@1.png"))
         self.assertEqual(t3_evaluate.baseline_for("two-outputs-mirror", "vt-restore@1", root)[0],
@@ -4693,7 +4759,7 @@ class HeadsTest(unittest.TestCase):
         # the run's tree reaches the evaluation, a failed variant's included
         entries = t3_scenario.failed_variant("heads-closed-broken", "x", LOG, ["images"])[0]
         self.assertEqual(entries[0]["baseline"],
-                         t3_common.rel(os.path.join(t3_evaluate.BASELINE, "heads-closed-broken",
+                         t3_common.rel(os.path.join(t3_evaluate.BASELINES, "heads-closed-broken",
                                                     "panic+images.png")))
 
     def test_first_screens_and_checks_are_described(self):
@@ -4707,8 +4773,8 @@ class HeadsTest(unittest.TestCase):
         for case in t3_heads.FIRST:
             self.assertIn(case, t3_heads.LINES)
             self.assertEqual(t3_evaluate.baseline_for("heads-closed-broken", case,
-                                                    t3_evaluate.BASELINE)[0],
-                             os.path.join(t3_evaluate.BASELINE, "heads-closed-broken",
+                                                    t3_evaluate.BASELINES)[0],
+                             os.path.join(t3_evaluate.BASELINES, "heads-closed-broken",
                                           case + ".png"))
 
     def test_disc(self):
@@ -5690,16 +5756,16 @@ class NovtTest(unittest.TestCase):
         # of the variant on a VT that draws the same screen, and its checks
         # by no baseline.
         self.assertEqual(t3_evaluate.baseline_for("novt-closed-broken", "panic")[0],
-                         os.path.join(t3_evaluate.BASELINE, "heads-closed-broken", "panic.png"))
+                         os.path.join(t3_evaluate.BASELINES, "heads-closed-broken", "panic.png"))
         self.assertEqual(t3_evaluate.baseline_for("novt-closed-broken", "panic",
                                                 features=["images"])[0],
-                         os.path.join(t3_evaluate.BASELINE, "heads-closed-broken",
+                         os.path.join(t3_evaluate.BASELINES, "heads-closed-broken",
                                       "panic+images.png"))
         self.assertEqual(t3_evaluate.baseline_for("novt-open", "cjk")[0],
-                         os.path.join(t3_evaluate.BASELINE, "2d-640x480-psf16", "cjk.png"))
+                         os.path.join(t3_evaluate.BASELINES, "2d-640x480-psf16", "cjk.png"))
         for case in ("no-vt", "display-off"):
             self.assertEqual(t3_evaluate.baseline_for("novt-closed-unmatched", case), (None, None))
-        self.assertFalse(os.path.exists(os.path.join(t3_evaluate.BASELINE,
+        self.assertFalse(os.path.exists(os.path.join(t3_evaluate.BASELINES,
                                                      "novt-closed-unmatched")))
 
     def test_shown(self):
@@ -6005,15 +6071,15 @@ class ImagesVariantTest(unittest.TestCase):
         self.assertEqual(t3_evaluate.same_as("vt-restore", self.VARIANT), "img-png")
         self.assertEqual(t3_evaluate.same_as("img-scrollforward", self.VARIANT), "img-scroll")
         self.assertEqual(t3_evaluate.baseline_for(self.VARIANT, "vt-restore",
-                                                t3_evaluate.BASELINE)[0],
-                         os.path.join(t3_evaluate.BASELINE, self.VARIANT, "img-png.png"))
+                                                t3_evaluate.BASELINES)[0],
+                         os.path.join(t3_evaluate.BASELINES, self.VARIANT, "img-png.png"))
         for variant in t3_scenario.VARIANTS:
             if "vt-restore" in t3_scenario.variant_cases(variant):
                 with self.subTest(variant):
                     self.assertEqual(t3_evaluate.same_as("vt-restore", variant),
                                      t3_scenario.screens_of(variant)[-1])
         entry = t3_evaluate.evaluate(self.VARIANT, "vt-restore", None, {}, LOG,
-                                     t3_evaluate.BASELINE)
+                                     t3_evaluate.BASELINES)
         self.assertIn("the img-png screen redrawn", entry["description"])
 
     def test_restore_must_match_before(self):
@@ -6380,10 +6446,10 @@ class ImagesVariantTest(unittest.TestCase):
                          ["img-animation", "img-iterm2", "img-placeholder"])
         for name in t3_evaluate.SHOWS:
             with self.subTest(name):
-                baseline = t3img.read(os.path.join(t3_evaluate.BASELINE, self.VARIANT,
+                baseline = t3img.read(os.path.join(t3_evaluate.BASELINES, self.VARIANT,
                                                  name + ".png"))
                 self.assertIsNone(t3_evaluate.not_shown(name, baseline))
-                other = t3img.read(os.path.join(t3_evaluate.BASELINE, self.VARIANT,
+                other = t3img.read(os.path.join(t3_evaluate.BASELINES, self.VARIANT,
                                                 "img-kitty.png"))
                 self.assertRegex(t3_evaluate.not_shown(name, other),
                                  "^the screen settled without showing ")
@@ -6478,7 +6544,7 @@ class PictureBaselineTest(unittest.TestCase):
     GLYPH = (229, 229, 229)
 
     def baseline(self, screen):
-        return t3img.read(os.path.join(t3_evaluate.BASELINE, self.VARIANT, screen + ".png"))
+        return t3img.read(os.path.join(t3_evaluate.BASELINES, self.VARIANT, screen + ".png"))
 
     @staticmethod
     def pixel(img, x, y):
@@ -6698,9 +6764,9 @@ class DefaultVariantsTest(unittest.TestCase):
 
     def test_the_report_names_each_baseline(self):
         # The report names the baseline that judged each case: its own in
-        # BASELINE/VARIANT/, vt-restore cjk's, photo-scrollforward
+        # BASELINES/VARIANT/, vt-restore cjk's, photo-scrollforward
         # photo-scroll's, and none for a check.
-        with mock.patch.object(t3_evaluate, "BASELINE", self.root):
+        with mock.patch.object(t3_evaluate, "BASELINES", self.root):
             meta = t3_scenario.failure_meta("no boot")
             baselines = {e["name"].split("/", 1)[1]: e["baseline"]
                        for e in t3_scenario.evaluate_variant(self.VARIANT, {}, meta, LOG)}
@@ -6745,7 +6811,7 @@ class DefaultVariantsTest(unittest.TestCase):
         self.assertNotIn("verdict", v)
         self.assertIn("gl-1280x800", t3_scenario.baseline_cases())
         self.assertEqual(t3_evaluate.BASELINES_OF["gl-1280x800"], "2d-1280x800")
-        self.assertFalse(os.path.exists(os.path.join(t3_evaluate.BASELINE, "gl-1280x800")))
+        self.assertFalse(os.path.exists(os.path.join(t3_evaluate.BASELINES, "gl-1280x800")))
         with open(os.path.join(t3_common.GUEST, v["conf"])) as f:
             self.assertIn("\nhwaccel\n", f.read())
         for case, screen in (("sgr", "sgr"), ("vt-restore", "cjk"),
@@ -6877,7 +6943,7 @@ class DefaultVariantsTest(unittest.TestCase):
         # its rate, so a video that showed no frame fails, and one that
         # kept up stays unapproved.
         variant = "2d-1280x800"
-        baseline = t3_evaluate.baseline_for(variant, "mpv-sixel", t3_evaluate.BASELINE)[0]
+        baseline = t3_evaluate.baseline_for(variant, "mpv-sixel", t3_evaluate.BASELINES)[0]
         # the maintainer accepted mpv-sixel's baseline on 2026-11-05, so the
         # test lists it as unapproved itself
         listed = mock.patch.dict(t3_evaluate.UNAPPROVED,
@@ -6894,7 +6960,7 @@ class DefaultVariantsTest(unittest.TestCase):
                     mock.patch.object(t3_evaluate, "RUNDIR", os.path.join(self.dir.name, "run")):
                 entry = t3_evaluate.evaluate(variant, "mpv-sixel", ppm,
                                              {"bench": {"mpv-sixel": figures}}, LOG,
-                                             t3_evaluate.BASELINE)
+                                             t3_evaluate.BASELINES)
                 self.assertEqual(entry["status"], status)
                 self.assertIn("judged, it would be pass", entry["note"])
 
@@ -6971,7 +7037,7 @@ class ShowcaseTest(unittest.TestCase):
         self.assertEqual(t3_scenario.variant_cases(self.VARIANT), self.SCREENS)
         self.assertEqual(t3_showcase.SCREENS, self.SCREENS)
         self.assertNotIn(self.VARIANT, t3_scenario.DEFAULT_VARIANTS)
-        self.assertFalse(os.path.exists(os.path.join(t3_common.BASELINE, self.VARIANT)))
+        self.assertFalse(os.path.exists(os.path.join(t3_common.BASELINES, self.VARIANT)))
         self.assertNotIn(self.VARIANT, t3_scenario.baseline_cases())
 
     def evaluated(self, captured=True, meta=None):
@@ -8359,8 +8425,8 @@ class SeatTest(unittest.TestCase):
         self.assertTrue(t3_scenario.VARIANTS["kmsg-notice"]["agent"])
         self.assertNotIn("kernel-message", t3_evaluate.NO_BASELINE)
         self.assertEqual(t3_evaluate.baseline_for("kmsg-notice", "kernel-message",
-                                                t3_evaluate.BASELINE)[0],
-                         os.path.join(t3_evaluate.BASELINE, "kmsg-notice", "kernel-message.png"))
+                                                t3_evaluate.BASELINES)[0],
+                         os.path.join(t3_evaluate.BASELINES, "kmsg-notice", "kernel-message.png"))
         for case in t3_seat.CHECKS:
             self.assertIn(case, t3_evaluate.NO_BASELINE)
             self.assertEqual(t3_evaluate.baseline_for("seat-seatd", case), (None, None))
@@ -8389,8 +8455,8 @@ class BuiltinFontTest(unittest.TestCase):
         for case in t3_builtin.CASES:
             self.assertNotIn(case, t3_evaluate.NO_BASELINE)
             self.assertEqual(t3_evaluate.describe(case), (t3_builtin.CAPTIONS[case], None))
-            self.assertEqual(t3_evaluate.baseline_for("builtin-font", case, t3_evaluate.BASELINE)[0],
-                             os.path.join(t3_evaluate.BASELINE, "builtin-font", case + ".png"))
+            self.assertEqual(t3_evaluate.baseline_for("builtin-font", case, t3_evaluate.BASELINES)[0],
+                             os.path.join(t3_evaluate.BASELINES, "builtin-font", case + ".png"))
 
     GOOD = ["before 765", "stopped vtium@tty2.service"] + [
         "gone %s" % p for p in t3_builtin.BARE_PATHS] + [
@@ -12256,7 +12322,7 @@ class ClockTest(unittest.TestCase):
         # clock-off's capture is the one case a baseline judges, unapproved
         # until the maintainer reviews it
         self.assertEqual(t3_evaluate.baseline_for("gl-1280x800-clock", t3_clock.OFF)[0],
-                         os.path.join(t3_common.BASELINE, "gl-1280x800-clock", "clock-off.png"))
+                         os.path.join(t3_common.BASELINES, "gl-1280x800-clock", "clock-off.png"))
         self.assertIn("gl-1280x800-clock/clock-off", t3_evaluate.UNAPPROVED)
         self.assertEqual(t3_evaluate.baseline_for("gl-1280x800-clock-1cpu", t3_clock.COST),
                          (None, None))
@@ -13482,7 +13548,7 @@ class TestIdentify(unittest.TestCase):
         self.assertEqual(t3_evaluate.describe(t3_identify.CASE),
                          (t3_identify.CHECKS[t3_identify.CASE], None))
         self.assertEqual(t3_evaluate.baseline_for("usb-keyboards", t3_identify.CASE)[0],
-                         os.path.join(t3_evaluate.BASELINE, "usb-keyboards", "identify.png"))
+                         os.path.join(t3_evaluate.BASELINES, "usb-keyboards", "identify.png"))
         with open(os.path.join(t3_common.GUEST, "screens", "identify.sh")) as f:
             script = f.read()
         self.assertIn("vtium identify 2>&1", script)

@@ -1,3 +1,4 @@
+# covers: text.grapheme, text.outline
 # Double-width CJK glyphs mixed with Latin text, drawn through pango's font
 # fallback. Correct: each CJK character two cells wide, the bars of the last two
 # lines aligned.

@@ -919,6 +919,92 @@ TREE_WITHOUT.update({v: (SINGLE_PROCESS, "the broker refuses to start with no VT
 for _name, (_features, _why) in TREE_WITHOUT.items():
     VARIANTS[_name]["tree_without"] = list(_features)
 
+# The variants that are only test configurations: each draws screens in a
+# display, font and build of its own, and its cases are those screens,
+# judged by its baselines. The screens' `# covers:` lines link them to the
+# requirements they verify (t3_requirements).
+CONFIGURATIONS = {"2d-1280x800", "2d-1366x768-potato", "2d-7680x2160", "2d-7680x2160-font32",
+                  "2d-potato-min-psf", "2d-320x240-psf8", "2d-640x480-psf16",
+                  "showcase-1920x1080"}
+# Every other variant is an end-to-end system test (ADR-1503 D11): it
+# checks what the installed vtium does on the guest beyond drawing screens,
+# such as a seat, a power key, a hand-over or a session that survives a
+# restart. Each names the requirements its checks verify, in the form of a
+# screen's `# covers:` line: rows of ADR-1000's tables and decisions of
+# records, separated by commas. An empty entry is an orphan test, which no
+# record or row its checks cite covers yet: the power keys, which no
+# decision describes. 2d-potato-min's pointer case is linked, and its
+# key-echo check, a measurement, is not.
+REQUIREMENTS = {
+    "2d-potato-min": "ADR-1304 D7",
+    "2d-640x480-frit": "ADR-1301 D2, ADR-1204 D5",
+    "2d-640x480-frit-held": "ADR-1301 D2",
+    "gl-1280x800": "ADR-1303 D1",
+    "gpu-1280x800": "ADR-1303 D1",
+    "gl-1280x800-clock": "ADR-1305 D3, ADR-1305 D4, ADR-1305 D5",
+    "gl-1280x800-clock-1cpu": "ADR-1305 D4",
+    "gl-1280x800-ghostty": "ADR-1304 D20",
+    "power-reboot": "",
+    "power-reboot-hard": "",
+    "power-off": "",
+    "power-suspend-off": "",
+    "power-suspend-logind": "",
+    "seat-seatd": "platform.libseat",
+    "seat-logind": "platform.libseat, ADR-1400 D3",
+    "direct-logind": "ADR-1400 D3",
+    "seat-seatd-wait": "platform.libseat",
+    "seat-seatd-stop": "platform.libseat",
+    "panic-sysrq": "ADR-1401 D15",
+    "kmsg-notice": "ADR-1401 D15",
+    "hand-over": "ADR-1401 D16, platform.hand-back",
+    "split-direct": "ADR-1400 D4, ADR-1406 D1, ADR-1406 D8",
+    "split-sessions": "ADR-1400 D4",
+    "reload-direct": "ADR-1406 D1, ADR-1406 D8",
+    "split-seatd": "platform.libseat, ADR-1400 D4, ADR-1406 D1, ADR-1406 D8",
+    "split-logind": "platform.libseat, ADR-1400 D3, ADR-1400 D4, ADR-1406 D1, ADR-1406 D8",
+    "builtin-font": "ADR-1204 D1, ADR-1401 D15",
+    "apply-root": "ADR-1401 D12, ADR-1403 D8",
+    **{name: "ADR-1204 D16" for name in t3_fonts.variants()},
+    "legacy-computing": "ADR-1204 D16, ADR-1209 D5",
+    "boot-claim": "ADR-1500 D7",
+    "sysvinit-640x480": "ADR-1500 D7",
+    "sysvinit-no-udev": "ADR-1500 D7, ADR-1401 D8",
+    "sysvinit-two-vts": "ADR-1500 D7",
+    "sysvinit-reboot": "",
+    "sysvinit-restart": "",
+    "sysvinit-power-off": "",
+    "busybox-power-off": "",
+    "two-outputs-mirror": "platform.heads",
+    "two-cards-mirror": "platform.heads",
+    "two-cards-mirror-hotplug": "ADR-1401 D8",
+    "usb-keyboards": "ADR-1401 D4, ADR-1401 D8, ADR-1401 D10, ADR-1401 D12",
+    "images-640x480": "ADR-1101 D2",
+    "images-640x480-nobody": "ADR-1101 D2, ADR-1101 D10",
+    "images-login-640x480": "image.login, ADR-1100 D17",
+    "sandbox-off-640x480": "ADR-1200 D15, ADR-1101 D9",
+    "heads-partly-open": "ADR-1401 D7, ADR-1401 D9",
+    "heads-closed-broken": "ADR-1401 D7, ADR-1401 D9",
+    "heads-policy-typo": "ADR-1401 D7, ADR-1401 D9",
+    "heads-closed-unmatched": "ADR-1401 D3, ADR-1401 D9",
+    "heads-two-heads": "platform.heads, ADR-1401 D1",
+    "heads-off": "ADR-1401 D9",
+    "heads-kiosk": "ADR-1401 D3",
+    "heads-closed-nodisplay": "ADR-1401 D8, ADR-1401 D9",
+    "heads-open-nodisplay": "ADR-1401 D8",
+    "heads-open-away": "ADR-1401 D8",
+    "heads-survive": "ADR-1401 D13",
+    "seat-logind-survive": "platform.libseat, ADR-1400 D3, ADR-1401 D13",
+    "seat-logind-two": "platform.libseat, ADR-1400 D3",
+    "split-logind-survive": "platform.libseat, ADR-1400 D3, ADR-1400 D4, ADR-1401 D13",
+    "split-fallback": "ADR-1400 D4, ADR-1401 D9",
+    "split-survive": "ADR-1400 D4, ADR-1401 D13",
+    "trial": "ADR-1401 D12, ADR-1401 D13",
+    t3_use_cases.VARIANT: "ADR-1516 D6",
+    "novt-closed-unmatched": "ADR-1401 D3, ADR-1401 D9",
+    "novt-closed-broken": "ADR-1401 D3, ADR-1401 D7",
+    "novt-open": "ADR-1401 D3",
+}
+
 # Each guest's base image, the make target that provisions it, the console
 # lines its boot ends with before the driver presses Ctrl+Alt+F2, and the
 # line that shows the switch took, which no boot logs: under systemd, logind

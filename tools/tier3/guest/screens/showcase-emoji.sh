@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: text.emoji
 # category: scripts and emoji
 # vtium draws color emoji from Noto Color Emoji beside the text, two cells
 # wide. It draws the sequences that join several emoji into one picture:

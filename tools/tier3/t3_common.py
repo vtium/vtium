@@ -35,7 +35,7 @@ BASE_SYSVINIT = os.path.join(VM, "base-sysvinit.qcow2")
 IMAGES = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
                       "vtium", "tier3", "images")
 # The baselines, one directory a variant, as VARIANT/SCREEN.png.
-BASELINE = os.path.join(HERE, "baselines")
+BASELINES = os.path.join(HERE, "baselines")
 # The files in GUEST that provisioning builds the base image from.
 BASE_INPUTS = ("user-data.in", "meta-data", "tier3-install", "tier3-install.service")
 # The files in GUEST_SYSVINIT that provisioning builds its base image from:

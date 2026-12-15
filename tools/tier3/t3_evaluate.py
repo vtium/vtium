@@ -27,7 +27,7 @@ import t3_split
 import t3_trial
 import t3_use_cases
 import t3img
-from t3_common import BASELINE, GUEST, HERE, ROOT, RUNDIR, rel
+from t3_common import BASELINES, GUEST, HERE, ROOT, RUNDIR, rel
 
 # Screens drawn by `t3 NAME` in the guest (guest/screens/NAME.sh), in the
 # the order the guided demo shows them in, then sixel-bound and
@@ -367,15 +367,17 @@ def header(case, script=None):
     """The leading comment lines of a screen's script, or of `script` in the
     screens' directory, by field: "" for the caption, then the "# look-for:",
     "# wrong-looks-like:", "# screen-text:" and "# kit:" lines (the local VT
-    demo's review kit), and a showcase scene's "# alt:" lines, its alt text,
-    and its "# category:" and "# hero:" lines, which sort it on the
-    showcase's pages (t3_showcase). Each keyed line goes to its field and
-    stays out of the caption.
+    demo's review kit), the "# covers:" lines, which name the requirements
+    the screen verifies (t3_requirements), and a showcase scene's "# alt:"
+    lines, its alt text, and its "# category:" and "# hero:" lines, which
+    sort it on the showcase's pages (t3_showcase). Each keyed line goes to
+    its field and stays out of the caption.
 
     References:
-    - ADR-1502 D6, "The header lines": the category and hero lines."""
+    - ADR-1502 D6, "The header lines": the category and hero lines.
+    - ADR-1503 D11: each test case traces to a requirement."""
     fields = {"": [], "look-for": [], "wrong-looks-like": [], "screen-text": [], "kit": [],
-              "alt": [], "category": [], "hero": []}
+              "covers": [], "alt": [], "category": [], "hero": []}
     with open(os.path.join(GUEST, "screens", script or case + ".sh")) as f:
         for line in f:
             if line.startswith("#!"):  # the script's interpreter
@@ -470,13 +472,13 @@ def screen_text(case, log, variant=None):
 
 def baseline_for(variant, case, root=None, features=()):
     """(baseline, tolerance sidecar) paths for a case under `root` (default
-    BASELINE), in the variant's directory or the one BASELINES_OF names, on a
+    BASELINES), in the variant's directory or the one BASELINES_OF names, on a
     tree whose console is built with `features` (baseline_name), or (None,
     None) for a check without a baseline (NO_BASELINE)."""
     if case in NO_BASELINE:
         return None, None
     base = baseline_name(case, variant, features)
-    directory = os.path.join(root or BASELINE, BASELINES_OF.get(variant, variant))
+    directory = os.path.join(root or BASELINES, BASELINES_OF.get(variant, variant))
     return (os.path.join(directory, base + ".png"),
             os.path.join(directory, base + ".tol"))
 

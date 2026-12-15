@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: text.sprites
 # look-for: Braille as square dots on one 2x4 grid per cell; sextants, octants
 # look-for: as solid blocks; no seams. The octant band is toothed, with a row of
 # look-for: square holes: that is its shape.

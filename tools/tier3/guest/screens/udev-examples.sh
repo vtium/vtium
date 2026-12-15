@@ -1,3 +1,4 @@
+# covers: ADR-1401 D4
 # vtium's example udev rules and hwdb fragment, as the tree installs them,
 # read by the guest's own udev (ADR-1401 D4), for tier 3's udev-examples
 # case (t3_devices.py). udevadm verify checks every rule of the example

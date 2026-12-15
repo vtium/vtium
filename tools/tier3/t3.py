@@ -189,9 +189,9 @@ def _provision(args, log, base):
 
 def preflight(log, baseline=None):
     """Every reason the baselines cannot judge a run, checked before anything is
-    built or booted: a baseline under `baseline` (default BASELINE) that no case
+    built or booted: a baseline under `baseline` (default BASELINES) that no case
     compares with, and an unapproved row for a baseline that does not exist."""
-    baseline = baseline or t3_common.BASELINE
+    baseline = baseline or t3_common.BASELINES
     log("baselines: %s" % rel(baseline))
     return t3_evaluate.check_baselines(t3_scenario.baseline_cases(), baseline,
                                      t3_evaluate.UNAPPROVED)
