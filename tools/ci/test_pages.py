@@ -516,8 +516,8 @@ class Table(unittest.TestCase):
                 self.assertEqual(row.command, "-", row.line)
 
     def test_the_hand_written_specimen_list_is_tested_and_the_rest_generated(self):
-        [provisional] = [r.kind for r in pages.rows_for("docs/specimens/provisional.tsv", self.rows)]
-        self.assertIn(provisional, ("test", "later"))
+        [unapproved] = [r.kind for r in pages.rows_for("docs/specimens/unapproved.tsv", self.rows)]
+        self.assertIn(unapproved, ("test", "later"))
         for path in ("docs/specimens/640x480/screen-1.png", "docs/specimens/README.md"):
             self.assertEqual([r.kind for r in pages.rows_for(path, self.rows)], ["generated"], path)
 
@@ -607,7 +607,7 @@ MAKE_HELP = re.compile(r"^([\w.-][\w. -]*:[^=#]*?)\s*##.*$")
 def scanned_files():
     """The files whose pages count, each with how its pages are read: the
     Rust, Python and shell under crates/ and tools/, each script without a
-    suffix that starts with #!, and the Makefile. Fuzz inputs, goldens and
+    suffix that starts with #!, and the Makefile. Fuzz inputs, baselines and
     build output are left out. This tool's own folder is read only for the
     paths it joins onto the repository's root, because its tests and their
     fixtures spell out page names that no code reads."""
@@ -617,7 +617,7 @@ def scanned_files():
             rel = path.relative_to(ROOT).as_posix()
             if not path.is_file():
                 continue
-            if any(p in ("target", "corpus", "goldens", "fuzz") for p in path.parts):
+            if any(p in ("target", "corpus", "baselines", "fuzz") for p in path.parts):
                 continue
             if rel.startswith("tools/ci/"):
                 kind = "rooted"
