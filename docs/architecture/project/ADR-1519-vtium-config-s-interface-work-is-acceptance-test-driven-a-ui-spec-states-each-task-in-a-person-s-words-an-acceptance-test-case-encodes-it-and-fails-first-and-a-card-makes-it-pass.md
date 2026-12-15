@@ -32,6 +32,15 @@ basis:
 agent:
   name: Claude
   model: claude-opus-5-5
+considered:
+  - operator: aaronsb
+    said: "By family (Recommended) [one spec page for each family of tasks]"
+    via: question tool, 2026-12-15, steering session 8fb25dae
+    covers: ['one page per family of tasks, or one per tab']
+  - operator: aaronsb
+    said: "Yes (Recommended) [one card may build several tasks, each with its own case failing in the card's first commit]"
+    via: question tool, 2026-12-15, steering session 8fb25dae
+    covers: [several tasks in one card]
 observable:
   - The UI spec's index has one section for each folder of acceptance test cases, and a page for the rules that hold on every screen
   - Each task that the spec states names the acceptance test case that encodes it, once that case passes
