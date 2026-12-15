@@ -1006,6 +1006,65 @@ fn every_store_under_its_new_name_shows_its_unapproved_and_moved_baselines() {
     assert_eq!(decode_png(&drawn).0, 32);
 }
 
+/// The acceptance test cases' screen baselines, each a case's screen after
+/// a step, are a store of their own beside vtium-config's screens: a
+/// baseline its list names shows by its case and step, drawn from its
+/// text, and an approved one that did not move does not show.
+#[test]
+fn an_acceptance_test_case_s_unapproved_screen_baseline_shows() {
+    let repo = Repo::new("acceptance");
+    let store = "crates/vtium-config/tests/acceptance/baselines";
+    repo.put(
+        &format!("{store}/looks/a-look/step-2.txt"),
+        b"ab 
+cd 
+",
+    );
+    repo.put(
+        &format!("{store}/fonts/a-font/step-6.txt"),
+        b"ef
+",
+    );
+    repo.put(
+        &format!("{store}/unapproved.tsv"),
+        b"# NAME\twhy\nlooks/a-look/step-2\twritten by a bless run\n",
+    );
+    let base = repo.commit("the base");
+    let f = Fixture {
+        repo,
+        head: base.clone(),
+        base,
+    };
+    let sheet = gather(&options(&f)).unwrap();
+    let seen: Vec<_> = sheet
+        .cards
+        .iter()
+        .map(|c| {
+            (
+                c.group.as_str(),
+                c.name.as_str(),
+                c.unapproved
+                    .as_ref()
+                    .map(|r| (r.list.as_str(), r.name.as_str())),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        vec![(
+            "vtium-config's screens",
+            "looks/a-look/step-2",
+            Some((
+                "crates/vtium-config/tests/acceptance/baselines/unapproved.tsv",
+                "looks/a-look/step-2"
+            ))
+        )]
+    );
+    // a screen of 3 by 2 cells, drawn in unifont at 8x16 pixels a cell
+    let card = &sheet.cards[0];
+    assert_eq!((after(card).width, after(card).height), (24, 32));
+}
+
 #[test]
 fn only_the_text_sources_leave_the_pictures_out() {
     let f = text_fixture("text-only");

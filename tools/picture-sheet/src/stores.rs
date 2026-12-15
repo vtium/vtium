@@ -14,12 +14,15 @@
 //! baseline with it, so that an approval is always of what vtium draws now.
 //! The other stores have none: tier 1 compares text, the render tests write
 //! a drawing only when one fails, the specimens and tier 3 redraw into
-//! their own trees, and the TUI screens and snapshots are drawn from the
-//! stored text itself.
+//! their own trees, and the TUI screens, the snapshots and the acceptance
+//! test cases' screen baselines are drawn from the stored text itself, which
+//! the bless run of their tests writes.
 //!
 //! References:
 //! - ADR-1503 D11: baselines and unapproved baselines, in standard testing
 //!   terms, in one test repository.
+//! - ADR-1518 D2, "The whole screen": each acceptance test case's state
+//!   baseline of its screen after a step, reviewed as a state baseline.
 
 /// Where a baseline comes from. The page's groups follow this order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -31,7 +34,8 @@ pub enum Source {
     Render,
     Specimens,
     Tier3,
-    /// vtium-config's TUI screens, `tests/screens/`.
+    /// vtium-config's TUI screens, `tests/screens/`, and the acceptance
+    /// test cases' screen baselines, `tests/acceptance/baselines/`.
     Screens,
     /// The snapshots of vtium-config's tab crates and of its walk.
     Snapshots,
@@ -198,6 +202,15 @@ pub static STORES: &[Store] = &[
         patterns: &["crates/vtium-config/tests/screens/*.txt"],
         list: List::At("crates/vtium-config/tests/screens/unapproved.tsv"),
         key: Key::Stem,
+        today: None,
+    },
+    Store {
+        source: Source::Screens,
+        kind: Kind::Screen,
+        root: "crates/vtium-config/tests/acceptance/baselines/",
+        patterns: &["crates/vtium-config/tests/acceptance/baselines/**/*.txt"],
+        list: List::At("crates/vtium-config/tests/acceptance/baselines/unapproved.tsv"),
+        key: Key::Below,
         today: None,
     },
     Store {
@@ -393,6 +406,16 @@ mod tests {
             )
         );
         assert_eq!(key("tools/tier2/baselines/edges.ppm").2, "edges");
+        assert_eq!(
+            key(
+                "crates/vtium-config/tests/acceptance/baselines/looks/create-a-new-look/step-8.txt"
+            ),
+            (
+                Source::Screens,
+                "crates/vtium-config/tests/acceptance/baselines/unapproved.tsv".into(),
+                "looks/create-a-new-look/step-8".into()
+            )
+        );
         assert_eq!(
             key("tools/testcases/baselines/tier2/tier3-text-19/attributes/strike.ppm"),
             (
