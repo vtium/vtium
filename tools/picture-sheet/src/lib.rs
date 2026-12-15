@@ -1,32 +1,43 @@
-//! The picture sheet, `make picture-sheet`: a page on which the maintainer
-//! judges every pixel golden that moved or was added between two commits.
-//! The goldens are tier 2's, under `tools/tier2/goldens/`, the specimens',
-//! under `docs/specimens/`, and tier 3's, under `tools/tier3/goldens/`, in
-//! PPM or PNG. The specimens' collages are left out, because each one only
-//! gathers its profile's screens.
+//! The picture sheet, `make picture-sheet`: the page on which the
+//! maintainer approves vtium's baselines. It shows every baseline that an
+//! unapproved list names, and every baseline that moved or was added
+//! between two commits, from every store that [`stores::STORES`] lists:
+//! tier 1's state baselines and transcripts, tier 2's, vtium-render's,
+//! the specimens' and tier 3's pictures, and vtium-config's text screens
+//! and snapshots.
 //!
-//! Each golden gets a card. A moved one shows its picture at the base commit
-//! beside its picture at the head commit, then a third picture of the pixels
-//! that changed, in red on black. Its heading gives how many changed. A new
-//! one shows alone. Tier 3's provisional list adds a card for each golden it
-//! names that did not move, which shows the picture at the head commit. That
-//! card's text is the list's reason, and the page lists each row that names
-//! no golden. The cards stand under a heading for each tier, each specimen
-//! profile and each tier 3 variant, and the page opens with links to them.
+//! Each baseline gets a card. A picture shows as it is, a PPM converted to
+//! PNG. A text screen of vtium-config's TUI is drawn by vtium itself in
+//! unifont ([`screens`]), each screen of a snapshot in a panel of its own.
+//! Tier 1's state baselines show as their text. A moved baseline shows its
+//! picture at the base commit beside its picture at the head commit, then a
+//! third picture of the pixels that changed, in red on black, and its
+//! heading gives how many changed. A new one shows alone, and an unapproved
+//! one that did not move shows its picture at the head commit under its
+//! list's reason. The cards stand under a heading for each store's group,
+//! and the page opens with links to them and with each list row that names
+//! no baseline.
 //!
-//! Every picture shows at 1:1, and a wide one scrolls sideways in its frame.
-//! Each card has Accepted and Not accepted radios and a note box. The page's
-//! script turns the picks into text that the maintainer pastes back into the
-//! session. A sheet can hold one source alone, such as tier 3, when the whole
-//! sheet is too large to publish at once.
+//! Every picture shows at 1:1, one image pixel per screen pixel, and a wide
+//! one scrolls sideways in its frame. Each card has Approved and Not
+//! approved radios and a note box, each group a button that approves its
+//! unmarked cards. The page's script turns the picks into text that the
+//! maintainer pastes back into the session, and into the rows to take off
+//! the unapproved lists, which `picture-sheet --apply` removes ([`apply`]).
+//! A sheet can hold some sources alone, when the whole sheet is too large
+//! to publish at once.
 //!
-//! The tool reads every file through git, at the commits it is given, so the
-//! checkout's working tree does not matter. It converts each PPM to PNG
-//! itself and copies a PNG golden as it is.
+//! The tool reads every file through git, at the commits it is given, so
+//! the checkout's working tree does not matter.
 //!
 //! References:
-//! - ADR-1503 D10: only the maintainer accepts a pixel golden, by eye.
+//! - ADR-1503 D10: only the maintainer approves a pixel baseline, by eye.
+//! - ADR-1503 D11: baselines and unapproved baselines, in standard terms.
 //! - ADR-1505: V3, the maintainer's verdict on the picture sheet.
+
+pub mod apply;
+pub mod screens;
+pub mod stores;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
@@ -35,18 +46,8 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Where tier 2's goldens live in the checkout.
-pub const TIER2_GOLDENS: &str = "tools/tier2/goldens/";
-/// Where the specimens live in the checkout.
-pub const SPECIMENS: &str = "docs/specimens/";
-/// Where tier 3's goldens live in the checkout, one folder per variant.
-pub const TIER3_GOLDENS: &str = "tools/tier3/goldens/";
-/// Tier 3's list of provisional goldens: `VARIANT/SCREEN`, a tab and why.
-pub const TIER3_PROVISIONAL: &str = "tools/tier3/provisional.tsv";
-/// Tier 2's list of provisional cases, one name per row.
-pub const TIER2_PROVISIONAL: &str = "tools/tier2/provisional.tsv";
-/// The specimens' list of provisional profiles, one profile name per row.
-pub const SPECIMENS_PROVISIONAL: &str = "docs/specimens/provisional.tsv";
+pub use stores::{Kind, Source};
+use stores::{STORES, Store, store_of};
 
 /// The page's HTML, with `__NAME__` markers where the sheet's values go.
 const TEMPLATE: &str = include_str!("../sheet.html");
@@ -65,53 +66,20 @@ impl std::error::Error for Error {}
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// How a golden changed between the two commits.
+/// How a baseline came onto the sheet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
     /// It exists at both commits, with different bytes.
     Moved,
     /// It exists only at the head commit.
     Added,
-    /// It is the same at both commits, and a provisional list names it.
+    /// It is the same at both commits, and an unapproved list names it.
     Listed,
 }
 
-/// Where a golden comes from: its tier, or the specimens.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Source {
-    Tier2,
-    Specimens,
-    Tier3,
-}
-
-impl Source {
-    /// The source of the golden at `path`, if `path` is under one.
-    pub fn of(path: &str) -> Option<Source> {
-        if path.starts_with(TIER2_GOLDENS) {
-            Some(Source::Tier2)
-        } else if path.starts_with(SPECIMENS) {
-            Some(Source::Specimens)
-        } else if path.starts_with(TIER3_GOLDENS) {
-            Some(Source::Tier3)
-        } else {
-            None
-        }
-    }
-
-    /// The source that `name` names: `tier2`, `specimens` or `tier3`.
-    pub fn parse(name: &str) -> Result<Source> {
-        match name {
-            "tier2" => Ok(Source::Tier2),
-            "specimens" => Ok(Source::Specimens),
-            "tier3" => Ok(Source::Tier3),
-            _ => Err(Error(format!("{name} is not tier2, specimens or tier3"))),
-        }
-    }
-}
-
-/// A golden that moved or was added.
+/// A baseline that moved, was added, or is listed.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Golden {
+pub struct Baseline {
     pub change: Change,
     /// Its path from the checkout's root.
     pub path: String,
@@ -185,12 +153,12 @@ impl Git {
         Ok(String::from_utf8_lossy(&out).trim().to_string())
     }
 
-    /// Every golden that moved or was added between `base` and `head`, in
-    /// git's order. A deleted golden has nothing to judge, so it is left
-    /// out. Renames are not followed: a golden under a new name is a new
-    /// golden.
-    pub fn goldens(&self, base: &str, head: &str) -> Result<Vec<Golden>> {
-        let out = self.run(&[
+    /// Every baseline of `stores` that moved or was added between `base`
+    /// and `head`, in git's order. A deleted baseline has nothing to
+    /// judge, so it is left out. Renames are not followed: a baseline under
+    /// a new name is a new baseline.
+    pub fn changed(&self, base: &str, head: &str, stores: &[&Store]) -> Result<Vec<Baseline>> {
+        let mut args = vec![
             "diff",
             "--name-status",
             "--no-renames",
@@ -198,132 +166,176 @@ impl Git {
             base,
             head,
             "--",
-            TIER2_GOLDENS,
-            SPECIMENS,
-            TIER3_GOLDENS,
-        ])?;
-        let text = String::from_utf8(out)
-            .map_err(|_| Error("git named a path that is not UTF-8".into()))?;
+        ];
+        args.extend(roots(stores));
+        let text = utf8(self.run(&args)?)?;
         let mut fields = text.split('\0');
-        let mut goldens = Vec::new();
+        let mut baselines = Vec::new();
         while let (Some(status), Some(path)) = (fields.next(), fields.next()) {
             let change = match status {
                 "M" | "T" => Change::Moved,
                 "A" => Change::Added,
                 _ => continue,
             };
-            if is_golden(path) {
-                goldens.push(Golden {
+            if in_stores(stores, path) {
+                baselines.push(Baseline {
                     change,
                     path: path.to_string(),
                 });
             }
         }
-        Ok(goldens)
+        Ok(baselines)
+    }
+
+    /// Every baseline of `stores` at commit `rev`, sorted.
+    pub fn files(&self, rev: &str, stores: &[&Store]) -> Result<Vec<String>> {
+        let mut args = vec!["ls-tree", "-r", "-z", "--name-only", rev, "--"];
+        args.extend(roots(stores));
+        let text = utf8(self.run(&args)?)?;
+        let mut files: Vec<String> = text
+            .split('\0')
+            .filter(|p| !p.is_empty() && in_stores(stores, p))
+            .map(str::to_string)
+            .collect();
+        files.sort();
+        Ok(files)
     }
 }
 
-/// Whether `path` is a pixel golden the sheet shows: a `.ppm` or `.png`
-/// under tier 2's goldens, tier 3's goldens or the specimens, other than a
-/// collage.
-pub fn is_golden(path: &str) -> bool {
-    let under = Source::of(path).is_some();
-    let file = path.rsplit('/').next().unwrap_or(path);
-    let picture = file.ends_with(".ppm") || file.ends_with(".png");
-    under && picture && !file.contains("collage")
+/// The folders `stores` start from, each once.
+fn roots<'a>(stores: &[&'a Store]) -> Vec<&'a str> {
+    let set: BTreeSet<&str> = stores.iter().map(|s| s.root).collect();
+    set.into_iter().collect()
 }
 
-/// The file name of a golden's pictures on the sheet, after `before-` or
-/// `after-`: the path from the specimens' folder, or from tier 2's or tier
-/// 3's goldens with `tier2-` or `tier3-` in front, its slashes turned into
-/// dashes, ending in `.png`. `tools/tier2/goldens/ascii.ppm` becomes
-/// `tier2-ascii.png`, `tools/tier3/goldens/2d-1280x800/sgr.png` becomes
-/// `tier3-2d-1280x800-sgr.png`, and `docs/specimens/640x480/screen-1.png`
-/// becomes `640x480-screen-1.png`.
-pub fn image_name(path: &str) -> String {
-    let rest = if let Some(rest) = path.strip_prefix(TIER2_GOLDENS) {
-        format!("tier2-{rest}")
-    } else if let Some(rest) = path.strip_prefix(TIER3_GOLDENS) {
-        format!("tier3-{rest}")
-    } else {
-        path.strip_prefix(SPECIMENS).unwrap_or(path).to_string()
-    };
-    let rest = rest.replace('/', "-");
-    match rest.strip_suffix(".ppm") {
-        Some(stem) => format!("{stem}.png"),
-        None => rest,
+/// Whether one of `stores` holds `path`.
+fn in_stores(stores: &[&Store], path: &str) -> bool {
+    store_of(path).is_some_and(|s| stores.iter().any(|t| std::ptr::eq(*t, s)))
+}
+
+fn utf8(bytes: Vec<u8>) -> Result<String> {
+    String::from_utf8(bytes).map_err(|_| Error("git named a path that is not UTF-8".into()))
+}
+
+/// A baseline's path under its store's root, with the store's own words
+/// taken out: a snapshot's `tests/snapshots/` and the walk's
+/// `tests/scenarios/snapshots/`, which becomes `walk/`.
+fn rest(store: &Store, path: &str) -> String {
+    let rest = path.strip_prefix(store.root).unwrap_or(path);
+    rest.replace("/tests/scenarios/snapshots/", "/walk/")
+        .replace("/tests/snapshots/", "/")
+}
+
+/// `path` without the extension of its file.
+fn without_extension(path: &str) -> &str {
+    let file_at = path.rfind('/').map_or(0, |i| i + 1);
+    match path[file_at..].rfind('.') {
+        Some(dot) => &path[..file_at + dot],
+        None => path,
     }
 }
 
-/// A card's id, which names its radios and keys its picks: the image name
-/// without `.png`.
+/// A card's id, which names its radios, keys its picks and names its
+/// pictures: the baseline's path under its store's root without its
+/// extension, its slashes turned into dashes, after the store's word:
+/// `tier1-`, `tier2-`, `render-`, `tier3-` or `screens-`, and none for the
+/// specimens and the snapshots, whose path starts with their profile or
+/// their crate. `tools/tier2/baselines/ascii.ppm` becomes `tier2-ascii`,
+/// `tools/tier3/baselines/2d-1280x800/sgr.png` becomes
+/// `tier3-2d-1280x800-sgr`, `docs/specimens/640x480/screen-1.png` becomes
+/// `640x480-screen-1`, and
+/// `crates/vtium-config-tab-looks/tests/snapshots/looks-card.txt` becomes
+/// `vtium-config-tab-looks-looks-card`.
 pub fn card_id(path: &str) -> String {
-    let name = image_name(path);
-    name.strip_suffix(".png").unwrap_or(&name).to_string()
-}
-
-/// The name a card shows and the verdict text uses: its id, without
-/// `tier2-` for a tier 2 golden, and `VARIANT/SCREEN`, as tier 3's
-/// provisional list writes it, for a tier 3 golden.
-pub fn card_name(path: &str) -> String {
-    if let Some(name) = tier3_name(path) {
-        return name.to_string();
-    }
-    let id = card_id(path);
-    match id.strip_prefix("tier2-") {
-        Some(name) if path.starts_with(TIER2_GOLDENS) => name.to_string(),
-        _ => id,
-    }
-}
-
-/// A tier 3 golden's `VARIANT/SCREEN`: its path under tier 3's goldens
-/// without `.png`.
-fn tier3_name(path: &str) -> Option<&str> {
-    let rest = path.strip_prefix(TIER3_GOLDENS)?;
-    Some(rest.rsplit_once('.').map_or(rest, |(stem, _)| stem))
-}
-
-/// A tier 3 golden's variant: the folder its screens share.
-fn variant(path: &str) -> Option<&str> {
-    let name = tier3_name(path)?;
-    Some(name.rsplit_once('/').map_or("", |(dir, _)| dir))
-}
-
-/// A specimen's profile: its folder under `docs/specimens/`, such as
-/// `640x480` or `simulated/320x240-gray4`. Tier 2's goldens have none.
-fn profile(path: &str) -> Option<&str> {
-    let rest = path.strip_prefix(SPECIMENS)?;
-    Some(rest.rsplit_once('/').map_or("", |(dir, _)| dir))
-}
-
-/// The heading a card stands under: `Tier 2`, `Specimens: ` and the
-/// profile with its slashes turned into dashes, or `Tier 3: ` and the
-/// variant.
-pub fn group(path: &str) -> String {
-    if let Some(variant) = variant(path) {
-        return format!("Tier 3: {variant}");
-    }
-    match profile(path) {
-        None => "Tier 2".to_string(),
-        Some("") => "Specimens".to_string(),
-        Some(dir) => format!("Specimens: {}", dir.replace('/', "-")),
-    }
-}
-
-/// Where a group sorts: tier 2 first, then the specimens' profiles by their
-/// screen's size, smallest first, the simulated displays after the real
-/// ones, then tier 3's variants by name.
-fn group_order(path: &str) -> (u8, u8, u64, String) {
-    if let Some(variant) = variant(path) {
-        return (2, 0, 0, variant.to_string());
-    }
-    let Some(dir) = profile(path) else {
-        return (0, 0, 0, String::new());
+    let Some(store) = store_of(path) else {
+        return without_extension(path).replace('/', "-");
     };
+    let word = match store.source {
+        Source::Tier1 => "tier1-",
+        Source::Tier2 => "tier2-",
+        Source::Render => "render-",
+        Source::Tier3 => "tier3-",
+        Source::Screens => "screens-",
+        Source::Specimens | Source::Snapshots => "",
+    };
+    format!(
+        "{word}{}",
+        without_extension(&rest(store, path)).replace('/', "-")
+    )
+}
+
+/// The name a card shows and the verdict text uses: the name its list's
+/// row gives it, as `VARIANT/SCREEN` for tier 3 and the case's name for
+/// tier 2; the path under the root without its extension for tier 1 and
+/// the snapshots, as `vtium-config-tab-looks/looks-card`; and the card's
+/// id for a specimen.
+pub fn card_name(path: &str) -> String {
+    let Some(store) = store_of(path) else {
+        return card_id(path);
+    };
+    match store.source {
+        Source::Tier2 | Source::Render | Source::Tier3 | Source::Screens => store.key_of(path),
+        Source::Tier1 | Source::Snapshots => without_extension(&rest(store, path)).to_string(),
+        Source::Specimens => card_id(path),
+    }
+}
+
+/// A tier 3 baseline's variant, or a specimen's profile: the folder under
+/// its store's root, such as `2d-1280x800`, `640x480` or
+/// `simulated/320x240-gray4`.
+fn folder(path: &str) -> &str {
+    let rest = store_of(path).map_or(path, |s| path.strip_prefix(s.root).unwrap_or(path));
+    rest.rsplit_once('/').map_or("", |(dir, _)| dir)
+}
+
+/// The heading a card stands under: `Tier 1` or `Tier 1: scenarios`,
+/// `Tier 2`, `vtium-render's pictures`, `Specimens: ` and the profile with
+/// its slashes turned into dashes, `Tier 3: ` and the variant,
+/// `vtium-config's screens`, or a crate's snapshots, the walk's under
+/// `vtium-config's walk`.
+pub fn group(path: &str) -> String {
+    let Some(store) = store_of(path) else {
+        return String::new();
+    };
+    match store.source {
+        Source::Tier1 if path.ends_with(".transcript") => "Tier 1: scenarios".to_string(),
+        Source::Tier1 => "Tier 1".to_string(),
+        Source::Tier2 => "Tier 2".to_string(),
+        Source::Render => "vtium-render's pictures".to_string(),
+        Source::Specimens => match folder(path) {
+            "" => "Specimens".to_string(),
+            dir => format!("Specimens: {}", dir.replace('/', "-")),
+        },
+        Source::Tier3 => format!("Tier 3: {}", folder(path)),
+        Source::Screens => "vtium-config's screens".to_string(),
+        Source::Snapshots => {
+            let krate = rest(store, path)
+                .split('/')
+                .next()
+                .unwrap_or("")
+                .to_string();
+            if path.contains("/tests/scenarios/snapshots/") {
+                format!("{krate}'s walk")
+            } else {
+                format!("{krate}'s snapshots")
+            }
+        }
+    }
+}
+
+/// Where a group sorts: by source, as [`Source`] orders them; the
+/// specimens' profiles by their screen's size, smallest first, the
+/// simulated displays after the real ones; and then by name.
+fn group_order(path: &str) -> (Option<Source>, u8, u64, String) {
+    let source = store_of(path).map(|s| s.source);
+    if source != Some(Source::Specimens) {
+        return (source, 0, 0, group(path));
+    }
+    let dir = folder(path);
     let simulated = u8::from(dir.starts_with("simulated/"));
     let last = dir.rsplit('/').next().unwrap_or(dir);
     let area = screen_size(last).map_or(u64::MAX, |(w, h)| u64::from(w) * u64::from(h));
-    (1, simulated, area, dir.to_string())
+    (source, simulated, area, dir.to_string())
 }
 
 /// The `WxH` at the start of a profile's name, as in `320x240-gray4`.
@@ -333,20 +345,9 @@ fn screen_size(name: &str) -> Option<(u32, u32)> {
     Some((w.parse().ok()?, rest[..digits].parse().ok()?))
 }
 
-/// The names in the first column of a provisional list, its comment lines
-/// and blank lines left out.
-pub fn provisional_names(tsv: &str) -> BTreeSet<String> {
-    tsv.lines()
-        .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
-        .filter_map(|line| line.split('\t').next())
-        .map(|name| name.trim().to_string())
-        .collect()
-}
-
-/// The rows of a provisional list whose first column is a name and whose
-/// second is why: each name and its reason, its comment lines and blank
-/// lines left out. A row with no tab has an empty reason.
-pub fn provisional_rows(tsv: &str) -> BTreeMap<String, String> {
+/// The rows of an unapproved list: each row's name and why, its comment
+/// lines and blank lines left out. A row with no tab has an empty reason.
+pub fn list_rows(tsv: &str) -> BTreeMap<String, String> {
     tsv.lines()
         .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
         .map(|line| {
@@ -356,39 +357,36 @@ pub fn provisional_rows(tsv: &str) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// The goldens that the tiers' provisional lists name at the head commit.
-#[derive(Debug, Default)]
-pub struct Provisional {
-    /// Tier 2's cases, by name.
-    pub tier2: BTreeSet<String>,
-    /// The specimens' profiles, by name: the last part of the profile's
-    /// folder, so `320x240-gray4` for `simulated/320x240-gray4`.
-    pub specimens: BTreeSet<String>,
-    /// Tier 3's goldens, by `VARIANT/SCREEN`, each with its reason.
-    pub tier3: BTreeMap<String, String>,
+/// A row of an unapproved list that names a baseline.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row {
+    /// The list's path from the checkout's root.
+    pub list: String,
+    /// The row's first field.
+    pub name: String,
+    pub why: String,
 }
 
-impl Provisional {
-    /// Whether the golden at `path` is still provisional: a tier 2 golden
-    /// whose name is on tier 2's list, a tier 3 golden on tier 3's list, or
-    /// a specimen whose profile is on the specimens' list.
-    pub fn holds(&self, path: &str) -> bool {
-        if let Some(name) = tier3_name(path) {
-            return self.tier3.contains_key(name);
-        }
-        if let Some(file) = path.strip_prefix(TIER2_GOLDENS) {
-            let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
-            return self.tier2.contains(stem);
-        }
-        profile(path).is_some_and(|dir| {
-            self.specimens
-                .contains(dir.rsplit('/').next().unwrap_or(dir))
-        })
+/// The unapproved lists at the head commit, by path.
+#[derive(Debug, Default)]
+pub struct Unapproved {
+    pub lists: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+impl Unapproved {
+    /// The row that names the baseline at `path`, if its list has one.
+    pub fn row(&self, path: &str) -> Option<Row> {
+        let store = store_of(path)?;
+        let list = store.list_of(path);
+        let name = store.key_of(path);
+        let why = self.lists.get(&list)?.get(&name)?.clone();
+        Some(Row { list, name, why })
     }
 }
 
-/// The text under each card, from a notes file: a TSV of a golden's path, a
-/// tab and the text. Blank lines and lines that start with `#` are left out.
+/// The text under each card, from a notes file: a TSV of a baseline's path,
+/// a tab and the text. Blank lines and lines that start with `#` are left
+/// out.
 pub fn read_notes(tsv: &str) -> Result<BTreeMap<String, String>> {
     let mut notes = BTreeMap::new();
     for (n, line) in tsv.lines().enumerate() {
@@ -504,7 +502,7 @@ pub fn encode_png(pixels: &Pixels) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// A golden's bytes as a picture for the sheet: a PPM converted to PNG, a
+/// A baseline's bytes as a picture for the sheet: a PPM converted to PNG, a
 /// PNG as it is.
 pub fn to_picture(path: &str, bytes: Vec<u8>) -> Result<Picture> {
     let fail = |e: Error| Error(format!("{path}: {e}"));
@@ -532,7 +530,7 @@ pub fn to_picture(path: &str, bytes: Vec<u8>) -> Result<Picture> {
 /// The colour of a changed pixel in the changed-pixels picture.
 pub const CHANGED: [u8; 3] = [255, 64, 64];
 
-/// A golden's pixels as 8-bit RGB, to compare its two sides: a PPM's or
+/// A baseline's pixels as 8-bit RGB, to compare its two sides: a PPM's or
 /// PGM's samples, or a PNG's after its palette is expanded, its 16-bit
 /// samples cut to 8 bits and its alpha dropped.
 pub fn decode_rgb(path: &str, bytes: &[u8]) -> Result<Pixels> {
@@ -583,7 +581,7 @@ pub fn decode_rgb(path: &str, bytes: &[u8]) -> Result<Pixels> {
     })
 }
 
-/// How a moved golden's two sides differ.
+/// How a moved baseline's two sides differ.
 #[derive(Debug)]
 pub enum Diff {
     /// Both sides have the same size: how many pixels differ, and a black
@@ -596,7 +594,7 @@ pub enum Diff {
     },
 }
 
-/// Compares the RGB pixels of a golden's two sides.
+/// Compares the RGB pixels of a baseline's two sides.
 pub fn diff(before: &Pixels, after: &Pixels) -> Result<Diff> {
     if (before.width, before.height) != (after.width, after.height) {
         return Ok(Diff::Sizes {
@@ -632,6 +630,37 @@ pub fn diff(before: &Pixels, after: &Pixels) -> Result<Diff> {
     })
 }
 
+/// What a panel shows on one side: a picture, or text as it is.
+#[derive(Debug)]
+pub enum View {
+    Picture(Picture),
+    Text(String),
+}
+
+impl View {
+    /// The picture, when the view is one.
+    pub fn picture(&self) -> Option<&Picture> {
+        match self {
+            View::Picture(p) => Some(p),
+            View::Text(_) => None,
+        }
+    }
+}
+
+/// One panel of a card: a picture, a text, or one screen of a snapshot,
+/// with its two sides and their difference for a moved baseline.
+#[derive(Debug)]
+pub struct Panel {
+    /// The screen's caption in a snapshot of several screens, or empty.
+    pub caption: String,
+    /// The view at the base commit, for a moved baseline.
+    pub before: Option<View>,
+    /// The view at the head commit.
+    pub after: View,
+    /// How the two pictures differ, for a moved picture.
+    pub diff: Option<Diff>,
+}
+
 /// One card of the sheet.
 #[derive(Debug)]
 pub struct Card {
@@ -640,15 +669,11 @@ pub struct Card {
     pub path: String,
     pub group: String,
     pub change: Change,
-    pub provisional: bool,
+    /// The unapproved list's row that names the baseline, while one does.
+    pub unapproved: Option<Row>,
     /// The text under the card's heading.
     pub why: String,
-    /// The picture at the base commit, for a moved golden.
-    pub before: Option<Picture>,
-    /// The picture at the head commit.
-    pub after: Picture,
-    /// How the two sides differ, for a moved golden.
-    pub diff: Option<Diff>,
+    pub panels: Vec<Panel>,
 }
 
 /// The whole sheet.
@@ -660,8 +685,8 @@ pub struct Sheet {
     pub head: String,
     /// The cards in the page's order.
     pub cards: Vec<Card>,
-    /// The rows of tier 3's provisional list that name no golden at the
-    /// head commit.
+    /// The rows of the unapproved lists that name no baseline at the head
+    /// commit, as `LIST: NAME`.
     pub missing: Vec<String>,
 }
 
@@ -672,16 +697,16 @@ pub struct Options {
     pub root: PathBuf,
     pub base: String,
     pub head: String,
-    /// A TSV of a golden's path and the text under its card.
+    /// A TSV of a baseline's path and the text under its card.
     pub notes: Option<PathBuf>,
     pub title: String,
-    /// The sources whose goldens the sheet shows, or every source when
+    /// The sources whose baselines the sheet shows, or every source when
     /// empty.
     pub only: Vec<Source>,
 }
 
-/// Gathers the sheet: the goldens, their pictures, the text under each and
-/// whether each is provisional, in the page's order.
+/// Gathers the sheet: the baselines, their pictures, the text under each
+/// and the row that lists each unapproved one, in the page's order.
 pub fn gather(options: &Options) -> Result<Sheet> {
     let git = Git::new(&options.root);
     let base = git.commit(&options.base)?;
@@ -694,87 +719,82 @@ pub fn gather(options: &Options) -> Result<Sheet> {
         }
         None => BTreeMap::new(),
     };
-    let list = |path| -> Result<BTreeSet<String>> {
-        let bytes = git.blob_if_any(&head, path)?.unwrap_or_default();
-        Ok(provisional_names(&String::from_utf8_lossy(&bytes)))
-    };
-    let tier3 = git
-        .blob_if_any(&head, TIER3_PROVISIONAL)?
-        .unwrap_or_default();
-    let provisional = Provisional {
-        tier2: list(TIER2_PROVISIONAL)?,
-        specimens: list(SPECIMENS_PROVISIONAL)?,
-        tier3: provisional_rows(&String::from_utf8_lossy(&tier3)),
-    };
-    let wanted = |path: &str| {
-        options.only.is_empty() || Source::of(path).is_some_and(|s| options.only.contains(&s))
-    };
-    let mut goldens: Vec<Golden> = git
-        .goldens(&base, &head)?
-        .into_iter()
-        .filter(|g| wanted(&g.path))
+    let stores: Vec<&Store> = STORES
+        .iter()
+        .filter(|s| options.only.is_empty() || options.only.contains(&s.source))
         .collect();
-    // Tier 3's provisional goldens that did not move get a card too, and a
-    // row that names no golden at the head commit is reported.
-    let mut missing = Vec::new();
-    if options.only.is_empty() || options.only.contains(&Source::Tier3) {
-        let shown: BTreeSet<String> = goldens.iter().map(|g| g.path.clone()).collect();
-        for name in provisional.tier3.keys() {
-            let path = format!("{TIER3_GOLDENS}{name}.png");
-            if shown.contains(&path) {
-                continue;
-            }
-            if git.blob_if_any(&head, &path)?.is_some() {
-                goldens.push(Golden {
+    let files = git.files(&head, &stores)?;
+    // each store's list, or the list beside each folder of its baselines
+    let mut list_paths: BTreeSet<String> = files
+        .iter()
+        .filter_map(|f| store_of(f).map(|s| s.list_of(f)))
+        .collect();
+    for store in &stores {
+        if let stores::List::At(list) = store.list {
+            list_paths.insert(list.to_string());
+        }
+    }
+    let mut unapproved = Unapproved::default();
+    for list in list_paths {
+        if let Some(bytes) = git.blob_if_any(&head, &list)? {
+            unapproved
+                .lists
+                .insert(list, list_rows(&String::from_utf8_lossy(&bytes)));
+        }
+    }
+    let mut baselines = git.changed(&base, &head, &stores)?;
+    let shown: BTreeSet<String> = baselines.iter().map(|b| b.path.clone()).collect();
+    let mut named = BTreeSet::new();
+    for file in &files {
+        if let Some(row) = unapproved.row(file) {
+            named.insert((row.list, row.name));
+            if !shown.contains(file) {
+                baselines.push(Baseline {
                     change: Change::Listed,
-                    path,
+                    path: file.clone(),
                 });
-            } else {
-                missing.push(name.clone());
             }
         }
     }
-    let mut names = BTreeMap::new();
+    let mut missing = Vec::new();
+    for (list, rows) in &unapproved.lists {
+        for name in rows.keys() {
+            if !named.contains(&(list.clone(), name.clone())) {
+                missing.push(format!("{list}: {name}"));
+            }
+        }
+    }
+    let mut ids = BTreeMap::new();
     let mut cards = Vec::new();
-    for golden in goldens {
-        let id = card_id(&golden.path);
-        if let Some(other) = names.insert(id.clone(), golden.path.clone()) {
+    for baseline in baselines {
+        let id = card_id(&baseline.path);
+        if let Some(other) = ids.insert(id.clone(), baseline.path.clone()) {
             return Err(Error(format!(
-                "{other} and {} would share the picture name {id}.png",
-                golden.path
+                "{other} and {} would share the card id {id}",
+                baseline.path
             )));
         }
-        let reason = tier3_name(&golden.path)
-            .and_then(|name| provisional.tier3.get(name))
-            .filter(|why| !why.is_empty());
-        let why = match (notes.get(&golden.path), reason) {
+        let row = unapproved.row(&baseline.path);
+        let reason = row.as_ref().map(|r| &r.why).filter(|why| !why.is_empty());
+        let why = match (notes.get(&baseline.path), reason) {
             (Some(text), _) | (None, Some(text)) => text.clone(),
-            (None, None) => git.subject(&base, &head, &golden.path)?,
+            (None, None) => git.subject(&base, &head, &baseline.path)?,
         };
-        let after = git.blob(&head, &golden.path)?;
-        let (before, diff) = match golden.change {
-            Change::Moved => {
-                let before = git.blob(&base, &golden.path)?;
-                let diff = diff(
-                    &decode_rgb(&golden.path, &before)?,
-                    &decode_rgb(&golden.path, &after)?,
-                )?;
-                (Some(to_picture(&golden.path, before)?), Some(diff))
-            }
-            Change::Added | Change::Listed => (None, None),
+        let after = git.blob(&head, &baseline.path)?;
+        let before = match baseline.change {
+            Change::Moved => Some(git.blob(&base, &baseline.path)?),
+            Change::Added | Change::Listed => None,
         };
-        let after = to_picture(&golden.path, after)?;
+        let panels = panels(&id, &baseline.path, before, after)?;
         cards.push(Card {
-            name: card_name(&golden.path),
-            group: group(&golden.path),
-            provisional: provisional.holds(&golden.path),
+            name: card_name(&baseline.path),
+            group: group(&baseline.path),
+            unapproved: row,
             id,
-            path: golden.path,
-            change: golden.change,
+            path: baseline.path,
+            change: baseline.change,
             why,
-            before,
-            after,
-            diff,
+            panels,
         });
     }
     let rank = |change| match change {
@@ -792,6 +812,90 @@ pub fn gather(options: &Options) -> Result<Sheet> {
     })
 }
 
+/// A baseline's panels from its bytes at the head commit and, when it
+/// moved, at the base commit: one picture, one text, or one drawn picture
+/// for each screen of a text screen's file.
+fn panels(id: &str, path: &str, before: Option<Vec<u8>>, after: Vec<u8>) -> Result<Vec<Panel>> {
+    let kind = store_of(path).map_or(Kind::Image, |s| s.kind);
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    match kind {
+        Kind::Image => {
+            let diff = match &before {
+                Some(before) => Some(diff(
+                    &decode_rgb(path, before)?,
+                    &decode_rgb(path, &after)?,
+                )?),
+                None => None,
+            };
+            Ok(vec![Panel {
+                caption: String::new(),
+                before: before
+                    .map(|b| to_picture(path, b).map(View::Picture))
+                    .transpose()?,
+                after: View::Picture(to_picture(path, after)?),
+                diff,
+            }])
+        }
+        Kind::Text => Ok(vec![Panel {
+            caption: String::new(),
+            before: before.map(|b| View::Text(text(&b))),
+            after: View::Text(text(&after)),
+            diff: None,
+        }]),
+        Kind::Screen => {
+            let fail = |e: String| Error(format!("{path}: {e}"));
+            let draw = |n: usize, s: &screens::TextScreen| -> Result<(View, Option<Pixels>)> {
+                match screens::picture(&format!("{id}-{n}"), s).map_err(fail)? {
+                    Some(pixels) => {
+                        let png = encode_png(&pixels)?;
+                        let picture = Picture {
+                            width: pixels.width,
+                            height: pixels.height,
+                            png,
+                        };
+                        Ok((View::Picture(picture), Some(pixels)))
+                    }
+                    None => Ok((View::Text(String::new()), None)),
+                }
+            };
+            let after = screens::parse(path, &text(&after));
+            let before = before.map(|b| screens::parse(path, &text(&b)));
+            let pair = before.as_ref().filter(|b| b.len() == after.len());
+            let mut panels = Vec::new();
+            for (n, screen) in after.iter().enumerate() {
+                let (view, pixels) = draw(n, screen)?;
+                let (before_view, diff) = match pair.and_then(|b| b.get(n)) {
+                    Some(old) if old == screen => (None, None),
+                    Some(old) => {
+                        let (old_view, old_pixels) = draw(n, old)?;
+                        let diff = match (old_pixels, &pixels) {
+                            (Some(a), Some(b)) => Some(diff(&a, b)?),
+                            _ => None,
+                        };
+                        (Some(old_view), diff)
+                    }
+                    None => (None, None),
+                };
+                panels.push(Panel {
+                    caption: screen.caption.clone(),
+                    before: before_view,
+                    after: view,
+                    diff,
+                });
+            }
+            if panels.is_empty() {
+                panels.push(Panel {
+                    caption: String::new(),
+                    before: None,
+                    after: View::Text(String::new()),
+                    diff: None,
+                });
+            }
+            Ok(panels)
+        }
+    }
+}
+
 /// The files that [`write`] wrote, by the path each is served at.
 #[derive(Debug)]
 pub struct Written {
@@ -800,36 +904,48 @@ pub struct Written {
     pub files: Vec<(String, PathBuf)>,
 }
 
+/// Where a panel's picture is served: `img/WHICH-ID.png` for a card's
+/// first panel, and `img/N/WHICH-ID.png` for its panel N after it, where
+/// WHICH is `before`, `after` or `diff`.
+pub fn picture_path(which: &str, id: &str, panel: usize) -> String {
+    if panel == 0 {
+        format!("img/{which}-{id}.png")
+    } else {
+        format!("img/{panel}/{which}-{id}.png")
+    }
+}
+
 /// Writes the sheet to `out`: `index.html`, the pictures under `img/`
-/// (`before-ID.png`, `after-ID.png` and `diff-ID.png`), and
-/// `files.json`, the list of `{"as": ..., "path": ...}` that the steering
-/// session's publish step takes. The pictures of an earlier sheet in
-/// `out/img/` are removed first, so the folder holds this sheet's alone.
+/// ([`picture_path`]), and `files.json`, the list of `{"as": ..., "path":
+/// ...}` that the steering session's publish step takes. The folder `img/`
+/// is the sheet's own: an earlier sheet's is removed first, so the folder
+/// holds this sheet's pictures alone.
 pub fn write(sheet: &Sheet, out: &Path) -> Result<Written> {
     let io =
         |what: &Path, e: std::io::Error| Error(format!("cannot write {}: {e}", what.display()));
-    let img = out.join("img");
-    fs::create_dir_all(&img).map_err(|e| io(&img, e))?;
+    fs::create_dir_all(out).map_err(|e| io(out, e))?;
     let out = out.canonicalize().map_err(|e| io(out, e))?;
     let img = out.join("img");
-    for entry in fs::read_dir(&img).map_err(|e| io(&img, e))? {
-        let entry = entry.map_err(|e| io(&img, e))?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let ours = ["before-", "after-", "diff-"]
-            .iter()
-            .any(|p| name.starts_with(p));
-        if ours && name.ends_with(".png") {
-            fs::remove_file(entry.path()).map_err(|e| io(&entry.path(), e))?;
-        }
+    if img.exists() {
+        fs::remove_dir_all(&img).map_err(|e| io(&img, e))?;
     }
     let mut pictures = Vec::new();
     for card in &sheet.cards {
-        if let Some(before) = &card.before {
-            pictures.push((format!("img/before-{}.png", card.id), &before.png));
-        }
-        pictures.push((format!("img/after-{}.png", card.id), &card.after.png));
-        if let Some(Diff::Pixels { picture, .. }) = &card.diff {
-            pictures.push((format!("img/diff-{}.png", card.id), &picture.png));
+        for (n, panel) in card.panels.iter().enumerate() {
+            let diff = match &panel.diff {
+                Some(Diff::Pixels { picture, .. }) => Some(picture),
+                _ => None,
+            };
+            let views = [
+                ("before", panel.before.as_ref().and_then(View::picture)),
+                ("after", panel.after.picture()),
+                ("diff", diff),
+            ];
+            for (which, picture) in views {
+                if let Some(p) = picture {
+                    pictures.push((picture_path(which, &card.id, n), &p.png));
+                }
+            }
         }
     }
     pictures.sort();
@@ -838,6 +954,9 @@ pub fn write(sheet: &Sheet, out: &Path) -> Result<Written> {
     let mut files = vec![("index.html".to_string(), index)];
     for (name, png) in pictures {
         let path = out.join(&name);
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir).map_err(|e| io(dir, e))?;
+        }
         fs::write(&path, png).map_err(|e| io(&path, e))?;
         files.push((name, path));
     }
@@ -861,7 +980,8 @@ pub fn write(sheet: &Sheet, out: &Path) -> Result<Written> {
 
 /// The sheet's page. The cards are written into the HTML, so the page shows
 /// every picture and every radio before its script runs; the script only
-/// restores and keeps the picks and builds the verdict text.
+/// restores and keeps the picks and builds the verdict text and the rows to
+/// take off the lists.
 pub fn page(sheet: &Sheet) -> String {
     let short = |hash: &str| hash.chars().take(9).collect::<String>();
     let range = format!(
@@ -874,13 +994,13 @@ pub fn page(sheet: &Sheet) -> String {
     let mut heading = None;
     let mut groups: Vec<(&str, usize)> = Vec::new();
     for (n, card) in sheet.cards.iter().enumerate() {
+        let gid = group_id(&card.group);
         if heading != Some(&card.group) {
             heading = Some(&card.group);
             groups.push((&card.group, 0));
             let _ = writeln!(
                 cards,
-                "<h2 id=\"{}\">{}</h2>",
-                group_id(&card.group),
+                "<h2 id=\"{gid}\">{} <button type=\"button\" class=\"g grp\" data-g=\"{gid}\">Approve the group's unmarked cards</button></h2>",
                 html(&card.group)
             );
         }
@@ -892,11 +1012,18 @@ pub fn page(sheet: &Sheet) -> String {
         if n > 0 {
             list.push(',');
         }
+        let (row_list, row_name) = card
+            .unapproved
+            .as_ref()
+            .map_or(("", ""), |r| (r.list.as_str(), r.name.as_str()));
         let _ = write!(
             list,
-            "{{\"id\":{},\"name\":{}}}",
+            "{{\"id\":{},\"name\":{},\"g\":{},\"list\":{},\"row\":{}}}",
             json_string(&card.id),
-            json_string(&card.name)
+            json_string(&card.name),
+            json_string(&gid),
+            json_string(row_list),
+            json_string(row_name)
         );
     }
     list.push(']');
@@ -914,7 +1041,7 @@ pub fn page(sheet: &Sheet) -> String {
         contents.push_str("</ul></nav>");
     }
     if !sheet.missing.is_empty() {
-        contents.push_str("<div class=\"miss\"><p>Tier 3's provisional list names these goldens, but the head commit has no such file:</p><ul>");
+        contents.push_str("<div class=\"miss\"><p>These rows of the unapproved lists name no baseline at the head commit:</p><ul>");
         for name in &sheet.missing {
             let _ = write!(contents, "<li><code>{}</code></li>", html(name));
         }
@@ -938,51 +1065,82 @@ pub fn page(sheet: &Sheet) -> String {
     )
 }
 
-/// One card's HTML: its heading with its tags and, for a moved golden, how
-/// many pixels differ; the text under it; its pictures, a moved golden's
-/// changed pixels third; and its verdict radios and note box.
+/// One card's HTML: its heading with its tags and, for a moved picture,
+/// how many pixels differ; the text under it; its panels, each with its
+/// caption, its views and a moved picture's changed pixels; and its
+/// verdict radios and note box.
 fn card_html(card: &Card) -> String {
     let id = html(&card.id);
     let name = html(&card.name);
-    let figure = |which: &str, caption: &str, picture: &Picture| {
-        format!(
-            "<figure><figcaption>{caption}, {w}×{h} at 1:1</figcaption><div class=\"sc\"><img src=\"img/{which}-{id}.png\" width=\"{w}\" height=\"{h}\" alt=\"{name} {caption}\"></div></figure>",
-            w = picture.width,
-            h = picture.height,
-        )
-    };
     let mut tags = String::new();
     if card.change == Change::Added {
         tags.push_str("<span class=\"tag\">new</span>");
     }
-    if card.provisional {
-        tags.push_str("<span class=\"tag p\">provisional</span>");
+    if card.unapproved.is_some() {
+        tags.push_str("<span class=\"tag p\">unapproved</span>");
     }
-    match &card.diff {
-        Some(Diff::Pixels { count, .. }) => {
-            let _ = write!(tags, "<span class=\"px\">{count} px differ</span>");
-        }
-        Some(Diff::Sizes { before, after }) => {
-            let _ = write!(
-                tags,
-                "<span class=\"px\">sizes differ: {}×{} before, {}×{} after</span>",
+    let mut count = None;
+    let mut sizes = Vec::new();
+    for panel in &card.panels {
+        match &panel.diff {
+            Some(Diff::Pixels { count: c, .. }) => *count.get_or_insert(0) += c,
+            Some(Diff::Sizes { before, after }) => sizes.push(format!(
+                "{}×{} before, {}×{} after",
                 before.0, before.1, after.0, after.1
-            );
+            )),
+            None => {}
         }
-        None if card.change == Change::Listed => {
-            tags.push_str("<span class=\"px\">the same at both commits</span>");
-        }
-        None => {}
     }
-    let mut pictures = match &card.before {
-        Some(before) => figure("before", "Before", before) + &figure("after", "After", &card.after),
-        None => figure("after", "Drawn", &card.after),
-    };
-    if let Some(Diff::Pixels { picture, .. }) = &card.diff {
-        pictures.push_str(&figure("diff", "Changed pixels", picture));
+    if let Some(count) = count {
+        let _ = write!(tags, "<span class=\"px\">{count} px differ</span>");
+    }
+    if !sizes.is_empty() {
+        let _ = write!(
+            tags,
+            "<span class=\"px\">sizes differ: {}</span>",
+            sizes.join("; ")
+        );
+    }
+    if card.change == Change::Listed {
+        tags.push_str("<span class=\"px\">the same at both commits</span>");
+    }
+    let mut panels = String::new();
+    for (n, panel) in card.panels.iter().enumerate() {
+        let picture = |which: &str, caption: &str, picture: &Picture| {
+            format!(
+                "<figure><figcaption>{caption}, {w}×{h} at 1:1</figcaption><div class=\"sc\"><img src=\"{src}\" width=\"{w}\" height=\"{h}\" alt=\"{name} {caption}\"></div></figure>",
+                src = picture_path(which, &card.id, n),
+                w = picture.width,
+                h = picture.height,
+            )
+        };
+        let figure = |which: &str, caption: &str, view: &View| match view {
+            View::Picture(p) => picture(which, caption, p),
+            View::Text(text) if text.is_empty() => String::new(),
+            View::Text(text) => format!(
+                "<figure><figcaption>{caption}, as text</figcaption><div class=\"sc tx\"><pre>{}</pre></div></figure>",
+                html(text)
+            ),
+        };
+        let mut views = match &panel.before {
+            Some(before) => {
+                figure("before", "Before", before) + &figure("after", "After", &panel.after)
+            }
+            None => figure("after", "Drawn", &panel.after),
+        };
+        if let Some(Diff::Pixels {
+            picture: changed, ..
+        }) = &panel.diff
+        {
+            views.push_str(&picture("diff", "Changed pixels", changed));
+        }
+        if !panel.caption.is_empty() {
+            let _ = write!(panels, "<p class=\"cap\">{}</p>", html(&panel.caption));
+        }
+        let _ = write!(panels, "<div class=\"pair\">{views}</div>");
     }
     format!(
-        "<article class=\"c\" id=\"{id}\"><header><b title=\"{path}\">{name}</b>{tags}</header><p class=\"why\">{why}</p><div class=\"pair\">{pictures}</div>\n<div class=\"v\"><label><input type=\"radio\" name=\"{id}\" value=\"ok\"> Accepted</label><label><input type=\"radio\" name=\"{id}\" value=\"no\"> Not accepted</label><textarea data-n=\"{id}\" placeholder=\"What looks wrong (optional)\"></textarea></div></article>",
+        "<article class=\"c\" id=\"{id}\"><header><b title=\"{path}\">{name}</b>{tags}</header><p class=\"why\">{why}</p>{panels}\n<div class=\"v\"><label><input type=\"radio\" name=\"{id}\" value=\"ok\"> Approved</label><label><input type=\"radio\" name=\"{id}\" value=\"no\"> Not approved</label><textarea data-n=\"{id}\" placeholder=\"What looks wrong (optional)\"></textarea></div></article>",
         path = html(&card.path),
         why = html(&card.why),
     )
