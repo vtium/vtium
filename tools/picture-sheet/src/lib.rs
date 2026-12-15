@@ -27,8 +27,13 @@
 //! A sheet can hold some sources alone, when the whole sheet is too large
 //! to publish at once.
 //!
-//! The tool reads every file through git, at the commits it is given, so
-//! the checkout's working tree does not matter.
+//! The tool reads every baseline through git, at the commits it is given,
+//! so the checkout's working tree does not matter for them. An unapproved
+//! baseline of tier 2 is also held against today's drawing, which the last
+//! `make tier2` wrote into the working tree ([`Today`]): an approval is
+//! always of what vtium draws now, so a baseline that differs from today's
+//! drawing stops the sheet, and a card with no drawing to hold it against
+//! says so.
 //!
 //! References:
 //! - ADR-1503 D10: only the maintainer approves a pixel baseline, by eye.
@@ -670,6 +675,20 @@ pub struct Panel {
     pub diff: Option<Diff>,
 }
 
+/// How an unapproved baseline stands against today's drawing, which tier 2's
+/// last run wrote under `tools/tier2/out/` ([`Store::today`]). A baseline
+/// that differs never reaches a card: [`gather`] refuses it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Today {
+    /// The baseline is not unapproved, or its store has no drawing of
+    /// today's to hold it against.
+    Unchecked,
+    /// Today's drawing matches the baseline, within the baseline's sidecar.
+    Same,
+    /// Tier 2 has not drawn it: the file that should hold today's drawing.
+    Missing(String),
+}
+
 /// One card of the sheet.
 #[derive(Debug)]
 pub struct Card {
@@ -680,6 +699,8 @@ pub struct Card {
     pub change: Change,
     /// The unapproved list's row that names the baseline, while one does.
     pub unapproved: Option<Row>,
+    /// How the baseline stands against what vtium draws today.
+    pub today: Today,
     /// The text under the card's heading.
     pub why: String,
     pub panels: Vec<Panel>,
@@ -775,6 +796,7 @@ pub fn gather(options: &Options) -> Result<Sheet> {
     }
     let mut ids = BTreeMap::new();
     let mut cards = Vec::new();
+    let mut stale = Vec::new();
     for baseline in baselines {
         let id = card_id(&baseline.path);
         if let Some(other) = ids.insert(id.clone(), baseline.path.clone()) {
@@ -794,8 +816,22 @@ pub fn gather(options: &Options) -> Result<Sheet> {
             Change::Moved => Some(git.blob(&base, &baseline.path)?),
             Change::Added | Change::Listed => None,
         };
+        let today = match &row {
+            Some(_) => held_against_today(&git, &head, &options.root, &baseline.path, &after)?,
+            None => HeldAgainst::Unchecked,
+        };
+        let today = match today {
+            HeldAgainst::Unchecked => Today::Unchecked,
+            HeldAgainst::Same => Today::Same,
+            HeldAgainst::Missing(file) => Today::Missing(file),
+            HeldAgainst::Differs(command) => {
+                stale.push(command);
+                continue;
+            }
+        };
         let panels = panels(&id, &baseline.path, before, after)?;
         cards.push(Card {
+            today,
             name: card_name(&baseline.path),
             group: group(&baseline.path),
             unapproved: row,
@@ -805,6 +841,12 @@ pub fn gather(options: &Options) -> Result<Sheet> {
             why,
             panels,
         });
+    }
+    if !stale.is_empty() {
+        return Err(Error(format!(
+            "an unapproved baseline differs from what tier 2 draws today, and an approval must be of what vtium draws now; redraw each one, then build the sheet again:\n{}",
+            stale.join("\n")
+        )));
     }
     let rank = |change| match change {
         Change::Added => 0,
@@ -819,6 +861,61 @@ pub fn gather(options: &Options) -> Result<Sheet> {
         cards,
         missing,
     })
+}
+
+/// What holding one unapproved baseline against today's drawing found.
+enum HeldAgainst {
+    Unchecked,
+    Same,
+    Missing(String),
+    /// The line that names the baseline, today's drawing and the command
+    /// that redraws it.
+    Differs(String),
+}
+
+/// Holds the baseline at `path`, whose bytes at the head commit are
+/// `stored`, against the drawing that tier 2's last run wrote for it into
+/// `root`'s working tree. The judgement is tier 2's: exact, or within the
+/// sidecar `NAME.tol` beside the baseline at the head commit, and a
+/// difference of size fails.
+fn held_against_today(
+    git: &Git,
+    head: &str,
+    root: &Path,
+    path: &str,
+    stored: &[u8],
+) -> Result<HeldAgainst> {
+    let Some(store) = store_of(path) else {
+        return Ok(HeldAgainst::Unchecked);
+    };
+    let Some(folder) = store.today else {
+        return Ok(HeldAgainst::Unchecked);
+    };
+    let file = format!("{folder}{}.ppm", store.key_of(path));
+    let Ok(drawn) = fs::read(root.join(&file)) else {
+        return Ok(HeldAgainst::Missing(file));
+    };
+    let image = |bytes: &[u8]| -> Result<vtium_tier2::ppm::Image> {
+        let pixels = decode_rgb(path, bytes)?;
+        vtium_tier2::ppm::Image::new(pixels.width, pixels.height, pixels.data)
+            .ok_or_else(|| Error(format!("{path}: the picture holds too few bytes")))
+    };
+    let sidecar = format!("{}.tol", without_extension(path));
+    let tolerance = match git.blob_if_any(head, &sidecar)? {
+        Some(bytes) => {
+            vtium_tier2::tol::Tolerance::parse(&utf8(bytes)?, &sidecar).map_err(Error)?
+        }
+        None => vtium_tier2::tol::Tolerance::default(),
+    };
+    let found = vtium_tier2::compare::compare(&image(stored)?, &image(&drawn)?, &tolerance)
+        .map_err(|e| Error(format!("{path}: {e}")))?;
+    if found.verdict == vtium_tier2::compare::Verdict::Fail {
+        return Ok(HeldAgainst::Differs(format!(
+            "  {path}: {} pixels differ from {file}; redraw it with `cp {file} {path}`",
+            found.pixels
+        )));
+    }
+    Ok(HeldAgainst::Same)
 }
 
 /// A baseline's panels from its bytes at the head commit and, when it
@@ -1112,6 +1209,17 @@ fn card_html(card: &Card) -> String {
     }
     if card.change == Change::Listed {
         tags.push_str("<span class=\"px\">the same at both commits</span>");
+    }
+    match &card.today {
+        Today::Unchecked => {}
+        Today::Same => tags.push_str("<span class=\"px\">the same as today's drawing</span>"),
+        Today::Missing(file) => {
+            let _ = write!(
+                tags,
+                "<span class=\"px\">not held against today's drawing: tier 2 has not drawn {}, so run make tier2</span>",
+                html(file)
+            );
+        }
     }
     let mut panels = String::new();
     for (n, panel) in card.panels.iter().enumerate() {

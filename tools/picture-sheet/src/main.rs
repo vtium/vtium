@@ -18,7 +18,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use vtium_picture_sheet::{Change, Options, Source};
+use vtium_picture_sheet::{Change, Options, Source, Today};
 
 const USAGE: &str = "usage: picture-sheet --base REV [--head REV] [--notes FILE] [--out DIR] [--title TEXT] [--root DIR] [--only tier1,tier2,render,specimens,tier3,screens,snapshots]\n       picture-sheet --apply FILE [--root DIR]";
 
@@ -87,6 +87,14 @@ fn main() -> ExitCode {
     };
     for row in &sheet.missing {
         eprintln!("picture-sheet: warning: {row} names no baseline at the head commit");
+    }
+    for card in &sheet.cards {
+        if let Today::Missing(file) = &card.today {
+            eprintln!(
+                "picture-sheet: warning: {} is not held against today's drawing, which {file} would hold; run make tier2",
+                card.path
+            );
+        }
     }
     let count = |change| sheet.cards.iter().filter(|c| c.change == change).count();
     let unapproved = sheet
