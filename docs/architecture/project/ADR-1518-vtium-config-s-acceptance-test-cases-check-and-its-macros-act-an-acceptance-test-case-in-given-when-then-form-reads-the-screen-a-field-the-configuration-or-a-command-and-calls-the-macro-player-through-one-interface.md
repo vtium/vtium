@@ -54,6 +54,9 @@ considered:
   - operator: aaronsb
     said: "my lean is b on cases [vtium-config's Given/When/Then files and the test repository's test cases are two stores with distinct names]"
     via: the steering session, 2026-12-15, in conversation, answering the record's open question on which files keep the name test case
+  - operator: aaronsb
+    said: "let's merge pr 560"
+    via: chat, 2026-12-15, steering session 8fb25dae
 observable:
   - A macro with `Expect "TEXT"`, `Expect Not`, `Expect Saved`, `Expect Unsaved` or `Expect Exited` is refused before its first step, with the file, the line and a sentence saying that a check belongs in an acceptance test case
   - Every macro and tape in the tree parses and plays, and holds no check but `Expect At`
@@ -65,7 +68,7 @@ observable:
   - No package that the build makes holds an acceptance test case file, or a file generated from one
   - An acceptance test case whose first step is a labelled `Press` reads the screen vtium-config opened on, and fails there when the screen does not offer the label
   - Each check that leaves a macro fails in its new place when the defect it caught is planted
-status: proposed
+status: accepted
 date: 2026-12-14
 deciders:
   - aaronsb
