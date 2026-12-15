@@ -883,10 +883,12 @@ pub fn check_outline_layers(dir: &Path) -> Result<(), String> {
 
 /// The text of tier 3's font set `tier3-text`, its sources the fonts in
 /// `dir`: DejaVu Sans Mono's four faces, each with its `style=` line and
-/// no `cover=` line, then Noto Sans CJK SC, then Noto Color Emoji, as
-/// `tools/tier3/guest/frits/tier3-text.vtfrit` names them. The test frit's
-/// Noto Sans Hebrew and Noto Sans Arabic are not in it, so DejaVu Sans
-/// Mono draws the Hebrew and Arabic it holds.
+/// no `cover=` line, then Noto Sans CJK SC, then Noto Color Emoji, then
+/// GNU Unifont from the tree's file with the layer `unifont`'s two
+/// `cover=` lines, as `tools/tier3/guest/frits/tier3-text.vtfrit` names
+/// them. The test frit's Noto Sans Hebrew and Noto Sans Arabic are not in
+/// it, so DejaVu Sans Mono draws the Arabic it holds, and Unifont the
+/// Hebrew and every other character the fonts before it lack.
 pub fn tier3_text_frit_text(dir: &Path) -> String {
     let mut text = String::new();
     for font in FONTS
@@ -901,6 +903,9 @@ pub fn tier3_text_frit_text(dir: &Path) -> String {
             text.push_str(&format!("style={style}\n"));
         }
     }
+    text.push_str(&format!(
+        "source=hex:{UNIFONT_HEX}\ncover=U+0000-U+DFFF\ncover=U+F900-U+EFFFF\n"
+    ));
     text
 }
 
