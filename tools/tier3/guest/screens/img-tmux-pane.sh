@@ -54,9 +54,7 @@ mkfifo "$dir/out"
 grep -ao $'\eP[0-9;]*q' <"$dir/out" | wc -l >"$dir/sixels" &
 script -q -E never -O "$dir/out" -c "$(printf '%q ' tmux -L "$sock" attach -t pane)"
 wait
-printf '\033\\\033[?1049l\033[?25h'
-clear
-printf '\033[3J'
+after_tmux
 read -r start _ <"$dir/start" || start=0
 read -r end _ <"$dir/end" || end=0
 read -r frames dropped < <(mpv_counts "$dir/stats")
