@@ -6,7 +6,10 @@
 //! Four tests add a second covered crate, far, and check that a test
 //! repeats a text only of a crate its own crate can name. Five tests
 //! cover a part of a crate, or pass a part over, as crates.tsv's lines
-//! may name. The last test reads the tables the real check starts from.
+//! may name. The tests after those plant a text that breaks one of
+//! ADR-1520's three rules in a crate or a table that reworded.tsv lists,
+//! and check that a good text passes. The last test reads the tables the
+//! real check starts from.
 //!
 //! References:
 //! - ADR-1514 D5: the seven kinds of failure, and the tool's own tests,
@@ -15,6 +18,9 @@
 //!   name are its own and those its crate depends on.
 //! - ADR-1514 D5, its note of 2026-12-02: crates.tsv may name a part of a
 //!   crate until the crate's words have all moved.
+//! - ADR-1520 D5 and D6 item 2: the long sentence, the opening "It" or
+//!   "This", and the dictionary's words, held only where reworded.tsv
+//!   says, each rule seen failing on a planted text.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -96,6 +102,8 @@ pub fn bye() -> String {
 }
 "#;
 
+const DICTIONARY: &str = "# the terms\nterm\tmeaning\tnot\tconfig\tcode\ndisplay\tA monitor or a panel that a head shows on.\tmonitor, monitors\tdisplay\tdisplay\nfont set\tA set of fonts that a look names.\tfrit, frits\tfrit\tfrit\nlook\tA section of vtium.conf.\t\tlook\tlook\n";
+
 /// Writes the tree under a folder named for `name`, with each of `plant`'s
 /// files written over the tree's own, and returns its root.
 fn tree(name: &str, plant: &[(&str, &str)]) -> PathBuf {
@@ -115,8 +123,10 @@ fn tree(name: &str, plant: &[(&str, &str)]) -> PathBuf {
         ("tools/strings/crates.tsv", "# the covered crates\ndemo\n"),
         (
             "tools/strings/forbidden.tsv",
-            "# words no text may say\nword\tinstead\tsource\nbook\t\"guide\"\ta rule\nthe helper\t\"the font helper\"\tanother rule\n",
+            "# words no text may say\nword\tinstead\tsource\nbook\t\"guide\"\ta rule\nthe helper\t\"the font helper\"\tanother rule\nfrit\t\"font set\"\ta third rule\n",
         ),
+        ("tools/strings/reworded.tsv", "# the reworded crates\n"),
+        ("tools/strings/dictionary.tsv", DICTIONARY),
     ];
     for &(path, text) in plant {
         match files.iter_mut().find(|(p, _)| *p == path) {
@@ -535,6 +545,233 @@ fn a_crate_the_table_lists_must_exist() {
     assert!(err.contains("none-such"), "{err}");
 }
 
+/// The tree with demo's editor reworded and its title's text replaced by
+/// `title`, and its findings.
+fn reworded_title(name: &str, title: &str) -> Vec<Finding> {
+    let words = EDIT_WORDS.replace("\"Edit the thing\"", &format!("{title:?}"));
+    findings(&tree(
+        name,
+        &[
+            ("tools/strings/reworded.tsv", "demo/src/edit\n"),
+            ("crates/demo/src/edit/words.rs", &words),
+        ],
+    ))
+}
+
+/// The rule, line and message of each finding.
+fn rules_of(found: &[Finding]) -> Vec<(Rule, u32, &str)> {
+    found
+        .iter()
+        .map(|f| (f.rule, f.line, f.message.as_str()))
+        .collect()
+}
+
+/// A sentence of `n` words.
+fn sentence(n: usize) -> String {
+    let mut words = vec!["word"; n];
+    words[0] = "Every";
+    words.join(" ") + "."
+}
+
+#[test]
+fn a_sentence_of_more_than_25_words_in_a_reworded_text() {
+    let found = reworded_title("long", &format!("Edit the thing. {}", sentence(26)));
+    let [finding] = found.as_slice() else {
+        panic!("one finding, not {found:#?}");
+    };
+    assert_eq!(
+        (
+            finding.rule,
+            finding.path.display().to_string(),
+            finding.line
+        ),
+        (
+            Rule::LongSentence,
+            "crates/demo/src/edit/words.rs".to_owned(),
+            4
+        )
+    );
+    assert!(
+        finding
+            .message
+            .contains("words::TITLE holds a sentence of 26 words"),
+        "{}",
+        finding.message
+    );
+    let keys = format!("{} Press [Ctrl+S] to save {{name}}.", sentence(21));
+    assert_eq!(reworded_title("long-25", &sentence(25)), []);
+    assert_eq!(reworded_title("long-keys", &keys), []);
+}
+
+#[test]
+fn a_text_that_reworded_tsv_does_not_list_keeps_its_long_sentence() {
+    let words = EDIT_WORDS.replace("\"Edit the thing\"", &format!("{:?}", sentence(30)));
+    let root = tree(
+        "long-unlisted",
+        &[("crates/demo/src/edit/words.rs", &words)],
+    );
+    assert_eq!(findings(&root), []);
+}
+
+#[test]
+fn a_sentence_that_opens_with_it_or_this_before_a_verb() {
+    for (text, opening) in [
+        ("Save the draft. It quits.", "\"It\""),
+        ("This is the editor.", "\"This is\""),
+        ("That means the draft.", "\"That means\""),
+    ] {
+        let found = reworded_title("opening", text);
+        let [finding] = found.as_slice() else {
+            panic!("{text}: one finding, not {found:#?}");
+        };
+        assert_eq!((finding.rule, finding.line), (Rule::Opening, 4), "{text}");
+        assert!(finding.message.contains(opening), "{}", finding.message);
+    }
+    for text in [
+        "This terminal is not a vtium console.",
+        "Edit it here.",
+        "That look is gone.",
+    ] {
+        assert_eq!(reworded_title("opening-good", text), [], "{text}");
+    }
+}
+
+#[test]
+fn a_word_the_dictionary_rules_out_names_the_term_to_write() {
+    let found = reworded_title("dictionary", "Edit the monitor");
+    assert_eq!(
+        rules_of(&found),
+        [(
+            Rule::Dictionary,
+            4,
+            "the text of words::TITLE says \"monitor\". Write \"display\": a monitor or a panel that a head shows on (tools/strings/dictionary.tsv)."
+        )]
+    );
+    assert_eq!(reworded_title("dictionary-good", "Edit the display"), []);
+    assert_eq!(
+        reworded_title("dictionary-name", "Run new-frit for --monitor"),
+        []
+    );
+}
+
+#[test]
+fn a_word_that_forbidden_tsv_also_lists_fails_once() {
+    let found = reworded_title("dictionary-forbidden", "Edit the frit");
+    assert_eq!(
+        found.iter().map(|f| f.rule).collect::<Vec<_>>(),
+        [Rule::Forbidden]
+    );
+}
+
+const KEYS: &str = "# keys\nid\tkey\tstate\tmeans\tstatus\tlabel\nq.view\tq\tview\tQuits vtium-config.\tsupported\tQuit\n";
+const COMMANDS: &str = "id\tparent\tword\tsummary\tdetail\texample\targs\targ-means\nflow\tvtium-config\tflow\tshow the draft\tShows the draft.\tvtium-config flow\tKEY:key, VALUE:value\tthe key | the new value\n";
+const OPTIONS: &str = "node\toption\tvalue\tkind\tform\tmeans\ninstall\t--force\t-\t-\t-\tinstall the draft without asking\n";
+
+/// The tree with the three tables listed in reworded.tsv, each written
+/// with `edit` applied, and its findings.
+fn reworded_tables(name: &str, edit: &dyn Fn(&str) -> String) -> Vec<Finding> {
+    let listed = "docs/architecture/platform/ADR-1403-keys.tsv\ndocs/architecture/platform/ADR-1407-commands.tsv\ndocs/architecture/platform/ADR-1407-options.tsv\n";
+    findings(&tree(
+        name,
+        &[
+            ("tools/strings/reworded.tsv", listed),
+            ("docs/architecture/platform/ADR-1403-keys.tsv", &edit(KEYS)),
+            (
+                "docs/architecture/platform/ADR-1407-commands.tsv",
+                &edit(COMMANDS),
+            ),
+            (
+                "docs/architecture/platform/ADR-1407-options.tsv",
+                &edit(OPTIONS),
+            ),
+        ],
+    ))
+}
+
+#[test]
+fn the_three_tables_pass_as_they_are_written() {
+    assert_eq!(reworded_tables("tables", &|t| t.to_owned()), []);
+}
+
+#[test]
+fn a_table_s_text_breaks_each_rule_and_names_its_row_and_column() {
+    let long = sentence(26);
+    let found = reworded_tables("tables-planted", &|t| {
+        t.replace("Quits vtium-config.", "It quits vtium-config.")
+            .replace("Shows the draft.", &long)
+            .replace("the new value", "the monitor")
+            .replace("\tQuit\n", "\tQuit the frit\n")
+            .replace("without asking", "without asking. This can take a while.")
+    });
+    let got: Vec<(String, u32, Rule, bool)> = found
+        .iter()
+        .map(|f| {
+            (
+                f.path.display().to_string(),
+                f.line,
+                f.rule,
+                f.message.starts_with("row "),
+            )
+        })
+        .collect();
+    let keys = "docs/architecture/platform/ADR-1403-keys.tsv".to_owned();
+    let commands = "docs/architecture/platform/ADR-1407-commands.tsv".to_owned();
+    let options = "docs/architecture/platform/ADR-1407-options.tsv".to_owned();
+    assert_eq!(
+        got,
+        [
+            (keys.clone(), 3, Rule::Opening, true),
+            (keys, 3, Rule::Dictionary, true),
+            (commands.clone(), 2, Rule::LongSentence, true),
+            (commands, 2, Rule::Dictionary, true),
+            (options, 2, Rule::Opening, true),
+        ]
+    );
+    let messages: Vec<&str> = found.iter().map(|f| f.message.as_str()).collect();
+    assert!(
+        messages[0].starts_with("row q.view, column means, opens"),
+        "{messages:?}"
+    );
+    assert!(
+        messages[1].starts_with("row q.view, column label, says \"frit\""),
+        "{messages:?}"
+    );
+    assert!(
+        messages[2].starts_with("row flow, column detail, holds"),
+        "{messages:?}"
+    );
+    assert!(
+        messages[3].starts_with("row flow, column arg-means, says \"monitor\""),
+        "{messages:?}"
+    );
+    assert!(
+        messages[4].starts_with("row install --force, column means, opens"),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn reworded_tsv_names_only_covered_crates_and_known_tables() {
+    let root = tree(
+        "reworded-uncovered",
+        &[("tools/strings/reworded.tsv", "other\n")],
+    );
+    let err = check(&root).expect_err("a crate crates.tsv leaves out stops the check");
+    assert!(err.contains("reworded.tsv lists other"), "{err}");
+    let root = tree(
+        "reworded-table",
+        &[("tools/strings/reworded.tsv", "docs/none-such.tsv\n")],
+    );
+    let err = check(&root).expect_err("an unknown table stops the check");
+    assert!(err.contains("docs/none-such.tsv"), "{err}");
+    let root = tree(
+        "reworded-missing",
+        &[("tools/strings/reworded.tsv", "none-such\n")],
+    );
+    let err = check(&root).expect_err("an unknown crate stops the check");
+    assert!(err.contains("reworded.tsv lists none-such"), "{err}");
+}
+
 #[test]
 fn the_tables_start_as_the_record_says() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -558,4 +795,14 @@ fn the_tables_start_as_the_record_says() {
         rows.iter()
             .all(|r| !r.instead.is_empty() && !r.source.is_empty())
     );
+    let reworded =
+        vtium_strings::check::Reworded::read(&dir.join("reworded.tsv")).expect("reworded.tsv");
+    assert!(
+        reworded.cover.crates.is_empty() && reworded.tables.is_empty(),
+        "reworded.tsv starts empty, and each rewording card adds its crate (ADR-1520 D6, item 2)"
+    );
+    let text = fs::read_to_string(dir.join("dictionary.tsv")).expect("dictionary.tsv");
+    let terms = vtium_strings::ste::read_dictionary(&text).expect("its rows");
+    let display = terms.iter().find(|t| t.term == "display").expect("display");
+    assert!(display.not.contains(&"monitor".to_owned()), "{display:?}");
 }
