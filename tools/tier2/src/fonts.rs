@@ -1110,8 +1110,6 @@ pub fn chosen_frit(
     let Chosen::Frit { generated, .. } = &chosen else {
         return Err(format!("the frit {name} is not taken as a frit"));
     };
-    // whether a set of normal glyphs is held, which gives the font's lines
-    let mut lines = false;
     for one in &shown(at.cell)? {
         let clusters: Vec<Vec<u32>> = one
             .clusters
@@ -1128,52 +1126,56 @@ pub fn chosen_frit(
             .map_err(|why| format!("the frit {name}: {why}"))?;
             continue;
         }
-        let added = hold(
+        hold(
             &engine,
             generated,
             (at, one.variant),
             (&one.chars, &clusters),
         )
         .map_err(|why| format!("the frit {name}: {why}"))?;
-        lines |= added && one.variant.script == vtium_font::Script::Baseline;
     }
     // the console starts the helper's fill at each cell it draws at, and
-    // the fill's first answer holds regular glyphs, printable Latin and
-    // box drawing first, whatever the screen shows; those glyphs bring the
-    // font's own lines, so a screen that shows no character, such as a
-    // line of underlined spaces, draws its lines where the font puts them.
-    // The fill's glyphs change no pixel of a screen whose asks hold a set,
-    // so tier 2 holds the fill's first answer only where they hold none.
-    if !lines {
-        let fill: Vec<char> = vtium_font_helper::serve::LATIN_AND_BOX
-            .iter()
-            .flat_map(|&(a, b)| a..=b)
-            .filter_map(char::from_u32)
-            .collect();
-        hold(
-            &engine,
-            generated,
-            (at, vtium_font::Variant::default()),
-            (&fill, &[]),
-        )
-        .map_err(|why| format!("the frit {name}: {why}"))?;
-    }
+    // the fill's first answer holds regular glyphs, printable Latin, box
+    // drawing and the geometric shapes first, whatever the screen shows.
+    // Among them is U+25A1, which the console draws for a character no
+    // source of the frit holds, so a missing character draws as the
+    // frit's own U+25A1, as on the console, and not as the built-in font's
+    // hollow box. The same glyphs bring the font's own lines to a screen
+    // that shows no character, such as a line of underlined spaces. The
+    // rest of the fill brings glyphs of characters the screen does not
+    // show, which change none of its pixels, so tier 2 holds the fill's
+    // first answer alone.
+    //
+    // References:
+    // - ADR-1200 D22, step 6: the replacement glyph is U+25A1.
+    let fill: Vec<char> = vtium_font_helper::serve::LATIN_AND_BOX
+        .iter()
+        .flat_map(|&(a, b)| a..=b)
+        .filter_map(char::from_u32)
+        .collect();
+    hold(
+        &engine,
+        generated,
+        (at, vtium_font::Variant::default()),
+        (&fill, &[]),
+    )
+    .map_err(|why| format!("the frit {name}: {why}"))?;
     Ok(chosen)
 }
 
 /// Adds to the console's store `generated` the glyphs of `chars` and of
 /// `clusters` that the engine draws for the cell `at` in `variant`, as the
-/// helper answers an ask and the console takes the answer: whether the
-/// store took a set, which it does not when the engine draws none.
+/// helper answers an ask and the console takes the answer. The store
+/// takes no set when the engine draws no glyph.
 fn hold(
     engine: &vtium_font_helper::serve::Engine,
     generated: &vtium::deferred::Shared,
     (at, variant): (vtium_font::spacing::SpacedCell, vtium_font::Variant),
     (chars, clusters): (&[char], &[Vec<u32>]),
-) -> Result<bool, String> {
+) -> Result<(), String> {
     let want: Vec<u32> = chars.iter().map(|&c| u32::from(c)).collect();
     let Some(bytes) = engine.draw_variant(at, variant, &want, (clusters, true))? else {
-        return Ok(false);
+        return Ok(());
     };
     let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
     let set = Arc::new(Set::from_bytes(bytes).map_err(|e| format!("{e:?}"))?);
@@ -1190,7 +1192,8 @@ fn hold(
     let fresh = store
         .fresh((at, variant), set, &runs(&held), len)
         .ok_or("the store refused its glyphs")?;
-    Ok(store.add(fresh).is_some())
+    store.add(fresh);
+    Ok(())
 }
 
 /// Adds to the console's store `generated` the glyphs of `chars` and of

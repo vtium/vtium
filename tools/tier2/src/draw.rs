@@ -2124,6 +2124,67 @@ fn draw_slide<F: Face>(
 mod tests {
     use super::*;
 
+    /// The pixels of cell `col` of `img`, a row of cells `width` pixels
+    /// wide, top to bottom.
+    fn cell_pixels(img: &Image, col: u32, width: u32) -> Vec<u8> {
+        let (from, to) = (col * width * 3, (col + 1) * width * 3);
+        (0..img.height())
+            .flat_map(|y| img.row(y)[from as usize..to as usize].to_vec())
+            .collect()
+    }
+
+    // A character that no source of a frit holds draws as the frit's own
+    // U+25A1, as the console draws it: the console's font draws U+25A1
+    // for a character its face lacks, and the console's face holds the
+    // frit's U+25A1 once the helper's fill has brought it, the glyph it
+    // holds when U+25A1 itself is on the screen. GNU Unifont, the tree's
+    // file, holds no Private Use Area, so U+F303 draws as Unifont's
+    // U+25A1, a square of seven pixels, and not as the built-in font's
+    // hollow box, six pixels wide and twelve high.
+    //
+    // References:
+    // - ADR-1200 D22, step 6: the replacement glyph is U+25A1.
+    #[test]
+    fn a_character_no_source_holds_draws_as_the_frits_own_replacement() {
+        let text = format!(
+            "source=hex:{}/../../crates/vtium-font/data/unifont.hex\n",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let drawn = |bytes: &'static str| {
+            let screen = Screen::new("missing", "a missing glyph", bytes.as_bytes(), 3, 1);
+            draw_frit(&screen, ("unifont", text.clone()), dir, 16, &mut Cpu).unwrap()
+        };
+        let lit = |p: &[u8]| {
+            p.as_chunks::<3>()
+                .0
+                .iter()
+                .filter(|p| p.iter().any(|&v| v > 0))
+                .count()
+        };
+        let missing = cell_pixels(&drawn("A\u{f303}B"), 1, 8);
+        let replacement = cell_pixels(&drawn("A\u{25a1}B"), 1, 8);
+        assert!(
+            missing == replacement,
+            "U+F303 lights {} pixels, and Unifont's U+25A1 {}",
+            lit(&missing),
+            lit(&replacement)
+        );
+        let built_in = vtium_font::sprite::hollow_box(
+            Cell {
+                width: 8,
+                height: 16,
+            },
+            vtium_font::Width::Narrow,
+        )
+        .unwrap();
+        let boxed = (0..16)
+            .flat_map(|y| (0..8).map(move |x| (x, y)))
+            .filter(|&(x, y)| built_in.pixel(x, y).is_some_and(|p| p[0] > 0))
+            .count();
+        assert_ne!(lit(&missing), boxed, "the built-in font's hollow box");
+    }
+
     /// A glyph's size and pixels, for comparing.
     type Drawn = (u32, u32, Vec<u8>);
 
