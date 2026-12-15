@@ -1156,10 +1156,12 @@ fn spaced_as_plain(
 /// ask the helper for their glyphs: in each style a cell draws its glyph
 /// in, bold, italic, both or neither, the characters, every character of
 /// a cluster among them, and the clusters whole, each sorted and once,
-/// white space left out. The regular style comes first. The rows of
-/// history above the screen are read too, as the console reads them from
-/// the frame its displays draw: every row of the screen's scrollback,
-/// which holds the rows the spare lines above the grid show.
+/// white space left out. The regular style comes first. The frame holds
+/// the rows of history above the screen too, every row of the screen's
+/// scrollback, which holds the rows the spare lines above the grid show.
+/// vtium's `read_shown` reads them only when vtium has `scroll-pan`, which
+/// the wire option turns on, as the console reads them from the frame its
+/// displays draw. `make tier2` builds with the option.
 ///
 /// References:
 /// - ADR-1310 D10: the spare lines show the rows of history above the screen.
@@ -2203,8 +2205,12 @@ mod tests {
     // draws the glyphs the spare lines above the grid show: the hooked f
     // has scrolled off a grid of one row.
     //
+    // vtium reads the rows above only with its `scroll-pan`, which the
+    // wire option turns on.
+    //
     // References:
     // - ADR-1310 D10: the spare lines show the rows of history above the screen.
+    #[cfg(feature = "wire")]
     #[test]
     fn what_a_screen_shows_holds_the_rows_above_it() {
         let screen = Screen {

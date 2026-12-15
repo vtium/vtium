@@ -39,10 +39,12 @@ vtium-testfont = { path = "../testfont" }
 # from vtium's shipped color schemes and vtlooks
 vtium-settings = { workspace = true, features = ["filters"] }
 # the console's own overlay, which draws the notices and the on-screen
-# display, and the words of its notices and of the OSD's line; with
-# `scroll-pan`, the console's reading of what its displays show takes in
-# the rows of history above the screen, as the console's build does
-vtium = { path = "../../crates/vtium", features = ["bidi", "scroll-pan"] }
+# display, and the words of its notices and of the OSD's line. vtium's
+# `scroll-pan`, which the console's build has, comes only with the wire
+# option, because cargo turns a feature on for the whole workspace: a
+# workspace build would give vtium `scroll-pan` beside this vtium-render's
+# `smooth-scroll` and no `gpu`, and vtium's own tests fail in that build
+vtium = { path = "../../crates/vtium", features = ["bidi"] }
 # the screen file and the frame message that the wire option's frames
 # cross, as a session process and the compositor read and write them
 vtium-session-protocol = { path = "../../crates/vtium-session-protocol", optional = true }
