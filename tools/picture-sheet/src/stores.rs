@@ -9,6 +9,14 @@
 //! a row of that list names a baseline by its key: its file's name without
 //! the extension, its variant and screen, or its profile.
 //!
+//! Tier 2's two stores also name where `make tier2` writes today's drawing
+//! of each baseline, `Store::today`. The sheet compares an unapproved
+//! baseline with it, so that an approval is always of what vtium draws now.
+//! The other stores have none: tier 1 compares text, the render tests write
+//! a drawing only when one fails, the specimens and tier 3 redraw into
+//! their own trees, and the TUI screens and snapshots are drawn from the
+//! stored text itself.
+//!
 //! References:
 //! - ADR-1503 D11: baselines and unapproved baselines, in standard testing
 //!   terms, in one test repository.
@@ -97,6 +105,10 @@ pub struct Store {
     pub patterns: &'static [&'static str],
     pub list: List,
     pub key: Key,
+    /// The folder, under the checkout's root, where tier 2's last run wrote
+    /// what it draws today for this store's baselines, as `KEY.ppm`; none
+    /// for a store that no run redraws into a folder.
+    pub today: Option<&'static str>,
 }
 
 /// The file name every unapproved list has.
@@ -111,6 +123,7 @@ pub static STORES: &[Store] = &[
         patterns: &["tools/conformance/corpus/baselines*/*.txt"],
         list: List::At("tools/conformance/unapproved.tsv"),
         key: Key::Stem,
+        today: None,
     },
     Store {
         source: Source::Tier1,
@@ -119,6 +132,7 @@ pub static STORES: &[Store] = &[
         patterns: &["tools/conformance/scenarios/*.transcript"],
         list: List::At("tools/conformance/unapproved.tsv"),
         key: Key::Stem,
+        today: None,
     },
     Store {
         source: Source::Tier1,
@@ -127,6 +141,7 @@ pub static STORES: &[Store] = &[
         patterns: &["tools/testcases/baselines/tier1/*/**/*.txt"],
         list: List::At("tools/testcases/baselines/tier1/unapproved.tsv"),
         key: Key::Case,
+        today: None,
     },
     Store {
         source: Source::Tier2,
@@ -135,6 +150,7 @@ pub static STORES: &[Store] = &[
         patterns: &["tools/tier2/baselines/*.ppm", "tools/tier2/baselines/*.png"],
         list: List::At("tools/tier2/unapproved.tsv"),
         key: Key::Stem,
+        today: Some("tools/tier2/out/actual/"),
     },
     Store {
         source: Source::Tier2,
@@ -143,6 +159,7 @@ pub static STORES: &[Store] = &[
         patterns: &["tools/testcases/baselines/tier2/**/*.ppm"],
         list: List::At("tools/testcases/baselines/tier2/unapproved.tsv"),
         key: Key::Below,
+        today: Some("tools/tier2/out/testcases/actual/"),
     },
     Store {
         source: Source::Render,
@@ -154,6 +171,7 @@ pub static STORES: &[Store] = &[
         ],
         list: List::At("crates/vtium-render/tests/pictures/unapproved.tsv"),
         key: Key::Stem,
+        today: None,
     },
     Store {
         source: Source::Specimens,
@@ -162,6 +180,7 @@ pub static STORES: &[Store] = &[
         patterns: &["docs/specimens/**/*.png", "docs/specimens/**/*.ppm"],
         list: List::At("docs/specimens/unapproved.tsv"),
         key: Key::Profile,
+        today: None,
     },
     Store {
         source: Source::Tier3,
@@ -170,6 +189,7 @@ pub static STORES: &[Store] = &[
         patterns: &["tools/tier3/baselines/*/*.png"],
         list: List::At("tools/tier3/unapproved.tsv"),
         key: Key::Below,
+        today: None,
     },
     Store {
         source: Source::Screens,
@@ -178,6 +198,7 @@ pub static STORES: &[Store] = &[
         patterns: &["crates/vtium-config/tests/screens/*.txt"],
         list: List::At("crates/vtium-config/tests/screens/unapproved.tsv"),
         key: Key::Stem,
+        today: None,
     },
     Store {
         source: Source::Snapshots,
@@ -189,6 +210,7 @@ pub static STORES: &[Store] = &[
         ],
         list: List::Beside,
         key: Key::Stem,
+        today: None,
     },
 ];
 
