@@ -25,7 +25,7 @@
 //!   the pages the others share.
 //! - ADR-1517 D2: the roles and their colors.
 
-use crate::profiles::{Layout, Profile};
+use crate::profiles::{Layout, Placed, Profile};
 use crate::title;
 
 /// The width of a test case, and of the title card above the first.
@@ -98,7 +98,6 @@ pub fn page_at(head: &Head, layout: &Layout, page: usize, origin: usize) -> Vec<
 
 /// The page's test cases with each title drawn in the SGR `heading`.
 fn write(head: &Head, layout: &Layout, page: usize, origin: usize, heading: &str) -> Vec<u8> {
-    let cases = vtium_testcases::cases();
     let mut out = Vec::new();
     // `text` at the page's `row` and the grid's `col`, then SGR 0
     let put = |out: &mut Vec<u8>, row: usize, col: usize, text: &str| {
@@ -115,9 +114,27 @@ fn write(head: &Head, layout: &Layout, page: usize, origin: usize, heading: &str
         }
         put(&mut out, TITLE_CARD_ROWS - 1, layout.left, rule);
     }
-    for p in layout.placed(page) {
+    out.extend(titled(layout.placed(page), origin, heading));
+    out
+}
+
+/// Each test case of `placed` with its title drawn in palette color 3,
+/// the first row of what holds them on the grid's row 0. A run view
+/// ([`crate::run_view`]) lays its test cases out this way.
+pub(crate) fn test_cases(placed: &[Placed]) -> Vec<u8> {
+    titled(placed, 0, HEADING)
+}
+
+/// Each test case of `placed`: its title in the SGR `heading` on the row
+/// of its `top`, then SGR 0, and its fixture on the rows below, the first
+/// row of what holds them on the grid's row `origin`.
+fn titled(placed: &[Placed], origin: usize, heading: &str) -> Vec<u8> {
+    let cases = vtium_testcases::cases();
+    let mut out = Vec::new();
+    for p in placed {
         let case = &cases[p.case];
-        put(&mut out, p.top, p.left, &format!("{heading}{}", case.title));
+        let (row, col) = (origin + p.top + 1, p.left + 1);
+        out.extend(format!("\x1b[{row};{col}H{heading}{}\x1b[m", case.title).bytes());
         out.extend(case.fixture.placed(origin + p.top + 1, p.left));
     }
     out
@@ -127,7 +144,7 @@ fn write(head: &Head, layout: &Layout, page: usize, origin: usize, heading: &str
 mod tests {
     use super::*;
     use crate::draw::terminal;
-    use crate::profiles::{PROFILES, Placed, profile};
+    use crate::profiles::{PROFILES, profile};
     use vtium_term::{Age, Attrs, Glyph, Palette, Rgb, Terminal};
     use vtium_testcases::{TestCase, cases};
 

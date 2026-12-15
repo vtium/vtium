@@ -11,6 +11,7 @@
 //! specimens screen COLS ROWS SCREEN TOP [LABEL [NAME VALUE]...]
 //! specimens title WIDTH TITLE LABEL [NAME VALUE]...
 //! specimens reset
+//! specimens run-view COLS ROWS ID...
 //! ```
 //!
 //! `draw` writes `docs/specimens/` from the profile table, and with
@@ -47,12 +48,23 @@
 //! ([`card::RESET`]), which the walk sends before each question and each
 //! page, so the walk and the card share one reset.
 //!
+//! `run-view` prints the bytes of one run view
+//! ([`vtium_specimens::run_view`]): the test
+//! cases the IDs name side by side on a grid COLS by ROWS, each with its
+//! title above it, on a screen erased first. It draws the run view in
+//! memory and checks it first, and exits 1, saying why, when the test
+//! cases take more than one screen, as they do when one of them is
+//! isolated and another is named beside it, or when the check finds a
+//! fault. The showcase prints its scenes of test cases this way.
+//!
 //! References:
 //! - ADR-1517 D1, D4 and D5: the walk asks one question for each test
 //!   case, on the card's screens for the VT's grid less the rows it keeps.
 //! - ADR-1517 D3: one title card, which the card and the walk both draw.
 //! - ADR-1517 D1: the walk draws the card's screens, so it puts back what
 //!   they set with the card's own reset.
+//! - ADR-1503 D11: a run view holds as many test cases side by side as the
+//!   terminal's columns hold, and an isolated test case runs alone.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -63,6 +75,7 @@ use vtium_specimens::card::Head;
 use vtium_specimens::draw::{Absent, Sources};
 use vtium_specimens::profiles::Layout;
 use vtium_specimens::profiles::{Glyphs, PROFILES, profile};
+use vtium_specimens::run_view::RunView;
 use vtium_specimens::{card, check, docs, draw, fonts, png, title};
 
 const HERE: &str = env!("CARGO_MANIFEST_DIR");
@@ -73,7 +86,8 @@ fn usage() -> ExitCode {
          specimens fetch-fonts --cullet-mono DIR --font-files DIR\n       specimens card PROFILE [PAGE]\n       \
          specimens questions\n       specimens screens COLS ROWS\n       \
          specimens screen COLS ROWS SCREEN TOP [LABEL [NAME VALUE]...]\n       \
-         specimens title WIDTH TITLE LABEL [NAME VALUE]...\n       specimens reset"
+         specimens title WIDTH TITLE LABEL [NAME VALUE]...\n       specimens reset\n       \
+         specimens run-view COLS ROWS ID..."
     );
     ExitCode::from(2)
 }
@@ -199,6 +213,7 @@ fn main() -> ExitCode {
         ("screen", [cols, rows, n, top, head @ ..]) => screen(cols, rows, n, top, head),
         ("title", [width, title, label, facts @ ..]) => title_card(width, title, label, facts),
         ("reset", []) => out(card::RESET),
+        ("run-view", [cols, rows, ids @ ..]) if !ids.is_empty() => print_run_view(cols, rows, ids),
         _ => usage(),
     }
 }
@@ -439,4 +454,33 @@ fn title_card(width: &str, title: &str, label: &str, args: &[String]) -> ExitCod
         text.push('\n');
     }
     out(text.as_bytes())
+}
+
+/// The bytes of the one run view of the test cases `ids` on a grid `cols`
+/// by `rows`, once it is checked.
+fn print_run_view(cols: &str, rows: &str, ids: &[String]) -> ExitCode {
+    let (c, r) = match (count(cols, "COLS"), count(rows, "ROWS")) {
+        (Ok(c), Ok(r)) => (c, r),
+        (Err(code), _) | (_, Err(code)) => return code,
+    };
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let view = match RunView::new(&ids, c, r) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("specimens: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if view.screens() != 1 {
+        eprintln!(
+            "specimens: these test cases take {} run views on a grid of {c}x{r}, and run-view prints one; an isolated test case runs alone",
+            view.screens()
+        );
+        return ExitCode::FAILURE;
+    }
+    if let Err(e) = view.check(0) {
+        eprintln!("specimens: {e}");
+        return ExitCode::FAILURE;
+    }
+    out(&view.bytes(0))
 }
