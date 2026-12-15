@@ -375,6 +375,18 @@ vtium uses standard testing terms from now on, in place of the words it used bef
 | the store | test repository | The one library of test cases, their baselines and their links. |
 | comparing with the golden | oracle; image comparison with a tolerance | What decides whether a run passes or fails. |
 | merging duplicates | test suite consolidation | Finding the test cases that share an intent and keeping the strongest one. |
+| a use case, a `.case` file | test case in Given/When/Then form; acceptance test | Preconditions, steps and expected results, the structure of Gherkin, against the acceptance criteria. One file that both runs and documents is an executable specification and living documentation. |
+| a case's machine: its files, fonts, devices and draft | preconditions (Given) | The state of vtium-config and its machine before the first step. "Fixture" stays the bytes a test writes to the terminal. |
+| a case's `check` line | expected result (Then) | What must hold after a step, as a stated value or a state baseline that the oracle provides. |
+| a case's step in a person's words | keyword; in Cucumber, a step | A building block of test cases. Its implementation, which Cucumber calls a step definition, is macro steps or a command. |
+| the macro player | test driver, in the test adaptation layer | What controls vtium-config for a test. The test cases are the test definition layer, and the runners the test execution layer. |
+| the stand-in desk and console of `sim.rs` | test doubles (stubs) | Stand-ins that give predefined answers in place of the real desk and console. With the driver they form the test harness. |
+| `Expect At` | synchronization point | A check that vtium-config rests where the next keys expect, so that no key reaches the wrong screen. |
+| checking the whole screen | snapshot test against a state baseline | The screen as text, compared with its approved baseline. |
+| checking one line of the screen | assertion on a field found by a label-based locator | The value on the line that a label names. The player finds it as a page object would. |
+| help's Show me, a fix | no testing term | An in-app guided walkthrough. The tests reuse its macros and player as their adaptation layer. |
+
+> Added 2026-12-14 by ADR-1518, proposed for the maintainer: the rows from "a use case" on name the parts of vtium-config's acceptance tests. ADR-1518 cites the source of each term.
 
 The tiers are levels of the test matrix. Each tier runs the same test cases and shows one thing that the tier below it cannot show.
 
