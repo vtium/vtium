@@ -26,6 +26,26 @@ Code names each string as `words::NAME`, as in `words::NO_CHANGE`, so a search f
 
 A one-word label, such as a menu's title, a tab's name or a key's label, may stay in the code that draws it. Three tables keep their text in their rows, because several generated files read each row. ADR-1403's key table, `docs/architecture/platform/ADR-1403-keys.tsv`, holds what each key of vtium-config means and its label. vtium-settings' key table, `crates/vtium-settings/src/keys.rs`, holds each configuration key's description. ADR-1407's command table and options table, `docs/architecture/platform/ADR-1407-commands.tsv` and `docs/architecture/platform/ADR-1407-options.tsv`, hold each command's summary, detail and example and each option's meaning, which the command line's help, the cards and the man page show. To edit a command's help, edit its row in those two files, and not a words.rs.
 
+## How the words read
+
+Every word vtium shows a person is written in ASD-STE100 Simplified Technical English (STE), Issue 9. That covers the words.rs items, the text columns of the three tables above, and vtium-settings' key descriptions. A text follows STE's writing rules and uses the words its dictionary approves, each in the one meaning the dictionary gives it. ASD gives the standard away free, from [its site](https://asd-ste100.org/about_STE.html) or [Zenodo](https://doi.org/10.5281/zenodo.23666005). [ADR-1520](../architecture/project/ADR-1520-the-words-vtium-shows-a-person-are-written-in-asd-ste100-simplified-technical-english-with-two-allowances-from-ste-s-own-scope.md) records the decision.
+
+Two allowances hold, and only these two:
+
+- **A label is not a sentence.** Labels include a menu's or a tab's name, a key hint such as `[a] Add path`, a field name such as `Font set` and a column heading. A label may stay terse and drop an article or a verb. In `policy open: …`, the part after the label is a sentence.
+- **vtium's names are technical nouns.** Names such as font set, look, head, VT, vtlook and batch.conf need not be in STE's dictionary.
+
+A text that needs anything else is a change to ADR-1520, and not a call made in the edit. Inside a sentence, these rules hold:
+
+- One statement per sentence.
+- At most 20 words in an instruction, and at most 25 in a description. A `{name}` and a key in brackets count as one word each.
+- The active voice, and the imperative for an instruction: "Press [Ctrl+S] to save."
+- An "it" or a "this" refers only to a noun in the same text, where nothing else could be meant. A sentence never opens with "It", and opens with "This" only before its noun, as in "This terminal".
+- No noun cluster of more than three words.
+- No "-ing" form of a verb, except a word the dictionary approves, such as "during", or one inside a vtium name.
+- The fact first, then the reason: "Save restarts no console. vtium does not read this folder."
+- A name takes no article: "vtium", not "the vtium".
+
 ## Edit the text
 
 1. **Find the item,** as [Find a string vtium shows](find-a-string.md) describes. A command's help is a row of the two ADR-1407 tables instead, and `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config-widgets --test contract` writes the compiled tables again after an edit there.
