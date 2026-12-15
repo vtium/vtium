@@ -122,7 +122,7 @@ kit-delete-sb	image.kitty
 kit-replies	image.kitty
 kit-query	image.kitty
 kit-query-number	image.kitty
-kit-refused	image.kitty, image.kitty-animation, image.kitty-relative
+kit-refused	image.kitty, image.kitty-animation, image.kitty-relative, image.kitty-placeholders
 kit-cancel	image.kitty
 kit-evict	image.kitty, image.pipeline
 kit-evict-stamp	image.kitty, image.pipeline

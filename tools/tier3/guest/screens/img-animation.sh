@@ -1,5 +1,5 @@
 #!/bin/bash
-# covers: image.kitty-animation, ADR-1102 D4, ADR-1100 D15
+# covers: image.kitty-animation, ADR-1102 D4
 # kit: kitty
 # look-for: Two kitty animations, stopped. At row 3, column 5, a picture 8
 # look-for: cells by 3 rows in a white frame, showing its third frame: cyan
