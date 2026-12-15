@@ -551,7 +551,7 @@ def flat(text):
     return " ".join(text.split())
 
 
-FIELD = re.compile(r'^field "([^"]+)" shows "([^"]+)"$')
+FIELD = re.compile(r'^field "([^"]+)" shows "([^"]*)"$')
 # The document's facts at the top row's right end, as the frame draws them
 # (crates/vtium-config-widgets/src/frame/top.rs, facts): the mode of the
 # macro's run, then ● and the count not saved, or ● alone where the row is
