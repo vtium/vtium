@@ -33,6 +33,10 @@
 //! file, and the compositor's mirror reads it back (`wire`). The screens
 //! are judged against the same baselines.
 //!
+//! `run` first checks that each screen names the requirements it verifies
+//! and why it narrows its test configurations (`trace`), refusing to run
+//! when one does not, and names the orphans.
+//!
 //! `run` exits 0 when every case passes, 1 when one does not and 2 when it
 //! refuses to run; `compare` exits 0 on pass or near, 1 on fail and 2 on
 //! an input it refuses.
@@ -49,6 +53,7 @@ use vtium_tier2::report::Status;
 use vtium_tier2::runner::{self, Run};
 use vtium_tier2::screens::{CASES, GPU_ONLY, WAITING};
 use vtium_tier2::tol::Tolerance;
+use vtium_tier2::trace;
 
 const HERE: &str = env!("CARGO_MANIFEST_DIR");
 
@@ -123,6 +128,15 @@ fn run(opts: &[(String, String)]) -> ExitCode {
     };
     if let Err(e) = r.check_lists() {
         return refuse(e);
+    }
+    match trace::check(&root, CASES, GPU_ONLY) {
+        Ok(orphans) => println!(
+            "tier2: {} screen(s) trace to a requirement, {} orphan(s): {}",
+            CASES.len() + GPU_ONLY.len() - orphans.len(),
+            orphans.len(),
+            orphans.join(", ")
+        ),
+        Err(errors) => return refuse(errors.join("\n")),
     }
     let mut cases = match r.cases() {
         Ok(c) => c,

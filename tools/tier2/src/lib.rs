@@ -20,6 +20,8 @@
 //! 2's own Rust versions of the shaders only the GPU path draws,
 //! [`clock`] what the screens drawn on the frame clock should show, and
 //! [`slide`] what the screens drawn while the grid slides should show.
+//! [`trace`] checks that each screen names the requirements it verifies
+//! and the reasons it narrows its test configurations.
 //! With the `wire` feature, `wire` takes each frame through the screen's
 //! codec before it draws, when a run asks for the wire option.
 
@@ -43,5 +45,6 @@ pub mod runner;
 pub mod screens;
 pub mod slide;
 pub mod tol;
+pub mod trace;
 #[cfg(feature = "wire")]
 pub mod wire;

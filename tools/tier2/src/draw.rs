@@ -37,6 +37,8 @@ use vtium_term::{Age, Glyph as Text, ImageString, Rgb, Terminal, WidthMethod};
 
 use crate::pointers::PointerFile;
 use crate::ppm::Image;
+use crate::screens::traces;
+use crate::trace::{Narrowing, Requirement};
 
 /// The font a screen is drawn with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -728,6 +730,24 @@ impl Screen {
             placement: Placement::Centred,
             slide: None,
         }
+    }
+
+    /// The requirements the screen verifies, from its row in
+    /// `screens::traces`, which it reads by its name.
+    ///
+    /// References:
+    /// - ADR-1503 D11: each test case traces to a requirement.
+    pub fn requirement(&self) -> Requirement {
+        traces::of(self.name).0
+    }
+
+    /// Why the screen narrows its test configurations, from its row in
+    /// `screens::traces`.
+    ///
+    /// References:
+    /// - ADR-1503 D11: a test case runs in every test configuration unless it states a reason.
+    pub fn narrowing(&self) -> Narrowing {
+        traces::of(self.name).1
     }
 }
 

@@ -11,7 +11,7 @@
 //! since every screen measured no difference on llvmpipe.
 //!
 //! The GPU path draws every orientation in color. A 1-bit screen waits for
-//! present's depth reduction; [`waits`] says so.
+//! present's depth reduction; [`crate::trace::gpu_waits`] says so.
 //!
 //! The GL is any [`Gl`]: Mesa's llvmpipe in every run, through
 //! vtium-platform's software context and the binary's adapter ([`llvmpipe`]),
@@ -53,7 +53,7 @@ use vtium_render::gpu::{
     Batch, Chain, Config as GpuConfig, Draw, DrawTarget, Error, Fence, Format, Gl, Limits,
     PictureStep, Piece, Pipeline, Program, Size, Source, Spatial, Texture, Tick,
 };
-use vtium_render::{Canvas, Config, Depth, Orientation, Picture, Placed, Rect, Renderer, Surface};
+use vtium_render::{Canvas, Config, Orientation, Picture, Placed, Rect, Renderer, Surface};
 use vtium_term::Age;
 
 use crate::compare::{Comparison, Verdict, compare, diff_image};
@@ -65,6 +65,7 @@ use crate::screens::{
     Clock, ClockTick, Ghostty, GpuOnly, Judge, Slide, formula_name, gpu_only_name, model_name,
 };
 use crate::tol::Tolerance;
+use crate::trace::gpu_waits;
 
 /// The shader files vtium ships, in `crates/vtium/install/shaders`, by
 /// their filter's name, with their text: what a vtlook's spatial filters
@@ -227,22 +228,6 @@ fn upright(orientation: Orientation, (width, height): (u32, u32)) -> (u32, u32) 
         Orientation::Right | Orientation::Left => (height, width),
         Orientation::Normal | Orientation::UpsideDown => (width, height),
     }
-}
-
-/// Why the GPU path does not draw `screen` yet, or `None` when it does.
-pub fn waits(screen: &Screen) -> Option<&'static str> {
-    if screen.depth == Depth::One {
-        return Some("a 1-bit display waits for present's depth reduction (ADR-1301)");
-    }
-    // the CPU path draws the rows of history above a grid placed at the
-    // bottom into the spare lines, and the GPU path still draws the
-    // border's color there; a centred grid draws no row of history
-    if screen.scrollback > 0 && screen.placement != vtium_render::Placement::Centred {
-        return Some(
-            "the GPU path waits for the rows of history above the screen in the spare lines (ADR-1310 D10)",
-        );
-    }
-    None
 }
 
 /// The GPU path on the GL `gl`, drawing pictures at another size by
@@ -757,7 +742,7 @@ fn judge_by<G: Gl>(
 pub fn cases<G: Gl>(screens: &[Screen], root: &Path, gl: &mut G) -> Vec<GpuCase> {
     screens
         .iter()
-        .filter(|s| waits(s).is_none())
+        .filter(|s| gpu_waits(s).is_none())
         .map(|s| GpuCase {
             name: s.name,
             judged: judge(s, root, gl),
@@ -790,7 +775,7 @@ pub fn reports<G: Gl>(
     let mut out = Vec::new();
     for s in screens {
         let name = case_name(s.name);
-        if let Some(why) = waits(s) {
+        if let Some(why) = gpu_waits(s) {
             let mut r = CaseReport::new(&name, Status::Pending);
             r.note = Some(why.to_owned());
             out.push(r);

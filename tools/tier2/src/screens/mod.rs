@@ -47,6 +47,7 @@ mod pointer;
 mod slide;
 mod small;
 mod text;
+pub(crate) mod traces;
 
 /// A screen, whose baseline is `tools/tier2/baselines/<name>.ppm`.
 #[derive(Clone, Copy, Debug)]

@@ -13,6 +13,7 @@ use vtium_tier2::compare::Verdict;
 use vtium_tier2::gpu;
 use vtium_tier2::screens::{CASES, GPU_ONLY, Judge};
 use vtium_tier2::tol::Tolerance;
+use vtium_tier2::trace;
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -22,7 +23,7 @@ fn root() -> PathBuf {
 fn drawn() -> Vec<&'static str> {
     CASES
         .iter()
-        .filter(|c| gpu::waits(&c.screen).is_none())
+        .filter(|c| trace::gpu_waits(&c.screen).is_none())
         .map(|c| c.screen.name)
         .collect()
 }
@@ -66,7 +67,7 @@ fn every_screen_the_gpu_path_draws_has_its_own_exact_sidecar() {
         }
         let waiting = CASES
             .iter()
-            .any(|c| c.screen.name == name && gpu::waits(&c.screen).is_some());
+            .any(|c| c.screen.name == name && trace::gpu_waits(&c.screen).is_some());
         assert!(waiting, "{file}: no screen the GPU path draws or waits for");
         let text = fs::read_to_string(dir.join(&file)).unwrap();
         assert!(
@@ -81,7 +82,7 @@ fn every_screen_the_gpu_path_draws_has_its_own_exact_sidecar() {
 fn the_screens_the_gpu_path_does_not_draw_yet_say_why() {
     let waiting: Vec<(&str, &str)> = CASES
         .iter()
-        .filter_map(|c| gpu::waits(&c.screen).map(|w| (c.screen.name, w)))
+        .filter_map(|c| trace::gpu_waits(&c.screen).map(|w| (c.screen.name, w)))
         .collect();
     assert!(waiting.iter().any(|(n, _)| *n == "small-320x240-1bit"));
     // every orientation draws on the GPU path
