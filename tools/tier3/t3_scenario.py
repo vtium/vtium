@@ -934,7 +934,9 @@ CONFIGURATIONS = {"2d-1280x800", "2d-1366x768-potato", "2d-7680x2160", "2d-7680x
 # records, separated by commas. An empty entry is an orphan test, which no
 # record or row its checks cite covers yet: the power keys, which no
 # decision describes. 2d-potato-min's pointer case is linked, and its
-# key-echo check, a measurement, is not.
+# key-echo check, a measurement, is not. An end-to-end variant draws few
+# screens or none, often sgr and cjk: its checks judge the system, and the
+# test configurations draw every screen.
 REQUIREMENTS = {
     "2d-potato-min": "ADR-1304 D7",
     "2d-640x480-frit": "ADR-1301 D2, ADR-1204 D5",
