@@ -31,6 +31,9 @@
 #   played        ok, or failed and why on the lines after it
 #   screen        the screen vtium-config drew last, from the player's
 #                 latest step file
+#   fields        the fields of that screen, from the fields file the
+#                 player writes beside the step file, one LABEL<TAB>VALUE
+#                 line each
 #   done          written last, once the step has played
 # and the case's own folder keeps exited, vtium-config's exit status once it
 # left or no while it runs, said, what the commands printed, commands, each
@@ -44,6 +47,8 @@
 #   drew and the player's step files among it.
 # - ADR-1208 D5, D6: the live run, and the player's debug folder.
 # - ADR-1518 D3: the runner checks a Press step's label before the key.
+# - ADR-1518 D4: the player writes the fields of each step's screen beside
+#   its step file, which a field check reads.
 
 plans=${T3_UC_PLANS:-/usr/local/share/tier3/use-cases}
 ctl=${T3_UC_CTL:-/run/t3-use-cases/steps}
@@ -148,17 +153,31 @@ command_() {
     return 0
 }
 
-# The screen vtium-config drew last: the latest step file of its latest
-# run that wrote one.
-screen() {
+# The latest step file of vtium-config's latest run that wrote one.
+latest() {
     local r last
     for ((r = run; r >= 1; r--)); do
         last=$(ls "$case_dir/debug-$r"/step-*.txt 2>/dev/null | sort | tail -n 1)
         if [ -n "$last" ]; then
-            cat "$last"
+            printf '%s\n' "$last"
             return 0
         fi
     done
+}
+
+# The screen vtium-config drew last.
+screen() {
+    local last
+    last=$(latest)
+    [ -z "$last" ] || cat "$last"
+}
+
+# The fields of the screen vtium-config drew last: the fields file the
+# player wrote beside its step file.
+fields() {
+    local last
+    last=$(latest)
+    [ -z "$last" ] || cat "${last%.txt}.fields" 2>/dev/null
 }
 
 # Whether the screen vtium-config drew last offers the key $1 with the
@@ -209,6 +228,7 @@ play() {
         echo ok > "$dir/played"
     fi
     screen > "$dir/screen"
+    fields > "$dir/fields"
     : > "$dir/done"
 }
 

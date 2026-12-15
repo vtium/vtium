@@ -12806,9 +12806,9 @@ class UseCasesTest(unittest.TestCase):
         self.assertEqual(self.read(err), "")
 
     # vtium-config's stand-in: it records each macro line it reads, writes
-    # each line's step file as the player does, its action bar offering
-    # [q] Quit, writes failure.txt for the line Fail, and leaves with status
-    # 0 at the line q.
+    # each line's fields file and then its step file as the player does, its
+    # action bar offering [q] Quit, writes failure.txt for the line Fail, and
+    # leaves with status 0 at the line q.
     FAKE = """#!/bin/bash
 while [ $# -gt 0 ]; do [ "$1" = --macro-debug ] && dbg=$2; shift; done
 # the player refuses a debug folder that exists, and makes it
@@ -12819,6 +12819,7 @@ while IFS= read -r line; do
     n=$((n + 1))
     echo "$line" >> "$dbg/../lines"
     if [ "$line" = Fail ]; then echo "no such label" > "$dbg/failure.txt"; continue; fi
+    printf 'Line\\t%s\\n' "$line" > "$(printf '%s/step-%04d.fields' "$dbg" "$n")"
     printf 'screen after %s\\n [q]   Quit\\n' "$line" > "$(printf '%s/step-%04d.txt' "$dbg" "$n")"
     [ "$line" = q ] && exit 0
 done
@@ -12833,6 +12834,9 @@ done
             self.assertEqual(f.read(), "ok\n")
         with open(os.path.join(case, "step-1", "screen")) as f:
             self.assertEqual(f.read(), "screen after Click \"Looks\"\n [q]   Quit\n")
+        # the fields of that screen, from the fields file beside its step file
+        with open(os.path.join(case, "step-1", "fields")) as f:
+            self.assertEqual(f.read(), "Line\tClick \"Looks\"\n")
         with open(os.path.join(case, "exited")) as f:
             self.assertEqual(f.read(), "no\n")
         tell("step looks/use-it 2", "step-2/done")
@@ -12991,6 +12995,96 @@ done
         self.assertIsNone(judge("exited 0", self.state(exited="0")))
         self.assertIn("has drawn no screen", judge("screen shows \"Looks\"", self.state(screen="")))
         self.assertIn("logged no line", judge("console cell 8x16", self.state(log="")))
+
+    FIELDS = ("big\tused by the terminal console\nName\tbig\nFont set\tmono ◂ ▸\n"
+              "Size\tautomatic, from vtium.conf\n")
+    BAR = " File ▾  Actions ▾ │ Fonts  Effects  Looks  Flow  Settings  Help      "
+
+    def test_a_field_the_top_row_and_a_command_s_status_hold_or_fail(self):
+        judge = t3_use_cases.judge
+        # a field, by its label, from the fields file; the marks after its
+        # value are not part of it
+        fields = self.state(fields=self.FIELDS)
+        self.assertIsNone(judge("field \"Font set\" shows \"mono\"", fields))
+        self.assertIsNone(judge("field \"Size\" shows \"automatic, from vtium.conf\"", fields))
+        self.assertEqual(judge("field \"Font set\" shows \"wide\"", fields),
+                         "the field \"Font set\" shows \"mono ◂ ▸\", not \"wide\"")
+        self.assertEqual(judge("field \"Size\" shows \"automatic\"", fields),
+                         "the field \"Size\" shows \"automatic, from vtium.conf\", "
+                         "not \"automatic\"")
+        self.assertEqual(judge("field \"Font sets\" shows \"mono\"", fields),
+                         "the screen has no field \"Font sets\"; its fields are \"big\", "
+                         "\"Name\", \"Font set\", \"Size\"")
+        self.assertIn("no field at all", judge("field \"Name\" shows \"big\"",
+                                               self.state(fields="")))
+        self.assertIn("no fields file", judge("field \"Name\" shows \"big\"",
+                                              self.state(fields=None)))
+        # the top row's count of the changes not saved
+        wait, none = "changes wait to be saved", "no change waits to be saved"
+        for facts in ("mine · LIVE ● 4 not saved", "LIVE ●", "LIVE ● 2 not saved · 1 problem"):
+            screen = self.state(screen="%s%s\n─────\n" % (self.BAR, facts))
+            self.assertIsNone(judge(wait, screen), facts)
+            self.assertIn("says that changes wait to be saved", judge(none, screen))
+        for facts in ("mine · LIVE", "LIVE · 2 problems"):
+            screen = self.state(screen="%s%s\n─────\n" % (self.BAR, facts))
+            self.assertIsNone(judge(none, screen), facts)
+            self.assertIn("says that no change waits to be saved", judge(wait, screen))
+        # a count that moved off the row's end reads as neither
+        for facts in ("● 4 not saved · mine · LIVE", "mine · LIVE 4 not saved", "mine", ""):
+            screen = self.state(screen="%s%s\n─────\n" % (self.BAR, facts))
+            for check in (wait, none):
+                self.assertIn("does not end with the document's facts", judge(check, screen),
+                              facts)
+        # the last command's exit status, as the session records it
+        commands = self.state(commands=["status 0 of `vtium-config draft new mine`",
+                                        "status 2 of `vtium-config fly-away`"])
+        self.assertIsNone(judge("command exited 2", commands))
+        self.assertEqual(judge("command exited 0", commands),
+                         "the command `vtium-config fly-away` exited 2, not 0")
+        self.assertEqual(judge("command exited 0", self.state(commands=[])),
+                         "the case has run no command")
+        self.assertEqual(t3_use_cases.kind_of("field \"Size\" shows \"24 pt\""), "runner")
+        self.assertEqual(t3_use_cases.kind_of(wait), "runner")
+        self.assertEqual(t3_use_cases.kind_of("command exited 0"), "runner")
+
+    def test_a_field_check_reads_the_fields_the_session_kept_for_its_step(self):
+        # the agent's uc-evidence copies out the session's folder, where the
+        # session keeps the fields of each step's screen beside it
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            for name, text in (("./step-1/fields", "Name\tsmall\n"),
+                               ("./step-2/fields", "Name\tbig\n")):
+                info = tarfile.TarInfo(name)
+                info.size = len(text.encode())
+                tar.addfile(info, io.BytesIO(text.encode()))
+        evidence = ["files " + chunk for chunk in
+                    re.findall(".{1,76}", base64.b64encode(buf.getvalue()).decode())]
+        asked = []
+
+        def ask(request, timeout=30):
+            asked.append(request)
+            if request.startswith("uc-wait"):
+                return ["played ok", "screen Name  big", "exited no",
+                        "command status 3 of `vtium-config install`"]
+            return evidence if request.startswith("uc-evidence") else []
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        serial = os.path.join(d.name, "serial.log")
+        open(serial, "w").close()
+        run = t3_use_cases.Run.__new__(t3_use_cases.Run)
+        run.vm, run.name, run.since, run.dir = (types.SimpleNamespace(serial=serial, ask=ask),
+                                                "looks/use-it", 0, d.name)
+        run.plan, run.waited = {"head": "console"}, 0
+        self.assertIsNone(run.fields(), "no step has played")
+        run.wait_step(2)
+        self.assertIsNone(run.check(2, {"text": "field \"Name\" shows \"big\"", "line": 9}))
+        self.assertIn("uc-evidence looks/use-it", asked)
+        # the fields are step 2's, the step the session's account is of
+        small = "field \"Name\" shows \"small\""
+        self.assertEqual(t3_use_cases.judge(small, run.state(small)),
+                         "the field \"Name\" shows \"big\", not \"small\"")
+        self.assertEqual(t3_use_cases.judge("command exited 0", run.state("command exited 0")),
+                         "the command `vtium-config install` exited 3, not 0")
 
     def test_each_check_is_the_runner_s_the_files_judge_s_or_the_stand_in_s(self):
         kind = t3_use_cases.kind_of
