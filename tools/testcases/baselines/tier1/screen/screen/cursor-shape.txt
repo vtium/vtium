@@ -1,0 +1,9 @@
+size 40x3
+cursor 33,2
+flags AUTO_WRAP
+row 0 |DECSCUSR 4 sets the cursor to a steady|
+attr 0 0-37 fg=8
+row 1 |underline. vtium draws a blinking block|
+attr 1 0-38 fg=8
+row 2 |until a program asks for another.|
+attr 2 0-32 fg=8

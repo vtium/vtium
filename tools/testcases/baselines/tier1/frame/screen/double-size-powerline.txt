@@ -1,0 +1,26 @@
+size 40x4
+cursor 13,3
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 160
+frame-cursor 13,3 default visible span=2 rows=2-3 w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 | vt  src  |
+cells 0 0-3 w=1 fg=#000000 bg=#0000ee ul=#000000
+cells 0 4-4 w=1 fg=#0000ee bg=#00cd00 ul=#0000ee
+cells 0 5-9 w=1 fg=#000000 bg=#00cd00 ul=#000000
+cells 0 10-10 w=1 fg=#00cd00 bg=#000000 ul=#00cd00
+row 1 | vt  src  |
+cells 1 0-3 w=1 fg=#000000 bg=#0000ee ul=#000000
+cells 1 4-4 w=1 fg=#0000ee bg=#00cd00 ul=#0000ee
+cells 1 5-9 w=1 fg=#000000 bg=#00cd00 ul=#000000
+cells 1 10-10 w=1 fg=#00cd00 bg=#000000 ul=#00cd00
+row 2 | vt  src  |
+cells 2 0-3 w=1 fg=#000000 bg=#0000ee ul=#000000
+cells 2 4-4 w=1 fg=#0000ee bg=#00cd00 ul=#0000ee
+cells 2 5-9 w=1 fg=#000000 bg=#00cd00 ul=#000000
+cells 2 10-10 w=1 fg=#00cd00 bg=#000000 ul=#00cd00
+row 3 | vt  src  |
+cells 3 0-3 w=1 fg=#000000 bg=#0000ee ul=#000000
+cells 3 4-4 w=1 fg=#0000ee bg=#00cd00 ul=#0000ee
+cells 3 5-9 w=1 fg=#000000 bg=#00cd00 ul=#000000
+cells 3 10-10 w=1 fg=#00cd00 bg=#000000 ul=#00cd00

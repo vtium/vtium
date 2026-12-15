@@ -1,0 +1,26 @@
+size 40x12
+cursor 31,11
+flags AUTO_WRAP
+row 0 |Latin, from Terminus:|
+attr 0 0-20 fg=8
+row 1 |Hamburgefonstiv 0123456789 AEOU aeou|
+row 2 |Symbols, from DejaVu Sans:|
+attr 2 0-25 fg=8
+row 3 |★ ☆ ♠ ♣ ♥ ∀ ∃ ∑ ≠ ∂ ∫ ⇒ ⇔ ✓ ✗ ♪ ♫ ℃|
+row 4 |Hebrew, Noto:   שלום עולם|
+attr 4 0-15 fg=8
+row 5 |Devanagari:     नमस्ते दुनिया|
+attr 5 0-15 fg=8
+row 6 |CJK, Noto:      中文 日本語 한국어|
+attr 6 0-15 fg=8
+row 7 |Bold:           Hamburg ★ ∀ ∑ 中文|
+attr 7 0-15 fg=8
+attr 7 16-33 bold
+row 8 |Reverse:        Hamburg ★ ∀ ∑ 中文|
+attr 8 0-15 fg=8
+attr 8 16-33 inverse
+row 9 |Emoji, color:   😀 🚀 🌈|
+attr 9 0-15 fg=8
+row 10 |Boxes, vtium:   ┌──┬──┐ ▀▄█ ░▒▓|
+attr 10 0-15 fg=8
+row 11 |                └──┴──┘ ▄▀█ ░▒▓|

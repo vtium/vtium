@@ -1,0 +1,21 @@
+size 40x4
+cursor 30,3
+flags AUTO_WRAP
+row 0 ||
+row 1 |first copy   second copy  rows swapped|
+attr 1 0-37 fg=8
+row 2 |􎻮̅̅􎻮̅̍􎻮̅̎􎻮̅̐         􎻮̅̅􎻮̅̍􎻮̅̎􎻮̅̐         􎻮̍̅􎻮̍̍􎻮̍̎􎻮̍̐|
+attr 2 0-3 fg=#005f5f
+attr 2 13-16 fg=#005f5f
+attr 2 26-29 fg=#005f5f
+row 3 |􎻮̍̅􎻮̍̍􎻮̍̎􎻮̍̐         􎻮̍̅􎻮̍̍􎻮̍̎􎻮̍̐         􎻮̅̅􎻮̅̍􎻮̅̎􎻮̅̐|
+attr 3 0-3 fg=#005f5f
+attr 3 13-16 fg=#005f5f
+attr 3 26-29 fg=#005f5f
+placement 0 row 2 col 0 box 4x1 at 0,8 size 32x8 src 0,0 4x1 cell 8x16 z 0 above-text kitty image 0 opaque
+placement 1 row 2 col 13 box 4x1 at 0,8 size 32x8 src 0,0 4x1 cell 8x16 z 0 above-text kitty image 0 opaque
+placement 2 row 2 col 26 box 4x1 at 0,0 size 32x8 src 0,1 4x1 cell 8x16 z 0 above-text kitty image 0 opaque
+placement 3 row 3 col 0 box 4x1 at 0,0 size 32x8 src 0,1 4x1 cell 8x16 z 0 above-text kitty image 0 opaque
+placement 4 row 3 col 13 box 4x1 at 0,0 size 32x8 src 0,1 4x1 cell 8x16 z 0 above-text kitty image 0 opaque
+placement 5 row 3 col 26 box 4x1 at 0,8 size 32x8 src 0,0 4x1 cell 8x16 z 0 above-text kitty image 0 opaque
+image 0 4x2 digest 049b10a5

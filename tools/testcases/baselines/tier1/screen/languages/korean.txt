@@ -1,0 +1,58 @@
+size 40x21
+cursor 16,20
+flags AUTO_WRAP
+row 0 |The UDHR, Article 1:|
+attr 0 0-19 fg=8
+row 1 |모든 인간은 태어날 때부터 자유로우며 그|
+row 2 |존엄과 권리에 있어 동등하다.|
+row 3 |Words for "free from birth":|
+attr 3 0-27 fg=8
+row 4 |plain     태어날 때부터 자유로우며|
+attr 4 0-9 fg=8
+row 5 |bold      태어날 때부터 자유로우며|
+attr 5 0-9 fg=8
+attr 5 10-33 bold
+row 6 |italic    태어날 때부터 자유로우며|
+attr 6 0-9 fg=8
+attr 6 10-33 italic
+row 7 |b italic  태어날 때부터 자유로우며|
+attr 7 0-9 fg=8
+attr 7 10-33 bold italic
+row 8 |dim       태어날 때부터 자유로우며|
+attr 8 0-9 fg=8
+attr 8 10-33 dim
+row 9 |reverse   태어날 때부터 자유로우며|
+attr 9 0-9 fg=8
+attr 9 10-33 inverse
+row 10 |underline 태어날 때부터 자유로우며|
+attr 10 0-9 fg=8
+attr 10 10-33 underline
+row 11 |double    태어날 때부터 자유로우며|
+attr 11 0-9 fg=8
+attr 11 10-33 underline=double
+row 12 |curly     태어날 때부터 자유로우며|
+attr 12 0-9 fg=8
+attr 12 10-33 underline=curly
+row 13 |dotted    태어날 때부터 자유로우며|
+attr 13 0-9 fg=8
+attr 13 10-33 underline=dotted
+row 14 |dashed    태어날 때부터 자유로우며|
+attr 14 0-9 fg=8
+attr 14 10-33 underline=dashed
+row 15 |red line  태어날 때부터 자유로우며|
+attr 15 0-9 fg=8
+attr 15 10-33 underline ul=#ff0000
+row 16 |struck    태어날 때부터 자유로우며|
+attr 16 0-9 fg=8
+attr 16 10-33 strike
+row 17 |overline  태어날 때부터 자유로우며|
+attr 17 0-9 fg=8
+attr 17 10-33 overline
+row 18 |raised    태어날 때부터 자유로우며|
+attr 18 0-9 fg=8
+attr 18 10-33 superscript
+row 19 |lowered   태어날 때부터 자유로우며|
+attr 19 0-9 fg=8
+attr 19 10-33 subscript
+row 20 |Unicode:  x² H₂O|
+attr 20 0-9 fg=8

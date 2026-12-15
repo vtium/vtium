@@ -1,0 +1,25 @@
+size 40x21
+cursor 16,20
+flags AUTO_WRAP
+display-cursor 16,20 left
+row 0 |The UDHR, Article 1:|
+row 1 |يف نيواستم ارًارحأ سانلا عيمج دلوي|
+row 2 |قوقحلاو ةماركلا.|
+row 3 |Words for "free and equal":|
+row 4 |plain     نيواستم ارًارحأ|
+row 5 |bold      نيواستم ارًارحأ|
+row 6 |italic    نيواستم ارًارحأ|
+row 7 |b italic  نيواستم ارًارحأ|
+row 8 |dim       نيواستم ارًارحأ|
+row 9 |reverse   نيواستم ارًارحأ|
+row 10 |underline نيواستم ارًارحأ|
+row 11 |double    نيواستم ارًارحأ|
+row 12 |curly     نيواستم ارًارحأ|
+row 13 |dotted    نيواستم ارًارحأ|
+row 14 |dashed    نيواستم ارًارحأ|
+row 15 |red line  نيواستم ارًارحأ|
+row 16 |struck    نيواستم ارًارحأ|
+row 17 |overline  نيواستم ارًارحأ|
+row 18 |raised    نيواستم ارًارحأ|
+row 19 |lowered   نيواستم ارًارحأ|
+row 20 |Unicode:  x² H₂O|
