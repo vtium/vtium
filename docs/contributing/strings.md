@@ -48,6 +48,8 @@ A text that needs anything else is a change to ADR-1520, and not a call made in 
 - The fact first, then the reason: "Save restarts no console. vtium does not read this folder."
 - A name takes no article: "vtium", not "the vtium".
 
+`make strings-check` holds three of these rules, in the crates and tables that `tools/strings/reworded.tsv` lists. A card that rewords a crate or a table adds it to that list in the same change. The check splits a text into sentences at a ".", "!" or "?" followed by a blank, and fails on a sentence of more than 25 words. It does not tell an instruction from a description, so review holds an instruction to 20. A label before a colon at the start of a text, of at most three words, does not count, as in `policy open: …`. The check also fails on a sentence that opens with "It", or with "This" or "That" directly before a verb such as "is", "means" or "can". It fails on a word or phrase from a row's `not` column in the dictionary, and names the term to write. Review holds the other rules.
+
 ## Edit the text
 
 1. **Find the item,** as [Find a string vtium shows](find-a-string.md) describes. A command's help is a row of the two ADR-1407 tables instead, and `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config-widgets --test contract` writes the compiled tables again after an edit there.
