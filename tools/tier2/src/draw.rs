@@ -1156,24 +1156,37 @@ fn spaced_as_plain(
 /// ask the helper for their glyphs: in each style a cell draws its glyph
 /// in, bold, italic, both or neither, the characters, every character of
 /// a cluster among them, and the clusters whole, each sorted and once,
-/// white space left out. The regular style comes first.
+/// white space left out. The regular style comes first. The rows of
+/// history above the screen are read too, as the console reads them from
+/// the frame its displays draw: every row of the screen's scrollback,
+/// which holds the rows the spare lines above the grid show.
+///
+/// References:
+/// - ADR-1310 D10: the spare lines show the rows of history above the screen.
 pub fn shown(screen: &Screen, cell: Cell) -> Result<Vec<Shown>, String> {
     let made = picture_cell(screen, cell);
     let mut term = terminal(screen, made)?;
     let mut all = vec![Shown::default()];
-    let read = |term: &Terminal, all: &mut Vec<Shown>| {
-        let frame = term.screen().frame(term.palette(), Age::NEVER);
+    let read = |term: &mut Terminal, all: &mut Vec<Shown>| {
+        let reach = vtium_term::Reach {
+            above: screen.scrollback,
+            ..vtium_term::Reach::default()
+        };
+        term.screen_mut().set_reach(reach);
+        let frame = term
+            .screen()
+            .frame_reaching(term.palette(), Age::NEVER, reach);
         vtium::deferred::read_shown(&frame, all, screen.ligatures);
     };
-    read(&term, &mut all);
+    read(&mut term, &mut all);
     if let Some(next) = screen.next {
         later(screen, &mut term, 1, made)?;
-        read(&term, &mut all);
+        read(&mut term, &mut all);
         feed(&mut term, next)?;
         later(screen, &mut term, 2, made)?;
-        read(&term, &mut all);
+        read(&mut term, &mut all);
         later(screen, &mut term, 3, made)?;
-        read(&term, &mut all);
+        read(&mut term, &mut all);
     }
     vtium::deferred::settle(&mut all);
     Ok(all)
