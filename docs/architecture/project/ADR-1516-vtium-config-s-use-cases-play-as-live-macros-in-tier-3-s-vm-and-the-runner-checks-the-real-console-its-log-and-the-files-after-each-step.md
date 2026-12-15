@@ -77,6 +77,10 @@ observable:
 
 > Note 2026-12-10: the maintainer decided on 2026-12-09 that vtium's tests use standard testing terms (ADR-1503 D11). In those terms each use case is a semi-automated test. A script drives vtium-config, the runner verifies the declared end state after each step, and a tester judges the steps that judge a picture (D8). Played by tier 3's runner, a case is an end-to-end system test. vtium-config's text screens join the one test repository after its image tests.
 
+> Note 2026-12-14: ADR-1518, proposed for the maintainer, makes each case an acceptance test case in three parts: preconditions (the case's machine), steps in the person's words, and expected results. The cases keep their file type and both runners, and move to a folder of their own under vtium-config's tests (ADR-1518 D2). Their expected results gain the whole screen against a state baseline and one field found by its label, and D4's checks stay as expected results that each runner reads. The test runner reaches the macro player through one interface, and macros keep only `Expect At` of their checks.
+
+> Note 2026-12-15: under ADR-1518, proposed for the maintainer, help is no longer generated from the cases, as this record's basis and D8 have it. A case is an acceptance test case, and no package carries it or anything generated from it. Help's automations are macros that ship, each with help text of its own, and a case may play one (ADR-1518 D2).
+
 ## Context
 
 vtium-config's use cases are how-tos written from the person's side, such as "How do I create a new look?". Each is a file of numbered steps in the person's words, with checks of what must hold after a step. A runner once played every case against a stand-in console, in a folder that stood in for the machine. That runner left with the old TUI, so today no test plays the cases.
@@ -132,6 +136,8 @@ Three steps are new to ADR-1208's grammar, because each needs the TUI's state, w
 - `Erase` presses Backspace until the text being typed is empty.
 
 The player resolves each one through the label finder that `Click` uses (ADR-1208 D3), so a failure names its keys from the start in the same way. The card that builds the three steps amends ADR-1208 D2's table.
+
+> Note 2026-12-14: the `Press` row writes an `Expect` of the label, a step that ADR-1518 takes out of the macro grammar. Under ADR-1518 the runner reads the screen through the player and plays the key only when the screen offers it with that label. For a first step, the runner reads the screen vtium-config opened on, once it rests.
 
 ### D4: what a step may check, and how each runner reads it
 

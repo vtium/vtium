@@ -138,6 +138,8 @@ A line holds at most 4,096 bytes, a macro at most 10,000 steps, and a file at mo
 
 > Edited 2026-12-08: ADR-1516 D3 adds three steps that the player resolves from the TUI's state, so that the use cases' steps in a person's words become macro steps. The build of the three steps adds the rows of `Choose "LABEL"`, `Choose "VALUE" For "FIELD"` and `Erase`, and the parser's message about a word that is not a step names them, as the example below does now. The table had none of these rows, and the example ended "A step is a key, Type, Click, Expect, Sleep, Screenshot or Set Live."
 
+> Note 2026-12-14: ADR-1518, proposed for the maintainer, splits checking from acting: a macro acts, and an acceptance test case checks. Once it is accepted and built, the rows of `Expect "TEXT"` and `Expect Not "TEXT"` leave this table, and the row of `Expect STATE` keeps only `Expect At`, as a synchronization point. `Expect Saved`, `Expect Unsaved` and `Expect Exited` leave with them, and each check moves into an acceptance test case as an expected result. The two macros below and D6's example of a failure lose those steps in the same build.
+
 The parser reads the whole file before the first step plays, so a typo on the last line stops the run before anything happens. It names the file, the line and what the line should hold, as in `cullet-11.vtmacro:7: Clik is not a step. A step is a key, Type, Click, Choose, Erase, Expect, Sleep, Screenshot or Set Live.` With `--macro -`, the player parses each line as it arrives, and a line that does not parse ends the run at that line.
 
 **Two macros.** This macro does the maintainer's task: the console draws Cullet Mono at 11 pt, and the change is saved. The labels are those of the rebuilt screens, as the mock-up catalog shows them, so the build's own copy of the macro uses the labels the screens finally show.
@@ -242,6 +244,8 @@ The parser is a crate of vtium's own, `vtium-config-macro`, under `crates/`. It 
 
 The scenario tests gain a folder of macros, `tests/scenarios/macros/`, and one test plays each against the state machine with the stand-in desk and terminal of `sim.rs`. A failure names the macro, the line and the keys from the start. The two macros of D2 are the first ones, the first one without its `Set Live` line, since a test never runs live. One more test plays a macro headless through vtium-config's own binary, with no terminal, and checks its output and exit status (D4). The explorer, the walk and the use cases stay as they are. A use case speaks in a person's words and becomes a help page, while a macro speaks in keys and labels and drives the TUI. Both reach a label through the same code (D3).
 
+> Note 2026-12-14: under ADR-1518, proposed for the maintainer, the macros of `tests/scenarios/macros/` keep their actions and `Expect At`. An acceptance test case that plays `refuse-builtin` checks what it did, and `look-size` and `delete-configuration`, which play on the fixture machine `Machine::Map`, keep their checks as Rust assertions in the test that plays them. The use cases become acceptance test cases in three parts, preconditions, steps and expected results, and reach the player through one interface: play, read the screen, and find a field by its label.
+
 ### D9: what comes later
 
 These use the same player and need nothing more from this record. Each waits for its own work, after alpha.13.
@@ -272,6 +276,8 @@ These use the same player and need nothing more from this record. Each waits for
 
 Each kind of problem in ADR-1403 D11's table of fixes maps to a short macro in this record's format, kept as data beside the table. `[f] Fix` hands the loop the problem's fix, and the loop plays its macro through the player as a second source of events, ahead of any macro the command line plays. A fix plays on the open document: the run is not live, it makes no scratch copy, and the top row says nothing of a macro. The table's macros never press Save, so the change waits for Save as any other does, and Undo takes it back. A macro starts from a tab with nothing open over it, because the fix closes what is open first, and it ends with an `Expect` at the screen it promises. A macro that needs the problem's item, such as a look's name, holds a placeholder that the fix fills; an item with a quote, a space or a control character would break the macro's quoted text, so the fix refuses it and says why. A key from the terminal stops a fix as it stops any macro. Each macro is checked as D8's macros are: it parses, it plays against the fixtures in a test, and its last `Expect` holds.
 
+> Note 2026-12-14: under ADR-1518, proposed for the maintainer, the `Expect` that ends a fix is an `Expect At` at the place the fix promises, and the test that plays each fix, in `tests/scenarios/fixes.rs`, checks the line that says what the fix did. The fixes `fonts-not-active` and `look-fonts-not-active` end with `Expect "Activated"` until the build rewrites them.
+
 ## Consequences
 
 ### Positive
@@ -299,6 +305,8 @@ Each kind of problem in ADR-1403 D11's table of fixes maps to a short macro in t
 - **A pty driver, such as expectrl or rexpect.** Such a crate types bytes into a pty and matches what comes back. It tests the decoder as well, but it reads the TUI only as characters on a terminal, and it covers only the pty's side of the job. The scenario tests already rest on the state machine, and a macro keeps to the same ground.
 - **A tape parser from crates.io, such as xacli-testing.** It is small and little used, and it parses VHS's full syntax, of which a macro needs a subset with additions of vtium's own. A parser of a few hundred lines in vtium's own crate costs less than a dependency to audit and follow.
 - **The use cases' steps as the macro format.** A use case speaks in a person's words, such as `Choose New look.`, and becomes a help page. A macro must also press any key with any modifier, and it must play from standard input over ssh, where a person's sentences are harder to write and to check. The two formats share the code that finds a label.
+
+> Note 2026-12-15: under ADR-1518, proposed for the maintainer, a use case no longer becomes a help page. It is an acceptance test case, and no package carries it. A help page's automation is a macro that ships with help text of its own, and an acceptance test case may play that macro to test it.
 - **A mouse click at the label's cell, for every `Click`.** That would test the mouse handling, but mouse reporting is on only on some screens, and a key path of clicks at cells breaks whenever the layout moves. The keys a person would press keep working while the labels stay. So `Click` presses keys, and `Click Mouse` sends the mouse click beside it, for the tests of the mouse (D2).
 
 > Edited 2026-11-28: the steering session's call, in the list of decision 137, added `Click Mouse` (D2). This alternative read "A mouse click at the label's cell", and was rejected for every click.
