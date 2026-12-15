@@ -107,7 +107,6 @@ tier3-text-19/text/latin	drawn by tier 2 on 2026-12-14; waits for the maintainer
 tier3-text-19/text/greek-cyrillic	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/text/combining	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/text/cjk	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-19/text/symbols	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/attributes/each	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/attributes/resets	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/attributes/underline-styles	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
@@ -127,16 +126,13 @@ tier3-text-19/sprites/blocks	drawn by tier 2 on 2026-12-14; waits for the mainta
 tier3-text-19/sprites/braille	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/sprites/legacy	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/escapes/overline	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-19/escapes/charsets	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/escapes/rectangles	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/emoji/emoji	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-19/emoji/utf-8	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/emoji/wide-margin	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/screen/wide-margin	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/screen/ink-scheme	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/screen/double-size	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/screen/scroll-region	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-19/screen/bidi	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/screen/reverse-screen	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-19/screen/palette-change	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/text/ascii	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
@@ -144,7 +140,6 @@ tier3-text-38/text/latin	drawn by tier 2 on 2026-12-14; waits for the maintainer
 tier3-text-38/text/greek-cyrillic	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/text/combining	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/text/cjk	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-38/text/symbols	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/attributes/each	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/attributes/resets	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/attributes/underline-styles	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
@@ -164,16 +159,13 @@ tier3-text-38/sprites/blocks	drawn by tier 2 on 2026-12-14; waits for the mainta
 tier3-text-38/sprites/braille	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/sprites/legacy	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/escapes/overline	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-38/escapes/charsets	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/escapes/rectangles	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/emoji/emoji	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-38/emoji/utf-8	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/emoji/wide-margin	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/screen/wide-margin	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/screen/ink-scheme	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/screen/double-size	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/screen/scroll-region	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
-tier3-text-38/screen/bidi	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/screen/reverse-screen	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 tier3-text-38/screen/palette-change	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
 unifont/attributes/rapid-blink	drawn by tier 2 on 2026-12-14; waits for the maintainer's eye
@@ -295,3 +287,11 @@ outline/text/symbols	redrawn 2026-12-15 after the maintainer's review: the outli
 outline/sprites/nerd-fonts	redrawn 2026-12-15 after the maintainer's review: the outline font set ends with the layers every catalog set ends with, so Symbols Nerd Font Mono and GNU Unifont draw what were boxes
 outline/escapes/charsets	redrawn 2026-12-15 after the maintainer's review: the outline font set ends with the layers every catalog set ends with, so Symbols Nerd Font Mono and GNU Unifont draw what were boxes
 outline/emoji/utf-8	redrawn 2026-12-15 after the maintainer's review: the outline font set ends with the layers every catalog set ends with, so Symbols Nerd Font Mono and GNU Unifont draw what were boxes
+tier3-text-19/text/symbols	redrawn 2026-12-15 after the maintainer's review: tier3-text ends with GNU Unifont, as every catalog font set does, so Unifont draws the Hebrew, the scripts and the symbols that were boxes
+tier3-text-19/escapes/charsets	redrawn 2026-12-15 after the maintainer's review: tier3-text ends with GNU Unifont, as every catalog font set does, so Unifont draws the Hebrew, the scripts and the symbols that were boxes
+tier3-text-19/emoji/utf-8	redrawn 2026-12-15 after the maintainer's review: tier3-text ends with GNU Unifont, as every catalog font set does, so Unifont draws the Hebrew, the scripts and the symbols that were boxes
+tier3-text-19/screen/bidi	redrawn 2026-12-15 after the maintainer's review: tier3-text ends with GNU Unifont, as every catalog font set does, so Unifont draws the Hebrew, the scripts and the symbols that were boxes
+tier3-text-38/text/symbols	redrawn 2026-12-15 after the maintainer's review: tier3-text ends with GNU Unifont, as every catalog font set does, so Unifont draws the Hebrew, the scripts and the symbols that were boxes
+tier3-text-38/escapes/charsets	redrawn 2026-12-15 after the maintainer's review: tier3-text ends with GNU Unifont, as every catalog font set does, so Unifont draws the Hebrew, the scripts and the symbols that were boxes
+tier3-text-38/emoji/utf-8	redrawn 2026-12-15 after the maintainer's review: tier3-text ends with GNU Unifont, as every catalog font set does, so Unifont draws the Hebrew, the scripts and the symbols that were boxes
+tier3-text-38/screen/bidi	redrawn 2026-12-15 after the maintainer's review: tier3-text ends with GNU Unifont, as every catalog font set does, so Unifont draws the Hebrew, the scripts and the symbols that were boxes
