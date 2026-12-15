@@ -11,7 +11,7 @@ the Problems line: Fonts, N fonts the configuration uses are not active	crates/v
 transition [f] Fix on the look's card	docs/architecture/platform/ADR-1403-keys.tsv	f.layer.look
 transition [f] Fix on the Problems screen	docs/architecture/platform/ADR-1403-keys.tsv	f.layer.problems
 the look's fix activates its fonts that are not active	crates/vtium-config-core/src/fixes/mod.rs	Kind::LookFontsNotActive
-the look's fix is a macro that ends in the card's [A]	crates/vtium-config-core/src/fixes/look-fonts-not-active.vtmacro	Expect "Activated"
+the look's fix is a macro that ends in the card's [A]	crates/vtium-config-core/src/fixes/look-fonts-not-active.vtmacro	Expect At looks.look
 the fonts activated are those installed and trusted, as one change	crates/vtium-config-tab-looks/src/missing.rs	activate
 Activated 3 fonts the configuration uses. [Ctrl+Z] undoes it.	crates/vtium-config-core/src/fontuse/activate/words.rs	activated
 a font that is not installed is never activated	crates/vtium-config-core/src/fontuse/activate.rs	Activated::of
