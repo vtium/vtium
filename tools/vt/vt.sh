@@ -206,7 +206,9 @@ if [ "$mode" = accept ]; then
 fi
 
 # The acceptance pass judges each font page in the font sets that the page's
-# "# frits:" and "# font-switch:" lines name. vtium draws a font only while
+# "# frits:" and "# font-switch:" lines name, and each test case the card
+# leaves out in the font sets its configurations name, which accept.sh reads
+# from the specimens binary. vtium draws a font only while
 # the batch file lists it, and treats any other font as missing, so a font
 # set whose fonts are not active draws in vtium's built-in font, and the
 # pass would judge that font instead. So before vtium starts, vt.sh asks
@@ -218,7 +220,7 @@ inactive_re=": The font (/.+) is not active, so vtium treats it as missing and d
 refused_re=": vtium treats the font (/.+) as missing, because (.+) vtium draws its characters from the next font in the set\.$"
 check_fonts() {
 	local names name dir out status line batch='' refused='' found=() activate=() wanted=() seen=" "
-	names=$(ACCEPT_ONLY=${VTIUM_VT_PAGES:-} ACCEPT_PAGES='' "$here/accept.sh" --frits) ||
+	names=$(ACCEPT_ONLY=${VTIUM_VT_PAGES:-} ACCEPT_PAGES='' ACCEPT_SPECIMENS=$specimens "$here/accept.sh" --frits) ||
 		die "accept.sh cannot list the font sets the pass uses (above)"
 	[ -n "$names" ] || return 0
 	mapfile -t wanted <<<"$names"

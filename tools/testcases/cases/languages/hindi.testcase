@@ -1,0 +1,32 @@
+# The first sentence of Article 1 of the Universal Declaration of Human
+# Rights in Hindi, in Devanagari, from tools/vt/sections/text/udhr-article1.tsv, then a
+# few of its words in each style SGR gives (ADR-1501 D7).
+title: Hindi text in each style
+covers: text.grapheme, text.outline
+expected: Devanagari letters whole, joined consonants one shape where the font has one, vowel signs beside or above their letters; breaks in the top bar at cell edges are expected today. In the bitmap set, letters are squeezed narrow but keep every stroke, ा's stem too.
+fail: Boxes, dotted circles, a vowel sign on the wrong side of its consonant, a sign in a cell of its own, or a letter whose sides are cut off.
+configurations: acceptance-outline, acceptance-bitmap
+configurations-reason: The expected result is what an outline font set and a bitmap font set each draw of the text, so the test case runs in one font set of each kind: the VT review's acceptance-outline and acceptance-bitmap.
+size: 40x21
+fixture:
+1 \e[90mThe UDHR, Article 1:
+2 सभी मनुष्यों को गौरव और अधिकारों के मामले में
+3 जन्मजात स्वतन्त्रता और समानता प्राप्त है ।
+4 \e[90mWords for "freedom and equality":
+5 \e[90mplain     \e[m\e[0mस्वतन्त्रता और समानता
+6 \e[90mbold      \e[m\e[1mस्वतन्त्रता और समानता
+7 \e[90mitalic    \e[m\e[3mस्वतन्त्रता और समानता
+8 \e[90mb italic  \e[m\e[1;3mस्वतन्त्रता और समानता
+9 \e[90mdim       \e[m\e[2mस्वतन्त्रता और समानता
+10 \e[90mreverse   \e[m\e[7mस्वतन्त्रता और समानता
+11 \e[90munderline \e[m\e[4mस्वतन्त्रता और समानता
+12 \e[90mdouble    \e[m\e[4:2mस्वतन्त्रता और समानता
+13 \e[90mcurly     \e[m\e[4:3mस्वतन्त्रता और समानता
+14 \e[90mdotted    \e[m\e[4:4mस्वतन्त्रता और समानता
+15 \e[90mdashed    \e[m\e[4:5mस्वतन्त्रता और समानता
+16 \e[90mred line  \e[m\e[4;58:5:196mस्वतन्त्रता और समानता
+17 \e[90mstruck    \e[m\e[9mस्वतन्त्रता और समानता
+18 \e[90moverline  \e[m\e[53mस्वतन्त्रता और समानता
+19 \e[90mraised    \e[m\e[73mस्वतन्त्रता और समानता
+20 \e[90mlowered   \e[m\e[74mस्वतन्त्रता और समानता
+21 \e[90mUnicode:  \e[mx² H₂O

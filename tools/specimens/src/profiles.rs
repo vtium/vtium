@@ -229,13 +229,17 @@ impl Layout {
     /// than a test case, or too short for the tallest one with its title.
     pub fn new(cols: usize, rows: usize) -> Option<Layout> {
         let cases = vtium_testcases::cases();
+        // the card's test cases, by their indexes in the repository
+        let on: Vec<usize> = (0..cases.len())
+            .filter(|&i| crate::card::on_card(&cases[i]))
+            .collect();
         let across = cols / COLS;
         let tall = |i: usize| 1 + cases[i].size.rows;
-        if across == 0 || (0..cases.len()).any(|i| tall(i) > rows) || TITLE_CARD_ROWS > rows {
+        if across == 0 || on.iter().any(|&i| tall(i) > rows) || TITLE_CARD_ROWS > rows {
             return None;
         }
         let left = (cols - across * COLS) / 2;
-        let shared = (0..cases.len()).filter(|&i| cases[i].isolated.is_none());
+        let shared = on.iter().copied().filter(|&i| cases[i].isolated.is_none());
         let columns = columns(shared, rows, TITLE_CARD_ROWS);
         let mut screens: Vec<Vec<Placed>> = columns
             .chunks(across)
@@ -252,11 +256,8 @@ impl Layout {
                     .collect()
             })
             .collect();
-        for (case, c) in cases
-            .iter()
-            .enumerate()
-            .filter(|(_, c)| c.isolated.is_some())
-        {
+        for case in on.into_iter().filter(|&i| cases[i].isolated.is_some()) {
+            let c = &cases[case];
             let left = if c.right_edge { cols - c.size.cols } else { 0 };
             screens.push(vec![Placed { case, top: 0, left }]);
         }
@@ -672,7 +673,7 @@ mod tests {
     fn an_isolated_test_case_has_a_page_to_itself() {
         let cases = vtium_testcases::cases();
         let isolated: Vec<usize> = (0..cases.len())
-            .filter(|&i| cases[i].isolated.is_some())
+            .filter(|&i| cases[i].isolated.is_some() && crate::card::on_card(&cases[i]))
             .collect();
         assert!(!isolated.is_empty());
         let mut grids: Vec<Layout> = PROFILES.iter().map(|p| p.layout().unwrap()).collect();

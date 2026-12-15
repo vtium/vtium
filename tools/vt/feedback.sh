@@ -340,7 +340,7 @@ compare)
 		for (s = 1; s <= 2; s++) {
 			side = s == 1 ? "A" : "B"
 			if (npaired[side])
-				printf "\n%d page%s of %s became tests on the card in %s, and each is paired with its tests (card.map)\n",
+				printf "\n%d page%s of %s became test cases in %s, and each is paired with its test cases (card.map)\n",
 					npaired[side], npaired[side] == 1 ? "" : "s", side, side == "A" ? "B" : "A"
 		}
 		printf "\n%-24s  %-7s  %-7s\n", "page", "A", "B"

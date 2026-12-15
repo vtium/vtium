@@ -1,0 +1,45 @@
+# kitty graphics in the two layers below the text, both sent as raw pixels
+# (f=32, RGBA), which vtium decodes itself without the image helper. Left,
+# a 16x8 gradient below cell backgrounds (z=-1073741825), its right half at
+# half alpha; right, a 16x16 disc, clear outside it, below text (z=-1).
+# Each is scaled into 18x5 cells and placed at the cursor without moving
+# it (C=1); q=2 keeps every reply off the screen.
+title: kitty below backgrounds and below text
+covers: image.kitty, image.overlap
+expected: Left, a gradient, dimmer on its right half, with the blue and green cells solid over it and the plain words over it. Right, a pink disc with every word over it.
+fail: The gradient over the blue or green cells, the disc over a word, or either picture missing.
+size: 40x6
+fixture:
+1 \e_Ga=T,i=1,q=2,C=1,f=32,s=16,v=8,c=18,r=5,z=-1073741825;AABA/xEAQP8iA
++ ED/MwBA/0QAQP9VAED/ZgBA/3cAQP+IAECAmQBAgKoAQIC7AECAzABAgN0AQIDuAECA/wBAgAA
++ kQP8RJED/IiRA/zMkQP9EJED/VSRA/2YkQP93JED/iCRAgJkkQICqJECAuyRAgMwkQIDdJECA7
++ iRAgP8kQIAASED/EUhA/yJIQP8zSED/REhA/1VIQP9mSED/d0hA/4hIQICZSECAqkhAgLtIQID
++ MSECA3UhAgO5IQID/SECAAG1A/xFtQP8ibUD/M21A/0RtQP9VbUD/Zm1A/3dtQP+IbUCAmW1Ag
++ KptQIC7bUCAzG1AgN1tQIDubUCA/21AgACRQP8RkUD/IpFA/zORQP9EkUD/VZFA/2aRQP93kUD
++ /iJFAgJmRQICqkUCAu5FAgMyRQIDdkUCA7pFAgP+RQIAAtkD/EbZA/yK2QP8ztkD/RLZA/1W2Q
++ P9mtkD/d7ZA/4i2QICZtkCAqrZAgLu2QIDMtkCA3bZAgO62QID/tkCAANpA/xHaQP8i2kD/M9p
++ A/0TaQP9V2kD/ZtpA/3faQP+I2kCAmdpAgKraQIC72kCAzNpAgN3aQIDu2kCA/9pAgAD/QP8R/
++ 0D/Iv9A/zP/QP9E/0D/Vf9A/2b/QP93/0D/iP9AgJn/QICq/0CAu/9AgMz/QIDd/0CA7v9AgP/
++ /QIA=\e\\\e[{row 1};{col 21}H\e_Ga=T,i=2,q=2,C=1,f=32,s=16,v=16,c=18,r=5,z
++ =-1;AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
++ AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/foz//36M//9+jP//foz//36M//9+jP//foz/
++ /36M/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/hIz//4SM//+EjP//hIz//4SM//+EjP
++ //hIz//4SM//+EjP//hIz/AAAAAAAAAAAAAAAAAAAAAAAAAAD/ioz//4qM//+KjP//ioz//4qM
++ //+KjP//ioz//4qM//+KjP//ioz//4qM//+KjP8AAAAAAAAAAAAAAAD/kIz//5CM//+QjP//kI
++ z//5CM//+QjP//kIz//5CM//+QjP//kIz//5CM//+QjP//kIz//5CM/wAAAAAAAAAA/5aM//+W
++ jP//loz//5aM//+WjP//loz//5aM//+WjP//loz//5aM//+WjP//loz//5aM//+WjP8AAAAAAA
++ AAAP+cjP//nIz//5yM//+cjP//nIz//5yM//+cjP//nIz//5yM//+cjP//nIz//5yM//+cjP//
++ nIz/AAAAAAAAAAD/ooz//6KM//+ijP//ooz//6KM//+ijP//ooz//6KM//+ijP//ooz//6KM//
++ +ijP//ooz//6KM/wAAAAAAAAAA/6iM//+ojP//qIz//6iM//+ojP//qIz//6iM//+ojP//qIz/
++ /6iM//+ojP//qIz//6iM//+ojP8AAAAAAAAAAP+ujP//roz//66M//+ujP//roz//66M//+ujP
++ //roz//66M//+ujP//roz//66M//+ujP//roz/AAAAAAAAAAD/tIz//7SM//+0jP//tIz//7SM
++ //+0jP//tIz//7SM//+0jP//tIz//7SM//+0jP//tIz//7SM/wAAAAAAAAAA/7qM//+6jP//uo
++ z//7qM//+6jP//uoz//7qM//+6jP//uoz//7qM//+6jP//uoz//7qM//+6jP8AAAAAAAAAAAAA
++ AAD/wIz//8CM///AjP//wIz//8CM///AjP//wIz//8CM///AjP//wIz//8CM///AjP8AAAAAAA
++ AAAAAAAAAAAAAAAAAAAP/GjP//xoz//8aM///GjP//xoz//8aM///GjP//xoz//8aM///GjP8A
++ AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/8yM///MjP//zIz//8yM///MjP//zIz//8yM//
++ /MjP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
++ AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==\e\\
+2 \e[44m blue \e[m and \e[42m green \e[m  \e[44m blue \e[m and \e[42m green \e[m
+4 \e[44m blue \e[m and \e[42m green \e[m  \e[44m blue \e[m and \e[42m green \e[m
+6 \e[90mbelow backgrounds   below text

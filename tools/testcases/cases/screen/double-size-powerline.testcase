@@ -1,0 +1,20 @@
+# Powerline separators on lines of double size: a prompt of colored
+# segments, each closed by U+E0B0, then the thin separator U+E0B1, on a
+# line of the normal size, a double-width line and a double-height pair.
+#
+# References:
+# - ADR-1308 D1: a double-size line draws each character at twice the
+#   width, and at twice the height across a pair.
+title: Powerline arrows on double-size lines
+covers: text.line-size, text.font-merge, ADR-1308 D1
+expected: The prompt at normal size, double width, and double height: each arrow as tall as its segment and joined to it, with no gap, at every size.
+fail: A hollow box where an arrow should be, an arrow shorter than its segment, or a gap in an arrow.
+isolated: A double-width or double-height line takes its whole row, counted from the grid's left edge.
+configurations: glyph-fit-default
+configurations-reason: Only a font set that merges a Powerline font draws U+E0B0 and U+E0B1, and glyph-fit-default is the VT review's one that does.
+size: 40x4
+fixture:
+1 \e[30;44m vt \e[34;42m\u{e0b0}\e[30m src \e[32;49m\u{e0b0}\e[m \u{e0b1}
+2 \e#6\e[30;44m vt \e[34;42m\u{e0b0}\e[30m src \e[32;49m\u{e0b0}\e[m \u{e0b1}
+3 \e#3\e[30;44m vt \e[34;42m\u{e0b0}\e[30m src \e[32;49m\u{e0b0}\e[m \u{e0b1}
+4 \e#4\e[30;44m vt \e[34;42m\u{e0b0}\e[30m src \e[32;49m\u{e0b0}\e[m \u{e0b1}
