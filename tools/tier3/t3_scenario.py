@@ -30,6 +30,7 @@ import t3_seat
 import t3_sessions
 import t3_showcase
 import t3_split
+import t3_testcases
 import t3_trial
 import t3_use_cases
 import t3img
@@ -1253,10 +1254,15 @@ def evaluate_variant(variant, caps, meta, log, features=()):
     """The report entries of `variant`'s cases from their captures, each
     judged by its baseline for a tree whose console is built with `features`
     (t3_evaluate.baseline_for), or given the variant's own verdict
-    ("verdict"), which no baseline decides."""
-    return [evaluate(variant, case, caps.get(case), meta, log,
-                     verdict=VARIANTS[variant].get("verdict"), features=features)
-            for case in variant_cases(variant)]
+    ("verdict"), which no baseline decides, then the test cases of the
+    test repository it plays, each judged by tier 2's baseline
+    (t3_testcases.evaluate)."""
+    out = [evaluate(variant, case, caps.get(case), meta, log,
+                    verdict=VARIANTS[variant].get("verdict"), features=features)
+           for case in variant_cases(variant)]
+    if t3_testcases.configuration_of(variant):
+        out += t3_testcases.evaluate(variant, caps, meta)
+    return out
 
 
 def wait_install(vm):
@@ -1384,7 +1390,8 @@ def build_disc(variant, work, impl):
     t3-novt, the script that hides /dev/tty0 from vtium, if vtium runs as on
     a machine without kernel VTs, the probe t3-probe if the agent runs
     it (t3_handover), and the use cases' plans and scripts in use-cases if
-    it plays them (t3_use_cases)."""
+    it plays them (t3_use_cases), and the screens of the test repository's
+    test cases if it plays them, with their plan in `work` (t3_testcases)."""
     disc = os.path.join(work, "disc")
     shutil.rmtree(disc, ignore_errors=True)
     os.makedirs(disc)
@@ -1403,6 +1410,9 @@ def build_disc(variant, work, impl):
     if VARIANTS[variant].get("showcase"):
         t3_showcase.disc_fonts(disc)
         t3_showcase.disc_screens(os.path.join(disc, "screens"))
+    if t3_testcases.configuration_of(variant):
+        t3_testcases.disc(variant, os.path.join(disc, "screens"), work, display_size(variant),
+                          t3_pointer.variant_smooth(VARIANTS[variant]))
     if VARIANTS[variant].get("image_account") == "nobody":
         open(os.path.join(disc, "no-image-account"), "w").close()
     if VARIANTS[variant].get("rpc_pipefs"):
@@ -1861,7 +1871,8 @@ def check_prelogin(variant, vm, work, prompt, caps, errors, log):
 def draw_screens(variant, vm, work, prompt, caps, errors, log, phase):
     """Log in at the console's `prompt`, draw every screen and its keyed
     cases, then switch VTs away and back unless the variant switches none,
-    and run its checks, filling `caps` with each case's capture and
+    play the test cases of the test repository if it plays them
+    (t3_testcases), and run its checks, filling `caps` with each case's capture and
     `errors` with each case's error."""
     v = VARIANTS[variant]
     outputs = v.get("outputs", [])
@@ -1929,6 +1940,8 @@ def draw_screens(variant, vm, work, prompt, caps, errors, log, phase):
     if v.get("pointer"):
         check_pointer(variant, vm, work, caps, errors, log)
         phase(t3_pointer.CASE)
+    if t3_testcases.configuration_of(variant):
+        t3_testcases.play(vm, work, caps, errors, log, phase)
     run_checks(variant, vm, work, caps, errors, log, phase)
 
 
