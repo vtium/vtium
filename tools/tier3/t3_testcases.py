@@ -141,6 +141,26 @@ NOT_PLAYED = {
 }
 
 
+# Tier 3's own screens that test cases replace, each with the test cases
+# that check what it checks. A variant that plays the test cases draws
+# none of them (t3_scenario.PLAYING_SCREENS), and keeps no baseline of
+# them. A screen joins this table only once each of its test cases has an
+# approved tier 2 baseline in the configuration of every variant that
+# drops it, which test_t3.py's RetiredScreensTest checks. Whether each
+# test case also passes in those variants shows only in a run of tier 3.
+REPLACED = {
+    "sgr": ["color/sixteen", "color/backgrounds", "color/256", "color/24-bit",
+            "attributes/each", "attributes/together"],
+    "colour-forms": ["color/forms"],
+    "underline-colour": ["attributes/underline-colors", "attributes/together"],
+    "strike": ["attributes/strike", "attributes/each", "attributes/together"],
+    "boxdraw": ["sprites/boxes", "sprites/blocks"],
+    "blocks": ["sprites/blocks", "sprites/boxes", "sprites/legacy"],
+    "mosaic": ["sprites/braille", "sprites/legacy"],
+    "combining": ["text/combining"],
+}
+
+
 def selection(configuration, cases):
     """(the test cases of `cases` that run in `configuration`, {id: why}
     for each one skipped): a test case whose `configurations` field leaves

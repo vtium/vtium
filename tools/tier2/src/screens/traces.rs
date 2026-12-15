@@ -192,33 +192,13 @@ const TRACES: &[Trace] = &[
     ),
     t("redraw-unifont", Orphan, n(None, None, Some(BASELINE_SIZE))),
     t(
-        "ascii-unifont",
-        Verifies(&["text.psf"]),
-        n(None, None, Some(BASELINE_SIZE)),
-    ),
-    t(
-        "bold-unifont",
-        Verifies(&["sgr.bold"]),
-        n(None, None, Some(BASELINE_SIZE)),
-    ),
-    t(
         "palette-unifont",
         Verifies(&["sgr.palette", "sgr.extended-color"]),
         n(None, None, Some(BASELINE_SIZE)),
     ),
     t(
-        "inverse-unifont",
-        Verifies(&["sgr.inverse"]),
-        n(None, None, Some(BASELINE_SIZE)),
-    ),
-    t(
         "cjk-unifont",
         Verifies(&["text.grapheme"]),
-        n(None, None, Some(BASELINE_SIZE)),
-    ),
-    t(
-        "box-unifont",
-        Verifies(&["text.sprites"]),
         n(None, None, Some(BASELINE_SIZE)),
     ),
     t(
@@ -457,11 +437,6 @@ const TRACES: &[Trace] = &[
         "small-640x480-1bit",
         Verifies(&["text.psf", "ADR-1301 D7"]),
         n(Some(PANEL_640_ONE_BIT), Some(PSF), Some(GRID_640)),
-    ),
-    t(
-        "palette-unifont-1bit",
-        Verifies(&["sgr.palette", "sgr.extended-color", "ADR-1301 D7"]),
-        n(Some(ONE_BIT), None, Some(BASELINE_SIZE)),
     ),
     t(
         "underline-unifont-1bit",
@@ -880,28 +855,8 @@ const TRACES: &[Trace] = &[
     ),
     // outline.rs
     t(
-        "ascii",
-        Verifies(&["text.outline"]),
-        n(None, Some(OUTLINE_TWIN), Some(BASELINE_SIZE)),
-    ),
-    t(
         "bold",
         Verifies(&["sgr.bold", "sgr.italic", "text.outline", "ADR-1306 D12"]),
-        n(None, Some(OUTLINE_TWIN), Some(BASELINE_SIZE)),
-    ),
-    t(
-        "palette",
-        Verifies(&["sgr.palette", "sgr.extended-color"]),
-        n(None, Some(OUTLINE_TWIN), Some(BASELINE_SIZE)),
-    ),
-    t(
-        "inverse",
-        Verifies(&["sgr.inverse"]),
-        n(None, Some(OUTLINE_TWIN), Some(BASELINE_SIZE)),
-    ),
-    t(
-        "box",
-        Verifies(&["text.sprites"]),
         n(None, Some(OUTLINE_TWIN), Some(BASELINE_SIZE)),
     ),
     t(

@@ -65,7 +65,7 @@ The outline screens, in the test font set at 16 pixels:
 
 | Screen | What it covers |
 |---|---|
-| `ascii`, `palette`, `inverse`, `box`, `underline`, `strike`, `deco-config`, `deco-force`, `combining`, `mosaic`, `legacy`, `redraw` | The text screens their `-unifont` twins draw, in DejaVu Sans Mono's 9x16 cell, `mosaic` 72 by 16 cells, `legacy` 72 by 12 and the others 48 by 10: printable ASCII, the palette, reverse video, box drawing, each underline style, strike-through, the configured decoration colors with and without `force-decoration-colors`, combining marks shaped by the engine, the mosaic sprites, the block shapes of Symbols for Legacy Computing, and four frames into two buffers |
+| `underline`, `strike`, `deco-config`, `deco-force`, `combining`, `mosaic`, `legacy`, `redraw` | The text screens their `-unifont` twins draw, in DejaVu Sans Mono's 9x16 cell, `mosaic` 72 by 16 cells, `legacy` 72 by 12 and the others 48 by 10: each underline style, strike-through, the configured decoration colors with and without `force-decoration-colors`, combining marks shaped by the engine, the mosaic sprites, the block shapes of Symbols for Legacy Computing, and four frames into two buffers |
 | `bold` | Bold, italic and bold italic beside regular, drawn from DejaVu Sans Mono's Bold, Oblique and Bold Oblique faces |
 | `underline-spaces` | Each underline style, the strike and the overline over spaces alone, with no character the font draws on screen: the lines where DejaVu Sans Mono's own tables put them, as on the `underline` screen |
 | `emoji-mono` | The emoji screen in the frit as a default install draws it without its color emoji font, which ends it with GNU Unifont, the layer `unifont` every build installs: each emoji in the text color, from DejaVu Sans Mono, Noto Sans CJK or Unifont |
@@ -159,7 +159,7 @@ vtium's own screens are drawn in unifont:
 | `look-dim`, `look-high-contrast`, `look-night`, `look-protanopia`, `look-tritanopia` | The preset vtlooks of color filters vtium ships, read from their files in `crates/vtium/install/looks` by vtium-settings's vtlook reader, on `look-amber`'s screen: the dim screen, more contrast, the warm night light, and the corrections for protanopia and tritanopia (ADR-1304 D8, D21) |
 | `shader-plain`, `shader-scanlines`, `shader-scanlines-dense`, `shader-mask`, `shader-mask-slot-right` | The shader card with no vtlook, then the scanlines and mask shaders, which draw on both paths, each at its defaults and at one other setting: scanlines every second row at 0.6, and the slot mask at 0.6 in stripes two pixels wide on a display turned a quarter right, where the mask follows the panel's own columns (ADR-1304 D3, D15). The screens only the GPU path draws are in [The shaders](#the-shaders) |
 | `palette-kiln`, `palette-dracula`, `palette-catppuccin-latte`, `palette-catppuccin-frappe`, `palette-catppuccin-macchiato`, `palette-catppuccin-mocha`, `palette-tokyo-night`, `palette-tokyo-night-storm`, `palette-tokyo-night-moon`, `palette-tokyo-night-day`, `palette-gruvbox-dark`, `palette-gruvbox-light`, `palette-sunny`, `palette-ink` | Each color scheme vtium ships, read from its file in `crates/vtium/install/palettes` by vtium-settings's palette reader and given to the terminal as a head gives a look's palette (ADR-1205 D10). Each draws one screen of 40 by 12 cells: the sixteen colors as labelled swatches, normal, bold and dim text, colored words, a prompt, an `ls --color` listing, a `git diff`, the cursor, and a selected line, in the scheme's cursor and selection colors where its file sets them |
-| `small-320x240-1bit`, `small-640x480-1bit`, `palette-unifont-1bit`, `underline-unifont-1bit`, `legacy-unifont-1bit` | The same screens on a 1-bit display, each cell lit or unlit by its colors and every pixel black or white (vtium/vtium#135) |
+| `small-320x240-1bit`, `small-640x480-1bit`, `underline-unifont-1bit`, `legacy-unifont-1bit` | The same screens on a 1-bit display, each cell lit or unlit by its colors and every pixel black or white (vtium/vtium#135) |
 | `light-theme-1bit` | A light theme set by OSC 10 and 11 on a 1-bit display: the screen lit and the default text unlit, colored cells flipping from it (vtium/vtium#135) |
 | `osd-full`, `osd-minimal` | vtium's on-screen display over a shell session in unifont: the full line in its status box across the top, and the minimal dot in the top-right cell, each drawn as the console draws it over a frame (ADR-1401 D5, vtium/vtium#169) |
 | `notice-trial-800x480` | The countdown notice of a trial of a new configuration on the small display, over the same shell session as the notices below: every head shows it on every lit display while the trial's count runs, above anything else it shows, and its seconds count down (ADR-1401 D12). The words come from `notice::trial`, so a reworded notice moves the baseline |
@@ -168,7 +168,7 @@ vtium's own screens are drawn in unifont:
 | `scheme-light-notice`, `scheme-light-osd`, `scheme-dark-notice`, `scheme-dark-osd`, `scheme-color-blind-safe-notice`, `scheme-color-blind-safe-osd` | The three other color schemes the example configuration carries for the notices and the on-screen display, `light`, `dark` and `color-blind-safe`, so they can be compared side by side with each other and with the default colors of `osd-minimal-notice-800x480` and `osd-full-800x480` (ADR-1401 D5). Each scheme draws twice over a shell session, 100 by 8 cells in unifont, `light` on a light terminal set by OSC 10 and 11: the notice that no keyboard was found with the minimal dot, which shows the notice's three colors and the on-screen display's text and box, and the full line alone, which shows the on-screen display's three. The colors come from the key table's schemes, which the example's lines are tested to set |
 | `vitrified-320x240`, `vitrified-640x480` | The two `small-` screens drawn from the glyphs vtium-config's engine, the one the helper runs, generates from a frit naming each test font, filled as a default install fills a font set: GNU Unifont, the layer `unifont`, where its 8x16 glyphs fit the cell, then the built-in font's strike for the cell (ADR-1301 D2, ADR-1204 D2, vtium/vtium#126, vtium/vtium#145) |
 | `builtin-floor` | The font floor: vtium with no font file at all, only its binary, on a 640x480 display. A login, a shell and each block the built-in font holds in its 8x16 strike, then characters it lacks, each as a hollow box as wide as its cells (ADR-1204 D1). Tier 3's `builtin-font/builtin-login` is the same floor on a real console |
-| `ascii-unifont`, `bold-unifont`, `palette-unifont`, `inverse-unifont`, `cjk-unifont`, `box-unifont`, `underline-unifont`, `strike-unifont`, `deco-config-unifont`, `deco-force-unifont`, `combining-unifont`, `mosaic-unifont`, `legacy-unifont`, `emoji-unifont` | The outline-font text screens of the same names, byte for byte, in unifont, but for the outline `bold` screen's two lines of italic; `deco-config` and `deco-force` set `underline-color=196`, `strike-color=#00c0ff` and, for `deco-force`, `force-decoration-colors` |
+| `palette-unifont`, `cjk-unifont`, `underline-unifont`, `strike-unifont`, `deco-config-unifont`, `deco-force-unifont`, `combining-unifont`, `mosaic-unifont`, `legacy-unifont`, `emoji-unifont` | The outline-font text screens of the same names, byte for byte, in unifont, and `palette-unifont` the palette's: the 16 background colors, the 16 foreground colors on letter pairs, a ramp through the 256-color palette and a 24-bit gradient; `deco-config` and `deco-force` set `underline-color=196`, `strike-color=#00c0ff` and, for `deco-force`, `force-decoration-colors` |
 | `underline-unifont-2x` | The `underline-unifont` screen in unifont at twice its size, in 16x32 cells: each double underline below the letters, in two lines one row thick |
 | `link-hover-unifont`, `link-hover-unifont-1bit` | Links (OSC 8) with the pointer over one whose pieces on several rows share an id, under each style a cell can carry and wrapped from the last column, in color and on a 1-bit display: the hovered link's dashed underline (ADR-1002, "Drawing") |
 | `link-overlay-unifont`, `link-overlay-cut-unifont`, `link-overlay-reverse-unifont` | A link (OSC 8) under the pointer with Ctrl held, the last under reverse video (DECSCNM): its address on the overlay row from the row's first column in the default colors inverted, over only the cells the address takes, on the bottom row with the pointer on the top row, and on the top row, cut at the row's end with `…`, with the pointer on the bottom row (ADR-1002, "Drawing") |
@@ -235,7 +235,42 @@ Tier 3 has six 2D variants that draw every screen, and the two `tier3-text-` con
 
 The baselines are vtium's own and live in the test repository, as `tools/testcases/baselines/tier2/<configuration>/<id>.ppm`. Each is judged exactly, unless a sidecar `<id>.tol` beside it says otherwise, as for a screen. `tools/testcases/baselines/tier2/unapproved.tsv` lists every baseline the maintainer has not approved, and the approval page shows them beside tier 2's own (`make picture-sheet`). A case whose baseline is missing fails the run, and its note names `make tier2-record`. That target draws each missing baseline once on the CPU path, and adds its row to `unapproved.tsv` with the reason `REASON` gives. The default reason is `drawn by tier 2 on DATE; waits for the maintainer's eye`, with the day's date. It never writes over a baseline that exists: a baseline that moves is removed by hand first, in a baseline commit of its own. A baseline that no test case draws in its configuration is `missing` too. An unapproved row that names no case the run draws stops the run before any case runs.
 
-Many test cases draw what tier 2's screens in the design note's groups 1 to 13 draw (`docs/design-notes/alpha16-test-inventory.md`). Each screen in the table below can be retired once the baselines of the test cases beside it are approved, and until then it stays. The screens of those groups that the table leaves out draw what no test case draws:
+Many test cases draw what tier 2's screens in the design note's groups 1 to 13 draw (`docs/design-notes/alpha16-test-inventory.md`). A screen is retired once approved baselines of test cases cover every configuration it drew, in a matching configuration of the test cases, and nothing it checks is lost. The screens in the first table are retired that way. The approved baselines of the test cases beside each one hold every character the screen drew, each cell the same pixels as the screen's baseline, and every color its blocks drew. The one exception is the seven middle steps of the palette's 24-bit gradient, and `color/24-bit` draws 24-bit colors across the whole range. The test cases run on the GPU path in each configuration but `unifont-1bit`, as the screens did.
+
+| Retired screen | Test cases that replace it | Configuration |
+|---|---|---|
+| `ascii` | `text/ascii` | `outline` |
+| `ascii-unifont` | `text/ascii` | `unifont` |
+| `inverse` | `color/reverse-dim`, `attributes/each` (reverse on the default colors, and bold reversed) | `outline` |
+| `inverse-unifont` | `color/reverse-dim`, `attributes/each` | `unifont` |
+| `box` | `sprites/boxes`, `sprites/blocks` | `outline` |
+| `box-unifont` | `sprites/boxes`, `sprites/blocks` | `unifont` |
+| `bold-unifont` | `attributes/each`, `color/sixteen` (bold in each of the eight colors) | `unifont` |
+| `palette` | `color/sixteen`, `color/backgrounds`, `color/256`, `color/24-bit` | `outline` |
+| `palette-unifont-1bit` | `color/sixteen`, `color/backgrounds`, `color/256`, `color/24-bit` | `unifont-1bit` |
+
+The screens in the second table draw something that no test case draws in their configuration, and they stay:
+
+| Kept screens | Test cases that draw part of them | What only the screens draw |
+|---|---|---|
+| `strike`, `strike-unifont` | `attributes/strike`, `attributes/together` | a strike on a background, a strike over spaces, and a bold strike |
+| `underline`, `underline-unifont`, `underline-unifont-1bit` | `attributes/underline-styles`, `attributes/underline-colors`, `attributes/together` | an underline on a background |
+| `underline-unifont-2x` | the same | unifont at twice its size, in 16x32 cells, which no configuration draws |
+| `overline`, `overline-unifont` | `escapes/overline` | overlines over accented capitals, on a background, in bold, reversed and over spaces |
+| `bold` | `attributes/each`, `color/sixteen` | bold italic from DejaVu Sans Mono Bold Oblique, which no test case draws in `outline` |
+| `conceal`, `conceal-unifont` | `attributes/conceal` | a concealed overline, and concealed bold italic |
+| `palette-unifont` | `color/sixteen`, `color/backgrounds`, `color/256`, `color/24-bit` | the figure `docs/figures/concepts-screen-palette.png`, which `docs/figures/README.md` draws from this screen |
+| `blocks` | `sprites/blocks` | blocks stacked across many rows |
+| `mosaic`, `mosaic-unifont` | `sprites/braille`, `sprites/legacy` | every Braille pattern and every octant, in codepoint order |
+| `legacy`, `legacy-unifont`, `legacy-unifont-1bit` | `sprites/legacy` | the quadrants U+1CEA8 to U+1CEAF, and the block shapes in yellow on blue |
+| `cjk`, `cjk-unifont` | `text/cjk` | wide text in bold and in reverse |
+| `combining`, `combining-unifont` | `text/combining` | marks underlined, struck and in bold |
+| `emoji`, `emoji-unifont`, `emoji-mono` | `emoji/emoji` | emoji under underline, strike and reverse, an emoji no font draws, and an emoji written at the last column; `emoji-mono` draws them without a color emoji font |
+| `vs16`, `vs16-unifont` | `emoji/emoji` | a heart with no selector, narrow, and an underlined heart with VS16 |
+| `bidi-mixed`, `bidi-mixed-1bit` | `screen/bidi` | Arabic in a left-to-right paragraph, with the numbers after it in the Arabic text's direction, so the date reads 06-11-2024; square and curly brackets mirrored; and outline fonts on a 1-bit display |
+| `lines-dwl`, `lines-dhl`, `lines-mixed` and their `-unifont` twins | `screen/double-size` | color and a selection on double-size lines |
+
+The screens of those groups that neither table names draw what no test case draws:
 
 - a configured decoration color: `deco-*`;
 - blinking: `rapid-blink-*`;
@@ -246,25 +281,6 @@ Many test cases draw what tier 2's screens in the design note's groups 1 to 13 d
 - the width method: `vs16-wcwidth`;
 - the other right-to-left screens and the other line size screens;
 - frames drawn over time: `scroll-*` and `slide-*`.
-
-| Test cases | Screens they draw again (group) | What only the screens draw |
-|---|---|---|
-| `attributes/strike` | `strike`, `strike-unifont` (1) | strikes in color, on a background, in bold and over spaces |
-| `attributes/underline-styles`, `attributes/underline-colors` | `underline`, `underline-unifont`, `underline-unifont-2x`, `underline-unifont-1bit` (2) | underlines on a background, in reverse and in bold |
-| `escapes/overline` | `overline`, `overline-unifont` (3) | overlines over accented capitals, reversed and over spaces |
-| `attributes/each` | `bold`, `bold-unifont` (4) | bold in red, green and blue, and bold italic |
-| `attributes/conceal` | `conceal`, `conceal-unifont` (4) | concealed overlines and bold italic |
-| `color/reverse-dim` | `inverse`, `inverse-unifont` (4) | none |
-| `color/sixteen`, `color/backgrounds`, `color/256`, `color/24-bit` | `palette`, `palette-unifont`, `palette-unifont-1bit` (6) | the 24-bit gradient |
-| `sprites/boxes` | `box`, `box-unifont` (8) | none |
-| `sprites/blocks` | `blocks` (8) | blocks stacked across many rows |
-| `sprites/braille`, `sprites/legacy` | `mosaic`, `mosaic-unifont`, `legacy`, `legacy-unifont`, `legacy-unifont-1bit` (8) | every Braille pattern, sextant and octant in codepoint order |
-| `text/ascii` | `ascii`, `ascii-unifont` (outside the groups) | none |
-| `text/cjk` | `cjk`, `cjk-unifont` (9) | wide text in bold and in reverse |
-| `text/combining` | `combining`, `combining-unifont` (9) | marks underlined, struck and in bold |
-| `emoji/emoji` | `emoji`, `emoji-unifont`, `emoji-mono`, `vs16`, `vs16-unifont` (9) | emoji under underline, strike and reverse |
-| `screen/bidi` | `bidi-mixed`, `bidi-mixed-1bit` (11) | none |
-| `screen/double-size` | `lines-dwl`, `lines-dhl`, `lines-mixed` and their `-unifont` twins (12) | color and a selection on double-size lines |
 
 ## The GPU path
 
