@@ -1,0 +1,51 @@
+size 40x12
+cursor 28,11
+flags AUTO_WRAP
+row 0 |Ink's 16 colors, as it prints them:|
+attr 0 0-34 fg=8
+row 1 |30-33 black   red     green   yellow|
+attr 1 0-5 fg=8
+attr 1 6-13 fg=0
+attr 1 14-21 fg=1
+attr 1 22-29 fg=2
+attr 1 30-37 fg=3
+row 2 |34-37 blue    magenta cyan    white|
+attr 2 0-5 fg=8
+attr 2 6-13 fg=4
+attr 2 14-21 fg=5
+attr 2 22-29 fg=6
+attr 2 30-37 fg=7
+row 3 |90-93 black   red     green   yellow|
+attr 3 0-13 fg=8
+attr 3 14-21 fg=9
+attr 3 22-29 fg=10
+attr 3 30-37 fg=11
+row 4 |94-97 blue    magenta cyan    white|
+attr 4 0-5 fg=8
+attr 4 6-13 fg=12
+attr 4 14-21 fg=13
+attr 4 22-29 fg=14
+attr 4 30-37 fg=15
+row 5 |white text, SGR 97, on each background:|
+attr 5 0-38 fg=8
+row 6 |40-43  black   red     green   yellow|
+attr 6 0-5 fg=8
+attr 6 6-13 fg=15 bg=0
+attr 6 14-21 fg=15 bg=1
+attr 6 22-29 fg=15 bg=2
+attr 6 30-37 fg=15 bg=3
+row 7 |44-47  blue    magenta cyan    white|
+attr 7 0-5 fg=8
+attr 7 6-13 fg=15 bg=4
+attr 7 14-21 fg=15 bg=5
+attr 7 22-29 fg=15 bg=6
+attr 7 30-37 fg=15 bg=7
+row 8 |error: the build failed in main.rs|
+attr 8 0-5 fg=1 bold
+attr 8 27-33 fg=4
+row 9 |- a deleted line|
+attr 9 0-15 fg=1
+row 10 |+ an added line|
+attr 10 0-14 fg=2
+row 11 | reverse video on the paper|
+attr 11 0-27 inverse

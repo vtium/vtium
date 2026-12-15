@@ -5,8 +5,11 @@
 //! INTERFACE.md's "Comparing with the baselines" asks for. Any difference
 //! fails, unless the unapproved list ([`unapproved`]) names the case, whose
 //! baseline then judges nothing until the maintainer reviews it.
+//! [`testcases`] judges the test repository's test cases the same way,
+//! against their state baselines in the test repository.
 
 pub mod chunking;
+pub mod testcases;
 pub mod unapproved;
 
 use std::path::{Path, PathBuf};

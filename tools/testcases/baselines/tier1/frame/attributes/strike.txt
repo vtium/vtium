@@ -1,0 +1,28 @@
+size 40x4
+cursor 22,3
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 160
+frame-cursor 22,3 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |9 wide    中文 日本語|
+cells 0 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 0 10-10 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 0 11-11 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 0 12-12 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 0 13-13 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 0 14-14 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 0 15-15 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 0 16-16 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 0 17-17 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 0 18-18 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 0 19-19 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+cells 0 20-20 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+row 1 |9;7       struck, reversed|
+cells 1 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 1 10-25 w=1 fg=#000000 bg=#e5e5e5 ul=#000000 inverse strike
+row 2 |9;4:3;58  struck, red curl|
+cells 2 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 2 10-25 w=1 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=curly strike
+row 3 |9, 29     struck plain|
+cells 3 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 3 10-15 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike

@@ -8,13 +8,15 @@ The crate is a workspace member, so `cargo test --workspace` builds the tool and
 make tier2                       # every screen against its baseline, after make tier2-fonts
 T2_WIRE=1 make tier2             # the same, each frame drawn from the screen file the session process writes
 make tier2-fonts                 # fetch the outline fonts into their cache
+make tier2-record                # draw each test case's missing baseline, unapproved (REASON=TEXT)
 target/release/tier2 render      # draw every screen into out/render, those only the GPU path draws on llvmpipe, judging nothing
+target/release/tier2 record --reason TEXT    # what make tier2-record runs
 target/release/tier2 compare BASELINE ACTUAL [--tol FILE] [--diff OUT.ppm]
 target/release/tier2 fetch-fonts # what make tier2-fonts runs
 target/release/tier2 ghostty FILE.glsl... [--out DIR]   # draw shaders written for Ghostty over the shader card, printing each one's translation report
 ```
 
-`run` takes `--out DIR` (default `out/` here, which git ignores). It writes each drawn screen to `out/actual/`, each difference to `out/diff/`, and the report to `out/report.json`, deleting any earlier report first. The report's `tools` names vtium's commit as `vtium`, `+dirty` with uncommitted changes, which `make tier2` passes in `T2_VTIUM_REV` as tier 3's report records it; a run started by hand records none. It exits 0 when every case passes, 1 when one does not, and 2 when it refuses to run. `compare` exits 0 on pass or near, 1 on fail and 2 on an input it refuses. Nothing here writes a baseline.
+`run` takes `--out DIR` (default `out/` here, which git ignores). It writes each drawn screen to `out/actual/`, each difference to `out/diff/`, and the report to `out/report.json`, deleting any earlier report first. The report's `tools` names vtium's commit as `vtium`, `+dirty` with uncommitted changes, which `make tier2` passes in `T2_VTIUM_REV` as tier 3's report records it; a run started by hand records none. It exits 0 when every case passes, 1 when one does not, and 2 when it refuses to run. `compare` exits 0 on pass or near, 1 on fail and 2 on an input it refuses. Nothing here writes a baseline of a screen. `record` writes only a test case's baseline that is missing, and lists it as unapproved ([The test cases](#the-test-cases)).
 
 | Path | What it is |
 |---|---|
@@ -41,6 +43,8 @@ target/release/tier2 ghostty FILE.glsl... [--out DIR]   # draw shaders written f
 | `src/slide.rs` | What the screens drawn while the grid slides should show: each frame built by tier 2's model of the slide from the CPU path's drawings of the screen at rest. |
 | `ghostty/` | Two shaders written for Ghostty's `custom-shader`, each its author's file byte for byte: `crt.glsl` (Unlicense) and `vhs.glsl` (MIT), from hackrdotsh/ghostty-shaders at 6b3e4d1c, each with its license in its own header. |
 | `gpu/` | The GPU path's sidecars, `<screen>.tol`, one for each screen the GPU path draws and for each screen only the GPU path draws that is judged against a drawing: exact for now, `max_delta=0` and `max_pixels=0`, the maintainer's decision of 2026-11-03, and unapproved. |
+| `src/testcases.rs` | The test repository's test cases: the test configurations read, each test case planned in each, drawn and judged against its baseline, and a missing baseline recorded. |
+| `configurations.tsv` | Tier 2's test configurations, which every test case of the test repository runs in. |
 | `src/bin/tier2.rs` | The commands. |
 | `pending.tsv` | Each screen tier 2 owes and no screen draws yet, with the issue that owes it: a case the run reports as pending. |
 | `unapproved.tsv` | vtium's baselines the operator has not reviewed. |
@@ -53,7 +57,7 @@ The baselines that were drawn first came from a renderer that used an outline fo
 
 The outline screens draw text from a test font set (a frit, vtium's font set file) that names one open font for each script, in the frit's fallback order (ADR-1503 D9): DejaVu Sans Mono 2.37 with its Regular, Bold, Oblique and Bold Oblique faces, each named by `style=`, then Noto Sans Hebrew and Noto Sans Arabic from the Noto project's release of September 2024, then Noto Sans CJK SC 2.004, then Noto Color Emoji 2.051. DejaVu Sans Mono comes first, so its cell and its size are the font set's, and its `cover=` lines leave out the Hebrew and Arabic blocks, which the two Noto fonts' `cover=` lines take, so Hebrew and Arabic each draw from their own font (ADR-1004 D14). `src/fonts.rs` pins each font by its URL and SHA-256, and `make tier2-fonts` fetches them into `$XDG_CACHE_HOME/vtium/tier2/fonts` (or the directory `VTIUM_TIER2_FONTS` names) and checks each against its SHA-256; DejaVu Sans Mono's four faces come from its release archive, which is unpacked with `tar` and removed. No font is committed, and no font of the system's reaches tier 2. `make tier2` runs `make tier2-fonts` first, and an outline screen whose fonts are absent or not their pinned bytes is an `error` that names `make tier2-fonts`. CI's tier2 job caches the fonts under a key of `src/fonts.rs`.
 
-An outline screen draws as the console draws a frit: through vtium's own face for a frit (`vtium::font::Chosen`), at 16 pixels, in the cell the frit's first source gives there, DejaVu Sans Mono's 9x16. Tier 2 reads what the screen shows in each style, bold, italic, both or neither, after its bytes and again after its second part, as the console reads its displays to ask the helper for glyphs; vtium-config's engine, the one the helper runs (ADR-1301 D2), generates those glyphs from the frit with the cache as its only font directory; and the console's store of generated glyphs holds them, as it holds the helper's answers. A character that no source of the frit holds draws in the built-in font, fitted to the cell, as the console draws it. The console also starts the helper's fill at each cell, and the fill's first answer brings the font's own underline and strike-through lines whatever the screen shows. Tier 2 holds that first answer where the screen shows nothing the helper draws, so a screen of underlined spaces takes the font's lines.
+An outline screen draws as the console draws a frit: through vtium's own face for a frit (`vtium::font::Chosen`), at 16 pixels, in the cell the frit's first source gives there, DejaVu Sans Mono's 9x16. Tier 2 reads what the screen shows in each style, bold, italic, both or neither, after its bytes and again after its second part, as the console reads its displays to ask the helper for glyphs. With the wire option, which `make tier2` builds, it reads the rows of history above the screen too, as the console does. vtium-config's engine, the one the helper runs (ADR-1301 D2), generates those glyphs from the frit with the cache as its only font directory. The console's store of generated glyphs holds them, as it holds the helper's answers. A character that no source of the frit holds draws in the built-in font, fitted to the cell, as the console draws it. The console also starts the helper's fill at each cell, and the fill's first answer brings printable Latin, box drawing and the geometric shapes whatever the screen shows. Tier 2 holds that first answer at each cell it draws at, as the console holds it once the answer is in. Among those glyphs is the frit's own U+25A1, which the console draws for a character that neither the frit nor the built-in font holds (ADR-1200 D22). Those glyphs also bring the font's own underline and strike-through lines, so a screen of underlined spaces takes the font's lines.
 
 A screen tier 2 owes and cannot draw yet is listed in `pending.tsv` with what it waits for. A screen whose drawing shows a defect is drawn by `screens::WAITING`, which `tier2 render` draws and `tier2 run` does not, so no baseline records the defect, and it is listed in `pending.tsv` with the issue that owes the fix; when the fix lands, the screen moves to `screens::CASES`. A baseline that no screen draws is `missing`, and fails. A screen that takes up a pending row adds its baseline to `baselines/`, unapproved until the maintainer reviews it, and the row goes.
 
@@ -201,6 +205,66 @@ Each screen traces to the requirements it verifies (ADR-1503 D11), in its row in
 A screen draws in one test configuration of its own, and its row says why wherever it leaves the default: a display of its own, a size in pixels set apart from its grid's, turned or 1-bit; a font other than unifont at 16 pixels; or a grid wider than 40 columns or taller than 25 rows. Where the GPU path does not draw a screen yet, `trace::gpu_waits` gives the reason, and a screen only the GPU path draws says why in its kind (`screens::Judge`).
 
 `tier2 run` checks the rows before any case runs, prints how many screens trace to a requirement and names the orphans. It refuses to run when a screen has no row, a row names no screen, an id names no row of ADR-1000's tables and no decision of a record, a screen leaves the default on an axis and states no reason, or a row states a reason for an axis the screen keeps at its default.
+
+## The test cases
+
+After its screens, `tier2 run` draws each test case of the test repository, `tools/testcases/`, in each of its test configurations, and judges each drawing against its image baseline (ADR-1503 D11). A test case draws its bytes, `Fixture::placed(0, 0)`, on a fresh terminal of its fixture's own size, with the cursor hidden. Sixel and kitty graphics are on before the bytes, their pictures made in the font's cell, as the console starts a terminal, so a test case's pictures draw. So an isolated test case, which changes the whole screen, leaves nothing to the next. A test case that judges the grid's right edge has its last column on the grid's last. The report names each case `<configuration>/<id>`, such as `outline/attributes/strike`. The run prints the test cases' count on a line of its own, after the screens' count.
+
+The test configurations are the rows of `configurations.tsv`, which `src/testcases.rs` reads and refuses when a row is malformed. Each configuration is a font at a height, a display's depth, and whether the GPU path draws too. Each test case runs in every configuration, unless its file narrows them with `configurations` and its reason. In each configuration it leaves out, the report shows it as `skip`, with that reason, and it fails nothing. A test case's list may name a configuration that tier 2 does not hold, such as a font set of the VT review. The run's summary then names each test case that it draws in none of its configurations, with the configurations the test case names and its reason. The test repository's own test refuses a name that is neither a configuration of tier 2 nor a font set of the VT review. Each configuration varies one axis from `unifont`:
+
+| Configuration | Font and cell | Depth | Paths | What it varies |
+|---|---|---|---|---|
+| `unifont` | GNU Unifont at 16 pixels, 8x16, from the tree's file that every build installs, through the console's own face | color | CPU and GPU | nothing: tier 2's default for its screens |
+| `unifont-1bit` | as `unifont` | 1-bit | CPU | the display's depth |
+| `outline` | the test font set of outline fonts at 16 pixels, DejaVu Sans Mono's 9x16, ended by the layers every catalog font set ends with | color | CPU and GPU | the font: outline glyphs, Noto's fonts for Hebrew, Arabic and CJK, Nerd Fonts' icons, color emoji, and GNU Unifont for the rest |
+| `tier3-text-19` | tier 3's font set `tier3-text` at 19 pixels, 10x19 | color | CPU and GPU | the font and the cell, as tier 3's `2d-1280x800`, `2d-1366x768-potato` and `2d-7680x2160` draw them |
+| `tier3-text-38` | `tier3-text` at 38 pixels, 20x38 | color | CPU and GPU | the font and the cell, as tier 3's `2d-7680x2160-font32` draws them |
+| `acceptance-outline` | the VT review's font set `acceptance-outline` at 16 pixels, DejaVu Sans Mono's 9x16 | color | CPU and GPU | the font: the VT review's outline font set, for the test cases that narrow to it |
+
+The `unifont` configurations draw GNU Unifont through the console's own face, as the console draws its fallback font, and not through the plain Unifont face of tier 2's own unifont screens. That face draws a cluster's first character alone, so it drops a cluster's combining marks, and it draws a joined Arabic letter, which the renderer looks up by a key that starts with U+200D, as Unifont's glyph for U+200D. The console's face draws the marks over their letter and the joined letter as its Arabic presentation form (ADR-1004 D6).
+
+The `outline` configuration's font set is the test font set less its color emoji font, then the layers `nerd-symbols`, `noto-emoji` and `unifont`, spliced as vtium-config ships them (ADR-1204 D5, D6), as every catalog font set ends. The engine finds Symbols Nerd Font Mono and Noto Color Emoji by family in the cache. `src/fonts.rs` pins Symbols Nerd Font Mono 3.4.0, the file the specimens pin, and Unifont comes from the tree's file. So a test case in `outline` draws each character a catalog font set draws, from the same fonts.
+
+A test case shows its text in full in each configuration it runs in. Before a case is judged, tier 2 reads every character its cells hold once its bytes are written, every character of a cluster among them, and asks the configuration's font whether it draws each one: as a sprite under the font's policy, or from a glyph of one of its fonts, the built-in font's among them. White space, controls and default ignorables draw nothing and are not asked about, and nor is a kitty placeholder cluster, U+10EEEE, where a picture draws (ADR-1100 D13). A combining mark is asked about. A case that writes a character no font of its configuration draws, which would draw as a box, fails whatever its baseline, its note naming each such character by its codepoint, and `make tier2-record` does not record it. The fix is a font for those characters in the configuration, the one vtium's own font sets use for them, or the test case narrowing its configurations with why.
+
+A configuration whose font is `vt-frit` draws the VT review's font set of its name, `tools/vt/sections/frits/<name>.vtfrit`, from tier 2's pinned copies of its files, which `VT_STAND_INS` in `src/fonts.rs` lists. Arch Linux's Noto Sans CJK is one collection whose first face is the Japanese one, so Noto Sans CJK JP stands in for it. GNU Unifont comes from the tree's file. Tier 2 refuses a `vt-frit` row whose font set names a file it does not pin. So `acceptance-outline` is the one such configuration: the VT review's other font sets name Terminus, Monoid Nerd Font or JetBrains Mono, which tier 2 does not fetch, and the test cases that narrow to them alone are drawn in no configuration of tier 2.
+
+In a configuration whose paths name the GPU, the GPU path draws each test case on Mesa's llvmpipe, as the case `<configuration>/<id>@gpu`. That drawing is judged exactly against the CPU path's, as every screen's GPU case is today. A 1-bit display waits for present's depth reduction, so `unifont-1bit` names the CPU alone.
+
+Tier 3 has six 2D variants that draw every screen, and the two `tier3-text-` configurations are the grids of four of them. Tier 3's `vtium.conf` names the font set `tier3-text` at 16 points, and `vtium-font32.conf` at 32, both at 86 DPI: that is 19 and 38 pixels. A display's size moves where tier 3 centres its grid, and not what a cell draws, so the three variants at 19 pixels share one configuration. `tier3-text` is DejaVu Sans Mono's four faces, Noto Sans CJK SC, Noto Color Emoji and GNU Unifont, as `tools/tier3/guest/frits/tier3-text.vtfrit` names them. Tier 2 draws it from its own pinned copies of those fonts and the tree's Unifont. So DejaVu Sans Mono draws the Arabic it holds, and Unifont draws the Hebrew and the rest, as in the guest. Tier 3 crops its capture to a test case's cells, and compares the crop with the baseline of its variant's configuration. Tier 2 draws no configuration yet for the other two variants. `2d-potato-min` draws Terminus, the minspec console's font when none is named, and tier 2 does not fetch its files. `2d-potato-min-psf` draws kbd's `default8x16`, a file of the guest's.
+
+The baselines are vtium's own and live in the test repository, as `tools/testcases/baselines/tier2/<configuration>/<id>.ppm`. Each is judged exactly, unless a sidecar `<id>.tol` beside it says otherwise, as for a screen. `tools/testcases/baselines/tier2/unapproved.tsv` lists every baseline the maintainer has not approved, and the approval page shows them beside tier 2's own (`make picture-sheet`). A case whose baseline is missing fails the run, and its note names `make tier2-record`. That target draws each missing baseline once on the CPU path, and adds its row to `unapproved.tsv` with the reason `REASON` gives. The default reason is `drawn by tier 2 on DATE; waits for the maintainer's eye`, with the day's date. It never writes over a baseline that exists: a baseline that moves is removed by hand first, in a baseline commit of its own. A baseline that no test case draws in its configuration is `missing` too. An unapproved row that names no case the run draws stops the run before any case runs.
+
+Many test cases draw what tier 2's screens in the design note's groups 1 to 13 draw (`docs/design-notes/alpha16-test-inventory.md`). Each screen in the table below can be retired once the baselines of the test cases beside it are approved, and until then it stays. The screens of those groups that the table leaves out draw what no test case draws:
+
+- a configured decoration color: `deco-*`;
+- blinking: `rapid-blink-*`;
+- a shipped color scheme: the named `palette-*`, `scheme-*` and `light-theme-1bit`;
+- line spacing: `*-spaced*`;
+- a symbol font fitted to its cell: `glyph-fit*`;
+- a vitrified set: `emoji-rgba*`;
+- the width method: `vs16-wcwidth`;
+- the other right-to-left screens and the other line size screens;
+- frames drawn over time: `scroll-*` and `slide-*`.
+
+| Test cases | Screens they draw again (group) | What only the screens draw |
+|---|---|---|
+| `attributes/strike` | `strike`, `strike-unifont` (1) | strikes in color, on a background, in bold and over spaces |
+| `attributes/underline-styles`, `attributes/underline-colors` | `underline`, `underline-unifont`, `underline-unifont-2x`, `underline-unifont-1bit` (2) | underlines on a background, in reverse and in bold |
+| `escapes/overline` | `overline`, `overline-unifont` (3) | overlines over accented capitals, reversed and over spaces |
+| `attributes/each` | `bold`, `bold-unifont` (4) | bold in red, green and blue, and bold italic |
+| `attributes/conceal` | `conceal`, `conceal-unifont` (4) | concealed overlines and bold italic |
+| `color/reverse-dim` | `inverse`, `inverse-unifont` (4) | none |
+| `color/sixteen`, `color/backgrounds`, `color/256`, `color/24-bit` | `palette`, `palette-unifont`, `palette-unifont-1bit` (6) | the 24-bit gradient |
+| `sprites/boxes` | `box`, `box-unifont` (8) | none |
+| `sprites/blocks` | `blocks` (8) | blocks stacked across many rows |
+| `sprites/braille`, `sprites/legacy` | `mosaic`, `mosaic-unifont`, `legacy`, `legacy-unifont`, `legacy-unifont-1bit` (8) | every Braille pattern, sextant and octant in codepoint order |
+| `text/ascii` | `ascii`, `ascii-unifont` (outside the groups) | none |
+| `text/cjk` | `cjk`, `cjk-unifont` (9) | wide text in bold and in reverse |
+| `text/combining` | `combining`, `combining-unifont` (9) | marks underlined, struck and in bold |
+| `emoji/emoji` | `emoji`, `emoji-unifont`, `emoji-mono`, `vs16`, `vs16-unifont` (9) | emoji under underline, strike and reverse |
+| `screen/bidi` | `bidi-mixed`, `bidi-mixed-1bit` (11) | none |
+| `screen/double-size` | `lines-dwl`, `lines-dhl`, `lines-mixed` and their `-unifont` twins (12) | color and a selection on double-size lines |
 
 ## The GPU path
 

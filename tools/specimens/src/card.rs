@@ -18,6 +18,11 @@
 //! shares no page: the reset ([`RESET`]) puts back what such a test case
 //! sets.
 //!
+//! The card draws the test cases that run in every test configuration
+//! ([`cases`]). A test case that names the configurations it runs in, such
+//! as the font sets of the VT review, runs in none of the profiles, so the
+//! card leaves it out. The VT review asks it once in each of its font sets.
+//!
 //! References:
 //! - ADR-1503 D11 and ADR-1517 D5: the card's tests are test cases of 40
 //!   columns and up to 25 rows, side by side in a run view.
@@ -25,7 +30,11 @@
 //!   the pages the others share.
 //! - ADR-1517 D2: the roles and their colors.
 
-use crate::profiles::{Layout, Profile};
+use std::sync::OnceLock;
+
+use vtium_testcases::TestCase;
+
+use crate::profiles::{Layout, Placed, Profile};
 use crate::title;
 
 /// The width of a test case, and of the title card above the first.
@@ -41,14 +50,55 @@ const HEADING: &str = "\x1b[33m";
 /// What an isolated test case sets that outlives it on a terminal, put
 /// back as a terminal starts: OSC 104 the 16 colors, OSC 110 and OSC 111
 /// the default foreground and background, which the ink scheme and the
-/// palette change set; CSI ? 5 l reverse video for the screen; and CSI r
-/// the scroll region, which its test case ends already. The VT review
+/// palette change set; CSI ? 5 l reverse video for the screen; CSI r the
+/// scroll region, which its test case ends already; and CSI 7 SP q the
+/// cursor's shape, which the cursor shape's test case sets. Ps 7 is the
+/// style the host configured (ctlseqs: "Ps = 7 ⇒ initial resources"),
+/// where Ps 0 would leave a blinking block in place of the console's own
+/// cursor. The VT review
 /// sends it after each card screen, and each page of the card starts with
 /// it. The paragraph direction's test case puts mode 2501 back itself with
 /// XTRESTORE, as the terminal had it, so a terminal set to detect the
 /// direction keeps detecting it. The double-size lines go when the screen
 /// is erased.
-pub const RESET: &[u8] = b"\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b[?5l\x1b[r";
+pub const RESET: &[u8] = b"\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b[?5l\x1b[r\x1b[7 q";
+
+/// The test cases the card lays out, each one that runs in every test
+/// configuration, in the card's order: those that share pages, then the
+/// isolated ones, each in the repository's order, as the card's pages
+/// show them.
+pub fn cases() -> &'static [TestCase] {
+    static CASES: OnceLock<Vec<TestCase>> = OnceLock::new();
+    CASES.get_or_init(|| {
+        let every = vtium_testcases::cases().iter();
+        let on = every.filter(|c| on_card(c));
+        let (alone, shared): (Vec<&TestCase>, Vec<&TestCase>) =
+            on.partition(|c| c.isolated.is_some());
+        shared.into_iter().chain(alone).cloned().collect()
+    })
+}
+
+/// Whether the card lays out test case `case`: it does unless the test
+/// case narrows the configurations it runs in.
+pub fn on_card(case: &TestCase) -> bool {
+    case.configurations.is_none()
+}
+
+/// The font sets of the VT review that test case `case` names among the
+/// configurations it narrows to, in its order: each name that is a file
+/// `<name>.vtfrit` in `frits`, the VT review's `tools/vt/sections/frits`.
+/// A name of another tier's configuration, such as tier 2's `outline`, is
+/// left out, as each tier runs a narrowed test case in its own
+/// configurations alone. Empty for a test case on the card.
+pub fn vt_font_sets<'a>(case: &'a TestCase, frits: &std::path::Path) -> Vec<&'a str> {
+    case.configurations.as_ref().map_or(Vec::new(), |n| {
+        n.names
+            .iter()
+            .map(String::as_str)
+            .filter(|name| frits.join(format!("{name}.vtfrit")).is_file())
+            .collect()
+    })
+}
 
 /// What the title card at the top of the first page names: the label at
 /// the right of its bar, and its facts, each a label and a value.
@@ -96,9 +146,20 @@ pub fn page_at(head: &Head, layout: &Layout, page: usize, origin: usize) -> Vec<
     write(head, layout, page, origin, HEADING)
 }
 
+/// Test case `case` alone, as the VT review shows a test case that the
+/// card leaves out: its title on the grid's row `origin`, from 0, in the
+/// title's color, its fixture below it from the grid's left edge, and the
+/// cursor at the start of the row after the fixture. It neither clears the
+/// screen nor puts back what an earlier screen set.
+pub fn alone(case: &TestCase, origin: usize) -> Vec<u8> {
+    let mut out = format!("\x1b[{};1H{HEADING}{}\x1b[m", origin + 1, case.title).into_bytes();
+    out.extend(case.fixture.placed(origin + 1, 0));
+    out.extend(format!("\x1b[{};1H", origin + case.size.rows + 2).bytes());
+    out
+}
+
 /// The page's test cases with each title drawn in the SGR `heading`.
 fn write(head: &Head, layout: &Layout, page: usize, origin: usize, heading: &str) -> Vec<u8> {
-    let cases = vtium_testcases::cases();
     let mut out = Vec::new();
     // `text` at the page's `row` and the grid's `col`, then SGR 0
     let put = |out: &mut Vec<u8>, row: usize, col: usize, text: &str| {
@@ -115,9 +176,27 @@ fn write(head: &Head, layout: &Layout, page: usize, origin: usize, heading: &str
         }
         put(&mut out, TITLE_CARD_ROWS - 1, layout.left, rule);
     }
-    for p in layout.placed(page) {
+    out.extend(titled(layout.placed(page), origin, heading));
+    out
+}
+
+/// Each test case of `placed` with its title drawn in palette color 3,
+/// the first row of what holds them on the grid's row 0. A run view
+/// ([`crate::run_view`]) lays its test cases out this way.
+pub(crate) fn test_cases(placed: &[Placed]) -> Vec<u8> {
+    titled(placed, 0, HEADING)
+}
+
+/// Each test case of `placed`: its title in the SGR `heading` on the row
+/// of its `top`, then SGR 0, and its fixture on the rows below, the first
+/// row of what holds them on the grid's row `origin`.
+fn titled(placed: &[Placed], origin: usize, heading: &str) -> Vec<u8> {
+    let cases = vtium_testcases::cases();
+    let mut out = Vec::new();
+    for p in placed {
         let case = &cases[p.case];
-        put(&mut out, p.top, p.left, &format!("{heading}{}", case.title));
+        let (row, col) = (origin + p.top + 1, p.left + 1);
+        out.extend(format!("\x1b[{row};{col}H{heading}{}\x1b[m", case.title).bytes());
         out.extend(case.fixture.placed(origin + p.top + 1, p.left));
     }
     out
@@ -127,19 +206,48 @@ fn write(head: &Head, layout: &Layout, page: usize, origin: usize, heading: &str
 mod tests {
     use super::*;
     use crate::draw::terminal;
-    use crate::profiles::{PROFILES, Placed, profile};
+    use crate::profiles::{PROFILES, profile};
     use vtium_term::{Age, Attrs, Glyph, Palette, Rgb, Terminal};
-    use vtium_testcases::{TestCase, cases};
+    use vtium_testcases::TestCase;
 
     /// The test case `id`.
     fn case(id: &str) -> &'static TestCase {
         cases().iter().find(|c| c.id == id).unwrap()
     }
 
+    // A narrowed test case is asked in the VT review's font sets it names,
+    // and a name of another tier's configuration, such as tier 2's
+    // `outline`, is no font set of the VT review.
+    #[test]
+    fn a_narrowed_case_is_asked_in_the_vt_font_sets_it_names_alone() {
+        let frits = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../vt/sections/frits");
+        let mut c = vtium_testcases::cases()
+            .iter()
+            .find(|c| c.id == "text/ascii")
+            .unwrap()
+            .clone();
+        assert_eq!(vt_font_sets(&c, &frits), Vec::<&str>::new());
+        c.configurations = Some(vtium_testcases::Narrowed {
+            names: [
+                "outline",
+                "glyph-fit-default",
+                "unifont",
+                "acceptance-bitmap",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+            reason: "a test".to_owned(),
+        });
+        assert_eq!(
+            vt_font_sets(&c, &frits),
+            ["glyph-fit-default", "acceptance-bitmap"]
+        );
+    }
+
     // Each title fits the width of its test case, on a row of its own.
     #[test]
     fn every_title_fits_its_test_case() {
-        for c in cases() {
+        for c in vtium_testcases::cases() {
             assert!(c.title.chars().count() <= c.size.cols, "{}", c.id);
             assert!(c.size.cols <= COLS, "{}", c.id);
         }
@@ -224,7 +332,7 @@ mod tests {
                 }
                 let mut want = Vec::new();
                 for placed in l.placed(n) {
-                    let c = &cases()[placed.case];
+                    let c = &vtium_testcases::cases()[placed.case];
                     let w = c.title.chars().count();
                     want.extend((placed.left..placed.left + w).map(|col| (placed.top, col)));
                     assert_eq!(text(&term, placed.top, placed.left, w), c.title, "{}", c.id);
@@ -252,7 +360,7 @@ mod tests {
         assert_eq!(Layout::new(COLS - 1, 30), None);
         for (p, l) in grids {
             let at = format!("{} {}x{}", p.name, l.cols, l.rows);
-            let mut seen = vec![0; cases().len()];
+            let mut seen = vec![0; vtium_testcases::cases().len()];
             for n in 0..l.pages {
                 // the cells each test case takes, and the title card's
                 let mut taken: Vec<(usize, usize)> = Vec::new();
@@ -264,7 +372,7 @@ mod tests {
                 }
                 for &Placed { case: i, top, left } in l.placed(n) {
                     seen[i] += 1;
-                    let c = &cases()[i];
+                    let c = &vtium_testcases::cases()[i];
                     assert!(top + 1 + c.size.rows <= l.rows, "{at}: {}", c.id);
                     assert!(left + c.size.cols <= l.cols, "{at}: {}", c.id);
                     for r in top..top + 1 + c.size.rows {
@@ -275,7 +383,11 @@ mod tests {
                     }
                 }
             }
-            assert!(seen.iter().all(|&n| n == 1), "{at}: {seen:?}");
+            let mut once = vtium_testcases::cases().iter().zip(&seen);
+            assert!(
+                once.all(|(c, &n)| n == usize::from(on_card(c))),
+                "{at}: {seen:?}"
+            );
         }
     }
 
@@ -287,7 +399,7 @@ mod tests {
     fn each_fixture_draws_inside_its_size() {
         let (cols, rows) = (80, 30);
         let l = Layout::new(cols, rows).unwrap();
-        for c in cases() {
+        for c in vtium_testcases::cases() {
             let left = if c.right_edge { cols - c.size.cols } else { 0 };
             let term = terminal(&l, &c.fixture.placed(0, left)).unwrap();
             for row in 0..rows {
@@ -356,7 +468,7 @@ mod tests {
             let profile = format!("{} {}x{}", p.name, l.cols, l.rows);
             for n in 0..l.pages {
                 for placed in l.placed(n) {
-                    if cases()[placed.case].id != id {
+                    if vtium_testcases::cases()[placed.case].id != id {
                         continue;
                     }
                     return Drawn {
@@ -724,7 +836,7 @@ mod tests {
     }
 
     /// The isolated test cases, by their ids, in the repository's order.
-    const ALONE: [&str; 8] = [
+    const ALONE: [&str; 12] = [
         "emoji/wide-margin",
         "screen/wide-margin",
         "screen/ink-scheme",
@@ -733,6 +845,10 @@ mod tests {
         "screen/bidi",
         "screen/reverse-screen",
         "screen/palette-change",
+        "attributes/blink",
+        "attributes/rapid-blink",
+        "screen/cursor-shape",
+        "pictures/kitty-animation",
     ];
 
     // The isolated test cases end the card, after the pages the others
@@ -746,7 +862,7 @@ mod tests {
                 .position(|n| {
                     l.placed(n)
                         .iter()
-                        .any(|c| cases()[c.case].isolated.is_some())
+                        .any(|c| vtium_testcases::cases()[c.case].isolated.is_some())
                 })
                 .unwrap();
             let ids: Vec<&str> = (first..l.pages)
@@ -754,7 +870,7 @@ mod tests {
                     let [placed] = l.placed(n) else {
                         panic!("{at}: page {n} holds {:?}", l.placed(n));
                     };
-                    let c = &cases()[placed.case];
+                    let c = &vtium_testcases::cases()[placed.case];
                     let left = if c.right_edge { l.cols - COLS } else { 0 };
                     assert_eq!((placed.top, placed.left), (0, left), "{at}: {}", c.id);
                     c.id.as_str()
@@ -773,6 +889,7 @@ mod tests {
         modes: Vec<(bool, u32)>,
         margins: (usize, usize),
         reverse: bool,
+        cursor_style: vtium_term::CursorStyle,
     }
 
     fn state(term: &Terminal) -> State {
@@ -781,13 +898,14 @@ mod tests {
             modes: term.modes_in_force(),
             margins: term.screen().margins(),
             reverse: term.screen().reverse_video(),
+            cursor_style: term.cursor_style(),
         }
     }
 
     // Each screen of its own, followed by RESET, leaves the terminal as it
-    // started. The ink scheme, reverse video and the palette change keep
-    // what they set until RESET; the scroll region and the paragraph
-    // direction put back theirs themselves.
+    // started. The ink scheme, reverse video, the palette change and the
+    // cursor's shape keep what they set until RESET; the scroll region and
+    // the paragraph direction put back theirs themselves.
     #[test]
     fn the_reset_puts_back_what_each_screen_sets() {
         for (p, l) in grids() {
@@ -799,7 +917,7 @@ mod tests {
                 let Some(c) = l
                     .placed(n)
                     .iter()
-                    .map(|p| &cases()[p.case])
+                    .map(|p| &vtium_testcases::cases()[p.case])
                     .find(|c| c.isolated.is_some())
                 else {
                     continue;
@@ -817,7 +935,8 @@ mod tests {
                 [
                     "screen/ink-scheme",
                     "screen/reverse-screen",
-                    "screen/palette-change"
+                    "screen/palette-change",
+                    "screen/cursor-shape"
                 ],
                 "{at}"
             );

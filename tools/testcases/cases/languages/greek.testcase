@@ -1,0 +1,33 @@
+# The first sentence of Article 1 of the Universal Declaration of Human
+# Rights in Greek, from tools/vt/sections/text/udhr-article1.tsv, then a
+# few of its words in each style SGR gives (ADR-1501 D7).
+title: Greek text in each style
+covers: text.outline
+expected: Greek letters whole, one a cell, in one even line; each accent sits above its vowel, as on the first letter of the sentence and on the vowels of the styled words.
+fail: Boxes, an accent beside or missing from its vowel, or Latin letters standing in for Greek ones.
+configurations: acceptance-outline, acceptance-bitmap
+configurations-reason: The expected result is what an outline font set and a bitmap font set each draw of the text, so the test case runs in one font set of each kind: the VT review's acceptance-outline and acceptance-bitmap.
+size: 40x22
+fixture:
+1 \e[90mThe UDHR, Article 1:
+2 Όλοι οι άνθρωποι γεννιούνται ελεύθεροι
+3 και ίσοι στην αξιοπρέπεια και τα
+4 δικαιώματα.
+5 \e[90mWords for "free and equal":
+6 \e[90mplain     \e[m\e[0mελεύθεροι και ίσοι
+7 \e[90mbold      \e[m\e[1mελεύθεροι και ίσοι
+8 \e[90mitalic    \e[m\e[3mελεύθεροι και ίσοι
+9 \e[90mb italic  \e[m\e[1;3mελεύθεροι και ίσοι
+10 \e[90mdim       \e[m\e[2mελεύθεροι και ίσοι
+11 \e[90mreverse   \e[m\e[7mελεύθεροι και ίσοι
+12 \e[90munderline \e[m\e[4mελεύθεροι και ίσοι
+13 \e[90mdouble    \e[m\e[4:2mελεύθεροι και ίσοι
+14 \e[90mcurly     \e[m\e[4:3mελεύθεροι και ίσοι
+15 \e[90mdotted    \e[m\e[4:4mελεύθεροι και ίσοι
+16 \e[90mdashed    \e[m\e[4:5mελεύθεροι και ίσοι
+17 \e[90mred line  \e[m\e[4;58:5:196mελεύθεροι και ίσοι
+18 \e[90mstruck    \e[m\e[9mελεύθεροι και ίσοι
+19 \e[90moverline  \e[m\e[53mελεύθεροι και ίσοι
+20 \e[90mraised    \e[m\e[73mελεύθεροι και ίσοι
+21 \e[90mlowered   \e[m\e[74mελεύθεροι και ίσοι
+22 \e[90mUnicode:  \e[mx² H₂O ᵝᵞᵟ ᵦᵧᵨ

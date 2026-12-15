@@ -520,6 +520,46 @@ mod tests {
         assert_eq!(files, listed);
     }
 
+    /// The configuration names of every tier: tier 2's, the first column
+    /// of `tools/tier2/configurations.tsv`, and the VT review's font sets,
+    /// `tools/vt/sections/frits/<name>.vtfrit`.
+    fn configuration_names() -> Vec<String> {
+        let tools = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let tier2 = std::fs::read_to_string(tools.join("tier2/configurations.tsv")).unwrap();
+        let mut names: Vec<String> = tier2
+            .lines()
+            .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+            .map(|l| l.split('\t').next().unwrap().to_owned())
+            .collect();
+        for entry in std::fs::read_dir(tools.join("vt/sections/frits")).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|e| e == "vtfrit") {
+                let stem = path.file_stem().unwrap().to_string_lossy();
+                names.push(stem.into_owned());
+            }
+        }
+        names
+    }
+
+    // Each configuration a test case narrows to is a configuration of
+    // some tier, so a misspelt or retired name cannot leave a test case
+    // drawn nowhere.
+    #[test]
+    fn each_narrowing_names_a_configuration_of_some_tier() {
+        let known = configuration_names();
+        assert!(known.iter().any(|n| n == "unifont"), "{known:?}");
+        assert!(known.iter().any(|n| n == "acceptance-bitmap"), "{known:?}");
+        for case in cases() {
+            for name in case.configurations.iter().flat_map(|n| &n.names) {
+                assert!(
+                    known.contains(name),
+                    "tools/testcases/cases/{}.testcase: {name} is no configuration of tier 2 (tools/tier2/configurations.tsv) and no font set of the VT review (tools/vt/sections/frits/)",
+                    case.id
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_fixture_is_placed_where_the_grid_puts_it() {
         let case = parse(

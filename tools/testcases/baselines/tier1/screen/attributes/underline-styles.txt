@@ -1,0 +1,22 @@
+size 40x6
+cursor 31,5
+flags AUTO_WRAP
+row 0 |4:1 single Sphinx of black quartz|
+attr 0 0-10 fg=8
+attr 0 11-32 underline
+row 1 |4:2 double Sphinx of black quartz|
+attr 1 0-10 fg=8
+attr 1 11-32 underline=double
+row 2 |4:3 curly  Sphinx of black quartz|
+attr 2 0-10 fg=8
+attr 2 11-32 underline=curly
+row 3 |4:4 dotted Sphinx of black quartz|
+attr 3 0-10 fg=8
+attr 3 11-32 underline=dotted
+row 4 |4:5 dashed Sphinx of black quartz|
+attr 4 0-10 fg=8
+attr 4 11-32 underline=dashed
+row 5 |4:0, 24    curly off double off|
+attr 5 0-10 fg=8
+attr 5 11-15 underline=curly
+attr 5 21-26 underline=double

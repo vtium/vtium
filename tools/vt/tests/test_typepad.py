@@ -597,7 +597,7 @@ class Screens(unittest.TestCase):
     def test_the_end_puts_the_cursor_on_a_clean_single_line_at_the_bottom(self):
         # Insert mode goes off first, whether or not F2 turned it on.
         self.assertEqual(typepad.finish(24, None), b"\x1b[4l\x1b[24;1H\x1b#5\x1b[2K")
-        self.assertEqual(typepad.finish(24, 6), b"\x1b[4l\x1b[24;1H\x1b#5\x1b[2K\x1b[0 q")
+        self.assertEqual(typepad.finish(24, 6), b"\x1b[4l\x1b[24;1H\x1b#5\x1b[2K\x1b[7 q")
 
 
 class Run(unittest.TestCase):
@@ -664,7 +664,7 @@ class Run(unittest.TestCase):
         os.write(fd, b"\x1b[7;2R")
         self.read_until(fd, b"\b\x1b[X")
         os.write(fd, b"\x04")
-        self.read_until(fd, b"\x1b[24;1H\x1b#5\x1b[2K\x1b[0 q")
+        self.read_until(fd, b"\x1b[24;1H\x1b#5\x1b[2K\x1b[7 q")
         self.assertEqual(self.wait(pid), 0)
         cooked = termios.tcgetattr(fd)
         self.assertTrue(cooked[3] & termios.ECHO and cooked[3] & termios.ICANON)

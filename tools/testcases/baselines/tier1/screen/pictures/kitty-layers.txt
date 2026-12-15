@@ -1,0 +1,14 @@
+size 40x7
+cursor 38,6
+flags AUTO_WRAP
+row 0 ||
+row 1 |words row 1 words row 1 words row 1|
+row 2 ||
+row 3 |words row 2 words row 2 words row 2|
+row 4 ||
+row 5 |words row 3 words row 3 words row 3|
+row 6 |under, z=-1  over, z=1    deleted, p=3|
+attr 6 0-37 fg=8
+placement 0 row 0 col 0 box 12x6 at 0,12 size 96x72 src 0,0 16x12 cell 8x16 z -1 below-text kitty image 0 opaque
+placement 1 row 0 col 13 box 12x6 at 0,12 size 96x72 src 0,0 16x12 cell 8x16 z 1 above-text kitty image 0 opaque
+image 0 16x12 digest 8af2fcc5

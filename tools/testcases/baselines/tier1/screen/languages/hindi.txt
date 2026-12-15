@@ -1,0 +1,58 @@
+size 40x21
+cursor 16,20
+flags AUTO_WRAP
+row 0 |The UDHR, Article 1:|
+attr 0 0-19 fg=8
+row 1 |सभी मनुष्यों को गौरव और अधिकारों के मामले में|
+row 2 |जन्मजात स्वतन्त्रता और समानता प्राप्त है ।|
+row 3 |Words for "freedom and equality":|
+attr 3 0-32 fg=8
+row 4 |plain     स्वतन्त्रता और समानता|
+attr 4 0-9 fg=8
+row 5 |bold      स्वतन्त्रता और समानता|
+attr 5 0-9 fg=8
+attr 5 10-26 bold
+row 6 |italic    स्वतन्त्रता और समानता|
+attr 6 0-9 fg=8
+attr 6 10-26 italic
+row 7 |b italic  स्वतन्त्रता और समानता|
+attr 7 0-9 fg=8
+attr 7 10-26 bold italic
+row 8 |dim       स्वतन्त्रता और समानता|
+attr 8 0-9 fg=8
+attr 8 10-26 dim
+row 9 |reverse   स्वतन्त्रता और समानता|
+attr 9 0-9 fg=8
+attr 9 10-26 inverse
+row 10 |underline स्वतन्त्रता और समानता|
+attr 10 0-9 fg=8
+attr 10 10-26 underline
+row 11 |double    स्वतन्त्रता और समानता|
+attr 11 0-9 fg=8
+attr 11 10-26 underline=double
+row 12 |curly     स्वतन्त्रता और समानता|
+attr 12 0-9 fg=8
+attr 12 10-26 underline=curly
+row 13 |dotted    स्वतन्त्रता और समानता|
+attr 13 0-9 fg=8
+attr 13 10-26 underline=dotted
+row 14 |dashed    स्वतन्त्रता और समानता|
+attr 14 0-9 fg=8
+attr 14 10-26 underline=dashed
+row 15 |red line  स्वतन्त्रता और समानता|
+attr 15 0-9 fg=8
+attr 15 10-26 underline ul=#ff0000
+row 16 |struck    स्वतन्त्रता और समानता|
+attr 16 0-9 fg=8
+attr 16 10-26 strike
+row 17 |overline  स्वतन्त्रता और समानता|
+attr 17 0-9 fg=8
+attr 17 10-26 overline
+row 18 |raised    स्वतन्त्रता और समानता|
+attr 18 0-9 fg=8
+attr 18 10-26 superscript
+row 19 |lowered   स्वतन्त्रता और समानता|
+attr 19 0-9 fg=8
+attr 19 10-26 subscript
+row 20 |Unicode:  x² H₂O|
+attr 20 0-9 fg=8

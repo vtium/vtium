@@ -1,0 +1,47 @@
+size 40x6
+cursor 26,5
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 240
+frame-cursor 26,5 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |x2 + y10 = z   H2O   C6H12|
+cells 0 1-1 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 0 6-7 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 0 16-16 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 0 22-22 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 0 24-25 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+row 1 |normal superscript subscript normal|
+cells 1 7-17 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 1 19-27 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+row 2 |gjpqy ÉÅ gjpqy ÉÅ gjpqy ÉÅ accents|
+cells 2 0-7 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 2 18-25 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 2 27-33 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 3 |中文中文中文 wide characters|
+cells 3 0-0 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 3 1-1 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 3 2-2 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 3 3-3 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 superscript
+cells 3 4-4 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 3 5-5 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 3 6-6 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 3 7-7 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 3 8-8 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 3 9-9 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 3 10-10 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 3 11-11 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 subscript
+cells 3 13-27 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 4 |bold italic red reversed|
+cells 4 0-3 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold superscript
+cells 4 5-10 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic subscript
+cells 4 12-14 w=1 fg=#cd0000 bg=#000000 ul=#cd0000 superscript
+cells 4 16-23 w=1 fg=#000000 bg=#e5e5e5 ul=#000000 inverse subscript
+row 5 |under struck over  x2+y2=z|
+cells 5 0-4 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single superscript
+cells 5 6-11 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike subscript
+cells 5 13-16 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 overline superscript
+cells 5 19-19 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 5 20-20 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single superscript
+cells 5 21-22 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+cells 5 23-23 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single subscript
+cells 5 24-25 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single

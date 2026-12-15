@@ -1,0 +1,58 @@
+size 40x21
+cursor 24,20
+flags AUTO_WRAP
+row 0 |The UDHR, Article 1:|
+attr 0 0-19 fg=8
+row 1 |All human beings are born free and equal|
+row 2 |in dignity and rights.|
+row 3 |Words for "are born free and equal":|
+attr 3 0-35 fg=8
+row 4 |plain     are born free and equal|
+attr 4 0-9 fg=8
+row 5 |bold      are born free and equal|
+attr 5 0-9 fg=8
+attr 5 10-32 bold
+row 6 |italic    are born free and equal|
+attr 6 0-9 fg=8
+attr 6 10-32 italic
+row 7 |b italic  are born free and equal|
+attr 7 0-9 fg=8
+attr 7 10-32 bold italic
+row 8 |dim       are born free and equal|
+attr 8 0-9 fg=8
+attr 8 10-32 dim
+row 9 |reverse   are born free and equal|
+attr 9 0-9 fg=8
+attr 9 10-32 inverse
+row 10 |underline are born free and equal|
+attr 10 0-9 fg=8
+attr 10 10-32 underline
+row 11 |double    are born free and equal|
+attr 11 0-9 fg=8
+attr 11 10-32 underline=double
+row 12 |curly     are born free and equal|
+attr 12 0-9 fg=8
+attr 12 10-32 underline=curly
+row 13 |dotted    are born free and equal|
+attr 13 0-9 fg=8
+attr 13 10-32 underline=dotted
+row 14 |dashed    are born free and equal|
+attr 14 0-9 fg=8
+attr 14 10-32 underline=dashed
+row 15 |red line  are born free and equal|
+attr 15 0-9 fg=8
+attr 15 10-32 underline ul=#ff0000
+row 16 |struck    are born free and equal|
+attr 16 0-9 fg=8
+attr 16 10-32 strike
+row 17 |overline  are born free and equal|
+attr 17 0-9 fg=8
+attr 17 10-32 overline
+row 18 |raised    are born free and equal|
+attr 18 0-9 fg=8
+attr 18 10-32 superscript
+row 19 |lowered   are born free and equal|
+attr 19 0-9 fg=8
+attr 19 10-32 subscript
+row 20 |Unicode:  x² H₂O ᵃᵇᶜ ₐₑₒ|
+attr 20 0-9 fg=8

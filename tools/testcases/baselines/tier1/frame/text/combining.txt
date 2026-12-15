@@ -1,0 +1,14 @@
+size 40x4
+cursor 31,3
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 160
+frame-cursor 31,3 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |marks |é|à|ô|ñ|ü|ç|Å|ž|ã̀||
+cells 0 0-5 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 1 |single|é|à|ô|ñ|ü|ç|Å|ž|ã̀||
+cells 1 0-5 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 2 |x     |x|x|x|x|x|x|x|x|x||
+cells 2 0-5 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 3 |words |café mañana|café mañana||
+cells 3 0-5 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f

@@ -1,0 +1,21 @@
+size 40x6
+cursor 28,5
+flags AUTO_WRAP
+row 0 |58;5;196        quartz judge|
+attr 0 0-15 fg=8
+attr 0 16-27 underline ul=#ff0000
+row 1 |58:2::0:192:255 quartz judge|
+attr 1 0-15 fg=8
+attr 1 16-27 underline=double ul=#00c0ff
+row 2 |58;5;46         quartz judge|
+attr 2 0-15 fg=8
+attr 2 16-27 underline=curly ul=#00ff00
+row 3 |58:5:226        quartz judge|
+attr 3 0-15 fg=8
+attr 3 16-27 underline=dotted ul=#ffff00
+row 4 |58;2;255;128;0  quartz judge|
+attr 4 0-15 fg=8
+attr 4 16-27 underline=dashed ul=#ff8000
+row 5 |58;5;196 alone  quartz judge|
+attr 5 0-15 fg=8
+attr 5 16-27 ul=#ff0000

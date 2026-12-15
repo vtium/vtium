@@ -1,0 +1,25 @@
+# kitty animation, sent as raw pixels, which vtium decodes itself without
+# the image helper. Each image is a 2x2 RGB square (f=24) scaled into 10x5
+# cells at the cursor without moving it (C=1): its root frame red, then two
+# frames, green and blue, added with a=f and shown for 500 ms each (z=500),
+# the root frame's gap set to 500 ms with a=a,r=1. Then a=a,s=3 runs each:
+# v=1 loops for ever, and v=3 plays the frames through twice and stops on
+# the last, as kitty's protocol counts loops. q=2 keeps every reply off
+# the screen.
+title: kitty animation: a loop and two plays
+covers: image.kitty-animation
+expected: Left, a square that turns red, green and blue, half a second each, for as long as the test case shows. Right, a square that goes red, green and blue twice, then stays blue. Drawing the test case again starts both again.
+fail: A square that stays one color, skips a color, shows black between colors, or a right square that never stops or stops on another color.
+isolated: Its squares animate, so it runs alone.
+size: 40x6
+fixture:
+1 \e[90mloops for ever      twice, then blue
+2 \e[{row 2};{col 1}H\e_Ga=T,i=21,q=2,C=1,f=24,s=2,v=2,c=10,r=5;4CAg4CAg
++ 4CAg4CAg\e\\\e_Ga=f,i=21,q=2,f=24,s=2,v=2,z=500;IMBAIMBAIMBAIMBA\e\\
++ \e_Ga=f,i=21,q=2,f=24,s=2,v=2,z=500;MFDwMFDwMFDwMFDw\e\\
++ \e_Ga=a,i=21,q=2,r=1,z=500\e\\\e[{row 2};{col 21}H
++ \e_Ga=T,i=22,q=2,C=1,f=24,s=2,v=2,c=10,r=5;4CAg4CAg4CAg4CAg\e\\
++ \e_Ga=f,i=22,q=2,f=24,s=2,v=2,z=500;IMBAIMBAIMBAIMBA\e\\
++ \e_Ga=f,i=22,q=2,f=24,s=2,v=2,z=500;MFDwMFDwMFDwMFDw\e\\
++ \e_Ga=a,i=22,q=2,r=1,z=500\e\\\e_Ga=a,i=21,q=2,s=3,v=1\e\\
++ \e_Ga=a,i=22,q=2,s=3,v=3\e\\

@@ -1,7 +1,9 @@
 title: Nerd Font private use
 covers: text.font-merge
-expected: The branch, Powerline arrows and icons where the font set holds Nerd Fonts' symbols, and boxes where it does not.
-fail: Half an icon, or an icon spilling into the next cell.
+expected: The branch, the Powerline arrows and the icons, each whole in its cell.
+fail: A box, half an icon, or an icon spilling into the next cell.
 size: 40x1
+configurations: outline, glyph-fit-default, glyph-fit-natural
+configurations-reason: Nerd Fonts' icons are in the private-use area, which only a font set with a Nerd Font draws: tier 2's outline, whose nerd-symbols layer adds Symbols Nerd Font Mono, and the VT review's two glyph-fit font sets, which merge Monoid Nerd Font Mono. GNU Unifont's layer leaves the private-use area out, and tier3-text and the VT review's acceptance font sets hold no Nerd Font.
 fixture:
 1 \u{e0a0} \u{e0b0}\u{e0b1}\u{e0b2}\u{e0b3} \u{f015} \u{f07b} \u{f09b} \u{e7a8} \u{f121} \u{f0e7} \u{f303}

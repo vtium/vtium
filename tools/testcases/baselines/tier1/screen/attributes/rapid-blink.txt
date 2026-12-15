@@ -1,0 +1,24 @@
+size 40x8
+cursor 32,7
+flags AUTO_WRAP
+row 0 |5       blink: the slow rate steady|
+attr 0 0-7 fg=8
+attr 0 8-27 blink
+row 1 |6       rapid: the fast rate steady|
+attr 1 0-7 fg=8
+row 2 |6;31    rapid: red text steady|
+attr 2 0-7 fg=8
+attr 2 8-22 fg=1
+row 3 |6;33;44 rapid: yellow on blue steady|
+attr 3 0-7 fg=8
+attr 3 8-28 fg=3 bg=4
+row 4 |6;4     rapid: underlined steady|
+attr 4 0-7 fg=8
+attr 4 8-24 underline
+row 5 |5;6     rapid: both 5 and 6 steady|
+attr 5 0-7 fg=8
+attr 5 8-26 blink
+row 6 |6, 25   rapid: here, steady now|
+attr 6 0-7 fg=8
+row 7 |no SGR  blink: none, a reference|
+attr 7 0-7 fg=8

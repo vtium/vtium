@@ -4,10 +4,18 @@
 //! ```text
 //! tier2 run [--out DIR] [--wire]
 //! tier2 render [--out DIR] [--wire]
+//! tier2 record --reason TEXT
 //! tier2 compare BASELINE ACTUAL [--tol FILE] [--diff OUT.ppm]
 //! tier2 fetch-fonts
 //! tier2 ghostty FILE.glsl... [--out DIR]
 //! ```
+//!
+//! `record` draws the baseline of each test case of the test repository
+//! in each test configuration it runs in that has none, writes it under
+//! `tools/testcases/baselines/tier2/`, and lists it in that folder's
+//! `unapproved.tsv` with the reason `--reason` gives (`testcases`). It
+//! keeps every baseline that exists as it is, and exits 0 when every
+//! missing baseline was drawn and 1 when one was not.
 //!
 //! `ghostty` draws each shader written for Ghostty's `custom-shader` over
 //! the shader card on Mesa's llvmpipe, as the Ghostty screens draw theirs,
@@ -35,7 +43,11 @@
 //!
 //! `run` first checks that each screen names the requirements it verifies
 //! and why it narrows its test configurations (`trace`), refusing to run
-//! when one does not, and names the orphans.
+//! when one does not, and names the orphans. After the screens, it draws
+//! each test case of the test repository in each test configuration of
+//! `configurations.tsv` and judges it against its baseline in
+//! `tools/testcases/baselines/tier2/`, the GPU path's drawing against the
+//! CPU path's, and counts those cases apart from the screens'.
 //!
 //! `run` exits 0 when every case passes, 1 when one does not and 2 when it
 //! refuses to run; `compare` exits 0 on pass or near, 1 on fail and 2 on
@@ -47,11 +59,10 @@ use std::process::ExitCode;
 use vtium_tier2::compare;
 use vtium_tier2::draw;
 use vtium_tier2::ppm;
-#[cfg(feature = "gpu")]
-use vtium_tier2::report::CaseReport;
-use vtium_tier2::report::Status;
+use vtium_tier2::report::{CaseReport, Status};
 use vtium_tier2::runner::{self, Run};
 use vtium_tier2::screens::{CASES, GPU_ONLY, WAITING};
+use vtium_tier2::testcases;
 use vtium_tier2::tol::Tolerance;
 use vtium_tier2::trace;
 
@@ -60,6 +71,7 @@ const HERE: &str = env!("CARGO_MANIFEST_DIR");
 fn usage() -> ExitCode {
     eprintln!(
         "usage: tier2 run [--out DIR] [--wire]\n       tier2 render [--out DIR] [--wire]\n       \
+         tier2 record --reason TEXT\n       \
          tier2 compare BASELINE ACTUAL [--tol FILE] [--diff OUT.ppm]\n       \
          tier2 fetch-fonts\n       tier2 ghostty FILE.glsl... [--out DIR]"
     );
@@ -116,6 +128,21 @@ fn run(opts: &[(String, String)]) -> ExitCode {
         Ok(x) => x,
         Err(e) => return refuse(e),
     };
+    let (configs, case_unapproved) = match testcases::load(&root) {
+        Ok(x) => x,
+        Err(e) => return refuse(e),
+    };
+    let planned = testcases::plan(vtium_testcases::cases(), &configs);
+    let case_baselines = testcases::baselines(&root);
+    let store = testcases::Store {
+        baselines: &case_baselines,
+        unapproved: &case_unapproved,
+        out: &out,
+        root: &out,
+    };
+    if let Err(e) = testcases::check_lists(&planned, &store) {
+        return refuse(e);
+    }
     let baselines = here.join("baselines");
     let r = Run {
         cases: CASES,
@@ -154,6 +181,14 @@ fn run(opts: &[(String, String)]) -> ExitCode {
             "tier 2 is built without its gpu feature, which draws on Mesa's llvmpipe",
         ));
     }
+    // the test cases, after every screen, counted apart
+    let screens = cases.len();
+    match testcases::run(&planned, &store) {
+        Ok(c) => cases.extend(c),
+        Err(e) => return refuse(e),
+    }
+    #[cfg(feature = "gpu")]
+    cases.extend(testcase_gpu_cases(&planned, &store));
     for c in &cases {
         let mut line = format!("{:<11} {}", c.status.name(), c.name);
         if c.pixels > 0 {
@@ -178,16 +213,39 @@ fn run(opts: &[(String, String)]) -> ExitCode {
     if let Err(e) = runner::write_report(&report, &tools, &cases) {
         return refuse(e);
     }
-    let bad = cases.iter().filter(|c| !c.status.passes()).count();
-    let count = |st: Status| cases.iter().filter(|c| c.status == st).count();
-    let (pending, unapproved) = (count(Status::Pending), count(Status::Unapproved));
-    let not_run = count(Status::NotRun);
+    let (screen_cases, case_cases) = cases.split_at(screens);
+    let bad = |cases: &[CaseReport]| cases.iter().filter(|c| !c.status.passes()).count();
+    let count = |cases: &[CaseReport], st: Status| cases.iter().filter(|c| c.status == st).count();
+    let (pending, unapproved) = (
+        count(screen_cases, Status::Pending),
+        count(screen_cases, Status::Unapproved),
+    );
+    let not_run = count(screen_cases, Status::NotRun);
     println!(
-        "tier2: {} case(s) judged, {unapproved} unapproved, {pending} pending, {not_run} not run, {bad} not passing; report {}",
-        cases.len() - pending - unapproved - not_run,
+        "tier2: {} case(s) judged, {unapproved} unapproved, {pending} pending, {not_run} not run, {} not passing; report {}",
+        screen_cases.len() - pending - unapproved - not_run,
+        bad(screen_cases),
         report.display()
     );
-    if bad > 0 {
+    let (unapproved, skipped) = (
+        count(case_cases, Status::Unapproved),
+        count(case_cases, Status::Skip),
+    );
+    println!(
+        "tier2: test cases: {} case(s) in {} configuration(s) judged, {unapproved} unapproved, {skipped} skipped, {} not passing",
+        case_cases.len() - unapproved - skipped,
+        configs.len(),
+        bad(case_cases),
+    );
+    let undrawn = testcases::undrawn(vtium_testcases::cases(), &configs);
+    println!(
+        "tier2: test cases: {} drawn in none of the configurations",
+        undrawn.len()
+    );
+    for (case, why) in &undrawn {
+        println!("tier2:   {}: {why}", case.id);
+    }
+    if bad(&cases) > 0 {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
@@ -233,6 +291,65 @@ fn gpu_cases(here: &Path, out: &Path, baselines: &Path, unapproved: &[String]) -
                 &only,
             ));
             cases
+        }
+    }
+}
+
+/// The GPU path's case of each test case drawn in a configuration the
+/// GPU path draws, on Mesa's llvmpipe. When llvmpipe cannot be set up, one
+/// error case, which fails the run.
+#[cfg(feature = "gpu")]
+fn testcase_gpu_cases(
+    planned: &[testcases::Planned<'_>],
+    store: &testcases::Store<'_>,
+) -> Vec<CaseReport> {
+    use vtium_tier2::gpu;
+    if !planned.iter().any(|p| p.config.gpu) {
+        return Vec::new();
+    }
+    match gpu::llvmpipe() {
+        Ok(mut gl) => testcases::gpu_reports(planned, store, &mut gl),
+        Err(e) => {
+            let mut r = CaseReport::new(&gpu::case_name("*/*"), Status::Error);
+            r.note = Some(e);
+            vec![r]
+        }
+    }
+}
+
+/// Draws each test case's missing baseline in each configuration it runs
+/// in, and lists it as unapproved with `--reason`.
+fn record(opts: &[(String, String)]) -> ExitCode {
+    let Some(reason) = opts
+        .iter()
+        .rev()
+        .find(|(f, _)| f == "--reason")
+        .map(|(_, v)| v.clone())
+    else {
+        return usage();
+    };
+    let root = Path::new(HERE).join("../..");
+    let configs = match testcases::load_configurations(&root) {
+        Ok(x) => x,
+        Err(e) => return refuse(e),
+    };
+    let planned = testcases::plan(vtium_testcases::cases(), &configs);
+    let baselines = testcases::baselines(&root);
+    match testcases::record(&planned, &baselines, &reason) {
+        Ok(written) => {
+            for name in &written {
+                println!("{}", baselines.join(format!("{name}.ppm")).display());
+            }
+            println!(
+                "tier2: {} baseline(s) drawn and listed as unapproved in {}",
+                written.len(),
+                baselines.join("unapproved.tsv").display()
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("tier2: {e}");
+            ExitCode::FAILURE
         }
     }
 }
@@ -426,6 +543,7 @@ fn fetch_fonts() -> ExitCode {
         .iter()
         .chain(&vtium_tier2::fonts::SCRIPT_FONTS)
         .chain(&vtium_tier2::fonts::SHIPPED_FONTS)
+        .chain(&vtium_tier2::fonts::LAYER_FONTS)
         .copied()
         .collect::<Vec<_>>();
     let pointers = vtium_tier2::pointers::cache_dir();
@@ -469,6 +587,7 @@ fn main() -> ExitCode {
     let flags: &[&str] = match cmd.as_str() {
         "run" => &["--out"],
         "render" => &["--out"],
+        "record" => &["--reason"],
         "compare" => &["--tol", "--diff"],
         "fetch-fonts" => &[],
         "ghostty" => &["--out"],
@@ -480,6 +599,7 @@ fn main() -> ExitCode {
     match cmd.as_str() {
         "run" if files.is_empty() => run(&opts),
         "render" if files.is_empty() => render(&opts),
+        "record" if files.is_empty() => record(&opts),
         "compare" => compare_cmd(&opts, &files),
         "fetch-fonts" if files.is_empty() => fetch_fonts(),
         "ghostty" if !files.is_empty() => ghostty(&opts, &files),

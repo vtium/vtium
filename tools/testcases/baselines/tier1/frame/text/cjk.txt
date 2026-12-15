@@ -1,0 +1,84 @@
+size 40x4
+cursor 16,3
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 160
+frame-cursor 16,3 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |漢字 中文 日本語 ひらがな カタカナ|
+cells 0 0-0 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 1-1 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 2-2 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 3-3 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 5-5 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 6-6 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 7-7 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 8-8 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 10-10 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 11-11 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 12-12 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 13-13 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 14-14 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 15-15 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 17-17 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 18-18 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 19-19 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 20-20 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 21-21 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 22-22 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 23-23 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 24-24 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 26-26 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 27-27 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 28-28 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 29-29 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 30-30 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 31-31 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 32-32 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 0 33-33 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+row 1 |한국어 한글 훈민정음 ＡＢＣ１２３|
+cells 1 0-0 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 1-1 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 2-2 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 3-3 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 4-4 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 5-5 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 7-7 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 8-8 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 9-9 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 10-10 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 12-12 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 13-13 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 14-14 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 15-15 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 16-16 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 17-17 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 18-18 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 19-19 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 21-21 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 22-22 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 23-23 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 24-24 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 25-25 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 26-26 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 27-27 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 28-28 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 29-29 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 30-30 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 31-31 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 1 32-32 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+row 2 ||一|二|三|四|五|  a中b文c|
+cells 2 1-1 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 2-2 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 4-4 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 5-5 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 7-7 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 8-8 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 10-10 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 11-11 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 13-13 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 14-14 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 19-19 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 20-20 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 22-22 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 2 23-23 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+row 3 ||ab|cd|ef|gh|ij||

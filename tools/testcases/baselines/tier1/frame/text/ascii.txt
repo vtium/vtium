@@ -1,0 +1,9 @@
+size 40x3
+cursor 14,2
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 120
+frame-cursor 14,2 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |!"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGH|
+row 1 |IJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnop|
+row 2 |qrstuvwxyz{|}~|

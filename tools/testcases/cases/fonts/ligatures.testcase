@@ -1,0 +1,30 @@
+# Programming ligatures: with font-ligatures on in vtium.conf, vtium draws
+# a run of 2 to 14 ASCII symbols on one row as the font shapes it, across
+# the cells of its characters. The terminal keeps each character in its
+# own cell, so the ruler under each line of code still counts one column
+# for each character. A run whose characters differ in color draws apart,
+# and so do letters and digits, which never join.
+#
+# References:
+# - ADR-1308 D8: which cells join, the option, and when a ligature draws
+#   apart.
+title: Programming ligatures
+covers: text.ligatures, ADR-1308 D8
+expected: In the code, ->, =>, !=, ===, <=, >=, &&, || and /* draw as the font's joined shapes, each across the cells of its characters, and the columns line up with the ruler. The spaced and two-colored operators, www, 0x and the 15 equals signs draw each character on its own.
+fail: Every operator drawn as separate characters, a joined shape that pushes the text after it out of line with the ruler, a two-colored operator drawn joined, or a piece of a shape missing or doubled.
+configurations: ligatures-jetbrains
+configurations-reason: Only a font with programming ligatures joins the operators, and the VT review's ligatures-jetbrains draws the text in JetBrains Mono, which has them.
+size: 40x13
+fixture:
+1 \e[90mOperators in code, each over a ruler:
+2 if (a != b && c >= d) || e <= f \{
+3 \e[90m0123456789012345678901234567890123456789
+4 let f = |x| x -> y; match v \{ _ => 0 }
+5 \e[90m0123456789012345678901234567890123456789
+6 a === b /* note */ x == y
+7 \e[90m0123456789012345678901234567890123456789
+9 \e[90mDrawn apart, each character on its own:
+10 \e[90mspaced:\e[m      - >  ! =  = = =
+11 \e[90mtwo colors:\e[m  \e[31m-\e[32m>\e[m  \e[31m!\e[32m=
+12 \e[90mletters:\e[m     www 0x 0xff
+13 \e[90m15 of them:\e[m  ===============

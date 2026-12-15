@@ -6,15 +6,15 @@ A profile whose vtium.conf names no font shows what vtium draws on that display 
 
 | Profile | Depth | Cell | Grid | Font | Screens | Status | Preview |
 |---|---|---|---|---|---|---|---|
-| [320x240-1bit](320x240-1bit/) | 1-bit | 8×8 | 40×30 | `vtium-builtin` | 17 | unapproved | [<img src="320x240-1bit/collage.png" width="160">](320x240-1bit/collage.png) |
-| [320x240](320x240/) | 24-bit color | 8×8 | 40×30 | `vtium-builtin` | 17 | unapproved | [<img src="320x240/collage.png" width="160">](320x240/collage.png) |
-| [320x240-tiny5](320x240-tiny5/) | 24-bit color | 6×9 | 53×26 | `tiny5` | 18 | unapproved | [<img src="320x240-tiny5/collage.png" width="160">](320x240-tiny5/collage.png) |
-| [480x320](480x320/) | 24-bit color | 8×8 | 60×40 | `vtium-builtin` | 15 | unapproved | [<img src="480x320/collage.png" width="160">](480x320/collage.png) |
-| [640x480](640x480/) | 24-bit color | 8×16 | 80×30 | `terminus` | 13 | unapproved | [<img src="640x480/collage.png" width="160">](640x480/collage.png) |
-| [800x480](800x480/) | 24-bit color | 8×16 | 100×30 | `terminus` | 13 | unapproved | [<img src="800x480/collage.png" width="160">](800x480/collage.png) |
-| [1366x768](1366x768/) | 24-bit color | 8×19 | 170×40 | `cullet-mono` | 11 | unapproved | [<img src="1366x768/collage.png" width="160">](1366x768/collage.png) |
-| [1920x1080](1920x1080/) | 24-bit color | 11×24 | 174×45 | `jetbrains-mono` | 11 | unapproved | [<img src="1920x1080/collage.png" width="160">](1920x1080/collage.png) |
-| [2560x1440](2560x1440/) | 24-bit color | 14×32 | 182×45 | `jetbrains-mono` | 11 | unapproved | [<img src="2560x1440/collage.png" width="160">](2560x1440/collage.png) |
+| [320x240-1bit](320x240-1bit/) | 1-bit | 8×8 | 40×30 | `vtium-builtin` | 23 | unapproved | [<img src="320x240-1bit/collage.png" width="160">](320x240-1bit/collage.png) |
+| [320x240](320x240/) | 24-bit color | 8×8 | 40×30 | `vtium-builtin` | 23 | unapproved | [<img src="320x240/collage.png" width="160">](320x240/collage.png) |
+| [320x240-tiny5](320x240-tiny5/) | 24-bit color | 6×9 | 53×26 | `tiny5` | 24 | unapproved | [<img src="320x240-tiny5/collage.png" width="160">](320x240-tiny5/collage.png) |
+| [480x320](480x320/) | 24-bit color | 8×8 | 60×40 | `vtium-builtin` | 20 | unapproved | [<img src="480x320/collage.png" width="160">](480x320/collage.png) |
+| [640x480](640x480/) | 24-bit color | 8×16 | 80×30 | `terminus` | 18 | unapproved | [<img src="640x480/collage.png" width="160">](640x480/collage.png) |
+| [800x480](800x480/) | 24-bit color | 8×16 | 100×30 | `terminus` | 18 | unapproved | [<img src="800x480/collage.png" width="160">](800x480/collage.png) |
+| [1366x768](1366x768/) | 24-bit color | 8×19 | 170×40 | `cullet-mono` | 15 | unapproved | [<img src="1366x768/collage.png" width="160">](1366x768/collage.png) |
+| [1920x1080](1920x1080/) | 24-bit color | 11×24 | 174×45 | `jetbrains-mono` | 15 | unapproved | [<img src="1920x1080/collage.png" width="160">](1920x1080/collage.png) |
+| [2560x1440](2560x1440/) | 24-bit color | 14×32 | 182×45 | `jetbrains-mono` | 15 | unapproved | [<img src="2560x1440/collage.png" width="160">](2560x1440/collage.png) |
 
 `320x240-tiny5` shows an example font set, `tiny5`, the smallest font. vtium does not use it by default. vtium's own choice at 320×240 is the profile `320x240`.
 
@@ -26,13 +26,13 @@ vtium draws a gray panel exactly as it draws a color display, and the panel's dr
 
 | Profile | Depth | Cell | Grid | Font | Screens | Status | Preview |
 |---|---|---|---|---|---|---|---|
-| [320x240-gray4](simulated/320x240-gray4/) | gray4, simulated | 8×8 | 40×30 | `vtium-builtin` | 17 | simulation, unapproved | [<img src="simulated/320x240-gray4/collage.png" width="160">](simulated/320x240-gray4/collage.png) |
-| [320x240-gray16](simulated/320x240-gray16/) | gray16, simulated | 8×8 | 40×30 | `vtium-builtin` | 17 | simulation, unapproved | [<img src="simulated/320x240-gray16/collage.png" width="160">](simulated/320x240-gray16/collage.png) |
-| [640x480-gray16](simulated/640x480-gray16/) | gray16, simulated | 8×16 | 80×30 | `terminus` | 13 | simulation, unapproved | [<img src="simulated/640x480-gray16/collage.png" width="160">](simulated/640x480-gray16/collage.png) |
+| [320x240-gray4](simulated/320x240-gray4/) | gray4, simulated | 8×8 | 40×30 | `vtium-builtin` | 23 | simulation, unapproved | [<img src="simulated/320x240-gray4/collage.png" width="160">](simulated/320x240-gray4/collage.png) |
+| [320x240-gray16](simulated/320x240-gray16/) | gray16, simulated | 8×8 | 40×30 | `vtium-builtin` | 23 | simulation, unapproved | [<img src="simulated/320x240-gray16/collage.png" width="160">](simulated/320x240-gray16/collage.png) |
+| [640x480-gray16](simulated/640x480-gray16/) | gray16, simulated | 8×16 | 80×30 | `terminus` | 18 | simulation, unapproved | [<img src="simulated/640x480-gray16/collage.png" width="160">](simulated/640x480-gray16/collage.png) |
 
 ## The card
 
-The card lays out the test cases of vtium's test repository, `tools/testcases`. A test case is at most 40 columns wide and 25 rows tall: its title in yellow on a row of its own, then its fixture, the bytes it writes to the terminal, with the words that explain it in gray. A page holds as many columns of test cases side by side as its grid fits, centered, and each column holds the test cases that fit its height, so a test case is never split. The first page starts with the title card. An isolated test case, one that changes a whole row or the whole screen or judges the grid's right edge, takes a page of its own after the others. The test cases, in order:
+The card lays out the test cases of vtium's test repository, `tools/testcases`. A test case is at most 40 columns wide and 25 rows tall: its title in yellow on a row of its own, then its fixture, the bytes it writes to the terminal, with the words that explain it in gray. A page holds as many columns of test cases side by side as its grid fits, centered, and each column holds the test cases that fit its height, so a test case is never split. The first page starts with the title card. An isolated test case, one that changes a whole row or the whole screen, animates, or judges the grid's right edge, takes a page of its own after the others. A test case that runs only in the font sets it names is not on the card: the VT review asks it in each of them. The test cases, in order:
 
 1. ASCII (`text/ascii`)
 2. Latin-1 and Latin Extended (`text/latin`)
@@ -58,20 +58,28 @@ The card lays out the test cases of vtium's test repository, `tools/testcases`. 
 22. Blocks, eighths, quadrants and shades (`sprites/blocks`)
 23. Braille (`sprites/braille`)
 24. Symbols for Legacy Computing (`sprites/legacy`)
-25. Nerd Font private use (`sprites/nerd-fonts`)
-26. Overline, SGR 53, ended by 55 (`escapes/overline`)
-27. DEC special graphics, and REP (`escapes/charsets`)
-28. DECCRA, DECFRA and DECERA (`escapes/rectangles`)
-29. Emoji: skin tones, ZWJ, flags, keycaps (`emoji/emoji`)
-30. UTF-8: bytes, script; font shaping (`emoji/utf-8`)
-31. Wide characters at the right edge (`emoji/wide-margin`)
-32. A wide character put in the last column (`screen/wide-margin`)
-33. Ink's colors, set with OSC 4, 10 and 11 (`screen/ink-scheme`)
-34. DECDWL, DECDHL and DECSWL: ESC # 3 to 6 (`screen/double-size`)
-35. DECSTBM: a region of six rows (`screen/scroll-region`)
-36. Bidirectional text, and mode 2501 (`screen/bidi`)
-37. DECSCNM: CSI ? 5 h (`screen/reverse-screen`)
-38. OSC 4 after the text is written (`screen/palette-change`)
+25. Overline, SGR 53, ended by 55 (`escapes/overline`)
+26. DEC special graphics, and REP (`escapes/charsets`)
+27. DECCRA, DECFRA and DECERA (`escapes/rectangles`)
+28. Emoji: skin tones, ZWJ, flags, keycaps (`emoji/emoji`)
+29. UTF-8: bytes, script; font shaping (`emoji/utf-8`)
+30. kitty below backgrounds and below text (`pictures/kitty-below`)
+31. kitty above text; a=p moves the cursor (`pictures/kitty-above`)
+32. kitty z-index and a deleted placement (`pictures/kitty-layers`)
+33. kitty Unicode placeholders (`pictures/kitty-placeholders`)
+34. kitty relative placements (`pictures/kitty-relative`)
+35. Wide characters at the right edge (`emoji/wide-margin`)
+36. A wide character put in the last column (`screen/wide-margin`)
+37. Ink's colors, set with OSC 4, 10 and 11 (`screen/ink-scheme`)
+38. DECDWL, DECDHL and DECSWL: ESC # 3 to 6 (`screen/double-size`)
+39. DECSTBM: a region of six rows (`screen/scroll-region`)
+40. Bidirectional text, and mode 2501 (`screen/bidi`)
+41. DECSCNM: CSI ? 5 h (`screen/reverse-screen`)
+42. OSC 4 after the text is written (`screen/palette-change`)
+43. Blink, SGR 5, ended by 25 (`attributes/blink`)
+44. Rapid blink, SGR 6, beside SGR 5 (`attributes/rapid-blink`)
+45. DECSCUSR 4, a steady underline cursor (`screen/cursor-shape`)
+46. kitty animation: a loop and two plays (`pictures/kitty-animation`)
 
 `tools/specimens/README.md` lists what the card leaves out and why.
 

@@ -39,7 +39,11 @@ vtium-testfont = { path = "../testfont" }
 # from vtium's shipped color schemes and vtlooks
 vtium-settings = { workspace = true, features = ["filters"] }
 # the console's own overlay, which draws the notices and the on-screen
-# display, and the words of its notices and of the OSD's line
+# display, and the words of its notices and of the OSD's line. vtium's
+# `scroll-pan`, which the console's build has, comes only with the wire
+# option, because cargo turns a feature on for the whole workspace: a
+# workspace build would give vtium `scroll-pan` beside this vtium-render's
+# `smooth-scroll` and no `gpu`, and vtium's own tests fail in that build
 vtium = { path = "../../crates/vtium", features = ["bidi"] }
 # the screen file and the frame message that the wire option's frames
 # cross, as a session process and the compositor read and write them
@@ -50,6 +54,9 @@ vtium-platform = { path = "../../crates/vtium-platform", optional = true }
 # a vtlook's spatial filters as the GPU pipeline's chain, built as the
 # console builds each display's chain, for the screens drawn with shaders
 vtium-gpu = { path = "../../crates/vtium-gpu", optional = true, features = ["filters"] }
+# the test repository's test cases, which tier 2 draws in each of its
+# test configurations
+vtium-testcases = { path = "../testcases" }
 # the level of each line the console's set-up of a Ghostty shader gives
 log = { version = "0.4", optional = true }
 

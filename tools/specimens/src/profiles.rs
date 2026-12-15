@@ -229,24 +229,18 @@ impl Layout {
     /// than a test case, or too short for the tallest one with its title.
     pub fn new(cols: usize, rows: usize) -> Option<Layout> {
         let cases = vtium_testcases::cases();
+        // the card's test cases, by their indexes in the repository
+        let on: Vec<usize> = (0..cases.len())
+            .filter(|&i| crate::card::on_card(&cases[i]))
+            .collect();
         let across = cols / COLS;
         let tall = |i: usize| 1 + cases[i].size.rows;
-        if across == 0 || (0..cases.len()).any(|i| tall(i) > rows) || TITLE_CARD_ROWS > rows {
+        if across == 0 || on.iter().any(|&i| tall(i) > rows) || TITLE_CARD_ROWS > rows {
             return None;
         }
         let left = (cols - across * COLS) / 2;
-        // the shared test cases, column by column, each column's rows
-        // filled from its top
-        let mut columns: Vec<Vec<(usize, usize)>> = vec![Vec::new()];
-        let mut used = TITLE_CARD_ROWS;
-        for i in (0..cases.len()).filter(|&i| cases[i].isolated.is_none()) {
-            if used + tall(i) > rows {
-                columns.push(Vec::new());
-                used = 0;
-            }
-            columns.last_mut().expect("a column").push((i, used));
-            used += tall(i);
-        }
+        let shared = on.iter().copied().filter(|&i| cases[i].isolated.is_none());
+        let columns = columns(shared, rows, TITLE_CARD_ROWS);
         let mut screens: Vec<Vec<Placed>> = columns
             .chunks(across)
             .map(|page| {
@@ -262,11 +256,8 @@ impl Layout {
                     .collect()
             })
             .collect();
-        for (case, c) in cases
-            .iter()
-            .enumerate()
-            .filter(|(_, c)| c.isolated.is_some())
-        {
+        for case in on.into_iter().filter(|&i| cases[i].isolated.is_some()) {
+            let c = &cases[case];
             let left = if c.right_edge { cols - c.size.cols } else { 0 };
             screens.push(vec![Placed { case, top: 0, left }]);
         }
@@ -284,6 +275,35 @@ impl Layout {
     pub fn placed(&self, page: usize) -> &[Placed] {
         self.screens.get(page).map_or(&[], Vec::as_slice)
     }
+}
+
+/// The test cases `cases`, by their indexes in [`vtium_testcases::cases`],
+/// in columns of a grid `rows` tall: each column's test cases follow one
+/// another from the column's top, each as its title's row and its
+/// fixture's rows, while their rows fit, and the next one that does not
+/// fit starts the next column. Each test case comes with the column's row
+/// of its title, from 0. The first column starts at its row `first`, below
+/// what its page keeps above it, and it holds nothing when the first test
+/// case does not fit there. The caller sees that each test case fits a
+/// column.
+pub(crate) fn columns(
+    cases: impl IntoIterator<Item = usize>,
+    rows: usize,
+    first: usize,
+) -> Vec<Vec<(usize, usize)>> {
+    let all = vtium_testcases::cases();
+    let mut columns: Vec<Vec<(usize, usize)>> = vec![Vec::new()];
+    let mut used = first;
+    for i in cases {
+        let tall = 1 + all[i].size.rows;
+        if used + tall > rows {
+            columns.push(Vec::new());
+            used = 0;
+        }
+        columns.last_mut().expect("a column").push((i, used));
+        used += tall;
+    }
+    columns
 }
 
 const SMALL_WHY: &str = "This is what vtium draws here on a default install, with nothing configured. vtium's package installs Cullet Mono, Terminus and GNU Unifont. With no font or look named, vtium draws its built-in look `default`, whose fonts are Cullet Mono, then Terminus, then its built-in font. But 16-pixel cells would leave this display fewer than 80×25 of them. So `font-size=0` takes 8-pixel rows, and vtium draws its built-in font's 8×8 strike, cut from Unscii-8, in place of the look's fonts. See [the issue that sets the size `font-size=0` picks](https://github.com/vtium/vtium/issues/118) and [the issue about the built-in looks](https://github.com/vtium/vtium/issues/485). That gives 40 columns to 320 pixels, the most text such a display holds at a size a person can still read. GNU Unifont's glyphs are 8×16 and 16×16, too tall for an 8×8 cell, so Unifont draws nothing here. The built-in font holds printable ASCII, Latin-1, box drawing, blocks and IBM code page 437, and nothing else. So every other character, CJK, Hangul, emoji and the private-use symbols among them, draws as a hollow box as wide as its cells. A bitmap font for CJK and Hangul in cells under 16 pixels would draw them here. See [the survey of small CJK fonts](https://github.com/vtium/vtium/issues/486).";
@@ -653,7 +673,7 @@ mod tests {
     fn an_isolated_test_case_has_a_page_to_itself() {
         let cases = vtium_testcases::cases();
         let isolated: Vec<usize> = (0..cases.len())
-            .filter(|&i| cases[i].isolated.is_some())
+            .filter(|&i| cases[i].isolated.is_some() && crate::card::on_card(&cases[i]))
             .collect();
         assert!(!isolated.is_empty());
         let mut grids: Vec<Layout> = PROFILES.iter().map(|p| p.layout().unwrap()).collect();

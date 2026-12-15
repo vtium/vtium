@@ -1,0 +1,22 @@
+size 40x6
+cursor 30,5
+flags AUTO_WRAP
+row 0 ||
+row 1 | blue  and  green    blue  and  green|
+attr 1 0-5 bg=4
+attr 1 11-17 bg=2
+attr 1 20-25 bg=4
+attr 1 31-37 bg=2
+row 2 ||
+row 3 | blue  and  green    blue  and  green|
+attr 3 0-5 bg=4
+attr 3 11-17 bg=2
+attr 3 20-25 bg=4
+attr 3 31-37 bg=2
+row 4 ||
+row 5 |below backgrounds   below text|
+attr 5 0-29 fg=8
+placement 0 row 0 col 0 box 18x5 at 0,4 size 144x72 src 0,0 16x8 cell 8x16 z -1073741825 below-bg kitty image 0
+placement 1 row 0 col 20 box 18x5 at 32,0 size 80x80 src 0,0 16x16 cell 8x16 z -1 below-text kitty image 1
+image 0 16x8 digest fba20f6d
+image 1 16x16 digest 428da151

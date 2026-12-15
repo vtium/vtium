@@ -8,15 +8,15 @@ These screens are vtium's own drawing on a Linux VT at 1920×1080. Tier 3, vtium
 
 vtium draws a shell session on a 1920×1080 display in Iosevka Term, 28 rows of 128 columns. The prompts are powerline segments with an icon from Symbols Nerd Font Mono. Below them are a colored directory listing, a git history with its branch graph, and a gallery of six pictures in kitty graphics with their file names. Then come greetings in several scripts with emoji, and a line of text styles. The styles are straight, double, curly, dotted and dashed underlines, a curly underline in a color of its own, strike, inverse and dim. vtium's own gallery tool, tools/gallery/gallery, draws the gallery. It shows four pictures computed from a few lines of arithmetic, and two photographs NASA's astronauts took, Earthrise and the Blue Marble. The scene writes the rest of the session byte for byte, and the last prompt is the shell's own, with its cursor.
 
-![Nine parts of vtium's showcase screens, in three rows of three. The first row shows a title in letters of double size, rows of color emoji, and the Mandelbrot set drawn in sixel. The second row shows Tamil, Hindi and Kannada syllables, a shell prompt above a gallery of pictures, and three cubes of the 256 colors. The third row shows Rust code with programming ligatures and a bar graph in a box. Last comes one sentence in Chinese, Japanese, Korean, Thai, Vietnamese, Hindi and Bengali.](grid.png)
+![Nine parts of vtium's showcase screens, in three rows of three. The first row shows lines of letters and digits in double width and double height, rows of color emoji with skin tones, flags and keycaps, and the Mandelbrot set drawn in sixel. The second row shows Tamil, Hindi and Kannada syllables, a shell prompt above a gallery of pictures, and three cubes of the 256 colors. The third row shows Rust code with programming ligatures and four boxes drawn in light, heavy, double and round lines. Last comes one sentence in Chinese, Japanese, Korean, Thai, Vietnamese, Hindi and Bengali.](grid.png)
 
 Nine parts of the screens on this page, each cropped at full size with no scaling.
 
 ## Text and fonts
 
-![A console screen in a smooth monospaced font: a gold title twice as tall and twice as wide reading Lines of double size, a gray normal line under it, a light blue heading twice as wide, words twice as wide in single, double, curly, dotted and dashed underlines, struck and overlined, a blue badge reading READY twice as tall beside the words in 24-bit color, Greek and Russian words twice as wide, and two rulers of digits, one twice as wide, both ending at the right edge.](double-size.png)
+![A test case under a yellow title: lines of text twice as wide, a line twice as tall over two rows, rulers of digits and rows of E twice as wide over the same at normal size and ending in the same column, an X at the screen's right edge, and the line sizes as vttest draws them.](double-size.png)
 
-vtium draws lines of double size when a program asks for them. A title line is twice as tall and twice as wide, and a heading line is twice as wide. vtium's font helper renders each character of Iosevka Term at twice its size from the outline, so the large letters stay as smooth as the small ones. A double-width line holds 60 characters, half of a normal line's 120. Its ruler ends at the right edge, as the normal ruler under it does. Colors and every underline style follow the doubled letters.
+vtium draws lines of double size when a program asks for them with ESC # 3 to 6. A line twice as wide holds half as many characters, and a line twice as tall takes two rows, one for each half. vtium's font helper renders each doubled character of Iosevka Term from its outline at twice its size, so the large letters stay as smooth as the small ones. This screen is the test case of vtium's test repository that checks them. It runs alone, because a line of double size takes its whole row.
 
 [Every screen of text and fonts](text-and-fonts.md)
 
@@ -46,9 +46,9 @@ vtium draws every color a program can ask for: the 256 colors of xterm's palette
 
 ## Lines and blocks
 
-![A console dashboard of five framed panels with rounded and double borders: a bar chart of block elements, a sine wave plotted in Braille dots, disk gauges, a table of services with colored status marks, and a filled area chart drawn in sextants.](boxes.png)
+![Five test cases side by side in two columns, each under a yellow title: light, heavy, double and rounded boxes with their junctions and dashes; blocks, eighths, quadrants and shades; a wave and patterns of Braille dots; sextants, octants and wedges for legacy computing; and a row of Nerd Fonts icons.](boxes.png)
 
-vtium draws box drawing, block elements, Braille and sextants itself, edge to edge in every cell. So lines join and bars stack without gaps, whatever the font. Here a script draws a dashboard with them.
+vtium draws box drawing, block elements, Braille and the symbols for legacy computing itself, edge to edge in every cell. So lines join and blocks stack without gaps, whatever the font. This screen is a run view of the test cases of vtium's test repository that check them, each under its title in yellow. The last shows the Nerd Fonts icons that the font set merges in.
 
 [Every screen of lines and blocks](lines-and-blocks.md)
 
@@ -88,7 +88,7 @@ vtium's minspec build draws this on a 320×240 display, the smallest vtium suppo
 
 ## How these screens are made
 
-`tools/tier3/showcase.sh` built vtium at commit `783fe28f+dirty`, whose console logged itself as vtium v0.1.0-alpha.8-645-g783fe28f-dirty. It ran tier 3's variant `showcase-1920x1080` on 2026-11-16 and wrote these pages. The variant's machine has 4 virtual CPUs, 4096 MB of memory, a virtio-vga display at 1920×1080 and Linux 7.2.11-arch1-1. It runs vtium built with the `images` and `bidi` features, drawing on its CPU renderer. The console starts in a character cell of 16×40 pixels. The shell scene, the hero, switches to a font set of its own, `showcase-shell`, with a cell of 15×38 pixels, so the hero holds 28 rows. [tools/tier3/README.md](https://github.com/vtium/vtium/blob/main/tools/tier3/README.md#the-showcase) describes the variant.
+`tools/tier3/showcase.sh` built vtium at commit `b31f91144`, whose console logged itself as vtium v0.1.0-alpha.15.1-117-gb31f91144. It ran tier 3's variant `showcase-1920x1080` on 2026-12-15 and wrote these pages. The variant's machine has 4 virtual CPUs, 4096 MB of memory, a virtio-vga display at 1920×1080 and Linux 7.2.11-arch1-1. It runs vtium built with the `images` and `bidi` features, drawing on its CPU renderer. The console starts in a character cell of 16×40 pixels. The shell scene, the hero, switches to a font set of its own, `showcase-shell`, with a cell of 15×38 pixels, so the hero holds 28 rows. [tools/tier3/README.md](https://github.com/vtium/vtium/blob/main/tools/tier3/README.md#the-showcase) describes the variant.
 
 `t3_showcase.py grid` cuts the grid at the top of this page out of nine of these screens. It lays the nine panes out in three rows, with a gray line of one pixel between them.
 
@@ -127,4 +127,4 @@ The small-machine screens are copies of these baselines:
 | Image | Copied from | SHA-256 |
 |---|---|---|
 | `small/sgr.png` | [`tools/tier3/baselines/2d-640x480-psf16/sgr.png`](https://github.com/vtium/vtium/blob/main/tools/tier3/baselines/2d-640x480-psf16/sgr.png) | `f7d9f673449306ad012d2f63a86c04f82b0a264f6bea02e774c429ab343084d7` |
-| `small/small-console.png` | [`tools/tier3/baselines/2d-320x240-psf8/small-console.png`](https://github.com/vtium/vtium/blob/main/tools/tier3/baselines/2d-320x240-psf8/small-console.png) | `0d5d548832339fa655c6d8b6d8759bd1f6074c737d596e66f59335165fb006fe` |
+| `small/small-console.png` | [`tools/tier3/baselines/2d-320x240-psf8/small-console.png`](https://github.com/vtium/vtium/blob/main/tools/tier3/baselines/2d-320x240-psf8/small-console.png) | `c34c34f1707f21b90912ddc9628d330c1a6b65db9176e2f3826297382258cf2a` |

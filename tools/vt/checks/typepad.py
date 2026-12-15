@@ -674,7 +674,7 @@ def finish(rows, cursor_style):
     ended in the middle of a key leaves it off too."""
     out = INSERT_OFF + CSI + b"%d;1H" % rows + ESC + b"#5" + CSI + b"2K"
     if cursor_style is not None:
-        out += CSI + b"0 q"
+        out += CSI + b"7 q"
     return out
 
 

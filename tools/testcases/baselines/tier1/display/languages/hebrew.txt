@@ -1,0 +1,25 @@
+size 40x21
+cursor 16,20
+flags AUTO_WRAP
+display-cursor 16,20 left
+row 0 |The UDHR, Article 1:|
+row 1 |םכרעב םיוושו ןירוח ינב ודלונ םדא ינב לכ|
+row 2 |םהיתויוכזבו.|
+row 3 |Words for "were born free and equal":|
+row 4 |plain     םיוושו ןירוח ינב ודלונ|
+row 5 |bold      םיוושו ןירוח ינב ודלונ|
+row 6 |italic    םיוושו ןירוח ינב ודלונ|
+row 7 |b italic  םיוושו ןירוח ינב ודלונ|
+row 8 |dim       םיוושו ןירוח ינב ודלונ|
+row 9 |reverse   םיוושו ןירוח ינב ודלונ|
+row 10 |underline םיוושו ןירוח ינב ודלונ|
+row 11 |double    םיוושו ןירוח ינב ודלונ|
+row 12 |curly     םיוושו ןירוח ינב ודלונ|
+row 13 |dotted    םיוושו ןירוח ינב ודלונ|
+row 14 |dashed    םיוושו ןירוח ינב ודלונ|
+row 15 |red line  םיוושו ןירוח ינב ודלונ|
+row 16 |struck    םיוושו ןירוח ינב ודלונ|
+row 17 |overline  םיוושו ןירוח ינב ודלונ|
+row 18 |raised    םיוושו ןירוח ינב ודלונ|
+row 19 |lowered   םיוושו ןירוח ינב ודלונ|
+row 20 |Unicode:  x² H₂O|

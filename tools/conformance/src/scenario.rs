@@ -264,8 +264,11 @@ fn read(name: &str, file: &str, text: &str) -> Result<(Scenario, Option<String>)
                     }
                     v.clone_into(&mut s.spec);
                 }
+                // parted by commas only, as docs/scripts/coverage reads
+                // them, so a decision such as `ADR-1401 D16` stays one id
                 (Some(("covers", v)), true) => s.row_ids.extend(
-                    v.split([',', ' '])
+                    v.split(',')
+                        .map(str::trim)
                         .filter(|id| !id.is_empty())
                         .map(str::to_owned),
                 ),

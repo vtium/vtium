@@ -1,0 +1,26 @@
+# How each kind of glyph uses a row made taller by line spacing, and how a
+# merged symbol font fits the main font's cell. Both font sets merge Monoid
+# Nerd Font Mono behind DejaVu Sans Mono and add 30 per cent of line
+# spacing. glyph-fit-default leaves every fit= at its default, and
+# glyph-fit-natural sets fit=natural for the merged symbols and for box
+# drawing.
+#
+# References:
+# - ADR-1302 D13: line spacing and the fit= of each kind of glyph.
+# - ADR-1200 D17: a later source's glyphs in the first source's cell.
+title: Glyph fit in rows made taller
+covers: text.font-merge, ADR-1302 D13, ADR-1200 D17
+expected: Default fit: each Powerline separator runs the whole row, so its segment joins it; box lines join from row to row; icons, letters and marks keep the text's size. Natural: separators and box lines stay the text's height, with gaps, as fit=natural means.
+fail: A separator shorter than its colored segment, a gap in the box lines under the default fit, an icon off the row's middle, or a mark away from its letter.
+configurations: glyph-fit-default, glyph-fit-natural
+configurations-reason: The fit of a glyph shows only in a row that line spacing makes taller than the glyph, with a merged symbol font: the VT review's two glyph-fit font sets add both, one with each fit.
+size: 40x10
+fixture:
+1 \e[90mPowerline segments, from a merged font:
+2 \e[30;44m vt \e[34;42m\u{e0b0}\e[30m src \e[32;49m\u{e0b0}\e[m \u{e0b1} \e[37m\u{e0b2}\e[30;47m ok
+4 \e[90mIcons:\e[m  \u{f015} home  \u{f07b} src  gjpqy
+5 \e[90mMarks:\e[m  e\u{0301} a\u{0308} o\u{0302} q\u{0323} A\u{030a} n\u{0303}
+7 \e[90mBox drawing and blocks, drawn by vtium:
+8 ┌──┬──┐ ▀▄█ ││
+9 │  │  │ ███ ││
+10 └──┴──┘ ▄▀█ ││

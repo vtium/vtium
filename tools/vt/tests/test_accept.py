@@ -380,16 +380,16 @@ class Walk(Case):
         self.assertEqual(d.finish(), 0)
         seen = d.seen
         after = seen[seen.index(b"page four"):seen.index(b"page one")]
-        for reset in (b"\x1b[?5l", b"\x1b[0 q", b"\x1b]104\x1b\\", b"\x1b[r", b"\x1b_Ga=d,d=A,q=2\x1b\\"):
+        for reset in (b"\x1b[?5l", b"\x1b[7 q", b"\x1b]104\x1b\\", b"\x1b[r", b"\x1b_Ga=d,d=A,q=2\x1b\\"):
             self.assertIn(reset, after)
 
     def test_the_walk_puts_back_what_a_card_screen_set_with_the_cards_own_reset(self):
         # The card's RESET (tools/specimens/src/card.rs): OSC 104, 110 and
-        # 111, reverse video for the screen off, and the scroll region
-        # whole. `specimens reset` prints it, and the walk sends it whole
-        # before each page, so the walk and the card share one reset
-        # (ADR-1517 D1).
-        card_reset = b"\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b[?5l\x1b[r"
+        # 111, reverse video for the screen off, the scroll region whole,
+        # and the cursor's default shape. `specimens reset` prints it, and
+        # the walk sends it whole before each page, so the walk and the card
+        # share one reset (ADR-1517 D1).
+        card_reset = b"\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b[?5l\x1b[r\x1b[7 q"
         p = subprocess.run([SPECIMENS, "reset"], capture_output=True, timeout=WAIT_BOUND)
         self.assertEqual((p.returncode, p.stdout), (0, card_reset))
         write(os.path.join(self.pages, "05-reverse.sh"), PAGES["40-reverse.sh"])
@@ -894,8 +894,8 @@ RECORD = """# vtium acceptance pass {id}
 
 
 def card_map():
-    """card.map's lines: (page, [test ids]) for each page that became tests
-    on the card, in the file's order."""
+    """card.map's lines: (page, [test ids]) for each page that became test
+    cases, in the file's order."""
     out = []
     for line in read(CARD_MAP).splitlines():
         if line and not line.startswith("#"):
@@ -906,8 +906,9 @@ def card_map():
 
 def newest_committed_before_the_card():
     """The committed pass in docs/acceptance that started last among those
-    that answer a page which became tests on the card."""
-    retired = {page for page, _ in card_map()}
+    that answer a page which left sections for the card."""
+    gone = {f[:-3] for f in os.listdir(SECTIONS) if f.endswith(".sh")}
+    retired = {page for page, _ in card_map() if page.split("@")[0] not in gone}
     started = {}
     for n in os.listdir(ACCEPTANCE):
         if n.endswith(".md") and n != "README.md":
@@ -1045,11 +1046,11 @@ class Feedback(Case):
                 for m in re.finditer(r"^(\S+) -> (\S+) +(\S+) +(\S+)( +<- went from yes to no)?$", out, re.M)]
 
     def test_compare_pairs_each_page_the_card_took_over_with_its_tests(self):
-        # A pass of the 23 pages before the card took them over, and one
-        # of the card's tests after: each page is set beside each of its
-        # tests (ADR-1517 D4 slice 5), and neither stands alone.
+        # A pass of the pages before test cases took them over, and one of
+        # the test cases after: each page is set beside each of its test
+        # cases (ADR-1517 D4 slice 5), and neither stands alone.
         pairs = card_map()
-        self.assertEqual(len(pairs), 23)
+        self.assertGreater(len(pairs), 23)
         tests = sorted({t for _, ts in pairs for t in ts})
         self.put("20261101T100000-1", "vtium dev build v1", [(page, "yes", "") for page, _ in pairs])
         self.put("20261209T100000-2", "vtium dev build v2", [(t, "no", "") for t in tests])
@@ -1057,15 +1058,15 @@ class Feedback(Case):
         self.assertEqual(p.returncode, 1, p.stderr)
         want = [(page, t, "yes", "no", True) for page, ts in pairs for t in ts]
         self.assertEqual(self.pair_rows(p.stdout), want)
-        self.assertIn("\n23 pages of A became tests on the card in B, and each is paired with its tests (card.map)\n",
-                      p.stdout)
+        self.assertIn(f"\n{len(pairs)} pages of A became test cases in B, and each is paired with its test cases "
+                      "(card.map)\n", p.stdout)
         self.assertNotIn("(a page", p.stdout)
         self.assertIn(f"\n{len(want)} pages went from yes to no: ", p.stdout)
         # the other way round, the page's pass is B
         p = self.feedback("--compare", "20261209T100000-2", "20261101T100000-1")
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(self.pair_rows(p.stdout), [(page, t, "no", "yes", False) for page, ts in pairs for t in ts])
-        self.assertIn("\n23 pages of B became tests on the card in A", p.stdout)
+        self.assertIn(f"\n{len(pairs)} pages of B became test cases in A", p.stdout)
         # a pair whose answers agree is not listed
         self.put("20261210T100000-3", "vtium dev build v3", [(t, "yes", "") for t in tests])
         p = self.feedback("--compare", "20261101T100000-1", "20261210T100000-3")
@@ -1083,6 +1084,11 @@ class Feedback(Case):
         for _ in card_questions():
             d.wait_for(ASK)
             d.send(b"n")
+        # the test cases asked in a font set, which the stand-in pages'
+        # folder lacks, so each is a skip
+        for _ in lone_questions():
+            d.wait_for(SKIPPED)
+            d.send(b" ")
         d.wait_for(b"q exit")
         d.send(b"q")
         self.assertEqual(d.finish(), 0)
@@ -1091,17 +1097,21 @@ class Feedback(Case):
         self.assertEqual(p.returncode, 1, p.stderr)
         old = {r[0]: r[1] for r in self.rows(read(before))}
         kept = [(page, ts) for page, ts in card_map() if page in old]
-        want = [(page, t, old[page], "no", old[page] == "yes") for page, ts in kept for t in ts]
-        self.assertEqual(self.pair_rows(p.stdout), want)
+        want = [(page, t, old[page], new_answer(t), old[page] == "yes" and new_answer(t) == "no")
+                for page, ts in kept for t in ts]
+        # the comparison lists the pairs in pass A's order, and only those
+        # whose answers differ
+        want = [w for w in want if w[2] != w[3]]
+        self.assertEqual(sorted(self.pair_rows(p.stdout)), sorted(want))
         self.assertGreater(len(kept), 0)
-        self.assertIn(f"\n{len(kept)} pages of A became tests on the card in B", p.stdout)
+        self.assertIn(f"\n{len(kept)} pages of A became test cases in B", p.stdout)
         # no page that became tests stands alone, and a test whose page
         # the earlier pass lacks is new
         for page, ts in card_map():
             self.assertNotRegex(p.stdout, rf"(?m)^{re.escape(page)}  ")
             if page not in old:
                 for t in ts:
-                    self.assertRegex(p.stdout, rf"(?m)^{re.escape(t)} +\(none\) +no +\(a page new in B\)$")
+                    self.assertRegex(p.stdout, rf"(?m)^{re.escape(t)} +\(none\) +{new_answer(t)} +\(a page new in B\)$")
         # answered yes, no pair went from yes to no
         write(after, text.replace("| no |", "| yes |"))
         p = self.feedback("--compare", before, after)
@@ -2073,6 +2083,36 @@ class Frits(Case):
         seen = d.seen
         self.assertIn(b"\x1b]50;unifont\x07", seen[seen.index(b"[3/4]"):seen.index(b"page plain")])
 
+    def test_a_test_case_the_card_leaves_out_is_asked_alone_in_each_of_its_font_sets(self):
+        # Each test case that names font sets is drawn alone, its title in
+        # the card's heading color and its fixture below, once the walk has
+        # switched the console to each font set; its question follows, and
+        # the record names it by its id, @ and the font set.
+        lone = lone_questions()
+        names = sorted({f for _, f in lone})
+        for name in names:
+            write(os.path.join(self.pages, "frits", f"{name}.vtfrit"), f"name={name}\nsource=builtin:unifont\n")
+        heading = {q[0]: q[1] for q in all_questions()}
+        d = self.walk(self.env(ACCEPT_NOCARD=None), "card", frits=("unifont", *names), size=(50, 200))
+        d.wait_for(b"press a key to start the pass")
+        d.send(b" ")
+        for _ in card_questions():
+            d.wait_for(ASK)
+            d.send(b"y")
+        for id, f in lone:
+            d.wait_for(f"] {id} @ {f}".encode())
+            d.wait_for(ASK)
+            screen = d.seen[d.seen.rindex(b"\x1b]50;" + f.encode() + b"\x07"):]
+            self.assertRegex(screen, rb"\x1b\[4;1H\x1b\[33m" + re.escape(heading[id].encode()) + rb"\x1b\[m", id)
+            self.assertIn(b"test:     \x1b[33m" + heading[id].encode(), screen)
+            d.send(b"n")
+        d.wait_for(b"q exit")
+        d.send(b"q")
+        self.assertEqual(d.finish(), 0)
+        _, text = self.record()
+        rows = [r[:2] for r in self.rows(text)]
+        self.assertEqual(rows[len(card_questions()):], [(f"{id}@{f}", "no") for id, f in lone])
+
     def test_a_pass_never_resumes_across_a_changed_font_file(self):
         d = self.walk(self.env(), frits=("unifont", "outline"))
         d.wait_for(b"press a key to start the pass")
@@ -2426,24 +2466,58 @@ class Record(Case):
                             self.assertIn(name, frits, f"{f} loads a font set the walk does not have")
 
     def test_no_page_of_its_own_duplicates_a_card_test(self):
-        # The card holds every still test (ADR-1517 D1): a page that the map
-        # gives to the card has left sections, no page of its own is named
-        # as a card test is, and every test the map names is on the card.
-        ids = [q[0] for q in card_questions()]
+        # The card holds every still test (ADR-1517 D1), and the test
+        # repository the checks of each page card.map names: such a page has
+        # left sections, or is retired there, which the walk leaves out of a
+        # full pass. Each test case the map names exists, in the font set
+        # the map names when it names one. No page of its own is named as a
+        # test case is.
+        questions = all_questions()
+        ids = [q[0] for q in questions]
+        sets = {q[0]: q[4].split(",") if q[4] else [] for q in questions}
         pages = sorted(f[:-3] for f in os.listdir(SECTIONS) if f.endswith(".sh"))
         mapped = card_map()
         self.assertEqual(len({page for page, _ in mapped}), len(mapped), "a page the map names twice")
+        retired = set()
         for page, tests in mapped:
             with self.subTest(page=page):
-                self.assertNotIn(page, pages, "a page the map gives to the card is still in sections")
+                name, _, frit = page.partition("@")
+                if name in pages:
+                    retired.add(name)
                 self.assertTrue(tests)
                 for t in tests:
-                    self.assertIn(t, ids, "the map names a test the card does not have")
+                    id, _, in_set = t.partition("@")
+                    self.assertIn(id, ids, "the map names a test case the repository does not have")
+                    self.assertEqual(in_set, frit, "a test case in another font set than its page")
+                    self.assertEqual(bool(in_set), bool(sets[id]), "a font set for a test case on the card")
+                    if in_set:
+                        self.assertIn(in_set, sets[id])
+        p = subprocess.run(["/bin/bash", ACCEPT_SH, "--check"], env={"PATH": os.environ["PATH"], "HOME": self.tmp},
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=WAIT_BOUND)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        walked = p.stdout.split()
+        self.assertEqual(walked, ["card"] + [page for page in pages if page not in retired])
         for page in pages:
             with self.subTest(page=page):
                 name = page.split("-", 1)[1]
                 self.assertNotIn(page, ids)
-                self.assertNotIn(name, [i.split("/", 1)[1] for i in ids], "a page named as a card test is")
+                if page not in retired:
+                    self.assertNotIn(name, [i.split("/", 1)[1] for i in ids], "a page named as a test case is")
+
+    def test_the_test_cases_the_card_leaves_out_are_asked_in_the_walks_font_sets(self):
+        # A test case that narrows its configurations names font sets of
+        # the walk, each a frit in sections/frits, and the walk's --frits
+        # lists them, so vt.sh checks their fonts before it starts vtium.
+        frits = sorted(f[:-7] for f in os.listdir(os.path.join(SECTIONS, "frits")) if f.endswith(".vtfrit"))
+        lone = lone_questions()
+        self.assertGreater(len(lone), 0)
+        for id, f in lone:
+            self.assertIn(f, frits, id)
+        p = subprocess.run(["/bin/bash", ACCEPT_SH, "--frits", "card"],
+                           env={"PATH": os.environ["PATH"], "HOME": self.tmp, "ACCEPT_SPECIMENS": SPECIMENS},
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=WAIT_BOUND)
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        self.assertEqual(p.stdout.split(), sorted({f for _, f in lone}))
 
     def test_no_page_says_vtium_does_not_draw_a_style(self):
         for f in sorted(os.listdir(SECTIONS)):
@@ -2993,12 +3067,32 @@ class Reflow(Case):
         self.assertIn(b"The font set acceptance-large left the grid at 80 columns, so nothing rewrapped.", seen)
 
 
-def card_questions():
-    """The card's questions as `specimens questions` names them: (id, heading,
-    look-for, wrong-looks-like), in the card's order."""
+def all_questions():
+    """Every test case as `specimens questions` names it: (id, heading,
+    look-for, wrong-looks-like, the font sets it narrows to), the card's
+    first, in the card's order."""
     p = subprocess.run([SPECIMENS, "questions"], capture_output=True, text=True, timeout=WAIT_BOUND)
     assert p.returncode == 0, p.stderr
     return [tuple(line.split("\t")) for line in p.stdout.splitlines()]
+
+
+def card_questions():
+    """The card's questions: (id, heading, look-for, wrong-looks-like) of each
+    test case on the card, in the card's order."""
+    return [q[:4] for q in all_questions() if not q[4]]
+
+
+def lone_questions():
+    """The test cases the card leaves out, each as (id, font set) once in
+    each font set it names, in the order the walk asks them."""
+    return [(q[0], f) for q in all_questions() if q[4] for f in q[4].split(",")]
+
+
+def new_answer(test):
+    """The answer a stand-in walk that answers each card question n gives
+    TEST, a record's name: a test case asked in a font set, which the
+    stand-in pages' folder lacks, is a skip."""
+    return "skip" if "@" in test else "no"
 
 
 # The prompts of a walk with the card: a question, the key that leads from a
@@ -3075,7 +3169,8 @@ class CardWalk(Case):
         for size in self.SIZES:
             with self.subTest(size=size):
                 _, asked = self.full_pass(size)
-                self.assertEqual([a[0] for a in asked], ids + ["one", "two", "unshown", "reverse"])
+                lone = [id for id, _ in lone_questions()]
+                self.assertEqual([a[0] for a in asked], ids + lone + ["one", "two", "unshown", "reverse"])
                 os.unlink(self.record()[0])
 
     def test_each_questions_heading_is_on_the_screen_the_walk_shows(self):
@@ -3108,6 +3203,9 @@ class CardWalk(Case):
         _, text = self.record()
         answers = ["yes", "no", "unsure", "skip"]
         want = [(id, answers[k % 4]) for k, id in enumerate(ids)]
+        # each test case asked in a font set, which the stand-in pages'
+        # folder lacks: a skip, which takes no answer
+        want += [(f"{id}@{f}", "skip") for id, f in lone_questions()]
         want += [("10-one", answers[len(ids) % 4]), ("20-two", answers[(len(ids) + 1) % 4]),
                  ("30-unshown", "skip"), ("40-reverse", answers[(len(ids) + 2) % 4])]
         self.assertEqual([r[:2] for r in self.rows(text)], want)
@@ -3131,18 +3229,24 @@ class CardWalk(Case):
         self.assertEqual(d.finish(), 0)
         _, text = self.record()
         rows = [r[:2] for r in self.rows(text)]
-        self.assertEqual(rows, [(ids[0], "no"), (ids[1], "unsure")] + [(id, "-") for id in ids[2:]])
+        lone = [(f"{id}@{f}", "-") for id, f in lone_questions()]
+        self.assertEqual(rows, [(ids[0], "no"), (ids[1], "unsure")] + [(id, "-") for id in ids[2:]] + lone)
         self.assertIn(f"\n- pages: only card, of the 4 pages; this is not a full pass\n", text)
 
     def test_a_terminal_too_small_for_the_card_skips_each_question_and_says_why(self):
         ids = [q[0] for q in card_questions()]
         _, asked = self.full_pass((25, 39), "card")
-        self.assertEqual([a[0] for a in asked], ids)
+        self.assertEqual([a[0] for a in asked], ids + [id for id, _ in lone_questions()])
         self.assertTrue(all(a[1] is None for a in asked))
         _, text = self.record()
         for page, answer, comment in self.rows(text):
             self.assertEqual(answer, "skip")
-            self.assertIn("do not fit a terminal of 39x25", comment)
+            if "@" in page:
+                # a test case asked in a font set, which the stand-in
+                # pages' folder lacks
+                self.assertIn("needs files this machine lacks", comment)
+            else:
+                self.assertIn("do not fit a terminal of 39x25", comment)
 
     def test_without_prompts_the_walk_shows_each_question_on_the_card(self):
         # ACCEPT_NOPAGE, which checks the screens outside a VT, at 80x25,
@@ -3155,12 +3259,13 @@ class CardWalk(Case):
             self.assertRegex(d.seen, rb"test:     \x1b\[33m" + h + rb"\x1b\[m\r?\nright:    "
                              + re.escape(right.split()[0].encode()))
 
-    # the seven screens of their own, which follow the card's blocks
+    # the screens of their own, which follow the card's blocks
     ALONE = ["screen/wide-margin", "screen/ink-scheme", "screen/double-size", "screen/scroll-region",
-             "screen/bidi", "screen/reverse-screen", "screen/palette-change"]
+             "screen/bidi", "screen/reverse-screen", "screen/palette-change", "attributes/blink",
+             "attributes/rapid-blink", "screen/cursor-shape", "pictures/kitty-animation"]
 
     def test_each_screen_of_its_own_is_asked_once_on_a_screen_to_itself(self):
-        # Each of the seven changes a whole row or the whole screen, so it
+        # Each changes a whole row or the whole screen, or animates, so it
         # shares its screen with no other test (ADR-1517 D1).
         questions = card_questions()
         self.assertEqual([q[0] for q in questions][-len(self.ALONE):], self.ALONE)
@@ -3207,7 +3312,9 @@ class CardWalk(Case):
         # asked once, after the screen before it and before its own
         at = d.seen.index(DECRQM_BIDI)
         self.assertEqual(d.seen.count(DECRQM_BIDI), 1)
-        self.assertLess(at, d.seen.index(b"[" + str(len(card_questions()) - 2).encode() + b"/"))
+        n = [q[0] for q in card_questions()].index("screen/bidi") + 1
+        self.assertLess(d.seen.index(b"[" + str(n - 1).encode() + b"/"), at)
+        self.assertLess(at, d.seen.index(b"[" + str(n).encode() + b"/"))
 
     def test_a_build_without_bidi_gets_skip_on_the_bidi_screen(self):
         _, row, drawn = self.bidi(bdsm=b"0")
