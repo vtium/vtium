@@ -231,11 +231,13 @@ A click works through keys for three reasons. Keys reach every screen in every k
 **A failure names its step and the keys that reached it.** The report gives the file and the line, the step, what it expected, the screen, and the keys from the start. The keys from the start list every key the player pressed, with each `Click` written as the keys it pressed, in the macro's own syntax. So the key path, pasted into a macro, reaches the same screen from the same start, in the way the scenario tests name a failure by its keys. For example:
 
 ```
-refuse-builtin.vtmacro:6: Expect "always active": the screen does not show it.
-Keys from the start: Alt+N Down Down Space
+fail.vtmacro:7: Expect At fonts: the TUI is at looks.look.list.
+Keys from the start: Alt+L Enter Down Down Enter Down Down
 ```
 
 The report goes to the message row in visible play, to standard output in headless play, and into the test's failure in the scenario tests, whether or not debug mode is on.
+
+> Edited 2026-12-15: under ADR-1518 a macro's one check is `Expect At`, so the example is a failing `Expect At`, as the player's test of a failure reports it. The example read `refuse-builtin.vtmacro:6: Expect "always active": the screen does not show it.`, with the keys `Alt+N Down Down Space`.
 
 ### D7: the format's crate
 
