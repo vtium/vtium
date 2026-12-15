@@ -915,11 +915,13 @@ GRID_LINE = (0x3a, 0x3a, 0x3a)
 # in that screen, row by row. Text rows are 40 pixels tall (38 in the hero),
 # so each pane's top and bottom edges fall where no text is drawn.
 GRID_PANES = [
-    # The title "Lines of double size", the lines under it and the doubled
-    # words in their five underlines, strike and overline.
-    ("double-size.png", 64, 26),
-    # The emoji rows Faces, Nature, Food, Things and People, with their names.
-    ("emoji.png", 16, 323),
+    # The title "DECDWL, DECDHL and DECSWL: ESC # 3 to 6" and the lines
+    # under it, in letters and digits of double width and double height
+    # beside the same text at single size.
+    ("double-size.png", 0, 0),
+    # The heading "Emoji: skin tones, ZWJ, flags, keycaps" and its rows of
+    # emoji, keycaps and emoji in cells between bars.
+    ("emoji.png", 304, 400),
     # The Mandelbrot set that the scene draws with sixel. Neither picture of
     # the scene fits a pane, so the pane holds the set's main body, the bulb
     # left of it and the spike.
@@ -935,8 +937,10 @@ GRID_PANES = [
     ("color.png", 16, 100),
     # Lines 1 to 9 of the code drawn with programming ligatures.
     ("ligatures.png", 32, 117),
-    # The box "Load, the last 48 minutes" with its bar graph.
-    ("boxes.png", 32, 34),
+    # The heading "Box drawing", its four boxes in light, heavy, double and
+    # round lines, the lines and dashes under them, and the first row of
+    # blocks under their heading.
+    ("boxes.png", 304, 0),
     # Chinese, Japanese, Korean, Thai, Vietnamese, Hindi and Bengali.
     ("scripts.png", 16, 81),
 ]
@@ -944,12 +948,13 @@ GRID_PANES = [
 # on the showcase page. The README at the repository's root shows the grid
 # with the same alt text.
 GRID_ALT = ("Nine parts of vtium's showcase screens, in three rows of three. The first "
-            "row shows a title in letters of double size, rows of color emoji, and the "
-            "Mandelbrot set drawn in sixel. The second row shows Tamil, Hindi and Kannada "
-            "syllables, a shell prompt above a gallery of pictures, and three cubes of the "
-            "256 colors. The third row shows Rust code with programming ligatures and a bar "
-            "graph in a box. Last comes one sentence in Chinese, Japanese, Korean, Thai, "
-            "Vietnamese, Hindi and Bengali.")
+            "row shows lines of letters and digits in double width and double height, rows "
+            "of color emoji with skin tones, flags and keycaps, and the Mandelbrot set drawn "
+            "in sixel. The second row shows Tamil, Hindi and Kannada syllables, a shell prompt "
+            "above a gallery of pictures, and three cubes of the 256 colors. The third row "
+            "shows Rust code with programming ligatures and four boxes drawn in light, heavy, "
+            "double and round lines. Last comes one sentence in Chinese, Japanese, Korean, "
+            "Thai, Vietnamese, Hindi and Bengali.")
 GRID_CAPTION = ("Nine parts of the screens on this page, each cropped at full size with no "
                 "scaling.")
 

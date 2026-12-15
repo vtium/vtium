@@ -4,7 +4,7 @@
 
 These screens are part of [vtium's showcase](README.md), which says how they are made.
 
-![A console dashboard of five framed panels with rounded and double borders: a bar chart of block elements, a sine wave plotted in Braille dots, disk gauges, a table of services with colored status marks, and a filled area chart drawn in sextants.](boxes.png)
+![Five test cases side by side in two columns, each under a yellow title: light, heavy, double and rounded boxes with their junctions and dashes; blocks, eighths, quadrants and shades; a wave and patterns of Braille dots; sextants, octants and wedges for legacy computing; and a row of Nerd Fonts icons.](boxes.png)
 
-vtium draws box drawing, block elements, Braille and sextants itself, edge to edge in every cell. So lines join and bars stack without gaps, whatever the font. Here a script draws a dashboard with them.
+vtium draws box drawing, block elements, Braille and the symbols for legacy computing itself, edge to edge in every cell. So lines join and blocks stack without gaps, whatever the font. This screen is a run view of the test cases of vtium's test repository that check them, each under its title in yellow. The last shows the Nerd Fonts icons that the font set merges in.
 

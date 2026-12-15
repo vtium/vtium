@@ -4,9 +4,9 @@
 
 These screens are part of [vtium's showcase](README.md), which says how they are made.
 
-![A console screen in a smooth monospaced font: a gold title twice as tall and twice as wide reading Lines of double size, a gray normal line under it, a light blue heading twice as wide, words twice as wide in single, double, curly, dotted and dashed underlines, struck and overlined, a blue badge reading READY twice as tall beside the words in 24-bit color, Greek and Russian words twice as wide, and two rulers of digits, one twice as wide, both ending at the right edge.](double-size.png)
+![A test case under a yellow title: lines of text twice as wide, a line twice as tall over two rows, rulers of digits and rows of E twice as wide over the same at normal size and ending in the same column, an X at the screen's right edge, and the line sizes as vttest draws them.](double-size.png)
 
-vtium draws lines of double size when a program asks for them. A title line is twice as tall and twice as wide, and a heading line is twice as wide. vtium's font helper renders each character of Iosevka Term at twice its size from the outline, so the large letters stay as smooth as the small ones. A double-width line holds 60 characters, half of a normal line's 120. Its ruler ends at the right edge, as the normal ruler under it does. Colors and every underline style follow the doubled letters.
+vtium draws lines of double size when a program asks for them with ESC # 3 to 6. A line twice as wide holds half as many characters, and a line twice as tall takes two rows, one for each half. vtium's font helper renders each doubled character of Iosevka Term from its outline at twice its size, so the large letters stay as smooth as the small ones. This screen is the test case of vtium's test repository that checks them. It runs alone, because a line of double size takes its whole row.
 
 ![Four horizontal bands on a black background, each naming its font, Iosevka Term, Terminus, GNU Unifont and JetBrains Mono, then showing in that font the same pangrams, digits and symbols, accented, Greek and Cyrillic letters, a line of styles (italic, struck, curly underlined, E = mc² and H₂O in raised and lowered text, and dim), and a line of box drawing and block elements.](fonts.png)
 
