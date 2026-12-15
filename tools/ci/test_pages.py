@@ -54,6 +54,7 @@ ALLOWED = [
     ("crates/", "docs/architecture.md", "a message and a test's name quote the page; no code reads it."),
     ("crates/vtium/src/", "docs/systemd.md", "vtium's message names the page, and a test checks the message; no code reads the page."),
     ("crates/vtium/src/check/tests.rs", "docs", "a fixture's folder is named docs."),
+    ("crates/vtium-config-macro/tests/tree.rs", "docs", "the test walks crates/, tools/ and docs/ for macro files; the only ones under docs/ are the tapes of docs/scenarios/, whose row runs this test."),
     ("tools/strings/", "docs/contributing/strings.md", "the check's message names the page."),
     ("tools/unused/", "docs/contributing/unused.md", "the check's message names the page."),
     ("tools/release/", "docs/contributing/steering.md", "the script's messages name the page."),

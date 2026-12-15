@@ -12520,7 +12520,7 @@ class UseCasesTest(unittest.TestCase):
         "check\t0\t12\tthe start\tconsole draws vtium-builtin",
         "step\t1\t14\tGo to the Looks tab.", "macro\t1\tClick \"Looks\"",
         "check\t1\t15\tafter step 1\tscreen shows \"Font sets\"",
-        "step\t2\t16\tPress q to quit.", "macro\t2\tExpect \"[q] Quit\"", "macro\t2\tq",
+        "step\t2\t16\tPress q to quit.", "offered\t2\tq\tQuit", "macro\t2\tq",
         "step\t3\t17\tRun `vtium-config install`.", "command\t3\tvtium-config install",
         "step\t4\t18\tRestart vtium.", "restart\t4",
         "check\t4\t20\tthe restart\tconsole draws mono",
@@ -12567,7 +12567,7 @@ class UseCasesTest(unittest.TestCase):
         self.assertEqual(one["sentence"], "Go to the Looks tab.")
         self.assertEqual(one["line"], 14)
         self.assertEqual(one["actions"], [("macro", "Click \"Looks\"")])
-        self.assertEqual(two["actions"], [("macro", "Expect \"[q] Quit\""), ("macro", "q")])
+        self.assertEqual(two["actions"], [("offered", "[q] Quit"), ("macro", "q")])
         self.assertEqual(three["actions"], [("command", "vtium-config install")])
         self.assertEqual(four["actions"], [("restart", None)])
         self.assertEqual([c["text"] for c in four["checks"]],
@@ -12575,13 +12575,13 @@ class UseCasesTest(unittest.TestCase):
         self.assertEqual(four["look_for"], ["the console in mono"])
         # the session plays the macro lines and commands, the agent the restart
         self.assertTrue(t3_use_cases.for_session(one))
+        self.assertTrue(t3_use_cases.for_session(two))
         self.assertTrue(t3_use_cases.for_session(three))
         self.assertFalse(t3_use_cases.for_session(four))
         # the keys from the start up to a step, which played as a macro
-        # reach the same screen
+        # reach the same screen; a label check presses no key
         self.assertEqual(t3_use_cases.keys_so_far(plan, 3),
-                         ["Set Live", "Click \"Looks\"", "Expect \"[q] Quit\"", "q",
-                          "$ vtium-config install"])
+                         ["Set Live", "Click \"Looks\"", "q", "$ vtium-config install"])
 
     def test_a_key_on_the_console_reads_back_as_the_trial_and_its_key(self):
         path = os.path.join(tempfile.mkdtemp(), "plan.tsv")
@@ -12806,8 +12806,10 @@ class UseCasesTest(unittest.TestCase):
         self.assertEqual(self.read(err), "")
 
     # vtium-config's stand-in: it records each macro line it reads, writes
-    # each line's step file as the player does, writes failure.txt for the
-    # line Fail, and leaves with status 0 at the line q.
+    # each line's fields file and then its step file as the player does, its
+    # action bar offering [q] Quit, writes no fields file for the line Bare,
+    # as the player writes none for a screen with no viewer, writes
+    # failure.txt for the line Fail, and leaves with status 0 at the line q.
     FAKE = """#!/bin/bash
 while [ $# -gt 0 ]; do [ "$1" = --macro-debug ] && dbg=$2; shift; done
 # the player refuses a debug folder that exists, and makes it
@@ -12818,7 +12820,9 @@ while IFS= read -r line; do
     n=$((n + 1))
     echo "$line" >> "$dbg/../lines"
     if [ "$line" = Fail ]; then echo "no such label" > "$dbg/failure.txt"; continue; fi
-    printf 'screen after %s\\n' "$line" > "$(printf '%s/step-%04d.txt' "$dbg" "$n")"
+    [ "$line" = Bare ] ||
+        printf 'Line\\t%s\\n' "$line" > "$(printf '%s/step-%04d.fields' "$dbg" "$n")"
+    printf 'screen after %s\\n [q]   Quit\\n' "$line" > "$(printf '%s/step-%04d.txt' "$dbg" "$n")"
     [ "$line" = q ] && exit 0
 done
 """
@@ -12831,14 +12835,17 @@ done
         with open(os.path.join(case, "step-1", "played")) as f:
             self.assertEqual(f.read(), "ok\n")
         with open(os.path.join(case, "step-1", "screen")) as f:
-            self.assertEqual(f.read(), "screen after Click \"Looks\"\n")
+            self.assertEqual(f.read(), "screen after Click \"Looks\"\n [q]   Quit\n")
+        # the fields of that screen, from the fields file beside its step file
+        with open(os.path.join(case, "step-1", "fields")) as f:
+            self.assertEqual(f.read(), "Line\tClick \"Looks\"\n")
         with open(os.path.join(case, "exited")) as f:
             self.assertEqual(f.read(), "no\n")
         tell("step looks/use-it 2", "step-2/done")
         with open(os.path.join(case, "lines")) as f:
-            self.assertEqual(f.read().splitlines()[2:], ["Expect \"[q] Quit\"", "q"])
+            self.assertEqual(f.read().splitlines()[2:], ["q"])
         with open(os.path.join(case, "step-2", "screen")) as f:
-            self.assertEqual(f.read(), "screen after q\n")
+            self.assertEqual(f.read(), "screen after q\n [q]   Quit\n")
         deadline = time.time() + 5
         while self.read(os.path.join(case, "exited")) == "no\n":
             self.assertLess(time.time(), deadline)
@@ -12857,6 +12864,40 @@ done
         tell2("step looks/use-it 4", "step-4/done")
         self.assertFalse(os.path.exists(os.path.join(case2, "lines")))
 
+    def test_a_step_whose_screen_has_no_fields_file_keeps_none(self):
+        # the session keeps a fields file for the step only when the player
+        # wrote one beside the screen, so the host reports a field check
+        # after a screen with none as the stand-in runner does
+        plan = self.PLAN.replace("macro\t1\tClick \"Looks\"", "macro\t1\tBare")
+        tell, case = self.session(plan, self.FAKE)
+        tell("step looks/use-it 1", "step-1/done")
+        self.assertEqual(self.read(os.path.join(case, "step-1", "screen")),
+                         "screen after Bare\n [q]   Quit\n")
+        self.assertFalse(os.path.exists(os.path.join(case, "step-1", "fields")))
+        # the agent's uc-evidence sends the session's folder as it is
+        out = subprocess.run(["bash", "-c", "tar -C \"$1\" --exclude=macro -czf - . | "
+                              "base64 -w 76 | sed 's/^/files /'", "bash", case],
+                             capture_output=True, text=True, check=True)
+        evidence = out.stdout.splitlines()
+
+        def ask(request, timeout=30):
+            if request.startswith("uc-wait"):
+                return ["played ok", "screen screen after Bare", "exited no"]
+            return evidence if request.startswith("uc-evidence") else []
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        serial = os.path.join(d.name, "serial.log")
+        open(serial, "w").close()
+        run = t3_use_cases.Run.__new__(t3_use_cases.Run)
+        run.vm, run.name, run.since, run.dir = (types.SimpleNamespace(serial=serial, ask=ask),
+                                                "looks/use-it", 0, d.name)
+        run.plan, run.waited = {"head": "console"}, 0
+        run.wait_step(1)
+        check = "field \"Line\" shows \"Bare\""
+        self.assertIsNone(run.fields())
+        self.assertEqual(t3_use_cases.judge(check, run.state(check)),
+                         "the player wrote no fields file beside the screen")
+
     def test_the_session_stops_a_step_at_a_macro_line_that_fails(self):
         plan = self.PLAN.replace("macro\t1\tClick \"Looks\"", "macro\t1\tFail\nmacro\t1\tq")
         tell, case = self.session(plan, self.FAKE)
@@ -12874,6 +12915,34 @@ done
         tell("step looks/use-it 3", "step-3/done")
         with open(os.path.join(case, "step-3", "played")) as f:
             self.assertIn("comes while vtium-config still runs", f.read())
+        tell("end looks/use-it", "ended")
+
+    def test_the_session_presses_a_labelled_key_only_when_the_screen_offers_it(self):
+        # a case may start with a labelled Press: the session starts
+        # vtium-config and reads the screen it opened on, whose bar offers
+        # [q] Quit, read with one space between words
+        plan = self.PLAN.replace("macro\t1\tClick \"Looks\"", "offered\t1\tq\tQuit\nmacro\t1\tq")
+        tell, case = self.session(plan, self.FAKE)
+        tell("step looks/use-it 1", "step-1/done")
+        with open(os.path.join(case, "step-1", "played")) as f:
+            self.assertEqual(f.read(), "ok\n")
+        with open(os.path.join(case, "lines")) as f:
+            self.assertEqual(f.read().splitlines(), ["Set Live", "q"])
+        # a label the screen lacks fails the step, naming the key and the
+        # label, and the key is not pressed
+        plan = self.PLAN.replace("offered\t2\tq\tQuit", "offered\t2\tq\tFly away")
+        tell, case = self.session(plan, self.FAKE)
+        tell("step looks/use-it 1", "step-1/done")
+        tell("step looks/use-it 2", "step-2/done")
+        with open(os.path.join(case, "step-2", "played")) as f:
+            played = f.read()
+        self.assertTrue(played.startswith(
+            "failed\nthe screen does not offer the key q with the label \"Fly away\", "
+            "as \"[q] Fly away\", so the key is not pressed:\n"), played)
+        self.assertIn("screen after Click \"Looks\"", played)
+        with open(os.path.join(case, "lines")) as f:
+            self.assertEqual(f.read().splitlines(), ["Set Live", "Click \"Looks\""])
+        self.assertEqual(self.read(os.path.join(case, "exited")), "no\n")
         tell("end looks/use-it", "ended")
 
     def test_the_agent_s_answer_to_wait_reads_back(self):
@@ -12963,6 +13032,131 @@ done
         self.assertIn("has drawn no screen", judge("screen shows \"Looks\"", self.state(screen="")))
         self.assertIn("logged no line", judge("console cell 8x16", self.state(log="")))
 
+    FIELDS = ("big\tused by the terminal console\nName\tbig\nFont set\tmono\n"
+              "Size\tautomatic, from vtium.conf\n")
+    BAR = " File ▾  Actions ▾ │ Fonts  Effects  Looks  Flow  Settings  Help      "
+
+    def test_a_field_the_top_row_and_a_command_s_status_hold_or_fail(self):
+        judge = t3_use_cases.judge
+        # a field, by its label, from the fields file, whose value counts
+        # whole: the player leaves out the marks the screen draws beside it
+        fields = self.state(fields=self.FIELDS)
+        self.assertIsNotNone(judge("field \"Font set\" shows \"mono\"",
+                                   self.state(fields="Font set\tmono ◂ ▸\n")))
+        self.assertIsNone(judge("field \"Font set\" shows \"mono\"", fields))
+        self.assertIsNone(judge("field \"Size\" shows \"automatic, from vtium.conf\"", fields))
+        self.assertEqual(judge("field \"Font set\" shows \"wide\"", fields),
+                         "the field \"Font set\" shows \"mono\", not \"wide\"")
+        self.assertEqual(judge("field \"Size\" shows \"automatic\"", fields),
+                         "the field \"Size\" shows \"automatic, from vtium.conf\", "
+                         "not \"automatic\"")
+        self.assertEqual(judge("field \"Font sets\" shows \"mono\"", fields),
+                         "the screen has no field \"Font sets\"; its fields are \"big\", "
+                         "\"Name\", \"Font set\", \"Size\"")
+        self.assertIn("no field at all", judge("field \"Name\" shows \"big\"",
+                                               self.state(fields="")))
+        # the line being typed with nothing typed: the label, a tab and no value
+        typed = self.state(fields="Name\t\nFont set\tmono\n")
+        self.assertIsNone(judge("field \"Name\" shows \"\"", typed))
+        self.assertEqual(judge("field \"Name\" shows \"big\"", typed),
+                         "the field \"Name\" shows \"\", not \"big\"")
+        self.assertEqual(judge("field \"Name\" shows \"\"", fields),
+                         "the field \"Name\" shows \"big\", not \"\"")
+        self.assertIn("no fields file", judge("field \"Name\" shows \"big\"",
+                                              self.state(fields=None)))
+        # the top row's count of the changes not saved
+        wait, none = "changes wait to be saved", "no change waits to be saved"
+        for facts in ("mine · LIVE ● 4 not saved", "LIVE ●", "LIVE ● 2 not saved · 1 problem"):
+            screen = self.state(screen="%s%s\n─────\n" % (self.BAR, facts))
+            self.assertIsNone(judge(wait, screen), facts)
+            self.assertIn("says that changes wait to be saved", judge(none, screen))
+        for facts in ("mine · LIVE", "LIVE · 2 problems"):
+            screen = self.state(screen="%s%s\n─────\n" % (self.BAR, facts))
+            self.assertIsNone(judge(none, screen), facts)
+            self.assertIn("says that no change waits to be saved", judge(wait, screen))
+        # a count that moved off the row's end reads as neither
+        for facts in ("● 4 not saved · mine · LIVE", "mine · LIVE 4 not saved", "mine", ""):
+            screen = self.state(screen="%s%s\n─────\n" % (self.BAR, facts))
+            for check in (wait, none):
+                self.assertIn("does not end with the document's facts", judge(check, screen),
+                              facts)
+        # the last command's exit status, as the session records it
+        commands = self.state(commands=["status 0 of `vtium-config draft new mine`",
+                                        "status 2 of `vtium-config fly-away`"])
+        self.assertIsNone(judge("command exited 2", commands))
+        self.assertEqual(judge("command exited 0", commands),
+                         "the command `vtium-config fly-away` exited 2, not 0")
+        self.assertEqual(judge("command exited 0", self.state(commands=[])),
+                         "the case has run no command")
+        self.assertEqual(t3_use_cases.kind_of("field \"Size\" shows \"24 pt\""), "runner")
+        self.assertEqual(t3_use_cases.kind_of(wait), "runner")
+        self.assertEqual(t3_use_cases.kind_of("command exited 0"), "runner")
+
+    def test_the_runner_reads_each_check_in_the_form_the_plan_writes(self):
+        # the use-case reader writes each check into the plan in its one
+        # form, which its tests/canonical-checks lists, so this runner's
+        # whole-text matches meet the same text the stand-in runner reads
+        path = os.path.join(t3_common.ROOT, "tools", "use-cases", "tests", "canonical-checks")
+        with open(path) as f:
+            lines = [line.rstrip("\n") for line in f
+                     if line.strip() and not line.startswith("#")]
+        state = self.state(fields=self.FIELDS, commands=["status 0 of `true`"])
+        kinds = {}
+        for text in lines:
+            kind = t3_use_cases.kind_of(text)
+            kinds.setdefault(kind, []).append(text)
+            if kind == "runner":
+                with self.subTest(text):
+                    self.assertNotIn("cannot read the check", t3_use_cases.judge(text, state) or "")
+        self.assertEqual(kinds["stand-in"], ["console received \"\\e]50;mono\"",
+                                             "console never-received \"x\"",
+                                             t3_use_cases.BASELINE])
+        self.assertEqual(kinds["files"], [
+            "nothing changed", "draft has \"mono\"", "installed lacks \"big\"",
+            "batch has \"fonts/mono.bdf\"", "draft head console font-name mono",
+            "installed look big font-name mono", "draft display Virtual-1 reaches console",
+            "draft input USB Keyboard reaches roams"])
+        self.assertEqual(len(kinds["runner"]), 16, kinds["runner"])
+
+    def test_a_field_check_reads_the_fields_the_session_kept_for_its_step(self):
+        # the agent's uc-evidence copies out the session's folder, where the
+        # session keeps the fields of each step's screen beside it
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            for name, text in (("./step-1/fields", "Name\tsmall\n"),
+                               ("./step-2/fields", "Name\tbig\n")):
+                info = tarfile.TarInfo(name)
+                info.size = len(text.encode())
+                tar.addfile(info, io.BytesIO(text.encode()))
+        evidence = ["files " + chunk for chunk in
+                    re.findall(".{1,76}", base64.b64encode(buf.getvalue()).decode())]
+        asked = []
+
+        def ask(request, timeout=30):
+            asked.append(request)
+            if request.startswith("uc-wait"):
+                return ["played ok", "screen Name  big", "exited no",
+                        "command status 3 of `vtium-config install`"]
+            return evidence if request.startswith("uc-evidence") else []
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        serial = os.path.join(d.name, "serial.log")
+        open(serial, "w").close()
+        run = t3_use_cases.Run.__new__(t3_use_cases.Run)
+        run.vm, run.name, run.since, run.dir = (types.SimpleNamespace(serial=serial, ask=ask),
+                                                "looks/use-it", 0, d.name)
+        run.plan, run.waited = {"head": "console"}, 0
+        self.assertIsNone(run.fields(), "no step has played")
+        run.wait_step(2)
+        self.assertIsNone(run.check(2, {"text": "field \"Name\" shows \"big\"", "line": 9}))
+        self.assertIn("uc-evidence looks/use-it", asked)
+        # the fields are step 2's, the step the session's account is of
+        small = "field \"Name\" shows \"small\""
+        self.assertEqual(t3_use_cases.judge(small, run.state(small)),
+                         "the field \"Name\" shows \"big\", not \"small\"")
+        self.assertEqual(t3_use_cases.judge("command exited 0", run.state("command exited 0")),
+                         "the command `vtium-config install` exited 3, not 0")
+
     def test_each_check_is_the_runner_s_the_files_judge_s_or_the_stand_in_s(self):
         kind = t3_use_cases.kind_of
         self.assertEqual(kind("screen shows \"x\""), "runner")
@@ -12974,11 +13168,26 @@ done
         self.assertEqual(kind("nothing changed"), "files")
         self.assertEqual(kind("console received \"\\e]50;mono\""), "stand-in")
         self.assertEqual(kind("console never-received \"x\""), "stand-in")
+        self.assertEqual(kind("the screen matches its baseline"), "stand-in")
         # a check that something is absent reads once
         self.assertTrue(t3_use_cases.reads_once("screen lacks \"x\""))
         self.assertTrue(t3_use_cases.reads_once("said lacks \"x\""))
         self.assertFalse(t3_use_cases.reads_once("console draws mono"))
         self.assertFalse(t3_use_cases.reads_once("installed has \"x\""))
+
+    def test_a_screen_baseline_is_skipped_and_the_log_says_why(self):
+        # tier 3's guest has devices of its own, so its screens differ from
+        # the stand-in runner's, and only the stand-in runner judges them
+        logged = []
+        run = t3_use_cases.Run.__new__(t3_use_cases.Run)
+        run.name, run.log = "looks/use-it", logged.append
+        self.assertIsNone(run.check(3, {"text": "the screen matches its baseline", "line": 12}))
+        self.assertEqual(logged, ["looks/use-it: the screen matches its baseline: only the "
+                                  "stand-in runner judges a screen against its baseline"])
+        logged.clear()
+        self.assertIsNone(run.check(3, {"text": "console received \"x\"", "line": 13}))
+        self.assertEqual(logged, ["looks/use-it: console received \"x\": only the stand-in "
+                                  "runner reads the bytes vtium-config sent"])
 
     def test_the_judge_s_lines_read_back_by_the_check_s_line(self):
         got = t3_use_cases.judged([

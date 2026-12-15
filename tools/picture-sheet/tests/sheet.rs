@@ -17,8 +17,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use vtium_picture_sheet::stores::{STORES, Store};
 use vtium_picture_sheet::{
-    Baseline, CHANGED, Card, Change, Diff, Git, Options, Picture, Pixels, Source, View, card_id,
-    card_name, decode_ppm, decode_rgb, encode_png, gather, group, json_string, page, write,
+    Baseline, CHANGED, Card, Change, Diff, Git, Options, Picture, Pixels, Source, Today, View,
+    card_id, card_name, decode_ppm, decode_rgb, encode_png, gather, group, json_string, page,
+    write,
 };
 
 /// Every store, as the sheet reads them without `--only`.
@@ -1005,6 +1006,65 @@ fn every_store_under_its_new_name_shows_its_unapproved_and_moved_baselines() {
     assert_eq!(decode_png(&drawn).0, 32);
 }
 
+/// The acceptance test cases' screen baselines, each a case's screen after
+/// a step, are a store of their own beside vtium-config's screens: a
+/// baseline its list names shows by its case and step, drawn from its
+/// text, and an approved one that did not move does not show.
+#[test]
+fn an_acceptance_test_case_s_unapproved_screen_baseline_shows() {
+    let repo = Repo::new("acceptance");
+    let store = "crates/vtium-config/tests/acceptance/baselines";
+    repo.put(
+        &format!("{store}/looks/a-look/step-2.txt"),
+        b"ab 
+cd 
+",
+    );
+    repo.put(
+        &format!("{store}/fonts/a-font/step-6.txt"),
+        b"ef
+",
+    );
+    repo.put(
+        &format!("{store}/unapproved.tsv"),
+        b"# NAME\twhy\nlooks/a-look/step-2\twritten by a bless run\n",
+    );
+    let base = repo.commit("the base");
+    let f = Fixture {
+        repo,
+        head: base.clone(),
+        base,
+    };
+    let sheet = gather(&options(&f)).unwrap();
+    let seen: Vec<_> = sheet
+        .cards
+        .iter()
+        .map(|c| {
+            (
+                c.group.as_str(),
+                c.name.as_str(),
+                c.unapproved
+                    .as_ref()
+                    .map(|r| (r.list.as_str(), r.name.as_str())),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        vec![(
+            "vtium-config's screens",
+            "looks/a-look/step-2",
+            Some((
+                "crates/vtium-config/tests/acceptance/baselines/unapproved.tsv",
+                "looks/a-look/step-2"
+            ))
+        )]
+    );
+    // a screen of 3 by 2 cells, drawn in unifont at 8x16 pixels a cell
+    let card = &sheet.cards[0];
+    assert_eq!((after(card).width, after(card).height), (24, 32));
+}
+
 #[test]
 fn only_the_text_sources_leave_the_pictures_out() {
     let f = text_fixture("text-only");
@@ -1123,4 +1183,94 @@ fn the_checkouts_text_lists_name_only_baselines_on_disk() {
         }
     }
     assert!(lists > 0, "no list of a text store was read");
+}
+
+/// A repository whose tier 2 holds `stale`, listed as unapproved, `fresh`,
+/// listed too, and `plain`, which no list names.
+fn today_fixture(name: &str) -> Fixture {
+    let repo = Repo::new(name);
+    repo.put("tools/tier2/baselines/stale.ppm", &ppm(3, 2, 1));
+    repo.put("tools/tier2/baselines/fresh.ppm", &ppm(3, 2, 2));
+    repo.put("tools/tier2/baselines/plain.ppm", &ppm(3, 2, 3));
+    repo.put(
+        "tools/tier2/unapproved.tsv",
+        b"# NAME\twhy\nstale\tnot yet seen\nfresh\tnot yet seen\n",
+    );
+    let base = repo.commit("the base");
+    repo.put("tools/tier2/README.md", b"tier 2\n");
+    let head = repo.commit("the head");
+    Fixture { repo, base, head }
+}
+
+fn cards_by_name(f: &Fixture) -> Result<Vec<Card>, String> {
+    gather(&options(f)).map(|s| s.cards).map_err(|e| e.0)
+}
+
+#[test]
+fn an_unapproved_baseline_that_differs_from_todays_drawing_stops_the_sheet() {
+    let f = today_fixture("today-differs");
+    f.repo
+        .put("tools/tier2/out/actual/fresh.ppm", &ppm(3, 2, 2));
+    f.repo
+        .put("tools/tier2/out/actual/stale.ppm", &ppm(3, 2, 99));
+    let error = cards_by_name(&f).expect_err("the stale baseline stops the sheet");
+    assert!(
+        error.contains("tools/tier2/baselines/stale.ppm: 6 pixels differ")
+            && error
+                .contains("cp tools/tier2/out/actual/stale.ppm tools/tier2/baselines/stale.ppm"),
+        "{error}"
+    );
+    assert!(!error.contains("fresh.ppm"), "{error}");
+
+    // redrawn, the sheet builds and says the baseline is today's drawing
+    f.repo
+        .put("tools/tier2/baselines/stale.ppm", &ppm(3, 2, 99));
+    f.repo.commit("redrawn");
+    let head = f.repo.git(&["rev-parse", "HEAD"]);
+    let sheet = gather(&Options {
+        head,
+        ..options(&f)
+    })
+    .unwrap();
+    let today = |name: &str| {
+        sheet
+            .cards
+            .iter()
+            .find(|c| c.name == name)
+            .map(|c| c.today.clone())
+    };
+    assert_eq!(today("stale"), Some(Today::Same));
+    assert_eq!(today("fresh"), Some(Today::Same));
+}
+
+#[test]
+fn a_baseline_with_no_drawing_of_today_says_so_on_its_card() {
+    let f = today_fixture("today-missing");
+    f.repo
+        .put("tools/tier2/out/actual/fresh.ppm", &ppm(3, 2, 2));
+    let sheet = gather(&options(&f)).unwrap();
+    let card = |name: &str| sheet.cards.iter().find(|c| c.name == name).unwrap();
+    assert_eq!(
+        card("stale").today,
+        Today::Missing("tools/tier2/out/actual/stale.ppm".to_string())
+    );
+    assert_eq!(card("fresh").today, Today::Same);
+    let page = page(&sheet);
+    assert!(
+        page.contains("not held against today&#39;s drawing")
+            || page.contains("not held against today's drawing"),
+        "the page says nothing of the missing drawing"
+    );
+}
+
+#[test]
+fn a_store_with_no_drawing_of_today_is_left_as_it_is() {
+    let f = fixture("today-none");
+    let sheet = gather(&Options {
+        only: vec![Source::Specimens],
+        ..options(&f)
+    })
+    .unwrap();
+    assert!(!sheet.cards.is_empty());
+    assert!(sheet.cards.iter().all(|c| c.today == Today::Unchecked));
 }

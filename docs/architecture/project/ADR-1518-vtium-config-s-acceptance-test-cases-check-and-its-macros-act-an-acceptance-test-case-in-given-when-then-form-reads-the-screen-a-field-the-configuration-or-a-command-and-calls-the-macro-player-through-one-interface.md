@@ -319,8 +319,10 @@ Type "vtium-builtin"
 Enter
 Click "vtium-builtin"
 Space
-Expect At fonts
+Expect At any.filter
 ```
+
+The search's filter stays open over the Fonts tab after Space, so the macro rests at `any.filter`.
 
 An acceptance test case plays it and checks what it did:
 
@@ -331,6 +333,16 @@ title Check if the built-in font can be turned off.
 Given
 file etc/vtium.conf
     version = 1
+    font-name = mono
+    [head console]
+    vt = 5
+    [rules]
+    display connector:pci-0000:00:01.0/Virtual-1 -> console
+file etc/batch.conf
+    ROOT/fonts/mono.bdf
+font fonts/mono.bdf 8x16
+frit mono
+    source=bdf:ROOT/fonts/mono.bdf
 
 When
 1. Play the macro refuse-builtin.
@@ -340,6 +352,8 @@ check no change waits to be saved
 ```
 
 `Expect "always active"` becomes an expected result on the screen, and `Expect Saved` an expected result on the top row's count of changes not saved. Both, and the step `Play the macro`, are new in the case format (D2, D3). The plan of a "Check if" case also ends with `check nothing changed`, as every such plan does today.
+
+> Edited 2026-12-15: the build plays both, and two details of the sketch changed. The macro ends with `Expect At any.filter`, where the TUI rests, in place of `Expect At fonts`. The case's preconditions give the console the font set mono, so the Fonts tab names vtium-builtin on one line only, where the macro clicks it, and the console's head and display rule that tier 3's runner needs. The preconditions held only `version = 1`, with which the click found vtium-builtin twice.
 
 ### D7: what the build does
 
