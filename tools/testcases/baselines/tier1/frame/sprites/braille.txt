@@ -1,0 +1,11 @@
+size 40x3
+cursor 40,2
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 120
+frame-cursor 39,2 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |⡠⠒⠉⠑⠢⡀⠀⠀⠀⠀⡠⠒⠉⠑⠢⡀⠀⠀⠀⠀⡠⠒⠉⠑⠢⡀⠀⠀⠀⠀⡠⠒⠉⠑⠢⡀⠀⠀⠀⠀|
+cells 0 0-39 w=1 fg=#00cdcd bg=#000000 ul=#00cdcd
+row 1 |⠀⠀⠀⠀⠀⠐⠤⣀⡠⠔⠀⠀⠀⠀⠀⠐⠤⣀⡠⠔⠀⠀⠀⠀⠀⠐⠤⣀⡠⠔⠀⠀⠀⠀⠀⠐⠤⣀⡠⠔|
+cells 1 0-39 w=1 fg=#00cdcd bg=#000000 ul=#00cdcd
+row 2 |⠀⠆⠍⠓⠚⠠⠧⠭⠴⠺⡁⡇⡎⡕⡛⡢⡨⡯⡵⡼⢂⢉⢏⢖⢜⢣⢪⢰⢷⢽⣄⣊⣑⣗⣞⣤⣫⣱⣸⣿|

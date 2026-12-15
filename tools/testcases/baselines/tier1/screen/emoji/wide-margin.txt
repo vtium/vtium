@@ -1,0 +1,8 @@
+size 40x4
+cursor 2,3
+flags AUTO_WRAP
+row 0 |placed in the last two                中|
+attr 0 0-21 fg=8
+row 1 |······································字|
+row 2 |·······································|
+row 3 |界|

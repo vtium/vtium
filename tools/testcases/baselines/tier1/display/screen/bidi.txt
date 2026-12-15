@@ -1,0 +1,13 @@
+size 40x9
+cursor 9,8
+flags AUTO_WRAP
+display-cursor 30,8 right
+row 0 |Hebrew, typed alef first:|
+row 1 |among Latin abc גבא xyz|
+row 2 |a number    abc 123 גבא xyz|
+row 3 |brackets    abc (גבא) xyz|
+row 4 |all Hebrew  גבא (והד) גבא|
+row 5 ||
+row 6 |mode 2501, from the right edge:|
+row 7 |                             והד 123 גבא|
+row 8 |                               2026 مالس|

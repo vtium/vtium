@@ -1,0 +1,25 @@
+size 40x6
+cursor 31,5
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 240
+frame-cursor 31,5 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |4:1 single Sphinx of black quartz|
+cells 0 0-10 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 0 11-32 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single
+row 1 |4:2 double Sphinx of black quartz|
+cells 1 0-10 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 1 11-32 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double
+row 2 |4:3 curly  Sphinx of black quartz|
+cells 2 0-10 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 2 11-32 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+row 3 |4:4 dotted Sphinx of black quartz|
+cells 3 0-10 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 3 11-32 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dotted
+row 4 |4:5 dashed Sphinx of black quartz|
+cells 4 0-10 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 4 11-32 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=dashed
+row 5 |4:0, 24    curly off double off|
+cells 5 0-10 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 5 11-15 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=curly
+cells 5 21-26 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=double

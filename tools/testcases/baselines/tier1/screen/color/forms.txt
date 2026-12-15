@@ -1,0 +1,87 @@
+size 40x9
+cursor 39,8
+flags AUTO_WRAP
+row 0 |38;5;n      ██ ██ ██ ██ ██ ██ ██ ██|
+attr 0 0-11 fg=8
+attr 0 12-13 fg=#ff0000
+attr 0 15-16 fg=#ff8700
+attr 0 18-19 fg=#ffff00
+attr 0 21-22 fg=#00ff00
+attr 0 24-25 fg=#00ffff
+attr 0 27-28 fg=#0000ff
+attr 0 30-31 fg=#af00ff
+attr 0 33-34 fg=#ff00ff
+row 1 |38:5:n      ██ ██ ██ ██ ██ ██ ██ ██|
+attr 1 0-11 fg=8
+attr 1 12-13 fg=#ff0000
+attr 1 15-16 fg=#ff8700
+attr 1 18-19 fg=#ffff00
+attr 1 21-22 fg=#00ff00
+attr 1 24-25 fg=#00ffff
+attr 1 27-28 fg=#0000ff
+attr 1 30-31 fg=#af00ff
+attr 1 33-34 fg=#ff00ff
+row 2 |48;5;n|
+attr 2 0-11 fg=8
+attr 2 12-13 bg=#ff0000
+attr 2 15-16 bg=#ff8700
+attr 2 18-19 bg=#ffff00
+attr 2 21-22 bg=#00ff00
+attr 2 24-25 bg=#00ffff
+attr 2 27-28 bg=#0000ff
+attr 2 30-31 bg=#af00ff
+attr 2 33-34 bg=#ff00ff
+row 3 |48:5:n|
+attr 3 0-11 fg=8
+attr 3 12-13 bg=#ff0000
+attr 3 15-16 bg=#ff8700
+attr 3 18-19 bg=#ffff00
+attr 3 21-22 bg=#00ff00
+attr 3 24-25 bg=#00ffff
+attr 3 27-28 bg=#0000ff
+attr 3 30-31 bg=#af00ff
+attr 3 33-34 bg=#ff00ff
+row 4 |38;2;r;g;b  ██ ██ ██ ██ ██ ██ ██ ██|
+attr 4 0-11 fg=8
+attr 4 12-13 fg=#ff2828
+attr 4 15-16 fg=#ff9600
+attr 4 18-19 fg=#e6dc00
+attr 4 21-22 fg=#28c850
+attr 4 24-25 fg=#00c8dc
+attr 4 27-28 fg=#2850ff
+attr 4 30-31 fg=#963cdc
+attr 4 33-34 fg=#f03cb4
+row 5 |38:2::r:g:b ██ ██ ██ ██ ██ ██ ██ ██|
+attr 5 0-11 fg=8
+attr 5 12-13 fg=#ff2828
+attr 5 15-16 fg=#ff9600
+attr 5 18-19 fg=#e6dc00
+attr 5 21-22 fg=#28c850
+attr 5 24-25 fg=#00c8dc
+attr 5 27-28 fg=#2850ff
+attr 5 30-31 fg=#963cdc
+attr 5 33-34 fg=#f03cb4
+row 6 |48;2;r;g;b|
+attr 6 0-11 fg=8
+attr 6 12-13 bg=#ff2828
+attr 6 15-16 bg=#ff9600
+attr 6 18-19 bg=#e6dc00
+attr 6 21-22 bg=#28c850
+attr 6 24-25 bg=#00c8dc
+attr 6 27-28 bg=#2850ff
+attr 6 30-31 bg=#963cdc
+attr 6 33-34 bg=#f03cb4
+row 7 |48:2::r:g:b|
+attr 7 0-11 fg=8
+attr 7 12-13 bg=#ff2828
+attr 7 15-16 bg=#ff9600
+attr 7 18-19 bg=#e6dc00
+attr 7 21-22 bg=#28c850
+attr 7 24-25 bg=#00c8dc
+attr 7 27-28 bg=#2850ff
+attr 7 30-31 bg=#963cdc
+attr 7 33-34 bg=#f03cb4
+row 8 |bold green on blue = bold green on blue|
+attr 8 0-17 fg=#00ff00 bg=#0000af bold
+attr 8 18-20 fg=8
+attr 8 21-38 fg=#00ff00 bg=#0000af bold

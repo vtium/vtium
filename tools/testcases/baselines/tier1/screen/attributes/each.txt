@@ -1,0 +1,28 @@
+size 40x9
+cursor 32,8
+flags AUTO_WRAP
+row 0 |plain     Sphinx of black quartz|
+attr 0 0-9 fg=8
+row 1 |1 bold    Sphinx of black quartz|
+attr 1 0-9 fg=8
+attr 1 10-31 bold
+row 2 |2 dim     Sphinx of black quartz|
+attr 2 0-9 fg=8
+attr 2 10-31 dim
+row 3 |3 italic  Sphinx of black quartz|
+attr 3 0-9 fg=8
+attr 3 10-31 italic
+row 4 |7 reverse Sphinx of black quartz|
+attr 4 0-9 fg=8
+attr 4 10-31 inverse
+row 5 |8 conceal Sphinx of black quartz|
+attr 5 0-9 fg=8
+row 6 |9 strike  Sphinx of black quartz|
+attr 6 0-9 fg=8
+attr 6 10-31 strike
+row 7 |1;2       Sphinx of black quartz|
+attr 7 0-9 fg=8
+attr 7 10-31 bold dim
+row 8 |1;7;9     Sphinx of black quartz|
+attr 8 0-9 fg=8
+attr 8 10-31 bold inverse strike

@@ -1,0 +1,22 @@
+size 40x4
+cursor 25,3
+flags AUTO_WRAP|INVERSE
+palette legacy fg=#e5e5e5 bg=#000000
+changed 160
+frame-cursor 25,3 default visible w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 inverse
+row 0 |CSI ? 5 h reverses the whole screen:|
+cells 0 0-35 w=1 fg=#000000 bg=#7f7f7f ul=#000000 inverse
+cells 0 36-39 w=1 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+row 1 |a light background and dark text|
+cells 1 0-39 w=1 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+row 2 |colors red green and yellow on blue|
+cells 2 0-6 w=1 fg=#000000 bg=#7f7f7f ul=#000000 inverse
+cells 2 7-9 w=1 fg=#000000 bg=#cd0000 ul=#000000 inverse
+cells 2 10-10 w=1 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 2 11-15 w=1 fg=#000000 bg=#00cd00 ul=#000000 inverse
+cells 2 16-20 w=1 fg=#000000 bg=#7f7f7f ul=#000000 inverse
+cells 2 21-34 w=1 fg=#0000ee bg=#cdcd00 ul=#0000ee inverse
+cells 2 35-39 w=1 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+row 3 |SGR 7 turns back reversed|
+cells 3 0-16 w=1 fg=#000000 bg=#7f7f7f ul=#000000 inverse
+cells 3 25-39 w=1 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
