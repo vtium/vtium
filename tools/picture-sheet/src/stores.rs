@@ -103,11 +103,8 @@ pub static STORES: &[Store] = &[
         source: Source::Tier1,
         kind: Kind::Text,
         root: "tools/conformance/",
-        patterns: &[
-            "tools/conformance/vtium/baselines*/*.txt",
-            "tools/conformance/corpus/baselines*/*.txt",
-        ],
-        list: List::At("tools/conformance/vtium/unapproved.tsv"),
+        patterns: &["tools/conformance/corpus/baselines*/*.txt"],
+        list: List::At("tools/conformance/unapproved.tsv"),
         key: Key::Stem,
     },
     Store {
@@ -115,7 +112,7 @@ pub static STORES: &[Store] = &[
         kind: Kind::Text,
         root: "tools/conformance/",
         patterns: &["tools/conformance/scenarios/*.transcript"],
-        list: List::At("tools/conformance/scenarios/unapproved.tsv"),
+        list: List::At("tools/conformance/unapproved.tsv"),
         key: Key::Stem,
     },
     Store {
@@ -295,12 +292,12 @@ mod tests {
         ));
         assert!(glob("docs/specimens/**/*.png", "docs/specimens/a.png"));
         assert!(glob(
-            "tools/conformance/vtium/baselines*/*.txt",
-            "tools/conformance/vtium/baselines-frame/x.txt"
+            "tools/conformance/corpus/baselines*/*.txt",
+            "tools/conformance/corpus/baselines-frame/x.txt"
         ));
         assert!(!glob(
-            "tools/conformance/vtium/baselines*/*.txt",
-            "tools/conformance/vtium/golden/x.txt"
+            "tools/conformance/corpus/baselines*/*.txt",
+            "tools/conformance/corpus/cases/x.txt"
         ));
         assert!(match_name("a*b*c", "aXbYc"));
         assert!(!match_name("a*b*c", "aXcYb"));
@@ -341,7 +338,7 @@ mod tests {
             key("tools/conformance/corpus/baselines-frame/autowrap.txt"),
             (
                 Source::Tier1,
-                "tools/conformance/vtium/unapproved.tsv".into(),
+                "tools/conformance/unapproved.tsv".into(),
                 "autowrap".into()
             )
         );

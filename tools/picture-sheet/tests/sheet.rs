@@ -819,22 +819,18 @@ fn text_fixture(name: &str) -> Fixture {
         b"any.about\twalked, not yet approved\n",
     );
     repo.put(
-        "tools/conformance/vtium/baselines/case.txt",
+        "tools/conformance/corpus/baselines/case.txt",
         b"size 4x3\nrow 0 |ab|\n",
     );
     repo.put(
-        "tools/conformance/vtium/baselines-frame/case.txt",
+        "tools/conformance/corpus/baselines-frame/case.txt",
         b"frame 1\n",
     );
     repo.put(
-        "tools/conformance/vtium/unapproved.tsv",
-        b"case\tnot reviewed yet\n",
+        "tools/conformance/unapproved.tsv",
+        b"case\tnot reviewed yet\nsc\tnot reviewed yet\n",
     );
     repo.put("tools/conformance/scenarios/sc.transcript", b"> a\n< b\n");
-    repo.put(
-        "tools/conformance/scenarios/unapproved.tsv",
-        b"sc\tnot reviewed yet\n",
-    );
     repo.put("crates/vtium-render/tests/pictures/p.ppm", &ppm(2, 2, 1));
     repo.put(
         "crates/vtium-render/tests/pictures/unapproved.tsv",
@@ -875,21 +871,21 @@ fn every_store_under_its_new_name_shows_its_unapproved_and_moved_baselines() {
         vec![
             (
                 "Tier 1",
-                "vtium/baselines-frame/case",
+                "corpus/baselines-frame/case",
                 Change::Listed,
-                row("tools/conformance/vtium/unapproved.tsv", "case")
+                row("tools/conformance/unapproved.tsv", "case")
             ),
             (
                 "Tier 1",
-                "vtium/baselines/case",
+                "corpus/baselines/case",
                 Change::Listed,
-                row("tools/conformance/vtium/unapproved.tsv", "case")
+                row("tools/conformance/unapproved.tsv", "case")
             ),
             (
                 "Tier 1: scenarios",
                 "scenarios/sc",
                 Change::Listed,
-                row("tools/conformance/scenarios/unapproved.tsv", "sc")
+                row("tools/conformance/unapproved.tsv", "sc")
             ),
             (
                 "Tier 2",
@@ -942,7 +938,7 @@ fn every_store_under_its_new_name_shows_its_unapproved_and_moved_baselines() {
     let card = |name: &str| sheet.cards.iter().find(|c| c.name == name).unwrap();
     // Tier 1's state baselines show as their text.
     assert!(
-        matches!(&card("vtium/baselines/case").panels[0].after, View::Text(t) if t == "size 4x3\nrow 0 |ab|\n")
+        matches!(&card("corpus/baselines/case").panels[0].after, View::Text(t) if t == "size 4x3\nrow 0 |ab|\n")
     );
     // Each screen of a snapshot is drawn by vtium in unifont, 8x16 pixels
     // a cell, under its caption, at its grid's size.
