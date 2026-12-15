@@ -13049,6 +13049,32 @@ done
         self.assertEqual(t3_use_cases.kind_of(wait), "runner")
         self.assertEqual(t3_use_cases.kind_of("command exited 0"), "runner")
 
+    def test_the_runner_reads_each_check_in_the_form_the_plan_writes(self):
+        # the use-case reader writes each check into the plan in its one
+        # form, which its tests/canonical-checks lists, so this runner's
+        # whole-text matches meet the same text the stand-in runner reads
+        path = os.path.join(t3_common.ROOT, "tools", "use-cases", "tests", "canonical-checks")
+        with open(path) as f:
+            lines = [line.rstrip("\n") for line in f
+                     if line.strip() and not line.startswith("#")]
+        state = self.state(fields=self.FIELDS, commands=["status 0 of `true`"])
+        kinds = {}
+        for text in lines:
+            kind = t3_use_cases.kind_of(text)
+            kinds.setdefault(kind, []).append(text)
+            if kind == "runner":
+                with self.subTest(text):
+                    self.assertNotIn("cannot read the check", t3_use_cases.judge(text, state) or "")
+        self.assertEqual(kinds["stand-in"], ["console received \"\\e]50;mono\"",
+                                             "console never-received \"x\"",
+                                             t3_use_cases.BASELINE])
+        self.assertEqual(kinds["files"], [
+            "nothing changed", "draft has \"mono\"", "installed lacks \"big\"",
+            "batch has \"fonts/mono.bdf\"", "draft head console font-name mono",
+            "installed look big font-name mono", "draft display Virtual-1 reaches console",
+            "draft input USB Keyboard reaches roams"])
+        self.assertEqual(len(kinds["runner"]), 16, kinds["runner"])
+
     def test_a_field_check_reads_the_fields_the_session_kept_for_its_step(self):
         # the agent's uc-evidence copies out the session's folder, where the
         # session keeps the fields of each step's screen beside it
