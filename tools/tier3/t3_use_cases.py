@@ -1,5 +1,5 @@
-"""Tier 3's runner of vtium-config's use cases: every case under
-crates/vtium-config/tests/scenarios/cases/ played against a real vtium
+"""Tier 3's runner of vtium-config's use cases: every acceptance test case
+under crates/vtium-config/tests/acceptance/ played against a real vtium
 console in the guest, with the real install, and checked after each step
 against the console's own account of itself, the screen vtium-config drew,
 what the case's commands printed and the real files.
@@ -25,7 +25,10 @@ the session's script guest/t3-use-cases at the shell. Then, for each case:
    (`uc-step`). The session plays the step's macro lines in vtium-config's
    TUI, `vtium-config --no-banner tui --macro - --live --macro-debug DIR`,
    whose first line is `Set Live`, and runs its commands at the shell as
-   the person. The driver asks `uc-wait` until the step has played. A
+   the person. Before the key of a `Press` step that names a label, the
+   session reads the latest screen the player wrote and presses the key
+   only when the screen offers it with that label, `[KEY] Label`;
+   otherwise the step fails, naming the key and the label. The driver asks `uc-wait` until the step has played. A
    restart of vtium is the agent's (`uc-restart`).
 3. A Save or an Install tries the new configuration on the console first,
    and writes /etc/vtium only once k is pressed on the console (ADR-1401
@@ -73,6 +76,8 @@ References:
 - ADR-1401 D12: the trial of a saved configuration, which k keeps.
 - ADR-1516, its note of 2026-12-08: the cases name their console's display
   by its connector, and keep a trial through a step of their own.
+- ADR-1518 D2: the acceptance test cases' folder.
+- ADR-1518 D3: the runner checks a `Press` step's label before the key.
 """
 
 import base64
@@ -91,7 +96,7 @@ from t3_common import ROOT, rel
 from t3_qemu import char_qcodes as t3_qemu_char_qcodes, not_blank, vnc_set_size, wait_stable
 
 VARIANT = "use-cases"
-CASES_DIR = os.path.join(ROOT, "crates", "vtium-config", "tests", "scenarios", "cases")
+CASES_DIR = os.path.join(ROOT, "crates", "vtium-config", "tests", "acceptance")
 # The VT the cases' head runs on: each case's vtium.conf names VT 5 for the
 # head `console`, and the driver logs in there.
 VT = 5
@@ -232,7 +237,8 @@ def read_plan(path):
     """The plan at `path` as a dict: case, waits_for, terminal, head,
     devices, the checks at the start, and each step with its number, line,
     sentence, actions (kind, text), checks and look-for lines. A check is
-    {"line", "at", "text"}."""
+    {"line", "at", "text"}. A label check's text is what the screen must
+    offer, `[KEY] Label`."""
     plan = {"case": None, "waits_for": None, "terminal": (100, 30), "head": "console",
             "devices": [], "start": [], "steps": []}
     steps = {}
@@ -258,6 +264,9 @@ def read_plan(path):
                 plan["steps"].append(step)
             elif kind in ("macro", "command"):
                 steps[int(fields[1])]["actions"].append((kind, fields[2]))
+            elif kind == "offered":
+                steps[int(fields[1])]["actions"].append(
+                    ("offered", "[%s] %s" % (fields[2], fields[3])))
             elif kind == "restart":
                 steps[int(fields[1])]["actions"].append(("restart", None))
             elif kind == "trial":
@@ -325,10 +334,10 @@ def plain(device):
 
 
 def for_session(step):
-    """Whether the session plays something of `step`: a macro line or a
-    command. A restart of vtium is the agent's, and a key on the console the
-    driver's."""
-    return any(kind in ("macro", "command") for kind, _ in step["actions"])
+    """Whether the session plays something of `step`: a label check, a
+    macro line or a command. A restart of vtium is the agent's, and a key on
+    the console the driver's."""
+    return any(kind in ("offered", "macro", "command") for kind, _ in step["actions"])
 
 
 def on_console(step):

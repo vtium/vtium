@@ -12520,7 +12520,7 @@ class UseCasesTest(unittest.TestCase):
         "check\t0\t12\tthe start\tconsole draws vtium-builtin",
         "step\t1\t14\tGo to the Looks tab.", "macro\t1\tClick \"Looks\"",
         "check\t1\t15\tafter step 1\tscreen shows \"Font sets\"",
-        "step\t2\t16\tPress q to quit.", "macro\t2\tExpect \"[q] Quit\"", "macro\t2\tq",
+        "step\t2\t16\tPress q to quit.", "offered\t2\tq\tQuit", "macro\t2\tq",
         "step\t3\t17\tRun `vtium-config install`.", "command\t3\tvtium-config install",
         "step\t4\t18\tRestart vtium.", "restart\t4",
         "check\t4\t20\tthe restart\tconsole draws mono",
@@ -12567,7 +12567,7 @@ class UseCasesTest(unittest.TestCase):
         self.assertEqual(one["sentence"], "Go to the Looks tab.")
         self.assertEqual(one["line"], 14)
         self.assertEqual(one["actions"], [("macro", "Click \"Looks\"")])
-        self.assertEqual(two["actions"], [("macro", "Expect \"[q] Quit\""), ("macro", "q")])
+        self.assertEqual(two["actions"], [("offered", "[q] Quit"), ("macro", "q")])
         self.assertEqual(three["actions"], [("command", "vtium-config install")])
         self.assertEqual(four["actions"], [("restart", None)])
         self.assertEqual([c["text"] for c in four["checks"]],
@@ -12575,13 +12575,13 @@ class UseCasesTest(unittest.TestCase):
         self.assertEqual(four["look_for"], ["the console in mono"])
         # the session plays the macro lines and commands, the agent the restart
         self.assertTrue(t3_use_cases.for_session(one))
+        self.assertTrue(t3_use_cases.for_session(two))
         self.assertTrue(t3_use_cases.for_session(three))
         self.assertFalse(t3_use_cases.for_session(four))
         # the keys from the start up to a step, which played as a macro
-        # reach the same screen
+        # reach the same screen; a label check presses no key
         self.assertEqual(t3_use_cases.keys_so_far(plan, 3),
-                         ["Set Live", "Click \"Looks\"", "Expect \"[q] Quit\"", "q",
-                          "$ vtium-config install"])
+                         ["Set Live", "Click \"Looks\"", "q", "$ vtium-config install"])
 
     def test_a_key_on_the_console_reads_back_as_the_trial_and_its_key(self):
         path = os.path.join(tempfile.mkdtemp(), "plan.tsv")
@@ -12806,8 +12806,9 @@ class UseCasesTest(unittest.TestCase):
         self.assertEqual(self.read(err), "")
 
     # vtium-config's stand-in: it records each macro line it reads, writes
-    # each line's step file as the player does, writes failure.txt for the
-    # line Fail, and leaves with status 0 at the line q.
+    # each line's step file as the player does, its action bar offering
+    # [q] Quit, writes failure.txt for the line Fail, and leaves with status
+    # 0 at the line q.
     FAKE = """#!/bin/bash
 while [ $# -gt 0 ]; do [ "$1" = --macro-debug ] && dbg=$2; shift; done
 # the player refuses a debug folder that exists, and makes it
@@ -12818,7 +12819,7 @@ while IFS= read -r line; do
     n=$((n + 1))
     echo "$line" >> "$dbg/../lines"
     if [ "$line" = Fail ]; then echo "no such label" > "$dbg/failure.txt"; continue; fi
-    printf 'screen after %s\\n' "$line" > "$(printf '%s/step-%04d.txt' "$dbg" "$n")"
+    printf 'screen after %s\\n [q]   Quit\\n' "$line" > "$(printf '%s/step-%04d.txt' "$dbg" "$n")"
     [ "$line" = q ] && exit 0
 done
 """
@@ -12831,14 +12832,14 @@ done
         with open(os.path.join(case, "step-1", "played")) as f:
             self.assertEqual(f.read(), "ok\n")
         with open(os.path.join(case, "step-1", "screen")) as f:
-            self.assertEqual(f.read(), "screen after Click \"Looks\"\n")
+            self.assertEqual(f.read(), "screen after Click \"Looks\"\n [q]   Quit\n")
         with open(os.path.join(case, "exited")) as f:
             self.assertEqual(f.read(), "no\n")
         tell("step looks/use-it 2", "step-2/done")
         with open(os.path.join(case, "lines")) as f:
-            self.assertEqual(f.read().splitlines()[2:], ["Expect \"[q] Quit\"", "q"])
+            self.assertEqual(f.read().splitlines()[2:], ["q"])
         with open(os.path.join(case, "step-2", "screen")) as f:
-            self.assertEqual(f.read(), "screen after q\n")
+            self.assertEqual(f.read(), "screen after q\n [q]   Quit\n")
         deadline = time.time() + 5
         while self.read(os.path.join(case, "exited")) == "no\n":
             self.assertLess(time.time(), deadline)
@@ -12874,6 +12875,34 @@ done
         tell("step looks/use-it 3", "step-3/done")
         with open(os.path.join(case, "step-3", "played")) as f:
             self.assertIn("comes while vtium-config still runs", f.read())
+        tell("end looks/use-it", "ended")
+
+    def test_the_session_presses_a_labelled_key_only_when_the_screen_offers_it(self):
+        # a case may start with a labelled Press: the session starts
+        # vtium-config and reads the screen it opened on, whose bar offers
+        # [q] Quit, read with one space between words
+        plan = self.PLAN.replace("macro\t1\tClick \"Looks\"", "offered\t1\tq\tQuit\nmacro\t1\tq")
+        tell, case = self.session(plan, self.FAKE)
+        tell("step looks/use-it 1", "step-1/done")
+        with open(os.path.join(case, "step-1", "played")) as f:
+            self.assertEqual(f.read(), "ok\n")
+        with open(os.path.join(case, "lines")) as f:
+            self.assertEqual(f.read().splitlines(), ["Set Live", "q"])
+        # a label the screen lacks fails the step, naming the key and the
+        # label, and the key is not pressed
+        plan = self.PLAN.replace("offered\t2\tq\tQuit", "offered\t2\tq\tFly away")
+        tell, case = self.session(plan, self.FAKE)
+        tell("step looks/use-it 1", "step-1/done")
+        tell("step looks/use-it 2", "step-2/done")
+        with open(os.path.join(case, "step-2", "played")) as f:
+            played = f.read()
+        self.assertTrue(played.startswith(
+            "failed\nthe screen does not offer the key q with the label \"Fly away\", "
+            "as \"[q] Fly away\", so the key is not pressed:\n"), played)
+        self.assertIn("screen after Click \"Looks\"", played)
+        with open(os.path.join(case, "lines")) as f:
+            self.assertEqual(f.read().splitlines(), ["Set Live", "Click \"Looks\""])
+        self.assertEqual(self.read(os.path.join(case, "exited")), "no\n")
         tell("end looks/use-it", "ended")
 
     def test_the_agent_s_answer_to_wait_reads_back(self):
