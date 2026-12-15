@@ -1433,7 +1433,7 @@ tier1-play: ## Play one tier 1 case (CASE=NAME) or scenario (SCENARIO=NAME) in t
 TUI_SHOTS := $(or $(OUT),$(or $(CARGO_TARGET_DIR),target)/tui-shots)
 TUI_MACRO_OUT := $(or $(OUT),$(or $(CARGO_TARGET_DIR),target)/tui-macro/$(basename $(notdir $(MACRO))))
 .PHONY: tui-shots tui-demo tui-macro
-tui-shots: ## Draw every TUI screen golden as a PNG through vtium's renderer in unifont, into OUT=DIR (default target/tui-shots), the provisional ones included and marked
+tui-shots: ## Draw every TUI screen baseline as a PNG through vtium's renderer in unifont, into OUT=DIR (default target/tui-shots), the unapproved ones included and marked
 	rm -rf $(TUI_SHOTS)/bytes
 	VTIUM_CONFIG_SHOTS=$(abspath $(TUI_SHOTS))/bytes cargo test -p vtium-config --test screens
 	cargo build --release -p vtium-tui-review --bin tui-shots
