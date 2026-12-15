@@ -55,7 +55,7 @@ considered:
     said: "my lean is b on cases [vtium-config's Given/When/Then files and the test repository's test cases are two stores with distinct names]"
     via: the steering session, 2026-12-15, in conversation, answering the record's open question on which files keep the name test case
   - operator: aaronsb
-    said: "let's merge pr 560"
+    said: "let's merge [the pull request that carries this record]"
     via: chat, 2026-12-15, steering session 8fb25dae
 observable:
   - A macro with `Expect "TEXT"`, `Expect Not`, `Expect Saved`, `Expect Unsaved` or `Expect Exited` is refused before its first step, with the file, the line and a sentence saying that a check belongs in an acceptance test case
