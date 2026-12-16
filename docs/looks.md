@@ -115,7 +115,7 @@ A spatial filter can also be a shader written for Ghostty's `custom-shader`, a `
 vtium has two drawing paths. The GPU path draws every spatial filter. The CPU path draws only `scanlines` and `mask`, because each reads only the pixel it writes, and only from the shader files vtium ships. A head on the CPU path draws the vtlook's color filters and those two, and leaves the other spatial filters out. vtium logs that once for the head:
 
 ```text
-vtlook crt (/usr/share/vtium/looks/crt.vtlook): the CPU path does not draw the spatial filters curvature and glow, so head console draws the vtlook without them
+vtlook crt (/usr/share/vtium/looks/crt.vtlook): display group console draws the vtlook without the spatial filters curvature and glow. The CPU path does not draw these filters
 ```
 
 | Filter | Parameters, with their defaults | What it does | Drawn on |
@@ -290,7 +290,7 @@ The time a shader reads goes back to 0 every hour. A period that divides an hour
 `vtium check-config` notes each animated vtlook when the heads draw on the GPU path:
 
 ```text
-vtlook crt-afterglow is animated: the filter afterglow draws an afterglow from the frame before, which vtium keeps in two textures the size of each display. A display that shows it on the GPU path redraws at each refresh, which costs power. look-clock caps or stops the redraws, and dpms-timeout stops them while the displays are blank.
+vtlook crt-afterglow is animated: the filter afterglow draws an afterglow from the previous frame, and vtium keeps that frame in two textures the size of each display. On the GPU path, a display that shows this vtlook redraws at each refresh. Each redraw costs power. look-clock limits or stops the redraws. dpms-timeout stops the redraws while the displays are blank.
 ```
 
 vtium-config's Effects tab marks the animated vtlooks and shaders. Its picture of an animated vtlook shows the first frame, and the console shows the motion.
@@ -310,7 +310,7 @@ The `[requires]` section says which displays the vtlook suits. Every key takes `
 A minimum above its maximum is an error. A display that does not meet the requirements draws the built-in vtlook, and the head's other displays keep the vtlook. vtium logs one line that names the display and the first requirement it misses:
 
 ```text
-vtlook amber: display DP-1 (1280x800, 1 bit) draws the built-in vtlook: requires min-depth 24
+vtlook amber: display DP-1 (1280x800, 1 bit) draws the built-in vtlook, because vtlook amber requires min-depth 24
 ```
 
 vtium checks each display when the display joins the head and again at each modeset that may change its size, refresh or depth. vtium checks again each time the head moves between the GPU path and the CPU path, and after you rotate the head with Super+= or Super+-. A display can report one density across and another down, and a turn changes which one `min-dpi` and `max-dpi` read. A display that meets the requirements again draws the vtlook again.

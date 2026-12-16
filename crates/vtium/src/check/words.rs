@@ -1015,7 +1015,7 @@ pub fn needed_font_inactive(
     b: impl fmt::Display,
 ) -> String {
     format!(
-        "Font set {set} needs the font {font}, and the file {path} of that font is not active. vtium treats the font as missing and draws its characters from the next font in the font set. A font is active while {b} lists the path of the font file. To activate the font, press [Space] on it in vtium-config's Fonts tab, or run vtium-config activate with the path of the file. Then install the change."
+        "Font set {set} needs the font {font}, and the font file {path} is not active. vtium treats the font as missing and draws its characters from the next font in the font set. A font is active while {b} lists the path of the font file. To activate the font, press [Space] on it in vtium-config's Fonts tab, or run vtium-config activate with the path of the file. Then install the change."
     )
 }
 

@@ -197,7 +197,8 @@ pub fn back_by_restart(supervisor: &str) -> String {
 }
 
 /// The log line of a `revert` that ends a trial.
-pub const REVERT_ASKED: &str = "vtium was asked to revert the new configuration it is trying.";
+pub const REVERT_ASKED: &str =
+    "A request asked vtium to revert the new configuration of the live trial.";
 
 /// The journal line of a trial whose connection closed before
 /// vtium-config installed the new configuration.

@@ -487,7 +487,7 @@ def set_conf(vm, look, clock, dpms, log, case):
         log("%s: %s" % (case, line))
     if not any(line.startswith("reloaded ") for line in answer):
         raise RuntimeError("vtium reload did not exit 0: %s" % "; ".join(answer))
-    vm.wait_serial(t3_split.RELOADED, timeout=30, since=since, fail="was not reloaded")
+    vm.wait_serial(t3_split.RELOADED, timeout=30, since=since, fail="did not reload vtium.conf")
 
 
 def window(vm, seconds, shots=None):

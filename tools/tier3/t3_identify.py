@@ -52,7 +52,7 @@ def judge_said(code, said):
     the VT on screen, labels its displays; else why."""
     if code != "0":
         return "vtium identify exited %r and said %r" % (code, said)
-    if not said or not said.startswith("The vtium on VT 2 "):
+    if not said or not said.startswith("vtium on VT 2 "):
         return "vtium identify asked another vtium than VT 2's, the VT on screen: %r" % said
     return None
 

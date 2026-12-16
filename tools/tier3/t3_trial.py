@@ -144,11 +144,12 @@ NOTHING_INSTALLED = "Nothing was installed."
 WROTE_CONF = "wrote /etc/vtium/vtium.conf"
 # What vtium reload says for the answer error trial-running
 # (crates/vtium/src/control/words.rs, trial_running).
-RELOAD_REFUSED = "did not reload, because a trial of a configuration runs"
-# What vtium logs when a trial goes back by a restart
-# (crates/vtium/src/app/words.rs, back_by_restart).
-BY_RESTART = ("vtium goes back to the configuration it ran before the trial by a restart, "
-              "because the new configuration closed the policy")
+RELOAD_REFUSED = "did not reload, because a live trial runs"
+# The start of what vtium logs when a trial goes back by a restart
+# (crates/vtium/src/app/words.rs and crates/vtium/src/broker/words.rs,
+# back_by_restart).
+BY_RESTART = ("vtium restarts to go back to the configuration from before the live trial. The "
+              "new configuration closed the policy")
 # A line of vtium's root process, PID and line: the root process logs
 # under the target broker (crates/vtium/src/broker/reload/trial.rs).
 ROOT_LINE = "vtium[%d]: broker: %s"

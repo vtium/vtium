@@ -404,7 +404,7 @@ fn the_rescue_line_on_a_vt_with_no_head_names_the_vt_keys() {
     assert!(app.heads().is_empty(), "no head runs on VT 4");
     assert_eq!(
         app.rescue_line(node),
-        "Keyboard /dev/input/event0 now types into the active screen until the next boot (the rescue key moved it), but no terminal runs on this VT. Press Ctrl-Alt and a function key to switch to a VT that runs one."
+        crate::notice::words::rescue_no_terminal(node.display())
     );
 }
 
@@ -620,9 +620,11 @@ fn a_turn_checks_the_display_against_the_vtlook_s_min_dpi_again() {
         .collect();
     assert_eq!(
         lines,
-        [
-            "vtlook amber: display A (320x160, 24 bits) draws the built-in vtlook: requires min-dpi 100"
-        ],
+        [crate::head::words::vtlook_display_draws_built(
+            "amber",
+            "A (320x160, 24 bits)",
+            crate::head::words::min_dpi(100)
+        )],
     );
     app.input_event(turn(InputMods::LOGO, 0x2d), Instant::now());
     assert_eq!(holding(&app, &table), [true], "turned back");
@@ -833,13 +835,14 @@ fn a_spatial_vtlook_gives_a_display_on_the_gpu_path_its_chain_at_its_size() {
     assert_eq!(holding(&app, &table), [true], "the table on the CPU path");
     let skips: Vec<String> = crate::getty::tests::logged()
         .into_iter()
-        .filter(|l| l.contains("the CPU path does not draw"))
+        .filter(|l| l.contains("The CPU path does not draw"))
         .collect();
     assert_eq!(
         skips,
-        [format!(
-            "vtlook crt ({}): the CPU path does not draw the spatial filter bend, so head a draws the vtlook without it",
-            dir.join("crt.vtlook").display()
+        [crate::head::words::vtlook_said(
+            "crt",
+            dir.join("crt.vtlook").display(),
+            crate::head::words::cpu_path_does_draw("bend", "a")
         )]
     );
 }
