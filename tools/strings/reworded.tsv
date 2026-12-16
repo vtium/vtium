@@ -38,3 +38,12 @@ vtium/src/app
 vtium/src/console
 vtium/src/gpu
 vtium/src/words.rs
+# vtium: check-config, the configuration, control, status, survival, the terminal, the session process and fonts (card E1)
+vtium/src/check
+vtium/src/config
+vtium/src/control
+vtium/src/status
+vtium/src/survive
+vtium/src/term
+vtium/src/session_process
+vtium/src/font

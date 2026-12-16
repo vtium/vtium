@@ -56,11 +56,12 @@ fn each_warning_is_printed_and_it_exits_one() {
     let lines: Vec<&str> = err.lines().collect();
     assert_eq!(lines.len(), 3, "{err}");
     assert!(
-        lines[0].ends_with("unknown key \"--frob\", ignored"),
+        lines[0].ends_with("vtium ignores the unknown key \"--frob\""),
         "{err}"
     );
     assert!(
-        lines[1].ends_with("vtium.conf:1: sb-size=\"200000\" is out of range, so 100000 is used"),
+        lines[1]
+            .ends_with("vtium.conf:1: sb-size=\"200000\" is out of range, so vtium uses 100000"),
         "{err}"
     );
     assert!(
@@ -68,7 +69,7 @@ fn each_warning_is_printed_and_it_exits_one() {
             "vtium.conf:2: palette=\"../frob\": the value is a built-in color scheme (legacy, \
              nord, solarized, solarized-black, solarized-white, soft-black, base16-dark, \
              base16-light or vga), custom, or a color scheme file's name, which has 1 to 64 of \
-             the characters A-Z a-z 0-9 . _ + - and no path, ignored"
+             the characters A-Z a-z 0-9 . _ + - and no path. vtium ignores this setting."
         ),
         "{err}"
     );
@@ -87,7 +88,7 @@ fn a_relative_or_empty_font_frits_is_reported_and_it_exits_one() {
     let err = String::from_utf8_lossy(&out.stderr);
     let lines: Vec<&str> = err.lines().collect();
     assert_eq!(lines.len(), 2, "{err}");
-    let why = "the path must be absolute, starting with /, ignored";
+    let why = "the path must be absolute, starting with /. vtium ignores this setting.";
     assert!(
         lines[0].ends_with(&format!("vtium.conf:1: font-frits=\"fonts\": {why}")),
         "{err}"
@@ -108,7 +109,7 @@ fn help_says_it_only_checks() {
     let d = dir("help", "");
     let out = check(&d, &["--help"]);
     assert_eq!(out.status.code(), Some(0));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("It only reads"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("check-config only reads."));
 }
 
 /// The syscalls that change a file or its metadata by name or by a
@@ -305,7 +306,7 @@ fn check_config_after_the_options_still_checks() {
         .output()
         .expect("vtium runs");
     assert_eq!(out.status.code(), Some(0));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("It only reads"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("check-config only reads."));
     assert_eq!(String::from_utf8_lossy(&out.stdout), "");
 }
 

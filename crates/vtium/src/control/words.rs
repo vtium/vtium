@@ -8,32 +8,32 @@
 /// `vtium reload`'s usage, which `vtium reload --help` and vtium(8) show.
 pub const USAGE: &[&str] = &[
     "Usage: vtium reload --vt N",
-    "Asks the vtium on VT N to read vtium.conf and the batch again and apply them without ending a session, waits until it has, and prints its answer. It exits 0 when the file applied and 1 otherwise. Run it as root, as the user vtium runs as, or as a user logged in on one of that vtium's consoles. It sends no signal, so it never ends a vtium that cannot reload.",
+    "Asks vtium on VT N to read vtium.conf and the batch again, and to apply them without ending a session. vtium reload waits for the answer and prints it. vtium reload exits 0 when the file applied, and 1 otherwise. Run vtium reload as root, as the user that vtium runs as, or as a user logged in on a console of that vtium. vtium reload sends no signal, so vtium reload never ends a vtium that cannot reload.",
     "",
 ];
 
 /// The first line of the answer `ok`: the vtium on VT `vt` applied
 /// vtium.conf.
 pub fn reloaded(vt: u16) -> String {
-    format!("The vtium on VT {vt} reloaded vtium.conf.")
+    format!("vtium on VT {vt} reloaded vtium.conf.")
 }
 
 /// A line under [`reloaded`] for the changed key `key`, which each
 /// console takes when its next session starts.
 pub fn waits_for_next_session(key: &str) -> String {
-    format!("The change to {key} takes effect at each console's next session.")
+    format!("{key} changes at the next session of each console.")
 }
 
 /// A line under [`reloaded`] for the changed key `key`, which keeps its
 /// running value until vtium restarts.
 pub fn waits_for_restart(key: &str) -> String {
-    format!("The change to {key} takes effect when vtium restarts.")
+    format!("{key} changes when vtium restarts.")
 }
 
 /// A line under [`reloaded`] for the head `head`, which keeps running as
 /// it was configured while its sessions last.
 pub fn waits_for_sessions_end(head: &str) -> String {
-    format!("The head {head} keeps its running configuration until its last session ends.")
+    format!("Display group {head} keeps its running configuration until its last session ends.")
 }
 
 /// A line under [`reloaded`] for an item of the answer, `item`, that this
@@ -46,42 +46,42 @@ pub fn also_said(item: &str) -> String {
 /// from this user.
 pub fn not_allowed(vt: u16) -> String {
     format!(
-        "The vtium on VT {vt} refused to reload for this user. It takes the request from root, from the user it runs as, and from a user logged in on one of its consoles."
+        "vtium on VT {vt} refused to reload for this user. vtium takes the request from root, from the user that vtium runs as, and from a user logged in on one of its consoles."
     )
 }
 
 /// The answer `error not-applied invalid`.
 pub fn invalid(vt: u16) -> String {
     format!(
-        "The vtium on VT {vt} did not reload, because vtium.conf has an error that drops part of it. It keeps its running configuration. vtium check-config names the error."
+        "vtium on VT {vt} did not reload, because vtium.conf has an error that drops part of the file. vtium keeps its running configuration. vtium check-config names the error."
     )
 }
 
 /// The answer `error not-applied untrusted`.
 pub fn untrusted(vt: u16) -> String {
     format!(
-        "The vtium on VT {vt} did not reload, because it cannot read vtium.conf or does not trust it. It keeps its running configuration. vtium check-config says why."
+        "vtium on VT {vt} did not reload, because vtium cannot read vtium.conf or does not trust the file. vtium keeps its running configuration. vtium check-config says why."
     )
 }
 
 /// The answer `error not-applied missing`.
 pub fn missing(vt: u16) -> String {
     format!(
-        "The vtium on VT {vt} did not reload, because there is no vtium.conf. It keeps its running configuration."
+        "vtium on VT {vt} did not reload, because there is no vtium.conf. vtium keeps its running configuration."
     )
 }
 
 /// The answer `error not-applied closed-policy`.
 pub fn closed_policy(vt: u16) -> String {
     format!(
-        "The vtium on VT {vt} did not reload, because vtium.conf states an open policy while a closed one runs. Only a restart of vtium moves from closed to open."
+        "vtium on VT {vt} did not reload, because vtium.conf states an open policy and a closed policy runs. Only a restart of vtium changes the policy from closed to open."
     )
 }
 
 /// The answer `error trial-running`.
 pub fn trial_running(vt: u16) -> String {
     format!(
-        "The vtium on VT {vt} did not reload, because a trial of a configuration runs. Ask again once the trial ends."
+        "vtium on VT {vt} did not reload, because a live trial runs. Ask again after the live trial ends."
     )
 }
 
@@ -89,59 +89,59 @@ pub fn trial_running(vt: u16) -> String {
 /// configuration on VT `vt`.
 pub fn kept(vt: u16) -> String {
     format!(
-        "The vtium on VT {vt} keeps the configuration on trial, because k was pressed at the machine."
+        "vtium on VT {vt} keeps the configuration of the live trial, because a person pressed [k] at the machine."
     )
 }
 
 /// The answer `error no-candidate`.
 pub fn no_candidate(vt: u16) -> String {
     format!(
-        "The vtium on VT {vt} found no configuration to try that it trusts: none is staged, or a user other than root can change it. It changed nothing."
+        "vtium on VT {vt} found no configuration to try that it trusts. No configuration is staged, or a user other than root can change the staged one. vtium changed nothing."
     )
 }
 
 /// The answer `error candidate-invalid`.
 pub fn candidate_invalid(vt: u16) -> String {
     format!(
-        "The vtium on VT {vt} did not try the staged configuration, because it has an error or states an open policy while a closed one runs. It keeps its running configuration."
+        "vtium on VT {vt} did not try the staged configuration. The staged configuration has an error, or states an open policy while a closed policy runs. vtium keeps its running configuration."
     )
 }
 
 /// The answer `error no-trial`.
 pub fn no_trial(vt: u16) -> String {
-    format!("No trial of a configuration runs on VT {vt}, so there is nothing to revert.")
+    format!("No live trial runs on VT {vt}, so there is nothing to revert.")
 }
 
 /// The answer `error no-supervisor`.
 pub fn no_supervisor(vt: u16) -> String {
     format!(
-        "The vtium on VT {vt} did not try the staged configuration. It states a closed policy, so only a restart of vtium could go back to the open one that runs, and no service manager that vtium knows would start it again."
+        "vtium on VT {vt} did not try the staged configuration. The staged configuration states a closed policy, so only a restart of vtium could go back to the open policy that runs. No service manager that vtium knows would start vtium again."
     )
 }
 
 /// The answer `error reverted`.
 pub fn reverted(vt: u16) -> String {
     format!(
-        "The vtium on VT {vt} went back to the configuration it ran before the trial, because a key other than k was pressed or none was pressed in time."
+        "vtium on VT {vt} went back to the configuration that it ran before the live trial. A person pressed a key other than [k], or pressed no key in time."
     )
 }
 
 /// The answer `error unknown-request`: the console does not know the
 /// request `reload`.
 pub fn unknown_request(vt: u16) -> String {
-    format!("The vtium on VT {vt} does not know the request to reload.")
+    format!("vtium on VT {vt} does not know the request to reload.")
 }
 
 /// An answer this vtium cannot say in words, `answer`, shown as the
 /// console sent it.
 pub fn answered(vt: u16, answer: &str) -> String {
-    format!("The vtium on VT {vt} answered: {answer}")
+    format!("vtium on VT {vt} answered: {answer}")
 }
 
 /// No vtium listens on VT `vt`'s control socket at `path`.
 pub fn no_socket(vt: u16, path: &str) -> String {
     format!(
-        "No vtium on VT {vt} answers at {path}, so vtium.conf was not reloaded. Either no vtium runs on VT {vt}, or it is a vtium that cannot reload, which a restart of vtium makes apply vtium.conf."
+        "No vtium on VT {vt} answers at {path}, so vtium.conf did not reload. No vtium runs on VT {vt}, or the vtium there cannot reload. A restart of that vtium applies vtium.conf."
     )
 }
 
@@ -155,7 +155,7 @@ pub fn unreachable(vt: u16, path: &str, why: &std::io::Error) -> String {
 /// does when it ends before the reload has applied.
 pub fn closed(vt: u16) -> String {
     format!(
-        "The vtium on VT {vt} closed the connection without an answer, so vtium reload cannot say whether vtium.conf was reloaded. vtium's log says what happened."
+        "vtium on VT {vt} closed the connection without an answer, so vtium reload cannot say whether vtium.conf reloaded. vtium's log says what happened."
     )
 }
 
@@ -163,7 +163,7 @@ pub fn closed(vt: u16) -> String {
 /// answer.
 pub fn no_answer(vt: u16, seconds: u64) -> String {
     format!(
-        "The vtium on VT {vt} gave no answer within {seconds} s, so vtium reload cannot say whether vtium.conf was reloaded. vtium's log says what it did."
+        "vtium on VT {vt} gave no answer within {seconds} s, so vtium reload cannot say whether vtium.conf reloaded. vtium's log says what happened."
     )
 }
 
@@ -171,7 +171,7 @@ pub fn no_answer(vt: u16, seconds: u64) -> String {
 /// `path`, for `why`.
 pub fn not_listening(path: &str, why: &std::io::Error) -> String {
     format!(
-        "vtium cannot listen on its control socket {path}: {why}. vtium reload cannot reach this vtium, and SIGHUP still reloads it."
+        "vtium cannot listen on its control socket {path}: {why}. vtium reload cannot reach this vtium. SIGHUP still makes this vtium reload."
     )
 }
 
@@ -182,25 +182,26 @@ pub const ANSWERS_THERE_ALREADY: &str = "a vtium answers there already";
 /// show.
 pub const HEAD_USAGE: &[&str] = &[
     "Usage: vtium head active NAME [--vt N]",
-    "Asks a running vtium to make the head NAME the active head, the one that roaming keyboards type into, as the roaming chord does. Without --vt it asks the vtium whose state file names the head. It exits 0 when the head is active and 1 otherwise. Run it as root, as the user vtium runs as, or as a user logged in on one of that vtium's consoles.",
+    "Asks a running vtium to make the display group NAME the active display group, as the roaming chord does. Roaming keyboards type into the active display group. Without --vt, vtium head asks the vtium whose state file names the display group. vtium head exits 0 when the display group is active, and 1 otherwise. Run vtium head as root, as the user that vtium runs as, or as a user logged in on a console of that vtium.",
     "",
 ];
 
 /// Why `vtium head` refused its words: it needs `active` and a head's
 /// name.
-pub const HEAD_NAME_MISSING: &str = "vtium head takes the word active and the name of a head.";
+pub const HEAD_NAME_MISSING: &str =
+    "vtium head takes the word active and the name of a display group.";
 
 /// The answer `ok` to `head active`: the head `head` on VT `vt` is the
 /// active head now.
 pub fn head_active(vt: u16, head: &str) -> String {
-    format!("Head {head} is the active head of the vtium on VT {vt}.")
+    format!("Display group {head} is the active display group of vtium on VT {vt}.")
 }
 
 /// The answer `error no-such-head`: the vtium on VT `vt` has no head
 /// `head`.
 pub fn no_such_head(vt: u16, head: &str) -> String {
     format!(
-        "The vtium on VT {vt} has no head named {head}. vtium status lists the heads of each running vtium."
+        "vtium on VT {vt} has no display group named {head}. vtium status lists the display groups of each running vtium."
     )
 }
 
@@ -208,7 +209,7 @@ pub fn no_such_head(vt: u16, head: &str) -> String {
 /// active head now.
 pub fn head_isolated(vt: u16, head: &str) -> String {
     format!(
-        "Head {head} on VT {vt} cannot be the active head now: it is isolated, it shows no display, or a program holds all its displays. The active head stays where it was."
+        "Display group {head} on VT {vt} cannot be the active display group now. The display group is isolated, shows no display, or a program holds all its displays. The active display group does not change."
     )
 }
 
@@ -216,14 +217,14 @@ pub fn head_isolated(vt: u16, head: &str) -> String {
 /// active` has no VT to ask.
 pub fn head_nowhere(head: &str) -> String {
     format!(
-        "No running vtium has a head named {head}. vtium status lists the heads of each running vtium, and --vt N asks the vtium on VT N."
+        "No running vtium has a display group named {head}. vtium status lists the display groups of each running vtium. --vt N asks the vtium on VT N."
     )
 }
 
 /// No vtium answers on VT `vt`'s control socket at `path`.
 pub fn head_no_socket(vt: u16, path: &str) -> String {
     format!(
-        "No vtium on VT {vt} answers at {path}, so the active head did not change. Either no vtium runs on VT {vt}, or it is a vtium that does not take this request."
+        "No vtium on VT {vt} answers at {path}, so the active display group did not change. No vtium runs on VT {vt}, or the vtium there does not take this request."
     )
 }
 
@@ -236,14 +237,14 @@ pub fn head_unreachable(vt: u16, path: &str, why: &std::io::Error) -> String {
 /// The vtium on VT `vt` closed the connection without an answer.
 pub fn head_closed(vt: u16) -> String {
     format!(
-        "The vtium on VT {vt} closed the connection without an answer, so vtium head active cannot say whether the active head changed. vtium's log says what happened."
+        "vtium on VT {vt} closed the connection without an answer, so vtium head active cannot say whether the active display group changed. vtium's log says what happened."
     )
 }
 
 /// No answer came from the vtium on VT `vt` within `secs` seconds.
 pub fn head_no_answer(vt: u16, secs: u64) -> String {
     format!(
-        "The vtium on VT {vt} did not answer within {secs} seconds, so vtium head active cannot say whether the active head changed."
+        "vtium on VT {vt} did not answer within {secs} seconds, so vtium head active cannot say whether the active display group changed."
     )
 }
 
@@ -251,7 +252,7 @@ pub fn head_no_answer(vt: u16, secs: u64) -> String {
 /// show.
 pub const IDENTIFY_USAGE: &[&str] = &[
     "Usage: vtium identify [--vt N]",
-    "Asks a running vtium to label each of its displays for 5 seconds with the display's name and the name of the head that shows it, so you can tell the displays apart. A display's name is its label in vtium.conf's [labels] section, or its connector. Without --vt it asks the vtium on the VT on screen. It exits 0 when vtium labelled a display and 1 otherwise. Run it as root, as the user vtium runs as, or as a user logged in on one of that vtium's consoles.",
+    "Asks a running vtium to label each of its displays for 5 seconds, so you can tell the displays apart. Each label shows the name of the display and the name of its display group. The name of a display is its label in the [labels] section of vtium.conf, or its connector. Without --vt, vtium identify asks the vtium on the VT on screen. vtium identify exits 0 when vtium labelled a display, and 1 otherwise. Run vtium identify as root, as the user that vtium runs as, or as a user logged in on a console of that vtium.",
     "",
 ];
 
@@ -265,7 +266,7 @@ pub fn vt_named(n: u16) -> String {
 /// screen.
 pub fn identified(vt: u16) -> String {
     format!(
-        "The vtium on VT {vt} labels each of its displays for 5 seconds with the display's name and the name of its head."
+        "vtium on VT {vt} labels each of its displays for 5 seconds with the name of the display and the name of its display group."
     )
 }
 
@@ -273,14 +274,14 @@ pub fn identified(vt: u16) -> String {
 /// on screen: VT `shown` is.
 pub fn identified_once_shown(vt: u16, shown: u16) -> String {
     format!(
-        "The vtium on VT {vt} labels each of its displays for 5 seconds once VT {vt} is on screen. VT {shown} is on screen now."
+        "vtium on VT {vt} labels each of its displays for 5 seconds when VT {vt} comes on screen. VT {shown} is on screen now."
     )
 }
 
 /// The answer `error osd-off` to `identify` from the vtium on VT `vt`.
 pub fn identify_osd_off(vt: u16) -> String {
     format!(
-        "The vtium on VT {vt} labelled no display, because its on-screen display is off: vtium.conf sets osd = off or osd = silent for every head that shows a display."
+        "vtium on VT {vt} labelled no display, because its on-screen display is off. vtium.conf sets osd = off or osd = silent for every display group that shows a display."
     )
 }
 
@@ -288,7 +289,7 @@ pub fn identify_osd_off(vt: u16) -> String {
 /// `vt`.
 pub fn identify_not_allowed(vt: u16) -> String {
     format!(
-        "The vtium on VT {vt} refused to label its displays for this user. It takes the request from root, from the user it runs as, and from a user logged in on one of its consoles."
+        "vtium on VT {vt} refused to label its displays for this user. vtium takes the request from root, from the user that vtium runs as, and from a user logged in on one of its consoles."
     )
 }
 
@@ -296,7 +297,7 @@ pub fn identify_not_allowed(vt: u16) -> String {
 /// `vt`, a vtium from before the request.
 pub fn identify_unknown(vt: u16) -> String {
     format!(
-        "The vtium on VT {vt} does not know the request to label its displays. It is an older vtium."
+        "vtium on VT {vt} does not know the request to label its displays. That vtium is an older release."
     )
 }
 
@@ -304,7 +305,7 @@ pub fn identify_unknown(vt: u16) -> String {
 /// vtium, such as `VT 2, VT 5`.
 pub fn identify_none_on_screen(shown: u16, others: &str) -> String {
     format!(
-        "No vtium runs on VT {shown}, the VT on screen, so no display was labelled. These VTs run vtium: {others}. Switch to one of them, or ask one with vtium identify --vt N."
+        "No vtium runs on VT {shown}, the VT on screen, so vtium labelled no display. These VTs run vtium: {others}. Switch to one of them, or ask one with vtium identify --vt N."
     )
 }
 
@@ -312,7 +313,7 @@ pub fn identify_none_on_screen(shown: u16, others: &str) -> String {
 /// one.
 pub fn identify_none_anywhere(shown: u16) -> String {
     format!(
-        "No vtium runs on VT {shown}, the VT on screen, and no other VT runs one, so no display was labelled. vtium identify --vt N asks the vtium on VT N."
+        "No vtium runs on VT {shown}, the VT on screen, or on any other VT, so vtium labelled no display. vtium identify --vt N asks the vtium on VT N."
     )
 }
 
@@ -327,7 +328,7 @@ pub fn identify_shown_unknown(why: &std::io::Error) -> String {
 /// `--vt` named.
 pub fn identify_no_socket(vt: u16, path: &str) -> String {
     format!(
-        "No vtium on VT {vt} answers at {path}, so no display was labelled. Either no vtium runs on VT {vt}, or it is a vtium that does not take this request."
+        "No vtium on VT {vt} answers at {path}, so vtium labelled no display. No vtium runs on VT {vt}, or the vtium there does not take this request."
     )
 }
 
@@ -341,7 +342,7 @@ pub fn identify_unreachable(vt: u16, path: &str, why: &std::io::Error) -> String
 /// `identify`.
 pub fn identify_closed(vt: u16) -> String {
     format!(
-        "The vtium on VT {vt} closed the connection without an answer, so vtium identify cannot say whether it labelled its displays. vtium's log says what happened."
+        "vtium on VT {vt} closed the connection without an answer, so vtium identify cannot say whether vtium labelled its displays. vtium's log says what happened."
     )
 }
 
@@ -349,6 +350,6 @@ pub fn identify_closed(vt: u16) -> String {
 /// seconds.
 pub fn identify_no_answer(vt: u16, secs: u64) -> String {
     format!(
-        "The vtium on VT {vt} did not answer within {secs} seconds, so vtium identify cannot say whether it labelled its displays."
+        "vtium on VT {vt} did not answer within {secs} seconds, so vtium identify cannot say whether vtium labelled its displays."
     )
 }

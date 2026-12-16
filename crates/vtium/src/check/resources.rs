@@ -860,7 +860,7 @@ mod tests {
             .filter_map(|said| {
                 let (n, rest) = said.strip_prefix(&prefix)?.split_once(": The font ")?;
                 assert!(
-                    rest.contains("is not active, so vtium treats it as missing"),
+                    rest.contains("is not active. vtium treats the font as missing"),
                     "a warning other than an inactive font: {said}"
                 );
                 let path = rest.split(' ').next()?;

@@ -7978,7 +7978,7 @@ fn a_font_key_that_does_not_read_at_a_sessions_end_is_reported_and_dropped() {
     logged();
     let size = end_shown_session(&mut s);
     let report = format!(
-        "{}:2: font-size=\"big\" is not a whole number, ignored",
+        "{}:2: font-size=\"big\" is not a whole number, so vtium ignores this setting",
         dir.join("vtium.conf").display()
     );
     let lines = logged();
@@ -8269,7 +8269,7 @@ fn a_sessions_end_reports_only_what_touches_the_font() {
     assert_eq!(
         reports,
         [&format!(
-            "{}:2: font-size=\"big\" is not a whole number, ignored",
+            "{}:2: font-size=\"big\" is not a whole number, so vtium ignores this setting",
             conf.display()
         )],
         "{lines:?}"

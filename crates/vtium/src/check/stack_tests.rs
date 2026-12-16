@@ -102,7 +102,7 @@ fn a_partial_stack_is_noted_and_counts_for_nothing() {
     let (complete, _) = checked("complete-stack", &conf("full", "full"));
     let note = |of: &str, line: usize| {
         format!(
-            "{f}:{line}: {of}names the layer cjk-jp with no unifont layer after it, so Han, kana and Hangul draw as hollow boxes wherever cjk-jp cannot draw them. Adding the layer unifont after cjk-jp completes the font set."
+            "{f}:{line}: {of}names the layer cjk-jp and no unifont layer after cjk-jp. Han, kana and Hangul then draw as hollow boxes where cjk-jp cannot draw them. Add the layer unifont after cjk-jp to complete the font set."
         )
     };
     let noted: Vec<String> = of_unifont(&partial.stdout)
@@ -118,8 +118,8 @@ fn a_partial_stack_is_noted_and_counts_for_nothing() {
         noted,
         [
             note("The font set jp ", 1),
-            note("Look \"own\": its font set jp ", 4),
-            note("Look \"builtin\": its font set jp ", 10),
+            note("Look \"own\": the font set jp ", 4),
+            note("Look \"builtin\": the font set jp ", 10),
         ],
         "{:#?}",
         partial.stdout
@@ -160,10 +160,10 @@ fn the_note_names_each_cjk_layer_no_unifont_follows() {
         of_unifont(&out.stdout),
         [
             &format!(
-                "{f}:3: Look \"both\": its font set both names the layers cjk-jp and cjk-kr with no unifont layer after them, so Han, kana and Hangul draw as hollow boxes wherever cjk-jp and cjk-kr cannot draw them. Adding the layer unifont after cjk-kr completes the font set. vtium still draws the look."
+                "{f}:3: Look \"both\": the font set both names the layers cjk-jp and cjk-kr and no unifont layer after cjk-kr. Han, kana and Hangul then draw as hollow boxes where cjk-jp and cjk-kr cannot draw them. Add the layer unifont after cjk-kr to complete the font set. vtium still draws the look."
             ),
             &format!(
-                "{f}:5: Look \"early\": its font set early names the layer cjk-kr with no unifont layer after it, so Han, kana and Hangul draw as hollow boxes wherever cjk-kr cannot draw them. Adding the layer unifont after cjk-kr completes the font set. vtium still draws the look."
+                "{f}:5: Look \"early\": the font set early names the layer cjk-kr and no unifont layer after cjk-kr. Han, kana and Hangul then draw as hollow boxes where cjk-kr cannot draw them. Add the layer unifont after cjk-kr to complete the font set. vtium still draws the look."
             ),
         ],
         "{:#?}",

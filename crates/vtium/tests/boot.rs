@@ -3423,7 +3423,7 @@ fn a_combination_bound_twice_goes_to_the_first_key_in_the_key_order() {
             script,
         ],
         &[
-            "argument 2: <Shift>Up is bound by both key-paste and key-scroll-up. key-paste keeps it, because vtium checks key-paste first. To use it for key-scroll-up, remove it from key-paste, or give key-scroll-up another combination",
+            "argument 2: key-paste and key-scroll-up both bind <Shift>Up. key-paste keeps <Shift>Up, because vtium checks key-paste first. To use <Shift>Up for key-scroll-up, remove <Shift>Up from key-paste, or give key-scroll-up another combination.",
         ],
     );
     assert!(h.until(BOUND, |a| shows(a, "ready")));
@@ -3444,7 +3444,7 @@ fn a_combination_bound_twice_goes_to_the_first_key_in_the_key_order() {
             MAIN_THEN_ALT,
         ],
         &[
-            "argument 2: <Shift>Up is bound by both key-scroll-up and key-zoom-in. key-scroll-up keeps it, because vtium checks key-scroll-up first. To use it for key-zoom-in, remove it from key-scroll-up, or give key-zoom-in another combination",
+            "argument 2: key-scroll-up and key-zoom-in both bind <Shift>Up. key-scroll-up keeps <Shift>Up, because vtium checks key-scroll-up first. To use <Shift>Up for key-zoom-in, remove <Shift>Up from key-scroll-up, or give key-zoom-in another combination.",
         ],
     );
     assert!(h.until(BOUND, |a| a.screen_text().iter().any(|l| l == "ready")));
