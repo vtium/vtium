@@ -2217,6 +2217,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "vtium-unapproved"
+version = "0.1.0-alpha.15.1"
+
+[[package]]
 name = "vtium-unused"
 version = "0.1.0-alpha.15.1"
 dependencies = [
