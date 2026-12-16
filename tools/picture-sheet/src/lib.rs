@@ -41,6 +41,8 @@
 //! - ADR-1505: V3, the maintainer's verdict on the picture sheet.
 
 pub mod apply;
+pub mod layout;
+pub mod rewording;
 pub mod screens;
 pub mod stores;
 

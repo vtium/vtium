@@ -26,6 +26,8 @@ png = "=0.18.1"
 vtium-tier2 = { path = "../tier2" }
 # the cells a character of a text screen takes; the workspace locks it
 unicode-width = "=0.2.3"
+# reads the CSV of a bulk rewording, as make strings-export writes it
+vtium-strings = { path = "../strings" }
 
 [lints]
 workspace = true

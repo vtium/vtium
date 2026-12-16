@@ -2038,6 +2038,7 @@ version = "0.1.0-alpha.15.1"
 dependencies = [
  "png",
  "unicode-width",
+ "vtium-strings",
  "vtium-tier2",
 ]
 
