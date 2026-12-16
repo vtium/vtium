@@ -24,3 +24,6 @@ vtium-config-tab-effects
 vtium-config-macro
 vtium-config
 vtium-config-core
+docs/architecture/platform/ADR-1403-keys.tsv
+docs/architecture/platform/ADR-1407-commands.tsv
+docs/architecture/platform/ADR-1407-options.tsv
