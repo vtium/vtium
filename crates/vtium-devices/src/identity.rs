@@ -246,28 +246,28 @@ mod tests {
         // Neither part: the EDID is missing and udev gave the card no path.
         assert_eq!(
             reason(None, None, true),
-            "vtium cannot write a rule that names this display, because its monitor reports no EDID, and udev gave its card no path (ID_PATH)."
+            "vtium cannot write a rule that names this display, because the display reports no EDID, and udev gave the graphics card no path (ID_PATH)."
         );
         // No udev daemon runs at all.
         assert_eq!(
             reason(None, None, false),
-            "vtium cannot write a rule that names this display, because its monitor reports no EDID, and no udev daemon runs to give its card a path (ID_PATH)."
+            "vtium cannot write a rule that names this display, because the display reports no EDID, and no udev daemon runs to give the graphics card a path (ID_PATH)."
         );
         // An EDID without a serial number, and no card path.
         assert_eq!(
             reason(no_serial(), None, true),
-            "vtium cannot write a rule that names this display, because its monitor's EDID carries no serial number, and udev gave its card no path (ID_PATH)."
+            "vtium cannot write a rule that names this display, because the display's EDID holds no serial number, and udev gave the graphics card no path (ID_PATH)."
         );
         // The opposite: no EDID, and a card path a rule could hold, so only
         // the EDID is named.
         assert_eq!(
             reason(None, card, true),
-            "vtium cannot write a rule that names this display, because its monitor reports no EDID."
+            "vtium cannot write a rule that names this display, because the display reports no EDID."
         );
         // A serial with a space, which rule_for refuses, and a card path.
         assert_eq!(
             reason(spaced(), card, true),
-            "vtium cannot write a rule that names this display, because its monitor's EDID names a maker or serial number that a rule cannot hold."
+            "vtium cannot write a rule that names this display, because the display's EDID names a maker or serial number that a rule cannot hold."
         );
         // A maker id outside A to Z, which the rule reader refuses, and a
         // card path.
@@ -293,7 +293,7 @@ mod tests {
         // A card path a rule cannot hold.
         assert_eq!(
             reason(None, Some("pci 0000"), true),
-            "vtium cannot write a rule that names this display, because its monitor reports no EDID, and its card's path or its connector's name has a character that a rule cannot hold."
+            "vtium cannot write a rule that names this display, because the display reports no EDID, and the graphics card's path or the connector's name holds a character that a rule cannot hold."
         );
         // Each reason agrees with rule_for: with a writable card the line is
         // written, so no reason is asked for.

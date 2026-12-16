@@ -27,3 +27,9 @@ vtium-config-core
 docs/architecture/platform/ADR-1403-keys.tsv
 docs/architecture/platform/ADR-1407-commands.tsv
 docs/architecture/platform/ADR-1407-options.tsv
+# vtium: the broker, display groups, the helpers and the notices (card E3)
+vtium/src/broker
+vtium/src/head
+vtium/src/helper
+vtium/src/notice
+vtium-devices

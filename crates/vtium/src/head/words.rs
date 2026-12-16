@@ -10,7 +10,7 @@ pub fn font_set_has_characters(chosen: impl fmt::Display, height: impl fmt::Disp
 
 /// A warning that `Head::resize` logs.
 pub fn cannot_resize_pty<R>(e: impl fmt::Display, out: impl FnOnce(fmt::Arguments<'_>) -> R) -> R {
-    out(format_args!("cannot resize the pty: {e}"))
+    out(format_args!("vtium cannot resize the pty: {e}"))
 }
 
 /// Text that `Chosen::table_for` shows or passes on.
@@ -20,7 +20,9 @@ pub fn vtlook_display_draws_built(
     described: impl fmt::Display,
     why: impl fmt::Display,
 ) -> String {
-    format!("vtlook {name}: display {described} draws the built-in vtlook: requires {why}")
+    format!(
+        "vtlook {name}: display {described} draws the built-in vtlook, because vtlook {name} requires {why}"
+    )
 }
 
 /// Text that `Chosen::met_again` shows or passes on.
@@ -30,7 +32,7 @@ pub fn vtlook_display_meets_vtlooks(
     described: impl fmt::Display,
 ) -> String {
     format!(
-        "vtlook {name}: display {described} meets the vtlook's requirements again and draws the vtlook"
+        "vtlook {name}: display {described} meets the requirements of the vtlook again and draws the vtlook"
     )
 }
 
@@ -38,7 +40,7 @@ pub fn vtlook_display_meets_vtlooks(
 #[cfg(feature = "filters")]
 pub fn cpu_path_does_draw(last: impl fmt::Display, head: impl fmt::Display) -> String {
     format!(
-        "the CPU path does not draw the spatial filter {last}, so head {head} draws the vtlook without it"
+        "display group {head} draws the vtlook without the spatial filter {last}. The CPU path does not draw that filter"
     )
 }
 
@@ -50,7 +52,7 @@ pub fn cpu_path_does_draw_2(
     head: impl fmt::Display,
 ) -> String {
     format!(
-        "the CPU path does not draw the spatial filters {rest} and {last}, so head {head} draws the vtlook without them"
+        "display group {head} draws the vtlook without the spatial filters {rest} and {last}. The CPU path does not draw these filters"
     )
 }
 
@@ -157,7 +159,7 @@ pub const GPU_NO: &str = "gpu no";
 /// How `Refused::fmt` writes a `Refused` as text.
 #[cfg(feature = "session-processes")]
 pub fn row_line_keeps<R>(e: impl fmt::Display, out: impl FnOnce(fmt::Arguments<'_>) -> R) -> R {
-    out(format_args!("a row is not a line vtium keeps: {e}"))
+    out(format_args!("a row is not a line that vtium keeps: {e}"))
 }
 
 /// How `Refused::fmt` writes a `Refused` as text.
@@ -193,7 +195,7 @@ pub fn cannot_read_consoles_session<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium cannot read from a console's session process, so it stops reading it: {e}"
+        "vtium no longer reads from a console's session process, because a read failed: {e}"
     ))
 }
 
@@ -227,7 +229,7 @@ pub const TEXT_BYTES: &str = "text bytes";
 /// An error that `Remote::take_screen` gives.
 #[cfg(feature = "session-processes")]
 pub fn screen_file_laid_out(cols: impl fmt::Display, rows: impl fmt::Display) -> String {
-    format!("a screen file of {cols} by {rows} is not laid out for the grid vtium set")
+    format!("a screen file of {cols} by {rows} does not match the grid that vtium set")
 }
 
 /// An error that `Remote::take_screen` gives.
@@ -258,7 +260,7 @@ pub fn a_frame(r: impl fmt::Display) -> String {
 
 /// An error that `Remote::take_picture` gives.
 #[cfg(all(feature = "session-processes", not(feature = "images")))]
-pub const SHOWS_PICTURES: &str = "this vtium shows no pictures";
+pub const SHOWS_PICTURES: &str = "this build of vtium shows no pictures";
 
 /// An error that `Remote::take_picture` gives.
 #[cfg(all(feature = "session-processes", feature = "images"))]
@@ -274,12 +276,12 @@ pub fn a_picture(r: impl fmt::Display) -> String {
 
 /// An error that `Remote::drop_picture` gives.
 #[cfg(all(feature = "session-processes", not(feature = "images")))]
-pub const HOLDS_PICTURES: &str = "this vtium holds no pictures";
+pub const HOLDS_PICTURES: &str = "this build of vtium holds no pictures";
 
 /// An error that `Remote::drop_picture` gives.
 #[cfg(all(feature = "session-processes", feature = "images"))]
 pub fn picture_one_holds(id: impl fmt::Display) -> String {
-    format!("picture {id} is not one vtium holds")
+    format!("picture {id} is not one that vtium holds")
 }
 
 /// An error that `Remote::take_text` gives.
@@ -295,7 +297,7 @@ pub const TEXT_UTF: &str = "a text is not UTF-8";
 /// An error that `Remote::take_copy_answer` gives.
 #[cfg(feature = "session-processes")]
 pub fn copy_one_asked(id: impl fmt::Display) -> String {
-    format!("copy {id} is not one vtium asked for")
+    format!("copy {id} is not one that vtium asked for")
 }
 
 /// An error that `Remote::take_copy_answer` gives.
@@ -315,7 +317,7 @@ pub fn pastes_nothing_bytes_past<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium pastes nothing: {len} bytes is past the most a paste holds"
+        "vtium pastes nothing: {len} bytes is more than a paste can hold"
     ))
 }
 
@@ -343,8 +345,7 @@ pub fn cannot_make_memory_file<R>(
 
 /// A warning that `Remote::send_with` logs.
 #[cfg(feature = "session-processes")]
-pub const CONSOLES_SESSION_PROCESS_READS: &str =
-    "a console's session process reads nothing, so vtium drops a message to it";
+pub const CONSOLES_SESSION_PROCESS_READS: &str = "vtium drops a message to a console's session process, because the session process reads nothing";
 
 /// A warning that `Remote::send_with` logs.
 #[cfg(feature = "session-processes")]
@@ -365,7 +366,7 @@ pub fn head_consoles_more_than<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {name}: consoles = {asked} is more than head-consoles-max, so it opens {head}"
+        "head {name}: vtium opens {head} consoles, the most that head-consoles-max allows. The line consoles = {asked} asks for more"
     ))
 }
 
@@ -377,7 +378,7 @@ pub fn head_consoles_max_leaves<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {name}: consoles-max ({total}) leaves it {given} consoles"
+        "head {name}: consoles-max ({total}) leaves the display group {given} consoles"
     ))
 }
 
@@ -388,7 +389,7 @@ pub fn head_top_levels_value<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {name}: {r}; the top level's value stands"
+        "head {name}: vtium keeps the top-level value: {r}"
     ))
 }
 
@@ -399,7 +400,7 @@ pub fn display_shows_only_black<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "Display {name} shows only black and white, but the programs already running on head {value} were told they have 24-bit color. They keep that until they start again."
+        "Display {name} shows only black and white. vtium told the programs that already run on display group {value} that they have 24-bit color. The programs keep 24-bit color until they start again."
     ))
 }
 
@@ -409,7 +410,7 @@ pub fn head_last_display_gone<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {value}: its last display is gone: when-display-lost hangs its sessions up"
+        "head {value}: when-display-lost hangs up the sessions of the display group. The last display of the display group is gone"
     ))
 }
 
@@ -422,7 +423,7 @@ pub fn head_session_console_ended<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {value}: the session of console {id} ended within {as_secs} s of starting, more than {quick_restarts} times in a row"
+        "head {value}: the session of console {id} ended within {as_secs} s of its start, more than {quick_restarts} times in a row"
     ))
 }
 
@@ -433,7 +434,7 @@ pub fn head_console_program_ended<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {value}: console {id}: its program ended under oneshot, and it does not start again"
+        "head {value}: console {id}: the program of the console ended under oneshot and does not start again"
     ))
 }
 
@@ -450,7 +451,7 @@ pub fn display_stays_dark_rule(
     other: impl fmt::Display,
 ) -> String {
     format!(
-        "display {name} stays dark{vt}: the rule on line {line} of vtium.conf gives it to head {other}, which runs on other VTs"
+        "display {name} stays dark{vt}: the rule on line {line} of vtium.conf gives the display to display group {other}, which runs on other VTs"
     )
 }
 
@@ -466,19 +467,19 @@ pub fn display_stays_off_rule_2(name: impl fmt::Display) -> String {
 
 /// An error that `place_display` gives.
 pub fn add_rule_give_head(unclaimed: impl fmt::Display, rule: impl fmt::Display) -> String {
-    format!("{unclaimed}; add the rule `{rule}` to give it a head")
+    format!("{unclaimed}. Add the rule `{rule}` to send the display to a display group.")
 }
 
 /// An error that `place_display` gives.
 pub fn head_conf_runs_vt(unclaimed: impl fmt::Display, rule: impl fmt::Display) -> String {
     format!(
-        "{unclaimed}, and no head of vtium.conf runs on this VT to give it. Name this VT in a head's `vt` key first, then add the rule `{rule}`."
+        "{unclaimed}. No display group of vtium.conf runs on this VT. Name this VT in the `vt` key of a `[head NAME]` section. Then add the rule `{rule}`."
     )
 }
 
 /// An error that `place_display` gives.
 pub fn conf_declares_head_give(unclaimed: impl fmt::Display, rule: impl fmt::Display) -> String {
     format!(
-        "{unclaimed}, and vtium.conf declares no head to give it. Declare a head first with a `[head NAME]` section, then add the rule `{rule}`."
+        "{unclaimed}. vtium.conf declares no display group. Add a `[head NAME]` section for a display group. Then add the rule `{rule}`."
     )
 }

@@ -1128,25 +1128,25 @@ mod tests {
                     depth: vtlook::Depth::One,
                     ..display
                 },
-                "vtlook amber: display DP-1 (1280x800, 1 bit) draws the built-in vtlook: requires min-depth 16",
+                "vtlook amber: display DP-1 (1280x800, 1 bit) draws the built-in vtlook, because vtlook amber requires min-depth 16",
             ),
             (
                 Display {
                     size: (2560, 1080),
                     ..display
                 },
-                "vtlook amber: display DP-1 (2560x1080, 24 bits) draws the built-in vtlook: requires max-size 1920x1080",
+                "vtlook amber: display DP-1 (2560x1080, 24 bits) draws the built-in vtlook, because vtlook amber requires max-size 1920x1080",
             ),
             (
                 Display { dpi: 72, ..display },
-                "vtlook amber: display DP-1 (1280x800, 24 bits) draws the built-in vtlook: requires min-dpi 90",
+                "vtlook amber: display DP-1 (1280x800, 24 bits) draws the built-in vtlook, because vtlook amber requires min-dpi 90",
             ),
             (
                 Display {
                     dpi: 220,
                     ..display
                 },
-                "vtlook amber: display DP-1 (1280x800, 24 bits) draws the built-in vtlook: requires max-dpi 200",
+                "vtlook amber: display DP-1 (1280x800, 24 bits) draws the built-in vtlook, because vtlook amber requires max-dpi 200",
             ),
         ];
         for (d, want_line) in cases {
@@ -1524,7 +1524,7 @@ mod tests {
         assert_eq!(
             chosen.cpu_skip("console"),
             Some(format!(
-                "vtlook crt ({}): the CPU path does not draw the spatial filter bend, so head console draws the vtlook without it",
+                "vtlook crt ({}): display group console draws the vtlook without the spatial filter bend. The CPU path does not draw that filter",
                 dir.join("crt.vtlook").display()
             ))
         );
@@ -1616,7 +1616,7 @@ mod tests {
         assert_eq!(
             chosen.cpu_skip("desk"),
             Some(format!(
-                "vtlook crt ({}): the CPU path does not draw the spatial filters scanlines and bend, so head desk draws the vtlook without them",
+                "vtlook crt ({}): display group desk draws the vtlook without the spatial filters scanlines and bend. The CPU path does not draw these filters",
                 top.join("crt.vtlook").display()
             ))
         );

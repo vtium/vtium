@@ -910,7 +910,10 @@ display card:mem-large -> off
     let mut s = Seat::with_heads(&[], Some(heads), displays, "read x");
     assert!(
         s.until(BOUND, |a| a.display_notice("MEM-3")
-            == Some(("MEM-3 is not configured for any terminal.", true))),
+            == Some((
+                "MEM-3 is not configured for any display group.",
+                true
+            ))),
         "the display no rule claims shows its notice"
     );
     assert!(
@@ -3462,7 +3465,7 @@ fn the_open_chord_at_a_cap_opens_nothing_and_says_so_on_the_osd() {
         ),
         (
             &["--consoles-max=3"][..],
-            Some("No more consoles: all heads together have the limit of 3."),
+            Some("No more consoles: all display groups together have the limit of 3."),
         ),
         (&["--head-consoles-max=2", "--osd=off"][..], None),
     ];
@@ -5537,14 +5540,13 @@ impl Memory {
 }
 
 /// The notice of a head whose session ended for good under `oneshot`.
-const ENDED: &str =
-    "Session ended. It will not start again. Press Ctrl+Super+↑ to switch to another screen.";
+const ENDED: &str = "Session ended. vtium does not start the session again. Press Ctrl+Super+↑ to switch to another screen.";
 
 /// The same notice while another console of its head still runs.
-const ENDED_CONSOLE: &str = "Session ended. It will not start again. Press Ctrl+Super+→ to show another console on this screen.";
+const ENDED_CONSOLE: &str = "Session ended. vtium does not start the session again. Press Ctrl+Super+→ to show another console on this screen.";
 
 /// The start of the anti-lockout guard's notice.
-const LOCKED_OUT: &str = "because no keyboard reached a screen that is on";
+const LOCKED_OUT: &str = "No keyboard reached a screen that is on.";
 
 /// The log lines this thread wrote since the last call.
 fn logged() -> Vec<String> {
@@ -5588,7 +5590,7 @@ const CLOSED_OFF: &str = "vtium.conf has errors and counts as closed: all input 
 /// each naming the file the start read.
 const PANIC: &str = concat!(
     "vtium.conf has errors and counts as closed: all input is off.\n",
-    "No display head can run because of the errors in heads.conf, listed below.\n",
+    "No display group can run because of the errors in heads.conf, listed below.\n",
     "heads.conf:4: `consoles` cannot be \"0\": it takes 1 or more.\n",
     "This console takes no input. For the full report, run vtium check-config heads.conf over ssh or from other boot media.",
 );
@@ -5662,7 +5664,7 @@ fn d7_row(row: &Row) {
         // and each display shows its own notice (ADR-1401 D3)
         None if test == "headless-open" => {
             for connector in ["MEM-1", "MEM-2"] {
-                let unused = format!("{connector} is not configured for any terminal.");
+                let unused = format!("{connector} is not configured for any display group.");
                 assert!(
                     s.until(BOUND, |a| a.display_notice(connector)
                         == Some((unused.as_str(), true))),
@@ -5703,7 +5705,7 @@ fn d7_row(row: &Row) {
                 let want = [
                     vtium_settings::messages::words::LINE_CLOSED_OFF.to_owned(),
                     format!(
-                        "No display head can run because of the errors in {path}, listed below."
+                        "No display group can run because of the errors in {path}, listed below."
                     ),
                     error,
                     format!(
@@ -6190,7 +6192,7 @@ fn the_ended_sessions_notice_names_the_key_vtium_conf_binds() {
     s.type_on(KBD_SMALL, "q\r");
     assert!(s.until(BOUND, |a| notice(a, "small").as_deref()
         == Some(
-            "Session ended. It will not start again. Press Alt+n to switch to another screen."
+            "Session ended. vtium does not start the session again. Press Alt+n to switch to another screen."
         )));
 }
 
@@ -7167,7 +7169,7 @@ fn the_rescue_notice_names_the_head_typing_goes_to() {
     assert_eq!(s.app.focus_head(), Some("large"));
     let shown = notice(&s.app, "large").unwrap_or_default();
     assert!(
-        shown.contains("now types into large, the active screen, until the next boot"),
+        shown.contains("to large, the active screen, until the next boot"),
         "{shown:?}"
     );
 }
@@ -7185,10 +7187,7 @@ fn the_rescue_notice_says_when_no_head_is_active() {
     s.app.turn(now());
     for name in ["small", "large"] {
         let shown = notice(&s.app, name).unwrap_or_default();
-        assert!(
-            shown.contains("but no screen is active."),
-            "{name}: {shown:?}"
-        );
+        assert!(shown.contains("No screen is active."), "{name}: {shown:?}");
     }
 }
 
@@ -8758,7 +8757,7 @@ display card:mem-one -> desk
     assert_eq!(
         s.app.display_notice("MEM-1"),
         Some((
-            "MEM-1 is not configured for VT 4. It is configured for terminal desk, on VT 3.",
+            "MEM-1 is not configured for VT 4. MEM-1 shows display group desk, on VT 3.",
             true
         ))
     );
@@ -8816,11 +8815,11 @@ fn under_open_with_paths_on_other_vts_each_display_shows_its_own_notice() {
     ));
     assert_eq!(
         s.app.display_notice("MEM-1").map(|(t, _)| t),
-        Some("MEM-1 is not configured for VT 4. It is configured for terminal panel, on VT 3.")
+        Some("MEM-1 is not configured for VT 4. MEM-1 shows display group panel, on VT 3.")
     );
     assert_eq!(
         s.app.display_notice("MEM-2").map(|(t, _)| t),
-        Some("MEM-2 is not configured for VT 4. It is configured for terminal desk, on VT 3.")
+        Some("MEM-2 is not configured for VT 4. MEM-2 shows display group desk, on VT 3.")
     );
     for node in ["/dev/mem0", "/dev/mem1"] {
         assert!(
@@ -8848,7 +8847,7 @@ input * -> ignore
     }));
     assert_eq!(
         s.app.display_notice("MEM-2").map(|(t, _)| t),
-        Some("MEM-2 is not configured for any terminal.")
+        Some("MEM-2 is not configured for any display group.")
     );
     s.until(Duration::from_millis(200), |_| false);
     assert_eq!(s.app.display_notice("MEM-1"), None);
@@ -9029,11 +9028,11 @@ fn osd_silent_hides_a_heads_notices_and_logs_them() {
     logged();
     let mut s = claimed_with(&["--osd=silent", "--oneshot"]);
     s.type_on(KBD_SMALL, "q\r");
-    let lines = log_until(&mut s, "its program ended under oneshot");
+    let lines = log_until(&mut s, "the program of the console ended under oneshot");
     assert!(
         lines
             .iter()
-            .any(|l| l.contains("console 1: its program ended under oneshot")),
+            .any(|l| l.contains("console 1: the program of the console ended under oneshot")),
         "logged: {lines:#?}"
     );
     s.until(Duration::from_millis(200), |_| false);
@@ -9120,9 +9119,11 @@ fn osd_silent_keeps_every_guard_and_hides_their_notices() {
     s.app
         .device_input(Path::new(KBD_SMALL), ctrl_alt_f(1), now());
     s.app.turn(now());
-    let lines = log_until(&mut s, "the rescue key moved it");
+    let lines = log_until(&mut s, "The rescue key sent keyboard");
     assert!(
-        lines.iter().any(|l| l.contains("now types into large")),
+        lines
+            .iter()
+            .any(|l| l.contains("to large, the active screen")),
         "logged: {lines:#?}"
     );
     assert_eq!(notice(&s.app, "large"), None, "no notice");
@@ -9324,7 +9325,7 @@ fn osd_silent_leaves_a_display_no_path_places_off_with_no_notice() {
         displays,
         &[(KBD_A, "kbd-any")],
     );
-    let said = "MEM-1 is not configured for VT 4. It is configured for terminal panel, on VT 3.";
+    let said = "MEM-1 is not configured for VT 4. MEM-1 shows display group panel, on VT 3.";
     let lines = log_until(&mut s, said);
     assert!(lines.iter().any(|l| l.contains(said)), "logged: {lines:#?}");
     s.until(Duration::from_millis(200), |_| false);
@@ -9437,7 +9438,7 @@ fn showing_a_notice(args: &[&str]) -> Seat {
 
 /// What the rescue key's notice says on VT 4, where no head runs, for the
 /// keyboard at [`KBD_A`].
-const RESCUE_NO_TERMINAL: &str = "Keyboard /dev/input/event4 now types into the active screen until the next boot (the rescue key moved it), but no terminal runs on this VT. Press Ctrl-Alt and a function key to switch to a VT that runs one.";
+const RESCUE_NO_TERMINAL: &str = "The rescue key sent keyboard /dev/input/event4 to the active screen until the next boot. No terminal runs on this VT. Press Ctrl-Alt and a function key to switch to a VT with a terminal.";
 
 /// D9: on a VT where no head runs, the rescue key's notice shows on the
 /// display under the display's own notice, so the person at the keyboard
@@ -9454,7 +9455,7 @@ fn the_rescue_notice_shows_on_a_vt_where_no_head_runs() {
     let text = every_head_on_vt3("open");
     let mut s = on_vt(4, &text, displays, &[(KBD_A, "kbd-desk")]);
     assert!(s.until_memory("/dev/mem0", BOUND, |m| m.frames > 0));
-    let own = "MEM-1 is not configured for VT 4. It is configured for terminal panel, on VT 3.";
+    let own = "MEM-1 is not configured for VT 4. MEM-1 shows display group panel, on VT 3.";
     let frames = s.memory("/dev/mem0").frames;
     s.app.device_input(Path::new(KBD_A), ctrl_alt_f(4), now());
     s.app.turn(now());
@@ -9726,7 +9727,7 @@ fn an_ended_hidden_consoles_grid_request_goes_with_its_session() {
     let ended = |lines: &[String]| {
         lines
             .iter()
-            .any(|l| l.contains("console 2: its program ended under oneshot"))
+            .any(|l| l.contains("console 2: the program of the console ended under oneshot"))
     };
     assert!(
         s.until(BOUND, |_| {
@@ -9943,7 +9944,7 @@ input * -> roaming
     }
 
     const NOTICE: &str =
-        "MEM-2 is not configured for VT 2. It is configured for terminal terminal-1, on VT 12.";
+        "MEM-2 is not configured for VT 2. MEM-2 shows display group terminal-1, on VT 12.";
 
     /// The notice of the external display, once it shows.
     fn notice_of(s: &mut Seat) -> String {
@@ -10007,7 +10008,7 @@ input * -> roaming
         );
         assert_eq!(
             notice_of(&mut s),
-            "MEM-2 is not configured for VT 2. It is configured for terminal terminal-1, on VTs 7 and 12.\nPress Enter on this keyboard to switch to VT 12."
+            "MEM-2 is not configured for VT 2. MEM-2 shows display group terminal-1, on VTs 7 and 12.\nPress Enter on this keyboard to switch to VT 12."
         );
         s.type_on(USB, "\r");
         assert_eq!(*switched.borrow(), [12], "VT 7 runs no vtium");

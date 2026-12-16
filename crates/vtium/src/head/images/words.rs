@@ -7,7 +7,7 @@ use std::fmt;
 /// A warning that `login_unsupported` logs.
 #[cfg(not(feature = "images"))]
 pub const BUILD_CANNOT_SHOW_PICTURES: &str =
-    "This build of vtium cannot show pictures, so it ignores login-image.";
+    "vtium ignores login-image. This build of vtium cannot show pictures.";
 
 /// A warning that `hosts` logs.
 #[cfg(feature = "images")]
@@ -16,7 +16,7 @@ pub fn files_shared_memory_png<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "{why}; files, shared memory, PNG and zlib pictures are answered as with no helper"
+        "vtium answers each picture from a file or shared memory, and each PNG or zlib picture, as if no image helper runs: {why}"
     ))
 }
 
@@ -27,7 +27,7 @@ pub fn cannot_watch_image_helpers<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "cannot watch the image helper's socket ({error}); its reply waits for the loop's next wake"
+        "the reply of the image helper waits for the next wake of vtium's loop. vtium cannot watch the image helper's socket ({error})"
     ))
 }
 
@@ -58,7 +58,7 @@ pub fn picture_larger_than_pixels(
 
 /// Text that `Login::finish` shows or passes on.
 #[cfg(feature = "images")]
-pub const IMAGE_HELPER_CANNOT_DECODE: &str = "the image helper cannot decode it";
+pub const IMAGE_HELPER_CANNOT_DECODE: &str = "the image helper cannot decode the picture";
 
 /// Text that `Login::finish` shows or passes on.
 #[cfg(feature = "images")]
@@ -70,13 +70,13 @@ pub const IMAGE_HELPERS_PICTURE_DOES: &str = "the image helper's picture does no
 
 /// Text that `Login::finish` shows or passes on.
 #[cfg(feature = "images")]
-pub const IMAGE_HELPERS_PICTURE_CANNOT: &str = "the image helper's picture cannot be read";
+pub const IMAGE_HELPERS_PICTURE_CANNOT: &str = "vtium cannot read the image helper's picture";
 
 /// Text that `Login::fail` shows or passes on.
 #[cfg(feature = "images")]
 pub fn cannot_show_login_picture(path: impl fmt::Display, why: impl fmt::Display) -> String {
     format!(
-        "Cannot show the login picture {path}: {why}. vtium starts the login prompt without it."
+        "vtium cannot show the login picture {path}: {why}. vtium starts the login prompt without the picture."
     )
 }
 
@@ -84,7 +84,7 @@ pub fn cannot_show_login_picture(path: impl fmt::Display, why: impl fmt::Display
 #[cfg(feature = "images")]
 pub fn cannot_show_login_picture_2(value: impl fmt::Display) -> String {
     format!(
-        "Cannot show the login picture {value}: the console's image memory cannot hold it. vtium starts the login prompt without it."
+        "vtium cannot show the login picture {value}: the console's image memory cannot hold the picture. vtium starts the login prompt without the picture."
     )
 }
 
