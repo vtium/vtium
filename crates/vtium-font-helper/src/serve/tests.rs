@@ -4206,15 +4206,15 @@ fn a_left_out_text_font_s_cell_reason_says_why_the_helper_left_it_out() {
         ),
     )
     .unwrap();
+    // the reason's opening, up to where the trust rule's own words go
+    let missing = crate::serve::words::font_counts_missing_because_because_instead(
+        format!("the text font source=outline:{}", open.display()),
+        "",
+        "",
+    );
     assert!(
-        untrusted.starts_with(
-            &crate::serve::words::font_counts_missing_because_because_instead(
-                format!("the text font source=outline:{}", open.display()),
-                "",
-                ""
-            )
-            .trim_end()
-        ) && untrusted.contains("chmod go-w")
+        untrusted.starts_with(missing.trim_end())
+            && untrusted.contains("chmod go-w")
             && untrusted.ends_with(&format!(". {tail}")),
         "{untrusted}"
     );
