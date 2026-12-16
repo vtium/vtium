@@ -378,7 +378,7 @@ fn panic_report(errors: usize, drawing: Option<Drawing>) -> NoticeReport {
     let all = [
         "/etc/vtium/vtium.conf:4: `consoles` cannot be \"0\": it takes 1 or more.",
         "/etc/vtium/vtium.conf:5: `isolated` cannot be \"maybe\". Change the value to one of `yes`, `no`.",
-        "/etc/vtium/vtium.conf:7: This rule sends devices to display group \"k\\u{202e}x\", but the file has no display group of that name. Correct the name, or add a `[head NAME]` section for \"k\\u{202e}x\".",
+        "/etc/vtium/vtium.conf:7: This rule sends devices to display group \"k\\u{202e}x\", but the file has no display group of that name. Correct the name, or add a `[display-group NAME]` section for \"k\\u{202e}x\".",
     ];
     NoticeReport {
         happened: vec![

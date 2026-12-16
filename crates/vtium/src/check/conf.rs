@@ -120,7 +120,7 @@ pub(super) fn same_file(a: &Path, b: &Path) -> bool {
 /// directory a look's frit is looked up in (D7).
 #[derive(Clone, Debug)]
 pub struct Settings<'a> {
-    /// `head-consoles-max`.
+    /// `display-group-consoles-max`.
     pub head_cap: u32,
     /// `consoles-max`.
     pub total: u32,

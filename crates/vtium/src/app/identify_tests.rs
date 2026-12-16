@@ -170,7 +170,7 @@ fn identify_from_a_user_not_allowed_answers_not_allowed() {
 #[test]
 fn each_display_of_a_head_gets_its_own_label() {
     let dir = Scratch::new("identify-one-head");
-    let one = "version = 1\n[head a]\n[rules]\ndisplay * -> a\n";
+    let one = "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\n";
     let (mut lp, mut app, path) = seat(&dir, &format!("{one}{LABELLED}"));
     let t = Instant::now();
     turns(&mut lp, &mut app, t);

@@ -161,7 +161,7 @@ fn check_config_says_what_it_finds_of_the_batch_file() {
     use std::os::unix::fs::PermissionsExt;
     let (dir, file, _) = heads_fixture(
         "batch",
-        "version = 1\n[head console]\n[rules]\ndisplay * -> console\ninput * -> roaming\n",
+        "version = 1\n[display-group console]\n[rules]\ndisplay * -> console\ninput * -> roaming\n",
         0o644,
     );
     let batch = dir.join("batch.conf");
@@ -947,7 +947,7 @@ fn the_frit_font_name_names_is_checked() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn check_config_prints_the_rule_checkers_findings_on_a_look() {
-    let text = "display-depth=1\nversion = 1\n[look big]\nfont-name = desk\nfont-size = 13\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n";
+    let text = "display-depth=1\nversion = 1\n[look big]\nfont-name = desk\nfont-size = 13\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\n";
     let (_dir, file, _) = heads_fixture("rule-findings", text, 0o644);
     let frits = file.with_file_name("frits");
     std::fs::create_dir_all(frits.join("layers")).unwrap();
@@ -1107,7 +1107,8 @@ fn a_looks_own_display_depth_and_dpi_judge_its_font_set() {
             said::color_on_one_bit("desk", said::DISPLAYS_DEPTH_SETS, &left)
         )
     };
-    let heads = "[head a]\nlook = one\n[head b]\nlook = plain\n[rules]\ndisplay * -> a\n";
+    let heads =
+        "[display-group a]\nlook = one\n[display-group b]\nlook = plain\n[rules]\ndisplay * -> a\n";
 
     // the top level states no depth: only the look of depth 1 gets the note
     let text = format!(
@@ -1206,8 +1207,7 @@ fn check_config_reports_a_sets_layers() {
         ]
     );
     // a look naming the set counts each sentence against the file
-    let text =
-        "version = 1\n[look l]\nfont-name = set\n[head a]\nlook = l\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[look l]\nfont-name = set\n[display-group a]\nlook = l\n[rules]\ndisplay * -> a\n";
     let (_heads, conf, conf_trust) = heads_fixture("look-layers", text, 0o644);
     let settings = Settings {
         frits: &dir,
@@ -1447,7 +1447,7 @@ fn a_login_picture_vtium_cannot_use_is_noted() {
         ]
     );
     let look = format!(
-        "version = 1\n[look big]\nlogin-image = {}\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n",
+        "version = 1\n[look big]\nlogin-image = {}\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\n",
         text.display()
     );
     let (_heads, file, trust) = heads_fixture("login-image", &look, 0o644);
@@ -1609,10 +1609,9 @@ fn checked(name: &str, text: &str, udev: bool) -> (HeadCheck, String) {
 //   vtium runs no session processes.
 #[test]
 fn stations_on_a_vtium_without_session_processes_warn() {
-    let closed = "version = 1\npolicy = closed\n[head kiosk]\n[head admin]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
-    let one = "version = 1\npolicy = closed\n[head kiosk]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
-    let open =
-        "version = 1\n[head kiosk]\n[head admin]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
+    let closed = "version = 1\npolicy = closed\n[display-group kiosk]\n[display-group admin]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
+    let one = "version = 1\npolicy = closed\n[display-group kiosk]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
+    let open = "version = 1\n[display-group kiosk]\n[display-group admin]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
     let check = |name: &str, text: &str, sessions: Sessions| {
         let (_dir, file, trust) = heads_fixture(name, text, 0o644);
         let machine = Machine {
@@ -1682,7 +1681,7 @@ fn which_vtium_runs_session_processes() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn the_stations_warning_makes_the_status_1() {
-    let text = "version = 1\npolicy = closed\n[head kiosk]\n[head admin]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
+    let text = "version = 1\npolicy = closed\n[display-group kiosk]\n[display-group admin]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
     let (dir, file, _) = heads_fixture("stations-status", text, 0o644);
     let host = |sessions| Host {
         conf_file: file.with_file_name("installed.conf"),
@@ -1720,7 +1719,7 @@ fn the_stations_warning_makes_the_status_1() {
 fn a_head_file_warning_counts_and_its_notes_do_not() {
     let (out, f) = checked(
         "warn",
-        "version = 1\n[head desk]\n[rules]\ndisplay * -> desk\ninput * -> roaming\ninput class:keyboard -> desk\n",
+        "version = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\ninput * -> roaming\ninput class:keyboard -> desk\n",
         true,
     );
     assert_eq!(
@@ -1769,11 +1768,11 @@ fn each_error_names_its_line_and_what_it_drops() {
     let (out, f) = checked(
         "drops",
         "version = 1\n\
-         [head desk]\n\
+         [display-group desk]\n\
          frob = 1\n\
          isolated = maybe\n\
-         [head kiosk]\n\
-         [head kiosk]\n\
+         [display-group kiosk]\n\
+         [display-group kiosk]\n\
          consoles = 2\n\
          [rules]\n\
          display * -> kiosk\n\
@@ -1804,7 +1803,7 @@ fn each_error_names_its_line_and_what_it_drops() {
             at(6, vtium_settings::messages::words::DROPS_SECTION),
             at(
                 10,
-                "This rule sends devices to display group \"desc\", but the file has no display group of that name. Correct the name, or add a `[head NAME]` section for \"desc\"."
+                "This rule sends devices to display group \"desc\", but the file has no display group of that name. Correct the name, or add a `[display-group NAME]` section for \"desc\"."
             ),
             at(10, vtium_settings::messages::words::DROPS_RULE),
             // the survivors' own warning: line 12 went with head desk
@@ -1822,7 +1821,7 @@ fn each_error_names_its_line_and_what_it_drops() {
 // covers: platform.heads.policy
 #[test]
 fn the_outcome_and_the_policy_close_the_report() {
-    let head = "[head a]\n[rules]\ndisplay * -> a\n";
+    let head = "[display-group a]\n[rules]\ndisplay * -> a\n";
     let rows = [
         (
             format!("version = 1\npolicy = open\n{head}"),
@@ -1894,7 +1893,7 @@ fn a_policy_typo_asks_for_the_word_and_still_closes_the_file() {
         "At start, vtium treats the whole file as broken with the closed policy, because vtium cannot read a `policy` line of this file. vtium takes no input. The boot display shows an error screen that starts with `vtium.conf has errors and counts as closed: all input is off.`.",
         "The policy of the file is closed, because vtium cannot read the `policy` line above the first section. Write the line as `policy = open` or `policy = closed`.",
     ];
-    let head = "[head a]\n[rules]\ndisplay * -> a\n";
+    let head = "[display-group a]\n[rules]\ndisplay * -> a\n";
     for (n, (value, asks)) in [
         ("opne", Some("Did you mean `open`?")),
         ("closd", Some("Did you mean `closed`?")),
@@ -1938,14 +1937,14 @@ fn a_file_with_no_head_or_rule_says_what_vtium_starts_and_what_goes_unused() {
         (
             "version = 1\n[look console]\nfont-size = 14\n",
             &[
-                "No display shows the look `console`, because this file has no display group. A `[head NAME]` section names the look that it uses, as in `look = console`.",
+                "No display shows the look `console`, because this file has no display group. A `[display-group NAME]` section names the look that it uses, as in `look = console`.",
                 BUILT_IN,
             ],
         ),
         (
             "version = 1\n[look console]\n[look big]\nfont-size = 14\n",
             &[
-                "No display shows the looks `console` and `big`, because this file has no display group. A `[head NAME]` section names the look that it uses, as in `look = console`.",
+                "No display shows the looks `console` and `big`, because this file has no display group. A `[display-group NAME]` section names the look that it uses, as in `look = console`.",
                 BUILT_IN,
             ],
         ),
@@ -2025,7 +2024,7 @@ fn a_line_that_is_not_utf8_drops_only_its_rule() {
     let (_dir, file, trust) = heads_fixture("bytes", "", 0o644);
     std::fs::write(
         &file,
-        b"version = 1\n[head a]\n[rules]\ndisplay * -> a\ninput name:\xff -> a\n",
+        b"version = 1\n[display-group a]\n[rules]\ndisplay * -> a\ninput name:\xff -> a\n",
     )
     .ok();
     let f = file.display().to_string();
@@ -2043,14 +2042,14 @@ fn a_line_that_is_not_utf8_drops_only_its_rule() {
 }
 
 // ADR-1401 D10: a head's `consoles` past vtium.conf's
-// `head-consoles-max` gets the cap, and counts against the file, once,
+// `display-group-consoles-max` gets the cap, and counts against the file, once,
 // at its `consoles` line, past the hard cap of 50 too
 // covers: platform.heads.rules
 #[test]
 fn consoles_past_the_head_cap_count_against_the_file() {
     let past = |n: u32| {
         format!(
-            "Display group \"a\" asks for more consoles than `head-consoles-max` allows. Display group \"a\" gets {n}. Lower the `consoles` line of display group \"a\" to {n} or fewer, or raise `head-consoles-max` in vtium.conf."
+            "Display group \"a\" asks for more consoles than `display-group-consoles-max` allows. Display group \"a\" gets {n}. Lower the `consoles` line of display group \"a\" to {n} or fewer, or raise `display-group-consoles-max` in vtium.conf."
         )
     };
     for (consoles, cap, want) in [
@@ -2067,7 +2066,7 @@ fn consoles_past_the_head_cap_count_against_the_file() {
         ),
     ] {
         let text =
-            format!("version = 1\n[head a]\nconsoles = {consoles}\n[rules]\ndisplay * -> a\n");
+            format!("version = 1\n[display-group a]\nconsoles = {consoles}\n[rules]\ndisplay * -> a\n");
         let (_dir, file, trust) = heads_fixture(&format!("cap-{consoles}-{cap}"), &text, 0o644);
         let f = file.display().to_string();
         let settings = Settings {
@@ -2078,6 +2077,29 @@ fn consoles_past_the_head_cap_count_against_the_file() {
         let want: Vec<String> = want.iter().map(|w| format!("{f}:3: {w}")).collect();
         assert_eq!(out.counted, want, "consoles {consoles}, cap {cap}");
     }
+}
+
+// ADR-1520 D8: `[head NAME]` is the old heading of `[display-group
+// NAME]`. For one release check-config reads it as the new heading: it
+// warns on the old heading's line, and still checks the section as a
+// display group, here its `consoles` past the cap on line 3.
+#[test]
+fn an_old_head_heading_warns_on_its_line_and_is_read_as_a_display_group() {
+    let text = "version = 1\n[head desk]\nconsoles = 9\n[rules]\ndisplay * -> desk\n";
+    let (out, f) = checked("old-heading", text, true);
+    let old = vtium_settings::Warning::OldHeading {
+        line: 2,
+        name: vtium_settings::Quoted::path(Path::new("desk")),
+    };
+    let past = "Display group \"desk\" asks for more consoles than `display-group-consoles-max` allows. Display group \"desk\" gets 4. Lower the `consoles` line of display group \"desk\" to 4 or fewer, or raise `display-group-consoles-max` in vtium.conf.";
+    assert_eq!(
+        out.counted,
+        [format!("{f}:2: {old}"), format!("{f}:3: {past}")]
+    );
+    assert!(
+        old.to_string().starts_with("[head desk] is the old name"),
+        "{old}"
+    );
 }
 
 // ADR-1401 D10: with vtium.conf's caps unset, check-config caps as the
@@ -2104,7 +2126,7 @@ fn the_caps_unset_are_the_seats() {
 fn consoles_past_the_total_count_against_the_file() {
     let (out, f) = checked(
         "total",
-        "version = 1\n[head a]\nconsoles = 4\n[head b]\nconsoles = 4\n[head c]\nconsoles = 4\n\
+        "version = 1\n[display-group a]\nconsoles = 4\n[display-group b]\nconsoles = 4\n[display-group c]\nconsoles = 4\n\
          [rules]\ndisplay * -> a\ninput * -> roaming\n",
         true,
     );
@@ -2129,7 +2151,7 @@ fn consoles_past_the_total_count_against_the_file() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn a_font_set_that_leaves_the_locales_script_to_the_hollow_box_is_noted() {
-    let text = "version = 1\n[look big]\nfont-name = desk\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[look big]\nfont-name = desk\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\n";
     let (_dir, file, trust) = heads_fixture("squeeze", text, 0o644);
     let f = file.display().to_string();
     let frits = file.parent().unwrap().join("frits");
@@ -2206,7 +2228,7 @@ fn a_font_set_that_leaves_the_locales_script_to_the_hollow_box_is_noted() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn a_font_a_looks_font_set_lacks_is_noted_with_its_page() {
-    let text = "version = 1\n[look big]\nfont-name = desk\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[look big]\nfont-name = desk\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\n";
     let (_dir, file, trust) = heads_fixture("font-needs", text, 0o644);
     let f = file.display().to_string();
     let frits = file.parent().unwrap().join("frits");
@@ -2353,7 +2375,7 @@ fn served_sources(frit: &helper::FritText) -> Result<String, String> {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn a_set_with_no_font_left_names_each_font_from_the_helpers_answer() {
-    let text = "version = 1\n[look big]\nfont-name = desk\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[look big]\nfont-name = desk\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\n";
     let (_dir, file, trust) = heads_fixture("font-needs-none-left", text, 0o644);
     let f = file.display().to_string();
     let frits = file.parent().unwrap().join("frits");
@@ -2397,7 +2419,7 @@ fn a_set_with_no_font_left_names_each_font_from_the_helpers_answer() {
 /// and the result, with the folder kept alive.
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn desk_needs(fixture: &str, frit: &str, layers: &[(&str, &str)]) -> (Scratch, String, HeadCheck) {
-    let text = "version = 1\n[look big]\nfont-name = desk\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[look big]\nfont-name = desk\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\n";
     let (dir, file, trust) = heads_fixture(fixture, text, 0o644);
     let frits = file.parent().unwrap().join("frits");
     std::fs::create_dir_all(frits.join("layers")).unwrap();
@@ -2507,7 +2529,7 @@ fn a_missing_strike_is_named_with_its_sources_version_and_page() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn a_look_naming_a_missing_frit_counts_against_the_file() {
-    let text = "version = 1\n[look big]\nfont-name = desk\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[look big]\nfont-name = desk\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\n";
     let (_dir, file, trust) = heads_fixture("frit", text, 0o644);
     let f = file.display().to_string();
     let frits = file.parent().unwrap().join("frits");
@@ -2539,7 +2561,7 @@ fn a_look_naming_a_missing_frit_counts_against_the_file() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn a_look_naming_a_frit_in_another_case_names_the_set() {
-    let text = "version = 1\n[look big]\nfont-name = Desk\n[look small]\nfont-name = Dusk\n[head a]\nlook = big\n[head b]\nlook = small\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[look big]\nfont-name = Desk\n[look small]\nfont-name = Dusk\n[display-group a]\nlook = big\n[display-group b]\nlook = small\n[rules]\ndisplay * -> a\n";
     let (_dir, file, trust) = heads_fixture("frit-case", text, 0o644);
     let f = file.display().to_string();
     let frits = file.parent().unwrap().join("frits");
@@ -2575,7 +2597,7 @@ fn a_look_naming_a_frit_in_another_case_names_the_set() {
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn a_looks_frit_the_ownership_check_refuses_is_reported() {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    let text = "version = 1\n[look big]\nfont-name = g\n[look small]\nfont-name = t\n[head a]\nlook = big\n[head b]\nlook = small\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[look big]\nfont-name = g\n[look small]\nfont-name = t\n[display-group a]\nlook = big\n[display-group b]\nlook = small\n[rules]\ndisplay * -> a\n";
     let (_dir, file, trust) = heads_fixture("look-trust", text, 0o644);
     let f = file.display().to_string();
     let frits = file.parent().unwrap().join("frits");
@@ -2621,7 +2643,7 @@ fn a_looks_frit_the_ownership_check_refuses_is_reported() {
 // covers: platform.heads.rules
 #[test]
 fn a_whole_file_error_and_a_line_error_say_what_they_drop() {
-    let (out, f) = checked("whole", "version = 2\n[head a]\n", true);
+    let (out, f) = checked("whole", "version = 2\n[display-group a]\n", true);
     assert_eq!(
         out.counted,
         [
@@ -2635,7 +2657,7 @@ fn a_whole_file_error_and_a_line_error_say_what_they_drop() {
     );
     let (out, f) = checked(
         "line",
-        "version = 1\n[head a]\npolicy = closed\n[rules]\ndisplay * -> a\n",
+        "version = 1\n[display-group a]\npolicy = closed\n[rules]\ndisplay * -> a\n",
         true,
     );
     assert_eq!(
@@ -2656,7 +2678,7 @@ fn a_whole_file_error_and_a_line_error_say_what_they_drop() {
 fn a_policy_line_inside_a_section_leaves_the_top_levels_standing() {
     let (out, f) = checked(
         "in-section",
-        "version = 1\npolicy = open\n[head a]\npolicy = closed\n[rules]\ndisplay * -> a\n",
+        "version = 1\npolicy = open\n[display-group a]\npolicy = closed\n[rules]\ndisplay * -> a\n",
         true,
     );
     assert_eq!(verdict(&out, &f), [PARTLY_OPEN, PARTLY_OPEN_POLICY]);
@@ -2669,7 +2691,7 @@ fn a_policy_line_inside_a_section_leaves_the_top_levels_standing() {
 fn a_partly_broken_open_file_says_isolated_is_ignored() {
     let (out, f) = checked(
         "isolated",
-        "version = 1\n[head a]\nisolated = yes\n[rules]\ndisplay * -> a\ndisplay * -> b\n",
+        "version = 1\n[display-group a]\nisolated = yes\n[rules]\ndisplay * -> a\ndisplay * -> b\n",
         true,
     );
     assert_eq!(verdict(&out, &f), [PARTLY_OPEN, PARTLY_UNSET_POLICY]);
@@ -2681,7 +2703,7 @@ fn a_partly_broken_open_file_says_isolated_is_ignored() {
 fn a_head_no_rule_names_is_a_note() {
     let (out, f) = checked(
         "unnamed",
-        "version = 1\n[head a]\n[head b]\n[rules]\ndisplay * -> a\n",
+        "version = 1\n[display-group a]\n[display-group b]\n[rules]\ndisplay * -> a\n",
         true,
     );
     assert_eq!(out.counted, [] as [String; 0]);
@@ -2755,7 +2777,7 @@ fn present() -> Vec<Identity> {
 fn what_falls_to_the_open_policy_is_noted() {
     let (counted, notes) = remarked(
         "fell-open",
-        "version = 1\n[head a]\n[rules]\ndisplay * -> a\ninput class:joystick -> a\n",
+        "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\ninput class:joystick -> a\n",
         &present(),
     );
     assert_eq!(counted, [] as [String; 0]);
@@ -2775,7 +2797,7 @@ fn what_falls_to_the_open_policy_is_noted() {
 fn no_head_that_can_be_active_is_noted() {
     let (counted, notes) = remarked(
         "no-active",
-        "version = 1\npolicy = closed\n[head a]\nisolated = no\n[rules]\n\
+        "version = 1\npolicy = closed\n[display-group a]\nisolated = no\n[rules]\n\
          input class:keyboard -> a\ninput * -> ignore\n",
         &present(),
     );
@@ -2797,7 +2819,7 @@ fn no_head_that_can_be_active_is_noted() {
 fn a_closed_lockout_is_noted_first() {
     let (counted, notes) = remarked(
         "fell-closed",
-        "version = 1\npolicy = closed\n[head a]\nisolated = no\n[rules]\ndisplay * -> a\n",
+        "version = 1\npolicy = closed\n[display-group a]\nisolated = no\n[rules]\ndisplay * -> a\n",
         &present(),
     );
     assert_eq!(
@@ -2824,7 +2846,7 @@ fn a_closed_lockout_is_noted_first() {
 fn every_head_isolated_is_noted() {
     let (counted, notes) = remarked(
         "isolated-all",
-        "version = 1\npolicy = closed\n[head a]\n[rules]\ndisplay * -> a\n\
+        "version = 1\npolicy = closed\n[display-group a]\n[rules]\ndisplay * -> a\n\
          input class:keyboard -> a\ninput * -> ignore\n",
         &present(),
     );
@@ -2845,7 +2867,7 @@ fn every_head_isolated_is_noted() {
 fn a_partly_broken_open_files_devices_walk_the_shipped_tail() {
     let (counted, notes) = remarked(
         "fell-tail",
-        "version = 1\n[head a]\n[rules]\ndisplay * -> a\ndisplay * -> b\n",
+        "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\ndisplay * -> b\n",
         &present(),
     );
     assert_eq!(counted.len(), 2, "{counted:?}");
@@ -2867,7 +2889,7 @@ fn a_partly_broken_open_files_devices_walk_the_shipped_tail() {
 // covers: platform.heads.guards
 #[test]
 fn the_first_head_no_rule_names_is_lit_by_the_display_guard_only_for_a_file_with_errors() {
-    let file = "version = 1\n[head a]\n[rules]\ninput * -> roaming\n";
+    let file = "version = 1\n[display-group a]\n[rules]\ninput * -> roaming\n";
     let unused = "No rule sends a display or input device to display group \"a\". Add a rule that sends a display to \"a\", or remove the display group.";
     let (counted, notes) = remarked("unnamed", file, &present());
     assert_eq!(counted, [NO_DISPLAY_SENT]);
@@ -2908,7 +2930,7 @@ fn dark() -> Vec<Identity> {
 fn an_input_that_roams_with_no_active_head_is_noted_as_reaching_none() {
     let (counted, notes) = remarked(
         "roams-nowhere",
-        "version = 1\n[head a]\nisolated = yes\n[head b]\n[rules]\ndisplay * -> a\n\
+        "version = 1\n[display-group a]\nisolated = yes\n[display-group b]\n[rules]\ndisplay * -> a\n\
          input class:joystick -> a\n",
         &present(),
     );
@@ -2923,7 +2945,7 @@ fn an_input_that_roams_with_no_active_head_is_noted_as_reaching_none() {
     );
     let (counted, notes) = remarked(
         "roams-nowhere-tail",
-        "version = 1\n[head a]\n[rules]\ndisplay * -> a\ndisplay * -> b\n",
+        "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\ndisplay * -> b\n",
         &dark(),
     );
     assert_eq!(counted.len(), 2, "{counted:?}");
@@ -2940,7 +2962,7 @@ fn an_input_that_roams_with_no_active_head_is_noted_as_reaching_none() {
 fn a_closed_keyboard_roaming_with_no_active_head_is_a_lockout() {
     let (counted, notes) = remarked(
         "roams-closed",
-        "version = 1\npolicy = closed\n[head a]\n[rules]\ndisplay * -> a\ninput * -> roaming\n",
+        "version = 1\npolicy = closed\n[display-group a]\n[rules]\ndisplay * -> a\ninput * -> roaming\n",
         &present(),
     );
     assert_eq!(counted, [ISOLATED]);
@@ -2961,11 +2983,11 @@ fn a_file_the_start_drops_draws_no_device_notes() {
     for (name, file) in [
         (
             "dropped-version",
-            "version = 2\n[head a]\n[rules]\ninput * -> a\n",
+            "version = 2\n[display-group a]\n[rules]\ninput * -> a\n",
         ),
         (
             "dropped-heads",
-            "version = 1\n[head kiosk]\nconsoles = 0\n[rules]\ninput * -> kiosk\n",
+            "version = 1\n[display-group kiosk]\nconsoles = 0\n[rules]\ninput * -> kiosk\n",
         ),
     ] {
         let (counted, notes) = remarked(name, file, &present());
@@ -2987,7 +3009,7 @@ fn a_file_the_start_drops_draws_no_device_notes() {
 fn the_first_cuts_guards_and_rescue_count_against_the_file() {
     let (out, f) = checked(
         "guards",
-        "version = 1\n[head kiosk]\nrescue = off\n[rules]\ndisplay * -> kiosk\n\
+        "version = 1\n[display-group kiosk]\nrescue = off\n[rules]\ndisplay * -> kiosk\n\
          [guards]\nanti-lockout = off\n",
         true,
     );
@@ -3015,7 +3037,7 @@ fn the_first_cuts_guards_and_rescue_count_against_the_file() {
 fn input_reaching_a_head_by_id_or_name_alone_is_a_note() {
     let (out, f) = checked(
         "weak",
-        "version = 1\n[head desk]\n[rules]\ndisplay * -> desk\n\
+        "version = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\n\
          input id:046d:c52b -> desk\ninput name:Foo* -> desk\n\
          input id:046d:c52c path:pci-0000:00:14.0-usb-0:1 -> desk\n",
         true,
@@ -3044,7 +3066,7 @@ fn input_reaching_a_head_by_id_or_name_alone_is_a_note() {
 // the card's path from sysfs there, and are not noted
 #[test]
 fn without_a_udev_daemon_each_rule_needing_one_is_noted_with_its_key() {
-    let text = "version = 1\n[head desk]\n[rules]\n\
+    let text = "version = 1\n[display-group desk]\n[rules]\n\
                 display card:pci-0000:03:00.0 -> desk\n\
                 display connector:pci-0000:03:00.0/DP-* -> desk\n\
                 display edid:AAA:0x0001:LARGE00001 -> desk\n\
@@ -3075,7 +3097,7 @@ fn without_a_udev_daemon_each_rule_needing_one_is_noted_with_its_key() {
 // rule is noted as unchecked, with or without a udev daemon
 #[test]
 fn each_connector_path_rule_is_noted_as_unchecked_against_the_displays_present() {
-    let text = "version = 1\n[head desk]\n[head hub]\n[rules]\n\
+    let text = "version = 1\n[display-group desk]\n[display-group hub]\n[rules]\n\
                 display connector-path:mst:63-1 -> hub\n\
                 display edid:AAA:0x0001:LARGE00001 -> desk\n\
                 display connector-path:mst:63-2 edid:BBB:0x0002:X -> hub\n\
@@ -3139,7 +3161,7 @@ fn an_absent_head_file_is_a_note_and_an_absent_candidate_an_error() {
 // (the recommendation, CANDIDATE_OWNERSHIP_COUNTS)
 #[test]
 fn ownership_counts_for_the_installed_file_and_is_a_note_for_a_candidate() {
-    let text = "version = 1\n[head desk]\n[rules]\ndisplay * -> desk\ninput * -> desc\n";
+    let text = "version = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\ninput * -> desc\n";
     let (_dir, file, trust) = heads_fixture("owner", text, 0o666);
     let f = file.display().to_string();
     // ADR-1403 D3: the refusal names the path, its mode and the
@@ -3171,7 +3193,7 @@ fn ownership_counts_for_the_installed_file_and_is_a_note_for_a_candidate() {
         candidate.counted,
         [
             format!(
-                "{f}:5: This rule sends devices to display group \"desc\", but the file has no display group of that name. Correct the name, or add a `[head NAME]` section for \"desc\"."
+                "{f}:5: This rule sends devices to display group \"desc\", but the file has no display group of that name. Correct the name, or add a `[display-group NAME]` section for \"desc\"."
             ),
             format!(
                 "{f}:5: vtium ignores this rule, because of this error. Each device goes on to the next rule."
@@ -3186,7 +3208,7 @@ fn ownership_counts_for_the_installed_file_and_is_a_note_for_a_candidate() {
 #[test]
 fn device_findings_name_idle_rules_and_lockouts_with_the_device_escaped() {
     use vtium_settings::{Class, parse};
-    let text = "version = 1\n[head desk]\n[head panel]\n[rules]\n\
+    let text = "version = 1\n[display-group desk]\n[display-group panel]\n[rules]\n\
                 display * -> desk\n\
                 input name:Keyb* -> desk\n\
                 input class:mouse -> panel\n\
@@ -3299,7 +3321,7 @@ use crate::console::{Enabled, Mode};
 /// A laptop's file: a head with no `vt` and a head on `vts`.
 fn two_heads_on(vts: &str) -> String {
     format!(
-        "version = 1\n[head console]\n[head terminal-1]\nvt = {vts}\n[rules]\ndisplay card:card1 -> terminal-1\ndisplay * -> console\n"
+        "version = 1\n[display-group console]\n[display-group terminal-1]\nvt = {vts}\n[rules]\ndisplay card:card1 -> terminal-1\ndisplay * -> console\n"
     )
 }
 
@@ -3377,7 +3399,7 @@ fn where_the_enabled_vts_were_not_read_the_check_says_so() {
             "{:#?}",
             out.notes
         );
-        let text = "version = 1\n[head console]\n[rules]\ndisplay * -> console\n";
+        let text = "version = 1\n[display-group console]\n[rules]\ndisplay * -> console\n";
         let (out, _) = vt_notes("vt-none", text, vts);
         assert!(
             !out.notes.iter().any(|n| n.contains(line)),
@@ -3446,7 +3468,7 @@ fn check_config_reads_the_systemd_links_of_its_host() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn the_drafts_font_sets_count_in_place_of_the_installed_ones() {
-    let text = "version = 1\n[look big]\nfont-name = desk\n[look small]\nfont-name = old\n[head a]\nlook = big\n[head b]\nlook = small\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[look big]\nfont-name = desk\n[look small]\nfont-name = old\n[display-group a]\nlook = big\n[display-group b]\nlook = small\n[rules]\ndisplay * -> a\n";
     let (dir, file, _) = heads_fixture("draft-frits", text, 0o644);
     let f = file.display().to_string();
     let frits = dir.join("frits");
@@ -3589,7 +3611,7 @@ fn the_font_set_options_belong_to_check_config_and_name_a_font_set_file() {
 fn an_old_key_binding_name_is_a_note_and_the_check_passes() {
     let (_dir, file, _) = heads_fixture(
         "renamed",
-        "grab-paste=<Alt>p\ngrab-reboot=<Ctrl><Alt>Delete\nversion = 1\n[head a]\n[rules]\ndisplay * -> a\ninput path:pci-0000:00:14.0-usb-0:1 -> a\n",
+        "grab-paste=<Alt>p\ngrab-reboot=<Ctrl><Alt>Delete\nversion = 1\n[display-group a]\n[rules]\ndisplay * -> a\ninput path:pci-0000:00:14.0-usb-0:1 -> a\n",
         0o644,
     );
     let f = file.display().to_string();
@@ -3629,7 +3651,7 @@ fn an_old_key_binding_name_is_a_note_and_the_check_passes() {
 fn the_installed_head_file_and_the_udev_socket_are_the_hosts() {
     let (_dir, file, _) = heads_fixture(
         "host",
-        "version = 1\n[head a]\n[rules]\ndisplay * -> a\ninput path:pci-0000:00:14.0-usb-0:1 -> a\n",
+        "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\ninput path:pci-0000:00:14.0-usb-0:1 -> a\n",
         0o644,
     );
     let f = file.display().to_string();
@@ -3708,7 +3730,7 @@ fn the_installed_head_file_and_the_udev_socket_are_the_hosts() {
 fn the_installed_file_named_as_the_candidate_is_checked_as_installed() {
     let (_dir, file, _) = heads_fixture(
         "same",
-        "version = 1\n[head a]\n[rules]\ndisplay * -> a\n",
+        "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\n",
         0o644,
     );
     let link = file.with_file_name("link.conf");
@@ -3746,7 +3768,7 @@ fn the_installed_file_named_as_the_candidate_is_checked_as_installed() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn each_font_set_is_asked_each_question_once() {
-    let text = "font-name=desk\nversion = 1\n[look big]\nfont-name = desk\n[look small]\nfont-name = desk\n[head a]\nlook = big\n[head b]\nlook = small\n[rules]\ndisplay * -> a\ndisplay * -> b\n";
+    let text = "font-name=desk\nversion = 1\n[look big]\nfont-name = desk\n[look small]\nfont-name = desk\n[display-group a]\nlook = big\n[display-group b]\nlook = small\n[rules]\ndisplay * -> a\ndisplay * -> b\n";
     let (_dir, file, _) = heads_fixture("asked-once", text, 0o644);
     let frits = file.with_file_name("frits");
     std::fs::create_dir_all(&frits).unwrap();
@@ -3801,7 +3823,7 @@ fn each_font_set_is_asked_each_question_once() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn a_font_file_line_is_said_once_for_a_set_the_top_level_and_looks_share() {
-    let text = "font-name=desk\nversion = 1\n[look big]\nfont-name = desk\n[look small]\nfont-name = desk\n[head a]\nlook = big\n[head b]\nlook = small\n[rules]\ndisplay * -> a\ndisplay * -> b\n";
+    let text = "font-name=desk\nversion = 1\n[look big]\nfont-name = desk\n[look small]\nfont-name = desk\n[display-group a]\nlook = big\n[display-group b]\nlook = small\n[rules]\ndisplay * -> a\ndisplay * -> b\n";
     let (_dir, file, _) = heads_fixture("font-file-once", text, 0o644);
     let frits = file.with_file_name("frits");
     std::fs::create_dir_all(&frits).unwrap();
@@ -3857,7 +3879,7 @@ fn a_font_file_line_is_said_once_for_a_set_the_top_level_and_looks_share() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn a_missing_font_is_a_warning_and_an_older_one_a_note() {
-    let text = "font-name=desk\nversion = 1\n[head a]\n[rules]\ndisplay * -> a\n";
+    let text = "font-name=desk\nversion = 1\n[display-group a]\n[rules]\ndisplay * -> a\n";
     let (_dir, file, _) = heads_fixture("missing-warns", text, 0o644);
     let frits = file.with_file_name("frits");
     std::fs::create_dir_all(&frits).unwrap();
@@ -3975,7 +3997,7 @@ fn a_missing_font_is_a_warning_and_an_older_one_a_note() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn a_family_several_font_files_hold_is_a_note_naming_the_file_drawn() {
-    let text = "font-name=desk\nversion = 1\n[head a]\n[rules]\ndisplay * -> a\n";
+    let text = "font-name=desk\nversion = 1\n[display-group a]\n[rules]\ndisplay * -> a\n";
     let (_dir, file, _) = heads_fixture("family-shared", text, 0o644);
     let frits = file.with_file_name("frits");
     std::fs::create_dir_all(&frits).unwrap();
@@ -4047,7 +4069,7 @@ fn a_family_several_font_files_hold_is_a_note_naming_the_file_drawn() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn only_missing_fonts_exit_with_their_own_status() {
-    let look = "version = 1\n[look big]\nfont-name = desk\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n";
+    let look = "version = 1\n[look big]\nfont-name = desk\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\n";
     let status = |name: &str, text: &str, answer: &'static str| {
         let (_dir, file, _) = heads_fixture(name, text, 0o644);
         let frits = file.with_file_name("frits");
@@ -4086,7 +4108,7 @@ fn only_missing_fonts_exit_with_their_own_status() {
     let missing = "missing\t1\tfont:Gone Mono\tno font of family Gone Mono";
     let only = vtium_settings::CHECK_MISSING_FONTS;
     // font-name's set, at the top level
-    let top = "font-name=desk\nversion = 1\n[head a]\n[rules]\ndisplay * -> a\n";
+    let top = "font-name=desk\nversion = 1\n[display-group a]\n[rules]\ndisplay * -> a\n";
     assert_eq!(status("only-top", top, missing), (only, 1));
     // a look's set, among the sections, and both at once
     assert_eq!(status("only-look", look, missing), (only, 1));
@@ -4168,11 +4190,11 @@ fn a_font_name_that_names_no_font_is_a_warning() {
         let looked = looked.replace(&frits.display().to_string(), "FRITS");
         (out.status, out_stderr, looked, dir)
     };
-    let heads = "version = 1\n[head a]\n[rules]\ndisplay * -> a\n";
+    let heads = "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\n";
     let top = |name: &str| format!("font-name={name}\n{heads}");
     let look = |name: &str| {
         format!(
-            "version = 1\n[look big]\nfont-name = {name}\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n"
+            "version = 1\n[look big]\nfont-name = {name}\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\n"
         )
     };
     let fill = |looked: &str, name: &str| looked.replace("{name}", name);
@@ -4524,7 +4546,7 @@ fn stand_in_machine(dir: &Path) -> Roots {
 fn the_devices_present_give_hardware_findings_outside_the_status() {
     let (_dir, file, _) = heads_fixture(
         "devices",
-        "version = 1\n[head desk]\n[head panel]\n[rules]\n\
+        "version = 1\n[display-group desk]\n[display-group panel]\n[rules]\n\
          display * -> desk\n\
          input class:keyboard -> desk\n\
          input class:mouse -> panel\n\
@@ -4570,7 +4592,7 @@ fn the_devices_present_give_hardware_findings_outside_the_status() {
 // idle
 #[test]
 fn a_rule_noted_as_matching_nothing_is_noted_once() {
-    let text = "version = 1\n[head desk]\n[rules]\n\
+    let text = "version = 1\n[display-group desk]\n[rules]\n\
                 display connector-path:mst:63-1 -> desk\n\
                 input path:pci-0000:15:00.0-usb-0:3.3 -> desk\n\
                 input class:joystick -> desk\n";
@@ -4630,7 +4652,7 @@ fn help_says_it_only_checks() {
 fn check_config_reports_a_look_s_pointer_theme_on_the_look_s_line() {
     let (dir, file, _) = heads_fixture(
         "look-pointer",
-        "version = 1\n[look lost]\npointer-theme = /nonexistent/vtium/pointers\n[head console]\nlook = lost\n[rules]\ndisplay * -> console\ninput * -> roaming\n",
+        "version = 1\n[look lost]\npointer-theme = /nonexistent/vtium/pointers\n[display-group console]\nlook = lost\n[rules]\ndisplay * -> console\ninput * -> roaming\n",
         0o644,
     );
     let host = Host {
@@ -4661,7 +4683,7 @@ fn check_config_reports_a_look_s_pointer_theme_on_the_look_s_line() {
 // check to read, and a look that names none is not listed.
 #[test]
 fn each_look_s_pointer_theme_is_listed_for_the_check() {
-    let text = "version = 1\n[look arrows]\npointer-theme = /usr/share/icons/Adwaita\n[look none]\n[head desk]\nlook = arrows\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
+    let text = "version = 1\n[look arrows]\npointer-theme = /usr/share/icons/Adwaita\n[look none]\n[display-group desk]\nlook = arrows\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
     let (out, _) = checked("pointers", text, true);
     assert_eq!(
         out.pointers,
@@ -4677,7 +4699,7 @@ fn each_look_s_pointer_theme_is_listed_for_the_check() {
 // to read, but for the built-in one, which no file holds.
 #[test]
 fn each_look_s_vtlook_is_listed_for_the_check() {
-    let text = "version = 1\n[look warm]\nvtlook = amber\n[look plain]\nvtlook = default\n[look none]\n[head desk]\nlook = warm\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
+    let text = "version = 1\n[look warm]\nvtlook = amber\n[look plain]\nvtlook = default\n[look none]\n[display-group desk]\nlook = warm\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
     let (out, _) = checked("vtlooks", text, true);
     assert_eq!(out.vtlooks, [("warm".to_owned(), "amber".to_owned(), 3)]);
 }
@@ -5191,7 +5213,7 @@ fn check_config_reports_the_vtlooks_vtium_conf_names() {
     let top = "vtium-check-config-test-top";
     let look = "vtium-check-config-test-look";
     let text = format!(
-        "vtlook = {top}\nversion = 1\n[look warm]\nvtlook = {look}\n[head a]\nlook = warm\n[rules]\ndisplay * -> a\ninput path:pci-0000:00:14.0-usb-0:1 -> a\n"
+        "vtlook = {top}\nversion = 1\n[look warm]\nvtlook = {look}\n[display-group a]\nlook = warm\n[rules]\ndisplay * -> a\ninput path:pci-0000:00:14.0-usb-0:1 -> a\n"
     );
     let (_dir, file, _) = heads_fixture("vtlooks-out", &text, 0o644);
     let f = file.display().to_string();
@@ -5292,7 +5314,7 @@ fn check_config_reports_the_vtlooks_vtium_conf_names() {
 // - ADR-1304 D6: check-config reports each error whole, once.
 #[test]
 fn a_top_level_vtlook_that_is_no_name_is_reported_once_where_it_is_given() {
-    let text = "vtlook = ../x\nversion = 1\n[head a]\n[rules]\ndisplay * -> a\n";
+    let text = "vtlook = ../x\nversion = 1\n[display-group a]\n[rules]\ndisplay * -> a\n";
     let (_dir, file, _) = heads_fixture("vtlook-no-name", text, 0o644);
     let f = file.display().to_string();
     let host = Host {
@@ -5437,7 +5459,7 @@ fn a_vtium_conf_the_drawing_process_cannot_read_is_warned_of() {
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn a_candidate_notes_each_changed_key_with_when_a_reload_applies_it() {
     use vtium_settings::keys::{FONT_SIZE, LOGIN, SMOOTH_SCROLL, VT};
-    let sections = "version = 1\n[look big]\nfont-size = 14\n[head a]\nlook = big\n[rules]\ndisplay * -> a\ninput * -> a\n";
+    let sections = "version = 1\n[look big]\nfont-size = 14\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\ninput * -> a\n";
     let (_dir, file, _) = heads_fixture(
         "reload",
         &format!("font-size=12\nlogin=/bin/sh\nvt=3\n{sections}"),
@@ -5448,7 +5470,10 @@ fn a_candidate_notes_each_changed_key_with_when_a_reload_applies_it() {
         &installed,
         format!(
             "font-size=10\nvt=3\n{}",
-            sections.replace("[head a]\n", "[head a]\nsmooth-scroll = on\n")
+            sections.replace(
+                "[display-group a]\n",
+                "[display-group a]\nsmooth-scroll = on\n"
+            )
         ),
     )
     .unwrap();
@@ -5560,7 +5585,7 @@ fn guest_machine(dir: &Path) -> Roots {
 fn a_connector_rule_names_a_card_without_a_udev_daemon() {
     let (_dir, file, _) = heads_fixture(
         "guest",
-        "version = 1\n[head demo]\n[rules]\n\
+        "version = 1\n[display-group demo]\n[rules]\n\
          display connector:platform-kwvirtio.0/Virtual-1 -> demo\n\
          display connector:*/fb -> demo\n",
         0o644,

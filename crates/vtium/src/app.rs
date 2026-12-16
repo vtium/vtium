@@ -493,7 +493,7 @@ pub struct App {
     scrollback: (usize, usize),
     /// The scrollback memory each console takes.
     scrollback_bytes: usize,
-    /// `head-consoles-max` and `consoles-max`.
+    /// `display-group-consoles-max` and `consoles-max`.
     caps: Caps,
     config: Config,
     handle: LoopHandle<'static, App>,

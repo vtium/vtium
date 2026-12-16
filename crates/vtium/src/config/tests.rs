@@ -222,8 +222,8 @@ fn vtium_conf_is_the_one_file_read() {
 fn a_head_s_sections_win_over_the_top_level_and_the_command_line() {
     let text = "font-size=12\nfont-engine=pango\nversion = 1\n\
                 [look big]\nfont-size = 14\nfont-engine = freetype\n\
-                [head large]\nlook = big\nlogin = /bin/large\n\
-                [head small]\n";
+                [display-group large]\nlook = big\nlogin = /bin/large\n\
+                [display-group small]\n";
     let rules = vtium_settings::sections(text.as_bytes())
         .expect("a flow")
         .parsed
@@ -274,7 +274,7 @@ fn a_look_s_cell_reaches_its_head_unless_the_look_sets_a_size() {
                 [look cell]\ncell = 12x24\n\
                 [look both]\ncell = 12x24\nfont-size = 32\n\
                 [look auto]\ncell = 12x24\nfont-size = 0\n\
-                [head a]\nlook = cell\n[head b]\nlook = both\n[head c]\nlook = auto\n";
+                [display-group a]\nlook = cell\n[display-group b]\nlook = both\n[display-group c]\nlook = auto\n";
     let rules = vtium_settings::sections(text.as_bytes())
         .expect("a flow")
         .parsed
@@ -1388,8 +1388,8 @@ fn a_bad_mapping_is_reported_with_its_file_and_line() {
 // `set_writes_vtiums_own_keys_as_a_person_writes_them` holds that text).
 #[test]
 fn vtium_config_set_and_a_hand_edit_give_the_same_keys() {
-    let by_set = "font-size=12\nversion = 1\nkey-scroll-up=<Alt>k\nkey-reset=\n[head desk]\n[rules]\ndisplay * -> desk\ninput class:keyboard -> roaming\n";
-    let by_hand = "font-size=12\n# my keys\nkey-scroll-up = <Alt>k\nkey-reset =\nversion = 1\n[head desk]\n[rules]\ndisplay * -> desk\ninput class:keyboard -> roaming\n";
+    let by_set = "font-size=12\nversion = 1\nkey-scroll-up=<Alt>k\nkey-reset=\n[display-group desk]\n[rules]\ndisplay * -> desk\ninput class:keyboard -> roaming\n";
+    let by_hand = "font-size=12\n# my keys\nkey-scroll-up = <Alt>k\nkey-reset =\nversion = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\ninput class:keyboard -> roaming\n";
     let set = main_file(by_set);
     let hand = main_file(by_hand);
     assert_eq!(
@@ -1481,6 +1481,30 @@ fn the_new_name_wins_over_the_old_one() {
     }
     let l = load_with(&["--key-paste=<Alt>n", "--grab-paste=<Alt>o"], &[]);
     assert_eq!(written(&l, &KEY_PASTE), ["<Alt>n"]);
+}
+
+// ADR-1520 D8: the key head-consoles-max is now
+// display-group-consoles-max. For one release vtium reads the old name, in
+// vtium.conf and on the command line, as the new key, and reports each use
+// with the name to write in its place.
+#[test]
+fn head_consoles_max_is_read_as_display_group_consoles_max_and_reported() {
+    let renamed = Problem::Renamed {
+        old: "head-consoles-max",
+        new: "display-group-consoles-max",
+    };
+    let l = main_file("\nhead-consoles-max=2\n");
+    assert_eq!(
+        l.reports,
+        [Report {
+            origin: line(2),
+            problem: renamed.clone(),
+        }]
+    );
+    assert_eq!(l.config.number(&DISPLAY_GROUP_CONSOLES_MAX), Some(2));
+    let l = load_with(&["--head-consoles-max=2"], &[]);
+    assert_eq!(l.config.number(&DISPLAY_GROUP_CONSOLES_MAX), Some(2));
+    assert_eq!(problems(&l), [&renamed]);
 }
 
 #[test]
@@ -1722,7 +1746,7 @@ fn font_ligatures_is_on_unless_set_off_and_a_look_wins() {
     assert!(main_file("font-ligatures=on\n").config.font_ligatures());
     assert!(!main_file("font-ligatures=off\n").config.font_ligatures());
     let text = "version = 1\nfont-ligatures=off\n[look plain]\nfont-ligatures = on\n\
-                [head a]\nlook = plain\n[head b]\n";
+                [display-group a]\nlook = plain\n[display-group b]\n";
     let rules = vtium_settings::sections(text.as_bytes())
         .expect("a flow")
         .parsed
@@ -2162,8 +2186,8 @@ fn look_min_fps_reads_each_value_and_refuses_a_bad_one() {
 fn a_head_sets_its_own_look_clock_and_floor() {
     use std::num::NonZeroU16;
     let text = "look-clock = 30\nlook-min-fps = any\nversion = 1\n\
-                [head own]\nlook-clock = off\nlook-min-fps = 50\n\
-                [head inherits]\n";
+                [display-group own]\nlook-clock = off\nlook-min-fps = 50\n\
+                [display-group inherits]\n";
     let rules = vtium_settings::sections(text.as_bytes())
         .expect("a flow")
         .parsed

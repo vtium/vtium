@@ -4,7 +4,7 @@
 # The settings come first, one per line: key=value. For an on/off setting,
 # write its key to turn it on and no-key to turn it off. Each setting is shown
 # commented out, at its default. An option on vtium's command line overrides
-# these lines, and a [look] or [head] section below overrides both.
+# these lines, and a [look] or [display-group] section below overrides both.
 #
 # A comment may leave out details that docs/config.md gives for each setting.
 #
@@ -573,15 +573,15 @@
 
 # -- Consoles (head restarts) ------------------------------------------------
 
-## head-consoles-max: The most consoles that one display group can have,
-## whatever its `consoles` line says.
+## display-group-consoles-max: The most consoles that one display group can
+## have, whatever its `consoles` line says.
 #
 ## consoles-max: The most consoles of all display groups together.
 ##
 ## Every display group keeps its first console. More consoles open, in
 ## vtium.conf's order, until the total reaches this number.
 
-#head-consoles-max=4
+#display-group-consoles-max=4
 #consoles-max=8
 
 # -- The VT (vtium restarts) -------------------------------------------------
@@ -1060,12 +1060,12 @@
 
 #allow-macro-live
 
-# == Looks, heads and rules ==================================================
+# == Looks, display groups and rules =========================================
 #
-# The sections after the settings. A look is a font and its size; a head is a
-# screen with its own consoles; the rules send each display and each input
-# device to a head. These are the sections vtium uses, as shipped, when
-# vtium.conf has none.
+# The sections after the settings. A look is a font and its size; a display
+# group is a screen with its own consoles; the rules send each display and
+# each input device to a display group. These are the sections vtium uses, as
+# shipped, when vtium.conf has none.
 
 # vtium.conf's sections: its looks, its heads, and the rules that send each
 # display and each input device to a head.
@@ -1115,7 +1115,7 @@ version = 1
 # the input devices sent to it, a look and its consoles. A name has 1 to 64 of
 # A-Z a-z 0-9 . _ + -, and roaming, ignore and off cannot be used. Each key
 # below is shown at its default.
-[head console]
+[display-group console]
 # The look the head uses, a built-in look or the name of a [look NAME]
 # section. When unset, or when no section has the name, the look is default.
 # look = default

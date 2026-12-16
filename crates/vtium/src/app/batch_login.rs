@@ -358,7 +358,7 @@ fn a_look_s_pointer_file_follows_its_place_in_the_batch_from_login_to_login() {
         ..no_fonts()
     };
     let heads = format!(
-        "version = 1\n[look own]\npointer-theme = {}\n[head a]\nlook = own\n\
+        "version = 1\n[look own]\npointer-theme = {}\n[display-group a]\nlook = own\n\
          [rules]\ndisplay connector:mem/A -> a\n",
         svg.display()
     );
@@ -518,7 +518,7 @@ fn a_batch_change_reaches_a_running_session_at_its_next_login() {
         trust: Trust::owner(me).below(&dir),
         ..no_fonts()
     };
-    let heads = "version = 1\n[head a]\n[head b]\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
+    let heads = "version = 1\n[display-group a]\n[display-group b]\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
     let t = Instant::now();
     let (_lp, mut app) = seat_with(&["--palette=batch-heads"], Some(heads), fonts);
     app.add_video(
@@ -669,7 +669,7 @@ fn a_cube_file_follows_its_place_in_the_batch_from_login_to_login() {
     write(&file, "# nothing is active\n");
     let me = rustix::process::geteuid().as_raw();
     crate::head::look::read_from(Some((dir.to_path_buf(), Trust::owner(me).below(&dir))));
-    let heads = "version = 1\n[head a]\n[rules]\ndisplay connector:mem/A -> a\n";
+    let heads = "version = 1\n[display-group a]\n[rules]\ndisplay connector:mem/A -> a\n";
     let t = Instant::now();
     let fonts = font::Sources {
         trust: Trust::owner(me).below(&dir),

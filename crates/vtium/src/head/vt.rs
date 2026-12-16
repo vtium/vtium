@@ -26,7 +26,7 @@ pub(crate) struct VtHeads {
     /// file's order. It is empty when vtium builds the default head alone,
     /// or no head at all.
     file: Vec<usize>,
-    /// vtium builds the default head, `[head console]` of the compiled-in
+    /// vtium builds the default head, `[display-group console]` of the compiled-in
     /// configuration, alone: under open, when the file defines no head and
     /// no rule, and where what survives of an open file with errors runs no
     /// head, for the display guard to light (ADR-1401 D9).
@@ -136,10 +136,10 @@ mod tests {
     }
 
     const THREE: &str = "version = 1
-[head a]
+[display-group a]
 vt = 3
-[head every]
-[head b]
+[display-group every]
+[display-group b]
 vt = 4 5
 [rules]
 display * -> a
@@ -190,7 +190,7 @@ display * -> a
             ["console"],
             "open, nothing defined"
         );
-        let tied = rules("version = 1\n[head a]\nvt = 3\n");
+        let tied = rules("version = 1\n[display-group a]\nvt = 3\n");
         assert_eq!(
             names(&tied, Some(4)),
             Vec::<String>::new(),
