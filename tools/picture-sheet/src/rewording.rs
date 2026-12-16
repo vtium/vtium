@@ -334,7 +334,7 @@ fn approvals(git: &Git, head: &str, stores: &[&Store], entries: &[Entry]) -> Res
         let (list, name) = row;
         if !lists.contains_key(list) {
             let rows = match git.blob_if_any(head, list)? {
-                Some(bytes) => list_rows(&String::from_utf8_lossy(&bytes)),
+                Some(bytes) => list_rows(list, &String::from_utf8_lossy(&bytes))?,
                 None => BTreeMap::new(),
             };
             lists.insert(list.clone(), rows);
