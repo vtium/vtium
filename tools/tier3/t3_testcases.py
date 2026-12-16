@@ -48,6 +48,7 @@ import re
 
 import t3_pointer
 import t3_showcase
+import t3_unapproved
 import t3img
 from t3_common import ROOT, RUNDIR, rel
 from t3_qemu import wait_stable
@@ -55,7 +56,7 @@ from t3_qemu import wait_stable
 TESTCASES = os.path.join(ROOT, "tools", "testcases")
 CASES = os.path.join(TESTCASES, "cases")
 BASELINES = os.path.join(TESTCASES, "baselines", "tier2")
-UNAPPROVED_FILE = os.path.join(BASELINES, "unapproved.tsv")
+UNAPPROVED_FILE = os.path.join(BASELINES, t3_unapproved.FILE)
 CONFIGURATIONS_FILE = os.path.join(ROOT, "tools", "tier2", "configurations.tsv")
 
 # A played test case's case in the report is PREFIX and its id, such as
@@ -372,14 +373,11 @@ def play(vm, work, caps, errors, log, phase):
 
 def read_unapproved(path=UNAPPROVED_FILE):
     """Tier 2's unapproved.tsv of the test cases' baselines, as
-    {"CONFIGURATION/ID": why}."""
-    out = {}
-    with open(path) as f:
-        for line in f:
-            if line.strip() and not line.startswith("#"):
-                name, _, why = line.rstrip("\n").partition("\t")
-                out[name] = why
-    return out
+    {"CONFIGURATION/ID": why}. A row t3_unapproved refuses stops the run."""
+    try:
+        return t3_unapproved.read(path, rel(path))
+    except ValueError as e:
+        raise SystemExit(str(e))
 
 
 def entry(variant, case, configuration, root):
