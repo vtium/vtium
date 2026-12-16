@@ -114,7 +114,7 @@ cp DIR/flow-stations-120x32.png docs/figures/concepts-flow-stations.png
 cp DIR/flow-shared-vts-120x32.png docs/figures/concepts-flow-two-vts.png
 ```
 
-The pictures of vtium's notices are tier 2's own baselines. Each one is approved, which means that `tools/tier2/unapproved.tsv` does not list it. Each baseline is drawn at 800×480 in unifont's 8×16 cells, and converted the same way, at its own size. From the repository's root:
+The pictures of vtium's notices are tier 2's own baselines. A picture is copied once its baseline is approved, which means that `tools/tier2/unapproved.tsv` does not list it. The pictures of the notices that ADR-1520's rewording changed on 2026-12-16 wait for the maintainer's approval of their baselines. Each baseline is drawn at 800×480 in unifont's 8×16 cells, and converted the same way, at its own size. From the repository's root:
 
 ```sh
 for n in notice-head-file-two notice-head-file notice-alone-partly notice-no-keyboard notice-oneshot notice-no-console-opened notice-alone-stopped notice-anti-lockout notice-rescue notice-rescue-no-head; do
