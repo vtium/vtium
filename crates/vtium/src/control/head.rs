@@ -1,6 +1,10 @@
-//! `vtium head active NAME`: asks a running vtium to make the head NAME
-//! the active head, the one that roaming keyboards type into, as the
-//! roaming chord does.
+//! `vtium display-group active NAME`: asks a running vtium to make the
+//! head NAME the active head, the one that roaming keyboards type into,
+//! as the roaming chord does.
+//!
+//! The command's old word, `vtium head active NAME`, still runs for one
+//! release. It runs as the new word does, and first prints a note on
+//! standard error that names the new word.
 //!
 //! `--vt N` names the VT whose vtium it asks. Without it, vtium asks the
 //! vtium whose state file names a head called NAME, the lowest VT first,
@@ -12,6 +16,7 @@
 //! References:
 //! - ADR-1401 D12: `vtium head active NAME`, the request `head active` and its answers.
 //! - ADR-1401 D5: which head can be the active head.
+//! - ADR-1520 D8: the command's word `display-group`, and the one release that runs the old word `head` with a note.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -22,14 +27,18 @@ use vtium_settings::control::{HeadAnswer, Request};
 use super::{Unanswered, ask, socket_path, words};
 use crate::notice::words::blank as option_words;
 
-/// The subcommand's words, `vtium head active`.
-pub const WORD: &str = "head";
+/// The subcommand's words, `vtium display-group active`.
+pub const WORD: &str = "display-group";
 
-/// `vtium head active`'s usage as one text, the lines of
+/// The subcommand's old word, which still runs for one release with a
+/// note that names [`WORD`] (ADR-1520 D8).
+pub const OLD_WORD: &str = "head"; // not on screen: the command's old word, a placeholder's value in its note
+
+/// `vtium display-group active`'s usage as one text, the lines of
 /// [`words::HEAD_USAGE`].
 pub(crate) const USAGE: &str = crate::joined!(words::HEAD_USAGE);
 
-/// What `vtium head active`'s words ask.
+/// What `vtium display-group active`'s words ask.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Parsed {
     /// Make the head of this name active, on the VT given or on the one
@@ -41,10 +50,11 @@ pub enum Parsed {
     Help,
 }
 
-/// `vtium head active`'s words parsed, `None` when the first word is not
-/// `head`.
+/// `vtium display-group active`'s words parsed, `None` when the first
+/// word is neither [`WORD`] nor [`OLD_WORD`].
 pub fn parse(args: &[OsString]) -> Option<Result<Parsed, String>> {
-    if args.first()? != WORD {
+    let first = args.first()?;
+    if first != WORD && first != OLD_WORD {
         return None;
     }
     let mut rest = args.iter().skip(1);
@@ -126,12 +136,24 @@ pub fn run(run: &Path, name: &str, vt: u16, wait: Duration) -> i32 {
     1
 }
 
-/// `vtium head active NAME [--vt N]`: asks as [`run`] says and returns the
-/// exit status, 2 for words it does not take. `None` for any other
-/// command line.
+/// The note that `vtium head ...` prints on standard error before it runs
+/// as `vtium display-group ...`, or `None` for a command line that does
+/// not start with the old word.
+pub fn old_word_note(args: &[OsString]) -> Option<String> {
+    (args.first()? == OLD_WORD).then(|| words::old_command_word(OLD_WORD, WORD))
+}
+
+/// `vtium display-group active NAME [--vt N]`: asks as [`run`] says and
+/// returns the exit status, 2 for words it does not take. `None` for any
+/// other command line. The old word `head` runs the same way, after its
+/// note on standard error.
 pub fn subcommand(args: &[OsString]) -> Option<i32> {
     let dir = Path::new(crate::getty::DIR);
-    Some(match parse(args)? {
+    let parsed = parse(args)?;
+    if let Some(note) = old_word_note(args) {
+        eprintln!("{note}");
+    }
+    Some(match parsed {
         Ok(Parsed::Run { name, vt }) => match vt.or_else(|| vt_of(dir, &name)) {
             Some(vt) => run(dir, &name, vt, super::ANSWER_WAIT),
             None => {
@@ -144,7 +166,10 @@ pub fn subcommand(args: &[OsString]) -> Option<i32> {
             0
         }
         Err(why) => {
-            eprint!("{}", option_words::refused("head active", &why, USAGE)); // not on screen: the subcommand's own words, which the refusal quotes
+            eprint!(
+                "{}",
+                option_words::refused("display-group active", &why, USAGE)
+            ); // not on screen: the subcommand's own words, which the refusal quotes
             2
         }
     })
@@ -169,25 +194,59 @@ mod tests {
                 vt,
             }))
         };
-        assert_eq!(parse(&args(&["head", "active", "desk"])), run("desk", None));
         assert_eq!(
-            parse(&args(&["head", "active", "desk", "--vt", "tty3"])),
+            parse(&args(&["display-group", "active", "desk"])),
+            run("desk", None)
+        );
+        assert_eq!(
+            parse(&args(&["display-group", "active", "desk", "--vt", "tty3"])),
             run("desk", Some(3))
         );
         assert_eq!(
-            parse(&args(&["head", "--vt=2", "active", "desk"])),
+            parse(&args(&["display-group", "--vt=2", "active", "desk"])),
             run("desk", Some(2))
         );
-        assert_eq!(parse(&args(&["head", "--help"])), Some(Ok(Parsed::Help)));
+        assert_eq!(
+            parse(&args(&["display-group", "--help"])),
+            Some(Ok(Parsed::Help))
+        );
         for bad in [
-            &["head"][..],
-            &["head", "active"],
-            &["head", "desk"],
-            &["head", "active", "desk", "more"],
-            &["head", "active", "desk", "--vt"],
+            &["display-group"][..],
+            &["display-group", "active"],
+            &["display-group", "desk"],
+            &["display-group", "active", "desk", "more"],
+            &["display-group", "active", "desk", "--vt"],
         ] {
             assert!(matches!(parse(&args(bad)), Some(Err(_))), "{bad:?}");
         }
         assert_eq!(parse(&args(&["status"])), None);
+    }
+
+    // ADR-1520 D8: the old word runs for one release, after a note that
+    // names the new word.
+    #[test]
+    fn the_old_word_head_runs_as_display_group_after_a_note() {
+        let args = |w: &[&str]| w.iter().map(OsString::from).collect::<Vec<_>>();
+        let old = args(&["head", "active", "desk", "--vt", "tty3"]);
+        assert_eq!(
+            parse(&old),
+            parse(&args(&["display-group", "active", "desk", "--vt", "tty3"]))
+        );
+        assert_eq!(
+            parse(&old),
+            Some(Ok(Parsed::Run {
+                name: "desk".into(),
+                vt: Some(3),
+            }))
+        );
+        assert_eq!(parse(&args(&["head", "--help"])), Some(Ok(Parsed::Help)));
+        let note = words::old_command_word(OLD_WORD, WORD);
+        assert_eq!(old_word_note(&old), Some(note.clone()));
+        assert!(note.contains("vtium display-group"), "{note}");
+        assert_eq!(
+            old_word_note(&args(&["display-group", "active", "desk"])),
+            None
+        );
+        assert_eq!(old_word_note(&args(&["status"])), None);
     }
 }
