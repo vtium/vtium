@@ -23,7 +23,7 @@ On a test laptop, a look used a font set made from Nimbus Roman, at 13 pt. Nimbu
 
 ```
 $ vtium-config tui
-vtium-config: did not start and changed nothing. This terminal is 72×22, and vtium-config needs at least 80×25.
+vtium-config: Terminal too small (72×22). vtium-config requires at least 80×25. No changes made.
 To restore the vtium.conf that the last install replaced (2026-11-29 18:04 UTC), run:
   vtium-config restore 1 --apply
 vtium-config history lists the snapshots. vtium-config restore N --apply restores snapshot N.

@@ -38,7 +38,7 @@ In each case, vtium runs its built-in configuration. The built-in configuration 
 
 **How to avoid it.** Install vtium.conf with `vtium config install`. It refuses a file that fails `vtium check-config`, and it installs the file so that the file passes the ownership check. Save in `vtium config tui` runs the same check before it installs. To check a file that you wrote yourself, run `vtium check-config FILE` before you install it. See [Change vtium's configuration](../change-the-configuration.md) for both ways, and [Configure vtium](../configure.md) for details.
 
-### vtium.conf has errors: running the parts without errors.
+### vtium.conf contains errors. vtium is using only the valid parts of the file.
 
 ![vtium's notice over a shell session, 800×480 pixels. A pale red box across the top of the screen holds two lines: "vtium.conf has errors: running the parts without errors." and "To see why, run vtium check-config /etc/vtium/vtium.conf." Below the box, the shell session goes on.](../figures/concepts-notice-head-file.png)
 

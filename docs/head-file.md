@@ -88,7 +88,7 @@ A monitor's EDID is the identity data it reports. Two monitors with the same EDI
 
 A wrong value is not an error. For example, a `path:` of an empty port or an `edid:` of another monitor matches nothing. vtium then checks the device against the next rule, and when no rule matches, the file's policy decides. See [the two policies](concepts/heads.md#two-policies-open-and-closed). `check-config` notes that the rule matches no device present.
 
-A misspelt key, such as `pth:` for `path:`, is an error, and vtium drops the rule. The file is then partly broken. The console shows `vtium.conf has errors: running the parts without errors.`, and `check-config` exits 1.
+A misspelt key, such as `pth:` for `path:`, is an error, and vtium drops the rule. The file is then partly broken. The console shows `vtium.conf contains errors. vtium is using only the valid parts of the file.`, and `check-config` exits 1.
 
 Either way, the device does not go where the rule meant to send it. In an open file, a keyboard roams. In a closed file, vtium ignores it. A partly broken open file also runs every head as not isolated. See [Invalid files](#invalid-files).
 
@@ -173,7 +173,7 @@ When every policy line is readable, a `policy = closed` line wins over any other
 - A bad rule drops that rule alone.
 - A missing or unknown `version` drops every section and keeps the policy. So does an error that leaves the structure of the sections untrustworthy.
 
-If a head survives, vtium runs what survives and shows `vtium.conf has errors: running the parts without errors.` In an open file, vtium then adds builtin's input rules after the surviving rules. So a keyboard, pointer or key device that no surviving rule places roams, and vtium ignores every other input. vtium also runs every surviving head as not isolated, so that the rescue key and the active head always have somewhere to land. A closed file keeps its heads' isolation as written.
+If a head survives, vtium runs what survives and shows `vtium.conf contains errors. vtium is using only the valid parts of the file.` In an open file, vtium then adds builtin's input rules after the surviving rules. So a keyboard, pointer or key device that no surviving rule places roams, and vtium ignores every other input. vtium also runs every surviving head as not isolated, so that the rescue key and the active head always have somewhere to land. A closed file keeps its heads' isolation as written.
 
 If nothing survives, an open file runs builtin and shows `vtium.conf not used: running the built-in configuration.` A closed file shows the panic screen. See [the panic screen in Deployment and start-up](concepts/start-up.md#vtiumconf-has-errors-and-counts-as-closed-all-input-is-off) for why it appears, what to do, and how to avoid it.
 
