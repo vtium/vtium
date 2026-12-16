@@ -1536,7 +1536,11 @@ features-check: ## Run clippy and rustdoc on each crate with no feature and with
 # path:line, on a string of more than one word outside a words.rs, a words
 # item that no code outside tests uses, a words item or a words.rs without
 # its comment, an unnamed placeholder or a line break in a text, a test that
-# repeats a text, and a word that tools/strings/forbidden.tsv forbids. The
+# repeats a text, and a word that tools/strings/forbidden.tsv forbids. In
+# the crates and tables that tools/strings/reworded.tsv lists, it also
+# fails on a sentence of more than 25 words, a sentence that opens with
+# "It", or with "This" or "That" before a verb, and a word that
+# tools/strings/dictionary.tsv lists as one not to use. The
 # tool lexes every .rs file under crates/ and tools/ and builds no crate,
 # so the check takes well under a second once the tool is built. It is a
 # gate of the gate line, and docs/contributing/strings.md gives the loop of
@@ -1545,8 +1549,10 @@ features-check: ## Run clippy and rustdoc on each crate with no feature and with
 # References:
 # - ADR-1514 D5: the check, its seven kinds of failure, and its place in
 #   the gate line.
+# - ADR-1520 D5 and D6 item 2: the three rules of the rewording, held
+#   only where reworded.tsv says.
 .PHONY: strings-check
-strings-check: ## Check the words of the crates tools/strings/crates.tsv lists: each string of more than one word in a words.rs, each words item used and documented, its placeholders named, its text on one line and free of the words forbidden.tsv lists, and no test repeating a text
+strings-check: ## Check the words of the crates tools/strings/crates.tsv lists: each string of more than one word in a words.rs, each words item used and documented, its placeholders named, its text on one line and free of the words forbidden.tsv lists, and no test repeating a text; in what reworded.tsv lists, no sentence over 25 words or opening with "It", and no word the dictionary rules out
 	cargo run -q --release -p vtium-strings -- check
 
 # make strings-review writes the strings review, a page that lists every

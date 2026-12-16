@@ -7,6 +7,10 @@
 //! - ADR-1514 D2: what a words item looks like, which rules 2 to 6 hold it to.
 //! - ADR-1514 D5 item 6, as edited 2026-11-29: a test is held only to the
 //!   words of its own crate and of the crates its crate depends on.
+//! - ADR-1520 D5 and D6 item 2: three rules more, a long sentence, an
+//!   opening "It" or "This", and a word the dictionary rules out, which
+//!   hold only the crates and tables that `tools/strings/reworded.tsv`
+//!   lists.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -16,6 +20,8 @@ use std::path::{Path, PathBuf};
 use crate::lex;
 use crate::rules::{self, Forbidden};
 use crate::scan::{ItemKind, Literal};
+use crate::ste::{self, Term};
+use crate::tables;
 use crate::tree::{File, Tree, inner};
 
 /// The kinds of failure, in the record's order.
@@ -37,6 +43,14 @@ pub enum Rule {
     Repeated,
     /// 7: a word the words rule forbids, in a words item's text.
     Forbidden,
+    /// ADR-1520 D5: a sentence of more than 25 words, in a reworded text.
+    LongSentence,
+    /// ADR-1520 D5: a sentence that opens with "It", or with "This" or
+    /// "That" before a verb, in a reworded text.
+    Opening,
+    /// ADR-1520 D5: a word that dictionary.tsv lists as one not to use, in
+    /// a reworded text.
+    Dictionary,
 }
 
 impl Rule {
@@ -50,6 +64,9 @@ impl Rule {
             Rule::LineBreak => "line break",
             Rule::Repeated => "repeated text",
             Rule::Forbidden => "forbidden word",
+            Rule::LongSentence => "long sentence",
+            Rule::Opening => "opening pronoun",
+            Rule::Dictionary => "dictionary word",
         }
     }
 }
@@ -82,6 +99,9 @@ pub struct Report {
     pub findings: Vec<Finding>,
     /// The crates `crates.tsv` lists.
     pub crates: Vec<String>,
+    /// The crates and tables `reworded.tsv` lists, which ADR-1520's rules
+    /// hold.
+    pub reworded: Vec<String>,
     /// The words.rs files of those crates.
     pub words_files: usize,
     /// The items of those words.rs files.
@@ -91,9 +111,17 @@ pub struct Report {
 }
 
 /// Runs the check on the tree at `root`, which holds `crates/`, `tools/`
-/// and `tools/strings/crates.tsv` and `forbidden.tsv`.
+/// and `tools/strings/crates.tsv`, `forbidden.tsv`, `reworded.tsv` and
+/// `dictionary.tsv`.
 pub fn check(root: &Path) -> Result<Report, String> {
     let cover = Cover::read(&root.join("tools/strings/crates.tsv"))?;
+    let reworded = Reworded::read(&root.join("tools/strings/reworded.tsv"))?;
+    let dictionary_path = root.join("tools/strings/dictionary.tsv");
+    let dictionary = ste::read_dictionary(
+        &fs::read_to_string(&dictionary_path)
+            .map_err(|e| format!("cannot read {}: {e}", dictionary_path.display()))?,
+    )
+    .map_err(|e| format!("{}: {e}", dictionary_path.display()))?;
     let forbidden_path = root.join("tools/strings/forbidden.tsv");
     let forbidden = rules::read_forbidden(
         &fs::read_to_string(&forbidden_path)
@@ -102,7 +130,12 @@ pub fn check(root: &Path) -> Result<Report, String> {
     .map_err(|e| format!("{}: {e}", forbidden_path.display()))?;
     let tree = Tree::read(root)?;
     cover.check_against(&tree)?;
+    reworded.check_against(&tree, &cover)?;
     let in_scope = |f: &File| cover.covers(&tree, f);
+    let rules = Ste {
+        forbidden: &forbidden,
+        dictionary: &dictionary,
+    };
     let used = uses(&tree);
     let constants = constants(&tree, &in_scope);
 
@@ -110,6 +143,13 @@ pub fn check(root: &Path) -> Result<Report, String> {
 
     let mut report = Report {
         crates: cover.lines.clone(),
+        reworded: reworded
+            .cover
+            .lines
+            .iter()
+            .chain(&reworded.tables)
+            .cloned()
+            .collect(),
         files_read: tree.files.len(),
         ..Report::default()
     };
@@ -118,6 +158,9 @@ pub fn check(root: &Path) -> Result<Report, String> {
             report.words_files += 1;
             report.items += file.scan.items.iter().filter(|i| !i.test).count();
             words_file(&tree, file, &used, &forbidden, &mut report.findings);
+            if reworded.cover.covers(&tree, file) {
+                ste_words(file, &rules, &mut report.findings);
+            }
         } else if !file.test && !file.scan.generated {
             outside(file, &mut report.findings);
         }
@@ -125,6 +168,9 @@ pub fn check(root: &Path) -> Result<Report, String> {
             let reach = reach.entry(package).or_insert_with(|| tree.reach(package));
             repeated(file, &constants, reach, &mut report.findings);
         }
+    }
+    for table in &reworded.tables {
+        ste_table(root, table, &rules, &mut report.findings)?;
     }
     report
         .findings
@@ -159,12 +205,14 @@ impl Cover {
     pub fn read(path: &Path) -> Result<Cover, String> {
         let text =
             fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        Ok(Cover::from_entries(entries(&text)))
+    }
+
+    /// The cover that `entries`, lines of `crates.tsv` or `reworded.tsv`,
+    /// name.
+    fn from_entries<'a>(entries: impl Iterator<Item = &'a str>) -> Cover {
         let mut cover = Cover::default();
-        for line in text
-            .lines()
-            .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
-        {
-            let entry = line.split('\t').next().unwrap_or_default().trim();
+        for entry in entries {
             let (skip, entry) = match entry.strip_prefix('!') {
                 Some(rest) => (true, rest),
                 None => (false, entry),
@@ -181,7 +229,7 @@ impl Cover {
             cover.lines.push(entry.to_owned());
             cover.parts.push(row);
         }
-        Ok(cover)
+        cover
     }
 
     /// Fails on a line that names a crate no manifest names, or a part
@@ -218,6 +266,163 @@ impl Cover {
                 .any(|(p, part)| p == package && within(path, part))
         };
         named(&self.parts) && !named(&self.skipped)
+    }
+}
+
+/// The first column of each line of a table such as `crates.tsv`, with
+/// lines that start with `#` and blank lines left out.
+fn entries(text: &str) -> impl Iterator<Item = &str> {
+    text.lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .map(|l| l.split('\t').next().unwrap_or_default().trim())
+}
+
+/// What `reworded.tsv` lists: the crates and the tables that a card has
+/// reworded by ADR-1520's rules, which only they are held to. A crate
+/// line names a crate, or a part of one, as a line of `crates.tsv` does.
+/// A table line gives the table's path from the top of the tree, and ends
+/// in `.tsv`.
+#[derive(Debug, Default)]
+pub struct Reworded {
+    pub cover: Cover,
+    pub tables: Vec<String>,
+}
+
+impl Reworded {
+    /// Reads `reworded.tsv`.
+    pub fn read(path: &Path) -> Result<Reworded, String> {
+        let text =
+            fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        let (tables, crates): (Vec<&str>, Vec<&str>) =
+            entries(&text).partition(|e| e.ends_with(".tsv"));
+        Ok(Reworded {
+            cover: Cover::from_entries(crates.into_iter()),
+            tables: tables.into_iter().map(str::to_owned).collect(),
+        })
+    }
+
+    /// Fails on a crate line that `crates.tsv` does not cover, since the
+    /// rules would never reach it, and on a line that names no crate or
+    /// part of one.
+    fn check_against(&self, tree: &Tree, cover: &Cover) -> Result<(), String> {
+        self.cover
+            .check_against(tree)
+            .map_err(|e| e.replace("crates.tsv", "reworded.tsv"))?;
+        for package in &self.cover.crates {
+            if !cover.crates.contains(package) {
+                return Err(format!(
+                    "tools/strings/reworded.tsv lists {package}, but tools/strings/crates.tsv does not, so the words check does not read it"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What ADR-1520's rules read: the forbidden words, which a text already
+/// fails on, and the dictionary.
+struct Ste<'a> {
+    forbidden: &'a [Forbidden],
+    dictionary: &'a [Term],
+}
+
+impl Ste<'_> {
+    /// ADR-1520's three rules over one text, each failure as its rule and
+    /// its message, which `whose` starts. A word that forbidden.tsv also
+    /// lists fails there, under rule 7, so the dictionary passes it over
+    /// when `forbidden_too`.
+    fn apply(&self, whose: &str, text: &str, forbidden_too: bool) -> Vec<(Rule, String)> {
+        let mut out = Vec::new();
+        for (sentence, n) in ste::long_sentences(text) {
+            out.push((
+                Rule::LongSentence,
+                format!(
+                    "{whose} holds a sentence of {n} words, over the {} that ADR-1520 D4 allows: \"{}\". Split it, one statement a sentence.",
+                    ste::MOST_WORDS,
+                    shown(sentence)
+                ),
+            ));
+        }
+        if let Some(opening) = ste::pronoun_opening(text) {
+            out.push((
+                Rule::Opening,
+                format!(
+                    "{whose} opens a sentence with \"{opening}\". Name the thing the pronoun stands for (ADR-1520 D4)."
+                ),
+            ));
+        }
+        for (word, term) in ste::ruled_out(text, self.dictionary) {
+            let listed = forbidden_too
+                && self
+                    .forbidden
+                    .iter()
+                    .any(|f| f.word.eq_ignore_ascii_case(word));
+            if !listed {
+                out.push((
+                    Rule::Dictionary,
+                    format!(
+                        "{whose} says \"{word}\". Write \"{}\": {} (tools/strings/dictionary.tsv).",
+                        term.term,
+                        lowered(term.meaning.trim_end_matches('.'))
+                    ),
+                ));
+            }
+        }
+        out
+    }
+}
+
+/// ADR-1520's rules over the words items of a reworded words.rs.
+fn ste_words(file: &File, rules: &Ste<'_>, findings: &mut Vec<Finding>) {
+    for l in file
+        .scan
+        .literals
+        .iter()
+        .filter(|l| !l.test && l.passed_over.is_none())
+    {
+        let whose = whose(file, l);
+        for (rule, message) in rules.apply(&whose, &lex::value(&l.source), true) {
+            findings.push(Finding {
+                path: file.rel.clone(),
+                line: l.line,
+                rule,
+                message,
+            });
+        }
+    }
+}
+
+/// ADR-1520's rules over the text columns of a reworded table.
+fn ste_table(
+    root: &Path,
+    table: &str,
+    rules: &Ste<'_>,
+    findings: &mut Vec<Finding>,
+) -> Result<(), String> {
+    for text in tables::read(root, table)? {
+        let whose = format!("row {}, column {},", text.id, text.column);
+        for (rule, message) in rules.apply(&whose, &text.text, false) {
+            findings.push(Finding {
+                path: PathBuf::from(table),
+                line: text.line,
+                rule,
+                message,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// A meaning as a message quotes it after a colon: its first letter in
+/// lower case, unless the second is a capital too, as in "VT".
+fn lowered(meaning: &str) -> String {
+    let mut chars = meaning.chars();
+    match (chars.next(), chars.next()) {
+        (Some(first), Some(second)) if !second.is_uppercase() => first
+            .to_lowercase()
+            .chain(meaning.chars().skip(1))
+            .collect(),
+        _ => meaning.to_owned(),
     }
 }
 

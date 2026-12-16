@@ -210,8 +210,10 @@ pub fn holds_phrase(text: &str, phrase: &str) -> bool {
 }
 
 /// Whether a blank-separated `token` of a text is a name rather than a
-/// word: an option, which starts with `-`, or a command, a key or a path,
-/// which joins letters or digits with `-`, `.`, `/`, `_`, `=` or `~`.
+/// word: an option, which starts with `-`, a file's extension, which
+/// starts with `.`, or a command, a key or a path, which joins letters,
+/// digits or a `{name}` placeholder with `-`, `.`, `/`, `_`, `=` or `~`,
+/// as `{name}.palette` does.
 fn is_name(token: &str) -> bool {
     let chars: Vec<char> = token
         .trim_start_matches(['(', '[', '`', '"', '\'', '‘', '“'])
@@ -220,9 +222,12 @@ fn is_name(token: &str) -> bool {
     if chars.first() == Some(&'-') {
         return true;
     }
-    chars
-        .windows(3)
-        .any(|w| w[0].is_alphanumeric() && "-./_=~".contains(w[1]) && w[2].is_alphanumeric())
+    if chars.first() == Some(&'.') && chars.get(1).is_some_and(|c| c.is_alphanumeric()) {
+        return true;
+    }
+    chars.windows(3).any(|w| {
+        (w[0].is_alphanumeric() || w[0] == '}') && "-./_=~".contains(w[1]) && w[2].is_alphanumeric()
+    })
 }
 
 #[cfg(test)]
@@ -296,6 +301,8 @@ mod tests {
             "(--frit)",
             "beside the draft, in NAME.frits/, and",
             "this install changes font-frits",
+            "the name before .frit is wrong",
+            "{name}.frits is not text",
         ] {
             assert!(!holds_phrase(name, "frit"), "{name:?}");
             assert!(!holds_phrase(name, "frits"), "{name:?}");

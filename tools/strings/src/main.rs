@@ -65,9 +65,13 @@ fn check(root: &Path) -> ExitCode {
         println!("{finding}");
     }
     let crates = report.crates.join(", ");
+    let reworded = match report.reworded.as_slice() {
+        [] => "no crate or table yet".to_owned(),
+        listed => listed.join(", "),
+    };
     if report.findings.is_empty() {
         println!(
-            "strings-check: the words of {crates} pass: {} words.rs files, {} items, {} source files read",
+            "strings-check: the words of {crates} pass: {} words.rs files, {} items, {} source files read; ADR-1520's rules hold {reworded}",
             report.words_files, report.items, report.files_read
         );
         ExitCode::SUCCESS
