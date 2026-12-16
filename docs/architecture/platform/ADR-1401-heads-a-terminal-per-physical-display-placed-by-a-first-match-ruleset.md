@@ -690,6 +690,8 @@ flowchart TB
 
 ### D1: heads
 
+> Note 2026-12-16: since this date vtium's screens, vtium.conf, the commands and vtium's log lines call a head a display group, by ADR-1520's dictionary (ADR-1520 D8). The section `[head NAME]` is `[display-group NAME]`, and the key `head-consoles-max` is `display-group-consoles-max`. The commands `vtium head` and `vtium-config head` are `vtium display-group` and `vtium-config display-group`. For one release vtium and vtium-config still read and run the old spellings, and each warns and names the new one. vtium's code still names the thing a head, and this record keeps that word.
+
 - A head is a terminal for one or more physical displays: its displays, its inputs, a profile, and its consoles, each a session with its own pty, screen, scrollback and grid. Each display can be its own head, and so hold its own session.
 - A head's grid is its own, so a size in points is exact on each head. Where a head claims several displays, it mirrors across them by the scaled rule of `crates/vtium/src/layout.rs`. Only there does one grid span several densities, and there the point rule converts at the lowest density among them.
 
