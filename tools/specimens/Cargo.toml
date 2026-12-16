@@ -16,6 +16,8 @@ publish = false
 workspace = true
 
 [dependencies]
+# the reader of the unapproved list, the profiles not yet reviewed
+vtium-unapproved = { path = "../unapproved" }
 # Always with right-to-left text (ADR-1004): the test card holds a Hebrew
 # and an Arabic line, and the specimens show them as the vtium package draws
 # them, in the order the bidirectional algorithm gives. With the feature on

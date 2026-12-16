@@ -160,7 +160,9 @@ fn strays(dir: &Path, drawn: &Drawn) -> Result<Vec<String>, String> {
     };
     Ok(found
         .into_iter()
-        .filter(|f| f != "unapproved.tsv" && !drawn.files.contains_key(f) && !skipped_image(f))
+        .filter(|f| {
+            f != vtium_unapproved::FILE && !drawn.files.contains_key(f) && !skipped_image(f)
+        })
         .collect())
 }
 

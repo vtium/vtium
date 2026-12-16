@@ -17,6 +17,9 @@ publish = false
 workspace = true
 
 [dependencies]
+# the reader and writer of the unapproved lists, the screens' and the test
+# cases'
+vtium-unapproved = { path = "../unapproved" }
 # the picture screens feed sixel and kitty strings through the terminal's
 # own handlers, and the renderer draws their pictures
 vtium-term = { workspace = true, features = ["images", "bidi"] }

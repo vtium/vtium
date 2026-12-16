@@ -383,14 +383,6 @@ impl fmt::Display for Warning {
                 words::warning_no_look(f, head, look, LOOK_HEADING, LOOK)
             }
             Warning::Shadowed { by, .. } => words::warning_shadowed(f, by),
-            Warning::OldHeading { name, .. } => {
-                let name = name.raw();
-                words::warning_old_heading(
-                    f,
-                    format_args!("[{OLD_DISPLAY_GROUP} {name}]"),
-                    format_args!("[{DISPLAY_GROUP} {name}]"),
-                )
-            }
         }
     }
 }
@@ -655,6 +647,14 @@ impl fmt::Display for Note {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Note::WeakMatch { .. } => words::note_weak_match(f, ID, NAME),
+            Note::OldHeading { name, .. } => {
+                let name = name.raw();
+                words::note_old_heading(
+                    f,
+                    format_args!("[{OLD_DISPLAY_GROUP} {name}]"),
+                    format_args!("[{DISPLAY_GROUP} {name}]"),
+                )
+            }
         }
     }
 }

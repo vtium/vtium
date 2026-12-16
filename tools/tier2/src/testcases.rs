@@ -25,11 +25,11 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use vtium_render::Depth;
 use vtium_testcases::TestCase;
+use vtium_unapproved::{FILE, List};
 
 use crate::draw::{self, FontKind, Screen};
 use crate::report::{CaseReport, Status};
@@ -202,7 +202,7 @@ pub fn load_configurations(root: &Path) -> Result<Vec<Configuration>, String> {
 /// The test configurations and the unapproved list of the tree at `root`.
 pub fn load(root: &Path) -> Result<(Vec<Configuration>, Vec<String>), String> {
     let configs = load_configurations(root)?;
-    let unapproved = runner::unapproved(&read(&baselines(root).join("unapproved.tsv"))?)?;
+    let unapproved = runner::unapproved(&baselines(root).join(FILE))?;
     Ok((configs, unapproved))
 }
 
@@ -607,19 +607,17 @@ pub fn record(
             Err(e) => Err(format!("{}: {e}", p.name())),
         },
     );
-    let list = baselines.join("unapproved.tsv");
-    if !list.exists() {
-        write(&list, UNAPPROVED_HEAD.as_bytes())?;
+    let path = baselines.join(FILE);
+    if !path.exists() {
+        write(&path, UNAPPROVED_HEAD.as_bytes())?;
     }
+    let mut list = List::read(&path)?;
     let mut written = Vec::new();
     for (p, img) in wanted.iter().zip(drawn) {
         let name = p.name();
         write(&baselines.join(format!("{name}.ppm")), &img?.to_ppm())?;
-        let mut f = fs::OpenOptions::new()
-            .append(true)
-            .open(&list)
-            .map_err(|e| format!("{}: {e}", list.display()))?;
-        writeln!(f, "{name}\t{reason}").map_err(|e| format!("{}: {e}", list.display()))?;
+        list.add(&name, reason)?;
+        list.write()?;
         written.push(name);
     }
     Ok(written)

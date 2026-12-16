@@ -729,11 +729,11 @@ fn each_token_form_starts_with_its_key() {
 
 // ADR-1520 D8: for one release vtium reads `[head NAME]`, the old
 // spelling of a display group's heading, as `[display-group NAME]`. The
-// file stays valid, and a warning on the heading's line names the new
-// spelling.
+// file stays valid, and a note on the heading's line names the new
+// spelling. The note does not count against the file, as the note on an
+// old key name does not.
 #[test]
-fn an_old_display_group_heading_reads_as_the_new_one_with_a_warning() {
-    use vtium_settings::Warning;
+fn an_old_display_group_heading_reads_as_the_new_one_with_a_note() {
     let old = parse("version = 1\n[head desk]\nconsoles = 2\n[rules]\ndisplay * -> desk\n")
         .expect("the old heading reads");
     let new =
@@ -741,15 +741,13 @@ fn an_old_display_group_heading_reads_as_the_new_one_with_a_warning() {
             .expect("the new heading reads");
     assert_eq!(old.config, new.config);
     assert!(new.warnings.is_empty(), "{:?}", new.warnings);
-    assert_eq!(old.warnings.len(), 1, "{:?}", old.warnings);
-    let warning = &old.warnings[0];
-    assert!(
-        matches!(warning, Warning::OldHeading { line: 2, .. }),
-        "{warning:?}"
-    );
-    assert_eq!(warning.line(), 2);
+    assert!(new.notes.is_empty(), "{:?}", new.notes);
+    assert!(old.warnings.is_empty(), "{:?}", old.warnings);
+    assert_eq!(old.notes.len(), 1, "{:?}", old.notes);
+    let note = &old.notes[0];
+    assert_eq!(note.line(), 2);
     assert_eq!(
-        warning.to_string(),
+        note.to_string(),
         "[head desk] is the old name of this section. vtium reads it as [display-group desk]. Write [display-group desk]."
     );
 }

@@ -67,6 +67,7 @@ import t3_sessions  # noqa: E402
 import t3_split  # noqa: E402
 import t3_testcases  # noqa: E402
 import t3_trial  # noqa: E402
+import t3_unapproved  # noqa: E402
 import t3_use_cases  # noqa: E402
 import t3_pointer  # noqa: E402
 import t3_power  # noqa: E402
@@ -1644,6 +1645,55 @@ class CropTest(unittest.TestCase):
             self.status(origin=(40, 3), case=(0, 0, 1, 1))
 
 
+class UnapprovedListTest(unittest.TestCase):
+    """t3_unapproved, the Python reader of every unapproved.tsv: the same rows,
+    refusals and messages as the Rust crate vtium-unapproved."""
+
+    def list(self, text):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        path = os.path.join(d.name, t3_unapproved.FILE)
+        with open(path, "w", newline="") as f:
+            f.write(text)
+        return path
+
+    def test_rows_in_order_without_comments_and_blank_lines(self):
+        path = self.list("# KEY\tREASON\n\nb\tnew\n  \n#c\tnot a row\r\na/x\twaits, still\r\n")
+        self.assertEqual(t3_unapproved.rows(path, "x"),
+                         [(3, "b", "new"), (6, "a/x", "waits, still")])
+        self.assertEqual(t3_unapproved.read(path), {"b": "new", "a/x": "waits, still"})
+
+    def test_refused_with_the_file_and_the_line(self):
+        for text, why in (
+                ("# head\nok\tfine\nlonely\n",
+                 "x:3: this row has no tab. A row is the key, a tab and the reason."),
+                ("a\tone\ttwo\n",
+                 "x:1: this row has a second tab. A row is the key, a tab and the reason."),
+                ("\tonly a reason\n", "x:1: this row has no key before its tab."),
+                ("a\t\n", "x:1: a has no reason after its tab."),
+                ("a\t  \n", "x:1: a has no reason after its tab."),
+                ("a\tone\n# between\na\ttwo\n",
+                 "x:3: a is listed twice. It is listed first on line 1.")):
+            with self.subTest(text):
+                with self.assertRaises(ValueError) as caught:
+                    t3_unapproved.read(self.list(text), "x")
+                self.assertEqual(str(caught.exception), why)
+
+    def test_a_message_names_the_path_when_no_name_is_given(self):
+        path = self.list("a\n")
+        with self.assertRaisesRegex(ValueError, "^" + re.escape(path) + ":1: "):
+            t3_unapproved.rows(path)
+
+    def test_every_list_in_the_checkout_reads(self):
+        root = os.path.join(t3_common.HERE, "..", "..")
+        found = subprocess.run(["git", "-C", root, "ls-files", "*" + t3_unapproved.FILE],
+                               capture_output=True, text=True, check=True).stdout.split()
+        self.assertGreater(len(found), 10)
+        for rel in found:
+            with self.subTest(rel):
+                t3_unapproved.read(os.path.join(root, rel), rel)
+
+
 class VtiumBaselineTest(unittest.TestCase):
     """vtium's baselines: the unapproved list, and a baseline no case draws."""
 
@@ -1754,10 +1804,12 @@ class VtiumBaselineTest(unittest.TestCase):
             self.assertIn("unapproved.tsv", f.read())
 
     def test_refused(self):
-        for text, why in (("a/x\n", "want VARIANT/SCREEN and WHY"),
-                          ("ax\twhy\n", "want VARIANT/SCREEN and WHY"),
-                          ("a/x\t\n", "want VARIANT/SCREEN and WHY"),
-                          ("a/x\twhy\na/x\tagain\n", "a/x is listed twice")):
+        # the file's first line is a comment, so the first row is line 2
+        for text, why in (("a/x\n", ":2: this row has no tab."),
+                          ("ax\twhy\n", ":2: ax is not VARIANT/SCREEN."),
+                          ("a/x\t\n", ":2: a/x has no reason after its tab."),
+                          ("a/x\twhy\na/x\tagain\n",
+                           ":3: a/x is listed twice. It is listed first on line 2.")):
             with self.subTest(text):
                 with self.assertRaisesRegex(SystemExit, re.escape(why)):
                     t3_evaluate.read_unapproved(self.tsv(text))

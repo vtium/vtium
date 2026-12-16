@@ -1,0 +1,18 @@
+# The reader and writer of the unapproved lists, the files named
+# unapproved.tsv that list the baselines the maintainer has not approved.
+# The tools read it as a dependency and the crates' tests as a
+# dev-dependency, so it depends on nothing and builds no part of vtium. A
+# workspace member, so cargo test builds and checks it.
+[package]
+name = "vtium-unapproved"
+description = "Reads and writes the unapproved lists, the unapproved.tsv files of vtium's baselines"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true

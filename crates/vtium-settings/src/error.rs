@@ -484,10 +484,6 @@ pub enum Warning {
         head: Quoted,
         look: Quoted,
     },
-    /// The heading on `line` is `[head NAME]`, the old spelling of
-    /// `[display-group NAME]`, which vtium reads as the new one for one
-    /// release (ADR-1520 D8).
-    OldHeading { line: usize, name: Quoted },
 }
 
 /// A finding `vtium check-config` reports without counting it against the
@@ -496,6 +492,11 @@ pub enum Warning {
 pub enum Note {
     /// A rule sends input to a head by `id` or `name` alone (probe 4).
     WeakMatch { line: usize },
+    /// The heading on `line` is `[head NAME]`, the old spelling of
+    /// `[display-group NAME]`, which vtium reads as the new one for one
+    /// release. It does not count, as an old key name does not
+    /// (ADR-1520 D8).
+    OldHeading { line: usize, name: Quoted },
 }
 
 impl Warning {
@@ -507,8 +508,7 @@ impl Warning {
             | Warning::PastHeadCap { line, .. }
             | Warning::PastTotal { line, .. }
             | Warning::MissingFrit { line, .. }
-            | Warning::NoLook { line, .. }
-            | Warning::OldHeading { line, .. } => *line,
+            | Warning::NoLook { line, .. } => *line,
         }
     }
 }
@@ -563,7 +563,7 @@ impl Note {
     /// The line the note names.
     pub fn line(&self) -> usize {
         match self {
-            Note::WeakMatch { line } => *line,
+            Note::WeakMatch { line } | Note::OldHeading { line, .. } => *line,
         }
     }
 }

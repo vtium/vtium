@@ -24,11 +24,10 @@
 //! first. It exits 0 when it drew every picture, 1 when a replay or a
 //! drawing failed, and 2 when it refuses to run.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use vtium_conformance::runner::{Corpus, unapproved};
+use vtium_conformance::runner::Corpus;
 use vtium_conformance::scenario::Sort;
 use vtium_conformance::scenario::run::Runner;
 use vtium_conformance::spec::Spec;
@@ -37,6 +36,7 @@ use vtium_tier1_shots::manifest::{self, Group, Shot};
 use vtium_tier1_shots::select::{self, SCENARIOS, SETS};
 use vtium_tier1_shots::shoot::{self, Drawn};
 use vtium_tier1_shots::{CONFORMANCE, root};
+use vtium_unapproved::{FILE, List};
 
 /// The interface's documents, each a later version of the one before, as
 /// `conformance` reads them.
@@ -79,8 +79,7 @@ fn ready(out: &Path) -> Result<(), String> {
 /// and the behaviour scenarios that dump no screen, which have none.
 fn shots(tier1: &Path) -> Result<(Vec<Drawn>, Vec<String>), String> {
     // the unapproved list, which the cases and the scenarios share
-    let listed: BTreeMap<String, String> =
-        unapproved::parse(&read(&tier1.join(unapproved::FILE))?)?;
+    let listed = List::read(tier1.join(FILE))?;
     let mut out = Vec::new();
     for set in SETS {
         let corpus = Corpus::open(&tier1.join(set))?;
