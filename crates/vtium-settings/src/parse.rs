@@ -316,6 +316,8 @@ struct Parser {
     scopes: Vec<Scope>,
     policies: Vec<PolicyLine>,
     warnings: Vec<Warning>,
+    /// Notes the reading found, such as an old heading's (ADR-1520 D8).
+    notes: Vec<Note>,
     section: Option<Section>,
     versioned: bool,
     /// The top-level keys set.
@@ -346,10 +348,9 @@ fn keep_first<T>(findings: &mut Vec<T>) -> usize {
     past
 }
 
-/// What survives, with the warnings its reading found and the findings
-/// over its rules.
-fn findings(config: Config, mut warnings: Vec<Warning>) -> Parsed {
-    let mut notes = Vec::new();
+/// What survives, with the warnings and notes its reading found and the
+/// findings over its rules.
+fn findings(config: Config, mut warnings: Vec<Warning>, mut notes: Vec<Note>) -> Parsed {
     for (i, rule) in config.rules.iter().enumerate() {
         let earlier = config.rules.get(..i).unwrap_or_default();
         if let Some(by) = earlier

@@ -12,7 +12,7 @@ use super::{
 };
 use crate::bounds::{CONSOLES_MAX, HEADS_MAX, LINE_MAX, LOOKS_MAX, RULES_MAX, TOKENS_MAX};
 use crate::config::{Config, Head, LABEL_MAX, Label, Look, Rule, Setting, Target};
-use crate::error::{Drops, Error, PolicyFault, Problem, Quoted, Renamed, Syntax, Warning};
+use crate::error::{Drops, Error, Note, PolicyFault, Problem, Quoted, Renamed, Syntax, Warning};
 use crate::identity::Kind;
 use crate::keys::{self, Level};
 use crate::looks::BuiltinLook;
@@ -279,11 +279,11 @@ impl Parser {
             }
             ["guards"] => self.error(Some(n), Problem::Renamed(Renamed::Guards), Within::Header),
             [DISPLAY_GROUP, name] => self.head(n, name),
-            // the old spelling, read as the new one for one release
-            // (ADR-1520 D8)
+            // the old spelling, read as the new one for one release, with
+            // a note that does not count against the file (ADR-1520 D8)
             [OLD_DISPLAY_GROUP, name] => {
                 if good_name(name) {
-                    self.warnings.push(Warning::OldHeading {
+                    self.notes.push(Note::OldHeading {
                         line: n,
                         name: Quoted::new(name),
                     });
@@ -837,7 +837,7 @@ impl Parser {
                 tail: None,
                 labels: std::mem::take(&mut self.labels),
             };
-            findings(config, self.warnings)
+            findings(config, self.warnings, self.notes)
         };
         Reading {
             parsed,

@@ -900,9 +900,9 @@ pub fn warning_no_look(
     )
 }
 
-/// `Warning::OldHeading`: the heading `old`, the old spelling of `new`,
+/// `Note::OldHeading`: the heading `old`, the old spelling of `new`,
 /// which vtium reads as `new` for one release (ADR-1520 D8).
-pub fn warning_old_heading(
+pub fn note_old_heading(
     f: &mut fmt::Formatter<'_>,
     old: impl fmt::Display,
     new: impl fmt::Display,

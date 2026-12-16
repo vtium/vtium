@@ -35,7 +35,7 @@ There are three kinds of section, and no other:
 - Each `[display-group NAME]` section declares a head. A head's keys are `look`, `consoles`, `login`, `when-display-lost`, `isolated`, `vt` and `switch-on-enter`.
 - Under `[rules]`, each line is `display MATCH -> TARGET` or `input MATCH -> TARGET`. vtium checks each display and each input against the rules on its own, from the top. The first rule that matches places it in a head, makes it roam (`roaming`), ignores it (`ignore`) or turns it off (`off`).
 
-Before 0.1.0-alpha.16, a display group's section was `[head NAME]`, and the cap on its consoles was `head-consoles-max`. For one release, vtium reads each old spelling as the new one. `vtium check-config` warns on each line that uses an old spelling and names the new one, and vtium-config's Save writes the new spelling over the old. The release after that one stops reading the old spellings, so rename them now.
+Before 0.1.0-alpha.16, a display group's section was `[head NAME]`, and the cap on its consoles was `head-consoles-max`. For one release, vtium reads each old spelling as the new one. `vtium check-config` prints a note on each line that uses an old spelling and names the new one. A note does not count against the file, so a file whose only fault is an old spelling still passes the check. vtium-config's Save writes the new spelling over the old. The release after that one stops reading the old spellings, so rename them now.
 
 A key set in a head's section wins over the same key in the head's look. A key set in a look wins over the same key at the top level.
 
