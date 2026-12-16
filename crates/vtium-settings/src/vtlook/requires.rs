@@ -275,18 +275,10 @@ mod tests {
         let mut r = Requires::default();
         let cases = [
             ("min-depth", "12", "any, 1, 8, 16 or 24"),
-            ("gpu", "maybe", "any, yes or no"),
-            ("min-dpi", "0", "any or a whole number from 1 to 1000"),
-            (
-                "min-fps",
-                "+60",
-                "any, refresh or a whole number from 1 to 1000",
-            ),
-            (
-                "max-size",
-                "1280x0",
-                "any or WxH, each side a whole number from 1 to 65535",
-            ),
+            ("gpu", "maybe", words::NEEDS_GPU),
+            ("min-dpi", "0", words::NEEDS_DPI),
+            ("min-fps", "+60", words::NEEDS_FPS),
+            ("max-size", "1280x0", words::NEEDS_SIZE),
         ];
         for (key, value, needs) in cases {
             assert_eq!(

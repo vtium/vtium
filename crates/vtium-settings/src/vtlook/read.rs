@@ -1071,7 +1071,7 @@ mod tests {
                 ),
                 format!(
                     "{f}:5: color filter 2 of 3, tint: checking: {}",
-                    words::bad_parameter("color", "255,176", "a color r,g,b, each 0 to 255")
+                    words::bad_parameter("color", "255,176", words::A_COLOR)
                 ),
                 format!(
                     "{f}:6: color filter 2 of 3, tint: checking: {}",
@@ -1083,7 +1083,7 @@ mod tests {
                 ),
                 format!(
                     "{f}:8: color filter 2 of 3, tint: checking: {}",
-                    words::bad_parameter("on", "1", "yes or no")
+                    words::bad_parameter("on", "1", words::YES_OR_NO)
                 ),
                 format!(
                     "{f}:9: color filter 3 of 3, cube: checking: {}",
@@ -1123,11 +1123,11 @@ mod tests {
             [
                 format!(
                     "{f}:3: color filter 1 of 3, levels: checking: {}",
-                    words::bad_parameter("black", "0,0,256", "a color r,g,b, each 0 to 255")
+                    words::bad_parameter("black", "0,0,256", words::A_COLOR)
                 ),
                 format!(
                     "{f}:4: color filter 1 of 3, levels: checking: {}",
-                    words::bad_parameter("white", "255,180", "a color r,g,b, each 0 to 255")
+                    words::bad_parameter("white", "255,180", words::A_COLOR)
                 ),
                 format!(
                     "{f}:5: color filter 1 of 3, levels: checking: {}",
@@ -1260,7 +1260,7 @@ mod tests {
                 ),
                 format!(
                     "{f}:4: requires: checking: {}",
-                    words::bad_requirement("gpu", "maybe", "any, yes or no")
+                    words::bad_requirement("gpu", "maybe", words::NEEDS_GPU)
                 ),
                 format!(
                     "{f}:6: requires: checking: found a second [requires], needs one at most; the first is on line 2"
