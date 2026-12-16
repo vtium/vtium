@@ -88,7 +88,7 @@ pub fn floor_unmeasured(why: &str) -> String {
 /// Why check-config opens no GPU: the folder `dir` holds no render node.
 #[cfg(all(feature = "gpu", feature = "filters"))]
 pub fn no_render_node(dir: &str) -> String {
-    format!("{dir} holds no render node")
+    format!("no render node found in {dir}")
 }
 
 /// The frame-rate floor of a 60 Hz display under `refresh`, as a note on a
@@ -262,13 +262,13 @@ pub fn font_not_found(
 ) -> String {
     let what = match set {
         FontNameSet::TopLevel => format!(
-            "vtium.conf's top-level `font-name` names the font {name:?}. This machine has no font of that name, so vtium draws its built-in font."
+            "The font {name:?} specified by the top-level `font-name` setting in vtium.conf is missing. vtium uses its built-in font."
         ),
         FontNameSet::CommandLine => format!(
-            "`--font-name` on the command line names the font {name:?}. This machine has no font of that name, so vtium draws its built-in font."
+            "The font {name:?} specified by `--font-name` is missing. vtium uses its built-in font."
         ),
         FontNameSet::Look(look) => format!(
-            "Look {look:?} uses the font {name:?}. This machine has no font of that name, so vtium draws that look in its built-in font."
+            "Look {look:?} uses font {name:?}, which is missing. vtium uses its built-in font for this look."
         ),
     };
     let folders: Vec<String> = kbd.iter().map(|p| crate::font::quoted(p)).collect();
@@ -726,7 +726,7 @@ pub fn drawer_folder_closed(
     mode: impl fmt::Octal,
 ) -> String {
     format!(
-        "{f}: vtium's drawing process cannot read this file, so vtium starts without the settings of this file. The drawing process runs as the account {name}. The folder {folder} has mode {mode:04o}, and that mode does not let the account open the files in the folder. Run `chmod 755 {folder}` to let every account open them."
+        "{f}: vtium's rendering process cannot read this file, so vtium starts without the settings of this file. The rendering process runs as the account {name}. The folder {folder} has mode {mode:04o}, and that mode does not let the account open the files in the folder. Run `chmod 755 {folder}` to let every account open them."
     )
 }
 
@@ -741,7 +741,7 @@ pub fn drawer_file_closed(
     mode: impl fmt::Octal,
 ) -> String {
     format!(
-        "{f}: vtium's drawing process cannot read this file, so vtium starts without the settings of this file. The drawing process runs as the account {name}, and the file's mode {mode:04o} does not let that account read the file. Run `chmod 644 {f}` to let every account read the file."
+        "{f}: vtium's rendering process cannot read this file, so vtium starts without the settings of this file. The rendering process runs as the account {name}, and the file's mode {mode:04o} does not let that account read the file. Run `chmod 644 {f}` to let every account read the file."
     )
 }
 
@@ -755,7 +755,7 @@ pub fn drawer_candidate_closed(
     mode: impl fmt::Octal,
 ) -> String {
     format!(
-        "{f}: after the install, vtium's drawing process could not read this file. The drawing process runs as the account {name}, and the file's mode {mode:04o} does not let that account read the file. Install the file with mode 644, so that every account can read the file."
+        "{f}: after the install, vtium's rendering process could not read this file. The rendering process runs as the account {name}, and the file's mode {mode:04o} does not let that account read the file. Install the file with mode 644, so that every account can read the file."
     )
 }
 
@@ -851,7 +851,7 @@ pub fn no_filters_build(heads: impl fmt::Display, name: impl fmt::Display) -> St
 /// draws its own pointer pictures.
 pub fn pointer_file_refused(path: impl fmt::Display, check: impl fmt::Display) -> String {
     format!(
-        "{path}: vtium draws its own pointer pictures in place of this pointer file. vtium treats the file as missing, because {check}"
+        "{path}: vtium draws its own pointer pictures in place of this pointer file. vtium treats the file as missing because {check}"
     )
 }
 

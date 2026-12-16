@@ -48,7 +48,7 @@ pub fn seatd_unreachable(account: &str) -> String {
 /// `manager`, seatd or logind, serves there.
 pub fn seat_mode_refuses(manager: &str) -> String {
     format!(
-        "vtium's root process refuses the request of its drawing process. In seat mode, {manager} serves the devices and DRM master, and the root process opens no device."
+        "vtium's root process refuses the request of its rendering process. In seat mode, {manager} serves the devices and DRM master, and the root process opens no device."
     )
 }
 
@@ -57,28 +57,28 @@ pub fn seat_mode_refuses(manager: &str) -> String {
 /// exits with a failure.
 pub fn no_seat_manager(manager: &str) -> String {
     format!(
-        "vtium's drawing process stops. The drawing process cannot take its seat, because {manager} does not answer."
+        "The rendering process stopped because {manager} did not respond to its request for the seat."
     )
 }
 
 /// The journal line of a vtium started as root in a logind session of its
 /// own, as seat mode's unit for one process, `vtium-seat@.service`, opens
 /// it. That session serves its seat, and vtium runs as one process.
-pub const ONE_PROCESS_SEAT_UNIT: &str = "vtium runs as one process, as root. vtium runs in a logind session of its own, as on seat mode's unit vtium-seat@.service, and takes its seat from that session. On vtium-seat-split@.service, vtium runs in seat mode as a root process and a drawing process.";
+pub const ONE_PROCESS_SEAT_UNIT: &str = "vtium runs as one process, as root. vtium runs in a logind session of its own, as on seat mode's unit vtium-seat@.service, and takes its seat from that session. On vtium-seat-split@.service, vtium runs in seat mode as a root process and a rendering process.";
 
 /// Why the drawing process's greeter session did not open: the worker
 /// that opens it gave no answer in time.
 pub const GREETER_NO_ANSWER: &str =
-    "the process that opens the drawing process's logind session gave no answer";
+    "the process that opens the rendering process's logind session gave no answer";
 
 /// Why the drawing process's greeter session did not open: the worker's
 /// answer was not one vtium reads.
-pub const GREETER_GARBLED: &str = "the process that opens the drawing process's logind session gave an answer that vtium cannot read";
+pub const GREETER_GARBLED: &str = "the process that opens the rendering process's logind session gave an answer that vtium cannot read";
 
 /// Why the drawing process's greeter session did not open: PAM refused it,
 /// as `why` says.
 pub fn greeter_refused(why: &str) -> String {
-    format!("PAM did not open the drawing process's logind session: {why}")
+    format!("PAM did not open the rendering process's logind session: {why}")
 }
 
 /// The journal line of the worker that opens the greeter session, started
@@ -89,14 +89,14 @@ pub const GREETER_NO_VT: &str = "vtium's greeter worker needs a VT's number and 
 /// session does not open, `why`, which then exits with a failure.
 pub fn no_greeter(why: &str) -> String {
     format!(
-        "vtium stops. vtium cannot open the logind session that its drawing process takes the seat from: {why}"
+        "vtium stops. vtium cannot open the logind session that its rendering process takes the seat from: {why}"
     )
 }
 
 /// The journal line of a root process whose drawing process's greeter
 /// session ended while the drawing process ran, which then stops the
 /// drawing process and exits with a failure.
-pub const GREETER_ENDED: &str = "vtium stops its drawing process. The logind session that the drawing process takes the seat from has ended.";
+pub const GREETER_ENDED: &str = "vtium stops the rendering process because the logind session that provided its seat has ended.";
 
 /// The log's line for a session on `place` that runs in the scope `unit`,
 /// as vtium in one process writes it.
@@ -122,7 +122,7 @@ pub const RELOAD_TOO_LONG: &str = "vtium did not reload vtium.conf and keeps its
 /// hand to the drawing process, because of `why`, so nothing changes.
 pub fn reload_not_passed(why: &std::io::Error) -> String {
     format!(
-        "vtium did not reload vtium.conf and keeps its current configuration. vtium's root process cannot hand the file to its drawing process: {why}"
+        "vtium did not reload vtium.conf and keeps its current configuration. vtium's root process cannot hand the file to its rendering process: {why}"
     )
 }
 
@@ -131,7 +131,7 @@ pub fn reload_not_passed(why: &std::io::Error) -> String {
 /// drawing process's answer, `answer`.
 pub fn drawer_not_applied(answer: &str) -> String {
     format!(
-        "The screens keep the current configuration. vtium's drawing process did not apply the reloaded vtium.conf. The drawing process answers: {answer}"
+        "The rendering process could not apply the reloaded vtium.conf. The displays retain the current configuration. Response: {answer}"
     )
 }
 
@@ -145,7 +145,8 @@ pub fn systemd_not_told(why: &std::io::Error) -> String {
 
 /// The journal line of a reload that SIGHUP or a request asked for while
 /// a trial of a new configuration runs, so nothing changes.
-pub const RELOAD_TRIAL_RUNNING: &str = "vtium did not reload vtium.conf, because a live trial of a new configuration runs. Reload again after the live trial ends.";
+pub const RELOAD_TRIAL_RUNNING: &str =
+    "vtium cannot reload vtium.conf during a live trial. Try again when the trial ends.";
 
 /// The journal line of a trial asked for when no candidate is staged in
 /// the VT's run directory, or the staged files fail the check.
@@ -156,7 +157,7 @@ pub const NO_CANDIDATE: &str = "vtium did not start a live trial. The trial fold
 pub fn not_tried(path: &std::path::Path) -> String {
     let path = path.display();
     format!(
-        "vtium did not start a live trial of the configuration in {path}. The configuration does not apply as a reload of vtium.conf. Run vtium check-config {path} to see why."
+        "Cannot start a live trial. vtium cannot apply {path} by reloading vtium.conf. Run vtium check-config {path} for details."
     )
 }
 
@@ -164,7 +165,7 @@ pub fn not_tried(path: &std::path::Path) -> String {
 /// hand to the drawing process, because of `why`, so nothing changes.
 pub fn trial_not_passed(why: &std::io::Error) -> String {
     format!(
-        "vtium did not start a live trial of a new configuration. vtium's root process cannot hand the file to its drawing process: {why}"
+        "vtium did not start a live trial of a new configuration. vtium's root process cannot hand the file to its rendering process: {why}"
     )
 }
 
@@ -172,7 +173,7 @@ pub fn trial_not_passed(why: &std::io::Error) -> String {
 /// with its answer, `answer`, so nothing changes.
 pub fn drawer_not_tried(answer: &str) -> String {
     format!(
-        "Nothing changed. vtium's drawing process did not start a live trial of the new configuration. The drawing process answers: {answer}"
+        "The rendering process could not start a live trial of the new configuration. No changes made. Response: {answer}"
     )
 }
 
@@ -192,7 +193,7 @@ pub fn no_supervisor(path: &std::path::Path) -> String {
 /// drawing process and exits with the status 100.
 pub fn back_by_restart(supervisor: &str) -> String {
     format!(
-        "vtium restarts to go back to the configuration from before the live trial. The new configuration closed the policy, and a closed policy stays closed while vtium runs. vtium's root process stops its drawing process and exits with status 100. The sessions do not stop. {supervisor} starts vtium again with the installed vtium.conf."
+        "vtium restarts to go back to the configuration from before the live trial. The new configuration closed the policy, and a closed policy stays closed while vtium runs. vtium's root process stops its rendering process and exits with status 100. The sessions do not stop. {supervisor} starts vtium again with the installed vtium.conf."
     )
 }
 
@@ -207,7 +208,7 @@ pub const TRIAL_CLOSED: &str = "vtium goes back to the configuration from before
 /// The journal line when vtium's drawing process went back from a trial
 /// at its own limit after the root process had kept the new
 /// configuration, which is installed now, so the root process reloads it.
-pub const KEPT_TRIAL_REVERTED: &str = "vtium reloads the installed configuration. vtium's drawing process went back from the new configuration after the install.";
+pub const KEPT_TRIAL_REVERTED: &str = "vtium reloads the installed configuration because the rendering process reverted the new configuration after installation.";
 
 /// The log line of a root process whose loop cannot watch its control
 /// socket, with `why`.
@@ -273,7 +274,7 @@ pub fn root_process_cannot_start<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium's root process leaves open the descriptors that its drawing process sends. The root process cannot start the thread that closes them: {e}"
+        "vtium's root process leaves open the descriptors that its rendering process sends. The root process cannot start the thread that closes them: {e}"
     ))
 }
 
@@ -286,7 +287,7 @@ pub fn root_process_cannot_tell<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium's root process cannot tell its drawing process about the VT: {e}"
+        "vtium's root process cannot tell its rendering process about the VT: {e}"
     ))
 }
 
@@ -341,11 +342,11 @@ pub const ITS_DESCRIPTORS: &str = "its descriptors";
 
 /// An error that `drawers_vt` gives.
 pub const ROOT_PROCESS_GAVE_DRAWING: &str =
-    "vtium's root process gave its drawing process no VT number";
+    "vtium's root process gave its rendering process no VT number";
 
 /// An error that `drawers_vt` gives.
 pub const ROOT_PROCESS_GAVE_DRAWING_2: &str =
-    "vtium's root process gave its drawing process no mode it knows";
+    "vtium's root process gave its rendering process no mode it knows";
 
 /// An error that `broker` gives.
 pub fn is_not_a_vt(path: impl fmt::Display) -> String {
@@ -379,7 +380,7 @@ pub fn cannot_make_folder_gpu<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "The GPU driver compiles its shaders again at each start of the drawing process. vtium cannot make the folder {cache} for the driver's shader cache: {e}. The driver's disk cache is off."
+        "The GPU driver compiles its shaders again at each start of the rendering process. vtium cannot make the folder {cache} for the driver's shader cache: {e}. The driver's disk cache is off."
     ))
 }
 
@@ -390,7 +391,7 @@ pub fn cannot_pass_drawing_process<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium cannot pass {order:?} to its drawing process: {e}"
+        "vtium cannot pass {order:?} to its rendering process: {e}"
     ))
 }
 
@@ -400,7 +401,7 @@ pub const ORDER_GOES_DESCRIPTOR_EXACTLY: &str =
 
 /// An error that `Outbox::order` gives.
 pub fn orders_already_wait_drawing(queue: impl fmt::Display) -> String {
-    format!("{queue} orders already wait for vtium's drawing process to read them")
+    format!("{queue} commands are already waiting for the rendering process")
 }
 
 /// A warning that `PowerKeys::run` logs.
@@ -430,7 +431,7 @@ pub fn drawing_process_sent_message<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium refuses and ignores a message from its drawing process: {why}"
+        "vtium refuses and ignores a message from its rendering process: {why}"
     ))
 }
 
@@ -440,7 +441,7 @@ pub fn drawing_process_sent_more<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium's drawing process sent 1 more message that vtium refuses and ignores: {latest}"
+        "vtium's rendering process sent 1 more message that vtium refuses and ignores: {latest}"
     ))
 }
 
@@ -451,7 +452,7 @@ pub fn drawing_process_sent_more_2<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium's drawing process sent {count} more messages that vtium refuses and ignores. The latest: {latest}"
+        "vtium's rendering process sent {count} more messages that vtium refuses and ignores. The latest: {latest}"
     ))
 }
 
@@ -461,7 +462,7 @@ pub fn root_process_cannot_tell_2<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium's root process cannot tell its drawing process: {e}"
+        "vtium's root process cannot tell its rendering process: {e}"
     ))
 }
 
@@ -527,7 +528,9 @@ pub fn cannot_start_drawing_process<R>(
     e: impl fmt::Display,
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
-    out(format_args!("vtium cannot start its drawing process: {e}"))
+    out(format_args!(
+        "vtium cannot start its rendering process: {e}"
+    ))
 }
 
 /// An error that `gpu_cache` gives.
@@ -549,7 +552,7 @@ pub fn belongs_user_id_uses(
 /// An error that `gpu_cache` gives.
 pub fn other_accounts_can_write(root: impl fmt::Display, gpu_cache: impl fmt::Display) -> String {
     format!(
-        "another account could replace the folder {gpu_cache} inside {root}, because other accounts can write to {root}"
+        "another account could replace the folder {gpu_cache} inside {root} because other accounts can write to {root}"
     )
 }
 
@@ -586,7 +589,7 @@ pub fn hangs_up_session_kept<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "{describe}: vtium hangs up the session that the last vtium kept, because {why}"
+        "{describe}: vtium hangs up the session that the last vtium kept because {why}"
     ))
 }
 
@@ -616,7 +619,7 @@ pub fn cannot_watch_drawing_process<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium stops its drawing process. vtium cannot watch the drawing process: {e}"
+        "vtium stops the rendering process because vtium cannot watch the process: {e}"
     ))
 }
 
@@ -626,7 +629,7 @@ pub fn root_process_cannot_wait<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium stops its drawing process. vtium's root process cannot wait for events: {e}"
+        "vtium stops its rendering process. vtium's root process cannot wait for events: {e}"
     ))
 }
 
@@ -636,7 +639,7 @@ pub fn root_process_cannot_send<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium's root process cannot send to its drawing process: {e}"
+        "vtium's root process cannot send to its rendering process: {e}"
     ))
 }
 
@@ -646,7 +649,7 @@ pub fn root_process_cannot_answer<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium's root process cannot answer its drawing process: {e}"
+        "vtium's root process cannot answer its rendering process: {e}"
     ))
 }
 
@@ -656,7 +659,7 @@ pub fn drawing_process_did_start<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium stops its drawing process. The drawing process did not start within {as_millis} ms"
+        "vtium stops the rendering process because it did not start within {as_millis} ms"
     ))
 }
 
@@ -666,13 +669,13 @@ pub fn drawing_process_did_stop<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium kills its drawing process. The drawing process did not stop within {as_millis} ms"
+        "vtium kills the rendering process because it did not stop within {as_millis} ms"
     ))
 }
 
 /// The journal line of a state file the drawing process sent that the root
 /// process could not read as one, so it wrote nothing.
-pub const STATE_NOT_READ: &str = "vtium's root process did not write the state file. The root process cannot read what the drawing process sent as a state file. vtium status shows the state of the last write.";
+pub const STATE_NOT_READ: &str = "vtium's root process did not write the state file. The root process cannot read what the rendering process sent as a state file. vtium status shows the state of the last write.";
 
 /// The journal line of a state file the root process could not write, with
 /// `path`, the file, and `error`, why.

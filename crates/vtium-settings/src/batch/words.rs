@@ -122,7 +122,7 @@ pub const NOT_ACTIVE: &str = "the font is not active.";
 /// What follows a refused font file's path in the font helper's reason,
 /// before why vtium refuses the file. `vtium check-config` reads the path
 /// and the why back from the helper's answer to a sources query.
-pub const MISSING_BECAUSE: &str = ": vtium treats this file as missing, because ";
+pub const MISSING_BECAUSE: &str = ": vtium treats this file as missing because ";
 
 /// The fault of a line of the batch or a list that holds no absolute
 /// path, before [`line_ignored`]'s period.

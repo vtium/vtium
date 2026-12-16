@@ -37,7 +37,7 @@ pub fn pam_answer(code: c_int, said: &str) -> String {
 /// A name or variable that holds a NUL byte, which no PAM call can take.
 #[cfg(feature = "pam")]
 pub fn pam_nul(name: &str) -> String {
-    format!("{name:?} holds a NUL byte, which PAM cannot take")
+    format!("{name:?} contains a NUL byte, which PAM does not accept")
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
@@ -93,7 +93,7 @@ pub const THREAD_STARTS_SESSION_ENDED: &str = "the thread that starts the sessio
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
 pub fn sigrtmin_offset_past_sigrtmax(offset: impl fmt::Display) -> String {
-    format!("SIGRTMIN+{offset} is past SIGRTMAX")
+    format!("SIGRTMIN+{offset} exceeds SIGRTMAX")
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
@@ -375,7 +375,7 @@ pub fn vtium_does_open_drawing_process_because(
     out: impl FnOnce(fmt::Arguments<'_>),
 ) {
     out(format_args!(
-        "vtium does not open {path} for its drawing process, because {why}"
+        "vtium does not open {path} for its rendering process, because {why}"
     ))
 }
 

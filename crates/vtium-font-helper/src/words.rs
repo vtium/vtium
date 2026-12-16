@@ -31,7 +31,7 @@ pub const FILE_FONT_VTIUM: &str =
 
 /// A group of characters that a font covers, as vtium-config's description
 /// of the font names it.
-pub const OPENTYPE_FILE_HOLDS_NO_FACE: &str = "this OpenType file holds no face";
+pub const OPENTYPE_FILE_HOLDS_NO_FACE: &str = "this OpenType file contains no font faces";
 
 /// A group of characters that a font covers, as vtium-config's description
 /// of the font names it.
@@ -165,7 +165,7 @@ pub const BDF_FONT_ENDS_BEFORE_ENDFONT: &str = "the BDF font ends before ENDFONT
 /// console logs it, and check-config and vtium-config show it beside the
 /// font.
 pub fn bdf_line_n_more_glyphs_than(n: impl fmt::Display) -> String {
-    format!("BDF line {n}: more glyphs than CHARS says")
+    format!("BDF line {n}: glyph count exceeds the value specified by CHARS")
 }
 
 /// An error of a BDF or .hex font that the font helper cannot read. The
@@ -330,7 +330,7 @@ pub const HEX_FONT_TEXT_HEX_FONT_HOLDS: &str =
 /// An error of a BDF or .hex font that the font helper cannot read. The
 /// console logs it, and check-config and vtium-config show it beside the
 /// font.
-pub const HEX_FONT_EMPTY_HOLDS_NO_GLYPH: &str = "The .hex font is empty: it holds no glyph.";
+pub const HEX_FONT_EMPTY_HOLDS_NO_GLYPH: &str = "The .hex font contains no glyphs.";
 
 /// An error of a BDF or .hex font that the font helper cannot read. The
 /// console logs it, and check-config and vtium-config show it beside the
@@ -342,7 +342,7 @@ pub fn line_n_hex_font_why(n: impl fmt::Display, why: impl fmt::Display) -> Stri
 /// An error of a BDF or .hex font that the font helper cannot read. The
 /// console logs it, and check-config and vtium-config show it beside the
 /// font.
-pub const HEX_FONT_HOLDS_TOO_MANY_GLYPHS: &str = "The .hex font holds too many glyphs.";
+pub const HEX_FONT_HOLDS_TOO_MANY_GLYPHS: &str = "The .hex font contains too many glyphs.";
 
 /// An error of a BDF or .hex font that the font helper cannot read. The
 /// console logs it, and check-config and vtium-config show it beside the
@@ -607,7 +607,7 @@ pub const FORMAT_NAME_PRINTABLE_ASCII: &str = "a format name that is not printab
 
 /// An error of a font file that the font helper cannot read. The console
 /// logs it, and check-config and vtium-config show it beside the font.
-pub const GLYPHS_PAST_USIZE: &str = "glyphs past usize";
+pub const GLYPHS_PAST_USIZE: &str = "glyphs exceeds the range of usize";
 
 /// An error of a font file that the font helper cannot read. The console
 /// logs it, and check-config and vtium-config show it beside the font.
@@ -620,7 +620,7 @@ pub const GLYPH_PAST_COUNT: &str = "a glyph past the count";
 /// An error of a font file that the font helper cannot read. The console
 /// logs it, and check-config and vtium-config show it beside the font.
 pub const MAP_SORTED_NAMES_CODEPOINT_TWICE: &str =
-    "the map is not sorted, or names a codepoint twice";
+    "the map contains unsorted or duplicate code points";
 
 /// An error of a font file that the font helper cannot read. The console
 /// logs it, and check-config and vtium-config show it beside the font.
@@ -710,12 +710,12 @@ pub const CHARACTER_MAP_RUNS_PAST_END_FILE: &str =
 /// An error of a font file that the font helper cannot read. The console
 /// logs it, and check-config and vtium-config show it beside the font.
 pub const CHARACTER_MAP_MAPS_CHARACTER_PAST_U: &str =
-    "its character map maps a character past U+10FFFF";
+    "the character map contains a code point above U+10FFFF";
 
 /// An error of a font file that the font helper cannot read. The console
 /// logs it, and check-config and vtium-config show it beside the font.
 pub const CHARACTER_MAP_MAPS_CHARACTER_GLYPH_PAST: &str =
-    "its character map maps a character to a glyph past the largest glyph number";
+    "the character map references an out-of-range glyph index";
 
 /// An error of a font file that the font helper cannot read. The console
 /// logs it, and check-config and vtium-config show it beside the font.
@@ -725,7 +725,7 @@ pub const HVAR_TABLE_POINTS_PAST_LARGEST_OFFSET: &str =
 /// An error of a font file that the font helper cannot read. The console
 /// logs it, and check-config and vtium-config show it beside the font.
 pub const HVAR_TABLE_HOLDS_ADVANCE_WIDTH_MAP: &str =
-    "its HVAR table holds an advance width map with no entry";
+    "the HVAR table contains an empty advance width map";
 
 /// An error of a font file that the font helper cannot read. The console
 /// logs it, and check-config and vtium-config show it beside the font.
@@ -1131,7 +1131,7 @@ pub const APPLE_COLOR_EMOJI: &str = "Apple Color Emoji";
 
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.
-pub const FONT_HOLDS_NO_FACE: &str = "the font holds no face";
+pub const FONT_HOLDS_NO_FACE: &str = "the font contains no faces";
 
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.
@@ -1184,7 +1184,7 @@ pub const CLUSTER_HOLDING_CODEPOINT_CHARACTER: &str =
 
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.
-pub const COUNT_PAST_USIZE: &str = "a count past usize";
+pub const COUNT_PAST_USIZE: &str = "a count exceeds the range of usize";
 
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.
@@ -1256,7 +1256,8 @@ pub const STRIKE_CELL_ASKED: &str = "a strike at a cell not asked for";
 
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.
-pub const MORE_CLUSTERS_THAN_REQUEST_ASKED: &str = "more clusters than the request asked for";
+pub const MORE_CLUSTERS_THAN_REQUEST_ASKED: &str =
+    "the response contains more clusters than requested";
 
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.
@@ -1264,7 +1265,7 @@ pub const UNKNOWN_GLYPH_FLAG: &str = "an unknown glyph flag";
 
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.
-pub const GLYPH_PAST_USIZE: &str = "a glyph past usize";
+pub const GLYPH_PAST_USIZE: &str = "a glyph exceeds the range of usize";
 
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.
@@ -1282,7 +1283,7 @@ pub const INK_BOX_COLOR_GLYPH_PAST_1: &str =
 
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.
-pub const INK_BOX_PAST_USIZE: &str = "an ink box past usize";
+pub const INK_BOX_PAST_USIZE: &str = "an ink box exceeds the range of usize";
 
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.
@@ -1291,7 +1292,7 @@ pub const INK_BOX_LARGER_THAN_SET_CHUNK: &str = "an ink box larger than a set's 
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.
 pub const ANSWER_CUT_SHORT_MAP_LONGER_THAN: &str =
-    "an answer cut short: its map is longer than the bytes left";
+    "truncated response: the map exceeds the remaining data";
 
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.
@@ -1300,7 +1301,7 @@ pub const CODEPOINT_REQUEST_DOES_COVER: &str = "a codepoint the request does not
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.
 pub const ANSWER_CUT_SHORT_CLUSTERS_LONGER_THAN: &str =
-    "an answer cut short: its clusters are longer than the bytes left";
+    "truncated response: the clusters exceed the remaining data";
 
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.
@@ -1308,7 +1309,7 @@ pub const CLUSTER_REQUEST_DID_ASK: &str = "a cluster the request did not ask for
 
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.
-pub const CLUSTERS_SORTED_NAME_ONE_TWICE: &str = "the clusters are not sorted, or name one twice";
+pub const CLUSTERS_SORTED_NAME_ONE_TWICE: &str = "duplicate or unsorted clusters";
 
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.
@@ -1325,8 +1326,7 @@ pub const COLOR_CODEPOINT_REQUEST_DOES_COVER: &str = "a color codepoint the requ
 
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.
-pub const COLOR_CODEPOINTS_SORTED_NAME_ONE_TWICE: &str =
-    "the color codepoints are not sorted, or name one twice";
+pub const COLOR_CODEPOINTS_SORTED_NAME_ONE_TWICE: &str = "duplicate or unsorted color code points";
 
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.
@@ -1404,7 +1404,7 @@ pub const SECCOMP_RULE_NAMES_NO_VALUES: &str = "a seccomp rule names no values";
 /// The font helper's error when it cannot set up its sandbox, which ends
 /// it. The console logs it.
 pub const SECCOMP_FILTER_MORE_INSTRUCTIONS_THAN_KERNEL: &str =
-    "a seccomp filter of more instructions than the kernel takes";
+    "the seccomp filter exceeds the kernel's instruction limit";
 
 /// Why the font helper cannot find or use a font file that a font set
 /// names. The console logs it, and check-config and vtium-config show it
@@ -1495,7 +1495,7 @@ pub fn no_font_family_family_among_first(
     cap: impl fmt::Display,
 ) -> String {
     format!(
-        "no font of family {family} among the first {cap} outline font files, the most one search opens"
+        "font family {family} not found in the first {cap} outline font files (the search limit)"
     )
 }
 

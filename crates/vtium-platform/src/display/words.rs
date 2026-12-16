@@ -105,7 +105,7 @@ pub fn cannot_arm_framebuffer_timer(
 /// A message of the display path about a card or a display. The console
 /// logs it.
 pub fn blob_len_bytes_past_blob_max(len: impl fmt::Display, blob_max: impl fmt::Display) -> String {
-    format!("the blob is {len} bytes, past the {blob_max} vtium reads")
+    format!("the blob size ({len} bytes) exceeds vtium's limit of {blob_max} bytes")
 }
 
 /// A message of the display path about a card or a display. The console

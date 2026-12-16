@@ -478,7 +478,7 @@ pub fn program_no_input_name(name: impl fmt::Display) -> String {
 /// An error of the GPU path, which the console logs when the GPU path
 /// cannot draw a frame.
 pub fn name_given_twice(name: impl fmt::Display) -> String {
-    format!("`{name}` is given twice")
+    format!("duplicate entry for `{name}`")
 }
 
 /// An error of the GPU path, which the console logs when the GPU path
@@ -487,7 +487,7 @@ pub const N2D_SAMPLER_GIVEN_3D_TEXTURE: &str = "a 2D sampler is given a 3D textu
 
 /// An error of the GPU path, which the console logs when the GPU path
 /// cannot draw a frame.
-pub const DRAW: &str = "a draw reads the texture it draws into";
+pub const DRAW: &str = "a draw call reads from its target texture";
 
 /// An error of the GPU path, which the console logs when the GPU path
 /// cannot draw a frame.

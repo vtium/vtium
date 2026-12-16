@@ -21,7 +21,7 @@ pub fn vtlook_display_draws_built(
     why: impl fmt::Display,
 ) -> String {
     format!(
-        "vtlook {name}: display {described} draws the built-in vtlook, because vtlook {name} requires {why}"
+        "vtlook {name}: display {described} draws the built-in vtlook because vtlook {name} requires {why}"
     )
 }
 
@@ -317,7 +317,7 @@ pub fn pastes_nothing_bytes_past<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium pastes nothing: {len} bytes is more than a paste can hold"
+        "paste failed because {len} bytes exceeds the paste limit"
     ))
 }
 
