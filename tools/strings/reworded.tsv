@@ -15,13 +15,10 @@
 # docs/architecture/platform/ADR-1407-options.tsv.
 vtium-config-tui
 vtium-config-widgets
-
 vtium-config-tab-flow
-
 vtium-config-tab-looks
 vtium-config-tab-settings
 vtium-config-tab-help
-
 vtium-config-tab-fonts
 vtium-config-tab-effects
 vtium-config-macro
