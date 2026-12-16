@@ -18,20 +18,33 @@
 //! that lists every words item with its text, its file and line, and the
 //! code that shows it, so that a person can find a text to edit.
 //!
+//! `make strings-export` writes every text into a CSV file that a person
+//! can edit in a spreadsheet, and `make strings-import` writes the file's
+//! replacements back into the words.rs files and the tables, then runs
+//! the check. The file's name records the commit it was exported from,
+//! and the import says which words.rs files and tables changed since.
+//!
 //! References:
 //! - ADR-1514 D4: the tool, a crate with no dependency that lexes the
 //!   source itself, and no report.
 //! - ADR-1514 D5: the check and its seven kinds of failure.
 //! - ADR-1520 D5 and D6 item 2: the three rules of the rewording, and the
 //!   list of what a card has reworded.
+//! - ADR-1514 D4: a tool that exports the words and imports the edits back
+//!   can come when the maintainer asks for one, as the maintainer did on
+//!   2026-12-16.
 
 #![forbid(unsafe_code)]
 
 pub mod check;
+pub mod csv;
+pub mod export;
+pub mod import;
 pub mod lex;
 pub mod review;
 pub mod rules;
 pub mod scan;
+pub mod snapshot;
 pub mod ste;
 pub mod tables;
 pub mod tree;

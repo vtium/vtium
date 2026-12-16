@@ -64,6 +64,47 @@ A text that needs anything else is a change to ADR-1520, and not a call made in 
 4. **Look at it.** Build vtium-config and open the screen, as [Run vtium-config against a throwaway configuration](build-and-run.md#run-vtium-config-against-a-throwaway-configuration) describes. For the console's words, run the console on a VT or in tier 3's virtual machine, as the same page describes.
 5. **Check the change and open a pull request,** as [Check a change before it lands](check-a-change.md) describes. That page says which snapshots and generated files to write again, and how.
 
+## Reword many strings at once
+
+To reword many texts in one sitting, edit them in a spreadsheet instead of in each words.rs. The export takes a snapshot of every text at one commit. You edit the snapshot while no code on your branch changes, and then the import applies every edit at once. Other work may go on in other worktrees meanwhile. The import refuses each row whose text has changed since the export, so an edit never lands on a text it was not written for.
+
+1. **Cut a branch in its own worktree.** From the vtium checkout, run:
+
+    ```sh
+    git worktree add -b strings/<topic> ../vtium-strings-<topic> integration
+    cd ../vtium-strings-<topic>
+    ```
+
+2. **Export the texts.** `make strings-export` writes every text to `target/strings/strings-<commit>.csv`, where `<commit>` is the short id of the commit the worktree has checked out, and prints that commit. The commit is also the point where the branch starts. `OUT=FILE` writes the file elsewhere, and then you name the commit with `COMMIT=` when you import. The file has a row for each text of every words item, and for each text in the text columns of the key, command and option tables above. A row has six columns:
+
+    | Column | What it holds |
+    |---|---|
+    | `identifier` | The item's full path, as `vtium_config_tab_looks::forms::words::NAME`. When an item has more than one text, such as a function with a text for each form of a count, `#1`, `#2` and so on follow the path. A table's text is the table's path, the row's id and the column, joined by `#`. |
+    | `describes` | The item's doc comment, or the table, row and column that hold the text. |
+    | `text` | The text as the program sees it. An escape such as `\"` is the character it stands for, and each `{name}` and `{{` stays as the source writes it. |
+    | `replacement` | Empty. Write the new text here. |
+    | `criteria` | Empty. Write why the text changes, for your own reading or for a reviewer. The import never writes this column anywhere. |
+    | `where` | The file and line of the text. The import ignores this column. |
+
+3. **Edit the replacement and criteria columns in a spreadsheet,** such as LibreOffice Calc. Open the file as UTF-8 text with commas between the fields, and set every column to text, so that the spreadsheet reads a text such as `-` or `=` as text and not as a formula. Fill in `replacement` only on the rows you change. Keep each `{name}` of the text, and keep the text on one line. Save the file as CSV, under the same name. The import reads a byte order mark, CRLF or LF line ends, quotes around any field, and empty columns or rows at the end, as spreadsheets save them.
+4. **Import the edits.** Run:
+
+    ```sh
+    make strings-import FILE=target/strings/strings-<commit>.csv
+    ```
+
+    The import first reads the commit from the file's name, or from `COMMIT=`. It prints which words.rs files and tables changed between that commit and the worktree, and how many of the file's rows sit in them. When you merge `integration` into the branch before the import, this line shows what the merge changed. Then the import writes each replacement in place of its text. In a words.rs, it writes a string literal of the same kind as the old one, and leaves every other byte of the file as it was. It prints a line for each row it applies. It refuses a row, and prints the reason, when the identifier names no text, when the source no longer says the row's `text`, or when the replacement drops or renames a `{name}`. The other rows still apply. Last, the import runs `make strings-check`'s rules and prints what they find. It exits with 1 when it refused a row or a rule fails.
+5. **Fix each refused row and each finding, and import again.** For a text that changed since the export, the refusal quotes what the source says now: copy that into the row's `text`, and check that the replacement still fits it. For a finding, change the row's replacement. Then run step 4 again with the same file. The import passes over the rows it has already applied, and lists them as already in place.
+6. **Write the moved snapshots and screens again, and review them.** The import moves no snapshot and no baseline. Run each command that writes the pinned text of what your edits changed, and read the diff of each:
+    - The words of a tab: `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config-tab-<tab>`.
+    - vtium-config's screens: `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config --test scenarios every_screen`, then `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config --test screens`.
+    - The key table: `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config-widgets --test contract`, then `--test keys_page`.
+    - The design notes book: `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-tui-review --test book`.
+    - Tier 2's test cases: `make tier2` names each baseline that moved. Remove each moved baseline by hand, then run `make tier2-record`, which draws each missing baseline again and lists it as unapproved.
+
+    [Write the pinned text again, on purpose](check-a-change.md#write-the-pinned-text-again-on-purpose) lists the rest, such as the man pages. Then run `make picture-sheet BASE=<commit> CHANGED=1`, with the commit the export printed, and open `target/picture-sheet/index.html`. The sheet shows each baseline that moved since the branch started, at its natural size.
+7. **Commit and open a pull request.** Commit the words.rs files and tables first, and then the files that step 6 wrote, in a commit of their own. Push the branch and open the pull request, as [Check a change before it lands](check-a-change.md#commit-the-change) describes.
+
 ## What the check fails on
 
 `make strings-check` reads every `.rs` file under `crates/` and `tools/` with a lexer of its own, and builds no crate, so it takes well under a second. In the crates that `tools/strings/crates.tsv` lists, it fails on seven kinds of problem. Each line it prints names the file and line, the kind, and what to do.
