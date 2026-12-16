@@ -214,7 +214,7 @@ mod tests {
         let mut order = good.clone();
         let at = good.len() - 8;
         order[at..at + 4].copy_from_slice(&0x41u32.to_le_bytes());
-        cases.push((order, "not sorted"));
+        cases.push((order, words::MAP_SORTED_NAMES_CODEPOINT_TWICE));
         let mut surrogate = good.clone();
         surrogate[at..at + 4].copy_from_slice(&0xd800u32.to_le_bytes());
         cases.push((surrogate, "scalar value"));

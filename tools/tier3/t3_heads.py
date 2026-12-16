@@ -141,7 +141,7 @@ GUEST_CONF = "/etc/vtium/vtium.conf"
 # under either policy, or the shipped default in its place (ADR-1401 D7). A
 # file whose policy line vtium cannot read never shows either, as it is
 # closed and broken and runs nothing.
-RUN_LINES = ("vtium.conf has errors: running the parts without errors.",
+RUN_LINES = ("vtium.conf contains errors. vtium is using only the valid parts of the file.",
               "vtium.conf not used: running the built-in configuration.")
 
 CHECKS = {
@@ -244,7 +244,7 @@ CHECKS = {
 # has logged it.
 LINES = {"panic": "vtium.conf has errors and counts as closed: all input is off.",
          "policy-panic": "vtium.conf has errors and counts as closed: all input is off.",
-         "partly-notice": "vtium.conf has errors: running the parts without errors."}
+         "partly-notice": "vtium.conf contains errors. vtium is using only the valid parts of the file."}
 
 # What vtium logs of a display, by its connector's name, that it leaves off
 # because no rule matches it. Under the closed policy a valid file leaves

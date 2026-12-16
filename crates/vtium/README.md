@@ -264,7 +264,7 @@ The seat runs what the sections of `/etc/vtium/vtium.conf` resolve to, at the th
 - Some files are never read. These are a file that root does not own, a file that its group or others can write, and a file that cannot be read as a file. For such a file, the shipped rules run. The shipped rules are the rules of the compiled-in configuration. Every head shows `vtium.conf not used: running the built-in configuration.`
 - A trusted file runs under its policy. vtium logs each error with its line, and each error drops what it takes:
   - A valid file runs as written.
-  - A partly broken file runs what survives. Every head shows `vtium.conf has errors: running the parts without errors.`
+  - A partly broken file runs what survives. Every head shows `vtium.conf contains errors. vtium is using only the valid parts of the file.`
   - A broken file under the open policy runs the shipped rules, with `vtium.conf not used: running the built-in configuration.`
   - A broken file under the closed policy runs nothing. The boot display shows `vtium.conf has errors and counts as closed: all input is off.`, and no input is delivered.
 

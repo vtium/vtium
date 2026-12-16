@@ -1845,10 +1845,7 @@ fn inactive() -> String {
     )
 }
 fn untrusted(dir: &Path) -> String {
-    format!(
-        "the folder {} fails the trust rule, because ",
-        dir.display()
-    )
+    format!("the folder {} fails the trust rule because ", dir.display())
 }
 
 /// A font file `fonts/sub/a.ttf` in a scratch folder `name`, the

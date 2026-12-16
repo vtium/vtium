@@ -2408,7 +2408,7 @@ mod tests {
         assert_eq!(
             crate::notices::head_file_one_error().as_deref(),
             Ok(
-                "vtium.conf has errors: running the parts without errors.\nTo see why, run vtium check-config /etc/vtium/vtium.conf."
+                "vtium.conf contains errors. vtium is using only the valid parts of the file.\nTo see why, run vtium check-config /etc/vtium/vtium.conf."
             )
         );
         assert_eq!(
