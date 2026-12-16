@@ -183,6 +183,7 @@ fn options(f: &Fixture) -> Options {
         notes: None,
         title: "Test sheet".to_string(),
         only: Vec::new(),
+        changed: false,
     }
 }
 
@@ -542,6 +543,7 @@ fn a_moved_baseline_shows_its_changed_pixels_and_their_count() {
         notes: None,
         title: "Diff sheet".to_string(),
         only: Vec::new(),
+        changed: false,
     };
     let sheet = gather(&options).unwrap();
     let card = |name: &str| sheet.cards.iter().find(|c| c.name == name).unwrap();
@@ -775,6 +777,7 @@ fn only_tier3_leaves_the_other_sources_out() {
     let f = tier3_fixture("tier3-only");
     let sheet = gather(&Options {
         only: vec![Source::parse("tier3").unwrap()],
+        changed: false,
         ..options(&f)
     })
     .unwrap();
@@ -789,6 +792,7 @@ fn only_tier3_leaves_the_other_sources_out() {
     );
     let sheet = gather(&Options {
         only: vec![Source::Tier2],
+        changed: false,
         ..options(&f)
     })
     .unwrap();
@@ -1070,6 +1074,7 @@ fn only_the_text_sources_leave_the_pictures_out() {
     let f = text_fixture("text-only");
     let sheet = gather(&Options {
         only: vec![Source::Screens, Source::Snapshots],
+        changed: false,
         ..options(&f)
     })
     .unwrap();
@@ -1268,9 +1273,41 @@ fn a_store_with_no_drawing_of_today_is_left_as_it_is() {
     let f = fixture("today-none");
     let sheet = gather(&Options {
         only: vec![Source::Specimens],
+        changed: false,
         ..options(&f)
     })
     .unwrap();
     assert!(!sheet.cards.is_empty());
     assert!(sheet.cards.iter().all(|c| c.today == Today::Unchecked));
+}
+
+/// The count of cards, of verdict rows and of entries in the script's card
+/// list that a page holds.
+fn page_counts(sheet: &vtium_picture_sheet::Sheet) -> (usize, usize, usize) {
+    let html = page(sheet);
+    let list = html.split("const C=").nth(1).unwrap();
+    let list = &list[..list.find("];").unwrap()];
+    (
+        html.matches("<article class=\"c\"").count(),
+        html.matches("<div class=\"v\">").count(),
+        list.matches("{\"id\":").count(),
+    )
+}
+
+#[test]
+fn changed_leaves_out_the_baselines_that_only_an_unapproved_list_names() {
+    let f = tier3_fixture("tier3-changed");
+    let mut o = Options {
+        only: vec![Source::parse("tier3").unwrap()],
+        ..options(&f)
+    };
+    let all = gather(&o).unwrap();
+    assert_eq!(page_counts(&all), (3, 3, 3));
+    o.changed = true;
+    let changed = gather(&o).unwrap();
+    let names: Vec<_> = changed.cards.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["2d-1280x800/sgr", "usb-keyboards/identify"]);
+    assert_eq!(page_counts(&changed), (2, 2, 2));
+    // a list row that names no baseline is still reported
+    assert_eq!(changed.missing, all.missing);
 }

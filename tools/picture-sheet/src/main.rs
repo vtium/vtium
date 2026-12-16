@@ -1,5 +1,5 @@
 //! `picture-sheet --base REV [--head REV] [--notes FILE] [--out DIR]
-//! [--title TEXT] [--root DIR] [--only SOURCES]`: writes the picture sheet
+//! [--title TEXT] [--root DIR] [--only SOURCES] [--changed]`: writes the picture sheet
 //! of every baseline that an unapproved list names, and of every baseline
 //! that moved or was added between BASE and HEAD, to DIR/index.html. The
 //! pictures go under DIR/img/ and the list of files to publish in
@@ -7,7 +7,8 @@
 //! and ROOT, the checkout git reads, is the current folder. SOURCES is a
 //! comma-separated list of `tier1`, `tier2`, `render`, `specimens`,
 //! `tier3`, `screens` and `snapshots`, and the sheet holds every source
-//! without it. The tool warns of each list row that names no baseline.
+//! without it. `--changed` leaves out the baselines that only an unapproved
+//! list names, so the sheet holds the moved and added ones. The tool warns of each list row that names no baseline.
 //!
 //! `picture-sheet --apply FILE [--root DIR]` takes the rows the sheet's
 //! page wrote into FILE, `LIST<TAB>NAME` each, off their unapproved lists
@@ -20,7 +21,7 @@ use std::process::ExitCode;
 
 use vtium_picture_sheet::{Change, Options, Source, Today};
 
-const USAGE: &str = "usage: picture-sheet --base REV [--head REV] [--notes FILE] [--out DIR] [--title TEXT] [--root DIR] [--only tier1,tier2,render,specimens,tier3,screens,snapshots]\n       picture-sheet --apply FILE [--root DIR]";
+const USAGE: &str = "usage: picture-sheet --base REV [--head REV] [--notes FILE] [--out DIR] [--title TEXT] [--root DIR] [--only tier1,tier2,render,specimens,tier3,screens,snapshots] [--changed]\n       picture-sheet --apply FILE [--root DIR]";
 
 fn main() -> ExitCode {
     let mut options = Options {
@@ -30,11 +31,16 @@ fn main() -> ExitCode {
         notes: None,
         title: "Picture sheet".to_string(),
         only: Vec::new(),
+        changed: false,
     };
     let mut out = PathBuf::from("target/picture-sheet");
     let mut approvals = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
+        if arg == "--changed" {
+            options.changed = true;
+            continue;
+        }
         let Some(value) = args.next() else {
             eprintln!("{USAGE}");
             return ExitCode::from(2);

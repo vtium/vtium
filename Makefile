@@ -1615,13 +1615,14 @@ picture-sheet: export PICTURE_SHEET_NOTES = $(value NOTES)
 picture-sheet: export PICTURE_SHEET_OUT = $(or $(value OUT),target/picture-sheet)
 picture-sheet: export PICTURE_SHEET_ONLY = $(value ONLY)
 picture-sheet: export PICTURE_SHEET_APPLY = $(value APPLY)
-picture-sheet: ## Write the V3 picture sheet of every unapproved baseline and every baseline that moved or was added between BASE and HEAD, each at 1:1 with an approval form, to target/picture-sheet/index.html, and the files to publish to files.json beside it (BASE=COMMIT, HEAD=COMMIT, NOTES=TSV, OUT=DIR, ONLY=tier1,tier2,render,specimens,tier3,screens,snapshots); APPLY=FILE takes the page's approved rows off the unapproved lists instead
+picture-sheet: export PICTURE_SHEET_CHANGED = $(value CHANGED)
+picture-sheet: ## Write the V3 picture sheet of every unapproved baseline and every baseline that moved or was added between BASE and HEAD, each at 1:1 with an approval form, to target/picture-sheet/index.html, and the files to publish to files.json beside it (BASE=COMMIT, HEAD=COMMIT, NOTES=TSV, OUT=DIR, ONLY=tier1,tier2,render,specimens,tier3,screens,snapshots, CHANGED=1 for the moved and added baselines alone); APPLY=FILE takes the page's approved rows off the unapproved lists instead
 	cargo build -q --release -p vtium-picture-sheet
 	@if [ -n "$$PICTURE_SHEET_APPLY" ]; then \
 		$(or $(CARGO_TARGET_DIR),target)/release/picture-sheet --apply "$$PICTURE_SHEET_APPLY"; \
 	else \
 		test -n "$$PICTURE_SHEET_BASE" || { echo "make picture-sheet needs BASE=<commit>, or APPLY=<file>" >&2; exit 2; }; \
-		$(or $(CARGO_TARGET_DIR),target)/release/picture-sheet --base "$$PICTURE_SHEET_BASE" --head "$$PICTURE_SHEET_HEAD" --out "$$PICTURE_SHEET_OUT" $${PICTURE_SHEET_NOTES:+--notes "$$PICTURE_SHEET_NOTES"} $${PICTURE_SHEET_ONLY:+--only "$$PICTURE_SHEET_ONLY"}; \
+		$(or $(CARGO_TARGET_DIR),target)/release/picture-sheet --base "$$PICTURE_SHEET_BASE" --head "$$PICTURE_SHEET_HEAD" --out "$$PICTURE_SHEET_OUT" $${PICTURE_SHEET_NOTES:+--notes "$$PICTURE_SHEET_NOTES"} $${PICTURE_SHEET_ONLY:+--only "$$PICTURE_SHEET_ONLY"} $${PICTURE_SHEET_CHANGED:+--changed}; \
 	fi
 
 # make unused runs the unused-code check of ADR-1515, tools/unused. It
