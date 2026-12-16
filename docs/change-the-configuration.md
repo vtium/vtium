@@ -154,7 +154,7 @@ These steps give the look `my-look` the font set `jetbrains-mono`, and activate 
 1. Press Alt+L, Enter on `my-look`, Down to `Font set` and Enter.
 2. Press Ctrl+F, type `^jetbrains-mono` and press Enter to pick `jetbrains-mono`. A search that starts with `^` matches names that start with what follows.
 3. The card's fonts read `3 fonts not active · [A] Activate`. Press `f` for `[f] Fix`. It activates the fonts and says `Activated 3 fonts the configuration uses. [Ctrl+Z] undoes it.`
-4. Press Esc, then Ctrl+S. The review lists the fonts under `Fonts it activates or deactivates`. Press Ctrl+S to save.
+4. Press Esc, then Ctrl+S. The review lists the fonts under `Fonts that Save activates or deactivates`. Press Ctrl+S to save.
 
 ![A look's card with the font set jetbrains-mono: two fonts not active, one missing, and [f] Fix on the action bar](figures/howto-jetbrains-mono.png)
 
@@ -316,7 +316,7 @@ Each save keeps the file it replaces, in `~/.config/vtium/installed/`. These ste
 
 1. Press Alt+F for the File menu, then `h` for History. It lists the earlier versions by the time a save replaced each one.
 2. Pick a version and press Enter. A sheet names the version and offers `[v] View changes`, which shows what it would change, and `[a] Use this version`.
-3. Press `a`. vtium-config loads the version as one change: `Using the version of 2026-11-27 09:00: one change, not saved. [Ctrl+Z] takes it back.`
+3. Press `a`. vtium-config loads the version as one change: `Restored the snapshot of 2026-11-27 09:00 as 1 change. Press [Ctrl+Z] to undo.`
 4. Press Ctrl+S, read the review, and press Ctrl+S to save.
 
 ![The sheet of an earlier version: when a save replaced it, [v] View changes and [a] Use this version](figures/howto-restore-version.png)

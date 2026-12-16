@@ -15,7 +15,7 @@ the look's fix is a macro that ends in the card's [A]	crates/vtium-config-core/s
 the fonts activated are those installed and trusted, as one change	crates/vtium-config-tab-looks/src/missing.rs	activate
 Activated 3 fonts the configuration uses. [Ctrl+Z] undoes it.	crates/vtium-config-core/src/fontuse/activate/words.rs	activated
 a font that is not installed is never activated	crates/vtium-config-core/src/fontuse/activate.rs	Activated::of
-the review lists Fonts it activates or deactivates	crates/vtium-config-tui/src/save/review.rs	lines
+the review lists Fonts that Save activates or deactivates	crates/vtium-config-tui/src/save/review.rs	lines
 the activations wait beside the draft, in NAME.batch	crates/vtium-config-core/src/batch/mod.rs	Changes
 Save writes batch.conf, then vtium.conf	crates/vtium-config-core/src/drafts.rs	install
 batch.conf, /etc/vtium/batch.conf	crates/vtium-settings/src/batch.rs	BATCH_FILE
