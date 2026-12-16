@@ -6014,7 +6014,7 @@ fn a_bitmap_frits_own_cell_unanswered_falls_back_within_its_bound() {
     assert_eq!(
         fell,
         [
-            "the font set t's own cell is not known (the font helper gave no answer in 100 ms): it draws in the display's cell"
+            "the font set t's own cell is not known (the font helper gave no answer in 100 ms). The font set draws in the character cell of the display."
         ],
         "{lines:?}"
     );
@@ -6040,7 +6040,7 @@ fn a_bitmap_frits_own_cell_that_comes_late_is_taken_from_the_next_frame() {
     let fell = logged();
     assert!(
         fell.iter().any(|l| l
-            == "the font set t's own cell is not known (the font helper gave no answer in 100 ms): it draws in the display's cell"),
+            == "the font set t's own cell is not known (the font helper gave no answer in 100 ms). The font set draws in the character cell of the display."),
         "{fell:?}"
     );
     std::fs::write(&go, b"").expect("the go file");
@@ -6181,7 +6181,7 @@ fn a_late_outline_cell_is_drawn_from_the_next_frame() {
     let lines = logged();
     assert!(
         lines.iter().any(|l| l
-            == "the font set t's cell at 22 pixels is not known (the font helper gave no answer in 100 ms): it draws as wide as the built-in font"),
+            == "the font set t's cell at 22 pixels is not known (the font helper gave no answer in 100 ms). The font set draws as wide as the built-in font."),
         "{lines:?}"
     );
     // opening the FIFO to write lets the stand-in's answers go
@@ -6424,7 +6424,7 @@ fn a_frit_with_an_unreadable_cell_leaves_the_built_in_font() {
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("look default: t cannot draw, so the built-in font draws in its place. line 2: cell=10 is not WIDTHxHEIGHT")),
+            .any(|l| l.starts_with("look default: the built-in font draws in place of t. line 2: cell=10 is not WIDTHxHEIGHT")),
         "{lines:?}"
     );
     assert!(lines.iter().all(|l| !l.contains("create")), "{lines:?}");
@@ -6931,7 +6931,7 @@ fn an_outline_frits_size_is_points_at_the_displays_density() {
     assert_eq!(
         assumed(),
         [
-            "display MEM-1 reports no physical size: vtium assumes 96 DPI, which display-dpi can state"
+            "display MEM-1 reports no physical size. vtium uses 96 DPI until display-dpi in vtium.conf sets the DPI."
         ]
     );
     // font-size is points too, and wins over size=
@@ -7286,9 +7286,7 @@ fn a_frit_others_can_change_is_not_read() {
     let lines = logged();
     for why in [&g, &o] {
         let name = if why == &g { "g" } else { "o" };
-        let line = format!(
-            "look default: {name} cannot draw, so the built-in font draws in its place. {why}"
-        );
+        let line = format!("look default: the built-in font draws in place of {name}. {why}");
         assert_eq!(
             lines.iter().filter(|l| **l == line).count(),
             1,
@@ -7298,7 +7296,7 @@ fn a_frit_others_can_change_is_not_read() {
     let h = osc50(&["--font-name=t"], "\\033]50;g\\007", fonts.clone());
     assert_eq!(h.app.font_name(), "t");
     let line = format!(
-        "OSC 50 asked for the font g: {}; the font stays t, and OSC 50's further refusals are counted until a switch",
+        "OSC 50 asked for the font g: {}. The font stays t. vtium counts the later refusals of OSC 50 until a font switch.",
         g.trim_end_matches('.')
     );
     let lines = logged();
@@ -7333,7 +7331,7 @@ fn a_refused_frit_is_logged_once_at_the_start() {
     assert_eq!(
         about,
         [&format!(
-            "look default: g cannot draw, so the built-in font draws in its place. vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only its owner can change it."
+            "look default: the built-in font draws in place of g. vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only its owner can change it."
         )],
         "{lines:?}"
     );
@@ -8506,7 +8504,7 @@ mod gpu_path {
         let (shown, whole, log) = drawn(&["--hwaccel"], GpuSource::Test(Arc::clone(&gpu)));
         let refused: Vec<&String> = log
             .iter()
-            .filter(|l| l.contains("the GPU path cannot set it up"))
+            .filter(|l| l.contains("The GPU path cannot set up the display"))
             .collect();
         assert_eq!(refused.len(), 1, "{log:#?}");
         assert!(refused[0].starts_with("display MEM-1: "), "{log:#?}");
@@ -8625,7 +8623,7 @@ mod gpu_path {
         let all = logged();
         let lines: Vec<&String> = all
             .iter()
-            .filter(|l| l.contains("a frame failed on the GPU path"))
+            .filter(|l| l.contains("a frame that failed on the GPU path"))
             .collect();
         assert_eq!(lines.len(), 1, "{all:#?}");
         assert!(lines[0].starts_with("display MEM-1: "), "{all:#?}");

@@ -153,7 +153,7 @@ fn the_path_names_a_file_a_theme_or_neither() {
     assert_eq!(
         unusable_line(&default),
         format!(
-            "The pointer file {} is neither an SVG file nor a folder that holds a cursors folder, so vtium draws its own pointer pictures.",
+            "vtium draws its own pointer pictures. The pointer file {} is not an SVG file, and not a folder that holds a cursors folder.",
             default.display()
         )
     );
@@ -187,7 +187,7 @@ fn a_file_vtium_does_not_read_is_logged_with_why() {
     assert_eq!(
         read(&long, &gate(&rule, &long), 16),
         Err(format!(
-            "vtium does not read the pointer file {}, because it is longer than 1 MiB.",
+            "vtium does not read the pointer file {}, because the file is longer than 1 MiB.",
             long.display()
         ))
     );
@@ -401,14 +401,14 @@ fn a_theme_takes_each_shapes_first_drawable_file_in_order() {
         "{log:?}"
     );
     assert!(
-        log.warnings[1].starts_with("The font helper cannot draw the wait shape from")
+        log.warnings[1].starts_with("vtium draws its own picture for the wait shape. The font helper cannot draw that shape from")
             && log.warnings[1].contains("Xcur"),
         "{log:?}"
     );
     assert_eq!(
         log.infos,
         [format!(
-            "The pointer file {} has no picture for the ns-resize shape, so vtium draws its own pictures for it.",
+            "vtium draws its own pictures for the ns-resize shape, because the pointer file {} has no picture for it.",
             dir.display()
         )]
     );
@@ -467,14 +467,14 @@ fn an_svg_file_draws_at_each_height_asked_and_logs_once() {
     assert_eq!(
         log.warnings,
         [format!(
-            "The font helper cannot draw the wait shape from {}, because its symbol has no data-hotspot. vtium draws its own picture for that shape.",
+            "vtium draws its own picture for the wait shape. The font helper cannot draw that shape from {}, because its symbol has no data-hotspot.",
             small.display()
         )]
     );
     assert_eq!(
         log.infos,
         [format!(
-            "The pointer file {} has no picture for the text, pointer, crosshair, progress, not-allowed, move, ew-resize and ns-resize shapes, so vtium draws its own pictures for them.",
+            "vtium draws its own pictures for the text, pointer, crosshair, progress, not-allowed, move, ew-resize and ns-resize shapes, because the pointer file {} has no picture for them.",
             small.display()
         )]
     );
@@ -541,7 +541,7 @@ fn a_failed_helper_gives_the_file_up() {
     assert_eq!(
         svg.take_log().warnings,
         [format!(
-            "The font helper cannot draw the pointer file {}, so vtium draws its own pictures for the shapes it has no picture for yet. The reason: the font helper gave no answer for 10 s.",
+            "vtium draws its own pictures for each shape that has no picture yet. The font helper cannot draw the pointer file {}, because the font helper gave no answer for 10 s.",
             path.display()
         )]
     );

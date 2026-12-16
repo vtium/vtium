@@ -857,12 +857,13 @@ fn a_mode_past_the_gpus_largest_renderbuffer_holds_only_its_own_head_on_the_cpu_
     );
     let refused: Vec<&String> = lines
         .iter()
-        .filter(|l| l.contains("the GPU path cannot set it up"))
+        .filter(|l| l.contains("The GPU path cannot set up the display"))
         .collect();
     assert_eq!(refused.len(), 1, "{lines:#?}");
     assert!(
-        refused[0].starts_with("display MEM-2: the GPU path cannot set it up at 640x320")
-            && refused[0].contains("passes the GPU's largest renderbuffer, 400,"),
+        refused[0].starts_with("display MEM-2: display group ")
+            && refused[0].contains("The GPU path cannot set up the display at 640x320")
+            && refused[0].contains("is larger than the GPU's largest renderbuffer, 400,"),
         "{lines:#?}"
     );
     assert_eq!(
@@ -941,7 +942,7 @@ fn heads_whose_driver_hangs_letting_go_hold_the_exit_one_bound_in_all() {
         .iter()
         .filter(|l| {
             l.ends_with(&format!(
-                ": the GPU driver did not release the head within {} ms; vtium goes on without waiting",
+                ": the GPU driver did not release the display group within {} ms. vtium goes on and does not wait.",
                 vtium::painter::LET_GO_MS
             ))
         })
@@ -1062,9 +1063,9 @@ fn a_display_whose_buffer_the_gpu_cannot_import_draws_through_a_copy() {
     assert_eq!(said.len(), 1, "{lines:#?}");
     assert!(
         said[0]
-            .starts_with("Display MEM-1: the GPU cannot draw straight into the buffers it shows (")
+            .starts_with("Display MEM-1: the GPU draws the frames through a copy. The GPU cannot draw straight into the buffers of the display (")
             && said[0].contains("the test's GPU cannot import the display's buffer")
-            && said[0].ends_with("), so it draws them through a copy."),
+            && said[0].ends_with(")."),
         "{lines:#?}"
     );
     assert!(s.until(BOUND, |a| head_shows(a, "console", "ready")));
