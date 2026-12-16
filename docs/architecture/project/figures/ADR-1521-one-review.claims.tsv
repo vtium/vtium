@@ -1,0 +1,21 @@
+# Claims of ADR-1521-one-review.svg, the figure of ADR-1521's Decision. The review, its verdict file and its apply step are not built yet, so those rows rest on the record's own sentences. The rows for what exists today rest on the code that the review grows from or reads.
+element	file	symbol
+the stores of baselines that a passing gate line leaves, which the review reads	tools/picture-sheet/src/stores.rs	STORES
+tier 2's drawing of today, held against an unapproved baseline	tools/picture-sheet/src/stores.rs	Store::today
+tier 3's report figures	tools/tier3/t3_common.py	REPORT = os.path.join(OUT, "report.json")
+tier 3 joins only when its report is of this tree	docs/architecture/project/ADR-1521-the-maintainer-reviews-each-batch-in-one-review-that-a-passing-gate-line-writes-every-verdict-takes-one-format-and-one-step-applies-them-all.md	Otherwise the index says that tier 3 has not run on this tree.
+the use cases' look-for pictures	tools/tier3/t3_use_cases.py	look-N.png
+make review, from main's merge base	docs/architecture/project/ADR-1521-the-maintainer-reviews-each-batch-in-one-review-that-a-passing-gate-line-writes-every-verdict-takes-one-format-and-one-step-applies-them-all.md	with BASE set to the merge base of HEAD and `origin/main`
+the review's index and its three sections	docs/architecture/project/ADR-1521-the-maintainer-reviews-each-batch-in-one-review-that-a-passing-gate-line-writes-every-verdict-takes-one-format-and-one-step-applies-them-all.md	The review is an index and its parts (D6). The index has three sections:
+the parts of at most 512 files, in their order, the backlog last	docs/architecture/project/ADR-1521-the-maintainer-reviews-each-batch-in-one-review-that-a-passing-gate-line-writes-every-verdict-takes-one-format-and-one-step-applies-them-all.md	The parts come in a fixed order:
+the files a part publishes, which the sheet lists in files.json today	tools/picture-sheet/src/lib.rs	write
+pass, fail or blocked and a note on the page	docs/architecture/project/ADR-1521-the-maintainer-reviews-each-batch-in-one-review-that-a-passing-gate-line-writes-every-verdict-takes-one-format-and-one-step-applies-them-all.md	One of `pass`, `fail` and `blocked`, the test results of ADR-1503 D11.
+the verdict file under the review's BASE and HEAD	docs/architecture/project/ADR-1521-the-maintainer-reviews-each-batch-in-one-review-that-a-passing-gate-line-writes-every-verdict-takes-one-format-and-one-step-applies-them-all.md	A review's verdict file starts with `# review BASE HEAD`
+make vt-accept on a real VT	Makefile	vt-accept:
+the pass record's answers as rows	tools/vt/feedback.sh	feedback.sh --tsv PASS
+make review APPLY, every verdict in one step	docs/architecture/project/ADR-1521-the-maintainer-reviews-each-batch-in-one-review-that-a-passing-gate-line-writes-every-verdict-takes-one-format-and-one-step-applies-them-all.md	`make review APPLY=FILE...` reads one or more verdict files
+a pass takes the baseline off its unapproved list, as the sheet's apply step does today	tools/picture-sheet/src/apply.rs	apply
+a fail or blocked becomes a row of the fix list	docs/architecture/project/ADR-1521-the-maintainer-reviews-each-batch-in-one-review-that-a-passing-gate-line-writes-every-verdict-takes-one-format-and-one-step-applies-them-all.md	becomes a row of `target/review/fixes.tsv`
+a question's answer becomes an adr consider line	docs/architecture/project/ADR-1521-the-maintainer-reviews-each-batch-in-one-review-that-a-passing-gate-line-writes-every-verdict-takes-one-format-and-one-step-applies-them-all.md	becomes an `adr consider` command line
+a word's new text becomes a CSV row for make strings-import	docs/architecture/project/ADR-1521-the-maintainer-reviews-each-batch-in-one-review-that-a-passing-gate-line-writes-every-verdict-takes-one-format-and-one-step-applies-them-all.md	so `make strings-import` puts it into its words.rs
+the verdict files committed under docs/acceptance/	docs/architecture/project/ADR-1521-the-maintainer-reviews-each-batch-in-one-review-that-a-passing-gate-line-writes-every-verdict-takes-one-format-and-one-step-applies-them-all.md	are copied under `docs/acceptance/`
