@@ -896,7 +896,7 @@ pub fn warning_no_look(
 ) -> fmt::Result {
     write!(
         f,
-        "Head {head} uses the default look, because vtium.conf has no look named {look}. Add a `{heading}` section with that name, or change the `{key}` line of the display group."
+        "Display group {head} uses the default look, because vtium.conf has no look named {look}. Add a `{heading}` section with that name, or change the `{key}` line of the display group."
     )
 }
 
@@ -1350,7 +1350,7 @@ pub const AT_START_AS_WRITTEN: &str = "vtium starts with this file as written an
 
 /// What a start does with a vtium.conf of rules and no head, under the open
 /// policy.
-pub const AT_START_RULES_NO_HEAD_OPEN: &str = "vtium starts with the rules of this file, because the file has rules but no display group. Each display that no rule turns off shows a notice that the display is not configured for any terminal.";
+pub const AT_START_RULES_NO_HEAD_OPEN: &str = "vtium starts with the rules of this file, because the file has rules but no display group. Each display that no rule turns off shows a notice that the display is not configured for any display group.";
 
 /// What a start does with a vtium.conf with no head, under the closed policy.
 pub const AT_START_NO_HEAD_CLOSED: &str = "vtium starts with every display off and takes no input. This file has no display group, and its policy is closed.";
