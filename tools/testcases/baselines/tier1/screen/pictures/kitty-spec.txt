@@ -1,0 +1,26 @@
+size 40x7
+cursor 33,6
+flags AUTO_WRAP
+reply 1b5f47693d34343b454e4f454e543a4e6f2064657374696e6174696f6e206672616d65206e756d62657220352065786973747320696e20696d6167652069643a2034341b5c1b5f47693d34342c703d313b454359434c453a72656c617469766520706c6163656d656e7420776f756c64206d616b652061206379636c651b5c
+row 0 |kitty f=8: colors 1 to 6, 248 and 249|
+attr 0 0-36 fg=8
+row 1 |                 sent before OSC 4|
+attr 1 17-33 fg=8
+row 2 ||
+row 3 |                 sent after OSC 4|
+attr 3 17-32 fg=8
+row 4 ||
+row 5 |a 1x1 picture over two cells:|
+attr 5 0-28 fg=8
+row 6 |red i=40, then green with no id:|
+attr 6 0-31 fg=8
+placement 0 row 6 col 33 box 2x1 at 0,0 size 16x16 src 0,0 1x1 cell 8x16 z 0 above-text kitty image 0 opaque
+placement 1 row 6 col 33 box 2x1 at 0,0 size 16x16 src 0,0 1x1 cell 8x16 z 0 above-text kitty image 1 opaque
+placement 2 row 1 col 0 box 16x1 at 0,0 size 128x16 src 0,0 64x8 cell 8x16 z 0 above-text kitty image 2 opaque
+placement 3 row 3 col 0 box 16x1 at 0,0 size 128x16 src 0,0 64x8 cell 8x16 z 0 above-text kitty image 3 opaque
+placement 4 row 5 col 31 box 2x1 at 0,0 size 16x16 src 0,0 1x1 cell 8x16 z 0 above-text kitty image 4 opaque
+image 0 1x1 digest a41e77bd
+image 1 1x1 digest 16c70cdb
+image 2 64x8 digest bd0cfdc5
+image 3 64x8 digest bd0cfdc5
+image 4 1x1 digest 16c70cdb

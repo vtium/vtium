@@ -836,7 +836,7 @@ mod tests {
     }
 
     /// The isolated test cases, by their ids, in the repository's order.
-    const ALONE: [&str; 12] = [
+    const ALONE: [&str; 13] = [
         "emoji/wide-margin",
         "screen/wide-margin",
         "screen/ink-scheme",
@@ -849,6 +849,7 @@ mod tests {
         "attributes/rapid-blink",
         "screen/cursor-shape",
         "pictures/kitty-animation",
+        "pictures/kitty-spec",
     ];
 
     // The isolated test cases end the card, after the pages the others
@@ -903,9 +904,10 @@ mod tests {
     }
 
     // Each screen of its own, followed by RESET, leaves the terminal as it
-    // started. The ink scheme, reverse video, the palette change and the
-    // cursor's shape keep what they set until RESET; the scroll region and
-    // the paragraph direction put back theirs themselves.
+    // started. The ink scheme, reverse video, the palette changes of
+    // screen/palette-change and pictures/kitty-spec, and the cursor's shape
+    // keep what they set until RESET; the scroll region and the paragraph
+    // direction put back theirs themselves.
     #[test]
     fn the_reset_puts_back_what_each_screen_sets() {
         for (p, l) in grids() {
@@ -936,7 +938,8 @@ mod tests {
                     "screen/ink-scheme",
                     "screen/reverse-screen",
                     "screen/palette-change",
-                    "screen/cursor-shape"
+                    "screen/cursor-shape",
+                    "pictures/kitty-spec"
                 ],
                 "{at}"
             );

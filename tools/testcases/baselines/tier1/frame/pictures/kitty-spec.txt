@@ -1,0 +1,29 @@
+size 40x7
+cursor 33,6
+flags AUTO_WRAP
+reply 1b5f47693d34343b454e4f454e543a4e6f2064657374696e6174696f6e206672616d65206e756d62657220352065786973747320696e20696d6167652069643a2034341b5c1b5f47693d34342c703d313b454359434c453a72656c617469766520706c6163656d656e7420776f756c64206d616b652061206379636c651b5c
+palette legacy fg=#e5e5e5 bg=#000000
+changed 280
+frame-cursor 33,6 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |kitty f=8: colors 1 to 6, 248 and 249|
+cells 0 0-36 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 1 |                 sent before OSC 4|
+cells 1 17-33 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 2 ||
+row 3 |                 sent after OSC 4|
+cells 3 17-32 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 4 ||
+row 5 |a 1x1 picture over two cells:|
+cells 5 0-28 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 6 |red i=40, then green with no id:|
+cells 6 0-31 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+placement 0 row 6 col 33 box 2x1 at 0,0 size 16x16 src 0,0 1x1 cell 8x16 z 0 above-text kitty image 0 opaque changed
+placement 1 row 6 col 33 box 2x1 at 0,0 size 16x16 src 0,0 1x1 cell 8x16 z 0 above-text kitty image 1 opaque changed
+placement 2 row 1 col 0 box 16x1 at 0,0 size 128x16 src 0,0 64x8 cell 8x16 z 0 above-text kitty image 2 opaque changed
+placement 3 row 3 col 0 box 16x1 at 0,0 size 128x16 src 0,0 64x8 cell 8x16 z 0 above-text kitty image 3 opaque changed
+placement 4 row 5 col 31 box 2x1 at 0,0 size 16x16 src 0,0 1x1 cell 8x16 z 0 above-text kitty image 4 opaque changed
+image 0 1x1 digest a41e77bd
+image 1 1x1 digest 16c70cdb
+image 2 64x8 digest bd0cfdc5
+image 3 64x8 digest bd0cfdc5
+image 4 1x1 digest 16c70cdb

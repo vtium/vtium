@@ -87,3 +87,5 @@
 93-emoji-styles@acceptance-bitmap languages/emoji@acceptance-bitmap
 96-kitty pictures/kitty-below pictures/kitty-above
 97-kitty-layers pictures/kitty-layers
+69-kitty-spec pictures/kitty-spec
+95-sixel pictures/sixel@acceptance-bitmap

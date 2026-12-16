@@ -2469,9 +2469,12 @@ class Record(Case):
         # The card holds every still test (ADR-1517 D1), and the test
         # repository the checks of each page card.map names: such a page has
         # left sections, or is retired there, which the walk leaves out of a
-        # full pass. Each test case the map names exists, in the font set
-        # the map names when it names one. No page of its own is named as a
-        # test case is.
+        # full pass. Each test case the map names exists, named with @ and a
+        # font set exactly when the walk asks it in one, and a page walked in
+        # a font set names its test cases in that font set. A page walked in
+        # no font set may name a test case the walk asks in one, as 95-sixel
+        # names pictures/sixel@acceptance-bitmap. No page of its own is named
+        # as a test case is.
         questions = all_questions()
         ids = [q[0] for q in questions]
         sets = {q[0]: q[4].split(",") if q[4] else [] for q in questions}
@@ -2488,7 +2491,8 @@ class Record(Case):
                 for t in tests:
                     id, _, in_set = t.partition("@")
                     self.assertIn(id, ids, "the map names a test case the repository does not have")
-                    self.assertEqual(in_set, frit, "a test case in another font set than its page")
+                    if frit:
+                        self.assertEqual(in_set, frit, "a test case in another font set than its page")
                     self.assertEqual(bool(in_set), bool(sets[id]), "a font set for a test case on the card")
                     if in_set:
                         self.assertIn(in_set, sets[id])
@@ -3262,7 +3266,7 @@ class CardWalk(Case):
     # the screens of their own, which follow the card's blocks
     ALONE = ["screen/wide-margin", "screen/ink-scheme", "screen/double-size", "screen/scroll-region",
              "screen/bidi", "screen/reverse-screen", "screen/palette-change", "attributes/blink",
-             "attributes/rapid-blink", "screen/cursor-shape", "pictures/kitty-animation"]
+             "attributes/rapid-blink", "screen/cursor-shape", "pictures/kitty-animation", "pictures/kitty-spec"]
 
     def test_each_screen_of_its_own_is_asked_once_on_a_screen_to_itself(self):
         # Each changes a whole row or the whole screen, or animates, so it

@@ -1,0 +1,63 @@
+# kitty graphics as the protocol's text says (ADR-1100 D4, D13, D14,
+# D15). Two bars, each one kitty picture in the palette format f=8:
+# pixels that are indices into the terminal's colors, 1 to 6, then 248,
+# the default background, and 249, the default foreground, each index
+# eight pixels wide and eight tall, so a bar scaled into 16 cells shows
+# eight blocks of two cells. The first bar is sent before OSC 4 changes
+# colors 1 to 6, and the protocol says such a picture "is drawn using the
+# current colors of the terminal and is automatically redrawn when they
+# change", so it takes the new colors. The second bar is sent after the change.
+#
+# Then a red picture of one pixel over two cells, image 44, and two
+# commands about it that are answered: a composition onto frame 5, which
+# does not exist, and a placement that names itself as its parent. The
+# replies show in no drawing; tier 1's frame baseline holds them. The
+# first ends with no line feed, since the protocol says a reply holds
+# "only printable characters and spaces", and the second is ECYCLE, as
+# the protocol answers a cycle.
+#
+# Last, a red picture with the id 40, then a green picture with no id, at
+# the same cell and z. A picture with no id has the id 0, and the lower
+# id draws below, so the red one stays on top.
+#
+# The page 69-kitty-spec also sent the bar compressed with zlib (o=z),
+# which only the image helper inflates; tier 1's corpus case
+# kit-spec-indexed-media checks o=z with f=8.
+title: kitty palette pictures, replies and ids
+covers: image.kitty, image.kitty-relative, ADR-1100 D4, ADR-1100 D13, ADR-1100 D14, ADR-1100 D15
+expected: Two bars of eight blocks, the same colors in both: orange, yellow, teal, purple, pink and gray, then the background and the text color. Under them a red square right of each of the two lines of words.
+fail: The first bar still in red, green, yellow, blue, magenta and cyan, the two bars in different colors, a bar missing, or a green square.
+isolated: OSC 4 changes colors 1 to 6 on the whole screen.
+size: 40x7
+fixture:
+1 \e[90mkitty f=8: colors 1 to 6, 248 and 249
+2 \e_Ga=T,i=41,q=2,C=1,f=8,s=64,v=8,c=16,r=1;AQEBAQEBAQECAgICAgICAgMDAwMDAwMDB
++ AQEBAQEBAQFBQUFBQUFBQYGBgYGBgYG+Pj4+Pj4+Pj5+fn5+fn5+QEBAQEBAQEBAgICAgICAgIDA
++ wMDAwMDAwQEBAQEBAQEBQUFBQUFBQUGBgYGBgYGBvj4+Pj4+Pj4+fn5+fn5+fkBAQEBAQEBAQICA
++ gICAgICAwMDAwMDAwMEBAQEBAQEBAUFBQUFBQUFBgYGBgYGBgb4+Pj4+Pj4+Pn5+fn5+fn5AQEBA
++ QEBAQECAgICAgICAgMDAwMDAwMDBAQEBAQEBAQFBQUFBQUFBQYGBgYGBgYG+Pj4+Pj4+Pj5+fn5+
++ fn5+QEBAQEBAQEBAgICAgICAgIDAwMDAwMDAwQEBAQEBAQEBQUFBQUFBQUGBgYGBgYGBvj4+Pj4+
++ Pj4+fn5+fn5+fkBAQEBAQEBAQICAgICAgICAwMDAwMDAwMEBAQEBAQEBAUFBQUFBQUFBgYGBgYGB
++ gb4+Pj4+Pj4+Pn5+fn5+fn5AQEBAQEBAQECAgICAgICAgMDAwMDAwMDBAQEBAQEBAQFBQUFBQUFB
++ QYGBgYGBgYG+Pj4+Pj4+Pj5+fn5+fn5+QEBAQEBAQEBAgICAgICAgIDAwMDAwMDAwQEBAQEBAQEB
++ QUFBQUFBQUGBgYGBgYGBvj4+Pj4+Pj4+fn5+fn5+fk=\e\\
++ \e[{row 2};{col 18}H\e[90msent before OSC 4
++ \e]4;1;rgb:ff/80/00\e\\\e]4;2;rgb:f0/e0/40\e\\\e]4;3;rgb:20/a0/a0\e\\
++ \e]4;4;rgb:80/40/c0\e\\\e]4;5;rgb:ff/90/c0\e\\\e]4;6;rgb:80/80/80\e\\
+4 \e_Ga=T,i=42,q=2,C=1,f=8,s=64,v=8,c=16,r=1;AQEBAQEBAQECAgICAgICAgMDAwMDAwMDB
++ AQEBAQEBAQFBQUFBQUFBQYGBgYGBgYG+Pj4+Pj4+Pj5+fn5+fn5+QEBAQEBAQEBAgICAgICAgIDA
++ wMDAwMDAwQEBAQEBAQEBQUFBQUFBQUGBgYGBgYGBvj4+Pj4+Pj4+fn5+fn5+fkBAQEBAQEBAQICA
++ gICAgICAwMDAwMDAwMEBAQEBAQEBAUFBQUFBQUFBgYGBgYGBgb4+Pj4+Pj4+Pn5+fn5+fn5AQEBA
++ QEBAQECAgICAgICAgMDAwMDAwMDBAQEBAQEBAQFBQUFBQUFBQYGBgYGBgYG+Pj4+Pj4+Pj5+fn5+
++ fn5+QEBAQEBAQEBAgICAgICAgIDAwMDAwMDAwQEBAQEBAQEBQUFBQUFBQUGBgYGBgYGBvj4+Pj4+
++ Pj4+fn5+fn5+fkBAQEBAQEBAQICAgICAgICAwMDAwMDAwMEBAQEBAQEBAUFBQUFBQUFBgYGBgYGB
++ gb4+Pj4+Pj4+Pn5+fn5+fn5AQEBAQEBAQECAgICAgICAgMDAwMDAwMDBAQEBAQEBAQFBQUFBQUFB
++ QYGBgYGBgYG+Pj4+Pj4+Pj5+fn5+fn5+QEBAQEBAQEBAgICAgICAgIDAwMDAwMDAwQEBAQEBAQEB
++ QUFBQUFBQUGBgYGBgYGBvj4+Pj4+Pj4+fn5+fn5+fk=\e\\
++ \e[{row 4};{col 18}H\e[90msent after OSC 4
+6 \e[90ma 1x1 picture over two cells:
++ \e[{row 6};{col 32}H\e_Ga=T,i=44,p=1,q=2,C=1,c=2,r=1,f=24,s=1,v=1;/wAA\e\\
++ \e_Ga=c,i=44,r=1,c=5\e\\\e_Ga=p,i=44,p=1,P=44,Q=1\e\\
+7 \e[90mred i=40, then green with no id:
++ \e[{row 7};{col 34}H\e_Ga=T,i=40,q=2,C=1,f=24,s=1,v=1,c=2,r=1;/wAA\e\\
++ \e_Ga=T,q=2,C=1,f=24,s=1,v=1,c=2,r=1;AP8A\e\\
