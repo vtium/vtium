@@ -67,7 +67,7 @@ pub enum Place {
     Top,
     /// The `[look NAME]` section of this name.
     Look(String),
-    /// The `[head NAME]` section of this name.
+    /// The `[display-group NAME]` section of this name.
     Head(String),
 }
 
@@ -334,11 +334,11 @@ mod tests {
     fn a_looks_and_a_heads_keys_are_compared_by_the_sections_name() {
         let old = "version = 1\n\
                    [look big]\nfont-name = terminus\nfont-size = 14\n\
-                   [head main]\nlook = big\nsmooth-scroll = on\n\
+                   [display-group main]\nlook = big\nsmooth-scroll = on\n\
                    [rules]\ndisplay * -> main\ninput * -> main\n";
         let new = "version = 1\n\
                    [look big]\nfont-name = terminus\nfont-size = 16\nvtlook = crt\n\
-                   [head main]\nlook = big\n\
+                   [display-group main]\nlook = big\n\
                    [rules]\ndisplay * -> main\ninput * -> main\n";
         assert_eq!(
             names(&changes(old.as_bytes(), new.as_bytes())),
@@ -354,11 +354,11 @@ mod tests {
     fn a_section_only_one_file_has_changes_each_key_it_sets() {
         let old = "version = 1\n\
                    [look big]\nfont-size = 14\n\
-                   [head main]\n\
+                   [display-group main]\n\
                    [rules]\ndisplay * -> main\ninput * -> main\n";
         let new = "version = 1\n\
                    [look small]\nfont-size = 8\n\
-                   [head main]\n\
+                   [display-group main]\n\
                    [rules]\ndisplay * -> main\ninput * -> main\n";
         assert_eq!(
             names(&changes(old.as_bytes(), new.as_bytes())),

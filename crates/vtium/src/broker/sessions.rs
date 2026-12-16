@@ -235,7 +235,7 @@ fn caps(top: &Config) -> Caps {
     };
     Caps {
         head: count(
-            &keys::HEAD_CONSOLES_MAX,
+            &keys::DISPLAY_GROUP_CONSOLES_MAX,
             vtium_settings::HEAD_CONSOLES_DEFAULT,
         ),
         total: count(&keys::CONSOLES_MAX, vtium_settings::CONSOLES_TOTAL_DEFAULT),

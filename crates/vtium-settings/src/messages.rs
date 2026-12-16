@@ -10,7 +10,7 @@
 //! Each error says what is wrong, then what the person reading it can do
 //! about it, in plain words. Each is a whole message: a choice between
 //! wordings is two messages, never one sentence built from pieces. The
-//! file's own syntax, such as `[head NAME]` or `version = 1`, enters a
+//! file's own syntax, such as `[display-group NAME]` or `version = 1`, enters a
 //! message as a placeholder's value from [`syntax`], so a translation of
 //! the words can never change it; so does the system's own error text,
 //! named `system_error` where a message carries it.
@@ -67,7 +67,12 @@ impl fmt::Display for BeforeNumber<'_> {
 /// The head file's own syntax as messages name it: placeholders' values,
 /// never words to translate.
 pub mod syntax {
-    pub const HEAD_HEADING: &str = "[head NAME]"; // not on screen: the file's own syntax, a placeholder's value in its messages
+    pub const HEAD_HEADING: &str = "[display-group NAME]"; // not on screen: the file's own syntax, a placeholder's value in its messages
+    /// The kind word of a display group's heading.
+    pub const DISPLAY_GROUP: &str = "display-group";
+    /// The kind word a display group's heading had before
+    /// [`DISPLAY_GROUP`] (ADR-1520 D8).
+    pub const OLD_DISPLAY_GROUP: &str = "head";
     pub const LOOK_HEADING: &str = "[look NAME]"; // not on screen: the file's own syntax, a placeholder's value in its messages
     /// A head's key that names its look.
     pub const LOOK: &str = "look";
@@ -104,8 +109,8 @@ pub mod syntax {
     pub const ISOLATED: &str = "isolated";
     pub const ISOLATED_NO: &str = "isolated = no";
     pub const CONSOLES: &str = "consoles";
-    /// vtium.conf's key for a head's console cap.
-    pub const HEAD_CONSOLES_MAX: &str = "head-consoles-max";
+    /// vtium.conf's key for a display group's console cap.
+    pub const DISPLAY_GROUP_CONSOLES_MAX: &str = "display-group-consoles-max";
     /// vtium.conf's key for the consoles every head holds together.
     pub const CONSOLES_TOTAL_MAX: &str = "consoles-max";
     /// The command that checks the head file, as a next step names it.
@@ -366,7 +371,7 @@ impl fmt::Display for Warning {
                 words::warning_consoles_capped(f, CONSOLES, crate::CONSOLES_MAX)
             }
             Warning::PastHeadCap { head, cap, .. } => {
-                words::warning_past_head_cap(f, head, HEAD_CONSOLES_MAX, cap, CONSOLES)
+                words::warning_past_head_cap(f, head, DISPLAY_GROUP_CONSOLES_MAX, cap, CONSOLES)
             }
             Warning::PastTotal {
                 head, gets, total, ..
@@ -378,6 +383,14 @@ impl fmt::Display for Warning {
                 words::warning_no_look(f, head, look, LOOK_HEADING, LOOK)
             }
             Warning::Shadowed { by, .. } => words::warning_shadowed(f, by),
+            Warning::OldHeading { name, .. } => {
+                let name = name.raw();
+                words::warning_old_heading(
+                    f,
+                    format_args!("[{OLD_DISPLAY_GROUP} {name}]"),
+                    format_args!("[{DISPLAY_GROUP} {name}]"),
+                )
+            }
         }
     }
 }

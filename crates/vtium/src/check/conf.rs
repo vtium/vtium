@@ -200,7 +200,7 @@ impl Settings<'_> {
         };
         Settings {
             head_cap: number(
-                &keys::HEAD_CONSOLES_MAX,
+                &keys::DISPLAY_GROUP_CONSOLES_MAX,
                 vtium_settings::HEAD_CONSOLES_DEFAULT,
             ),
             total: number(&keys::CONSOLES_MAX, vtium_settings::CONSOLES_TOTAL_DEFAULT),

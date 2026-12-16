@@ -22,7 +22,7 @@ fn a_key_line(text: &str, n: usize) -> bool {
 
 /// A file that declares a usable head, so only the policy line can break
 /// it.
-const BODY: &str = "[head a]\n[rules]\ndisplay * -> a\ninput * -> a\n";
+const BODY: &str = "[display-group a]\n[rules]\ndisplay * -> a\ninput * -> a\n";
 
 fn outcome(r: &Reading) -> vtium_settings::Outcome {
     resolve(&vtium_settings::Read::Trusted(r.trusted()))
@@ -63,9 +63,11 @@ fn a_policy_line_with_a_byte_that_is_not_utf8_makes_the_file_closed_and_broken()
     let bytes = [&b"version = 1\npolicy = clo\xffsed\n"[..], BODY.as_bytes()].concat();
     closed_and_broken(&bytes, 2, |f| *f == PolicyFault::NotUtf8);
     // under open too: the line meant `open`, and still closes the file
-    closed_and_broken(b"version = 1\npolicy = op\xffen\n[head a]\n", 2, |f| {
-        *f == PolicyFault::NotUtf8
-    });
+    closed_and_broken(
+        b"version = 1\npolicy = op\xffen\n[display-group a]\n",
+        2,
+        |f| *f == PolicyFault::NotUtf8,
+    );
 }
 
 // covers: platform.heads.policy
@@ -309,7 +311,7 @@ fn a_second_readable_policy_line_is_a_duplicate_that_drops_only_itself() {
 // covers: platform.heads.policy
 #[test]
 fn a_policy_line_inside_a_section_is_still_ignored() {
-    let r = reading(b"version = 1\n[head a]\npolicy = closed\n[rules]\ndisplay * -> a\n");
+    let r = reading(b"version = 1\n[display-group a]\npolicy = closed\n[rules]\ndisplay * -> a\n");
     assert_eq!(r.policies, [PolicyLine::InSection]);
     let o = outcome(&r);
     assert_eq!(
@@ -319,8 +321,8 @@ fn a_policy_line_inside_a_section_is_still_ignored() {
     // in the rules, a line that begins with `policy` is a bad rule, and a
     // bad byte in it drops that rule alone
     for bytes in [
-        &b"version = 1\n[head a]\n[rules]\ndisplay * -> a\nPolicy = closed\n"[..],
-        &b"version = 1\n[head a]\n[rules]\ndisplay * -> a\npolicy = clo\xffsed\n"[..],
+        &b"version = 1\n[display-group a]\n[rules]\ndisplay * -> a\nPolicy = closed\n"[..],
+        &b"version = 1\n[display-group a]\n[rules]\ndisplay * -> a\npolicy = clo\xffsed\n"[..],
     ] {
         let r = reading(bytes);
         let o = outcome(&r);
@@ -390,7 +392,7 @@ fn a_policy_lines_error_is_kept_past_the_error_bound() {
 // covers: platform.heads.policy
 #[test]
 fn a_heading_past_the_line_bound_still_ends_the_top_level() {
-    let heading = format!("[head a]{}", " ".repeat(LINE_MAX));
+    let heading = format!("[display-group a]{}", " ".repeat(LINE_MAX));
     let r = reading(format!("version = 1\n{heading}\npolicy = opne\n").as_bytes());
     assert_eq!(r.policies, []);
     let o = outcome(&r);
@@ -428,7 +430,7 @@ fn a_hidden_character_before_policy_is_no_policy_line() {
 // covers: platform.heads.policy
 #[test]
 fn a_policy_line_the_bound_cuts_inside_a_section_closes_nothing() {
-    let mut text = String::from("version = 1\n[head a]\n");
+    let mut text = String::from("version = 1\n[display-group a]\n");
     while text.len() + 30 <= FILE_MAX - 10 {
         text.push_str("# padding past the bound ..\n");
     }
@@ -486,24 +488,39 @@ fn the_policy_alone_is_the_policy_the_whole_reading_gives() {
     let cut_in_rules = format!("version = 1\npolicy = open\n{BODY}{filler}");
     let too_long = format!("policy = open{}\n{BODY}", " ".repeat(LINE_MAX));
     let cases: [(&[u8], Policy); 18] = [
-        (b"version = 1\npolicy = closed\n[head a]\n", Policy::Closed),
-        (b"version = 1\npolicy = open\n[head a]\n", Policy::Open),
-        (b"version = 1\n[head a]\n", Policy::Open),
+        (
+            b"version = 1\npolicy = closed\n[display-group a]\n",
+            Policy::Closed,
+        ),
+        (
+            b"version = 1\npolicy = open\n[display-group a]\n",
+            Policy::Open,
+        ),
+        (b"version = 1\n[display-group a]\n", Policy::Open),
         (b"", Policy::Open),
         (b"font-size = 12\n", Policy::Open),
         (b"policy = closed\n", Policy::Closed),
-        (b"version = 1\npolicy = opne\n[head a]\n", Policy::Closed),
-        (b"Policy = closed\n[head a]\n", Policy::Closed),
-        (b"  policy\n[head a]\n", Policy::Closed),
-        (b"policies = open\n[head a]\n", Policy::Open),
         (
-            b"policy = open\npolicy = closed\n[head a]\n",
+            b"version = 1\npolicy = opne\n[display-group a]\n",
             Policy::Closed,
         ),
-        (b"version = 1\n[head a]\npolicy = closed\n", Policy::Open),
-        (b"\xef\xbb\xbfpolicy = closed\n[head a]\n", Policy::Closed),
-        (b"policy = closed\r\n[head a]\r\n", Policy::Closed),
-        (b"policy = op\xffen\n[head a]\n", Policy::Closed),
+        (b"Policy = closed\n[display-group a]\n", Policy::Closed),
+        (b"  policy\n[display-group a]\n", Policy::Closed),
+        (b"policies = open\n[display-group a]\n", Policy::Open),
+        (
+            b"policy = open\npolicy = closed\n[display-group a]\n",
+            Policy::Closed,
+        ),
+        (
+            b"version = 1\n[display-group a]\npolicy = closed\n",
+            Policy::Open,
+        ),
+        (
+            b"\xef\xbb\xbfpolicy = closed\n[display-group a]\n",
+            Policy::Closed,
+        ),
+        (b"policy = closed\r\n[display-group a]\r\n", Policy::Closed),
+        (b"policy = op\xffen\n[display-group a]\n", Policy::Closed),
         (cut_at_top.as_bytes(), Policy::Closed),
         (cut_in_rules.as_bytes(), Policy::Open),
         (too_long.as_bytes(), Policy::Closed),

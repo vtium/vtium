@@ -28,11 +28,11 @@ font-size = 14
 [look small]
 font-name = dejavu
 
-[head desk]
+[display-group desk]
 look = big
 login = /bin/login -p
 
-[head panel]
+[display-group panel]
 look = small
 consoles = 2
 
@@ -375,7 +375,7 @@ fn a_look_takes_the_key_table_s_look_keys_and_its_vtlook() {
         ("font-name", Problem::Syntax(Syntax::NotKeyValue)),
     ];
     for (line, problem) in cases {
-        let text = format!("version = 1\n[look x]\n{line}\n[head h]\nlook = x\n");
+        let text = format!("version = 1\n[look x]\n{line}\n[display-group h]\nlook = x\n");
         let r = read(&text);
         assert_eq!(
             errors(&r),
@@ -417,7 +417,7 @@ fn a_head_takes_its_keys_and_the_key_table_s_head_keys() {
         ),
     ];
     for (line, problem) in cases {
-        let text = format!("version = 1\n[head h]\n{line}\n[rules]\ndisplay * -> h\n");
+        let text = format!("version = 1\n[display-group h]\n{line}\n[rules]\ndisplay * -> h\n");
         let r = read(&text);
         assert_eq!(
             errors(&r),
@@ -428,7 +428,10 @@ fn a_head_takes_its_keys_and_the_key_table_s_head_keys() {
         assert!(r.parsed.config.heads.is_empty(), "{line}");
         assert!(r.parsed.config.rules.is_empty(), "{line}");
     }
-    let long = format!("version = 1\n[head h]\nlogin = {}\n", "x".repeat(4096));
+    let long = format!(
+        "version = 1\n[display-group h]\nlogin = {}\n",
+        "x".repeat(4096)
+    );
     assert_eq!(
         errors(&read(&long)),
         [(Some(3), Problem::TooLong("login"), Some(Drops::Head))]
@@ -464,7 +467,8 @@ fn an_unknown_or_misplaced_key_in_a_look_is_ignored_alone() {
         ),
     ];
     for (line, problem) in cases {
-        let text = format!("version = 1\n[look x]\n{line}\nfont-size = 14\n[head h]\nlook = x\n");
+        let text =
+            format!("version = 1\n[look x]\n{line}\nfont-size = 14\n[display-group h]\nlook = x\n");
         let r = read(&text);
         assert_eq!(
             errors(&r),
@@ -540,8 +544,9 @@ fn an_unknown_or_misplaced_key_in_a_head_is_ignored_alone() {
         ("rescue = no", Problem::Renamed(Renamed::Rescue)),
     ];
     for (line, problem) in cases {
-        let text =
-            format!("version = 1\n[head h]\n{line}\nconsoles = 2\n[rules]\ndisplay * -> h\n");
+        let text = format!(
+            "version = 1\n[display-group h]\n{line}\nconsoles = 2\n[rules]\ndisplay * -> h\n"
+        );
         let r = read(&text);
         assert_eq!(
             errors(&r),
@@ -570,7 +575,9 @@ fn an_unknown_or_misplaced_key_in_a_head_is_ignored_alone() {
 // - ADR-1403 D5: an error inside a head drops the head with its rules.
 #[test]
 fn a_bad_value_still_drops_the_head_beside_an_ignored_key() {
-    let r = read("version = 1\n[head h]\nfrob = 1\nconsoles = many\n[rules]\ndisplay * -> h\n");
+    let r = read(
+        "version = 1\n[display-group h]\nfrob = 1\nconsoles = many\n[rules]\ndisplay * -> h\n",
+    );
     assert_eq!(
         errors(&r),
         [
@@ -590,7 +597,8 @@ fn a_bad_value_still_drops_the_head_beside_an_ignored_key() {
 
     // the console reads and reports the top level's keys, so the section
     // reader passes over an unknown one and reads every section
-    let top = read("frob = 1\nversion = 1\n[look x]\nfont-size = 14\n[head h]\nlook = x\n");
+    let top =
+        read("frob = 1\nversion = 1\n[look x]\nfont-size = 14\n[display-group h]\nlook = x\n");
     assert_eq!(errors(&top), []);
     assert_eq!(top.parsed.config.looks.len(), 1);
     assert_eq!(top.parsed.config.heads.len(), 1);
@@ -607,13 +615,13 @@ fn a_bad_value_still_drops_the_head_beside_an_ignored_key() {
 #[test]
 fn a_key_vtium_ignores_in_a_section_leaves_the_file_valid() {
     let ignored = [
-        "[head h]\nisolated = yes\nfrob = 1\n",
-        "[head h]\nisolated = yes\nfont-size = 12\n",
-        "[head h]\nisolated = yes\nrescue = off\n",
-        "[head h]\nisolated = yes\non-loss = hangup\n",
-        "[head h]\nisolated = yes\nprofile = big\n",
-        "[look x]\nfrob = 1\nfont-size = 14\n[head h]\nlook = x\nisolated = yes\n",
-        "[look x]\nlogin = /bin/sh\n[head h]\nlook = x\nisolated = yes\n",
+        "[display-group h]\nisolated = yes\nfrob = 1\n",
+        "[display-group h]\nisolated = yes\nfont-size = 12\n",
+        "[display-group h]\nisolated = yes\nrescue = off\n",
+        "[display-group h]\nisolated = yes\non-loss = hangup\n",
+        "[display-group h]\nisolated = yes\nprofile = big\n",
+        "[look x]\nfrob = 1\nfont-size = 14\n[display-group h]\nlook = x\nisolated = yes\n",
+        "[look x]\nlogin = /bin/sh\n[display-group h]\nlook = x\nisolated = yes\n",
     ];
     for (policy, stated) in [("", Stated::Unset), ("policy = closed\n", Stated::Closed)] {
         for sections in ignored {
@@ -638,7 +646,7 @@ fn a_key_vtium_ignores_in_a_section_leaves_the_file_valid() {
         }
         // an error that drops a rule beside the ignored key still counts
         let text = format!(
-            "version = 1\n{policy}[head h]\nfrob = 1\n[rules]\ndisplay * -> h\ninput * -> nosuch\n"
+            "version = 1\n{policy}[display-group h]\nfrob = 1\n[rules]\ndisplay * -> h\ninput * -> nosuch\n"
         );
         let r = read(&text);
         assert_eq!(r.trusted().rest, Rest::Partly, "{text}");
@@ -655,7 +663,7 @@ fn a_section_vtium_conf_does_not_take_drops_alone() {
         ("[frob]", Problem::NotASection(q("frob"))),
     ];
     for (heading, problem) in cases {
-        let text = format!("version = 1\n{heading}\nfont-size = 1\n[head h]\n");
+        let text = format!("version = 1\n{heading}\nfont-size = 1\n[display-group h]\n");
         let r = read(&text);
         assert_eq!(
             errors(&r),
@@ -699,7 +707,8 @@ fn a_second_look_of_one_name_drops_alone_and_past_the_bound_the_sections_drop() 
 
 #[test]
 fn a_head_naming_a_look_with_no_section_is_warned_and_draws_the_default_look() {
-    let r = read("version = 1\n[head h]\nlook = gone\n[head d]\nlook = default\n");
+    let r =
+        read("version = 1\n[display-group h]\nlook = gone\n[display-group d]\nlook = default\n");
     assert!(r.errors.is_empty(), "{:?}", r.errors);
     assert_eq!(
         r.parsed.warnings,
@@ -710,7 +719,7 @@ fn a_head_naming_a_look_with_no_section_is_warned_and_draws_the_default_look() {
         }]
     );
     // a `[look default]` section is the default look every other head takes
-    let r = read("version = 1\n[look default]\nfont-size = 9\n[head h]\n");
+    let r = read("version = 1\n[look default]\nfont-size = 9\n[display-group h]\n");
     let c = &r.parsed.config;
     let h = c.head("h").expect("h");
     assert_eq!(c.look(h).map(|l| l.name.as_str()), Some("default"));
@@ -772,7 +781,7 @@ fn the_template_reads_the_same_as_vtium_conf_s_sections() {
 /// `text` as an error quotes it: the quote an unknown key of that name
 /// gets.
 fn q(text: &str) -> vtium_settings::Quoted {
-    let r = read(&format!("version = 1\n[head h]\n{text} = 1\n"));
+    let r = read(&format!("version = 1\n[display-group h]\n{text} = 1\n"));
     match r.errors.errors.into_iter().next().map(|e| e.problem) {
         Some(Problem::UnknownKey(q)) => q,
         other => panic!("{text:?}: {other:?}"),

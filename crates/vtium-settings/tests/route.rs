@@ -66,7 +66,7 @@ fn the_shipped_default_wires_a_route_by_the_devices_and_by_the_rules_alone() {
 #[test]
 fn a_display_sent_to_off_names_the_rule_it_falls_to() {
     let config = flow(
-        "version = 1\n[head desk]\n[rules]\ninput * -> desk\ndisplay class:keyboard -> desk\ndisplay * -> off\n",
+        "version = 1\n[display-group desk]\n[rules]\ninput * -> desk\ndisplay class:keyboard -> desk\ndisplay * -> off\n",
     );
     let devices = [display("DP-8"), keyboard()];
     let route = complete_route(&config, Some(&devices));
@@ -84,7 +84,7 @@ fn a_display_sent_to_off_names_the_rule_it_falls_to() {
             "No connected display reaches a display group: rule 3 sends display \"DP-8\" to `off`. Add a rule above rule 3 that sends the display to a display group."
         )
     );
-    let none = flow("version = 1\n[head desk]\n[rules]\ninput * -> desk\n");
+    let none = flow("version = 1\n[display-group desk]\n[rules]\ninput * -> desk\n");
     assert_eq!(
         said(&complete_route(&none, Some(&devices))).1.as_deref(),
         Some(
@@ -95,7 +95,8 @@ fn a_display_sent_to_off_names_the_rule_it_falls_to() {
 
 #[test]
 fn a_head_no_keyboard_reaches_is_named_with_its_display() {
-    let config = flow("version = 1\n[head desk]\n[rules]\ndisplay * -> desk\ninput * -> ignore\n");
+    let config =
+        flow("version = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\ninput * -> ignore\n");
     let devices = [display("DP-8"), keyboard()];
     assert_eq!(
         said(&complete_route(&config, Some(&devices))),
@@ -106,7 +107,7 @@ fn a_head_no_keyboard_reaches_is_named_with_its_display() {
     );
     // a keyboard sent to the head itself completes the route
     let direct = flow(
-        "version = 1\n[head desk]\n[rules]\ndisplay * -> desk\ninput path:pci-0000:15:00.0-usb-0:3.3 -> desk\ninput * -> ignore\n",
+        "version = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\ninput path:pci-0000:15:00.0-usb-0:3.3 -> desk\ninput * -> ignore\n",
     );
     assert!(complete_route(&direct, Some(&devices)).complete());
 }
@@ -114,7 +115,7 @@ fn a_head_no_keyboard_reaches_is_named_with_its_display() {
 #[test]
 fn roaming_keyboards_do_not_reach_an_isolated_head() {
     let config = flow(
-        "version = 1\n[head desk]\nisolated = yes\n[rules]\ndisplay * -> desk\ninput class:keyboard -> roaming\n",
+        "version = 1\n[display-group desk]\nisolated = yes\n[rules]\ndisplay * -> desk\ninput class:keyboard -> roaming\n",
     );
     let devices = [display("DP-8"), keyboard()];
     let message = "Display group \"desk\" is isolated. Keyboards that go to the active terminal never reach an isolated display group. Add an input rule that sends a keyboard to \"desk\", or write `isolated = no` in the section of \"desk\".";
@@ -131,11 +132,11 @@ fn roaming_keyboards_do_not_reach_an_isolated_head() {
 #[test]
 fn a_keyboard_no_rule_matches_roams_under_open_and_not_under_closed() {
     let devices = [display("DP-8"), keyboard()];
-    let open = flow("version = 1\n[head desk]\n[rules]\ndisplay * -> desk\n");
+    let open = flow("version = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\n");
     assert!(complete_route(&open, Some(&devices)).complete());
     assert!(complete_route(&open, None).complete());
     let closed = flow(
-        "version = 1\npolicy = closed\n[head desk]\nisolated = no\n[rules]\ndisplay * -> desk\n",
+        "version = 1\npolicy = closed\n[display-group desk]\nisolated = no\n[rules]\ndisplay * -> desk\n",
     );
     assert!(!complete_route(&closed, Some(&devices)).complete());
     assert!(!complete_route(&closed, None).complete());
@@ -157,7 +158,7 @@ fn a_token_is_no_keyboard_present() {
 
 #[test]
 fn by_the_rules_alone_a_keyboard_rule_must_be_class_keyboard_a_star_or_one_device() {
-    let no_display = flow("version = 1\n[head desk]\n[rules]\ninput * -> roaming\n");
+    let no_display = flow("version = 1\n[display-group desk]\n[rules]\ninput * -> roaming\n");
     assert_eq!(
         said(&complete_route(&no_display, None)).1.as_deref(),
         Some(
@@ -165,7 +166,7 @@ fn by_the_rules_alone_a_keyboard_rule_must_be_class_keyboard_a_star_or_one_devic
         )
     );
     let by_id = flow(
-        "version = 1\n[head desk]\n[rules]\ndisplay * -> desk\ninput id:046d:c31c -> desk\ninput * -> ignore\n",
+        "version = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\ninput id:046d:c31c -> desk\ninput * -> ignore\n",
     );
     assert_eq!(
         said(&complete_route(&by_id, None)).1.as_deref(),
@@ -180,13 +181,13 @@ fn by_the_rules_alone_a_keyboard_rule_must_be_class_keyboard_a_star_or_one_devic
         "input name:Logitech* -> roaming",
     ] {
         let text = format!(
-            "version = 1\n[head desk]\n[rules]\ndisplay * -> desk\n{rule}\ninput * -> ignore\n"
+            "version = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\n{rule}\ninput * -> ignore\n"
         );
         assert!(complete_route(&flow(&text), None).complete(), "{rule}");
     }
     // a display rule no display reaches sends nothing
     let shadowed = flow(
-        "version = 1\n[head desk]\n[rules]\ndisplay * -> off\ndisplay connector:card0/DP-1 -> desk\ninput * -> roaming\n",
+        "version = 1\n[display-group desk]\n[rules]\ndisplay * -> off\ndisplay connector:card0/DP-1 -> desk\ninput * -> roaming\n",
     );
     assert_eq!(
         complete_route(&shadowed, None).missing,

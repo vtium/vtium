@@ -53,7 +53,7 @@ impl Caps {
         use crate::config::keys;
         let to_usize = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
         Caps {
-            head: config.number(&keys::HEAD_CONSOLES_MAX).map_or(
+            head: config.number(&keys::DISPLAY_GROUP_CONSOLES_MAX).map_or(
                 to_usize(vtium_settings::HEAD_CONSOLES_DEFAULT.into()),
                 to_usize,
             ),
