@@ -50,7 +50,7 @@ font-name = jetbrains-mono
 min-cell = 8x16
 ```
 
-vtium checks the cell when it starts, at each zoom, and when a display joins the head. So the look's own font comes back once a zoom makes the cell large enough. vtium logs one line each time a font misses its `min-cell`, for example `look default: terminus draws in place of cullet-mono, because the 7x16 character cell of cullet-mono is smaller than min-cell 8x16.` The value `any`, which is also the default, accepts every cell. [The configuration reference](config.md) describes the key.
+vtium checks the cell when it starts, at each zoom, and when a display joins the head. So the look's own font comes back once a zoom makes the cell large enough. vtium logs one line each time a font misses its `min-cell`, for example `look default: terminus draws in place of cullet-mono because the 7x16 character cell of cullet-mono is smaller than min-cell 8x16.` The value `any`, which is also the default, accepts every cell. [The configuration reference](config.md) describes the key.
 
 ## An outline font
 

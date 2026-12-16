@@ -45,7 +45,7 @@ Find the first words of the notice on your screen in this table, and read the se
 | The notice starts with | What it means |
 |---|---|
 | `vtium.conf not used: running the built-in configuration.` | [vtium cannot use vtium.conf at all](concepts/start-up.md#vtiumconf-not-used-running-the-built-in-configuration) |
-| `vtium.conf has errors: running the parts without errors.` | [vtium.conf has errors, and vtium runs what is left](concepts/start-up.md#vtiumconf-has-errors-running-the-parts-without-errors) |
+| `vtium.conf contains errors. vtium is using only the valid parts of the file.` | [vtium.conf has errors, and vtium runs what is left](concepts/start-up.md#vtiumconf-contains-errors-vtium-is-using-only-the-valid-parts-of-the-file) |
 | `vtium.conf has errors and counts as closed: all input is off.` | [The panic screen: nothing of a closed vtium.conf can run](concepts/start-up.md#vtiumconf-has-errors-and-counts-as-closed-all-input-is-off) |
 | `No keyboard found. Connect a keyboard to type.` | [vtium found no keyboard at start](concepts/start-up.md#no-keyboard-found-connect-a-keyboard-to-type) |
 | `Every keyboard now goes to NAME` | [The anti-lockout guard moved every keyboard](concepts/flows.md#every-keyboard-now-goes-to-name) |
@@ -136,7 +136,7 @@ When a head shows no effect where its look names a vtlook (a file of frame filte
     $ vtium config activate /etc/vtium/looks/warm.cube --install
     ```
 
-- A vtlook's `[requires]` section can rule out a display, such as one with fewer than 24 bits a pixel. That display draws the built-in vtlook, and the head's other displays keep the effect. vtium logs one line that names the display and the first requirement it misses, such as `vtlook amber: display DP-1 (1280x800, 1 bit) draws the built-in vtlook, because vtlook amber requires min-depth 24`.
+- A vtlook's `[requires]` section can rule out a display, such as one with fewer than 24 bits a pixel. That display draws the built-in vtlook, and the head's other displays keep the effect. vtium logs one line that names the display and the first requirement it misses, such as `vtlook amber: display DP-1 (1280x800, 1 bit) draws the built-in vtlook because vtlook amber requires min-depth 24`.
 - A copy of a preset in `/etc/vtium/looks` replaces the preset. When the copy has an error, the head draws the built-in vtlook, not the preset.
 - vtium reads vtium.conf and its vtlooks when it starts. A change to the `vtlook` key or to a vtlook's file takes effect when vtium next starts on the VT. Activating a color map takes effect sooner, at the next login. [The file](configure.md#the-file) says what vtium reads when.
 

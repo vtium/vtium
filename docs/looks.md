@@ -144,7 +144,7 @@ color = 255,176,0
 vtium also declares a filter named `crt`, with the parameters `pitch-x` and `pitch-y`, each 1 to 8, for a port of a CRT shader that may come later. vtium ships no shader file for it. The `crt` preset is a different thing: a vtlook that joins `scanlines`, `curvature`, `glow` and `mask`. A vtlook can still name the `crt` filter. vtium then reads the section, checks its values, and draws the rest of the vtlook without it. The same happens to any filter vtium declares while no folder holds a shader file of its name. vtium logs one line for the head, and `vtium check-config` prints a note for each such filter:
 
 ```text
-vtlook old-crt (/etc/vtium/looks/old-crt.vtlook): display group console draws the vtlook without the planned filter crt, which does nothing yet
+vtlook old-crt (/etc/vtium/looks/old-crt.vtlook): display group console renders the vtlook without crt because this filter is not implemented yet
 ```
 
 A section that names neither a filter vtium declares nor an active shader file is an error of the vtlook. So is a section whose shader file is installed but not active: the error names the file and the command that activates it, `vtium-config activate FILE --install`. vtium-config's Effects tab lists every filter in its Filters group, marked with the paths that draw it, and marks a declared filter with no shader file `no file`.
@@ -310,7 +310,7 @@ The `[requires]` section says which displays the vtlook suits. Every key takes `
 A minimum above its maximum is an error. A display that does not meet the requirements draws the built-in vtlook, and the head's other displays keep the vtlook. vtium logs one line that names the display and the first requirement it misses:
 
 ```text
-vtlook amber: display DP-1 (1280x800, 1 bit) draws the built-in vtlook, because vtlook amber requires min-depth 24
+vtlook amber: display DP-1 (1280x800, 1 bit) draws the built-in vtlook because vtlook amber requires min-depth 24
 ```
 
 vtium checks each display when the display joins the head and again at each modeset that may change its size, refresh or depth. vtium checks again each time the head moves between the GPU path and the CPU path, and after you rotate the head with Super+= or Super+-. A display can report one density across and another down, and a turn changes which one `min-dpi` and `max-dpi` read. A display that meets the requirements again draws the vtlook again.
@@ -428,7 +428,7 @@ gpu = any           # any; yes for the GPU path only; no for the CPU path only
 Any error in a vtlook makes the whole vtlook fail. The heads that take it draw the built-in vtlook instead. vtium logs one line for each such head, naming the first error and counting the rest:
 
 ```text
-vtlook old (/etc/vtium/looks/old.vtlook:2): reading: found [color sepia] before version = 1, needs version = 1 first; 1 more error; display group console draws the built-in vtlook instead
+vtlook old (/etc/vtium/looks/old.vtlook:2): reading: expected version = 1 before [color sepia]; 1 more error; display group console draws the built-in vtlook instead
 ```
 
 vtium reads the vtlook again when it next starts on the VT, and at a login after the list of active resources changed. `vtium check-config` lists the errors of every vtlook that vtium.conf names, one a line. Each line gives the file and line, the section, the stage and what vtium needs there. A vtlook can hold thousands of errors, so the check lists the first 64 and counts the rest. After a vtlook's errors, the check names each line of vtium.conf that chooses it. The examples below show a vtlook and the errors `vtium check-config` prints for it.
@@ -442,8 +442,8 @@ amount = 0.5
 ```
 
 ```text
-/etc/vtium/looks/old.vtlook:2: reading: found [color sepia] before version = 1, needs version = 1 first
-/etc/vtium/looks/old.vtlook:2: color filter 1 of 1, sepia: checking: found sepia, needs gamma, contrast, tint, color-blind, cube or levels
+/etc/vtium/looks/old.vtlook:2: reading: expected version = 1 before [color sepia]
+/etc/vtium/looks/old.vtlook:2: color filter 1 of 1, sepia: checking: found sepia, expected gamma, contrast, tint, color-blind, cube or levels
 ```
 
 A parameter's value outside its range:
@@ -457,7 +457,7 @@ gamma = 3
 ```
 
 ```text
-/etc/vtium/looks/soft.vtlook:5: color filter 1 of 1, gamma: checking: gamma = 3, needs a number from 0.5 to 2
+/etc/vtium/looks/soft.vtlook:5: color filter 1 of 1, gamma: checking: invalid value 3 for gamma, expected a number from 0.5 to 2
 ```
 
 A requirement with a value the key does not take:
@@ -472,8 +472,8 @@ gpu = maybe
 ```
 
 ```text
-/etc/vtium/looks/panel.vtlook:5: requires: checking: min-depth = 12, needs any, 1, 8, 16 or 24
-/etc/vtium/looks/panel.vtlook:6: requires: checking: gpu = maybe, needs any, yes or no
+/etc/vtium/looks/panel.vtlook:5: requires: checking: invalid value 12 for min-depth, expected any, 1, 8, 16 or 24
+/etc/vtium/looks/panel.vtlook:6: requires: checking: invalid value maybe for gpu, expected any, yes or no
 ```
 
 A pair of requirements out of order:
@@ -502,13 +502,13 @@ LUT_3D_SIZE 3
 ```
 
 ```text
-5: found 2 data lines, needs 27, LUT_3D_SIZE 3 cubed
+5: found 2 data lines, expected 27, LUT_3D_SIZE 3 cubed
 ```
 
 Under a vtlook `film` whose first color filter reads it, vtium logs that fault as:
 
 ```text
-vtlook film (/etc/vtium/looks/panel.cube:5): color filter 1 of 2, cube: checking: found 2 data lines, needs 27, LUT_3D_SIZE 3 cubed; display group console draws the built-in vtlook instead
+vtlook film (/etc/vtium/looks/panel.cube:5): color filter 1 of 2, cube: checking: found 2 data lines, expected 27, LUT_3D_SIZE 3 cubed; display group console draws the built-in vtlook instead
 ```
 
 A keyword vtium does not read, a size out of range, two sizes in one file, and a line that is not three numbers are faults too:
@@ -524,9 +524,9 @@ LUT_3D_INPUT_RANGE 0 1
 
 ```text
 3: found LUT_1D_SIZE after LUT_3D_SIZE, needs one of the two
-4: found LUT_3D_INPUT_RANGE, needs TITLE, LUT_3D_SIZE, LUT_1D_SIZE, DOMAIN_MIN or DOMAIN_MAX
+4: found LUT_3D_INPUT_RANGE, expected TITLE, LUT_3D_SIZE, LUT_1D_SIZE, DOMAIN_MIN or DOMAIN_MAX
 6: found "0.5,0.2,0.1", needs three numbers separated by blanks
-6: found 2 data lines, needs 8, LUT_3D_SIZE 2 cubed
+6: found 2 data lines, expected 8, LUT_3D_SIZE 2 cubed
 ```
 
 A `.cube` file that is not active, fails the ownership rule or is larger than 16 MiB counts as missing. vtium reports it at the reading stage, with the check the file failed.

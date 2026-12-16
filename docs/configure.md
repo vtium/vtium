@@ -394,11 +394,11 @@ The `Switch on Enter` line sets the display group's `switch-on-enter` key. With 
 - on a display group that runs on every VT, and
 - on a display group whose VTs are all above 12.
 
-While the cursor is on the line, the card says when one of these cases applies, such as `Does nothing: the display group is on every VT. Press [e] and choose a VT.` See [The sections of vtium.conf](head-file.md) for details.
+While the cursor is on the line, the card says when one of these cases applies, such as `This group uses all VTs. Press [e] and select a VT to use Switch on Enter.` See [The sections of vtium.conf](head-file.md) for details.
 
 Under its settings, the card shows WHAT THIS DISPLAY GROUP DRAWS: the display group's font set, then its look, then its displays, joined left to right.
 
-A route's card in CONFIGURATION changes only the settings above. The card says how to change the rest: `Press [e] to revise this route and change its parts.` In NEW ROUTE, the display group's card has two more kinds of line. The line `VTs` is where you choose `every VT`, or one VT from `VT 1` to `VT 12`. Each part of the route also has a line, where Enter disconnects that part.
+A route's card in CONFIGURATION changes only the settings above. The card says how to change the rest: `Press [e] to edit this route.` In NEW ROUTE, the display group's card has two more kinds of line. The line `VTs` is where you choose `every VT`, or one VT from `VT 1` to `VT 12`. Each part of the route also has a line, where Enter disconnects that part.
 
 #### Revising a route
 
