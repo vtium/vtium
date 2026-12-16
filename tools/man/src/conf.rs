@@ -115,7 +115,7 @@ fn place(k: &Key) -> String {
         places.push(match level {
             Level::Top => "the top level",
             Level::Look => "a `[look NAME]` section",
-            Level::Head => "a `[head NAME]` section",
+            Level::Head => "a `[display-group NAME]` section",
         });
     }
     let places = match places.as_slice() {
@@ -274,7 +274,7 @@ mod tests {
         let mut w = Writer::new("x", 5, "2026-11-17", "vtium 1", "File Formats");
         sections(
             &mut w,
-            "# A head is a screen,\n# with consoles.\n#\n# look = default\n#   [look big]\n[head console]\n# Next.\n",
+            "# A head is a screen,\n# with consoles.\n#\n# look = default\n#   [look big]\n[display-group console]\n# Next.\n",
         );
         let page = w.finish();
         let body = page
@@ -283,7 +283,7 @@ mod tests {
             .unwrap_or_default();
         assert_eq!(
             body,
-            "A head is a screen, with consoles.\n.PP\n.RS 4\n.nf\n# look = default\n[look big]\n[head console]\n.fi\n.RE\n.PP\nNext.\n"
+            "A head is a screen, with consoles.\n.PP\n.RS 4\n.nf\n# look = default\n[look big]\n[display-group console]\n.fi\n.RE\n.PP\nNext.\n"
         );
     }
 }

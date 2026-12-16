@@ -18,7 +18,7 @@ vtium \- a terminal for the Linux virtual console
 .br
 \fBvtium\fR \fBstatus\fR [\fB\-\-json\fR]
 .br
-\fBvtium\fR \fBhead\fR \fBactive\fR \fINAME\fR [\fB\-\-vt\fR \fIN\fR]
+\fBvtium\fR \fBdisplay\-group\fR \fBactive\fR \fINAME\fR [\fB\-\-vt\fR \fIN\fR]
 .br
 \fBvtium\fR \fBidentify\fR [\fB\-\-vt\fR \fIN\fR]
 .br
@@ -55,7 +55,7 @@ A command word as the first argument runs one of these commands instead of the c
 .PP
 Checks vtium's configuration and applies nothing. check-config reads /etc/vtium/vtium.conf and the other options, as vtium reads them at start. With \-\-configdir, check-config reads the vtium.conf in that folder. With FILE, check-config reads FILE, so you can check a file before you install it.
 .PP
-check-config checks the whole file: the settings at the top, and the [look], [head] and [rules] sections. For each error, check-config prints the error and what vtium would skip because of it. check-config also prints each warning, such as a rule that never matches, a display group with too many consoles, or a look whose font set is missing.
+check-config checks the whole file: the settings at the top, and the [look], [display-group] and [rules] sections. For each error, check-config prints the error and what vtium would skip because of it. check-config also prints each warning, such as a rule that never matches, a display group with too many consoles, or a look whose font set is missing.
 .PP
 check-config also checks that at least one connected display reaches a display group that a keyboard reaches. If none does, check-config says what is missing. With no connected display or keyboard, or with \-\-no\-devices, check-config checks the rules alone and says so.
 .PP
@@ -94,10 +94,10 @@ Asks vtium on VT N to read vtium.conf and the batch again, and to apply them wit
 \fBvtium\fR \fBstatus\fR [\fB\-\-json\fR]
 .PP
 Shows which program each VT runs, and what each running vtium did with the connected displays and input devices. For each device, vtium status shows the rule that placed the device and where the device went. vtium status also shows the active display group, the guards that acted, and the keyboards that reach each display group. Any user may run vtium status. With \-\-json, vtium status prints what each running vtium did as one JSON object, without the table of the VTs. vtium console status prints the table alone.
-.SS "vtium head"
-\fBvtium\fR \fBhead\fR \fBactive\fR \fINAME\fR [\fB\-\-vt\fR \fIN\fR]
+.SS "vtium display\-group"
+\fBvtium\fR \fBdisplay\-group\fR \fBactive\fR \fINAME\fR [\fB\-\-vt\fR \fIN\fR]
 .PP
-Asks a running vtium to make the display group NAME the active display group, as the roaming chord does. Roaming keyboards type into the active display group. Without \-\-vt, vtium head asks the vtium whose state file names the display group. vtium head exits 0 when the display group is active, and 1 otherwise. Run vtium head as root, as the user that vtium runs as, or as a user logged in on a console of that vtium.
+Asks a running vtium to make the display group NAME the active display group, as the roaming chord does. Roaming keyboards type into the active display group. Without \-\-vt, vtium display-group asks the vtium whose state file names the display group. vtium display-group exits 0 when the display group is active, and 1 otherwise. Run vtium display-group as root, as the user that vtium runs as, or as a user logged in on a console of that vtium.
 .SS "vtium identify"
 \fBvtium\fR \fBidentify\fR [\fB\-\-vt\fR \fIN\fR]
 .PP
