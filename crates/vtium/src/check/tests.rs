@@ -2081,25 +2081,32 @@ fn consoles_past_the_head_cap_count_against_the_file() {
 
 // ADR-1520 D8: `[head NAME]` is the old heading of `[display-group
 // NAME]`. For one release check-config reads it as the new heading: it
-// warns on the old heading's line, and still checks the section as a
-// display group, here its `consoles` past the cap on line 3.
+// notes the old heading's line outside the count, and still checks the
+// section as a display group, here its `consoles` past the cap on line 3.
 #[test]
-fn an_old_head_heading_warns_on_its_line_and_is_read_as_a_display_group() {
+fn an_old_head_heading_is_noted_on_its_line_and_read_as_a_display_group() {
     let text = "version = 1\n[head desk]\nconsoles = 9\n[rules]\ndisplay * -> desk\n";
     let (out, f) = checked("old-heading", text, true);
-    let old = vtium_settings::Warning::OldHeading {
-        line: 2,
-        name: vtium_settings::Quoted::path(Path::new("desk")),
-    };
+    let old = "[head desk] is the old name of this section. vtium reads it as [display-group desk]. Write [display-group desk].";
     let past = "Display group \"desk\" asks for more consoles than `display-group-consoles-max` allows. Display group \"desk\" gets 4. Lower the `consoles` line of display group \"desk\" to 4 or fewer, or raise `display-group-consoles-max` in vtium.conf.";
-    assert_eq!(
-        out.counted,
-        [format!("{f}:2: {old}"), format!("{f}:3: {past}")]
-    );
+    assert_eq!(out.counted, [format!("{f}:3: {past}")]);
     assert!(
-        old.to_string().starts_with("[head desk] is the old name"),
-        "{old}"
+        out.notes.contains(&format!("{f}:2: {old}")),
+        "{:?}",
+        out.notes
     );
+}
+
+// ADR-1520 D8: the old and the new heading of one name declare one
+// display group twice, which counts against the file.
+#[test]
+fn an_old_and_a_new_heading_of_one_name_count_as_a_duplicate() {
+    let text = "version = 1\n[head desk]\n[display-group desk]\n[rules]\ndisplay * -> desk\n";
+    let (out, f) = checked("old-and-new-heading", text, true);
+    let twice = format!(
+        "{f}:3: The file already has a display group named \"desk\". Rename one of the two display groups."
+    );
+    assert!(out.counted.contains(&twice), "{:?}", out.counted);
 }
 
 // ADR-1401 D10: with vtium.conf's caps unset, check-config caps as the
@@ -3642,6 +3649,50 @@ fn an_old_key_binding_name_is_a_note_and_the_check_passes() {
         );
         assert!(out.stdout.contains(&note), "{note}: {:?}", out.stdout);
     }
+}
+
+// ADR-1520 D8: a vtium.conf whose only difference from a clean file is
+// the old heading `[head NAME]` checks as the clean file does: no line
+// on standard error, status 0, and the same notes and summary on
+// standard output, with one note more that names the new heading. vtium
+// reads the old heading as the new one for one release, as it reads an
+// old key name.
+#[test]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn an_old_heading_is_a_note_and_the_check_passes() {
+    let clean = "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\ninput path:pci-0000:00:14.0-usb-0:1 -> a\n";
+    let (_dir, file, _) = heads_fixture("old-heading-passes", clean, 0o644);
+    let f = file.display().to_string();
+    let host = Host {
+        conf_file: file.with_file_name("installed.conf"),
+        udev_control: file.clone(),
+        roots: nowhere(),
+        frits: PathBuf::from("/nonexistent/vtium/frits"),
+        frit_trust: font::trust(),
+        systemd_root: PathBuf::from("/nonexistent/vtium/root"),
+        console_fonts: Vec::new(),
+        batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
+    };
+    let run = || {
+        let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", f.as_str()]
+            .iter()
+            .map(OsString::from)
+            .collect();
+        outcome(&config::load(&args, &mut config::read_bytes), &host)
+    };
+    let new = run();
+    assert_eq!((new.status, &new.stderr), (0, &Vec::<String>::new()));
+    std::fs::write(&file, clean.replace("[display-group a]", "[head a]")).unwrap();
+    let old = run();
+    assert_eq!((old.status, &old.stderr), (0, &Vec::<String>::new()));
+    let note = format!(
+        "{f}:2: [head a] is the old name of this section. vtium reads it as [display-group a]. Write [display-group a]."
+    );
+    assert!(old.stdout.contains(&note), "{note}: {:?}", old.stdout);
+    let rest: Vec<&String> = old.stdout.iter().filter(|l| **l != note).collect();
+    assert_eq!(rest, new.stdout.iter().collect::<Vec<_>>());
 }
 
 // the installed head file is the host's, read as the start reads it,

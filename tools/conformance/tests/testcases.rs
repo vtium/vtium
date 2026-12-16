@@ -68,7 +68,7 @@ fn a_changed_byte_in_an_unapproved_baseline_is_reported() {
         "group/ab\tnew\n",
     );
     let list = s.unapproved().unwrap_or_else(|e| panic!("{e}"));
-    let reason = list.get("group/ab").map(String::as_str);
+    let reason = list.get("group/ab");
     assert_eq!(reason, Some("new"));
     assert!(matches!(screen(&s, reason), Outcome::Unapproved(_)));
 }
@@ -120,7 +120,7 @@ fn a_written_baseline_is_listed_and_then_judges() {
         Some(AB.to_owned())
     );
     let list = s.unapproved().unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(list.get("group/ab"), Some(&reason));
+    assert_eq!(list.get("group/ab"), Some(reason.as_str()));
     for (view, d) in VIEWS {
         assert_eq!(
             s.judge(&s.items[0], view, d, None),
@@ -135,7 +135,7 @@ fn a_written_baseline_is_listed_and_then_judges() {
     );
     let replaced = s.write(&s.items[0], true, &reason);
     assert!(matches!(replaced, Ok((_, false))), "{replaced:?}");
-    assert_eq!(s.unapproved().map(|l| l.len()), Ok(1));
+    assert_eq!(s.unapproved().map(|l| l.rows().len()), Ok(1));
 }
 
 #[test]

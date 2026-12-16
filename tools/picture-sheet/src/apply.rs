@@ -10,8 +10,9 @@
 //! - ADR-1503 D10: only the maintainer approves a pixel baseline, by eye.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::{Component, Path};
+
+use vtium_unapproved::List;
 
 use crate::stores::UNAPPROVED;
 use crate::{Error, Result};
@@ -59,28 +60,17 @@ pub fn read(text: &str) -> Result<BTreeMap<String, Vec<String>>> {
 pub fn apply(root: &Path, text: &str) -> Result<Applied> {
     let mut applied = Applied::default();
     for (list, names) in read(text)? {
-        let path = root.join(&list);
-        let old = fs::read_to_string(&path)
-            .map_err(|e| Error(format!("cannot read {}: {e}", path.display())))?;
-        let first = |line: &str| line.split('\t').next().unwrap_or("").trim().to_string();
-        let mut kept = String::with_capacity(old.len());
+        let mut rows = List::read(root.join(&list)).map_err(|e| Error(e.to_string()))?;
         let mut removed = Vec::new();
-        for line in old.split_inclusive('\n') {
-            let name = first(line.trim_end_matches('\n'));
-            if !line.starts_with('#') && names.contains(&name) {
+        for name in names {
+            if rows.remove(&name) {
                 removed.push(name);
-            } else {
-                kept.push_str(line);
-            }
-        }
-        for name in &names {
-            if !removed.contains(name) {
+            } else if !removed.contains(&name) {
                 applied.absent.push(format!("{list}\t{name}"));
             }
         }
         if !removed.is_empty() {
-            fs::write(&path, kept)
-                .map_err(|e| Error(format!("cannot write {}: {e}", path.display())))?;
+            rows.write().map_err(|e| Error(e.to_string()))?;
             applied.removed.insert(list, removed);
         }
     }

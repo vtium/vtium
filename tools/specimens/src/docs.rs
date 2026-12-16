@@ -8,6 +8,7 @@ use std::path::Path;
 
 use crate::draw::{self, Absent, Image, Sources};
 use crate::profiles::{Glyphs, PROFILES, Profile};
+use vtium_unapproved::{FILE, List};
 
 /// A file's contents: an image, judged by its pixels, or text, judged by
 /// its bytes.
@@ -18,18 +19,13 @@ pub enum Content {
 }
 
 /// The profiles the operator has not reviewed, from `unapproved.tsv`
-/// beside the specimens: one name to a line, `#` starting a comment.
+/// beside the specimens, each checked to be a profile.
 pub fn unapproved(dir: &Path) -> Result<Vec<String>, String> {
-    let path = dir.join("unapproved.tsv");
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let list = List::read(dir.join(FILE))?;
     let mut names = Vec::new();
-    for line in text
-        .lines()
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-    {
-        let name = line.split('\t').next().unwrap_or_default();
+    for name in list.keys() {
         if PROFILES.iter().all(|p| p.name != name) {
-            return Err(format!("unapproved.tsv: no profile {name}"));
+            return Err(format!("{FILE}: no profile {name}"));
         }
         names.push(name.to_owned());
     }

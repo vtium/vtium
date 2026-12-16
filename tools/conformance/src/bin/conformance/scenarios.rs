@@ -3,16 +3,15 @@
 //! and judged against their transcripts, `--write` for a new transcript,
 //! `--play` for a reviewer, and `--bin` for another replay program.
 
-use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use vtium_conformance::probes::Outcome;
-use vtium_conformance::runner::unapproved;
 use vtium_conformance::scenario::play::{self, Keys};
 use vtium_conformance::scenario::run::{Runner, Verdict, verdict, write_transcript};
 use vtium_conformance::scenario::{self, Scenario, Sort, transcript};
 use vtium_conformance::spec::Spec;
+use vtium_unapproved::List;
 
 use super::{TOOL, corpus, read};
 
@@ -70,7 +69,7 @@ pub fn behaviour(scenarios: &[Scenario], name: &str) -> bool {
 }
 
 /// The unapproved list, `unapproved.tsv`, which the cases share.
-fn unapproved(scenarios: &[Scenario]) -> Result<BTreeMap<String, String>, String> {
+fn unapproved(scenarios: &[Scenario]) -> Result<List, String> {
     super::unapproved(&corpus()?, scenarios)
 }
 
@@ -99,7 +98,7 @@ pub fn faults(spec: &Spec, scenarios: &[Scenario]) -> Vec<String> {
 pub fn judge(
     runner: &Runner,
     scenarios: &[Scenario],
-    unapproved: &BTreeMap<String, String>,
+    unapproved: &List,
     seed: u64,
     rounds: usize,
 ) -> bool {
@@ -121,7 +120,7 @@ pub fn judge(
                 println!(
                     "unapproved scenario {}: Its transcript judges nothing until the maintainer reviews it ({}). {why}",
                     s.name,
-                    reason.map_or("", String::as_str)
+                    reason.unwrap_or("")
                 );
             }
             Verdict::Fail(why) => {
@@ -149,7 +148,7 @@ pub fn judge(
     }
     let listed = behaviour
         .iter()
-        .filter(|s| unapproved.contains_key(&s.name))
+        .filter(|s| unapproved.contains(&s.name))
         .count();
     let capabilities = scenarios.len().saturating_sub(behaviour.len());
     println!(
@@ -189,7 +188,7 @@ fn write(
     if names.is_empty() {
         return Err("`--write` names the scenarios whose transcripts it writes.".to_owned());
     }
-    let list_path = Path::new(TOOL).join(unapproved::FILE);
+    let list_path = Path::new(TOOL).join(vtium_unapproved::FILE);
     for s in chosen(scenarios, names)? {
         if s.sort != Sort::Behaviour {
             return Err(format!(
@@ -215,7 +214,7 @@ fn write(
         let listed = write_transcript(&dir(), &list_path, &s.name, &played.transcript, replace)?;
         println!("wrote {DIR}/{}.transcript", s.name);
         if listed {
-            println!("listed {} in {}", s.name, unapproved::FILE);
+            println!("listed {} in {}", s.name, vtium_unapproved::FILE);
         }
     }
     Ok(true)
@@ -284,7 +283,7 @@ fn play_all(runner: &Runner, scenarios: &[Scenario], names: &[String]) -> Result
             runner,
             s,
             on_file.as_deref(),
-            list.get(&s.name).map(String::as_str),
+            list.get(&s.name),
             &mut stdout,
             &mut || keys.wait(),
         )?;
