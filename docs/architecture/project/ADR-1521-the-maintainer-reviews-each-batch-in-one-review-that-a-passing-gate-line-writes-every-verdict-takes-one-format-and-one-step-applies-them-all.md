@@ -25,9 +25,17 @@ basis:
     via: the steering session, 2026-12-16, after the first bulk rewording of 723 texts; relayed in this amendment's brief
     paraphrase: true
   - evidence: 'Measured by this amendment''s agent on 2026-12-16 with `make words-review`. On the first bulk rewording of 723 texts, blessed at a throwaway commit over integration 570d38e49 (the tabs'' snapshots, the walk, the screens and the design notes book), it sorted 42 moved text baselines in under a second: 38 words-only and 4 flagged. The flags were an About box two columns narrower with the screen behind it showing, two new texts now cut with …, and a help paragraph one line shorter. Six of the words-only baselines had a row on their unapproved lists, so the approvals file held six rows. Another 25 had no row, because that bless wrote none, and 7 were chapters of the book, which has no list. On the overnight batch c6b915011..89ac079e3 with no CSV, it sorted 91 moved baselines: 4 flagged, 17 not words-only, 46 pictures that need eyes, and 24 new.'
+  - operator: aaronsb
+    level: directed
+    said: "the core rendering cards, (underlines, fonts, etc) are the ones I focus on. they represent the actual shape of vtium. then there's core 'hero shots' for each feature in vtium-config. those I review as well. then since we now have exposed the ux flow for vtium-config, you can reason what is duplicative, contradictary, or confusing, and then once that's resolved you drop me the human in there to see how well it works"
+    via: the steering session, 2026-12-16, in conversation
 agent:
   name: Claude
   model: claude-opus-5-5
+considered:
+  - operator: aaronsb
+    said: "accept"
+    via: the steering session, 2026-12-16, in conversation, after the summary of D1 to D9 and the layout check's trial run; D10 records the review scope the maintainer stated the same day
 observable:
   - '`make review BASE=<commit>` writes target/review/index.html and its parts, each part''s files.json lists at most 512 files, and each item stands in exactly one part'
   - After `make gates` passes on a clean tree, target/review/ holds the review of HEAD against main's merge base; after a run that fails, it holds no review of that tree
@@ -35,7 +43,7 @@ observable:
   - The apply step refuses a pass on a baseline whose bytes differ from the bytes at the verdict file's HEAD
   - Each tier 1 card shows the picture that tier1-shots draws beside the baseline's text, with its `make tier1-play` command
   - '`make words-review BASE=<commit> WORDS=<csv>` writes an approvals file that holds only the rows of moved text baselines whose every change is a text of the CSV and on which no layout flag fires, and a report of the flagged screens and of a sample of up to ten words-only ones, drawn with a seed the report prints'
-status: proposed
+status: accepted
 date: 2026-12-16
 deciders:
   - aaronsb
@@ -205,6 +213,10 @@ Each slice names what it proves. ADR-1505 sets which checks each slice runs. D5'
 5. **The console's share.** The index lists the VT questions that the batch reaches with the commands that walk them, and `feedback.sh --tsv` writes the verdict file's form. This proves that a pass of the listed questions applies beside a review's verdicts in one step, and that a no becomes a row of the fix list.
 6. **vtium-config's flows and look-for pictures.** An acceptance test case whose steps or baselines changed shows as its strip, and tier 3's look-for pictures show as items. This proves that a case with a moved baseline shows as one strip with a screen for each step, and that a look-for picture from a run of this tree takes a verdict. It follows moves 4, 5 and 14, whose stores it reads.
 7. **The words.** A changed words item shows with its old and new text and links to the screens that show it, and a new text in its verdict reaches the strings tool's CSV. This proves that a new text written on the review arrives in its words.rs through `make strings-import`. It follows the card that builds the CSV.
+
+### D10: what the maintainer's eyes go to
+
+The maintainer looks at two kinds of item by eye. The first is the core rendering: the test card's tests and the specimens, which draw underlines, fonts, glyphs and colors, and the tier 1 and tier 2 pictures of those tests. They show the shape of vtium. The second is one hero shot for each feature of vtium-config: the screen where a task of the UI spec (ADR-1519) ends, so the hero shots grow with the spec. Every other item is judged by a program: the words by the strings CSV and the layout check (D5), the rest by the tests that keep them. The maintainer judges vtium-config's flows by using a build of it, once the flows that the gap review found duplicated, contradictory or confusing are resolved in the spec and built. A review page therefore leads with the rendering cards and the hero shots that the batch moved, and lists the rest only as counts with their checks' results.
 
 ## Consequences
 
