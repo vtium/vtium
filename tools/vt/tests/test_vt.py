@@ -280,12 +280,12 @@ FORBIDDEN = "#!/bin/bash\n" + RECORD + "exit 1\n"
 # not list, and one the trust rule refuses. These are the format strings of
 # crates/vtium/src/check/words.rs, word for word, which
 # test_the_stand_in_check_writes_the_real_check_lines holds them to.
-INACTIVE_LINE = ("{at}: The font {font} is not active, so vtium treats it as missing and draws its characters from the "
-                 "next font in the set. A font is active while {b} lists the file's path. To activate it, press Space "
-                 "on it in vtium-config's Fonts tab, or run vtium-config activate with the file's path, then install "
-                 "the change.")
-REFUSED_LINE = ("{at}: vtium treats the font {font} as missing, because {check} vtium draws its characters from the next font "
-                "in the set.")
+INACTIVE_LINE = ("{at}: The font {font} is not active. vtium treats the font as missing and draws its characters from "
+                 "the next font in the font set. A font is active while {b} lists the path of the font file. To "
+                 "activate the font, press [Space] on it in vtium-config's Fonts tab, or run vtium-config activate "
+                 "with the path of the file. Then install the change.")
+REFUSED_LINE = ("{at}: vtium draws the characters of the font {font} from the next font in the font set. vtium treats "
+                "{font} as missing, because {check}")
 
 # The stand-in vtium check-config, as vt.sh asks it about one font set: a
 # vtium built with its batch file at $BIN_BATCH. For each font file that the
@@ -461,7 +461,7 @@ DISPLAY_LINES = (
     ("crates/vtium-platform/src/display/drm2d/scan.rs", "display {name} at {}x{}", ("HDMI-A-2", "800", "480"), "came"),
     ("crates/vtium-platform/src/display/drm2d/scan.rs", "display {} is gone", ("HDMI-A-2",), "went"),
     ("crates/vtium/src/app/guard.rs", "a display{of} came: the session is drawn again at {cols}x{rows}",
-     (" of head panel", "100", "30"), "came"),
+     (" of display group panel", "100", "30"), "came"),
     ("crates/vtium-platform/src/display/drm2d/scan.rs", "display {}, left dark, is gone", ("DP-8",), "went"),
     ("crates/vtium/src/app/guard.rs", "a display{of} came: the session is drawn again at {cols}x{rows}",
      ("", "100", "30"), "came"),
@@ -1781,7 +1781,7 @@ class RunVt(Case):
         os.mkdir(drm, 0o700)
         changes = [logged(fmt, values) for _, fmt, values, _ in DISPLAY_LINES]
         others = ["preparing the modeset of HDMI-A-2 at 800x480",
-                  "the last display of head panel is gone: the session runs on at 100x30 until the next comes",
+                  "the last display of display group panel is gone. The session runs on at 100x30 until a display connects again.",
                   "not a display HDMI-A-2 is gone", "display HDMI-A-2 at 800x480 again"]
         lines = [changes[0], others[0], changes[1], others[1], *changes[2:], *others[2:]]
         p = self.run_vt(f"--debug={drm}", "8", BIN_LOG="".join(l + "\\n" for l in lines))
@@ -2067,10 +2067,10 @@ class VtSh(Case):
     # names a vtlook vtium cannot draw: the format strings of
     # crates/vtium/src/check/words.rs, with TOP_HEADS's words, which
     # test_the_stand_in_check_writes_the_real_vtlook_lines holds them to.
-    LOOK_FAILS = "The vtlook {name} has errors, so {heads} draw the built-in vtlook instead."
-    LOOK_UNFILTERED = ("This build of vtium has no frame filters, so {heads} draw the built-in vtlook instead "
+    LOOK_FAILS = "The vtlook {name} has errors. {heads} draw the built-in vtlook instead."
+    LOOK_UNFILTERED = ("This build of vtium has no frame filters. {heads} draw the built-in vtlook in place "
                        "of vtlook {name}.")
-    TOP_HEADS = "the heads whose look names no vtlook of its own"
+    TOP_HEADS = "Display groups whose look names no vtlook of its own"
 
     def look_out(self, *lines):
         path = os.path.join(self.s.tmp, "look-out")
@@ -2110,8 +2110,8 @@ class VtSh(Case):
         self.refused(p, "vt: vtium cannot draw the vtlook crt, which LOOK names.\n")
 
     def test_the_pass_starts_with_a_vtlook_vtium_draws_and_prints_the_checks_notes(self):
-        skip = ("/usr/share/vtium/looks/crt.vtlook:21: The spatial filter curvature needs the GPU and hwaccel is "
-                "off, so the heads that use this vtlook draw it without that filter.")
+        skip = ("/usr/share/vtium/looks/crt.vtlook:21: The spatial filter curvature needs the GPU, and hwaccel is "
+                "off. Display groups that use this vtlook draw the vtlook without that filter.")
         out = self.look_out(skip, "{conf}: font-name differs from the installed vtium.conf.")
         p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="35", VTIUM_VT_LOOK="crt", VTIUM_VT_RENDER_PATH="cpu",
                        BIN_LOOK_OUT=out)
