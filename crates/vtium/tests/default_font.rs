@@ -313,7 +313,7 @@ fn with_a_face_of_cullet_mono_missing_vtium_falls_back_to_terminus() {
     let expected: Vec<String> = (DEFAULT_SETS[0] == "cullet-mono")
         .then(|| {
             format!(
-                "look default: terminus draws in place of cullet-mono, because the font file {}/CulletMono-Bold.ttf is missing.",
+                "look default: using terminus instead of cullet-mono because the font file {}/CulletMono-Bold.ttf is missing.",
                 dir.join("fonts").display()
             )
         })
@@ -362,7 +362,7 @@ fn with_no_font_file_installed_vtium_logs_why_and_draws_the_built_in_font() {
             _ => "ter-u16n.bdf.gz",
         };
         format!(
-            "look default: the built-in font draws in place of {font}, because the font file {}/{file} is missing.",
+            "look default: using the built-in font instead of {font} because the font file {}/{file} is missing.",
             fonts.display()
         )
     };
@@ -394,7 +394,7 @@ fn with_no_font_helper_vtium_draws_the_built_in_font_alone() {
     assert_eq!(chain.len(), DEFAULT_SETS.len(), "{lines:?}");
     for (line, font) in chain.iter().zip(DEFAULT_SETS) {
         let start = format!(
-            "look default: the built-in font draws in place of {font}. vtium cannot start the font helper, which reads every font file: "
+            "look default: using the built-in font instead of {font}. vtium cannot start the font helper, which reads every font file: "
         );
         assert!(line.starts_with(&start), "{line}");
         assert!(line.contains("/nonexistent/vtium-config"), "{line}");
@@ -512,7 +512,7 @@ fn a_font_a_person_chose_whose_file_is_missing_falls_to_terminus() {
     .expect("the set");
     let line = |look: &str| {
         format!(
-            "look {look}: terminus draws in place of mine, because the font file {} is missing.",
+            "look {look}: using terminus instead of mine because the font file {} is missing.",
             gone.display()
         )
     };

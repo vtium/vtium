@@ -992,7 +992,7 @@ mod tests {
         assert_eq!(
             said,
             Some(format!(
-                "vtlook crt ({}:3): requires: checking: min-depth = 12, needs any, 1, 8, 16 or 24; 2 more errors; display group console draws the built-in vtlook instead",
+                "vtlook crt ({}:3): requires: checking: invalid value 12 for min-depth, expected any, 1, 8, 16 or 24; 2 more errors; display group console draws the built-in vtlook instead",
                 dir.join("crt.vtlook").display()
             ))
         );
@@ -1051,7 +1051,7 @@ mod tests {
         assert_eq!(
             planned("console", &crt),
             Some(format!(
-                "vtlook crt ({}): display group console draws the vtlook without the planned filter scanlines, which does nothing yet",
+                "vtlook crt ({}): display group console renders the vtlook without scanlines because this filter is not implemented yet",
                 dir.join("crt.vtlook").display()
             ))
         );
@@ -1128,25 +1128,25 @@ mod tests {
                     depth: vtlook::Depth::One,
                     ..display
                 },
-                "vtlook amber: display DP-1 (1280x800, 1 bit) draws the built-in vtlook, because vtlook amber requires min-depth 16",
+                "vtlook amber: display DP-1 (1280x800, 1 bit) draws the built-in vtlook because vtlook amber requires min-depth 16",
             ),
             (
                 Display {
                     size: (2560, 1080),
                     ..display
                 },
-                "vtlook amber: display DP-1 (2560x1080, 24 bits) draws the built-in vtlook, because vtlook amber requires max-size 1920x1080",
+                "vtlook amber: display DP-1 (2560x1080, 24 bits) draws the built-in vtlook because vtlook amber requires max-size 1920x1080",
             ),
             (
                 Display { dpi: 72, ..display },
-                "vtlook amber: display DP-1 (1280x800, 24 bits) draws the built-in vtlook, because vtlook amber requires min-dpi 90",
+                "vtlook amber: display DP-1 (1280x800, 24 bits) draws the built-in vtlook because vtlook amber requires min-dpi 90",
             ),
             (
                 Display {
                     dpi: 220,
                     ..display
                 },
-                "vtlook amber: display DP-1 (1280x800, 24 bits) draws the built-in vtlook, because vtlook amber requires max-dpi 200",
+                "vtlook amber: display DP-1 (1280x800, 24 bits) draws the built-in vtlook because vtlook amber requires max-dpi 200",
             ),
         ];
         for (d, want_line) in cases {
@@ -1288,7 +1288,7 @@ mod tests {
         assert_eq!(
             said,
             Some(format!(
-                "vtlook film ({}): color filter 1 of 1, cube: reading: vtium treats the file as missing, because the file is not active: {} does not list the file; display group console draws the built-in vtlook instead",
+                "vtlook film ({}): color filter 1 of 1, cube: reading: vtium treats the file as missing because the file is not active: {} does not list the file; display group console draws the built-in vtlook instead",
                 dir.join("warm.cube").display(),
                 vtium_settings::batch::BATCH_FILE
             ))

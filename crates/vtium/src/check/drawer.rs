@@ -180,7 +180,7 @@ mod tests {
         assert_eq!(
             finding(&file, true, &vtium),
             Some(format!(
-                "{f}: vtium's drawing process cannot read this file, so vtium starts without the settings of this file. The drawing process runs as the account vtium, and the file's mode 0600 does not let that account read the file. Run `chmod 644 {f}` to let every account read the file."
+                "{f}: vtium's rendering process cannot read this file, so vtium starts without the settings of this file. The rendering process runs as the account vtium, and the file's mode 0600 does not let that account read the file. Run `chmod 644 {f}` to let every account read the file."
             ))
         );
         // the account that owns the file reads it through the owner's bits

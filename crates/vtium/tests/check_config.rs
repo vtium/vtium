@@ -424,7 +424,7 @@ fn check_config_names_a_policy_line_it_cannot_read_and_exits_1() {
     assert!(
         named
             .iter()
-            .any(|l| l.contains("broken with the closed policy")),
+            .any(|l| l.contains("rejects the file and applies the closed policy")),
         "{err}"
     );
 }
@@ -459,13 +459,13 @@ fn each_error_says_what_it_drops_and_the_outcome_follows() {
         [
             format!("{f}:5: `consoles` cannot be \"0\". `consoles` takes 1 or more."),
             format!(
-                "{f}:5: vtium ignores this display group and each rule that names the display group, because of this error."
+                "{f}:5: Because of this error, vtium ignores this display group and all rules that refer to it."
             ),
             format!(
                 "{f}:9: This rule sends devices to display group \"nosuch\", but the file has no display group of that name. Correct the name, or add a `[display-group NAME]` section for \"nosuch\"."
             ),
             format!(
-                "{f}:9: vtium ignores this rule, because of this error. Each device goes on to the next rule."
+                "{f}:9: Because of this error, vtium skips this rule and checks each device against the next rule."
             ),
             // ADR-1403 D3: what survives sends no keyboard to desk, which
             // the closed policy isolates
@@ -484,7 +484,7 @@ fn each_error_says_what_it_drops_and_the_outcome_follows() {
                 "{f}: The policy is closed. vtium ignores input from a device that no rule matches. A display group without an `isolated` line is isolated. The keyboard safeguards (anti-lockout and the rescue key) are off."
             ),
             format!(
-                "{f}: vtium starts with the display groups and rules that have no errors, and the rescue key off. Each display group keeps its `isolated` setting. A display group without an `isolated` setting is isolated. vtium shows `vtium.conf has errors: running the parts without errors.`."
+                "{f}: vtium applies the valid display groups and rules and disables the rescue key. Each display group retains its `isolated` setting. Groups without an `isolated` setting are isolated by default. vtium displays `vtium.conf contains errors. vtium is using only the valid parts of the file.`."
             ),
         ],
         "{notes}"
@@ -521,7 +521,7 @@ fn a_key_vtium_ignores_in_a_head_is_reported_and_the_file_runs_as_written() {
                 format!(
                     "{f}:{n}: This section has no key named \"frob\". Correct the spelling, or remove the line."
                 ),
-                format!("{f}:{n}: vtium ignores this line, because of this error."),
+                format!("{f}:{n}: Because of this error, vtium ignores this line."),
             ],
             "{name}: {err}"
         );

@@ -88,8 +88,10 @@ fn the_helper_reads_a_font_only_while_the_batch_lists_it() {
     assert_eq!(
         none,
         format!(
-            "missing\t1\tbdf:{0}\t{0}: vtium treats this file as missing, because the font is not active.",
-            font.display()
+            "missing\t1\tbdf:{0}\t{0}{1}{2}",
+            font.display(),
+            vtium_settings::batch::MISSING_BECAUSE,
+            vtium_settings::batch::NOT_ACTIVE
         )
     );
     let listed = Batch::new(vec![Entry::Path(font.clone())]);
