@@ -1570,6 +1570,32 @@ STRINGS_REVIEW := $(or $(OUT),target/strings-review)
 strings-review: ## Write a page of every words item, with its text, its file and line, and where it shows, to target/strings-review/index.html, to find a text to edit (OUT=DIR)
 	cargo run -q --release -p vtium-strings -- review --out $(STRINGS_REVIEW)/index.html
 
+# make strings-export writes every text of the words items that make
+# strings-review lists, and of the text columns of ADR-1403's key table and
+# ADR-1407's command and option tables, into one CSV file: a row for each
+# text, with its identifier, its doc comment, the text, an empty
+# replacement and criteria, and its file and line. The file goes to
+# target/strings/strings.csv, or to OUT=FILE. A person fills in the
+# replacements in a spreadsheet, and make strings-import FILE=... writes
+# them back into the words.rs files and the tables. The import refuses a
+# row whose text has changed since the export or whose replacement drops
+# or renames a {placeholder}, applies the rest, and then runs the words
+# check. It exits 1 on a refused row or a finding, and it moves no
+# snapshot or baseline. docs/contributing/strings.md gives the loop.
+#
+# References:
+# - ADR-1514 D4: the export and import that the maintainer asked for on
+#   2026-12-16.
+STRINGS_EXPORT := $(or $(OUT),target/strings/strings.csv)
+.PHONY: strings-export
+strings-export: ## Write every text that vtium shows a person into one CSV file, a row each with an empty replacement column, to edit in a spreadsheet (OUT=FILE, default target/strings/strings.csv)
+	cargo run -q --release -p vtium-strings -- export --out $(STRINGS_EXPORT)
+
+.PHONY: strings-import
+strings-import: ## Write the replacements of FILE, a CSV file from make strings-export, into the words.rs files and tables, refusing a row whose text changed or whose placeholders differ, then run the words check (FILE=...)
+	@[ -n "$(FILE)" ] || { echo "make strings-import takes FILE=..., the CSV file that make strings-export wrote" >&2; exit 2; }
+	cargo run -q --release -p vtium-strings -- import $(FILE)
+
 # make picture-sheet writes the picture sheet on which the maintainer
 # approves vtium's baselines at V3: a card for every baseline that an
 # unapproved list names, and for every baseline that moved or was added
