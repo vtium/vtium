@@ -15,6 +15,7 @@ use crate::ppm::{self, Image};
 use crate::report::{self, CaseReport, Status};
 use crate::screens::{Case, GpuOnly};
 use crate::tol::Tolerance;
+use vtium_unapproved::{FILE, List};
 
 /// The non-comment lines of a TSV, numbered from 1, split at tabs.
 fn rows(text: &str) -> impl Iterator<Item = (usize, Vec<&str>)> {
@@ -54,21 +55,10 @@ pub fn pending(text: &str) -> Result<Vec<Pending>, String> {
         .collect()
 }
 
-/// Reads `unapproved.tsv`: `NAME WHY` a line, each a baseline of vtium's
-/// the operator has not reviewed.
-pub fn unapproved(text: &str) -> Result<Vec<String>, String> {
-    let mut seen = BTreeSet::new();
-    rows(text)
-        .map(|(n, f)| match f[..] {
-            [name, why] if !why.trim().is_empty() => {
-                if !seen.insert(name) {
-                    return Err(format!("unapproved.tsv:{n}: {name} is listed twice"));
-                }
-                Ok(name.to_owned())
-            }
-            _ => Err(format!("unapproved.tsv:{n}: want NAME and WHY")),
-        })
-        .collect()
+/// The names the unapproved list at `path` gives, each a baseline of
+/// vtium's the operator has not reviewed.
+pub fn unapproved(path: &Path) -> Result<Vec<String>, String> {
+    Ok(List::read(path)?.keys().map(str::to_owned).collect())
 }
 
 /// What a run reads besides the baselines.
@@ -87,7 +77,7 @@ pub fn load(root: &Path) -> Result<Lists, String> {
     let tool = root.join("tools/tier2");
     Ok(Lists {
         pending: pending(&read(&tool.join("pending.tsv"))?)?,
-        unapproved: unapproved(&read(&tool.join("unapproved.tsv"))?)?,
+        unapproved: unapproved(&tool.join(FILE))?,
     })
 }
 

@@ -1179,7 +1179,8 @@ fn the_checkouts_text_lists_name_only_baselines_on_disk() {
                 continue;
             };
             lists += 1;
-            for name in vtium_picture_sheet::list_rows(&text).keys() {
+            let rows = vtium_picture_sheet::list_rows(&list, &text).unwrap();
+            for name in rows.keys() {
                 assert!(
                     by_list.contains(&(list.clone(), name.clone())),
                     "{list} names {name}, which is no baseline there"

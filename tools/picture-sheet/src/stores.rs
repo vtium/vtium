@@ -116,7 +116,7 @@ pub struct Store {
 }
 
 /// The file name every unapproved list has.
-pub const UNAPPROVED: &str = "unapproved.tsv";
+pub use vtium_unapproved::FILE as UNAPPROVED;
 
 /// Every store the sheet reads.
 pub static STORES: &[Store] = &[

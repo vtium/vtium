@@ -2040,6 +2040,7 @@ dependencies = [
  "png",
  "unicode-width",
  "vtium-tier2",
+ "vtium-unapproved",
 ]
 
 [[package]]
@@ -2126,6 +2127,7 @@ dependencies = [
  "vtium-testcases",
  "vtium-testfont",
  "vtium-tier2",
+ "vtium-unapproved",
 ]
 
 [[package]]
@@ -2192,6 +2194,7 @@ dependencies = [
  "vtium-term",
  "vtium-testcases",
  "vtium-testfont",
+ "vtium-unapproved",
 ]
 
 [[package]]
@@ -2216,6 +2219,7 @@ dependencies = [
  "vtium-specimens",
  "vtium-term",
  "vtium-tier2",
+ "vtium-unapproved",
 ]
 
 [[package]]
@@ -2236,6 +2240,7 @@ dependencies = [
  "vtium-config-macro",
  "vtium-font-helper",
  "vtium-settings",
+ "vtium-unapproved",
 ]
 
 [[package]]

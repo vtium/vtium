@@ -22,6 +22,9 @@ path = "src/main.rs"
 
 [dependencies]
 png = "=0.18.1"
+# the reader and writer of the unapproved lists, whose rows the sheet shows
+# and whose approved rows it takes off
+vtium-unapproved = { path = "../unapproved" }
 # draws a text screen through vtium-term and vtium-render in unifont
 vtium-tier2 = { path = "../tier2" }
 # the cells a character of a text screen takes; the workspace locks it
