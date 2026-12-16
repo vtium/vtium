@@ -64,6 +64,25 @@ A text that needs anything else is a change to ADR-1520, and not a call made in 
 4. **Look at it.** Build vtium-config and open the screen, as [Run vtium-config against a throwaway configuration](build-and-run.md#run-vtium-config-against-a-throwaway-configuration) describes. For the console's words, run the console on a VT or in tier 3's virtual machine, as the same page describes.
 5. **Check the change and open a pull request,** as [Check a change before it lands](check-a-change.md) describes. That page says which snapshots and generated files to write again, and how.
 
+## Reword many strings at once
+
+To reword many texts in one sitting, edit them in a spreadsheet instead of in each words.rs, and bring the edits back with one command:
+
+1. **Export the texts.** `make strings-export` writes every text to `target/strings/strings.csv`, or to the file that `OUT=FILE` names. The file has a row for each text of every words item, and for each text in the text columns of the key, command and option tables above. A row has six columns:
+
+    | Column | What it holds |
+    |---|---|
+    | `identifier` | The item's full path, as `vtium_config_tab_looks::forms::words::NAME`. When an item has more than one text, such as a function with a text for each form of a count, `#1`, `#2` and so on follow the path. A table's text is the table's path, the row's id and the column, joined by `#`. |
+    | `describes` | The item's doc comment, or the table, row and column that hold the text. |
+    | `text` | The text as the program sees it. An escape such as `\"` is the character it stands for, and each `{name}` and `{{` stays as the source writes it. |
+    | `replacement` | Empty. Write the new text here. |
+    | `criteria` | Empty. Write why the text changes, for your own reading. The import never writes this column anywhere. |
+    | `where` | The file and line of the text. The import ignores this column. |
+
+2. **Edit the file in a spreadsheet.** Open it as UTF-8 text with commas between the fields, and set every column to text, so that the spreadsheet reads a text such as `-` or `=` as text and not as a formula. Fill in `replacement` only on the rows you change. Keep each `{name}` of the text, and keep the text on one line. Save the file as CSV again.
+3. **Import the edits.** `make strings-import FILE=target/strings/strings.csv` writes each replacement in place of its text. In a words.rs, the import writes a string literal of the same kind as the old one, and leaves every other byte of the file as it was. It prints a line for each row it applies. It refuses a row, and prints the reason, when the identifier names no text, when the source no longer says the row's `text`, or when the replacement drops or renames a `{name}`. The other rows still apply, so fix the refused rows and import the file again. The import then runs `make strings-check`'s rules and prints what they find. It exits with 1 when it refused a row or a rule fails.
+4. **Write the pinned text again, and review it.** The import moves no snapshot and no baseline. Run the bless commands that [Write the pinned text again, on purpose](check-a-change.md#write-the-pinned-text-again-on-purpose) lists, read the diff, and then review the moved screen baselines on the picture sheet that `make picture-sheet` writes.
+
 ## What the check fails on
 
 `make strings-check` reads every `.rs` file under `crates/` and `tools/` with a lexer of its own, and builds no crate, so it takes well under a second. In the crates that `tools/strings/crates.tsv` lists, it fails on seven kinds of problem. Each line it prints names the file and line, the kind, and what to do.
