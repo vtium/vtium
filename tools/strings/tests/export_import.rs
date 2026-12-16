@@ -585,3 +585,29 @@ fn the_export_names_its_commit_and_the_import_reports_what_changed_since() {
         "{printed}"
     );
 }
+
+#[test]
+fn a_second_import_of_the_same_file_passes_over_the_rows_already_in_place() {
+    let root = tree("again");
+    let file = rows(&[
+        ("demo::words::GREETING", "Hello there, person.", "Good day."),
+        ("demo::words::GONE", "Gone.", "Still gone."),
+    ]);
+    let first = import(&root, &file).expect("the first import runs");
+    assert_eq!(first.applied.len(), 1);
+    assert_eq!(first.refused.len(), 1);
+    let after = files(&root);
+
+    let second = import(&root, &file).expect("the second import runs");
+    assert_eq!(second.applied, []);
+    assert_eq!(second.already, ["demo::words::GREETING"]);
+    assert_eq!(
+        second
+            .refused
+            .iter()
+            .map(|r| r.identifier.as_str())
+            .collect::<Vec<_>>(),
+        ["demo::words::GONE"]
+    );
+    assert_eq!(files(&root), after, "no byte of the tree moves");
+}

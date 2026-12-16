@@ -8,7 +8,9 @@
 //! was, and a table's text takes its cell's place. Every other byte of the
 //! file stays as it was. It refuses a row that fails a check, applies the
 //! rest, and then runs the words check on the tree, so a replacement that
-//! breaks a rule shows at once. `criteria`, `describes` and `where` never
+//! breaks a rule shows at once. A row whose replacement the source already
+//! says is passed over, so the same file can be imported again after its
+//! refused rows are fixed. `criteria`, `describes` and `where` never
 //! reach the source.
 //!
 //! References:
@@ -48,6 +50,9 @@ pub struct Refused {
 pub struct Outcome {
     pub applied: Vec<Applied>,
     pub refused: Vec<Refused>,
+    /// The identifiers of the rows whose replacement the source already
+    /// says, as after an earlier import of the same file.
+    pub already: Vec<String>,
     /// What the words check found in the tree after the import wrote.
     pub findings: Vec<Finding>,
 }
@@ -126,6 +131,12 @@ pub fn import(root: &Path, file: &str) -> Result<Outcome, String> {
             outcome.refused.push(refuse(format!(
                 "the row on line {earlier} replaces this text already"
             )));
+            continue;
+        }
+        if target.text == new {
+            // an earlier import of the same file wrote this row already
+            outcome.already.push(id.to_owned());
+            replaced.insert(id.to_owned(), row.line);
             continue;
         }
         if target.text != old {

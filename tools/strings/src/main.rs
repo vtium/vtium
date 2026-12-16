@@ -298,8 +298,12 @@ fn import(root: &Path, file: &Path, commit: Option<String>) -> ExitCode {
     for finding in &outcome.findings {
         println!("{finding}");
     }
+    let already = match outcome.already.len() {
+        0 => String::new(),
+        n => format!(", {n} already in place"),
+    };
     println!(
-        "strings-import: {} applied, {} refused, {} problems in the words after the import",
+        "strings-import: {} applied{already}, {} refused, {} problems in the words after the import",
         outcome.applied.len(),
         outcome.refused.len(),
         outcome.findings.len()
