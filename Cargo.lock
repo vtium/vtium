@@ -1761,6 +1761,7 @@ dependencies = [
  "vtium-term",
  "vtium-testfont",
  "vtium-testscript",
+ "vtium-unapproved",
  "vtium-use-cases",
 ]
 
@@ -1801,6 +1802,7 @@ dependencies = [
  "vtium-config-widgets",
  "vtium-render",
  "vtium-settings",
+ "vtium-unapproved",
 ]
 
 [[package]]
@@ -1814,6 +1816,7 @@ dependencies = [
  "vtium-config-widgets",
  "vtium-platform",
  "vtium-settings",
+ "vtium-unapproved",
 ]
 
 [[package]]
@@ -1829,6 +1832,7 @@ dependencies = [
  "vtium-font-helper",
  "vtium-script-samples",
  "vtium-settings",
+ "vtium-unapproved",
 ]
 
 [[package]]
@@ -1841,6 +1845,7 @@ dependencies = [
  "vtium-config-core",
  "vtium-config-terminal",
  "vtium-config-widgets",
+ "vtium-unapproved",
 ]
 
 [[package]]
@@ -1856,6 +1861,7 @@ dependencies = [
  "vtium-font-helper",
  "vtium-settings",
  "vtium-term",
+ "vtium-unapproved",
 ]
 
 [[package]]
@@ -1867,6 +1873,7 @@ dependencies = [
  "vtium-config-core",
  "vtium-config-widgets",
  "vtium-settings",
+ "vtium-unapproved",
 ]
 
 [[package]]
@@ -1894,6 +1901,7 @@ dependencies = [
  "vtium-settings",
  "vtium-term",
  "vtium-testscript",
+ "vtium-unapproved",
 ]
 
 [[package]]
@@ -1905,6 +1913,7 @@ dependencies = [
  "vtium-font",
  "vtium-settings",
  "vtium-term",
+ "vtium-unapproved",
 ]
 
 [[package]]
@@ -2073,6 +2082,7 @@ dependencies = [
  "vtium-image",
  "vtium-render",
  "vtium-term",
+ "vtium-unapproved",
 ]
 
 [[package]]
