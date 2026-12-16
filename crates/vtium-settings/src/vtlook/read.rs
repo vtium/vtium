@@ -1045,10 +1045,12 @@ mod tests {
             ),
             [
                 format!(
-                    "{f}:3: spatial filter 1 of 1, scanlines: checking: period = 12, needs an integer from 2 to 8"
+                    "{f}:3: spatial filter 1 of 1, scanlines: checking: {}",
+                    words::bad_parameter("period", "12", "an integer from 2 to 8")
                 ),
                 format!(
-                    "{f}:4: spatial filter 1 of 1, scanlines: checking: found width, needs one of period or strength"
+                    "{f}:4: spatial filter 1 of 1, scanlines: checking: {}",
+                    words::unknown_parameter("width", "one of period or strength")
                 ),
             ]
         );
@@ -1064,20 +1066,31 @@ mod tests {
             errors("bad", text),
             [
                 format!(
-                    "{f}:3: color filter 1 of 3, gamma: checking: gamma = 2.5, needs a number from 0.5 to 2"
+                    "{f}:3: color filter 1 of 3, gamma: checking: {}",
+                    words::bad_parameter("gamma", "2.5", "a number from 0.5 to 2")
                 ),
                 format!(
-                    "{f}:5: color filter 2 of 3, tint: checking: color = 255,176, needs a color r,g,b, each 0 to 255"
+                    "{f}:5: color filter 2 of 3, tint: checking: {}",
+                    words::bad_parameter("color", "255,176", "a color r,g,b, each 0 to 255")
                 ),
                 format!(
-                    "{f}:6: color filter 2 of 3, tint: checking: steps = 3.0, needs an integer from 2 to 8"
+                    "{f}:6: color filter 2 of 3, tint: checking: {}",
+                    words::bad_parameter("steps", "3.0", "an integer from 2 to 8")
                 ),
                 format!(
-                    "{f}:7: color filter 2 of 3, tint: checking: kind = hot, needs one of warm or cold"
+                    "{f}:7: color filter 2 of 3, tint: checking: {}",
+                    words::bad_parameter("kind", "hot", "one of warm or cold")
                 ),
-                format!("{f}:8: color filter 2 of 3, tint: checking: on = 1, needs yes or no"),
                 format!(
-                    "{f}:9: color filter 3 of 3, cube: checking: file is not set and has no default, needs the name of a .cube file in /etc/vtium/looks, with no path"
+                    "{f}:8: color filter 2 of 3, tint: checking: {}",
+                    words::bad_parameter("on", "1", "yes or no")
+                ),
+                format!(
+                    "{f}:9: color filter 3 of 3, cube: checking: {}",
+                    words::parameter_unset(
+                        "file",
+                        "the name of a .cube file in /etc/vtium/looks, with no path"
+                    )
                 ),
             ]
         );
@@ -1109,16 +1122,20 @@ mod tests {
             got,
             [
                 format!(
-                    "{f}:3: color filter 1 of 3, levels: checking: black = 0,0,256, needs a color r,g,b, each 0 to 255"
+                    "{f}:3: color filter 1 of 3, levels: checking: {}",
+                    words::bad_parameter("black", "0,0,256", "a color r,g,b, each 0 to 255")
                 ),
                 format!(
-                    "{f}:4: color filter 1 of 3, levels: checking: white = 255,180, needs a color r,g,b, each 0 to 255"
+                    "{f}:4: color filter 1 of 3, levels: checking: {}",
+                    words::bad_parameter("white", "255,180", "a color r,g,b, each 0 to 255")
                 ),
                 format!(
-                    "{f}:5: color filter 1 of 3, levels: checking: found gamma, needs one of black or white"
+                    "{f}:5: color filter 1 of 3, levels: checking: {}",
+                    words::unknown_parameter("gamma", "one of black or white")
                 ),
                 format!(
-                    "{f}:7: color filter 3 of 3, levels: checking: found levels a second time, needs each filter once; the first is on line 2"
+                    "{f}:7: color filter 3 of 3, levels: checking: {}",
+                    words::filter_again("levels", 2)
                 ),
             ]
         );
@@ -1178,11 +1195,10 @@ mod tests {
                 "# /etc/vtium/looks/old.vtlook\n[color sepia]\namount = 0.5\n"
             ),
             [
+                format!("{f}:2: reading: {}", words::before_version("[color sepia]")),
                 format!(
-                    "{f}:2: reading: found [color sepia] before version = 1, needs version = 1 first"
-                ),
-                format!(
-                    "{f}:2: color filter 1 of 1, sepia: checking: found sepia, needs gamma, tint or cube"
+                    "{f}:2: color filter 1 of 1, sepia: checking: {}",
+                    words::unknown_filter("sepia", "gamma, tint or cube")
                 ),
             ]
         );
@@ -1204,8 +1220,20 @@ mod tests {
         assert_eq!(
             said,
             [
-                "color filter 2 of 2, sepia: checking: found sepia, needs gamma, contrast, tint, color-blind, cube or levels",
-                "spatial filter 2 of 2, bloom: checking: found bloom, needs scanlines, sharpen, mask, curvature, glow or crt",
+                format!(
+                    "color filter 2 of 2, sepia: checking: {}",
+                    words::unknown_filter(
+                        "sepia",
+                        "gamma, contrast, tint, color-blind, cube or levels"
+                    )
+                ),
+                format!(
+                    "spatial filter 2 of 2, bloom: checking: {}",
+                    words::unknown_filter(
+                        "bloom",
+                        "scanlines, sharpen, mask, curvature, glow or crt"
+                    )
+                ),
             ]
         );
     }
@@ -1226,8 +1254,14 @@ mod tests {
         assert_eq!(
             errors("big", text),
             [
-                format!("{f}:3: requires: checking: min-depth = 12, needs any, 1, 8, 16 or 24"),
-                format!("{f}:4: requires: checking: gpu = maybe, needs any, yes or no"),
+                format!(
+                    "{f}:3: requires: checking: {}",
+                    words::bad_requirement("min-depth", "12", "any, 1, 8, 16 or 24")
+                ),
+                format!(
+                    "{f}:4: requires: checking: {}",
+                    words::bad_requirement("gpu", "maybe", "any, yes or no")
+                ),
                 format!(
                     "{f}:6: requires: checking: found a second [requires], needs one at most; the first is on line 2"
                 ),
@@ -1250,22 +1284,21 @@ mod tests {
         assert_eq!(
             errors("odd", text),
             [
-                format!("{f}:1: reading: version = 2, needs version = 1"),
+                format!("{f}:1: reading: {}", words::bad_version("2")),
+                format!("{f}:2: reading: {}", words::key_before_section("name")),
+                format!("{f}:3: checking: {}", words::bad_heading("[colour gamma]")),
+                format!("{f}:5: reading: {}", words::not_a_line("just words")),
                 format!(
-                    "{f}:2: reading: found name before the first section, needs version = 1 alone there"
+                    "{f}:8: color filter 1 of 2, gamma: checking: {}",
+                    words::parameter_again("gamma", 7)
                 ),
                 format!(
-                    "{f}:3: checking: found [colour gamma], needs [requires], [color FILTER] or [spatial FILTER]"
-                ),
-                format!("{f}:5: reading: found just words, needs a section heading or key = value"),
-                format!(
-                    "{f}:8: color filter 1 of 2, gamma: checking: gamma is set twice, needs it once; the first is on line 7"
+                    "{f}:9: color filter 1 of 2, gamma: checking: {}",
+                    words::unknown_parameter("gain", "one of gamma")
                 ),
                 format!(
-                    "{f}:9: color filter 1 of 2, gamma: checking: found gain, needs one of gamma"
-                ),
-                format!(
-                    "{f}:10: color filter 2 of 2, gamma: checking: found gamma a second time, needs each filter once; the first is on line 6"
+                    "{f}:10: color filter 2 of 2, gamma: checking: {}",
+                    words::filter_again("gamma", 6)
                 ),
             ]
         );
@@ -1287,7 +1320,7 @@ mod tests {
         assert_eq!(said.len(), VTLOOK_SECTIONS_MAX, "{said:?}");
         assert!(
             said.last()
-                .is_some_and(|s| s.contains("The file has more than 32 sections")),
+                .is_some_and(|s| s.contains(&words::too_many_sections(VTLOOK_SECTIONS_MAX))),
             "{said:?}"
         );
     }
@@ -1348,10 +1381,7 @@ mod tests {
         let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644));
         std::fs::write(&path, vec![b'#'; VTLOOK_FILE_MAX.saturating_add(1)]).unwrap_or_default();
         let (_, said) = first(read("plain", &dir, &trust));
-        assert_eq!(
-            said,
-            "The file is larger than 65536 bytes, the most a vtlook may hold."
-        );
+        assert_eq!(said, words::vtlook_too_large(65536));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1460,18 +1490,14 @@ mod tests {
         let f = "/etc/vtium/looks/twice.vtlook";
         assert_eq!(
             errors("twice", "version = 1\nversion = 1\n[color gamma]\n"),
-            [format!(
-                "{f}:2: reading: version is set twice, needs it once; the first is on line 1"
-            )]
+            [format!("{f}:2: reading: {}", words::version_again(1))]
         );
         // a wrong first version is the only error of the first line
         assert_eq!(
             errors("twice", "version = 2\nversion = 1\n"),
             [
-                format!("{f}:1: reading: version = 2, needs version = 1"),
-                format!(
-                    "{f}:2: reading: version is set twice, needs it once; the first is on line 1"
-                ),
+                format!("{f}:1: reading: {}", words::bad_version("2")),
+                format!("{f}:2: reading: {}", words::version_again(1)),
             ]
         );
     }
@@ -1512,16 +1538,17 @@ mod tests {
         assert_eq!(
             said,
             [format!(
-                "/etc/vtium/looks/long.vtlook:2: reading: found {}..., needs a section heading or key = value",
-                "x".repeat(crate::bounds::QUOTE_MAX)
+                "/etc/vtium/looks/long.vtlook:2: reading: {}",
+                words::not_a_line(format!("{}...", "x".repeat(crate::bounds::QUOTE_MAX)))
             )]
         );
         let said = errors("rlo", "version = 1\n[color \u{202e}kool]\n");
         assert_eq!(
             said,
-            [
-                "/etc/vtium/looks/rlo.vtlook:2: color filter 1 of 1, \\u{202e}kool: checking: found \\u{202e}kool, needs gamma, tint or cube"
-            ]
+            [format!(
+                "/etc/vtium/looks/rlo.vtlook:2: color filter 1 of 1, \\u{{202e}}kool: checking: {}",
+                words::unknown_filter("\\u{202e}kool", "gamma, tint or cube")
+            )]
         );
         let said = errors("rlo", "version = 1\n[color gamma]\ngamma = \u{202e}1\n");
         assert!(

@@ -442,7 +442,7 @@ fn a_refusal_names_the_command_that_mends_the_path() {
     assert_eq!(
         writable.refusal().to_string(),
         format!(
-            "vtium uses its built-in configuration. vtium ignores this file, because other users can change \"{shown}\" (mode 666). Run `chmod go-w {shown}` so that only the owner can change that path."
+            "vtium uses its built-in configuration. vtium ignores this file because other users can change \"{shown}\" (mode 666). Run `chmod go-w {shown}` so that only the owner can change that path."
         )
     );
     fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).expect("mode");
@@ -451,7 +451,7 @@ fn a_refusal_names_the_command_that_mends_the_path() {
     assert_eq!(
         owner.refusal().to_string(),
         format!(
-            "vtium uses its built-in configuration. vtium ignores this file, because \"{shown}\" belongs to user {uid}, not to root. Run `chown root:root {shown}` to make root the owner."
+            "vtium uses its built-in configuration. vtium ignores this file because \"{shown}\" belongs to user {uid}, not to root. Run `chown root:root {shown}` to make root the owner."
         )
     );
     // a path a shell would split is quoted

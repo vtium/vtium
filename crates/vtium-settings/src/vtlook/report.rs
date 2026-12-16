@@ -354,7 +354,12 @@ mod tests {
         assert_eq!(
             planned_line(&one, "desk").as_deref(),
             Some(
-                "vtlook crt (/etc/vtium/looks/crt.vtlook): display group desk draws the vtlook without the planned filter scanlines, which does nothing yet"
+                words::vtlook_drawn(
+                    "crt",
+                    "/etc/vtium/looks/crt.vtlook",
+                    words::planned_filter("scanlines", "desk")
+                )
+                .as_str()
             )
         );
         one.planned.clear();

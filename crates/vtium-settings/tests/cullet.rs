@@ -690,7 +690,7 @@ fn a_refusal_names_the_file_and_the_check_it_failed() {
     };
     assert_eq!(
         refusal.to_string(),
-        "/usr/share/fonts/a.bdf: vtium treats this file as missing, because /usr/share/fonts is a symbolic link. vtium does not follow a symbolic link to a resource."
+        "/usr/share/fonts/a.bdf: vtium treats this file as missing because /usr/share/fonts is a symbolic link. vtium does not follow a symbolic link to a resource."
     );
     let untrusted = Refused {
         path: "/a".into(),
