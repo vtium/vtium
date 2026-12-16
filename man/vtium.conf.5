@@ -32,13 +32,13 @@ The console's font and its size, who draws box-drawing and block characters, how
 \fBfont-name\fR
 The console's font.
 .IP
-The value is the name of a font set (a frit file, \fBNAME.vtfrit\fR in \fB/etc/vtium/fonts\fR). It can also be the name of a kbd console font, or the absolute path of a font file, such as a PSF, BDF or TrueType font; vtium then uses that one font.
+The value is the name of a font set, a file \fBNAME.vtfrit\fR in \fB/etc/vtium/fonts\fR, or of a kbd console font. The value can also be the absolute path of a PSF, BDF or TrueType font file, which vtium then uses alone.
 .IP
-When unset, the built-in look \fBdefault\fR decides. If vtium cannot use the font, it draws Terminus, else its built-in font, and logs why.
+When unset, the built-in look \fBdefault\fR decides. If vtium cannot use the font, vtium draws Terminus, else its built-in font, and logs why.
 .IP
-\fBdefault\fR draws Cullet Mono where the character cell is at least 8x16 pixels, else bitmap Terminus, else vtium's built-in font, with icons, emoji and GNU Unifont behind them. A font named here that is missing, or whose cell is smaller than its look's \fBmin\-cell\fR, falls to Terminus in the same way, with the font set's own layers and then Unifont behind it. A look's own \fBfont\-name\fR wins over this one, and so do the built-in looks \fBvt\-console\fR and \fBbuiltin\fR, which name their own fonts. The built-in looks are compiled into vtium and read no font set file.
+\fBdefault\fR draws Cullet Mono where the character cell is at least 8x16 pixels, else bitmap Terminus, else vtium's built-in font. Behind those fonts, \fBdefault\fR adds icons, emoji and GNU Unifont. If the font that this key names does not exist, vtium also falls back to Terminus. vtium does the same when the font's cell is smaller than the look's \fBmin\-cell\fR. The font set's own layers, then Unifont, stand behind Terminus. A look's own \fBfont\-name\fR wins over this key. The built-in looks \fBvt\-console\fR and \fBbuiltin\fR also win, because they name their own fonts. The built-in looks are in the vtium program itself, and read no font set file.
 .IP
-vtium does not read the console font that vconsole.conf names. To use that font, name it here. The minspec build, the smallest build, tries Terminus first and Cullet Mono after it.
+vtium does not read the console font that vconsole.conf names. To use that font, name that font here. The minspec build, the smallest build, tries Terminus first, then Cullet Mono.
 .IP
 It takes text: at most 4095 bytes, with no control character. Default: unset.
 .IP
@@ -47,11 +47,11 @@ Set it in the top level or a \fB[look NAME]\fR section, or on vtium's command li
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBfont-frits\fR
-The directory that holds the font sets (the \fBNAME.vtfrit\fR files that \fBfont\-name\fR names).
+The folder that holds the font sets: the \fBNAME.vtfrit\fR files that \fBfont\-name\fR names.
 .IP
-It must be an absolute path; vtium ignores a relative or empty one and logs why.
+The value must be an absolute path. vtium ignores a relative or empty path and logs why.
 .IP
-The default is the directory vtium was built with.
+The default is the folder that the build of vtium sets.
 .IP
 It takes an absolute path: at most 4095 bytes, with no control character. Default: \fB/etc/vtium/fonts\fR.
 .IP
@@ -66,7 +66,7 @@ Separate the folders with \fB:\fR, as in \fBPATH\fR. Each folder must be an abso
 .IP
 The list can reorder or leave out the system's folders.
 .IP
-When unset, vtium searches \fB/usr/share/fonts\fR and \fB/usr/local/share/fonts\fR. A font in a folder you own, such as \fB~/.local/share/fonts\fR, never renders, even when the list names the folder. Root does not own the font, so it fails the trust rule. Install it as a system font instead.
+When unset, vtium searches \fB/usr/share/fonts\fR and \fB/usr/local/share/fonts\fR. vtium never draws a font in a folder that you own, such as \fB~/.local/share/fonts\fR, even when the list names the folder. Root does not own the font, so it fails the trust rule. Install it as a system font instead.
 .IP
 It takes absolute paths, separated by \fB:\fR: at most 4095 bytes in all, with no control character. Default: unset.
 .IP
@@ -75,7 +75,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-font\-paths=VALU
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBfont-engine\fR
-Which kind of font to use. When unset, vtium tries each kind the build supports, in the order listed.
+Which kind of font to use. When unset, vtium tries each kind that the build supports, in the order listed.
 .IP
 It takes one of \fBfreetype\fR, \fBpango\fR, \fBpsf\fR, \fBunifont\fR, \fB8x16\fR. Default: unset.
 .IP
@@ -84,9 +84,9 @@ Set it in the top level or a \fB[look NAME]\fR section, or on vtium's command li
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBfont-ligatures\fR
-Draw a programming font's ligatures, such as \fB\->\fR and \fB!=\fR, across the character cells of their characters. \fBoff\fR draws each character on its own.
+Draw the ligatures of a font for code, such as \fB\->\fR and \fB!=\fR, across the character cells of their characters. \fBoff\fR draws each character on its own.
 .IP
-Each character keeps its own cell. A ligature splits into its separate characters while the cursor is on one of them, while a selection covers only part of it, or when its characters differ in color or style. Bitmap fonts and the built-in fonts show no ligatures.
+Each character keeps its own cell. A ligature splits into its characters while the cursor is on one of them, or while a selection covers only some of them. A ligature also splits when its characters differ in color or style. Bitmap fonts and the built-in fonts show no ligatures.
 .IP
 It takes one of \fBoff\fR, \fBon\fR. Default: \fBon\fR.
 .IP
@@ -97,7 +97,7 @@ A reload applies a change at once, and the sessions keep running.
 \fBfont-size\fR
 The font size in points (1/72 inch).
 .IP
-The size in pixels is points \[u00D7] DPI \[u00F7] 72, at the display's density (\fBdisplay\-dpi\fR). It overrides a font set's \fBcell=\fR line. 0 picks a size to suit each display.
+The size in pixels is points \[u00D7] DPI \[u00F7] 72, at the display's density (\fBdisplay\-dpi\fR). The value overrides a font set's \fBcell=\fR line. 0 picks a size to suit each display.
 .IP
 It takes a number in pt: 0 to 2048; vtium clamps a number outside that range. Default: 0.
 .IP
@@ -106,9 +106,9 @@ Set it in the top level or a \fB[look NAME]\fR section, or on vtium's command li
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBcell\fR
-The size of a look's character cell, written as in a font set's \fBcell=\fR line (WIDTHxHEIGHT).
+The size of a look's character cell, in the form of a font set's \fBcell=\fR line (WIDTHxHEIGHT).
 .IP
-It overrides the \fBcell=\fR and \fBsize=\fR lines of the look's font set, and the top-level \fBfont\-size\fR. A \fBfont\-size\fR other than 0 in the same look overrides \fBcell\fR. When unset, the font set's \fBcell=\fR decides.
+\fBcell\fR overrides the \fBcell=\fR and \fBsize=\fR lines of the look's font set, and the top-level \fBfont\-size\fR. A \fBfont\-size\fR other than 0 in the same look overrides \fBcell\fR. When unset, the font set's \fBcell=\fR decides.
 .IP
 It takes a character cell in pixels, \fBWIDTHxHEIGHT\fR: each side 6 to 96, with no leading zero. Default: unset.
 .IP
@@ -117,11 +117,11 @@ Set it in a \fB[look NAME]\fR section.
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBmin-cell\fR
-The smallest character cell a look's font may draw in: \fBany\fR, or \fBWIDTHxHEIGHT\fR in pixels, such as \fB8x16\fR.
+The smallest character cell that a look's font can draw in: \fBany\fR, or \fBWIDTHxHEIGHT\fR in pixels, such as \fB8x16\fR.
 .IP
-Where the font's cell on the head is narrower or lower, vtium draws the look's text in the next font: in the built-in look \fBdefault\fR, Terminus after Cullet Mono; in a look you write, bitmap Terminus, then the built-in font. The look keeps its colors, its vtlook and its other keys. When unset, it is \fBany\fR, which every cell meets.
+Where the font's cell on a display is narrower or lower, vtium draws the look's text in the next font. In the built-in look \fBdefault\fR, that is Terminus after Cullet Mono, and in your own look, bitmap Terminus, then the built-in font. The look keeps its colors, its vtlook and its other keys. When unset, the value is \fBany\fR, which every cell meets.
 .IP
-vtium judges the cell at the head's size, and again at each zoom, so the look's own font comes back once the cell is large enough. It logs one line each time a font misses its \fBmin\-cell\fR. A value other than \fBany\fR or a size drops the look's section, as any bad value in a look does.
+vtium judges the cell at the display group's size, and again at each zoom. So the look's own font comes back when the cell is large enough. vtium logs one line each time a font misses its \fBmin\-cell\fR. A value other than \fBany\fR or a size drops the look's section, as any bad value in a look does.
 .IP
 It takes text: at most 4095 bytes, with no control character. Default: unset.
 .IP
@@ -130,11 +130,11 @@ Set it in a \fB[look NAME]\fR section.
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBfont-hinting\fR
-How outline fonts are fitted to the pixel grid (hinting). It overrides a font set's \fBhinting=\fR line.
+How vtium fits outline fonts to the pixel grid (hinting). The key overrides a font set's \fBhinting=\fR line.
 .IP
-\fBlight\fR fits each character vertically only. \fBfull\fR fits a TrueType font both ways, and treats a CFF font as \fBlight\fR. Bitmap fonts are not hinted.
+\fBlight\fR fits each character vertically only. \fBfull\fR fits a TrueType font both ways, and a CFF font as \fBlight\fR does. vtium does not hint bitmap fonts.
 .IP
-This key has no effect yet: each font set's \fBhinting=\fR line decides, and \fBlight\fR is used where it has none.
+vtium does not use this key yet: each font set's \fBhinting=\fR line decides, or \fBlight\fR where it has none.
 .IP
 It takes one of \fBlight\fR, \fBfull\fR. Default: unset.
 .IP
@@ -143,11 +143,11 @@ Set it in the top level or a \fB[look NAME]\fR section, or on vtium's command li
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBfont-line-spacing\fR
-Extra space between lines of text. It overrides a font set's \fBline\-spacing=\fR line.
+Extra space between lines of text, which overrides a font set's \fBline\-spacing=\fR line.
 .IP
-The value is a whole percentage of the text height, rounded to whole pixels and split above and below each line, so the console has fewer lines. When \fBfont\-size\fR overrides a font set's \fBcell=\fR size, the character cell grows by the spacing. When unset, the font set's \fBline\-spacing=\fR decides, and 0 where it has none.
+The value is a whole percentage of the text height, rounded to whole pixels and split above and below each line. So the console has fewer lines. When \fBfont\-size\fR overrides a font set's \fBcell=\fR size, the character cell grows by the spacing. When unset, the font set's \fBline\-spacing=\fR decides, or 0 where it has none.
 .IP
-Letters keep their size in the middle of the taller line, and line and block characters stretch to fill it. A font set's \fBfit=\fR lines choose this for each set of characters.
+Letters keep their size in the middle of the taller line. Line and block characters stretch to fill the line. The \fBfit=\fR lines of a font set choose how each set of characters fits the line.
 .IP
 It takes a number in %: 0 to 100; vtium clamps a number outside that range. Default: unset.
 .IP
@@ -156,9 +156,9 @@ Set it in the top level or a \fB[look NAME]\fR section, or on vtium's command li
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBglyph-source\fR
-Who draws box-drawing, block and similar characters (six ranges): the font, or vtium itself.
+Who draws the characters of six ranges, such as box drawing and blocks: the font, or vtium itself.
 .IP
-\fBfont\fR uses the font's characters, \fBsprites\fR uses vtium's own drawings, and \fBauto\fR uses the font's where the font has the character. When unset, vtium draws all six ranges itself, unless a font set's own \fBglyph\-source\fR lines say otherwise. This key and the per-range keys override those lines.
+\fBfont\fR uses the font's characters, \fBsprites\fR uses vtium's own shapes, and \fBauto\fR uses the font's where the font has the character. When unset, vtium draws all six ranges itself, unless a font set's \fBglyph\-source\fR lines say otherwise. This key and the per-range keys override those lines.
 .IP
 It takes one of \fBfont\fR, \fBsprites\fR, \fBauto\fR. Default: unset.
 .IP
@@ -221,7 +221,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-glyph\-source\-l
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBmissing\fR
-What vtium shows for a character the font cannot display: \fBbox\fR shows \[u25A1] (U+25A1), and \fBhex\fR shows the character's code in hex digits.
+What vtium shows for a character that the font cannot draw: \fBbox\fR shows \[u25A1] (U+25A1), and \fBhex\fR shows the character's code in hex digits.
 .IP
 It takes one of \fBbox\fR, \fBhex\fR. Default: \fBbox\fR.
 .IP
@@ -230,9 +230,9 @@ Set it in the top level, or on vtium's command line with \fB\-\-missing=VALUE\fR
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBblink\fR
-Blink blinking text (SGR 5) every 500 ms, and start each session with a blinking block cursor. When off, the text stays steady and the cursor starts as a steady block.
+Blink text that has SGR 5 every 500 ms, and start each session with a block cursor that blinks. When off, the text stays steady and the cursor starts as a steady block.
 .IP
-A program can choose another cursor style with DECSCUSR, and that style blinks or stays steady as it says. A program can also set another pace for the cursor with the Linux console's \fBCSI 16 ; n ]\fR.
+A program can choose another cursor style with DECSCUSR, which says whether the cursor blinks. A program can also set another blink pace for the cursor with the Linux console's \fBCSI 16 ; n ]\fR.
 .IP
 It takes a switch, on or off. Default: on.
 .IP
@@ -241,9 +241,9 @@ Set it in the top level, or on vtium's command line with \fB\-\-blink\fR and \fB
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBblink-text\fR
-How blinking text (SGR 5 or 6) looks while a blink is off.
+How text that blinks (SGR 5 or 6) looks while a blink is off.
 .IP
-\fBfull\fR hides it, \fBpartial\fR dims it halfway to its background, as faint text (SGR 2) is, and \fBoff\fR keeps it steady. The cursor follows \fBblink\fR either way.
+\fBfull\fR hides the text. \fBpartial\fR dims it halfway to its background, as for faint text (SGR 2). \fBoff\fR keeps it steady. The cursor follows \fBblink\fR with each value.
 .IP
 It takes one of \fBfull\fR, \fBpartial\fR, \fBoff\fR. Default: \fBpartial\fR.
 .IP
@@ -252,9 +252,9 @@ Set it in the top level, or on vtium's command line with \fB\-\-blink\-text=VALU
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBblink-decorations\fR
-Blink the underline and strikethrough of blinking text with it.
+Blink the underline and strikethrough with the text that blinks.
 .IP
-They hide while a blink is off with \fBblink\-text = full\fR, and dim with \fBpartial\fR. When off, they stay visible while the text blinks.
+With \fBblink\-text = full\fR, the lines hide while a blink is off, and with \fBpartial\fR they dim. When off, they stay visible while the text blinks.
 .IP
 It takes a switch, on or off. Default: off.
 .IP
@@ -271,13 +271,13 @@ A switch lasts until that program's session ends. vtium then returns to the font
 .IP
 \fBvtium\-config use\-frit NAME\fR switches the font with the same sequence.
 .IP
-The query reports the name of the font on screen: the name of a font set or of a built-in font. A font that \fBfont\-name\fR gives as a file's path or as a font family is reported by that path or by the family's name. A program can send the reported name back to return to that font.
+The query reports the name of the font on screen: the name of a font set or of a built-in font. For a font that \fBfont\-name\fR gives as a file's path or as a font family, the query reports that path or the family's name. A program can send that name back to return to that font.
 .IP
 When off, vtium ignores OSC 50, queries included.
 .IP
-The key is on by default. A program can choose an installed font set, a built-in font, the font its console started in, or a font file that root installed and activated. vtium takes such a file only when it is active, because \fBbatch.conf\fR or a list in \fB/usr/share/vtium/batch.d\fR or \fB/etc/vtium/batch.d\fR names it, and the file sits in a folder that vtium searches for fonts. Root must own that folder, and only root may change it or a folder above it. See Active fonts <https://vtium.github.io/vtium/fonts/#active-fonts>.
+The key is on by default. A program can choose an installed font set, a built-in font, or the font that its console started in. A program can also choose a font file that root installed and activated. vtium takes such a file only when the file is active and sits in a folder that vtium searches for fonts. A file is active when \fBbatch.conf\fR or a list in \fB/usr/share/vtium/batch.d\fR or \fB/etc/vtium/batch.d\fR names it. Root must own that folder, and only root can change that folder or a folder above it. See Active fonts <https://vtium.github.io/vtium/fonts/#active-fonts>.
 .IP
-vtium reads a font set only when root owns it and no other user can change it or a folder above it.
+vtium reads a font set only when root owns the file of the font set. No other user can change that file or a folder above that file.
 .IP
 It takes a switch, on or off. Default: on.
 .IP
@@ -288,13 +288,13 @@ A reload applies a change at once, and the sessions keep running.
 \fBallow-window-ops\fR
 Let programs set the size of the console's text area in rows and columns (xterm's window operation \fBCSI 8 ; ROWS ; COLUMNS t\fR).
 .IP
-vtium meets the request by changing the font size. It draws at the largest font size at which the displays hold that many rows and columns, and the console's grid becomes exactly that size. When the displays cannot hold the size even at the smallest font size, the grid gets as many rows and columns as they hold there. A number left out keeps that side as it is, and 0 fills the display on that side.
+vtium meets the request with the largest font size at which the displays hold that many rows and columns. The console's grid then has exactly that size. If the displays cannot hold it even at the smallest font size, the grid gets the rows and columns that fit there. A number left out keeps that side as it is, and 0 fills the display on that side.
 .IP
-The grid is exact, but a display may draw it in larger character cells than that font size gives, to fill more of the screen. A program that asks for the cell size, as with \fBCSI 16 t\fR, is told the cell of that font size.
+The grid is exact. But a display can draw the grid in larger character cells than that font size gives, to fill more of the screen. When a program asks for the cell size, as with \fBCSI 16 t\fR, vtium reports the cell of that font size.
 .IP
 The size lasts until the session of the program that asked for it ends, or until you zoom. Then vtium returns to the size that \fBfont\-size\fR sets.
 .IP
-When off, vtium ignores the request. It is off by default, as xterm's \fBallowWindowOps\fR is. A program can ask for the size in any case, with \fBCSI 18 t\fR.
+When off, vtium ignores the request. The default is off, as with xterm's \fBallowWindowOps\fR. A program can always ask for the size, with \fBCSI 18 t\fR.
 .IP
 It takes a switch, on or off. Default: off.
 .IP
@@ -303,17 +303,17 @@ Set it in the top level, or on vtium's command line with \fB\-\-allow\-window\-o
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBallow-display-ops\fR
-Let a program in a console hand the display to a graphical program, such as a video player or a kiosk application, and take it back, without a VT switch.
+Let a console's program hand the display to a graphical program, such as a video player, and take the display back without a VT switch.
 .IP
-The program sends \fBOSC setBackground ST\fR to hand the display over, and \fBOSC setForeground ST\fR to take it back. These are kmscon's private sequences. Only the console that a head shows may hand the display over. A head is the terminal that vtium runs on one or more displays.
+The program sends \fBOSC setBackground ST\fR to hand the display over, and \fBOSC setForeground ST\fR to take it back: kmscon's private sequences. Only the console that a display group shows can hand the display over. A display group is one terminal that vtium shows on one or more displays.
 .IP
-vtium then gives up each graphics card that drives a display of that head, so the graphical program can open the card and draw. Other heads with displays on those cards pause on those displays. vtium sends no keys or pointer events to a head whose every display has paused. The VT switch keys keep working.
+vtium then gives up each graphics card that drives a display of that display group, so the graphical program can open the card and draw. Other display groups pause on their displays on those cards. vtium sends no keys or pointer events to a display group whose displays have all paused. The VT switch keys still work.
 .IP
-vtium takes the display back at setForeground from the same console, when that console's session ends, when you switch away from vtium's VT and back, or when vtium restarts.
+vtium takes the display back at setForeground from that console, when its session ends, when you switch VTs away and back, or when vtium restarts.
 .IP
-When off, vtium ignores both sequences. It is on by default.
+When off, vtium ignores both sequences. On by default.
 .IP
-When a seat manager, logind or seatd, gives vtium its seat, vtium ignores setBackground and logs that it did. A graphical program then runs in a session of its own on another VT.
+When a seat manager, logind or seatd, gives vtium its seat, vtium ignores setBackground and logs that it ignores the sequence. A graphical program then runs in a session of its own on another VT.
 .IP
 It takes a switch, on or off. Default: on.
 .IP
@@ -326,11 +326,11 @@ Which way a paragraph of text runs when the program that writes it does not say.
 .IP
 A paragraph is the text between two line ends. \fBltr\fR, the default, runs each paragraph left to right, from the left edge. \fBrtl\fR runs it right to left, from the right edge. \fBauto\fR takes each paragraph's direction from its first letter. A paragraph that starts with an Arabic or Hebrew letter runs right to left, and any other paragraph runs left to right.
 .IP
-A paragraph keeps its direction however many rows it wraps across. \fBrtl\fR suits a console used mostly in Arabic, Hebrew or another right-to-left language.
+A paragraph keeps its direction across all the rows that it wraps to. \fBrtl\fR suits a console for Arabic, Hebrew or another right-to-left language.
 .IP
 The key never changes text that is already on the screen.
 .IP
-A program can change the direction with escape sequences, and a terminal reset returns it to this setting.
+A program can change the direction with escape sequences. A terminal reset sets the direction back to the value of this key.
 .IP
 A build without right-to-left support (the \fBbidi\fR feature) accepts this key and does nothing with it.
 .IP
@@ -341,13 +341,13 @@ Set it in the top level, or on vtium's command line with \fB\-\-text\-direction=
 After a reload, each console takes a change when its next session starts. The running sessions keep the old value.
 .TP
 \fBcluster-width\fR
-How many character cells a syllable takes when it has a spacing vowel sign or a virama that joins two consonants, in Tamil, Devanagari and other scripts of South and Southeast Asia.
+How many character cells a syllable takes in Tamil, Devanagari and other scripts of South and Southeast Asia.
 .IP
-\fBdouble\fR, the default, gives such a syllable two cells, so \[u0B95]\[u0BCA] takes two. \fBsingle\fR gives it one cell and squeezes it to fit.
+For a syllable with a spacing vowel sign, or a virama that joins two consonants, \fBdouble\fR, the default, gives two cells, so \[u0B95]\[u0BCA] takes two. \fBsingle\fR gives one cell and squeezes the syllable to fit.
 .IP
-For example, the Tamil syllable \[u0B95]\[u0BCA] is the letter \[u0B95] with the vowel sign \[u0BCA]. Under \fBdouble\fR it is drawn at full size, and the shell's line editor counts it as two cells too. \fBsingle\fR suits programs that count one cell for each syllable, such as Neovim.
+For example, the Tamil syllable \[u0B95]\[u0BCA] is the letter \[u0B95] with the vowel sign \[u0BCA]. With \fBdouble\fR, vtium draws the syllable at full size, and the shell's line editor also counts two cells for the syllable. \fBsingle\fR suits programs that count one cell for each syllable, such as Neovim.
 .IP
-The choice comes from each character's Unicode properties, never from the font. A syllable takes two cells when a spacing vowel sign (General_Category Mc) follows its first letter, or when a virama joins a consonant to it, as Python wcwidth's specification counts them. No syllable takes more than two cells. A program that resets mode 2027 gives each character its own cells under either value.
+The choice comes from the Unicode properties of each character, never from the font. A syllable takes two cells when a spacing vowel sign (General_Category Mc) follows its first letter. A syllable also takes two cells when a virama joins a consonant to the syllable. Python wcwidth's specification counts the cells the same way. No syllable takes more than two cells. When a program resets mode 2027, each character gets its own cells with either value.
 .IP
 It takes one of \fBdouble\fR, \fBsingle\fR. Default: \fBdouble\fR.
 .IP
@@ -360,9 +360,9 @@ The sixteen basic colors, the default text and background colors, and the colors
 \fBpalette\fR
 The color scheme: the 16 basic colors, the default text and background colors, and the cursor and selection colors.
 .IP
-The value names a built-in palette, \fBcustom\fR, which takes the colors from the \fBpalette\-*\fR keys, or a file \fBNAME.palette\fR in \fB/etc/vtium/palettes\fR or \fB/usr/share/vtium/palettes\fR. A look's own \fBpalette\fR wins.
+The value names a built-in color scheme, \fBcustom\fR, which takes the colors from the \fBpalette\-*\fR keys, or a file \fBNAME.palette\fR in \fB/etc/vtium/palettes\fR or \fB/usr/share/vtium/palettes\fR. A look's own \fBpalette\fR wins.
 .IP
-A palette file uses Ghostty's theme format. When a palette file is missing or has an error, vtium logs one line and draws the color scheme below it: the top level's in place of a look's, and \fBlegacy\fR in place of the top level's. See Color schemes <https://vtium.github.io/vtium/palettes/>.
+A color scheme file uses Ghostty's theme format. When a color scheme file does not exist or is not valid, vtium logs one line and draws a fallback color scheme. A look falls back to the top level's color scheme, and the top level falls back to \fBlegacy\fR. See Color schemes <https://vtium.github.io/vtium/palettes/>.
 .IP
 It takes a name: one of \fBlegacy\fR, \fBcustom\fR, \fBnord\fR, \fBsolarized\fR, \fBsolarized\-black\fR, \fBsolarized\-white\fR, \fBsoft\-black\fR, \fBbase16\-dark\fR, \fBbase16\-light\fR, \fBvga\fR, or a file's name: 1 to 64 of the characters A-Z a-z 0-9 . _ + \-. Default: \fBlegacy\fR.
 .IP
@@ -535,9 +535,9 @@ A reload applies a change at once, and the sessions keep running.
 \fBunderline-color\fR
 The color of underlines (SGR 4 in every style, and SGR 21).
 .IP
-\fBfg\fR uses the text's color, a palette number uses that palette color, and \fB#rrggbb\fR uses that color. A color a program sets with SGR 58 wins, unless \fBforce\-decoration\-colors\fR is on.
+\fBfg\fR uses the text's color. A color number uses the color with that number. \fB#rrggbb\fR uses that color. A color that a program sets with SGR 58 wins, unless \fBforce\-decoration\-colors\fR is on.
 .IP
-A program can change a palette color with OSC 4.
+A program can change a numbered color with OSC 4.
 .IP
 It takes a color: \fBfg\fR, a palette number or \fB#rrggbb\fR: a palette number from 0 to 255, or six hex digits. Default: \fBfg\fR.
 .IP
@@ -546,7 +546,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-underline\-color
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBstrike-color\fR
-The color of strikethrough (SGR 9). It takes the same values as \fBunderline\-color\fR.
+The color of strikethrough (SGR 9), with the same values as \fBunderline\-color\fR.
 .IP
 It takes a color: \fBfg\fR, a palette number or \fB#rrggbb\fR: a palette number from 0 to 255, or six hex digits. Default: \fBfg\fR.
 .IP
@@ -651,7 +651,7 @@ Reverse the mouse wheel.
 .IP
 The wheel then scrolls the other way, both in vtium's scrollback and for programs.
 .IP
-This includes the arrow keys vtium sends in full-screen programs (mode 1007). Ctrl with the wheel turned up still zooms in.
+The reverse also applies to the arrow keys that vtium sends to full-screen programs (mode 1007). [Ctrl] with the wheel turned up still zooms in.
 .IP
 It takes a switch, on or off. Default: off.
 .IP
@@ -660,9 +660,9 @@ Set it in the top level, or on vtium's command line with \fB\-\-natural\-scrolli
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBsoft-cursor\fR
-This key has no effect: vtium draws the mouse pointer into the picture on every display.
+vtium ignores this key, and draws the mouse pointer into the picture on every display.
 .IP
-A look's filters reach the pointer there. vtium still accepts the key, so a vtium.conf that sets it passes \fBvtium check\-config\fR, and it logs once that the key has no effect. It once chose between the display's hardware cursor and the picture.
+So a look's effects also change the pointer. vtium still accepts the key, so a vtium.conf that sets the key passes \fBvtium check\-config\fR. vtium logs once that it ignores the key. The key once chose between the display's hardware cursor and the picture.
 .IP
 It takes a switch, on or off. Default: off.
 .IP
@@ -671,9 +671,9 @@ Set it in the top level, or on vtium's command line with \fB\-\-soft\-cursor\fR 
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBpointer-char\fR
-Show the mouse pointer as this character, drawn with the console's font.
+Show the mouse pointer as this character, in the console's font.
 .IP
-When unset, or when the font cannot display the character, the pointer is an arrow.
+When unset, or when the font cannot draw the character, the pointer is an arrow.
 .IP
 The character fills the character cell under the pointer, white with a dark outline, like the arrow.
 .IP
@@ -686,9 +686,9 @@ A reload applies a change at once, and the sessions keep running.
 \fBpointer-theme\fR
 The SVG file or cursor theme folder whose pictures the pointer takes.
 .IP
-The value is an SVG file in vtium's pointer file format, or the folder of a desktop cursor theme, such as \fB/usr/share/icons/Adwaita\fR. vtium installs its own pictures as \fB/usr/share/vtium/pointers.svg\fR, which you can copy and edit. The format is described in the pointer file reference <https://vtium.github.io/vtium/reference/pointer-file/>.
+The value is an SVG file in vtium's pointer file format, or the folder of a desktop cursor theme, such as \fB/usr/share/icons/Adwaita\fR. vtium installs its own pictures as \fB/usr/share/vtium/pointers.svg\fR. You can copy and edit that file. The pointer file reference <https://vtium.github.io/vtium/reference/pointer-file/> describes the format.
 .IP
-When unset, vtium draws its own pictures. A shape the file lacks keeps vtium's own picture, and \fBpointer\-char\fR keeps the default shape. The font helper draws the pictures in its sandbox, so the console never reads a pointer file's contents. vtium searches no icon folder and follows no \fBInherits=\fR line, so name the folder that holds the \fBcursors\fR folder.
+When unset, vtium draws its own pictures. A shape that the file does not have keeps vtium's own picture. \fBpointer\-char\fR keeps the default shape. The font helper draws the pictures in its sandbox, so the console never reads the contents of a pointer file. vtium searches no icon folder and follows no \fBInherits=\fR line. So name the folder that holds the \fBcursors\fR folder.
 .IP
 A look's own \fBpointer\-theme\fR wins over this one.
 .IP
@@ -701,7 +701,7 @@ A reload applies a change at once, and the sessions keep running.
 \fBpointer-size\fR
 The size of a cursor theme's pointer.
 .IP
-It is the size a desktop's cursor size setting names. When unset, vtium picks the size nearest the height of a character cell. An SVG pointer file ignores this key, because vtium draws it a cell tall.
+The value means the same as a desktop's cursor size. When unset, vtium picks the size nearest to the height of a character cell. vtium ignores this key for an SVG pointer file, and draws that pointer one cell tall.
 .IP
 It takes a number in pixels: 8 to 64; vtium clamps a number outside that range. Default: unset.
 .IP
@@ -719,7 +719,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-pointer\-hide\-t
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBpointer-hide-while-typing\fR
-Hide the mouse pointer while you type, until it moves again. A key vtium handles itself, such as a shortcut, does not hide it.
+Hide the mouse pointer while you type, until it moves again. A key that vtium handles itself, such as a shortcut, does not hide it.
 .IP
 It takes a switch, on or off. Default: off.
 .IP
@@ -741,9 +741,9 @@ Set it in the top level, or on vtium's command line with \fB\-\-clipboard\-write
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBkey-paste\fR
-The key that pastes the copied text, as the middle mouse button does; it pastes once per press.
+The key that pastes the copied text, as the middle mouse button does, once for each press.
 .IP
-With Shift, write the character Shift makes: \fB<Ctrl><Shift>V\fR, not \fB<Ctrl><Shift>v\fR. When empty, no key pastes.
+With [Shift], write the character that [Shift] makes: \fB<Ctrl><Shift>V\fR, not \fB<Ctrl><Shift>v\fR. When empty, no key pastes.
 .IP
 It takes key combinations, such as \fB<Ctrl><Alt>Delete\fR, separated by commas: modifiers Shift, Lock, Control, Alt and Logo, and keys as xkb names them. Default: \fB<Shift>Insert\fR.
 .IP
@@ -772,7 +772,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-key\-scroll\-dow
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBkey-page-up\fR
-Scroll the view back one page. \fBPrior\fR is Page Up.
+Scroll the view back one page. \fBPrior\fR is [Page Up].
 .IP
 It takes key combinations, such as \fB<Ctrl><Alt>Delete\fR, separated by commas: modifiers Shift, Lock, Control, Alt and Logo, and keys as xkb names them. Default: \fB<Shift>Prior\fR.
 .IP
@@ -781,7 +781,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-key\-page\-up=VA
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBkey-page-down\fR
-Scroll the view forward one page. \fBNext\fR is Page Down.
+Scroll the view forward one page. \fBNext\fR is [Page Down].
 .IP
 It takes key combinations, such as \fB<Ctrl><Alt>Delete\fR, separated by commas: modifiers Shift, Lock, Control, Alt and Logo, and keys as xkb names them. Default: \fB<Shift>Next\fR.
 .IP
@@ -812,7 +812,7 @@ Label each link on the screen with letters, and copy the address of the link who
 .IP
 When empty, no key labels the links.
 .IP
-Paste the address with the middle button or Shift+Insert. Escape, or this key again, stops without a copy. Only links that a program marks with OSC 8 get a label, on the main screen and on the alternate screen.
+Paste the address with the middle button or [Shift+Insert]. [Escape], or this key again, stops with no copy. Only links that a program marks with OSC 8 get a label, on the main screen and on the alternate screen.
 .IP
 It takes key combinations, such as \fB<Ctrl><Alt>Delete\fR, separated by commas: modifiers Shift, Lock, Control, Alt and Logo, and keys as xkb names them. Default: \fB<Ctrl><Shift>O\fR.
 .IP
@@ -839,7 +839,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-key\-zoom\-out=V
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBkey-rotate-cw\fR
-Turn the head's displays a quarter turn clockwise. \fBLogo\fR is Super.
+Turn the display group's displays a quarter turn clockwise. \fBLogo\fR is Super.
 .IP
 It takes key combinations, such as \fB<Ctrl><Alt>Delete\fR, separated by commas: modifiers Shift, Lock, Control, Alt and Logo, and keys as xkb names them. Default: \fB<Logo>plus,<Logo>equal\fR.
 .IP
@@ -848,7 +848,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-key\-rotate\-cw=
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBkey-rotate-ccw\fR
-Turn the head's displays a quarter turn counterclockwise.
+Turn the display group's displays a quarter turn counterclockwise.
 .IP
 It takes key combinations, such as \fB<Ctrl><Alt>Delete\fR, separated by commas: modifiers Shift, Lock, Control, Alt and Logo, and keys as xkb names them. Default: \fB<Logo>minus\fR.
 .IP
@@ -859,7 +859,7 @@ A reload applies a change at once, and the sessions keep running.
 \fBkey-reset\fR
 Reset the console on screen, as the \fBreset\fR command does.
 .IP
-It clears the screen and the scrollback, and turns off every mode a program set, the keyboard's too: use it when a program left the keyboard sending escape codes.
+The reset clears the screen and the scrollback, and turns off every mode that a program set, the keyboard's too. Use it when keys send escape codes after a program quits.
 .IP
 It takes key combinations, such as \fB<Ctrl><Alt>Delete\fR, separated by commas: modifiers Shift, Lock, Control, Alt and Logo, and keys as xkb names them. Default: \fB<Ctrl><Shift>Delete\fR.
 .IP
@@ -868,7 +868,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-key\-reset=VALUE
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBkey-console-next\fR
-Show the head's next console.
+Show the display group's next console.
 .IP
 It takes key combinations, such as \fB<Ctrl><Alt>Delete\fR, separated by commas: modifiers Shift, Lock, Control, Alt and Logo, and keys as xkb names them. Default: \fB<Ctrl><Logo>Right\fR.
 .IP
@@ -877,7 +877,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-key\-console\-ne
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBkey-console-previous\fR
-Show the head's previous console.
+Show the display group's previous console.
 .IP
 It takes key combinations, such as \fB<Ctrl><Alt>Delete\fR, separated by commas: modifiers Shift, Lock, Control, Alt and Logo, and keys as xkb names them. Default: \fB<Ctrl><Logo>Left\fR.
 .IP
@@ -895,7 +895,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-key\-console\-op
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBkey-console-close\fR
-Close the console on screen, unless it is the head's last or the policy is \fBclosed\fR.
+Close the console on screen, unless it is its display group's last or the policy is \fBclosed\fR.
 .IP
 It takes key combinations, such as \fB<Ctrl><Alt>Delete\fR, separated by commas: modifiers Shift, Lock, Control, Alt and Logo, and keys as xkb names them. Default: \fB<Ctrl><Logo>BackSpace\fR.
 .IP
@@ -904,7 +904,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-key\-console\-cl
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBkey-focus-next\fR
-Make the next head active, from a keyboard that roams among the heads.
+Make the next display group active, from a keyboard that moves among them.
 .IP
 It takes key combinations, such as \fB<Ctrl><Alt>Delete\fR, separated by commas: modifiers Shift, Lock, Control, Alt and Logo, and keys as xkb names them. Default: \fB<Ctrl><Logo>Up\fR.
 .IP
@@ -913,7 +913,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-key\-focus\-next
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBkey-focus-previous\fR
-Make the previous head active, from a keyboard that roams among the heads.
+Make the previous display group active, from a keyboard that moves among them.
 .IP
 It takes key combinations, such as \fB<Ctrl><Alt>Delete\fR, separated by commas: modifiers Shift, Lock, Control, Alt and Logo, and keys as xkb names them. Default: \fB<Ctrl><Logo>Down\fR.
 .IP
@@ -924,9 +924,9 @@ A reload applies a change at once, and the sessions keep running.
 The command each console runs, the terminal type it sees, and how much of its output vtium keeps.
 .TP
 \fBlogin\fR
-The command each console runs, such as a login prompt or a shell.
+The command that each console runs, such as a login prompt or a shell.
 .IP
-When unset, the command is \fB/bin/login \-p\fR with \fBreset\-env\fR on and \fB/bin/login\fR with it off. A word written \fB$NAME\fR is replaced by that environment variable's value, and \fB$$\fR writes a literal \fB$\fR at the start of a word.
+When unset, the command is \fB/bin/login \-p\fR with \fBreset\-env\fR on, and \fB/bin/login\fR with it off. vtium replaces a word \fB$NAME\fR with that environment variable's value. \fB$$\fR writes a literal \fB$\fR at the start of a word.
 .IP
 It takes a command and its arguments: at most 4095 bytes in a file. Default: unset.
 .IP
@@ -935,7 +935,7 @@ Set it in the top level or a \fB[head NAME]\fR section, or on vtium's command li
 After a reload, each console takes a change when its next session starts. The running sessions keep the old value.
 .TP
 \fBoneshot\fR
-Exit when the console's command exits, instead of starting it again.
+Exit when the console's command exits, and do not start it again.
 .IP
 It takes a switch, on or off. Default: off.
 .IP
@@ -946,7 +946,7 @@ After a reload, each console takes a change when its next session starts. The ru
 \fBterm\fR
 The value of \fBTERM\fR that programs on the console see.
 .IP
-The default is vtium's own terminfo entry, \fBxterm\-vtium\fR, which is also named \fBvtium\fR. With either name, vtium answers capability queries (XTGETTCAP) from that entry. With \fBkmscon\fR, vtium answers from kmscon's entry. With any other value, vtium answers every query as unknown.
+The default is vtium's own terminfo entry, \fBxterm\-vtium\fR, which has the second name \fBvtium\fR. With either name, vtium answers capability queries (XTGETTCAP) from that entry. With \fBkmscon\fR, vtium answers from kmscon's entry. With any other value, vtium answers every query as unknown.
 .IP
 It takes text: at most 4095 bytes, with no control character. Default: \fBxterm\-vtium\fR.
 .IP
@@ -955,7 +955,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-term=VALUE\fR.
 After a reload, each console takes a change when its next session starts. The running sessions keep the old value.
 .TP
 \fBreset-env\fR
-Start each console's command with only the environment variables vtium sets. When off, the command also gets vtium's own environment.
+Start each console's command with only the environment variables that vtium sets. When off, the command also gets vtium's own environment.
 .IP
 It takes a switch, on or off. Default: on.
 .IP
@@ -964,7 +964,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-reset\-env\fR an
 After a reload, each console takes a change when its next session starts. The running sessions keep the old value.
 .TP
 \fBbackspace-delete\fR
-Backspace sends DEL (0x7f). When off, it sends BS (0x08).
+[Backspace] sends DEL (0x7f). When off, it sends BS (0x08).
 .IP
 It takes a switch, on or off. Default: on.
 .IP
@@ -982,9 +982,9 @@ Set it in the top level, or on vtium's command line with \fB\-\-sb\-size=VALUE\f
 A reload applies a raised value at once. A lowered value waits for each console's next session, so that a reload never drops lines from a screen.
 .TP
 \fBsb-size-cap\fR
-The most lines \fBsb\-size\fR can ask for.
+The most lines that \fBsb\-size\fR can ask for.
 .IP
-When unset, it depends on the machine's memory: 10,000 lines below 2 GiB, 30,000 from 2 GiB and 100,000 from 4 GiB.
+When unset, the cap depends on the machine's memory: 10,000 lines below 2 GiB, 30,000 from 2 GiB and 100,000 from 4 GiB.
 .IP
 It takes a number in lines: 0 to 100000; vtium clamps a number outside that range. Default: unset.
 .IP
@@ -993,15 +993,15 @@ Set it in the top level, or on vtium's command line with \fB\-\-sb\-size\-cap=VA
 A reload applies a raised value at once. A lowered value waits for each console's next session, so that a reload never drops lines from a screen.
 .TP
 \fBsb-memory\fR
-The most memory each console's scrollback uses. When it is full, vtium drops the oldest lines, as it does past \fBsb\-size\fR.
+The most memory that each console's scrollback uses. When the scrollback is full, vtium drops the oldest lines, as it does past \fBsb\-size\fR.
 .IP
-The value is in bytes, or in KiB, MiB or GiB with \fBK\fR, \fBM\fR or \fBG\fR, such as \fB6M\fR. It can be up to a quarter of the machine's memory. When vtium cannot read \fB/proc/meminfo\fR, it can be up to the default.
+The value is in bytes, or in KiB, MiB or GiB with \fBK\fR, \fBM\fR or \fBG\fR, such as \fB6M\fR. The most is a quarter of the machine's memory, or the default when vtium cannot read \fB/proc/meminfo\fR.
 .IP
-When unset, vtium sizes it to fit each console's size in characters, and sizes it again when that changes.
+When unset, vtium sizes the scrollback to fit each console's size in characters, and again when that size changes.
 .IP
-A console of up to 170\[u00D7]48 characters gets what is left of a 16 MiB budget, after the console's screens and the rest of vtium. So a smaller console keeps more lines. A larger console gets the 170\[u00D7]48 value shown here.
+A console of up to 170\[u00D7]48 characters gets what is left of 16 MiB after the console's screens and the rest of vtium. So a smaller console keeps more lines. A larger console gets the same value as a 170\[u00D7]48 console, which this page gives as the default.
 .IP
-The default does not grow with the display or the machine's memory. On a machine with memory to spare, set \fBsb\-memory\fR for a deeper scrollback. A value that you set stays fixed.
+The default does not grow with the display or the machine's memory. On a machine with spare memory, set \fBsb\-memory\fR for a longer scrollback. A value that you set stays fixed.
 .IP
 It takes a number in bytes: 1048576 to 1073741824; vtium clamps a number outside that range. Default: 5373952 without image support, 4915200 with it.
 .IP
@@ -1012,7 +1012,7 @@ A reload applies a raised value at once. A lowered value waits for each console'
 \fBbell\fR
 Ring the console's bell when a program sends BEL.
 .IP
-A program can silence its own bells by resetting mode 1042, which starts set. When off, no bell rings.
+A program can reset mode 1042 to silence its own bells. Mode 1042 starts set. When off, no bell rings.
 .IP
 It takes a switch, on or off. Default: off.
 .IP
@@ -1032,7 +1032,7 @@ A reload applies a change at once, and the sessions keep running.
 How many consoles the heads can have, and the VT vtium runs on.
 .TP
 \fBhead-consoles-max\fR
-The most consoles one head can have. A head's \fBconsoles\fR cannot open more than this.
+The most consoles that one display group can have, whatever its \fBconsoles\fR line says.
 .IP
 It takes a number in consoles: 1 to 50; vtium clamps a number outside that range. Default: 4.
 .IP
@@ -1041,9 +1041,9 @@ Set it in the top level, or on vtium's command line with \fB\-\-head\-consoles\-
 A reload applies a change by starting the head again in place. Its consoles keep their sessions, screens and scrollback.
 .TP
 \fBconsoles-max\fR
-The most consoles all heads can have together.
+The most consoles of all display groups together.
 .IP
-Every head keeps its first console. More consoles open, in the order the heads appear in vtium.conf, until the total reaches this number.
+Every display group keeps its first console. More consoles open, in vtium.conf's order, until the total reaches this number.
 .IP
 It takes a number in consoles: 1 to 50; vtium clamps a number outside that range. Default: 8.
 .IP
@@ -1052,7 +1052,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-consoles\-max=VA
 A reload applies a change by starting the head again in place. Its consoles keep their sessions, screens and scrollback.
 .TP
 \fBvt\fR
-The VT to run on: a number N for \fB/dev/ttyN\fR, a name under \fB/dev\fR, or a path. When unset, vtium runs on the VT it was started on, or else the next free one.
+The VT to run on: a number N for \fB/dev/ttyN\fR, a name under \fB/dev\fR, or a path. When unset, vtium runs on the VT where it starts, or else on the next free VT.
 .IP
 It takes text: at most 4095 bytes, with no control character. Default: unset.
 .IP
@@ -1061,7 +1061,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-vt=VALUE\fR.
 Only a restart of vtium applies a change.
 .TP
 \fBswitchvt\fR
-Switch to vtium's VT when vtium starts. When off, vtium waits until something else switches to it.
+Switch to vtium's VT when vtium starts. When off, vtium waits until another program switches to its VT.
 .IP
 It takes a switch, on or off. Default: on.
 .IP
@@ -1074,7 +1074,7 @@ What vtium shows on top of the console, and in which colors. It shows which head
 \fBosd\fR
 What the on-screen display shows at the top of each screen after a change, such as a console switch.
 .IP
-\fBfull\fR shows a line across the top, such as \fB\[u25CF] desk \[u00B7] console 2 of 3\fR. \fBminimal\fR shows a dot in the top-right character cell: filled on the active head, hollow on the others. \fBoff\fR shows nothing. Under these three, a notice about a problem still appears, such as one about errors in vtium.conf.
+\fBfull\fR shows a line across the top, such as \fB\[u25CF] desk \[u00B7] console 2 of 3\fR. \fBminimal\fR shows a dot in the top-right character cell, filled on the active display group and hollow on the others. \fBoff\fR shows nothing. With these three, a notice about a problem still shows, such as errors in vtium.conf.
 .IP
 \fBsilent\fR shows nothing, and it hides vtium's notices too. vtium still writes each notice to its log. Two screens appear even under \fBsilent\fR, because no console runs while they show. One is the panic screen of a closed vtium.conf that cannot run. The other is the notice that vtium stopped every screen because a session kept ending.
 .IP
@@ -1096,7 +1096,7 @@ A reload applies a change at once, and the sessions keep running.
 \fBfocus-mark\fR
 The old name for \fBosd\fR and \fBosd\-timeout\fR.
 .IP
-vtium reads it only when \fBosd\fR and \fBosd\-timeout\fR are not set: \fBauto\fR means \fBosd = minimal\fR, \fBalways\fR means \fBosd = minimal\fR with \fBosd\-timeout = never\fR, and \fBoff\fR means \fBosd = off\fR. When it is set, vtium logs the new keys.
+vtium reads it only when \fBosd\fR and \fBosd\-timeout\fR are not set. \fBauto\fR means \fBosd = minimal\fR, \fBalways\fR means \fBosd = minimal\fR with \fBosd\-timeout = never\fR, and \fBoff\fR means \fBosd = off\fR. When it is set, vtium logs the new keys.
 .IP
 It takes one of \fBauto\fR, \fBalways\fR, \fBoff\fR. Default: unset.
 .IP
@@ -1107,9 +1107,9 @@ A reload applies a change at once, and the sessions keep running.
 \fBkernel-messages\fR
 When vtium shows the kernel's warnings and errors on the screen.
 .IP
-vtium shows each new kernel message whose level is warning or more severe, on top of the console, as long as the kernel's console log level lets it through. \fBquiet\fR and \fBloglevel=\fR on the kernel command line set that level. vtium never writes them into a console's session.
+vtium shows each new kernel message of level warning or higher on top of the console, if the console log level lets it through. \fBquiet\fR and \fBloglevel=\fR on the kernel command line set that level. vtium never writes kernel messages into a console's session.
 .IP
-\fBafter\-plymouth\fR leaves the messages to Plymouth, the boot splash program, while it runs, and vtium shows them once Plymouth has quit. Once Plymouth has quit, vtium does not go back and show the messages that came while it ran. On a machine without Plymouth, vtium shows them from its start. \fBalways\fR shows them whether Plymouth runs or not.
+\fBafter\-plymouth\fR leaves the messages to Plymouth, the boot splash program, while Plymouth runs. vtium shows new messages after Plymouth quits, but not the messages that came while Plymouth ran. On a machine without Plymouth, vtium shows them from its start. \fBalways\fR shows them whether Plymouth runs or not.
 .IP
 It takes one of \fBafter\-plymouth\fR, \fBalways\fR. Default: \fBafter\-plymouth\fR.
 .IP
@@ -1118,7 +1118,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-kernel\-messages
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBnotice-foreground\fR
-The text color of a notice. A notice is a box that reports a problem, such as errors in vtium.conf. It appears at every level of \fBosd\fR except \fBsilent\fR.
+The text color of a notice. A notice is a box that reports a problem, such as errors in vtium.conf. A notice appears with every value of \fBosd\fR except \fBsilent\fR.
 .IP
 It takes a color, \fBr,g,b\fR: each part 0 to 255. Default: \fB31,41,51\fR.
 .IP
@@ -1127,7 +1127,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-notice\-foregrou
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBnotice-background\fR
-The background color of a notice. While a notice is showing, the on-screen display's line appears in the same box, in the notice's colors.
+The background color of a notice. While a notice shows, the line of the on-screen display appears in the same box, in the colors of the notice.
 .IP
 It takes a color, \fBr,g,b\fR: each part 0 to 255. Default: \fB254,226,226\fR.
 .IP
@@ -1154,7 +1154,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-osd\-foreground=
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBosd-background\fR
-The background color of the on-screen display: behind the line of \fBosd = full\fR, and in the character cell behind the dot of \fBosd = minimal\fR.
+The background color of the on-screen display: behind the line of \fBosd = full\fR, and behind the dot of \fBosd = minimal\fR.
 .IP
 It takes a color, \fBr,g,b\fR: each part 0 to 255. Default: \fB31,41,51\fR.
 .IP
@@ -1185,7 +1185,7 @@ A reload applies a change by starting the head again in place. Its consoles keep
 \fBmode\fR
 A display's resolution and refresh rate.
 .IP
-\fBWxH[@RATE]\fR sets it for every display, \fB[CONNECTOR]WxH\fR for one connector, and \fBGPU[CONNECTOR]WxH\fR for one connector on one graphics card, named by its udev \fBID_PATH\fR. Write one \fBmode\fR line per display; the most specific match wins. When unset, each display uses its preferred resolution. Setting it turns \fBuse\-original\-mode\fR off.
+\fBWxH[@RATE]\fR sets it for every display, \fB[CONNECTOR]WxH\fR for one connector, and \fBGPU[CONNECTOR]WxH\fR for one connector on one graphics card, which its udev \fBID_PATH\fR names. Write one \fBmode\fR line per display. The most specific match wins. When unset, each display uses its preferred resolution. A \fBmode\fR line turns \fBuse\-original\-mode\fR off.
 .IP
 It takes a display mode, one to a line: a name of at most 63 bytes, and each side 1 to 65535. Default: unset.
 .IP
@@ -1196,9 +1196,9 @@ A reload applies a change by starting the head again in place. Its consoles keep
 \fBdisplay-depth\fR
 How many colors or shades each display can show.
 .IP
-\fB1\fR is black and white: each character cell is lit or dark by its colors, never by their brightness. \fBgray4\fR and \fBgray16\fR are for gray panels of 4 or 16 shades; vtium sends color and the panel converts it. \fBcolor\fR is full color. \fBauto\fR uses what the display reports.
+\fB1\fR is black and white: each character cell is lit or dark by its colors, never by their brightness. \fBgray4\fR and \fBgray16\fR are for gray panels of 4 or 16 shades. vtium sends color, and the panel turns it to gray. \fBcolor\fR is full color. \fBauto\fR uses what the display reports.
 .IP
-For \fBauto\fR, an fbdev device that reports 1 bit gets \fB1\fR, and a known DRM panel driver gives its levels.
+With \fBauto\fR, an fbdev device that reports 1 bit gets \fB1\fR. A known DRM panel driver gives the number of its levels.
 .IP
 It takes one of \fBauto\fR, \fB1\fR, \fBgray4\fR, \fBgray16\fR, \fBcolor\fR. Default: \fBauto\fR.
 .IP
@@ -1218,19 +1218,19 @@ Set it in the top level or a \fB[look NAME]\fR section, or on vtium's command li
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBdisplay-wait\fR
-How long vtium waits for a display when it starts, counted from when its VT is shown.
+How long vtium waits for a display at its start, counted from when its VT shows.
 .IP
-If no display appears in that time, vtium exits with status 1, so the unit's \fBOnFailure=\fR can start a getty. When vtium.conf's policy is closed, vtium waits as long as it takes, as with \fBforever\fR.
+If no display appears in that time, vtium exits with status 1, so the unit's \fBOnFailure=\fR can start a getty. When vtium.conf's policy is closed, vtium waits with no limit, as with \fBforever\fR.
 .IP
-vtium counts only while the VT is its own. If another program takes the VT before vtium's first frame is on screen, vtium waits for the VT to come back and then starts the full wait again.
+vtium counts only while the VT is its own. If another program takes the VT before vtium's first frame, vtium waits for the VT to come back, then starts the full wait again.
 .IP
-X does this at boot when it starts on another VT.
+X takes the VT this way at boot when X starts on another VT.
 .IP
-With 0, vtium does not wait: only a display that is ready when the VT is shown counts. \fBforever\fR waits as long as it takes.
+With 0, vtium does not wait: only a display that is ready when the VT shows counts. \fBforever\fR waits with no limit.
 .IP
-\fBforever\fR suits a machine whose only display is a USB adapter (DisplayLink, \fBudl\fR) that may be plugged in at any time.
+\fBforever\fR suits a machine whose only display connects through a USB adapter (DisplayLink, \fBudl\fR). A person can plug in that adapter at any time.
 .IP
-Once a display has appeared, vtium never exits for lack of one.
+After a display has appeared, vtium never exits for lack of one.
 .IP
 It takes a number in s, or \fBforever\fR: 0 to 600; vtium clamps a number outside that range. Default: 10.
 .IP
@@ -1241,11 +1241,11 @@ Only a restart of vtium applies a change.
 \fBdisplay-buffers\fR
 How many frame buffers each DRM display keeps, the same number for every display.
 .IP
-\fB3\fR is triple buffering. No frame waits for the previous one to reach the screen, and each display needs one more frame of memory. \fB2\fR is double buffering. \fB1\fR is single buffering, which uses the least memory. vtium then draws into the buffer on screen, so a half-drawn frame can show.
+\fB3\fR keeps three buffers: no frame waits for the one before it to reach the screen, and each display needs memory for one more frame. \fB2\fR keeps two. \fB1\fR keeps one and uses the least memory, but vtium then draws into the buffer on screen, so a half-drawn frame can show.
 .IP
-A framebuffer device (fbdev) always keeps one buffer. When the key is unset, the build decides. A build uses the number that \fBmake DISPLAY_BUFFERS=N\fR built it with. Without one, it uses 3 in a build with optional features, 2 in the smallest build (minspec), and 1 only in a build smaller than that.
+A framebuffer device (fbdev) always keeps one buffer. When unset, the N of \fBmake DISPLAY_BUFFERS=N\fR decides. Without N, a build uses 3 with optional features, 2 in the smallest build (minspec), and 1 only below minspec.
 .IP
-\fBvtium config get display\-buffers\fR prints the draft's value followed by \fBdraft\fR. When the draft sets none, it prints the build's default followed by \fBdefault\fR. That default is \fBunset\fR when the build sets no number, and the rule above then decides.
+\fBvtium config get display\-buffers\fR prints the draft's value followed by \fBdraft\fR. When the draft sets no value, the command prints the build's default followed by \fBdefault\fR. That default is \fBunset\fR when the build sets no number. The paragraph above then gives the number.
 .IP
 It takes one of \fB1\fR, \fB2\fR, \fB3\fR. Default: unset.
 .IP
@@ -1254,15 +1254,15 @@ Set it in the top level, or on vtium's command line with \fB\-\-display\-buffers
 A reload applies a change by starting the head again in place. Its consoles keep their sessions, screens and scrollback.
 .TP
 \fBscroll-draw\fR
-How the displays of a head show text that scrolls.
+How a display group's displays show text that scrolls.
 .IP
-\fBauto\fR pans where the display's driver allows it, and copies where it does not. \fBpan\fR does the same, and logs a warning when the driver does not allow the pan. \fBcopy\fR always copies, and \fBredraw\fR redraws every line a scroll moves.
+\fBauto\fR pans where the display's driver allows it, and copies where it does not. \fBpan\fR does the same, and logs a warning when the driver does not allow the pan. \fBcopy\fR always copies. \fBredraw\fR draws again every line that a scroll moves.
 .IP
-A head that draws with the GPU, or can move to it, always uses \fBredraw\fR, and so does a build without the \fBscroll\-pan\fR feature.
+A display group that draws with the GPU, or can move to the GPU, always uses \fBredraw\fR. A build without the \fBscroll\-pan\fR feature also always uses \fBredraw\fR.
 .IP
-To pan, vtium keeps each display buffer taller than the screen. A scroll then moves the part of the buffer that the screen shows, so vtium draws only the new lines. To copy, vtium keeps the drawn lines in memory and copies the screen's part to the display.
+To pan, vtium keeps each display buffer taller than the screen. A scroll then moves the area of the buffer that the screen shows. So vtium draws only the new lines. To copy, vtium keeps the drawn lines in memory, and copies the area on the screen to the display.
 .IP
-A display buffer that pans holds about two screens, and the copy keeps about one screen of memory for each display, so \fBredraw\fR takes the least memory. A build without \fBscroll\-pan\fR logs once that it ignores \fBpan\fR and \fBcopy\fR.
+\fBredraw\fR takes the least memory. A display buffer that pans holds about two screens. A copy keeps about one screen of memory for each display. A build without \fBscroll\-pan\fR logs once that it ignores \fBpan\fR and \fBcopy\fR.
 .IP
 It takes one of \fBauto\fR, \fBpan\fR, \fBcopy\fR, \fBredraw\fR. Default: \fBauto\fR.
 .IP
@@ -1271,13 +1271,13 @@ Set it in the top level or a \fB[head NAME]\fR section, or on vtium's command li
 A reload applies a change by starting the head again in place. Its consoles keep their sessions, screens and scrollback.
 .TP
 \fBsmooth-scroll\fR
-Turn smooth scrolling on.
+Turn on smooth scroll.
 .IP
-It takes a build with the \fBsmooth\-scroll\fR feature. When off, the default, vtium centres the text on the screen. A screen whose size is not a whole number of character cells leaves pixels over, and they form bars of the border's color on both sides of the text. When on, the text's last row touches the bottom of the screen, and \fBpartial\-row\fR sets what the pixel lines left over above the text show. A build without the \fBsmooth\-scroll\fR feature always centres the text.
+Smooth scroll needs a build with the \fBsmooth\-scroll\fR feature. When off, the default, vtium centers the text on the screen. A screen whose size is not a whole number of character cells leaves pixels over. These pixels form bars of the border's color on both sides of the text. When on, the last row of the text touches the bottom of the screen. \fBpartial\-row\fR then sets what the pixel lines above the text show. A build without the \fBsmooth\-scroll\fR feature always centers the text.
 .IP
-A head's value wins over its look's, and both win over the top level's. The key also sets whether a console's scrolls slide when it starts. A program can then switch the slide with DECSCLM (mode 4): \fBCSI ? 4 h\fR asks for smooth scroll and \fBCSI ? 4 l\fR for jump scroll, and a reset of the terminal returns to the key's value. DECSCLM never moves the text: where it sits follows the key alone.
+A display group's value wins over its look's value, and both win over the top level's value. The key also sets whether the scrolls of a console slide when the console starts. A program can then switch the slide with DECSCLM (mode 4). \fBCSI ? 4 h\fR asks for smooth scroll, and \fBCSI ? 4 l\fR asks for jump scroll. A reset of the terminal goes back to the key's value. DECSCLM never moves the text. Only the key sets where the text sits.
 .IP
-On the GPU path the text slides by pixels when it scrolls. On the CPU path it slides where \fBscroll\-draw\fR pans or copies the lines. It scrolls by whole rows when \fBscroll\-draw\fR is \fBredraw\fR, in a build without the \fBscroll\-pan\fR feature, and while a display's buffers are too short to pan, as for a moment after a change of font.
+When vtium draws with the GPU, the text slides by pixels when it scrolls. When vtium draws with the CPU, the text slides where \fBscroll\-draw\fR pans or copies the lines. The text scrolls by whole rows when \fBscroll\-draw\fR is \fBredraw\fR, and in a build without the \fBscroll\-pan\fR feature. The text also scrolls by whole rows while a display's buffers are too short to pan, as for a moment after a change of font.
 .IP
 It takes one of \fBoff\fR, \fBon\fR. Default: \fBoff\fR.
 .IP
@@ -1288,9 +1288,9 @@ A reload applies a change by starting the head again in place. Its consoles keep
 \fBsmooth-scroll-catch-up\fR
 How long a smooth scroll takes to catch up.
 .IP
-While \fBsmooth\-scroll\fR is on, the text slides to where the program put it in about this time. At each frame the text moves by the distance it still has to go, times the time since the last frame, over this time. A shorter time makes the text follow the program more closely, and a longer one makes it glide.
+While \fBsmooth\-scroll\fR is on, the text slides in about this time to where the program put the text. At each frame, the text moves by the distance it still has to go, times the time since the last frame, divided by this time. A shorter time makes the text follow the program more closely. A longer time makes the text glide.
 .IP
-Where the text scrolls by whole rows instead of sliding, this key has no effect. \fBsmooth\-scroll\fR says where that happens on the CPU path.
+vtium ignores this key where the text scrolls by whole rows and does not slide. \fBsmooth\-scroll\fR says where that happens when vtium draws with the CPU.
 .IP
 It takes a number in ms: 20 to 500; vtium clamps a number outside that range. Default: 80.
 .IP
@@ -1301,9 +1301,9 @@ A reload applies a change by starting the head again in place. Its consoles keep
 \fBsmooth-scroll-min-speed\fR
 A smooth scroll's slowest speed.
 .IP
-While \fBsmooth\-scroll\fR is on, the text slides at least this many rows a second. The last pixels of a scroll move at least this fast, so the text does not crawl into place. At the default, one new line slides into place in three frames of a 60 Hz display.
+While \fBsmooth\-scroll\fR is on, the text slides at least this many rows a second. The last pixels of a scroll also move at least this fast, so the text does not crawl into place. At the default, one new line slides into place in three frames of a 60 Hz display.
 .IP
-Where the text scrolls by whole rows instead of sliding, this key has no effect. \fBsmooth\-scroll\fR says where that happens on the CPU path.
+vtium ignores this key where the text scrolls by whole rows and does not slide. \fBsmooth\-scroll\fR says where that happens when vtium draws with the CPU.
 .IP
 It takes a number in rows/s: 1 to 200; vtium clamps a number outside that range. Default: 20.
 .IP
@@ -1312,11 +1312,11 @@ Set it in the top level or a \fB[head NAME]\fR section, or on vtium's command li
 A reload applies a change by starting the head again in place. Its consoles keep their sessions, screens and scrollback.
 .TP
 \fBsmooth-scroll-max-delay\fR
-How far a smooth scroll may fall behind.
+How far a smooth scroll can fall behind.
 .IP
-While \fBsmooth\-scroll\fR is on, the text never falls further behind the program than this time. When the screen would show the program's output later than this, the text jumps by whole rows to catch up, and only the last part of a row slides. Text also jumps when it falls 4 rows behind, and when a program prints a row a frame or faster, so a fast program never waits for the scroll.
+While \fBsmooth\-scroll\fR is on, the text never falls further behind the program than this time. When the screen would show the program's output later than this time, the text jumps by whole rows to catch up. Only the fraction of a row that is left slides. The text also jumps when it falls 4 rows behind, and when a program prints a row each frame or faster. So a fast program never waits for the scroll.
 .IP
-Where the text scrolls by whole rows instead of sliding, this key has no effect. \fBsmooth\-scroll\fR says where that happens on the CPU path.
+vtium ignores this key where the text scrolls by whole rows and does not slide. \fBsmooth\-scroll\fR says where that happens when vtium draws with the CPU.
 .IP
 It takes a number in ms: 50 to 1000; vtium clamps a number outside that range. Default: 200.
 .IP
@@ -1325,11 +1325,11 @@ Set it in the top level or a \fB[head NAME]\fR section, or on vtium's command li
 A reload applies a change by starting the head again in place. Its consoles keep their sessions, screens and scrollback.
 .TP
 \fBpartial-row\fR
-What the pixel lines left over above the text show while smooth scrolling is on.
+What the pixel lines left over above the text show while \fBsmooth\-scroll\fR is on.
 .IP
-A screen whose height is not a whole number of rows leaves pixel lines over. While \fBsmooth\-scroll\fR is on, they lie above the text's first row. \fBhistory\fR shows the bottom of the scrollback's row above the screen, cut off at the screen's edge. \fBblank\fR shows the border's color. \fBfade\fR shows the row above, fading into the border's color toward the screen's edge.
+A screen whose height is not a whole number of rows leaves pixel lines over. While \fBsmooth\-scroll\fR is on, these lines lie above the first row of the text. \fBhistory\fR shows the bottom of the scrollback row above the screen, cut off at the edge of the screen. \fBblank\fR shows the border's color. \fBfade\fR shows the row above, and the row fades into the border's color toward the edge of the screen.
 .IP
-While smooth scrolling is off, vtium centres the text, and the pixels left over show the border's color whatever this key says. A build without the \fBscroll\-pan\fR feature shows the border's color under every value.
+While \fBsmooth\-scroll\fR is off, vtium centers the text. The pixels left over then show the border's color, whatever this key says. A build without the \fBscroll\-pan\fR feature shows the border's color with every value.
 .IP
 vtium logs one line for each display whose size leaves pixels over. The line names each axis that does not divide evenly, with the cells that fit along it and the pixels left over.
 .IP
@@ -1342,9 +1342,9 @@ A reload applies a change by starting the head again in place. Its consoles keep
 \fBhwaccel\fR
 Draw with the GPU, in a build that supports it.
 .IP
-It is off unless vtium was built with \fBmake HWACCEL=on\fR.
+Off by default, unless vtium was built with \fBmake HWACCEL=on\fR.
 .IP
-\fBvtium config get hwaccel\fR prints the draft's value followed by \fBdraft\fR, or the build's default followed by \fBdefault\fR. \fBvtium config set hwaccel on\fR turns it on in the draft.
+\fBvtium config get hwaccel\fR prints the draft's value followed by \fBdraft\fR, or the build's default followed by \fBdefault\fR. \fBvtium config set hwaccel on\fR turns \fBhwaccel\fR on in the draft.
 .IP
 It takes a switch, on or off. Default: off.
 .IP
@@ -1353,11 +1353,11 @@ Set it in the top level, or on vtium's command line with \fB\-\-hwaccel\fR and \
 A reload applies a change by starting the head again in place. Its consoles keep their sessions, screens and scrollback.
 .TP
 \fBvtlook\fR
-The vtlook, a file of frame filters that change the picture before the display shows it, such as an amber tint.
+The vtlook: a file of effects that change the picture before the display shows it, such as an amber tint.
 .IP
 The value names \fBNAME.vtlook\fR in \fB/etc/vtium/looks\fR or a preset such as \fBamber\fR. A look's own \fBvtlook\fR wins over this one. Unset or \fBdefault\fR is the built-in vtlook, which changes no pixel.
 .IP
-vtium looks for the file in \fB/etc/vtium/looks\fR and then in \fB/usr/share/vtium/looks\fR, where the package installs its presets, so a file in \fB/etc/vtium/looks\fR takes the place of a preset of the same name. When the vtlook has an error, the head draws the built-in vtlook, and vtium logs where the vtlook failed. A build without frame filters accepts this key, logs one line, and draws the built-in vtlook.
+vtium looks for the file in \fB/etc/vtium/looks\fR and then in \fB/usr/share/vtium/looks\fR, where the package installs its presets. So a file in \fB/etc/vtium/looks\fR takes the place of a preset with the same name. When the vtlook is not valid, the display group draws the built-in vtlook, and vtium logs where the vtlook failed. A build without support for effects accepts this key, logs one line, and draws the built-in vtlook.
 .IP
 It takes text: at most 4095 bytes, with no control character. Default: unset.
 .IP
@@ -1368,11 +1368,11 @@ A reload applies a change at once, and the sessions keep running.
 \fBlook-clock\fR
 How often an animated vtlook redraws each display.
 .IP
-\fBrefresh\fR redraws at the display's refresh rate, a number caps the frames a second, and \fBoff\fR shows a still picture.
+\fBrefresh\fR draws again at the display's refresh rate. A number sets the most frames a second. \fBoff\fR shows a still picture.
 .IP
-A vtlook animates when one of its filters reads the time or its own previous frame, such as a bar that rolls down the screen. Each frame waits for the one before it to reach the screen, and a number at or above the refresh rate works as \fBrefresh\fR. vtium redraws on this clock only while the head draws with the GPU, its VT is shown, and the displays are not blanked. Each frame costs GPU time and power, and a laptop's panel cannot enter its self-refresh mode. \fBoff\fR and the screen blank (\fBdpms\-timeout\fR) save that power.
+A vtlook animates when one of its effects reads the time or its own previous frame, such as a bar that rolls down. Each frame waits for the frame before it to reach the screen. So a number at or above the refresh rate works as \fBrefresh\fR. vtium draws again on this clock only while the display group draws with the GPU, its VT shows, and the displays are not blank. Each frame costs GPU time and power. While the vtlook animates, a laptop's panel cannot enter its self-refresh mode. \fBoff\fR and the screen blank (\fBdpms\-timeout\fR) save that power.
 .IP
-A head's value wins over the top level's. Of the vtlooks vtium ships, only \fBcrt\-afterglow\fR animates, through its afterglow. The shader \fBroll\fR animates any vtlook that names it.
+A display group's value wins over the top level's value. Of the vtlooks that vtium ships, only \fBcrt\-afterglow\fR animates, through its afterglow. The shader \fBroll\fR animates any vtlook that names \fBroll\fR.
 .IP
 It takes a number in fps, \fBrefresh\fR, or \fBoff\fR: 1 to 1000; vtium clamps a number outside that range. Default: \fBrefresh\fR.
 .IP
@@ -1381,13 +1381,13 @@ Set it in the top level or a \fB[head NAME]\fR section, or on vtium's command li
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBlook-min-fps\fR
-The lowest frame rate a vtlook must reach on a display, or the display draws the built-in vtlook.
+The lowest frame rate that a vtlook must reach on a display, or the display draws the built-in vtlook.
 .IP
-\fBrefresh\fR is the display's refresh rate, a number is frames a second, and \fBany\fR sets no floor.
+\fBrefresh\fR is the display's refresh rate. A number is frames a second. \fBany\fR sets no minimum.
 .IP
-vtium measures the rate by drawing 8 frames of the vtlook off screen at the display's size, each time the vtlook loads or a display changes. A display that misses the floor draws the built-in vtlook, the head's other displays keep the vtlook, and vtium logs the rate it measured. The floor judges what the GPU can draw, not the rate that \fBlook\-clock\fR sets.
+To measure the rate, vtium draws 8 frames of the vtlook off screen at the display's size. vtium measures each time the vtlook loads or a display changes. A display below the minimum draws the built-in vtlook, and the other displays of the display group keep the vtlook. vtium logs the rate that it measured. The minimum applies to what the GPU can draw, not to the rate that \fBlook\-clock\fR sets.
 .IP
-A vtlook's own \fBmin\-fps\fR can raise the floor but never lower it. A head's value wins over the top level's. A head that draws without the GPU meets every floor. \fBvtium check\-config\fR measures each vtlook on the machine's GPU at 1920\[u00D7]1080 and notes the rate.
+A vtlook's own \fBmin\-fps\fR can raise the minimum, but never lower it. A display group's value wins over the top level's value. A display group that draws without the GPU meets every minimum. \fBvtium check\-config\fR measures each vtlook on the machine's GPU at 1920\[u00D7]1080, and notes the rate.
 .IP
 It takes a number in fps, \fBany\fR, or \fBrefresh\fR: 1 to 1000; vtium clamps a number outside that range. Default: \fBrefresh\fR.
 .IP
@@ -1409,7 +1409,7 @@ A reload applies a change by starting the head again in place. Its consoles keep
 When the displays turn off, and the keys that reboot, power off or suspend the machine.
 .TP
 \fBdpms-timeout\fR
-Turn the displays off after this long with no key press or mouse action (a move, a click or the wheel). 0 never turns them off.
+Turn the displays off after this long with no key press or mouse action (a move, a click or the wheel). 0 never turns the displays off.
 .IP
 It takes a number in s: 0 to 4294967295; vtium clamps a number outside that range. Default: 600.
 .IP
@@ -1420,9 +1420,9 @@ A reload applies a change at once, and the sessions keep running.
 \fBprogram-blank\fR
 Let a program set the blanking timeout and wake the displays, as \fBsetterm \-\-blank\fR does on the Linux console.
 .IP
-A program sets the timeout with \fBCSI 9 ; n ]\fR (n minutes, up to 60; 0 never blanks) and wakes the displays with \fBCSI 13 ]\fR. A terminal reset (RIS) returns the timeout to \fBdpms\-timeout\fR. When off, vtium ignores these sequences.
+A program sets the timeout with \fBCSI 9 ; n ]\fR, in minutes up to 60, where 0 never blanks. \fBCSI 13 ]\fR wakes the displays. A terminal reset (RIS) sets the timeout back to \fBdpms\-timeout\fR. When off, vtium ignores these sequences.
 .IP
-A key press or mouse action wakes the displays either way.
+A key press or mouse action wakes the displays in both cases.
 .IP
 It takes a switch, on or off. Default: on.
 .IP
@@ -1435,7 +1435,7 @@ The key that reboots the machine.
 .IP
 When unset, no key reboots.
 .IP
-When \fB/proc/sys/kernel/ctrl\-alt\-del\fR is 0, vtium asks init to reboot, as Ctrl+Alt+Del does, so the services stop first; otherwise the kernel restarts at once.
+When \fB/proc/sys/kernel/ctrl\-alt\-del\fR is 0, vtium asks init to reboot, as [Ctrl+Alt+Del] does. The services then stop first. Otherwise the kernel restarts at once.
 .IP
 It takes key combinations, such as \fB<Ctrl><Alt>Delete\fR, separated by commas: modifiers Shift, Lock, Control, Alt and Logo, and keys as xkb names them. Default: unset.
 .IP
@@ -1448,7 +1448,7 @@ The key that powers the machine off.
 .IP
 When unset, no key powers off.
 .IP
-vtium asks init with \fBSIGRTMIN+4\fR, which systemd treats as \fBpoweroff.target\fR, so the services stop and the filesystems are unmounted first.
+vtium asks init with \fBSIGRTMIN+4\fR, which systemd treats as \fBpoweroff.target\fR. So the services stop, and systemd unmounts the file systems first.
 .IP
 It takes key combinations, such as \fB<Ctrl><Alt>Delete\fR, separated by commas: modifiers Shift, Lock, Control, Alt and Logo, and keys as xkb names them. Default: unset.
 .IP
@@ -1461,7 +1461,7 @@ The key that suspends the machine to RAM.
 .IP
 vtium asks logind to suspend. When logind is not running, or vtium was built without \fBlogind\fR, vtium writes \fBmem\fR to \fB/sys/power/state\fR. When unset, no key suspends.
 .IP
-Because vtium asks logind, anything that holds off sleep through logind can still do so.
+Anything that delays sleep through logind can still delay sleep, because vtium asks logind.
 .IP
 It takes key combinations, such as \fB<Ctrl><Alt>Delete\fR, separated by commas: modifiers Shift, Lock, Control, Alt and Logo, and keys as xkb names them. Default: unset.
 .IP
@@ -1472,9 +1472,9 @@ A reload applies a change at once, and the sessions keep running.
 Sixel and kitty graphics, how much memory images use, which protocols vtium offers, and the helper that reads and decodes them.
 .TP
 \fBimage-storage-limit\fR
-The most memory each console uses for images, on both its screens together.
+The most memory that each console uses for images, on both its screens together.
 .IP
-The value is in bytes, or in KiB, MiB or GiB with \fBK\fR, \fBM\fR or \fBG\fR (such as \fB64M\fR), up to 1 TiB. \fBauto\fR gives each console enough for four screenfuls of its head's displays, from 16 MiB to 192 MiB. \fB0\fR turns sixel and kitty graphics off.
+The value is in bytes, or in KiB, MiB or GiB with \fBK\fR, \fBM\fR or \fBG\fR (such as \fB64M\fR), up to 1 TiB. \fBauto\fR gives each console enough for four screens on its display group's displays, from 16 MiB to 192 MiB. \fB0\fR turns sixel and kitty graphics off.
 .IP
 \fBauto\fR recalculates when a display is added, removed or resized.
 .IP
@@ -1489,7 +1489,7 @@ A reload applies a change at once, and the sessions keep running.
 \fBsixel\fR
 Show sixel images.
 .IP
-When off, vtium neither offers nor shows sixel: its device attributes (DA1) leave out attribute 4, and it ignores sixel data. vtium offers sixel only while \fBimage\-storage\-limit\fR is above 0 and every display of the console's head can show images. A build without image support never offers it.
+When off, vtium does not offer or show sixel: its device attributes (DA1) leave out attribute 4, and it ignores sixel data. vtium offers sixel only while \fBimage\-storage\-limit\fR is above 0 and every display of the console's display group can show images. A build without image support never offers it.
 .IP
 It takes a switch, on or off. Default: on.
 .IP
@@ -1500,7 +1500,7 @@ A reload applies a change at once, and the sessions keep running.
 \fBkitty-graphics\fR
 Show images sent with the kitty graphics protocol.
 .IP
-When off, vtium neither offers nor shows them: it ignores graphics commands and does not answer queries. vtium offers it only while \fBimage\-storage\-limit\fR is above 0 and every display of the console's head can show images. A build without image support never offers it.
+When off, vtium neither offers nor shows them: it ignores graphics commands and does not answer queries. vtium offers it only while \fBimage\-storage\-limit\fR is above 0 and every display of the console's display group can show images. A build without image support never offers it.
 .IP
 It takes a switch, on or off. Default: on.
 .IP
@@ -1509,7 +1509,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-kitty\-graphics\
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBmax-graphic-size\fR
-The largest image a program can send, in pixels (\fBWxH\fR), for sixel and kitty graphics alike. vtium refuses a larger one.
+The largest image that a program can send, in pixels (\fBWxH\fR), for sixel and kitty graphics alike. vtium refuses a larger image.
 .IP
 A build without image support accepts this key and shows no images.
 .IP
@@ -1542,15 +1542,15 @@ Set it in the top level, or on vtium's command line with \fB\-\-private\-color\-
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBimage-helper\fR
-The image helper: the program that vtium starts, as the logged-in user, to read and decode images. It reads image files and shared memory for kitty graphics, and decodes PNG and zlib-compressed images. vtium runs as root and does neither itself.
+The image helper: the program that vtium starts, as the logged-in user, to read and decode images. The image helper reads image files and kitty graphics' shared memory, and decodes PNG and zlib-compressed images. vtium runs as root and does neither itself.
 .IP
-vtium opens the program once, at its start, and runs every helper from that open file. So an upgraded helper takes effect when vtium restarts.
+vtium opens the program once, at its start, and runs every image helper from that open file. So vtium uses an upgraded image helper only after a restart.
 .IP
-vtium refuses a helper whose path is not absolute, or that is not a regular file. It refuses a helper that is setuid or setgid. It also refuses a helper that anyone but root or vtium's own account owns, or that its group or other users can write. It then logs why, and refuses images. It answers \fBEBADF\fR for files and shared memory, and \fBEINVAL\fR for PNG and zlib. vtium starts the helper through \fB/proc/self/fd\fR, so \fB/proc\fR must be mounted.
+vtium refuses an image helper whose path is not absolute, that is not a regular file, or that is setuid or setgid. vtium also refuses one that anyone but root or vtium's own account owns, or that its group or other users can write. vtium then logs why and refuses images: \fBEBADF\fR for files and shared memory, \fBEINVAL\fR for PNG and zlib. vtium starts the image helper through \fB/proc/self/fd\fR, so \fB/proc\fR must be mounted.
 .IP
-A build without image support accepts this key and starts no helper.
+A build without image support accepts this key and starts no image helper.
 .IP
-The default is the path vtium was built with.
+The default is the path that the build of vtium sets.
 .IP
 It takes text: at most 4095 bytes, with no control character. Default: \fB/usr/bin/vtium\-image\fR.
 .IP
@@ -1561,13 +1561,13 @@ Only a restart of vtium applies a change.
 \fBlogin-image\fR
 A PNG or JPEG picture shown at each login prompt.
 .IP
-\fBlogin\-image\-fit\fR chooses whether it is a background beneath the text or a banner above or below the prompt. The picture is an ordinary picture on the screen: it scrolls away with the text, and a screen clear removes it. A program can cover or remove the picture, but it can never read it.
+\fBlogin\-image\-fit\fR chooses whether the picture is a background under the text, or a banner above or below the prompt. The picture is an ordinary picture on the screen. The picture scrolls away with the text, and a clear of the screen removes the picture. A program can cover or remove the picture, but a program can never read the picture.
 .IP
 To remove the picture each time you log in, add one line to your shell's startup file. See Remove the login picture when you log in <https://vtium.github.io/vtium/configure/#remove-the-login-picture-when-you-log-in>.
 .IP
-vtium reads the file as root and decodes it in the image helper, as the account that runs before login. When vtium cannot read or decode the file, it logs one line and starts the login prompt without the picture. When unset, vtium shows no picture.
+vtium reads the file as root, and decodes the file in the image helper, as the account that runs before login. When vtium cannot read or decode the file, vtium logs one line and starts the login prompt without the picture. When unset, vtium shows no picture.
 .IP
-A head shows the picture of the look it names. A look that sets no picture takes the top level's. A build without image support accepts this key, logs one line, and shows no picture.
+A display group shows the picture of the look that it names. A look that sets no picture takes the top level's picture. A build without image support accepts this key, logs one line, and shows no picture.
 .IP
 It takes an absolute path: at most 4095 bytes, with no control character. Default: unset.
 .IP
@@ -1578,11 +1578,11 @@ After a reload, each console takes a change when its next session starts. The ru
 \fBlogin-image-fit\fR
 \fBcontain\fR, \fBcover\fR, \fBstretch\fR, \fBnone\fR or \fBbanner\fR.
 .IP
-\fBcontain\fR, the default, scales the background until it fits inside the display, keeping its shape, and the default background shows in the bands left over. \fBcover\fR scales it until it covers the display, keeping its shape, and cuts off what passes the edges. \fBstretch\fR fills the display exactly. \fBnone\fR shows the background at its own size. \fBlogin\-image\-scale\fR can then shrink the background, and \fBlogin\-image\-position\fR places it.
+\fBcontain\fR, the default, scales the background to fit inside the display, and keeps its shape. The default background color shows in the bands left over. \fBcover\fR scales the background to cover the display, keeps its shape, and cuts off what passes the edges. \fBstretch\fR fills the display exactly. \fBnone\fR shows the background at its own size. \fBlogin\-image\-scale\fR can then make the background smaller, and \fBlogin\-image\-position\fR places the background.
 .IP
-\fBbanner\fR shows the picture like a message of the day. It sits at the top of the screen with the login prompt below it, or at the bottom with the prompt above it when \fBlogin\-image\-position\fR names the bottom.
+\fBbanner\fR shows the picture like a message of the day. The banner sits at the top of the screen, with the login prompt below it. When \fBlogin\-image\-position\fR names the bottom, the banner sits at the bottom, with the prompt above it.
 .IP
-A background shows through every character cell whose background is the default color. Text, colored cells and every picture a program sends cover it.
+A background shows through every character cell whose background is the default color. Text, colored cells and every picture that a program sends cover the background.
 .IP
 It takes one of \fBcontain\fR, \fBcover\fR, \fBstretch\fR, \fBnone\fR, \fBbanner\fR. Default: \fBcontain\fR.
 .IP
@@ -1591,9 +1591,9 @@ Set it in the top level or a \fB[look NAME]\fR section, or on vtium's command li
 After a reload, each console takes a change when its next session starts. The running sessions keep the old value.
 .TP
 \fBlogin-image-rows\fR
-A banner's height in text rows.
+The height of a banner in text rows.
 .IP
-vtium scales the banner to that height, keeping its shape. When unset, the banner shows at its own size in pixels. A banner is never taller than the screen's rows less two, so the login prompt always has room. A background ignores this key.
+vtium scales the banner to that height, and keeps its shape. When unset, the banner shows at its own size in pixels. A banner is never taller than the rows of the screen minus two, so the login prompt always has room. vtium ignores this key for a background.
 .IP
 It takes a number in rows: 1 to 1000; vtium clamps a number outside that range. Default: unset.
 .IP
@@ -1604,11 +1604,11 @@ After a reload, each console takes a change when its next session starts. The ru
 \fBlogin-image-position\fR
 Where the picture sits: \fBtop\-left\fR to \fBbottom\-right\fR.
 .IP
-vtium places a background against the edges of the text grid that the anchor names, and centers it along a side that the anchor leaves out. For example, \fBtop\fR puts the picture against the top of the grid, centered across the screen. When unset, a background is centered.
+vtium puts a background against the edges of the text grid that the value names. vtium centers the background along a side that the value leaves out. For example, \fBtop\fR puts the picture against the top of the grid, in the center across the screen. When unset, vtium centers a background.
 .IP
-A banner sits at the top of the screen, or at the bottom under \fBbottom\-left\fR, \fBbottom\fR or \fBbottom\-right\fR. The anchor's column places it across the screen, and when unset the banner sits at the top left. A centered banner with an odd number of spare columns leaves the extra column on its right.
+A banner sits at the top of the screen, or at the bottom with \fBbottom\-left\fR, \fBbottom\fR or \fBbottom\-right\fR. \fB\-left\fR or \fB\-right\fR in the value places the banner across the screen. Without either, the banner sits in the center. When unset, the banner sits at the top left. A banner in the center with an odd number of spare columns leaves the extra column on its right.
 .IP
-vtium starts the login prompt on the first row above a banner at the bottom. Text that reaches the banner prints over it, and line feeds then scroll it away.
+vtium starts the login prompt on the first row above a banner at the bottom. Text that reaches the banner prints over the banner, and line feeds then scroll the banner away.
 .IP
 It takes one of \fBtop\-left\fR, \fBtop\fR, \fBtop\-right\fR, \fBleft\fR, \fBcenter\fR, \fBright\fR, \fBbottom\-left\fR, \fBbottom\fR, \fBbottom\-right\fR. Default: unset.
 .IP
@@ -1619,7 +1619,7 @@ After a reload, each console takes a change when its next session starts. The ru
 \fBlogin-image-scale\fR
 A background's size, in percent of its fit's size.
 .IP
-The value is a whole number, written without a \fB%\fR sign. At 30, a contained picture fits inside 30% of the display's width and height. The default, 100, keeps the size the fit gives, so no value makes a picture larger. A banner ignores this key, since \fBlogin\-image\-rows\fR sizes a banner.
+The value is a whole number with no \fB%\fR sign. At 30, a picture with \fBcontain\fR fits inside 30% of the display's width and height. The default, 100, keeps the size that the fit gives, so no value makes a picture larger. vtium ignores this key for a banner, because \fBlogin\-image\-rows\fR sizes a banner.
 .IP
 It takes a number in %: 1 to 100; vtium clamps a number outside that range. Default: 100.
 .IP
@@ -1639,13 +1639,13 @@ Set it in the top level, or on vtium's command line with \fB\-\-debug\fR and \fB
 Only a restart of vtium applies a change.
 .TP
 \fBfont-helper\fR
-The font helper: the program vtium starts to draw a font set's characters. It runs as \fBnobody\fR when vtium runs as root.
+The font helper: the program that vtium starts to draw a font set's characters. The font helper runs as \fBnobody\fR when vtium runs as root.
 .IP
-vtium opens the program once, at its start, and runs every helper from that open file. So an upgraded helper takes effect when vtium restarts.
+vtium opens the program once, at its start, and runs every font helper from that open file. So vtium uses an upgraded font helper only after a restart.
 .IP
-vtium refuses a helper whose path is not absolute, or that is not a regular file. It refuses a helper that is setuid or setgid. It also refuses a helper that anyone but root or vtium's own account owns, or that its group or other users can write. It then logs why and uses its built-in font. vtium starts the helper through \fB/proc/self/fd\fR, so \fB/proc\fR must be mounted.
+vtium refuses a font helper whose path is not absolute, that is not a regular file, or that is setuid or setgid. vtium also refuses one that anyone but root or vtium's own account owns, or that its group or other users can write. vtium then logs why and uses its built-in font. vtium starts the font helper through \fB/proc/self/fd\fR, so \fB/proc\fR must be mounted.
 .IP
-The default is the path vtium was built with.
+The default is the path that the build of vtium sets.
 .IP
 It takes text: at most 4095 bytes, with no control character. Default: \fB/usr/bin/vtium\-font\-helper\fR.
 .IP
@@ -1656,9 +1656,9 @@ Only a restart of vtium applies a change.
 \fBhelper-sandbox\fR
 Whether the font helper and the image helper lock themselves in with seccomp filters and landlock.
 .IP
-When off, a font or an image that takes over a helper can reach the network and change the files of the helper's account.
+When off, a font or an image that takes over a helper can reach the network and change the files of that helper's account.
 .IP
-The rest of the helpers' sandbox stays: an account that is never root, no capabilities, no new privileges, an empty environment, and memory and CPU limits. vtium still checks everything a helper sends back. A helper taken over can also signal and trace its account's other processes. Turn the sandbox off only when vtium runs inside another sandbox whose kernel refuses the helpers' filters, or to find out whether the sandbox causes a failure. Only vtium.conf and vtium's command line set it, so a font set, a look or a program cannot. On a kernel built without seccomp filters, the helpers run without them even when this key is on, and vtium logs why.
+The rest of the helpers' sandbox stays in place. The helpers still run in an account that is never root, with no capabilities and no new privileges. The helpers also keep an empty environment, and limits on memory and CPU. vtium still examines everything that a helper sends back. A helper under the control of a font or an image can also signal and trace the other processes of its account. Turn the sandbox off only when vtium runs inside another sandbox whose kernel refuses the helpers' filters. You can also turn the sandbox off to find out whether the sandbox causes a failure. Only vtium.conf and vtium's command line set this key, so a font set, a look or a program cannot change the key. On a kernel that has no seccomp filters, the helpers run without the filters even when this key is on. vtium then logs the reason.
 .IP
 It takes one of \fBoff\fR, \fBon\fR. Default: \fBon\fR.
 .IP
@@ -1678,9 +1678,9 @@ A reload applies a change at once, and the sessions keep running.
 \fBallow-macro-live\fR
 Let \fBvtium\-config tui \-\-macro FILE \-\-live\fR play a macro on the real configuration and run its real commands.
 .IP
-vtium itself ignores the key. vtium-config reads it from the installed \fB/etc/vtium/vtium.conf\fR, under the same owner and mode check that vtium applies to that file, and never from a draft, an option or the environment, so a person who cannot change vtium.conf cannot lift the lock.
+vtium itself ignores the key. vtium-config reads the key only from the installed \fB/etc/vtium/vtium.conf\fR, never from a draft, an option or the environment. vtium-config makes the same tests of owner and mode on that file as vtium makes. So a person who cannot change vtium.conf cannot lift the lock.
 .IP
-When off, \fB\-\-live\fR refuses with one line that names the key and the file, and the macro does not run. A macro played without \fB\-\-live\fR runs on a scratch copy of the configuration and changes nothing, so the key does not stop it. A vtium.conf that vtium-config cannot read under the check also stops live runs. It is on by default.
+When off, \fB\-\-live\fR refuses, and the macro does not run. vtium-config then prints one line that names the key and the file. A macro that you play without \fB\-\-live\fR runs on a scratch copy of the configuration and changes nothing. So the key does not stop that macro. A vtium.conf that fails those tests also stops live runs. The key is on by default.
 .IP
 It takes a switch, on or off. Default: on.
 .IP
