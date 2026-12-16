@@ -144,6 +144,8 @@ Three words recur below. A **format** is a file layout or an interface that a pe
 
 > Edited 2026-11-22, later the same day: the maintainer's answers that font sets follow vtium.conf's rule and that a misplaced known key counts as an unknown key (D2). The sections row's third column read: "An unknown key in a section is reported with its file and line, and vtium ignores that key and reads the rest of the section." The frits row's third column read: "vtium refuses the whole frit at an unknown key or a malformed line, and names the file and the line (ADR-1200 D1).", and its fourth: "A key that a release removes is an unknown key, and the frit is refused with its line." vtium-settings drops a section at a misplaced key today, and vtium-config refuses a frit at an unknown or misplaced key, so the gap-check lists both.
 
+> Note 2026-12-16: vtium.conf's section `[head NAME]` is `[display-group NAME]` since this date, by ADR-1520's dictionary. For one release vtium reads both spellings, `vtium check-config` warns on the old one, and vtium-config's Save writes the new one. In the next release the old spelling is a `Problem::Renamed` (ADR-1520 D8).
+
 ### D4: the gap-check
 
 A gap-check reads the code against D3, row by row, and lists each place where vtium does something other than the table says, and each test the table names that does not exist yet. Each gap becomes a card of its own, with its own verification level (ADR-1505).
