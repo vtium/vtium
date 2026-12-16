@@ -56,11 +56,12 @@ fn each_warning_is_printed_and_it_exits_one() {
     let lines: Vec<&str> = err.lines().collect();
     assert_eq!(lines.len(), 3, "{err}");
     assert!(
-        lines[0].ends_with("unknown key \"--frob\", ignored"),
+        lines[0].ends_with("vtium ignores the unknown key \"--frob\""),
         "{err}"
     );
     assert!(
-        lines[1].ends_with("vtium.conf:1: sb-size=\"200000\" is out of range, so 100000 is used"),
+        lines[1]
+            .ends_with("vtium.conf:1: sb-size=\"200000\" is out of range, so vtium uses 100000"),
         "{err}"
     );
     assert!(
@@ -68,7 +69,7 @@ fn each_warning_is_printed_and_it_exits_one() {
             "vtium.conf:2: palette=\"../frob\": the value is a built-in color scheme (legacy, \
              nord, solarized, solarized-black, solarized-white, soft-black, base16-dark, \
              base16-light or vga), custom, or a color scheme file's name, which has 1 to 64 of \
-             the characters A-Z a-z 0-9 . _ + - and no path, ignored"
+             the characters A-Z a-z 0-9 . _ + - and no path. vtium ignores this setting."
         ),
         "{err}"
     );
@@ -87,7 +88,7 @@ fn a_relative_or_empty_font_frits_is_reported_and_it_exits_one() {
     let err = String::from_utf8_lossy(&out.stderr);
     let lines: Vec<&str> = err.lines().collect();
     assert_eq!(lines.len(), 2, "{err}");
-    let why = "the path must be absolute, starting with /, ignored";
+    let why = "the path must be absolute, starting with /. vtium ignores this setting.";
     assert!(
         lines[0].ends_with(&format!("vtium.conf:1: font-frits=\"fonts\": {why}")),
         "{err}"
@@ -108,7 +109,7 @@ fn help_says_it_only_checks() {
     let d = dir("help", "");
     let out = check(&d, &["--help"]);
     assert_eq!(out.status.code(), Some(0));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("It only reads"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("check-config only reads."));
 }
 
 /// The syscalls that change a file or its metadata by name or by a
@@ -305,7 +306,7 @@ fn check_config_after_the_options_still_checks() {
         .output()
         .expect("vtium runs");
     assert_eq!(out.status.code(), Some(0));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("It only reads"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("check-config only reads."));
     assert_eq!(String::from_utf8_lossy(&out.stdout), "");
 }
 
@@ -347,16 +348,13 @@ fn check_config_lists_each_planted_head_file_error_with_its_line_and_exits_1() {
         );
     };
     at(4, "This section has no key named \"frob\".");
-    at(5, "The file already has a head named \"desk\".");
+    at(5, "The file already has a display group named \"desk\".");
     at(7, "A display rule cannot send to `roaming`.");
     at(
         8,
-        "This rule sends devices to head \"desc\", but the file has no head of that name.",
+        "This rule sends devices to display group \"desc\", but the file has no display group of that name.",
     );
-    at(
-        9,
-        "The file has a second `[rules]` section, and only one is allowed.",
-    );
+    at(9, "This `[rules]` section is the second in the file.");
     assert!(!err.contains("unknown option"), "{err}");
 }
 
@@ -459,20 +457,20 @@ fn each_error_says_what_it_drops_and_the_outcome_follows() {
     assert_eq!(
         lines,
         [
-            format!("{f}:5: `consoles` cannot be \"0\": it takes 1 or more."),
+            format!("{f}:5: `consoles` cannot be \"0\". `consoles` takes 1 or more."),
             format!(
-                "{f}:5: Because of this error, vtium ignores this head and every rule that names it."
+                "{f}:5: vtium ignores this display group and each rule that names the display group, because of this error."
             ),
             format!(
-                "{f}:9: This rule sends devices to head \"nosuch\", but the file has no head of that name. Correct the name, or add a `[head NAME]` section for it."
+                "{f}:9: This rule sends devices to display group \"nosuch\", but the file has no display group of that name. Correct the name, or add a `[head NAME]` section for \"nosuch\"."
             ),
             format!(
-                "{f}:9: Because of this error, vtium ignores this rule, and each device goes on to the next rule."
+                "{f}:9: vtium ignores this rule, because of this error. Each device goes on to the next rule."
             ),
             // ADR-1403 D3: what survives sends no keyboard to desk, which
             // the closed policy isolates
             format!(
-                "{f}: No input rule sends a keyboard to head \"desk\", which gets its displays from rule 1. Add an input rule that sends a keyboard to \"desk\" or to `roaming`."
+                "{f}: No input rule sends a keyboard to display group \"desk\". Rule 1 sends displays to \"desk\". Add an input rule that sends a keyboard to \"desk\" or to `roaming`."
             ),
         ],
         "{err}"
@@ -483,10 +481,10 @@ fn each_error_says_what_it_drops_and_the_outcome_follows() {
         tail,
         [
             format!(
-                "{f}: The policy is closed: an input device no rule places is ignored, a head without an `isolated` line is isolated, and the keyboard safeguards (anti-lockout and the rescue key) are off."
+                "{f}: The policy is closed. vtium ignores input from a device that no rule matches. A display group without an `isolated` line is isolated. The keyboard safeguards (anti-lockout and the rescue key) are off."
             ),
             format!(
-                "{f}: vtium starts with the heads and rules that have no errors, and the rescue key off. Each head keeps its `isolated` setting, and a head without one is isolated. It shows `vtium.conf has errors: running the parts without errors.`."
+                "{f}: vtium starts with the display groups and rules that have no errors, and the rescue key off. Each display group keeps its `isolated` setting. A display group without an `isolated` setting is isolated. vtium shows `vtium.conf has errors: running the parts without errors.`."
             ),
         ],
         "{notes}"
@@ -521,9 +519,9 @@ fn a_key_vtium_ignores_in_a_head_is_reported_and_the_file_runs_as_written() {
             lines,
             [
                 format!(
-                    "{f}:{n}: This section has no key named \"frob\". Check the spelling, or remove the line."
+                    "{f}:{n}: This section has no key named \"frob\". Correct the spelling, or remove the line."
                 ),
-                format!("{f}:{n}: Because of this error, vtium ignores this line."),
+                format!("{f}:{n}: vtium ignores this line, because of this error."),
             ],
             "{name}: {err}"
         );
@@ -554,7 +552,7 @@ input * -> roaming
     assert_eq!(
         String::from_utf8_lossy(&out.stderr),
         format!(
-            "{}:3: Head \"desk\" asks for more consoles than `head-consoles-max` allows, so it gets 4. Lower its `consoles` to 4 or fewer, or raise `head-consoles-max` in vtium.conf.\n",
+            "{}:3: Display group \"desk\" asks for more consoles than `head-consoles-max` allows. Display group \"desk\" gets 4. Lower the `consoles` line of display group \"desk\" to 4 or fewer, or raise `head-consoles-max` in vtium.conf.\n",
             file.display()
         )
     );

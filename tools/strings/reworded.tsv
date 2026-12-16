@@ -27,3 +27,25 @@ vtium-config-core
 docs/architecture/platform/ADR-1403-keys.tsv
 docs/architecture/platform/ADR-1407-commands.tsv
 docs/architecture/platform/ADR-1407-options.tsv
+# vtium: the broker, display groups, the helpers and the notices (card E3)
+vtium/src/broker
+vtium/src/head
+vtium/src/helper
+vtium/src/notice
+vtium-devices
+# vtium itself, in parts: the app, the console, the GPU path and the crate root
+vtium/src/app
+vtium/src/console
+vtium/src/gpu
+vtium/src/words.rs
+# vtium: check-config, the configuration, control, status, survival, the terminal, the session process and fonts (card E1)
+vtium/src/check
+vtium/src/config
+vtium/src/control
+vtium/src/status
+vtium/src/survive
+vtium/src/term
+vtium/src/session_process
+vtium/src/font
+# vtium-settings: card E4 of the rewording of vtium's own crates.
+vtium-settings

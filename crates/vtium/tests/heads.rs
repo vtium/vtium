@@ -910,7 +910,10 @@ display card:mem-large -> off
     let mut s = Seat::with_heads(&[], Some(heads), displays, "read x");
     assert!(
         s.until(BOUND, |a| a.display_notice("MEM-3")
-            == Some(("MEM-3 is not configured for any terminal.", true))),
+            == Some((
+                "MEM-3 is not configured for any display group.",
+                true
+            ))),
         "the display no rule claims shows its notice"
     );
     assert!(
@@ -3462,7 +3465,7 @@ fn the_open_chord_at_a_cap_opens_nothing_and_says_so_on_the_osd() {
         ),
         (
             &["--consoles-max=3"][..],
-            Some("No more consoles: all heads together have the limit of 3."),
+            Some("No more consoles: all display groups together have the limit of 3."),
         ),
         (&["--head-consoles-max=2", "--osd=off"][..], None),
     ];
@@ -5537,14 +5540,13 @@ impl Memory {
 }
 
 /// The notice of a head whose session ended for good under `oneshot`.
-const ENDED: &str =
-    "Session ended. It will not start again. Press Ctrl+Super+↑ to switch to another screen.";
+const ENDED: &str = "Session ended. vtium does not start the session again. Press Ctrl+Super+↑ to switch to another screen.";
 
 /// The same notice while another console of its head still runs.
-const ENDED_CONSOLE: &str = "Session ended. It will not start again. Press Ctrl+Super+→ to show another console on this screen.";
+const ENDED_CONSOLE: &str = "Session ended. vtium does not start the session again. Press Ctrl+Super+→ to show another console on this screen.";
 
 /// The start of the anti-lockout guard's notice.
-const LOCKED_OUT: &str = "because no keyboard reached a screen that is on";
+const LOCKED_OUT: &str = "No keyboard reached a screen that is on.";
 
 /// The log lines this thread wrote since the last call.
 fn logged() -> Vec<String> {
@@ -5588,8 +5590,8 @@ const CLOSED_OFF: &str = "vtium.conf has errors and counts as closed: all input 
 /// each naming the file the start read.
 const PANIC: &str = concat!(
     "vtium.conf has errors and counts as closed: all input is off.\n",
-    "No display head can run because of the errors in heads.conf, listed below.\n",
-    "heads.conf:4: `consoles` cannot be \"0\": it takes 1 or more.\n",
+    "No display group can run because of the errors in heads.conf, listed below.\n",
+    "heads.conf:4: `consoles` cannot be \"0\". `consoles` takes 1 or more.\n",
     "This console takes no input. For the full report, run vtium check-config heads.conf over ssh or from other boot media.",
 );
 
@@ -5662,7 +5664,7 @@ fn d7_row(row: &Row) {
         // and each display shows its own notice (ADR-1401 D3)
         None if test == "headless-open" => {
             for connector in ["MEM-1", "MEM-2"] {
-                let unused = format!("{connector} is not configured for any terminal.");
+                let unused = format!("{connector} is not configured for any display group.");
                 assert!(
                     s.until(BOUND, |a| a.display_notice(connector)
                         == Some((unused.as_str(), true))),
@@ -5689,21 +5691,24 @@ fn d7_row(row: &Row) {
                 let path = file.path.display();
                 let at = |line: &str, error: &str| format!("{path}{line}: {error}");
                 let error = match test {
-                    "broken-closed" => at(":4", "`consoles` cannot be \"0\": it takes 1 or more."),
+                    "broken-closed" => at(
+                        ":4",
+                        "`consoles` cannot be \"0\". `consoles` takes 1 or more.",
+                    ),
                     // the policy line vtium cannot read, at its line
                     "unreadable-policy" | "unreadable-policy-no-head" => at(
                         ":2",
-                        "`policy` cannot be \"maybe\", so vtium treats the file as broken with the closed policy. Change it to one of `open`, `closed`.",
+                        "`policy` cannot be \"maybe\". vtium treats the file as broken with the closed policy. Change the value to one of `open`, `closed`.",
                     ),
                     _ => at(
                         "",
-                        "`version = 1` must be at the top of vtium.conf, above the first section. Add that line at the top.",
+                        "`version = 1` must be at the top of vtium.conf, above the first section. Add `version = 1` as the first line.",
                     ),
                 };
                 let want = [
                     vtium_settings::messages::words::LINE_CLOSED_OFF.to_owned(),
                     format!(
-                        "No display head can run because of the errors in {path}, listed below."
+                        "No display group can run because of the errors in {path}, listed below."
                     ),
                     error,
                     format!(
@@ -5990,7 +5995,7 @@ fn a_broken_closed_file_runs_nothing_and_shows_the_panic_screen_on_the_boot_disp
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("the display guard lights display") && l.ends_with(line)),
+            .any(|l| l.starts_with("the display guard turns on display") && l.ends_with(line)),
         "{lines:#?}"
     );
     let screen = |a: &App| {
@@ -6190,7 +6195,7 @@ fn the_ended_sessions_notice_names_the_key_vtium_conf_binds() {
     s.type_on(KBD_SMALL, "q\r");
     assert!(s.until(BOUND, |a| notice(a, "small").as_deref()
         == Some(
-            "Session ended. It will not start again. Press Alt+n to switch to another screen."
+            "Session ended. vtium does not start the session again. Press Alt+n to switch to another screen."
         )));
 }
 
@@ -7167,7 +7172,7 @@ fn the_rescue_notice_names_the_head_typing_goes_to() {
     assert_eq!(s.app.focus_head(), Some("large"));
     let shown = notice(&s.app, "large").unwrap_or_default();
     assert!(
-        shown.contains("now types into large, the active screen, until the next boot"),
+        shown.contains("to large, the active screen, until the next boot"),
         "{shown:?}"
     );
 }
@@ -7185,10 +7190,7 @@ fn the_rescue_notice_says_when_no_head_is_active() {
     s.app.turn(now());
     for name in ["small", "large"] {
         let shown = notice(&s.app, name).unwrap_or_default();
-        assert!(
-            shown.contains("but no screen is active."),
-            "{name}: {shown:?}"
-        );
+        assert!(shown.contains("No screen is active."), "{name}: {shown:?}");
     }
 }
 
@@ -7456,7 +7458,7 @@ fn a_looks_frit_others_can_change_draws_the_built_in_font_with_one_line() {
     let (mut s, _) = reset_seat(&dir, heads, fonts);
     let shown = g.display();
     let line = format!(
-        "look g: g cannot draw, so the built-in font draws in its place. vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only its owner can change it."
+        "look g: the built-in font draws in place of g. vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only the owner can change that path."
     );
     let about = |lines: &[String]| -> Vec<String> {
         lines
@@ -7979,7 +7981,7 @@ fn a_font_key_that_does_not_read_at_a_sessions_end_is_reported_and_dropped() {
     logged();
     let size = end_shown_session(&mut s);
     let report = format!(
-        "{}:2: font-size=\"big\" is not a whole number, ignored",
+        "{}:2: font-size=\"big\" is not a whole number, so vtium ignores this setting",
         dir.join("vtium.conf").display()
     );
     let lines = logged();
@@ -8270,7 +8272,7 @@ fn a_sessions_end_reports_only_what_touches_the_font() {
     assert_eq!(
         reports,
         [&format!(
-            "{}:2: font-size=\"big\" is not a whole number, ignored",
+            "{}:2: font-size=\"big\" is not a whole number, so vtium ignores this setting",
             conf.display()
         )],
         "{lines:?}"
@@ -8370,11 +8372,12 @@ mod gpu_path {
         let lines = lines_until(&mut s, |l| renderers(l).len() == 3);
         let refused: Vec<&String> = lines
             .iter()
-            .filter(|l| l.contains("the GPU path cannot set it up"))
+            .filter(|l| l.contains("The GPU path cannot set up the display"))
             .collect();
         assert_eq!(refused.len(), 1, "{lines:#?}");
         assert!(
-            refused[0].starts_with("display MEM-2: the GPU path cannot set it up at 640x320"),
+            refused[0].starts_with("display MEM-2: display group ")
+                && refused[0].contains("The GPU path cannot set up the display at 640x320"),
             "{lines:#?}"
         );
         assert_eq!(renderers(&lines), ["gpu", "cpu", "cpu"], "{lines:#?}");
@@ -8446,7 +8449,7 @@ mod gpu_path {
         let _ = lines_until(&mut s, |l| renderers(l).len() == 3);
         let drawn = gpu.drawn.load(SeqCst);
         s.memory("/dev/mem1").set_mode(400, 200);
-        let mut lines = lines_until(&mut s, |l| count_of(l, "cannot set it up") == 1);
+        let mut lines = lines_until(&mut s, |l| count_of(l, "cannot set up the display") == 1);
         draw_both(&mut s, "a");
         draw_both(&mut s, "b");
         lines.extend(logged());
@@ -8475,7 +8478,11 @@ mod gpu_path {
             s.memory("/dev/mem1").set_mode(320, 160);
             lines.extend(lines_until(&mut s, |l| renderers(l).len() == 3));
         }
-        assert_eq!(count_of(&lines, "cannot set it up"), 3, "{lines:#?}");
+        assert_eq!(
+            count_of(&lines, "cannot set up the display"),
+            3,
+            "{lines:#?}"
+        );
         assert_eq!(
             count_of(&lines, "it draws on the GPU path"),
             3,
@@ -8484,9 +8491,9 @@ mod gpu_path {
         s.memory("/dev/mem1").set_mode(640, 320);
         let mut lines = lines_until(&mut s, |l| count_of(l, "the GPU path failed") == 1);
         assert!(
-            lines
-                .iter()
-                .any(|l| l.contains("refused it again after 3 trips back to it")),
+            lines.iter().any(
+                |l| l.contains("refused the GPU path again after 3 trips back to the GPU path")
+            ),
             "{lines:#?}"
         );
         let drawn = gpu.drawn.load(SeqCst);
@@ -8495,7 +8502,11 @@ mod gpu_path {
         draw_both(&mut s, "b");
         lines.extend(logged());
         assert_eq!(count_of(&lines, "the GPU path failed"), 1, "{lines:#?}");
-        assert_eq!(count_of(&lines, "cannot set it up"), 0, "{lines:#?}");
+        assert_eq!(
+            count_of(&lines, "cannot set up the display"),
+            0,
+            "{lines:#?}"
+        );
         assert_eq!(
             count_of(&lines, "it draws on the GPU path"),
             0,
@@ -8758,7 +8769,7 @@ display card:mem-one -> desk
     assert_eq!(
         s.app.display_notice("MEM-1"),
         Some((
-            "MEM-1 is not configured for VT 4. It is configured for terminal desk, on VT 3.",
+            "MEM-1 is not configured for VT 4. MEM-1 shows display group desk, on VT 3.",
             true
         ))
     );
@@ -8816,11 +8827,11 @@ fn under_open_with_paths_on_other_vts_each_display_shows_its_own_notice() {
     ));
     assert_eq!(
         s.app.display_notice("MEM-1").map(|(t, _)| t),
-        Some("MEM-1 is not configured for VT 4. It is configured for terminal panel, on VT 3.")
+        Some("MEM-1 is not configured for VT 4. MEM-1 shows display group panel, on VT 3.")
     );
     assert_eq!(
         s.app.display_notice("MEM-2").map(|(t, _)| t),
-        Some("MEM-2 is not configured for VT 4. It is configured for terminal desk, on VT 3.")
+        Some("MEM-2 is not configured for VT 4. MEM-2 shows display group desk, on VT 3.")
     );
     for node in ["/dev/mem0", "/dev/mem1"] {
         assert!(
@@ -8848,7 +8859,7 @@ input * -> ignore
     }));
     assert_eq!(
         s.app.display_notice("MEM-2").map(|(t, _)| t),
-        Some("MEM-2 is not configured for any terminal.")
+        Some("MEM-2 is not configured for any display group.")
     );
     s.until(Duration::from_millis(200), |_| false);
     assert_eq!(s.app.display_notice("MEM-1"), None);
@@ -9029,11 +9040,11 @@ fn osd_silent_hides_a_heads_notices_and_logs_them() {
     logged();
     let mut s = claimed_with(&["--osd=silent", "--oneshot"]);
     s.type_on(KBD_SMALL, "q\r");
-    let lines = log_until(&mut s, "its program ended under oneshot");
+    let lines = log_until(&mut s, "the program of the console ended under oneshot");
     assert!(
         lines
             .iter()
-            .any(|l| l.contains("console 1: its program ended under oneshot")),
+            .any(|l| l.contains("console 1: the program of the console ended under oneshot")),
         "logged: {lines:#?}"
     );
     s.until(Duration::from_millis(200), |_| false);
@@ -9120,9 +9131,11 @@ fn osd_silent_keeps_every_guard_and_hides_their_notices() {
     s.app
         .device_input(Path::new(KBD_SMALL), ctrl_alt_f(1), now());
     s.app.turn(now());
-    let lines = log_until(&mut s, "the rescue key moved it");
+    let lines = log_until(&mut s, "The rescue key sent keyboard");
     assert!(
-        lines.iter().any(|l| l.contains("now types into large")),
+        lines
+            .iter()
+            .any(|l| l.contains("to large, the active screen")),
         "logged: {lines:#?}"
     );
     assert_eq!(notice(&s.app, "large"), None, "no notice");
@@ -9324,7 +9337,7 @@ fn osd_silent_leaves_a_display_no_path_places_off_with_no_notice() {
         displays,
         &[(KBD_A, "kbd-any")],
     );
-    let said = "MEM-1 is not configured for VT 4. It is configured for terminal panel, on VT 3.";
+    let said = "MEM-1 is not configured for VT 4. MEM-1 shows display group panel, on VT 3.";
     let lines = log_until(&mut s, said);
     assert!(lines.iter().any(|l| l.contains(said)), "logged: {lines:#?}");
     s.until(Duration::from_millis(200), |_| false);
@@ -9437,7 +9450,7 @@ fn showing_a_notice(args: &[&str]) -> Seat {
 
 /// What the rescue key's notice says on VT 4, where no head runs, for the
 /// keyboard at [`KBD_A`].
-const RESCUE_NO_TERMINAL: &str = "Keyboard /dev/input/event4 now types into the active screen until the next boot (the rescue key moved it), but no terminal runs on this VT. Press Ctrl-Alt and a function key to switch to a VT that runs one.";
+const RESCUE_NO_TERMINAL: &str = "The rescue key sent keyboard /dev/input/event4 to the active screen until the next boot. No terminal runs on this VT. Press Ctrl-Alt and a function key to switch to a VT with a terminal.";
 
 /// D9: on a VT where no head runs, the rescue key's notice shows on the
 /// display under the display's own notice, so the person at the keyboard
@@ -9454,7 +9467,7 @@ fn the_rescue_notice_shows_on_a_vt_where_no_head_runs() {
     let text = every_head_on_vt3("open");
     let mut s = on_vt(4, &text, displays, &[(KBD_A, "kbd-desk")]);
     assert!(s.until_memory("/dev/mem0", BOUND, |m| m.frames > 0));
-    let own = "MEM-1 is not configured for VT 4. It is configured for terminal panel, on VT 3.";
+    let own = "MEM-1 is not configured for VT 4. MEM-1 shows display group panel, on VT 3.";
     let frames = s.memory("/dev/mem0").frames;
     s.app.device_input(Path::new(KBD_A), ctrl_alt_f(4), now());
     s.app.turn(now());
@@ -9726,7 +9739,7 @@ fn an_ended_hidden_consoles_grid_request_goes_with_its_session() {
     let ended = |lines: &[String]| {
         lines
             .iter()
-            .any(|l| l.contains("console 2: its program ended under oneshot"))
+            .any(|l| l.contains("console 2: the program of the console ended under oneshot"))
     };
     assert!(
         s.until(BOUND, |_| {
@@ -9943,7 +9956,7 @@ input * -> roaming
     }
 
     const NOTICE: &str =
-        "MEM-2 is not configured for VT 2. It is configured for terminal terminal-1, on VT 12.";
+        "MEM-2 is not configured for VT 2. MEM-2 shows display group terminal-1, on VT 12.";
 
     /// The notice of the external display, once it shows.
     fn notice_of(s: &mut Seat) -> String {
@@ -10007,7 +10020,7 @@ input * -> roaming
         );
         assert_eq!(
             notice_of(&mut s),
-            "MEM-2 is not configured for VT 2. It is configured for terminal terminal-1, on VTs 7 and 12.\nPress Enter on this keyboard to switch to VT 12."
+            "MEM-2 is not configured for VT 2. MEM-2 shows display group terminal-1, on VTs 7 and 12.\nPress Enter on this keyboard to switch to VT 12."
         );
         s.type_on(USB, "\r");
         assert_eq!(*switched.borrow(), [12], "VT 7 runs no vtium");

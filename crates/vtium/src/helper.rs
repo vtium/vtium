@@ -1141,7 +1141,7 @@ impl Helper {
     #[cfg(test)]
     pub(crate) fn crashed_on(&mut self, i: usize, now: Instant) {
         assert!(self.use_chance().is_some(), "a chance is left");
-        self.blame(i, "was ended by signal 11", now);
+        self.blame(i, "ended on signal 11", now);
     }
 
     /// How many chances this boot has used, and the bits of the sources

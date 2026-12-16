@@ -28,7 +28,7 @@ transition Esc while settling goes back to the screen for a file changed on disk
 transition the last lines settled: the merge, one change	crates/vtium-config-tui/src/save/settle.rs	Settle::update
 a change: [f] Fix on a problem	crates/vtium-config-core/src/fixes/mod.rs	Fix
 a change: Activate needed fonts	crates/vtium-config-core/src/fontuse/activate.rs	activate
-a change: Use this version in File › History	crates/vtium-config-core/src/versions/history.rs	use_version
+a change: Use this snapshot in File › History	crates/vtium-config-core/src/versions/history.rs	use_version
 only Save writes /etc/vtium	crates/vtium-config-tui/src/save/privileged.rs	TARGET
 closed: the undo history lives only while vtium-config runs	crates/vtium-config-core/src/document/undo.rs	History
 closed: the draft keeps its text, and the next start opens it	crates/vtium-config-core/src/document/desk.rs	OnDisk

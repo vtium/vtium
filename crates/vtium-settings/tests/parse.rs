@@ -26,7 +26,7 @@ fn a_rule_naming_an_undefined_head_rejects_the_file_at_its_line() {
     assert!(matches!(&error.problem, Problem::UndefinedHead(name) if name.raw() == "desc"));
     assert_eq!(
         error.to_string(),
-        "This rule sends devices to head \"desc\", but the file has no head of that name. Correct the name, or add a `[head NAME]` section for it."
+        "This rule sends devices to display group \"desc\", but the file has no display group of that name. Correct the name, or add a `[head NAME]` section for \"desc\"."
     );
 }
 
@@ -39,7 +39,7 @@ fn a_finding_is_shown_at_its_file_and_line_with_the_path_escaped() {
     let heads = Path::new(vtium_settings::CONF_FILE);
     assert_eq!(
         at(heads, error.line(), error).to_string(),
-        "/etc/vtium/vtium.conf:6: This rule sends devices to head \"desc\", but the file has no head of that name. Correct the name, or add a `[head NAME]` section for it."
+        "/etc/vtium/vtium.conf:6: This rule sends devices to display group \"desc\", but the file has no display group of that name. Correct the name, or add a `[head NAME]` section for \"desc\"."
     );
     assert_eq!(
         at(heads, None, "absent").to_string(),
@@ -664,28 +664,28 @@ fn first_error(lines: &str) -> String {
 fn an_error_lists_what_its_key_takes() {
     let isolated = first_error("[head a]\nisolated = maybe\n[rules]\ndisplay * -> a\n");
     assert!(
-        isolated.ends_with("Change it to one of `yes`, `no`."),
+        isolated.ends_with("Change the value to one of `yes`, `no`."),
         "{isolated}"
     );
     let lost = first_error("[head a]\nwhen-display-lost = never\n[rules]\ndisplay * -> a\n");
     assert!(
-        lost.ends_with("Change it to one of `keep`, `hangup`, `hangup DURATION`."),
+        lost.ends_with("Change the value to one of `keep`, `hangup`, `hangup DURATION`."),
         "{lost}"
     );
     let policy = first_error("policy = maybe\n[head a]\n");
     assert!(
-        policy.ends_with("Change it to one of `open`, `closed`."),
+        policy.ends_with("Change the value to one of `open`, `closed`."),
         "{policy}"
     );
     let range = first_error("[head a]\nconsoles = 0\n");
-    assert!(range.ends_with("it takes 1 or more."), "{range}");
+    assert!(range.ends_with("`consoles` takes 1 or more."), "{range}");
     let key = first_error("[head a]\n[rules]\ndisplay frob:x -> a\n");
     assert!(key.contains("Use one of `path`, `serial`, "), "{key}");
     let class = first_error("[head a]\n[rules]\ninput class:toaster -> a\n");
     assert!(class.contains("Use one of `keyboard`, "), "{class}");
     let serial = first_error("[head a]\n[rules]\ninput serial:zz -> a\n");
     assert!(
-        serial.ends_with("Write it as `serial:VENDOR:PRODUCT:SERIAL`."),
+        serial.ends_with("Write the match as `serial:VENDOR:PRODUCT:SERIAL`."),
         "{serial}"
     );
 }

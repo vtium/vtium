@@ -8,7 +8,7 @@ vtium reads its configuration from files that root owns, most of them under `/et
 
 | File | What it holds | Who writes it |
 |---|---|---|
-| `/etc/vtium/vtium.conf` | the settings, and the looks, heads and rules | you, through vtium-config's Save or as root |
+| `/etc/vtium/vtium.conf` | the settings, and the looks, display groups and rules | you, through vtium-config's Save or as root |
 | `/etc/vtium/batch.conf` | the active resources: one absolute path a line, for each font, color scheme, color map, shader or pointer theme vtium may use | you, through vtium-config's Save or as root |
 | `/usr/share/vtium/batch.d/NAME.conf` | a package's list of the resources it activates, such as `vtium-fonts.conf` | the package manager |
 | `/etc/vtium/batch.d/NAME.conf` | lists of your own, and a file that turns off the package's list of the same name | root |
@@ -28,7 +28,7 @@ vtium-config treats the configuration as one document, the way an editor treats 
 
 - Each change you make writes your draft at once, in `~/.config/vtium/drafts/`. The top row counts the changes not saved, as in `● 2 not saved`, and the problems the check finds. Each change is one step that Ctrl+Z takes back.
 - Ctrl+Z undoes the last change and Ctrl+Y redoes it. Both keep working after a save.
-- Ctrl+S opens Save's review, titled `Save to /etc/vtium/vtium.conf`. It shows the lines of vtium.conf that change, what the save activates or deactivates, and the problems the check reports. Each kind of resource it activates has its own heading, such as `Fonts it activates or deactivates` or `Pointer themes it activates or deactivates`. Ctrl+S again saves, and Esc cancels.
+- Ctrl+S opens Save's review, titled `Save to /etc/vtium/vtium.conf`. It shows the lines of vtium.conf that change, what the save activates or deactivates, and the problems the check reports. Each kind of resource it activates has its own heading, such as `Fonts that Save activates or deactivates` or `Pointer themes that Save activates or deactivates`. Ctrl+S again saves, and Esc cancels.
 - When `vtium check-config` refuses the file, the review says what you can do. You can fix the problems, or stop and come back later, because the draft already keeps every change. You can also save anyway: Ctrl+S then asks first. If vtium cannot use the file when it starts, it may fall back to its defaults, and History keeps the file the save replaced.
 - To save, vtium-config runs sudo once, so sudo asks for your password on the terminal. Each running vtium then reloads the new file and keeps its sessions. vtium-config asks first whether to restart vtium only where a change waits for a restart, and the question names those changes.
 - `q` quits. With changes that are not saved, it asks first: `[s]` saves them, then quits, `[q]` quits and the draft keeps them, and Esc stays. The draft keeps every change, and vtium-config opens it again next time.
@@ -93,7 +93,7 @@ $ vtium config active
 
 ## Cullet Mono at 11 pt
 
-A look says what a terminal renders with: its font set, size, color scheme and vtlook. This section starts from a configuration with one look, `my-look`, which the terminal `console` uses:
+A look says what a terminal renders with: its font set, size, color scheme and vtlook. This section starts from a configuration with one look, `my-look`, which the display group `console` uses:
 
 ```
 [look my-look]
@@ -234,22 +234,22 @@ By hand, `vtium check-config` lists the same problems, each with its file and li
 
 ## Make a look and use it on the console
 
-A look is made in the Looks tab and given to a terminal in the Flow tab. Save then tries it on the console before it installs it.
+A look is made in the Looks tab and given to a display group in the Flow tab. Save then tries it on the console before it installs it.
 
 <!-- The site rewrites the video's src and the link's href from this page's folder, and leaves the poster as written, so the poster names the path from the built page. -->
 <figure>
 <video src="figures/howto-make-a-look.webm" poster="../figures/howto-make-a-look.png" width="1280" height="800" autoplay loop muted playsinline aria-describedby="howto-make-a-look-caption"></video>
-<figcaption id="howto-make-a-look-caption">vtium-config on a 1280×800 vtium console, one screen a second: the Looks tab, the new look big and its card, the Flow tab with the terminal console, and Save's review. After k keeps the new configuration, the console redraws in the look's 16×32 font, 80 columns by 25 rows, and shows what Save did. <a href="figures/howto-make-a-look.webm">Open the video at its full size</a>, 1280×800.</figcaption>
+<figcaption id="howto-make-a-look-caption">vtium-config on a 1280×800 vtium console, one screen a second: the Looks tab, the new look big and its card, the Flow tab with the display group console, and Save's review. After k keeps the new configuration, the console redraws in the look's 16×32 font, 80 columns by 25 rows, and shows what Save did. <a href="figures/howto-make-a-look.webm">Open the video at its full size</a>, 1280×800.</figcaption>
 </figure>
 
 1. Press Alt+L for the Looks tab, and press `n` for a new look.
 2. Erase the name, type `big`, and press Enter. The look's card opens with its name, font set, size and color scheme.
 3. Set Font set to `mono`, Size to `24 pt` and Color scheme to `vga`. Press Esc to go back to the list.
-4. Press Alt+O for the Flow tab, choose the terminal `console`, and set its Look to `big`. Press Esc.
+4. Press Alt+O for the Flow tab, choose the display group `console`, and set its Look to `big`. Press Esc.
 5. Press Ctrl+S to see what saving changes, and Ctrl+S again to save.
 6. The console tries the new configuration and shows a countdown. Press `k` on the console to keep it.
 
-Save writes the look's section and gives it to the terminal in `/etc/vtium/vtium.conf`:
+Save writes the look's section and gives it to the display group in `/etc/vtium/vtium.conf`:
 
 ```
 [look big]
@@ -310,20 +310,20 @@ Whoever edits the file by hand checks the edit with `vtium check-config` before 
 
 ![A hand edit while a draft is open: Save's changed-on-disk screen, Update by a three-way merge or Overwrite, and vtium check-config on the hand edit](figures/scenario-hand-edit-draft.svg)
 
-## Restore an earlier version
+## Restore a snapshot
 
-Each save keeps the file it replaces, in `~/.config/vtium/installed/`. These steps bring one back:
+Each save keeps the file it replaces as a snapshot, in `~/.config/vtium/installed/`. These steps bring one back:
 
-1. Press Alt+F for the File menu, then `h` for History. It lists the earlier versions by the time a save replaced each one.
-2. Pick a version and press Enter. A sheet names the version and offers `[v] View changes`, which shows what it would change, and `[a] Use this version`.
-3. Press `a`. vtium-config loads the version as one change: `Restored the snapshot of 2026-11-27 09:00 as 1 change. Press [Ctrl+Z] to undo.`
+1. Press Alt+F for the File menu, then `h` for History. It lists the snapshots by the time a save replaced each one.
+2. Pick a snapshot and press Enter. A sheet names the snapshot and offers `[v] View changes`, which shows what it would change, and `[a] Use this snapshot`.
+3. Press `a`. vtium-config loads the snapshot as one change: `Restored the snapshot of 2026-11-27 09:00 as 1 change. Press [Ctrl+Z] to undo.`
 4. Press Ctrl+S, read the review, and press Ctrl+S to save.
 
-![The sheet of an earlier version: when a save replaced it, [v] View changes and [a] Use this version](figures/howto-restore-version.png)
+![The sheet of a snapshot: when a save replaced it, [v] View changes and [a] Use this snapshot](figures/howto-restore-version.png)
 
-The save writes the earlier version as `/etc/vtium/vtium.conf`, and the file it replaces joins History in turn.
+The save writes the snapshot as `/etc/vtium/vtium.conf`, and the file it replaces joins History in turn.
 
-On the command line, `vtium config history` lists the same versions, newest first. `vtium config restore N` copies one into the draft, and `vtium config restore N --apply` also installs it, with the same sudo as a save. By hand, `sudo vtium-config apply` keeps the file each save replaced as `/etc/vtium/vtium.conf.bak`, so this puts back the previous file:
+On the command line, `vtium config history` lists the same snapshots, newest first. `vtium config restore N` copies one into the draft, and `vtium config restore N --apply` also installs it, with the same sudo as a save. By hand, `sudo vtium-config apply` keeps the file each save replaced as `/etc/vtium/vtium.conf.bak`, so this puts back the previous file:
 
 ```
 $ sudo cp /etc/vtium/vtium.conf.bak /etc/vtium/vtium.conf
@@ -332,7 +332,7 @@ $ vtium check-config
 
 `vtium config restore --default` installs vtium's default configuration instead, after it asks you. [Get a usable console back](get-a-usable-console-back.md) covers a console whose font leaves it too small or unreadable.
 
-![Restore an earlier version: History, a version loaded as one change, Save installing it, and Undo](figures/scenario-restore-version.svg)
+![Restore a snapshot: History, a snapshot loaded as one change, Save installing it, and Undo](figures/scenario-restore-version.svg)
 
 ## Complete the commands in your shell
 

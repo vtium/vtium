@@ -1,12 +1,12 @@
 # 640x480
 
-VGA, the smallest display with 80 columns of 16-pixel text: 640×480, 24-bit color, drawn in `terminus` at 8×16, 80×30 cells, the card on 17 screens and vtium's message bars on one more, shown together in the collage.
+VGA, the smallest display with 80 columns of 16-pixel text: 640×480, 24-bit color, drawn in `terminus` at 8×16, 80×30 cells, the card on 18 screens and vtium's message bars on one more, shown together in the collage.
 
 ![640x480](collage.png)
 
 | Display | Class | Cell | Grid | Font | Screens |
 |---|---|---|---|---|---|
-| 640×480, 24-bit color | small color LCD | 8×16 | 80×30 | `terminus`, a text font of the built-in look `default` [`terminus.vtfrit`](https://github.com/vtium/vtium/blob/main/crates/vtium-settings/templates/looks/terminus.vtfrit), with the look's [layers](https://github.com/vtium/vtium/blob/main/crates/vtium-settings/templates/looks/default.stack), as a default install has it | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png), [screen-4.png](screen-4.png), [screen-5.png](screen-5.png), [screen-6.png](screen-6.png), [screen-7.png](screen-7.png), [screen-8.png](screen-8.png), [screen-9.png](screen-9.png), [screen-10.png](screen-10.png), [screen-11.png](screen-11.png), [screen-12.png](screen-12.png), [screen-13.png](screen-13.png), [screen-14.png](screen-14.png), [screen-15.png](screen-15.png), [screen-16.png](screen-16.png), [screen-17.png](screen-17.png), [screen-18.png](screen-18.png) |
+| 640×480, 24-bit color | small color LCD | 8×16 | 80×30 | `terminus`, a text font of the built-in look `default` [`terminus.vtfrit`](https://github.com/vtium/vtium/blob/main/crates/vtium-settings/templates/looks/terminus.vtfrit), with the look's [layers](https://github.com/vtium/vtium/blob/main/crates/vtium-settings/templates/looks/default.stack), as a default install has it | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png), [screen-4.png](screen-4.png), [screen-5.png](screen-5.png), [screen-6.png](screen-6.png), [screen-7.png](screen-7.png), [screen-8.png](screen-8.png), [screen-9.png](screen-9.png), [screen-10.png](screen-10.png), [screen-11.png](screen-11.png), [screen-12.png](screen-12.png), [screen-13.png](screen-13.png), [screen-14.png](screen-14.png), [screen-15.png](screen-15.png), [screen-16.png](screen-16.png), [screen-17.png](screen-17.png), [screen-18.png](screen-18.png), [screen-19.png](screen-19.png) |
 
 ## Why this font
 

@@ -310,13 +310,13 @@ pub fn missing_because(why: impl fmt::Display) -> String {
 /// `shader_file_max` bytes.
 pub fn shader_too_large(kib: impl fmt::Display, shader_file_max: impl fmt::Display) -> String {
     format!(
-        "it is larger than {kib} KiB ({shader_file_max} bytes), the most a shader file may hold."
+        "the file is larger than {kib} KiB ({shader_file_max} bytes), the most that a shader file can hold."
     )
 }
 
 /// Why vtium treats a shader file as missing: the system's error `kind`.
 pub fn cannot_read_it(kind: impl fmt::Display) -> String {
-    format!("vtium cannot read it: {kind}.")
+    format!("vtium cannot read the file: {kind}.")
 }
 
 /// A line of a shader file that is not UTF-8 text.

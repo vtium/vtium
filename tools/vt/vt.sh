@@ -216,8 +216,8 @@ fi
 # the chosen pages use, and refuses the run when the check finds a font file
 # that vtium would treat as missing. A font file that does not exist is the
 # pass's own to report: accept.sh shows such a page as one it cannot show.
-inactive_re=": The font (/.+) is not active, so vtium treats it as missing and draws its characters from the next font in the set\. A font is active while (/.+) lists the file's path\."
-refused_re=": vtium treats the font (/.+) as missing, because (.+) vtium draws its characters from the next font in the set\.$"
+inactive_re=": The font (/.+) is not active\. vtium treats the font as missing and draws its characters from the next font in the font set\. A font is active while (/.+) lists the path of the font file\."
+refused_re=": vtium draws the characters of the font (/.+) from the next font in the font set\. vtium treats /.+ as missing, because (.+)$"
 check_fonts() {
 	local names name dir out status line batch='' refused='' found=() activate=() wanted=() seen=" "
 	names=$(ACCEPT_ONLY=${VTIUM_VT_PAGES:-} ACCEPT_PAGES='' ACCEPT_SPECIMENS=$specimens "$here/accept.sh" --frits) ||
@@ -280,7 +280,7 @@ check_fonts() {
 # vt.sh refuses the run and prints what the check says of the vtlook. The
 # check's notes, such as a filter the CPU path skips, are printed, and the
 # run goes on.
-look_failed_re=": (The vtlook .+ has errors|This build of vtium has no frame filters), so "
+look_failed_re=": (The vtlook .+ has errors|This build of vtium has no frame filters)\. "
 check_look() {
 	local dir out status line path_opt=() lines=() failed=
 	[ -n "$look" ] || return 0

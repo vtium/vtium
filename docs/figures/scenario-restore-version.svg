@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="724" viewBox="0 0 960 724" font-family="DejaVu Sans Mono, monospace">
-<title>An earlier version restored from History</title>
+<title>A snapshot restored from History</title>
 <rect width="960" height="724" fill="#ffffff"/>
 <defs>
 <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" fill="#1f2933"/></marker>
@@ -19,12 +19,12 @@
 <text x="44" y="124" font-size="12" fill="#3e4c59">Snapshot of 2026-11-27 09:00</text>
 <text x="44" y="140" font-size="12" fill="#3e4c59">Installed until 2026-11-27 09:00. Then</text>
 <text x="44" y="156" font-size="12" fill="#3e4c59">workstation replaced the file.</text>
-<text x="44" y="172" font-size="12" xml:space="preserve" fill="#3e4c59">[v] View changes      the snapshot against the</text>
-<text x="44" y="188" font-size="12" xml:space="preserve" fill="#3e4c59">                      open document, read-only</text>
-<text x="44" y="204" font-size="12" xml:space="preserve" fill="#3e4c59">[a] Use this version  loads it as one change,</text>
-<text x="44" y="220" font-size="12" xml:space="preserve" fill="#3e4c59">                      which [Ctrl+Z] undoes</text>
+<text x="44" y="172" font-size="12" xml:space="preserve" fill="#3e4c59">[v] View changes       the snapshot against the</text>
+<text x="44" y="188" font-size="12" xml:space="preserve" fill="#3e4c59">                       open document, read-only</text>
+<text x="44" y="204" font-size="12" xml:space="preserve" fill="#3e4c59">[a] Use this snapshot  loads it as one change,</text>
+<text x="44" y="220" font-size="12" xml:space="preserve" fill="#3e4c59">                       which [Ctrl+Z] undoes</text>
 <rect x="32" y="254" width="416" height="64" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
-<text x="44" y="274" font-size="13" fill="#2f6fb0">[a] Use this version</text>
+<text x="44" y="274" font-size="13" fill="#2f6fb0">[a] Use this snapshot</text>
 <text x="44" y="290" font-size="12" fill="#3e4c59">"Restored the snapshot of 2026-11-27 09:00 as 1</text>
 <text x="44" y="306" font-size="12" fill="#3e4c59">change. Press [Ctrl+Z] to undo."</text>
 <rect x="32" y="340" width="416" height="80" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
@@ -59,7 +59,7 @@
 <text x="508" y="350" font-size="12" fill="#1f2933">named for the draft whose Save replaced it. History</text>
 <text x="508" y="366" font-size="12" fill="#1f2933">keeps the 10 newest, or the number that history = N</text>
 <text x="508" y="382" font-size="12" fill="#1f2933">sets in ~/.config/vtium/vtium-config.conf.</text>
-<text x="496" y="424" font-size="12" fill="#1f2933">A version holds vtium.conf alone, so using one</text>
+<text x="496" y="424" font-size="12" fill="#1f2933">A snapshot holds vtium.conf alone, so using one</text>
 <text x="496" y="440" font-size="12" fill="#1f2933">leaves the font set changes and the active fonts</text>
 <text x="496" y="456" font-size="12" fill="#1f2933">as they are.</text>
 <line x1="56" y1="232" x2="56" y2="252" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
@@ -68,9 +68,9 @@
 <path d="M 448 380 L 472 380 L 472 168 L 494 168" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
 <!-- by hand -->
 <text x="32" y="622" font-size="12" fill="#2f6fb0">$ vtium-config history</text>
-<text x="343" y="622" font-size="12" fill="#1f2933">lists the versions: the number to give restore, the file's name, and when</text>
+<text x="343" y="622" font-size="12" fill="#1f2933">lists the snapshots: the number to give restore, the file's name, and when</text>
 <text x="32" y="638" font-size="12" fill="#2f6fb0">$ vtium-config restore N</text>
-<text x="343" y="638" font-size="12" fill="#1f2933">copies version N into your draft, where the check runs on it</text>
+<text x="343" y="638" font-size="12" fill="#1f2933">copies snapshot N into your draft, where the check runs on it</text>
 <text x="32" y="654" font-size="12" fill="#2f6fb0">$ vtium-config install</text>
 <text x="343" y="654" font-size="12" fill="#1f2933">installs the draft, and sudo asks once</text>
 <!-- legend -->

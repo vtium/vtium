@@ -6,10 +6,10 @@ use vtium_term::{Mods, MouseButton};
 /// The panic screen of [`a_broken_closed_files_start_shows_the_panic_screens_report`]'s file.
 const PANIC: &str = concat!(
     "vtium.conf has errors and counts as closed: all input is off.\n",
-    "No display head can run because of the errors in /etc/vtium/vtium.conf, listed below.\n",
-    "/etc/vtium/vtium.conf:4: `consoles` cannot be \"0\": it takes 1 or more.\n",
-    "/etc/vtium/vtium.conf:5: `isolated` cannot be \"maybe\". Change it to one of `yes`, `no`.\n",
-    "/etc/vtium/vtium.conf:7: This rule sends devices to head \"k\\u{202e}x\", but the file has no head of that name. Correct the name, or add a `[head NAME]` section for it.\n",
+    "No display group can run because of the errors in /etc/vtium/vtium.conf, listed below.\n",
+    "/etc/vtium/vtium.conf:4: `consoles` cannot be \"0\". `consoles` takes 1 or more.\n",
+    "/etc/vtium/vtium.conf:5: `isolated` cannot be \"maybe\". Change the value to one of `yes`, `no`.\n",
+    "/etc/vtium/vtium.conf:7: This rule sends devices to display group \"k\\u{202e}x\", but the file has no display group of that name. Correct the name, or add a `[head NAME]` section for \"k\\u{202e}x\".\n",
     "More errors: 2\n",
     "This console takes no input. For the full report, run vtium check-config /etc/vtium/vtium.conf over ssh or from other boot media.",
 );
@@ -159,7 +159,7 @@ fn the_panic_screen_lists_an_unreadable_policy_lines_error_first() {
     assert!(
         items
             .get(1)
-            .is_some_and(|i| i.starts_with("/etc/vtium/vtium.conf: This file is too long")),
+            .is_some_and(|i| i.starts_with("/etc/vtium/vtium.conf: This file is longer than")),
         "{items:?}"
     );
     assert!(
@@ -591,7 +591,7 @@ fn the_kernel_messages_end_with_the_line_esc_dismisses_them() {
     assert_eq!(
         head.notice(),
         Some(
-            "No keyboard found. Connect one to type.\nk1\nk2\nk3\nk4\nk5\nPress Esc to dismiss these messages (15)"
+            "No keyboard found. Connect a keyboard to type.\nk1\nk2\nk3\nk4\nk5\nPress Esc to dismiss these messages (15)"
         )
     );
     head.end_notices();
@@ -805,7 +805,7 @@ fn a_display_left_dark_is_logged_and_one_no_rule_claims_with_the_rule_to_paste()
     );
     assert_eq!(
         place_display(&rules, &vt::VtHeads::new(&rules, None), &display("HDMI-A-1")),
-        Err("display HDMI-A-1 stays off: no rule in vtium.conf matches it; add the rule `display connector:pci-0000:03:00.0/HDMI-A-1 -> desk` to give it a head".to_owned())
+        Err("display HDMI-A-1 stays off: no rule in vtium.conf matches it. Add the rule `display connector:pci-0000:03:00.0/HDMI-A-1 -> desk` to send the display to a display group.".to_owned())
     );
     let bare = vtium_settings::Identity {
         connector: Some("fb\u{1b}".to_owned()),
@@ -815,7 +815,7 @@ fn a_display_left_dark_is_logged_and_one_no_rule_claims_with_the_rule_to_paste()
     // daemon; vtium-devices tests each reason
     let line = place_display(&rules, &vt::VtHeads::new(&rules, None), &bare);
     assert!(
-        line.as_ref().is_err_and(|l| l.starts_with("display fb\\u{1b} stays off: no rule in vtium.conf matches it. vtium cannot write a rule that names this display, because its monitor reports no EDID, and ")),
+        line.as_ref().is_err_and(|l| l.starts_with("display fb\\u{1b} stays off: no rule in vtium.conf matches it. vtium cannot write a rule that names this display, because the display reports no EDID, and ")),
         "{line:?}"
     );
 }
@@ -839,7 +839,7 @@ fn a_display_tied_to_a_head_on_another_vt_stays_dark_with_its_rule() {
     assert_eq!(place_display(&rules, &on(3), &display), Ok(0), "desk");
     assert_eq!(
         place_display(&rules, &on(4), &display),
-        Err("display DP-1 stays dark on VT 4: the rule on line 7 of vtium.conf gives it to head desk, which runs on other VTs".to_owned())
+        Err("display DP-1 stays dark on VT 4: the rule on line 7 of vtium.conf gives the display to display group desk, which runs on other VTs".to_owned())
     );
 }
 
@@ -861,7 +861,7 @@ fn a_display_no_rule_claims_with_no_head_declared_is_told_to_declare_one() {
         assert!(start.rules.heads.is_empty(), "{text}");
         assert_eq!(
             place_display(&start.rules, &vt::VtHeads::new(&start.rules, None), &display),
-            Err("display HDMI-A-1 stays off: no rule in vtium.conf matches it, and vtium.conf declares no head to give it. Declare a head first with a `[head NAME]` section, then add the rule `display connector:pci-0000:03:00.0/HDMI-A-1 -> NAME`.".to_owned()),
+            Err("display HDMI-A-1 stays off: no rule in vtium.conf matches it. vtium.conf declares no display group. Add a `[head NAME]` section for a display group. Then add the rule `display connector:pci-0000:03:00.0/HDMI-A-1 -> NAME`.".to_owned()),
             "{text}"
         );
     }

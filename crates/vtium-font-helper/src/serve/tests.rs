@@ -4009,14 +4009,14 @@ fn the_console_s_active_fonts_gate_every_font_file_the_helper_reads() {
     assert_eq!(
         String::from_utf8_lossy(&closed[0].1),
         format!(
-            "t needs the font file {}, which vtium treats as missing, because it is not among the active fonts. vtium draws the font's characters from the next font that has them.",
+            "t needs the font file {}, which vtium treats as missing, because the font is not active. vtium draws the font's characters from the next font that has them.",
             font.display()
         )
     );
     assert_eq!(
         String::from_utf8_lossy(&closed[1].1),
         format!(
-            "missing\t1\toutline:{0}\t{0}: vtium treats this file as missing, because it is not among the active fonts.",
+            "missing\t1\toutline:{0}\t{0}: vtium treats this file as missing, because the font is not active.",
             font.display()
         )
     );

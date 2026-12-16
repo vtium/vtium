@@ -1,0 +1,32 @@
+size 40x9
+cursor 1,8
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 360
+frame-cursor 1,8 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |sixel bars, each by cells of its color|
+cells 0 0-37 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 1 ||
+cells 1 7-12 w=1 fg=#e5e5e5 bg=#ff0000 ul=#e5e5e5
+cells 1 20-25 w=1 fg=#e5e5e5 bg=#00ff00 ul=#e5e5e5
+cells 1 33-38 w=1 fg=#e5e5e5 bg=#0000ff ul=#e5e5e5
+row 2 ||
+cells 2 7-12 w=1 fg=#e5e5e5 bg=#ff0000 ul=#e5e5e5
+cells 2 20-25 w=1 fg=#e5e5e5 bg=#00ff00 ul=#e5e5e5
+cells 2 33-38 w=1 fg=#e5e5e5 bg=#0000ff ul=#e5e5e5
+row 3 |sixel  text  sixel  text  sixel  text|
+cells 3 0-36 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 4 ||
+row 5 |a sixel frame with a clear middle:|
+cells 5 0-33 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 6 ||
+row 7 |  WORDS SHOW THROUGH THE CLEAR MIDDLE|
+row 8 ||
+placement 0 row 1 col 0 box 6x2 at 0,0 size 48x32 src 0,0 48x32 cell 8x16 z 0 above-text sixel image 0 opaque changed
+placement 1 row 1 col 13 box 6x2 at 0,0 size 48x32 src 0,0 48x32 cell 8x16 z 0 above-text sixel image 1 opaque changed
+placement 2 row 1 col 26 box 6x2 at 0,0 size 48x32 src 0,0 48x32 cell 8x16 z 0 above-text sixel image 2 opaque changed
+placement 3 row 6 col 1 box 38x3 at 0,0 size 304x48 src 0,0 304x48 cell 8x16 z 0 above-text sixel image 3 changed
+image 0 48x32 digest 223eb9c5
+image 1 48x32 digest 19982dc5
+image 2 48x32 digest 6c75e9c5
+image 3 304x48 digest 99306b6d

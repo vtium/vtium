@@ -46,7 +46,7 @@ fn a_look_s_bad_palette_says_what_a_name_may_be() {
         assert_eq!(
             said,
             [format!(
-                "`palette` cannot be \"{value}\": a name has 1 to 64 characters, each a letter, a digit or one of `. _ + -`. Change the name."
+                "`palette` cannot be \"{value}\". A name has 1 to 64 characters, each a letter, a digit or one of `. _ + -`. Change the name."
             )],
             "{value}"
         );
@@ -102,32 +102,32 @@ fn a_head_takes_the_frame_clock_keys_and_says_what_each_takes() {
         (
             "look-clock",
             "fast",
-            "`look-clock` cannot be \"fast\". Change it to `refresh`, `off`, or a whole number from 1 to 1000.",
+            "`look-clock` cannot be \"fast\". Change the value to `refresh`, `off`, or a whole number from 1 to 1000.",
         ),
         (
             "look-clock",
             "any",
-            "`look-clock` cannot be \"any\". Change it to `refresh`, `off`, or a whole number from 1 to 1000.",
+            "`look-clock` cannot be \"any\". Change the value to `refresh`, `off`, or a whole number from 1 to 1000.",
         ),
         (
             "look-clock",
             "0",
-            "`look-clock` cannot be \"0\": it takes `refresh`, `off`, or 1 to 1000.",
+            "`look-clock` cannot be \"0\". `look-clock` takes `refresh`, `off`, or 1 to 1000.",
         ),
         (
             "look-clock",
             "1001",
-            "`look-clock` cannot be \"1001\": it takes `refresh`, `off`, or 1 to 1000.",
+            "`look-clock` cannot be \"1001\". `look-clock` takes `refresh`, `off`, or 1 to 1000.",
         ),
         (
             "look-min-fps",
             "off",
-            "`look-min-fps` cannot be \"off\". Change it to `any`, `refresh`, or a whole number from 1 to 1000.",
+            "`look-min-fps` cannot be \"off\". Change the value to `any`, `refresh`, or a whole number from 1 to 1000.",
         ),
         (
             "look-min-fps",
             "0",
-            "`look-min-fps` cannot be \"0\": it takes `any`, `refresh`, or 1 to 1000.",
+            "`look-min-fps` cannot be \"0\". `look-min-fps` takes `any`, `refresh`, or 1 to 1000.",
         ),
     ] {
         let text = format!("version = 1\n[head a]\n{key} = {value}\n");

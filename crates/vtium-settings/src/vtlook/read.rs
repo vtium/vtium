@@ -1077,7 +1077,7 @@ mod tests {
                 ),
                 format!("{f}:8: color filter 2 of 3, tint: checking: on = 1, needs yes or no"),
                 format!(
-                    "{f}:9: color filter 3 of 3, cube: checking: file is unset, needs the name of a .cube file in /etc/vtium/looks, with no path, since it has no default"
+                    "{f}:9: color filter 3 of 3, cube: checking: file is not set and has no default, needs the name of a .cube file in /etc/vtium/looks, with no path"
                 ),
             ]
         );
@@ -1272,7 +1272,7 @@ mod tests {
         assert_eq!(
             errors("none", ""),
             [
-                "/etc/vtium/looks/none.vtlook: reading: The file has no version = 1 line, which a vtlook needs before its first section."
+                "/etc/vtium/looks/none.vtlook: reading: The file has no version = 1 line. A vtlook needs that line before its first section."
             ]
         );
     }
@@ -1415,7 +1415,7 @@ mod tests {
         assert_eq!(
             filter(find("amber", &folders, &trust)),
             Err(Some(format!(
-                "{dangling} While the link is there, vtium does not read the preset amber.vtlook in {}. Fix the link, or remove it to use the preset.",
+                "{dangling} vtium does not read the preset amber.vtlook in {} while the link is there. To use the preset, fix the link or remove the link.",
                 share.display()
             )))
         );

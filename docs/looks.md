@@ -115,7 +115,7 @@ A spatial filter can also be a shader written for Ghostty's `custom-shader`, a `
 vtium has two drawing paths. The GPU path draws every spatial filter. The CPU path draws only `scanlines` and `mask`, because each reads only the pixel it writes, and only from the shader files vtium ships. A head on the CPU path draws the vtlook's color filters and those two, and leaves the other spatial filters out. vtium logs that once for the head:
 
 ```text
-vtlook crt (/usr/share/vtium/looks/crt.vtlook): the CPU path does not draw the spatial filters curvature and glow, so head console draws the vtlook without them
+vtlook crt (/usr/share/vtium/looks/crt.vtlook): display group console draws the vtlook without the spatial filters curvature and glow. The CPU path does not draw these filters
 ```
 
 | Filter | Parameters, with their defaults | What it does | Drawn on |
@@ -144,7 +144,7 @@ color = 255,176,0
 vtium also declares a filter named `crt`, with the parameters `pitch-x` and `pitch-y`, each 1 to 8, for a port of a CRT shader that may come later. vtium ships no shader file for it. The `crt` preset is a different thing: a vtlook that joins `scanlines`, `curvature`, `glow` and `mask`. A vtlook can still name the `crt` filter. vtium then reads the section, checks its values, and draws the rest of the vtlook without it. The same happens to any filter vtium declares while no folder holds a shader file of its name. vtium logs one line for the head, and `vtium check-config` prints a note for each such filter:
 
 ```text
-vtlook old-crt (/etc/vtium/looks/old-crt.vtlook): the planned filter crt does nothing yet, so head console draws the vtlook without it
+vtlook old-crt (/etc/vtium/looks/old-crt.vtlook): display group console draws the vtlook without the planned filter crt, which does nothing yet
 ```
 
 A section that names neither a filter vtium declares nor an active shader file is an error of the vtlook. So is a section whose shader file is installed but not active: the error names the file and the command that activates it, `vtium-config activate FILE --install`. vtium-config's Effects tab lists every filter in its Filters group, marked with the paths that draw it, and marks a declared filter with no shader file `no file`.
@@ -290,7 +290,7 @@ The time a shader reads goes back to 0 every hour. A period that divides an hour
 `vtium check-config` notes each animated vtlook when the heads draw on the GPU path:
 
 ```text
-vtlook crt-afterglow is animated: the filter afterglow draws an afterglow from the frame before, which vtium keeps in two textures the size of each display. A display that shows it on the GPU path redraws at each refresh, which costs power. look-clock caps or stops the redraws, and dpms-timeout stops them while the displays are blank.
+vtlook crt-afterglow is animated: the filter afterglow draws an afterglow from the previous frame, and vtium keeps that frame in two textures the size of each display. On the GPU path, a display that shows this vtlook redraws at each refresh. Each redraw costs power. look-clock limits or stops the redraws. dpms-timeout stops the redraws while the displays are blank.
 ```
 
 vtium-config's Effects tab marks the animated vtlooks and shaders. Its picture of an animated vtlook shows the first frame, and the console shows the motion.
@@ -310,7 +310,7 @@ The `[requires]` section says which displays the vtlook suits. Every key takes `
 A minimum above its maximum is an error. A display that does not meet the requirements draws the built-in vtlook, and the head's other displays keep the vtlook. vtium logs one line that names the display and the first requirement it misses:
 
 ```text
-vtlook amber: display DP-1 (1280x800, 1 bit) draws the built-in vtlook: requires min-depth 24
+vtlook amber: display DP-1 (1280x800, 1 bit) draws the built-in vtlook, because vtlook amber requires min-depth 24
 ```
 
 vtium checks each display when the display joins the head and again at each modeset that may change its size, refresh or depth. vtium checks again each time the head moves between the GPU path and the CPU path, and after you rotate the head with Super+= or Super+-. A display can report one density across and another down, and a turn changes which one `min-dpi` and `max-dpi` read. A display that meets the requirements again draws the vtlook again.
@@ -428,7 +428,7 @@ gpu = any           # any; yes for the GPU path only; no for the CPU path only
 Any error in a vtlook makes the whole vtlook fail. The heads that take it draw the built-in vtlook instead. vtium logs one line for each such head, naming the first error and counting the rest:
 
 ```text
-vtlook old (/etc/vtium/looks/old.vtlook:2): reading: found [color sepia] before version = 1, needs version = 1 first; 1 more error; head console draws the built-in vtlook instead
+vtlook old (/etc/vtium/looks/old.vtlook:2): reading: found [color sepia] before version = 1, needs version = 1 first; 1 more error; display group console draws the built-in vtlook instead
 ```
 
 vtium reads the vtlook again when it next starts on the VT, and at a login after the list of active resources changed. `vtium check-config` lists the errors of every vtlook that vtium.conf names, one a line. Each line gives the file and line, the section, the stage and what vtium needs there. A vtlook can hold thousands of errors, so the check lists the first 64 and counts the rest. After a vtlook's errors, the check names each line of vtium.conf that chooses it. The examples below show a vtlook and the errors `vtium check-config` prints for it.
@@ -508,7 +508,7 @@ LUT_3D_SIZE 3
 Under a vtlook `film` whose first color filter reads it, vtium logs that fault as:
 
 ```text
-vtlook film (/etc/vtium/looks/panel.cube:5): color filter 1 of 2, cube: checking: found 2 data lines, needs 27, LUT_3D_SIZE 3 cubed; head console draws the built-in vtlook instead
+vtlook film (/etc/vtium/looks/panel.cube:5): color filter 1 of 2, cube: checking: found 2 data lines, needs 27, LUT_3D_SIZE 3 cubed; display group console draws the built-in vtlook instead
 ```
 
 A keyword vtium does not read, a size out of range, two sizes in one file, and a line that is not three numbers are faults too:

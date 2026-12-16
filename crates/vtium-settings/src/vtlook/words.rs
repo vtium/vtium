@@ -20,7 +20,7 @@ use std::fmt;
 /// - ADR-1205 D4, "An upgrade activates what the package newly ships": a shader that is not active says so, and "planned" is kept for a filter with no shader file.
 pub fn inactive_shader(file: &str) -> String {
     format!(
-        "The shader file {file} is installed but not active, so vtium does not read it. A shader is active while {batch} lists the file's path. To activate it, press Space on it in vtium-config's Effects tab, or run vtium-config activate {file} --install.",
+        "vtium does not read the shader file {file}, because the file is installed but not active. A shader is active while {batch} lists the file's path. To activate the shader, select it on vtium-config's Effects tab and press [Space]. Or run vtium-config activate {file} --install.",
         batch = crate::batch::BATCH_FILE
     )
 }
@@ -120,13 +120,15 @@ pub fn missing_because(why: impl fmt::Display) -> String {
 /// Why vtium treats a `.cube` file as missing: it is larger than `mib` MiB,
 /// `bytes` bytes.
 pub fn cube_too_large(mib: impl fmt::Display, bytes: impl fmt::Display) -> String {
-    format!("it is larger than {mib} MiB ({bytes} bytes), the most a .cube file may hold.")
+    format!(
+        "the file is larger than {mib} MiB ({bytes} bytes), the most that a .cube file can hold."
+    )
 }
 
 /// Why vtium treats a `.cube` or shader file as missing: the system's error
 /// `kind`.
 pub fn cannot_read_it(kind: impl fmt::Display) -> String {
-    format!("vtium cannot read it: {kind}.")
+    format!("vtium cannot read the file: {kind}.")
 }
 
 /// A vtlook file named as the built-in vtlook, `default` and `suffix`, which
@@ -188,7 +190,7 @@ pub const VTLOOK_UNREADABLE: &str = "vtium cannot read the file.";
 /// After [`dangling_link`]: the link hides the preset `file` in `preset`.
 pub fn link_hides_preset(file: impl fmt::Display, preset: impl fmt::Display) -> String {
     format!(
-        " While the link is there, vtium does not read the preset {file} in {preset}. Fix the link, or remove it to use the preset."
+        " vtium does not read the preset {file} in {preset} while the link is there. To use the preset, fix the link or remove the link."
     )
 }
 
@@ -207,7 +209,7 @@ pub const LINE_BYTES_NOT_UTF8: &str = "This line holds bytes that are not UTF-8 
 
 /// A vtlook's line that holds a control character other than tab.
 pub const LINE_CONTROL_IN_VTLOOK: &str =
-    "This line holds a control character, and a vtlook allows none but tab.";
+    "This line holds a control character. A vtlook allows no control character other than tab.";
 
 /// A vtlook's line `found` before its `version = 1` line.
 pub fn before_version(found: impl fmt::Display) -> String {
@@ -242,7 +244,7 @@ pub fn key_before_section(found: impl fmt::Display) -> String {
 
 /// A vtlook with no `version = 1` line.
 pub const NO_VERSION: &str =
-    "The file has no version = 1 line, which a vtlook needs before its first section.";
+    "The file has no version = 1 line. A vtlook needs that line before its first section.";
 
 /// A vtlook's section heading `found` that names no kind of section.
 pub fn bad_heading(found: impl fmt::Display) -> String {
@@ -283,7 +285,7 @@ pub fn unknown_filter(found: impl fmt::Display, needs: impl fmt::Display) -> Str
 /// What a setting in the section of the filter `name`, which has no parameter,
 /// needs.
 pub fn no_parameter(name: impl fmt::Display) -> String {
-    format!("no parameter, since {name} has none")
+    format!("no parameter, because {name} has no parameters")
 }
 
 /// What a setting needs: one of `choices`.
@@ -314,7 +316,7 @@ pub fn bad_parameter(
 /// A vtlook's parameter `name`, which has no default and is not set, with what
 /// it `needs`.
 pub fn parameter_unset(name: impl fmt::Display, needs: impl fmt::Display) -> String {
-    format!("{name} is unset, needs {needs}, since it has no default")
+    format!("{name} is not set and has no default, needs {needs}")
 }
 
 /// What a number parameter needs: a number from `min` to `max`.
@@ -390,7 +392,9 @@ pub fn vtlook_failed(
     more: impl fmt::Display,
     head: impl fmt::Display,
 ) -> String {
-    format!("vtlook {vtlook} ({at}): {said}{more}; head {head} draws the built-in vtlook instead")
+    format!(
+        "vtlook {vtlook} ({at}): {said}{more}; display group {head} draws the built-in vtlook instead"
+    )
 }
 
 /// The note on the planned `layer` filter `filter`, on the line `line` of the
@@ -402,7 +406,7 @@ pub fn filter_planned(
     filter: impl fmt::Display,
 ) -> String {
     format!(
-        "{file}:{line}: The {layer} filter {filter} is planned: vtium reads it and does nothing with it yet."
+        "{file}:{line}: The {layer} filter {filter} is planned. vtium reads the filter and does nothing with it yet."
     )
 }
 
@@ -410,7 +414,7 @@ pub fn filter_planned(
 /// [`vtlook_drawn`].
 pub fn planned_filter(last: impl fmt::Display, head: impl fmt::Display) -> String {
     format!(
-        "the planned filter {last} does nothing yet, so head {head} draws the vtlook without it"
+        "display group {head} draws the vtlook without the planned filter {last}, which does nothing yet"
     )
 }
 
@@ -422,7 +426,7 @@ pub fn planned_filters(
     head: impl fmt::Display,
 ) -> String {
     format!(
-        "the planned filters {rest} and {last} do nothing yet, so head {head} draws the vtlook without them"
+        "display group {head} draws the vtlook without the planned filters {rest} and {last}, which do nothing yet"
     )
 }
 
@@ -475,7 +479,7 @@ pub fn min_exceeds_max(
 
 /// Why vtium treats a vtlook's `.cube` file as missing in the table's own
 /// check.
-pub const CUBE_INACTIVE: &str = "vtium treats the file as missing, because it reads a .cube file only after checking the file against the batch and the trust rule, and this table was built without either.";
+pub const CUBE_INACTIVE: &str = "vtium treats the file as missing. vtium reads a .cube file only after the batch and the trust rule pass the file. Nothing passed this file.";
 
 /// The filter `filter`, which names no color table.
 pub fn no_color_table(filter: impl fmt::Display) -> String {

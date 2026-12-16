@@ -944,7 +944,7 @@ mod tests {
             read("console", "amber"),
             (
                 Chosen::default(),
-                Some("This build of vtium has no frame filters, so head console draws the built-in vtlook instead of vtlook amber.".to_owned())
+                Some("Display group console draws the built-in vtlook instead of vtlook amber. This build of vtium has no frame filters.".to_owned())
             )
         );
     }
@@ -992,7 +992,7 @@ mod tests {
         assert_eq!(
             said,
             Some(format!(
-                "vtlook crt ({}:3): requires: checking: min-depth = 12, needs any, 1, 8, 16 or 24; 2 more errors; head console draws the built-in vtlook instead",
+                "vtlook crt ({}:3): requires: checking: min-depth = 12, needs any, 1, 8, 16 or 24; 2 more errors; display group console draws the built-in vtlook instead",
                 dir.join("crt.vtlook").display()
             ))
         );
@@ -1007,7 +1007,7 @@ mod tests {
         assert!(
             said.as_deref()
                 .is_some_and(|s| s.contains("reading: There is no file gone.vtlook in")
-                    && s.ends_with("head desk draws the built-in vtlook instead")),
+                    && s.ends_with("display group desk draws the built-in vtlook instead")),
             "{said:?}"
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -1051,7 +1051,7 @@ mod tests {
         assert_eq!(
             planned("console", &crt),
             Some(format!(
-                "vtlook crt ({}): the planned filter scanlines does nothing yet, so head console draws the vtlook without it",
+                "vtlook crt ({}): display group console draws the vtlook without the planned filter scanlines, which does nothing yet",
                 dir.join("crt.vtlook").display()
             ))
         );
@@ -1128,25 +1128,25 @@ mod tests {
                     depth: vtlook::Depth::One,
                     ..display
                 },
-                "vtlook amber: display DP-1 (1280x800, 1 bit) draws the built-in vtlook: requires min-depth 16",
+                "vtlook amber: display DP-1 (1280x800, 1 bit) draws the built-in vtlook, because vtlook amber requires min-depth 16",
             ),
             (
                 Display {
                     size: (2560, 1080),
                     ..display
                 },
-                "vtlook amber: display DP-1 (2560x1080, 24 bits) draws the built-in vtlook: requires max-size 1920x1080",
+                "vtlook amber: display DP-1 (2560x1080, 24 bits) draws the built-in vtlook, because vtlook amber requires max-size 1920x1080",
             ),
             (
                 Display { dpi: 72, ..display },
-                "vtlook amber: display DP-1 (1280x800, 24 bits) draws the built-in vtlook: requires min-dpi 90",
+                "vtlook amber: display DP-1 (1280x800, 24 bits) draws the built-in vtlook, because vtlook amber requires min-dpi 90",
             ),
             (
                 Display {
                     dpi: 220,
                     ..display
                 },
-                "vtlook amber: display DP-1 (1280x800, 24 bits) draws the built-in vtlook: requires max-dpi 200",
+                "vtlook amber: display DP-1 (1280x800, 24 bits) draws the built-in vtlook, because vtlook amber requires max-dpi 200",
             ),
         ];
         for (d, want_line) in cases {
@@ -1288,7 +1288,7 @@ mod tests {
         assert_eq!(
             said,
             Some(format!(
-                "vtlook film ({}): color filter 1 of 1, cube: reading: vtium treats the file as missing, because it is not active: {} does not list it; head console draws the built-in vtlook instead",
+                "vtlook film ({}): color filter 1 of 1, cube: reading: vtium treats the file as missing, because the file is not active: {} does not list the file; display group console draws the built-in vtlook instead",
                 dir.join("warm.cube").display(),
                 vtium_settings::batch::BATCH_FILE
             ))
@@ -1524,7 +1524,7 @@ mod tests {
         assert_eq!(
             chosen.cpu_skip("console"),
             Some(format!(
-                "vtlook crt ({}): the CPU path does not draw the spatial filter bend, so head console draws the vtlook without it",
+                "vtlook crt ({}): display group console draws the vtlook without the spatial filter bend. The CPU path does not draw that filter",
                 dir.join("crt.vtlook").display()
             ))
         );
@@ -1616,7 +1616,7 @@ mod tests {
         assert_eq!(
             chosen.cpu_skip("desk"),
             Some(format!(
-                "vtlook crt ({}): the CPU path does not draw the spatial filters scanlines and bend, so head desk draws the vtlook without them",
+                "vtlook crt ({}): display group desk draws the vtlook without the spatial filters scanlines and bend. The CPU path does not draw these filters",
                 top.join("crt.vtlook").display()
             ))
         );
@@ -1645,15 +1645,16 @@ mod tests {
         assert!(
             said.as_deref()
                 .is_some_and(|s| s.contains("wobble.vtshader")
-                    && s.ends_with("head console draws the built-in vtlook instead")),
+                    && s.ends_with("display group console draws the built-in vtlook instead")),
             "{said:?}"
         );
         // bend.vtshader is there, but the batch does not list it
         let (chosen, said) = read_test_vtlook("console", "bent", (&[&dir], &[&dir]), &dir, &[]);
         assert_eq!(chosen, Chosen::default());
         assert!(
-            said.as_deref()
-                .is_some_and(|s| s.ends_with("head console draws the built-in vtlook instead")),
+            said.as_deref().is_some_and(
+                |s| s.ends_with("display group console draws the built-in vtlook instead")
+            ),
             "{said:?}"
         );
         let (chosen, said) = read_test_vtlook(
@@ -1709,7 +1710,7 @@ mod tests {
                 "vtlook far ({}): checking: at 514x300:",
                 dir.join("far.vtlook").display()
             )) && l
-                .ends_with("head console draws the built-in vtlook instead")),
+                .ends_with("display group console draws the built-in vtlook instead")),
             "{line:?}"
         );
         let _ = std::fs::remove_dir_all(&dir);

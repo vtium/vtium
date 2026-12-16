@@ -138,7 +138,7 @@ mod tests {
         assert_eq!(status, 1);
         assert!(
             err.starts_with(&format!("vtium config: cannot start {}: ", tool.display()))
-                && err.contains("through /proc/self/fd, so /proc must be mounted"),
+                && err.contains("because vtium config starts vtium-config through /proc/self/fd"),
             "{err}"
         );
     }
@@ -149,14 +149,8 @@ mod tests {
         let tool = dir.join("vtium-config");
         fs::write(&tool, "").unwrap();
         for (mode, why) in [
-            (
-                0o775,
-                "can be changed by its group or by other users (mode 775)",
-            ),
-            (
-                0o757,
-                "can be changed by its group or by other users (mode 757)",
-            ),
+            (0o775, "lets its group or other users change it (mode 775)"),
+            (0o757, "lets its group or other users change it (mode 757)"),
             (0o4755, "is setuid or setgid (mode 4755)"),
             (0o2755, "is setuid or setgid (mode 2755)"),
         ] {
@@ -167,7 +161,7 @@ mod tests {
             assert_eq!(
                 err,
                 format!(
-                    "vtium config: vtium does not start the configuration tool {}: it {why}. vtium config runs vtium-config from the path vtium was built with.\n",
+                    "vtium config: vtium does not start the configuration tool {}: it {why}. vtium config runs vtium-config from the path that vtium was built with.\n",
                     tool.display()
                 )
             );

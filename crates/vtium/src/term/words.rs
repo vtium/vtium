@@ -26,7 +26,7 @@ pub fn images_cannot_shown_character<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "images cannot be shown with character cells of {w}x{h}"
+        "vtium cannot show images with character cells of {w}x{h}"
     ))
 }
 

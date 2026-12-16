@@ -6,17 +6,17 @@ vtium reads its settings when it starts. It reads one configuration file, `/etc/
 
 The settings at the top of the file accept the keys of `kmscon`'s configuration file, and vtium adds keys of its own. So you can copy a `kmscon` configuration to `/etc/vtium/vtium.conf`, and vtium reads it. [config.md](../config.md) lists every setting.
 
-Below the settings, sections of the file declare the heads, the looks, and the rules. A head is a terminal for one or more displays. A look is the font set, size and other font settings that a head renders with. The rules decide which head each display and each input device belongs to. See [Heads](heads.md) for details.
+Below the settings, sections of the file declare the display groups, the looks, and the rules. A display group is one terminal, with its VT and its look, that one or more displays show. A look is the font set, size and other font settings that a display group renders with. The rules decide which display group each display and each input device belongs to. See [Heads](heads.md) for details.
 
 ### The files
 
 vtium.conf is one of several files that make up the configuration. vtium reads only these files, so they are the source of truth. A change you make in an editor and a change vtium-config makes end up in the same lines of the same files.
 
-![The configuration files and their folders. Under /etc/vtium, which root owns: vtium.conf holds the settings, heads, looks and rules. fonts/NAME.vtfrit are the font sets, with the layers they share in fonts/layers/. looks/NAME.vtlook are your own vtlooks, the files of frame filters. palettes/NAME.palette are your own color schemes. batch.conf and the lists in batch.d/ say which resources are active. Under /usr/share/vtium, which the packages install: the preset vtlooks in looks/, the shipped color schemes in palettes/, and the packages' lists of active resources in batch.d/. vtium reads each file at start, and the font sets, vtlooks and color schemes take their names from vtium.conf's lines.](../figures/config-files.svg)
+![The configuration files and their folders. Under /etc/vtium, which root owns: vtium.conf holds the settings, display groups, looks and rules. fonts/NAME.vtfrit are the font sets, with the layers they share in fonts/layers/. looks/NAME.vtlook are your own vtlooks, the files of frame filters. palettes/NAME.palette are your own color schemes. batch.conf and the lists in batch.d/ say which resources are active. Under /usr/share/vtium, which the packages install: the preset vtlooks in looks/, the shipped color schemes in palettes/, and the packages' lists of active resources in batch.d/. vtium reads each file at start, and the font sets, vtlooks and color schemes take their names from vtium.conf's lines.](../figures/config-files.svg)
 
 | File | What it holds |
 |---|---|
-| `/etc/vtium/vtium.conf` | The settings, then the heads, the looks and the rules |
+| `/etc/vtium/vtium.conf` | The settings, then the display groups, the looks and the rules |
 | `/etc/vtium/fonts/NAME.vtfrit` | A font set, a frit, which a look names with `font-name` |
 | `/etc/vtium/looks/NAME.vtlook` | A vtlook of your own, the frame filters a look names with `vtlook` |
 | `/etc/vtium/palettes/NAME.palette` | A color scheme of your own, which a look names with `palette` |
@@ -30,7 +30,7 @@ You can edit any of the files by hand as root. `vtium check-config FILE` then ch
 
 vtium-config is the way these pages show to change the files. It works on a draft of your own, `~/.config/vtium/drafts/NAME.conf`, a copy of vtium.conf. Beside it, the draft keeps its changes to the active resources in `NAME.batch`, its font sets in `NAME.frits/` and its color schemes in `NAME.palettes/`. Nothing in `/etc/vtium` changes until you save.
 
-![vtium-config's draft from first change to installed file. Each change from vtium config tui or a vtium config command writes the draft at once, and the top row counts the changes not saved. Undo and Redo, Ctrl+Z and Ctrl+Y, step back and forth through the changes, past a Save too. Save, on Ctrl+S, shows a review of the lines, font sets and active fonts it changes and the problems the check finds. Ctrl+S again checks the draft with vtium check-config and installs it with one sudo. If the installed file changed on disk since the draft was made, the review offers Update, which merges that change into the draft, Overwrite, which saves over it, and Revert, which starts again from the file on disk. Each file a save replaces goes into History, and Use this version loads one back into the draft as one change.](../figures/config-document.svg)
+![vtium-config's draft from first change to installed file. Each change from vtium config tui or a vtium config command writes the draft at once, and the top row counts the changes not saved. Undo and Redo, Ctrl+Z and Ctrl+Y, step back and forth through the changes, past a Save too. Save, on Ctrl+S, shows a review of the lines, font sets and active fonts it changes and the problems the check finds. Ctrl+S again checks the draft with vtium check-config and installs it with one sudo. If the installed file changed on disk since the draft was made, the review offers Update, which merges that change into the draft, Overwrite, which saves over it, and Revert, which starts again from the file on disk. Each file a save replaces goes into History as a snapshot, and Use this snapshot loads one back into the draft as one change.](../figures/config-document.svg)
 
 In `vtium config tui`, every change writes the draft at once, and the top row counts the changes, as in `● 3 not saved`. Ctrl+Z undoes a change and Ctrl+Y redoes it. Undo goes on past a Save, for as long as vtium-config runs.
 
@@ -38,7 +38,7 @@ Ctrl+S opens Save's review, titled with the file it saves, such as `Save to /etc
 
 Someone may change the installed vtium.conf while you edit, for example by hand. When your draft changes vtium.conf too, Save's review shows that change beside yours and offers three choices. `[u] Update` brings the other change into your draft and reviews again. `[o] Overwrite` saves yours over it, and `[r] Revert` starts again from the file on disk. On the command line, `vtium config update` and `vtium config install --overwrite` do what Update and Overwrite do.
 
-Each file a save replaces goes into History, on the File menu. `[a] Use this version` loads an earlier file into the draft as one change, which Ctrl+Z takes back. On the command line, `vtium config history` lists the same files, and `vtium config restore N` copies one into the draft. `vtium config restore N --apply` also installs it.
+Each file a save replaces goes into History as a snapshot, on the File menu. `[a] Use this snapshot` loads a snapshot into the draft as one change, which Ctrl+Z takes back. On the command line, `vtium config history` lists the same snapshots, and `vtium config restore N` copies one into the draft. `vtium config restore N --apply` also installs it.
 
 See [Change vtium's configuration](../change-the-configuration.md) for both ways, and [Configure vtium](../configure.md) for every command.
 

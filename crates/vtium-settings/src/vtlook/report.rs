@@ -281,7 +281,7 @@ mod tests {
         assert_eq!(
             log_line(&one, "console").as_deref(),
             Some(
-                "vtlook crt (/etc/vtium/looks/crt.vtlook:5): spatial filter 1 of 1, scanlines: checking: period = 12, needs an integer from 2 to 8; head console draws the built-in vtlook instead"
+                "vtlook crt (/etc/vtium/looks/crt.vtlook:5): spatial filter 1 of 1, scanlines: checking: period = 12, needs an integer from 2 to 8; display group console draws the built-in vtlook instead"
             )
         );
         let mut requires = scanlines();
@@ -290,7 +290,7 @@ mod tests {
         let three = Failure::of(vec![scanlines(), requires.clone(), requires], 0);
         let line = log_line(&three, "desk").unwrap_or_default();
         assert!(
-            line.ends_with("; 2 more errors; head desk draws the built-in vtlook instead"),
+            line.ends_with("; 2 more errors; display group desk draws the built-in vtlook instead"),
             "{line}"
         );
         // the errors past those kept count in the log line too
@@ -315,7 +315,7 @@ mod tests {
         let line =
             log_line(&Failure::of(vec![missing.clone(), missing], 0), "desk").unwrap_or_default();
         assert!(
-            line.contains("reading: the file does not exist; 1 more error; head desk"),
+            line.contains("reading: the file does not exist; 1 more error; display group desk"),
             "{line}"
         );
         assert_eq!(
@@ -339,14 +339,14 @@ mod tests {
         assert_eq!(
             planned_notes(&look),
             [
-                "/etc/vtium/looks/crt.vtlook:2: The spatial filter scanlines is planned: vtium reads it and does nothing with it yet.",
-                "/etc/vtium/looks/crt.vtlook:4: The spatial filter sharpen is planned: vtium reads it and does nothing with it yet.",
+                "/etc/vtium/looks/crt.vtlook:2: The spatial filter scanlines is planned. vtium reads the filter and does nothing with it yet.",
+                "/etc/vtium/looks/crt.vtlook:4: The spatial filter sharpen is planned. vtium reads the filter and does nothing with it yet.",
             ]
         );
         assert_eq!(
             planned_line(&look, "console").as_deref(),
             Some(
-                "vtlook crt (/etc/vtium/looks/crt.vtlook): the planned filters scanlines and sharpen do nothing yet, so head console draws the vtlook without them"
+                "vtlook crt (/etc/vtium/looks/crt.vtlook): display group console draws the vtlook without the planned filters scanlines and sharpen, which do nothing yet"
             )
         );
         let mut one = look.clone();
@@ -354,7 +354,7 @@ mod tests {
         assert_eq!(
             planned_line(&one, "desk").as_deref(),
             Some(
-                "vtlook crt (/etc/vtium/looks/crt.vtlook): the planned filter scanlines does nothing yet, so head desk draws the vtlook without it"
+                "vtlook crt (/etc/vtium/looks/crt.vtlook): display group desk draws the vtlook without the planned filter scanlines, which does nothing yet"
             )
         );
         one.planned.clear();

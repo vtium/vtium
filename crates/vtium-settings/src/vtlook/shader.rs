@@ -1810,7 +1810,7 @@ vec4 apply(vec2 at) {
         let file = f.etc().join("mask.vtshader");
         let line = |n: usize, said: &str| {
             format!(
-                "vtlook crt ({}:{n}): spatial filter 1 of 1, mask: checking: {said}; head console draws the built-in vtlook instead",
+                "vtlook crt ({}:{n}): spatial filter 1 of 1, mask: checking: {said}; display group console draws the built-in vtlook instead",
                 file.display()
             )
         };
@@ -2198,7 +2198,7 @@ vec4 apply(vec2 at) {
         let (_, _, said) = refused(&both);
         assert_eq!(
             said,
-            "vtium treats the file as missing, because it is larger than 256 KiB (262144 bytes), the most a shader file may hold."
+            "vtium treats the file as missing, because the file is larger than 256 KiB (262144 bytes), the most that a shader file can hold."
         );
     }
 
@@ -2223,7 +2223,7 @@ vec4 apply(vec2 at) {
         assert_eq!(
             log_line(&failure, "console"),
             Some(format!(
-                "vtlook ghost ({}:9): spatial filters 1 and 2, afterglow and trail: checking: found two shaders that read their previous frame, needs at most one; head console draws the built-in vtlook instead",
+                "vtlook ghost ({}:9): spatial filters 1 and 2, afterglow and trail: checking: found two shaders that read their previous frame, needs at most one; display group console draws the built-in vtlook instead",
                 f.root.join("looks/ghost.vtlook").display()
             ))
         );

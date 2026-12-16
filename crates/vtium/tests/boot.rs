@@ -3423,7 +3423,7 @@ fn a_combination_bound_twice_goes_to_the_first_key_in_the_key_order() {
             script,
         ],
         &[
-            "argument 2: <Shift>Up is bound by both key-paste and key-scroll-up. key-paste keeps it, because vtium checks key-paste first. To use it for key-scroll-up, remove it from key-paste, or give key-scroll-up another combination",
+            "argument 2: key-paste and key-scroll-up both bind <Shift>Up. key-paste keeps <Shift>Up, because vtium checks key-paste first. To use <Shift>Up for key-scroll-up, remove <Shift>Up from key-paste, or give key-scroll-up another combination.",
         ],
     );
     assert!(h.until(BOUND, |a| shows(a, "ready")));
@@ -3444,7 +3444,7 @@ fn a_combination_bound_twice_goes_to_the_first_key_in_the_key_order() {
             MAIN_THEN_ALT,
         ],
         &[
-            "argument 2: <Shift>Up is bound by both key-scroll-up and key-zoom-in. key-scroll-up keeps it, because vtium checks key-scroll-up first. To use it for key-zoom-in, remove it from key-scroll-up, or give key-zoom-in another combination",
+            "argument 2: key-scroll-up and key-zoom-in both bind <Shift>Up. key-scroll-up keeps <Shift>Up, because vtium checks key-scroll-up first. To use <Shift>Up for key-zoom-in, remove <Shift>Up from key-scroll-up, or give key-zoom-in another combination.",
         ],
     );
     assert!(h.until(BOUND, |a| a.screen_text().iter().any(|l| l == "ready")));
@@ -5862,7 +5862,7 @@ fn a_helper_that_dies_leaves_the_built_in_font_with_one_log_line() {
     assert!(given_up[0].contains("signal 11"), "{given_up:?}");
     // ADR-1301 D1: the same line says the clusters draw unshaped
     assert!(
-        given_up[0].ends_with("one character at a time with no combined characters"),
+        given_up[0].ends_with("one character at a time and without combined characters"),
         "{given_up:?}"
     );
 }
@@ -6014,7 +6014,7 @@ fn a_bitmap_frits_own_cell_unanswered_falls_back_within_its_bound() {
     assert_eq!(
         fell,
         [
-            "the font set t's own cell is not known (the font helper gave no answer in 100 ms): it draws in the display's cell"
+            "the font set t's own cell is not known (the font helper gave no answer in 100 ms). The font set draws in the character cell of the display."
         ],
         "{lines:?}"
     );
@@ -6040,7 +6040,7 @@ fn a_bitmap_frits_own_cell_that_comes_late_is_taken_from_the_next_frame() {
     let fell = logged();
     assert!(
         fell.iter().any(|l| l
-            == "the font set t's own cell is not known (the font helper gave no answer in 100 ms): it draws in the display's cell"),
+            == "the font set t's own cell is not known (the font helper gave no answer in 100 ms). The font set draws in the character cell of the display."),
         "{fell:?}"
     );
     std::fs::write(&go, b"").expect("the go file");
@@ -6181,7 +6181,7 @@ fn a_late_outline_cell_is_drawn_from_the_next_frame() {
     let lines = logged();
     assert!(
         lines.iter().any(|l| l
-            == "the font set t's cell at 22 pixels is not known (the font helper gave no answer in 100 ms): it draws as wide as the built-in font"),
+            == "the font set t's cell at 22 pixels is not known (the font helper gave no answer in 100 ms). The font set draws as wide as the built-in font."),
         "{lines:?}"
     );
     // opening the FIFO to write lets the stand-in's answers go
@@ -6424,7 +6424,7 @@ fn a_frit_with_an_unreadable_cell_leaves_the_built_in_font() {
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("look default: t cannot draw, so the built-in font draws in its place. line 2: cell=10 is not WIDTHxHEIGHT")),
+            .any(|l| l.starts_with("look default: the built-in font draws in place of t. line 2: cell=10 is not WIDTHxHEIGHT")),
         "{lines:?}"
     );
     assert!(lines.iter().all(|l| !l.contains("create")), "{lines:?}");
@@ -6931,7 +6931,7 @@ fn an_outline_frits_size_is_points_at_the_displays_density() {
     assert_eq!(
         assumed(),
         [
-            "display MEM-1 reports no physical size: vtium assumes 96 DPI, which display-dpi can state"
+            "display MEM-1 reports no physical size. vtium uses 96 DPI until display-dpi in vtium.conf sets the DPI."
         ]
     );
     // font-size is points too, and wins over size=
@@ -7260,7 +7260,7 @@ fn a_frit_others_can_change_is_not_read() {
     mode(&open, 0o775);
     let refusal = |name: &str, file: &Path, failed: &Path, mode: &str| {
         format!(
-            "vtium does not read the font set {name} from \"{file}\", because other users can change \"{failed}\" (mode {mode}). Run `chmod go-w {failed}` so that only its owner can change it.",
+            "vtium does not read the font set {name} from \"{file}\", because other users can change \"{failed}\" (mode {mode}). Run `chmod go-w {failed}` so that only the owner can change that path.",
             file = file.display(),
             failed = failed.display(),
         )
@@ -7286,9 +7286,7 @@ fn a_frit_others_can_change_is_not_read() {
     let lines = logged();
     for why in [&g, &o] {
         let name = if why == &g { "g" } else { "o" };
-        let line = format!(
-            "look default: {name} cannot draw, so the built-in font draws in its place. {why}"
-        );
+        let line = format!("look default: the built-in font draws in place of {name}. {why}");
         assert_eq!(
             lines.iter().filter(|l| **l == line).count(),
             1,
@@ -7298,7 +7296,7 @@ fn a_frit_others_can_change_is_not_read() {
     let h = osc50(&["--font-name=t"], "\\033]50;g\\007", fonts.clone());
     assert_eq!(h.app.font_name(), "t");
     let line = format!(
-        "OSC 50 asked for the font g: {}; the font stays t, and OSC 50's further refusals are counted until a switch",
+        "OSC 50 asked for the font g: {}. The font stays t. vtium counts the later refusals of OSC 50 until a font switch.",
         g.trim_end_matches('.')
     );
     let lines = logged();
@@ -7333,7 +7331,7 @@ fn a_refused_frit_is_logged_once_at_the_start() {
     assert_eq!(
         about,
         [&format!(
-            "look default: g cannot draw, so the built-in font draws in its place. vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only its owner can change it."
+            "look default: the built-in font draws in place of g. vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only the owner can change that path."
         )],
         "{lines:?}"
     );
@@ -8506,7 +8504,7 @@ mod gpu_path {
         let (shown, whole, log) = drawn(&["--hwaccel"], GpuSource::Test(Arc::clone(&gpu)));
         let refused: Vec<&String> = log
             .iter()
-            .filter(|l| l.contains("the GPU path cannot set it up"))
+            .filter(|l| l.contains("The GPU path cannot set up the display"))
             .collect();
         assert_eq!(refused.len(), 1, "{log:#?}");
         assert!(refused[0].starts_with("display MEM-1: "), "{log:#?}");
@@ -8625,7 +8623,7 @@ mod gpu_path {
         let all = logged();
         let lines: Vec<&String> = all
             .iter()
-            .filter(|l| l.contains("a frame failed on the GPU path"))
+            .filter(|l| l.contains("a frame that failed on the GPU path"))
             .collect();
         assert_eq!(lines.len(), 1, "{all:#?}");
         assert!(lines[0].starts_with("display MEM-1: "), "{all:#?}");

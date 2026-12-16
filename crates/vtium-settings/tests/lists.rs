@@ -326,7 +326,7 @@ fn any_entry_of_the_name_in_roots_folder_turns_the_package_list_off() {
     );
     assert!(
         said.ends_with(&format!(
-            "Its name still turns off the package's list {}.",
+            "The name of this list still turns off the package's list {}.",
             theirs.display()
         )),
         "{said}"
@@ -446,7 +446,7 @@ fn a_minus_line_in_batch_conf_turns_a_path_off_whichever_list_names_it() {
     assert_eq!(
         read.list_findings[0].to_string(),
         format!(
-            "{}:1: This line starts with -, which turns a path off, and only batch.conf can turn a path off. Because of this, vtium ignores the line.",
+            "{}:1: vtium ignores this line. This line starts with -, which turns a path off. Only batch.conf can turn a path off.",
             m.admin("root.conf").display()
         )
     );
