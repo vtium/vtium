@@ -241,12 +241,9 @@ fn here(rel: &str) -> PathBuf {
 
 #[test]
 fn picture_screens_against_their_baselines() {
-    let listed = std::fs::read_to_string(here("tests/pictures/unapproved.tsv")).unwrap_or_default();
-    let unapproved: Vec<&str> = listed
-        .lines()
-        .filter(|l| !l.starts_with('#') && !l.is_empty())
-        .filter_map(|l| l.split('\t').next())
-        .collect();
+    let listed = vtium_unapproved::List::read_or_empty(here("tests/pictures/unapproved.tsv"))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let unapproved: Vec<&str> = listed.keys().collect();
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pictures");
     std::fs::create_dir_all(&out).unwrap();
     for (name, canvas) in screens() {

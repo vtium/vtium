@@ -25,6 +25,7 @@ import t3_seat
 import t3_sessions
 import t3_split
 import t3_trial
+import t3_unapproved
 import t3_use_cases
 import t3img
 from t3_common import BASELINES, GUEST, HERE, ROOT, RUNDIR, rel
@@ -309,26 +310,21 @@ NO_BASELINE = {"vt-switch", "sync-clock", *t3_power.CHECKS, *t3_pointer.CHECKS, 
              *t3_split.CHECKS, *t3_sessions.CHECKS, *(set(t3_clock.CHECKS) - {t3_clock.OFF}),
              *t3_use_cases.CHECKS, *t3_ghostty.CHECKS}
 
-UNAPPROVED_FILE = os.path.join(HERE, "unapproved.tsv")
+UNAPPROVED_FILE = os.path.join(HERE, t3_unapproved.FILE)
 
 
 def read_unapproved(path=UNAPPROVED_FILE):
     """unapproved.tsv as {baseline "VARIANT/SCREEN": why}: vtium's baselines the
-    operator has not reviewed. A malformed line, or a baseline listed twice, is
-    refused."""
-    out = {}
-    with open(path) as f:
-        for n, line in enumerate(f, 1):
-            if not line.strip() or line.startswith("#"):
-                continue
-            where = "%s:%d" % (rel(path), n)
-            fields = line.rstrip("\n").split("\t")
-            if len(fields) != 2 or not all(fields) or fields[0].count("/") != 1:
-                raise SystemExit("%s: want VARIANT/SCREEN and WHY, separated by a tab" % where)
-            if fields[0] in out:
-                raise SystemExit("%s: %s is listed twice" % (where, fields[0]))
-            out[fields[0]] = fields[1]
-    return out
+    operator has not reviewed. A row t3_unapproved refuses, or a key that is not
+    VARIANT/SCREEN, stops the run."""
+    try:
+        rows = t3_unapproved.rows(path, rel(path))
+    except ValueError as e:
+        raise SystemExit(str(e))
+    for n, key, _ in rows:
+        if key.count("/") != 1:
+            raise SystemExit("%s:%d: %s is not VARIANT/SCREEN." % (rel(path), n, key))
+    return {key: why for _, key, why in rows}
 
 
 UNAPPROVED = read_unapproved()

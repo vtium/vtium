@@ -257,7 +257,7 @@ pub fn replay(
 /// The picture of `case`, a case of `set` in `group`, and its shot:
 /// replayed in each view it has a baseline for, judged against each baseline,
 /// and drawn as its last block leaves the terminal.
-pub fn case(set: &Corpus, group: Group, case: &Case, unapproved: Option<&String>) -> Drawn {
+pub fn case(set: &Corpus, group: Group, case: &Case, unapproved: Option<&str>) -> Drawn {
     let mut shot = Shot {
         group,
         name: case.name.clone(),
@@ -266,7 +266,7 @@ pub fn case(set: &Corpus, group: Group, case: &Case, unapproved: Option<&String>
         height: 0,
         typeface: Typeface::Unifont,
         cell: (0, 0),
-        unapproved: unapproved.cloned(),
+        unapproved: unapproved.map(str::to_owned),
         baselines: Vec::new(),
         error: None,
         live: Live {
@@ -346,7 +346,7 @@ pub fn scenario(
     runner: &Runner,
     s: &Scenario,
     transcript: &Path,
-    unapproved: Option<&String>,
+    unapproved: Option<&str>,
 ) -> Vec<Drawn> {
     let dumps: Vec<Dumped> = select::dumps(s);
     let path = format!("{CONFORMANCE}/{}/{}.transcript", select::SCENARIOS, s.name);
@@ -386,7 +386,7 @@ pub fn scenario(
                 height: 0,
                 typeface: Typeface::Unifont,
                 cell: (0, 0),
-                unapproved: unapproved.cloned(),
+                unapproved: unapproved.map(str::to_owned),
                 baselines: vec![Judged {
                     view: "transcript".to_owned(),
                     path: path.clone(),

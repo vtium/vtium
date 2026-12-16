@@ -41,18 +41,12 @@ pub fn write_transcript(
             "{name}.transcript exists. A transcript changes only in a baseline commit, written with `--write --replace {name}`."
         ));
     }
-    let text = std::fs::read_to_string(list).map_err(|e| format!("{}: {e}", list.display()))?;
-    let listed = crate::runner::unapproved::parse(&text)?;
+    let mut list = vtium_unapproved::List::read(list)?;
     std::fs::write(&path, transcript).map_err(|e| format!("{}: {e}", path.display()))?;
-    if replace || listed.contains_key(name) {
+    if replace || !list.add(name, NEW_SCENARIO)? {
         return Ok(false);
     }
-    let mut text = text;
-    if !text.is_empty() && !text.ends_with('\n') {
-        text.push('\n');
-    }
-    text.push_str(&format!("{name}\t{NEW_SCENARIO}\n"));
-    std::fs::write(list, text).map_err(|e| format!("{}: {e}", list.display()))?;
+    list.write()?;
     Ok(true)
 }
 

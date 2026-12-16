@@ -359,16 +359,15 @@ fn screen_size(name: &str) -> Option<(u32, u32)> {
     Some((w.parse().ok()?, rest[..digits].parse().ok()?))
 }
 
-/// The rows of an unapproved list: each row's name and why, its comment
-/// lines and blank lines left out. A row with no tab has an empty reason.
-pub fn list_rows(tsv: &str) -> BTreeMap<String, String> {
-    tsv.lines()
-        .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
-        .map(|line| {
-            let (name, why) = line.split_once('\t').unwrap_or((line, ""));
-            (name.trim().to_string(), why.trim().to_string())
-        })
-        .collect()
+/// The rows of the unapproved list `list`, whose text is `tsv`: each
+/// row's name and why. A list that vtium-unapproved refuses is an error.
+pub fn list_rows(list: &str, tsv: &str) -> Result<BTreeMap<String, String>> {
+    let rows = vtium_unapproved::List::parse(list, tsv).map_err(|e| Error(e.to_string()))?;
+    Ok(rows
+        .rows()
+        .iter()
+        .map(|r| (r.key.clone(), r.reason.clone()))
+        .collect())
 }
 
 /// A row of an unapproved list that names a baseline.
@@ -770,9 +769,8 @@ pub fn gather(options: &Options) -> Result<Sheet> {
     let mut unapproved = Unapproved::default();
     for list in list_paths {
         if let Some(bytes) = git.blob_if_any(&head, &list)? {
-            unapproved
-                .lists
-                .insert(list, list_rows(&String::from_utf8_lossy(&bytes)));
+            let rows = list_rows(&list, &String::from_utf8_lossy(&bytes))?;
+            unapproved.lists.insert(list, rows);
         }
     }
     let mut baselines = git.changed(&base, &head, &stores)?;

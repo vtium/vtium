@@ -14,12 +14,13 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use vtium_conformance::runner::{Corpus, unapproved};
+use vtium_conformance::runner::Corpus;
 use vtium_conformance::scenario::play::{self, Keys};
 use vtium_conformance::scenario::run::Runner;
 use vtium_conformance::spec::Spec;
 use vtium_tier1_shots::select::{self, SCENARIOS, SETS};
 use vtium_tier1_shots::{CONFORMANCE, play as player, root};
+use vtium_unapproved::{FILE, List};
 
 const USAGE: &str = "usage: tier1-play case NAME\n       tier1-play scenario NAME";
 /// The interface's documents, each a later version of the one before, as
@@ -63,14 +64,14 @@ fn scenario(tier1: &Path, name: &str) -> Result<(), String> {
         &vtium_conformance::describe(),
         tier1.join("fixtures"),
     )?;
-    let listed = unapproved::parse(&read(&tier1.join(unapproved::FILE))?)?;
+    let listed = List::read(tier1.join(FILE))?;
     let on_file = std::fs::read_to_string(dir.join(format!("{name}.transcript"))).ok();
     let keys = Keys::new();
     play::play(
         &runner,
         &s,
         on_file.as_deref(),
-        listed.get(name).map(String::as_str),
+        listed.get(name),
         &mut std::io::stdout(),
         &mut || keys.wait(),
     )?;
