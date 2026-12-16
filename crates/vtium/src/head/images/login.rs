@@ -818,7 +818,7 @@ mod tests {
             assert_eq!(
                 lines[0],
                 format!(
-                    "Cannot show the login picture {}: {why}. vtium starts the login prompt without it.",
+                    "vtium cannot show the login picture {}: {why}. vtium starts the login prompt without the picture.",
                     path.display()
                 )
             );
@@ -1189,7 +1189,7 @@ mod tests {
         assert_eq!(placements(&small), 0);
         let lines = said();
         assert_eq!(lines.len(), 1);
-        assert!(lines[0].contains("the console's image memory cannot hold it"));
+        assert!(lines[0].contains("the console's image memory cannot hold the picture"));
     }
 
     // The image helper hands back only the fitted pixels, and the consoles
@@ -1253,7 +1253,7 @@ mod tests {
         assert_eq!(
             said(),
             [format!(
-                "Cannot show the login picture {}: the picture is larger than 64×64 pixels or 256 MiB. vtium starts the login prompt without it.",
+                "vtium cannot show the login picture {}: the picture is larger than 64×64 pixels or 256 MiB. vtium starts the login prompt without the picture.",
                 path.display()
             )]
         );
@@ -1287,7 +1287,7 @@ mod tests {
         assert_eq!(
             said(),
             [format!(
-                "Cannot show the login picture {}: the screen has no room for the picture. vtium starts the login prompt without it.",
+                "vtium cannot show the login picture {}: the screen has no room for the picture. vtium starts the login prompt without the picture.",
                 path.display()
             )]
         );

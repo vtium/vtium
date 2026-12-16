@@ -11,7 +11,7 @@ pub fn display_keeps_previous_colors<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "display {video} keeps its previous colors: vtium has no memory for the vtlook's color table: {e}"
+        "display {video} keeps its previous colors. vtium has no memory for the color table of the vtlook: {e}"
     ))
 }
 
@@ -22,7 +22,7 @@ pub fn display_cannot_pan_because<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "Display {name} cannot pan, because its driver does not allow it. The display scrolls by copying instead."
+        "Display {name} scrolls by a copy of its lines, because the display's driver does not allow a pan."
     ))
 }
 
@@ -34,7 +34,7 @@ pub fn cannot_set_up_buffers<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "cannot set up the buffers of display {video} for scrolling: {e}"
+        "vtium cannot set up the scroll buffers of display {video}: {e}"
     ))
 }
 
@@ -44,8 +44,8 @@ pub fn cannot_swap_display<R>(
     e: impl fmt::Display,
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
-    out(format_args!("cannot swap display {video}: {e}"))
+    out(format_args!("vtium cannot swap display {video}: {e}"))
 }
 
 /// A warning that `ScrollDraw::configured` logs.
-pub const BUILD_HAS_FASTER_SCROLLING: &str = "This build of vtium has no faster scrolling, so it ignores scroll-draw and redraws every line a scroll moves.";
+pub const BUILD_HAS_FASTER_SCROLLING: &str = "vtium ignores scroll-draw and draws again every line that a scroll moves. This build of vtium has no faster scroll.";

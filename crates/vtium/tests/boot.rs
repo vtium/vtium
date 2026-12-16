@@ -5862,7 +5862,7 @@ fn a_helper_that_dies_leaves_the_built_in_font_with_one_log_line() {
     assert!(given_up[0].contains("signal 11"), "{given_up:?}");
     // ADR-1301 D1: the same line says the clusters draw unshaped
     assert!(
-        given_up[0].ends_with("one character at a time with no combined characters"),
+        given_up[0].ends_with("one character at a time and without combined characters"),
         "{given_up:?}"
     );
 }
