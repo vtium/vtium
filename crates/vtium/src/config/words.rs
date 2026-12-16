@@ -9,7 +9,7 @@ pub fn cannot_read_machines_memory(
     sb_memory_default: impl fmt::Display,
 ) -> String {
     format!(
-        "cannot read the machine's memory size from {meminfo}, so sb-memory is limited to {sb_memory_default}"
+        "vtium cannot read the memory size of this machine from {meminfo}, so vtium limits sb-memory to {sb_memory_default}"
     )
 }
 
@@ -23,7 +23,7 @@ pub fn unknown_key_ignored<R>(
     quote: impl fmt::Display,
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
-    out(format_args!("unknown key {quote}, ignored"))
+    out(format_args!("vtium ignores the unknown key {quote}"))
 }
 
 /// How `Problem::fmt` writes a `Problem` as text.
@@ -32,14 +32,14 @@ pub fn can_set_only_command<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "{k} can be set only on the command line, ignored"
+        "{k} works only on the command line, so vtium ignores {k} here"
     ))
 }
 
 /// How `Problem::fmt` writes a `Problem` as text.
 pub fn can_set_only_look<R>(k: impl fmt::Display, out: impl FnOnce(fmt::Arguments<'_>) -> R) -> R {
     out(format_args!(
-        "{k} can be set only in a [look NAME] section, ignored"
+        "{k} works only in a [look NAME] section, so vtium ignores {k} here"
     ))
 }
 
@@ -48,7 +48,9 @@ pub fn needs_value_ignored<R>(
     k: impl fmt::Display,
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
-    out(format_args!("{k} needs a value, ignored"))
+    out(format_args!(
+        "{k} needs a value, so vtium ignores this setting"
+    ))
 }
 
 /// How `Problem::fmt` writes a `Problem` as text.
@@ -56,7 +58,9 @@ pub fn takes_value_ignored<R>(
     k: impl fmt::Display,
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
-    out(format_args!("{k} takes no value, ignored"))
+    out(format_args!(
+        "{k} takes no value, so vtium ignores this setting"
+    ))
 }
 
 /// Text that `Problem::fmt` shows or passes on.
@@ -77,7 +81,7 @@ pub fn whole_number_ignored<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "{key}={quote} is not a whole number{or}, ignored"
+        "{key}={quote} is not a whole number{or}, so vtium ignores this setting"
     ))
 }
 
@@ -89,7 +93,7 @@ pub fn out_range_used<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "{key}={quote} is out of range, so {used} is used"
+        "{key}={quote} is out of range, so vtium uses {used}"
     ))
 }
 
@@ -111,7 +115,7 @@ pub fn value_setting_takes_takes<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "{key}={quote} is not a value this setting takes. It takes {choices}. Because of this error, vtium ignores this setting."
+        "{key}={quote} is not a value that {key} takes. {key} takes {choices}. Because of this error, vtium ignores this setting."
     ))
 }
 
@@ -121,7 +125,9 @@ pub fn longer_than_bytes_ignored<R>(
     text_max: impl fmt::Display,
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
-    out(format_args!("{k} is longer than {text_max} bytes, ignored"))
+    out(format_args!(
+        "{k} is longer than {text_max} bytes, so vtium ignores this setting"
+    ))
 }
 
 /// How `Problem::fmt` writes a `Problem` as text.
@@ -129,7 +135,9 @@ pub fn contains_control_character_ignored<R>(
     k: impl fmt::Display,
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
-    out(format_args!("{k} contains a control character, ignored"))
+    out(format_args!(
+        "{k} contains a control character, so vtium ignores this setting"
+    ))
 }
 
 /// How `Problem::fmt` writes a `Problem` as text.
@@ -138,7 +146,7 @@ pub fn ignored_key_why<R>(
     why: impl fmt::Display,
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
-    out(format_args!("{key}: {why}, ignored"))
+    out(format_args!("{key}: {why}. vtium ignores this setting."))
 }
 
 /// How `Problem::fmt` writes a `Problem` as text.
@@ -148,7 +156,9 @@ pub fn ignored_key_why_2<R>(
     why: impl fmt::Display,
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
-    out(format_args!("{key}={quote}: {why}, ignored"))
+    out(format_args!(
+        "{key}={quote}: {why}. vtium ignores this setting."
+    ))
 }
 
 /// How `Problem::fmt` writes a `Problem` as text.
@@ -158,7 +168,7 @@ pub fn switches_vt_ignores_combination<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "{key}: {chord} switches the VT, so vtium ignores this combination. No setting can bind Ctrl+Alt+F1 to F12 or the XF86Switch_VT keys"
+        "{key}: {chord} switches the VT, so vtium ignores this combination. No setting can bind Ctrl+Alt+F1 to F12 or the XF86Switch_VT keys."
     ))
 }
 
@@ -170,7 +180,7 @@ pub fn bound_both_keeps_because<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "{chord} is bound by both {first} and {then}. {first} keeps it, because vtium checks {first} first. To use it for {then}, remove it from {first}, or give {then} another combination"
+        "{first} and {then} both bind {chord}. {first} keeps {chord}, because vtium checks {first} first. To use {chord} for {then}, remove {chord} from {first}, or give {then} another combination."
     ))
 }
 
@@ -181,25 +191,27 @@ pub fn now_called_reads_now<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "{old} is now called {new}. vtium reads {old} as {new} for now; rename it"
+        "{old} is now called {new}. vtium reads {old} as {new} for now. Rename {old} to {new}."
     ))
 }
 
 /// How `Problem::fmt` writes a `Problem` as text.
-pub const LINE_KEY_IGNORED: &str = "a line with no key, ignored";
+pub const LINE_KEY_IGNORED: &str = "this line has no key, so vtium ignores the line";
 
 /// How `Problem::fmt` writes a `Problem` as text.
-pub const LINE_NUL_BYTE_IGNORED: &str = "a line with a NUL byte, ignored";
+pub const LINE_NUL_BYTE_IGNORED: &str = "this line has a NUL byte, so vtium ignores the line";
 
 /// How `Problem::fmt` writes a `Problem` as text.
-pub const UTF_TEXT_IGNORED: &str = "not UTF-8 text, ignored";
+pub const UTF_TEXT_IGNORED: &str = "not UTF-8 text, so vtium ignores this text";
 
 /// How `Problem::fmt` writes a `Problem` as text.
 pub fn line_longer_than_bytes<R>(
     line_max: impl fmt::Display,
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
-    out(format_args!("a line longer than {line_max} bytes, ignored"))
+    out(format_args!(
+        "this line is longer than {line_max} bytes, so vtium ignores the line"
+    ))
 }
 
 /// How `Problem::fmt` writes a `Problem` as text.
@@ -208,7 +220,7 @@ pub fn longer_than_bytes_rest<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "longer than {file_max} bytes, so the rest is ignored"
+        "the file is longer than {file_max} bytes, so vtium ignores the rest of the file"
     ))
 }
 
@@ -217,25 +229,28 @@ pub fn cannot_read_ignored<R>(
     e: impl fmt::Display,
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
-    out(format_args!("cannot be read ({e}), ignored"))
+    out(format_args!(
+        "vtium cannot read this file ({e}), so vtium ignores the file"
+    ))
 }
 
 /// How `Problem::fmt` writes a `Problem` as text.
-pub const REGULAR_FILE_IGNORED: &str = "not a regular file, ignored";
+pub const REGULAR_FILE_IGNORED: &str = "not a regular file, so vtium ignores the file";
 
 /// How `Problem::fmt` writes a `Problem` as text.
 pub fn unknown_option_ignored<R>(
     quote: impl fmt::Display,
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
-    out(format_args!("unknown option {quote}, ignored"))
+    out(format_args!("vtium ignores the unknown option {quote}"))
 }
 
 /// How `Problem::fmt` writes a `Problem` as text.
-pub const LOGIN_NEEDS_COMMAND_AFTER: &str = "--login needs a command after --, ignored";
+pub const LOGIN_NEEDS_COMMAND_AFTER: &str =
+    "--login needs a command after --, so vtium ignores --login";
 
 /// How `Problem::fmt` writes a `Problem` as text.
-pub const OSD_SILENT_DOES_APPLY: &str = "osd=silent does not apply, because another osd line has a value vtium cannot read. vtium runs as osd=off instead, so its notices still show. Correct the other osd line to hide them.";
+pub const OSD_SILENT_DOES_APPLY: &str = "osd=silent does not apply, because vtium cannot read the value of another osd line. vtium runs as osd=off instead, so the notices of vtium still show. Correct the other osd line to hide the notices.";
 
 /// How `Problem::fmt` writes a `Problem` as text.
 pub fn font_set_file_needs<R>(
@@ -244,7 +259,7 @@ pub fn font_set_file_needs<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "{with_frit} {quote} is not a font set file. It needs a regular file named NAME.vtfrit, where NAME is a font set's name. Because of this error, check-config ignores this option."
+        "{with_frit} {quote} is not a font set file. {with_frit} needs a regular file named NAME.vtfrit, where NAME is the name of a font set. Because of this error, check-config ignores this option."
     ))
 }
 
@@ -255,7 +270,7 @@ pub fn color_scheme_file_needs<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "{with_palette} {quote} is not a color scheme file. It needs a regular file named NAME.palette, where NAME is a color scheme's name that no built-in color scheme has. Because of this error, check-config ignores this option."
+        "{with_palette} {quote} is not a color scheme file. {with_palette} needs a regular file named NAME.palette, where NAME is a name that no built-in color scheme has. Because of this error, check-config ignores this option."
     ))
 }
 
@@ -271,7 +286,7 @@ pub const REGULAR_FILE: &str = "not a regular file";
 pub const CANNOT_READ: &str = "cannot be read";
 
 /// Text that `Schemes::get` shows or passes on.
-pub const PLACE_HEADS_DRAW_COLOR: &str = "In its place, the heads draw the color scheme that vtium.conf's top level names. When the top level names this color scheme, or one that fails too, the heads draw legacy.";
+pub const PLACE_HEADS_DRAW_COLOR: &str = "In place of this color scheme, display groups draw the color scheme of vtium.conf's top level. When the top level names this color scheme, or one that also fails, display groups draw legacy.";
 
 /// Text that `Schemes::get` shows or passes on.
 pub fn color_scheme_there_file(
@@ -305,7 +320,7 @@ pub const EACH_VALUE_MUST_WHOLE: &str = "each value must be a whole number";
 pub const EACH_VALUE_MUST_LESS: &str = "each value must be 255 or less";
 
 /// Text that `parse_deco_color` shows or passes on.
-pub const USE_FG_PALETTE_NUMBER: &str = "use fg, a palette number from 0 to 255, or #rrggbb";
+pub const USE_FG_PALETTE_NUMBER: &str = "use fg, a color number from 0 to 255, or #rrggbb";
 
 /// An error that `parse_size` gives.
 pub const SIZE_WXH_EACH_SIDE: &str =

@@ -27,3 +27,11 @@ vtium-config-core
 docs/architecture/platform/ADR-1403-keys.tsv
 docs/architecture/platform/ADR-1407-commands.tsv
 docs/architecture/platform/ADR-1407-options.tsv
+vtium/src/check
+vtium/src/config
+vtium/src/control
+vtium/src/status
+vtium/src/survive
+vtium/src/term
+vtium/src/session_process
+vtium/src/font

@@ -69,7 +69,7 @@ fn the_drafts_color_schemes_count_in_place_of_the_administrators() {
         counted,
         [
             format!(
-                "/etc/vtium/vtium.conf:3: The color scheme mine does not exist. No built-in color scheme has that name, and there is no file mine.palette in {} or {}. So the heads that use look big draw the color scheme that vtium.conf's top level names instead, or legacy when that one fails too.",
+                "/etc/vtium/vtium.conf:3: The color scheme mine does not exist. No built-in color scheme has that name, and there is no file mine.palette in {} or {}. Display groups that use look big draw the color scheme of vtium.conf's top level instead, or legacy if that color scheme also fails.",
                 etc.display(),
                 pkg.display()
             ),
@@ -77,7 +77,7 @@ fn the_drafts_color_schemes_count_in_place_of_the_administrators() {
                 "{}:1: This line is not a setting. Each line of a color scheme reads key = value, or is a comment that starts with #.",
                 etc.join("gone.palette").display()
             ),
-            "/etc/vtium/vtium.conf:7: The color scheme gone has errors, so the heads that use look tiny draw the color scheme that vtium.conf's top level names instead, or legacy when that one fails too.".to_owned(),
+            "/etc/vtium/vtium.conf:7: The color scheme gone has errors. Display groups that use look tiny draw the color scheme of vtium.conf's top level instead, or legacy if that color scheme also fails.".to_owned(),
         ]
     );
     let mut ours = DraftPalettes::default();
@@ -92,7 +92,7 @@ fn the_drafts_color_schemes_count_in_place_of_the_administrators() {
                 "{}:2: This line is not a setting. Each line of a color scheme reads key = value, or is a comment that starts with #.",
                 broken.display()
             ),
-            "/etc/vtium/vtium.conf:5: The color scheme old has errors, so the heads that use look small draw the color scheme that vtium.conf's top level names instead, or legacy when that one fails too.".to_owned(),
+            "/etc/vtium/vtium.conf:5: The color scheme old has errors. Display groups that use look small draw the color scheme of vtium.conf's top level instead, or legacy if that color scheme also fails.".to_owned(),
         ],
         "the draft's mine is read though no batch lists it, its old in place of the administrator's, and gone from the package's folder"
     );
@@ -103,7 +103,7 @@ fn the_drafts_color_schemes_count_in_place_of_the_administrators() {
     assert_eq!(
         counted,
         [format!(
-            "/etc/vtium/vtium.conf:5: The color scheme old does not exist. No built-in color scheme has that name, and there is no file old.palette in {} or {}. So the heads that use look small draw the color scheme that vtium.conf's top level names instead, or legacy when that one fails too.",
+            "/etc/vtium/vtium.conf:5: The color scheme old does not exist. No built-in color scheme has that name, and there is no file old.palette in {} or {}. Display groups that use look small draw the color scheme of vtium.conf's top level instead, or legacy if that color scheme also fails.",
             etc.display(),
             pkg.display()
         )]
@@ -197,7 +197,7 @@ fn the_color_scheme_options_belong_to_check_config_and_name_a_scheme_file() {
     let l = load(&[WITH_PALETTE, &good, "--without-palette=old"]);
     assert_eq!(
         reported(&l),
-        ["unknown key \"--with-palette\", ignored"],
+        ["vtium ignores the unknown key \"--with-palette\""],
         "the first of the options is the one reported"
     );
     assert_eq!(l.draft_palettes, DraftPalettes::default());
@@ -213,7 +213,7 @@ fn the_color_scheme_options_belong_to_check_config_and_name_a_scheme_file() {
         assert_eq!(
             reported(&l),
             [format!(
-                "--with-palette \"{}\" is not a color scheme file. It needs a regular file named NAME.palette, where NAME is a color scheme's name that no built-in color scheme has. Because of this error, check-config ignores this option.",
+                "--with-palette \"{}\" is not a color scheme file. --with-palette needs a regular file named NAME.palette, where NAME is a name that no built-in color scheme has. Because of this error, check-config ignores this option.",
                 bad.escape_debug()
             )],
             "{bad}"
@@ -221,7 +221,10 @@ fn the_color_scheme_options_belong_to_check_config_and_name_a_scheme_file() {
         assert_eq!(l.draft_palettes, DraftPalettes::default(), "{bad}");
     }
     let l = load(&[SUBCOMMAND, WITHOUT_PALETTE]);
-    assert_eq!(reported(&l), ["--without-palette needs a value, ignored"]);
+    assert_eq!(
+        reported(&l),
+        ["--without-palette needs a value, so vtium ignores this setting"]
+    );
 }
 
 // ADR-1205 D10 and ADR-1403 D8: under --configdir, check-config reads the
@@ -284,7 +287,7 @@ fn under_a_configdir_the_color_schemes_are_the_configuration_directory_s() {
     assert_eq!(
         scheme_lines(&out),
         [format!(
-            "{f}:3: The color scheme {name} does not exist. No built-in color scheme has that name, and there is no file {name}.palette in {} or {}. So the heads that use look big draw the color scheme that vtium.conf's top level names instead, or legacy when that one fails too.",
+            "{f}:3: The color scheme {name} does not exist. No built-in color scheme has that name, and there is no file {name}.palette in {} or {}. Display groups that use look big draw the color scheme of vtium.conf's top level instead, or legacy if that color scheme also fails.",
             vtium_settings::palette::PALETTES,
             vtium_settings::palette::PACKAGE_PALETTES
         )],

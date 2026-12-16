@@ -165,7 +165,7 @@ mod tests {
         let said = finding(&file, true, &vtium).unwrap_or_default();
         assert!(
             said.contains(&format!(
-                "the folder {} has mode 0700, which does not let that account open the files in it. Run `chmod 755 {}`",
+                "The folder {} has mode 0700, and that mode does not let the account open the files in the folder. Run `chmod 755 {}`",
                 folder.display(),
                 folder.display()
             )),
@@ -180,7 +180,7 @@ mod tests {
         assert_eq!(
             finding(&file, true, &vtium),
             Some(format!(
-                "{f}: vtium's drawing process cannot read this file, so it starts without the file's settings. The drawing process runs as the account vtium, and the file's mode 0600 does not let that account read it. Run `chmod 644 {f}` to let every account read the file."
+                "{f}: vtium's drawing process cannot read this file, so vtium starts without the settings of this file. The drawing process runs as the account vtium, and the file's mode 0600 does not let that account read the file. Run `chmod 644 {f}` to let every account read the file."
             ))
         );
         // the account that owns the file reads it through the owner's bits
