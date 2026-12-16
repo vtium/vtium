@@ -319,7 +319,10 @@ fn the_command_exits_1_on_a_refused_row_or_a_finding_and_2_when_it_cannot_run() 
     );
     let stdout = String::from_utf8_lossy(&good.stdout);
     assert_eq!(good.status.code(), Some(0), "{stdout}");
-    assert!(stdout.starts_with("applied: demo::words::GREETING at crates/demo/src/words.rs:4\n"));
+    assert!(
+        stdout.starts_with("strings-import: drift: not checked, because neither the file's name, strings-<commit>.csv, nor COMMIT= names the commit the file was exported from\napplied: demo::words::GREETING at crates/demo/src/words.rs:4\n"),
+        "{stdout}"
+    );
 
     let forbidden = run(
         &root,
@@ -449,5 +452,136 @@ fn a_spreadsheet_s_file_with_lf_endings_and_empty_columns_and_rows_imports() {
     assert_eq!(
         read(&root, "docs/architecture/platform/ADR-1407-commands.tsv"),
         COMMANDS.replace("leave the demo", "close the demo")
+    );
+}
+
+/// Runs git in the repository at `root` with no global or system
+/// configuration, so that the user's settings do not reach the test, and
+/// returns what it prints.
+fn git(root: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .output()
+        .expect("git runs");
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout)
+        .expect("git prints UTF-8")
+        .trim()
+        .to_owned()
+}
+
+/// Runs `vtium-strings` with `args` in the folder `root`, and returns its
+/// exit code and what it printed.
+fn strings(root: &Path, args: &[&str]) -> (Option<i32>, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_vtium-strings"))
+        .args(args)
+        .current_dir(root)
+        .output()
+        .expect("the command runs");
+    let printed = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (out.status.code(), printed)
+}
+
+#[test]
+fn the_export_names_its_commit_and_the_import_reports_what_changed_since() {
+    let root = tree("snapshot");
+    git(&root, &["init", "-q", "-b", "main"]);
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "the demo"]);
+    let commit = git(&root, &["rev-parse", "--short", "HEAD"]);
+
+    let (code, printed) = strings(&root, &["export"]);
+    assert_eq!(code, Some(0), "{printed}");
+    let name = format!("target/strings/strings-{commit}.csv");
+    assert!(
+        printed.contains(&format!("from commit {commit}, written to {name}")),
+        "{printed}"
+    );
+    assert!(root.join(&name).is_file(), "{printed}");
+
+    let (code, printed) = strings(&root, &["import", &name]);
+    assert_eq!(code, Some(0), "{printed}");
+    assert!(
+        printed.contains(&format!(
+            "strings-import: drift: none; no words.rs file or table changed between {commit} and the working tree\n"
+        )),
+        "{printed}"
+    );
+
+    // the edit of the snapshot, and meanwhile a change to the words and to
+    // a file that holds none
+    let edited = saved(
+        &root,
+        "demo::words::GREETING",
+        "Good day.",
+        &Saved {
+            bom: false,
+            eol: "\r\n",
+            quote_all: false,
+            empty: 0,
+            rows: 0,
+        },
+    );
+    fs::write(root.join(&name), &edited).expect("the edit is saved");
+    let words = read(&root, "crates/demo/src/words.rs");
+    fs::write(
+        root.join("crates/demo/src/words.rs"),
+        words.replace("leave the list", "close the list"),
+    )
+    .expect("the words change");
+    let lib = read(&root, "crates/demo/src/lib.rs");
+    fs::write(root.join("crates/demo/src/lib.rs"), format!("{lib}\n")).expect("the code changes");
+
+    let drift = format!(
+        "strings-import: drift: 1 words.rs file or table changed between {commit} and the working tree, crates/demo/src/words.rs; 6 of the file's 11 rows sit in it, 1 of them with a replacement, and the import refuses each of those whose text changed\n"
+    );
+    let (code, printed) = strings(&root, &["import", &name]);
+    assert_eq!(code, Some(0), "{printed}");
+    assert!(printed.contains(&drift), "{printed}");
+    assert!(
+        printed.find(&drift) < printed.find("applied: demo::words::GREETING"),
+        "the drift shows before the import applies: {printed}"
+    );
+
+    // a file whose name names no commit takes it from --commit
+    fs::write(root.join("edits.csv"), &edited).expect("the copy is saved");
+    git(&root, &["checkout", "-q", "--", "crates/demo/src/words.rs"]);
+    fs::write(
+        root.join("crates/demo/src/words.rs"),
+        words.replace("leave the list", "close the list"),
+    )
+    .expect("the words change");
+    let (code, printed) = strings(&root, &["import", "edits.csv", "--commit", &commit]);
+    assert_eq!(code, Some(0), "{printed}");
+    assert!(printed.contains(&drift), "{printed}");
+
+    let (_, printed) = strings(&root, &["import", "edits.csv"]);
+    assert!(
+        printed.contains("strings-import: drift: not checked, because neither the file's name, strings-<commit>.csv, nor COMMIT= names the commit the file was exported from\n"),
+        "{printed}"
+    );
+
+    let (_, printed) = strings(&root, &["import", "edits.csv", "--commit", "0123456789"]);
+    assert!(
+        printed.contains(
+            "strings-import: drift: not checked, because git does not know the commit 0123456789\n"
+        ),
+        "{printed}"
     );
 }

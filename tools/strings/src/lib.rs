@@ -21,7 +21,8 @@
 //! `make strings-export` writes every text into a CSV file that a person
 //! can edit in a spreadsheet, and `make strings-import` writes the file's
 //! replacements back into the words.rs files and the tables, then runs
-//! the check.
+//! the check. The file's name records the commit it was exported from,
+//! and the import says which words.rs files and tables changed since.
 //!
 //! References:
 //! - ADR-1514 D4: the tool, a crate with no dependency that lexes the
@@ -43,6 +44,7 @@ pub mod lex;
 pub mod review;
 pub mod rules;
 pub mod scan;
+pub mod snapshot;
 pub mod ste;
 pub mod tables;
 pub mod tree;
