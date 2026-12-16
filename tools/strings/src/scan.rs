@@ -75,6 +75,10 @@ pub struct Literal {
     pub line: u32,
     /// The literal as the source writes it, quotes and prefix included.
     pub source: String,
+    /// Where the literal starts and ends in the file, as byte offsets, so
+    /// that `vtium-strings import` can write a new text in its place.
+    pub start: usize,
+    pub end: usize,
     /// Whether it is in a test: a test file, or an item under
     /// `#[cfg(test)]` or `#[test]`.
     pub test: bool,
@@ -785,6 +789,8 @@ impl<'a> Scanner<'a> {
             scan.literals.push(Literal {
                 line: t.line,
                 source: t.text(self.src).to_owned(),
+                start: t.start,
+                end: t.end,
                 test: self.test_file || self.test[i],
                 passed_over,
                 item,
