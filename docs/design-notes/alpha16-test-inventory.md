@@ -164,7 +164,7 @@ Ordered by how much each simplifies:
 7. Add a requirement link to each of tier 1's 218 orphans: `# covers:` lines for the 17 parser cases, and a side table for the 200 `.bin` cases.
 8. Add a requirement field to tier 2's `Screen`, tier 3's screen headers, the card's `Test` and the use case format, and fill it.
 9. Extend `docs/scripts/coverage` to report every orphan test case, as a report first.
-10. Move the VT pages that remain (groups 9, 10 and 16 to 21) into the repository as test cases. Each animating page becomes an isolated test case, and the three Looks pages become semi-automated tests driven by macro.
+10. Move the VT pages that remain (groups 9, 10 and 16 to 21) into the repository as test cases. Each animating page becomes an isolated test case, and the three Looks pages become semi-automated tests driven by macro. Two pages are test cases now: 69-kitty-spec is `pictures/kitty-spec` and 95-sixel is `pictures/sixel`.
 11. Keep one copy of `tests/harfbuzz/`, in a crate that does not build vtium, so the pages job can also run its test (#540's first comments).
 12. Keep the macros in one folder per purpose and drop the third copy of `refuse-builtin.vtmacro`.
 13. Make the showcase a run view of repository test cases, so its 16 scenes stop restating groups 8 to 12.
