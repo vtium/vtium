@@ -107,7 +107,7 @@ REFERENCE = "cullet-alone"
 FEATURES = "bidi,gpu,images"
 # The line vtium logs when Cullet Mono's cell at 16 pixels misses its
 # min-cell (crates/vtium/src/words.rs, chain_font_under_min_cell).
-MIN_CELL_MISS = ("look default: terminus draws in place of cullet-mono, because the 7x16 "
+MIN_CELL_MISS = ("look default: terminus draws in place of cullet-mono because the 7x16 "
                  "character cell of cullet-mono is smaller than min-cell 8x16.")
 # The variant whose guest lacks the catalog's cullet-mono set, which the
 # built-in look does not read.

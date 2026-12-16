@@ -14,7 +14,7 @@ pub const NO_EDID: &str = "the display reports no EDID";
 
 /// A reason vtium cannot name a display: the display's EDID has no serial
 /// number.
-pub const NO_SERIAL: &str = "the display's EDID holds no serial number";
+pub const NO_SERIAL: &str = "the display's EDID contains no serial number";
 
 /// A reason vtium cannot name a display: a rule cannot hold the maker or
 /// serial number its EDID names.

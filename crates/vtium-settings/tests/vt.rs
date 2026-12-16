@@ -129,7 +129,7 @@ fn a_bad_vt_is_an_error_at_its_line_that_drops_the_head_with_its_rules() {
         (
             "vt = 3 4 3",
             |p| matches!(p, Problem::RepeatedVt(3)),
-            "The `vt` line of this display group names VT 3 twice. Remove one of the two.",
+            "VT 3 appears twice on this display group's `vt` line. Remove one entry.",
         ),
     ];
     for (line, problem, message) in cases {

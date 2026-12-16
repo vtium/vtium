@@ -1673,33 +1673,33 @@ fn the_sandbox_line_names_each_missing_part_and_its_reason() {
     let seccomp = |why: u32| sandbox_notice(report(SANDBOX_DOMAIN, why, 0)).unwrap();
     assert_eq!(
         seccomp(2),
-        "The font helper runs without its seccomp filters, because vtium has no seccomp filter for this machine's architecture."
+        "The font helper runs without its seccomp filters because vtium has no seccomp filter for this machine's architecture."
     );
     assert_eq!(
         seccomp(3),
-        "The font helper runs without its seccomp filters, because this kernel is new enough for seccomp, but its build leaves seccomp out."
+        "The font helper runs without its seccomp filters because this kernel is new enough for seccomp, but its build leaves seccomp out."
     );
     assert_eq!(
         seccomp(4),
-        "The font helper runs without its seccomp filters, because the build of this kernel has seccomp but no seccomp filters."
+        "The font helper runs without its seccomp filters because the build of this kernel has seccomp but no seccomp filters."
     );
     assert_eq!(
         seccomp(5),
-        "The font helper runs without its seccomp filters, because this kernel is older than Linux 3.8, too old for vtium's seccomp filters."
+        "The font helper runs without its seccomp filters because this kernel is older than Linux 3.8, too old for vtium's seccomp filters."
     );
     let domain = |parts: u32, why: u32| sandbox_notice(report(parts, 0, why)).unwrap();
     let fallback = SANDBOX_FALLBACK | SANDBOX_SOCKETS;
     assert_eq!(
         domain(fallback, 2),
-        "The font helper runs without its landlock domain, because this kernel is older than Linux 5.13, which added landlock. In place of the landlock domain, a seccomp filter refuses the calls for files, signals and ptrace that the domain refuses."
+        "The font helper runs without its landlock domain because this kernel is older than Linux 5.13, which added landlock. In place of the landlock domain, a seccomp filter refuses the calls for files, signals and ptrace that the domain refuses."
     );
     assert_eq!(
         domain(fallback, 3),
-        "The font helper runs without its landlock domain, because the build of this kernel leaves landlock out. In place of the landlock domain, a seccomp filter refuses the calls for files, signals and ptrace that the domain refuses."
+        "The font helper runs without its landlock domain because the build of this kernel leaves landlock out. In place of the landlock domain, a seccomp filter refuses the calls for files, signals and ptrace that the domain refuses."
     );
     assert_eq!(
         domain(fallback, 4),
-        "The font helper runs without its landlock domain, because this kernel did not turn on landlock at boot, for example because the lsm= list of the boot leaves landlock out. In place of the landlock domain, a seccomp filter refuses the calls for files, signals and ptrace that the domain refuses."
+        "The font helper runs without its landlock domain because this kernel did not turn on landlock at boot, for example because the lsm= list of the boot leaves landlock out. In place of the landlock domain, a seccomp filter refuses the calls for files, signals and ptrace that the domain refuses."
     );
     // a number vtium does not know, 0 included, is given as a number
     // and never named as a reason
@@ -1724,7 +1724,7 @@ fn the_sandbox_line_names_each_missing_part_and_its_reason() {
     let neither = sandbox_notice(report(0, 3, 3)).unwrap();
     assert_eq!(
         neither,
-        "The font helper runs without its landlock domain, because the build of this kernel leaves landlock out. A font that took over the font helper could change any file that the font helper's account may change. No filter takes the place of the landlock domain. The font helper runs without its seccomp filters, because this kernel is new enough for seccomp, but its build leaves seccomp out."
+        "The font helper runs without its landlock domain because the build of this kernel leaves landlock out. A font that took over the font helper could change any file that the font helper's account may change. No filter takes the place of the landlock domain. The font helper runs without its seccomp filters because this kernel is new enough for seccomp, but its build leaves seccomp out."
     );
 }
 

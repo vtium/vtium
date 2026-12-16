@@ -14,12 +14,12 @@ pub const FONT_HELPER_ENDED_STARTS: &str = "the font helper ended, and vtium sta
 
 /// Text that `Helper::own_cell` shows or passes on.
 pub fn helpers_answer_refused(why: impl fmt::Display) -> String {
-    format!("vtium refused the font helper's answer: {why}")
+    format!("vtium refused the font helper's response: {why}")
 }
 
 /// Text that `Helper::own_cell` shows or passes on.
 pub const HELPER_SENT_WHAT_ANSWERS: &str =
-    "the font helper sent an answer that matches no cell query";
+    "the font helper sent a response that matches no cell query";
 
 /// An error that `Helper::own_cell` gives.
 pub fn helper_gave_answer_ms(as_millis: impl fmt::Display) -> String {
@@ -321,7 +321,7 @@ pub const KERNEL_DID_TURN_LANDLOCK: &str = "this kernel did not turn on landlock
 
 /// Text that `because` shows or passes on.
 pub fn because_why(why: impl fmt::Display) -> String {
-    format!(", because {why}.")
+    format!(" because {why}.")
 }
 
 /// Text that `because` shows or passes on.
@@ -440,7 +440,7 @@ pub const FRAME_ANSWERS_CELL_QUERY: &str = "a frame that answers no cell query";
 
 /// An error that `Result::head` gives.
 pub fn cannot_read_helpers_answer(e: impl fmt::Display) -> String {
-    format!("vtium cannot read the font helper's answer: {e}")
+    format!("vtium cannot read the font helper's response: {e}")
 }
 
 /// Text that `mapped_runs` shows or passes on.

@@ -74,62 +74,58 @@ pub fn missing(vt: u16) -> String {
 /// The answer `error not-applied closed-policy`.
 pub fn closed_policy(vt: u16) -> String {
     format!(
-        "vtium on VT {vt} did not reload, because vtium.conf states an open policy and a closed policy runs. Only a restart of vtium changes the policy from closed to open."
+        "vtium could not reload vtium.conf on VT {vt}. Switching from a closed policy to an open policy requires a restart."
     )
 }
 
 /// The answer `error trial-running`.
 pub fn trial_running(vt: u16) -> String {
-    format!(
-        "vtium on VT {vt} did not reload, because a live trial runs. Ask again after the live trial ends."
-    )
+    format!("vtium cannot reload on VT {vt} during a live trial. Try again when the trial ends.")
 }
 
 /// The answer `kept`: a person pressed k during the trial of a
 /// configuration on VT `vt`.
 pub fn kept(vt: u16) -> String {
-    format!(
-        "vtium on VT {vt} keeps the configuration of the live trial, because a person pressed [k] at the machine."
-    )
+    format!("vtium kept the new configuration on VT {vt}. Someone pressed [k] at the console.")
 }
 
 /// The answer `error no-candidate`.
 pub fn no_candidate(vt: u16) -> String {
     format!(
-        "vtium on VT {vt} found no configuration to try that it trusts. No configuration is staged, or a user other than root can change the staged one. vtium changed nothing."
+        "vtium could not start a live trial on VT {vt}. Either no configuration is staged or someone other than root can modify it. No changes made."
     )
 }
 
 /// The answer `error candidate-invalid`.
 pub fn candidate_invalid(vt: u16) -> String {
     format!(
-        "vtium on VT {vt} did not try the staged configuration. The staged configuration has an error, or states an open policy while a closed policy runs. vtium keeps its running configuration."
+        "vtium kept the current configuration on VT {vt}. The proposed configuration contains an error or requests an open policy while the closed policy is active. The live trial did not start."
     )
 }
 
 /// The answer `error no-trial`.
 pub fn no_trial(vt: u16) -> String {
-    format!("No live trial runs on VT {vt}, so there is nothing to revert.")
+    format!("No live trial is running on VT {vt}. There is nothing to revert.")
 }
 
 /// The answer `error no-supervisor`.
 pub fn no_supervisor(vt: u16) -> String {
     format!(
-        "vtium on VT {vt} did not try the staged configuration. The staged configuration states a closed policy, so only a restart of vtium could go back to the open policy that runs. No service manager that vtium knows would start vtium again."
+        "vtium could not start a live trial on VT {vt}. The new configuration uses a closed policy. Restoring the current open policy requires a restart, and vtium found no supported service manager to restart it."
     )
 }
 
 /// The answer `error reverted`.
 pub fn reverted(vt: u16) -> String {
     format!(
-        "vtium on VT {vt} went back to the configuration that it ran before the live trial. A person pressed a key other than [k], or pressed no key in time."
+        "vtium restored the previous configuration on VT {vt}. Someone pressed a key other than [k], or the confirmation timed out."
     )
 }
 
 /// The answer `error unknown-request`: the console does not know the
 /// request `reload`.
 pub fn unknown_request(vt: u16) -> String {
-    format!("vtium on VT {vt} does not know the request to reload.")
+    format!("vtium on VT {vt} does not recognize the reload request.")
 }
 
 /// An answer this vtium cannot say in words, `answer`, shown as the
@@ -141,14 +137,14 @@ pub fn answered(vt: u16, answer: &str) -> String {
 /// No vtium listens on VT `vt`'s control socket at `path`.
 pub fn no_socket(vt: u16, path: &str) -> String {
     format!(
-        "No vtium on VT {vt} answers at {path}, so vtium.conf did not reload. No vtium runs on VT {vt}, or the vtium there cannot reload. A restart of that vtium applies vtium.conf."
+        "vtium.conf was not reloaded. No response from {path} on VT {vt}. vtium is either stopped or unable to reload. Restart vtium on VT {vt} to apply the file."
     )
 }
 
 /// `vtium reload` cannot reach VT `vt`'s control socket at `path`, for
 /// `why`.
 pub fn unreachable(vt: u16, path: &str, why: &std::io::Error) -> String {
-    format!("vtium reload cannot reach the vtium on VT {vt} at {path}: {why}")
+    format!("vtium reload cannot contact vtium on VT {vt} at {path}: {why}")
 }
 
 /// The vtium on VT `vt` closed the connection without an answer, as it
@@ -240,7 +236,7 @@ pub fn head_no_socket(vt: u16, path: &str) -> String {
 /// vtium display-group active cannot reach VT `vt`'s control socket at
 /// `path`, for `why`.
 pub fn head_unreachable(vt: u16, path: &str, why: &std::io::Error) -> String {
-    format!("vtium display-group active cannot reach the vtium on VT {vt} at {path}: {why}")
+    format!("vtium display-group active cannot contact vtium on VT {vt} at {path}: {why}")
 }
 
 /// The vtium on VT `vt` closed the connection without an answer.
@@ -329,7 +325,7 @@ pub fn identify_none_anywhere(shown: u16) -> String {
 /// vtium identify cannot read which VT is on screen, for `why`.
 pub fn identify_shown_unknown(why: &std::io::Error) -> String {
     format!(
-        "vtium identify cannot tell which VT is on screen: {why}. vtium identify --vt N asks the vtium on VT N."
+        "vtium identify cannot determine the active VT: {why}. Use vtium identify --vt N to query VT N."
     )
 }
 
@@ -337,14 +333,14 @@ pub fn identify_shown_unknown(why: &std::io::Error) -> String {
 /// `--vt` named.
 pub fn identify_no_socket(vt: u16, path: &str) -> String {
     format!(
-        "No vtium on VT {vt} answers at {path}, so vtium labelled no display. No vtium runs on VT {vt}, or the vtium there does not take this request."
+        "No displays were labeled. No response from {path} on VT {vt}. vtium is either stopped on VT {vt} or does not support this request."
     )
 }
 
 /// vtium identify cannot reach VT `vt`'s control socket at `path`, for
 /// `why`.
 pub fn identify_unreachable(vt: u16, path: &str, why: &std::io::Error) -> String {
-    format!("vtium identify cannot reach the vtium on VT {vt} at {path}: {why}")
+    format!("vtium identify cannot contact vtium on VT {vt} at {path}: {why}")
 }
 
 /// The vtium on VT `vt` closed the connection without an answer to

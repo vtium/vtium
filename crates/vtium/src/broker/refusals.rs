@@ -174,7 +174,7 @@ mod tests {
     fn the_lines_say_what_vtium_does() {
         let first = Line::First(Refusal::Field("vt")).to_string();
         assert!(
-            first.starts_with("vtium refuses and ignores a message from its drawing process"),
+            first.starts_with("vtium refuses and ignores a message from its rendering process"),
             "{first}"
         );
         assert!(first.contains("ignores"), "{first}");

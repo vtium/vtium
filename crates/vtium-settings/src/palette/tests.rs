@@ -645,7 +645,7 @@ fn a_palette_through_a_symbolic_link_is_refused() {
     assert_eq!(
         failure.faults[0].reason.to_string(),
         format!(
-            "vtium treats the file as missing, because {} is a symbolic link. vtium does not follow a symbolic link to a resource.",
+            "vtium treats the file as missing because {} is a symbolic link. vtium does not follow a symbolic link to a resource.",
             link.display()
         )
     );

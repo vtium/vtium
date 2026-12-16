@@ -342,9 +342,12 @@ mod tests {
         assert_eq!(
             f.table(text, &f.batch(&["other.cube"])),
             Err(vec![format!(
-                "{}: color filter 2 of 2, cube: reading: vtium treats the file as missing, because the file is not active: {} does not list the file.",
+                "{}: color filter 2 of 2, cube: reading: {}",
                 file.display(),
-                crate::batch::BATCH_FILE
+                words::missing_because(format!(
+                    "the file is not active: {} does not list the file.",
+                    crate::batch::BATCH_FILE
+                ))
             )])
         );
     }
@@ -370,8 +373,9 @@ mod tests {
         };
         let missing = |n: &str| {
             format!(
-                "{}: color filter 1 of 1, cube: reading: vtium treats the file as missing, because ",
-                at(n)
+                "{}: color filter 1 of 1, cube: reading: {}",
+                at(n),
+                words::missing_because("")
             )
         };
         assert_eq!(
@@ -420,10 +424,12 @@ mod tests {
             f.table(text, &f.batch(&["panel.cube"])),
             Err(vec![
                 format!(
-                    "{at}:2: color filter 1 of 2, cube: checking: found LUT_3D_SIZE 129, needs 2 to 65"
+                    "{at}:2: color filter 1 of 2, cube: checking: {}",
+                    words::cube_size_out_of_range("LUT_3D_SIZE 129", 2, 65)
                 ),
                 format!(
-                    "{at}:3: color filter 1 of 2, cube: checking: found LUT_3D_INPUT_RANGE, needs TITLE, LUT_3D_SIZE, LUT_1D_SIZE, DOMAIN_MIN or DOMAIN_MAX"
+                    "{at}:3: color filter 1 of 2, cube: checking: {}",
+                    words::cube_unknown_keyword("LUT_3D_INPUT_RANGE")
                 ),
             ])
         );
@@ -442,7 +448,8 @@ mod tests {
         assert_eq!(
             super::super::log_line(&failure, "console"),
             Some(format!(
-                "vtlook amber ({at}:2): color filter 1 of 2, cube: checking: found LUT_3D_SIZE 129, needs 2 to 65; 1 more error; display group console draws the built-in vtlook instead"
+                "vtlook amber ({at}:2): color filter 1 of 2, cube: checking: {}; 1 more error; display group console draws the built-in vtlook instead",
+                words::cube_size_out_of_range("LUT_3D_SIZE 129", 2, 65)
             ))
         );
     }
@@ -490,8 +497,9 @@ mod tests {
         assert_eq!(
             f.table(text, &batch),
             Err(vec![format!(
-                "{}: color filter 1 of 1, cube: reading: vtium treats the file as missing, because the file is larger than 16 MiB (16,777,216 bytes), the most that a .cube file can hold.",
-                f.dir.join("big.cube").display()
+                "{}: color filter 1 of 1, cube: reading: {}",
+                f.dir.join("big.cube").display(),
+                words::missing_because(words::cube_too_large(16, "16,777,216"))
             )])
         );
     }

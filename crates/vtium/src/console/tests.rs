@@ -2151,7 +2151,7 @@ fn an_sddm_minimum_vt_adds_its_vt() {
     let (status, _, err) = m.console(&["enable", "--direct", "3"]);
     assert_eq!(status, 1);
     assert!(
-        err.contains("the display manager sddm.service uses VT 3 at boot, because of MinimumVT=3 in /etc/sddm.conf: SDDM before 0.20 starts its login screen on VT 3 or the first free VT after it"),
+        err.contains("the display manager sddm.service uses VT 3 at boot because of MinimumVT=3 in /etc/sddm.conf: SDDM before 0.20 starts its login screen on VT 3 or the first free VT after it"),
         "{err}"
     );
     assert_eq!(m.console(&["enable", "--direct", "1"]).0, 1);
@@ -2185,7 +2185,7 @@ fn lightdm_holds_vt_1_and_vt_7() {
     let (status, _, err) = m.console(&["enable", "--direct", "7"]);
     assert_eq!(status, 1);
     assert!(
-        err.contains("the display manager lightdm.service uses VT 7 at boot, because of LightDM's built-in minimum-vt=7, which no file changes: LightDM starts its first login screen on VT 7"),
+        err.contains("the display manager lightdm.service uses VT 7 at boot because of LightDM's built-in minimum-vt=7, which no file changes: LightDM starts its first login screen on VT 7"),
         "{err}"
     );
     let (status, out, err) = m.console(&["enable", "--direct", "--all"]);
@@ -3725,7 +3725,7 @@ fn enable_seat_n_turns_on_the_split_unit_where_vtium_can_split() {
     assert_eq!(m.links("autovt@tty3.service"), to("vtium-seat-split"));
     assert!(
         out.contains(
-            "vtium is enabled in seat mode, split into a root process and a drawing process, on VT 3."
+            "vtium is enabled in seat mode, split into a root process and a rendering process, on VT 3."
         ),
         "{out}"
     );
@@ -3736,7 +3736,7 @@ fn enable_seat_n_turns_on_the_split_unit_where_vtium_can_split() {
     let (status, out, _) = m.console(&["enable", "--seat", "3"]);
     assert_eq!(status, 0);
     assert!(
-        out.contains("vtium is already enabled in seat mode, split into a root process and a drawing process, on VT 3."),
+        out.contains("vtium is already enabled in seat mode, split into a root process and a rendering process, on VT 3."),
         "{out}"
     );
     // status names the unit, and reads it as vtium's, in seat mode.
@@ -3809,12 +3809,12 @@ fn enable_seat_all_links_the_template_to_the_split_unit_where_vtium_can_split() 
         "{out}"
     );
     assert!(
-        out.contains("vtium is enabled in seat mode, split into a root process and a drawing process, on every VT"),
+        out.contains("vtium is enabled in seat mode, split into a root process and a rendering process, on every VT"),
         "{out}"
     );
     let (_, out, _) = m.console(&["status"]);
     assert!(
-        out.starts_with("On a VT with no link of its own, logind starts vtium in seat mode, split into a root process and a drawing process: autovt@.service links to vtium-seat-split@.service."),
+        out.starts_with("On a VT with no link of its own, logind starts vtium in seat mode, split into a root process and a rendering process: autovt@.service links to vtium-seat-split@.service."),
         "{out}"
     );
     let (status, out, _) = m.console(&["enable", "--seat", "--all"]);
@@ -3839,7 +3839,7 @@ fn a_vt_moves_between_seat_modes_two_units() {
     let (status, out, err) = m.console(&["enable", "--seat", "8"]);
     assert_eq!((status, err.as_str()), (0, ""), "{out}");
     assert!(
-        out.contains("VT 8 moves to vtium-seat-split@tty8.service, on which vtium splits into a root process and a drawing process. vtium console disables vtium-seat@tty8.service there."),
+        out.contains("VT 8 moves to vtium-seat-split@tty8.service, on which vtium splits into a root process and a rendering process. vtium console disables vtium-seat@tty8.service there."),
         "{out}"
     );
     assert_eq!(
@@ -3904,7 +3904,7 @@ fn a_move_to_the_split_unit_on_loginds_reserved_vt_waits_while_vtium_runs_there(
             "{err}"
         );
         assert!(
-            err.contains("would start vtium in seat mode, split into a root process and a drawing process, there"),
+            err.contains("would start vtium in seat mode, split into a root process and a rendering process, there"),
             "{err}"
         );
     }

@@ -223,7 +223,7 @@ pub fn font_active_because_does(batch_file: impl fmt::Display) -> String {
 
 /// An error that `qualifying` gives.
 pub fn folder_fails_trust_rule(dir: impl fmt::Display, check: impl fmt::Display) -> String {
-    format!("the folder {dir} fails the trust rule, because {check}")
+    format!("the folder {dir} fails the trust rule because {check}")
 }
 
 /// Why no font of a look's chain that the font helper reads can draw: the

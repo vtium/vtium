@@ -256,7 +256,7 @@ mod tests {
         // An EDID without a serial number, and no card path.
         assert_eq!(
             reason(no_serial(), None, true),
-            "vtium cannot write a rule that names this display, because the display's EDID holds no serial number, and udev gave the graphics card no path (ID_PATH)."
+            "vtium cannot write a rule that names this display, because the display's EDID contains no serial number, and udev gave the graphics card no path (ID_PATH)."
         );
         // The opposite: no EDID, and a card path a rule could hold, so only
         // the EDID is named.

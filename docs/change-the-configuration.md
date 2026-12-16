@@ -275,7 +275,7 @@ On a vtium console, vtium-config can apply a look to the console at once, and sa
 
 Save writes your whole draft, so its review lists your other unsaved changes too. If you leave Save's review, or the save fails, the console goes back and the change stays in your draft. The look's color scheme and vtlook take effect when vtium starts again with the saved look, which Save offers to do.
 
-vtium-config says why Use is off where it cannot run. In a terminal that is not a vtium console, such as one on your desktop, it says `Use is off: this terminal is not a vtium console. [F1] says more.` When the configuration turns `allow-font-ops` off, it says `Use is off: allow-font-ops is off. Turn it on in Settings › Fonts and text.`
+vtium-config says why Use is off where it cannot run. In a terminal that is not a vtium console, such as one on your desktop, it says `Use requires a vtium console. This terminal is not one. [F1] Details` When the configuration turns `allow-font-ops` off, it says `Use is off: allow-font-ops is off. Turn it on in Settings › Fonts and text.`
 
 The Fonts and Effects tabs preview fonts and effects, and send nothing to the console. On the command line, `vtium config use-frit cullet-mono` switches the console you run it in to a font set until you log out.
 

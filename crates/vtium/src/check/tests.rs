@@ -284,7 +284,7 @@ fn check_config_names_a_color_scheme_the_gate_refuses() {
             ),
             "/etc/vtium/vtium.conf:1: The color scheme shut is not active. Display groups whose look names no color scheme of its own draw the color scheme legacy instead.".to_owned(),
             format!(
-                "{o}: vtium treats the file as missing, because other users can change \"{o}\" (mode 666). Run `chmod go-w {o}` so that only the owner can change that path.",
+                "{o}: vtium treats the file as missing because other users can change \"{o}\" (mode 666). Run `chmod go-w {o}` so that only the owner can change that path.",
                 o = open.display()
             ),
             "/etc/vtium/vtium.conf:4: vtium treats the color scheme open as missing. Display groups that use look warm draw the color scheme of vtium.conf's top level instead, or legacy if that color scheme also fails.".to_owned(),
@@ -393,7 +393,7 @@ fn check_config_names_each_pointer_file_the_gate_refuses() {
     assert_eq!(
         said(&linked),
         [format!(
-            "{l}: vtium draws its own pointer pictures in place of this pointer file. vtium treats the file as missing, because {l} is a symbolic link. vtium does not follow a symbolic link to a resource.",
+            "{l}: vtium draws its own pointer pictures in place of this pointer file. vtium treats the file as missing because {l} is a symbolic link. vtium does not follow a symbolic link to a resource.",
             l = linked.display()
         )]
     );
@@ -1756,7 +1756,7 @@ const AS_WRITTEN: &str = vtium_settings::messages::words::AT_START_AS_WRITTEN;
 /// (ADR-1403 D3).
 const RULES_ALONE: &str = vtium_settings::messages::words::JUDGED_RULES_ALONE;
 const NO_DISPLAY: &str = vtium_settings::messages::words::JUDGED_NO_DISPLAY;
-const PARTLY_OPEN: &str = "vtium starts with the display groups and rules that have no errors, then the built-in rules. Every display group acts as not isolated, whatever its `isolated` line says. vtium shows `vtium.conf has errors: running the parts without errors.`.";
+const PARTLY_OPEN: &str = "vtium applies the valid display groups and rules, followed by the built-in rules. vtium disables isolation for all display groups regardless of their `isolated` settings and displays `vtium.conf contains errors. vtium is using only the valid parts of the file.`.";
 const PARTLY_UNSET_POLICY: &str = "The policy is open, because the file sets no `policy`. Every display group acts as not isolated, whatever its `isolated` line says, because parts of the file have errors. An input device that no working rule matches goes on to the built-in rules. The keyboard safeguards (anti-lockout and the rescue key) are on.";
 const PARTLY_OPEN_POLICY: &str = "The policy is open. Every display group acts as not isolated, whatever its `isolated` line says, because parts of the file have errors. An input device that no working rule matches goes on to the built-in rules. The keyboard safeguards (anti-lockout and the rescue key) are on.";
 
@@ -1851,12 +1851,12 @@ fn the_outcome_and_the_policy_close_the_report() {
         ),
         (
             format!("version = 1\npolicy = closed\n{head}display * -> b\n"),
-            "vtium starts with the display groups and rules that have no errors, and the rescue key off. Each display group keeps its `isolated` setting. A display group without an `isolated` setting is isolated. vtium shows `vtium.conf has errors: running the parts without errors.`.",
+            "vtium applies the valid display groups and rules and disables the rescue key. Each display group retains its `isolated` setting. Groups without an `isolated` setting are isolated by default. vtium displays `vtium.conf contains errors. vtium is using only the valid parts of the file.`.",
             CLOSED,
         ),
         (
             format!("version = 2\n{head}"),
-            "vtium starts with its built-in configuration and shows `vtium.conf not used: running the built-in configuration.`, because every display group in this file has errors.",
+            "vtium starts with its built-in configuration and shows `vtium.conf not used: running the built-in configuration.` because every display group in this file has errors.",
             UNSET,
         ),
         (
@@ -2034,7 +2034,7 @@ fn a_line_that_is_not_utf8_drops_only_its_rule() {
         [
             format!("{f}:5: This line is not UTF-8 text. Save the file as UTF-8."),
             format!(
-                "{f}:5: vtium ignores this rule, because of this error. Each device goes on to the next rule."
+                "{f}:5: Because of this error, vtium skips this rule and checks each device against the next rule."
             ),
         ]
     );
@@ -2553,7 +2553,7 @@ fn a_look_naming_a_missing_frit_counts_against_the_file() {
     assert_eq!(
         missing.counted,
         [format!(
-            "{f}:3: Look \"big\" uses the font \"desk\". This machine has no font of that name, so vtium draws that look in its built-in font. vtium looked for the font set file \"desk.vtfrit\" in \"{dir}\" and in its category folders. vtium also looked for a kbd console font named \"desk\" in \"/nonexistent/vtium/consolefonts\". Correct the name, or put the font set file \"desk.vtfrit\" in \"{dir}\"."
+            "{f}:3: Look \"big\" uses font \"desk\", which is missing. vtium uses its built-in font for this look. vtium looked for the font set file \"desk.vtfrit\" in \"{dir}\" and in its category folders. vtium also looked for a kbd console font named \"desk\" in \"/nonexistent/vtium/consolefonts\". Correct the name, or put the font set file \"desk.vtfrit\" in \"{dir}\"."
         )]
     );
     assert_eq!(installed.counted, [] as [String; 0]);
@@ -2585,10 +2585,10 @@ fn a_look_naming_a_frit_in_another_case_names_the_set() {
         out.counted,
         [
             format!(
-                "{f}:3: Look \"big\" uses the font \"Desk\". This machine has no font of that name, so vtium draws that look in its built-in font. vtium looked for the font set file \"Desk.vtfrit\" in \"{dir}\" and in its category folders. vtium also looked for a kbd console font named \"Desk\" in \"/nonexistent/vtium/consolefonts\". The font set \"desk\" differs from that name only in case. Font set names are case-sensitive. Correct the name to \"desk\"."
+                "{f}:3: Look \"big\" uses font \"Desk\", which is missing. vtium uses its built-in font for this look. vtium looked for the font set file \"Desk.vtfrit\" in \"{dir}\" and in its category folders. vtium also looked for a kbd console font named \"Desk\" in \"/nonexistent/vtium/consolefonts\". The font set \"desk\" differs from that name only in case. Font set names are case-sensitive. Correct the name to \"desk\"."
             ),
             format!(
-                "{f}:5: Look \"small\" uses the font \"Dusk\". This machine has no font of that name, so vtium draws that look in its built-in font. vtium looked for the font set file \"Dusk.vtfrit\" in \"{dir}\" and in its category folders. vtium also looked for a kbd console font named \"Dusk\" in \"/nonexistent/vtium/consolefonts\". Correct the name, or put the font set file \"Dusk.vtfrit\" in \"{dir}\"."
+                "{f}:5: Look \"small\" uses font \"Dusk\", which is missing. vtium uses its built-in font for this look. vtium looked for the font set file \"Dusk.vtfrit\" in \"{dir}\" and in its category folders. vtium also looked for a kbd console font named \"Dusk\" in \"/nonexistent/vtium/consolefonts\". Correct the name, or put the font set file \"Dusk.vtfrit\" in \"{dir}\"."
             ),
         ],
         "{out:#?}"
@@ -2658,7 +2658,7 @@ fn a_whole_file_error_and_a_line_error_say_what_they_drop() {
                 "{f}:1: vtium does not know version \"2\". vtium reads only `version = 1`. Change the version line to `version = 1`."
             ),
             format!(
-                "{f}:1: vtium ignores the whole file except the `policy` line, because of this error."
+                "{f}:1: Because of this error, vtium ignores everything except the `policy` line."
             ),
         ]
     );
@@ -2673,7 +2673,7 @@ fn a_whole_file_error_and_a_line_error_say_what_they_drop() {
             format!(
                 "{f}:3: vtium ignores this line. `policy` must be at the top of vtium.conf, above the first section. Move the line there, beside `version`."
             ),
-            format!("{f}:3: vtium ignores this line, because of this error."),
+            format!("{f}:3: Because of this error, vtium ignores this line."),
         ]
     );
 }
@@ -3174,7 +3174,7 @@ fn ownership_counts_for_the_installed_file_and_is_a_note_for_a_candidate() {
     // ADR-1403 D3: the refusal names the path, its mode and the
     // command that mends it
     let untrusted = format!(
-        "{f}: vtium uses its built-in configuration. vtium ignores this file, because other users can change \"{f}\" (mode 666). Run `chmod go-w {f}` so that only the owner can change that path."
+        "{f}: vtium uses its built-in configuration. vtium ignores this file because other users can change \"{f}\" (mode 666). Run `chmod go-w {f}` so that only the owner can change that path."
     );
     let installed = conf_file(&file, false, &trust, &machine(true), &caps(4));
     assert_eq!(installed.counted, [untrusted]);
@@ -3203,7 +3203,7 @@ fn ownership_counts_for_the_installed_file_and_is_a_note_for_a_candidate() {
                 "{f}:5: This rule sends devices to display group \"desc\", but the file has no display group of that name. Correct the name, or add a `[display-group NAME]` section for \"desc\"."
             ),
             format!(
-                "{f}:5: vtium ignores this rule, because of this error. Each device goes on to the next rule."
+                "{f}:5: Because of this error, vtium skips this rule and checks each device against the next rule."
             ),
         ]
     );
@@ -3499,7 +3499,7 @@ fn the_drafts_font_sets_count_in_place_of_the_installed_ones() {
     };
     let missing = |name: &str, line: usize| {
         format!(
-            "{f}:{line}: Look \"{}\" uses the font \"{name}\". This machine has no font of that name, so vtium draws that look in its built-in font. vtium looked for the font set file \"{name}.vtfrit\" in \"{}\" and in its category folders. Correct the name, or put the font set file \"{name}.vtfrit\" in \"{}\".",
+            "{f}:{line}: Look \"{}\" uses font \"{name}\", which is missing. vtium uses its built-in font for this look. vtium looked for the font set file \"{name}.vtfrit\" in \"{}\" and in its category folders. Correct the name, or put the font set file \"{name}.vtfrit\" in \"{}\".",
             if name == "desk" { "big" } else { "small" },
             frits.display(),
             frits.display()
@@ -3723,7 +3723,7 @@ fn the_installed_head_file_and_the_udev_socket_are_the_hosts() {
     assert_eq!(
         out.stderr,
         [format!(
-            "{f}: vtium uses its built-in configuration. vtium ignores this file, because \"{f}\" belongs to user {}, not to root. Run `chown root:root {f}` to make root the owner.",
+            "{f}: vtium uses its built-in configuration. vtium ignores this file because \"{f}\" belongs to user {}, not to root. Run `chown root:root {f}` to make root the owner.",
             rustix::process::geteuid().as_raw()
         ),]
     );
@@ -3805,7 +3805,7 @@ fn the_installed_file_named_as_the_candidate_is_checked_as_installed() {
         assert_eq!(
             out.stderr,
             [format!(
-                "{n}: vtium uses its built-in configuration. vtium ignores this file, because \"{n}\" belongs to user {}, not to root. Run `chown root:root {n}` to make root the owner.",
+                "{n}: vtium uses its built-in configuration. vtium ignores this file because \"{n}\" belongs to user {}, not to root. Run `chown root:root {n}` to make root the owner.",
                 rustix::process::geteuid().as_raw()
             )],
             "{named:?}"
@@ -3955,7 +3955,7 @@ fn a_missing_font_is_a_warning_and_an_older_one_a_note() {
         .iter()
         .map(OsString::from)
         .collect();
-    let check = |answer: &'static str| {
+    let check = |answer: &str| {
         let ask = move |_: &helper::FritText| Ok(answer.to_owned());
         outcome_with(
             &config::load(&args, &mut config::read_bytes),
@@ -3997,9 +3997,11 @@ fn a_missing_font_is_a_warning_and_an_older_one_a_note() {
     // is a warning on a file a start treats as missing, with what to
     // do in place of installing it
     let b = vtium_settings::batch::BATCH_FILE;
-    let idle = check(
-        "missing\t1\tfont:Gone Mono\t/usr/share/fonts/gone.otf: vtium treats this file as missing, because the font is not active.",
-    );
+    let idle = check(&format!(
+        "missing\t1\tfont:Gone Mono\t/usr/share/fonts/gone.otf{}{}",
+        vtium_settings::batch::MISSING_BECAUSE,
+        vtium_settings::batch::NOT_ACTIVE
+    ));
     assert_eq!(idle.status, vtium_settings::CHECK_MISSING_FONTS);
     assert_eq!(
         idle.stderr,
@@ -4010,9 +4012,10 @@ fn a_missing_font_is_a_warning_and_an_older_one_a_note() {
             b
         )]
     );
-    let open = check(
-        "missing\t1\tfont:Gone Mono\t/usr/share/fonts/gone.otf: vtium treats this file as missing, because other users can change \"/usr/share/fonts/gone.otf\" (mode 666). Run `chmod go-w /usr/share/fonts/gone.otf` so that only the owner can change that path.",
-    );
+    let open = check(&format!(
+        "missing\t1\tfont:Gone Mono\t/usr/share/fonts/gone.otf{}other users can change \"/usr/share/fonts/gone.otf\" (mode 666). Run `chmod go-w /usr/share/fonts/gone.otf` so that only the owner can change that path.",
+        vtium_settings::batch::MISSING_BECAUSE
+    ));
     assert_eq!(
         open.stderr,
         [
@@ -4021,9 +4024,11 @@ fn a_missing_font_is_a_warning_and_an_older_one_a_note() {
     );
     // a font named by its path that the helper refuses is the font
     // file line's to report, with the font set's file and line
-    let by_path = check(
-        "missing\t4\tbdf:/usr/share/fonts/gone.bdf\t/usr/share/fonts/gone.bdf: vtium treats this file as missing, because the font is not active.",
-    );
+    let by_path = check(&format!(
+        "missing\t4\tbdf:/usr/share/fonts/gone.bdf\t/usr/share/fonts/gone.bdf{}{}",
+        vtium_settings::batch::MISSING_BECAUSE,
+        vtium_settings::batch::NOT_ACTIVE
+    ));
     assert_eq!((by_path.status, by_path.stderr), (0, Vec::<String>::new()));
     let older = check("older\t2\tfont:Old Mono\t3.000");
     assert_eq!((older.status, older.stderr), (0, Vec::<String>::new()));
@@ -4256,7 +4261,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
     assert_eq!(
         stderr,
         [format!(
-            "FILE:1: vtium.conf's top-level `font-name` names the font \"nosuchfont\". This machine has no font of that name, so vtium draws its built-in font. {} Correct the name, or put the font set file \"nosuchfont.vtfrit\" in \"FRITS\".",
+            "FILE:1: The font \"nosuchfont\" specified by the top-level `font-name` setting in vtium.conf is missing. vtium uses its built-in font. {} Correct the name, or put the font set file \"nosuchfont.vtfrit\" in \"FRITS\".",
             fill(&looked, "nosuchfont")
         )]
     );
@@ -4266,7 +4271,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
     assert_eq!(
         stderr,
         [format!(
-            "argument 3: `--font-name` on the command line names the font \"nosuchfont\". This machine has no font of that name, so vtium draws its built-in font. {} Correct the name, or put the font set file \"nosuchfont.vtfrit\" in \"FRITS\".",
+            "argument 3: The font \"nosuchfont\" specified by `--font-name` is missing. vtium uses its built-in font. {} Correct the name, or put the font set file \"nosuchfont.vtfrit\" in \"FRITS\".",
             fill(&looked, "nosuchfont")
         )]
     );
@@ -4276,7 +4281,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
     assert_eq!(
         stderr,
         [format!(
-            "FILE:3: Look \"big\" uses the font \"nosuchfont\". This machine has no font of that name, so vtium draws that look in its built-in font. {} Correct the name, or put the font set file \"nosuchfont.vtfrit\" in \"FRITS\".",
+            "FILE:3: Look \"big\" uses font \"nosuchfont\", which is missing. vtium uses its built-in font for this look. {} Correct the name, or put the font set file \"nosuchfont.vtfrit\" in \"FRITS\".",
             fill(&looked, "nosuchfont")
         )]
     );
@@ -4285,7 +4290,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
     assert_eq!(
         stderr,
         [format!(
-            "FILE:1: vtium.conf's top-level `font-name` names the font \"monoid\". This machine has no font of that name, so vtium draws its built-in font. {} The font set \"monoid\" is part of vtium's catalog. Install the vtium-fonts package to add this font set.",
+            "FILE:1: The font \"monoid\" specified by the top-level `font-name` setting in vtium.conf is missing. vtium uses its built-in font. {} The font set \"monoid\" is part of vtium's catalog. Install the vtium-fonts package to add this font set.",
             fill(&looked, "monoid")
         )]
     );
@@ -4294,7 +4299,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
     assert_eq!(
         stderr,
         [format!(
-            "FILE:3: Look \"big\" uses the font \"terminus\". This machine has no font of that name, so vtium draws that look in its built-in font. {} Every vtium console package, such as vtium or vtium-minspec, installs the font set \"terminus\". To put the font set back, install the vtium package of this machine again.",
+            "FILE:3: Look \"big\" uses font \"terminus\", which is missing. vtium uses its built-in font for this look. {} Every vtium console package, such as vtium or vtium-minspec, installs the font set \"terminus\". To put the font set back, install the vtium package of this machine again.",
             fill(&looked, "terminus")
         )]
     );
@@ -4827,10 +4832,10 @@ fn check_config_lists_every_error_of_each_vtlook_once() {
             ),
             "argument 2: The vtlook gone has errors. Display groups whose look names no vtlook of its own draw the built-in vtlook instead.".to_owned(),
             format!(
-                "{old}:2: reading: found [color sepia] before version = 1, needs version = 1 first"
+                "{old}:2: reading: expected version = 1 before [color sepia]"
             ),
             format!(
-                "{old}:2: color filter 1 of 1, sepia: checking: found sepia, needs gamma, contrast, tint, color-blind, cube or levels"
+                "{old}:2: color filter 1 of 1, sepia: checking: found sepia, expected gamma, contrast, tint, color-blind, cube or levels"
             ),
             "/etc/vtium/vtium.conf:3: The vtlook old has errors. Display groups that use look a draw the built-in vtlook instead.".to_owned(),
             "/etc/vtium/vtium.conf:5: The vtlook old has errors. Display groups that use look b draw the built-in vtlook instead.".to_owned(),
@@ -5126,7 +5131,7 @@ fn check_config_notes_each_planned_filter_a_vtlook_names() {
         counted,
         [
             format!(
-                "{wide}:3: spatial filter 1 of 1, crt: checking: pitch-y = 9, needs an integer from 1 to 8"
+                "{wide}:3: spatial filter 1 of 1, crt: checking: invalid value 9 for pitch-y, expected an integer from 1 to 8"
             ),
             "/etc/vtium/vtium.conf:5: The vtlook wide has errors. Display groups that use look wide draw the built-in vtlook instead.".to_owned(),
         ]
@@ -5180,7 +5185,7 @@ fn check_config_reads_a_preset_and_names_the_administrator_s_copy() {
         vtlook_findings(None, conf, &looks, &folders, &NO_SHADERS, &trust, &palette_gate(&etc)).0,
         [
             format!(
-                "{copy}:2: color filter 1 of 1, sepia: checking: found sepia, needs gamma, contrast, tint, color-blind, cube or levels"
+                "{copy}:2: color filter 1 of 1, sepia: checking: found sepia, expected gamma, contrast, tint, color-blind, cube or levels"
             ),
             "/etc/vtium/vtium.conf:3: The vtlook amber has errors. Display groups that use look warm draw the built-in vtlook instead.".to_owned(),
         ]
@@ -5237,15 +5242,15 @@ fn check_config_names_each_cube_file_a_start_refuses() {
         vtlook_findings(None, conf, &looks, &[&dir], &NO_SHADERS, &trust, &gate).0,
         [
             format!(
-                "{loose}: color filter 1 of 1, cube: reading: vtium treats the file as missing, because other users can change \"{loose}\" (mode 664). Run `chmod go-w {loose}` so that only the owner can change that path."
+                "{loose}: color filter 1 of 1, cube: reading: vtium treats the file as missing because other users can change \"{loose}\" (mode 664). Run `chmod go-w {loose}` so that only the owner can change that path."
             ),
             fails("loose", 5),
             format!(
-                "{bad}:1: color filter 1 of 1, cube: checking: found LUT_3D_SIZE 129, needs 2 to 65"
+                "{bad}:1: color filter 1 of 1, cube: checking: found LUT_3D_SIZE 129, expected 2 to 65"
             ),
             fails("bad", 7),
             format!(
-                "{off}: color filter 1 of 1, cube: reading: vtium treats the file as missing, because the file is not active: {} does not list the file.",
+                "{off}: color filter 1 of 1, cube: reading: vtium treats the file as missing because the file is not active: {} does not list the file.",
                 vtium_settings::batch::BATCH_FILE
             ),
             fails("off", 9),
@@ -5457,7 +5462,7 @@ fn a_vtium_conf_the_drawing_process_cannot_read_is_warned_of() {
     assert_eq!(
         unreadable(&loaded, &host, &vtium),
         Some(format!(
-            "{f}: after the install, vtium's drawing process could not read this file. The drawing process runs as the account vtium, and the file's mode 0600 does not let that account read the file. Install the file with mode 644, so that every account can read the file."
+            "{f}: after the install, vtium's rendering process could not read this file. The rendering process runs as the account vtium, and the file's mode 0600 does not let that account read the file. Install the file with mode 644, so that every account can read the file."
         ))
     );
     // the account that owns the file reads it through the owner's bits

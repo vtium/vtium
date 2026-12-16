@@ -6424,7 +6424,7 @@ fn a_frit_with_an_unreadable_cell_leaves_the_built_in_font() {
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("look default: the built-in font draws in place of t. line 2: cell=10 is not WIDTHxHEIGHT")),
+            .any(|l| l.starts_with("look default: using the built-in font instead of t. line 2: cell=10 is not WIDTHxHEIGHT")),
         "{lines:?}"
     );
     assert!(lines.iter().all(|l| !l.contains("create")), "{lines:?}");
@@ -7286,7 +7286,7 @@ fn a_frit_others_can_change_is_not_read() {
     let lines = logged();
     for why in [&g, &o] {
         let name = if why == &g { "g" } else { "o" };
-        let line = format!("look default: the built-in font draws in place of {name}. {why}");
+        let line = format!("look default: using the built-in font instead of {name}. {why}");
         assert_eq!(
             lines.iter().filter(|l| **l == line).count(),
             1,
@@ -7331,7 +7331,7 @@ fn a_refused_frit_is_logged_once_at_the_start() {
     assert_eq!(
         about,
         [&format!(
-            "look default: the built-in font draws in place of g. vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only the owner can change that path."
+            "look default: using the built-in font instead of g. vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only the owner can change that path."
         )],
         "{lines:?}"
     );

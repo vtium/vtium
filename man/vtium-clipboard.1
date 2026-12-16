@@ -22,7 +22,7 @@ git rev\-parse HEAD | vtium\-clipboard copy
 .fi
 .RE
 .PP
-The text can be at most 524288 bytes, the most vtium's clipboard holds. vtium puts the replacement character U+FFFD, which takes 3 bytes, in place of each part of the text that is not valid UTF-8, and the limit counts the text with those characters.
+The clipboard holds up to 524288 bytes of text. vtium puts the replacement character U+FFFD, which takes 3 bytes, in place of each part of the text that is not valid UTF-8, and the limit counts the text with those characters.
 .PP
 While vtium-clipboard waits for this terminal's answer, it reads the keys you type, so keys you type before the copy ends are lost. That includes keys you type during an earlier command on the same command line.
 .PP

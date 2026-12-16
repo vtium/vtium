@@ -90,7 +90,7 @@ pub fn refused(
 ) -> fmt::Result {
     write!(
         f,
-        "{path}: vtium treats this file as missing, because {check}"
+        "{path}: vtium treats this file as missing because {check}"
     )
 }
 
@@ -243,7 +243,7 @@ pub fn palette_shadows(f: &mut fmt::Formatter<'_>, name: impl fmt::Display) -> f
 /// The error on a color scheme file that the trust rule refuses,
 /// `check`.
 pub fn palette_refused(f: &mut fmt::Formatter<'_>, check: impl fmt::Display) -> fmt::Result {
-    write!(f, "vtium treats the file as missing, because {check}")
+    write!(f, "vtium treats the file as missing because {check}")
 }
 
 /// The error on a color scheme that is not active, with how to activate
@@ -298,7 +298,8 @@ pub fn not_replaceable(path: impl fmt::Display) -> String {
 
 /// Why vtium-config keeps no copy of the earlier file: it is not a
 /// regular file.
-pub const EARLIER_NOT_A_FILE: &str = "vtium-config keeps no copy of the earlier file, because the earlier file is not a regular file";
+pub const EARLIER_NOT_A_FILE: &str =
+    "vtium-config cannot back up the previous file because it is not a regular file";
 
 /// Why vtium-config cannot replace the file at `path`: `name` is not
 /// the name of a file in its folder.

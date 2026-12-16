@@ -48,14 +48,14 @@ pub fn vtium_drawing_process_did_let_vt(
     out: impl FnOnce(fmt::Arguments<'_>),
 ) {
     out(format_args!(
-        "vtium's drawing process did not let the VT go within {as_millis} ms, so vtium takes its devices away"
+        "vtium revokes device access because the rendering process did not release the VT within {as_millis} ms"
     ))
 }
 
 /// An error or a note about the VT that vtium runs on, which the console
 /// logs.
 pub const VTIUM_STOPS_DRAWING_PROCESS_WHICH_DID: &str =
-    "vtium stops its drawing process, which did not let the VT go in time";
+    "vtium stops the rendering process because it did not release the VT in time";
 
 /// An error or a note about the VT that vtium runs on, which the console
 /// logs.
@@ -65,14 +65,14 @@ pub fn vtium_cannot_switch_vt_vt_drawing(
     out: impl FnOnce(fmt::Arguments<'_>),
 ) {
     out(format_args!(
-        "vtium cannot switch to VT {vt} for its drawing process: {e}"
+        "vtium cannot switch to VT {vt} for its rendering process: {e}"
     ))
 }
 
 /// An error or a note about the VT that vtium runs on, which the console
 /// logs.
 pub const VTIUM_DRAWING_PROCESS_HOLDS_NO_TTY: &str =
-    "vtium's drawing process holds no tty of its VT";
+    "vtium's rendering process holds no tty of its VT";
 
 /// An error or a note about the VT that vtium runs on, which the console
 /// logs.

@@ -904,10 +904,7 @@ fn a_font_the_batch_does_not_list_is_refused() {
     );
     assert_eq!(
         e.to_string(),
-        format!(
-            "{}: vtium treats this file as missing, because the font is not active.",
-            font.display()
-        )
+        format!("{}{MISSING_BECAUSE}{NOT_ACTIVE}", font.display())
     );
     // an open gate, as vtium-config's own previews read, reads it
     let consoles = Graphics;

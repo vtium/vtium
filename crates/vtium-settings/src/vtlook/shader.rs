@@ -1819,17 +1819,17 @@ vec4 apply(vec2 at) {
             (
                 "No version line",
                 mask_with(3, None),
-                line(
-                    3,
-                    "found #pragma vtium help before #pragma vtium shader 1, needs #pragma vtium shader 1 first",
-                ),
+                line(3, &words::before_shader_line("#pragma vtium help")),
             ),
             (
                 "A keyword vtium does not read",
                 mask_before(6, "#pragma vtium blend"),
                 line(
                     6,
-                    "found #pragma vtium blend, needs shader, help, license, reach, reads, requires, param, time or feedback",
+                    &words::unknown_pragma(
+                        "#pragma vtium blend",
+                        "shader, help, license, reach, reads, requires, param, time or feedback",
+                    ),
                 ),
             ),
             (
@@ -1842,7 +1842,10 @@ vec4 apply(vec2 at) {
                 ),
                 line(
                     10,
-                    "found param strength number 0 1 1.5, needs a default from 0 to 1",
+                    &words::bad_param_default(
+                        "param strength number 0 1 1.5",
+                        words::default_number(0, 1),
+                    ),
                 ),
             ),
             (
@@ -1937,9 +1940,10 @@ vec4 apply(vec2 at) {
         let said: Vec<String> = failure.reports.iter().map(ToString::to_string).collect();
         assert_eq!(
             said,
-            [
-                "spatial filter 1 of 1, ../Glow: checking: found ../Glow, needs the name of a shader file: lowercase letters, digits and -"
-            ]
+            [format!(
+                "spatial filter 1 of 1, ../Glow: checking: {}",
+                words::bad_shader_name("../Glow")
+            )]
         );
         // a file that is there and not active is named, with the command
         // that activates it
@@ -2121,8 +2125,18 @@ vec4 apply(vec2 at) {
         assert_eq!(
             said,
             [
-                "spatial filter 1 of 1, mask: checking: strength = 2, needs a number from 0 to 1",
-                "spatial filter 1 of 1, mask: checking: kind = dots, needs one of grille, grille-lite, slot or shadow",
+                format!(
+                    "spatial filter 1 of 1, mask: checking: {}",
+                    crate::vtlook::words::bad_parameter("strength", 2, "a number from 0 to 1")
+                ),
+                format!(
+                    "spatial filter 1 of 1, mask: checking: {}",
+                    crate::vtlook::words::bad_parameter(
+                        "kind",
+                        "dots",
+                        "one of grille, grille-lite, slot or shadow"
+                    )
+                ),
             ]
         );
     }
@@ -2176,7 +2190,7 @@ vec4 apply(vec2 at) {
             (f.etc().join("mask.vtshader"), super::super::Stage::Reading)
         );
         assert!(
-            said.starts_with("vtium treats the file as missing, because other users can change"),
+            said.starts_with(&words::missing_because("other users can change")),
             "{said}"
         );
         // a symbolic link
@@ -2198,7 +2212,7 @@ vec4 apply(vec2 at) {
         let (_, _, said) = refused(&both);
         assert_eq!(
             said,
-            "vtium treats the file as missing, because the file is larger than 256 KiB (262144 bytes), the most that a shader file can hold."
+            words::missing_because(words::shader_too_large(256, 262144))
         );
     }
 
@@ -2273,43 +2287,57 @@ vec4 apply(vec2 at) {
                 9,
                 "#pragma vtium param Size integer 1 4 1 \"x\""
             )),
-            ["9: found param Size integer 1 4 1, needs a name of lowercase letters, digits and -"]
+            [format!(
+                "9: {}",
+                words::bad_param_name("param Size integer 1 4 1")
+            )]
         );
         assert_eq!(
             faults(&mask_before(
                 12,
                 "#pragma vtium param size integer 1 4 1 \"x\""
             )),
-            ["12: found size a second time, needs each parameter once; the first is on line 11"]
+            [format!("12: {}", words::param_again("size", 11))]
         );
         assert_eq!(
             faults(&mask_before(
                 9,
                 "#pragma vtium param warp float 0 1 0 \"x\""
             )),
-            [
-                "9: found param warp float 0 1 0, needs a kind: number, integer, color, choice or on/off, and float is none of them"
-            ]
+            [format!(
+                "9: {}",
+                words::bad_param_kind("param warp float 0 1 0", "float")
+            )]
         );
         assert_eq!(
             faults(&mask_before(
                 9,
                 "#pragma vtium param warp integer 4 1 2 \"x\""
             )),
-            ["9: found param warp integer 4 1 2, needs a minimum no larger than its maximum"]
+            [format!(
+                "9: {}",
+                words::param_min_past_max("param warp integer 4 1 2")
+            )]
         );
         assert_eq!(
             faults(&mask_with(
                 9,
                 Some("#pragma vtium param kind choice grille,slot dots \"x\"")
             )),
-            ["9: found param kind choice grille,slot dots, needs a default of grille or slot"]
+            [format!(
+                "9: {}",
+                words::bad_param_default(
+                    "param kind choice grille,slot dots",
+                    words::default_choice("grille or slot")
+                )
+            )]
         );
         assert_eq!(
             faults(&mask_before(9, "#pragma vtium param warp number 0 1 0.5")),
-            [
-                "9: found param warp number 0 1 0.5, needs param NAME KIND RANGE DEFAULT \"HELP\", where KIND RANGE is number MIN MAX, integer MIN MAX, color, choice A,B,C or on/off"
-            ]
+            [format!(
+                "9: {}",
+                words::bad_param("param warp number 0 1 0.5")
+            )]
         );
         assert_eq!(
             faults(&mask_before(14, "#pragma vtium reach 1")),
@@ -2365,18 +2393,24 @@ vec4 apply(vec2 at) {
                 12,
                 "#pragma parameter CRT_GAMMA \"Gamma\" 4.0 1.0 3.0"
             )),
-            [
-                "12: found #pragma parameter CRT_GAMMA \"Gamma\" 4.0 1.0 3.0, needs a default from 1 to 3"
-            ]
+            [format!(
+                "12: {}",
+                words::libretro_default_range(
+                    "#pragma parameter CRT_GAMMA \"Gamma\" 4.0 1.0 3.0",
+                    1,
+                    3
+                )
+            )]
         );
         assert_eq!(
             faults(&mask_before(
                 3,
                 "#pragma parameter CRT_GAMMA \"Gamma\" 2.0 1.0 3.0"
             )),
-            [
-                "3: found #pragma parameter before #pragma vtium shader 1, needs #pragma vtium shader 1 first"
-            ]
+            [format!(
+                "3: {}",
+                words::before_shader_line("#pragma parameter")
+            )]
         );
     }
 
