@@ -42,7 +42,7 @@ picture: the flow head's isolated field	crates/vtium-config-core/src/flow.rs	Hea
 pictures: the Flow view's screen baselines each picture is drawn from	crates/vtium-config/tests/screens/unapproved.tsv	flow-kiosk-admin-120x32
 picture of the kiosk: the machine it is drawn on	crates/vtium-config/tests/screens/flow-kiosk-admin-120x32.txt	KIOSK00001 · by EDID
 picture of the stations: the machine it is drawn on	crates/vtium-config/tests/screens/flow-stations-120x32.txt	MON0000001 · by EDID
-picture of the default: the built-in default's sentence	crates/vtium-config/tests/screens/flow-default-120x32.txt	vtium's built-in default: all displays show the console
+picture of the default: the built-in default's sentence	crates/vtium-config/tests/screens/flow-default-120x32.txt	vtium's built-in default: all displays and input devices go to the console
 picture of the kiosk: kiosk's row has no roaming line	crates/vtium-config/tests/screens/flow-kiosk-admin-120x32.txt	policy closed: vtium ignores keyboards that the rules don't identify
 picture of the stations: three stations, each on its port	crates/vtium-config/tests/screens/flow-stations-120x32.txt	station-3
 picture of two heads on two VTs: desk, with the look big, on VT 3	crates/vtium-config/tests/screens/flow-shared-vts-120x32.txt	look big · VT 3
