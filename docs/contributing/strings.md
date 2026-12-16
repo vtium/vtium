@@ -11,7 +11,7 @@ Each string in it has three parts: a doc comment that says what it is for and wh
 ```rust
 /// Changed settings while no setting differs from the configuration as it
 /// was loaded.
-pub const NO_CHANGE: &str = "No setting has changed since the configuration was loaded.";
+pub const NO_CHANGE: &str = "No setting has changed since vtium-config loaded the configuration.";
 
 /// How many settings a section holds.
 pub fn settings_count(n: usize) -> String {
