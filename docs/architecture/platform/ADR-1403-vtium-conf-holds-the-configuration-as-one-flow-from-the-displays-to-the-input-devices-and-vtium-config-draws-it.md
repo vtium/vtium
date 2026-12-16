@@ -699,6 +699,8 @@ The tree constrains the move in four ways, each read from the code on 2026-11-04
 
 D1 to D3 state the maintainer's decisions and what the move forces. D4 to D8 were the open questions of this record's draft, which the maintainer answered on 2026-11-04 (`considered`); each states the answer. D9 lists what the code changes to fit. D10, added on 2026-11-18, sets how a person moves through the six tabs of ADR-1205. D11, added on 2026-11-27, makes vtium-config work like an application, with the configuration as its one open document.
 
+> Note 2026-12-16: since this date the screens and files use the terms of ADR-1520's dictionary, so several words that the decisions below quote have changed. The Flow tab's NEW PATH is NEW ROUTE, a path of the Flow tab is a route, as in `[a] Add route`, and the column TERMINALS is DISPLAY GROUPS. File › History lists snapshots, and a snapshot's sheet offers `[a] Use this snapshot` where it offered Use this version. In vtium.conf, a `[head NAME]` section is a `[display-group NAME]` section, and the key `head-consoles-max` is `display-group-consoles-max`. The commands that change a head are `vtium-config display-group add`, `set` and `rm`. For one release vtium still reads `[head NAME]` and `head-consoles-max`, and `vtium check-config` warns on each and names the new spelling (ADR-1520 D8). The decisions below keep the words they were made in.
+
 ### D1: one flow, from the displays to the input devices
 
 vtium's configuration describes one flow, and every part of it is a component with a name and a place in vtium.conf (the maintainer, 2026-11-04):

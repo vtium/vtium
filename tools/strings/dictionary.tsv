@@ -10,6 +10,9 @@
 # The rows head, history, live trial, part, path, preview, restore, route,
 # snapshot, terminal, undo and version take the maintainer's choices of
 # 2026-12-15 (ADR-1520's note of that date).
+# The rows acceptance test case and expected result take their meanings
+# from ADR-1518 and ADR-1503's vocabulary, and the maintainer reviewed
+# them on 2026-12-16.
 #
 # Each row gives the term, its one meaning on vtium's screens, the words
 # not to use for it, the spelling the configuration uses for the thing
@@ -44,6 +47,7 @@
 #
 # Adding or changing a term is a reviewed change to this file.
 term	meaning	not	config	code
+acceptance test case	A test of what vtium-config delivers to a person, in Given/When/Then form: the machine before the first step, the steps that the person takes, and the expected results after them. Each one is a .case file of vtium-config's tests, and no package carries it.	use case, use cases	—: vtium and vtium-config read no acceptance test case. Each one is a .case file under crates/vtium-config/tests/acceptance/, in three parts under the headings Given, When and Then, which the use-case reader of tools/use-cases reads	case and use case: tools/use-cases/src/case.rs (struct Case, fn read_all), the crate vtium-use-cases under tools/use-cases, crates/vtium-config/tests/scenarios/use_cases.rs
 activate	Make a font, an effect, a color scheme or a pointer theme available to looks. [Space] activates and deactivates, and Save writes the change to batch.conf.		activate: the commands vtium-config activate, deactivate, active and activate-shipped (ADR-1407-commands.tsv); the list itself is the file batch.conf	activate: crates/vtium-config-core/src/fontuse/activate.rs (fn activate), crates/vtium-settings/src/batch/upgrade.rs (fn activate_shipped)
 check	Read a configuration and find its problems, as vtium check-config does. "The check" is that reading.		check: the commands vtium check-config and vtium-config check (ADR-1407-commands.tsv)	check: crates/vtium-config-core/src/commands/mod.rs (fn check)
 color scheme	The 16 colors that a look draws text with, held in a file NAME.palette.	palette, palettes	palette: the key palette and the keys palette-black to palette-background (crates/vtium-settings/src/keys.rs), the option --palette, the file NAME.palette; schemes: the field schemes of vtium-config flow --json (crates/vtium-config-core/src/flowmodel.rs)	scheme and palette: crates/vtium-settings/src/palette.rs (module palette, struct Scheme), crates/vtium-config-core/src/schemes/ (module schemes), crates/vtium-config-core/src/found/palettes.rs (struct Scheme)
@@ -56,6 +60,7 @@ effect	A filter that changes how a look draws its picture: a color map or a shad
 # open: "filter" also names the Fonts tab's list filter ("Show: {filter}", "No font passes this filter."), so it is not in the "not" column.
 error	A problem that stops an install: vtium check-config refuses a configuration that has one.		—	error: crates/vtium-settings/src/parse.rs (field errors of Reading), crates/vtium-settings/src/error.rs (module error)
 # open: "standard error" in crates/vtium-config/src/words.rs names the output stream, not a problem.
+expected result	What an acceptance test case checks after a step: the screen, a field, the configuration, or what a command printed. A macro holds no expected result except Expect At, which checks that vtium-config rests where the next keys expect.		Expect and check: a macro's step Expect At, in a NAME.vtmacro file that vtium-config reads (crates/vtium-config-macro/src/parse.rs); an acceptance test case's part Then and its check lines (crates/vtium-config/tests/acceptance/)	expectation and check: crates/vtium-config-macro/src/lib.rs (enum Expectation, Step::Expect), tools/use-cases/src/check.rs (enum Check), tools/use-cases/src/case.rs (Entry::Check, Part::Then)
 fix	A list of steps that vtium-config offers for a problem. It takes you to the place of the problem, and where it can, it makes the change.		—	fix: crates/vtium-config-core/src/fixes/mod.rs (module fixes, struct Fix)
 folder	A directory of the file system.	directory, directories	dir: the key configdir (crates/vtium-settings/src/keys.rs) and the option --configdir (crates/vtium-config-core/src/options.rs)	folder and dir: folder as in crates/vtium-config-core/src/schemes/ (DRAFT_FOLDER), and dir as in crates/vtium-config-core/src/switch.rs (fn frits_dir, the argument configdir)
 font	A font file that vtium can draw text with, as the font helper reads it.		font: the keys font-name, font-size and font-engine (crates/vtium-settings/src/keys.rs)	font: the crate vtium-font

@@ -357,6 +357,8 @@ check no change waits to be saved
 
 > Edited 2026-12-15: the build plays both, and two details of the sketch changed. The macro ends with `Expect At any.filter`, where the TUI rests, in place of `Expect At fonts`. The case's preconditions give the console the font set mono, so the Fonts tab names vtium-builtin on one line only, where the macro clicks it, and the console's head and display rule that tier 3's runner needs. The preconditions held only `version = 1`, with which the click found vtium-builtin twice.
 
+> Note 2026-12-16: the acceptance test cases' preconditions write `[display-group console]` where the examples above write `[head console]`, because vtium.conf names a head's section that way since this date (ADR-1520 D8).
+
 ### D7: what the build does
 
 Each slice names what it proves. The parser's refusal of the five steps lands last, once every check they made has its new place. Until then, the use-case reader's planner (`tools/use-cases/src/plan.rs`) writes a labelled `Press` as an `Expect` of the label, and the tree would stop building if the grammar lost that step first.

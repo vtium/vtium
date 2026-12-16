@@ -365,6 +365,8 @@ gesture-swipe-3-left = console-previous
 gesture-swipe-3-right = console-next
 ```
 
+> Note 2026-12-16: the `[map NAME]` sections go after the `[display-group NAME]` sections since this date, because vtium.conf names a head's section `[display-group NAME]` by ADR-1520's dictionary (ADR-1520 D8). For one release vtium still reads a `[head NAME]` section, and `vtium check-config` warns on it.
+
 ### D11: buttons
 
 - **A button is named by the code the device reports,** with the kernel's evdev name, as `evtest` prints it. Such names are `BTN_LEFT`, `BTN_SIDE` or `BTN_TASK`, and the `KEY_` codes that many USB mice send for their extra buttons, such as `KEY_PROG1`. vtium checks the name by looking it up in the kernel's table of input codes, `input-event-codes.h`. A code the table does not name is written as the number `evtest` prints for it, such as `280`. Any code a device reports can be mapped, so a mouse with 34 buttons maps all 34, as the maintainer asked.
@@ -427,6 +429,8 @@ The console has no desktop whose settings panel owns a touchpad. vtium therefore
 - **`pointer-hide-timeout` and `pointer-hide-while-typing` become head keys.** A `[head NAME]` section may set them, and a head that does not takes the top level's values (ADR-1403 D5). The arrow belongs to a head, since vtium draws it on the head's displays, so each head hides its own arrow. The timeout counts the activity of the pointers that move on that head.
 - **A device's map can keep a keyboard from hiding the pointer.** `hides-pointer = no` in a keyboard's map means its keys never hide the arrow, as for a barcode scanner or a keypad. The default is `yes`.
 - **`pointer-hide-while-typing` is on by default,** as the maintainer decided (`considered`). The arrow leaves the text as soon as the user types into a program, and it comes back when the pointer moves. A key vtium takes for itself, such as a scroll key, never hides the arrow.
+
+> Note 2026-12-16: a `[display-group NAME]` section takes these two keys since this date, because vtium.conf names a head's section that way by ADR-1520's dictionary (ADR-1520 D8).
 
 ### D16: input methods
 
