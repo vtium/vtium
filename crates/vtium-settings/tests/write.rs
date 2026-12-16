@@ -366,8 +366,10 @@ fn install_file_at_takes_one_name_and_names_the_full_path_in_a_refusal() {
             .expect_err("one name only");
         assert_eq!(why.kind(), std::io::ErrorKind::InvalidInput, "{name:?}");
         assert!(
-            why.to_string()
-                .starts_with(&format!("{} cannot be replaced: ", shown.display())),
+            why.to_string().starts_with(&format!(
+                "vtium-config cannot replace {}: ",
+                shown.display()
+            )),
             "{why}"
         );
     }
@@ -380,7 +382,7 @@ fn install_file_at_takes_one_name_and_names_the_full_path_in_a_refusal() {
     let why = install_file_at(&held, "link.vtfrit".as_ref(), &file, b"new\n", 0o644)
         .expect_err("a link is refused");
     let words = format!(
-        "{} is not a regular file, so it cannot be replaced",
+        "vtium-config cannot replace {}, because the path is not a regular file",
         file.display()
     );
     assert_eq!(why.to_string(), words);

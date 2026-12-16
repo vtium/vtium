@@ -47,3 +47,5 @@ vtium/src/survive
 vtium/src/term
 vtium/src/session_process
 vtium/src/font
+# vtium-settings: card E4 of the rewording of vtium's own crates.
+vtium-settings

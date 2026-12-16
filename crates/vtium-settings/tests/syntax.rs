@@ -186,7 +186,7 @@ fn the_first_cuts_names_are_errors_that_name_the_new_word() {
     let shown = first_error("version = 1\npolicy = closed\n[head a]\npolicy = closed\n");
     assert!(
         shown.contains(
-            "must be at the top of vtium.conf, above the first section, so vtium ignores this line"
+            "vtium ignores this line. `policy` must be at the top of vtium.conf, above the first section."
         ),
         "{shown}"
     );

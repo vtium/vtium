@@ -342,7 +342,7 @@ mod tests {
         assert_eq!(
             f.table(text, &f.batch(&["other.cube"])),
             Err(vec![format!(
-                "{}: color filter 2 of 2, cube: reading: vtium treats the file as missing, because it is not active: {} does not list it.",
+                "{}: color filter 2 of 2, cube: reading: vtium treats the file as missing, because the file is not active: {} does not list the file.",
                 file.display(),
                 crate::batch::BATCH_FILE
             )])
@@ -377,7 +377,7 @@ mod tests {
         assert_eq!(
             said("group.cube"),
             [format!(
-                "{}other users can change \"{}\" (mode 664). Run `chmod go-w {}` so that only its owner can change it.",
+                "{}other users can change \"{}\" (mode 664). Run `chmod go-w {}` so that only the owner can change that path.",
                 missing("group.cube"),
                 at("group.cube"),
                 at("group.cube")
@@ -386,7 +386,7 @@ mod tests {
         assert_eq!(
             said("link.cube"),
             [format!(
-                "{}{} is a symbolic link, and vtium uses no resource reached through one.",
+                "{}{} is a symbolic link. vtium does not follow a symbolic link to a resource.",
                 missing("link.cube"),
                 at("link.cube")
             )]
@@ -442,7 +442,7 @@ mod tests {
         assert_eq!(
             super::super::log_line(&failure, "console"),
             Some(format!(
-                "vtlook amber ({at}:2): color filter 1 of 2, cube: checking: found LUT_3D_SIZE 129, needs 2 to 65; 1 more error; head console draws the built-in vtlook instead"
+                "vtlook amber ({at}:2): color filter 1 of 2, cube: checking: found LUT_3D_SIZE 129, needs 2 to 65; 1 more error; display group console draws the built-in vtlook instead"
             ))
         );
     }
@@ -490,7 +490,7 @@ mod tests {
         assert_eq!(
             f.table(text, &batch),
             Err(vec![format!(
-                "{}: color filter 1 of 1, cube: reading: vtium treats the file as missing, because it is larger than 16 MiB (16,777,216 bytes), the most a .cube file may hold.",
+                "{}: color filter 1 of 1, cube: reading: vtium treats the file as missing, because the file is larger than 16 MiB (16,777,216 bytes), the most that a .cube file can hold.",
                 f.dir.join("big.cube").display()
             )])
         );
@@ -511,7 +511,7 @@ mod tests {
         assert_eq!(
             said,
             [
-                "/etc/vtium/looks/warm.cube: color filter 1 of 1, cube: reading: vtium treats the file as missing, because it reads a .cube file only after checking the file against the batch and the trust rule, and this table was built without either."
+                "/etc/vtium/looks/warm.cube: color filter 1 of 1, cube: reading: vtium treats the file as missing. vtium reads a .cube file only after the batch and the trust rule pass the file. Nothing passed this file."
             ]
         );
     }

@@ -99,37 +99,37 @@ fn a_bad_vt_is_an_error_at_its_line_that_drops_the_head_with_its_rules() {
         (
             "vt = 0",
             |p| matches!(p, Problem::BadVt(v) if v.raw() == "0"),
-            "This head's `vt` names \"0\", which is not a VT. A VT is a number from 1 to 63, and `vt = 3 4` names two of them.",
+            "The `vt` line of this display group names \"0\", which is not a VT. A VT is a number from 1 to 63. `vt = 3 4` names two VTs.",
         ),
         (
             "vt = 64",
             |p| matches!(p, Problem::BadVt(v) if v.raw() == "64"),
-            "This head's `vt` names \"64\", which is not a VT. A VT is a number from 1 to 63, and `vt = 3 4` names two of them.",
+            "The `vt` line of this display group names \"64\", which is not a VT. A VT is a number from 1 to 63. `vt = 3 4` names two VTs.",
         ),
         (
             "vt = 3 tty4",
             |p| matches!(p, Problem::BadVt(v) if v.raw() == "tty4"),
-            "This head's `vt` names \"tty4\", which is not a VT. A VT is a number from 1 to 63, and `vt = 3 4` names two of them.",
+            "The `vt` line of this display group names \"tty4\", which is not a VT. A VT is a number from 1 to 63. `vt = 3 4` names two VTs.",
         ),
         (
             "vt = 3,4",
             |p| matches!(p, Problem::BadVt(v) if v.raw() == "3,4"),
-            "This head's `vt` names \"3,4\", which is not a VT. A VT is a number from 1 to 63, and `vt = 3 4` names two of them.",
+            "The `vt` line of this display group names \"3,4\", which is not a VT. A VT is a number from 1 to 63. `vt = 3 4` names two VTs.",
         ),
         (
             "vt = 99999999999999999999",
             |p| matches!(p, Problem::BadVt(_)),
-            "This head's `vt` names \"99999999999999999999\", which is not a VT. A VT is a number from 1 to 63, and `vt = 3 4` names two of them.",
+            "The `vt` line of this display group names \"99999999999999999999\", which is not a VT. A VT is a number from 1 to 63. `vt = 3 4` names two VTs.",
         ),
         (
             "vt =",
             |p| matches!(p, Problem::BadVt(v) if v.raw().is_empty()),
-            "This head's `vt` names no VT. Give it a VT number from 1 to 63, or remove the line so that the head runs on every VT.",
+            "The `vt` line of this display group names no VT. Give the line a VT number from 1 to 63. Or remove the line so that the display group runs on every VT.",
         ),
         (
             "vt = 3 4 3",
             |p| matches!(p, Problem::RepeatedVt(3)),
-            "This head's `vt` names VT 3 twice. Remove one of the two.",
+            "The `vt` line of this display group names VT 3 twice. Remove one of the two.",
         ),
     ];
     for (line, problem, message) in cases {
