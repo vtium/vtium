@@ -3,11 +3,3 @@
 # and a difference is noted but fails no run; the row goes when the
 # maintainer approves the baseline on the approval page.
 unifont/pictures/kitty-animation	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw
-unifont/pictures/sixel	drawn by tier 2 on 2026-12-16; waits for the maintainer's eye
-unifont-1bit/pictures/sixel	drawn by tier 2 on 2026-12-16; waits for the maintainer's eye
-unifont/pictures/kitty-spec	drawn by tier 2 on 2026-12-16; waits for the maintainer's eye
-unifont-1bit/pictures/kitty-spec	drawn by tier 2 on 2026-12-16; waits for the maintainer's eye
-outline/pictures/kitty-spec	drawn by tier 2 on 2026-12-16; waits for the maintainer's eye
-tier3-text-19/pictures/kitty-spec	drawn by tier 2 on 2026-12-16; waits for the maintainer's eye
-tier3-text-38/pictures/kitty-spec	drawn by tier 2 on 2026-12-16; waits for the maintainer's eye
-acceptance-outline/pictures/kitty-spec	drawn by tier 2 on 2026-12-16; waits for the maintainer's eye

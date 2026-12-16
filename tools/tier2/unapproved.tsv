@@ -1,32 +1,3 @@
 # vtium's baselines the operator has not reviewed: NAME and why. An
 # unapproved case is drawn and compared, and a difference is noted but
 # does not fail the run; the row goes when the operator accepts the baseline.
-notice-alone-stopped-3840x540	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-notice-alone-stopped-800x480	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-notice-anti-lockout-3840x540	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-notice-anti-lockout-800x480	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-notice-no-keyboard-3840x540	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-notice-no-keyboard-800x480	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-notice-oneshot-3840x540	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-notice-oneshot-800x480	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-notice-rescue-3840x540	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-notice-rescue-800x480	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-notice-rescue-no-head-3840x540	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-notice-rescue-no-head-800x480	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-notices-four-3840x540	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-notices-four-800x480	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-notice-trial-800x480	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-osd-full-notice-3840x540	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-osd-full-notice-800x480	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-osd-minimal-notice-3840x540	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-osd-minimal-notice-800x480	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-panic-320x240	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-panic-3840x540	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-panic-640x400	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-panic-800x480	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-panic-images-640x400	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-panic-images-one-320x400	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-panic-one-320x400	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-scheme-color-blind-safe-notice	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-scheme-dark-notice	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
-scheme-light-notice	ADR-1520 rewording of vtium's words, 2026-12-16: redrawn from today's drawing, where only the words on screen and the lines they wrap to moved
