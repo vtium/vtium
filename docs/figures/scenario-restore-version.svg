@@ -14,27 +14,27 @@
 <!-- you, in vtium-config -->
 <rect x="32" y="56" width="416" height="176" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="76" font-size="13" fill="#2f6fb0">File › History</text>
-<text x="44" y="92" font-size="12" fill="#1f2933">lists the versions installed before, newest first.</text>
+<text x="44" y="92" font-size="12" fill="#1f2933">lists the snapshots, newest first.</text>
 <text x="44" y="108" font-size="12" fill="#1f2933">[Enter] on one opens its sheet:</text>
-<text x="44" y="124" font-size="12" fill="#3e4c59">The version of 2026-11-27 09:00</text>
-<text x="44" y="140" font-size="12" fill="#3e4c59">Installed until 2026-11-27 09:00, when a save of</text>
-<text x="44" y="156" font-size="12" fill="#3e4c59">workstation replaced it.</text>
-<text x="44" y="172" font-size="12" xml:space="preserve" fill="#3e4c59">[v] View changes      what it would change in the</text>
+<text x="44" y="124" font-size="12" fill="#3e4c59">Snapshot of 2026-11-27 09:00</text>
+<text x="44" y="140" font-size="12" fill="#3e4c59">Installed until 2026-11-27 09:00. Then</text>
+<text x="44" y="156" font-size="12" fill="#3e4c59">workstation replaced the file.</text>
+<text x="44" y="172" font-size="12" xml:space="preserve" fill="#3e4c59">[v] View changes      the snapshot against the</text>
 <text x="44" y="188" font-size="12" xml:space="preserve" fill="#3e4c59">                      open document, read-only</text>
-<text x="44" y="204" font-size="12" xml:space="preserve" fill="#3e4c59">[a] Use this version  loads it as one change;</text>
-<text x="44" y="220" font-size="12" xml:space="preserve" fill="#3e4c59">                      [Ctrl+Z] takes it back</text>
+<text x="44" y="204" font-size="12" xml:space="preserve" fill="#3e4c59">[a] Use this version  loads it as one change,</text>
+<text x="44" y="220" font-size="12" xml:space="preserve" fill="#3e4c59">                      which [Ctrl+Z] undoes</text>
 <rect x="32" y="254" width="416" height="64" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="274" font-size="13" fill="#2f6fb0">[a] Use this version</text>
-<text x="44" y="290" font-size="12" fill="#3e4c59">"Using the version of 2026-11-27 09:00: one</text>
-<text x="44" y="306" font-size="12" fill="#3e4c59">change, not saved. [Ctrl+Z] takes it back."</text>
+<text x="44" y="290" font-size="12" fill="#3e4c59">"Restored the snapshot of 2026-11-27 09:00 as 1</text>
+<text x="44" y="306" font-size="12" fill="#3e4c59">change. Press [Ctrl+Z] to undo."</text>
 <rect x="32" y="340" width="416" height="80" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="360" font-size="13" fill="#2f6fb0">[Ctrl+S], then [Ctrl+S] on the review</text>
-<text x="44" y="376" font-size="12" fill="#1f2933">The review shows the lines the version changes.</text>
+<text x="44" y="376" font-size="12" fill="#1f2933">The review shows the lines the snapshot changes.</text>
 <text x="44" y="392" font-size="12" fill="#1f2933">sudo asks for your password once, and Save says</text>
 <text x="44" y="408" font-size="12" fill="#3e4c59">"… History keeps the old file."</text>
 <rect x="32" y="442" width="416" height="96" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="462" font-size="13" fill="#2f6fb0">[Ctrl+Z], after the Save</text>
-<text x="44" y="478" font-size="12" fill="#3e4c59">"Undid the version of 2026-11-27 09:00. [Ctrl+Y]</text>
+<text x="44" y="478" font-size="12" fill="#3e4c59">"Undid the snapshot of 2026-11-27 09:00. [Ctrl+Y]</text>
 <text x="44" y="494" font-size="12" fill="#3e4c59">redoes it."</text>
 <text x="44" y="510" font-size="12" fill="#1f2933">Undo goes on past a Save. What it brings back is</text>
 <text x="44" y="526" font-size="12" fill="#1f2933">a change not saved, and the next Save installs it.</text>

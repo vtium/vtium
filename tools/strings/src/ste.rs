@@ -325,4 +325,22 @@ mod tests {
         assert!(found("Run vtium-config new-frit, or pass --frits.").is_empty());
         assert!(found("The effect takes a moment.").is_empty());
     }
+
+    #[test]
+    fn a_placeholder_is_never_a_ruled_out_word() {
+        let rows = read_dictionary(
+            "term\tmeaning\tnot\tconfig\tcode\ndisplay group\tOne terminal.\thead\t—\t—\n",
+        )
+        .unwrap();
+        for text in [
+            "Show {head} on this display.",
+            "{head}: no rule sends a display there",
+            "({head}) and {head}'s look",
+        ] {
+            assert!(ruled_out(text, &rows).is_empty(), "{text:?}");
+        }
+        for text in ["Pick a head.", "{name} is a head", "{{head}} stays"] {
+            assert_eq!(ruled_out(text, &rows).len(), 1, "{text:?}");
+        }
+    }
 }

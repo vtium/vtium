@@ -23,11 +23,11 @@ On a test laptop, a look used a font set made from Nimbus Roman, at 13 pt. Nimbu
 
 ```
 $ vtium-config tui
-vtium-config: this terminal is 72×22, and vtium-config needs at least 80×25, so it did not start and changed nothing.
-To put back the vtium.conf that the last install replaced (2026-11-29 18:04 UTC), run:
+vtium-config: did not start and changed nothing. This terminal is 72×22, and vtium-config needs at least 80×25.
+To restore the vtium.conf that the last install replaced (2026-11-29 18:04 UTC), run:
   vtium-config restore 1 --apply
-vtium-config history lists the earlier files, and vtium-config restore N --apply puts back file N.
-If none of them gives a usable console, install vtium's default configuration, which asks you first:
+vtium-config history lists the snapshots. vtium-config restore N --apply restores snapshot N.
+If no snapshot gives a usable console, install vtium's default configuration. This command asks you first:
   vtium-config restore --default
 ```
 
