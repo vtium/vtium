@@ -214,6 +214,8 @@ A head rebuilt sets modes on a DRM master that vtium already holds while its VT 
 
 > Edited 2026-12-07: `vtium status`, a subcommand of `vtium`, reads the running console's state (ADR-1401 D12). The bullet above and the negative consequence on a head kept for its sessions named `vtium config status`.
 
+> Note 2026-12-16: the key `head-consoles-max` is `display-group-consoles-max` since this date, by ADR-1520's dictionary (ADR-1520 D8). For one release vtium still reads the old key as the new one, and `vtium check-config` reports the line.
+
 ### D7: who may ask for a reload, and what vtium answers
 
 - **Who may ask.** vtium takes `reload` from the same processes as `identify`: root, the user vtium runs as, and a user logged in on one of that vtium's consoles, checked with `SO_PEERCRED` as ADR-1401 D12 says. It refuses everyone else with `error not-allowed`. A reload applies only the files root installed, so it grants nobody anything. When vtium runs as root, as its unit runs it, only root can send it SIGHUP.
