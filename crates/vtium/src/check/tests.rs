@@ -409,16 +409,18 @@ fn check_config_names_each_pointer_file_the_gate_refuses() {
     assert_eq!(
         said(&outside),
         [format!(
-            "/etc/vtium/vtium.conf:2: The pointer file {} is neither an SVG file nor a folder that holds a cursors folder, so vtium draws its own pointer pictures.",
-            outside.display()
+            "/etc/vtium/vtium.conf:2: {}",
+            crate::words::pointer_file_neither_svg(outside.display())
         )]
     );
     assert_eq!(
         said_through(&theme, &unlisted),
-        [format!(
-            "{t}: vtium treats this pointer theme as missing, because it is not active: {b} does not list it. So vtium draws its own pointer pictures.",
-            t = theme.display(),
-            b = vtium_settings::batch::BATCH_FILE
+        [crate::words::treats_pointer_theme_missing(
+            theme.display(),
+            format!(
+                "it is not active: {b} does not list it.",
+                b = vtium_settings::batch::BATCH_FILE
+            )
         )]
     );
     assert_eq!(
@@ -458,13 +460,16 @@ fn check_config_checks_each_look_s_pointer_theme_as_the_top_level_s() {
         ("arrows".to_owned(), t.clone(), 5),
         ("lost".to_owned(), nothing.display().to_string(), 8),
     ];
-    let inactive = format!(
-        "{t}: vtium treats this pointer theme as missing, because it is not active: {b} does not list it. So vtium draws its own pointer pictures.",
-        b = vtium_settings::batch::BATCH_FILE
+    let inactive = crate::words::treats_pointer_theme_missing(
+        &t,
+        format!(
+            "it is not active: {b} does not list it.",
+            b = vtium_settings::batch::BATCH_FILE
+        ),
     );
     let unusable = format!(
-        "/etc/vtium/vtium.conf:8: The pointer file {} is neither an SVG file nor a folder that holds a cursors folder, so vtium draws its own pointer pictures.",
-        nothing.display()
+        "/etc/vtium/vtium.conf:8: {}",
+        crate::words::pointer_file_neither_svg(nothing.display())
     );
     assert_eq!(
         pointer_findings(None, conf, &looks, &unlisted),
@@ -4639,7 +4644,8 @@ fn check_config_reports_a_look_s_pointer_theme_on_the_look_s_line() {
     assert_eq!(
         out.stderr,
         [format!(
-            "{f}:3: The pointer file /nonexistent/vtium/pointers is neither an SVG file nor a folder that holds a cursors folder, so vtium draws its own pointer pictures."
+            "{f}:3: {}",
+            crate::words::pointer_file_neither_svg("/nonexistent/vtium/pointers")
         )]
     );
     assert_eq!(out.status, 1);
