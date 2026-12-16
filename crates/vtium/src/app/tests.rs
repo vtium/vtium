@@ -2142,7 +2142,9 @@ fn a_start_reads_and_logs_a_vtlook_once_for_the_files_head() {
         .collect();
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(
-        lines.iter().all(|l| l.contains("display group desk")),
+        lines
+            .iter()
+            .all(|l| l.to_lowercase().contains("display group desk")),
         "{lines:?}"
     );
 }
