@@ -164,6 +164,8 @@ The plan tool judges the file checks over the files the agent copied out, with t
 
 vtium logs one informational line for a head whenever its font set, its cell, its grid or its palette changes, and once when the head starts. The line names the head and all four, as in `head console: font set mono, cell 8x16, grid 100x30, palette vga`. The palette reads `custom` once a program has changed a color. The line is a fact for tier 3 and for a person reading the log. The lines vtium logs today name these facts on separate lines and at different times.
 
+> Note 2026-12-16: since this date the line opens with `display-group NAME:` where it opened with `head NAME:`, as in `display-group console: font set mono, cell 8x16, grid 100x30, palette vga`, because vtium's log lines use ADR-1520's term display group. The rest of the line keeps the form above, and tier 3's runner reads the new prefix.
+
 ### D6: how tier 3 plays a case
 
 1. The variant boots the guest once. The user `tester` may run the commands that Save and Install run through sudo without a password, as ADR-1208 D5 expects of tier 3's VM. The driver logs in on tty2, and the session runs the case script from the run's disc.
