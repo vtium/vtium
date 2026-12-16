@@ -26,8 +26,8 @@ use std::path::{Path, PathBuf};
 
 use crate::replay::{self, Input};
 use crate::runner::{self, Verdict};
-use vtium_unapproved::{FILE, List};
 use crate::view::View;
+use vtium_unapproved::{FILE, List};
 
 /// The command that writes test cases' baselines, which a missing
 /// baseline's failure names.

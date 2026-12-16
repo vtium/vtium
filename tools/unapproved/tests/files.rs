@@ -8,7 +8,10 @@ use vtium_unapproved::{FILE, List};
 fn a_missing_file_is_an_error_to_read_and_empty_to_read_or_empty() {
     let gone = Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-such-dir/unapproved.tsv");
     let e = List::read(&gone).map(|l| l.text()).unwrap_err();
-    assert!(e.to_string().starts_with(&gone.display().to_string()), "{e}");
+    assert!(
+        e.to_string().starts_with(&gone.display().to_string()),
+        "{e}"
+    );
     let empty = List::read_or_empty(&gone).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(empty.rows(), []);
     assert_eq!(empty.text(), "");

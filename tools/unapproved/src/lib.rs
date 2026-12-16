@@ -120,8 +120,8 @@ impl List {
     /// Reads the list at `path`. A file that cannot be read is an error.
     pub fn read(path: impl AsRef<Path>) -> Result<List, Error> {
         let path = path.as_ref();
-        let text = std::fs::read_to_string(path)
-            .map_err(|e| Error(format!("{}: {e}", path.display())))?;
+        let text =
+            std::fs::read_to_string(path).map_err(|e| Error(format!("{}: {e}", path.display())))?;
         List::parse(path, &text)
     }
 

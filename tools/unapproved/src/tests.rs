@@ -36,7 +36,10 @@ fn a_row_with_no_tab_is_refused_with_its_file_and_line() {
 #[test]
 fn a_row_with_a_second_tab_is_refused() {
     let e = refusal("a\tone\ttwo\n");
-    assert!(e.starts_with("x/unapproved.tsv:1: this row has a second tab."), "{e}");
+    assert!(
+        e.starts_with("x/unapproved.tsv:1: this row has a second tab."),
+        "{e}"
+    );
 }
 
 #[test]
@@ -49,7 +52,10 @@ fn a_row_with_no_key_is_refused() {
 fn a_row_with_a_blank_reason_is_refused() {
     for text in ["a\t\n", "a\t  \n"] {
         let e = refusal(text);
-        assert_eq!(e, "x/unapproved.tsv:1: a has no reason after its tab.", "{text:?}");
+        assert_eq!(
+            e, "x/unapproved.tsv:1: a has no reason after its tab.",
+            "{text:?}"
+        );
     }
 }
 
