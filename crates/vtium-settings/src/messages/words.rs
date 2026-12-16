@@ -848,7 +848,7 @@ pub fn warning_past_head_cap(
 ) -> fmt::Result {
     write!(
         f,
-        "Display group {head} asks for more consoles than `{key}` allows. Display group {head} gets {cap} consoles. Lower the `{consoles}` line of display group {head} to {cap} or fewer, or raise `{key}` in vtium.conf."
+        "Display group {head} asks for more consoles than `{key}` allows. Display group {head} gets {cap}. Lower the `{consoles}` line of display group {head} to {cap} or fewer, or raise `{key}` in vtium.conf."
     )
 }
 
@@ -865,7 +865,7 @@ pub fn warning_past_total(
 ) -> fmt::Result {
     write!(
         f,
-        "The display groups together ask for more consoles than `{key}` ({total}) allows. Display group {head} gets {gets} consoles. Lower the `{consoles}` lines of the display groups, or raise `{key}` in vtium.conf."
+        "The display groups together ask for more consoles than `{key}` ({total}) allows. Display group {head} gets {gets}. Lower the `{consoles}` lines of the display groups, or raise `{key}` in vtium.conf."
     )
 }
 
