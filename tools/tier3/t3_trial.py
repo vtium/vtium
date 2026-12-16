@@ -140,11 +140,11 @@ RESTART_TIMEOUT = 60
 TRIAL_KEPT = "trial kept "
 TRIAL_REVERTED = "trial reverted "
 TRIAL_STOPPED = "trial stopped "
-NOTHING_INSTALLED = "Nothing was installed."
+NOTHING_INSTALLED = t3_apply.NOTHING_INSTALLED
 WROTE_CONF = "wrote /etc/vtium/vtium.conf"
 # What vtium reload says for the answer error trial-running
 # (crates/vtium/src/control/words.rs, trial_running).
-RELOAD_REFUSED = "did not reload, because a live trial runs"
+RELOAD_REFUSED = "during a live trial. Try again when the trial ends."
 # The start of what vtium logs when a trial goes back by a restart
 # (crates/vtium/src/app/words.rs and crates/vtium/src/broker/words.rs,
 # back_by_restart).

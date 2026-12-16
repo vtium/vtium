@@ -4698,7 +4698,7 @@ class HeadsTest(unittest.TestCase):
                                  "cannot be \"opne\"'")
         # the file run, partly broken under either policy, or the shipped
         # default in its place
-        self.assertEqual(t3_heads.RUN_LINES, ("vtium.conf has errors: running the parts without errors.",
+        self.assertEqual(t3_heads.RUN_LINES, ("vtium.conf contains errors. vtium is using only the valid parts of the file.",
                                               "vtium.conf not used: running the built-in configuration."))
         for line in t3_heads.RUN_LINES:
             with self.subTest(line=line):
@@ -8768,7 +8768,7 @@ class ApplyRootTest(unittest.TestCase):
             "open said vtium-config: vtium reads no font set in /etc/vtium/fonts, so the "
             "install writes none there: other users can change \"/etc/vtium/fonts\" (mode "
             "777). Run `chmod go-w /etc/vtium/fonts` so that only the owner can change that path.",
-            "open said Nothing was installed.",
+            "open said vtium-config did not install anything.",
             "open status 1", "open frit none", "open left 0", "open conf 0", "open mode 755",
             "before 765", "stopped vtium@tty2.service", "started vtium@tty2.service",
             "unit vtium@tty2.service active", "vtium 832 0.0"]
@@ -8812,7 +8812,7 @@ class ApplyRootTest(unittest.TestCase):
                  "apply's check did not read one copy"),
                 (("open status 1", "open status 0"),
                  "apply wrote into a frits' directory at mode 0777 (exit 0): "),
-                (("open said Nothing was installed.", "open said Something was installed."),
+                (("open said vtium-config did not install anything.", "open said Something was installed."),
                  "the refused install does not say that nothing was installed: "),
                 (("open frit none", "open frit root 644"),
                  "the refused install left the font set t3-open, root 644"),
@@ -8865,7 +8865,7 @@ frit=$(sed -n 's|^write\tfonts/\(.*\)\tnew$|\1|p' "$d/MANIFEST")
 grep -qxF "$want" "$d/MANIFEST" || { echo "vtium-config: changed"; exit 1; }
 if [ "$(stat -c %a "$r/etc/vtium/fonts")" = 777 ]; then
     echo "vtium-config: vtium reads no font set in /etc/vtium/fonts, so the install writes none there: other users can change it"
-    echo "Nothing was installed."
+    echo "vtium-config did not install anything."
     exit 1
 fi
 cp "$d/fonts/$frit" "$run/$frit"
@@ -8882,7 +8882,7 @@ for _ in $(seq 30); do
 done
 if ! grep -qx k "$r/dev/uinput"; then
     rm "$r/etc/vtium/fonts/$frit"
-    printf 'trial reverted 2\nremoved\t/etc/vtium/fonts/%s\nNothing was installed.\n' "$frit"
+    printf 'trial reverted 2\nremoved\t/etc/vtium/fonts/%s\nvtium-config did not install anything.\n' "$frit"
     exit 1
 fi
 echo "trial kept 2"
@@ -8989,7 +8989,7 @@ done
         self.assertEqual(got, {
             "said": ["wrote\t/etc/vtium/fonts/t3-revert.vtfrit", "trial wait 2", "trial shown 2",
                      "trial reverted 2", "removed\t/etc/vtium/fonts/t3-revert.vtfrit",
-                     "Nothing was installed."],
+                     "vtium-config did not install anything."],
             "status": 1, "frit": "none", "left": 0, "conf": 0, "etc": "same",
             "before": 765, "after": 765}, answer)
         self.assertIsNone(t3_apply.revert_verdict(got), answer)
@@ -9022,10 +9022,9 @@ done
                 "revert said 1 s left to press k.",
                 "revert said trial reverted 2",
                 "revert said removed\t/etc/vtium/fonts/t3-revert.vtfrit",
-                "revert said vtium-config: vtium on VT 2 went back to the configuration that it "
-                "ran before the live trial. A person pressed a key other than [k], or pressed no "
-                "key in time.",
-                "revert said Nothing was installed.",
+                "revert said vtium-config: vtium restored the previous configuration on VT 2. "
+                "Someone pressed a key other than [k], or the confirmation timed out.",
+                "revert said vtium-config did not install anything.",
                 "revert status 1", "revert frit none", "revert left 0", "revert conf 0",
                 "revert etc same", "revert after 765"]
 
@@ -9040,7 +9039,7 @@ done
                  "apply did not say that the trial no key answered went back: "),
                 (("revert said trial reverted 2", "revert said trial closed 2"),
                  "apply did not say that the trial no key answered went back: "),
-                (("revert said Nothing was installed.", "revert said Something was installed."),
+                (("revert said vtium-config did not install anything.", "revert said Something was installed."),
                  "the trial that went back does not say that nothing was installed: "),
                 (("revert etc same", "revert etc changed > f 644 root ./fonts/t3-revert.vtfrit"),
                  "the trial that went back changed /etc/vtium: > f 644 root "
@@ -9103,13 +9102,13 @@ done
                 self.typed = self.typed[:-1]
 
     # A line the console logged before the request: an earlier trial's.
-    EARLIER = (b"[    7.0] vtium[765]: vtium went back to the configuration that ran "
+    EARLIER = (b"[    7.0] vtium[765]: vtium restored the configuration that was active "
                b"before the live trial.\n")
     # What vtium logs while the agent works: apply asked it to revert, and
     # it went back; or its own time limit ran out.
     ASKED = "[   20.0] vtium[765]: %s\r\n" % t3_apply.REVERT_ASKED
-    BACK = ("[   20.1] vtium[765]: \x1b[0mvtium went back to the configuration that "
-            "ran before the live trial.\n")
+    BACK = ("[   20.1] vtium[765]: \x1b[0mvtium restored the configuration that was active "
+            "before the live trial.\n")
     TIMED_OUT = "[   40.0] vtium[765]: \x1b[33m%s\x1b[0m\n" % t3_apply.TRIAL_TIMED_OUT
 
     def drive_revert(self, answer=None, logged=None, echo=True):
@@ -9335,8 +9334,8 @@ class TrialTest(unittest.TestCase):
             "key": ["kept keyboard pressed k", "kept kept"],
             "end": ["kept said trial wait 2", "kept said trial shown 2",
                     "kept said trial kept 2",
-                    "kept said vtium on VT 2 keeps the configuration of the live trial, because "
-                    "a person pressed [k] at the machine.",
+                    "kept said vtium kept the new configuration on VT 2. Someone pressed [k] at "
+                    "the console.",
                     "kept said wrote\t/etc/vtium/vtium.conf", "kept said vts reloaded 2 ok",
                     "kept status 0", "kept etc changed > f 644 root ./vtium.conf.bak",
                     "kept etc changed < 7149e55c  ./vtium.conf",
@@ -9350,10 +9349,9 @@ class TrialTest(unittest.TestCase):
                       "revert said trial shown 2", "revert shown"],
             "end": ["revert said trial shown 2", "revert said 1 s left to press k.",
                     "revert said trial reverted 2",
-                    "revert said vtium-config: vtium on VT 2 went back to the configuration "
-                    "that it ran before the live trial. A person pressed a key other than [k], "
-                    "or pressed no key in time.",
-                    "revert said Nothing was installed.", "revert status 1", "revert etc same",
+                    "revert said vtium-config: vtium restored the previous configuration on "
+                    "VT 2. Someone pressed a key other than [k], or the confirmation timed out.",
+                    "revert said vtium-config did not install anything.", "revert status 1", "revert etc same",
                     "revert conf palette = nord", "revert conf policy = open", "revert left 0",
                     "revert staged 0", "revert after 798"]},
         "killed": {
@@ -9368,14 +9366,14 @@ class TrialTest(unittest.TestCase):
             "start": ["reload candidate < palette = nord", "reload candidate > palette = solarized",
                       "reload before 798", "reload keyboard made",
                       "reload said trial shown 2", "reload shown"],
-            "reload": ["reload reload said vtium on VT 2 did not reload, because a live trial "
-                       "runs. Ask again after the live trial ends.",
+            "reload": ["reload reload said vtium cannot reload on VT 2 during a live trial. "
+                       "Try again when the trial ends.",
                        "reload reload status 1"],
             "signal": ["reload sent INT"],
             "end": ["reload said trial shown 2", "reload said trial stopped 2",
-                    "reload said vtium-config: The trial on VT 2 was stopped before k was "
-                    "pressed, so the vtium there went back to the configuration it ran before.",
-                    "reload said Nothing was installed.", "reload status 1", "reload etc same",
+                    "reload said vtium-config: The live trial on VT 2 ended before you pressed "
+                    "[k]. vtium on VT 2 restored the previous configuration.",
+                    "reload said vtium-config did not install anything.", "reload status 1", "reload etc same",
                     "reload conf palette = nord", "reload conf policy = open", "reload left 0",
                     "reload staged 0", "reload after 798"]},
         "restart": {
@@ -9383,7 +9381,7 @@ class TrialTest(unittest.TestCase):
                       "restart before 798", "restart keyboard made",
                       "restart said trial shown 2", "restart shown"],
             "end": ["restart said trial shown 2", "restart said trial reverted 2",
-                    "restart said Nothing was installed.", "restart status 1",
+                    "restart said vtium-config did not install anything.", "restart status 1",
                     "restart etc same", "restart conf palette = nord",
                     "restart conf policy = open", "restart left 0", "restart staged 0",
                     "restart after 0"]},
@@ -9496,7 +9494,7 @@ class TrialTest(unittest.TestCase):
              "the trial that went back changed /etc/vtium: > f 644 root ./vtium.conf.bak"),
             ("revert", {"end": [l for l in g["revert"]["end"] if "trial reverted" not in l]},
              "apply did not say that the trial no key answered went back"),
-            ("revert", {"end": [l for l in g["revert"]["end"] if "Nothing" not in l]},
+            ("revert", {"end": [l for l in g["revert"]["end"] if t3_trial.NOTHING_INSTALLED not in l]},
              "the trial that went back does not say that nothing was installed"),
             ("revert", {"end": self.swap(g["revert"]["end"], "revert after 798",
                                          "revert after 0")},
@@ -9690,7 +9688,7 @@ class TrialTest(unittest.TestCase):
     # process why the trial goes back, and its drawing process that it went
     # back, as in tier 3's console log.
     WENT_BACK = "[   20.1] vtium[799]: %s\n" % t3_apply.WENT_BACK
-    ENDED = {"kept": "[   20.0] vtium[799]: vtium keeps the configuration of the live trial.\n",
+    ENDED = {"kept": "[   20.0] vtium[799]: vtium kept the configuration from the live trial.\n",
              "revert": "[   20.0] vtium[798]: broker: %s\r\n" % t3_apply.REVERT_ASKED + WENT_BACK,
              "killed": "[   20.0] vtium[798]: broker: %s\r\n" % t3_apply.TRIAL_CLOSED + WENT_BACK,
              "reload": "[   20.0] vtium[798]: broker: %s\r\n" % t3_apply.REVERT_ASKED + WENT_BACK,
@@ -9919,7 +9917,7 @@ want=$(printf 'write\tvtium.conf\t%s' "$(sha256sum < "$r/etc/vtium/vtium.conf" |
 grep -qxF "$want" "$d/MANIFEST" || { echo "vtium-config: changed"; exit 1; }
 staged=$r/run/vtium/tty2/trial
 mkdir -p "$staged" && cp "$d/vtium.conf" "$staged/vtium.conf"
-trap 'rm -r "$staged"; printf "trial stopped 2\nNothing was installed.\n"; exit 1' INT
+trap 'rm -r "$staged"; printf "trial stopped 2\nvtium-config did not install anything.\n"; exit 1' INT
 echo "trial wait 2"
 echo "trial shown 2"
 for _ in $(seq 20); do
@@ -9928,7 +9926,7 @@ for _ in $(seq 20); do
 done
 rm -r "$staged"
 if ! grep -qsx k "$r/dev/uinput"; then
-    printf 'trial reverted 2\nNothing was installed.\n'
+    printf 'trial reverted 2\nvtium-config did not install anything.\n'
     exit 1
 fi
 echo "trial kept 2"
@@ -9940,7 +9938,7 @@ printf 'wrote\t/etc/vtium/vtium.conf\n'
     # vtium reload during a trial, as a fake console below T3_AGENT_ROOT.
     FAKE_RELOAD = """#!/bin/bash
 [ "$1 $2" = "reload --vt=tty2" ] || exit 2
-echo "vtium on VT 2 did not reload, because a live trial runs. Ask again after the live trial ends."
+echo "vtium cannot reload on VT 2 during a live trial. Try again when the trial ends."
 exit 1
 """
 
@@ -10030,7 +10028,7 @@ exit 1
         self.assertEqual(t3_trial.parse(ask(9, "trial-signal reload INT"), "reload")["sent"],
                          ["INT"])
         end = t3_trial.parse(ask(10, "trial-end reload"), "reload")
-        self.assertEqual(end["said"][-2:], ["trial stopped 2", "Nothing was installed."])
+        self.assertEqual(end["said"][-2:], ["trial stopped 2", "vtium-config did not install anything."])
         self.assertIsNone(t3_trial.end_verdict(t3_trial.RELOAD, start, end, reload=reload))
         self.assertEqual(self.conf(root), conf)
         # the closed candidate turns the policy line alone
@@ -12996,7 +12994,7 @@ done
                     "[ 1.1] vtium[700]: vtium uses its built-in font, one character at a time "
                     "and with no combined characters, because the font helper could not draw the "
                     "font (the font helper failed: source=bdf:/f/wide.bdf: vtium treats this file "
-                    "as missing, because the font is not active.)\n"
+                    "as missing because the font is not active.)\n"
                     "[ 1.2] vtium[700]: display-group console: font set wide, cell 8x16, grid 100x30, "
                     "palette legacy\n")
         facts = t3_use_cases.facts(inactive, "console")

@@ -127,7 +127,7 @@ REVERT_TIMEOUT = 120
 # The line vtium logs when a trial goes back (crates/vtium/src/app/words.rs,
 # WENT_BACK), and the start of apply's lines that say the trial was kept or
 # went back (crates/vtium-config-core/src/apply/trial.rs).
-WENT_BACK = "vtium went back to the configuration that ran before the live trial."
+WENT_BACK = "vtium restored the configuration that was active before the live trial."
 # Why a trial went back, as vtium logs it before it goes back: apply asked
 # it to revert, the connection that asked for the trial closed, or the
 # trial's own time limit ran out (crates/vtium/src/app/words.rs, and for
@@ -138,11 +138,14 @@ REVERT_ASKED = "A request asked vtium to revert the new configuration of the liv
 TRIAL_CLOSED = ("vtium goes back to the configuration from before the live trial. The connection "
                 "that asked for the live trial closed before vtium-config installed the new "
                 "configuration.")
-TRIAL_TIMED_OUT = ("vtium goes back to the configuration that ran before, because the time for "
+TRIAL_TIMED_OUT = ("vtium goes back to the configuration that ran before because the time for "
                    "the live trial ran out.")
 # How long vtium may take to log why a trial went back once apply ended.
 LOG_TIMEOUT = 10
 TRIAL_KEPT = "trial kept "
+# The line apply says when it installed nothing
+# (crates/vtium-config-core/src/apply/words.rs, NOTHING_INSTALLED).
+NOTHING_INSTALLED = "vtium-config did not install anything."
 TRIAL_REVERTED = "trial reverted "
 # The letter typed on the login prompt after the trial went back.
 TYPED = "t"
@@ -223,7 +226,7 @@ def apply_verdict(answer):
                 % (bad["status"], said))
     if not any(OPEN_REFUSAL in line for line in bad["said"]):
         return "apply's refusal of a frits' directory at mode 0777 is not the walk's: %s" % said
-    if "Nothing was installed." not in bad["said"]:
+    if NOTHING_INSTALLED not in bad["said"]:
         return "the refused install does not say that nothing was installed: %s" % said
     if bad["frit"] != "none":
         return "the refused install left the font set t3-open, %s" % bad["frit"]
@@ -340,7 +343,7 @@ def revert_verdict(answer):
             answer["status"], said)
     if not any(line.startswith(TRIAL_REVERTED) for line in answer["said"]):
         return "apply did not say that the trial no key answered went back: %s" % said
-    if "Nothing was installed." not in answer["said"]:
+    if NOTHING_INSTALLED not in answer["said"]:
         return "the trial that went back does not say that nothing was installed: %s" % said
     if answer["etc"] != "same":
         return "the trial that went back changed /etc/vtium: %s" % (
