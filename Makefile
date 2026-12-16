@@ -1676,7 +1676,7 @@ picture-sheet: ## Write the V3 picture sheet of every unapproved baseline and ev
 # WORDS, no change is words-only.
 #
 # References:
-# - ADR-1521, "A bulk rewording carries its own verdict".
+# - ADR-1521 D5: a bulk rewording carries its own verdict.
 .PHONY: words-review
 words-review: export WORDS_REVIEW_BASE = $(value BASE)
 words-review: export WORDS_REVIEW_HEAD = $(or $(value HEAD),HEAD)

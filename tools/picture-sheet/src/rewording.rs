@@ -33,7 +33,7 @@
 //! the maintainer has looked at the flagged screens and the sample.
 //!
 //! References:
-//! - ADR-1521, "A bulk rewording carries its own verdict".
+//! - ADR-1521 D5: a bulk rewording carries its own verdict.
 //! - ADR-1503 D10: only the maintainer approves a pixel baseline, by eye.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -396,7 +396,7 @@ pub fn sample(count: usize, seed: u64, take: usize) -> Vec<usize> {
 /// `LIST<TAB>NAME` row for each words-only baseline's row.
 pub fn approvals_text(review: &Review) -> String {
     let mut out = format!(
-        "# The rows of the baselines that moved between {} and {} only by the texts of {}, with no layout flag.\n# The maintainer's CSV is their verdict (ADR-1521). Apply with make picture-sheet APPLY=FILE once the flagged screens and the sample are looked at.\n",
+        "# The rows of the baselines that moved between {} and {} only by the texts of {}, with no layout flag.\n# The maintainer's CSV is their verdict (ADR-1521 D5). Apply with make picture-sheet APPLY=FILE once the flagged screens and the sample are looked at.\n",
         review.base,
         review.head,
         review.words.as_deref().unwrap_or("no CSV"),

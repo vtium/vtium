@@ -29,7 +29,7 @@
 //!   where the line's text did not.
 //!
 //! References:
-//! - ADR-1521, "A bulk rewording carries its own verdict": the maintainer's
+//! - ADR-1521 D5, a bulk rewording carries its own verdict: the maintainer's
 //!   CSV is the review of the words, this check reads the layout, and the
 //!   maintainer sees what it flags and a sample of the rest.
 //! - ADR-1206 D10: each screen readable at 100×30 and 80×25.
