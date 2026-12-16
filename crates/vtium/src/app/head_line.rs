@@ -135,8 +135,8 @@ fn head_line(
     palette: &str,
 ) -> String {
     format!(
-        "display-group {head}: font set {font}, cell {w}x{h}, grid {cols}x{rows}, palette {palette}"
-    ) // not on screen: an info line that tier 3's runner reads (ADR-1516 D5)
+        "display-group {head}: font set {font}, cell {w}x{h}, grid {cols}x{rows}, palette {palette}", // not on screen: an info line that tier 3's runner reads (ADR-1516 D5)
+    )
 }
 
 #[cfg(test)]

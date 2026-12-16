@@ -34,6 +34,9 @@ pub const WORD: &str = "display-group";
 /// note that names [`WORD`] (ADR-1520 D8).
 pub const OLD_WORD: &str = "head"; // not on screen: the command's old word, a placeholder's value in its note
 
+/// The subcommand's own words, which a refusal quotes.
+const COMMAND: &str = "display-group active"; // not on screen: the subcommand's own words, which the refusal quotes
+
 /// `vtium display-group active`'s usage as one text, the lines of
 /// [`words::HEAD_USAGE`].
 pub(crate) const USAGE: &str = crate::joined!(words::HEAD_USAGE);
@@ -166,10 +169,7 @@ pub fn subcommand(args: &[OsString]) -> Option<i32> {
             0
         }
         Err(why) => {
-            eprint!(
-                "{}",
-                option_words::refused("display-group active", &why, USAGE)
-            ); // not on screen: the subcommand's own words, which the refusal quotes
+            eprint!("{}", option_words::refused(COMMAND, &why, USAGE));
             2
         }
     })
