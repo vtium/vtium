@@ -806,7 +806,7 @@ fn refused_gpu_display(
 /// that draws it.
 fn back_on_gpu(head: &mut Head, videos: &BTreeMap<PathBuf, Box<dyn Video>>) {
     log::info!(
-        "head {}: the GPU path can set up each of its displays again: it draws on the GPU path",
+        "display-group {}: the GPU path can set up each of its displays again: it draws on the GPU path",
         head.name()
     );
     if let Some(painter) = &mut head.painter {

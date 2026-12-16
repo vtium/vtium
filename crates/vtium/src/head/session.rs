@@ -39,7 +39,7 @@ use crate::head::console::{self, Console};
 use crate::respawn::{Next, QUICK, QUICK_RESTARTS, Respawn};
 use crate::term::{Clock, Recolor, Term};
 
-/// The console caps (ADR-1401 D10): `head-consoles-max` and
+/// The console caps (ADR-1401 D10): `display-group-consoles-max` and
 /// `consoles-max`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Caps {
@@ -505,7 +505,11 @@ impl Head {
         let next = self.hidden.remove(k);
         let mut closed = self.swap_shown(next, visible, true);
         self.at = to;
-        log::info!("head {}: console {} closes", self.name(), closed.id);
+        log::info!(
+            "display-group {}: console {} closes",
+            self.name(),
+            closed.id
+        );
         closed.session.set_pty(None);
         self.compose_notices();
         Some(closed)

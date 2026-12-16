@@ -983,7 +983,7 @@ impl App {
     fn session_exit(&mut self, console: &ConsoleRef, status: Status) {
         log::debug!(
             target: "broker",
-            "head {}: console {}: the session ended: {status:?}",
+            "display-group {}: console {}: the session ended: {status:?}",
             console.head.as_str(),
             console.console
         );
@@ -1736,7 +1736,7 @@ mod tests {
     /// ids, and asks the root process for each one's session, which the
     /// root process answers with the kept master. The drawing process asks
     /// the root process to hang up the kept session of a head that is not
-    /// in vtium.conf at once, and the one that head-consoles-max leaves no
+    /// in vtium.conf at once, and the one that display-group-consoles-max leaves no
     /// room for at its head's start.
     #[test]
     fn under_the_split_kept_consoles_come_back_and_those_without_a_place_are_hung_up() {
@@ -1755,7 +1755,7 @@ mod tests {
                 Order::KeptEnd,
             ],
         );
-        let (mut lp, mut app) = seat_with(&["--head-consoles-max=2"], None, no_fonts());
+        let (mut lp, mut app) = seat_with(&["--display-group-consoles-max=2"], None, no_fonts());
         app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
             .unwrap();
         app.take_kept_from_root();

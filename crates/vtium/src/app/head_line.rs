@@ -1,6 +1,7 @@
 //! The head line: one informational log line for a head that names its
 //! font set, its character cell, its grid and its palette, as in
-//! `head console: font set mono, cell 8x16, grid 100x30, palette vga`.
+//! `display-group console: font set mono, cell 8x16, grid 100x30, palette
+//! vga`.
 //! vtium logs it once when the head starts, and again whenever any of the
 //! four changes. Other log lines name these facts on separate lines and
 //! at different times. This one states them together, so a person reading
@@ -15,6 +16,7 @@
 //!
 //! References:
 //! - ADR-1516 D5: the line, its four facts, its words, and `custom` once a program has changed a color.
+//! - ADR-1520 D8: the prefix `display-group NAME`, which ADR-1516 D5 writes as `head NAME`.
 
 use vtium_term::{PALETTE_NAMES, Palette};
 
@@ -132,7 +134,9 @@ fn head_line(
     (cols, rows): (usize, usize),
     palette: &str,
 ) -> String {
-    format!("head {head}: font set {font}, cell {w}x{h}, grid {cols}x{rows}, palette {palette}") // not on screen: an info line that tier 3's runner reads (ADR-1516 D5)
+    format!(
+        "display-group {head}: font set {font}, cell {w}x{h}, grid {cols}x{rows}, palette {palette}"
+    ) // not on screen: an info line that tier 3's runner reads (ADR-1516 D5)
 }
 
 #[cfg(test)]
@@ -154,7 +158,8 @@ mod tests {
     use crate::scratch::Scratch;
     use crate::{font, helper};
 
-    const ONE_HEAD: &str = "version = 1\n[head a]\n[rules]\ndisplay connector:mem/A -> a\n";
+    const ONE_HEAD: &str =
+        "version = 1\n[display-group a]\n[rules]\ndisplay connector:mem/A -> a\n";
 
     /// The head line of head `a`, which draws the built-in font set in
     /// its 8x16 cell, at the grid `grid` in the palette `palette`.
@@ -171,7 +176,7 @@ mod tests {
     fn the_head_line_reads_as_its_record_writes_it() {
         assert_eq!(
             super::head_line("console", "mono", (8, 16), (100, 30), "vga"),
-            "head console: font set mono, cell 8x16, grid 100x30, palette vga"
+            "display-group console: font set mono, cell 8x16, grid 100x30, palette vga"
         );
     }
 
@@ -179,7 +184,7 @@ mod tests {
     fn head_lines() -> Vec<String> {
         logged()
             .into_iter()
-            .filter(|l| l.starts_with("head a: font set"))
+            .filter(|l| l.starts_with("display-group a: font set"))
             .collect()
     }
 

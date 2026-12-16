@@ -5,7 +5,7 @@ use std::fmt;
 
 /// Text that `describe` shows or passes on.
 pub fn head_console(head: impl fmt::Display, console: impl fmt::Display) -> String {
-    format!("head {head}: console {console}")
+    format!("display-group {head}: console {console}")
 }
 
 /// Text that `describe` shows or passes on.

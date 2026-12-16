@@ -317,7 +317,7 @@ impl App {
 
     /// Opens a console on head `h` at `now`, after the console it shows,
     /// and starts the head's login in it (ADR-1401 D1, D5), unless the head
-    /// has `head-consoles-max` consoles or every head together has
+    /// has `display-group-consoles-max` consoles or every head together has
     /// `consoles-max`: then nothing opens, and vtium logs a line and shows
     /// a brief line on the head's on-screen display. A console whose login
     /// cannot start leaves, and the head shows a notice. Returns whether
@@ -363,7 +363,7 @@ impl App {
         let term = crate::head::terminal(config, *scrollback, *scrollback_bytes, Rc::clone(clock));
         let since = now.saturating_duration_since(self.epoch);
         let (id, at) = head.open_console(term, since);
-        log::info!("head {}: console {id} opens", head.name());
+        log::info!("display-group {}: console {id} opens", head.name());
         // The session starts while the console is hidden, so a session that
         // cannot start leaves the console shown before told nothing. That
         // leaves the run alive: the console leaves, and the head says so,
@@ -422,7 +422,7 @@ impl App {
                 // (ADR-1401 D13).
                 let name = self.heads.get(h).map(Head::name).unwrap_or_default();
                 log::info!(
-                    "head {name}: console {id}: its session, which outlived the last vtium, ended; vtium did not start it, so its exit status is not known"
+                    "display-group {name}: console {id}: its session, which outlived the last vtium, ended; vtium did not start it, so its exit status is not known"
                 );
             } else {
                 log::info!("child exited: {status}");

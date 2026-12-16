@@ -95,6 +95,10 @@ def origin(display, cell, smooth=False):
 
 _SECTION = re.compile(r"^\[(\S+)(?:\s+(\S+))?\]$")
 _KEY = re.compile(r"^([a-z0-9-]+)\s*=\s*(.*?)\s*$")
+# A display group's heading, [display-group NAME], and its old spelling
+# [head NAME], which vtium reads as the new one for one release
+# (ADR-1520 D8).
+_DISPLAY_GROUP = ("display-group", "head")
 
 
 def smooth_scrolls(conf, features):
@@ -111,7 +115,9 @@ def smooth_scrolls(conf, features):
     - ADR-1310 D7: the key at the top level, in a look and in a head, the
       head's value winning over its look's.
     - ADR-1310 D10, "Every build": smooth scrolling on only in a build
-      with the feature `smooth-scroll`."""
+      with the feature `smooth-scroll`.
+    - ADR-1520 D8: the heading [display-group NAME], and [head NAME] read
+      as it for one release."""
     top, looks, heads = {}, {}, []
     keys = top
     for line in conf.splitlines():
@@ -123,7 +129,7 @@ def smooth_scrolls(conf, features):
             keys = {}
             if m.group(1) == "look" and m.group(2):
                 looks[m.group(2)] = keys
-            elif m.group(1) == "head" and m.group(2):
+            elif m.group(1) in _DISPLAY_GROUP and m.group(2):
                 heads.append(keys)
             continue
         m = _KEY.match(line)

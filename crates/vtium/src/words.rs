@@ -317,7 +317,7 @@ pub fn head_draws_without_gpu<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {name}: the display group draws without the GPU, because {why}"
+        "display-group {name}: the display group draws without the GPU, because {why}"
     ))
 }
 
@@ -328,7 +328,7 @@ pub fn head_gpu_driver_did<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {name}: the GPU driver did not release the display group within {let_go_ms} ms. vtium goes on and does not wait."
+        "display-group {name}: the GPU driver did not release the display group within {let_go_ms} ms. vtium goes on and does not wait."
     ))
 }
 
@@ -339,7 +339,7 @@ pub fn head_frames_compose_mean(
     as_micros: impl fmt::Display,
     as_micros2: impl fmt::Display,
 ) -> String {
-    format!("head {name}: {frames} frames, compose mean {as_micros} max {as_micros2} us")
+    format!("display-group {name}: {frames} frames, compose mean {as_micros} max {as_micros2} us")
 }
 
 /// Text that `Figures::line` shows or passes on.
