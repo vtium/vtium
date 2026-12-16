@@ -22,4 +22,4 @@ the first Save writes vtium.conf and batch.conf	crates/vtium-config-core/src/dra
 batch.conf's comment says vtium-config wrote it from the list of a fresh install	crates/vtium-config-core/src/batch/installed.rs	HEADER
 the batch.conf Save writes keeps the fresh install's fonts and adds the change	crates/vtium-config-core/src/batch/installed.rs	applied
 with nothing activated, Save writes no batch.conf	crates/vtium-config-core/src/batch/installed.rs	applied
-check-config with no vtium.conf: There is no vtium.conf here	crates/vtium-settings/src/messages.rs	AtStart::fmt
+check-config with no vtium.conf: because there is no vtium.conf here	crates/vtium-settings/src/messages.rs	AtStart::fmt

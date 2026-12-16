@@ -5591,7 +5591,7 @@ const CLOSED_OFF: &str = "vtium.conf has errors and counts as closed: all input 
 const PANIC: &str = concat!(
     "vtium.conf has errors and counts as closed: all input is off.\n",
     "No display group can run because of the errors in heads.conf, listed below.\n",
-    "heads.conf:4: `consoles` cannot be \"0\": it takes 1 or more.\n",
+    "heads.conf:4: `consoles` cannot be \"0\". `consoles` takes 1 or more.\n",
     "This console takes no input. For the full report, run vtium check-config heads.conf over ssh or from other boot media.",
 );
 
@@ -5691,15 +5691,18 @@ fn d7_row(row: &Row) {
                 let path = file.path.display();
                 let at = |line: &str, error: &str| format!("{path}{line}: {error}");
                 let error = match test {
-                    "broken-closed" => at(":4", "`consoles` cannot be \"0\": it takes 1 or more."),
+                    "broken-closed" => at(
+                        ":4",
+                        "`consoles` cannot be \"0\". `consoles` takes 1 or more.",
+                    ),
                     // the policy line vtium cannot read, at its line
                     "unreadable-policy" | "unreadable-policy-no-head" => at(
                         ":2",
-                        "`policy` cannot be \"maybe\", so vtium treats the file as broken with the closed policy. Change it to one of `open`, `closed`.",
+                        "`policy` cannot be \"maybe\". vtium treats the file as broken with the closed policy. Change the value to one of `open`, `closed`.",
                     ),
                     _ => at(
                         "",
-                        "`version = 1` must be at the top of vtium.conf, above the first section. Add that line at the top.",
+                        "`version = 1` must be at the top of vtium.conf, above the first section. Add `version = 1` as the first line.",
                     ),
                 };
                 let want = [
@@ -7455,7 +7458,7 @@ fn a_looks_frit_others_can_change_draws_the_built_in_font_with_one_line() {
     let (mut s, _) = reset_seat(&dir, heads, fonts);
     let shown = g.display();
     let line = format!(
-        "look g: the built-in font draws in place of g. vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only its owner can change it."
+        "look g: the built-in font draws in place of g. vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only the owner can change that path."
     );
     let about = |lines: &[String]| -> Vec<String> {
         lines

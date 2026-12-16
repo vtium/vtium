@@ -1594,7 +1594,7 @@ fn a_frit_is_read_only_when_the_ownership_check_trusts_it() {
     let read = Ok("source=kbd:x\n".to_owned());
     let refused = |name: &str, file: &Path, failed: &Path, mode: &str| {
         Err(format!(
-            "vtium does not read the font set {name} from \"{file}\", because other users can change \"{failed}\" (mode {mode}). Run `chmod go-w {failed}` so that only its owner can change it.",
+            "vtium does not read the font set {name} from \"{file}\", because other users can change \"{failed}\" (mode {mode}). Run `chmod go-w {failed}` so that only the owner can change that path.",
             file = file.display(),
             failed = failed.display(),
         ))
@@ -1709,7 +1709,7 @@ fn a_frits_layers_go_in_place_under_the_frits_ownership_check() {
         notes,
         [
             format!(
-                "font set set: line 4: vtium does not read the layer theirs from {}, because other users can change {} (mode 664). Run `chmod go-w {}` so that only its owner can change it. vtium draws the font set without that layer.",
+                "font set set: line 4: vtium does not read the layer theirs from {}, because other users can change {} (mode 664). Run `chmod go-w {}` so that only the owner can change that path. vtium draws the font set without that layer.",
                 quoted(&theirs),
                 quoted(&theirs),
                 theirs.display()
@@ -2311,7 +2311,7 @@ fn a_font_path_through_a_symbolic_link_fails_the_fourth_check() {
     assert_eq!(
         why,
         format!(
-            "{}{} is a symbolic link, and vtium uses no resource reached through one.",
+            "{}{} is a symbolic link. vtium does not follow a symbolic link to a resource.",
             untrusted(&link),
             link.display()
         )
@@ -2516,7 +2516,7 @@ fn a_batch_past_the_error_bound_logs_the_count_of_the_rest() {
     assert_eq!(
         found.more,
         Some(format!(
-            "{}: vtium also ignores 2 more lines of this file. Only the first {} are listed.",
+            "{}: vtium also ignores 2 more lines of this file. Only the first {} of those lines show here.",
             file.display(),
             vtium_settings::ERRORS_MAX
         ))

@@ -905,7 +905,7 @@ fn a_font_the_batch_does_not_list_is_refused() {
     assert_eq!(
         e.to_string(),
         format!(
-            "{}: vtium treats this file as missing, because it is not among the active fonts.",
+            "{}: vtium treats this file as missing, because the font is not active.",
             font.display()
         )
     );

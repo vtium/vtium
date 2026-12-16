@@ -8763,7 +8763,7 @@ class ApplyRootTest(unittest.TestCase):
             "apply console kept", "open was 755",
             "open said vtium-config: vtium reads no font set in /etc/vtium/fonts, so the "
             "install writes none there: other users can change \"/etc/vtium/fonts\" (mode "
-            "777). Run `chmod go-w /etc/vtium/fonts` so that only its owner can change it.",
+            "777). Run `chmod go-w /etc/vtium/fonts` so that only the owner can change that path.",
             "open said Nothing was installed.",
             "open status 1", "open frit none", "open left 0", "open conf 0", "open mode 755",
             "before 765", "stopped vtium@tty2.service", "started vtium@tty2.service",
@@ -12992,7 +12992,7 @@ done
                     "[ 1.1] vtium[700]: vtium uses its built-in font, one character at a time "
                     "and with no combined characters, because the font helper could not draw the "
                     "font (the font helper failed: source=bdf:/f/wide.bdf: vtium treats this file "
-                    "as missing, because it is not among the active fonts.)\n"
+                    "as missing, because the font is not active.)\n"
                     "[ 1.2] vtium[700]: head console: font set wide, cell 8x16, grid 100x30, "
                     "palette legacy\n")
         facts = t3_use_cases.facts(inactive, "console")

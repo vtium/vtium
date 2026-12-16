@@ -7260,7 +7260,7 @@ fn a_frit_others_can_change_is_not_read() {
     mode(&open, 0o775);
     let refusal = |name: &str, file: &Path, failed: &Path, mode: &str| {
         format!(
-            "vtium does not read the font set {name} from \"{file}\", because other users can change \"{failed}\" (mode {mode}). Run `chmod go-w {failed}` so that only its owner can change it.",
+            "vtium does not read the font set {name} from \"{file}\", because other users can change \"{failed}\" (mode {mode}). Run `chmod go-w {failed}` so that only the owner can change that path.",
             file = file.display(),
             failed = failed.display(),
         )
@@ -7331,7 +7331,7 @@ fn a_refused_frit_is_logged_once_at_the_start() {
     assert_eq!(
         about,
         [&format!(
-            "look default: the built-in font draws in place of g. vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only its owner can change it."
+            "look default: the built-in font draws in place of g. vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only the owner can change that path."
         )],
         "{lines:?}"
     );

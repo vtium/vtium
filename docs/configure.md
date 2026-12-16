@@ -70,7 +70,7 @@ It also refuses a file that leaves nobody at the machine able to type. Such a fi
 - a display that is connected, which the rules send to a display group, and
 - a keyboard that is connected and reaches that display group, through an input rule or by roaming.
 
-A keyboard that roams types into whichever display group is on screen. When the check refuses a file, the message says what is missing, such as `No connected display reaches a head`.
+A keyboard that roams types into whichever display group is on screen. When the check refuses a file, the message says what is missing, such as `No connected display reaches a display group`.
 
 Sometimes no display or no keyboard is connected, as in a container. `check-config` then judges the rules alone, and says so. `vtium check-config --no-devices FILE` asks for that reading on any machine. Use it for a file written for another machine, whose monitors and keyboards are not plugged in here. The configuration that vtium ships always passes the check.
 

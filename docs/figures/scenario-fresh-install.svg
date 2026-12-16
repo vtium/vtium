@@ -73,7 +73,7 @@
 <!-- by hand -->
 <text x="32" y="740" font-size="12" fill="#2f6fb0">$ vtium check-config</text>
 <text x="343" y="740" font-size="12" fill="#1f2933">with no vtium.conf, it says so:</text>
-<text x="32" y="756" font-size="12" fill="#3e4c59">"There is no vtium.conf here, so vtium starts with its built-in configuration and shows no notice."</text>
+<text x="32" y="756" font-size="12" fill="#3e4c59">"vtium starts with its built-in configuration and shows no notice, because there is no vtium.conf here."</text>
 <text x="32" y="772" font-size="12" fill="#1f2933">It reads the installed vtium.conf and batch.conf after the first Save, as vtium does at start.</text>
 <!-- legend -->
 <rect x="24" y="806" width="24" height="14" fill="#fbecd0" stroke="#9aa5b1" stroke-width="1"/>
