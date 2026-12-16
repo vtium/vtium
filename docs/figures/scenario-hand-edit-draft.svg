@@ -27,10 +27,10 @@
 <text x="44" y="296" font-size="12" fill="#1f2933">It shows that change and yours, then:</text>
 <text x="44" y="312" font-size="12" xml:space="preserve" fill="#3e4c59">[u] Update     bring the file's change into yours,</text>
 <text x="44" y="328" font-size="12" xml:space="preserve" fill="#3e4c59">               then review again</text>
-<text x="44" y="344" font-size="12" xml:space="preserve" fill="#3e4c59">[o] Overwrite  save yours; the version they</text>
-<text x="44" y="360" font-size="12" xml:space="preserve" fill="#3e4c59">               replace stays in History</text>
-<text x="44" y="376" font-size="12" xml:space="preserve" fill="#3e4c59">[r] Revert     reload the file from disk and drop</text>
-<text x="44" y="392" font-size="12" xml:space="preserve" fill="#3e4c59">               your changes</text>
+<text x="44" y="344" font-size="12" xml:space="preserve" fill="#3e4c59">[o] Overwrite  save yours; History keeps the</text>
+<text x="44" y="360" font-size="12" xml:space="preserve" fill="#3e4c59">               file that they replace</text>
+<text x="44" y="376" font-size="12" xml:space="preserve" fill="#3e4c59">[r] Revert     read the file from disk again and</text>
+<text x="44" y="392" font-size="12" xml:space="preserve" fill="#3e4c59">               drop your changes</text>
 <rect x="32" y="426" width="416" height="176" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="446" font-size="13" fill="#2f6fb0">[u] Update</text>
 <text x="44" y="462" font-size="12" fill="#1f2933">A three-way merge: the file as your draft started</text>

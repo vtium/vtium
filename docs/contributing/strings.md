@@ -11,7 +11,7 @@ Each string in it has three parts: a doc comment that says what it is for and wh
 ```rust
 /// Changed settings while no setting differs from the configuration as it
 /// was loaded.
-pub const NO_CHANGE: &str = "No setting has changed since the configuration was loaded.";
+pub const NO_CHANGE: &str = "No setting has changed since vtium-config loaded the configuration.";
 
 /// How many settings a section holds.
 pub fn settings_count(n: usize) -> String {
@@ -48,6 +48,8 @@ A text that needs anything else is a change to ADR-1520, and not a call made in 
 - The fact first, then the reason: "Save restarts no console. vtium does not read this folder."
 - A name takes no article: "vtium", not "the vtium".
 
+`make strings-check` holds three of these rules, in the crates and tables that `tools/strings/reworded.tsv` lists. A card that rewords a crate or a table adds it to that list in the same change. The check splits a text into sentences at a ".", "!" or "?" followed by a blank, and fails on a sentence of more than 25 words. It does not tell an instruction from a description, so review holds an instruction to 20. A label before a colon at the start of a text, of at most three words, does not count, as in `policy open: …`. The check also fails on a sentence that opens with "It", or with "This" or "That" directly before a verb such as "is", "means" or "can". It fails on a word or phrase from a row's `not` column in the dictionary, and names the term to write. Review holds the other rules.
+
 ## Edit the text
 
 1. **Find the item,** as [Find a string vtium shows](find-a-string.md) describes. A command's help is a row of the two ADR-1407 tables instead, and `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config-widgets --test contract` writes the compiled tables again after an edit there.
@@ -75,6 +77,9 @@ A text that needs anything else is a change to ADR-1520, and not a call made in 
 | line break | A text holds a line break, or runs onto a second line of the source. | Keep it on one line. A text of several lines, such as a command's usage, is an array of lines. |
 | repeated text | A test holds a literal equal to the whole text of a words constant of more than one word, in its own crate or in a crate its crate depends on. The message of an `expect` compares against nothing, so it never counts. | Compare against the words item. |
 | forbidden word | A text holds a word or phrase that `tools/strings/forbidden.tsv` lists, matched as whole words in any case. | Write what the table says instead. |
+| long sentence | In a crate or table that `tools/strings/reworded.tsv` lists, a sentence holds more than 25 words (ADR-1520 D4). | Split it into sentences of one statement each. |
+| unclear opening | In a listed crate or table, a sentence opens with "It", or with "This" or "That" before a verb (ADR-1520 D4). | Name the thing the sentence is about. |
+| dictionary word | In a listed crate or table, a text holds a word that a row of `tools/strings/dictionary.tsv` lists in its `not` column. | Write the row's term instead. |
 
 A literal reads as words when it holds two words with blanks between them, and at least one of the two holds two letters in a row. A word is a run of letters, and a placeholder such as `{n}` counts as one. Punctuation may end the first word, as the comma of `"on, off"` does. So `"{n} settings"` reads as words, while `"Display"`, `"font-size"`, `"HDMI-A-1"` and `"{a} · {b}"` do not.
 

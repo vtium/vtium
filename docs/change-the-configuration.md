@@ -63,7 +63,7 @@ The first time you open vtium-config, it makes a draft from a short header, whic
 
 ![The Settings tab with Fonts and text open, a value being typed for font-name](figures/howto-fresh-install.png)
 
-When vtium-fonts' list already activates every font of the set, Activate needed fonts says `Every font the configuration uses is active.` and changes nothing.
+When vtium-fonts' list already activates every font of the set, Activate needed fonts says `Every font that the configuration uses is active.` and changes nothing.
 
 The save writes `/etc/vtium/vtium.conf` for the first time: the header, then this line.
 
@@ -153,8 +153,8 @@ These steps give the look `my-look` the font set `jetbrains-mono`, and activate 
 
 1. Press Alt+L, Enter on `my-look`, Down to `Font set` and Enter.
 2. Press Ctrl+F, type `^jetbrains-mono` and press Enter to pick `jetbrains-mono`. A search that starts with `^` matches names that start with what follows.
-3. The card's fonts read `3 fonts not active · [A] Activate`. Press `f` for `[f] Fix`. It activates the fonts and says `Activated 3 fonts the configuration uses. [Ctrl+Z] undoes it.`
-4. Press Esc, then Ctrl+S. The review lists the fonts under `Fonts it activates or deactivates`. Press Ctrl+S to save.
+3. The card's fonts read `3 fonts not active · [A] Activate`. Press `f` for `[f] Fix`. It activates the fonts and says `Activated 3 fonts that the configuration uses. Press [Ctrl+Z] to undo.`
+4. Press Esc, then Ctrl+S. The review lists the fonts under `Fonts that Save activates or deactivates`. Press Ctrl+S to save.
 
 ![A look's card with the font set jetbrains-mono: two fonts not active, one missing, and [f] Fix on the action bar](figures/howto-jetbrains-mono.png)
 
@@ -219,8 +219,8 @@ vtium-config checks the document after each change. Alt+P, or Problems in the Fi
 These steps set `font-name` to `jetbrains-mono`, whose fonts are not active, and fix the problem:
 
 1. Press Alt+S, Enter on Fonts and text, Enter on `font-name`, type `jetbrains-mono`, and press Enter. Press Esc.
-2. Press Alt+P. The Problems screen lists, under Fonts, `3 fonts the configuration uses are not active`.
-3. Press `f`. The fix opens the Fonts tab and runs Activate needed fonts: `Activated 3 fonts the configuration uses. [Ctrl+Z] undoes it.`
+2. Press Alt+P. The Problems screen lists, under Fonts, `3 fonts that the configuration uses are not active`.
+3. Press `f`. The fix opens the Fonts tab and runs Activate needed fonts: `Activated 3 fonts that the configuration uses. Press [Ctrl+Z] to undo.`
 4. Ctrl+Z takes the fix back, as `Undid Activate needed fonts (3).` says, and Ctrl+Y makes it again.
 5. Press Ctrl+S, read the review, and press Ctrl+S to save.
 
@@ -275,7 +275,7 @@ On a vtium console, vtium-config can apply a look to the console at once, and sa
 
 Save writes your whole draft, so its review lists your other unsaved changes too. If you leave Save's review, or the save fails, the console goes back and the change stays in your draft. The look's color scheme and vtlook take effect when vtium starts again with the saved look, which Save offers to do.
 
-vtium-config says why Use is off where it cannot run. In a terminal that is not a vtium console, such as one on your desktop, it says `Use is off: this terminal is not a vtium console. [F1] says more.` When the configuration turns `allow-font-ops` off, it says `Use is off: allow-font-ops is off. Settings › Fonts and text turns it on.`
+vtium-config says why Use is off where it cannot run. In a terminal that is not a vtium console, such as one on your desktop, it says `Use is off: this terminal is not a vtium console. [F1] says more.` When the configuration turns `allow-font-ops` off, it says `Use is off: allow-font-ops is off. Turn it on in Settings › Fonts and text.`
 
 The Fonts and Effects tabs preview fonts and effects, and send nothing to the console. On the command line, `vtium config use-frit cullet-mono` switches the console you run it in to a font set until you log out.
 
@@ -316,7 +316,7 @@ Each save keeps the file it replaces, in `~/.config/vtium/installed/`. These ste
 
 1. Press Alt+F for the File menu, then `h` for History. It lists the earlier versions by the time a save replaced each one.
 2. Pick a version and press Enter. A sheet names the version and offers `[v] View changes`, which shows what it would change, and `[a] Use this version`.
-3. Press `a`. vtium-config loads the version as one change: `Using the version of 2026-11-27 09:00: one change, not saved. [Ctrl+Z] takes it back.`
+3. Press `a`. vtium-config loads the version as one change: `Restored the snapshot of 2026-11-27 09:00 as 1 change. Press [Ctrl+Z] to undo.`
 4. Press Ctrl+S, read the review, and press Ctrl+S to save.
 
 ![The sheet of an earlier version: when a save replaced it, [v] View changes and [a] Use this version](figures/howto-restore-version.png)

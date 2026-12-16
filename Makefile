@@ -1536,7 +1536,11 @@ features-check: ## Run clippy and rustdoc on each crate with no feature and with
 # path:line, on a string of more than one word outside a words.rs, a words
 # item that no code outside tests uses, a words item or a words.rs without
 # its comment, an unnamed placeholder or a line break in a text, a test that
-# repeats a text, and a word that tools/strings/forbidden.tsv forbids. The
+# repeats a text, and a word that tools/strings/forbidden.tsv forbids. In
+# the crates and tables that tools/strings/reworded.tsv lists, it also
+# fails on a sentence of more than 25 words, a sentence that opens with
+# "It", or with "This" or "That" before a verb, and a word that
+# tools/strings/dictionary.tsv lists as one not to use. The
 # tool lexes every .rs file under crates/ and tools/ and builds no crate,
 # so the check takes well under a second once the tool is built. It is a
 # gate of the gate line, and docs/contributing/strings.md gives the loop of
@@ -1545,8 +1549,10 @@ features-check: ## Run clippy and rustdoc on each crate with no feature and with
 # References:
 # - ADR-1514 D5: the check, its seven kinds of failure, and its place in
 #   the gate line.
+# - ADR-1520 D5 and D6 item 2: the three rules of the rewording, held
+#   only where reworded.tsv says.
 .PHONY: strings-check
-strings-check: ## Check the words of the crates tools/strings/crates.tsv lists: each string of more than one word in a words.rs, each words item used and documented, its placeholders named, its text on one line and free of the words forbidden.tsv lists, and no test repeating a text
+strings-check: ## Check the words of the crates tools/strings/crates.tsv lists: each string of more than one word in a words.rs, each words item used and documented, its placeholders named, its text on one line and free of the words forbidden.tsv lists, and no test repeating a text; in what reworded.tsv lists, no sentence over 25 words or opening with "It", and no word the dictionary rules out
 	cargo run -q --release -p vtium-strings -- check
 
 # make strings-review writes the strings review, a page that lists every
@@ -1609,13 +1615,14 @@ picture-sheet: export PICTURE_SHEET_NOTES = $(value NOTES)
 picture-sheet: export PICTURE_SHEET_OUT = $(or $(value OUT),target/picture-sheet)
 picture-sheet: export PICTURE_SHEET_ONLY = $(value ONLY)
 picture-sheet: export PICTURE_SHEET_APPLY = $(value APPLY)
-picture-sheet: ## Write the V3 picture sheet of every unapproved baseline and every baseline that moved or was added between BASE and HEAD, each at 1:1 with an approval form, to target/picture-sheet/index.html, and the files to publish to files.json beside it (BASE=COMMIT, HEAD=COMMIT, NOTES=TSV, OUT=DIR, ONLY=tier1,tier2,render,specimens,tier3,screens,snapshots); APPLY=FILE takes the page's approved rows off the unapproved lists instead
+picture-sheet: export PICTURE_SHEET_CHANGED = $(value CHANGED)
+picture-sheet: ## Write the V3 picture sheet of every unapproved baseline and every baseline that moved or was added between BASE and HEAD, each at 1:1 with an approval form, to target/picture-sheet/index.html, and the files to publish to files.json beside it (BASE=COMMIT, HEAD=COMMIT, NOTES=TSV, OUT=DIR, ONLY=tier1,tier2,render,specimens,tier3,screens,snapshots, CHANGED=1 for the moved and added baselines alone); APPLY=FILE takes the page's approved rows off the unapproved lists instead
 	cargo build -q --release -p vtium-picture-sheet
 	@if [ -n "$$PICTURE_SHEET_APPLY" ]; then \
 		$(or $(CARGO_TARGET_DIR),target)/release/picture-sheet --apply "$$PICTURE_SHEET_APPLY"; \
 	else \
 		test -n "$$PICTURE_SHEET_BASE" || { echo "make picture-sheet needs BASE=<commit>, or APPLY=<file>" >&2; exit 2; }; \
-		$(or $(CARGO_TARGET_DIR),target)/release/picture-sheet --base "$$PICTURE_SHEET_BASE" --head "$$PICTURE_SHEET_HEAD" --out "$$PICTURE_SHEET_OUT" $${PICTURE_SHEET_NOTES:+--notes "$$PICTURE_SHEET_NOTES"} $${PICTURE_SHEET_ONLY:+--only "$$PICTURE_SHEET_ONLY"}; \
+		$(or $(CARGO_TARGET_DIR),target)/release/picture-sheet --base "$$PICTURE_SHEET_BASE" --head "$$PICTURE_SHEET_HEAD" --out "$$PICTURE_SHEET_OUT" $${PICTURE_SHEET_NOTES:+--notes "$$PICTURE_SHEET_NOTES"} $${PICTURE_SHEET_ONLY:+--only "$$PICTURE_SHEET_ONLY"} $${PICTURE_SHEET_CHANGED:+--changed}; \
 	fi
 
 # make unused runs the unused-code check of ADR-1515, tools/unused. It

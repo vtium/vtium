@@ -84,6 +84,15 @@ considered:
   - operator: aaronsb
     said: "2. yes [accept ADR-1520 and merge it]"
     via: chat, 2026-12-15, steering session 8fb25dae
+  - operator: aaronsb
+    said: "the problem is that it's costly to rename this and 'head' is a weird term. I don't say 'my laptop's got a bad head' I say 'my laptop has a bad display' (or screen, or panel etc)"
+    via: question tool, 2026-12-15, steering session 8fb25dae
+  - operator: aaronsb
+    said: "I think we use 'display' and 'display group'"
+    via: chat, 2026-12-15, steering session 8fb25dae
+  - operator: aaronsb
+    said: "how about 'policy open: keyboards that are unidentified in policy go to the active terinal'"
+    via: question tool, 2026-12-15, steering session 8fb25dae
 observable:
   - The four vtium-config screens that the maintainer marked not approved for their wording on 2026-12-15 show reworded text, and the maintainer approves them on the picture sheet
   - "`make strings-check` fails on a words.rs item that holds a sentence of 26 words, and on one whose sentence opens with \"It\", and passes on \"This terminal is not a vtium console.\""
@@ -154,6 +163,8 @@ After reading the dictionary's draft, the maintainer asked whether the code and 
 > - **undo.** Undo means only [Ctrl+Z], and putting back an earlier file is restore. The steering session told the maintainer that it would take this reading unless the maintainer said otherwise, and the maintainer did not object. So the record holds it as the steering session's call, and `considered` has no entry for it.
 >
 > The code renames that follow, by D8's order, are the Flow tab's names that say terminal for a head and path for a route, the module that runs a route's live trial, and History's module `versions` and type `Version`. The dictionary's `code` column names each one. In the configuration, the draft's MANIFEST line `preview` asks for a live trial, and the command table's group `versions` holds history and restore. A configuration card decides whether either takes the term (D8). D3's key hint `[a] Add path` and the label in the first alternative, `[a] Add a path`, now say route.
+>
+> Edited 2026-12-15: the maintainer replaced head as a word on screen, after judging the reworded screens: "'head' is a weird term. I don't say 'my laptop's got a bad head' I say 'my laptop has a bad display'", then "I think we use 'display' and 'display group'" (`considered`, the ninth and tenth entries). A screen says display wherever a person means a display, and display group for what vtium.conf writes as `[head NAME]`: one terminal with its VT and its look, shown on one or more displays. By D8, the configuration and the code take display group too, in a card of their own that carries the migration; until then they keep head. The item said head on every screen.
 
 - **Articles in a sentence.** STE asks a writer not to leave out words, articles included, to shorten a sentence, as secondary accounts give the rule. So "the" stays where a sentence needs it. A name takes no article, so "vtium", not "the vtium". A sentence that opens with who acts, such as "vtium" or "Save", also does not open with "the". The maintainer's objection to a "the" at the start of each sentence is met that way.
 

@@ -90,9 +90,9 @@ The TUI's Flow tab adds three words of its own:
 
 | Word | Meaning |
 |---|---|
-| path | displays, a terminal, a look and inputs, joined together. In vtium.conf, a path is one head with its rules. |
-| pick | what Space does to a part: it puts the part into NEW PATH, or takes it out again |
-| add | what `a` does: it moves the path in NEW PATH into CONFIGURATION, as an unsaved change to the draft |
+| route | displays, a display group, a look and input devices, joined together. In vtium.conf, a route is one `[head NAME]` section with its rules. |
+| pick | what Space does to a part: it puts the part into NEW ROUTE, or takes it out again |
+| add | what `a` does: it moves the route in NEW ROUTE into CONFIGURATION, as an unsaved change to the draft |
 
 This guide uses the command line's words, and the TUI's words where it describes the TUI.
 
@@ -236,7 +236,7 @@ So after `vtium config install` or the TUI's Save writes `/etc/vtium/vtium.conf`
 1. **It asks each running vtium to reload.** The root step, `vtium-config apply`, sends the request `reload` on each VT's control socket, `/run/vtium/ttyN/control`, and waits for the answer. Each vtium applies the new files at once and keeps its sessions, screens and scrollback. vtium-config then says, for each VT, what applied now and which changes wait for the next session or for a restart. It also says why a vtium did not reload, for example when the new file has an error. A vtium from before the reload has no control socket. vtium-config never sends it a signal, so it keeps running with its old configuration until a restart.
 
 2. **It enables vtium on the VTs your heads name.** vtium-config runs `vtium console status` to see where vtium is enabled. Some VTs that a head's `vt` line names may not have vtium enabled. For each of those VTs, vtium-config runs `sudo vtium console enable --direct N`. It uses seat mode, `--seat N`, instead, when the VTs where vtium is already enabled use seat mode. When they use both modes, or vtium is not enabled on any VT yet, it uses direct mode and says why. See [Direct mode and seat mode](install.md#direct-mode-and-seat-mode) for what the two modes mean. `vtium console` decides whether vtium can have the VT, and vtium-config shows what `vtium console` prints. For example, `vtium console` refuses a VT that a display manager or a graphical session holds. The install stays in place after a refusal. But that head does not appear until the VT is free and you run the `vtium console enable` command that vtium-config shows.
-3. **It offers to start vtium, and to restart it where a change waits.** vtium-config offers a restart on a VT only where a changed key waits for one, or where a vtium runs that cannot reload. The question names those keys and VTs, for example `On VT 2, the change to cluster-width takes effect only when vtium restarts. … Start vtium on VT 12, and restart it on VT 2? [y/N]`. When you answer y, it runs `sudo systemctl start vtium@tty12` and `sudo systemctl restart vtium@tty2`. A restart keeps each session on those VTs running, as [The file](#the-file) says. Starting vtium on a VT where a login prompt runs stops that login prompt, and the question says so. When you answer anything else, vtium-config starts and restarts nothing, and prints the commands to run later. What waits then applies when vtium next starts on the VT, for example at the next boot.
+3. **It offers to start vtium, and to restart it where a change waits.** vtium-config offers a restart on a VT only where a changed key waits for one, or where a vtium runs that cannot reload. The question names those keys and VTs, for example `On VT 2, the change to cluster-width applies only after vtium restarts. … Start vtium on VT 12, and restart it on VT 2? [y/N]`. When you answer y, it runs `sudo systemctl start vtium@tty12` and `sudo systemctl restart vtium@tty2`. A restart keeps each session on those VTs running, as [The file](#the-file) says. Starting vtium on a VT where a login prompt runs stops that login prompt, and the question says so. When you answer anything else, vtium-config starts and restarts nothing, and prints the commands to run later. What waits then applies when vtium next starts on the VT, for example at the next boot.
 
 `vtium config install` asks this question only when it runs in a terminal, after the reload, so the question names the keys that each vtium said wait. Without a terminal, it asks nothing and prints the commands instead. The `--install` option of the other commands also asks nothing and prints the commands. The TUI's Save asks on a screen of its own, before sudo runs. It reads `vtium console status` as you, and looks for each VT's control socket. It names the changed keys that the key table says wait for a restart, and the VTs that a yes starts and restarts vtium on. It changes nothing until you answer, and asks nothing when every change applies on a reload. The install bundle records your answer, and the root step, `vtium-config apply`, takes all three steps itself as root, so sudo asks for your password only once. A yes restarts each VT whose vtium answered that a key waits for a restart. The TUI keeps its screen while it saves, and steps aside to the shell only while sudo asks for your password. Save's last screen then says what happened on each VT: that the new file applies now, and what waits for the next session or a restart. It also says where vtium started or restarted, or what failed and what to do. After a save that installs fonts of your own as system fonts, it also counts them and says how many it activated. `[o]` there shows everything the install printed, which never shows on the terminal by itself. `vtium config restore N --apply` and `restore --default` install through the same steps, so each running vtium reloads the restored file too. An install into another directory, named with `--configdir`, takes none of these steps, because the vtium on each VT reads only `/etc/vtium`.
 
@@ -307,45 +307,45 @@ A change to a look is a change to vtium.conf, and a look's keys take effect in p
 
 ### The Flow tab
 
-The Flow view shows the draft as paths. A path is how vtium joins things when it runs. One or more displays show a terminal. The terminal renders with a look. Inputs, such as keyboards and mice, type into the terminal. In vtium.conf, a path is one head with its rules.
+The Flow view shows the draft as routes. A route is how vtium joins things when it runs. One or more displays show a display group, which is one terminal with its VT and its look. Input devices, such as keyboards and mice, go to the display group. In vtium.conf, a route is one `[head NAME]` section with its rules.
 
-The view is one document with three sections. From the top, they are CONFIGURATION, NEW PATH and PARTS. You build a path from the bottom up. You pick parts in PARTS into NEW PATH, and then you add the finished path to CONFIGURATION. The document scrolls as a whole between the top row and the action bar. It always keeps the highlighted box in sight.
+The view is one document with three sections. From the top, they are CONFIGURATION, NEW ROUTE and PARTS. You build a route from the bottom up. You pick parts in PARTS into NEW ROUTE, and then you add the finished route to CONFIGURATION. The document scrolls as a whole between the top row and the action bar. It always keeps the highlighted box in sight.
 
-- **CONFIGURATION** shows the paths the draft holds, one row each, under the column titles DISPLAYS, TERMINALS and INPUTS. Each row reads displays → terminal ← inputs. A terminal's box shows the terminal's name. Under the name, it shows the look and the VTs the terminal runs on, such as `look big · VT 3` or `default look · every VT`.
-- **NEW PATH** shows the path you are building. The parts in it have dashed borders. An empty place has a double border and reads `Choose… [Enter]`. The line beside the section's title says what the path still needs.
-- **PARTS** holds the parts you can pick, in four groups: DISPLAYS, TERMINALS, INPUTS and LOOKS. vtium-config makes a part for each display, keyboard and pointer that is connected. It also makes a part for each device that the draft's rules name, and for each special part the draft uses. LOOKS holds the default look and each look the draft holds. It also holds the built-in look `vt-console` or `builtin` once a terminal uses it or you add it with the look maker. Picking a look into NEW PATH gives the path's terminal that look.
+- **CONFIGURATION** shows the routes the draft holds, one row each, under the column titles DISPLAYS, DISPLAY GROUPS and INPUTS. Each row reads displays → display group ← inputs. A display group's box shows the display group's name. Under the name, it shows the look and the VTs the display group runs on, such as `look big · VT 3` or `default look · every VT`.
+- **NEW ROUTE** shows the route you are building. The parts in it have dashed borders. An empty place has a double border and reads `Choose… [Enter]`. The line beside the section's title says what the route still needs.
+- **PARTS** holds the parts you can pick, in four groups: DISPLAYS, DISPLAY GROUPS, INPUTS and LOOKS. vtium-config makes a part for each display, keyboard and pointer that is connected. It also makes a part for each device that the draft's rules name, and for each special part the draft uses. LOOKS holds the default look and each look the draft holds. It also holds the built-in look `vt-console` or `builtin` once a display group uses it or you add it with the look maker. Picking a look into NEW ROUTE gives the route's display group that look.
 
-Two special terminals stand for something other than a head: `Active terminal` and `Nowhere`.
+Two special display groups stand for something other than a `[head NAME]` section: `Active terminal` and `Nowhere`.
 
-Inputs that roam type into whichever terminal is on screen. CONFIGURATION shows them once, in the row ROAMING. That row's terminal is the dotted box `Active terminal`, next to the sentence `These inputs type into the active terminal.`
+Input devices that roam go to whichever terminal is on screen. CONFIGURATION shows them once, in the row ROAMING. That row's display group is the dotted box `Active terminal`, next to the sentence `These input devices go to the active terminal.`
 
-A path to `Nowhere` holds the displays that vtium leaves off and the inputs that it ignores.
+A route to `Nowhere` holds the displays that vtium leaves off and the inputs that it ignores.
 
-The view follows the devices while it is open. A device you plug in adds a part. When you unplug a device, its part turns grey and reads `not connected`. The device stays in the configuration until you take its part out of its path. Press `d` to read every device again.
+The view follows the devices while it is open. A device you plug in adds a part. When you unplug a device, its part turns grey and reads `not connected`. The device stays in the configuration until you take its part out of its route. Press `d` to read every device again.
 
-The box's title color shows the kind of part: displays are cyan, terminals yellow, inputs green and looks magenta. The border shows the part's state:
+The box's title color shows the kind of part: displays are cyan, display groups yellow, inputs green and looks magenta. The border shows the part's state:
 
-- An amber border marks a connected device that is in no path yet.
+- An amber border marks a connected device that is in no route yet.
 - A grey border marks a part you cannot pick.
-- A check mark `✓` marks a part you picked into NEW PATH.
+- A check mark `✓` marks a part you picked into NEW ROUTE.
 
 With `NO_COLOR` set, or in a terminal without color, the view draws the same text and borders without color.
 
 #### Making a part
 
-Each group in PARTS starts with its template. A template is a box with a double border that reads `Add display… [Enter]`, `Add terminal… [Enter]`, `Add input… [Enter]` or `Add look… [Enter]`. You never put a template in a path. Instead, press Enter on a template, or on an empty place in NEW PATH, to open its part maker. A part maker asks one question and lists the choices that answer it, each with a description.
+Each group in PARTS starts with its template. A template is a box with a double border that reads `Add display… [Enter]`, `Add display group… [Enter]`, `Add input… [Enter]` or `Add look… [Enter]`. You never put a template in a route. Instead, press Enter on a template, or on an empty place in NEW ROUTE, to open its part maker. A part maker asks one question and lists the choices that answer it, each with a description.
 
 | Part maker and its question | Choice | Description |
 |---|---|---|
-| `ADD A DISPLAY`: `Which displays should this include?` | `All displays` | Every display, connected now or later |
-| | `This monitor` | One monitor by its EDID, on any port |
+| `ADD A DISPLAY`: `Which displays should this route include?` | `All displays` | Every display, connected now or later |
+| | `This display` | One display by its EDID, on any port |
 | | `Connector` | Display on one connector, such as HDMI-A-1 |
 | | `Hub port` | Display on one port of a DisplayPort hub |
 | | `Graphics card` | Every display on one graphics card |
-| `ADD A TERMINAL`: `Where should this path go?` | `New terminal…` | Separate terminal with its own consoles and look |
+| `ADD A DISPLAY GROUP`: `Where should this route go?` | `New display group…` | Separate display group with its own consoles and look |
 | | `Active terminal` | Terminal on screen, following you as you switch |
 | | `Nowhere` | Displays off, inputs ignored |
-| `ADD AN INPUT`: `Which inputs should this include?` | `No input` | Display only, with no keyboard or mouse |
+| `ADD AN INPUT`: `Which input devices should this route include?` | `No input` | Display only, with no keyboard or mouse |
 | | `All keyboards` | Every keyboard, connected now or later |
 | | `All mice and touchpads` | Mice, touchpads and trackballs |
 | | `All input devices` | Keyboards, pointers and every other kind of input |
@@ -356,53 +356,53 @@ Each group in PARTS starts with its template. A template is a box with a double 
 | | `Device name` | Devices that report a given name |
 | | `Device type` | Touchscreens, tablets, joysticks and other kinds |
 | | `udev property` | Devices with a given udev property (advanced) |
-| `ADD A LOOK`: `Which look should the terminal use?` | `default look` | What vtium.conf sets |
+| `ADD A LOOK`: `Which look should the display group use?` | `default look` | What vtium.conf sets |
 | | each look the draft holds | look |
 | | `vt-console` and `builtin` | built-in look |
 
-The input maker lists the choices from `USB port` on under the heading `OR CHOOSE BY`. Each of these choices opens a picker. So does each display choice after `All displays`. The picker lists each value that the connected devices give, with the devices that each value matches now. Its last line is `Other…`, where you type a value yourself. vtium-config checks a typed value the way vtium reads a rule. When it cannot use the value, it says so in one sentence, such as `This USB port is not a port path: one looks like pci-0000:00:14.0-usb-0:3.4.`
+The input maker lists the choices from `USB port` on under the heading `OR CHOOSE BY`. Each of these choices opens a picker. So does each display choice after `All displays`. The picker lists each value that the connected devices give, with the devices that each value matches now. Its last line is `Other…`, where you type a value yourself. vtium-config checks a typed value the way vtium reads a rule. When it cannot use the value, it says so in one sentence, such as `This USB port is not a port path. Example: pci-0000:00:14.0-usb-0:3.4.`
 
-A choice makes a part, which joins its group in PARTS. The status line then says, for example, `Added DP-9: [Space] puts it in NEW PATH.` When you opened the part maker from NEW PATH, the new part also goes into the new path.
+A choice makes a part, which joins its group in PARTS. The status line then says, for example, `Added DP-9. Press [Space] to put it in NEW ROUTE.` When you opened the part maker from NEW ROUTE, the new part also goes into the new route.
 
-#### Building and adding a path
+#### Building and adding a route
 
-Space on a part picks it into NEW PATH, and Space on it again takes it out. While you pick, the line beside NEW PATH says what the path still needs, such as `Pick an input and a display, then [a] adds the path.` or `Add a display to finish this path.` What a complete path needs depends on its terminal:
+Space on a part picks it into NEW ROUTE, and Space on it again takes it out. While you pick, the line beside NEW ROUTE says what the route still needs, such as `Pick an input device and a display. Press [a] to add the route.` or `Add a display to finish this route.` What a complete route needs depends on its display group:
 
-- A path to a terminal of its own is complete once it has its terminal and at least one display.
-- A path to `Active terminal` needs at least one input and no display.
-- A path to `Nowhere` needs at least one display or input.
+- A route to a display group of its own is complete once it has its display group and at least one display.
+- A route to `Active terminal` needs at least one input and no display.
+- A route to `Nowhere` needs at least one display or input.
 
-A complete path reads `This path is complete: [a] adds it.`
+A complete route reads `This route is complete. Press [a] to add it.`
 
-Press `a` to add the path to CONFIGURATION. vtium-config checks the path first. When something conflicts, the path stays in NEW PATH and one sentence says what conflicts. For example, vtium-config refuses a name that another terminal has.
+Press `a` to add the route to CONFIGURATION. vtium-config checks the route first. When something conflicts, the route stays in NEW ROUTE and one sentence says what conflicts. For example, vtium-config refuses a name that another display group has.
 
-A display or an input can be in one path for each VT. So two paths can share a display when their terminals run on different VTs. For example, the terminal desk on VT 3 and the terminal panel on VT 4 can both show `All displays`. Each VT then shows its own terminal. Sometimes you pick a display that a path on the same VT already holds. vtium-config then refuses it and names that VT: `The display All displays is already in the terminal desk on VT 3. A display can be in one path for each VT.` An input that you put in two paths on the same VT roams instead. Adding the path moves that input to the ROAMING row. The status line says so when you pick the input.
+A display or an input can be in one route for each VT. So two routes can share a display when their display groups run on different VTs. For example, the display group desk on VT 3 and the display group panel on VT 4 can both show `All displays`. Each VT then shows its own display group. Sometimes you pick a display that a route on the same VT already holds. vtium-config then refuses it and names that VT: `The display All displays is already in the display group desk on VT 3. A display can be in one route for each VT.` An input that you put in two routes on the same VT roams instead. Adding the route moves that input to the ROAMING row. The status line says so when you pick the input.
 
-#### A terminal's card
+#### A display group's card
 
-Enter on a terminal's box opens its card. The card lists the terminal's settings: `Name`, `Look`, `Consoles`, `Login`, `When its screen is unplugged` and `Switch on Enter`. The `Look` line picks the default look, one of the draft's looks, or the built-in look `vt-console` or `builtin`. The look brings its font set and size. Up and Down move between the lines. Left and Right move between a line's choices. Enter sets the choice. On `Name`, Enter lets you type a new name.
+Enter on a display group's box opens its card. The card lists the display group's settings: `Name`, `Look`, `Consoles`, `Login`, `If its display is unplugged` and `Switch on Enter`. The `Look` line picks the default look, one of the draft's looks, or the built-in look `vt-console` or `builtin`. The look brings its font set and size. Up and Down move between the lines. Left and Right move between a line's choices. Enter sets the choice. On `Name`, Enter lets you type a new name.
 
-The `Login` line sets the program that each console of the terminal starts. It has two choices:
+The `Login` line sets the program that each console of the display group starts. It has two choices:
 
-- `Default: /bin/login -p` leaves the terminal's own `login` key unset. The choice shows the command that runs then: the `login` key at the top of vtium.conf, or vtium's default, `/bin/login -p`.
-- `Other…` lets you type a command. vtium-config keeps the command only when its first word is one of two things. It can be the full path of a program that exists and can run. Or it can be a variable such as `$SHELL`. vtium replaces such a variable with its value when the console starts. Otherwise vtium-config says in one sentence what is wrong, such as `The login program login is not a full path: start it with /.`
+- `Default: /bin/login -p` leaves the display group's own `login` key unset. The choice shows the command that runs then: the `login` key at the top of vtium.conf, or vtium's default, `/bin/login -p`.
+- `Other…` lets you type a command. vtium-config keeps the command only when its first word is one of two things. It can be the full path of a program that exists and can run. Or it can be a variable such as `$SHELL`. vtium replaces such a variable with its value when the console starts. Otherwise vtium-config says in one sentence what is wrong, such as `The login program login is not a full path. Start the path with /.`
 
-The `Switch on Enter` line sets the terminal's `switch-on-enter` key. With `on`, you can press Enter on one of the terminal's own keyboards while another VT shows, and vtium switches to the terminal's VT. With `off`, the default, vtium-config takes the key's line out of the draft. The switch has no effect in four cases:
+The `Switch on Enter` line sets the display group's `switch-on-enter` key. With `on`, you can press Enter on one of the display group's own keyboards while another VT shows, and vtium switches to the display group's VT. With `off`, the default, vtium-config takes the key's line out of the draft. The switch does nothing in four cases:
 
 - under `policy = closed`, the strict policy, which ignores any keyboard that no rule names,
-- on an isolated terminal, whose keyboards never switch the VT,
-- on a terminal that runs on every VT, and
-- on a terminal whose VTs are all above 12.
+- on an isolated display group, whose keyboards never switch the VT,
+- on a display group that runs on every VT, and
+- on a display group whose VTs are all above 12.
 
-While the cursor is on the line, the card says when one of these cases applies, such as `No effect while it runs on every VT: press [e] and choose a VT.` See [The sections of vtium.conf](head-file.md) for details.
+While the cursor is on the line, the card says when one of these cases applies, such as `Does nothing: the display group is on every VT. Press [e] and choose a VT.` See [The sections of vtium.conf](head-file.md) for details.
 
-Under its settings, the card shows WHAT THIS TERMINAL DRAWS: the terminal's font set, then its look, then its displays, joined left to right.
+Under its settings, the card shows WHAT THIS DISPLAY GROUP DRAWS: the display group's font set, then its look, then its displays, joined left to right.
 
-A path's card in CONFIGURATION changes only the settings above. The card says how to change the rest: `What a path joins changes only when you revise it: [e].` In NEW PATH, the terminal's card has two more kinds of line. The line `VTs` is where you choose `every VT`, or one VT from `VT 1` to `VT 12`. Each part of the path also has a line, where Enter disconnects that part.
+A route's card in CONFIGURATION changes only the settings above. The card says how to change the rest: `Press [e] to revise this route and change its parts.` In NEW ROUTE, the display group's card has two more kinds of line. The line `VTs` is where you choose `every VT`, or one VT from `VT 1` to `VT 12`. Each part of the route also has a line, where Enter disconnects that part.
 
-#### Revising a path
+#### Revising a route
 
-Press `e` on a path in CONFIGURATION to revise it. Revising takes the path out of CONFIGURATION and puts it into NEW PATH, with its parts picked. You can then change it and add it back with `a`. A path you add back unchanged leaves the draft exactly as it was. To remove a path, revise it and press Esc. The status line then says `Took the path you were revising out of the configuration.`
+Press `e` on a route in CONFIGURATION to revise it. Revising takes the route out of CONFIGURATION and puts it into NEW ROUTE, with its parts picked. You can then change it and add it back with `a`. A route you add back unchanged leaves the draft exactly as it was. To remove a route, revise it and press Esc. The status line then says `Took the revised route out of the configuration.`
 
 #### Labels
 
@@ -410,15 +410,15 @@ Enter on a display or an input in PARTS opens its detail, whose first line is `L
 
 #### Saving
 
-The top row counts the changes not saved, and the line under the tab bar says what the policy does with a keyboard that no rule names, such as `policy open: a keyboard no rule names types into the active terminal`. Ctrl+S, from any tab, opens Save's review of the whole configuration, and Ctrl+S there saves it. While a card or a list is open, Esc closes it first, with its changes kept. [How vtium-config changes them](change-the-configuration.md#how-vtium-config-changes-them) describes the review and the sudo step, and [How an install reaches the VTs](#how-an-install-reaches-the-vts) the steps after it.
+The top row counts the changes not saved, and the line under the tab bar says what the policy does with a keyboard that no rule names, such as `policy open: keyboards that the rules don't identify go to the active terminal`. Ctrl+S, from any tab, opens Save's review of the whole configuration, and Ctrl+S there saves it. While a card or a list is open, Esc closes it first, with its changes kept. [How vtium-config changes them](change-the-configuration.md#how-vtium-config-changes-them) describes the review and the sudo step, and [How an install reaches the VTs](#how-an-install-reaches-the-vts) the steps after it.
 
-The File menu holds the rest of the document's actions. Show changes lists what is not saved, Edit as text opens the configuration in your editor, and Revert to saved drops the changes after a question. History loads a version that an earlier save replaced, as one change. New starts a configuration from what is saved or from vtium's defaults.
+The File menu holds the rest of the document's actions. Show changes lists what is not saved, Edit as text opens the configuration in your editor, and Revert to saved drops the changes after a question. History loads a snapshot that an earlier save replaced, as one change. New starts a configuration from what is saved or from vtium's defaults.
 
 `q` quits vtium-config. With changes that are not saved, it asks first: `[s]` saves them, then quits, `[q]` quits and the draft keeps them, and Esc stays. Ctrl-C quits without asking. The draft keeps every change, so vtium-config opens them again next time.
 
 #### The keys
 
-Esc closes what is open, such as a card or a list box. Esc on NEW PATH clears it, and when you were revising a path, the path leaves the configuration. `d` reads the connected displays and input devices again. [vtium-config's screens and keys](reference/vtium-config-keys.md) lists what each key does on each screen.
+Esc closes what is open, such as a card or a list box. Esc on NEW ROUTE clears it, and when you were revising a route, the route leaves the configuration. `d` reads the connected displays and input devices again. [vtium-config's screens and keys](reference/vtium-config-keys.md) lists what each key does on each screen.
 
 The mouse selects a box with a click and opens it with a second click.
 

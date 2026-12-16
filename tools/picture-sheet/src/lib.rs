@@ -733,6 +733,9 @@ pub struct Options {
     /// The sources whose baselines the sheet shows, or every source when
     /// empty.
     pub only: Vec<Source>,
+    /// Leave out the baselines that an unapproved list names and that did
+    /// not move or change between the two commits.
+    pub changed: bool,
 }
 
 /// Gathers the sheet: the baselines, their pictures, the text under each
@@ -778,7 +781,7 @@ pub fn gather(options: &Options) -> Result<Sheet> {
     for file in &files {
         if let Some(row) = unapproved.row(file) {
             named.insert((row.list, row.name));
-            if !shown.contains(file) {
+            if !shown.contains(file) && !options.changed {
                 baselines.push(Baseline {
                     change: Change::Listed,
                     path: file.clone(),
