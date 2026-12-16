@@ -888,7 +888,7 @@ pub(crate) mod tests {
         assert_eq!(f.glyphs.len(), 3);
         // the glyphs CHARS counts are still held to it
         let e = font(text.replace("CHARS 99", "CHARS 2").as_bytes()).expect_err("CHARS 2");
-        assert!(e.contains("more glyphs than CHARS"), "{e}");
+        assert!(e.contains(&words::bdf_line_n_more_glyphs_than(50)), "{e}");
         // an unencoded glyph is read as any other, so a malformed one refuses
         let e = font(bdf(&unencoded.replace("BBX 1 1 0 0", "BBX 1 1 0")).as_bytes())
             .expect_err("a malformed BBX");
@@ -921,7 +921,7 @@ pub(crate) mod tests {
             ),
             (
                 a.replace("CHARS 99", "CHARS 1"),
-                "BDF line 24: more glyphs than CHARS",
+                words::bdf_line_n_more_glyphs_than(24).as_str(),
             ),
             (a.replace("CHARS 99", "CHARS 65536"), words::TOO_MANY_GLYPHS),
             (

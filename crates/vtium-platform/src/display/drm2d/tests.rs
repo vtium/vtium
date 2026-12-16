@@ -4551,9 +4551,10 @@ fn a_path_blob_past_blob_max_is_refused_unread() {
     let v = awake(Drm2d::with(card, ModePolicy::default()).unwrap());
     assert_eq!(
         logs::at_least(Level::Warn),
-        [
-            "cannot read the PATH of connector HDMI-A-2: the blob is 4097 bytes, past the 4096 vtium reads"
-        ]
+        [format!(
+            "cannot read the PATH of connector HDMI-A-2: {}",
+            crate::display::words::blob_len_bytes_past_blob_max(4097, 4096)
+        )]
     );
     let a = v.identity(DisplayId(A)).unwrap();
     assert_eq!(a.connector_path.as_deref().map(str::len), Some(4096));
