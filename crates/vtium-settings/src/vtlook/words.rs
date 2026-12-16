@@ -120,9 +120,7 @@ pub fn missing_because(why: impl fmt::Display) -> String {
 /// Why vtium treats a `.cube` file as missing: it is larger than `mib` MiB,
 /// `bytes` bytes.
 pub fn cube_too_large(mib: impl fmt::Display, bytes: impl fmt::Display) -> String {
-    format!(
-        "the .cube file exceeds the size limit of {mib} MiB ({bytes} bytes)."
-    )
+    format!("the .cube file exceeds the size limit of {mib} MiB ({bytes} bytes).")
 }
 
 /// Why vtium treats a `.cube` or shader file as missing: the system's error

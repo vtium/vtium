@@ -309,9 +309,7 @@ pub fn missing_because(why: impl fmt::Display) -> String {
 /// Why vtium treats a shader file as missing: it is larger than `kib` KiB,
 /// `shader_file_max` bytes.
 pub fn shader_too_large(kib: impl fmt::Display, shader_file_max: impl fmt::Display) -> String {
-    format!(
-        "the shader file exceeds the size limit of {kib} KiB ({shader_file_max} bytes)."
-    )
+    format!("the shader file exceeds the size limit of {kib} KiB ({shader_file_max} bytes).")
 }
 
 /// Why vtium treats a shader file as missing: the system's error `kind`.

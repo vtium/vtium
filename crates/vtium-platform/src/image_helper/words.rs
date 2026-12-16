@@ -33,7 +33,8 @@ pub const NEITHER_VTIUM_IMAGE_NOR_NOBODY_EXISTS: &str = "neither vtium-image nor
 
 /// An error or a note about the image helper, as the console starts it and
 /// talks to it. The console logs it.
-pub const VTIUM_ROOT_BUT_HOLDS_GROUP_0: &str = "vtium is running as a non-root user with group ID 0";
+pub const VTIUM_ROOT_BUT_HOLDS_GROUP_0: &str =
+    "vtium is running as a non-root user with group ID 0";
 
 /// An error or a note about the image helper, as the console starts it and
 /// talks to it. The console logs it.

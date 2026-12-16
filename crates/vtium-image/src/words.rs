@@ -155,8 +155,7 @@ pub const FRAMES_FLAG_WITHOUT_ANY_IMAGE_FLAG: &str = "the frames flag without th
 
 /// Why the console or the image helper refuses a packet on the socket
 /// between them. The log line of the refusal shows it.
-pub const REQUEST_NEEDS_MORE_BYTES_THAN_BUDGET: &str =
-    "request exceeds the byte limit";
+pub const REQUEST_NEEDS_MORE_BYTES_THAN_BUDGET: &str = "request exceeds the byte limit";
 
 /// Why the console or the image helper refuses a packet on the socket
 /// between them. The log line of the refusal shows it.

@@ -80,17 +80,13 @@ pub fn closed_policy(vt: u16) -> String {
 
 /// The answer `error trial-running`.
 pub fn trial_running(vt: u16) -> String {
-    format!(
-        "vtium cannot reload on VT {vt} during a live trial. Try again when the trial ends."
-    )
+    format!("vtium cannot reload on VT {vt} during a live trial. Try again when the trial ends.")
 }
 
 /// The answer `kept`: a person pressed k during the trial of a
 /// configuration on VT `vt`.
 pub fn kept(vt: u16) -> String {
-    format!(
-        "vtium kept the new configuration on VT {vt}. Someone pressed [k] at the console."
-    )
+    format!("vtium kept the new configuration on VT {vt}. Someone pressed [k] at the console.")
 }
 
 /// The answer `error no-candidate`.

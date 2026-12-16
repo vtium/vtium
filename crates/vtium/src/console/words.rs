@@ -812,7 +812,9 @@ pub fn template_names(unit: &str) -> String {
     let who = match unit {
         "vtium" => "vtium in direct mode",
         "vtium-seat" => "vtium in seat mode",
-        "vtium-seat-split" => "vtium in seat mode, split into a root process and a rendering process",
+        "vtium-seat-split" => {
+            "vtium in seat mode, split into a root process and a rendering process"
+        }
         "getty" => "a login prompt (getty)",
         "kmsconvt" => "kmscon",
         "vtium-dev" => "the development build of vtium",

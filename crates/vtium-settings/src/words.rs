@@ -298,7 +298,8 @@ pub fn not_replaceable(path: impl fmt::Display) -> String {
 
 /// Why vtium-config keeps no copy of the earlier file: it is not a
 /// regular file.
-pub const EARLIER_NOT_A_FILE: &str = "vtium-config cannot back up the previous file because it is not a regular file";
+pub const EARLIER_NOT_A_FILE: &str =
+    "vtium-config cannot back up the previous file because it is not a regular file";
 
 /// Why vtium-config cannot replace the file at `path`: `name` is not
 /// the name of a file in its folder.

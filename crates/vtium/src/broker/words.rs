@@ -145,7 +145,8 @@ pub fn systemd_not_told(why: &std::io::Error) -> String {
 
 /// The journal line of a reload that SIGHUP or a request asked for while
 /// a trial of a new configuration runs, so nothing changes.
-pub const RELOAD_TRIAL_RUNNING: &str = "vtium cannot reload vtium.conf during a live trial. Try again when the trial ends.";
+pub const RELOAD_TRIAL_RUNNING: &str =
+    "vtium cannot reload vtium.conf during a live trial. Try again when the trial ends.";
 
 /// The journal line of a trial asked for when no candidate is staged in
 /// the VT's run directory, or the staged files fail the check.
@@ -527,7 +528,9 @@ pub fn cannot_start_drawing_process<R>(
     e: impl fmt::Display,
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
-    out(format_args!("vtium cannot start its rendering process: {e}"))
+    out(format_args!(
+        "vtium cannot start its rendering process: {e}"
+    ))
 }
 
 /// An error that `gpu_cache` gives.

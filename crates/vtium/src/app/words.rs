@@ -33,7 +33,8 @@ pub const RELOADED: &str = "vtium reloaded vtium.conf.";
 
 /// The log line of a reload that changed nothing because a trial of a
 /// new configuration runs.
-pub const RELOAD_TRIAL_RUNNING: &str = "vtium cannot reload vtium.conf during a live trial. Try again when the trial ends.";
+pub const RELOAD_TRIAL_RUNNING: &str =
+    "vtium cannot reload vtium.conf during a live trial. Try again when the trial ends.";
 
 /// The log line of a trial that began, with `path`, the vtium.conf vtium
 /// tries.
@@ -63,7 +64,8 @@ pub const BLANK_IN_TRIAL: &str =
     "vtium cannot blank the displays during a live trial of a new configuration.";
 
 /// The log line of a trial that ended by going back.
-pub const WENT_BACK: &str = "vtium restored the configuration that was active before the live trial.";
+pub const WENT_BACK: &str =
+    "vtium restored the configuration that was active before the live trial.";
 
 /// The log line of a trial or a preview asked for on the control socket
 /// with no candidate staged, or one that fails the ownership check.
@@ -140,7 +142,8 @@ pub fn trial_not_read(error: &std::io::Error) -> String {
 /// batch file staged or not, or files that fail the check. Nothing
 /// changes.
 #[cfg(feature = "split")]
-pub const TRIAL_NOT_AS_STAGED: &str = "The live trial did not start. The rendering and root processes found different staged files.";
+pub const TRIAL_NOT_AS_STAGED: &str =
+    "The live trial did not start. The rendering and root processes found different staged files.";
 
 /// The log line of a trial under the privilege split that the drawing
 /// process cannot serve, because it cannot make or watch the connection

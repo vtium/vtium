@@ -1256,7 +1256,8 @@ pub const LINE_SKIPPED: &str = "vtium.conf not used: running the built-in config
 
 /// The console's line when vtium.conf has errors and vtium runs the parts
 /// without errors, worded as ADR-1401's outcomes table words it.
-pub const LINE_PARTLY: &str = "vtium.conf contains errors. vtium is using only the valid parts of the file.";
+pub const LINE_PARTLY: &str =
+    "vtium.conf contains errors. vtium is using only the valid parts of the file.";
 
 /// The console's line when vtium.conf has errors and its closed policy turns
 /// all input off, worded as ADR-1401's outcomes table words it.
@@ -1295,7 +1296,8 @@ pub fn drops_file(f: &mut fmt::Formatter<'_>, policy: impl fmt::Display) -> fmt:
 }
 
 /// What vtium drops for an error in a head's section.
-pub const DROPS_HEAD: &str = "Because of this error, vtium ignores this display group and all rules that refer to it.";
+pub const DROPS_HEAD: &str =
+    "Because of this error, vtium ignores this display group and all rules that refer to it.";
 
 /// What vtium drops for an error that costs a whole section.
 pub const DROPS_SECTION: &str = "Because of this error, vtium skips this entire section.";

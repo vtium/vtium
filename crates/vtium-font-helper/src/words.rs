@@ -1256,7 +1256,8 @@ pub const STRIKE_CELL_ASKED: &str = "a strike at a cell not asked for";
 
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.
-pub const MORE_CLUSTERS_THAN_REQUEST_ASKED: &str = "the response contains more clusters than requested";
+pub const MORE_CLUSTERS_THAN_REQUEST_ASKED: &str =
+    "the response contains more clusters than requested";
 
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.
@@ -1325,8 +1326,7 @@ pub const COLOR_CODEPOINT_REQUEST_DOES_COVER: &str = "a color codepoint the requ
 
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.
-pub const COLOR_CODEPOINTS_SORTED_NAME_ONE_TWICE: &str =
-    "duplicate or unsorted color code points";
+pub const COLOR_CODEPOINTS_SORTED_NAME_ONE_TWICE: &str = "duplicate or unsorted color code points";
 
 /// Why the font helper cannot draw an outline font. The console logs it,
 /// and vtium-config shows it beside the font.

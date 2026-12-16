@@ -311,21 +311,25 @@ pub fn link_copied(uri: &str) -> String {
 /// The notice when a picture that a console's program sent holds more
 /// than 512 MiB of pixels, the most a console's session process may pass
 /// the process that draws, which then does not show it.
-pub const PICTURE_TOO_LARGE: &str = "Cannot display image. Its pixel data exceeds the 512 MiB limit per image.";
+pub const PICTURE_TOO_LARGE: &str =
+    "Cannot display image. Its pixel data exceeds the 512 MiB limit per image.";
 
 /// The notice when a picture would take a console's pictures past
 /// `image-storage-limit`, so the process that draws does not keep it.
-pub const PICTURE_OVER_BUDGET: &str = "Cannot display image. Storing it would exceed this console's image-storage-limit.";
+pub const PICTURE_OVER_BUDGET: &str =
+    "Cannot display image. Storing it would exceed this console's image-storage-limit.";
 
 /// The notice when vtium's process for a console passed a picture in a
 /// form the process that draws does not take, such as a memory file that
 /// can still change, so the picture is not shown.
-pub const PICTURE_REFUSED: &str = "Cannot display image. The console process sent image data in an unsupported format.";
+pub const PICTURE_REFUSED: &str =
+    "Cannot display image. The console process sent image data in an unsupported format.";
 
 /// The notice when vtium's root process stopped starting a console's
 /// session process again, as it kept ending, so the console's session
 /// ended as at its program's exit.
-pub const SESSION_PROCESS_GAVE_UP: &str = "vtium ended the session because its console process stopped repeatedly.";
+pub const SESSION_PROCESS_GAVE_UP: &str =
+    "vtium ended the session because its console process stopped repeatedly.";
 
 /// The notice when the selected text a copy asked for holds more than
 /// 16 MiB, so nothing was copied.
@@ -334,12 +338,12 @@ pub const COPY_TOO_LARGE: &str = "Copy failed. The selection exceeds the 16 MiB 
 /// The notice when vtium's process for a console answered a copy in a
 /// form the process that draws does not take, such as text that is not
 /// UTF-8 or a link's address past the bound of one, so nothing was copied.
-pub const COPY_REFUSED: &str = "Copy failed. The console process sent text in an unsupported format.";
+pub const COPY_REFUSED: &str =
+    "Copy failed. The console process sent text in an unsupported format.";
 
 /// The notice when a paste holds more than 16 MiB, the most a paste
 /// passes to a console's session process, so nothing was pasted.
-pub const PASTE_TOO_LARGE: &str =
-    "Paste failed. The text exceeds the 16 MiB paste limit.";
+pub const PASTE_TOO_LARGE: &str = "Paste failed. The text exceeds the 16 MiB paste limit.";
 
 /// What `vtium blank` and `vtium wake` print: their usage, the errors in
 /// their words, and what became of the request.
