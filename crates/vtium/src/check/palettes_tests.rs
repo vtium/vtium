@@ -369,7 +369,7 @@ fn with_active_counts_a_resource_the_draft_activates_as_active() {
     let inactive = |out: &Outcome| {
         out.stderr
             .iter()
-            .any(|l| l.starts_with(&named) && l.contains("The color scheme is not active"))
+            .any(|l| l.starts_with(&named) && l.contains("because the color scheme is not active"))
     };
     let out = outcome_on(&["--no-devices", &configdir, f.as_str()], &host);
     assert!(inactive(&out), "{:#?}", out.stderr);

@@ -104,7 +104,7 @@ fn check_config_names_the_package_list_a_refused_file_turns_off() {
     let finding = naming(&counted, &ours).unwrap_or_default();
     assert!(
         finding.ends_with(&format!(
-            " Its name still turns off the package's list {}.",
+            " The name of this list still turns off the package's list {}.",
             theirs.display()
         )),
         "{counted:#?}"
@@ -131,7 +131,7 @@ fn check_config_names_a_minus_line_in_a_list() {
         naming(&counted, &list),
         Some(
             format!(
-                "{}:2: This line starts with -, which turns a path off, and only batch.conf can turn a path off. Because of this, vtium ignores the line.",
+                "{}:2: vtium ignores this line. This line starts with -, which turns a path off. Only batch.conf can turn a path off.",
                 list.display()
             )
             .as_str()
@@ -164,7 +164,7 @@ fn check_config_names_each_list_past_the_merged_bound() {
     let past = |list: usize| {
         let path = m.admin(&format!("list{list:02}.conf"));
         format!(
-            "{}: vtium activates nothing from this list of active resources, because the paths of the lists before it already come close to {MERGED_BATCH_MAX} bytes, the most vtium holds, and this list would pass that. Remove the lists this machine does not need.",
+            "{}: vtium activates nothing from this list of active resources. With this list, the paths of the lists would pass {MERGED_BATCH_MAX} bytes, the most that vtium holds. Remove the lists that this machine does not need.",
             path.display()
         )
     };

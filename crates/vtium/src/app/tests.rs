@@ -1194,7 +1194,7 @@ fn a_chain_past_the_cap_at_a_display_s_size_drops_the_head_to_the_built_in_vtloo
     assert_eq!(lines.len(), 1, "{lines:#?}");
     assert!(
         lines.iter().all(|l| l.contains("checking: at 320x160:")
-            && l.ends_with("head a draws the built-in vtlook instead")),
+            && l.ends_with("display group a draws the built-in vtlook instead")),
         "{lines:#?}"
     );
 }
@@ -2139,7 +2139,10 @@ fn a_start_reads_and_logs_a_vtlook_once_for_the_files_head() {
         .filter(|l| l.contains("gone"))
         .collect();
     assert_eq!(lines.len(), 1, "{lines:?}");
-    assert!(lines.iter().all(|l| l.contains("head desk")), "{lines:?}");
+    assert!(
+        lines.iter().all(|l| l.contains("display group desk")),
+        "{lines:?}"
+    );
 }
 
 /// A seat whose one head draws the font set `t`, whose first source

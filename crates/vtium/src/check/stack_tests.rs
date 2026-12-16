@@ -191,7 +191,7 @@ fn a_head_that_names_a_built_in_look_names_a_look_vtium_knows() {
     assert_eq!(
         unknown,
         [&format!(
-            "{f}:9: Head \"d\" uses the default look, because vtium.conf has no look named \"mystery\". Add a `[look NAME]` section with that name, or change the head's `look`."
+            "{f}:9: Head \"d\" uses the default look, because vtium.conf has no look named \"mystery\". Add a `[look NAME]` section with that name, or change the `look` line of the display group."
         )],
         "{:#?}",
         out.stderr

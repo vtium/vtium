@@ -7,9 +7,9 @@ use vtium_term::{Mods, MouseButton};
 const PANIC: &str = concat!(
     "vtium.conf has errors and counts as closed: all input is off.\n",
     "No display group can run because of the errors in /etc/vtium/vtium.conf, listed below.\n",
-    "/etc/vtium/vtium.conf:4: `consoles` cannot be \"0\": it takes 1 or more.\n",
-    "/etc/vtium/vtium.conf:5: `isolated` cannot be \"maybe\". Change it to one of `yes`, `no`.\n",
-    "/etc/vtium/vtium.conf:7: This rule sends devices to head \"k\\u{202e}x\", but the file has no head of that name. Correct the name, or add a `[head NAME]` section for it.\n",
+    "/etc/vtium/vtium.conf:4: `consoles` cannot be \"0\". `consoles` takes 1 or more.\n",
+    "/etc/vtium/vtium.conf:5: `isolated` cannot be \"maybe\". Change the value to one of `yes`, `no`.\n",
+    "/etc/vtium/vtium.conf:7: This rule sends devices to display group \"k\\u{202e}x\", but the file has no display group of that name. Correct the name, or add a `[head NAME]` section for \"k\\u{202e}x\".\n",
     "More errors: 2\n",
     "This console takes no input. For the full report, run vtium check-config /etc/vtium/vtium.conf over ssh or from other boot media.",
 );
@@ -159,7 +159,7 @@ fn the_panic_screen_lists_an_unreadable_policy_lines_error_first() {
     assert!(
         items
             .get(1)
-            .is_some_and(|i| i.starts_with("/etc/vtium/vtium.conf: This file is too long")),
+            .is_some_and(|i| i.starts_with("/etc/vtium/vtium.conf: This file is longer than")),
         "{items:?}"
     );
     assert!(

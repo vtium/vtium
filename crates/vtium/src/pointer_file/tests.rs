@@ -596,7 +596,7 @@ fn a_link_that_leaves_the_theme_fails_and_one_inside_passes() {
     assert_eq!(
         read(&linked, &gate(&rule, &linked), POINTER_SVG_BYTES_MAX),
         Err(format!(
-            "vtium does not read the pointer file {l}, because {l} is a symbolic link, and vtium uses no resource reached through one.",
+            "vtium does not read the pointer file {l}, because {l} is a symbolic link. vtium does not follow a symbolic link to a resource.",
             l = linked.display()
         ))
     );

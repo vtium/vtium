@@ -439,7 +439,7 @@ mod tests {
         };
         assert!(
             line.starts_with(&format!(
-                "Color scheme mine ({}): The color scheme is not active,",
+                "Color scheme mine ({}): vtium treats the file as missing, because the color scheme is not active.",
                 etc.join("mine.palette").display()
             )),
             "{line}"

@@ -88,7 +88,7 @@ fn the_helper_reads_a_font_only_while_the_batch_lists_it() {
     assert_eq!(
         none,
         format!(
-            "missing\t1\tbdf:{0}\t{0}: vtium treats this file as missing, because it is not among the active fonts.",
+            "missing\t1\tbdf:{0}\t{0}: vtium treats this file as missing, because the font is not active.",
             font.display()
         )
     );
