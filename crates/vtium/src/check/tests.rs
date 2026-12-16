@@ -3927,8 +3927,11 @@ fn a_missing_font_is_a_warning_and_an_older_one_a_note() {
     assert_eq!(idle.status, vtium_settings::CHECK_MISSING_FONTS);
     assert_eq!(
         idle.stderr,
-        [format!(
-            "Font set desk needs the font Gone Mono, and the file /usr/share/fonts/gone.otf of that font is not active. vtium treats the font as missing and draws its characters from the next font in the font set. A font is active while {b} lists the path of the font file. To activate the font, press [Space] on it in vtium-config's Fonts tab, or run vtium-config activate with the path of the file. Then install the change."
+        [words::needed_font_inactive(
+            "desk",
+            "Gone Mono",
+            "/usr/share/fonts/gone.otf",
+            b
         )]
     );
     let open = check(
