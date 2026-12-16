@@ -129,8 +129,8 @@ impl Boot {
 }
 
 const OFF: &str = "BOOT_IMAGE=/vmlinuz root=/dev/sda1 vtium.enable=0 quiet\n";
-const CLOSED: &str = "version = 1\npolicy = closed\n[head a]\n[rules]\ndisplay * -> a\n";
-const OPEN: &str = "version = 1\npolicy = open\n[head a]\n[rules]\ndisplay * -> a\n";
+const CLOSED: &str = "version = 1\npolicy = closed\n[display-group a]\n[rules]\ndisplay * -> a\n";
+const OPEN: &str = "version = 1\npolicy = open\n[display-group a]\n[rules]\ndisplay * -> a\n";
 
 // covers: platform.heads.policy
 #[test]
@@ -149,7 +149,7 @@ fn under_a_trusted_closed_file_the_key_writes_the_marker_and_exits() {
 // covers: platform.heads.policy
 #[test]
 fn under_a_policy_line_vtium_cannot_read_the_key_writes_the_marker() {
-    let text = "version = 1\npolicy = opne\n[head a]\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\npolicy = opne\n[display-group a]\n[rules]\ndisplay * -> a\n";
     let boot = Boot::new("unreadable-policy", OFF, &Conf::File(text, 0o644));
     assert_eq!(boot.start(), Some(1));
     assert!(boot.marker().is_file());
@@ -161,7 +161,7 @@ fn under_a_policy_line_vtium_cannot_read_the_key_writes_the_marker() {
 // covers: platform.heads.policy
 #[test]
 fn under_a_closed_file_with_broken_sections_the_key_writes_the_marker() {
-    let text = "policy = closed\n[head a]\nconsoles = 0\n[rules]\ndisplay * -> nowhere\n";
+    let text = "policy = closed\n[display-group a]\nconsoles = 0\n[rules]\ndisplay * -> nowhere\n";
     let boot = Boot::new("closed-broken", OFF, &Conf::File(text, 0o644));
     assert_eq!(boot.start(), Some(1));
     assert!(boot.marker().is_file());

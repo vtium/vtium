@@ -99,7 +99,7 @@ fn the_shipped_rules_roam_keyboards_keys_and_pointers_and_close_the_rest() {
 #[test]
 fn the_first_matching_rule_places_a_device_and_no_match_has_a_default() {
     let c = config(
-        "version = 1\n[head a]\n[head b]\n[rules]\ninput class:mouse -> b\ninput class:keyboard -> a\ninput class:keyboard -> b\ndisplay connector:*/HDMI-* -> b\n",
+        "version = 1\n[display-group a]\n[display-group b]\n[rules]\ninput class:mouse -> b\ninput class:keyboard -> a\ninput class:keyboard -> b\ndisplay connector:*/HDMI-* -> b\n",
     );
     let both = keyboard().with_class(Class::Mouse);
     assert_eq!(
@@ -138,7 +138,7 @@ fn the_first_matching_rule_places_a_device_and_no_match_has_a_default() {
 
 #[test]
 fn a_rule_matches_only_its_own_kind() {
-    let c = config("version = 1\n[head a]\n[rules]\ninput * -> a\n");
+    let c = config("version = 1\n[display-group a]\n[rules]\ninput * -> a\n");
     assert_eq!(c.walk(&Identity::display()).place, Place::Off);
     assert_eq!(c.walk(&Identity::input()).place, Place::Head(0));
 }
@@ -146,7 +146,7 @@ fn a_rule_matches_only_its_own_kind() {
 #[test]
 fn a_rules_tokens_must_all_hold() {
     let c = config(
-        "version = 1\n[head a]\n[rules]\ninput path:pci-0000:15:00.0-usb-0:3.4.1 serial:aaaa:0002:NUMPAD0001 -> a\n",
+        "version = 1\n[display-group a]\n[rules]\ninput path:pci-0000:15:00.0-usb-0:3.4.1 serial:aaaa:0002:NUMPAD0001 -> a\n",
     );
     let mut unit = at_path(keyboard(), "pci-0000:15:00.0-usb-0:3.4.1:1.0");
     assert_eq!(c.walk(&unit).place, Place::Roaming, "no serial");
@@ -170,7 +170,9 @@ fn a_rules_tokens_must_all_hold() {
 
 #[test]
 fn path_takes_its_devices_interfaces_and_the_devices_on_a_hub_below_it_and_nothing_beside_it() {
-    let c = config("version = 1\n[head a]\n[rules]\ninput path:pci-0000:15:00.0-usb-0:3.3 -> a\n");
+    let c = config(
+        "version = 1\n[display-group a]\n[rules]\ninput path:pci-0000:15:00.0-usb-0:3.3 -> a\n",
+    );
     for (path, want) in [
         ("pci-0000:15:00.0-usb-0:3.3", Place::Head(0)),
         ("pci-0000:15:00.0-usb-0:3.3:1.0", Place::Head(0)),
@@ -191,7 +193,7 @@ fn path_takes_its_devices_interfaces_and_the_devices_on_a_hub_below_it_and_nothi
 #[test]
 fn each_input_key_reads_its_own_fact() {
     let c = config(
-        "version = 1\n[head a]\n[rules]\n\
+        "version = 1\n[display-group a]\n[rules]\n\
          input serial:AAAA:0X0002:SN:WITH:COLONS -> a\n\
          input bluetooth:aa:bb:cc:dd:ee:ff -> a\n\
          input id:046d:c52b -> a\n\
@@ -243,7 +245,7 @@ fn each_input_key_reads_its_own_fact() {
 #[test]
 fn each_display_key_reads_its_own_fact() {
     let c = config(
-        "version = 1\n[head a]\n[rules]\n\
+        "version = 1\n[display-group a]\n[rules]\n\
          display edid:BBB:0x0002:SMALL:00:01 -> a\n\
          display connector-path:mst:213-1 -> a\n\
          display connector:pci-0000:03:00.0/DP-* -> a\n\
@@ -326,7 +328,9 @@ fn with_error(text: &str) -> String {
 #[test]
 fn under_open_the_display_guard_lights_the_boot_display_in_the_first_head() {
     let devices = desk_and_panel();
-    let dark = with_error("version = 1\n[head desk]\n[head panel]\n[rules]\ndisplay * -> off\n");
+    let dark = with_error(
+        "version = 1\n[display-group desk]\n[display-group panel]\n[rules]\ndisplay * -> off\n",
+    );
     let p = survivors(&dark).place(&devices, None);
     assert!(p.never_dark);
     assert_eq!(
@@ -365,7 +369,7 @@ fn under_open_the_display_guard_lights_the_boot_display_in_the_first_head() {
     );
 
     let p = survivors(&with_error(
-        "version = 1\n[head a]\n[rules]\ndisplay connector:*/HDMI-* -> a\ndisplay * -> off\n",
+        "version = 1\n[display-group a]\n[rules]\ndisplay connector:*/HDMI-* -> a\ndisplay * -> off\n",
     ))
     .place(&devices, None);
     assert!(
@@ -380,8 +384,10 @@ fn under_open_the_display_guard_lights_the_boot_display_in_the_first_head() {
     // a valid file keeps the table, with or without a VT number: the
     // displays the rules turn off stay blank, and a file that defines
     // nothing runs the built-in default
-    let p = config("version = 1\n[head desk]\n[head panel]\n[rules]\ndisplay * -> off\n")
-        .place(&devices, None);
+    let p = config(
+        "version = 1\n[display-group desk]\n[display-group panel]\n[rules]\ndisplay * -> off\n",
+    )
+    .place(&devices, None);
     assert!(!p.never_dark);
     assert_eq!(
         (p.placed[0].place, p.placed[1].place),
@@ -414,7 +420,7 @@ fn with_no_display_lit_at_start_and_none_on_the_boot_card_the_first_connected_on
     second.order = 5;
     let devices = [later, first, second];
     let p = survivors(&with_error(
-        "version = 1\n[head a]\n[rules]\ndisplay * -> off\n",
+        "version = 1\n[display-group a]\n[rules]\ndisplay * -> off\n",
     ))
     .place(&devices, None);
     assert!(p.never_dark, "a connected display always lights");
@@ -435,7 +441,7 @@ fn under_open_the_anti_lockout_guard_makes_every_keyboard_roam_while_none_reache
         "pci-0000:15:00.0-usb-0:3.4.4:1.0",
     );
     devices.push(mouse);
-    let stranded = "version = 1\n[head desk]\n[head panel]\n[rules]\ndisplay connector:*/DP-* -> desk\ndisplay * -> off\ninput class:keyboard -> panel\ninput * -> desk\n";
+    let stranded = "version = 1\n[display-group desk]\n[display-group panel]\n[rules]\ndisplay connector:*/DP-* -> desk\ndisplay * -> off\ninput class:keyboard -> panel\ninput * -> desk\n";
     let p = config(stranded).place(&devices, None);
     assert!(p.anti_lockout);
     assert_eq!(
@@ -465,8 +471,7 @@ fn under_open_the_anti_lockout_guard_makes_every_keyboard_roam_while_none_reache
         (Place::Head(1), Place::Head(1))
     );
 
-    let ignored =
-        "version = 1\n[head desk]\n[rules]\ndisplay * -> desk\ninput class:keyboard -> ignore\n";
+    let ignored = "version = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\ninput class:keyboard -> ignore\n";
     let p = config(ignored).place(&devices, None);
     assert!(
         p.anti_lockout,
@@ -474,7 +479,7 @@ fn under_open_the_anti_lockout_guard_makes_every_keyboard_roam_while_none_reache
     );
     assert_eq!(p.placed[2].place, Place::Roaming);
 
-    let one_reaches = "version = 1\n[head desk]\n[head panel]\n[rules]\ndisplay connector:*/DP-* -> desk\ndisplay * -> off\ninput path:pci-0000:15:00.0-usb-0:3.3 -> desk\ninput class:keyboard -> panel\n";
+    let one_reaches = "version = 1\n[display-group desk]\n[display-group panel]\n[rules]\ndisplay connector:*/DP-* -> desk\ndisplay * -> off\ninput path:pci-0000:15:00.0-usb-0:3.3 -> desk\ninput class:keyboard -> panel\n";
     let p = config(one_reaches).place(&devices, None);
     assert!(
         !p.anti_lockout,
@@ -488,7 +493,7 @@ fn under_open_the_anti_lockout_guard_makes_every_keyboard_roam_while_none_reache
 fn a_device_marked_a_token_or_a_numpad_does_not_count_as_a_keyboard() {
     let mut devices = desk_and_panel();
     devices.truncate(3);
-    let rules = "version = 1\n[head desk]\n[head panel]\n[rules]\ndisplay * -> desk\ninput path:pci-0000:15:00.0-usb-0:3.3 -> desk\n";
+    let rules = "version = 1\n[display-group desk]\n[display-group panel]\n[rules]\ndisplay * -> desk\ninput path:pci-0000:15:00.0-usb-0:3.3 -> desk\n";
     for role in ["token", "numpad"] {
         devices[2]
             .properties
@@ -510,7 +515,7 @@ fn a_device_marked_a_token_or_a_numpad_does_not_count_as_a_keyboard() {
 // covers: platform.heads.rescue-key
 #[test]
 fn the_rescue_key_takes_a_keyboard_under_open_unless_its_head_is_isolated() {
-    let kiosk = "version = 1\n[head desk]\n[head kiosk]\nisolated = yes\n";
+    let kiosk = "version = 1\n[display-group desk]\n[display-group kiosk]\nisolated = yes\n";
     let c = config(kiosk);
     let placed = |place| Placed {
         place,
@@ -528,7 +533,9 @@ fn the_rescue_key_takes_a_keyboard_under_open_unless_its_head_is_isolated() {
 
     // under closed the rescue key is off for every head, one that writes
     // `isolated = no` included
-    let off = config(&closed("version = 1\n[head desk]\nisolated = no\n"));
+    let off = config(&closed(
+        "version = 1\n[display-group desk]\nisolated = no\n",
+    ));
     for place in [Place::Head(0), Place::Ignore, Place::DefaultHead] {
         assert!(!off.rescue(&placed(place)), "{place:?}");
     }
@@ -581,12 +588,12 @@ fn layer_one_warns_of_pointer_only_heads_ignored_keyboards_and_single_keyboards(
         "pci-0000:15:00.0-usb-0:3.4.4:1.0",
     ));
     let c = config(
-        "version = 1\n[head desk]\n[head panel]\n[rules]\ndisplay * -> desk\ninput class:keyboard -> panel\ninput class:mouse -> desk\n",
+        "version = 1\n[display-group desk]\n[display-group panel]\n[rules]\ndisplay * -> desk\ninput class:keyboard -> panel\ninput class:mouse -> desk\n",
     );
     assert_eq!(c.lockout(&devices), [Lockout::PointersOnly { head: 0 }]);
 
     let c = config(
-        "version = 1\n[head desk]\n[rules]\ndisplay * -> desk\ninput path:pci-0000:15:00.0-usb-0:3.3 -> desk\n",
+        "version = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\ninput path:pci-0000:15:00.0-usb-0:3.3 -> desk\n",
     );
     assert_eq!(
         c.lockout(&devices),
@@ -594,7 +601,7 @@ fn layer_one_warns_of_pointer_only_heads_ignored_keyboards_and_single_keyboards(
     );
 
     let c = config(
-        "version = 1\n[head desk]\n[rules]\ndisplay * -> desk\ninput class:keyboard -> ignore\n",
+        "version = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\ninput class:keyboard -> ignore\n",
     );
     assert_eq!(c.lockout(&devices), [Lockout::EveryKeyboardIgnored]);
 
@@ -604,7 +611,7 @@ fn layer_one_warns_of_pointer_only_heads_ignored_keyboards_and_single_keyboards(
 #[test]
 fn a_rule_matching_no_device_present_is_idle() {
     let c = config(
-        "version = 1\n[head a]\n[rules]\ndisplay connector:*/DP-* -> a\ndisplay connector:*/VGA-* -> a\ninput class:joystick -> a\ninput class:keyboard -> roaming\n",
+        "version = 1\n[display-group a]\n[rules]\ndisplay connector:*/DP-* -> a\ndisplay connector:*/VGA-* -> a\ninput class:joystick -> a\ninput class:keyboard -> roaming\n",
     );
     assert_eq!(c.idle_rules(&desk_and_panel()), [5, 6]);
 }
@@ -638,7 +645,7 @@ fn a_dark_displays_log_line_carries_a_rule_ready_to_paste() {
     });
     let line = rule_for(&d, "desk").expect("a rule");
     assert_eq!(line, "display edid:AAA:0x0001:LARGE00001 -> desk");
-    let pasted = format!("version = 1\n[head desk]\n[rules]\n{line}\n");
+    let pasted = format!("version = 1\n[display-group desk]\n[rules]\n{line}\n");
     assert_eq!(
         config(&pasted).walk(&d).place,
         Place::Head(0),
@@ -661,7 +668,9 @@ fn a_dark_displays_log_line_carries_a_rule_ready_to_paste() {
 
 /// `line` pasted into a file with one head, `desk`.
 fn pasted(line: &str) -> Config {
-    config(&format!("version = 1\n[head desk]\n[rules]\n{line}\n"))
+    config(&format!(
+        "version = 1\n[display-group desk]\n[rules]\n{line}\n"
+    ))
 }
 
 // A dark display's rule names it by the first of its match keys, as the
@@ -756,7 +765,7 @@ fn the_anti_lockout_guard_moves_the_active_head_off_a_head_whose_display_is_gone
     let mut devices = desk_and_panel();
     devices.remove(1);
     let c = config(
-        "version = 1\n[head desk]\n[head panel]\n[rules]\ndisplay connector:*/DP-* -> desk\ndisplay * -> panel\ninput class:keyboard -> roaming\n",
+        "version = 1\n[display-group desk]\n[display-group panel]\n[rules]\ndisplay connector:*/DP-* -> desk\ndisplay * -> panel\ninput class:keyboard -> roaming\n",
     );
     let p = c.place(&devices, Some(Place::Head(1)));
     assert!(
@@ -778,13 +787,13 @@ fn the_anti_lockout_guard_moves_the_active_head_off_a_head_whose_display_is_gone
     let mut off_boot = devices.clone();
     off_boot[0].on_boot_card = false;
     let three = config(
-        "version = 1\n[head side]\n[head desk]\n[head panel]\n[rules]\ndisplay connector:*/DP-* -> desk\ninput class:keyboard -> roaming\n",
+        "version = 1\n[display-group side]\n[display-group desk]\n[display-group panel]\n[rules]\ndisplay connector:*/DP-* -> desk\ninput class:keyboard -> roaming\n",
     );
     let p = three.place(&off_boot, Some(Place::Head(2)));
     assert_eq!(p.focus, Some(Place::Head(1)));
 
     let off = config(&closed(
-        "version = 1\n[head desk]\nisolated = no\n[head panel]\nisolated = no\n[rules]\ndisplay connector:*/DP-* -> desk\ninput class:keyboard -> roaming\n",
+        "version = 1\n[display-group desk]\nisolated = no\n[display-group panel]\nisolated = no\n[rules]\ndisplay connector:*/DP-* -> desk\ninput class:keyboard -> roaming\n",
     ));
     let p = off.place(&devices, Some(Place::Head(1)));
     assert!(!p.anti_lockout);
@@ -802,7 +811,7 @@ fn a_keyboard_on_a_lit_head_leaves_the_guard_idle_and_the_active_head_where_it_i
     // keyboard A types into desk, which is lit; keyboard B roams, and the
     // active head may be panel, whose display is dark
     let c = config(
-        "version = 1\n[head desk]\n[head panel]\n[rules]\ndisplay connector:*/DP-* -> desk\ndisplay * -> off\ninput path:pci-0000:15:00.0-usb-0:3.3 -> desk\ninput class:keyboard -> roaming\n",
+        "version = 1\n[display-group desk]\n[display-group panel]\n[rules]\ndisplay connector:*/DP-* -> desk\ndisplay * -> off\ninput path:pci-0000:15:00.0-usb-0:3.3 -> desk\ninput class:keyboard -> roaming\n",
     );
     for focus in [Some(Place::Head(0)), Some(Place::Head(1))] {
         let p = c.place(&devices, focus);
@@ -824,7 +833,7 @@ fn with_no_active_head_yet_it_starts_on_the_boot_displays_head() {
         "a boot with keyboards and a lit head needs no guard"
     );
     let c = config(
-        "version = 1\n[head side]\n[head desk]\n[rules]\ndisplay connector:*/DP-* -> desk\ndisplay * -> side\n",
+        "version = 1\n[display-group side]\n[display-group desk]\n[rules]\ndisplay connector:*/DP-* -> desk\ndisplay * -> side\n",
     );
     assert_eq!(
         c.place(&devices, None).focus,
@@ -836,7 +845,7 @@ fn with_no_active_head_yet_it_starts_on_the_boot_displays_head() {
 // covers: platform.heads.policy
 #[test]
 fn an_input_no_rule_matches_roams_under_open_and_is_ignored_under_closed() {
-    let rules = "version = 1\n[head desk]\n[rules]\ndisplay connector:*/HDMI-* -> desk\ninput class:mouse -> desk\n";
+    let rules = "version = 1\n[display-group desk]\n[rules]\ndisplay connector:*/HDMI-* -> desk\ninput class:mouse -> desk\n";
     let joystick = Identity::input().with_class(Class::Joystick);
     let dp = monitor("pci-0000:03:00.0", "DP-8");
     for (text, want) in [
@@ -871,7 +880,7 @@ fn an_input_no_rule_matches_roams_under_open_and_is_ignored_under_closed() {
 // covers: platform.heads.policy, platform.heads.isolated
 #[test]
 fn an_unset_isolated_is_no_under_open_and_yes_under_closed_and_a_written_one_wins() {
-    let heads = "version = 1\n[head a]\n[head b]\nisolated = yes\n[head c]\nisolated = no\n";
+    let heads = "version = 1\n[display-group a]\n[display-group b]\nisolated = yes\n[display-group c]\nisolated = no\n";
     let open = config(heads);
     assert_eq!(
         (open.isolated(0), open.isolated(1), open.isolated(2)),
@@ -893,7 +902,7 @@ fn the_active_head_starts_only_on_a_head_that_is_not_isolated() {
     let devices = desk_and_panel();
     let rules = "[rules]\ndisplay connector:*/DP-* -> desk\ndisplay * -> panel\n";
     let file = |desk: &str, panel: &str| {
-        format!("version = 1\n[head desk]\n{desk}[head panel]\n{panel}{rules}")
+        format!("version = 1\n[display-group desk]\n{desk}[display-group panel]\n{panel}{rules}")
     };
     let yes = "isolated = yes\n";
     let no = "isolated = no\n";
@@ -940,7 +949,7 @@ fn the_anti_lockout_guard_makes_only_a_head_that_is_not_isolated_active() {
     devices[1].connector = Some("DP-1".to_owned());
     let file = |desk: &str| {
         format!(
-            "version = 1\n[head side]\n[head desk]\n{desk}[head panel]\n[rules]\ndisplay connector:*/DP-8 -> desk\ndisplay * -> side\ninput class:keyboard -> panel\n"
+            "version = 1\n[display-group side]\n[display-group desk]\n{desk}[display-group panel]\n[rules]\ndisplay connector:*/DP-8 -> desk\ndisplay * -> side\ninput class:keyboard -> panel\n"
         )
     };
     let p = config(&file("")).place(&devices, Some(Place::Head(2)));
@@ -966,7 +975,7 @@ fn with_no_keyboard_present_the_anti_lockout_guard_has_none_to_strand() {
     devices.truncate(2);
     devices.push(Identity::input().with_class(Class::Mouse));
     let c = config(
-        "version = 1\n[head desk]\n[head panel]\n[rules]\ndisplay connector:*/DP-* -> desk\ndisplay * -> off\ninput * -> panel\n",
+        "version = 1\n[display-group desk]\n[display-group panel]\n[rules]\ndisplay connector:*/DP-* -> desk\ndisplay * -> off\ninput * -> panel\n",
     );
     let p = c.place(&devices, Some(Place::Head(1)));
     assert!(!p.anti_lockout);
@@ -985,7 +994,7 @@ fn a_keyboard_the_rescue_key_moved_roams_and_counts_for_the_anti_lockout_guard()
     };
     let rescued = [at_path(keyboard(), "pci-0000:15:00.0-usb-0:3.4.1:1.0")];
     let c = config(
-        "version = 1\n[head desk]\n[head panel]\n[rules]\ndisplay connector:*/DP-* -> desk\ndisplay * -> panel\ninput class:keyboard -> panel\n",
+        "version = 1\n[display-group desk]\n[display-group panel]\n[rules]\ndisplay connector:*/DP-* -> desk\ndisplay * -> panel\ninput class:keyboard -> panel\n",
     );
     let p = c.place_rescued(&devices, &rescued, Some(Place::Head(0)));
     assert!(!p.anti_lockout, "the rescued keyboard reaches desk, lit");
@@ -1008,7 +1017,7 @@ fn a_keyboard_the_rescue_key_moved_roams_and_counts_for_the_anti_lockout_guard()
 fn under_closed_the_display_guard_lights_the_boot_display_for_a_notice_alone() {
     let devices = desk_and_panel();
     let dark = with_error(
-        "version = 1\n[head desk]\nisolated = no\n[head panel]\n[rules]\ndisplay * -> off\ninput class:keyboard -> desk\n",
+        "version = 1\n[display-group desk]\nisolated = no\n[display-group panel]\n[rules]\ndisplay * -> off\ninput class:keyboard -> desk\n",
     );
     let p = survivors(&closed(&dark)).place(&devices, None);
     assert!(p.never_dark);
@@ -1035,7 +1044,9 @@ fn under_closed_the_display_guard_lights_the_boot_display_for_a_notice_alone() {
     );
 
     // a closed file that failed has no head left, and shows its notice
-    let failed = survivors(&closed("[head desk]\n[rules]\ndisplay * -> desk\n"));
+    let failed = survivors(&closed(
+        "[display-group desk]\n[rules]\ndisplay * -> desk\n",
+    ));
     assert!(failed.heads.is_empty(), "no version drops the file");
     let p = failed.place(&devices, None);
     assert_eq!(p.placed[0].place, Place::Notice);
@@ -1045,7 +1056,7 @@ fn under_closed_the_display_guard_lights_the_boot_display_for_a_notice_alone() {
 // covers: platform.heads.rules
 #[test]
 fn what_survives_of_a_partly_broken_open_file_runs_then_the_shipped_rules_tail() {
-    let text = "version = 1\n[head desk]\nisolated = yes\n[rules]\ndisplay connector:*/DP-* -> desk\ninput class:mouse -> desk\ninput class:keyboard -> nosuch\n";
+    let text = "version = 1\n[display-group desk]\nisolated = yes\n[rules]\ndisplay connector:*/DP-* -> desk\ninput class:mouse -> desk\ninput class:keyboard -> nosuch\n";
     let c = survivors(text);
     assert_eq!(
         (c.heads.len(), c.rules.len()),
@@ -1114,7 +1125,7 @@ fn what_survives_of_a_partly_broken_open_file_runs_then_the_shipped_rules_tail()
 #[test]
 fn placement_runs_the_switches_and_the_unplaced_inputs_the_outcome_gives() {
     use vtium_settings::{Read, Runs, SwitchKey, Unplaced, resolve};
-    let heads = "version = 1\n[head a]\nisolated = yes\n[head b]\nisolated = no\n[head c]\n[rules]\ndisplay * -> c\ninput class:keyboard -> b\n";
+    let heads = "version = 1\n[display-group a]\nisolated = yes\n[display-group b]\nisolated = no\n[display-group c]\n[rules]\ndisplay * -> c\ninput class:keyboard -> b\n";
     let bad = "input * -> nosuch\n";
     let joystick = Identity::input().with_class(Class::Joystick);
     for (text, runs) in [
@@ -1164,7 +1175,7 @@ fn with_no_lit_head_that_can_be_active_the_anti_lockout_guard_moves_nothing() {
     let mut devices = desk_and_panel();
     devices.truncate(3);
     let c = config(
-        "version = 1\n[head desk]\nisolated = yes\n[head panel]\n[rules]\ndisplay connector:*/DP-* -> desk\ndisplay * -> off\ninput class:keyboard -> panel\n",
+        "version = 1\n[display-group desk]\nisolated = yes\n[display-group panel]\n[rules]\ndisplay connector:*/DP-* -> desk\ndisplay * -> off\ninput class:keyboard -> panel\n",
     );
     for focus in [None, Some(Place::Head(1))] {
         let p = c.place(&devices, focus);

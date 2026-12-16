@@ -930,7 +930,7 @@ When unset, the command is \fB/bin/login \-p\fR with \fBreset\-env\fR on, and \f
 .IP
 It takes a command and its arguments: at most 4095 bytes in a file. Default: unset.
 .IP
-Set it in the top level or a \fB[head NAME]\fR section, or on vtium's command line with \fB\-\-login \-\- COMMAND...\fR.
+Set it in the top level or a \fB[display\-group NAME]\fR section, or on vtium's command line with \fB\-\-login \-\- COMMAND...\fR.
 .IP
 After a reload, each console takes a change when its next session starts. The running sessions keep the old value.
 .TP
@@ -1031,12 +1031,12 @@ A reload applies a change at once, and the sessions keep running.
 .SS "Consoles and the VT"
 How many consoles the heads can have, and the VT vtium runs on.
 .TP
-\fBhead-consoles-max\fR
+\fBdisplay-group-consoles-max\fR
 The most consoles that one display group can have, whatever its \fBconsoles\fR line says.
 .IP
 It takes a number in consoles: 1 to 50; vtium clamps a number outside that range. Default: 4.
 .IP
-Set it in the top level, or on vtium's command line with \fB\-\-head\-consoles\-max=VALUE\fR.
+Set it in the top level, or on vtium's command line with \fB\-\-display\-group\-consoles\-max=VALUE\fR.
 .IP
 A reload applies a change by starting the head again in place. Its consoles keep their sessions, screens and scrollback.
 .TP
@@ -1266,7 +1266,7 @@ To pan, vtium keeps each display buffer taller than the screen. A scroll then mo
 .IP
 It takes one of \fBauto\fR, \fBpan\fR, \fBcopy\fR, \fBredraw\fR. Default: \fBauto\fR.
 .IP
-Set it in the top level or a \fB[head NAME]\fR section, or on vtium's command line with \fB\-\-scroll\-draw=VALUE\fR.
+Set it in the top level or a \fB[display\-group NAME]\fR section, or on vtium's command line with \fB\-\-scroll\-draw=VALUE\fR.
 .IP
 A reload applies a change by starting the head again in place. Its consoles keep their sessions, screens and scrollback.
 .TP
@@ -1281,7 +1281,7 @@ When vtium draws with the GPU, the text slides by pixels when it scrolls. When v
 .IP
 It takes one of \fBoff\fR, \fBon\fR. Default: \fBoff\fR.
 .IP
-Set it in the top level, a \fB[look NAME]\fR section or a \fB[head NAME]\fR section, or on vtium's command line with \fB\-\-smooth\-scroll=VALUE\fR.
+Set it in the top level, a \fB[look NAME]\fR section or a \fB[display\-group NAME]\fR section, or on vtium's command line with \fB\-\-smooth\-scroll=VALUE\fR.
 .IP
 A reload applies a change by starting the head again in place. Its consoles keep their sessions, screens and scrollback.
 .TP
@@ -1294,7 +1294,7 @@ vtium ignores this key where the text scrolls by whole rows and does not slide. 
 .IP
 It takes a number in ms: 20 to 500; vtium clamps a number outside that range. Default: 80.
 .IP
-Set it in the top level or a \fB[head NAME]\fR section, or on vtium's command line with \fB\-\-smooth\-scroll\-catch\-up=VALUE\fR.
+Set it in the top level or a \fB[display\-group NAME]\fR section, or on vtium's command line with \fB\-\-smooth\-scroll\-catch\-up=VALUE\fR.
 .IP
 A reload applies a change by starting the head again in place. Its consoles keep their sessions, screens and scrollback.
 .TP
@@ -1307,7 +1307,7 @@ vtium ignores this key where the text scrolls by whole rows and does not slide. 
 .IP
 It takes a number in rows/s: 1 to 200; vtium clamps a number outside that range. Default: 20.
 .IP
-Set it in the top level or a \fB[head NAME]\fR section, or on vtium's command line with \fB\-\-smooth\-scroll\-min\-speed=VALUE\fR.
+Set it in the top level or a \fB[display\-group NAME]\fR section, or on vtium's command line with \fB\-\-smooth\-scroll\-min\-speed=VALUE\fR.
 .IP
 A reload applies a change by starting the head again in place. Its consoles keep their sessions, screens and scrollback.
 .TP
@@ -1320,7 +1320,7 @@ vtium ignores this key where the text scrolls by whole rows and does not slide. 
 .IP
 It takes a number in ms: 50 to 1000; vtium clamps a number outside that range. Default: 200.
 .IP
-Set it in the top level or a \fB[head NAME]\fR section, or on vtium's command line with \fB\-\-smooth\-scroll\-max\-delay=VALUE\fR.
+Set it in the top level or a \fB[display\-group NAME]\fR section, or on vtium's command line with \fB\-\-smooth\-scroll\-max\-delay=VALUE\fR.
 .IP
 A reload applies a change by starting the head again in place. Its consoles keep their sessions, screens and scrollback.
 .TP
@@ -1376,7 +1376,7 @@ A display group's value wins over the top level's value. Of the vtlooks that vti
 .IP
 It takes a number in fps, \fBrefresh\fR, or \fBoff\fR: 1 to 1000; vtium clamps a number outside that range. Default: \fBrefresh\fR.
 .IP
-Set it in the top level or a \fB[head NAME]\fR section, or on vtium's command line with \fB\-\-look\-clock=VALUE\fR.
+Set it in the top level or a \fB[display\-group NAME]\fR section, or on vtium's command line with \fB\-\-look\-clock=VALUE\fR.
 .IP
 A reload applies a change at once, and the sessions keep running.
 .TP
@@ -1391,7 +1391,7 @@ A vtlook's own \fBmin\-fps\fR can raise the minimum, but never lower it. A displ
 .IP
 It takes a number in fps, \fBany\fR, or \fBrefresh\fR: 1 to 1000; vtium clamps a number outside that range. Default: \fBrefresh\fR.
 .IP
-Set it in the top level or a \fB[head NAME]\fR section, or on vtium's command line with \fB\-\-look\-min\-fps=VALUE\fR.
+Set it in the top level or a \fB[display\-group NAME]\fR section, or on vtium's command line with \fB\-\-look\-min\-fps=VALUE\fR.
 .IP
 A reload applies a change at once, and the sessions keep running.
 .TP
@@ -1726,7 +1726,7 @@ A head is a screen: one or more displays that show the same consoles, with the i
 .PP
 .RS 4
 .nf
-[head console]
+[display\-group console]
 .fi
 .RE
 .PP

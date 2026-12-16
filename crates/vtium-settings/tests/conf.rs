@@ -300,7 +300,10 @@ fn a_reader_of_the_top_level_never_takes_a_section_s_line() {
     assert_eq!(setting(SECTIONS, "font-size"), Some("12".to_owned()));
     assert_eq!(setting(SECTIONS, "font-name"), None);
     assert_eq!(switch(SECTIONS, "bell"), None);
-    assert_eq!(switch("no-bell\n[head x]\nbell\n", "bell"), Some(false));
+    assert_eq!(
+        switch("no-bell\n[display-group x]\nbell\n", "bell"),
+        Some(false)
+    );
 }
 
 // ADR-1403 D8: a new key goes after the top level's last line that holds
@@ -425,10 +428,10 @@ fn a_missing_key_adds_its_line_and_nothing_else() {
         out,
         "# The file's header.\n# Its second line.\n\nfont-size=14\nno-bell\n"
     );
-    let flow = "# The file's header.\n\nversion = 1\n\n[head console]\n";
+    let flow = "# The file's header.\n\nversion = 1\n\n[display-group console]\n";
     assert_eq!(
         edit_conf(flow, &[Edit::Set("font-size", "14")]).expect("the edit"),
-        "# The file's header.\n\nversion = 1\nfont-size=14\n\n[head console]\n"
+        "# The file's header.\n\nversion = 1\nfont-size=14\n\n[display-group console]\n"
     );
 }
 

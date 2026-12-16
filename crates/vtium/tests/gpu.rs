@@ -324,8 +324,8 @@ fn no_fonts() -> Sources {
 
 /// A head for each display, by its card, and a keyboard for each head.
 const TWO_HEADS: &str = "version = 1
-[head small]
-[head large]
+[display-group small]
+[display-group large]
 [rules]
 display card:mem-small -> small
 display card:mem-large -> large
@@ -804,7 +804,7 @@ fn a_head_whose_gpu_set_up_hangs_holds_neither_the_loop_nor_another_head() {
         "a line for the held head"
     );
     let told = format!(
-        "head {}: waiting for the GPU driver to get ready; the head shows nothing until then",
+        "display-group {}: waiting for the GPU driver to get ready; the head shows nothing until then",
         waiting.1
     );
     assert_eq!(
@@ -949,7 +949,11 @@ fn heads_whose_driver_hangs_letting_go_hold_the_exit_one_bound_in_all() {
         .map(|l| l.split(':').next().unwrap_or_default())
         .collect();
     held.sort_unstable();
-    assert_eq!(held, ["head large", "head small"], "{lines:#?}");
+    assert_eq!(
+        held,
+        ["display-group large", "display-group small"],
+        "{lines:#?}"
+    );
     assert!(
         holder.join().unwrap(),
         "the heads were waited for one after the other"

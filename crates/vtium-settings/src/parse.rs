@@ -2,7 +2,7 @@
 //! of them (ADR-1401 D3, D7; ADR-1403 D3, D4, D5).
 //!
 //! Above the first section come the top-level keys, `version = 1` and
-//! `policy`, in either order. Then come sections: `[head NAME]` with a
+//! `policy`, in either order. Then come sections: `[display-group NAME]` with a
 //! head's keys, and `[rules]` with one rule a line; vtium.conf adds
 //! `[look NAME]`, with a look's keys. A CRLF line ending is a newline. `#`
 //! starts a comment at the start of a line or after a blank (a space or a
@@ -51,8 +51,8 @@ mod parser;
 
 pub use lines::escape_label;
 pub(crate) use lines::{
-    CONF_HEAD_KEYS, POLICY, RESERVED, Takes, VTLOOK, blanks, content, content_range, good_name,
-    key_value, range, rule_line, rules_heading, takes,
+    CONF_HEAD_KEYS, DISPLAY_GROUP, OLD_DISPLAY_GROUP, POLICY, RESERVED, Takes, VTLOOK, blanks,
+    content, content_range, good_name, key_value, range, rule_line, rules_heading, takes,
 };
 
 /// A valid head file, or what survives of one, and what its check found.

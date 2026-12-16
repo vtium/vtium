@@ -14,7 +14,7 @@ mod stand_in;
 /// The sections of a vtium.conf that check clean, but for the notes
 /// outside the status, which follow a test's own keys.
 const CLEAN_SECTIONS: &str =
-    "version = 1\n[head console]\n[rules]\ndisplay * -> console\ninput * -> roaming\n";
+    "version = 1\n[display-group console]\n[rules]\ndisplay * -> console\ninput * -> roaming\n";
 
 /// A directory whose vtium.conf holds the keys `conf` and the clean
 /// sections below them.
@@ -327,10 +327,10 @@ fn check_config_lists_each_planted_head_file_error_with_its_line_and_exits_1() {
     let (d, file) = head_file(
         "planted",
         "version = 1\n\
-         [head desk]\n\
+         [display-group desk]\n\
          consoles = 2\n\
          frob = 1\n\
-         [head desk]\n\
+         [display-group desk]\n\
          [rules]\n\
          display * -> roaming\n\
          input path:pci-0000:15:00.0-usb-0:3.3 -> desc\n\
@@ -367,7 +367,7 @@ fn vtium_config_counts_each_error_of_check_config_once() {
     let (d, _) = head_file(
         "counted",
         "version = 1\n\
-         [head desk]\n\
+         [display-group desk]\n\
          frob = 1\n\
          [rules]\n\
          display * -> desk\n\
@@ -408,7 +408,7 @@ fn vtium_config_counts_each_error_of_check_config_once() {
 fn check_config_names_a_policy_line_it_cannot_read_and_exits_1() {
     let (d, file) = head_file(
         "unreadable-policy",
-        "version = 1\npolicy = opne\n[head desk]\n[rules]\ndisplay * -> desk\n",
+        "version = 1\npolicy = opne\n[display-group desk]\n[rules]\ndisplay * -> desk\n",
     );
     let out = check(&d, &[]);
     assert_eq!(out.status.code(), Some(1));
@@ -438,8 +438,8 @@ fn each_error_says_what_it_drops_and_the_outcome_follows() {
         "drops",
         "version = 1
          policy = closed
-         [head desk]
-         [head kiosk]
+         [display-group desk]
+         [display-group kiosk]
          consoles = 0
          [rules]
          display * -> desk
@@ -462,7 +462,7 @@ fn each_error_says_what_it_drops_and_the_outcome_follows() {
                 "{f}:5: vtium ignores this display group and each rule that names the display group, because of this error."
             ),
             format!(
-                "{f}:9: This rule sends devices to display group \"nosuch\", but the file has no display group of that name. Correct the name, or add a `[head NAME]` section for \"nosuch\"."
+                "{f}:9: This rule sends devices to display group \"nosuch\", but the file has no display group of that name. Correct the name, or add a `[display-group NAME]` section for \"nosuch\"."
             ),
             format!(
                 "{f}:9: vtium ignores this rule, because of this error. Each device goes on to the next rule."
@@ -506,7 +506,7 @@ fn a_key_vtium_ignores_in_a_head_is_reported_and_the_file_runs_as_written() {
         let (d, file) = head_file(
             name,
             &format!(
-                "version = 1\n{policy}[head desk]\nisolated = yes\nfrob = 1\n[rules]\ndisplay * -> desk\ninput * -> desk\n"
+                "version = 1\n{policy}[display-group desk]\nisolated = yes\nfrob = 1\n[rules]\ndisplay * -> desk\ninput * -> desk\n"
             ),
         );
         let out = check(&d, &["--no-devices"]);
@@ -533,14 +533,14 @@ fn a_key_vtium_ignores_in_a_head_is_reported_and_the_file_runs_as_written() {
 }
 
 // ADR-1401 D9, D10: a head's `consoles` past vtium.conf's
-// `head-consoles-max` counts against the file, so the check exits 1
+// `display-group-consoles-max` counts against the file, so the check exits 1
 // covers: platform.heads.rules
 #[test]
 fn consoles_past_head_consoles_max_exit_1() {
     let (d, file) = head_file(
         "cap",
         "version = 1
-[head desk]
+[display-group desk]
 consoles = 5
 [rules]
 display * -> desk
@@ -552,11 +552,11 @@ input * -> roaming
     assert_eq!(
         String::from_utf8_lossy(&out.stderr),
         format!(
-            "{}:3: Display group \"desk\" asks for more consoles than `head-consoles-max` allows. Display group \"desk\" gets 4. Lower the `consoles` line of display group \"desk\" to 4 or fewer, or raise `head-consoles-max` in vtium.conf.\n",
+            "{}:3: Display group \"desk\" asks for more consoles than `display-group-consoles-max` allows. Display group \"desk\" gets 4. Lower the `consoles` line of display group \"desk\" to 4 or fewer, or raise `display-group-consoles-max` in vtium.conf.\n",
             file.display()
         )
     );
-    let out = check(&d, &["--head-consoles-max=5"]);
+    let out = check(&d, &["--display-group-consoles-max=5"]);
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(String::from_utf8_lossy(&out.stderr), "");
 }
@@ -567,7 +567,7 @@ input * -> roaming
 fn a_candidate_with_only_notes_exits_0_and_prints_them_on_stdout() {
     let (d, file) = head_file(
         "notes",
-        "version = 1\n[head desk]\n[rules]\ndisplay * -> desk\ninput name:Foo* -> desk\n",
+        "version = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\ninput name:Foo* -> desk\n",
     );
     let out = check(&d, &[]);
     assert_eq!(out.status.code(), Some(0));

@@ -724,7 +724,7 @@ mod tests {
         let refused = b"\x1b]1337;File=size=3:QUJD\x07";
         session.term_mut().terminal.input(refused);
         session.log_picture_notes("main", 3);
-        let why = "head main: console 3: iTerm2: an iTerm2 picture without inline=1";
+        let why = "display-group main: console 3: iTerm2: an iTerm2 picture without inline=1";
         assert_eq!(said(), [(log::Level::Debug, why.to_owned())]);
         session.log_picture_notes("main", 3);
         assert_eq!(said(), [], "logged once");
@@ -762,7 +762,7 @@ mod tests {
             said(),
             [(
                 log::Level::Info,
-                "head main: console 3: kitty graphics: no image helper reads a kitty \
+                "display-group main: console 3: kitty graphics: no image helper reads a kitty \
                  picture's file, PNG or zlib payload"
                     .to_owned()
             )]

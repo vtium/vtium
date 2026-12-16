@@ -33,18 +33,18 @@ import statistics
 _TIMER = re.compile(r"\[\s*(\d+\.\d+)\] (?:kmscon|vtium)\[(\d+)\]: terminal: render-timer: (.*)$")
 _BENCH = re.compile(r"T3-BENCH (\S+)((?: \w+=\S+)+)\s*$")
 
-# "[   12.345678] vtium[505]: render: head NAME: F frames, compose mean C max M us",
+# "[   12.345678] vtium[505]: render: display-group NAME: F frames, compose mean C max M us",
 # the frame-times line vtium logs at debug level, under the render target,
 # once a second while a head draws. When a display of the head queued the
 # frame that shows a key's echo in that second, the line goes on
 # ", K key echoes, key to present mean A max B us". The times are whole
 # microseconds.
-_FIGURES = re.compile(r"\[\s*(\d+\.\d+)\] vtium\[(\d+)\]: render: head (.+?): (\d+) frames, "
+_FIGURES = re.compile(r"\[\s*(\d+\.\d+)\] vtium\[(\d+)\]: render: display-group (.+?): (\d+) frames, "
                       r"compose mean (\d+) max (\d+) us"
                       r"(?:, (\d+) key echoes, key to present mean (\d+) max (\d+) us)?$")
 # The start of a frame-times line, and its key-echo part: a console line
 # that holds either but does not match _FIGURES is one another writer broke.
-_FIGURES_START = re.compile(r"(?:\[\s*(\d+\.\d+)\] )?vtium\[\d+\]: render: head ")
+_FIGURES_START = re.compile(r"(?:\[\s*(\d+\.\d+)\] )?vtium\[\d+\]: render: display-group ")
 _FIGURES_ECHOES = re.compile(r"\d+ key echoes, key to present mean ")
 
 # The key-echo check's screen (t3_keyecho.CASE), whose window measure reads

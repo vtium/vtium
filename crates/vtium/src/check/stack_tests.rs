@@ -74,7 +74,7 @@ fn of_unifont(lines: &[String]) -> Vec<&String> {
 /// `set`, and whose sections adjust each built-in look with `set`.
 fn conf(top: &str, set: &str) -> String {
     format!(
-        "font-name = {top}\nversion = 1\n[look own]\nfont-name = {set}\n[look default]\nfont-name = {set}\n[look vt-console]\nfont-name = {set}\n[look builtin]\nfont-name = {set}\n[head a]\nlook = own\n[rules]\ndisplay * -> a\n"
+        "font-name = {top}\nversion = 1\n[look own]\nfont-name = {set}\n[look default]\nfont-name = {set}\n[look vt-console]\nfont-name = {set}\n[look builtin]\nfont-name = {set}\n[display-group a]\nlook = own\n[rules]\ndisplay * -> a\n"
     )
 }
 
@@ -154,7 +154,7 @@ fn a_partial_stack_is_noted_and_counts_for_nothing() {
 //   CJK layer.
 #[test]
 fn the_note_names_each_cjk_layer_no_unifont_follows() {
-    let text = "version = 1\n[look both]\nfont-name = both\n[look early]\nfont-name = early\n[look plain]\nfont-name = plain\n[head a]\nlook = both\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[look both]\nfont-name = both\n[look early]\nfont-name = early\n[look plain]\nfont-name = plain\n[display-group a]\nlook = both\n[rules]\ndisplay * -> a\n";
     let (out, f) = checked("partial-layers", text);
     assert_eq!(
         of_unifont(&out.stdout),
@@ -181,7 +181,7 @@ fn the_note_names_each_cjk_layer_no_unifont_follows() {
 //   `look = builtin`.
 #[test]
 fn a_head_that_names_a_built_in_look_names_a_look_vtium_knows() {
-    let text = "version = 1\n[head a]\nlook = vt-console\n[head b]\nlook = builtin\n[head c]\nlook = default\n[head d]\nlook = mystery\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[display-group a]\nlook = vt-console\n[display-group b]\nlook = builtin\n[display-group c]\nlook = default\n[display-group d]\nlook = mystery\n[rules]\ndisplay * -> a\n";
     let (out, f) = checked("builtin-heads", text);
     let unknown: Vec<&String> = out
         .stderr
@@ -191,7 +191,7 @@ fn a_head_that_names_a_built_in_look_names_a_look_vtium_knows() {
     assert_eq!(
         unknown,
         [&format!(
-            "{f}:9: Head \"d\" uses the default look, because vtium.conf has no look named \"mystery\". Add a `[look NAME]` section with that name, or change the `look` line of the display group."
+            "{f}:9: Display group \"d\" uses the default look, because vtium.conf has no look named \"mystery\". Add a `[look NAME]` section with that name, or change the `look` line of the display group."
         )],
         "{:#?}",
         out.stderr

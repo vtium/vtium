@@ -9,7 +9,7 @@ use vtium_settings::{PolicyFault, Problem, at, parse};
 /// section declares.
 const INVALID_FIGURE: &str = "\
 version = 1
-[head desk]
+[display-group desk]
 consoles = 2
 [rules]
 display * -> desk
@@ -26,7 +26,7 @@ fn a_rule_naming_an_undefined_head_rejects_the_file_at_its_line() {
     assert!(matches!(&error.problem, Problem::UndefinedHead(name) if name.raw() == "desc"));
     assert_eq!(
         error.to_string(),
-        "This rule sends devices to display group \"desc\", but the file has no display group of that name. Correct the name, or add a `[head NAME]` section for \"desc\"."
+        "This rule sends devices to display group \"desc\", but the file has no display group of that name. Correct the name, or add a `[display-group NAME]` section for \"desc\"."
     );
 }
 
@@ -39,15 +39,16 @@ fn a_finding_is_shown_at_its_file_and_line_with_the_path_escaped() {
     let heads = Path::new(vtium_settings::CONF_FILE);
     assert_eq!(
         at(heads, error.line(), error).to_string(),
-        "/etc/vtium/vtium.conf:6: This rule sends devices to display group \"desc\", but the file has no display group of that name. Correct the name, or add a `[head NAME]` section for \"desc\"."
+        "/etc/vtium/vtium.conf:6: This rule sends devices to display group \"desc\", but the file has no display group of that name. Correct the name, or add a `[display-group NAME]` section for \"desc\"."
     );
     assert_eq!(
         at(heads, None, "absent").to_string(),
         "/etc/vtium/vtium.conf: absent"
     );
-    let parsed =
-        parse("version = 1\n[head a]\n[rules]\ndisplay * -> a\ninput name:Keyboard -> a\n")
-            .expect("valid");
+    let parsed = parse(
+        "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\ninput name:Keyboard -> a\n",
+    )
+    .expect("valid");
     let notes: Vec<String> = parsed
         .notes
         .iter()
@@ -76,7 +77,7 @@ type Case = (&'static str, Option<usize>, fn(&Problem) -> bool);
 #[test]
 fn an_edid_match_with_no_serial_is_refused_and_names_the_connector_key() {
     let message = |token: &str| {
-        let text = format!("version = 1\n[head desk]\n[rules]\ndisplay {token} -> desk\n");
+        let text = format!("version = 1\n[display-group desk]\n[rules]\ndisplay {token} -> desk\n");
         match parse(&text) {
             Ok(p) => panic!("{text:?} parsed: {p:?}"),
             Err(r) => {
@@ -100,8 +101,10 @@ fn each_kind_of_error_is_named_at_its_line() {
     // a file with no section needs no version (ADR-1403 D3), so the empty
     // file and one with a comment alone hold no error
     let cases: &[Case] = &[
-        ("[head a]\n", None, |p| matches!(p, Problem::MissingVersion)),
-        ("# a comment\n[head a]\n", None, |p| {
+        ("[display-group a]\n", None, |p| {
+            matches!(p, Problem::MissingVersion)
+        }),
+        ("# a comment\n[display-group a]\n", None, |p| {
             matches!(p, Problem::MissingVersion)
         }),
         ("version = 1\nversion = 1\n", Some(2), |p| {
@@ -115,66 +118,80 @@ fn each_kind_of_error_is_named_at_its_line() {
             Some(3),
             |p| matches!(p, Problem::DuplicateKey("policy")),
         ),
-        ("version = 1\n[head a]\npolicy = open\n", Some(3), |p| {
-            matches!(p, Problem::PolicyInSection)
-        }),
+        (
+            "version = 1\n[display-group a]\npolicy = open\n",
+            Some(3),
+            |p| matches!(p, Problem::PolicyInSection),
+        ),
         (
             "version = 2\n",
             Some(1),
             |p| matches!(p, Problem::UnknownVersion(v) if v.raw() == "2"),
         ),
-        ("version = 1\n[head a]\nnonsense\n", Some(3), |p| {
+        ("version = 1\n[display-group a]\nnonsense\n", Some(3), |p| {
             matches!(p, Problem::Syntax(_))
         }),
-        ("version = 1\n[head a\n", Some(2), |p| {
+        ("version = 1\n[display-group a\n", Some(2), |p| {
             matches!(p, Problem::Syntax(_))
         }),
         (
-            "version = 1\n[head a]\ncolour = red\n",
+            "version = 1\n[display-group a]\ncolour = red\n",
             Some(3),
             |p| matches!(p, Problem::UnknownKey(k) if k.raw() == "colour"),
         ),
-        ("version = 1\n[head a]\nprofile\n", Some(3), |p| {
+        ("version = 1\n[display-group a]\nprofile\n", Some(3), |p| {
             matches!(p, Problem::Syntax(_))
         }),
         ("version = 1\n[screens]\n", Some(2), |p| {
             matches!(p, Problem::NotASection(_))
         }),
-        ("version = 1\n[head a]\n[head a]\n", Some(3), |p| {
-            matches!(p, Problem::DuplicateHead(_))
-        }),
-        ("version = 1\n[head roaming]\n", Some(2), |p| {
+        (
+            "version = 1\n[display-group a]\n[display-group a]\n",
+            Some(3),
+            |p| matches!(p, Problem::DuplicateHead(_)),
+        ),
+        ("version = 1\n[display-group roaming]\n", Some(2), |p| {
             matches!(p, Problem::ReservedName(_))
         }),
-        ("version = 1\n[head off]\n", Some(2), |p| {
+        ("version = 1\n[display-group off]\n", Some(2), |p| {
             matches!(p, Problem::ReservedName(_))
         }),
-        ("version = 1\n[head a/b]\n", Some(2), |p| {
+        ("version = 1\n[display-group a/b]\n", Some(2), |p| {
             matches!(p, Problem::BadName(_))
         }),
-        ("version = 1\n[head a]\nlook = ../x\n", Some(3), |p| {
-            matches!(p, Problem::BadValue { key: "look", .. })
-        }),
-        ("version = 1\n[head a]\nconsoles = 0\n", Some(3), |p| {
-            matches!(
-                p,
-                Problem::OutOfRange {
-                    key: "consoles",
-                    ..
-                }
-            )
-        }),
-        ("version = 1\n[head a]\nconsoles = two\n", Some(3), |p| {
-            matches!(
-                p,
-                Problem::BadValue {
-                    key: "consoles",
-                    ..
-                }
-            )
-        }),
         (
-            "version = 1\n[head a]\nwhen-display-lost = never\n",
+            "version = 1\n[display-group a]\nlook = ../x\n",
+            Some(3),
+            |p| matches!(p, Problem::BadValue { key: "look", .. }),
+        ),
+        (
+            "version = 1\n[display-group a]\nconsoles = 0\n",
+            Some(3),
+            |p| {
+                matches!(
+                    p,
+                    Problem::OutOfRange {
+                        key: "consoles",
+                        ..
+                    }
+                )
+            },
+        ),
+        (
+            "version = 1\n[display-group a]\nconsoles = two\n",
+            Some(3),
+            |p| {
+                matches!(
+                    p,
+                    Problem::BadValue {
+                        key: "consoles",
+                        ..
+                    }
+                )
+            },
+        ),
+        (
+            "version = 1\n[display-group a]\nwhen-display-lost = never\n",
             Some(3),
             |p| {
                 matches!(
@@ -187,7 +204,7 @@ fn each_kind_of_error_is_named_at_its_line() {
             },
         ),
         (
-            "version = 1\n[head a]\nwhen-display-lost = hangup 4294967296\n",
+            "version = 1\n[display-group a]\nwhen-display-lost = hangup 4294967296\n",
             Some(3),
             |p| {
                 matches!(
@@ -199,17 +216,21 @@ fn each_kind_of_error_is_named_at_its_line() {
                 )
             },
         ),
-        ("version = 1\n[head a]\nisolated = maybe\n", Some(3), |p| {
-            matches!(
-                p,
-                Problem::BadValue {
-                    key: "isolated",
-                    ..
-                }
-            )
-        }),
         (
-            "version = 1\n[head a]\nconsoles = 2\nconsoles = 3\n",
+            "version = 1\n[display-group a]\nisolated = maybe\n",
+            Some(3),
+            |p| {
+                matches!(
+                    p,
+                    Problem::BadValue {
+                        key: "isolated",
+                        ..
+                    }
+                )
+            },
+        ),
+        (
+            "version = 1\n[display-group a]\nconsoles = 2\nconsoles = 3\n",
             Some(4),
             |p| matches!(p, Problem::DuplicateKey("consoles")),
         ),
@@ -339,7 +360,7 @@ fn a_file_past_a_bound_names_its_line() {
 
     let mut heads = String::from("version = 1\n");
     for i in 0..=vtium_settings::HEADS_MAX {
-        heads.push_str(&format!("[head h{i}]\n"));
+        heads.push_str(&format!("[display-group h{i}]\n"));
     }
     let r = parse(&heads).expect_err("a head past HEADS_MAX");
     assert_eq!(r.errors.len(), 1);
@@ -360,12 +381,12 @@ fn a_file_past_a_bound_names_its_line() {
 fn every_error_of_a_file_is_named_with_its_line_in_order() {
     let text = "\
 version = 1
-[head desk]
+[display-group desk]
 consoles = 0
 [rules]
 display * -> nowhere
 input class:printer -> roaming
-[head desk]
+[display-group desk]
 ";
     let r = parse(text).expect_err("four errors");
     let lines: Vec<_> = r.errors.iter().map(|e| e.line).collect();
@@ -393,13 +414,14 @@ fn errors_past_the_bound_are_counted() {
 fn text_an_error_quotes_is_escaped_and_cut() {
     // a bidirectional override passes the file checks, being no control
     // character, and the error shows it escaped
-    let r = parse("version = 1\n[head a\u{202e}b]\n").expect_err("a bad name");
+    let r = parse("version = 1\n[display-group a\u{202e}b]\n").expect_err("a bad name");
     let shown = r.errors[0].to_string();
     assert!(shown.contains("\"a\\u{202e}b\""), "{shown}");
     assert!(!shown.contains('\u{202e}'), "{shown}");
 
     let long = "n".repeat(200);
-    let r = parse(&format!("version = 1\n[head {long}]\n")).expect_err("a name past NAME_MAX");
+    let r =
+        parse(&format!("version = 1\n[display-group {long}]\n")).expect_err("a name past NAME_MAX");
     let shown = r.errors[0].to_string();
     let quoted = format!("\"{}...\"", "n".repeat(vtium_settings::QUOTE_MAX));
     assert!(shown.contains(&quoted), "{shown}");
@@ -416,10 +438,10 @@ font-name = desk
 [look small]
 font-name = small
 
-[head desk]
+[display-group desk]
 look = desk
 
-[head panel]
+[display-group panel]
 look = small
 consoles = 2
 when-display-lost = hangup 30s
@@ -494,7 +516,7 @@ fn blanks_and_comments_are_dropped() {
 
 #[test]
 fn a_rule_may_name_a_head_declared_after_it() {
-    let c = parse("version = 1\n[rules]\ndisplay * -> late\n[head late]\n")
+    let c = parse("version = 1\n[rules]\ndisplay * -> late\n[display-group late]\n")
         .expect("valid")
         .config;
     assert_eq!(c.rules[0].target, vtium_settings::Target::Head(0));
@@ -512,7 +534,7 @@ fn when_display_lost_takes_seconds_or_a_suffix() {
         ("hangup 1h", WhenDisplayLost::HangupAfter(3600)),
         ("hangup 0", WhenDisplayLost::HangupAfter(0)),
     ] {
-        let text = format!("version = 1\n[head a]\nwhen-display-lost = {value}\n");
+        let text = format!("version = 1\n[display-group a]\nwhen-display-lost = {value}\n");
         let c = parse(&text)
             .unwrap_or_else(|e| panic!("{value}: {e:?}"))
             .config;
@@ -526,7 +548,7 @@ fn when_display_lost_takes_seconds_or_a_suffix() {
         "keep 5",
         "hangup 1193047h",
     ] {
-        let text = format!("version = 1\n[head a]\nwhen-display-lost = {value}\n");
+        let text = format!("version = 1\n[display-group a]\nwhen-display-lost = {value}\n");
         assert!(parse(&text).is_err(), "{value} parsed");
     }
 }
@@ -535,11 +557,14 @@ fn when_display_lost_takes_seconds_or_a_suffix() {
 fn consoles_past_the_cap_get_the_cap_with_a_warning() {
     use vtium_settings::{CONSOLES_MAX, Warning};
     for value in ["51", "99999999999999999999"] {
-        let p = parse(&format!("version = 1\n[head a]\nconsoles = {value}\n")).expect("valid");
+        let p = parse(&format!(
+            "version = 1\n[display-group a]\nconsoles = {value}\n"
+        ))
+        .expect("valid");
         assert_eq!(p.config.heads[0].consoles, CONSOLES_MAX);
         assert_eq!(p.warnings, [Warning::ConsolesCapped { line: 3 }]);
     }
-    let p = parse("version = 1\n[head a]\nconsoles = 50\n").expect("valid");
+    let p = parse("version = 1\n[display-group a]\nconsoles = 50\n").expect("valid");
     assert_eq!(p.config.heads[0].consoles, 50);
     assert!(p.warnings.is_empty());
 }
@@ -549,7 +574,7 @@ fn a_rule_an_earlier_one_shadows_is_a_warning() {
     use vtium_settings::Warning;
     let text = "\
 version = 1
-[head a]
+[display-group a]
 [rules]
 input class:keyboard -> a
 input class:keyboard name:Numpad -> roaming
@@ -572,7 +597,7 @@ fn input_sent_to_a_head_by_id_or_name_alone_is_a_note() {
     use vtium_settings::Note;
     let text = "\
 version = 1
-[head kiosk]
+[display-group kiosk]
 isolated = yes
 [rules]
 input id:aaaa:0001 -> kiosk
@@ -592,7 +617,7 @@ input name:Token -> roaming
 fn the_keys_that_need_udevs_database_are_listed_by_line() {
     let text = "\
 version = 1
-[head a]
+[display-group a]
 [rules]
 input path:pci-0000:15:00.0-usb-0:3.3 serial:aaaa:0002:N -> a
 input class:keyboard name:K id:aaaa:0001 bluetooth:aa:bb -> a
@@ -606,7 +631,7 @@ input udev:VTIUM_HEAD=a -> a
 
 #[test]
 fn a_head_keeps_its_login_as_written() {
-    let c = parse("version = 1\n[head a]\nlogin = /sbin/agetty -o '-p -- \\u' $TERM\n")
+    let c = parse("version = 1\n[display-group a]\nlogin = /sbin/agetty -o '-p -- \\u' $TERM\n")
         .expect("valid")
         .config;
     assert_eq!(
@@ -638,7 +663,7 @@ fn the_errors_kept_are_the_first_by_line() {
 #[test]
 fn warnings_and_notes_past_the_bound_are_counted() {
     use vtium_settings::{ERRORS_MAX, Note, Warning};
-    let mut text = String::from("version = 1\n[head a]\n[rules]\ninput * -> a\n");
+    let mut text = String::from("version = 1\n[display-group a]\n[rules]\ninput * -> a\n");
     for i in 0..ERRORS_MAX + 3 {
         // shadowed by line 4, and a weak match: one warning and one note
         text.push_str(&format!("input name:k{i} -> a\n"));
@@ -662,28 +687,29 @@ fn first_error(lines: &str) -> String {
 // parser's own tables.
 #[test]
 fn an_error_lists_what_its_key_takes() {
-    let isolated = first_error("[head a]\nisolated = maybe\n[rules]\ndisplay * -> a\n");
+    let isolated = first_error("[display-group a]\nisolated = maybe\n[rules]\ndisplay * -> a\n");
     assert!(
         isolated.ends_with("Change the value to one of `yes`, `no`."),
         "{isolated}"
     );
-    let lost = first_error("[head a]\nwhen-display-lost = never\n[rules]\ndisplay * -> a\n");
+    let lost =
+        first_error("[display-group a]\nwhen-display-lost = never\n[rules]\ndisplay * -> a\n");
     assert!(
         lost.ends_with("Change the value to one of `keep`, `hangup`, `hangup DURATION`."),
         "{lost}"
     );
-    let policy = first_error("policy = maybe\n[head a]\n");
+    let policy = first_error("policy = maybe\n[display-group a]\n");
     assert!(
         policy.ends_with("Change the value to one of `open`, `closed`."),
         "{policy}"
     );
-    let range = first_error("[head a]\nconsoles = 0\n");
+    let range = first_error("[display-group a]\nconsoles = 0\n");
     assert!(range.ends_with("`consoles` takes 1 or more."), "{range}");
-    let key = first_error("[head a]\n[rules]\ndisplay frob:x -> a\n");
+    let key = first_error("[display-group a]\n[rules]\ndisplay frob:x -> a\n");
     assert!(key.contains("Use one of `path`, `serial`, "), "{key}");
-    let class = first_error("[head a]\n[rules]\ninput class:toaster -> a\n");
+    let class = first_error("[display-group a]\n[rules]\ninput class:toaster -> a\n");
     assert!(class.contains("Use one of `keyboard`, "), "{class}");
-    let serial = first_error("[head a]\n[rules]\ninput serial:zz -> a\n");
+    let serial = first_error("[display-group a]\n[rules]\ninput serial:zz -> a\n");
     assert!(
         serial.ends_with("Write the match as `serial:VENDOR:PRODUCT:SERIAL`."),
         "{serial}"
@@ -699,4 +725,65 @@ fn each_token_form_starts_with_its_key() {
     {
         assert!(form.starts_with(&format!("{key}:")), "{key}: {form}");
     }
+}
+
+// ADR-1520 D8: for one release vtium reads `[head NAME]`, the old
+// spelling of a display group's heading, as `[display-group NAME]`. The
+// file stays valid, and a warning on the heading's line names the new
+// spelling.
+#[test]
+fn an_old_display_group_heading_reads_as_the_new_one_with_a_warning() {
+    use vtium_settings::Warning;
+    let old = parse("version = 1\n[head desk]\nconsoles = 2\n[rules]\ndisplay * -> desk\n")
+        .expect("the old heading reads");
+    let new =
+        parse("version = 1\n[display-group desk]\nconsoles = 2\n[rules]\ndisplay * -> desk\n")
+            .expect("the new heading reads");
+    assert_eq!(old.config, new.config);
+    assert!(new.warnings.is_empty(), "{:?}", new.warnings);
+    assert_eq!(old.warnings.len(), 1, "{:?}", old.warnings);
+    let warning = &old.warnings[0];
+    assert!(
+        matches!(warning, Warning::OldHeading { line: 2, .. }),
+        "{warning:?}"
+    );
+    assert_eq!(warning.line(), 2);
+    assert_eq!(
+        warning.to_string(),
+        "[head desk] is the old name of this section. vtium reads it as [display-group desk]. Write [display-group desk]."
+    );
+}
+
+// ADR-1520 D8: the old and the new heading name one display group, so a
+// file that holds both for one name declares that display group twice.
+#[test]
+fn an_old_and_a_new_heading_of_one_name_are_a_duplicate() {
+    for text in [
+        "version = 1\n[head desk]\n[display-group desk]\n",
+        "version = 1\n[display-group desk]\n[head desk]\n",
+    ] {
+        let rejected = parse(text).expect_err("one display group declared twice");
+        assert_eq!(rejected.errors.len(), 1, "{text}: {:?}", rejected.errors);
+        assert_eq!(rejected.errors[0].line, Some(3), "{text}");
+        assert!(
+            matches!(&rejected.errors[0].problem, Problem::DuplicateHead(n) if n.raw() == "desk"),
+            "{text}: {:?}",
+            rejected.errors
+        );
+    }
+}
+
+// ADR-1520 D8: `head-consoles-max`, the old spelling of
+// `display-group-consoles-max`, names the new key for one release.
+#[test]
+fn the_old_console_cap_key_names_the_new_one() {
+    use vtium_settings::keys;
+    assert_eq!(
+        keys::DISPLAY_GROUP_CONSOLES_MAX.name,
+        "display-group-consoles-max"
+    );
+    let (old, key) = keys::renamed("head-consoles-max").expect("an old spelling");
+    assert_eq!(old, "head-consoles-max");
+    assert_eq!(key.name, "display-group-consoles-max");
+    assert!(keys::find("head-consoles-max").is_none());
 }

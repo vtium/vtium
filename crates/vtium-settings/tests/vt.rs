@@ -66,7 +66,7 @@ fn on(config: &Config, id: &Identity, vt: u16) -> Place {
 fn a_heads_vt_names_one_vt_or_several_and_none_means_every_vt() {
     // a tab between two numbers is a blank, as a space is
     let c = config(
-        "version = 1\n[head one]\nvt = 3\n[head two]\nvt = 4\t 6\n[head every]\n[head ends]\nvt = 1 63\n",
+        "version = 1\n[display-group one]\nvt = 3\n[display-group two]\nvt = 4\t 6\n[display-group every]\n[display-group ends]\nvt = 1 63\n",
     );
     let names: Vec<(&str, &[u16])> = c
         .heads
@@ -134,7 +134,7 @@ fn a_bad_vt_is_an_error_at_its_line_that_drops_the_head_with_its_rules() {
     ];
     for (line, problem, message) in cases {
         let text = format!(
-            "version = 1\n[head a]\n{line}\n[head b]\n[rules]\ndisplay * -> a\ninput * -> b\n"
+            "version = 1\n[display-group a]\n{line}\n[display-group b]\n[rules]\ndisplay * -> a\ninput * -> b\n"
         );
         let r = reading(text.as_bytes());
         let errors: Vec<_> = r.errors.errors.iter().collect();
@@ -158,10 +158,10 @@ fn a_bad_vt_is_an_error_at_its_line_that_drops_the_head_with_its_rules() {
 fn a_heads_vt_is_its_own_key_and_set_once() {
     // the head's `vt` is not the top level's `vt`, the VT vtium opens, so
     // it sets nothing vtium reads as that key
-    let c = config("version = 1\n[head a]\nvt = 3 4\n");
+    let c = config("version = 1\n[display-group a]\nvt = 3 4\n");
     assert!(c.heads[0].settings.is_empty(), "{:?}", c.heads[0].settings);
     assert_eq!(c.heads[0].vts, [3, 4]);
-    let twice = reading(b"version = 1\n[head a]\nvt = 3\nvt = 4\n");
+    let twice = reading(b"version = 1\n[display-group a]\nvt = 3\nvt = 4\n");
     assert!(
         twice
             .errors
@@ -185,23 +185,29 @@ fn a_heads_vt_is_its_own_key_and_set_once() {
 #[test]
 fn the_section_writer_writes_vt_and_leaves_its_line_byte_for_byte() {
     use vtium_settings::Of;
-    let text = "version = 1\n[head a]\nvt   =  3\t4   # the desk's VTs\nconsoles = 1\n";
+    let text = "version = 1\n[display-group a]\nvt   =  3\t4   # the desk's VTs\nconsoles = 1\n";
     // an edit of another key leaves the `vt` line as it is
     let edited = set_key(text, Of::Head("a"), "consoles", Some("2")).expect("consoles");
     assert_eq!(
         edited,
-        "version = 1\n[head a]\nvt   =  3\t4   # the desk's VTs\nconsoles = 2\n"
+        "version = 1\n[display-group a]\nvt   =  3\t4   # the desk's VTs\nconsoles = 2\n"
     );
     // setting `vt` replaces its value and keeps the blanks and the comment
     let set = set_key(text, Of::Head("a"), "vt", Some("5 6")).expect("vt");
     assert_eq!(
         set,
-        "version = 1\n[head a]\nvt   =  5 6   # the desk's VTs\nconsoles = 1\n"
+        "version = 1\n[display-group a]\nvt   =  5 6   # the desk's VTs\nconsoles = 1\n"
     );
     assert_eq!(config(&set).heads[0].vts, [5, 6]);
     // a head with no `vt` gains the line below its heading
-    let added = set_key("version = 1\n[head b]\n", Of::Head("b"), "vt", Some("3")).expect("add");
-    assert_eq!(added, "version = 1\n[head b]\nvt = 3\n");
+    let added = set_key(
+        "version = 1\n[display-group b]\n",
+        Of::Head("b"),
+        "vt",
+        Some("3"),
+    )
+    .expect("add");
+    assert_eq!(added, "version = 1\n[display-group b]\nvt = 3\n");
     // and unsetting comments it out, so the head runs on every VT again
     let unset = set_key(&set, Of::Head("a"), "vt", None).expect("unset");
     assert!(config(&unset).heads[0].vts.is_empty(), "{unset}");
@@ -212,7 +218,7 @@ fn the_section_writer_writes_vt_and_leaves_its_line_byte_for_byte() {
 #[test]
 fn a_walk_that_names_no_vt_reads_every_head_as_running() {
     let c = config(
-        "version = 1\n[head three]\nvt = 3\n[head four]\nvt = 4\n[rules]\ndisplay * -> three\ninput * -> four\n",
+        "version = 1\n[display-group three]\nvt = 3\n[display-group four]\nvt = 4\n[rules]\ndisplay * -> three\ninput * -> four\n",
     );
     let dp = monitor("DP-8", "S1");
     let kb = keyboard("usb-0:1");
@@ -223,11 +229,11 @@ fn a_walk_that_names_no_vt_reads_every_head_as_running() {
 /// Test 1 of ADR-1403 D7: one display, one keyboard, three terminals.
 const THREE_TERMINALS: &str = "\
 version = 1
-[head a]
+[display-group a]
 vt = 3
-[head b]
+[display-group b]
 vt = 4
-[head c]
+[display-group c]
 vt = 5
 [rules]
 display edid:AAA:0x0001:S1 -> a
@@ -274,13 +280,13 @@ fn path_test_2_a_switch_moves_each_display_to_its_own_terminal_on_the_new_vt() {
     let c = config(
         "\
 version = 1
-[head left3]
+[display-group left3]
 vt = 3
-[head right3]
+[display-group right3]
 vt = 3
-[head left4]
+[display-group left4]
 vt = 4
-[head right4]
+[display-group right4]
 vt = 4
 [rules]
 display connector:card0/DP-1 -> left3
@@ -304,7 +310,7 @@ input * -> roaming
 #[test]
 fn path_test_3_a_terminal_with_no_vt_shows_on_every_vt() {
     let c = config(
-        "version = 1\n[head both]\n[rules]\ndisplay * -> both\ninput class:keyboard -> roaming\n",
+        "version = 1\n[display-group both]\n[rules]\ndisplay * -> both\ninput class:keyboard -> roaming\n",
     );
     let left = monitor("DP-1", "L");
     let right = monitor("DP-2", "R");
@@ -324,13 +330,13 @@ fn path_test_4_each_keyboard_types_into_its_own_terminal_on_the_new_vt() {
     let c = config(
         "\
 version = 1
-[head left3]
+[display-group left3]
 vt = 3
-[head right3]
+[display-group right3]
 vt = 3
-[head left4]
+[display-group left4]
 vt = 4
-[head right4]
+[display-group right4]
 vt = 4
 [rules]
 display connector:card0/DP-1 -> left3
@@ -355,9 +361,9 @@ input path:usb-0:2 -> right4
 /// display that no keyboard reaches.
 const TIED_KEYBOARD: &str = "\
 version = 1
-[head three]
+[display-group three]
 vt = 3
-[head four]
+[display-group four]
 vt = 4
 [rules]
 display connector:card0/DP-1 -> three
@@ -404,9 +410,9 @@ fn path_test_5_a_keyboard_whose_only_terminal_is_on_another_vt_types_nowhere() {
 fn path_test_6_a_display_whose_terminals_are_on_another_vt_shows_no_terminal() {
     let text = "\
 version = 1
-[head three]
+[display-group three]
 vt = 3
-[head four]
+[display-group four]
 vt = 4
 [rules]
 display connector:card0/DP-1 -> three
@@ -436,11 +442,11 @@ input * -> roaming
 /// it.
 const BROAD_AFTER: &str = "\
 version = 1
-[head three]
+[display-group three]
 vt = 3
-[head four]
+[display-group four]
 vt = 4
-[head every]
+[display-group every]
 [rules]
 display connector:card0/DP-1 -> three
 display connector:card0/DP-1 -> four
@@ -478,9 +484,9 @@ fn path_test_7_a_broad_rule_after_a_tied_keyboard_leaves_it_alone() {
 fn shared_terminals() -> String {
     "\
 version = 1
-[head three]
+[display-group three]
 vt = 3
-[head four]
+[display-group four]
 vt = 4
 [rules]
 display connector:card0/DP-8 -> three
@@ -512,7 +518,7 @@ fn path_test_8_two_terminals_share_a_display_and_a_keyboard() {
 #[test]
 fn the_active_head_is_only_a_head_of_this_vt() {
     let c = config(
-        "version = 1\n[head three]\nvt = 3\n[head four]\nvt = 4\n[rules]\ndisplay * -> four\ninput * -> roaming\n",
+        "version = 1\n[display-group three]\nvt = 3\n[display-group four]\nvt = 4\n[rules]\ndisplay * -> four\ninput * -> roaming\n",
     );
     let dp = monitor("DP-1", "L");
     let kb = keyboard("usb-0:1");
@@ -528,9 +534,9 @@ fn the_active_head_is_only_a_head_of_this_vt() {
 /// rule, and holds a keyboard.
 const NO_DISPLAY_HERE: &str = "\
 version = 1
-[head desk]
+[display-group desk]
 vt = 3
-[head here]
+[display-group here]
 vt = 4
 [rules]
 display connector:card0/DP-8 -> desk
@@ -607,9 +613,9 @@ fn table_open_with_nothing_defined_runs_the_built_in_default() {
 /// file does not define, so the file has errors.
 const BROKEN_ON_VT3: &str = "\
 version = 1
-[head desk]
+[display-group desk]
 vt = 3
-[head panel]
+[display-group panel]
 vt = 3
 [rules]
 display connector:card0/DP-8 -> desk
@@ -705,7 +711,7 @@ fn table_open_with_some_paths_gives_each_other_display_its_notice() {
 fn table_a_display_a_rule_turns_off_stays_blank_on_every_vt() {
     let text = "\
 version = 1
-[head here]
+[display-group here]
 vt = 4
 [rules]
 display connector:card0/DP-1 -> off
@@ -732,7 +738,7 @@ input * -> here
 /// has no VTs.
 const DESK_ON_DP8: &str = "\
 version = 1
-[head desk]
+[display-group desk]
 [rules]
 display connector:card0/DP-8 -> desk
 input * -> desk
@@ -786,11 +792,11 @@ fn switching(policy: &str, isolated: &str, switch: &str) -> String {
     format!(
         "version = 1
 policy = {policy}
-[head three]
+[display-group three]
 vt = 3
 isolated = {isolated}
 switch-on-enter = {switch}
-[head four]
+[display-group four]
 vt = 4
 [rules]
 display connector:card0/DP-1 -> three
@@ -846,7 +852,7 @@ fn switch_on_enter_is_off_unless_set_and_switches_only_under_open_for_a_head_not
 /// line that drops the head (ADR-1401 D7).
 #[test]
 fn switch_on_enter_takes_yes_or_no() {
-    let text = "version = 1\n[head a]\nvt = 3\nswitch-on-enter = maybe\n";
+    let text = "version = 1\n[display-group a]\nvt = 3\nswitch-on-enter = maybe\n";
     let errors = reading(text.as_bytes()).errors;
     assert!(
         errors.errors.iter().any(|e| e.line == Some(4)

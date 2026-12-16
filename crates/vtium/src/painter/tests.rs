@@ -1115,7 +1115,7 @@ fn the_figures_line_comes_once_due_and_starts_again() {
     assert_eq!(
         f.line("desk", &mut none, t0 + Duration::from_secs(1))
             .as_deref(),
-        Some("head desk: 2 frames, compose mean 3000 max 4000 us")
+        Some("display-group desk: 2 frames, compose mean 3000 max 4000 us")
     );
     assert_eq!(f, Figures::default());
 }
@@ -1140,7 +1140,7 @@ fn the_figures_line_gives_the_key_to_present_times() {
     assert_eq!(
         f.line("desk", &mut echoes, t0).as_deref(),
         Some(
-            "head desk: 1 frames, compose mean 500 max 500 us, \
+            "display-group desk: 1 frames, compose mean 500 max 500 us, \
              2 key echoes, key to present mean 1500 max 2000 us"
         )
     );

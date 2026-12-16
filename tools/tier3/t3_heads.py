@@ -1032,7 +1032,7 @@ def check_session_survives(variant, vm, work, caps, errors, log):
                                "a new vtium on tty2 after the %s" % what)
             pid = state["vtium"][0]
             deadline = time.time() + STATE_TIMEOUT
-            line = "vtium[%d]: head console: console 1 takes back the session" % pid
+            line = "vtium[%d]: display-group console: console 1 takes back the session" % pid
             while line not in serial_after(vm, since) and time.time() < deadline:
                 time.sleep(0.2)
             took_back = line in serial_after(vm, since)
@@ -1162,7 +1162,7 @@ def check_opened_survives(variant, vm, work, caps, errors, log):
                            and s["vtium"][0] != first["vtium"][0],
                            "a new vtium on tty2 after the restart")
         pid = state["vtium"][0]
-        lines = {c: "vtium[%d]: head console: console %d takes back the session" % (pid, c)
+        lines = {c: "vtium[%d]: display-group console: console %d takes back the session" % (pid, c)
                  for c in OPENED_CONSOLES}
         deadline = time.time() + STATE_TIMEOUT
         while (any(line not in serial_after(vm, since) for line in lines.values())

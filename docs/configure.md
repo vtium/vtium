@@ -26,7 +26,7 @@ no-mouse
 The sections come below the settings. Each section starts with a heading in brackets:
 
 - A `[look NAME]` section says what a display group renders with: its frit (a font set file) and font settings, its color scheme, and its vtlook (a file of frame filters).
-- A `[head NAME]` section declares a display group and names its look.
+- A `[display-group NAME]` section declares a display group and names its look.
 - One `[rules]` section lists the rules that send each display and each input device to a display group.
 
 A file with sections needs the line `version = 1` among the settings above them. A file with no section runs one display group on every display. [The sections of vtium.conf](head-file.md) describes each section and its keys.
@@ -90,7 +90,7 @@ The TUI's Flow tab adds three words of its own:
 
 | Word | Meaning |
 |---|---|
-| route | displays, a display group, a look and input devices, joined together. In vtium.conf, a route is one `[head NAME]` section with its rules. |
+| route | displays, a display group, a look and input devices, joined together. In vtium.conf, a route is one `[display-group NAME]` section with its rules. |
 | pick | what Space does to a part: it puts the part into NEW ROUTE, or takes it out again |
 | add | what `a` does: it moves the route in NEW ROUTE into CONFIGURATION, as an unsaved change to the draft |
 
@@ -143,7 +143,7 @@ These commands change the draft. `vtium config --help` lists every command, and 
 | `vtium config set KEY VALUE`, `set --unset KEY` | sets a setting at the top of the draft, or leaves it at its default |
 | `vtium config rule add [--before N] 'KIND SELECTOR -> TARGET'` | adds a rule, such as `'input path:pci-0000:15:00.0-usb-0:3.3 -> desk'` |
 | `vtium config rule set N ...`, `rule move N --before M`, `rule move N --last`, `rule rm N` | replaces rule N or changes its selector or target, moves it, or removes it |
-| `vtium config head add NAME [--look L]`, `head set NAME ...`, `head rm NAME` | adds a display group, changes its keys or its name, or deletes it |
+| `vtium config display-group add NAME [--look L]`, `display-group set NAME ...`, `display-group rm NAME` | adds a display group, changes its keys or its name, or deletes it |
 | `vtium config look add NAME [--frit F] [--size PT]`, `look set NAME ...`, `look rm NAME [--force]` | adds a look, changes its keys or its name, or deletes it |
 | `vtium config edit [--install]` | opens the draft in your editor, as `visudo` opens sudoers |
 | `vtium config install [--overwrite] [--force]` | checks the draft and installs it as `/etc/vtium/vtium.conf` |
@@ -162,7 +162,7 @@ Without `--before`, `rule add` puts the new rule where a wider rule does not hid
 - A rule that names a group goes before the first `*` rule of the same kind.
 - Any other rule goes last.
 
-`head rm` removes a display group but keeps the rules that send to it, and names those rules. The check lists them until you point each one at another display group or remove it. `look rm` refuses to remove a look that a display group uses, and names those display groups. With `--force`, it moves those display groups to the default look instead. `--name` on `head set` and `look set` renames the section, and every rule or display group that names it.
+`display-group rm` removes a display group but keeps the rules that send to it, and names those rules. The check lists them until you point each one at another display group or remove it. `look rm` refuses to remove a look that a display group uses, and names those display groups. With `--force`, it moves those display groups to the default look instead. `--name` on `display-group set` and `look set` renames the section, and every rule or display group that names it.
 
 Each command that changes the draft also takes two options:
 
@@ -173,7 +173,7 @@ A command asks for no confirmation, because running it is the confirmation. For 
 
 ```
 $ vtium config look add big --frit monoid --size 14
-$ vtium config head set console --look big
+$ vtium config display-group set console --look big
 $ vtium config diff
 $ vtium config install
 ```
@@ -307,7 +307,7 @@ A change to a look is a change to vtium.conf, and a look's keys take effect in p
 
 ### The Flow tab
 
-The Flow view shows the draft as routes. A route is how vtium joins things when it runs. One or more displays show a display group, which is one terminal with its VT and its look. Input devices, such as keyboards and mice, go to the display group. In vtium.conf, a route is one `[head NAME]` section with its rules.
+The Flow view shows the draft as routes. A route is how vtium joins things when it runs. One or more displays show a display group, which is one terminal with its VT and its look. Input devices, such as keyboards and mice, go to the display group. In vtium.conf, a route is one `[display-group NAME]` section with its rules.
 
 The view is one document with three sections. From the top, they are CONFIGURATION, NEW ROUTE and PARTS. You build a route from the bottom up. You pick parts in PARTS into NEW ROUTE, and then you add the finished route to CONFIGURATION. The document scrolls as a whole between the top row and the action bar. It always keeps the highlighted box in sight.
 
@@ -315,7 +315,7 @@ The view is one document with three sections. From the top, they are CONFIGURATI
 - **NEW ROUTE** shows the route you are building. The parts in it have dashed borders. An empty place has a double border and reads `Choose… [Enter]`. The line beside the section's title says what the route still needs.
 - **PARTS** holds the parts you can pick, in four groups: DISPLAYS, DISPLAY GROUPS, INPUTS and LOOKS. vtium-config makes a part for each display, keyboard and pointer that is connected. It also makes a part for each device that the draft's rules name, and for each special part the draft uses. LOOKS holds the default look and each look the draft holds. It also holds the built-in look `vt-console` or `builtin` once a display group uses it or you add it with the look maker. Picking a look into NEW ROUTE gives the route's display group that look.
 
-Two special display groups stand for something other than a `[head NAME]` section: `Active terminal` and `Nowhere`.
+Two special display groups stand for something other than a `[display-group NAME]` section: `Active terminal` and `Nowhere`.
 
 Input devices that roam go to whichever terminal is on screen. CONFIGURATION shows them once, in the row ROAMING. That row's display group is the dotted box `Active terminal`, next to the sentence `These input devices go to the active terminal.`
 

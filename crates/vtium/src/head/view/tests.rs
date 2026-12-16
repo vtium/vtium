@@ -685,7 +685,7 @@ fn scroll_draw_reads_each_value_and_a_head_s_section_wins() {
         let config = load(&format!("version = 1\nscroll-draw = {value}\n"));
         assert_eq!(ScrollDraw::configured(&config), way, "{value}");
     }
-    let text = "scroll-draw = pan\nversion = 1\n[head a]\nscroll-draw = copy\n[head b]\n";
+    let text = "scroll-draw = pan\nversion = 1\n[display-group a]\nscroll-draw = copy\n[display-group b]\n";
     let top = load(text);
     let rules = vtium_settings::sections(text.as_bytes())
         .expect("a flow")

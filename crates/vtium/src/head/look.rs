@@ -839,7 +839,7 @@ mod tests {
     #[test]
     #[expect(clippy::disallowed_methods, reason = "a test's clock is the host's")]
     fn a_look_s_vtlook_wins_over_the_top_level_s() {
-        let text = "vtlook = top\nversion = 1\n[look warm]\nvtlook = amber\n[look plain]\n[head a]\nlook = warm\n[head b]\nlook = plain\n";
+        let text = "vtlook = top\nversion = 1\n[look warm]\nvtlook = amber\n[look plain]\n[display-group a]\nlook = warm\n[display-group b]\nlook = plain\n";
         let path = std::path::Path::new("/etc/vtium/vtium.conf");
         let top = crate::config::load(&[], &mut |p: &std::path::Path| {
             Ok((p == path).then(|| text.as_bytes().to_vec()))
@@ -871,7 +871,7 @@ mod tests {
     #[test]
     #[expect(clippy::disallowed_methods, reason = "a test's clock is the host's")]
     fn a_look_s_palette_wins_over_the_top_level_s() {
-        let text = "palette = solarized\nversion = 1\n[look warm]\npalette = nord\n[look plain]\n[head a]\nlook = warm\n[head b]\nlook = plain\n";
+        let text = "palette = solarized\nversion = 1\n[look warm]\npalette = nord\n[look plain]\n[display-group a]\nlook = warm\n[display-group b]\nlook = plain\n";
         let path = std::path::Path::new("/etc/vtium/vtium.conf");
         let top = crate::config::load(&[], &mut |p: &std::path::Path| {
             Ok((p == path).then(|| text.as_bytes().to_vec()))
@@ -908,7 +908,7 @@ mod tests {
     #[test]
     #[expect(clippy::disallowed_methods, reason = "a test's clock is the host's")]
     fn a_look_s_failing_palette_file_draws_the_top_level_s_palette() {
-        let text = "palette = solarized\nversion = 1\n[look odd]\npalette = no-such-scheme-zz\n[head a]\nlook = odd\n";
+        let text = "palette = solarized\nversion = 1\n[look odd]\npalette = no-such-scheme-zz\n[display-group a]\nlook = odd\n";
         let path = std::path::Path::new("/etc/vtium/vtium.conf");
         let top = crate::config::load(&[], &mut |p: &std::path::Path| {
             Ok((p == path).then(|| text.as_bytes().to_vec()))

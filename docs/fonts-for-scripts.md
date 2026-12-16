@@ -87,7 +87,7 @@ To use it on one head only, give that head a look of its own. A look is a `[look
 
 ```
 $ vtium config look add arabic --frit noto-arabic
-$ vtium config head set console --look arabic
+$ vtium config display-group set console --look arabic
 $ vtium config install
 ```
 
@@ -97,7 +97,7 @@ The commands keep their change in your draft, and `vtium config install` writes 
 [look arabic]
 font-name = noto-arabic
 
-[head console]
+[display-group console]
 look = arabic
 ```
 

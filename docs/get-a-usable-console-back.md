@@ -94,7 +94,7 @@ $ vtium check-config
 A built-in look always loads, because it reads no font set file. So you can also point the head at one. In the head's section, set `look = vt-console` for bitmap Terminus, or `look = builtin` for vtium's own font:
 
 ```
-[head console]
+[display-group console]
 look = vt-console
 ```
 

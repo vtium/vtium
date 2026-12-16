@@ -311,7 +311,7 @@ mod tests {
         };
         let heads = format!(
             "version = 1\n[look own]\npointer-theme = {}\n[look plain]\n\
-             [head a]\nlook = own\n[head b]\nlook = plain\n[rules]\n\
+             [display-group a]\nlook = own\n[display-group b]\nlook = plain\n[rules]\n\
              display connector:mem/A -> a\ndisplay connector:mem/B -> b\n",
             own.display()
         );

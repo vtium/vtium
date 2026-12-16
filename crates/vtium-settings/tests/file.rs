@@ -182,7 +182,7 @@ fn has_event(fd: &rustix::fd::OwnedFd) -> bool {
 fn an_untrusted_file_with_a_policy_line_vtium_cannot_read_still_runs_the_shipped_default() {
     let dir = fixture("untrusted-policy");
     let file = dir.join("heads.conf");
-    let text = "version = 1\npolicy = opne\n[head a]\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\npolicy = opne\n[display-group a]\n[rules]\ndisplay * -> a\n";
     // the verdict a start reaches: untrusted, or the trusted file's levels
     let start = |file: &Path| -> Read {
         let inspected = inspect(file, &me(&dir)).expect("read").expect("present");
@@ -270,7 +270,8 @@ fn a_file_with_a_control_character_or_no_utf8_is_refused_at_its_line() {
     assert!(text(b"version = 1\n\t# a tab\n").is_ok());
     // a carriage return ending a line is part of its newline
     assert!(text(b"version = 1\r\n# crlf\r\n").is_ok());
-    let r = text(b"version = 1\n[head a\x1b[2J]\n# \x00\nok\rx\n\r").expect_err("controls");
+    let r =
+        text(b"version = 1\n[display-group a\x1b[2J]\n# \x00\nok\rx\n\r").expect_err("controls");
     let found: Vec<_> = r
         .errors
         .iter()

@@ -62,7 +62,7 @@
 //! ```
 //! use vtium_settings::{Class, Identity, Place, parse};
 //!
-//! let text = "version = 1\n[head desk]\n[rules]\ndisplay * -> desk\ninput class:keyboard -> roaming\n";
+//! let text = "version = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\ninput class:keyboard -> roaming\n";
 //! let config = parse(text).map(|p| p.config).unwrap_or_default();
 //! let keyboard = Identity::input().with_class(Class::Keyboard);
 //! assert_eq!(config.walk(&keyboard).place, Place::Roaming);
@@ -135,7 +135,7 @@ pub use route::{Judged, Missing, Route, complete_route};
 pub use split::{Split, split};
 pub use write::{
     Of, SectionEdit, add_rule, add_section, install_file, install_file_at, move_rule, placement,
-    remove_rule, remove_section, rename_section, rule_lines, set_key, set_rule,
+    remove_rule, remove_section, rename_section, respell, rule_lines, set_key, set_rule,
 };
 
 /// The exit status of `vtium check-config` when the only problems it

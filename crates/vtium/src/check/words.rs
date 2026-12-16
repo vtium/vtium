@@ -127,7 +127,7 @@ pub fn reads_frame_before(filter: &str) -> String {
 /// `vtium check-config --help`: the subcommand's usage and what it
 /// checks, one line of the screen to each item, an empty item between
 /// paragraphs. `vtium --help check-config` shows it too.
-pub const HELP: [&str; 74] = [
+pub const HELP: [&str; 75] = [
     "Usage: vtium check-config [OPTION]... [--no-devices]",
     "       [--with-frit FILE]... [--without-frit NAME]...",
     "       [--with-palette FILE]... [--without-palette NAME]...",
@@ -140,10 +140,11 @@ pub const HELP: [&str; 74] = [
     "before you install it.",
     "",
     "check-config checks the whole file: the settings at the top, and the",
-    "[look], [head] and [rules] sections. For each error, check-config prints",
-    "the error and what vtium would skip because of it. check-config also",
-    "prints each warning, such as a rule that never matches, a display group",
-    "with too many consoles, or a look whose font set is missing.",
+    "[look], [display-group] and [rules] sections. For each error,",
+    "check-config prints the error and what vtium would skip because of it.",
+    "check-config also prints each warning, such as a rule that never",
+    "matches, a display group with too many consoles, or a look whose font",
+    "set is missing.",
     "",
     "check-config also checks that at least one connected display reaches a",
     "display group that a keyboard reaches. If none does, check-config says",
@@ -548,7 +549,7 @@ pub fn looks_unused(names: &[&str]) -> Option<String> {
         [] => return None,
     };
     Some(format!(
-        "No display shows {listed}, because this file has no display group. A `[head NAME]` section names the look that it uses, as in `look = {first}`."
+        "No display shows {listed}, because this file has no display group. A `[display-group NAME]` section names the look that it uses, as in `look = {first}`."
     ))
 }
 

@@ -7,7 +7,7 @@
 //! vtium-config's Problems list shows the same lines. The console shows an
 //! error in the notice of a file it ignores. `vtium config fonts` prints
 //! the lines on fonts after its list. The file's own syntax, such as
-//! `[head NAME]` or `version = 1`, enters a text as a value, so the words
+//! `[display-group NAME]` or `version = 1`, enters a text as a value, so the words
 //! never change it, and so does the system's own error text.
 //!
 //! References:
@@ -648,7 +648,7 @@ pub fn problem_policy_in_section(
 }
 
 /// `Problem::NotASection`: A section of vtium.conf that is none of `[look
-/// NAME]`, `[head NAME]` and `[rules]` (ADR-1403 D4).
+/// NAME]`, `[display-group NAME]` and `[rules]` (ADR-1403 D4).
 pub fn problem_not_a_section(
     f: &mut fmt::Formatter<'_>,
     s: impl fmt::Display,
@@ -837,7 +837,7 @@ pub fn warning_consoles_capped(
 }
 
 /// `Warning::PastHeadCap`: the head whose `consoles` is on `line` asks for more
-/// consoles than `cap`, vtium.conf's `head-consoles-max`, and gets the cap
+/// consoles than `cap`, vtium.conf's `display-group-consoles-max`, and gets the cap
 /// (D10).
 pub fn warning_past_head_cap(
     f: &mut fmt::Formatter<'_>,
@@ -896,7 +896,20 @@ pub fn warning_no_look(
 ) -> fmt::Result {
     write!(
         f,
-        "Head {head} uses the default look, because vtium.conf has no look named {look}. Add a `{heading}` section with that name, or change the `{key}` line of the display group."
+        "Display group {head} uses the default look, because vtium.conf has no look named {look}. Add a `{heading}` section with that name, or change the `{key}` line of the display group."
+    )
+}
+
+/// `Warning::OldHeading`: the heading `old`, the old spelling of `new`,
+/// which vtium reads as `new` for one release (ADR-1520 D8).
+pub fn warning_old_heading(
+    f: &mut fmt::Formatter<'_>,
+    old: impl fmt::Display,
+    new: impl fmt::Display,
+) -> fmt::Result {
+    write!(
+        f,
+        "{old} is the old name of this section. vtium reads it as {new}. Write {new}."
     )
 }
 
@@ -1337,7 +1350,7 @@ pub const AT_START_AS_WRITTEN: &str = "vtium starts with this file as written an
 
 /// What a start does with a vtium.conf of rules and no head, under the open
 /// policy.
-pub const AT_START_RULES_NO_HEAD_OPEN: &str = "vtium starts with the rules of this file, because the file has rules but no display group. Each display that no rule turns off shows a notice that the display is not configured for any terminal.";
+pub const AT_START_RULES_NO_HEAD_OPEN: &str = "vtium starts with the rules of this file, because the file has rules but no display group. Each display that no rule turns off shows a notice that the display is not configured for any display group.";
 
 /// What a start does with a vtium.conf with no head, under the closed policy.
 pub const AT_START_NO_HEAD_CLOSED: &str = "vtium starts with every display off and takes no input. This file has no display group, and its policy is closed.";

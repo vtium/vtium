@@ -3312,12 +3312,16 @@ class PointerTest(unittest.TestCase):
         # a look's value wins over the top level's, and a head's over its
         # look's; a head with no look uses the look default
         look = "smooth-scroll=on\n[look big]\nsmooth-scroll=off\n"
-        self.assertFalse(smooth(look + "[head console]\nlook = big\n", on))
-        self.assertTrue(smooth(look + "[head console]\nlook = big\nsmooth-scroll = on\n", on))
-        self.assertTrue(smooth(look + "[head console]\n", on))
-        self.assertFalse(smooth("[look default]\nsmooth-scroll=off\n[head a]\n"
+        self.assertFalse(smooth(look + "[display-group console]\nlook = big\n", on))
+        self.assertTrue(smooth(look + "[display-group console]\nlook = big\nsmooth-scroll = on\n", on))
+        self.assertTrue(smooth(look + "[display-group console]\n", on))
+        self.assertFalse(smooth("[look default]\nsmooth-scroll=off\n[display-group a]\n"
                                 "smooth-scroll=off\n", on))
-        self.assertTrue(smooth("[look default]\nsmooth-scroll=on\n[head a]\n", on))
+        self.assertTrue(smooth("[look default]\nsmooth-scroll=on\n[display-group a]\n", on))
+        # the old heading [head NAME] still reads as a display group's for
+        # one release (ADR-1520 D8)
+        self.assertTrue(smooth(look + "[head console]\nlook = big\nsmooth-scroll = on\n", on))
+        self.assertFalse(smooth(look + "[head console]\nlook = big\n", on))
         # a comment and another section's lines set nothing
         self.assertFalse(smooth("#smooth-scroll=on\n[rules]\nsmooth-scroll=on\n", on))
         # every tier 3 variant runs with smooth scrolling off
@@ -9645,7 +9649,7 @@ class TrialTest(unittest.TestCase):
                     with open(self.serial, "ab") as f:
                         f.write(("[   30.0] vtium[799]: %s, and a closed policy stays closed "
                                  "while vtium runs.\n"
-                                 "[   31.0] vtium[812]: head console: console 1 takes back the "
+                                 "[   31.0] vtium[812]: display-group console: console 1 takes back the "
                                  "session\n" % t3_trial.BY_RESTART).encode())
             if request == "ptys":
                 return (["pty 900 pts/0 80x30 bash", "pty 901 pts/1 80x30 login",
@@ -9952,7 +9956,7 @@ exit 1
                      os.path.join(root, "root"), os.path.join(root, "dev")):
             os.makedirs(path)
         with open(os.path.join(root, "etc/vtium/vtium.conf"), "w") as f:
-            f.write("no-blink\npalette = vga\nversion = 1\npolicy = open\n[head console]\n")
+            f.write("no-blink\npalette = vga\nversion = 1\npolicy = open\n[display-group console]\n")
         for path, text in ((os.path.join(bin_dir, "systemctl"), BuiltinFontTest.FAKE_SYSTEMCTL),
                            (os.path.join(bin_dir, "python3"), ApplyRootTest.FAKE_KEYBOARD),
                            (os.path.join(root, "usr/bin/vtium-config"), self.FAKE_APPLY),
@@ -9998,7 +10002,7 @@ exit 1
         self.assertTrue(any("./vtium.conf.bak" in l for l in end["etc"]), end["etc"])
         self.assertIsNone(t3_trial.end_verdict(t3_trial.KEPT, start, end, key=key))
         self.assertEqual(self.conf(root), "palette = nord\nno-blink\nversion = 1\n"
-                                          "policy = open\n[head console]\n")
+                                          "policy = open\n[display-group console]\n")
         # the trial's folder is gone
         self.assertEqual(os.listdir(os.path.join(root, "root")), [])
 
@@ -10487,7 +10491,7 @@ def figures_line(t, frames, echoes=None, head="Virtual-1", pid=505, before=""):
     """A head's frame-times line on the serial log, as vtium logs it at debug
     level under the render target (Head::figures_line), with its
     key-to-present times when `echoes` is (count, mean, max)."""
-    line = ("%s[%12.6f] vtium[%d]: render: head %s: %d frames, compose mean 1200 max 3400 us"
+    line = ("%s[%12.6f] vtium[%d]: render: display-group %s: %d frames, compose mean 1200 max 3400 us"
             % (before, t, pid, head, frames))
     if echoes:
         line += ", %d key echoes, key to present mean %d max %d us" % echoes
@@ -10549,10 +10553,10 @@ class SessionsTest(unittest.TestCase):
                     "ROOTCHECK session-restart other after kill %d: runs, pid 860" % n]
     del n, pid
     JOURNAL = "".join(
-        ["[   24.84] vtium[776]: broker: head console: console 1: %s. The session runs on.\n"
+        ["[   24.84] vtium[776]: broker: display-group console: console 1: %s. The session runs on.\n"
          % t3_sessions.RESTARTED] * 6
-        + ["[   24.88] vtium[776]: broker: head console: console 1: %s\n" % t3_sessions.TOO_QUICK,
-           "[   24.89] vtium[777]: broker: head console console 1: the session process ended "
+        + ["[   24.88] vtium[776]: broker: display-group console: console 1: %s\n" % t3_sessions.TOO_QUICK,
+           "[   24.89] vtium[777]: broker: display-group console console 1: the session process ended "
            "for good: Signal(9)\n"])
 
     def judge(self, lines):
@@ -10727,7 +10731,7 @@ class KeyEchoTest(unittest.TestCase):
 
     def test_figure_lines(self):
         text = "\n".join([
-            "[  99.000000] vtium[505]: render: head Virtual-1: 3 frames",  # cut short
+            "[  99.000000] vtium[505]: render: display-group Virtual-1: 3 frames",  # cut short
             figures_line(99.5, 3),
             # a console line after a prompt on the same line, from a head
             # whose name has a space
@@ -10748,7 +10752,7 @@ class KeyEchoTest(unittest.TestCase):
         # leaves such a line out, and unread_figure_lines gives the stamp of
         # each one.
         text = "\n".join([
-            "[  99.000000] vtium[505]: render: head Virtual-1: 3 frames",  # cut short
+            "[  99.000000] vtium[505]: render: display-group Virtual-1: 3 frames",  # cut short
             figures_line(100.5, 20, (18, 2100, 5300)),
             # cut inside its echo part
             figures_line(101.5, 20) + ", 18 key ech",
@@ -12968,10 +12972,10 @@ done
         self.assertTrue(t3_use_cases.parse_wait(["played ok", "exited no"])["ok"])
 
     LOG = "\n".join([
-        "[    9.1] vtium[700]: app: head console: font set vtium-builtin, cell 8x16, grid 100x30, palette legacy",
-        "[    9.2] vtium[700]: app: head other: font set mono, cell 8x16, grid 80x25, palette vga",
+        "[    9.1] vtium[700]: app: display-group console: font set vtium-builtin, cell 8x16, grid 100x30, palette legacy",
+        "[    9.2] vtium[700]: app: display-group other: font set mono, cell 8x16, grid 80x25, palette vga",
         "[   12.0] vtium[700]: app: OSC 50: the font is now mono",
-        "[   12.1] vtium[700]: app: head console: font set mono, cell 16x32, grid 50x15, palette vga",
+        "[   12.1] vtium[700]: app: display-group console: font set mono, cell 16x32, grid 50x15, palette vga",
         ""])
 
     def test_the_console_s_facts_come_from_its_last_lines(self):
@@ -12993,7 +12997,7 @@ done
                     "and with no combined characters, because the font helper could not draw the "
                     "font (the font helper failed: source=bdf:/f/wide.bdf: vtium treats this file "
                     "as missing, because the font is not active.)\n"
-                    "[ 1.2] vtium[700]: head console: font set wide, cell 8x16, grid 100x30, "
+                    "[ 1.2] vtium[700]: display-group console: font set wide, cell 8x16, grid 100x30, "
                     "palette legacy\n")
         facts = t3_use_cases.facts(inactive, "console")
         self.assertEqual((facts["font"], facts["draws"], facts["fell-back"]),
@@ -13245,7 +13249,7 @@ done
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         serial = os.path.join(d.name, "serial.log")
-        line = "[ 1.0] vtium[9]: head console: font set mono, cell %s, grid %s, palette legacy\n"
+        line = "[ 1.0] vtium[9]: display-group console: font set mono, cell %s, grid %s, palette legacy\n"
         with open(serial, "w") as f:
             f.write(line % (cells[0], "50x15"))
             for n in range(1, off + 1):
@@ -13813,7 +13817,7 @@ class GhosttyTest(unittest.TestCase):
 
     LOADED = ("[    8.165475] vtium[840]: vtlook t3-ghostty-crt "
               "(/etc/vtium/looks/t3-ghostty-crt.vtlook:7): spatial filter 1 of 1, crt "
-              "(/etc/vtium/shaders/crt.glsl), on head console, display Virtual-1: loaded in "
+              "(/etc/vtium/shaders/crt.glsl), on display-group console, display Virtual-1: loaded in "
               "Ghostty's dialect on the desktop OpenGL context 4.3 (Core Profile) Mesa "
               "26.2.5-arch1.1. The translation report is empty.")
 

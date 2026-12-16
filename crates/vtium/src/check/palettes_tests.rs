@@ -119,7 +119,7 @@ fn the_drafts_color_schemes_count_in_place_of_the_administrators() {
 fn a_look_naming_a_scheme_the_draft_adds_passes_with_the_option() {
     let name = "vtium-check-draft-scheme";
     let text = format!(
-        "version = 1\n[look big]\npalette = {name}\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n"
+        "version = 1\n[look big]\npalette = {name}\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\n"
     );
     let (dir, file, _) = heads_fixture("draft-palettes", &text, 0o644);
     let f = file.display().to_string();
@@ -237,7 +237,7 @@ fn the_color_scheme_options_belong_to_check_config_and_name_a_scheme_file() {
 fn under_a_configdir_the_color_schemes_are_the_configuration_directory_s() {
     let name = "vtium-check-configdir-scheme";
     let text = format!(
-        "version = 1\n[look big]\npalette = {name}\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n"
+        "version = 1\n[look big]\npalette = {name}\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\n"
     );
     let (dir, file, _) = heads_fixture("configdir-palettes", &text, 0o644);
     let palettes = folder(&dir, "palettes");
@@ -343,7 +343,7 @@ fn under_a_configdir_the_batch_file_is_the_configuration_directory_s() {
 fn with_active_counts_a_resource_the_draft_activates_as_active() {
     let name = "vtium-check-with-active";
     let text = format!(
-        "version = 1\n[look big]\npalette = {name}\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n"
+        "version = 1\n[look big]\npalette = {name}\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\n"
     );
     let (dir, file, _) = heads_fixture("with-active", &text, 0o644);
     let palettes = folder(&dir, "palettes");

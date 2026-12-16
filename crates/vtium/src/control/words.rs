@@ -1,9 +1,9 @@
 //! Words of the control socket: what `vtium reload` prints, its usage and
 //! the answer of the vtium it asked, said in sentences, including the
 //! answers of a trial of a configuration, and the log lines of a console
-//! that cannot listen on its control socket. The words of `vtium head
-//! active` and of `vtium identify`: their usage, and the answer of the
-//! vtium each asked.
+//! that cannot listen on its control socket. The words of `vtium
+//! display-group active` and of `vtium identify`: their usage, and the
+//! answer of the vtium each asked.
 
 /// `vtium reload`'s usage, which `vtium reload --help` and vtium(8) show.
 pub const USAGE: &[&str] = &[
@@ -178,18 +178,27 @@ pub fn not_listening(path: &str, why: &std::io::Error) -> String {
 /// An error that `bind_at` gives.
 pub const ANSWERS_THERE_ALREADY: &str = "a vtium answers there already";
 
-/// `vtium head active`'s usage, which `vtium head --help` and vtium(8)
-/// show.
+/// `vtium display-group active`'s usage, which `vtium display-group
+/// --help` and vtium(8) show.
 pub const HEAD_USAGE: &[&str] = &[
-    "Usage: vtium head active NAME [--vt N]",
-    "Asks a running vtium to make the display group NAME the active display group, as the roaming chord does. Roaming keyboards type into the active display group. Without --vt, vtium head asks the vtium whose state file names the display group. vtium head exits 0 when the display group is active, and 1 otherwise. Run vtium head as root, as the user that vtium runs as, or as a user logged in on a console of that vtium.",
+    "Usage: vtium display-group active NAME [--vt N]",
+    "Asks a running vtium to make the display group NAME the active display group, as the roaming chord does. Roaming keyboards type into the active display group. Without --vt, vtium display-group asks the vtium whose state file names the display group. vtium display-group exits 0 when the display group is active, and 1 otherwise. Run vtium display-group as root, as the user that vtium runs as, or as a user logged in on a console of that vtium.",
     "",
 ];
 
-/// Why `vtium head` refused its words: it needs `active` and a head's
-/// name.
+/// The note on standard error when a person runs the command by its old
+/// word `old`, which still runs for one release and names `new`, the
+/// command's word now (ADR-1520 D8).
+pub fn old_command_word(old: &str, new: &str) -> String {
+    format!(
+        "vtium {old} is the old name of this command. vtium runs it as vtium {new}. Write vtium {new}."
+    )
+}
+
+/// Why `vtium display-group` refused its words: it needs `active` and a
+/// display group's name.
 pub const HEAD_NAME_MISSING: &str =
-    "vtium head takes the word active and the name of a display group.";
+    "vtium display-group takes the word active and the name of a display group.";
 
 /// The answer `ok` to `head active`: the head `head` on VT `vt` is the
 /// active head now.
@@ -213,8 +222,8 @@ pub fn head_isolated(vt: u16, head: &str) -> String {
     )
 }
 
-/// No running vtium's state file names a head `head`, so `vtium head
-/// active` has no VT to ask.
+/// No running vtium's state file names a head `head`, so `vtium
+/// display-group active` has no VT to ask.
 pub fn head_nowhere(head: &str) -> String {
     format!(
         "No running vtium has a display group named {head}. vtium status lists the display groups of each running vtium. --vt N asks the vtium on VT N."
@@ -228,23 +237,23 @@ pub fn head_no_socket(vt: u16, path: &str) -> String {
     )
 }
 
-/// vtium head active cannot reach VT `vt`'s control socket at `path`,
-/// for `why`.
+/// vtium display-group active cannot reach VT `vt`'s control socket at
+/// `path`, for `why`.
 pub fn head_unreachable(vt: u16, path: &str, why: &std::io::Error) -> String {
-    format!("vtium head active cannot reach the vtium on VT {vt} at {path}: {why}")
+    format!("vtium display-group active cannot reach the vtium on VT {vt} at {path}: {why}")
 }
 
 /// The vtium on VT `vt` closed the connection without an answer.
 pub fn head_closed(vt: u16) -> String {
     format!(
-        "vtium on VT {vt} closed the connection without an answer, so vtium head active cannot say whether the active display group changed. vtium's log says what happened."
+        "vtium on VT {vt} closed the connection without an answer, so vtium display-group active cannot say whether the active display group changed. vtium's log says what happened."
     )
 }
 
 /// No answer came from the vtium on VT `vt` within `secs` seconds.
 pub fn head_no_answer(vt: u16, secs: u64) -> String {
     format!(
-        "vtium on VT {vt} did not answer within {secs} seconds, so vtium head active cannot say whether the active display group changed."
+        "vtium on VT {vt} did not answer within {secs} seconds, so vtium display-group active cannot say whether the active display group changed."
     )
 }
 

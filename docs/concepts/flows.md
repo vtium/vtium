@@ -12,7 +12,7 @@ On a desktop computer, the monitor shows a window, and the keyboard types into t
 - A **look** is the font set and the font size that a head renders with. A head that names no look uses the default look.
 - An **input** is a keyboard, a mouse, or another input device.
 
-A **path** joins these parts. One or more displays show a head. The head renders with its look. Inputs type into the head. In vtium.conf, a path is one `[head NAME]` section and the rules that name that head.
+A **path** joins these parts. One or more displays show a head. The head renders with its look. Inputs type into the head. In vtium.conf, a path is one `[display-group NAME]` section and the rules that name that head.
 
 ## Rules and the policy
 
@@ -47,7 +47,7 @@ When vtium.conf has no sections, vtium runs its built-in configuration. These li
 version = 1
 policy = open
 
-[head console]
+[display-group console]
 
 [rules]
 display * -> console
@@ -79,11 +79,11 @@ A kiosk is a display that runs one program. This file adds a second display, whe
 version = 1
 policy = closed
 
-[head kiosk]
+[display-group kiosk]
 consoles = 1
 login = /usr/local/bin/kiosk
 
-[head admin]
+[display-group admin]
 isolated = no
 consoles = 4
 
@@ -115,11 +115,11 @@ Several people can work at once on one machine, each at their own display, keybo
 version = 1
 policy = closed
 
-[head station-1]
+[display-group station-1]
 consoles = 2
-[head station-2]
+[display-group station-2]
 consoles = 2
-[head station-3]
+[display-group station-3]
 consoles = 2
 
 [rules]
@@ -146,10 +146,10 @@ font-size=12
 version = 1
 [look big]
 font-name = proof
-[head desk]
+[display-group desk]
 look = big
 vt = 3
-[head panel]
+[display-group panel]
 vt = 4
 [rules]
 display * -> desk

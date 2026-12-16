@@ -214,7 +214,7 @@ struct Config {
 }
 
 impl Config {
-    /// Whether `h` is isolated; the default head is the compiled-in `[head console]`, never isolated.
+    /// Whether `h` is isolated; the default head is the compiled-in `[display-group console]`, never isolated.
     fn isolated(&self, h: u8) -> bool {
         h != DEF && self.o.switch(SwitchKey::Isolated).of(written(self.iso, h))
     }

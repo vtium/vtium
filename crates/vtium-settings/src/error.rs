@@ -229,7 +229,7 @@ pub enum Problem {
     /// A `version` line inside a section, where it is the top line
     /// misplaced.
     VersionInSection,
-    /// A section of vtium.conf that is none of `[look NAME]`, `[head NAME]`
+    /// A section of vtium.conf that is none of `[look NAME]`, `[display-group NAME]`
     /// and `[rules]` (ADR-1403 D4).
     NotASection(Quoted),
     /// A look's name outside the name rule.
@@ -457,7 +457,7 @@ pub enum Warning {
     /// device it matches.
     Shadowed { line: usize, by: usize },
     /// The head whose `consoles` is on `line` asks for more consoles than
-    /// `cap`, vtium.conf's `head-consoles-max`, and gets the cap (D10).
+    /// `cap`, vtium.conf's `display-group-consoles-max`, and gets the cap (D10).
     PastHeadCap { line: usize, head: Quoted, cap: u32 },
     /// The heads together ask for more consoles than `total`, vtium.conf's
     /// `consoles-max`, so the head whose `consoles` is on `line` gets
@@ -484,6 +484,10 @@ pub enum Warning {
         head: Quoted,
         look: Quoted,
     },
+    /// The heading on `line` is `[head NAME]`, the old spelling of
+    /// `[display-group NAME]`, which vtium reads as the new one for one
+    /// release (ADR-1520 D8).
+    OldHeading { line: usize, name: Quoted },
 }
 
 /// A finding `vtium check-config` reports without counting it against the
@@ -503,7 +507,8 @@ impl Warning {
             | Warning::PastHeadCap { line, .. }
             | Warning::PastTotal { line, .. }
             | Warning::MissingFrit { line, .. }
-            | Warning::NoLook { line, .. } => *line,
+            | Warning::NoLook { line, .. }
+            | Warning::OldHeading { line, .. } => *line,
         }
     }
 }

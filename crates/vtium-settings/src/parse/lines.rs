@@ -48,6 +48,15 @@ pub(crate) fn content(line: &str) -> String {
     trim(&out).to_owned()
 }
 
+/// The kind word of a display group's heading, `[display-group NAME]`
+/// (ADR-1520 D8).
+pub(crate) const DISPLAY_GROUP: &str = "display-group";
+
+/// `head`, the kind word that a display group's heading had before
+/// [`DISPLAY_GROUP`]. For one release vtium reads `[head NAME]` as
+/// `[display-group NAME]`, and warns on its line (ADR-1520 D8).
+pub(crate) const OLD_DISPLAY_GROUP: &str = "head";
+
 /// The words of a section heading's text between its brackets, as the
 /// reader takes them: `[ rules ]` is `["rules"]`.
 pub(super) fn section_words(inner: &str) -> Vec<&str> {

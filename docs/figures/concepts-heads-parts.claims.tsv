@@ -1,7 +1,7 @@
 # Claims of concepts-heads-parts.svg in docs/concepts/heads.md.
 element	file	symbol
 vtium on one VT, which holds every head that runs there	crates/vtium/src/head/vt.rs	VtHeads
-head desk, from its [head desk] section	crates/vtium/src/head/session.rs	heads
+head desk, from its [display-group desk] section	crates/vtium/src/head/session.rs	heads
 the head	crates/vtium/src/head.rs	Head
 look: a font set and its size	crates/vtium-settings/src/keys.rs	key font-name
 look: the size	crates/vtium-settings/src/keys.rs	key font-size

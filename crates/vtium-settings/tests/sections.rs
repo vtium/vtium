@@ -17,7 +17,7 @@ version = 1
 font-name = monoid
 font-size = 14   # the desk's
 
-[head desk]
+[display-group desk]
 look = big
 
 [rules]
@@ -71,7 +71,10 @@ fn a_look_s_key_is_set_in_place_with_its_comment_kept() {
     // a key the head does not set goes directly below its heading
     assert_eq!(
         login,
-        FILE.replace("[head desk]\n", "[head desk]\nlogin = /bin/login -p\n")
+        FILE.replace(
+            "[display-group desk]\n",
+            "[display-group desk]\nlogin = /bin/login -p\n"
+        )
     );
     let again = set_key(&login, Of::Head("desk"), "login", Some("/bin/sh -l")).expect("the edit");
     assert_eq!(changed(&login, &again).len(), 1);
@@ -200,7 +203,7 @@ fn a_new_rule_goes_where_what_it_names_puts_it() {
         );
     }
     // with nothing of the sort to go before, a rule goes after the last
-    let devices_only = "version = 1\n[head desk]\n[rules]\ninput path:a -> desk\n";
+    let devices_only = "version = 1\n[display-group desk]\n[rules]\ninput path:a -> desk\n";
     let out = add_rule(devices_only, "input path:b -> desk", None).expect("the edit");
     assert_eq!(
         rules(&out),
@@ -218,7 +221,7 @@ fn a_new_rule_goes_where_what_it_names_puts_it() {
 fn the_ranks_follow_d8_from_one_device_to_the_catch_all() {
     let file = "\
 version = 1
-[head desk]
+[display-group desk]
 [rules]
 display edid:AAA:0x0001:S1 -> desk
 display connector:card0/DP-1 -> desk
@@ -252,8 +255,7 @@ input * -> ignore
     }
     // a graphics card ranks above a model: each goes before the other's
     // rule only when the other ranks lower
-    let both =
-        "version = 1\n[head desk]\n[rules]\ninput card:card0 -> desk\ninput id:046d:c31c -> desk\n";
+    let both = "version = 1\n[display-group desk]\n[rules]\ninput card:card0 -> desk\ninput id:046d:c31c -> desk\n";
     let out = add_rule(both, "input card:card1 -> desk", None).expect("card");
     assert_eq!(
         rules(&out),
@@ -272,7 +274,7 @@ input * -> ignore
             "input id:1234:5678 -> desk"
         ]
     );
-    let swapped = "version = 1\n[head desk]\n[rules]\ninput id:046d:c31c -> desk\n";
+    let swapped = "version = 1\n[display-group desk]\n[rules]\ninput id:046d:c31c -> desk\n";
     let out = add_rule(swapped, "input card:card1 -> desk", None).expect("card first");
     assert_eq!(
         rules(&out),
@@ -285,7 +287,7 @@ input * -> ignore
 
 /// The kind and match of a rule's text, read through a file that holds it.
 fn rule_of(rule: &str) -> (Kind, vtium_settings::Match) {
-    let text = format!("version = 1\n[head desk]\n[rules]\n{rule}\n");
+    let text = format!("version = 1\n[display-group desk]\n[rules]\n{rule}\n");
     let config = parse_sections(&text)
         .expect("valid")
         .expect("a flow")
@@ -387,12 +389,12 @@ fn a_rule_is_replaced_moved_and_removed_on_its_own_line() {
 fn a_section_is_added_where_its_kind_goes() {
     let head = add_section(FILE, Of::Head("panel")).expect("the head");
     assert!(
-        head.contains("look = big\n\n[head panel]\n\n[rules]\n"),
+        head.contains("look = big\n\n[display-group panel]\n\n[rules]\n"),
         "{head}"
     );
     let look = add_section(FILE, Of::Look("small")).expect("the look");
     assert!(
-        look.contains("# the desk's\n\n[look small]\n\n[head desk]\n"),
+        look.contains("# the desk's\n\n[look small]\n\n[display-group desk]\n"),
         "{look}"
     );
     assert_eq!(
@@ -410,7 +412,10 @@ fn a_section_is_added_where_its_kind_goes() {
     // version with its first section
     let kmscon = "font-size=12\nbell\n";
     let out = add_section(kmscon, Of::Head("console")).expect("the head");
-    assert_eq!(out, "font-size=12\nbell\nversion = 1\n\n[head console]\n");
+    assert_eq!(
+        out,
+        "font-size=12\nbell\nversion = 1\n\n[display-group console]\n"
+    );
     let out = add_rule(kmscon, "input * -> roaming", None).expect("the rule");
     assert_eq!(
         out,
@@ -457,25 +462,25 @@ fn a_bare_version_line_reads_the_same_with_a_section_after_it() {
 // inside the brackets name the same section.
 #[test]
 fn a_section_goes_before_rules_however_its_heading_is_spaced() {
-    let text = "version = 1\n[head desk]\n[ rules ]\ndisplay * -> desk\n";
+    let text = "version = 1\n[display-group desk]\n[ rules ]\ndisplay * -> desk\n";
     assert_eq!(
         add_section(text, Of::Head("panel")).expect("the head"),
-        "version = 1\n[head desk]\n[head panel]\n\n[ rules ]\ndisplay * -> desk\n"
+        "version = 1\n[display-group desk]\n[display-group panel]\n\n[ rules ]\ndisplay * -> desk\n"
     );
-    let no_rules = "version = 1\n[head desk]\n";
+    let no_rules = "version = 1\n[display-group desk]\n";
     assert_eq!(
         add_rule(no_rules, "display * -> desk", None).expect("the rule"),
-        "version = 1\n[head desk]\n[rules]\ndisplay * -> desk\n"
+        "version = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\n"
     );
-    let spaced = "version = 1\n[head desk]\n[\trules ]\n";
+    let spaced = "version = 1\n[display-group desk]\n[\trules ]\n";
     assert_eq!(
         add_rule(spaced, "display * -> desk", None).expect("the rule"),
-        "version = 1\n[head desk]\n[\trules ]\ndisplay * -> desk\n"
+        "version = 1\n[display-group desk]\n[\trules ]\ndisplay * -> desk\n"
     );
     // a file holding a policy line alone gains its version with a section
     assert_eq!(
         add_section("policy = closed\n", Of::Head("desk")).expect("the head"),
-        "policy = closed\nversion = 1\n\n[head desk]\n"
+        "policy = closed\nversion = 1\n\n[display-group desk]\n"
     );
 }
 
@@ -485,11 +490,11 @@ version = 1
 [look big]
 font-name = monoid
 
-[head desk]
+[display-group desk]
 look = big
 consoles = 2
 
-[head panel]
+[display-group panel]
 look = big
 
 # Each display and each input tries these rules.
@@ -502,7 +507,10 @@ input class:keyboard -> desk   # the keyboard
 #[test]
 fn a_removed_head_keeps_its_rules_and_the_comments_before_the_next_heading() {
     let out = remove_section(TWO, Of::Head("panel")).expect("the edit");
-    assert_eq!(out, TWO.replace("[head panel]\nlook = big\n\n", ""));
+    assert_eq!(
+        out,
+        TWO.replace("[display-group panel]\nlook = big\n\n", "")
+    );
     assert_eq!(rules(&out)[1], "display * -> panel");
     // the check reports the rule that now sends nowhere
     assert!(parse_sections(&out).is_err());
@@ -535,7 +543,7 @@ fn a_last_line_ending_in_a_carriage_return_gains_only_the_newline() {
 #[test]
 fn a_section_removed_from_a_text_past_the_bound_leaves_the_rest_as_it_was() {
     let rest = "[guards]\nconsoles = 2\n[head\n";
-    let mut text = String::from("[head desk]\n");
+    let mut text = String::from("[display-group desk]\n");
     while text.len() <= FILE_MAX {
         text.push_str("look = big\n");
     }
@@ -566,7 +574,7 @@ fn a_look_added_before_a_head_past_the_bound_shows_the_missing_version() {
     while top.len() < FILE_MAX - 100 {
         top.push_str("# a comment\n");
     }
-    let head = format!("[head a] # {}\n", "x".repeat(200));
+    let head = format!("[display-group a] # {}\n", "x".repeat(200));
     let text = format!("{top}{head}");
     let missing = |t: &str| {
         reading(t.as_bytes())
@@ -597,7 +605,11 @@ fn a_renamed_head_takes_every_rule_that_sends_to_it() {
     assert_eq!(
         changed(TWO, &out),
         [
-            (6, "[head desk]\n".to_owned(), "[head office]\n".to_owned()),
+            (
+                6,
+                "[display-group desk]\n".to_owned(),
+                "[display-group office]\n".to_owned()
+            ),
             (
                 15,
                 "display edid:AAA:0x0001:LARGE00001 -> desk\n".to_owned(),
@@ -636,7 +648,7 @@ fn a_renamed_look_takes_every_head_that_names_it() {
 
 #[test]
 fn a_section_named_twice_is_not_the_writer_s_to_guess() {
-    let twice = TWO.replace("[head panel]", "[head desk]");
+    let twice = TWO.replace("[display-group panel]", "[display-group desk]");
     assert_eq!(
         remove_section(&twice, Of::Head("desk")),
         Err(SectionEdit::Ambiguous("desk".to_owned()))
@@ -722,7 +734,7 @@ fn a_key_s_line_vtium_would_not_read_for_its_length_is_refused() {
 #[test]
 fn a_rule_s_line_vtium_would_not_read_for_its_length_is_refused() {
     let max = vtium_settings::LINE_MAX;
-    let text = "version = 1\n[head a]\n[rules]\ninput * -> a\n";
+    let text = "version = 1\n[display-group a]\n[rules]\ninput * -> a\n";
     let rule = |n: usize| format!("display * -> a # {}", filler(n - "display * -> a # ".len()));
     let out = add_rule(text, &rule(max), None).expect("a line of LINE_MAX");
     assert!(reads_every_line(&out));
@@ -736,7 +748,7 @@ fn a_rule_s_line_vtium_would_not_read_for_its_length_is_refused() {
     // the writer trims the blanks around a rule, so they do not count
     assert!(add_rule(text, &format!("  {}  ", rule(max)), None).is_ok());
     // a rule replaced in place keeps the comment after it, which counts
-    let text = "version = 1\n[head a]\n[rules]\ninput * -> a   # mine\n";
+    let text = "version = 1\n[display-group a]\n[rules]\ninput * -> a   # mine\n";
     let fits = rule(max - "   # mine".len());
     let out = set_rule(text, 1, &fits).expect("a line of LINE_MAX");
     assert!(reads_every_line(&out));
@@ -757,7 +769,7 @@ fn a_rename_that_makes_a_line_too_long_for_vtium_is_refused() {
     let pad = |line: &str| format!("{line} # {}", filler(max - line.len() - " # ".len()));
     let text = format!(
         "version = 1\n[look a]\n{}\n{}\n[rules]\n{}\n",
-        pad("[head a]"),
+        pad("[display-group a]"),
         pad("look = a"),
         pad("display * -> a"),
     );
@@ -771,7 +783,7 @@ fn a_rename_that_makes_a_line_too_long_for_vtium_is_refused() {
             bytes: max + 1
         })
     );
-    let rules_only = text.replacen(&pad("[head a]"), "[head a]", 1);
+    let rules_only = text.replacen(&pad("[display-group a]"), "[display-group a]", 1);
     assert_eq!(
         rename_section(&rules_only, Of::Head("a"), "bb"),
         Err(SectionEdit::LineTooLong {
