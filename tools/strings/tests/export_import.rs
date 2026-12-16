@@ -350,3 +350,104 @@ fn the_command_exits_1_on_a_refused_row_or_a_finding_and_2_when_it_cannot_run() 
             .contains("the header row has no column replacement")
     );
 }
+
+/// The export of the tree at `root` as a spreadsheet saves it: each record
+/// of the export, with `replacement` set to `new` on the row of `id`,
+/// every field quoted when `quote_all`, `empty` empty fields after each
+/// record, the header included, and `rows` records of empty fields after
+/// the last, each record ended by `eol`, and a byte order mark first when
+/// `bom`.
+struct Saved {
+    bom: bool,
+    eol: &'static str,
+    quote_all: bool,
+    empty: usize,
+    rows: usize,
+}
+
+fn saved(root: &Path, id: &str, new: &str, how: &Saved) -> String {
+    let exported = export_csv(&targets(root).expect("the export runs"));
+    let records = csv::parse(&exported).expect("the export reads");
+    let width = records[0].fields.len() + how.empty;
+    let mut out = String::new();
+    if how.bom {
+        out.push('\u{feff}');
+    }
+    let mut write = |fields: &[String]| {
+        let fields: Vec<String> = fields
+            .iter()
+            .map(|f| {
+                if how.quote_all || f.contains([',', '"', '\n', '\r']) {
+                    format!("\"{}\"", f.replace('"', "\"\""))
+                } else {
+                    f.clone()
+                }
+            })
+            .chain(std::iter::repeat_n(String::new(), width - fields.len()))
+            .collect();
+        out.push_str(&fields.join(","));
+        out.push_str(how.eol);
+    };
+    for record in &records {
+        let mut fields = record.fields.clone();
+        if fields[0] == id {
+            fields[3] = new.to_owned();
+        }
+        write(&fields);
+    }
+    for _ in 0..how.rows {
+        write(&[]);
+    }
+    out
+}
+
+#[test]
+fn a_spreadsheet_s_file_with_a_byte_order_mark_and_crlf_endings_imports() {
+    let root = tree("spreadsheet-crlf");
+    let file = saved(
+        &root,
+        "demo::words::QUOTED",
+        "Press \"Esc\" to leave the list.",
+        &Saved {
+            bom: true,
+            eol: "\r\n",
+            quote_all: true,
+            empty: 0,
+            rows: 0,
+        },
+    );
+    assert!(file.starts_with("\u{feff}\"identifier\",\"describes\","));
+    let outcome = import(&root, &file).expect("the import runs");
+    assert_eq!(outcome.refused, []);
+    assert_eq!(outcome.applied.len(), 1);
+    assert!(
+        read(&root, "crates/demo/src/words.rs")
+            .contains(r#"pub const QUOTED: &str = "Press \"Esc\" to leave the list.";"#)
+    );
+}
+
+#[test]
+fn a_spreadsheet_s_file_with_lf_endings_and_empty_columns_and_rows_imports() {
+    let root = tree("spreadsheet-lf");
+    let file = saved(
+        &root,
+        "docs/architecture/platform/ADR-1407-commands.tsv#quit#summary",
+        "close the demo",
+        &Saved {
+            bom: false,
+            eol: "\n",
+            quote_all: false,
+            empty: 3,
+            rows: 4,
+        },
+    );
+    assert!(file.starts_with("identifier,describes,text,replacement,criteria,where,,,\n"));
+    assert!(file.ends_with("\n,,,,,,,,\n,,,,,,,,\n"));
+    let outcome = import(&root, &file).expect("the import runs");
+    assert_eq!(outcome.refused, []);
+    assert_eq!(outcome.applied.len(), 1);
+    assert_eq!(
+        read(&root, "docs/architecture/platform/ADR-1407-commands.tsv"),
+        COMMANDS.replace("leave the demo", "close the demo")
+    );
+}
