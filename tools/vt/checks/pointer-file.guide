@@ -114,7 +114,7 @@ step: This run's look names its own pointer theme
 run: clear; echo "pointer lines and sections in vtium.conf:"; grep '^pointer\|^\[\|^look' /run/vtium-vt/config/vtium.conf || echo "  none"; echo "Adwaita in /etc/vtium/batch.conf:"; grep -qx /usr/share/icons/Adwaita /etc/vtium/batch.conf 2>/dev/null && echo "  active" || echo "  not listed"; echo "pointer file lines in vtium's log:"; grep -i 'pointer file\|pointer theme\|cannot draw the' "$(ls -t /tmp/vtium-vt/vt-*.log | head -n 1)" || echo "  none"; guide-wait
 expect: *pointer-theme=/usr/share/vtium/pointers.svg* at the top, then
 expect: *[look adwaita]* with *pointer-theme = /usr/share/icons/Adwaita*,
-expect: and *look = adwaita* under *[head console]*. Then *active*, and
+expect: and *look = adwaita* under *[display-group console]*. Then *active*, and
 expect: *none* under the last heading.
 
 step: Each shape, from the look's Adwaita

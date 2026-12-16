@@ -164,19 +164,19 @@ impl App {
         let name = self.head_name(h);
         if self.vt.seat_manager() {
             log::info!(
-                "head {name}: console {id} sent setBackground, which asks to hand the display to a graphical program. vtium ignores it, because a seat manager (logind or seatd) holds the seat and would not give the display to that program. Run the graphical program in a session of its own on another VT."
+                "display-group {name}: console {id} sent setBackground, which asks to hand the display to a graphical program. vtium ignores it, because a seat manager (logind or seatd) holds the seat and would not give the display to that program. Run the graphical program in a session of its own on another VT."
             );
             return;
         }
         if self.hand_overs.by(h, id).is_some() {
             log::debug!(
-                "head {name}: console {id} sent setBackground again while its hand-over lasts"
+                "display-group {name}: console {id} sent setBackground again while its hand-over lasts"
             );
             return;
         }
         if !self.shows(h, id) {
             log::info!(
-                "head {name}: console {id} sent setBackground, which asks to hand the display to a graphical program. vtium ignores it, because the head does not show that console. Only the console that a head shows can hand the display over."
+                "display-group {name}: console {id} sent setBackground, which asks to hand the display to a graphical program. vtium ignores it, because the head does not show that console. Only the console that a head shows can hand the display over."
             );
             return;
         }
@@ -193,7 +193,7 @@ impl App {
             }
         }
         log::info!(
-            "head {name}: console {id} sent setBackground, so vtium hands the display to a graphical program. vtium lets go of the graphics cards {}. It takes them back at setForeground from this console, at the end of this console's session, or when this VT is shown again after a switch away.",
+            "display-group {name}: console {id} sent setBackground, so vtium hands the display to a graphical program. vtium lets go of the graphics cards {}. It takes them back at setForeground from this console, at the end of this console's session, or when this VT is shown again after a switch away.",
             list(&cards)
         );
         self.hand_overs.0.push(HandOver {
@@ -211,7 +211,7 @@ impl App {
         match self.hand_overs.by(h, id) {
             Some(i) => self.end_hand_over(i, End::Foreground),
             None => log::debug!(
-                "head {}: console {id} sent setForeground, which ends no hand-over",
+                "display-group {}: console {id} sent setForeground, which ends no hand-over",
                 self.head_name(h)
             ),
         }
@@ -254,12 +254,12 @@ impl App {
             (false, true) => words::takes_back_graphics_cards(list(&wake)),
             (false, false) => words::takes_back_graphics_cards_2(list(&wake)),
         };
-        log::info!("head {name}: {why_text}, so the hand-over of the display ends.{back}");
+        log::info!("display-group {name}: {why_text}, so the hand-over of the display ends.{back}");
         for o in &self.hand_overs.0 {
             let kept: Vec<&PathBuf> = held.iter().filter(|n| o.cards.contains(*n)).collect();
             if !kept.is_empty() {
                 log::info!(
-                    "The graphics cards {} stay with the graphical program of head {}, console {}, which still holds them.",
+                    "The graphics cards {} stay with the graphical program of display group {}, console {}, which still holds them.",
                     list(kept),
                     self.head_name(o.head),
                     o.console

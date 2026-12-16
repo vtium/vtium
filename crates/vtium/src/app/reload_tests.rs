@@ -793,7 +793,7 @@ fn a_reload_gives_a_running_console_its_new_picture_limits() {
 }
 
 /// Two heads, `a` and `b`, each on its own display.
-pub(super) const TWO: &str = "version = 1\n[head a]\n[head b]\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
+pub(super) const TWO: &str = "version = 1\n[display-group a]\n[display-group b]\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
 
 /// The index of the head named `name`.
 pub(super) fn at(app: &App, name: &str) -> usize {
@@ -863,7 +863,7 @@ fn a_reload_applies_the_frame_clock_keys_at_once_for_each_head() {
     let dir = Scratch::new("reload-frame-keys");
     let first = format!(
         "look-clock = 30\n{}",
-        TWO.replace("[head b]", "[head b]\nlook-min-fps = any")
+        TWO.replace("[display-group b]", "[display-group b]\nlook-min-fps = any")
     );
     let (_lp, mut app) = seat_on(&dir, &first, &[(1, "A"), (2, "B")]);
     let clocks = |app: &App| {
@@ -882,7 +882,10 @@ fn a_reload_applies_the_frame_clock_keys_at_once_for_each_head() {
     let before = both(&mut app);
     let second = format!(
         "look-clock = off\nlook-min-fps = 50\n{}",
-        TWO.replace("[head a]", "[head a]\nlook-clock = 120\nlook-min-fps = any")
+        TWO.replace(
+            "[display-group a]",
+            "[display-group a]\nlook-clock = 120\nlook-min-fps = any"
+        )
     );
     conf(&dir, &second);
     assert_eq!(app.reload(), waits(&[]), "nothing waits");
@@ -940,7 +943,10 @@ fn a_removed_head_keeps_its_session_until_it_ends_then_its_display_follows_the_r
     let (mut lp, mut app) = seat_on(&dir, TWO, &[(1, "A"), (2, "B")]);
     let h = at(&app, "b");
     let b = kept_of(&mut app, h);
-    conf(&dir, "version = 1\n[head a]\n[rules]\ndisplay * -> a\n");
+    conf(
+        &dir,
+        "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\n",
+    );
     assert_eq!(app.reload(), waits(&[(Waits::SessionsEnd, "b")]));
     assert_eq!(
         crate::control::answer(&waits(&[(Waits::SessionsEnd, "b")])),
@@ -984,7 +990,7 @@ fn under_the_split_the_answer_names_a_removed_head_that_holds_a_session() {
     let (root, theirs) = Link::pair().unwrap();
     app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
         .unwrap();
-    let removed = "version = 1\n[head a]\n[rules]\ndisplay * -> a\n";
+    let removed = "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\n";
     conf(&dir, removed);
     let (file, fd) = ConfFile::file(removed.as_bytes()).unwrap().unwrap();
     root.order(&Order::Reload(file), Some(fd.as_fd())).unwrap();
@@ -1019,16 +1025,16 @@ fn under_the_split_the_answer_names_a_removed_head_that_holds_a_session() {
     assert!(app.heads[at(&app, "b")].kept_for_sessions);
 }
 
-// A reload that lowers `head-consoles-max` below the consoles a head has
+// A reload that lowers `display-group-consoles-max` below the consoles a head has
 // open closes none of them, and no console opens past the new cap.
 #[test]
 fn a_lowered_cap_closes_no_console_and_opens_none_past_it() {
     let dir = Scratch::new("reheads-cap");
-    let file = "version = 1\n[head a]\nconsoles = 2\n[rules]\ndisplay * -> a\n";
+    let file = "version = 1\n[display-group a]\nconsoles = 2\n[rules]\ndisplay * -> a\n";
     let (_lp, mut app) = seat(&dir, file);
     assert_eq!(app.heads[0].console_count(), 2);
     let before = kept(&mut app);
-    conf(&dir, &format!("head-consoles-max = 1\n{file}"));
+    conf(&dir, &format!("display-group-consoles-max = 1\n{file}"));
     assert_eq!(app.reload(), waits(&[]), "the cap applies");
     assert_eq!(app.heads[0].console_count(), 2, "no console closes");
     assert!(

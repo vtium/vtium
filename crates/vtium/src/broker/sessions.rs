@@ -28,7 +28,7 @@
 //! not hang the pty up. A drawing process that opened and closed a console
 //! in a loop could then start root sessions without end. So the root
 //! process bounds the closed sessions that still run by the same caps as
-//! the open ones: while a head has as many of them as `head-consoles-max`,
+//! the open ones: while a head has as many of them as `display-group-consoles-max`,
 //! or every head together as many as `consoles-max`, it opens no more
 //! consoles. Each closed session counts until its process exits and the
 //! root process reaps it.
@@ -75,7 +75,7 @@ use super::watch::Seen;
 use super::words;
 
 /// The most consoles one head and every head together may have open, as
-/// vtium.conf's `head-consoles-max` and `consoles-max` set them.
+/// vtium.conf's `display-group-consoles-max` and `consoles-max` set them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Caps {
     pub head: usize,
@@ -431,7 +431,7 @@ impl Sessions {
                     // event, so the log reads the same whether vtium
                     // splits or not.
                     log::info!(
-                        "head {head}: console {} takes back the session that outlived the last vtium",
+                        "display-group {head}: console {} takes back the session that outlived the last vtium",
                         console.console
                     );
                     Ok(running)
@@ -440,7 +440,7 @@ impl Sessions {
                 // starts a new one, as vtium in one process restarts it.
                 None => {
                     log::info!(
-                        "head {head}: console {}: its session ended while vtium was away",
+                        "display-group {head}: console {}: its session ended while vtium was away",
                         console.console
                     );
                     self.store.forget(head, console.console);
@@ -607,7 +607,7 @@ impl Sessions {
         {
             log::debug!(
                 target: "broker",
-                "head {}: console {}: vtium's root process cannot send SIGWINCH: {e}",
+                "display-group {}: console {}: vtium's root process cannot send SIGWINCH: {e}",
                 console.head.as_str(),
                 console.console
             );

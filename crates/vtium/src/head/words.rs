@@ -366,7 +366,7 @@ pub fn head_consoles_more_than<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {name}: vtium opens {head} consoles, the most that head-consoles-max allows. The line consoles = {asked} asks for more"
+        "display-group {name}: vtium opens {head} consoles, the most that display-group-consoles-max allows. The line consoles = {asked} asks for more"
     ))
 }
 
@@ -378,7 +378,7 @@ pub fn head_consoles_max_leaves<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {name}: consoles-max ({total}) leaves the display group {given} consoles"
+        "display-group {name}: consoles-max ({total}) leaves the display group {given} consoles"
     ))
 }
 
@@ -389,7 +389,7 @@ pub fn head_top_levels_value<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {name}: vtium keeps the top-level value: {r}"
+        "display-group {name}: vtium keeps the top-level value: {r}"
     ))
 }
 
@@ -410,7 +410,7 @@ pub fn head_last_display_gone<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {value}: when-display-lost hangs up the sessions of the display group. The last display of the display group is gone"
+        "display-group {value}: when-display-lost hangs up the sessions of the display group. The last display of the display group is gone"
     ))
 }
 
@@ -423,7 +423,7 @@ pub fn head_session_console_ended<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {value}: the session of console {id} ended within {as_secs} s of its start, more than {quick_restarts} times in a row"
+        "display-group {value}: the session of console {id} ended within {as_secs} s of its start, more than {quick_restarts} times in a row"
     ))
 }
 
@@ -434,7 +434,7 @@ pub fn head_console_program_ended<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {value}: console {id}: the program of the console ended under oneshot and does not start again"
+        "display-group {value}: console {id}: the program of the console ended under oneshot and does not start again"
     ))
 }
 
@@ -473,13 +473,13 @@ pub fn add_rule_give_head(unclaimed: impl fmt::Display, rule: impl fmt::Display)
 /// An error that `place_display` gives.
 pub fn head_conf_runs_vt(unclaimed: impl fmt::Display, rule: impl fmt::Display) -> String {
     format!(
-        "{unclaimed}. No display group of vtium.conf runs on this VT. Name this VT in the `vt` key of a `[head NAME]` section. Then add the rule `{rule}`."
+        "{unclaimed}. No display group of vtium.conf runs on this VT. Name this VT in the `vt` key of a `[display-group NAME]` section. Then add the rule `{rule}`."
     )
 }
 
 /// An error that `place_display` gives.
 pub fn conf_declares_head_give(unclaimed: impl fmt::Display, rule: impl fmt::Display) -> String {
     format!(
-        "{unclaimed}. vtium.conf declares no display group. Add a `[head NAME]` section for a display group. Then add the rule `{rule}`."
+        "{unclaimed}. vtium.conf declares no display group. Add a `[display-group NAME]` section for a display group. Then add the rule `{rule}`."
     )
 }

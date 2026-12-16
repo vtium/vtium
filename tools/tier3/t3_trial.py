@@ -543,7 +543,7 @@ def check_restart(v, vm, work, caps, errors, log):
         why = judge_restart(first, state)
         if why:
             raise RuntimeError(why)
-        line = "vtium[%d]: head console: console 1 takes back the session" % pid
+        line = "vtium[%d]: display-group console: console 1 takes back the session" % pid
         deadline = time.time() + t3_heads.STATE_TIMEOUT
         while line not in t3_heads.serial_after(vm, since) and time.time() < deadline:
             time.sleep(0.2)

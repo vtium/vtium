@@ -1338,7 +1338,7 @@ fn the_kernels_font_goes_through_a_sealed_file() {
 /// file.
 #[test]
 fn vtium_conf_goes_through_a_sealed_file() {
-    let text = b"palette = solarized\n[head left]\nmode = 1920x1080\n".to_vec();
+    let text = b"palette = solarized\n[display-group left]\nmode = 1920x1080\n".to_vec();
     let (conf, file) = ConfFile::file(&text).unwrap().unwrap();
     assert_eq!(
         conf,

@@ -631,7 +631,7 @@ impl App {
         head.zoom_stop_logged = Some(size);
         match why {
             None => log::info!(
-                "head {}: the font set {name} draws no smaller than {size} pixels, so a zoom out stops there",
+                "display-group {}: the font set {name} draws no smaller than {size} pixels, so a zoom out stops there",
                 head.name()
             ),
             Some(why) => words::head_font_helper_could(
@@ -814,7 +814,7 @@ impl App {
                 && (due.font || head.sized() != was_sized)
             {
                 log::info!(
-                    "head {}: the session in console {id} ended: the font returns to {}",
+                    "display-group {}: the session in console {id} ended: the font returns to {}",
                     head.name(),
                     head.chosen().name(head.font_size, &self.locale)
                 );

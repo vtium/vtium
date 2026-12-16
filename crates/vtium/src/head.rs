@@ -791,7 +791,7 @@ impl Head {
         }
     }
 
-    /// The head's name, as its `[head NAME]` gives it.
+    /// The head's name, as its `[display-group NAME]` gives it.
     pub fn name(&self) -> &str {
         &self.name
     }

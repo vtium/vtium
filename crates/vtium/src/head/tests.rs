@@ -9,7 +9,7 @@ const PANIC: &str = concat!(
     "No display group can run because of the errors in /etc/vtium/vtium.conf, listed below.\n",
     "/etc/vtium/vtium.conf:4: `consoles` cannot be \"0\". `consoles` takes 1 or more.\n",
     "/etc/vtium/vtium.conf:5: `isolated` cannot be \"maybe\". Change the value to one of `yes`, `no`.\n",
-    "/etc/vtium/vtium.conf:7: This rule sends devices to display group \"k\\u{202e}x\", but the file has no display group of that name. Correct the name, or add a `[head NAME]` section for \"k\\u{202e}x\".\n",
+    "/etc/vtium/vtium.conf:7: This rule sends devices to display group \"k\\u{202e}x\", but the file has no display group of that name. Correct the name, or add a `[display-group NAME]` section for \"k\\u{202e}x\".\n",
     "More errors: 2\n",
     "This console takes no input. For the full report, run vtium check-config /etc/vtium/vtium.conf over ssh or from other boot media.",
 );
@@ -23,7 +23,7 @@ fn the_start_runs_vtium_conf_s_sections_else_the_shipped_rules() {
     use crate::config::File;
     let path = std::path::Path::new("/etc/vtium/vtium.conf");
     let read = |text: &str| rules(path, &File::Read(text.as_bytes().to_vec()));
-    let valid = "font-size=12\nversion = 1\n[head desk]\n[rules]\ndisplay * -> desk\n";
+    let valid = "font-size=12\nversion = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\n";
     let ran = read(valid);
     assert_eq!(ran.line(), None);
     assert_eq!(
@@ -41,8 +41,7 @@ fn the_start_runs_vtium_conf_s_sections_else_the_shipped_rules() {
     }
     let ran = rules(path, &File::Missing);
     assert_eq!((ran.rules, ran.outcome.line), builtin);
-    let partly =
-        "font-size=12\nversion = 1\n[head desk]\n[rules]\ndisplay * -> desc\ndisplay * -> desk\n";
+    let partly = "font-size=12\nversion = 1\n[display-group desk]\n[rules]\ndisplay * -> desc\ndisplay * -> desk\n";
     let ran = read(partly);
     assert_eq!(ran.outcome.runs, vtium_settings::Runs::Survivors);
     assert_eq!(
@@ -79,7 +78,7 @@ fn the_start_runs_vtium_conf_s_sections_else_the_shipped_rules() {
 // covers: platform.heads.policy
 #[test]
 fn a_file_with_no_complete_route_runs_at_start() {
-    let text = "version = 1\npolicy = closed\n[head desk]\n[rules]\ndisplay * -> desk\n";
+    let text = "version = 1\npolicy = closed\n[display-group desk]\n[rules]\ndisplay * -> desk\n";
     let start = Start::trusted(
         std::path::Path::new("/etc/vtium/vtium.conf"),
         text.as_bytes(),
@@ -103,7 +102,7 @@ fn a_file_with_no_complete_route_runs_at_start() {
 // covers: platform.heads.policy
 #[test]
 fn a_broken_closed_files_start_shows_the_panic_screens_report() {
-    let text = "version = 1\npolicy = closed\n[head kiosk]\nconsoles = 0\nisolated = maybe\n[rules]\ndisplay * -> k\u{202e}x\ninput * -> desc\ninput * -> nowhere\n";
+    let text = "version = 1\npolicy = closed\n[display-group kiosk]\nconsoles = 0\nisolated = maybe\n[rules]\ndisplay * -> k\u{202e}x\ninput * -> desc\ninput * -> nowhere\n";
     let start = Start::trusted(
         std::path::Path::new("/etc/vtium/vtium.conf"),
         text.as_bytes(),
@@ -118,7 +117,7 @@ fn a_broken_closed_files_start_shows_the_panic_screens_report() {
         "escaped: {shown:?}"
     );
     // any other start shows its console line and next step alone
-    let partly = "version = 1\npolicy = closed\n[head desk]\n[head kiosk]\nconsoles = 0\n[rules]\ndisplay * -> desk\n";
+    let partly = "version = 1\npolicy = closed\n[display-group desk]\n[display-group kiosk]\nconsoles = 0\n[rules]\ndisplay * -> desk\n";
     let start = Start::trusted(
         std::path::Path::new("/etc/vtium/vtium.conf"),
         partly.as_bytes(),
@@ -138,7 +137,7 @@ fn a_broken_closed_files_start_shows_the_panic_screens_report() {
 fn the_panic_screen_lists_an_unreadable_policy_lines_error_first() {
     // past the file bound, with a section and no `version`: the two
     // errors that name no line would sort ahead of it
-    let mut text = String::from("junk\npolicy = opne\n[head a]\n");
+    let mut text = String::from("junk\npolicy = opne\n[display-group a]\n");
     while text.len() <= vtium_settings::FILE_MAX {
         text.push_str("# padding past the bound\n");
     }
@@ -240,8 +239,8 @@ fn smooth_scroll_from_the_head_its_look_or_the_top_level_places_the_grid() {
     let text = "version = 1\nsmooth-scroll = off\npartial-row = fade\n\
                 [look on]\nsmooth-scroll = on\npartial-row = blank\n\
                 [look off]\nsmooth-scroll = off\n\
-                [head a]\nlook = on\n[head b]\nlook = off\nsmooth-scroll = on\n\
-                [head c]\nlook = on\nsmooth-scroll = off\n[head d]\n";
+                [display-group a]\nlook = on\n[display-group b]\nlook = off\nsmooth-scroll = on\n\
+                [display-group c]\nlook = on\nsmooth-scroll = off\n[display-group d]\n";
     let top = crate::config::load(&[], &mut |p: &std::path::Path| {
         Ok((p == path).then(|| text.as_bytes().to_vec()))
     })
@@ -309,7 +308,7 @@ fn smooth_scroll_from_the_head_its_look_or_the_top_level_places_the_grid() {
 fn font_ligatures_reaches_the_renderer_and_the_glyphs_asked_for() {
     let path = std::path::Path::new("/etc/vtium/vtium.conf");
     let text = "version = 1\nfont-ligatures = on\n[look plain]\nfont-ligatures = off\n\
-                [head a]\nlook = plain\n[head b]\n";
+                [display-group a]\nlook = plain\n[display-group b]\n";
     let top = crate::config::load(&[], &mut |p: &std::path::Path| {
         Ok((p == path).then(|| text.as_bytes().to_vec()))
     })
@@ -786,7 +785,7 @@ fn each_color_key_sets_its_part_of_what_a_head_draws() {
 #[test]
 fn a_display_left_dark_is_logged_and_one_no_rule_claims_with_the_rule_to_paste() {
     let rules = vtium_settings::parse(
-        "version = 1\n[head desk]\n[rules]\ndisplay connector:pci-0000:03:00.0/DP-1 -> off\ndisplay connector:pci-0000:03:00.0/DP-2 -> desk\n",
+        "version = 1\n[display-group desk]\n[rules]\ndisplay connector:pci-0000:03:00.0/DP-1 -> off\ndisplay connector:pci-0000:03:00.0/DP-2 -> desk\n",
     )
     .map(|p| p.config)
     .unwrap_or_default();
@@ -826,7 +825,7 @@ fn a_display_left_dark_is_logged_and_one_no_rule_claims_with_the_rule_to_paste()
 #[test]
 fn a_display_tied_to_a_head_on_another_vt_stays_dark_with_its_rule() {
     let rules = vtium_settings::parse(
-        "version = 1\n[head desk]\nvt = 3\n[head here]\nvt = 4\n[rules]\ndisplay connector:pci-0000:03:00.0/DP-1 -> desk\n",
+        "version = 1\n[display-group desk]\nvt = 3\n[display-group here]\nvt = 4\n[rules]\ndisplay connector:pci-0000:03:00.0/DP-1 -> desk\n",
     )
     .map(|p| p.config)
     .unwrap_or_default();
@@ -850,7 +849,7 @@ fn a_display_tied_to_a_head_on_another_vt_stays_dark_with_its_rule() {
 fn a_display_no_rule_claims_with_no_head_declared_is_told_to_declare_one() {
     let path = std::path::Path::new("/etc/vtium/vtium.conf");
     let off = include_str!("../../../../docs/heads/off.conf");
-    let broken = "version = 1\npolicy = closed\n[head desk]\nconsoles = 0\n[rules]\ndisplay connector:pci-0000:03:00.0/DP-2 -> desk\n";
+    let broken = "version = 1\npolicy = closed\n[display-group desk]\nconsoles = 0\n[rules]\ndisplay connector:pci-0000:03:00.0/DP-2 -> desk\n";
     let display = vtium_settings::Identity {
         connector: Some("HDMI-A-1".to_owned()),
         card: Some("pci-0000:03:00.0".to_owned()),
@@ -861,7 +860,7 @@ fn a_display_no_rule_claims_with_no_head_declared_is_told_to_declare_one() {
         assert!(start.rules.heads.is_empty(), "{text}");
         assert_eq!(
             place_display(&start.rules, &vt::VtHeads::new(&start.rules, None), &display),
-            Err("display HDMI-A-1 stays off: no rule in vtium.conf matches it. vtium.conf declares no display group. Add a `[head NAME]` section for a display group. Then add the rule `display connector:pci-0000:03:00.0/HDMI-A-1 -> NAME`.".to_owned()),
+            Err("display HDMI-A-1 stays off: no rule in vtium.conf matches it. vtium.conf declares no display group. Add a `[display-group NAME]` section for a display group. Then add the rule `display connector:pci-0000:03:00.0/HDMI-A-1 -> NAME`.".to_owned()),
             "{text}"
         );
     }

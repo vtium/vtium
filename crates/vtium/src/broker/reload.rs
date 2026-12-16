@@ -593,7 +593,9 @@ mod tests {
     /// A vtium.conf of `policy` with one head, `left`, which takes every
     /// display.
     pub(super) fn heads(policy: &str) -> String {
-        format!("version = 1\npolicy = {policy}\n[head left]\n[rules]\ndisplay * -> left\n")
+        format!(
+            "version = 1\npolicy = {policy}\n[display-group left]\n[rules]\ndisplay * -> left\n"
+        )
     }
 
     pub(super) fn reloads(jobs: &mut Jobs) -> &mut Reloads {
@@ -1016,7 +1018,7 @@ mod tests {
         let script = scratch.0.join("new-login");
         vtium_testscript::executable(&script, "#!/bin/sh\necho NEW-LOGIN\nexec sleep 1000\n");
         scratch.conf(&format!(
-            "login = {}\nhead-consoles-max = 2\nversion = 1\n[head right]\n[rules]\ndisplay * -> right\n",
+            "login = {}\ndisplay-group-consoles-max = 2\nversion = 1\n[display-group right]\n[rules]\ndisplay * -> right\n",
             script.display()
         ));
         reloads(&mut jobs).ask();
@@ -1157,7 +1159,7 @@ mod tests {
     #[test]
     fn a_reload_that_removes_a_head_holding_a_session_answers_sessions_end() {
         let scratch = Scratch::new("control-sessions-end");
-        let two = "version = 1\n[head a]\n[head b]\n[rules]\ndisplay * -> a\n";
+        let two = "version = 1\n[display-group a]\n[display-group b]\n[rules]\ndisplay * -> a\n";
         let (mut jobs, broker, drawer) = started(&scratch, two, "sleep 1000");
         let mut lp: Loop<Seen> = Loop::new().unwrap();
         let mut out = Outbox::new(&broker);
@@ -1166,7 +1168,9 @@ mod tests {
             head: Head::new(name).unwrap(),
         };
         jobs.serve(head("stray"), &mut out).unwrap();
-        scratch.conf("version = 1\ncluster-width = double\n[head a]\n[rules]\ndisplay * -> a\n");
+        scratch.conf(
+            "version = 1\ncluster-width = double\n[display-group a]\n[rules]\ndisplay * -> a\n",
+        );
         let conn = ask(&path);
         turn(&mut jobs, &mut lp, &mut out);
         assert!(order(&drawer).is_some());

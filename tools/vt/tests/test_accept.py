@@ -1614,7 +1614,7 @@ def looks_conf(dir, top=()):
     return "\n".join(["version = 1", f"font-frits = {dir}/frits", *top, "[look big]",
                       "font-name = acceptance-outline", "font-size = 20", "[look small]",
                       "font-name = acceptance-bitmap", "pointer-theme = /usr/share/vtium/pointers.svg",
-                      "[head desk]", "look = big", "[rules]", "display * -> desk", ""])
+                      "[display-group desk]", "look = big", "[rules]", "display * -> desk", ""])
 
 
 

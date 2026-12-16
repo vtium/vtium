@@ -208,7 +208,7 @@ mod tests {
         let number = edid("BBB".into(), 2, &Serial::Number(0x1234));
         let none = edid("CCC".into(), 3, &Serial::None);
         let config = parse(
-            "version = 1\n[head a]\n[head b]\n[head c]\n[rules]\ndisplay edid:AAA:0x0001:LARGE00001 -> a\ndisplay edid:BBB:0x0002:0x00001234 -> b\ndisplay * -> c\n",
+            "version = 1\n[display-group a]\n[display-group b]\n[display-group c]\n[rules]\ndisplay edid:AAA:0x0001:LARGE00001 -> a\ndisplay edid:BBB:0x0002:0x00001234 -> b\ndisplay * -> c\n",
         )
         .map(|p| p.config)
         .unwrap_or_default();
@@ -323,7 +323,7 @@ mod tests {
         assert!(id.lit_at_start && id.on_boot_card);
         assert_eq!((id.card_order, id.order), (1, 4));
         let config = parse(
-            "version = 1\n[head desk]\n[rules]\ndisplay connector:pci-0000:03:*/DP-* -> desk\n",
+            "version = 1\n[display-group desk]\n[rules]\ndisplay connector:pci-0000:03:*/DP-* -> desk\n",
         )
         .map(|p| p.config)
         .unwrap_or_default();
@@ -346,7 +346,7 @@ mod tests {
             lit_at_start: false,
         };
         let config = parse(
-            "version = 1\n[head desk]\n[head side]\n[rules]\ndisplay connector-path:mst:213-1 -> desk\ndisplay connector-path:mst:213-2 -> side\n",
+            "version = 1\n[display-group desk]\n[display-group side]\n[rules]\ndisplay connector-path:mst:213-1 -> desk\ndisplay connector-path:mst:213-2 -> side\n",
         )
         .map(|p| p.config)
         .unwrap_or_default();
@@ -394,7 +394,7 @@ mod tests {
         assert!(!id.classes.has(Class::Mouse));
         assert!(!id.counts_as_keyboard(), "VTIUM_ROLE=numpad");
         let config = parse(
-            "version = 1\n[head a]\n[head b]\n[head c]\n[head d]\n[rules]\ninput path:pci-0000:15:00.0-usb-0:3.4.1 serial:aaaa:0002:NUMPAD0001 -> a\ninput * -> d\n",
+            "version = 1\n[display-group a]\n[display-group b]\n[display-group c]\n[display-group d]\n[rules]\ninput path:pci-0000:15:00.0-usb-0:3.4.1 serial:aaaa:0002:NUMPAD0001 -> a\ninput * -> d\n",
         )
         .map(|p| p.config)
         .unwrap_or_default();
@@ -407,7 +407,7 @@ mod tests {
             "class:key",
         ] {
             let config = parse(&format!(
-                "version = 1\n[head a]\n[rules]\ninput {rule} -> a\n"
+                "version = 1\n[display-group a]\n[rules]\ninput {rule} -> a\n"
             ))
             .map(|p| p.config)
             .unwrap_or_default();
