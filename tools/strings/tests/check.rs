@@ -795,12 +795,9 @@ fn the_tables_start_as_the_record_says() {
         rows.iter()
             .all(|r| !r.instead.is_empty() && !r.source.is_empty())
     );
-    let reworded =
-        vtium_strings::check::Reworded::read(&dir.join("reworded.tsv")).expect("reworded.tsv");
-    assert!(
-        reworded.cover.crates.is_empty() && reworded.tables.is_empty(),
-        "reworded.tsv starts empty, and each rewording card adds its crate (ADR-1520 D6, item 2)"
-    );
+    // Each rewording card adds its crate to reworded.tsv (ADR-1520 D6,
+    // item 2), so the list only has to read.
+    vtium_strings::check::Reworded::read(&dir.join("reworded.tsv")).expect("reworded.tsv");
     let text = fs::read_to_string(dir.join("dictionary.tsv")).expect("dictionary.tsv");
     let terms = vtium_strings::ste::read_dictionary(&text).expect("its rows");
     let display = terms.iter().find(|t| t.term == "display").expect("display");

@@ -169,20 +169,18 @@ pub fn read_forbidden(tsv: &str) -> Result<Vec<Forbidden>, String> {
 /// matching any run of blanks. A name in the text, such as the command
 /// `new-frit`, the option `--frit` or the file `NAME.frits/`, is not a
 /// word, because a text names a command, an option or a file as it is
-/// written (ADR-1514 D3).
+/// written (ADR-1514 D3). A `{name}` placeholder is not a word either,
+/// because the screen shows what goes there, and not the placeholder's
+/// name. A literal brace, written `{{` or `}}`, is shown as written.
 pub fn holds_phrase(text: &str, phrase: &str) -> bool {
     let words: Vec<String> = text
         .split_whitespace()
         .flat_map(|token| {
             if is_name(token) {
                 // Stands in for the name, and matches no word.
-                vec![String::from("\0")]
+                vec![String::from(NOT_A_WORD)]
             } else {
-                token
-                    .split(|c: char| !c.is_alphanumeric() && c != '\'' && c != '’')
-                    .filter(|w| !w.is_empty())
-                    .map(str::to_lowercase)
-                    .collect()
+                token_words(token)
             }
         })
         .collect();
@@ -207,6 +205,45 @@ pub fn holds_phrase(text: &str, phrase: &str) -> bool {
                 got == want || (i + 1 == wanted.len() && bare(got) == *want)
             })
     })
+}
+
+/// What stands in for a name or a placeholder among a text's words. It
+/// matches no word of a phrase.
+const NOT_A_WORD: &str = "\0";
+
+/// The words of a blank-separated `token` of a text, in lower case: runs
+/// of letters, digits and apostrophes. Each `{name}` placeholder gives
+/// [`NOT_A_WORD`], and `{{` and `}}` are marks between words.
+fn token_words(token: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut chars = token.chars().peekable();
+    let flush = |word: &mut String, words: &mut Vec<String>| {
+        if !word.is_empty() {
+            words.push(word.to_lowercase());
+            word.clear();
+        }
+    };
+    while let Some(c) = chars.next() {
+        if c == '{' && chars.peek() == Some(&'{') {
+            chars.next();
+            flush(&mut word, &mut words);
+        } else if c == '{' {
+            flush(&mut word, &mut words);
+            for inner in chars.by_ref() {
+                if inner == '}' {
+                    break;
+                }
+            }
+            words.push(String::from(NOT_A_WORD));
+        } else if c.is_alphanumeric() || c == '\'' || c == '’' {
+            word.push(c);
+        } else {
+            flush(&mut word, &mut words);
+        }
+    }
+    flush(&mut word, &mut words);
+    words
 }
 
 /// Whether a blank-separated `token` of a text is a name rather than a
@@ -291,6 +328,15 @@ mod tests {
         assert!(!holds_phrase("the helpers", "the helper"));
         assert!(holds_phrase("every font set (frit) and", "frit"));
         assert!(holds_phrase("two frits.", "frits"));
+    }
+
+    #[test]
+    fn a_placeholder_is_not_a_word() {
+        assert!(!holds_phrase("the frits of {frit}", "frit"));
+        assert!(!holds_phrase("({frit}) and {frit}'s fonts", "frit"));
+        assert!(holds_phrase("{name} is a frit", "frit"));
+        // A placeholder stands between the words beside it.
+        assert!(!holds_phrase("the {n} helper", "the helper"));
     }
 
     #[test]
