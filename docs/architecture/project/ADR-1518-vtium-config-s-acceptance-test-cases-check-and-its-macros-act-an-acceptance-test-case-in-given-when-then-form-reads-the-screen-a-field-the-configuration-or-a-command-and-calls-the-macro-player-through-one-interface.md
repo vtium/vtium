@@ -124,6 +124,8 @@ The build rewrites every step that leaves, wherever it is written, and each chec
 | `tools/use-cases/tests/plan.rs` and `cases.rs`, and `tools/tier3/test_t3.py` | 10 | Tests that a labelled `Press` reaches the runner as a check of its label, and that a plan holds no check but `Expect At` (D3). |
 | The macro crate's own tests: `grammar.rs`, `errors.rs`, `examples.rs` and `path.rs` | 31 lines | Tests that the parser refuses each of the five steps with its line and the sentence above. `examples.rs` follows ADR-1208 D2's rewritten macros. |
 
+> Note 2026-12-16: the fuzz seed `refuse-builtin` is gone. It held the same steps as the player's copy under `crates/vtium-config-tui/tests/macros/`, and `every-step` already holds every step of the grammar, so the seeds are now `cullet-11`, `every-step` and `record-2`. The other two `refuse-builtin.vtmacro` files stay, and they differ on purpose: the scenario copy is the macro that an acceptance test case plays, and the player's copy is the macro whose key path the player test checks (alpha.16's move 12).
+
 Five pages show a step that leaves and change with the macros: `docs/configure.md`, `crates/vtium-config-macro/README.md`, `tools/use-cases/README.md`, and the design notes `10-problems-and-fonts.md` and `11-macros.md` under `docs/design-notes/vtium-config/`. ADR-1208 D2's two macros and D6's example of a failure change with them.
 
 ### D2: an acceptance test case checks

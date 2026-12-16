@@ -126,7 +126,7 @@ These verify state, not drawing, and live in tier 1 alone. They are 23 `key-*` b
 
 Near-duplicates are common between them. For example, 28 of the 30 rows of `vtium-config-tab-effects/tests/snapshots/effects-list.txt` match `vtium-config/tests/screens/effects-100x30.txt`. The File menu has a screen in three stores: `menu-file.txt` in the widgets crate, `any.menu.file.txt` in the walk's snapshots and `menu-file-*.txt` under `tests/screens/`. The design notes book, `docs/design-notes/vtium-config/`, shows ten chapters of screens. Eight macros under `tools/tui-review/book/` draw the screens of chapters 1 to 5 and 10. Two of them are a second macro for chapter 2 at 80×25 and a live run. `tools/tui-review/tests/book.rs` checks that those chapters still match the TUI.
 
-The macros themselves sit in five places. `refuse-builtin.vtmacro` appears three times: in `crates/vtium-config/tests/scenarios/macros/`, in `crates/vtium-config-tui/tests/macros/`, and as a fuzz seed in `crates/vtium-config-macro/fuzz/seeds/parse/`.
+The macros sit in six folders, one for each purpose, which `MACRO_FOLDERS` in `tools/use-cases/src/case.rs` lists. Two files are named `refuse-builtin.vtmacro`, and they differ on purpose: the copy in `crates/vtium-config/tests/scenarios/macros/` is the macro an acceptance test case plays, and the copy in `crates/vtium-config-tui/tests/macros/` is the one whose key path the player test checks. The third copy, a fuzz seed in `crates/vtium-config-macro/fuzz/seeds/parse/`, is gone (move 12, 2026-12-16).
 
 ### vtium-config's tests that drive it another way
 
