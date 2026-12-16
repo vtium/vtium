@@ -13,3 +13,5 @@
 # docs/architecture/platform/ADR-1403-keys.tsv,
 # docs/architecture/platform/ADR-1407-commands.tsv and
 # docs/architecture/platform/ADR-1407-options.tsv.
+vtium-config-tui
+vtium-config-widgets
