@@ -113,7 +113,7 @@ Asks a running vtium to label each of its displays for 5 seconds, so you can tel
 .PP
 enable makes vtium run on VT N, or on every VT, from its next start. disable reverses enable. N is 1 to 63, or ttyN.
 .PP
-\-\-direct runs vtium in direct mode. In direct mode, vtium opens the screen and the keyboards itself as root. Where seatd runs and vtium is built with libseat, vtium gets the screen and the keyboards from seatd. \-\-seat runs vtium in seat mode, which gets the screen and the keyboards from logind. Where vtium can split into a root process and a drawing process, seat mode uses vtium-seat-split@.service, and elsewhere vtium-seat@.service.
+\-\-direct runs vtium in direct mode. In direct mode, vtium opens the screen and the keyboards itself as root. Where seatd runs and vtium is built with libseat, vtium gets the screen and the keyboards from seatd. \-\-seat runs vtium in seat mode, which gets the screen and the keyboards from logind. Where vtium can split into a root process and a rendering process, seat mode uses vtium-seat-split@.service, and elsewhere vtium-seat@.service.
 .PP
 enable with no mode changes nothing. enable then shows the mode that fits this machine, and the command to run.
 .PP
