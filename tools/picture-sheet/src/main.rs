@@ -14,14 +14,23 @@
 //! page wrote into FILE, `LIST<TAB>NAME` each, off their unapproved lists
 //! in ROOT's working tree, and warns of each row its list does not hold.
 //!
-//! The tool exits 2 when it cannot do either. `make picture-sheet` runs it.
+//! `picture-sheet --words-check --base REV [--head REV] [--words CSV]
+//! [--seed N] [--out DIR] [--root DIR]`: sorts every baseline that moved
+//! between BASE and HEAD by whether it moved only by the texts of CSV, the
+//! file of a bulk rewording, with its layout whole, and writes the
+//! approvals file of those that did, a report of the rest and a seeded
+//! sample of them to DIR, `target/words-review` by default. It applies
+//! nothing. `make words-review` runs it.
+//!
+//! The tool exits 2 when it cannot do what it is asked. `make
+//! picture-sheet` runs it.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use vtium_picture_sheet::{Change, Options, Source, Today};
+use vtium_picture_sheet::{Change, Options, Source, Today, rewording};
 
-const USAGE: &str = "usage: picture-sheet --base REV [--head REV] [--notes FILE] [--out DIR] [--title TEXT] [--root DIR] [--only tier1,tier2,render,specimens,tier3,screens,snapshots] [--changed]\n       picture-sheet --apply FILE [--root DIR]";
+const USAGE: &str = "usage: picture-sheet --base REV [--head REV] [--notes FILE] [--out DIR] [--title TEXT] [--root DIR] [--only tier1,tier2,render,specimens,tier3,screens,snapshots] [--changed]\n       picture-sheet --apply FILE [--root DIR]\n       picture-sheet --words-check --base REV [--head REV] [--words CSV] [--seed N] [--out DIR] [--root DIR]";
 
 fn main() -> ExitCode {
     let mut options = Options {
@@ -33,12 +42,19 @@ fn main() -> ExitCode {
         only: Vec::new(),
         changed: false,
     };
-    let mut out = PathBuf::from("target/picture-sheet");
+    let mut out = None;
     let mut approvals = None;
+    let mut words_check = false;
+    let mut words = None;
+    let mut seed = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--changed" {
             options.changed = true;
+            continue;
+        }
+        if arg == "--words-check" {
+            words_check = true;
             continue;
         }
         let Some(value) = args.next() else {
@@ -49,7 +65,15 @@ fn main() -> ExitCode {
             "--base" => options.base = value,
             "--head" => options.head = value,
             "--notes" => options.notes = Some(PathBuf::from(value)),
-            "--out" => out = PathBuf::from(value),
+            "--out" => out = Some(PathBuf::from(value)),
+            "--words" => words = Some(PathBuf::from(value)),
+            "--seed" => match value.parse() {
+                Ok(n) => seed = Some(n),
+                Err(_) => {
+                    eprintln!("picture-sheet: --seed takes a whole number\n{USAGE}");
+                    return ExitCode::from(2);
+                }
+            },
             "--title" => options.title = value,
             "--root" => options.root = PathBuf::from(value),
             "--apply" => approvals = Some(PathBuf::from(value)),
@@ -77,6 +101,18 @@ fn main() -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     }
+    if words_check {
+        let review = rewording::Options {
+            root: options.root,
+            base: options.base,
+            head: options.head,
+            words,
+            seed,
+        };
+        let out = out.unwrap_or_else(|| PathBuf::from("target/words-review"));
+        return words_review(&review, &out);
+    }
+    let out = out.unwrap_or_else(|| PathBuf::from("target/picture-sheet"));
     let sheet = match vtium_picture_sheet::gather(&options) {
         Ok(sheet) => sheet,
         Err(e) => {
@@ -152,6 +188,32 @@ fn apply(root: &std::path::Path, file: &std::path::Path) -> ExitCode {
     );
     for (list, names) in &applied.removed {
         println!("{list}: {}", names.join(", "));
+    }
+    ExitCode::SUCCESS
+}
+
+/// Sorts the baselines that moved between the two commits by the words
+/// check, writes its files into `out`, and prints the summary.
+fn words_review(options: &rewording::Options, out: &std::path::Path) -> ExitCode {
+    let review = match rewording::gather(options) {
+        Ok(review) => review,
+        Err(e) => {
+            eprintln!("picture-sheet: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let written = match rewording::write(&review, out) {
+        Ok(written) => written,
+        Err(e) => {
+            eprintln!("picture-sheet: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    for line in rewording::summary(&review) {
+        println!("picture-sheet: {line}");
+    }
+    for path in written {
+        println!("picture-sheet: wrote {}", path.display());
     }
     ExitCode::SUCCESS
 }

@@ -89,7 +89,7 @@ pub fn parse(path: &str, text: &str) -> Vec<TextScreen> {
 
 /// The last `COLSxROWS` or `COLS×ROWS` in `text`, as in `help-80x25` or
 /// `map machine, 100×30: …`.
-fn size_in(text: &str) -> Option<(usize, usize)> {
+pub(crate) fn size_in(text: &str) -> Option<(usize, usize)> {
     let mut found = None;
     for (at, c) in text.char_indices() {
         if c != 'x' && c != '×' {
@@ -114,7 +114,7 @@ fn size_in(text: &str) -> Option<(usize, usize)> {
 }
 
 /// The cells `text` takes on a terminal.
-fn width(text: &str) -> usize {
+pub(crate) fn width(text: &str) -> usize {
     text.chars().map(|c| c.width().unwrap_or(0)).sum()
 }
 

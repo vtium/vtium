@@ -1656,6 +1656,38 @@ picture-sheet: ## Write the V3 picture sheet of every unapproved baseline and ev
 		$(or $(CARGO_TARGET_DIR),target)/release/picture-sheet --base "$$PICTURE_SHEET_BASE" --head "$$PICTURE_SHEET_HEAD" --out "$$PICTURE_SHEET_OUT" $${PICTURE_SHEET_NOTES:+--notes "$$PICTURE_SHEET_NOTES"} $${PICTURE_SHEET_ONLY:+--only "$$PICTURE_SHEET_ONLY"} $${PICTURE_SHEET_CHANGED:+--changed}; \
 	fi
 
+# make words-review reviews the baselines that a bulk rewording moved, so
+# the maintainer need not look at each one. WORDS is the CSV of the
+# rewording, as make strings-export wrote it and the maintainer edited it,
+# and that CSV is the review of the words. The tool reads every baseline
+# that moved between BASE and HEAD. A text screen whose every change is
+# one of the CSV's new texts, and whose layout holds, is words-only: no
+# line wider than the screen, no border moved, no new … or cut text, no
+# block with another count of lines, no line gone, and the footer and the
+# key hints on their rows. It writes OUT/approvals.tsv with the unapproved
+# rows of the words-only baselines, OUT/index.html and OUT/report.txt with
+# the flagged screens, a sample of up to ten words-only ones and the rest,
+# and OUT/classes.tsv with every moved baseline's class. The sample's seed
+# is HEAD's hash unless SEED= names one, and the report prints it. A
+# picture needs eyes, because its text grid cannot be read. The tool
+# applies nothing: once the maintainer has looked at the flagged screens
+# and the sample, make picture-sheet APPLY=OUT/approvals.tsv applies the
+# rows, and make picture-sheet BASE=... CHANGED=1 shows the rest. Without
+# WORDS, no change is words-only.
+#
+# References:
+# - ADR-1521 D5: a bulk rewording carries its own verdict.
+.PHONY: words-review
+words-review: export WORDS_REVIEW_BASE = $(value BASE)
+words-review: export WORDS_REVIEW_HEAD = $(or $(value HEAD),HEAD)
+words-review: export WORDS_REVIEW_WORDS = $(value WORDS)
+words-review: export WORDS_REVIEW_SEED = $(value SEED)
+words-review: export WORDS_REVIEW_OUT = $(or $(value OUT),target/words-review)
+words-review: ## Sort the baselines that a bulk rewording moved between BASE and HEAD into words-only, flagged and the rest, by the CSV of WORDS and a layout check, and write the approvals file of the words-only ones and a report of the flagged ones and a seeded sample to target/words-review/ (BASE=COMMIT, HEAD=COMMIT, WORDS=CSV, SEED=N, OUT=DIR); it applies nothing
+	cargo build -q --release -p vtium-picture-sheet
+	@test -n "$$WORDS_REVIEW_BASE" || { echo "make words-review needs BASE=<commit>, the commit the CSV was exported from" >&2; exit 2; }
+	$(or $(CARGO_TARGET_DIR),target)/release/picture-sheet --words-check --base "$$WORDS_REVIEW_BASE" --head "$$WORDS_REVIEW_HEAD" --out "$$WORDS_REVIEW_OUT" $${WORDS_REVIEW_WORDS:+--words "$$WORDS_REVIEW_WORDS"} $${WORDS_REVIEW_SEED:+--seed "$$WORDS_REVIEW_SEED"}
+
 # make unused runs the unused-code check of ADR-1515, tools/unused. It
 # lists, as path:line: kind: name, every pub item of a workspace library
 # crate that no code outside tests names, every allow(dead_code) and

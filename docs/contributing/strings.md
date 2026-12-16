@@ -95,15 +95,31 @@ To reword many texts in one sitting, edit them in a spreadsheet instead of in ea
 
     The import first reads the commit from the file's name, or from `COMMIT=`. It prints which words.rs files and tables changed between that commit and the worktree, and how many of the file's rows sit in them. When you merge `integration` into the branch before the import, this line shows what the merge changed. Then the import writes each replacement in place of its text. In a words.rs, it writes a string literal of the same kind as the old one, and leaves every other byte of the file as it was. It prints a line for each row it applies. It refuses a row, and prints the reason, when the identifier names no text, when the source no longer says the row's `text`, or when the replacement drops or renames a `{name}`. The other rows still apply. Last, the import runs `make strings-check`'s rules and prints what they find. It exits with 1 when it refused a row or a rule fails.
 5. **Fix each refused row and each finding, and import again.** For a text that changed since the export, the refusal quotes what the source says now: copy that into the row's `text`, and check that the replacement still fits it. For a finding, change the row's replacement. Then run step 4 again with the same file. The import passes over the rows it has already applied, and lists them as already in place.
-6. **Write the moved snapshots and screens again, and review them.** The import moves no snapshot and no baseline. Run each command that writes the pinned text of what your edits changed, and read the diff of each:
+6. **Write the moved snapshots and screens again.** The import moves no snapshot and no baseline. Run each command that writes the pinned text of what your edits changed:
     - The words of a tab: `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config-tab-<tab>`.
     - vtium-config's screens: `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config --test scenarios every_screen`, then `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config --test screens`.
     - The key table: `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config-widgets --test contract`, then `--test keys_page`.
     - The design notes book: `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-tui-review --test book`.
     - Tier 2's test cases: `make tier2` names each baseline that moved. Remove each moved baseline by hand, then run `make tier2-record`, which draws each missing baseline again and lists it as unapproved.
 
-    [Write the pinned text again, on purpose](check-a-change.md#write-the-pinned-text-again-on-purpose) lists the rest, such as the man pages. Then run `make picture-sheet BASE=<commit> CHANGED=1`, with the commit the export printed, and open `target/picture-sheet/index.html`. The sheet shows each baseline that moved since the branch started, at its natural size.
-7. **Commit and open a pull request.** Commit the words.rs files and tables first, and then the files that step 6 wrote, in a commit of their own. Push the branch and open the pull request, as [Check a change before it lands](check-a-change.md#commit-the-change) describes.
+    [Write the pinned text again, on purpose](check-a-change.md#write-the-pinned-text-again-on-purpose) lists the rest, such as the man pages.
+7. **Commit.** Commit the words.rs files and tables first, and then the files that step 6 wrote, in a commit of their own. The review in step 8 reads the baselines through git, so it sees only what is committed.
+8. **Review what moved.** The CSV is already the review of the words, so the baselines that only show your new texts need nobody to look at each one. Run:
+
+    ```sh
+    make words-review BASE=<commit> WORDS=target/strings/strings-<commit>.csv
+    ```
+
+    `<commit>` is the commit the export printed. The tool reads each baseline that moved since then. A text screen is words-only when every change on it is one of the CSV's new texts and its layout holds. A new text may wrap onto the next line of its column. The tool flags each screen whose layout moved. A flag names a line wider than the screen, a border that moved, or a text newly cut or ending in a new `…`. The flags also name a block with another count of lines, a line that is gone, and a footer or a row of key hints that moved. The tool writes four files to `target/words-review/`:
+
+    | File | What it holds |
+    |---|---|
+    | `index.html` and `report.txt` | The flagged screens, each with its flags and its old and new lines. Then a sample of up to ten words-only screens, drawn with a seed that the report prints, so a second run draws the same sample. Then the baselines that need the picture sheet. |
+    | `approvals.tsv` | The unapproved rows of the words-only baselines, in the form that `make picture-sheet APPLY=FILE` reads. |
+    | `classes.tsv` | Every moved baseline, with its class and its flags. |
+
+    Open `index.html`, and look at each flagged screen and each screen of the sample. Fix what a flag shows and go back to step 4. A sample screen that looks wrong means the check missed something, so look at every moved baseline on the picture sheet instead. When the sample looks right, the maintainer approves the words-only baselines: the maintainer, or the steering session for the maintainer, runs `make picture-sheet APPLY=target/words-review/approvals.tsv` and commits the lists in a baseline commit. A picture, such as one of tier 2's notice screens, stores no text that the check can read. Pictures and the baselines that are not words-only still go to the picture sheet: `make picture-sheet BASE=<commit> CHANGED=1`.
+9. **Open a pull request.** Push the branch and open the pull request, as [Check a change before it lands](check-a-change.md#commit-the-change) describes.
 
 ## What the check fails on
 
