@@ -49,7 +49,7 @@ pub fn trying(path: &std::path::Path) -> String {
 pub fn not_tried(path: &std::path::Path) -> String {
     let path = path.display();
     format!(
-        "vtium did not try the configuration in {path}, because the configuration would not apply as a reload of vtium.conf. vtium check-config {path} says why."
+        "vtium did not start a live trial of the configuration in {path}. The configuration does not apply as a reload of vtium.conf. Run vtium check-config {path} to see why."
     )
 }
 
@@ -67,7 +67,7 @@ pub const WENT_BACK: &str = "vtium went back to the configuration that ran befor
 
 /// The log line of a trial or a preview asked for on the control socket
 /// with no candidate staged, or one that fails the ownership check.
-pub const NO_CANDIDATE: &str = "vtium did not try a new configuration. The trial folder in the run folder of vtium has no staged configuration, or root alone does not own the staged files.";
+pub const NO_CANDIDATE: &str = "vtium did not start a live trial. The trial folder in vtium's run folder holds no new configuration, or root alone does not own the files there.";
 
 /// The log line of a trial that a person kept with `k`, which runs until
 /// vtium-config has installed it.
@@ -79,7 +79,7 @@ pub const REVERT_ASKED: &str =
 
 /// The log line of a trial whose connection closed before vtium-config
 /// installed the new configuration.
-pub const TRIAL_CLOSED: &str = "vtium goes back to the configuration that ran before. The connection that asked for the live trial closed before vtium-config installed the new configuration.";
+pub const TRIAL_CLOSED: &str = "vtium goes back to the configuration from before the live trial. The connection that asked for the live trial closed before vtium-config installed the new configuration.";
 
 /// The log line of a trial or a preview whose time ran out.
 pub const TRIAL_TIMED_OUT: &str = "vtium goes back to the configuration that ran before, because the time for the live trial ran out.";
@@ -92,7 +92,7 @@ pub const TRIAL_KEPT: &str = "vtium keeps the configuration of the live trial.";
 /// name of what starts vtium again.
 pub fn back_by_restart(supervisor: &str) -> String {
     format!(
-        "vtium restarts to go back to the configuration that ran before the live trial. The new configuration closed the policy, and a closed policy stays closed while vtium runs. vtium exits with status 100, and the sessions do not end. {supervisor} starts vtium again with the installed vtium.conf."
+        "vtium restarts to go back to the configuration from before the live trial. The new configuration closed the policy, and a closed policy stays closed while vtium runs. vtium exits with status 100. The sessions do not stop. {supervisor} starts vtium again with the installed vtium.conf."
     )
 }
 
@@ -102,7 +102,7 @@ pub fn back_by_restart(supervisor: &str) -> String {
 pub fn no_supervisor(path: &std::path::Path) -> String {
     let path = path.display();
     format!(
-        "vtium did not try the configuration in {path}, because the configuration closes the open policy. Only a restart of vtium can go back from a closed policy. None of the supervisors that vtium knows starts vtium again here: systemd, runsv, s6-supervise, supervise-daemon or init."
+        "vtium did not start a live trial of the configuration in {path}. The configuration closes the open policy. Only a restart of vtium can go back from a closed policy. No supervisor that vtium knows starts vtium again: systemd, runsv, s6-supervise, supervise-daemon or init."
     )
 }
 

@@ -33,7 +33,6 @@ vtium/src/head
 vtium/src/helper
 vtium/src/notice
 vtium-devices
-||||||| c6b915011
 # vtium itself, in parts: the app, the console, the GPU path and the crate root
 vtium/src/app
 vtium/src/console
