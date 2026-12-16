@@ -40,7 +40,7 @@ static SHIPPED: LazyLock<Config> = LazyLock::new(Config::builtin);
 pub enum Place {
     /// The head at this index of [`Config::heads`].
     Head(usize),
-    /// The default head, `[head console]` of the compiled-in
+    /// The default head, `[display-group console]` of the compiled-in
     /// configuration, which vtium builds as its only head: under open, the
     /// display guard lights it when what survives of a file with errors
     /// runs no head, and [`Config::place_rescued_on`] puts every display in

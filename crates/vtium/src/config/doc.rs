@@ -122,6 +122,12 @@ fn option(k: &Key) -> String {
 
 /// `docs/config.md`.
 pub(super) fn markdown() -> String {
+    // Each old name of a key, with the key it names now: the key bindings
+    // and the console cap of a display group.
+    //
+    // References:
+    // - ADR-1005 D10: the key bindings' new names, and vtium reading the old ones.
+    // - ADR-1520 D8: `head-consoles-max`, now `display-group-consoles-max`, read for one release.
     let renamed = {
         let names: Vec<String> = vtium_settings::keys::RENAMED
             .iter()
@@ -154,10 +160,10 @@ pub(super) fn markdown() -> String {
          The file has two parts. Every line above the first section heading is the top level. The top level holds vtium's own keys, the defaults that every head inherits, and the two keys of the sections, `version` and `policy`. The sections start at the first section heading:\n\
          \n\
          - a `[look NAME]` section for each look, which names a frit (a font set file) and its size,\n\
-         - a `[head NAME]` section for each head, and\n\
-         - one `[rules]` list, which sends each display and each input device to a head.\n\
+         - a `[display-group NAME]` section for each display group, and\n\
+         - one `[rules]` list, which sends each display and each input device to a display group.\n\
          \n\
-         A file with a section needs `version = 1`. A head's section wins over its look's section, and a look's section wins over the top level. This holds for the keys that the table below says each one may set. The page [The sections of vtium.conf](head-file.md) describes each section and its keys.\n\
+         A file with a section needs `version = 1`. A display group's section wins over its look's section, and a look's section wins over the top level. This holds for the keys that the table below says each one may set. The page [The sections of vtium.conf](head-file.md) describes each section and its keys.\n\
          \n\
          vtium reads vtium.conf only when root owns it. For a vtium that runs as another user, that user may own it instead. Neither the file's group nor other users may be able to write to the file, or to a directory above it. vtium reads none of a file that fails this check, and runs its compiled-in configuration instead. It says which path fails, and gives the command that fixes it, `chown root:root PATH` or `chmod go-w PATH`.\n\
          \n\
@@ -217,7 +223,7 @@ pub(super) fn markdown() -> String {
          \n\
          An error in a section never drops a top-level key. vtium drops the section or the rule that holds the error. When the error leaves the structure of the sections untrustworthy, vtium drops every section, as [Invalid files](head-file.md#invalid-files) describes. vtium reads at most {FILE_MAX} bytes of the file, and {LINE_MAX} bytes of a line.\n\
          \n\
-         Four key bindings had other names before the maintainer renamed them to more accepted terms: {renamed}. vtium still reads each old name as its new one. It reports each line that uses an old name, so that you can rename it. Where a source sets both names, the new one wins.\n\
+         Some keys had other names before: {renamed}. The maintainer renamed the key bindings to more accepted terms, and renamed the keys that said head when the heads of vtium.conf became display groups. vtium still reads each old name as its new one. It reports each line that uses an old name, so that you can rename it. Where a source sets both names, the new one wins.\n\
          \n\
          `install/vtium.conf.example` in `crates/vtium` lists the same keys at their defaults, under the same sections. After the keys, it lists the compiled-in looks, heads and rules. The Source column names the GitHub issue, the specification or the released program that each key comes from.\n"
     );
@@ -260,7 +266,7 @@ fn row(out: &mut String, k: &Key) {
     let set_in: Vec<&str> = [
         (Level::Top, "top level"),
         (Level::Look, "`[look NAME]`"),
-        (Level::Head, "`[head NAME]`"),
+        (Level::Head, "`[display-group NAME]`"),
     ]
     .into_iter()
     .filter(|(level, _)| k.levels.contains(*level))
@@ -502,7 +508,7 @@ pub(super) fn example() -> String {
         "#",
         [
             format!("An example of vtium's configuration file. Copy it to /etc/vtium/vtium.conf and edit it. It is generated from {SOURCE}.").as_str(),
-            "The settings come first, one per line: key=value. For an on/off setting, write its key to turn it on and no-key to turn it off. Each setting is shown commented out, at its default. An option on vtium's command line overrides these lines, and a [look] or [head] section below overrides both.",
+            "The settings come first, one per line: key=value. For an on/off setting, write its key to turn it on and no-key to turn it off. Each setting is shown commented out, at its default. An option on vtium's command line overrides these lines, and a [look] or [display-group] section below overrides both.",
             "A comment may leave out details that docs/config.md gives for each setting.",
             "A heading, or a setting's name, says in parentheses when a reload applies a change.",
         ],
@@ -540,10 +546,10 @@ pub(super) fn example() -> String {
 }
 
 /// The heading of the example's sections, below the keys.
-const SECTIONS_TITLE: &str = "Looks, heads and rules";
+const SECTIONS_TITLE: &str = "Looks, display groups and rules";
 
 /// What the example's sections are.
-const SECTIONS_ABOUT: &str = "The sections after the settings. A look is a font and its size; a head is a screen with its own consoles; the rules send each display and each input device to a head. These are the sections vtium uses, as shipped, when vtium.conf has none.";
+const SECTIONS_ABOUT: &str = "The sections after the settings. A look is a font and its size; a display group is a screen with its own consoles; the rules send each display and each input device to a display group. These are the sections vtium uses, as shipped, when vtium.conf has none.";
 
 /// The most bytes the generated example may hold, so that at least 16 KiB of
 /// vtium.conf's [`FILE_MAX`] (64 KiB) stay for a user's own heads, looks and

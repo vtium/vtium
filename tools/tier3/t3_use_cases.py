@@ -492,7 +492,7 @@ def judged(lines):
 
 # What vtium logs for a display no rule gives a head (crates/vtium/src).
 OFF = re.compile(r"display \S+ stays off: [^\n]*")
-HEAD_LINE = re.compile(r"head (\S+): font set (.+?), cell (\d+x\d+), grid (\d+x\d+), "
+HEAD_LINE = re.compile(r"display-group (\S+): font set (.+?), cell (\d+x\d+), grid (\d+x\d+), "
                        r"palette (\S+)\s*$")
 SWITCHED = re.compile(r"OSC 50: the font is now (\S+)")
 REFUSED = re.compile(r"OSC 50 asked for the font (.+?): ")

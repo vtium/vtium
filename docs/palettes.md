@@ -89,10 +89,10 @@ palette = sunny
 [look night]
 palette = tokyo-night
 
-[head left]
+[display-group left]
 look = day
 
-[head right]
+[display-group right]
 look = night
 
 [rules]

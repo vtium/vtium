@@ -393,7 +393,7 @@ pub(super) fn start(text: &str) -> Start {
 #[test]
 fn the_rescue_line_on_a_vt_with_no_head_names_the_vt_keys() {
     let (_lp, mut app) = seat(None, no_fonts());
-    let text = "version = 1\n[head desk]\nvt = 3\n[rules]\ninput path:kbd-desk -> desk\n";
+    let text = "version = 1\n[display-group desk]\nvt = 3\n[rules]\ninput path:kbd-desk -> desk\n";
     app.set_heads(start(text).on_vt(Some(4)));
     let node = Path::new("/dev/input/event0");
     let keyboard = vtium_settings::Identity {
@@ -455,7 +455,7 @@ fn a_display_asks_the_consoles_pointer_file_store_for_its_height() {
 fn a_display_that_joins_takes_the_vtlook_s_table_when_it_meets_its_requirements() {
     use std::sync::Arc;
     use vtium_settings::vtlook;
-    let heads = "version = 1\n[head a]\n[rules]\ndisplay connector:mem/A -> a\n";
+    let heads = "version = 1\n[display-group a]\n[rules]\ndisplay connector:mem/A -> a\n";
     for (requires, takes) in [("", true), ("[requires]\nmin-dpi = 200\n", false)] {
         let (_lp, mut app) = seat(Some(heads), no_fonts());
         let text = format!("version = 1\n{requires}[color tint]\ncolor = 255,176,0\n");
@@ -528,7 +528,7 @@ fn still(app: &mut App) -> &mut Still {
     video.as_any().downcast_mut::<Still>().unwrap()
 }
 
-const ONE_HEAD: &str = "version = 1\n[head a]\n[rules]\ndisplay connector:mem/A -> a\n";
+const ONE_HEAD: &str = "version = 1\n[display-group a]\n[rules]\ndisplay connector:mem/A -> a\n";
 
 // A modeset that gives a display a mode the head's vtlook does not
 // accept puts that display on the built-in vtlook, and the next modeset
@@ -1244,7 +1244,7 @@ fn a_displays_order_is_its_place_in_the_list_not_its_object_id() {
 // display whose font cannot be set up is no lit display of its head.
 #[test]
 fn a_display_whose_font_fails_takes_no_focus() {
-    let heads = "version = 1\n[head a]\n[head b]\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
+    let heads = "version = 1\n[display-group a]\n[display-group b]\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
     let (_lp, mut app) = seat(Some(heads), no_fonts());
     if let Some(head) = app.heads.first_mut() {
         // a look's cell past every bound, which no font draws in
@@ -1286,7 +1286,7 @@ fn a_frit_a_head_left_keeps_the_cells_of_the_heads_still_drawing_it() {
             account: None,
         }),
     };
-    let heads = "version = 1\n[look t]\nfont-name = t\n[head a]\nlook = t\n[head b]\nlook = t\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
+    let heads = "version = 1\n[look t]\nfont-name = t\n[display-group a]\nlook = t\n[display-group b]\nlook = t\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
     let (_lp, mut app) = seat(Some(heads), fonts);
     app.add_video(
         PathBuf::from("/dev/mem0"),
@@ -1332,7 +1332,7 @@ fn one_cell_size_with_two_bands_is_asked_for_twice() {
             account: None,
         }),
     };
-    let heads = "version = 1\n[look spaced]\nfont-name = t\nfont-size = 16\ndisplay-dpi = 72\nfont-line-spacing = 25\n[look stated]\nfont-name = t\nfont-size = 0\n[head a]\nlook = spaced\n[head b]\nlook = stated\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
+    let heads = "version = 1\n[look spaced]\nfont-name = t\nfont-size = 16\ndisplay-dpi = 72\nfont-line-spacing = 25\n[look stated]\nfont-name = t\nfont-size = 0\n[display-group a]\nlook = spaced\n[display-group b]\nlook = stated\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
     let (_lp, mut app) = seat(Some(heads), fonts);
     app.add_video(
         PathBuf::from("/dev/mem0"),
@@ -1416,7 +1416,7 @@ fn mouse_off_closes_a_pointer_the_shipped_rules_tail_would_deliver() {
         Rc::new(Instant::now),
         Vec::new(),
     );
-    let partly = "version = 1\n[head a]\nconsoles = 0\n[head b]\n[rules]\ndisplay * -> b\n";
+    let partly = "version = 1\n[display-group a]\nconsoles = 0\n[display-group b]\n[rules]\ndisplay * -> b\n";
     app.set_heads(start(partly));
     assert_eq!(app.outcome.runs, vtium_settings::Runs::Survivors);
     let input = vtium_settings::Identity::input;
@@ -1463,7 +1463,7 @@ fn a_head_file_sets_each_consoles_scrollback_by_its_heads() {
     );
     let mut text = String::from("version = 1\n");
     for n in 0..9 {
-        text.push_str(&format!("[head h{n}]\n"));
+        text.push_str(&format!("[display-group h{n}]\n"));
     }
     app.set_heads(start(&text));
     let cap = usize::try_from(crate::config::budget::sb_memory_cap()).unwrap();
@@ -1527,7 +1527,9 @@ fn two_heads_ringing_in_one_turn_ring_the_vt_once() {
         Rc::new(Instant::now),
         Vec::new(),
     );
-    app.set_heads(start("version = 1\n[head one]\n[head two]\n"));
+    app.set_heads(start(
+        "version = 1\n[display-group one]\n[display-group two]\n",
+    ));
     assert_eq!(app.heads.len(), 2);
     let rang = |app: &mut App| app.vt.get::<Bells>().map(|v| v.rang);
     for head in &mut app.heads {
@@ -1554,7 +1556,7 @@ fn a_hidden_consoles_bel_rings_the_vt() {
         Rc::new(Instant::now),
         Vec::new(),
     );
-    app.set_heads(start("version = 1\n[head one]\nconsoles = 2\n"));
+    app.set_heads(start("version = 1\n[display-group one]\nconsoles = 2\n"));
     let App {
         heads,
         config,
@@ -1811,7 +1813,7 @@ fn a_vt_switch_away_stops_the_clock_and_back_it_skips_to_the_time() {
 fn a_hidden_consoles_clock_arms_no_timer() {
     let t = Instant::now();
     let ms = |n: u64| t + Duration::from_millis(n);
-    let heads = "version = 1\n[head one]\nconsoles = 2\n[rules]\ndisplay * -> one\n";
+    let heads = "version = 1\n[display-group one]\nconsoles = 2\n[rules]\ndisplay * -> one\n";
     let (_lp, mut app) = drawn_under(Some(heads), &animated(false), t);
     assert_eq!(clock(&app), (Some(ms(30)), Some(1)));
     let App {
@@ -1856,7 +1858,7 @@ fn a_hidden_consoles_clock_arms_no_timer() {
 // ADR-1401 D8: the loop wakes when a head's `when-display-lost` time runs out.
 #[test]
 fn the_loop_wakes_when_a_heads_hangup_falls_due() {
-    let (_lp, mut app) = seat(Some("version = 1\n[head a]\n"), no_fonts());
+    let (_lp, mut app) = seat(Some("version = 1\n[display-group a]\n"), no_fonts());
     // The VT is vtium's, so the blank's countdown sets a wake later
     // than 30 s, and the earliest of the two wins. The test takes the
     // VT without a turn, which would start shorter timers, such as the
@@ -2132,7 +2134,7 @@ fn a_released_fake_vt_blanks_no_display_and_counts_afresh_at_the_acquire() {
 #[test]
 fn a_start_reads_and_logs_a_vtlook_once_for_the_files_head() {
     crate::getty::tests::logged();
-    let heads = "version = 1\n[head desk]\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
+    let heads = "version = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
     let (_lp, _app) = seat_with(&["--vtlook=gone"], Some(heads), no_fonts());
     let lines: Vec<String> = crate::getty::tests::logged()
         .into_iter()
@@ -2239,11 +2241,11 @@ fn a_zoom_out_at_the_shortest_strike_logs_why_it_stops_once() {
         let name = app.heads.first().unwrap().name().to_owned();
         let want = if from_frit {
             format!(
-                "head {name}: the font set t draws no smaller than {size} pixels, so a zoom out stops there"
+                "display-group {name}: the font set t draws no smaller than {size} pixels, so a zoom out stops there"
             )
         } else {
             format!(
-                "head {name}: a zoom out stops at {size} pixels. The font helper cannot say which strike of the font set t draws below {size} pixels ({why})."
+                "display-group {name}: a zoom out stops at {size} pixels. The font helper cannot say which strike of the font set t draws below {size} pixels ({why})."
             )
         };
         let stops: Vec<String> = crate::getty::tests::logged()
@@ -2425,7 +2427,7 @@ fn late_seat(test: &str) -> (Loop<App>, App, Scratch) {
             account: None,
         }),
     };
-    let heads = "version = 1\n[look t]\nfont-name = t\n[look u]\nfont-name = u\n[head a]\nlook = t\n[head b]\nlook = u\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
+    let heads = "version = 1\n[look t]\nfont-name = t\n[look u]\nfont-name = u\n[display-group a]\nlook = t\n[display-group b]\nlook = u\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
     let (lp, mut app) = seat_with(&["--font-size=0"], Some(heads), fonts);
     app.add_video(
         PathBuf::from("/dev/mem0"),
@@ -5222,7 +5224,7 @@ fn a_ctrl_key_over_a_link_draws_the_uri_it_shows() {
 // output again at the end of the turn.
 #[test]
 fn a_console_no_display_draws_takes_output_after_an_update_ends() {
-    let heads = "version = 1\n[head one]\nconsoles = 2\n";
+    let heads = "version = 1\n[display-group one]\nconsoles = 2\n";
     let (_lp, mut app) = seat(Some(heads), no_fonts());
     app.add_video(
         PathBuf::from("/dev/mem0"),

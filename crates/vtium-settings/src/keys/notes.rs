@@ -54,7 +54,7 @@ pub static NOTES: [Note; KEYS.len()] = [
     note(LOGIN, "vtium", "kmscon's `login` key"),
     note(ONESHOT, "vtium", "kmscon's `oneshot` key"),
     note(
-        HEAD_CONSOLES_MAX,
+        DISPLAY_GROUP_CONSOLES_MAX,
         "vtium",
         "[the heads issue](https://github.com/vtium/vtium/issues/156)",
     ),

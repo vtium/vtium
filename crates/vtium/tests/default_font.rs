@@ -400,7 +400,7 @@ fn with_no_font_helper_vtium_draws_the_built_in_font_alone() {
         assert!(line.contains("/nonexistent/vtium-config"), "{line}");
     }
     // a look's section and the top level's font fall the same way
-    let heads = "version = 1\n[head desk]\nlook = vt-console\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
+    let heads = "version = 1\n[display-group desk]\nlook = vt-console\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
     let (_lp, app, _) = boot_helped(1920, 1080, &dir, &[], Some(heads), None);
     assert_eq!(app.font_name(), "vtium-builtin");
     let (_lp, app, _) = boot_helped(1920, 1080, &dir, &["--font-name=ter-v16n"], None, None);
@@ -482,7 +482,7 @@ fn a_head_s_built_in_look_wins_over_the_top_level_s_font() {
         ("gone", "ter-v16n"),
     ] {
         let heads = format!(
-            "version = 1\n[head desk]\nlook = {look}\n[rules]\ndisplay * -> desk\ninput * -> desk\n"
+            "version = 1\n[display-group desk]\nlook = {look}\n[rules]\ndisplay * -> desk\ninput * -> desk\n"
         );
         let (_lp, app, lines) =
             boot_with(1920, 1080, &dir, &["--font-name=ter-v16n"], Some(&heads));
@@ -516,14 +516,14 @@ fn a_font_a_person_chose_whose_file_is_missing_falls_to_terminus() {
             gone.display()
         )
     };
-    let written = "version = 1\n[look own]\nfont-name = mine\n[head desk]\nlook = own\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
+    let written = "version = 1\n[look own]\nfont-name = mine\n[display-group desk]\nlook = own\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
     let (_lp, app, lines) = boot_with(1920, 1080, &dir, &[], Some(written));
     assert_eq!(app.font_name(), "mine.terminus");
     assert!(about_chain(&lines).contains(&&line("own")), "{lines:?}");
     let (_lp, app, lines) = boot_with(1920, 1080, &dir, &["--font-name=mine"], None);
     assert_eq!(app.font_name(), "mine.terminus");
     assert!(about_chain(&lines).contains(&&line("default")), "{lines:?}");
-    let adjusted = "version = 1\n[look vt-console]\nfont-name = mine\n[head desk]\nlook = vt-console\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
+    let adjusted = "version = 1\n[look vt-console]\nfont-name = mine\n[display-group desk]\nlook = vt-console\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
     let (_lp, app, lines) = boot_with(1920, 1080, &dir, &[], Some(adjusted));
     assert_eq!(app.font_name(), "vt-console.terminus");
     assert!(

@@ -182,7 +182,7 @@ pub fn waits_for_restart(key: &str) -> String {
 /// until its last session ends.
 pub fn waits_for_sessions_end(head: &str) -> String {
     format!(
-        "Display group {head} keeps its current configuration until its last session ends. vtium.conf has no [head {head}] section now."
+        "Display group {head} keeps its current configuration until its last session ends. vtium.conf has no [display-group {head}] section now."
     )
 }
 
@@ -297,7 +297,7 @@ pub fn root_process_started_session<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium's root process started no session process for head {head} console {console}: {order:?}"
+        "vtium's root process started no session process for console {console} of display group {head}: {order:?}"
     ))
 }
 
@@ -349,7 +349,7 @@ pub fn head_starts_image_helper<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {head}: {host:?}: vtium starts no image helper: {e}"
+        "display-group {head}: {host:?}: vtium starts no image helper: {e}"
     ))
 }
 
@@ -383,7 +383,7 @@ pub fn head_console_cannot_use<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {head} console {id}: the console's terminal runs in this process, because vtium cannot use the socket of the console's session process: {e}"
+        "display-group {head} console {id}: the console's terminal runs in this process, because vtium cannot use the socket of the console's session process: {e}"
     ))
 }
 
@@ -396,7 +396,7 @@ pub fn head_console_root_process<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {name} console {id}: the console shows no picture that only the image helper decodes. vtium's root process has no image helper to start: {e}"
+        "display-group {name} console {id}: the console shows no picture that only the image helper decodes. vtium's root process has no image helper to start: {e}"
     ))
 }
 
@@ -409,7 +409,7 @@ pub fn head_console_root_process_2<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {name} console {id}: a picture fails, because vtium's root process starts no image helper for the console's session process now: {e}"
+        "display-group {name} console {id}: a picture fails, because vtium's root process starts no image helper for the console's session process now: {e}"
     ))
 }
 
@@ -449,7 +449,7 @@ pub fn head_console_cannot_use_2<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {head} console {console}: vtium cannot use the socket of the console's new session process: {e}"
+        "display-group {head} console {console}: vtium cannot use the socket of the console's new session process: {e}"
     ))
 }
 
@@ -473,7 +473,7 @@ pub fn head_console_session_process<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {head} console {console}: the session process ended, and does not start again: {status:?}"
+        "display-group {head} console {console}: the session process ended, and does not start again: {status:?}"
     ))
 }
 
@@ -595,7 +595,7 @@ pub fn head_render_thread_cannot<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {head}: the main loop draws the frames, because the render thread cannot start ({why})"
+        "display-group {head}: the main loop draws the frames, because the render thread cannot start ({why})"
     ))
 }
 
@@ -607,7 +607,7 @@ pub fn head_has_render_node(
     e: impl fmt::Display,
 ) -> String {
     format!(
-        "head {head}: the display group draws on the CPU path, because {node} has no render node ({e})"
+        "display-group {head}: the display group draws on the CPU path, because {node} has no render node ({e})"
     )
 }
 
@@ -618,7 +618,7 @@ pub fn head_gpu_path_failed<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {head}: the display group draws on the CPU path until vtium restarts, because the GPU path failed ({why})"
+        "display-group {head}: the display group draws on the CPU path until vtium restarts, because the GPU path failed ({why})"
     ))
 }
 
@@ -645,7 +645,7 @@ pub fn shader_on_display<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "{about}, on head {head}, display {name}: {text}"
+        "{about}, on display-group {head}, display {name}: {text}"
     ))
 }
 
@@ -656,7 +656,7 @@ pub fn head_display<R>(
     text: impl fmt::Display,
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
-    out(format_args!("head {head}, display {name}: {text}"))
+    out(format_args!("display-group {head}, display {name}: {text}"))
 }
 
 /// A warning that `refused_gpu_display` logs.
@@ -783,7 +783,7 @@ pub fn head_font_helper_could<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {head}: a zoom out stops at {size} pixels. The font helper cannot say which strike of the font set {name} draws below {size} pixels ({why})."
+        "display-group {head}: a zoom out stops at {size} pixels. The font helper cannot say which strike of the font set {name} draws below {size} pixels ({why})."
     ))
 }
 
@@ -796,7 +796,7 @@ pub fn head_configured_font_draws<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {head}: the font and the size stay {head2} at {font_size}, because the configured font draws nothing at {tried} pixels"
+        "display-group {head}: the font and the size stay {head2} at {font_size}, because the configured font draws nothing at {tried} pixels"
     ))
 }
 
@@ -1052,7 +1052,7 @@ pub fn head_console_opens_head<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {head}: no console opens, because the display group has {n} consoles, the limit that head-consoles-max sets"
+        "display-group {head}: no console opens, because the display group has {n} consoles, the limit that display-group-consoles-max sets"
     ))
 }
 
@@ -1063,7 +1063,7 @@ pub fn head_console_opens_every<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {head}: no console opens, because all display groups together have {total} consoles, the limit that consoles-max sets"
+        "display-group {head}: no console opens, because all display groups together have {total} consoles, the limit that consoles-max sets"
     ))
 }
 
@@ -1075,7 +1075,7 @@ pub fn head_console_does_open<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {head}: console {id} does not open: {why}"
+        "display-group {head}: console {id} does not open: {why}"
     ))
 }
 
@@ -1129,7 +1129,7 @@ pub fn head_console_cannot_size<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {head}: console {id}: cannot size the recovered session: {e}"
+        "display-group {head}: console {id}: cannot size the recovered session: {e}"
     ))
 }
 
@@ -1141,7 +1141,7 @@ pub fn head_console_cannot_size_2<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {head_name}: console {id}: cannot size the recovered session: {e}"
+        "display-group {head_name}: console {id}: cannot size the recovered session: {e}"
     ))
 }
 
@@ -1153,7 +1153,7 @@ pub fn head_console_cannot_watch<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {head_name}: console {id}: cannot watch the recovered session: {e}"
+        "display-group {head_name}: console {id}: cannot watch the recovered session: {e}"
     ))
 }
 

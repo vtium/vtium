@@ -3,8 +3,9 @@
 //! the finish that resolves each rule's head and gathers what survives.
 
 use super::lines::{
-    CONF_HEAD_KEYS, RESERVED, VTLOOK, YES_NO, blanks, content, decimal, good_name, key_value,
-    policy_line, section_words, table_value, trim, version_value, vts, when_display_lost,
+    CONF_HEAD_KEYS, DISPLAY_GROUP, OLD_DISPLAY_GROUP, RESERVED, VTLOOK, YES_NO, blanks, content,
+    decimal, good_name, key_value, policy_line, section_words, table_value, trim, version_value,
+    vts, when_display_lost,
 };
 use super::{
     Aim, Declared, DeclaredLook, Parsed, Parser, Read, Reading, Section, Seen, findings, of,
@@ -277,8 +278,19 @@ impl Parser {
                 }
             }
             ["guards"] => self.error(Some(n), Problem::Renamed(Renamed::Guards), Within::Header),
-            ["head", name] => self.head(n, name),
-            ["head", ..] => self.error(
+            [DISPLAY_GROUP, name] => self.head(n, name),
+            // the old spelling, read as the new one for one release
+            // (ADR-1520 D8)
+            [OLD_DISPLAY_GROUP, name] => {
+                if good_name(name) {
+                    self.warnings.push(Warning::OldHeading {
+                        line: n,
+                        name: Quoted::new(name),
+                    });
+                }
+                self.head(n, name);
+            }
+            [DISPLAY_GROUP | OLD_DISPLAY_GROUP, ..] => self.error(
                 Some(n),
                 Problem::Syntax(Syntax::HeadOneName),
                 Within::Header,

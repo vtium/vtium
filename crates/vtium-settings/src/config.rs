@@ -108,11 +108,11 @@ impl<'a> Drawn<'a> {
     }
 }
 
-/// One `[head NAME]` section.
+/// One `[display-group NAME]` section.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Head {
     pub name: String,
-    /// The line of its `[head NAME]`, 0 for none.
+    /// The line of its `[display-group NAME]`, 0 for none.
     pub line: usize,
     /// The name of the head's look, its `look =`; unset, `default`.
     pub look: String,

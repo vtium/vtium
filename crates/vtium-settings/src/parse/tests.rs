@@ -7,7 +7,7 @@ fn a_look_picks_its_pointer_theme_and_a_look_without_one_keeps_the_top_level_s()
     let text = "version = 1\npointer-theme = /usr/share/icons/Adwaita\n\
                 [look plain]\n\
                 [look arrows]\npointer-theme = /usr/share/vtium/pointers.svg\n\
-                [head a]\nlook = arrows\n[head b]\nlook = plain\n";
+                [display-group a]\nlook = arrows\n[display-group b]\nlook = plain\n";
     let r = super::reading(text.as_bytes());
     assert!(r.errors.errors.is_empty(), "{:?}", r.errors.errors);
     let config = super::parse(text).map(|p| p.config).unwrap_or_default();
@@ -82,7 +82,7 @@ fn a_head_takes_the_frame_clock_keys_and_says_what_each_takes() {
         ("look-min-fps", "refresh"),
         ("look-min-fps", "60"),
     ] {
-        let text = format!("version = 1\n[head a]\n{key} = {value}\n");
+        let text = format!("version = 1\n[display-group a]\n{key} = {value}\n");
         assert_eq!(said(&text), Vec::<String>::new(), "{key} = {value}");
         let config = super::parse(&text).map(|p| p.config).unwrap_or_default();
         let set = config.head("a").and_then(|h| {
@@ -130,11 +130,11 @@ fn a_head_takes_the_frame_clock_keys_and_says_what_each_takes() {
             "`look-min-fps` cannot be \"0\". `look-min-fps` takes `any`, `refresh`, or 1 to 1000.",
         ),
     ] {
-        let text = format!("version = 1\n[head a]\n{key} = {value}\n");
+        let text = format!("version = 1\n[display-group a]\n{key} = {value}\n");
         assert_eq!(said(&text), [why.to_owned()], "{key} = {value}");
     }
     for key in ["look-clock", "look-min-fps"] {
-        let text = format!("version = 1\n[look big]\n{key} = off\n[head a]\nlook = big\n");
+        let text = format!("version = 1\n[look big]\n{key} = off\n[display-group a]\nlook = big\n");
         assert_eq!(said(&text).len(), 1, "a look's section refuses {key}");
     }
 }

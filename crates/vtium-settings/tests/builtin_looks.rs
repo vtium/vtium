@@ -18,7 +18,7 @@ fn read(text: &str) -> Reading {
 /// `text` as an error quotes it: the quote an unknown key of that name
 /// gets.
 fn q(text: &str) -> vtium_settings::Quoted {
-    let r = read(&format!("version = 1\n[head h]\n{text} = 1\n"));
+    let r = read(&format!("version = 1\n[display-group h]\n{text} = 1\n"));
     match r.errors.errors.into_iter().next().map(|e| e.problem) {
         Some(Problem::UnknownKey(q)) => q,
         other => panic!("{text:?}: {other:?}"),
@@ -40,7 +40,7 @@ fn drawn(text: &str, head: &str) -> (Option<&'static str>, Option<usize>) {
 
 #[test]
 fn a_head_names_a_built_in_look_with_no_section_and_no_warning() {
-    let text = "version = 1\n[head a]\nlook = vt-console\n[head b]\nlook = builtin\n[head c]\nlook = default\n[head d]\n";
+    let text = "version = 1\n[display-group a]\nlook = vt-console\n[display-group b]\nlook = builtin\n[display-group c]\nlook = default\n[display-group d]\n";
     let r = read(text);
     assert!(r.errors.is_empty(), "{:?}", r.errors);
     assert!(r.parsed.warnings.is_empty(), "{:?}", r.parsed.warnings);
@@ -52,7 +52,7 @@ fn a_head_names_a_built_in_look_with_no_section_and_no_warning() {
 
 #[test]
 fn a_head_whose_look_has_no_section_draws_default_and_is_warned() {
-    let text = "version = 1\n[head h]\nlook = classic\n";
+    let text = "version = 1\n[display-group h]\nlook = classic\n";
     let r = read(text);
     assert_eq!(
         r.parsed.warnings,
@@ -67,7 +67,7 @@ fn a_head_whose_look_has_no_section_draws_default_and_is_warned() {
 
 #[test]
 fn a_section_with_a_built_in_look_s_name_adjusts_that_look() {
-    let text = "version = 1\n[look vt-console]\nfont-size = 9\n[look default]\npalette = solarized\n[head a]\nlook = vt-console\n[head b]\n";
+    let text = "version = 1\n[look vt-console]\nfont-size = 9\n[look default]\npalette = solarized\n[display-group a]\nlook = vt-console\n[display-group b]\n";
     let r = read(text);
     assert!(r.errors.is_empty(), "{:?}", r.errors);
     assert_eq!(drawn(text, "a"), (Some("vt-console"), Some(2)));
@@ -85,27 +85,27 @@ fn a_section_with_a_built_in_look_s_name_adjusts_that_look() {
 
 #[test]
 fn an_error_that_drops_a_built_in_look_s_section_leaves_the_look_as_compiled() {
-    let text = "version = 1\n[look builtin]\nfont-size = 9999\n[head a]\nlook = builtin\n";
+    let text = "version = 1\n[look builtin]\nfont-size = 9999\n[display-group a]\nlook = builtin\n";
     let r = read(text);
     assert_eq!(r.errors.errors.len(), 1, "{:?}", r.errors);
     assert!(r.parsed.config.looks.is_empty());
     assert!(r.parsed.warnings.is_empty(), "{:?}", r.parsed.warnings);
     assert_eq!(drawn(text, "a"), (Some("builtin"), None));
     // a written look that an error drops leaves its head on default
-    let text = "version = 1\n[look big]\nfont-size = 9999\n[head a]\nlook = big\n";
+    let text = "version = 1\n[look big]\nfont-size = 9999\n[display-group a]\nlook = big\n";
     assert_eq!(drawn(text, "a"), (Some("default"), None));
 }
 
 #[test]
 fn a_written_look_is_drawn_as_its_section_says() {
-    let text = "version = 1\n[look big]\nfont-name = fira-code\n[head a]\nlook = big\n";
+    let text = "version = 1\n[look big]\nfont-name = fira-code\n[display-group a]\nlook = big\n";
     assert_eq!(drawn(text, "a"), (None, Some(2)));
     let r = read(text);
     let c = &r.parsed.config;
     let a = c.head("a").expect("a");
     assert_eq!(c.drawn(a).builtin(), None);
     assert_eq!(c.drawn(a).section().map(|l| l.name.as_str()), Some("big"));
-    let text = "version = 1\n[look vt-console]\n[head a]\nlook = vt-console\n";
+    let text = "version = 1\n[look vt-console]\n[display-group a]\nlook = vt-console\n";
     let r = read(text);
     let c = &r.parsed.config;
     let a = c.head("a").expect("a");
@@ -129,7 +129,7 @@ fn min_cell_is_a_look_s_key_alone() {
 fn a_look_s_min_cell_is_any_or_a_cell_and_any_when_left_out() {
     let look = |line: &str| {
         let r = read(&format!(
-            "version = 1\n[look big]\n{line}\n[head h]\nlook = big\n"
+            "version = 1\n[look big]\n{line}\n[display-group h]\nlook = big\n"
         ));
         assert!(r.errors.is_empty(), "{line}: {:?}", r.errors);
         r.parsed
@@ -152,7 +152,8 @@ fn a_look_s_min_cell_is_any_or_a_cell_and_any_when_left_out() {
 #[test]
 fn a_malformed_min_cell_drops_the_look_s_section() {
     for bad in ["8x", "big", "0x16", "8X16", "8x16x2", "-8x16"] {
-        let text = format!("version = 1\n[look big]\nmin-cell = {bad}\n[head h]\nlook = big\n");
+        let text =
+            format!("version = 1\n[look big]\nmin-cell = {bad}\n[display-group h]\nlook = big\n");
         let r = read(&text);
         let errors: Vec<_> = r
             .errors
@@ -180,13 +181,13 @@ fn a_malformed_min_cell_drops_the_look_s_section() {
         assert!(said.contains("8x16"), "{said}");
     }
     // a malformed `min-cell` in `[look default]` leaves default as compiled
-    let text = "version = 1\n[look default]\nmin-cell = 8\n[head h]\n";
+    let text = "version = 1\n[look default]\nmin-cell = 8\n[display-group h]\n";
     assert_eq!(drawn(text, "h"), (Some("default"), None));
 }
 
 #[test]
 fn a_malformed_cell_says_what_a_cell_takes() {
-    let r = read("version = 1\n[look big]\ncell = 5x16\n[head h]\nlook = big\n");
+    let r = read("version = 1\n[look big]\ncell = 5x16\n[display-group h]\nlook = big\n");
     let said = r.errors.errors.first().map(|e| e.problem.to_string());
     let said = said.unwrap_or_default();
     assert!(said.contains("6 to 96"), "{said}");

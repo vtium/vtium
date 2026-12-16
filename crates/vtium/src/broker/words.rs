@@ -226,7 +226,7 @@ pub fn session_process_restarted(
     status: super::protocol::Status,
 ) -> String {
     format!(
-        "head {head}: console {console}: the session process ended ({status:?}), so vtium starts it again with a blank screen. The session runs on.",
+        "display-group {head}: console {console}: the session process ended ({status:?}), so vtium starts it again with a blank screen. The session runs on.",
         head = console.head.as_str(),
         console = console.console
     )
@@ -237,7 +237,7 @@ pub fn session_process_restarted(
 #[cfg(feature = "session-processes")]
 pub fn session_process_too_quick(console: &super::protocol::ConsoleRef) -> String {
     format!(
-        "head {head}: console {console}: vtium does not start the session process again. The session process ended within {quick} s of its start {times} times in a row.",
+        "display-group {head}: console {console}: vtium does not start the session process again. The session process ended within {quick} s of its start {times} times in a row.",
         head = console.head.as_str(),
         console = console.console,
         quick = vtium::respawn::QUICK.as_secs(),
@@ -503,7 +503,7 @@ pub fn head_console_root_process<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {head}: console {console}: vtium's root process cannot start the session: {e}"
+        "display-group {head}: console {console}: vtium's root process cannot start the session: {e}"
     ))
 }
 
@@ -518,7 +518,7 @@ pub fn head_console_cannot_size<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {head}: console {console}: vtium cannot set the size of the recovered session: {e}"
+        "display-group {head}: console {console}: vtium cannot set the size of the recovered session: {e}"
     ))
 }
 

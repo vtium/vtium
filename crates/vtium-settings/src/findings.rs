@@ -14,7 +14,7 @@ use crate::parse::Parsed;
 use crate::place::{By, Place};
 
 /// What the warnings are measured against: vtium.conf's
-/// `head-consoles-max` and `consoles-max`, and the frits installed.
+/// `display-group-consoles-max` and `consoles-max`, and the frits installed.
 pub struct Against<'a> {
     pub head_cap: u32,
     pub total: u32,

@@ -99,7 +99,7 @@ A look says what a terminal renders with: its font set, size, color scheme and v
 [look my-look]
 font-name = terminus
 
-[head console]
+[display-group console]
 look = my-look
 ```
 
@@ -257,7 +257,7 @@ palette = vga
 font-size = 24
 font-name = mono
 
-[head console]
+[display-group console]
 look = big
 ```
 

@@ -29,7 +29,7 @@ The feature `test-hooks` adds `Link::wait_for_close`, which the broker's tests i
 |---|---|---|
 | `SIZE` | 128 bytes, every message | A message of another size is refused. |
 | `PATH_MAX` | 63 bytes, a device path under `/dev/` | The request is refused. |
-| `NAME_MAX` | 64 characters, a head name, as vtium.conf bounds a `[head NAME]` section | The request is refused. |
+| `NAME_MAX` | 64 characters, a head name, as vtium.conf bounds a `[display-group NAME]` section | The request is refused. |
 | `VT_MAX` | VT 63, the kernel's highest; the lowest is 1 | The message is refused. |
 | `CELL_MAX` | 1024 pixels, a character cell's width or height | The request is refused. |
 | `SIGNAL_MAX` | signal 64, Linux's highest | The order is refused. |

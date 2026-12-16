@@ -259,7 +259,7 @@ looks_tui() {
 		mapfile -t modes < <(vt_mode_lines "$stage/config/vtium.conf")
 	printf '%s\n' 'version = 1' "font-frits = $dir/frits" "${modes[@]}" "${looks_top[@]}" '[look big]' 'font-name = acceptance-outline' \
 		'font-size = 20' '[look small]' 'font-name = acceptance-bitmap' \
-		'pointer-theme = /usr/share/vtium/pointers.svg' '[head desk]' 'look = big' '[rules]' \
+		'pointer-theme = /usr/share/vtium/pointers.svg' '[display-group desk]' 'look = big' '[rules]' \
 		'display * -> desk' >"$dir/etc/vtium.conf"
 	HOME="$dir/home" XDG_CONFIG_HOME="$dir/home/.config" XDG_DATA_HOME="$dir/home/.local/share" \
 		XDG_STATE_HOME="$dir/home/.local/state" XDG_CACHE_HOME="$dir/home/.cache" \

@@ -282,14 +282,14 @@ pub enum Scope {
 
 /// A part of vtium.conf that may set a key (ADR-1403 D5): its top level,
 /// above the first section heading, a `[look NAME]` section or a
-/// `[head NAME]` section.
+/// `[display-group NAME]` section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {
     /// The top level, whose keys are the defaults every head inherits.
     Top,
     /// A `[look NAME]` section, which a head names with `look =`.
     Look,
-    /// A `[head NAME]` section.
+    /// A `[display-group NAME]` section.
     Head,
 }
 
@@ -515,8 +515,8 @@ pub const ONESHOT: Key = Key {
     what: "Exit when the console's command exits, and do not start it again.",
 };
 
-pub const HEAD_CONSOLES_MAX: Key = Key {
-    name: "head-consoles-max",
+pub const DISPLAY_GROUP_CONSOLES_MAX: Key = Key {
+    name: "display-group-consoles-max",
     short: None,
     kind: Kind::Number {
         min: 1,
@@ -2453,7 +2453,7 @@ pub static KEYS: [Key; 150] = [
     SWITCHVT,
     LOGIN,
     ONESHOT,
-    HEAD_CONSOLES_MAX,
+    DISPLAY_GROUP_CONSOLES_MAX,
     CONSOLES_MAX,
     OSD,
     OSD_TIMEOUT,
@@ -2832,7 +2832,7 @@ pub const SECTIONS: [Section; 11] = [
         groups: &[
             Group {
                 title: "Consoles",
-                keys: &[&HEAD_CONSOLES_MAX, &CONSOLES_MAX],
+                keys: &[&DISPLAY_GROUP_CONSOLES_MAX, &CONSOLES_MAX],
             },
             Group {
                 title: "The VT",
@@ -2991,18 +2991,21 @@ pub const SECTIONS: [Section; 11] = [
 /// set.
 pub const NOT_BUILT: [&Key; 1] = [&FONT_HINTING];
 
-/// The names four key bindings had before the maintainer renamed them to
-/// more accepted terms (ADR-1005 D10): vtium still reads each old name as
-/// its key binding, and reports each line or option that uses it. The
-/// keys that never shipped under a `grab-` name have none.
-pub const RENAMED: [(&str, &Key); 4] = [
+/// The names keys had before a rename, which vtium still reads as the new
+/// names, and reports each line or option that uses one: four key
+/// bindings, renamed to more accepted terms (ADR-1005 D10), and
+/// `head-consoles-max`, the spelling of `display-group-consoles-max`
+/// before the dictionary's term display group (ADR-1520 D8). The keys
+/// that never shipped under a `grab-` name have none.
+pub const RENAMED: [(&str, &Key); 5] = [
     ("grab-paste", &KEY_PASTE),
     ("grab-reboot", &KEY_REBOOT),
     ("grab-power-off", &KEY_POWER_OFF),
     ("grab-suspend", &KEY_SUSPEND),
+    ("head-consoles-max", &DISPLAY_GROUP_CONSOLES_MAX),
 ];
 
-/// The key binding the old name `old` names now, with that old name.
+/// The key the old name `old` names now, with that old name.
 pub fn renamed(old: &str) -> Option<(&'static str, &'static Key)> {
     RENAMED
         .iter()
@@ -3062,7 +3065,7 @@ mod tests {
             "image-helper",
         ];
         let head = [
-            "head-consoles-max",
+            "display-group-consoles-max",
             "consoles-max",
             "mode",
             "use-original-mode",

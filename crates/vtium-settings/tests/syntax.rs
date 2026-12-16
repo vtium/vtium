@@ -13,7 +13,7 @@ fn first_error(text: &str) -> String {
 }
 
 fn login(text: &str) -> Option<String> {
-    parse(&format!("version = 1\n[head a]\n{text}\n"))
+    parse(&format!("version = 1\n[display-group a]\n{text}\n"))
         .unwrap_or_else(|e| panic!("{text:?}: {e:?}"))
         .config
         .heads[0]
@@ -32,7 +32,7 @@ fn a_hash_starts_a_comment_only_at_the_start_of_a_line_or_after_a_blank() {
     assert_eq!(login("login = x \\#y").as_deref(), Some("x #y"));
     assert_eq!(login("login = x\\#y").as_deref(), Some("x\\#y"));
     assert_eq!(login("login = a\t# a note").as_deref(), Some("a"));
-    let c = parse("version = 1   # the format\n[head a]   # a note\n#[head b]\n")
+    let c = parse("version = 1   # the format\n[display-group a]   # a note\n#[display-group b]\n")
         .expect("valid")
         .config;
     let names: Vec<_> = c.heads.iter().map(|h| h.name.as_str()).collect();
@@ -40,7 +40,8 @@ fn a_hash_starts_a_comment_only_at_the_start_of_a_line_or_after_a_blank() {
     // a value's first character after a blank starts a comment, so the
     // value is empty
     assert!(matches!(
-        parse("version = 1\n[head a]\nlogin = #x\n").map_err(|r| r.errors[0].problem.clone()),
+        parse("version = 1\n[display-group a]\nlogin = #x\n")
+            .map_err(|r| r.errors[0].problem.clone()),
         Err(Problem::BadValue { key: "login", .. })
     ));
 }
@@ -76,7 +77,7 @@ fn a_crlf_line_ending_is_a_newline_and_a_lone_carriage_return_an_error() {
         let crlf = parse(&text.replace('\n', "\r\n")).unwrap_or_else(|e| panic!("{name}: {e:?}"));
         assert_eq!(lf, crlf, "{name}");
     }
-    let r = parse("version = 1\n[head a]\rx\n").expect_err("a lone carriage return");
+    let r = parse("version = 1\n[display-group a]\rx\n").expect_err("a lone carriage return");
     assert_eq!(
         (r.errors[0].line, &r.errors[0].problem),
         (Some(2), &Problem::ControlCharacter('\r'))
@@ -87,7 +88,8 @@ fn a_crlf_line_ending_is_a_newline_and_a_lone_carriage_return_an_error() {
 // covers: platform.heads.policy
 #[test]
 fn a_byte_order_mark_before_the_first_line_is_dropped() {
-    let r = vtium_settings::reading(b"\xef\xbb\xbfpolicy = closed\nversion = 1\n[head a]\n");
+    let r =
+        vtium_settings::reading(b"\xef\xbb\xbfpolicy = closed\nversion = 1\n[display-group a]\n");
     assert!(r.errors.is_empty(), "{:?}", r.errors);
     assert_eq!(r.parsed.config.policy, vtium_settings::Policy::Closed);
     assert!(parse("\u{feff}version = 1\n").is_ok());
@@ -97,9 +99,9 @@ fn a_byte_order_mark_before_the_first_line_is_dropped() {
 #[test]
 fn version_and_policy_come_before_the_first_section_in_either_order() {
     for text in [
-        "version = 1\npolicy = closed\n[head a]\n",
-        "policy = closed\nversion = 1\n[head a]\n",
-        "# a comment\n\npolicy = closed\n\n# another\nversion = 1\n[head a]\n",
+        "version = 1\npolicy = closed\n[display-group a]\n",
+        "policy = closed\nversion = 1\n[display-group a]\n",
+        "# a comment\n\npolicy = closed\n\n# another\nversion = 1\n[display-group a]\n",
     ] {
         let p = parse(text).unwrap_or_else(|e| panic!("{text:?}: {e:?}"));
         assert_eq!(p.config.heads.len(), 1, "{text:?}");
@@ -113,15 +115,16 @@ fn version_and_policy_come_before_the_first_section_in_either_order() {
 // covers: platform.heads.rules
 #[test]
 fn roaming_ignore_and_off_are_the_targets_and_the_reserved_names() {
-    let c = parse("version = 1\n[head a]\n[rules]\ninput * -> roaming\ndisplay * -> off\n")
-        .expect("valid")
-        .config;
+    let c =
+        parse("version = 1\n[display-group a]\n[rules]\ninput * -> roaming\ndisplay * -> off\n")
+            .expect("valid")
+            .config;
     let targets: Vec<_> = c.rules.iter().map(|r| r.target).collect();
     assert_eq!(targets, [Target::Roaming, Target::Off]);
     for name in ["roaming", "ignore", "off"] {
         assert!(
             matches!(
-                parse(&format!("version = 1\n[head {name}]\n"))
+                parse(&format!("version = 1\n[display-group {name}]\n"))
                     .map_err(|r| r.errors[0].problem.clone()),
                 Err(Problem::ReservedName(_))
             ),
@@ -131,10 +134,10 @@ fn roaming_ignore_and_off_are_the_targets_and_the_reserved_names() {
     // the first cut's targets stay reserved: a head of either name is an
     // error naming the word that replaced it, and drops with its rules
     for (name, word) in [("focus", "`roaming`"), ("dark", "`off`")] {
-        let shown = first_error(&format!("version = 1\n[head {name}]\n"));
+        let shown = first_error(&format!("version = 1\n[display-group {name}]\n"));
         assert!(shown.contains(word), "{name}: {shown}");
         let r = vtium_settings::reading(
-            format!("version = 1\n[head {name}]\n[head a]\n[rules]\ndisplay * -> {name}\ndisplay * -> a\n")
+            format!("version = 1\n[display-group {name}]\n[display-group a]\n[rules]\ndisplay * -> {name}\ndisplay * -> a\n")
                 .as_bytes(),
         );
         let heads: Vec<_> = r
@@ -168,9 +171,12 @@ fn the_first_cuts_names_are_errors_that_name_the_new_word() {
     let cases = [
         ("[rules]\ninput * -> focus\n", "`roaming`"),
         ("[rules]\ndisplay * -> dark\n", "`off`"),
-        ("[head a]\non-loss = hangup\n", "`when-display-lost`"),
-        ("[head a]\nwhen-display-lost = nohup\n", "`keep`"),
-        ("[head a]\nrescue = off\n", "`isolated = yes`"),
+        (
+            "[display-group a]\non-loss = hangup\n",
+            "`when-display-lost`",
+        ),
+        ("[display-group a]\nwhen-display-lost = nohup\n", "`keep`"),
+        ("[display-group a]\nrescue = off\n", "`isolated = yes`"),
         ("[guards]\nnever-dark = off\n", "`policy`"),
     ];
     for (lines, word) in cases {
@@ -179,11 +185,11 @@ fn the_first_cuts_names_are_errors_that_name_the_new_word() {
     }
     // a head takes its font from its look alone, and the error says so
     for key in ["font-name = t", "font-size = 12"] {
-        let shown = first_error(&format!("version = 1\n[head a]\n{key}\n"));
+        let shown = first_error(&format!("version = 1\n[display-group a]\n{key}\n"));
         assert!(shown.contains("`[look NAME]`"), "{key}: {shown}");
     }
     // a misplaced policy line says where it belongs and that vtium ignores it
-    let shown = first_error("version = 1\npolicy = closed\n[head a]\npolicy = closed\n");
+    let shown = first_error("version = 1\npolicy = closed\n[display-group a]\npolicy = closed\n");
     assert!(
         shown.contains(
             "vtium ignores this line. `policy` must be at the top of vtium.conf, above the first section."
@@ -201,7 +207,7 @@ fn the_first_cuts_names_are_errors_that_name_the_new_word() {
 fn a_heads_keys_take_their_words() {
     use vtium_settings::WhenDisplayLost;
     let p = parse(
-        "version = 1\n[head a]\nisolated = yes\nwhen-display-lost = keep\n[head b]\nisolated = no\nwhen-display-lost = hangup 5m\n[head c]\n",
+        "version = 1\n[display-group a]\nisolated = yes\nwhen-display-lost = keep\n[display-group b]\nisolated = no\nwhen-display-lost = hangup 5m\n[display-group c]\n",
     )
     .expect("valid");
     let got: Vec<_> = p
@@ -219,7 +225,8 @@ fn a_heads_keys_take_their_words() {
         ]
     );
     assert!(matches!(
-        parse("version = 1\n[head a]\nisolated = on\n").map_err(|r| r.errors[0].problem.clone()),
+        parse("version = 1\n[display-group a]\nisolated = on\n")
+            .map_err(|r| r.errors[0].problem.clone()),
         Err(Problem::BadValue {
             key: "isolated",
             ..

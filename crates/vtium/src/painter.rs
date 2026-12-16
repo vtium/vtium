@@ -489,7 +489,7 @@ impl Painter {
         if self.path.is_none() && self.ended.is_some() && !self.told_waiting {
             self.told_waiting = true;
             log::info!(
-                "head {}: waiting for the GPU driver to get ready; the head shows nothing until then",
+                "display-group {}: waiting for the GPU driver to get ready; the head shows nothing until then",
                 self.name
             );
         }

@@ -32,8 +32,10 @@ The sections need two keys among vtium's settings above the first section: `vers
 There are three kinds of section, and no other:
 
 - Each `[look NAME]` section declares a look. It takes the font keys of the top level, under the same names: `font-name`, which names the look's frit, `font-engine`, `font-size`, `font-hinting`, `font-line-spacing` and `font-ligatures`. It also takes `display-depth`, `display-dpi`, `palette` for its color scheme, `vtlook`, and `pointer-theme` for the mouse pointer's pictures. The login picture's keys work in a look too: `login-image`, `login-image-fit`, `login-image-rows`, `login-image-position` and `login-image-scale`. A look also takes `cell` and `min-cell`, which the top level does not. `cell` is the character cell's size in pixels, as `WIDTHxHEIGHT`. Within one look, `font-size` wins over `cell`. `min-cell` is the smallest cell the look's font may render in, also as `WIDTHxHEIGHT`, or `any`, the default. Where the font's cell is smaller, vtium renders the look's text in bitmap Terminus, or in the built-in font. See [When a font cannot render](fonts.md#when-a-font-cannot-render) for details.
-- Each `[head NAME]` section declares a head. A head's keys are `look`, `consoles`, `login`, `when-display-lost`, `isolated`, `vt` and `switch-on-enter`.
+- Each `[display-group NAME]` section declares a head. A head's keys are `look`, `consoles`, `login`, `when-display-lost`, `isolated`, `vt` and `switch-on-enter`.
 - Under `[rules]`, each line is `display MATCH -> TARGET` or `input MATCH -> TARGET`. vtium checks each display and each input against the rules on its own, from the top. The first rule that matches places it in a head, makes it roam (`roaming`), ignores it (`ignore`) or turns it off (`off`).
+
+Before 0.1.0-alpha.16, a display group's section was `[head NAME]`, and the cap on its consoles was `head-consoles-max`. For one release, vtium reads each old spelling as the new one. `vtium check-config` warns on each line that uses an old spelling and names the new one, and vtium-config's Save writes the new spelling over the old. The release after that one stops reading the old spellings, so rename them now.
 
 A key set in a head's section wins over the same key in the head's look. A key set in a look wins over the same key at the top level.
 
@@ -112,7 +114,7 @@ Other findings are notes, and check-config exits 0 for them. A head that no rule
 
 Each head's consoles run the head's `login` command as root. When the head has no `login`, they run the `login` at vtium.conf's top level. A kiosk program drops its privileges itself, or is started through a tool that does. vtium never reads `kmscon`'s own file, `/etc/kmscon/kmscon.conf`.
 
-A head starts with the consoles that its `consoles` key gives it, 1 when the key is unset. A head can have at most 4 consoles, and all heads together at most 8. vtium.conf's `head-consoles-max` and `consoles-max` raise these caps, to at most 50. The same caps bound the consoles that the open chord adds later. A value past the head's cap gives the cap, with a warning. When the heads ask for more than the total, each head keeps its first console, and vtium gives out the rest in the file's order. A file declares at most 16 heads, and no setting raises that limit.
+A head starts with the consoles that its `consoles` key gives it, 1 when the key is unset. A head can have at most 4 consoles, and all heads together at most 8. vtium.conf's `display-group-consoles-max` and `consoles-max` raise these caps, to at most 50. The same caps bound the consoles that the open chord adds later. A value past the head's cap gives the cap, with a warning. When the heads ask for more than the total, each head keeps its first console, and vtium gives out the rest in the file's order. A file declares at most 16 heads, and no setting raises that limit.
 
 The programs in a console can tell which console they run in. When a console's session starts, vtium sets two variables in its environment. `VTIUM_HEAD` holds the head's name, and `VTIUM_CONSOLE` holds the console's id.
 

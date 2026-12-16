@@ -71,7 +71,9 @@ pub fn picture_refused<R>(
     why: impl fmt::Display,
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
-    out(format_args!("head {head}: console {id}: {name}: {why}"))
+    out(format_args!(
+        "display-group {head}: console {id}: {name}: {why}"
+    ))
 }
 
 /// The log line of [`picture_refused`] for a reason that came `n` times
@@ -86,6 +88,6 @@ pub fn picture_refused_times<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {head}: console {id}: {name}: {why} ({n} times)"
+        "display-group {head}: console {id}: {name}: {why} ({n} times)"
     ))
 }

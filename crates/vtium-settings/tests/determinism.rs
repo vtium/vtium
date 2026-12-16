@@ -105,7 +105,7 @@ fn ruleset(rng: &mut Rng) -> Config {
     }
     let heads = ["desk", "panel"];
     for head in heads {
-        text.push_str(&format!("[head {head}]\n"));
+        text.push_str(&format!("[display-group {head}]\n"));
         match rng.below(3) {
             0 => text.push_str("isolated = yes\n"),
             1 => text.push_str("isolated = no\n"),

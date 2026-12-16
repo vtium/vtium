@@ -259,7 +259,7 @@ pub fn more_errors(n: usize) -> String {
 pub const NO_CONSOLE_OPENED: &str = "Console not opened: login could not start.";
 
 /// The on-screen display's brief line on head `head` when the open chord
-/// finds it at `head-consoles-max`, its `n` consoles (ADR-1401 D5).
+/// finds it at `display-group-consoles-max`, its `n` consoles (ADR-1401 D5).
 pub fn no_more_consoles(head: &str, n: usize) -> String {
     format!("No more consoles: {head} has its limit of {n}.")
 }
@@ -521,7 +521,7 @@ pub mod usage {
         Command {
             word: crate::control::head::WORD,
             forms: &[Form {
-                synopsis: "head active NAME [--vt N]",
+                synopsis: "display-group active NAME [--vt N]",
                 does: "make NAME the active display group",
             }],
             help: || crate::control::head::USAGE,
@@ -559,13 +559,19 @@ pub mod usage {
     ];
 
     /// The usage lines of `vtium --help`: the console's synopsis, then each
-    /// subcommand's forms with what each does in a column.
+    /// subcommand's forms with what each does in a column, one blank past
+    /// the longest form.
     pub fn lines() -> String {
         let mut out = format!("Usage: {SYNOPSIS}");
         out.push('\n');
-        for f in COMMANDS.iter().flat_map(|c| c.forms) {
-            let synopsis = format!("vtium {synopsis}", synopsis = f.synopsis);
-            out.push_str(&format!("       {synopsis:<39} {does}", does = f.does));
+        let forms: Vec<(String, &str)> = COMMANDS
+            .iter()
+            .flat_map(|c| c.forms)
+            .map(|f| (format!("vtium {synopsis}", synopsis = f.synopsis), f.does))
+            .collect();
+        let width = forms.iter().map(|(s, _)| s.len()).max().unwrap_or(0);
+        for (synopsis, does) in &forms {
+            out.push_str(&format!("       {synopsis:<width$} {does}"));
             out.push('\n');
         }
         out
@@ -576,13 +582,13 @@ pub mod usage {
 mod tests {
     use super::*;
 
-    // `vtium --help` lists the subcommands from the usage table in the
-    // columns it always had.
+    // `vtium --help` lists the subcommands from the usage table, with
+    // what each does in a column one blank past the longest form.
     #[test]
     fn the_usage_lines_list_each_subcommand_in_a_column() {
         assert_eq!(
             usage::lines(),
-            "Usage: vtium [OPTION]... [--login -- COMMAND...]\n       vtium check-config [OPTION]... [FILE]   check the configuration and apply nothing\n       vtium config [COMMAND] [ARG]...         run vtium-config, the font and settings tool\n       vtium blank --vt N                      turn off the displays of vtium on VT N now\n       vtium wake --vt N                       turn on the displays of vtium on VT N\n       vtium reload --vt N                     make vtium on VT N apply vtium.conf again\n       vtium status [--json]                   show what runs on each VT and what each vtium did\n       vtium head active NAME [--vt N]         make NAME the active display group\n       vtium identify [--vt N]                 label each display with its name and its display group\n       vtium console enable N|--all            run vtium on VT N, or on every VT, from the next start\n       vtium console disable N|--all           stop vtium on VT N, or on every VT\n       vtium console status                    show what runs on each VT\n       vtium console fallback N                start a login prompt on VT N after vtium failed there\n"
+            "Usage: vtium [OPTION]... [--login -- COMMAND...]\n       vtium check-config [OPTION]... [FILE]    check the configuration and apply nothing\n       vtium config [COMMAND] [ARG]...          run vtium-config, the font and settings tool\n       vtium blank --vt N                       turn off the displays of vtium on VT N now\n       vtium wake --vt N                        turn on the displays of vtium on VT N\n       vtium reload --vt N                      make vtium on VT N apply vtium.conf again\n       vtium status [--json]                    show what runs on each VT and what each vtium did\n       vtium display-group active NAME [--vt N] make NAME the active display group\n       vtium identify [--vt N]                  label each display with its name and its display group\n       vtium console enable N|--all             run vtium on VT N, or on every VT, from the next start\n       vtium console disable N|--all            stop vtium on VT N, or on every VT\n       vtium console status                     show what runs on each VT\n       vtium console fallback N                 start a login prompt on VT N after vtium failed there\n"
         );
         for command in &usage::COMMANDS {
             assert!(
