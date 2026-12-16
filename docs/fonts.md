@@ -50,7 +50,7 @@ font-name = jetbrains-mono
 min-cell = 8x16
 ```
 
-vtium checks the cell when it starts, at each zoom, and when a display joins the head. So the look's own font comes back once a zoom makes the cell large enough. vtium logs one line each time a font misses its `min-cell`, for example `look default: cullet-mono takes a 7x16 cell, under its min-cell 8x16; terminus draws.` The value `any`, which is also the default, accepts every cell. [The configuration reference](config.md) describes the key.
+vtium checks the cell when it starts, at each zoom, and when a display joins the head. So the look's own font comes back once a zoom makes the cell large enough. vtium logs one line each time a font misses its `min-cell`, for example `look default: terminus draws in place of cullet-mono, because the 7x16 character cell of cullet-mono is smaller than min-cell 8x16.` The value `any`, which is also the default, accepts every cell. [The configuration reference](config.md) describes the key.
 
 ## An outline font
 
@@ -161,7 +161,7 @@ A layer holds sources alone. A frit's own lines, such as `cell=` and `size=`, ap
 A layer for Chinese, Japanese or Korean, such as `cjk-jp`, renders only where its font is installed and its glyphs fit the cell. So add the `unifont` layer after it, which every build installs. Unifont then draws those characters wherever the first layer cannot, in cells from 16 pixels high. A font set that names such a layer without `unifont` after it is partial. `vtium check-config` notes each partial font set that vtium.conf uses, with the file and line that use it. For a look `own` whose font set `jp` names the layer `cjk-jp`, the note reads:
 
 ```
-/etc/vtium/vtium.conf:4: Look "own": its font set jp names the layer cjk-jp with no unifont layer after it, so Han, kana and Hangul draw as hollow boxes wherever cjk-jp cannot draw them. Adding the layer unifont after cjk-jp completes the font set. vtium still draws the look.
+/etc/vtium/vtium.conf:4: Look "own": its font set jp names the layer cjk-jp and no unifont layer after cjk-jp. Han, kana and Hangul then draw as hollow boxes where cjk-jp cannot draw them. Add the layer unifont after cjk-jp to complete the font set. vtium still draws the look.
 ```
 
 vtium-config marks the same look with `cjk-jp without unifont`. The note is advice, not an error, so it leaves check-config's exit status as it is. The look still loads, and its Chinese, Japanese and Korean characters show as hollow boxes where the layer cannot draw them.

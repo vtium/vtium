@@ -37,7 +37,7 @@ vtium tells you about a problem on the screen itself, in a notice. A notice is a
 
 Some notices stay instead:
 
-- `Session ended. It will not start again.` stays for as long as that console is shown.
+- `Session ended. vtium does not start the session again.` stays for as long as that console is shown.
 - When vtium has no session to show on a display, it can show a notice alone there, on an otherwise black screen. Such a notice stays until the problem is gone, or for as long as vtium runs.
 
 Find the first words of the notice on your screen in this table, and read the section it links:
@@ -47,14 +47,14 @@ Find the first words of the notice on your screen in this table, and read the se
 | `vtium.conf not used: running the built-in configuration.` | [vtium cannot use vtium.conf at all](concepts/start-up.md#vtiumconf-not-used-running-the-built-in-configuration) |
 | `vtium.conf has errors: running the parts without errors.` | [vtium.conf has errors, and vtium runs what is left](concepts/start-up.md#vtiumconf-has-errors-running-the-parts-without-errors) |
 | `vtium.conf has errors and counts as closed: all input is off.` | [The panic screen: nothing of a closed vtium.conf can run](concepts/start-up.md#vtiumconf-has-errors-and-counts-as-closed-all-input-is-off) |
-| `No keyboard found. Connect one to type.` | [vtium found no keyboard at start](concepts/start-up.md#no-keyboard-found-connect-one-to-type) |
-| `Every keyboard now types into NAME` | [The anti-lockout guard moved every keyboard](concepts/flows.md#every-keyboard-now-types-into-name) |
-| `Keyboard DEVICE now types into NAME, the active screen` | [The rescue key moved a keyboard](concepts/flows.md#keyboard-device-now-types-into-name-the-active-screen) |
-| `Keyboard DEVICE now types into the active screen` | [The rescue key moved a keyboard, but no head is active](concepts/flows.md#keyboard-device-now-types-into-the-active-screen) |
-| `Session ended. It will not start again.` | [A session ended under `oneshot`](concepts/heads.md#session-ended-it-will-not-start-again) |
+| `No keyboard found. Connect a keyboard to type.` | [vtium found no keyboard at start](concepts/start-up.md#no-keyboard-found-connect-a-keyboard-to-type) |
+| `Every keyboard now goes to NAME` | [The anti-lockout guard moved every keyboard](concepts/flows.md#every-keyboard-now-goes-to-name) |
+| `The rescue key sent keyboard DEVICE to NAME, the active screen` | [The rescue key moved a keyboard](concepts/flows.md#the-rescue-key-sent-keyboard-device-to-name-the-active-screen) |
+| `The rescue key sent keyboard DEVICE to the active screen` | [The rescue key moved a keyboard, but no display group is active](concepts/flows.md#the-rescue-key-sent-keyboard-device-to-the-active-screen) |
+| `Session ended. vtium does not start the session again.` | [A session ended under `oneshot`](concepts/heads.md#session-ended-vtium-does-not-start-the-session-again) |
 | `Console not opened: login could not start.` | [A new console's session could not start](concepts/heads.md#console-not-opened-login-could-not-start) |
-| `All screens stopped: a session kept ending as soon as it started.` | [A login kept ending, under the closed policy](concepts/heads.md#all-screens-stopped-a-session-kept-ending-as-soon-as-it-started) |
-| `CONNECTOR is not configured for any terminal.` or `CONNECTOR is not configured for VT N.` | [No head on this VT uses that display](head-file.md#terms) |
+| `All screens stopped. A session ended each time that it started.` | [A login kept ending, under the closed policy](concepts/heads.md#all-screens-stopped-a-session-ended-each-time-that-it-started) |
+| `CONNECTOR is not configured for any display group.` or `CONNECTOR is not configured for VT N.` | [No display group on this VT uses that display](head-file.md#terms) |
 
 ## Reading vtium console status
 
@@ -66,7 +66,7 @@ Find the first words of the notice on your screen in this table, and read the se
 
 A VT whose **at boot** column names a getty keeps that getty when you switch to it, whatever the **when switched to** column says. The getty already runs there.
 
-Under the table, `status` gives a line for each VT that a unit starting at boot holds. The line gives the reason, such as `VT 1: the display manager sddm.service uses VT 1 at boot: a display manager is enabled, and by convention VT 1 belongs to the display manager and its login prompt, whatever VT it uses now`. [VTs that other programs hold](install.md#vts-that-other-programs-hold) lists the reasons.
+Under the table, `status` gives a line for each VT that a unit starting at boot holds. The line gives the reason, such as `VT 1: the display manager sddm.service uses VT 1 at boot: a display manager is enabled. By convention, VT 1 belongs to the display manager and its login prompt, whatever VT the display manager uses now`. [VTs that other programs hold](install.md#vts-that-other-programs-hold) lists the reasons.
 
 When `autovt@.service` links to vtium, `status` can also print a line under the table that starts `vtium does not start at boot on`. It names each VT from 2 to 5 where logind would start vtium when you switch to it. On such a VT, nothing starts at boot, and no other program holds the VT. Nothing holds such a VT open until you switch to it. So a display manager that puts a new desktop session on the first free VT can take it.
 
@@ -136,7 +136,7 @@ When a head shows no effect where its look names a vtlook (a file of frame filte
     $ vtium config activate /etc/vtium/looks/warm.cube --install
     ```
 
-- A vtlook's `[requires]` section can rule out a display, such as one with fewer than 24 bits a pixel. That display draws the built-in vtlook, and the head's other displays keep the effect. vtium logs one line that names the display and the first requirement it misses, such as `vtlook amber: display DP-1 (1280x800, 1 bit) draws the built-in vtlook: requires min-depth 24`.
+- A vtlook's `[requires]` section can rule out a display, such as one with fewer than 24 bits a pixel. That display draws the built-in vtlook, and the head's other displays keep the effect. vtium logs one line that names the display and the first requirement it misses, such as `vtlook amber: display DP-1 (1280x800, 1 bit) draws the built-in vtlook, because vtlook amber requires min-depth 24`.
 - A copy of a preset in `/etc/vtium/looks` replaces the preset. When the copy has an error, the head draws the built-in vtlook, not the preset.
 - vtium reads vtium.conf and its vtlooks when it starts. A change to the `vtlook` key or to a vtlook's file takes effect when vtium next starts on the VT. Activating a color map takes effect sooner, at the next login. [The file](configure.md#the-file) says what vtium reads when.
 

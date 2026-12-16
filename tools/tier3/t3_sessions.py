@@ -118,8 +118,9 @@ KILLS = QUICK_RESTARTS + 2
 # vtium's root process's journal lines (crates/vtium/src/broker/words.rs,
 # session_process_restarted and session_process_too_quick).
 RESTARTED = "the session process ended (Signal(9)), so vtium starts it again with a blank screen"
-TOO_QUICK = ("the session process ended within %d s of its start %d times running, so vtium "
-             "does not start it again" % (QUICK_MS // 1000, QUICK_RESTARTS + 1))
+TOO_QUICK = ("vtium does not start the session process again. The session process ended "
+             "within %d s of its start %d times in a row." % (QUICK_MS // 1000,
+                                                             QUICK_RESTARTS + 1))
 
 
 def parse_sessions(lines):

@@ -47,7 +47,7 @@ A Ghostty shader can cost more GPU time than vtium's own filters. vtium measures
 vtium logs one line for each Ghostty shader on each display, each time it sets the display up. For a shader that loaded, the line names the vtlook, the shader's file, the head and the display, and ends like this:
 
 ```text
-vtlook tube (/etc/vtium/looks/tube.vtlook:4): spatial filter 1 of 1, crt (/etc/vtium/shaders/crt.glsl), on head console, display HDMI-A-1: loaded in Ghostty's dialect on the desktop OpenGL context 4.6 (Core Profile) Mesa 25.3.1, and its translation report is empty
+vtlook tube (/etc/vtium/looks/tube.vtlook:4): spatial filter 1 of 1, crt (/etc/vtium/shaders/crt.glsl), on head console, display HDMI-A-1: loaded in Ghostty's dialect on the desktop OpenGL context 4.6 (Core Profile) Mesa 25.3.1. The translation report is empty.
 ```
 
 Read the log with `journalctl -b -u vtium@tty2.service`, for the VT you use. The version in the line is the one the GPU's driver gives, with the driver's name.
@@ -55,16 +55,16 @@ Read the log with `journalctl -b -u vtium@tty2.service`, for the VT you use. The
 The translation report lists what the shader uses that vtium does not provide. An empty report means the shader gets everything it reads. Otherwise the line counts the report's lines, and vtium logs the lines themselves at the debug level. Set `debug` in vtium.conf and restart vtium to see them:
 
 ```text
-vtlook tube (/etc/vtium/looks/tube.vtlook:4): spatial filter 1 of 1, trail (/etc/vtium/shaders/trail.glsl), on head console, display HDMI-A-1: loaded in Ghostty's dialect on the desktop OpenGL context 4.6 (Core Profile) Mesa 25.3.1, 2 lines in its translation report: 2 uniforms set to 0; vtium's debug log lists them
+vtlook tube (/etc/vtium/looks/tube.vtlook:4): spatial filter 1 of 1, trail (/etc/vtium/shaders/trail.glsl), on head console, display HDMI-A-1: loaded in Ghostty's dialect on the desktop OpenGL context 4.6 (Core Profile) Mesa 25.3.1. The translation report has 2 lines: 2 uniforms set to 0. vtium's debug log lists the lines.
 ```
 
 Each line of the report names one thing, and the shader keeps running with it:
 
 | The line | What it means |
 |---|---|
-| `uniform iCurrentCursor: vtium does not provide it, so it reads as 0` | The shader reads a value that Ghostty provides and vtium does not yet. The shader sees 0 there, so the effect that depends on it may not show. |
-| `uniform glowAmount: the shader's own uniform, which vtium does not set, so it reads as 0` | The shader declares a uniform of its own, which nothing sets in Ghostty either. |
-| `sampler iChannel1: vtium provides only iChannel0, so each read of it returns black` | The shader reads a second texture, which Ghostty does not provide either. |
+| `uniform iCurrentCursor: the uniform reads as 0, because vtium does not set the uniform` | The shader reads a value that Ghostty provides and vtium does not yet. The shader sees 0 there, so the effect that depends on it may not show. |
+| `uniform glowAmount: the uniform reads as 0. The shader declares the uniform itself, and vtium does not set the uniform.` | The shader declares a uniform of its own, which nothing sets in Ghostty either. |
+| `sampler iChannel1: each read of the sampler returns black, because vtium gives only iChannel0` | The shader reads a second texture, which Ghostty does not provide either. |
 
 vtium takes the report from what the compiled shader actually reads, never from a search of the text. A name inside code that the shader leaves out, such as an `#if` branch that is off, makes no line.
 

@@ -75,17 +75,17 @@ check-config only reads. check-config reads vtium.conf, the font set that font-n
 .SS "vtium config"
 \fBvtium\fR \fBconfig\fR [\fICOMMAND\fR] [\fIARG\fR]...
 .PP
-vtium config runs vtium-config, the font and settings tool, with the words that follow, as the user who runs it. vtium finds vtium-config at the path that the font-helper setting names, else at the path vtium was built with.
+vtium config runs vtium-config, the font and settings tool, with the words that follow. vtium-config runs as the user who runs vtium config. vtium finds vtium-config at the path that the font-helper setting names, or else at the path that vtium was built with.
 .PP
-vtium refuses to run a file that is not a regular file, that is setuid or setgid, that an account other than root or the user owns, or that its group or others can write.
+vtium runs vtium-config only from a regular file. vtium refuses a file that is setuid or setgid. vtium also refuses a file that an account other than root or the user owns, or that its group or others can write.
 .SS "vtium blank"
 \fBvtium\fR \fBblank\fR \fB\-\-vt\fR \fIN\fR
 .PP
-Turns off the displays of the vtium on VT N now (it sends SIGRTMIN+1). Run it as root or as the user vtium runs as.
+Turns off the displays of vtium on VT N now. vtium blank sends SIGRTMIN+1. Run vtium blank as root or as the user that vtium runs as.
 .SS "vtium wake"
 \fBvtium\fR \fBwake\fR \fB\-\-vt\fR \fIN\fR
 .PP
-Turns on the displays of the vtium on VT N (it sends SIGRTMIN+2). Run it as root or as the user vtium runs as.
+Turns on the displays of vtium on VT N. vtium wake sends SIGRTMIN+2. Run vtium wake as root or as the user that vtium runs as.
 .SS "vtium reload"
 \fBvtium\fR \fBreload\fR \fB\-\-vt\fR \fIN\fR
 .PP
@@ -111,15 +111,15 @@ Asks a running vtium to label each of its displays for 5 seconds, so you can tel
 .br
 \fBvtium\fR \fBconsole\fR \fBfallback\fR \fIN\fR
 .PP
-enable makes vtium run on VT N, or on every VT, from its next start, and disable undoes that. N is 1 to 63, or ttyN.
+enable makes vtium run on VT N, or on every VT, from its next start. disable reverses enable. N is 1 to 63, or ttyN.
 .PP
-\-\-direct runs vtium in direct mode, which opens the screen and the keyboards itself as root, or takes them from seatd where seatd runs and vtium is built with libseat. \-\-seat runs it in seat mode, which takes them from logind. Where vtium can split into a root process and a drawing process, seat mode uses vtium-seat-split@.service, and elsewhere vtium-seat@.service.
+\-\-direct runs vtium in direct mode. In direct mode, vtium opens the screen and the keyboards itself as root. Where seatd runs and vtium is built with libseat, vtium gets the screen and the keyboards from seatd. \-\-seat runs vtium in seat mode, which gets the screen and the keyboards from logind. Where vtium can split into a root process and a drawing process, seat mode uses vtium-seat-split@.service, and elsewhere vtium-seat@.service.
 .PP
-enable with no mode changes nothing: it says which mode fits this machine and the command to run.
+enable with no mode changes nothing. enable then shows the mode that fits this machine, and the command to run.
 .PP
-enable and disable need root, and they start or stop nothing now. disable turns off either mode. status shows what runs on each VT.
+enable and disable need root. Neither command starts or stops anything now. disable turns off either mode. status shows what runs on each VT.
 .PP
-fallback N is what vtium-getty@.service runs when vtium on VT N fails: it starts a login prompt (getty) on VT N, unless that would stop another program.
+vtium-getty@.service runs fallback N when vtium on VT N fails. fallback N starts a login prompt (getty) on VT N, unless the login prompt would stop another program.
 .SH UNITS
 .TP
 \fBvtium@.service\fR

@@ -54,7 +54,7 @@ Under the closed policy, it can happen that none of the surviving heads has a di
 
 ### vtium.conf has errors and counts as closed: all input is off.
 
-![vtium's panic screen on the boot display, 800×480 pixels. A pale red box fills the top two thirds of an otherwise black screen. On its left is an ASCII drawing of Tux, the Linux penguin, panicked inside a computer monitor above a keyboard. On its right is the report: "vtium.conf has errors and counts as closed: all input is off." and "No display head can run because of the errors in /etc/vtium/vtium.conf, listed below." Then three errors, each starting with the file and its line: line 4's `consoles` cannot be "0", line 5's `isolated` cannot be "maybe", and line 7's rule sends devices to head "kisok", which the file does not declare. Then "More errors: 1", and last, "This console takes no input. For the full report, run vtium check-config /etc/vtium/vtium.conf over ssh or from other boot media."](../figures/concepts-panic.png)
+![vtium's panic screen on the boot display, 800×480 pixels. A pale red box fills the top two thirds of an otherwise black screen. On its left is an ASCII drawing of Tux, the Linux penguin, panicked inside a computer monitor above a keyboard. On its right is the report: "vtium.conf has errors and counts as closed: all input is off." and "No display group can run because of the errors in /etc/vtium/vtium.conf, listed below." Then three errors, each starting with the file and its line: line 4's `consoles` cannot be "0", line 5's `isolated` cannot be "maybe", and line 7's rule sends devices to head "kisok", which the file does not declare. Then "More errors: 1", and last, "This console takes no input. For the full report, run vtium check-config /etc/vtium/vtium.conf over ssh or from other boot media."](../figures/concepts-panic.png)
 
 This is the panic screen.
 
@@ -72,9 +72,9 @@ When vtium starts, it opens its VT. It asks the kernel to let vtium itself manag
 
 vtium waits a limited time for a display. A display plugged in later joins the console, and the grid takes its size. The grid is the columns and rows of characters on the screen.
 
-### No keyboard found. Connect one to type.
+### No keyboard found. Connect a keyboard to type.
 
-![vtium's notice over a shell session, 800×480 pixels. A pale red box across the top of the screen holds one line: "No keyboard found. Connect one to type." Below the box, the shell session goes on.](../figures/concepts-notice-no-keyboard.png)
+![vtium's notice over a shell session, 800×480 pixels. A pale red box across the top of the screen holds one line: "No keyboard found. Connect a keyboard to type." Below the box, the shell session goes on.](../figures/concepts-notice-no-keyboard.png)
 
 **Why.** vtium looks at the devices that are connected when it starts. When none of them is a keyboard, vtium shows this notice on every head. A head is a terminal that one or more displays show. The sessions start as usual.
 
