@@ -8,23 +8,23 @@
 
 /// Why a line's parts were refused: the line has more cells than a screen
 /// is wide.
-pub const TOO_MANY_CELLS: &str = "the line has more cells than a screen is wide";
+pub const TOO_MANY_CELLS: &str = "the line contains more cells than the screen width allows";
 
 /// Why a line's parts were refused: the style table is larger than a cell's
 /// style index can name.
-pub const STYLE_TABLE_TOO_LARGE: &str = "the style table is larger than the cells can name";
+pub const STYLE_TABLE_TOO_LARGE: &str = "the style table exceeds the range of a cell's style index";
 
 /// Why a line's parts were refused: the link table is larger than a cell's
 /// link index can name.
-pub const LINK_TABLE_TOO_LARGE: &str = "the link table is larger than the cells can name";
+pub const LINK_TABLE_TOO_LARGE: &str = "the link table exceeds the range of a cell's link index";
 
 /// Why a line's parts were refused: a cell names a style past the style
 /// table.
-pub const STYLE_PAST_TABLE: &str = "a cell names a style past the style table";
+pub const STYLE_PAST_TABLE: &str = "a cell's style index is out of range";
 
 /// Why a line's parts were refused: a cell names a link past the link
 /// table.
-pub const LINK_PAST_TABLE: &str = "a cell names a link past the link table";
+pub const LINK_PAST_TABLE: &str = "a cell's link index is out of range";
 
 /// Why a line's parts were refused: the cluster arena is not a chain of
 /// UTF-8 clusters.
@@ -32,14 +32,14 @@ pub const ARENA_NOT_CLUSTERS: &str = "the cluster arena is not a chain of UTF-8 
 
 /// Why a line's parts were refused: a cluster is named by no cell, or by
 /// more than one.
-pub const CLUSTER_NOT_NAMED_ONCE: &str = "a cluster is named by no cell or by more than one";
+pub const CLUSTER_NOT_NAMED_ONCE: &str = "each cluster must be referenced by exactly one cell";
 
 /// Why a line's parts were refused: a cluster holds more codepoints than a
 /// cell keeps.
-pub const CLUSTER_TOO_LONG: &str = "a cluster holds more codepoints than a cell keeps";
+pub const CLUSTER_TOO_LONG: &str = "a cluster contains more code points than a cell can store";
 
 /// Why a line's parts were refused: a wide character's two cells are apart.
-pub const WIDE_APART: &str = "a wide character's two cells are apart";
+pub const WIDE_APART: &str = "the two cells of a wide character are not adjacent";
 
 /// Why a line's parts were refused: the sized runs overlap or lie outside
 /// the cells.

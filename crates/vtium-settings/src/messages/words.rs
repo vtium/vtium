@@ -508,7 +508,7 @@ pub fn problem_bad_vt(
 pub fn problem_repeated_vt(f: &mut fmt::Formatter<'_>, vt: impl fmt::Display) -> fmt::Result {
     write!(
         f,
-        "The `vt` line of this display group names VT {vt} twice. Remove one of the two."
+        "VT {vt} appears twice on this display group's `vt` line. Remove one entry."
     )
 }
 
@@ -721,7 +721,7 @@ pub fn problem_version_in_section(
 pub fn policy_fault_not_utf8(f: &mut fmt::Formatter<'_>, policy: impl fmt::Display) -> fmt::Result {
     write!(
         f,
-        "vtium treats the file as broken with the closed policy. vtium cannot read this `{policy}` line, because the line is not UTF-8 text. Save the file as UTF-8."
+        "vtium rejects the file and applies the closed policy. vtium cannot read this `{policy}` line, because the line is not UTF-8 text. Save the file as UTF-8."
     )
 }
 
@@ -734,7 +734,7 @@ pub fn policy_fault_control_character(
 ) -> fmt::Result {
     write!(
         f,
-        "vtium treats the file as broken with the closed policy. vtium cannot read this `{policy}` line, because the line contains the control character {character}. Delete the character."
+        "vtium rejects the file and applies the closed policy. vtium cannot read this `{policy}` line, because the line contains the control character {character}. Delete the character."
     )
 }
 
@@ -748,7 +748,7 @@ pub fn policy_fault_line_too_long(
 ) -> fmt::Result {
     write!(
         f,
-        "vtium treats the file as broken with the closed policy. vtium cannot read this `{policy}` line, because the line is longer than {max} bytes. Write the line as `{open}` or `{closed}`."
+        "vtium rejects the file and applies the closed policy. vtium cannot read this `{policy}` line, because the line is longer than {max} bytes. Write the line as `{open}` or `{closed}`."
     )
 }
 
@@ -761,7 +761,7 @@ pub fn policy_fault_cut(
 ) -> fmt::Result {
     write!(
         f,
-        "vtium treats the file as broken with the closed policy. vtium cannot read this `{policy}` line, because the line runs past the first {max} bytes. vtium reads only the first {max} bytes of a file. Remove the lines that the file does not need."
+        "vtium rejects the file and applies the closed policy. vtium cannot read this `{policy}` line, because the line runs past the first {max} bytes. vtium reads only the first {max} bytes of a file. Remove the lines that the file does not need."
     )
 }
 
@@ -776,7 +776,7 @@ pub fn policy_fault_not_key_value(
 ) -> fmt::Result {
     write!(
         f,
-        "vtium treats the file as broken with the closed policy. vtium cannot read this `{policy}` line, because the line has no `{equals}`. (Above the first section, any line that starts with `{policy}`, in any letter case, is the policy line.) Write the line as `{open}` or `{closed}`."
+        "vtium rejects the file and applies the closed policy. vtium cannot read this `{policy}` line, because the line has no `{equals}`. (Above the first section, any line that starts with `{policy}`, in any letter case, is the policy line.) Write the line as `{open}` or `{closed}`."
     )
 }
 
@@ -791,7 +791,7 @@ pub fn policy_fault_key(
 ) -> fmt::Result {
     write!(
         f,
-        "vtium treats the file as broken with the closed policy. vtium cannot read this `{policy}` line, because the key of the line is {key}. (Above the first section, any line that starts with `{policy}`, in any letter case, is the policy line.) Write the line as `{open}` or `{closed}`."
+        "vtium rejects the file and applies the closed policy. vtium cannot read this `{policy}` line, because the key of the line is {key}. (Above the first section, any line that starts with `{policy}`, in any letter case, is the policy line.) Write the line as `{open}` or `{closed}`."
     )
 }
 
@@ -806,7 +806,7 @@ pub fn policy_fault_value_meant(
 ) -> fmt::Result {
     write!(
         f,
-        "`{policy}` cannot be {value}. vtium treats the file as broken with the closed policy. Did you mean `{word}`? Change the value to one of {choices}."
+        "`{policy}` cannot be {value}. vtium rejects the file and applies the closed policy. Did you mean `{word}`? Change the value to one of {choices}."
     )
 }
 
@@ -819,7 +819,7 @@ pub fn policy_fault_value(
 ) -> fmt::Result {
     write!(
         f,
-        "`{policy}` cannot be {value}. vtium treats the file as broken with the closed policy. Change the value to one of {choices}."
+        "`{policy}` cannot be {value}. vtium rejects the file and applies the closed policy. Change the value to one of {choices}."
     )
 }
 
@@ -1142,16 +1142,16 @@ pub const JUDGED_DEVICES: &str = "vtium checked the routes against the connected
 
 /// `Judged::NoDisplay`: by the rules alone, since no display is present.
 pub const JUDGED_NO_DISPLAY: &str =
-    "vtium checked the routes by the rules alone, because no display is connected.";
+    "No display is connected. vtium checked the routing rules only.";
 
 /// `Judged::NoKeyboard`: by the rules alone, since no keyboard is present.
 pub const JUDGED_NO_KEYBOARD: &str =
-    "vtium checked the routes by the rules alone, because no keyboard is connected.";
+    "No keyboard is connected. vtium checked the routing rules only.";
 
 /// `Judged::RulesAlone`: by the rules alone, since the caller read no devices,
 /// as `vtium check-config --no-devices` asks.
 pub const JUDGED_RULES_ALONE: &str =
-    "vtium checked the routes by the rules alone, without the connected devices.";
+    "vtium checked the routing rules without testing them against connected devices.";
 
 /// A key that only vtium's command line sets, on a line of vtium.conf.
 pub fn not_here_command_line(f: &mut fmt::Formatter<'_>, key: impl fmt::Display) -> fmt::Result {
@@ -1246,7 +1246,7 @@ pub fn reason_writable(
 pub fn refusal(f: &mut fmt::Formatter<'_>, reason: impl fmt::Display) -> fmt::Result {
     write!(
         f,
-        "vtium uses its built-in configuration. vtium ignores this file, because {reason}"
+        "vtium uses its built-in configuration. vtium ignores this file because {reason}"
     )
 }
 
@@ -1256,7 +1256,7 @@ pub const LINE_SKIPPED: &str = "vtium.conf not used: running the built-in config
 
 /// The console's line when vtium.conf has errors and vtium runs the parts
 /// without errors, worded as ADR-1401's outcomes table words it.
-pub const LINE_PARTLY: &str = "vtium.conf has errors: running the parts without errors.";
+pub const LINE_PARTLY: &str = "vtium.conf contains errors. vtium is using only the valid parts of the file.";
 
 /// The console's line when vtium.conf has errors and its closed policy turns
 /// all input off, worded as ADR-1401's outcomes table words it.
@@ -1290,25 +1290,25 @@ pub fn next_closed_off(
 pub fn drops_file(f: &mut fmt::Formatter<'_>, policy: impl fmt::Display) -> fmt::Result {
     write!(
         f,
-        "vtium ignores the whole file except the `{policy}` line, because of this error."
+        "Because of this error, vtium ignores everything except the `{policy}` line."
     )
 }
 
 /// What vtium drops for an error in a head's section.
-pub const DROPS_HEAD: &str = "vtium ignores this display group and each rule that names the display group, because of this error.";
+pub const DROPS_HEAD: &str = "Because of this error, vtium ignores this display group and all rules that refer to it.";
 
 /// What vtium drops for an error that costs a whole section.
-pub const DROPS_SECTION: &str = "vtium ignores this whole section, because of this error.";
+pub const DROPS_SECTION: &str = "Because of this error, vtium skips this entire section.";
 
 /// What vtium drops for an error in a rule.
 pub const DROPS_RULE: &str =
-    "vtium ignores this rule, because of this error. Each device goes on to the next rule.";
+    "Because of this error, vtium skips this rule and checks each device against the next rule.";
 
 /// What vtium drops for an error that costs one line.
-pub const DROPS_LINE: &str = "vtium ignores this line, because of this error.";
+pub const DROPS_LINE: &str = "Because of this error, vtium ignores this line.";
 
 /// What vtium drops for an error that makes the file closed and broken.
-pub const DROPS_CLOSED: &str = "vtium treats the whole file as broken with the closed policy, because of this error. vtium runs nothing from the file and takes no input. The boot display shows an error screen.";
+pub const DROPS_CLOSED: &str = "This error invalidates the entire file. vtium applies the closed policy, runs nothing from the file, and ignores all input. The boot display shows an error screen.";
 
 /// What a start does with no vtium.conf at the path, in check-config's report.
 pub const AT_START_MISSING: &str = "vtium starts with its built-in configuration and shows no notice, because there is no vtium.conf here.";
@@ -1364,7 +1364,7 @@ pub fn at_start_survivors_open(
 ) -> fmt::Result {
     write!(
         f,
-        "vtium starts with the display groups and rules that have no errors, then the built-in rules. Every display group acts as not isolated, whatever its `{isolated}` line says. vtium shows `{line}`."
+        "vtium applies the valid display groups and rules, followed by the built-in rules. vtium disables isolation for all display groups regardless of their `{isolated}` settings and displays `{line}`."
     )
 }
 
@@ -1377,7 +1377,7 @@ pub fn at_start_survivors_closed(
 ) -> fmt::Result {
     write!(
         f,
-        "vtium starts with the display groups and rules that have no errors, and the rescue key off. Each display group keeps its `{isolated}` setting. A display group without an `{isolated}` setting is isolated. vtium shows `{line}`."
+        "vtium applies the valid display groups and rules and disables the rescue key. Each display group retains its `{isolated}` setting. Groups without an `{isolated}` setting are isolated by default. vtium displays `{line}`."
     )
 }
 
@@ -1390,7 +1390,7 @@ pub const AT_START_NOTHING_TO_RUN: &str = "vtium uses the settings of this file 
 pub fn at_start_builtin(f: &mut fmt::Formatter<'_>, line: impl fmt::Display) -> fmt::Result {
     write!(
         f,
-        "vtium starts with its built-in configuration and shows `{line}`, because every display group in this file has errors."
+        "vtium starts with its built-in configuration and shows `{line}` because every display group in this file has errors."
     )
 }
 
@@ -1682,7 +1682,7 @@ pub fn section_edit_bad_value(
 pub fn section_edit_no_rule(f: &mut fmt::Formatter<'_>, n: impl fmt::Display) -> fmt::Result {
     write!(
         f,
-        "vtium.conf has no rule {n}. The rules count from 1, in the order that `[rules]` lists them."
+        "Rule {n} does not exist in vtium.conf. Rules are numbered from 1 in the order shown in `[rules]`."
     )
 }
 

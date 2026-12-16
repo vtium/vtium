@@ -21,7 +21,7 @@ pub const OUTPUT_PAUSED: &str =
 /// the words check-config uses ([`crate::check::words::other_case`]).
 pub fn font_set_in_other_case(name: &str, set: &str) -> String {
     format!(
-        "No font set has the name {name:?}. {other_case}",
+        "No font set named {name:?} was found. {other_case}",
         other_case = crate::check::words::other_case(set)
     )
 }
@@ -45,7 +45,7 @@ pub fn chain_font_missing<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "look {look}: {next} draws in place of {font}, because the font file {path} is missing."
+        "look {look}: using {next} instead of {font} because the font file {path} is missing."
     ))
 }
 
@@ -64,7 +64,7 @@ pub fn chain_font_inactive<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "look {look}: {next} draws in place of {font}, because the font file {path} is not an active font."
+        "look {look}: using {next} instead of {font} because the font file {path} is inactive."
     ))
 }
 
@@ -84,7 +84,7 @@ pub fn chain_font_unread<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "look {look}: {next} draws in place of {font}. {why}"
+        "look {look}: using {next} instead of {font}. {why}"
     ))
 }
 
@@ -103,7 +103,7 @@ pub fn chain_font_under_min_cell<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "look {look}: {next} draws in place of {font}, because the {cell} character cell of {font} is smaller than min-cell {min}."
+        "look {look}: {next} draws in place of {font} because the {cell} character cell of {font} is smaller than min-cell {min}."
     ))
 }
 
@@ -241,7 +241,7 @@ pub fn drawing_process_cannot_reach<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium's drawing process cannot reach its root process: {e}"
+        "vtium's rendering process cannot reach its root process: {e}"
     ))
 }
 
@@ -354,7 +354,7 @@ pub fn key_echoes_key_present(
 /// Text that `theme_refused_line` shows or passes on.
 pub fn treats_pointer_theme_missing(theme: impl fmt::Display, check: impl fmt::Display) -> String {
     format!(
-        "{theme}: vtium draws its own pointer pictures. vtium treats this pointer theme as missing, because {check}"
+        "{theme}: vtium draws its own pointer pictures. vtium treats this pointer theme as missing because {check}"
     )
 }
 

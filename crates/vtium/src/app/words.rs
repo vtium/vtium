@@ -14,26 +14,26 @@ use std::fmt;
 
 /// The log line of a reload that changed nothing because vtium.conf has
 /// an error that drops something. The lines before it name the error.
-pub const RELOAD_INVALID: &str = "vtium did not reload vtium.conf. The file has an error that drops part of the file. vtium keeps the configuration that runs now. The lines above name the error.";
+pub const RELOAD_INVALID: &str = "vtium kept the current configuration. Reloading vtium.conf would skip part of the file because of the error shown above.";
 
 /// The log line of a reload that changed nothing because vtium cannot
 /// read vtium.conf or does not trust it. The lines before it say why.
-pub const RELOAD_UNTRUSTED: &str = "vtium did not reload vtium.conf, because vtium cannot read the file or does not trust the file. vtium keeps the configuration that runs now. The lines above say why.";
+pub const RELOAD_UNTRUSTED: &str = "vtium could not reload vtium.conf because it cannot read or trust the file. The current configuration remains active. See the details above.";
 
 /// The log line of a reload that changed nothing because vtium.conf is
 /// gone.
-pub const RELOAD_MISSING: &str = "vtium did not reload vtium.conf, because the file is missing. vtium keeps the configuration that runs now.";
+pub const RELOAD_MISSING: &str = "vtium could not reload vtium.conf because the file is missing. The current configuration remains active.";
 
 /// The log line of a reload that changed nothing because vtium.conf
 /// states an open policy while a closed one runs.
-pub const RELOAD_CLOSED_POLICY: &str = "vtium did not reload vtium.conf, because the file states an open policy while a closed policy runs. Only a restart of vtium changes a closed policy to an open policy.";
+pub const RELOAD_CLOSED_POLICY: &str = "vtium could not reload vtium.conf. Switching from a closed policy to an open policy requires a restart.";
 
 /// The log line of a reload that applied vtium.conf.
 pub const RELOADED: &str = "vtium reloaded vtium.conf.";
 
 /// The log line of a reload that changed nothing because a trial of a
 /// new configuration runs.
-pub const RELOAD_TRIAL_RUNNING: &str = "vtium did not reload vtium.conf, because a live trial of a new configuration runs. Reload again after the live trial ends.";
+pub const RELOAD_TRIAL_RUNNING: &str = "vtium cannot reload vtium.conf during a live trial. Try again when the trial ends.";
 
 /// The log line of a trial that began, with `path`, the vtium.conf vtium
 /// tries.
@@ -49,7 +49,7 @@ pub fn trying(path: &std::path::Path) -> String {
 pub fn not_tried(path: &std::path::Path) -> String {
     let path = path.display();
     format!(
-        "vtium did not start a live trial of the configuration in {path}. The configuration does not apply as a reload of vtium.conf. Run vtium check-config {path} to see why."
+        "Cannot start a live trial. vtium cannot apply {path} by reloading vtium.conf. Run vtium check-config {path} for details."
     )
 }
 
@@ -60,10 +60,10 @@ pub const TRIAL_SHOWN: &str = "The countdown of the live trial is on screen. k k
 /// The log line of a blank asked for from outside while a trial runs,
 /// which vtium drops, since the person has to see the countdown.
 pub const BLANK_IN_TRIAL: &str =
-    "vtium did not blank the displays, because a live trial of a new configuration runs.";
+    "vtium cannot blank the displays during a live trial of a new configuration.";
 
 /// The log line of a trial that ended by going back.
-pub const WENT_BACK: &str = "vtium went back to the configuration that ran before the live trial.";
+pub const WENT_BACK: &str = "vtium restored the configuration that was active before the live trial.";
 
 /// The log line of a trial or a preview asked for on the control socket
 /// with no candidate staged, or one that fails the ownership check.
@@ -82,10 +82,10 @@ pub const REVERT_ASKED: &str =
 pub const TRIAL_CLOSED: &str = "vtium goes back to the configuration from before the live trial. The connection that asked for the live trial closed before vtium-config installed the new configuration.";
 
 /// The log line of a trial or a preview whose time ran out.
-pub const TRIAL_TIMED_OUT: &str = "vtium goes back to the configuration that ran before, because the time for the live trial ran out.";
+pub const TRIAL_TIMED_OUT: &str = "vtium goes back to the configuration that ran before because the time for the live trial ran out.";
 
 /// The log line of a trial that ended with the new configuration kept.
-pub const TRIAL_KEPT: &str = "vtium keeps the configuration of the live trial.";
+pub const TRIAL_KEPT: &str = "vtium kept the configuration from the live trial.";
 
 /// The log line of a trial that goes back by a restart, because the new
 /// configuration closed the policy that was open, with `supervisor`, the
@@ -112,7 +112,7 @@ pub fn no_supervisor(path: &std::path::Path) -> String {
 #[cfg(feature = "split")]
 pub fn reload_not_read(error: &std::io::Error) -> String {
     format!(
-        "vtium did not reload vtium.conf, and keeps the configuration that runs now. vtium's drawing process cannot read the file that its root process passed: {error}"
+        "vtium could not reload vtium.conf. The current configuration remains active. The rendering process could not read the file from the root process: {error}"
     )
 }
 
@@ -121,7 +121,7 @@ pub fn reload_not_read(error: &std::io::Error) -> String {
 #[cfg(feature = "split")]
 pub fn reload_not_answered(error: &std::io::Error) -> String {
     format!(
-        "vtium's drawing process cannot tell its root process the result of the reload of vtium.conf: {error}"
+        "The rendering process cannot report the vtium.conf reload result to the root process: {error}"
     )
 }
 
@@ -131,7 +131,7 @@ pub fn reload_not_answered(error: &std::io::Error) -> String {
 #[cfg(feature = "split")]
 pub fn trial_not_read(error: &std::io::Error) -> String {
     format!(
-        "vtium did not try a new configuration, because vtium's drawing process cannot read the file that its root process passed: {error}"
+        "The live trial did not start. The rendering process could not read the file from the root process: {error}"
     )
 }
 
@@ -140,7 +140,7 @@ pub fn trial_not_read(error: &std::io::Error) -> String {
 /// batch file staged or not, or files that fail the check. Nothing
 /// changes.
 #[cfg(feature = "split")]
-pub const TRIAL_NOT_AS_STAGED: &str = "vtium did not try a new configuration, because vtium's drawing process does not find the same staged files that its root process found.";
+pub const TRIAL_NOT_AS_STAGED: &str = "The live trial did not start. The rendering and root processes found different staged files.";
 
 /// The log line of a trial under the privilege split that the drawing
 /// process cannot serve, because it cannot make or watch the connection
@@ -148,7 +148,7 @@ pub const TRIAL_NOT_AS_STAGED: &str = "vtium did not try a new configuration, be
 #[cfg(feature = "split")]
 pub fn trial_not_served(error: &str) -> String {
     format!(
-        "vtium did not try a new configuration, because vtium's drawing process cannot send the answers of the live trial to its root process: {error}"
+        "The live trial did not start. The rendering process could not send live trial responses to the root process: {error}"
     )
 }
 
@@ -157,7 +157,7 @@ pub fn trial_not_served(error: &str) -> String {
 #[cfg(feature = "split")]
 pub fn trial_not_answered(error: &std::io::Error) -> String {
     format!(
-        "vtium's drawing process cannot tell its root process the state of the live trial: {error}"
+        "The rendering process cannot report the live trial status to the root process: {error}"
     )
 }
 
@@ -297,7 +297,7 @@ pub fn root_process_started_session<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium's root process started no session process for console {console} of display group {head}: {order:?}"
+        "vtium's root process did not start a session process for console {console} in display group {head}: {order:?}"
     ))
 }
 
@@ -431,14 +431,14 @@ pub fn drawing_process_ignores_message<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium's drawing process ignores a message from vtium's root process: {why}"
+        "vtium's rendering process ignores a message from vtium's root process: {why}"
     ))
 }
 
 /// An error line that `App::take_orders` logs.
 #[cfg(feature = "split")]
 pub const DRAWING_PROCESS_LOST_ROOT: &str =
-    "vtium's drawing process stops, because vtium's root process is gone";
+    "vtium's rendering process stops because vtium's root process is gone";
 
 /// A warning that `App::session_process_again` logs.
 #[cfg(feature = "session-processes")]
@@ -460,7 +460,7 @@ pub fn drawing_process_cannot_read<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium's drawing process cannot read the kernel's font from its root process: {e}"
+        "vtium's rendering process cannot read the kernel's font from its root process: {e}"
     ))
 }
 
@@ -618,7 +618,7 @@ pub fn head_gpu_path_failed<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "display-group {head}: the display group draws on the CPU path until vtium restarts, because the GPU path failed ({why})"
+        "display-group {head}: the display group draws on the CPU path until vtium restarts because the GPU path failed ({why})"
     ))
 }
 
@@ -759,7 +759,7 @@ pub fn font_set_cell_pixels_known<R>(
 
 /// An error that `App::switch_font` gives.
 pub fn draws_nothing_pixels(size: impl fmt::Display) -> String {
-    format!("the font draws nothing at {size} pixels")
+    format!("the font renders no glyphs at {size} pixels")
 }
 
 /// A warning that `App::switch_font` logs.
@@ -812,12 +812,12 @@ pub fn font_helper_could_draw<R>(
 
 /// An error that `App::helper_wake` gives.
 pub fn cannot_make_wake_up_2(e: impl fmt::Display) -> String {
-    format!("vtium cannot make a wake-up for the font helper's answers: {e}")
+    format!("vtium cannot make a wake-up for the font helper's responses: {e}")
 }
 
 /// An error that `App::helper_wake` gives.
 pub fn cannot_watch_font_helpers(e: impl fmt::Display) -> String {
-    format!("vtium cannot watch for the font helper's answers: {e}")
+    format!("vtium cannot watch for the font helper's responses: {e}")
 }
 
 /// Text that `late_refusal_line` shows or passes on.
@@ -1080,7 +1080,7 @@ pub fn head_console_does_open<R>(
 }
 
 /// An error line that `App::gave_up` logs.
-pub const SESSION_KEPT_ENDING_SOON: &str = "vtium exits, because a session ended again and again as soon as it started. Check the login command in vtium.conf.";
+pub const SESSION_KEPT_ENDING_SOON: &str = "vtium exits because a session ended again and again as soon as it started. Check the login command in vtium.conf.";
 
 /// An error line that `App::gave_up` logs.
 pub const SESSION_KEPT_ENDING_SOON_2: &str = "vtium stops every display group, because a session ended again and again as soon as it started. vtium keeps the VT, because the policy is closed.";
@@ -1098,7 +1098,7 @@ pub fn hangs_up_session_kept<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "{describe}: vtium hangs up the session that the last vtium kept, because {why}"
+        "{describe}: vtium hangs up the session that the last vtium kept because {why}"
     ))
 }
 
@@ -1163,7 +1163,7 @@ pub fn try_live_asked_pt<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "The font size stays as it was. Try live asked for {points} pt, and the font draws nothing at that size."
+        "Font size unchanged. The font renders no glyphs at the size requested by Try live ({points} pt)."
     ))
 }
 
@@ -1273,7 +1273,7 @@ pub fn state_not_written(path: &str, error: &dyn fmt::Display) -> String {
 #[cfg(feature = "split")]
 pub fn head_active_not_answered(error: &std::io::Error) -> String {
     format!(
-        "vtium's drawing process cannot tell its root process the answer to a request to change the active display group: {error}"
+        "The rendering process cannot send the result of the active display group change request to the root process: {error}"
     )
 }
 
@@ -1283,7 +1283,7 @@ pub fn head_active_not_answered(error: &std::io::Error) -> String {
 #[cfg(feature = "split")]
 pub fn identify_not_answered(error: &std::io::Error) -> String {
     format!(
-        "vtium's drawing process cannot tell its root process the answer to a request to identify the displays: {error}"
+        "The rendering process cannot send the display identification response to the root process: {error}"
     )
 }
 
@@ -1293,6 +1293,6 @@ pub fn identify_not_answered(error: &std::io::Error) -> String {
 #[cfg(feature = "split")]
 pub fn state_not_sent(error: &std::io::Error) -> String {
     format!(
-        "vtium's drawing process cannot send its state to its root process, which writes the state file: {error}"
+        "vtium's rendering process cannot send its state to its root process, which writes the state file: {error}"
     )
 }

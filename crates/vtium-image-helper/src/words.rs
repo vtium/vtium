@@ -37,13 +37,13 @@ pub const NO_PIXELS: &str = "a picture with no pixels";
 /// The reason for a refused picture of `width` by `height` pixels, past
 /// max-graphic-size.
 pub fn past_max_graphic_size(width: impl fmt::Display, height: impl fmt::Display) -> String {
-    format!("{width}x{height} past max-graphic-size")
+    format!("{width}×{height} exceeds max-graphic-size")
 }
 
 /// The reason for a refused picture of `width` by `height` pixels, whose
 /// pixels pass the budget.
 pub fn past_budget(width: impl fmt::Display, height: impl fmt::Display) -> String {
-    format!("{width}x{height} past the budget")
+    format!("{width}×{height} exceeds the size limit")
 }
 
 /// The reason for a request whose `len` bytes could not be allocated.
@@ -64,7 +64,7 @@ pub fn corrupt_png(e: impl fmt::Display) -> String {
 }
 
 /// The reason for a PNG whose frame is not the size of its picture.
-pub const PNG_FRAME_OTHER_SIZE: &str = "a PNG frame of another size";
+pub const PNG_FRAME_OTHER_SIZE: &str = "PNG frame dimensions do not match";
 
 /// The reason for a palette PNG that the decoder did not expand into
 /// colors.
@@ -122,7 +122,7 @@ pub const GIF_NO_FRAME: &str = "a GIF with no frame";
 /// Why a GIF shows only its first frame: a later frame does not decode, as
 /// `e` says.
 pub fn later_frame_fails(e: impl fmt::Display) -> String {
-    format!("a frame past the first does not decode: {e}")
+    format!("failed to decode a frame after the first: {e}")
 }
 
 /// Why a GIF shows only its first frame: a frame's rectangle lies past the
@@ -273,11 +273,11 @@ pub fn inflates_short(total: impl fmt::Display, min: impl fmt::Display) -> Strin
 /// The reason for zlib data that inflates past the `n` bytes the picture
 /// needs.
 pub fn inflates_past(n: impl fmt::Display) -> String {
-    format!("zlib data inflates past {n} bytes")
+    format!("decompressed zlib data exceeds {n} bytes")
 }
 
 /// The reason for zlib data that inflates past the budget.
-pub const INFLATES_PAST_BUDGET: &str = "zlib data inflates past the budget";
+pub const INFLATES_PAST_BUDGET: &str = "decompressed zlib data exceeds the size limit";
 
 /// The reason for a request of inline bytes that came with none.
 pub const NO_INLINE_BYTES: &str = "no inline bytes";
@@ -309,7 +309,7 @@ pub const CANNOT_READ_INLINE: &str = "cannot read the inline bytes";
 pub const NO_REPLY_FILE: &str = "no reply file";
 
 /// The reason for a stream whose frame is not the size of its stream.
-pub const FRAME_OTHER_SIZE: &str = "a frame of another size than its stream";
+pub const FRAME_OTHER_SIZE: &str = "frame dimensions do not match the stream dimensions";
 
 /// The reason for a reply the helper cannot write into its reply file, with
 /// the system's error `e`.
@@ -318,7 +318,7 @@ pub fn cannot_write_reply(e: impl fmt::Display) -> String {
 }
 
 /// The reason for raw pixels with fewer bytes than the picture needs.
-pub const FEWER_BYTES: &str = "fewer bytes than the picture needs";
+pub const FEWER_BYTES: &str = "insufficient pixel data for the image";
 
 /// The reason for a picture the helper cannot fit to the screen.
 pub const CANNOT_FIT: &str = "the picture cannot be fitted to the screen";
@@ -327,12 +327,12 @@ pub const CANNOT_FIT: &str = "the picture cannot be fitted to the screen";
 pub const FRAMES_POOLED: &str = "frames for a pooled reply file";
 
 /// The reason for a frame that does not fit its reply file.
-pub const FRAME_PAST_FILE: &str = "a frame past the file";
+pub const FRAME_PAST_FILE: &str = "frame extends beyond the end of the file";
 
 /// The reason for a named file whose `offset` lies at or past its end,
 /// `size` bytes.
 pub fn offset_past_end(offset: impl fmt::Display, size: impl fmt::Display) -> String {
-    format!("offset {offset} at or past the end, {size} bytes")
+    format!("offset {offset} is at or beyond the end of the file ({size} bytes)")
 }
 
 /// The reason for a named file with `avail` bytes to read, fewer than the
@@ -343,7 +343,7 @@ pub fn too_few_bytes(avail: impl fmt::Display, min: impl fmt::Display) -> String
 
 /// The reason for a named file whose `avail` bytes to read pass the budget.
 pub fn bytes_past_budget(avail: impl fmt::Display) -> String {
-    format!("{avail} bytes to read, past the budget")
+    format!("read size of {avail} bytes exceeds the limit")
 }
 
 /// The reason for a named file larger than the helper's memory can address.

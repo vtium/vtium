@@ -435,7 +435,7 @@ pub fn font_counts_missing_because_because_instead(
     because: impl fmt::Display,
     instead: impl fmt::Display,
 ) -> String {
-    format!("{font} counts as missing, because {because} {instead}")
+    format!("{font} counts as missing because {because} {instead}")
 }
 
 /// An error or a note of the font helper about a font set it loads. The
@@ -531,7 +531,7 @@ pub const CONSOLE_READ_NO_FONT_VT_START: &str = "the console read no font from i
 /// An error or a note of the font helper about a font set it loads. The
 /// console logs it, and vtium-config shows it beside the font set.
 pub fn font_holds_no_face_family_family(family: impl fmt::Display) -> String {
-    format!("the font holds no face of family {family}")
+    format!("the font contains no faces in the {family} family")
 }
 
 /// An error or a note of the font helper about a font set it loads. The

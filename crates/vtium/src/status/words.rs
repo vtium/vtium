@@ -80,7 +80,7 @@ pub fn active_head(head: &str) -> String {
 }
 
 /// The line when no head can be the active head.
-pub const NO_ACTIVE_HEAD: &str = "No display group is active, so roaming keyboards type nowhere.";
+pub const NO_ACTIVE_HEAD: &str = "No display group is active. Roaming keyboards cannot send input.";
 
 /// The line of the display `name`, where it `went` and what placed it,
 /// `by`.

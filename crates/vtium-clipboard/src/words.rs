@@ -24,7 +24,7 @@ pub fn help(name: &str, max: usize) -> [String; 39] {
         String::new(),
         format!("For example: git rev-parse HEAD | {name} copy"),
         String::new(),
-        format!("The text can be at most {max} bytes, the most vtium's clipboard holds."),
+        format!("The clipboard holds up to {max} bytes of text."),
         "vtium puts the replacement character U+FFFD, which takes 3 bytes, in place".to_owned(),
         "of each part of the text that is not valid UTF-8, and the limit counts the".to_owned(),
         "text with those characters.".to_owned(),
@@ -67,7 +67,7 @@ pub fn unknown_command(command: &str, name: &str) -> String {
 
 /// `--help` or `--version` came with more words after it.
 pub fn takes_nothing_more(option: &str, name: &str) -> String {
-    format!("The option {option} takes nothing after it. Run {name} --help for help.")
+    format!("{option} takes no arguments. Run {name} --help for help.")
 }
 
 /// `copy` came with more than one file.
@@ -130,7 +130,7 @@ pub fn stalled(name: &str, seconds: u64) -> String {
 
 /// The text has bytes that are not valid UTF-8; it was copied anyway.
 pub fn not_utf8() -> String {
-    "The text is not all valid UTF-8. vtium shows the replacement character U+FFFD in place of the bytes that are not valid UTF-8.".to_owned()
+    "The text contains invalid UTF-8. vtium displays the replacement character U+FFFD for invalid byte sequences.".to_owned()
 }
 
 /// The copy was sent, but no reply named vtium.

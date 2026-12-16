@@ -30,7 +30,7 @@ pub fn bad_psf_header(f: &mut fmt::Formatter<'_>, why: impl fmt::Display) -> fmt
 }
 
 /// A PSF font shorter than its header says.
-pub const FONT_TRUNCATED: &str = "the font is shorter than its header says";
+pub const FONT_TRUNCATED: &str = "the font file is shorter than the size specified in its header";
 
 /// A font file larger than `psf_bytes_max` bytes, or than `gzip_bytes_max`
 /// bytes gzipped.
@@ -175,7 +175,7 @@ pub fn wrong_version(
 }
 
 /// A font set shorter than its header says.
-pub const SET_TRUNCATED: &str = "the set is shorter than its header says";
+pub const SET_TRUNCATED: &str = "the font set is shorter than the size specified in its header";
 
 /// A font set that passes the bound `name`.
 pub fn set_passes(f: &mut fmt::Formatter<'_>, name: impl fmt::Display) -> fmt::Result {
@@ -261,7 +261,7 @@ pub const META_LINE_KEY_VALUE: &str = "a META line that is not key=value";
 
 /// Why a vitrified font set is malformed, which follows "malformed set:" in
 /// the error of a set that does not load.
-pub const META_NAMES_SET_OTHER_THAN_ONCE: &str = "META names the set other than once";
+pub const META_NAMES_SET_OTHER_THAN_ONCE: &str = "META must specify the font set name exactly once";
 
 /// Why a vitrified font set is malformed, which follows "malformed set:" in
 /// the error of a set that does not load.
@@ -303,7 +303,7 @@ pub const UNKNOWN_RUN_FLAG: &str = "an unknown run flag";
 
 /// Why a vitrified font set is malformed, which follows "malformed set:" in
 /// the error of a set that does not load.
-pub const EMPTY_RUN_ONE_PAST_U32: &str = "an empty run or one past u32";
+pub const EMPTY_RUN_ONE_PAST_U32: &str = "an empty run or one exceeds the range of u32";
 
 /// Why a vitrified font set is malformed, which follows "malformed set:" in
 /// the error of a set that does not load.
@@ -429,11 +429,11 @@ pub const INK_BOX_OUTSIDE_CHUNK: &str = "an ink box outside its chunk";
 
 /// Why a vitrified font set is malformed, which follows "malformed set:" in
 /// the error of a set that does not load.
-pub const INK_BOXES_OUT_ORDER_ONE_TWICE: &str = "ink boxes out of order, or one twice";
+pub const INK_BOXES_OUT_ORDER_ONE_TWICE: &str = "duplicate or unsorted ink boxes";
 
 /// Why a vitrified font set is malformed, which follows "malformed set:" in
 /// the error of a set that does not load.
-pub const RECORD_SMALLER_THAN_FIELDS: &str = "a record smaller than its fields";
+pub const RECORD_SMALLER_THAN_FIELDS: &str = "record too small to contain its fields";
 
 /// Why a vitrified font set is malformed, which follows "malformed set:" in
 /// the error of a set that does not load.
@@ -441,7 +441,7 @@ pub const BYTES_AFTER_SECTION_LAST_RECORD: &str = "bytes after a section's last 
 
 /// Why a vitrified font set is malformed, which follows "malformed set:" in
 /// the error of a set that does not load.
-pub const OFFSET_PAST_U64: &str = "an offset past u64";
+pub const OFFSET_PAST_U64: &str = "an offset exceeds the range of u64";
 
 /// Why a vitrified font set is malformed, which follows "malformed set:" in
 /// the error of a set that does not load.
@@ -450,7 +450,7 @@ pub const SECTIONS_PACKED_ORDER_AFTER_HEADER: &str =
 
 /// Why a vitrified font set is malformed, which follows "malformed set:" in
 /// the error of a set that does not load.
-pub const SECTION_LISTED_TWICE: &str = "a section listed twice";
+pub const SECTION_LISTED_TWICE: &str = "duplicate section";
 
 /// Why a vitrified font set is malformed, which follows "malformed set:" in
 /// the error of a set that does not load.
@@ -466,7 +466,7 @@ pub const NO_SUCH_CHUNK: &str = "no such chunk";
 
 /// Why vtium cannot write a font set, which follows "cannot write the set:"
 /// in the error.
-pub const METRIC_PAST_U16: &str = "a metric past u16";
+pub const METRIC_PAST_U16: &str = "a metric exceeds the range of u16";
 
 /// Why vtium cannot write a font set, which follows "cannot write the set:"
 /// in the error.
@@ -482,15 +482,15 @@ pub const NAME_FORMAT_BUILDER_WRITE: &str = "name and format are the builder's t
 
 /// Why vtium cannot write a font set, which follows "cannot write the set:"
 /// in the error.
-pub const COUNT_PAST_U32: &str = "a count past u32";
+pub const COUNT_PAST_U32: &str = "a count exceeds the range of u32";
 
 /// Why vtium cannot write a font set, which follows "cannot write the set:"
 /// in the error.
-pub const COUNT_PAST_U64: &str = "a count past u64";
+pub const COUNT_PAST_U64: &str = "a count exceeds the range of u64";
 
 /// Why vtium cannot write a font set, which follows "cannot write the set:"
 /// in the error.
-pub const CODEPOINT_MAPPED_TWICE: &str = "a codepoint mapped twice";
+pub const CODEPOINT_MAPPED_TWICE: &str = "duplicate code point mapping";
 
 /// Why vtium cannot write a font set, which follows "cannot write the set:"
 /// in the error.
@@ -498,7 +498,7 @@ pub const CODEPOINT_CHARACTER: &str = "a codepoint that is not a character";
 
 /// Why vtium cannot write a font set, which follows "cannot write the set:"
 /// in the error.
-pub const GLYPH_INDEX_PAST_USIZE: &str = "a glyph index past usize";
+pub const GLYPH_INDEX_PAST_USIZE: &str = "a glyph index exceeds the range of usize";
 
 /// Why vtium cannot write a font set, which follows "cannot write the set:"
 /// in the error.
@@ -520,15 +520,15 @@ pub const MORE_GLYPHS_STRIKE_THAN_SET_GLYPHS: &str = "more glyphs in a strike th
 
 /// Why vtium cannot write a font set, which follows "cannot write the set:"
 /// in the error.
-pub const CHUNK_PAST_USIZE: &str = "a chunk past usize";
+pub const CHUNK_PAST_USIZE: &str = "a chunk exceeds the range of usize";
 
 /// Why vtium cannot write a font set, which follows "cannot write the set:"
 /// in the error.
-pub const STRIKE_PAST_U16: &str = "a strike past u16";
+pub const STRIKE_PAST_U16: &str = "a strike exceeds the range of u16";
 
 /// Why vtium cannot write a font set, which follows "cannot write the set:"
 /// in the error.
-pub const CLUSTER_MAPPED_TWICE: &str = "a cluster mapped twice";
+pub const CLUSTER_MAPPED_TWICE: &str = "duplicate cluster mapping";
 
 /// Why vtium cannot write a font set, which follows "cannot write the set:"
 /// in the error.
@@ -546,7 +546,7 @@ pub const CLUSTER_HOLDING_CODEPOINT_CHARACTER: &str =
 
 /// Why vtium cannot write a font set, which follows "cannot write the set:"
 /// in the error.
-pub const KEY_PAST_U16: &str = "a key past u16";
+pub const KEY_PAST_U16: &str = "a key exceeds the range of u16";
 
 /// Why vtium cannot write a font set, which follows "cannot write the set:"
 /// in the error.
@@ -580,7 +580,7 @@ pub const INK_BOX_LOST: &str = "an ink box lost";
 
 /// Why vtium cannot write a font set, which follows "cannot write the set:"
 /// in the error.
-pub const INK_BOX_PAST_U32: &str = "an ink box past u32";
+pub const INK_BOX_PAST_U32: &str = "an ink box exceeds the range of u32";
 
 /// Why vtium cannot write a font set, which follows "cannot write the set:"
 /// in the error.
@@ -607,7 +607,7 @@ pub const NO_STRIKES_MORE_THAN_SET_STRIKES: &str = "no strikes, or more than SET
 /// Why vtium cannot write a font set, which follows "cannot write the set:"
 /// in the error.
 pub const TWO_STRIKES_ONE_SCRIPT_STYLE_CELL: &str =
-    "two strikes of one script, style, cell size and format";
+    "duplicate strikes with the same script, style, cell size, and format";
 
 /// Why vtium cannot write a font set, which follows "cannot write the set:"
 /// in the error.

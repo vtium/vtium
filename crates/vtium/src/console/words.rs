@@ -16,7 +16,7 @@ pub const USAGE: &[&str] = &[
     "",
     "enable makes vtium run on VT N, or on every VT, from its next start. disable reverses enable. N is 1 to 63, or ttyN.",
     "",
-    "--direct runs vtium in direct mode. In direct mode, vtium opens the screen and the keyboards itself as root. Where seatd runs and vtium is built with libseat, vtium gets the screen and the keyboards from seatd. --seat runs vtium in seat mode, which gets the screen and the keyboards from logind. Where vtium can split into a root process and a drawing process, seat mode uses vtium-seat-split@.service, and elsewhere vtium-seat@.service.",
+    "--direct runs vtium in direct mode. In direct mode, vtium opens the screen and the keyboards itself as root. Where seatd runs and vtium is built with libseat, vtium gets the screen and the keyboards from seatd. --seat runs vtium in seat mode, which gets the screen and the keyboards from logind. Where vtium can split into a root process and a rendering process, seat mode uses vtium-seat-split@.service, and elsewhere vtium-seat@.service.",
     "",
     "enable with no mode changes nothing. enable then shows the mode that fits this machine, and the command to run.",
     "",
@@ -65,7 +65,7 @@ fn mode_of(prefix: &str) -> &'static str {
 /// the split's seat unit how vtium runs there.
 fn in_unit(prefix: &str) -> String {
     if prefix == super::SEAT_SPLIT {
-        "in seat mode, split into a root process and a drawing process,".to_owned()
+        "in seat mode, split into a root process and a rendering process,".to_owned()
     } else {
         format!("in {mode_of}", mode_of = mode_of(prefix))
     }
@@ -129,7 +129,7 @@ pub const NO_SYSTEMD: &str = "nothing to change: this machine does not run syste
 /// `words` is the command's words after `vtium console`.
 pub fn needs_root(words: &str) -> String {
     format!(
-        "this command needs root, because the command changes systemd units. For example: sudo vtium console {words}"
+        "this command needs root because the command changes systemd units. For example: sudo vtium console {words}"
     )
 }
 
@@ -292,7 +292,7 @@ pub fn moved(n: u16, from: &str, to: &str) -> String {
         );
     }
     let how = if to == super::SEAT_SPLIT {
-        "on which vtium splits into a root process and a drawing process"
+        "on which vtium splits into a root process and a rendering process"
     } else {
         "on which vtium runs as one process"
     };
@@ -497,7 +497,7 @@ fn reason_tail(n: u16, reason: &Reason) -> String {
         ),
         Reason::TtyPath => format!(": its unit runs on /dev/tty{n} (TTYPath=)"),
         Reason::Instance => ": the unit is enabled at boot on that VT".to_owned(),
-        Reason::Configured(s) => format!(", because of {source}: {effect}", source = s.source, effect = s.effect),
+        Reason::Configured(s) => format!(" because of {source}: {effect}", source = s.source, effect = s.effect),
     }
 }
 
@@ -812,7 +812,7 @@ pub fn template_names(unit: &str) -> String {
     let who = match unit {
         "vtium" => "vtium in direct mode",
         "vtium-seat" => "vtium in seat mode",
-        "vtium-seat-split" => "vtium in seat mode, split into a root process and a drawing process",
+        "vtium-seat-split" => "vtium in seat mode, split into a root process and a rendering process",
         "getty" => "a login prompt (getty)",
         "kmsconvt" => "kmscon",
         "vtium-dev" => "the development build of vtium",
