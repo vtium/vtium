@@ -169,7 +169,7 @@ Ordered by how much each simplifies:
 12. Keep the macros in one folder per purpose and drop the third copy of `refuse-builtin.vtmacro`.
 13. Make the showcase a run view of repository test cases, so its 16 scenes stop restating groups 8 to 12.
 14. Settle the 314 vtium-config snapshots that fail on a difference with no approval record, by listing them as unapproved or recording their approval.
-15. Fold the seven unapproved lists, in three formats, into one field of each baseline.
+15. Fold the seven unapproved lists, in three formats, into one field of each baseline. By 2026-12-16 the lists were 18 files named `unapproved.tsv` in one format, a key and a reason a line, which about nineteen functions parsed. On 2026-12-16 the maintainer chose one shared reader in place of this move. The lists stay where they are, and every tool and test reads them through `tools/unapproved` (the Rust crate vtium-unapproved), and tier 3's Python harness through `tools/tier3/t3_unapproved.py`.
 
 ## Open questions for the maintainer
 
