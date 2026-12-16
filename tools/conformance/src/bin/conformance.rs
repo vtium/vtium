@@ -19,6 +19,7 @@ use vtium_conformance::scenario::capability;
 use vtium_conformance::scenario::run::Runner;
 use vtium_conformance::spec::Spec;
 use vtium_conformance::view::View;
+use vtium_unapproved::List;
 
 const TOOL: &str = env!("CARGO_MANIFEST_DIR");
 /// Tier 1's cases: `cases.list`, the streams and readable cases in
@@ -203,8 +204,8 @@ fn interface() -> Result<bool, String> {
 fn unapproved(
     corpus: &Corpus,
     scenarios: &[vtium_conformance::scenario::Scenario],
-) -> Result<BTreeMap<String, String>, String> {
-    let list = unapproved::parse(&read(&Path::new(TOOL).join(unapproved::FILE))?)?;
+) -> Result<List, String> {
+    let list = List::read(Path::new(TOOL).join(vtium_unapproved::FILE))?;
     unapproved::check(
         &list,
         |name| corpus.cases.iter().any(|c| c.name == name),
@@ -216,7 +217,7 @@ fn unapproved(
 /// Judges every case of `set` in each view against its baseline, and prints
 /// each failure and each unapproved baseline that differs. Returns whether
 /// every verdict holds.
-fn judge_cases(set: &Corpus, unapproved: &BTreeMap<String, String>) -> Result<bool, String> {
+fn judge_cases(set: &Corpus, unapproved: &List) -> Result<bool, String> {
     let mut ok = true;
     for (view, name, baseline_dir) in views(set) {
         let (mut pass, mut drift, mut fail) = (0, 0, 0);
@@ -246,7 +247,7 @@ fn judge_cases(set: &Corpus, unapproved: &BTreeMap<String, String>) -> Result<bo
         }
         let listed = cases
             .iter()
-            .filter(|c| unapproved.contains_key(&c.name))
+            .filter(|c| unapproved.contains(&c.name))
             .count();
         println!(
             "{name}: {} cases, {pass} match their baselines, {fail} FAIL, {listed} unapproved, {drift} differ from an unapproved baseline",
@@ -378,7 +379,7 @@ fn judge_testcases(spec: &Spec, o: &Options) -> Result<bool, String> {
             .filter(|i| required || store.path(i, dir).is_file())
             .collect();
         for item in items.iter().copied() {
-            let reason = list.get(&item.id).map(String::as_str);
+            let reason = list.get(&item.id);
             let grammar = store.baseline(item, dir).ok().and_then(|text| {
                 interface::check_output(spec, dir, &text, item.cols, item.rows, false)
             });
@@ -417,7 +418,7 @@ fn judge_testcases(spec: &Spec, o: &Options) -> Result<bool, String> {
                 }
             }
         }
-        let listed = items.iter().filter(|i| list.contains_key(&i.id)).count();
+        let listed = items.iter().filter(|i| list.contains(&i.id)).count();
         println!(
             "testcases {dir}: {} test cases, {pass} match their baselines, {fail} FAIL, {listed} unapproved, {drift} differ from an unapproved baseline; {chunked} unchanged by extra cuts",
             items.len()
@@ -498,7 +499,7 @@ fn testcases_command(args: &[String]) -> Result<bool, String> {
             println!("wrote {}", path.display());
         }
         if listed {
-            println!("listed {} in {}", item.id, unapproved::FILE);
+            println!("listed {} in {}", item.id, vtium_unapproved::FILE);
         }
     }
     println!("{} test cases written", items.len());

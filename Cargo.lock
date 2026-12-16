@@ -1918,6 +1918,7 @@ dependencies = [
  "vtium-render",
  "vtium-term",
  "vtium-testcases",
+ "vtium-unapproved",
 ]
 
 [[package]]
@@ -2172,6 +2173,7 @@ dependencies = [
  "vtium-specimens",
  "vtium-term",
  "vtium-tier2",
+ "vtium-unapproved",
 ]
 
 [[package]]

@@ -22,11 +22,11 @@
 //!   the test case's state baseline.
 //! - ADR-1503 D10 decides how a state baseline is reviewed before it judges.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::replay::{self, Input};
-use crate::runner::{self, Verdict, unapproved};
+use crate::runner::{self, Verdict};
+use vtium_unapproved::{FILE, List};
 use crate::view::View;
 
 /// The command that writes test cases' baselines, which a missing
@@ -130,16 +130,13 @@ impl Store {
     }
 
     /// The store's unapproved list, each name checked to be a test case.
-    pub fn unapproved(&self) -> Result<BTreeMap<String, String>, String> {
-        let path = self.root.join(unapproved::FILE);
-        let text =
-            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let list = unapproved::parse(&text)?;
+    pub fn unapproved(&self) -> Result<List, String> {
+        let list = List::read(self.root.join(FILE))?;
         for name in list.keys() {
-            if !self.items.iter().any(|i| &i.id == name) {
+            if !self.items.iter().any(|i| i.id == name) {
                 return Err(format!(
                     "{} names {name}, which is no test case of tools/testcases/cases/cases.list.",
-                    path.display()
+                    list.file().display()
                 ));
             }
         }
@@ -267,17 +264,11 @@ impl Store {
             std::fs::write(&path, out).map_err(|e| format!("{}: {e}", path.display()))?;
             written.push(path);
         }
-        let list = self.root.join(unapproved::FILE);
-        let mut text = std::fs::read_to_string(&list).unwrap_or_default();
-        let listed = unapproved::parse(&text)?;
-        if replace || listed.contains_key(&item.id) {
+        let mut list = List::read_or_empty(self.root.join(FILE))?;
+        if replace || !list.add(&item.id, reason)? {
             return Ok((written, false));
         }
-        if !text.is_empty() && !text.ends_with('\n') {
-            text.push('\n');
-        }
-        text.push_str(&format!("{}\t{reason}\n", item.id));
-        std::fs::write(&list, text).map_err(|e| format!("{}: {e}", list.display()))?;
+        list.write()?;
         Ok((written, true))
     }
 }
