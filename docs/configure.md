@@ -410,7 +410,7 @@ Enter on a display or an input in PARTS opens its detail, whose first line is `L
 
 #### Saving
 
-The top row counts the changes not saved, and the line under the tab bar says what the policy does with a keyboard that no rule names, such as `policy open: a keyboard no rule names types into the active terminal`. Ctrl+S, from any tab, opens Save's review of the whole configuration, and Ctrl+S there saves it. While a card or a list is open, Esc closes it first, with its changes kept. [How vtium-config changes them](change-the-configuration.md#how-vtium-config-changes-them) describes the review and the sudo step, and [How an install reaches the VTs](#how-an-install-reaches-the-vts) the steps after it.
+The top row counts the changes not saved, and the line under the tab bar says what the policy does with a keyboard that no rule names, such as `policy open: keyboards that the rules don't identify go to the active terminal`. Ctrl+S, from any tab, opens Save's review of the whole configuration, and Ctrl+S there saves it. While a card or a list is open, Esc closes it first, with its changes kept. [How vtium-config changes them](change-the-configuration.md#how-vtium-config-changes-them) describes the review and the sudo step, and [How an install reaches the VTs](#how-an-install-reaches-the-vts) the steps after it.
 
 The File menu holds the rest of the document's actions. Show changes lists what is not saved, Edit as text opens the configuration in your editor, and Revert to saved drops the changes after a question. History loads a version that an earlier save replaced, as one change. New starts a configuration from what is saved or from vtium's defaults.
 
