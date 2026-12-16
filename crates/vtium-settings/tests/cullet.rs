@@ -690,7 +690,7 @@ fn a_refusal_names_the_file_and_the_check_it_failed() {
     };
     assert_eq!(
         refusal.to_string(),
-        "/usr/share/fonts/a.bdf: vtium treats this file as missing, because /usr/share/fonts is a symbolic link, and vtium uses no resource reached through one."
+        "/usr/share/fonts/a.bdf: vtium treats this file as missing, because /usr/share/fonts is a symbolic link. vtium does not follow a symbolic link to a resource."
     );
     let untrusted = Refused {
         path: "/a".into(),
@@ -805,11 +805,11 @@ fn a_batch_line_finding_reads_as_a_sentence() {
     };
     assert_eq!(
         line(LineFault::NotAbsolute),
-        "/etc/vtium/batch.conf:3: This line does not hold an absolute path, one that starts with /. Because of this, vtium ignores the line."
+        "/etc/vtium/batch.conf:3: vtium ignores this line. This line does not hold an absolute path. An absolute path starts with /."
     );
     assert_eq!(
         line(LineFault::Nul),
-        "/etc/vtium/batch.conf:3: This line holds a NUL byte, which no file's path can hold. Because of this, vtium ignores the line."
+        "/etc/vtium/batch.conf:3: vtium ignores this line. This line holds a NUL byte. The path of a file cannot hold a NUL byte."
     );
 }
 
@@ -842,7 +842,9 @@ fn a_batch_file_keeps_its_first_errors_and_counts_the_rest() {
     assert_eq!(read.more, 1000 - ERRORS_MAX);
     assert_eq!(
         read.more_line().as_deref(),
-        Some("/b: vtium also ignores 936 more lines of this file. Only the first 64 are listed.")
+        Some(
+            "/b: vtium also ignores 936 more lines of this file. Only the first 64 of those lines show here."
+        )
     );
     assert_eq!(Batch::parse(b"x\n", Path::new("/b")).more_line(), None);
 }

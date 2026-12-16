@@ -162,6 +162,6 @@ fn a_second_labels_section_is_named_in_its_message() {
     let r = reading(text.as_bytes());
     assert_eq!(
         r.errors.errors[0].to_string(),
-        "The file has a second `[labels]` section, and only one is allowed. Move this section's lines into the first one."
+        "This `[labels]` section is the second in the file. vtium.conf can have only one `[labels]` section. Move the lines of this section into the first `[labels]` section."
     );
 }

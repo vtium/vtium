@@ -27,3 +27,5 @@ vtium-config-core
 docs/architecture/platform/ADR-1403-keys.tsv
 docs/architecture/platform/ADR-1407-commands.tsv
 docs/architecture/platform/ADR-1407-options.tsv
+# vtium-settings: card E4 of the rewording of vtium's own crates.
+vtium-settings

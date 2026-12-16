@@ -81,14 +81,14 @@ fn a_display_sent_to_off_names_the_rule_it_falls_to() {
     assert_eq!(
         said(&route).1.as_deref(),
         Some(
-            "No connected display reaches a head: rule 3 sends display \"DP-8\" to `off`. Add a rule above it that sends the display to a head."
+            "No connected display reaches a display group: rule 3 sends display \"DP-8\" to `off`. Add a rule above rule 3 that sends the display to a display group."
         )
     );
     let none = flow("version = 1\n[head desk]\n[rules]\ninput * -> desk\n");
     assert_eq!(
         said(&complete_route(&none, Some(&devices))).1.as_deref(),
         Some(
-            "No connected display reaches a head: no rule matches display \"DP-8\", so it stays off. Add a display rule that sends it to a head."
+            "No connected display reaches a display group: display \"DP-8\" stays off, because no rule matches the display. Add a display rule that sends \"DP-8\" to a display group."
         )
     );
 }
@@ -101,7 +101,7 @@ fn a_head_no_keyboard_reaches_is_named_with_its_display() {
         said(&complete_route(&config, Some(&devices))),
         (
             Judged::Devices,
-            Some("No keyboard reaches head \"desk\", which shows on \"DP-8\". Add an input rule that sends a keyboard to \"desk\" or to `roaming`.".to_owned())
+            Some("No keyboard reaches display group \"desk\", which shows on \"DP-8\". Add an input rule that sends a keyboard to \"desk\" or to `roaming`.".to_owned())
         )
     );
     // a keyboard sent to the head itself completes the route
@@ -117,7 +117,7 @@ fn roaming_keyboards_do_not_reach_an_isolated_head() {
         "version = 1\n[head desk]\nisolated = yes\n[rules]\ndisplay * -> desk\ninput class:keyboard -> roaming\n",
     );
     let devices = [display("DP-8"), keyboard()];
-    let message = "Head \"desk\" is isolated, so roaming keyboards do not reach it. Add an input rule that sends a keyboard to \"desk\", or write `isolated = no` in its section.";
+    let message = "Display group \"desk\" is isolated. Keyboards that go to the active terminal never reach an isolated display group. Add an input rule that sends a keyboard to \"desk\", or write `isolated = no` in the section of \"desk\".";
     assert_eq!(
         said(&complete_route(&config, Some(&devices))),
         (Judged::Devices, Some(message.to_owned()))
@@ -161,7 +161,7 @@ fn by_the_rules_alone_a_keyboard_rule_must_be_class_keyboard_a_star_or_one_devic
     assert_eq!(
         said(&complete_route(&no_display, None)).1.as_deref(),
         Some(
-            "No display rule sends a display to a head. Add a rule `display MATCH -> TARGET` whose target is a head."
+            "No display rule sends a display to a display group. Add a rule `display MATCH -> TARGET` with a display group as its target."
         )
     );
     let by_id = flow(
@@ -170,7 +170,7 @@ fn by_the_rules_alone_a_keyboard_rule_must_be_class_keyboard_a_star_or_one_devic
     assert_eq!(
         said(&complete_route(&by_id, None)).1.as_deref(),
         Some(
-            "No input rule sends a keyboard to head \"desk\", which gets its displays from rule 1. Add an input rule that sends a keyboard to \"desk\" or to `roaming`."
+            "No input rule sends a keyboard to display group \"desk\". Rule 1 sends displays to \"desk\". Add an input rule that sends a keyboard to \"desk\" or to `roaming`."
         )
     );
     for rule in [

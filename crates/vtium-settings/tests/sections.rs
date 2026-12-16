@@ -113,13 +113,13 @@ fn the_writer_refuses_only_what_it_cannot_place() {
     assert_eq!(
         shown(look).as_deref(),
         Some(
-            "A look cannot set `font-frits`: it applies to every head alike. Set it at the top of vtium.conf, above the first section."
+            "A look cannot set `font-frits`, because `font-frits` applies to every display group alike. Set `font-frits` at the top of vtium.conf, above the first section."
         )
     );
     assert_eq!(
         shown(head).as_deref(),
         Some(
-            "A head's section cannot set `font-size`: a head gets it from its look. Set it in the head's `[look NAME]` section, or at the top of vtium.conf for every head."
+            "The section of a display group cannot set `font-size`. A display group gets `font-size` from its look. Set `font-size` in the display group's `[look NAME]` section, or at the top of vtium.conf for every display group."
         )
     );
     assert_eq!(
@@ -128,7 +128,7 @@ fn the_writer_refuses_only_what_it_cannot_place() {
     );
     assert_eq!(
         shown(set_key(FILE, Of::Head("desk"), "frob", Some("1"))).as_deref(),
-        Some("This section has no key named \"frob\". Check the spelling.")
+        Some("This section has no key named \"frob\". Correct the spelling.")
     );
     assert_eq!(
         set_key(FILE, Of::Look("small"), "font-size", Some("3")),
@@ -793,7 +793,7 @@ fn a_rename_that_makes_a_line_too_long_for_vtium_is_refused() {
             .map(|e| e.to_string())
             .as_deref(),
         Some(
-            "This change would make line 4 of vtium.conf 8193 bytes long. vtium does not read a line longer than 8192 bytes, so vtium-config leaves the file as it is. Use a shorter value, rule, or name, or shorten the comment on that line with vtium config edit."
+            "vtium-config leaves vtium.conf as it is. This change would make line 4 8193 bytes long. vtium does not read a line longer than 8192 bytes. Use a shorter value, rule or name. Or shorten the comment on that line with vtium config edit."
         )
     );
 }
