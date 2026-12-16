@@ -76,7 +76,7 @@ POWER_OFF_WARNING = "the key-power-off key"
 # The warning that PID 1 neither catches nor blocks the signal, which names
 # the signal's number as the guest's libc numbers SIGRTMIN+4.
 WILL_NOT_WORK = POWER_OFF_WARNING + " will not work"
-_WILL_NOT_WORK = re.compile(re.escape(WILL_NOT_WORK) + r": .*\(signal (\d+),")
+_WILL_NOT_WORK = re.compile(re.escape(WILL_NOT_WORK) + r"\. .*\(signal (\d+),")
 # The kernel's trace of a signal sent to PID 1, tracefs's signal_generate
 # event, which guest-sysvinit/setup reads onto the console for a disc with
 # trace-pid1-signals. Its res field is the kernel's verdict on the signal:
@@ -89,7 +89,7 @@ _SIGNAL_TRACE = re.compile(r"signal_generate: sig=(\d+) errno=-?\d+ code=-?\d+ c
 
 POWER_OFF = {
     "before": {"forbid": [POWER_OFF_WARNING]},
-    "require": ["key-power-off: asking init to power off",
+    "require": ["key-power-off: vtium asks init to power off",
                 "Reached target Unmount All Filesystems",
                 "Reached target System Power Off",
                 "reboot: Power down"],
@@ -108,7 +108,7 @@ POWER_OFF = {
 # panic fails every case.
 EXPECT = {
     "reboot": {
-        "require": ["key-reboot: asking init to reboot",
+        "require": ["key-reboot: vtium asks init to reboot",
                     "Reached target Unmount All Filesystems",
                     "Reached target System Reboot",
                     "reboot: Restarting system"],
@@ -116,14 +116,14 @@ EXPECT = {
         "shutdown": "guest-reset",
     },
     "reboot-hard": {
-        "require": ["key-reboot: restarting the kernel at once",
+        "require": ["key-reboot: vtium restarts the kernel at once",
                     "reboot: Restarting system"],
         "forbid": ["Reached target System Reboot", "Reached target Unmount All Filesystems",
                    "Switching to runlevel", "reboot: Power down"],
         "shutdown": "guest-reset",
     },
     "reboot-sysvinit": {
-        "require": ["key-reboot: asking init to reboot",
+        "require": ["key-reboot: vtium asks init to reboot",
                     "INIT: Switching to runlevel: 6",
                     "Will now restart.",
                     "reboot: Restarting system"],
@@ -132,7 +132,7 @@ EXPECT = {
     },
     "power-off-sysvinit": {
         "before": {"forbid": [POWER_OFF_WARNING]},
-        "require": ["key-power-off: asking init to power off",
+        "require": ["key-power-off: vtium asks init to power off",
                     "INIT: Switching to runlevel: 0",
                     "Will now halt.",
                     "reboot: Power down"],
@@ -141,7 +141,7 @@ EXPECT = {
     },
     "power-off-busybox": {
         "before": {"require": [WILL_NOT_WORK]},
-        "require": ["key-power-off: asking init to power off"],
+        "require": ["key-power-off: vtium asks init to power off"],
         "dropped": True,
         "forbid": ["The system is going down", "Requesting system", "reboot: Power down",
                    "reboot: Restarting system"],
@@ -150,18 +150,18 @@ EXPECT = {
     "power-off": POWER_OFF,
     "power-off-after-s3": POWER_OFF,
     "suspend": {
-        "require": ["key-suspend: suspending",
+        "require": ["key-suspend: vtium suspends the system",
                     "Reached target Sleep",
                     "Finished System Suspend"],
         # logind answers while systemd starts its sleep target, so the
         # console takes the two lines in either order.
         "anywhere": ["key-suspend: logind took the request"],
-        "forbid": ["reboot: ", "writing mem to /sys/power/state"],
+        "forbid": ["reboot: ", "vtium writes mem to /sys/power/state"],
         "shutdown": None,
     },
     "suspend-sysfs": {
-        "require": ["key-suspend: suspending",
-                    "key-suspend: writing mem to /sys/power/state"],
+        "require": ["key-suspend: vtium suspends the system",
+                    "key-suspend: vtium writes mem to /sys/power/state"],
         "forbid": ["reboot: ", "Reached target Sleep"],
         "shutdown": None,
     },
@@ -173,14 +173,14 @@ PANIC = "Kernel panic"
 # each, the lines the driver waits for after the key before it logs in on
 # vtium's console, vtium's line that it sent the signal and the kernel's
 # trace of the signal. A login that works shows the guest stayed up.
-STAYS_UP = {"power-off-busybox": ["key-power-off: asking init to power off", SIGNAL_TRACE]}
+STAYS_UP = {"power-off-busybox": ["key-power-off: vtium asks init to power off", SIGNAL_TRACE]}
 
 # Cases that fail today for a reason outside vtium, each with the lines
 # that show it and why. Such a case passes with a note while it fails that
 # way, and fails once it no longer does, so its entry goes with the fix.
 KNOWN = {
     "power-off-after-s3": {
-        "shows": ["key-power-off: asking init to power off",
+        "shows": ["key-power-off: vtium asks init to power off",
                   "Reached target System Power Off",
                   "reboot: Power down",
                   "Kernel panic - not syncing: Attempted to kill init!"],

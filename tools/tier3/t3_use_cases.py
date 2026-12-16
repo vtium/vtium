@@ -161,14 +161,16 @@ TRIAL_TIMEOUT = 60
 HEAD_TIMEOUT = 30
 # What vtium logs once the trial's countdown shows on the console
 # (crates/vtium/src/app/words.rs, TRIAL_SHOWN).
-TRIAL_SHOWN = ("The countdown of the new configuration's trial is on screen: k keeps the "
-               "configuration, and any other key goes back.")
+TRIAL_SHOWN = ("The countdown of the live trial is on screen. k keeps the new configuration, "
+               "and any other key puts back the configuration that ran before.")
 # The built-in font's name, as vtium logs it (vtium_term's BUILTIN_NAME).
 BUILTIN = "vtium-builtin"
-# What vtium logs when the font helper cannot draw a font set's font, and the
-# built-in font draws in its place (crates/vtium/src/app/words.rs), and the
-# line each vtium logs first, its Revision.
-FELL_BACK = "so vtium uses its built-in font"
+# The part of what vtium logs when the font helper cannot draw a font set's
+# font, and the built-in font draws in its place, that the line of vtium in
+# one process (crates/vtium/src/app/words.rs) and the line of its drawing
+# process under the privilege split (crates/vtium/src/helper/words.rs)
+# share, and the line each vtium logs first, its Revision.
+FELL_BACK = "vtium uses its built-in font"
 REVISION = "log: vtium Revision "
 # The recorder of a demonstration video (t3_demo.Recorder), while one runs:
 # the run plays its case alone, at the recorder's size, and the recorder

@@ -273,7 +273,7 @@ Each of the case's seven variants runs on the minspec machine at 1366×768, name
 
 - `default-font-16`, `default-font-24` and `default-font-40` run the minspec console, so vtium draws Terminus.
 - `cullet-mono-24` and `cullet-mono-40` run vtium built with the full package's features, `bidi`, `gpu` and `images`, so vtium draws Cullet Mono.
-- `cullet-mono-16` runs that build too. At 16 pixels Cullet Mono's cell is 7×16, under its `min-cell`, so vtium logs the miss, `look default: cullet-mono takes a 7x16 cell, under its min-cell 8x16; terminus draws.`, and draws Terminus's 16-pixel strike.
+- `cullet-mono-16` runs that build too. At 16 pixels Cullet Mono's cell is 7×16, under its `min-cell`, so vtium logs the miss, `look default: terminus draws in place of cullet-mono, because the 7x16 character cell of cullet-mono is smaller than min-cell 8x16.`, and draws Terminus's 16-pixel strike.
 - `cullet-mono-removed-16` runs that build at 16 pixels, and `guest/setup` first removes the catalog's set `cullet-mono` from `/etc/vtium/fonts`, as the disc's `removed-frits` file names it. The look reads no font set file, so vtium must draw and log what `cullet-mono-16` does. Its guest gets the same batch file, since the look draws the same fonts.
 
 In each variant, every line in which vtium names the font it chose must name the look's own frit: `default.terminus` in the minspec console and `default.cullet-mono` in the full one, which chooses Cullet Mono before it judges the cell. A console that read the catalog's set would name `terminus` or `cullet-mono`.

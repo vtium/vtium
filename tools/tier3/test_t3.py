@@ -2369,7 +2369,7 @@ class VariantTest(unittest.TestCase):
 
 # The console after key-reboot on the guest without systemd, as sysvinit
 # and its scripts left it.
-REBOOT_SYSVINIT = ["[ 9.1] vtium[404]: key-reboot: asking init to reboot",
+REBOOT_SYSVINIT = ["[ 9.1] vtium[404]: key-reboot: vtium asks init to reboot",
                    "INIT: Switching to runlevel: 6",
                    "Will now restart.",
                    "[ 12.0] reboot: Restarting system"]
@@ -2383,29 +2383,29 @@ class PowerTest(unittest.TestCase):
     # A console log as each action leaves it, systemd's status lines
     # colored as on the guest's serial console.
     OK = "[\x1b[0;32m  OK  \x1b[0m] "
-    POWER_OFF = ["[ 9.1] vtium[404]: key-power-off: asking init to power off",
+    POWER_OFF = ["[ 9.1] vtium[404]: key-power-off: vtium asks init to power off",
                  OK + "Reached target Unmount All Filesystems.",
                  OK + "Reached target System Power Off.",
                  "[ 12.0] reboot: Power down"]
     LOGS = {
-        "reboot": ["[ 9.1] vtium[404]: key-reboot: asking init to reboot",
+        "reboot": ["[ 9.1] vtium[404]: key-reboot: vtium asks init to reboot",
                    OK + "Stopped target Graphical Interface.",
                    OK + "Reached target Unmount All Filesystems.",
                    OK + "Reached target System Reboot.",
                    "[ 12.0] reboot: Restarting system"],
-        "reboot-hard": ["[ 9.1] vtium[404]: key-reboot: restarting the kernel at once",
+        "reboot-hard": ["[ 9.1] vtium[404]: key-reboot: vtium restarts the kernel at once",
                         "[ 9.2] reboot: Restarting system"],
         "power-off": POWER_OFF,
         "power-off-after-s3": POWER_OFF,
-        "suspend": ["[ 9.1] vtium[404]: key-suspend: suspending",
+        "suspend": ["[ 9.1] vtium[404]: key-suspend: vtium suspends the system",
                     OK + "Reached target Sleep.",
                     "[ 9.1] vtium[404]: key-suspend: logind took the request",
                     "         Starting System Suspend...",
                     OK + "Finished System Suspend."],
-        "suspend-sysfs": ["[ 9.1] vtium[404]: key-suspend: suspending",
-                          "[ 9.1] vtium[404]: key-suspend: writing mem to /sys/power/state"],
+        "suspend-sysfs": ["[ 9.1] vtium[404]: key-suspend: vtium suspends the system",
+                          "[ 9.1] vtium[404]: key-suspend: vtium writes mem to /sys/power/state"],
         "reboot-sysvinit": REBOOT_SYSVINIT,
-        "power-off-sysvinit": ["[ 9.1] vtium[404]: key-power-off: asking init to power off",
+        "power-off-sysvinit": ["[ 9.1] vtium[404]: key-power-off: vtium asks init to power off",
                                "INIT: Switching to runlevel: 0",
                                "Will now halt.",
                                "[ 9.9] reboot: Power down"],
@@ -2414,11 +2414,11 @@ class PowerTest(unittest.TestCase):
         "power-off-busybox": ["           vtium-404     [000] d..2.     9.100500: "
                               "signal_generate: sig=38 errno=0 code=0 comm=busybox pid=1 "
                               "grp=1 res=1",
-                              "[ 9.1] vtium[404]: key-power-off: asking init to power off"],
+                              "[ 9.1] vtium[404]: key-power-off: vtium asks init to power off"],
     }
     # vtium's warning at its start where PID 1 neither catches nor blocks
     # SIGRTMIN+4.
-    WARNING = ("[ 3.2] vtium[404]: config: the key-power-off key will not work: the init "
+    WARNING = ("[ 3.2] vtium[404]: config: the key-power-off key will not work. The init "
                "system (PID 1) neither handles nor blocks SIGRTMIN+4 (signal 38, from SigCgt "
                "and SigBlk in /proc/1/status). Unbind the key, or use an init system that "
                "powers off on that signal, such as systemd or sysvinit.")
@@ -2590,9 +2590,9 @@ class PowerTest(unittest.TestCase):
         why = self.judge(case, unwarned, since=0)
         self.assertIn("no 'the key-power-off key will not work' on the console before the key",
                       why or "")
-        unsure = ("[ 3.2] vtium[404]: config: the key-power-off key may not work: vtium cannot "
+        unsure = ("[ 3.2] vtium[404]: config: the key-power-off key may not work. vtium cannot "
                   "tell whether the init system (PID 1) handles SIGRTMIN+4 (signal 38), "
-                  "because /proc/1/status could not be read: denied\r\n").encode()
+                  "because vtium cannot read /proc/1/status: denied\r\n").encode()
         why = self.judge(case, unsure + unwarned, since=len(unsure))
         self.assertIn("will not work' on the console before the key", why or "")
         # A warning after the key is not the warning at vtium's start.
@@ -2653,7 +2653,7 @@ class PowerTest(unittest.TestCase):
         # The tier 3 run with a vtium that sent SIGUSR2: busybox init shut
         # the guest down before t3-console forwarded vtium's line, and the
         # shutdown is the reason given.
-        serial = self.log(case, drop="key-power-off: asking init",
+        serial = self.log(case, drop="key-power-off: vtium asks init",
                           extra=["The system is going down NOW!", "Requesting system poweroff",
                                  "[ 7.785749] reboot: Power down"])
         self.assertEqual(t3_power.judge(case, serial, len(self.before(case)), "guest-shutdown"),
@@ -2664,7 +2664,7 @@ class PowerTest(unittest.TestCase):
         # logs in, where every other case that does not suspend waits for
         # the VM to end; the disc has the kernel trace the signals to PID 1.
         self.assertEqual(t3_power.STAYS_UP, {
-            "power-off-busybox": ["key-power-off: asking init to power off",
+            "power-off-busybox": ["key-power-off: vtium asks init to power off",
                                   "signal_generate: "]})
         for case in t3_power.CHECKS:
             with self.subTest(case):
@@ -2681,7 +2681,7 @@ class PowerTest(unittest.TestCase):
                             ("reboot", "[ 12.1] reboot: Power down"),
                             ("power-off", "[ 12.1] reboot: Restarting system"),
                             ("suspend", "[ 12.1] reboot: Restarting system"),
-                            ("suspend", "[ 9.1] key-suspend: writing mem to /sys/power/state"),
+                            ("suspend", "[ 9.1] key-suspend: vtium writes mem to /sys/power/state"),
                             ("suspend-sysfs", PowerTest.OK + "Reached target Sleep.")):
             with self.subTest(case):
                 why = self.judge(case, self.log(case, extra=[extra]))
@@ -3203,7 +3203,7 @@ class BusyboxTest(unittest.TestCase):
         self.assertEqual(errors, {})
         self.assertEqual(list(caps), ["power-off-busybox"])
         self.assertEqual(vm.did, [("keys", ("ctrl", "alt", "end")),
-                                  ("wait", "key-power-off: asking init to power off", len(before)),
+                                  ("wait", "key-power-off: vtium asks init to power off", len(before)),
                                   ("wait", "signal_generate: ", len(before)),
                                   ("type", "tester\n"), ("type", "tester\n"),
                                   ("event", "T3-LOGIN")])
@@ -4726,8 +4726,8 @@ class HeadsTest(unittest.TestCase):
         self.addCleanup(d.cleanup)
         vm = mock.Mock(serial=os.path.join(d.name, "serial.log"))
         old = ("[    7.7] vtium[774]: display Virtual-1 stays off: no rule in vtium.conf "
-               "matches it; add the rule `display connector:pci-0000:00:01.0/Virtual-1 -> "
-               "desk` to give it a head\n")
+               "matches it. Add the rule `display connector:pci-0000:00:01.0/Virtual-1 -> "
+               "desk` to send the display to a display group.\n")
         new = old.replace("[    7.7] vtium[774]", "[   23.1] vtium[1043]")
         with open(vm.serial, "w") as f:
             f.write(old + new)
@@ -5616,7 +5616,7 @@ esac
             # the defect the case covers: the wait ran out while VT 1 was shown
             "gave up": (agent_state(pid=(400, 17.5), fg=1),
                         "[   18.2] vtium[400]: no display appeared within 15 s "
-                        "(display-wait), so vtium exits\n",
+                        "(display-wait). vtium exits.\n",
                         "vtium logged 'no display appeared within 15 s' while VT 1"),
         }
         for name, (lines, serial, why) in wrong.items():
@@ -5636,7 +5636,7 @@ esac
                     back + 0.5, back))
             if gone is not None:
                 out.append("[ %10.6f] vtium[%d]: no display appeared within %d s "
-                           "(display-wait), so vtium exits" % (gone, pid, wait))
+                           "(display-wait). vtium exits." % (gone, pid, wait))
             return "\r\n".join(out) + "\r\n"
         self.assertEqual(t3_heads.judge_return(log(21.0, 36.004), 400, 15), (None, 15))
         wrong = {
@@ -9018,8 +9018,9 @@ done
                 "revert said 1 s left to press k.",
                 "revert said trial reverted 2",
                 "revert said removed\t/etc/vtium/fonts/t3-revert.vtfrit",
-                "revert said vtium-config: The vtium on VT 2 went back to the configuration it "
-                "ran before, because a key other than k was pressed or none was pressed in time.",
+                "revert said vtium-config: vtium on VT 2 went back to the configuration that it "
+                "ran before the live trial. A person pressed a key other than [k], or pressed no "
+                "key in time.",
                 "revert said Nothing was installed.",
                 "revert status 1", "revert frit none", "revert left 0", "revert conf 0",
                 "revert etc same", "revert after 765"]
@@ -9098,13 +9099,13 @@ done
                 self.typed = self.typed[:-1]
 
     # A line the console logged before the request: an earlier trial's.
-    EARLIER = (b"[    7.0] vtium[765]: vtium went back to the configuration it ran "
-               b"before the trial.\n")
+    EARLIER = (b"[    7.0] vtium[765]: vtium went back to the configuration that ran "
+               b"before the live trial.\n")
     # What vtium logs while the agent works: apply asked it to revert, and
     # it went back; or its own time limit ran out.
     ASKED = "[   20.0] vtium[765]: %s\r\n" % t3_apply.REVERT_ASKED
-    BACK = ("[   20.1] vtium[765]: \x1b[0mvtium went back to the configuration it "
-            "ran before the trial.\n")
+    BACK = ("[   20.1] vtium[765]: \x1b[0mvtium went back to the configuration that "
+            "ran before the live trial.\n")
     TIMED_OUT = "[   40.0] vtium[765]: \x1b[33m%s\x1b[0m\n" % t3_apply.TRIAL_TIMED_OUT
 
     def drive_revert(self, answer=None, logged=None, echo=True):
@@ -9240,9 +9241,15 @@ done
         for line, why in (
                 ("the frit t3-apply: line 2: the key cel is not a frit key",
                  "the new vtium does not draw with the set t3-apply: the frit t3-apply: "),
-                ("the font helper could not draw the font (it exited), so vtium uses its "
-                 "built-in font, one character at a time with no combined characters",
-                 "the new vtium does not draw with the set t3-apply: the font helper "),
+                ("vtium uses its built-in font, one character at a time and with no combined "
+                 "characters, because the font helper could not draw the font (it exited)",
+                 "the new vtium does not draw with the set t3-apply: vtium uses its "),
+                ("vtium logs no more warnings about the font set t3-apply until the next "
+                 "boot. The font helper sent more than 64 of these warnings.",
+                 "the new vtium does not draw with the set t3-apply: vtium logs no more "),
+                ("vtium keeps every font of the font set t3-apply and goes on with the font "
+                 "helper that vtium started last. The font helper exited",
+                 "the new vtium does not draw with the set t3-apply: vtium keeps every "),
                 ("the font helper exited with status 1; restarting it (1 of 3 this boot)",
                  "the new vtium does not draw with the set t3-apply: the font helper "),
                 ("the font t3-apply is not drawn (no cell): vtium draws its built-in font",
@@ -9324,8 +9331,8 @@ class TrialTest(unittest.TestCase):
             "key": ["kept keyboard pressed k", "kept kept"],
             "end": ["kept said trial wait 2", "kept said trial shown 2",
                     "kept said trial kept 2",
-                    "kept said The vtium on VT 2 keeps the new configuration, because k was "
-                    "pressed at the machine.",
+                    "kept said vtium on VT 2 keeps the configuration of the live trial, because "
+                    "a person pressed [k] at the machine.",
                     "kept said wrote\t/etc/vtium/vtium.conf", "kept said vts reloaded 2 ok",
                     "kept status 0", "kept etc changed > f 644 root ./vtium.conf.bak",
                     "kept etc changed < 7149e55c  ./vtium.conf",
@@ -9339,9 +9346,9 @@ class TrialTest(unittest.TestCase):
                       "revert said trial shown 2", "revert shown"],
             "end": ["revert said trial shown 2", "revert said 1 s left to press k.",
                     "revert said trial reverted 2",
-                    "revert said vtium-config: The vtium on VT 2 went back to the configuration "
-                    "it ran before, because a key other than k was pressed or none was pressed "
-                    "in time.",
+                    "revert said vtium-config: vtium on VT 2 went back to the configuration "
+                    "that it ran before the live trial. A person pressed a key other than [k], "
+                    "or pressed no key in time.",
                     "revert said Nothing was installed.", "revert status 1", "revert etc same",
                     "revert conf palette = nord", "revert conf policy = open", "revert left 0",
                     "revert staged 0", "revert after 798"]},
@@ -9357,8 +9364,8 @@ class TrialTest(unittest.TestCase):
             "start": ["reload candidate < palette = nord", "reload candidate > palette = solarized",
                       "reload before 798", "reload keyboard made",
                       "reload said trial shown 2", "reload shown"],
-            "reload": ["reload reload said The vtium on VT 2 did not reload, because a trial of "
-                       "a configuration runs. Ask again once the trial ends.",
+            "reload": ["reload reload said vtium on VT 2 did not reload, because a live trial "
+                       "runs. Ask again after the live trial ends.",
                        "reload reload status 1"],
             "signal": ["reload sent INT"],
             "end": ["reload said trial shown 2", "reload said trial stopped 2",
@@ -9636,7 +9643,8 @@ class TrialTest(unittest.TestCase):
                 if self.restart:
                     self.pid, self.restarts = 812, 1
                     with open(self.serial, "ab") as f:
-                        f.write(("[   30.0] vtium[799]: %s, which stays closed\n"
+                        f.write(("[   30.0] vtium[799]: %s, and a closed policy stays closed "
+                                 "while vtium runs.\n"
                                  "[   31.0] vtium[812]: head console: console 1 takes back the "
                                  "session\n" % t3_trial.BY_RESTART).encode())
             if request == "ptys":
@@ -9678,7 +9686,7 @@ class TrialTest(unittest.TestCase):
     # process why the trial goes back, and its drawing process that it went
     # back, as in tier 3's console log.
     WENT_BACK = "[   20.1] vtium[799]: %s\n" % t3_apply.WENT_BACK
-    ENDED = {"kept": "[   20.0] vtium[799]: vtium keeps the configuration it tried.\n",
+    ENDED = {"kept": "[   20.0] vtium[799]: vtium keeps the configuration of the live trial.\n",
              "revert": "[   20.0] vtium[798]: broker: %s\r\n" % t3_apply.REVERT_ASKED + WENT_BACK,
              "killed": "[   20.0] vtium[798]: broker: %s\r\n" % t3_apply.TRIAL_CLOSED + WENT_BACK,
              "reload": "[   20.0] vtium[798]: broker: %s\r\n" % t3_apply.REVERT_ASKED + WENT_BACK,
@@ -9928,7 +9936,7 @@ printf 'wrote\t/etc/vtium/vtium.conf\n'
     # vtium reload during a trial, as a fake console below T3_AGENT_ROOT.
     FAKE_RELOAD = """#!/bin/bash
 [ "$1 $2" = "reload --vt=tty2" ] || exit 2
-echo "The vtium on VT 2 did not reload, because a trial of a configuration runs. Ask again once the trial ends."
+echo "vtium on VT 2 did not reload, because a live trial runs. Ask again after the live trial ends."
 exit 1
 """
 
@@ -10257,7 +10265,7 @@ class SplitTest(unittest.TestCase):
         self.assertIn("printf 'm vtium seat\\n' > /usr/lib/sysusers.d/vtium-seatd.conf", setup)
 
     def test_a_reload_keeps_both_processes_and_leaves_the_unit_active(self):
-        said = "said The vtium on VT 2 reloaded vtium.conf."
+        said = "said vtium on VT 2 reloaded vtium.conf."
         sent = ["conf palette = nord", said, "reloaded vtium@tty2.service"]
         before = t3_split.parse_drawer(self.DRAWER)
         state = ["unit active running"]
@@ -10265,7 +10273,7 @@ class SplitTest(unittest.TestCase):
         other_root = t3_split.parse_drawer(["root 790 0 0 0 0", *self.DRAWER[1:]])
         other_drawer = t3_split.parse_drawer([self.DRAWER[0], "drawer 791 parent 780",
                                               *self.DRAWER[2:]])
-        failed = ["conf palette = nord", "said The vtium on VT 2 closed the connection without "
+        failed = ["conf palette = nord", "said vtium on VT 2 closed the connection without "
                   "an answer.", "reload failed with status 1"]
         for args, why in (
                 ((failed, before, before, state), "vtium reload did not exit 0"),
@@ -10313,7 +10321,7 @@ class SplitTest(unittest.TestCase):
             self.assertIn(check, t3_evaluate.NO_BASELINE)
 
     def test_a_reload_in_one_process_keeps_its_process_and_runs_on_the_minspec_tree(self):
-        said = "said The vtium on VT 2 reloaded vtium.conf."
+        said = "said vtium on VT 2 reloaded vtium.conf."
         sent = ["conf palette = nord", said, "reloaded vtium@tty2.service"]
         one = t3_split.parse_drawer(["root 780 0 0 0 0", "no drawer"])
         state = ["unit active running"]
@@ -10332,7 +10340,7 @@ class SplitTest(unittest.TestCase):
         self.assertEqual(v["checks"], [t3_split.RELOAD_ONE])
         self.assertTrue(v["agent"])
         self.assertEqual(t3_evaluate.BASELINES_OF["reload-direct"], "2d-potato-min")
-        self.assertEqual(t3_split.RELOADED_ONE, "vtium.conf was reloaded.")
+        self.assertEqual(t3_split.RELOADED_ONE, "vtium reloaded vtium.conf.")
 
     def test_under_logind_only_the_drawing_process_holds_devices(self):
         # Under logind no seatd runs, and the greeter-session check judges
@@ -10543,7 +10551,7 @@ class SessionsTest(unittest.TestCase):
     JOURNAL = "".join(
         ["[   24.84] vtium[776]: broker: head console: console 1: %s. The session runs on.\n"
          % t3_sessions.RESTARTED] * 6
-        + ["[   24.88] vtium[776]: broker: head console: console 1: %s.\n" % t3_sessions.TOO_QUICK,
+        + ["[   24.88] vtium[776]: broker: head console: console 1: %s\n" % t3_sessions.TOO_QUICK,
            "[   24.89] vtium[777]: broker: head console console 1: the session process ended "
            "for good: Signal(9)\n"])
 
@@ -11651,7 +11659,8 @@ class FontSourcesTest(unittest.TestCase):
     OUTLINE = ("[    7.80] vtium[769]: the frit %s draws in its outline font's %dx%d cell "
                "at %d pixels\n")
     WAITED = ("[    7.79] vtium[769]: the font set %s's cell at %d pixels is not known (the font "
-              "helper gave no answer in 100 ms): it draws as wide as the built-in font\n")
+              "helper gave no answer in 100 ms). The font set draws as wide as the built-in "
+              "font.\n")
     LATE = ("[    8.20] vtium[769]: the frit %s's %dx%d cell at %d pixels came after the "
             "wait: it draws in it from the next frame\n")
 
@@ -12975,15 +12984,15 @@ done
         self.assertEqual(t3_use_cases.facts("", "console")["cell"], None)
         # a refused switch names the font asked for, its trial's size taken off
         refused = self.LOG + ("[   13.0] vtium[700]: app: OSC 50 asked for the font trial:24:wide: "
-                              "the font is not active; the font stays mono, and OSC 50's "
-                              "further refusals are counted until a switch\n")
+                              "the font is not active. The font stays mono. vtium counts the "
+                              "later refusals of OSC 50 until a font switch.\n")
         self.assertEqual(t3_use_cases.facts(refused, "console")["font"], "wide")
         # a font set whose font is not active draws the built-in font
         inactive = ("[ 1.0] vtium[700]: log: vtium Revision v1\n"
-                    "[ 1.1] vtium[700]: the font helper could not draw the font (the font helper "
-                    "failed: source=bdf:/f/wide.bdf: vtium treats this file as missing, because it "
-                    "is not among the active fonts.), so vtium uses its built-in font, one "
-                    "character at a time with no combined characters\n"
+                    "[ 1.1] vtium[700]: vtium uses its built-in font, one character at a time "
+                    "and with no combined characters, because the font helper could not draw the "
+                    "font (the font helper failed: source=bdf:/f/wide.bdf: vtium treats this file "
+                    "as missing, because it is not among the active fonts.)\n"
                     "[ 1.2] vtium[700]: head console: font set wide, cell 8x16, grid 100x30, "
                     "palette legacy\n")
         facts = t3_use_cases.facts(inactive, "console")
@@ -13806,7 +13815,7 @@ class GhosttyTest(unittest.TestCase):
               "(/etc/vtium/looks/t3-ghostty-crt.vtlook:7): spatial filter 1 of 1, crt "
               "(/etc/vtium/shaders/crt.glsl), on head console, display Virtual-1: loaded in "
               "Ghostty's dialect on the desktop OpenGL context 4.3 (Core Profile) Mesa "
-              "26.2.5-arch1.1, and its translation report is empty")
+              "26.2.5-arch1.1. The translation report is empty.")
 
     def test_the_variant(self):
         v = t3_scenario.VARIANTS["gl-1280x800-ghostty"]
@@ -13867,8 +13876,8 @@ class TestIdentify(unittest.TestCase):
     """The identify check (t3_identify): vtium identify on the VT on screen,
     the label it shows at the display's top, and the label's going."""
 
-    SAID = ("The vtium on VT 2 labels each of its displays for 5 seconds with the "
-            "display's name and the name of its head.")
+    SAID = ("vtium on VT 2 labels each of its displays for 5 seconds with the name of "
+            "the display and the name of its display group.")
 
     def lines(self, code="0", said=SAID):
         return ["T3-IDENTIFY-EXIT %s" % code, "T3-IDENTIFY-SAID %s" % said,
@@ -13898,7 +13907,7 @@ class TestIdentify(unittest.TestCase):
         for code, said, why in (
                 ("1", "No vtium runs on VT 1, the VT on screen", "exited '1'"),
                 (None, None, "exited None"),
-                ("0", "The vtium on VT 3 labels each of its displays", "another vtium"),
+                ("0", "vtium on VT 3 labels each of its displays", "another vtium"),
                 ("0", "", "another vtium")):
             with self.subTest(code=code, said=said):
                 self.assertIn(why, t3_identify.judge_said(code, said))

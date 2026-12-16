@@ -106,6 +106,11 @@ CELL = "cell size 8x8"
 # The start of the line vtium logs when the font helper cannot draw the set
 # and vtium falls back to its built-in font (crates/vtium/src/helper/process.rs).
 HELPER_FAILED = "the font helper could not draw the font"
+# The parts of vtium's lines about the font helper that name it after the
+# line's first sentence (crates/vtium/src/helper/words.rs): the font helper
+# sent more warnings than vtium logs, and a restart that added the set's
+# fonts one at a time found none that makes it fail.
+HELPER_TROUBLE = ("The font helper sent more than", "and goes on with the font helper")
 # A copy of the set that apply's check reads: its path, and the owner and
 # mode of the folder that holds it, as the agent's program writes them down.
 CHECKED_COPY = re.compile(r"/run/vtium-config-apply-[^/ ]+/t3-apply\.vtfrit root 700")
@@ -122,17 +127,19 @@ REVERT_TIMEOUT = 120
 # The line vtium logs when a trial goes back (crates/vtium/src/app/words.rs,
 # WENT_BACK), and the start of apply's lines that say the trial was kept or
 # went back (crates/vtium-config-core/src/apply/trial.rs).
-WENT_BACK = "vtium went back to the configuration it ran before the trial."
+WENT_BACK = "vtium went back to the configuration that ran before the live trial."
 # Why a trial went back, as vtium logs it before it goes back: apply asked
 # it to revert, the connection that asked for the trial closed, or the
 # trial's own time limit ran out (crates/vtium/src/app/words.rs, and for
 # the first two under the privilege split the root process's
 # crates/vtium/src/broker/words.rs: REVERT_ASKED, TRIAL_CLOSED and
 # TRIAL_TIMED_OUT).
-REVERT_ASKED = "vtium was asked to revert the new configuration it is trying."
-TRIAL_CLOSED = ("The connection that asked for the trial of a new configuration closed before "
-                "the configuration was installed, so vtium goes back.")
-TRIAL_TIMED_OUT = "The trial of a new configuration was not ended in time, so vtium goes back."
+REVERT_ASKED = "A request asked vtium to revert the new configuration of the live trial."
+TRIAL_CLOSED = ("vtium goes back to the configuration from before the live trial. The connection "
+                "that asked for the live trial closed before vtium-config installed the new "
+                "configuration.")
+TRIAL_TIMED_OUT = ("vtium goes back to the configuration that ran before, because the time for "
+                   "the live trial ran out.")
 # How long vtium may take to log why a trial went back once apply ended.
 LOG_TIMEOUT = 10
 TRIAL_KEPT = "trial kept "
@@ -249,6 +256,7 @@ def font_verdict(text, pid):
             for line in ESCAPES.sub("", text).splitlines() if prefix in line]
     for line in said:
         if (line.startswith("the frit ") or line.startswith("the font helper ")
+                or any(part in line for part in HELPER_TROUBLE)
                 or "vtium draws its built-in font" in line
                 or "vtium uses its built-in font" in line):
             return "the new vtium does not draw with the set t3-apply: %s" % line
