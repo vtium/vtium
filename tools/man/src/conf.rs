@@ -283,7 +283,7 @@ mod tests {
             .unwrap_or_default();
         assert_eq!(
             body,
-            "A head is a screen, with consoles.\n.PP\n.RS 4\n.nf\n# look = default\n[look big]\n[display-group console]\n.fi\n.RE\n.PP\nNext.\n"
+            "A head is a screen, with consoles.\n.PP\n.RS 4\n.nf\n# look = default\n[look big]\n[display\\-group console]\n.fi\n.RE\n.PP\nNext.\n"
         );
     }
 }
