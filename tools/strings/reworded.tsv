@@ -27,3 +27,8 @@ vtium-config-core
 docs/architecture/platform/ADR-1403-keys.tsv
 docs/architecture/platform/ADR-1407-commands.tsv
 docs/architecture/platform/ADR-1407-options.tsv
+# vtium itself, in parts: the app, the console, the GPU path and the crate root
+vtium/src/app
+vtium/src/console
+vtium/src/gpu
+vtium/src/words.rs

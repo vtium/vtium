@@ -18,7 +18,7 @@
 
 use vtium_term::{PALETTE_NAMES, Palette};
 
-use super::{App, words};
+use super::App;
 use crate::config::{Config, keys};
 use crate::head::Head;
 
@@ -110,13 +110,29 @@ impl App {
             };
             log::info!(
                 "{}",
-                words::head_line(head.name(), &now.font, now.cell, now.grid, &palette)
+                head_line(head.name(), &now.font, now.cell, now.grid, &palette)
             );
             if let Some(head) = self.heads.get_mut(h) {
                 head.said = Some(now);
             }
         }
     }
+}
+
+/// The head line: head `head` draws the font set `font` in a character
+/// cell of `w` by `h` pixels, at a grid of `cols` columns and `rows` rows,
+/// in the palette `palette`. vtium logs the line at info, so no person
+/// needs it on screen, and tier 3's runner of vtium-config's use cases
+/// reads it. So its form stays as ADR-1516 D5 writes it, and the key
+/// `palette` keeps its name there.
+fn head_line(
+    head: &str,
+    font: &str,
+    (w, h): (u32, u32),
+    (cols, rows): (usize, usize),
+    palette: &str,
+) -> String {
+    format!("head {head}: font set {font}, cell {w}x{h}, grid {cols}x{rows}, palette {palette}") // not on screen: an info line that tier 3's runner reads (ADR-1516 D5)
 }
 
 #[cfg(test)]
@@ -132,7 +148,6 @@ mod tests {
     use vtium_platform::display::{DisplayId, Event};
 
     use super::super::tests::{Still, no_fonts, seat, seat_with, shown};
-    use super::super::words;
     use super::App;
     use crate::getty::tests::logged;
     use crate::layout::Zoom;
@@ -144,7 +159,7 @@ mod tests {
     /// The head line of head `a`, which draws the built-in font set in
     /// its 8x16 cell, at the grid `grid` in the palette `palette`.
     fn line(grid: (usize, usize), palette: &str) -> String {
-        words::head_line("a", crate::font::BUILTIN_NAME, (8, 16), grid, palette)
+        super::head_line("a", crate::font::BUILTIN_NAME, (8, 16), grid, palette)
     }
 
     // The head line reads as ADR-1516 D5 writes it, which tier 3's runner
@@ -155,7 +170,7 @@ mod tests {
     #[test]
     fn the_head_line_reads_as_its_record_writes_it() {
         assert_eq!(
-            words::head_line("console", "mono", (8, 16), (100, 30), "vga"),
+            super::head_line("console", "mono", (8, 16), (100, 30), "vga"),
             "head console: font set mono, cell 8x16, grid 100x30, palette vga"
         );
     }
@@ -238,7 +253,7 @@ mod tests {
         let (cell, grid) = (head.cell, head.grid);
         assert_ne!(cell, (8, 16), "the zoom changed the cell");
         assert_eq!(grid, (40, 10), "the grid is as it was");
-        let want = words::head_line("a", crate::font::BUILTIN_NAME, cell, grid, "legacy");
+        let want = super::head_line("a", crate::font::BUILTIN_NAME, cell, grid, "legacy");
         assert_eq!(head_lines(), [want], "the new cell, once");
         app.turn(Instant::now());
         assert_eq!(head_lines(), Vec::<String>::new(), "nothing changed");
@@ -274,7 +289,7 @@ mod tests {
         output(&mut app, b"\x1b]50;t\x07");
         let head = app.heads.first().unwrap();
         let (cell, grid) = (head.cell, head.grid);
-        let want = words::head_line("a", "t", cell, grid, "legacy");
+        let want = super::head_line("a", "t", cell, grid, "legacy");
         assert_eq!(head_lines(), [want], "the new font set, once");
         app.turn(Instant::now());
         assert_eq!(head_lines(), Vec::<String>::new(), "nothing changed");

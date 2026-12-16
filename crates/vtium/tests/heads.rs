@@ -5990,7 +5990,7 @@ fn a_broken_closed_file_runs_nothing_and_shows_the_panic_screen_on_the_boot_disp
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("the display guard lights display") && l.ends_with(line)),
+            .any(|l| l.starts_with("the display guard turns on display") && l.ends_with(line)),
         "{lines:#?}"
     );
     let screen = |a: &App| {
@@ -7456,7 +7456,7 @@ fn a_looks_frit_others_can_change_draws_the_built_in_font_with_one_line() {
     let (mut s, _) = reset_seat(&dir, heads, fonts);
     let shown = g.display();
     let line = format!(
-        "look g: g cannot draw, so the built-in font draws in its place. vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only its owner can change it."
+        "look g: the built-in font draws in place of g. vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only its owner can change it."
     );
     let about = |lines: &[String]| -> Vec<String> {
         lines
@@ -8370,11 +8370,12 @@ mod gpu_path {
         let lines = lines_until(&mut s, |l| renderers(l).len() == 3);
         let refused: Vec<&String> = lines
             .iter()
-            .filter(|l| l.contains("the GPU path cannot set it up"))
+            .filter(|l| l.contains("The GPU path cannot set up the display"))
             .collect();
         assert_eq!(refused.len(), 1, "{lines:#?}");
         assert!(
-            refused[0].starts_with("display MEM-2: the GPU path cannot set it up at 640x320"),
+            refused[0].starts_with("display MEM-2: display group ")
+                && refused[0].contains("The GPU path cannot set up the display at 640x320"),
             "{lines:#?}"
         );
         assert_eq!(renderers(&lines), ["gpu", "cpu", "cpu"], "{lines:#?}");
@@ -8446,7 +8447,7 @@ mod gpu_path {
         let _ = lines_until(&mut s, |l| renderers(l).len() == 3);
         let drawn = gpu.drawn.load(SeqCst);
         s.memory("/dev/mem1").set_mode(400, 200);
-        let mut lines = lines_until(&mut s, |l| count_of(l, "cannot set it up") == 1);
+        let mut lines = lines_until(&mut s, |l| count_of(l, "cannot set up the display") == 1);
         draw_both(&mut s, "a");
         draw_both(&mut s, "b");
         lines.extend(logged());
@@ -8475,7 +8476,11 @@ mod gpu_path {
             s.memory("/dev/mem1").set_mode(320, 160);
             lines.extend(lines_until(&mut s, |l| renderers(l).len() == 3));
         }
-        assert_eq!(count_of(&lines, "cannot set it up"), 3, "{lines:#?}");
+        assert_eq!(
+            count_of(&lines, "cannot set up the display"),
+            3,
+            "{lines:#?}"
+        );
         assert_eq!(
             count_of(&lines, "it draws on the GPU path"),
             3,
@@ -8484,9 +8489,9 @@ mod gpu_path {
         s.memory("/dev/mem1").set_mode(640, 320);
         let mut lines = lines_until(&mut s, |l| count_of(l, "the GPU path failed") == 1);
         assert!(
-            lines
-                .iter()
-                .any(|l| l.contains("refused it again after 3 trips back to it")),
+            lines.iter().any(
+                |l| l.contains("refused the GPU path again after 3 trips back to the GPU path")
+            ),
             "{lines:#?}"
         );
         let drawn = gpu.drawn.load(SeqCst);
@@ -8495,7 +8500,11 @@ mod gpu_path {
         draw_both(&mut s, "b");
         lines.extend(logged());
         assert_eq!(count_of(&lines, "the GPU path failed"), 1, "{lines:#?}");
-        assert_eq!(count_of(&lines, "cannot set it up"), 0, "{lines:#?}");
+        assert_eq!(
+            count_of(&lines, "cannot set up the display"),
+            0,
+            "{lines:#?}"
+        );
         assert_eq!(
             count_of(&lines, "it draws on the GPU path"),
             0,

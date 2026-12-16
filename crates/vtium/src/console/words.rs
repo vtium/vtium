@@ -14,15 +14,15 @@ use super::{Mode, Which};
 pub const USAGE: &[&str] = &[
     "Usage: vtium console enable --direct|--seat N|--all | enable [N|--all] | disable N|--all | status | fallback N",
     "",
-    "enable makes vtium run on VT N, or on every VT, from its next start, and disable undoes that. N is 1 to 63, or ttyN.",
+    "enable makes vtium run on VT N, or on every VT, from its next start. disable reverses enable. N is 1 to 63, or ttyN.",
     "",
-    "--direct runs vtium in direct mode, which opens the screen and the keyboards itself as root, or takes them from seatd where seatd runs and vtium is built with libseat. --seat runs it in seat mode, which takes them from logind. Where vtium can split into a root process and a drawing process, seat mode uses vtium-seat-split@.service, and elsewhere vtium-seat@.service.",
+    "--direct runs vtium in direct mode. In direct mode, vtium opens the screen and the keyboards itself as root. Where seatd runs and vtium is built with libseat, vtium gets the screen and the keyboards from seatd. --seat runs vtium in seat mode, which gets the screen and the keyboards from logind. Where vtium can split into a root process and a drawing process, seat mode uses vtium-seat-split@.service, and elsewhere vtium-seat@.service.",
     "",
-    "enable with no mode changes nothing: it says which mode fits this machine and the command to run.",
+    "enable with no mode changes nothing. enable then shows the mode that fits this machine, and the command to run.",
     "",
-    "enable and disable need root, and they start or stop nothing now. disable turns off either mode. status shows what runs on each VT.",
+    "enable and disable need root. Neither command starts or stops anything now. disable turns off either mode. status shows what runs on each VT.",
     "",
-    "fallback N is what vtium-getty@.service runs when vtium on VT N fails: it starts a login prompt (getty) on VT N, unless that would stop another program.",
+    "vtium-getty@.service runs fallback N when vtium on VT N fails. fallback N starts a login prompt (getty) on VT N, unless the login prompt would stop another program.",
     "",
 ];
 
@@ -51,7 +51,7 @@ pub const TWO_MODES: &str = "enable takes one mode: --direct or --seat, not both
 /// The error of `vtium console disable` given a mode, `flag`.
 pub fn disable_no_mode(flag: &str) -> String {
     format!(
-        "disable takes no mode, so {flag} does not fit here. disable turns off vtium in whichever mode it has on each VT: give a VT number or --all"
+        "{flag} does not fit here, because disable takes no mode. disable turns off vtium on each VT, in either mode. Give a VT number or --all."
     )
 }
 
@@ -83,19 +83,19 @@ fn mode_name(mode: Mode) -> &'static str {
 pub fn seat_cannot_run(block: SeatBlock, which: &str) -> String {
     let why = match block {
         SeatBlock::Build => {
-            "Seat mode cannot run with this vtium: it is built without libseat and logind, and seat mode needs both."
+            "Seat mode cannot run with this vtium. Seat mode needs libseat and logind, and this vtium is built without them."
         }
         SeatBlock::Unit => {
-            "Seat mode cannot run here: no systemd unit directory has vtium-seat@.service. An install of a vtium built with libseat and logind ships it."
+            "Seat mode cannot run here, because no systemd unit folder has vtium-seat@.service. A vtium built with libseat and logind installs that unit."
         }
         SeatBlock::Masked => {
-            "Seat mode cannot run here: vtium-seat@.service is masked, so vtium leaves it alone. To unmask it, run systemctl unmask vtium-seat@.service."
+            "Seat mode cannot run here, because vtium-seat@.service is masked. vtium does not change a masked unit. To unmask the unit, run systemctl unmask vtium-seat@.service."
         }
         SeatBlock::Pam => {
-            "Seat mode cannot run here: there is no /etc/pam.d/vtium, the PAM file that seat mode opens vtium's own session with. An install of a vtium built with libseat and logind ships it."
+            "Seat mode cannot run here, because /etc/pam.d/vtium is missing. Seat mode opens the session of vtium with that PAM file. A vtium built with libseat and logind installs the file."
         }
         SeatBlock::Logind => {
-            "Seat mode cannot run here: logind manages no seat0 on this machine (there is no /run/systemd/seats/seat0)."
+            "Seat mode cannot run here, because logind manages no seat0 on this machine (/run/systemd/seats/seat0 is missing)."
         }
     };
     format!(
@@ -105,7 +105,7 @@ pub fn seat_cannot_run(block: SeatBlock, which: &str) -> String {
 
 /// The error of `vtium console` given a command it has not, `word`.
 pub fn unknown_verb(word: &str) -> String {
-    format!("vtium console has no command {word}: use enable, disable, status or fallback")
+    format!("vtium console has no command {word}. Use enable, disable, status or fallback.")
 }
 
 /// The error of `vtium console` given an option it has not, `word`.
@@ -123,13 +123,13 @@ pub fn not_a_vt(word: &str) -> String {
 
 /// What `vtium console enable` says on a machine not started with systemd,
 /// where it changes nothing.
-pub const NO_SYSTEMD: &str = "nothing to change: this machine was not started with systemd (there is no /run/systemd/system). To run vtium on a VT, have your init system start vtium --vt=ttyN --no-switchvt where it started a getty; see docs/systemd.md.";
+pub const NO_SYSTEMD: &str = "nothing to change: this machine does not run systemd (/run/systemd/system is missing). To run vtium on a VT, make your init system start vtium --vt=ttyN --no-switchvt in place of a getty. docs/systemd.md tells how.";
 
 /// The error of a command that changes systemd units, run without root;
 /// `words` is the command's words after `vtium console`.
 pub fn needs_root(words: &str) -> String {
     format!(
-        "this needs root, because it changes systemd units. For example: sudo vtium console {words}"
+        "this command needs root, because the command changes systemd units. For example: sudo vtium console {words}"
     )
 }
 
@@ -137,7 +137,7 @@ pub fn needs_root(words: &str) -> String {
 /// directory has.
 pub fn not_installed(prefix: &str) -> String {
     format!(
-        "{prefix}@.service, the unit of {mode_of}, is not installed: no systemd unit directory has it. The vtium package installs it in /usr/lib/systemd/system.",
+        "{prefix}@.service, the unit of {mode_of}, is not installed. No systemd unit folder has the unit. The vtium package installs the unit in /usr/lib/systemd/system.",
         mode_of = mode_of(prefix)
     )
 }
@@ -160,30 +160,30 @@ pub fn failed(line: &str, stderr: &str) -> String {
         text.push_str(said);
     }
     text.push('\n');
-    text.push_str("The steps after it were not done. Run the same command again to finish the change, or the opposite command (enable or disable) to undo it.");
+    text.push_str("vtium did not do the steps after that command. To finish the change, run the same command again. To reverse the change, run the opposite command (enable or disable).");
     text
 }
 
 /// The line `vtium console` prints before each `systemctl` call, `line`, it
 /// makes.
 pub fn running(line: &str) -> String {
-    format!("running systemctl {line}")
+    format!("vtium runs systemctl {line}")
 }
 
 /// The line `vtium console` prints before it links `path` to `to`.
 pub fn linking(path: &str, to: &str) -> String {
-    format!("linking {path} to {to}")
+    format!("vtium links {path} to {to}")
 }
 
 /// The line `vtium console` prints before it removes `path`.
 pub fn removing(path: &str) -> String {
-    format!("removing {path}")
+    format!("vtium removes {path}")
 }
 
 /// The line `vtium console` prints before it records `what` in `path`, for
 /// `disable` to restore.
 pub fn recorded(what: &str, path: &str) -> String {
-    format!("recording {what} in {path}")
+    format!("vtium records {what} in {path}")
 }
 
 /// The error of a file, `path`, that `vtium console` cannot write, because
@@ -217,33 +217,35 @@ pub const TEMPLATE_WHAT: &str = "where autovt@.service pointed";
 /// has an autovt link of its own that `disable` does not remove.
 pub fn kmscon_holds(n: u16, own_link: bool) -> String {
     let link = if own_link {
-        format!(", and rm /etc/systemd/system/autovt@tty{n}.service, which disable does not remove")
+        format!(
+            " Then run rm /etc/systemd/system/autovt@tty{n}.service, because disable does not remove that link."
+        )
     } else {
         String::new()
     };
     format!(
-        "kmscon (kmsconvt@tty{n}.service) runs on VT {n}. Free the VT first with systemctl disable --now kmsconvt@tty{n}.service, which ends every session on VT {n}{link}."
+        "kmscon (kmsconvt@tty{n}.service) runs on VT {n}. To free the VT, run systemctl disable --now kmsconvt@tty{n}.service. That command ends every session on VT {n}.{link}"
     )
 }
 
 /// Why `enable --all` refuses where kmscon runs on every VT.
-pub const KMSCON_TEMPLATE: &str = "kmscon runs on every VT: autovt@.service links to kmsconvt@.service. vtium can take every VT only on a machine without kmscon; systemctl disable kmsconvt@.service removes its links. To run vtium beside kmscon, give it one VT with vtium console enable N.";
+pub const KMSCON_TEMPLATE: &str = "kmscon runs on every VT, because autovt@.service links to kmsconvt@.service. vtium can take every VT only on a machine without kmscon. systemctl disable kmsconvt@.service removes the links of kmscon. To run vtium beside kmscon, give vtium one VT with vtium console enable N.";
 
 /// What `enable --all` says of VT `n`, which it leaves to kmscon.
 pub fn kept_kmscon(n: u16) -> String {
     format!(
-        "VT {n} stays with kmscon (kmsconvt@tty{n}), which is enabled, linked or running there. To free it, run systemctl disable --now kmsconvt@tty{n}.service; that ends every session on VT {n}."
+        "VT {n} stays with kmscon (kmsconvt@tty{n}), because kmscon is enabled, linked or active there. To free VT {n}, run systemctl disable --now kmsconvt@tty{n}.service. That command ends every session on VT {n}."
     )
 }
 
 /// Why `enable --all` leaves /etc/systemd/system/autovt@.service alone: it
 /// is a file, not a link.
-pub const TEMPLATE_NOT_LINK: &str = "vtium does not replace /etc/systemd/system/autovt@.service: it is a file, not a link, so someone wrote it on purpose.";
+pub const TEMPLATE_NOT_LINK: &str = "vtium does not replace /etc/systemd/system/autovt@.service, because that path is a file and not a link. Someone wrote that file on purpose.";
 
 /// Why `enable N` refuses VT `n`, where a development build of vtium runs.
 pub fn dev_holds(n: u16) -> String {
     format!(
-        "a development build of vtium (vtium-dev@tty{n}.service) runs on VT {n}. Run make vt-uninstall VT={n} to free it."
+        "a development build of vtium (vtium-dev@tty{n}.service) runs on VT {n}. To free VT {n}, run make vt-uninstall VT={n}."
     )
 }
 
@@ -251,14 +253,14 @@ pub fn dev_holds(n: u16) -> String {
 /// masked.
 pub fn masked(n: u16, prefix: &str) -> String {
     format!(
-        "{prefix}@tty{n}.service is masked, so vtium leaves it alone. To unmask it, run systemctl unmask {prefix}@tty{n}.service."
+        "{prefix}@tty{n}.service is masked, and vtium does not change a masked unit. To unmask the unit, run systemctl unmask {prefix}@tty{n}.service."
     )
 }
 
 /// Why `enable N` refuses VT `n`, whose own autovt link points to `to`.
 pub fn own_link_elsewhere(n: u16, to: &str) -> String {
     format!(
-        "/etc/systemd/system/autovt@tty{n}.service links to {to}, so vtium cannot be enabled on VT {n}. To give VT {n} to vtium, remove that link first."
+        "vtium console cannot enable vtium on VT {n}, because /etc/systemd/system/autovt@tty{n}.service links to {to}. To give VT {n} to vtium, remove that link first."
     )
 }
 
@@ -266,7 +268,7 @@ pub fn own_link_elsewhere(n: u16, to: &str) -> String {
 /// a link.
 pub fn own_link_not_link(n: u16) -> String {
     format!(
-        "vtium does not replace /etc/systemd/system/autovt@tty{n}.service: it is a file, not a link, so someone wrote it on purpose."
+        "vtium does not replace /etc/systemd/system/autovt@tty{n}.service, because that path is a file and not a link. Someone wrote that file on purpose."
     )
 }
 
@@ -285,14 +287,18 @@ pub fn already_given(n: u16, prefix: &str) -> String {
 pub fn moved(n: u16, from: &str, to: &str) -> String {
     if Mode::of(from) != Mode::of(to) {
         let (from, to) = (mode_of(from), mode_of(to));
-        return format!("VT {n} moves from {from} to {to}: the unit of {from} is disabled there.");
+        return format!(
+            "VT {n} moves from {from} to {to}. vtium console disables the unit of {from} there."
+        );
     }
     let how = if to == super::SEAT_SPLIT {
         "on which vtium splits into a root process and a drawing process"
     } else {
         "on which vtium runs as one process"
     };
-    format!("VT {n} moves to {to}@tty{n}.service, {how}: {from}@tty{n}.service is disabled there.")
+    format!(
+        "VT {n} moves to {to}@tty{n}.service, {how}. vtium console disables {from}@tty{n}.service there."
+    )
 }
 
 /// What `enable N` says once VT `n` is vtium's on the unit whose prefix
@@ -304,19 +310,21 @@ pub fn given(n: u16, unit: &str, running: bool) -> String {
         1 => String::new(),
         super::RESERVED_VT if running => String::new(),
         super::RESERVED_VT => format!(
-            ", and logind starts it when you switch to VT {n} (logind's reserved VT; a login prompt waiting there is stopped, but no session ends)"
+            " logind also starts vtium when you switch to VT {n}, logind's reserved VT. logind then stops a login prompt that waits there, but no session ends."
         ),
-        _ => format!(", and logind starts it when you switch to VT {n} while nothing runs there"),
+        _ => {
+            format!(" logind also starts vtium when you switch to VT {n} while nothing runs there.")
+        }
     };
     let now = if running {
         " vtium already runs there.".to_owned()
     } else {
         format!(
-            " To start it now, run systemctl start {unit}@tty{n}.service; that ends every session on VT {n}."
+            " To start vtium now, run systemctl start {unit}@tty{n}.service. That command ends every session on VT {n}."
         )
     };
     format!(
-        "vtium is enabled {in_unit} on VT {n}. systemd starts it there at the next boot{switch}.{now}",
+        "vtium is enabled {in_unit} on VT {n}. systemd starts vtium there at the next boot.{switch}{now}",
         in_unit = in_unit(unit)
     )
 }
@@ -331,7 +339,7 @@ pub fn not_given(n: u16) -> String {
 pub fn taken_back(n: u16, running: &[String]) -> String {
     let stop = match running.first() {
         Some(unit) => format!(
-            " It keeps running until it stops. To stop it now, run systemctl stop {unit}; that ends every session on VT {n}."
+            " vtium stays on VT {n} until vtium stops. To stop vtium now, run systemctl stop {unit}. That command ends every session on VT {n}."
         ),
         None => String::new(),
     };
@@ -342,7 +350,7 @@ pub fn taken_back(n: u16, running: &[String]) -> String {
 /// `unit`, so that logind still starts vtium on VT `n`.
 pub fn template_still_vtium(n: u16, unit: &str) -> String {
     format!(
-        "logind still starts vtium on VT {n}, because /etc/systemd/system/autovt@.service links to {unit}@.service. Run vtium console disable --all to undo that."
+        "logind still starts vtium on VT {n}, because /etc/systemd/system/autovt@.service links to {unit}@.service. To remove vtium from autovt@.service, run vtium console disable --all."
     )
 }
 
@@ -376,10 +384,10 @@ fn vt_list(vts: &[u16]) -> String {
 /// reserved VT, at the next switch there.
 pub fn given_all(unit: &str, at_boot: &[u16], switched: &[u16], vt6: bool) -> String {
     let boot = if at_boot.is_empty() {
-        " systemd starts it at boot on no VT, because other programs hold VTs 1 to 6.".to_owned()
+        " systemd starts vtium at boot on no VT, because other programs hold VTs 1 to 6.".to_owned()
     } else {
         format!(
-            " systemd starts it at boot on {vt_list}, so it holds each of them open from boot.",
+            " systemd starts vtium at boot on {vt_list}, and vtium holds those VTs open from boot.",
             vt_list = vt_list(at_boot)
         )
     };
@@ -387,7 +395,7 @@ pub fn given_all(unit: &str, at_boot: &[u16], switched: &[u16], vt6: bool) -> St
         String::new()
     } else {
         format!(
-            " On {vt_list}, logind starts it when you switch there while nothing runs there.",
+            " On {vt_list}, logind starts vtium when you switch there while nothing runs there.",
             vt_list = vt_list(switched)
         )
     };
@@ -395,19 +403,19 @@ pub fn given_all(unit: &str, at_boot: &[u16], switched: &[u16], vt6: bool) -> St
         String::new()
     } else {
         format!(
-            " To start it now on one of them, run systemctl start {unit}@ttyN.service with that VT's number as N; that ends every session on that VT."
+            " To start vtium now on one of those VTs, run systemctl start {unit}@ttyN.service, with the number of that VT as N. That command ends every session on that VT."
         )
     };
     let six = if vt6 {
         format!(
-            " On VT {reserved_vt}, logind's reserved VT, logind starts vtium the next time you switch to it; a login prompt waiting there is stopped, but no session ends.",
+            " On VT {reserved_vt}, logind's reserved VT, logind starts vtium the next time you switch to that VT. logind then stops a login prompt that waits there, but no session ends.",
             reserved_vt = super::RESERVED_VT
         )
     } else {
         String::new()
     };
     format!(
-        "vtium is enabled {in_unit} on every VT from its next start.{boot}{switch} A login prompt running now keeps its VT until it stops.{six}{now}",
+        "vtium is enabled {in_unit} on every VT from its next start.{boot}{switch} A login prompt that runs now keeps its VT until it stops.{six}{now}",
         in_unit = in_unit(unit)
     )
 }
@@ -415,9 +423,13 @@ pub fn given_all(unit: &str, at_boot: &[u16], switched: &[u16], vt6: bool) -> St
 /// The line `status` prints under its table for the VTs from 2 to 5 that
 /// nothing holds open at boot while the template link names vtium.
 pub fn not_held_at_boot(vts: &[u16], mode: Mode) -> String {
-    let them = if vts.len() == 1 { "it" } else { "them" };
+    let them = if vts.len() == 1 {
+        "that VT"
+    } else {
+        "those VTs"
+    };
     format!(
-        "vtium does not start at boot on {vt_list}. Nothing holds {them} open until you switch to {them}, so a display manager can put a desktop session there. To start vtium at boot on {them}, run sudo vtium console enable {flag} --all, which names any VT it leaves to another console.",
+        "vtium does not start at boot on {vt_list}. Until you switch to {them}, nothing holds {them} open, and a display manager can put a desktop session there. To start vtium at boot on {them}, run sudo vtium console enable {flag} --all. The command names each VT that it leaves to another console.",
         vt_list = vt_list(vts),
         flag = mode.flag()
     )
@@ -426,7 +438,7 @@ pub fn not_held_at_boot(vts: &[u16], mode: Mode) -> String {
 /// The error of a mode whose template unit, `prefix`@.service, is masked.
 pub fn template_masked(prefix: &str) -> String {
     format!(
-        "{prefix}@.service is masked, so vtium leaves it alone. To unmask it, run systemctl unmask {prefix}@.service."
+        "{prefix}@.service is masked, and vtium does not change a masked unit. To unmask the unit, run systemctl unmask {prefix}@.service."
     )
 }
 
@@ -469,7 +481,7 @@ fn holders(n: u16, list: &[Holder]) -> String {
             Holder::Unit { reason, .. } => {
                 format!("{who} uses VT {n} at boot{reason_tail}", who = who(h), reason_tail = reason_tail(n, reason))
             }
-            Holder::Process { .. } => format!("{who} uses VT {n} now: /dev/tty{n} is its controlling terminal, the terminal the kernel ties its session to", who = who(h)),
+            Holder::Process { .. } => format!("{who} uses VT {n} now: /dev/tty{n} is its controlling terminal, the terminal that the kernel ties its session to", who = who(h)),
             _ => format!("{who} uses VT {n} now", who = who(h)),
         })
         .collect::<Vec<_>>()
@@ -479,12 +491,12 @@ fn holders(n: u16, list: &[Holder]) -> String {
 /// Why a unit uses VT `n` at boot, as the end of a sentence.
 fn reason_tail(n: u16, reason: &Reason) -> String {
     match reason {
-        Reason::Convention => ": a display manager is enabled, and by convention VT 1 belongs to the display manager and its login prompt, whatever VT it uses now".to_owned(),
+        Reason::Convention => ": a display manager is enabled. By convention, VT 1 belongs to the display manager and its login prompt, whatever VT the display manager uses now".to_owned(),
         Reason::Conflicts => format!(
-            ": its unit lists getty@tty{n}.service in Conflicts=, so it takes the VT from the login prompt"
+            ": its unit lists getty@tty{n}.service in Conflicts=, and takes the VT from the login prompt"
         ),
         Reason::TtyPath => format!(": its unit runs on /dev/tty{n} (TTYPath=)"),
-        Reason::Instance => ": it is enabled at boot on that VT".to_owned(),
+        Reason::Instance => ": the unit is enabled at boot on that VT".to_owned(),
         Reason::Configured(s) => format!(", because of {source}: {effect}", source = s.source, effect = s.effect),
     }
 }
@@ -492,7 +504,7 @@ fn reason_tail(n: u16, reason: &Reason) -> String {
 /// Why `enable N` refuses VT `n`, where the graphical programs `list` run.
 pub fn graphics_hold(n: u16, list: &[Holder]) -> String {
     format!(
-        "{holders}. vtium is not enabled on VT {n}, so that it never takes the VT or the display away. Give vtium another VT.",
+        "{holders}. vtium console does not enable vtium on VT {n}, because vtium must never take the VT or the display away. Give vtium another VT.",
         holders = holders(n, list)
     )
 }
@@ -536,7 +548,7 @@ pub mod greetd {
     }
 
     pub fn current() -> String {
-        "greetd runs its login screen on the VT shown when it starts, which is VT 1 at boot"
+        "greetd runs its login screen on the VT that is on screen when greetd starts, which is VT 1 at boot"
             .to_owned()
     }
 
@@ -555,7 +567,7 @@ pub mod greetd {
 /// logind's reserved VT, `n`.
 pub fn graphics_on_reserved_vt(n: u16, list: &[Holder]) -> String {
     format!(
-        "{holders}. VT {n} is logind's reserved VT: logind starts autovt@tty{n}.service every time you switch to it, even while the VT is in use. If autovt@.service linked to vtium, vtium would start there beside it. Move that program to another VT, or give vtium VTs one at a time with vtium console enable N.",
+        "{holders}. VT {n} is logind's reserved VT. logind starts autovt@tty{n}.service each time you switch to VT {n}, even while the VT is in use. If autovt@.service linked to vtium, vtium would start there beside that program. Move that program to another VT, or give vtium one VT at a time with vtium console enable N.",
         holders = holders(n, list)
     )
 }
@@ -590,15 +602,15 @@ pub fn login_on_reserved_vt(n: u16, list: &[Holder], all: bool) -> String {
     let run = if list.len() > 1 { "run" } else { "runs" };
     let cause = if all {
         format!(
-            "{who} {run} on VT {n}, logind's reserved VT: logind starts autovt@tty{n}.service every time you switch to it, even while the VT is in use. With autovt@.service linked to vtium, the next switch to VT {n} would start vtium there, and that would stop the login prompt and end every session on the VT."
+            "{who} {run} on VT {n}, logind's reserved VT. logind starts autovt@tty{n}.service each time you switch to VT {n}, even while the VT is in use. With autovt@.service linked to vtium, the next switch to VT {n} would start vtium there. vtium would then stop the login prompt and end every session on the VT."
         )
     } else {
         format!(
-            "{who} {run} on VT {n}, logind's reserved VT: logind starts autovt@tty{n}.service every time you switch to it, even while the VT is in use. With autovt@tty{n}.service linked to vtium, the next switch to VT {n} would start vtium there, and that would stop the login prompt and end every session on the VT."
+            "{who} {run} on VT {n}, logind's reserved VT. logind starts autovt@tty{n}.service each time you switch to VT {n}, even while the VT is in use. With autovt@tty{n}.service linked to vtium, the next switch to VT {n} would start vtium there. vtium would then stop the login prompt and end every session on the VT."
         )
     };
     let fix = format!(
-        "Log out of VT {n} first; the login prompt then just waits, and nothing ends when it stops."
+        "Log out of VT {n} first. The login prompt then only waits, and nothing ends when the login prompt stops."
     );
     reserved_vt(cause, fix)
 }
@@ -607,13 +619,13 @@ pub fn login_on_reserved_vt(n: u16, list: &[Holder], all: bool) -> String {
 /// prefix is `unit` while vtium runs there on its unit `other`.
 pub fn other_mode_on_reserved_vt(n: u16, other: &str, unit: &str) -> String {
     let cause = format!(
-        "vtium runs {in_unit} on VT {n} ({other}@tty{n}.service), and VT {n} is logind's reserved VT: logind starts autovt@tty{n}.service every time you switch to it, even while the VT is in use. After this change, the next switch to VT {n} would start vtium {in_unit2} there, and that would stop vtium {in_unit3} and end every session on VT {n}, the logins in it included. Nothing changed.",
+        "vtium runs {in_unit} on VT {n} ({other}@tty{n}.service). VT {n} is logind's reserved VT. logind starts autovt@tty{n}.service each time you switch to VT {n}, even while the VT is in use. After this change, the next switch to VT {n} would start vtium {in_unit2} there. The new vtium would stop vtium {in_unit3} and end every session on VT {n}, with the logins on VT {n}. Nothing changed.",
         in_unit = in_unit(other),
         in_unit2 = in_unit(unit),
         in_unit3 = in_unit(other)
     );
     let fix = format!(
-        "When nobody needs a session on VT {n} any more, stop vtium there with systemctl stop {other}@tty{n}.service, from another VT, and run this command again."
+        "When nobody needs a session on VT {n} any more, go to another VT and run systemctl stop {other}@tty{n}.service. Then run this command again."
     );
     reserved_vt(cause, fix)
 }
@@ -622,10 +634,10 @@ pub fn other_mode_on_reserved_vt(n: u16, other: &str, unit: &str) -> String {
 /// `n`.
 pub fn kmscon_on_reserved_vt(n: u16) -> String {
     let cause = format!(
-        "kmscon (kmsconvt@tty{n}.service) is enabled or running on VT {n}, logind's reserved VT: logind starts autovt@tty{n}.service every time you switch to it, even while the VT is in use. With autovt@.service linked to vtium, the next switch to VT {n} would start vtium there, and that would stop kmscon."
+        "kmscon (kmsconvt@tty{n}.service) is enabled or active on VT {n}, logind's reserved VT. logind starts autovt@tty{n}.service each time you switch to VT {n}, even while the VT is in use. With autovt@.service linked to vtium, the next switch to VT {n} would start vtium there and stop kmscon."
     );
     let fix = format!(
-        "Free VT {n} with systemctl disable --now kmsconvt@tty{n}.service, which ends every session on it, or keep it for kmscon with a link of its own: ln -s /usr/lib/systemd/system/kmsconvt@.service /etc/systemd/system/autovt@tty{n}.service."
+        "To free VT {n}, run systemctl disable --now kmsconvt@tty{n}.service, which ends every session on VT {n}. To keep VT {n} for kmscon, give VT {n} a link of its own: ln -s /usr/lib/systemd/system/kmsconvt@.service /etc/systemd/system/autovt@tty{n}.service."
     );
     reserved_vt(cause, fix)
 }
@@ -634,9 +646,9 @@ pub fn kmscon_on_reserved_vt(n: u16) -> String {
 /// logind's reserved VT, `n`.
 pub fn dev_on_reserved_vt(n: u16) -> String {
     let cause = format!(
-        "a development build of vtium (vtium-dev@tty{n}.service) is enabled or running on VT {n}, logind's reserved VT: logind starts autovt@tty{n}.service every time you switch to it, even while the VT is in use. With autovt@.service linked to vtium, the next switch to VT {n} would start vtium there, and that would stop the development build."
+        "a development build of vtium (vtium-dev@tty{n}.service) is enabled or active on VT {n}, logind's reserved VT. logind starts autovt@tty{n}.service each time you switch to VT {n}, even while the VT is in use. With autovt@.service linked to vtium, the next switch to VT {n} would start vtium there and stop the development build."
     );
-    let fix = format!("Run make vt-uninstall VT={n} to free it.");
+    let fix = format!("To free VT {n}, run make vt-uninstall VT={n}.");
     reserved_vt(cause, fix)
 }
 
@@ -644,16 +656,14 @@ pub fn dev_on_reserved_vt(n: u16) -> String {
 /// running vtium; `reserved` when VT `n` is logind's reserved VT.
 pub fn masked_under_template(n: u16, reserved: bool) -> String {
     let when = if reserved {
-        format!(
-            "every time you switch to VT {n}, logind's reserved VT, where logind starts autovt@tty{n}.service even while the VT is in use"
-        )
+        format!("each time you switch to VT {n}, logind's reserved VT, even while the VT is in use")
     } else {
         format!(
-            "when you switch to VT {n} while nothing runs there, since no getty is enabled there to hold the VT"
+            "when you switch to VT {n} while nothing runs there, because no getty is enabled there to hold the VT"
         )
     };
     format!(
-        "Nothing changed: vtium@tty{n}.service is masked, but a mask does not apply to a unit loaded through a link, so with autovt@.service linked to vtium, logind would still start vtium {when}. Unmask it with systemctl unmask vtium@tty{n}.service, or give VT {n} its own link, /etc/systemd/system/autovt@tty{n}.service, to the console it should have."
+        "Nothing changed. vtium@tty{n}.service is masked, but a mask does not apply to a unit that systemd loads through a link. With autovt@.service linked to vtium, logind would still start vtium {when}. Unmask the unit with systemctl unmask vtium@tty{n}.service. Or give VT {n} its own link, /etc/systemd/system/autovt@tty{n}.service, to the console that VT {n} should have."
     )
 }
 
@@ -661,12 +671,12 @@ pub fn masked_under_template(n: u16, reserved: bool) -> String {
 /// when its login prompt is masked too.
 pub fn kept_masked(n: u16, getty: bool) -> String {
     let getty = if getty {
-        ", and so is its login prompt"
+        " and keeps its login prompt"
     } else {
         ""
     };
     format!(
-        "VT {n} is unchanged{getty}: vtium@tty{n}.service is masked. To unmask it, run systemctl unmask vtium@tty{n}.service."
+        "VT {n} is unchanged{getty}, because vtium@tty{n}.service is masked. To unmask the unit, run systemctl unmask vtium@tty{n}.service."
     )
 }
 
@@ -674,7 +684,7 @@ pub fn kept_masked(n: u16, getty: bool) -> String {
 /// its own autovt link points to vtium.
 pub fn kept_masked_own_link(n: u16) -> String {
     format!(
-        "VT {n} is unchanged, and still runs vtium: vtium@tty{n}.service is masked, but VT {n}'s own link, /etc/systemd/system/autovt@tty{n}.service, points to vtium@.service, and a mask does not apply to a unit loaded through a link. Run vtium console disable {n} to undo that."
+        "VT {n} is unchanged, and still runs vtium. vtium@tty{n}.service is masked, but VT {n}'s own link, /etc/systemd/system/autovt@tty{n}.service, points to vtium@.service. A mask does not apply to a unit that systemd loads through a link. To take VT {n} back from vtium, run vtium console disable {n}."
     )
 }
 
@@ -728,14 +738,14 @@ pub fn status_held(n: u16, list: &[Holder]) -> String {
 /// run: the `loginctl` call `line` failed because of `why`.
 pub fn cannot_ask_logind(line: &str, why: &str) -> String {
     format!(
-        "vtium is not enabled on any VT: it cannot ask logind which graphical sessions run (loginctl {line}: {why}), so it cannot tell which VTs they use."
+        "vtium console cannot ask logind which graphical sessions run (loginctl {line}: {why}). vtium console cannot tell which VTs those sessions use, and enables vtium on no VT."
     )
 }
 
 /// The line of `vtium console status` that names the display manager, `dm`.
 pub fn status_display_manager(dm: &str) -> String {
     format!(
-        "The display manager is {dm} (/etc/systemd/system/display-manager.service links to it)."
+        "The display manager is {dm} (/etc/systemd/system/display-manager.service links to {dm})."
     )
 }
 
@@ -743,7 +753,7 @@ pub fn status_display_manager(dm: &str) -> String {
 /// build of vtium.
 pub fn kept_dev(n: u16) -> String {
     format!(
-        "VT {n} stays with the development build of vtium (vtium-dev@tty{n}). Run make vt-uninstall VT={n} to free it."
+        "VT {n} stays with the development build of vtium (vtium-dev@tty{n}). To free VT {n}, run make vt-uninstall VT={n}."
     )
 }
 
@@ -751,7 +761,7 @@ pub fn kept_dev(n: u16) -> String {
 /// unit `unit`.
 pub fn kept_own_link(n: u16, unit: &str) -> String {
     format!(
-        "VT {n} stays with {unit}@tty{n}: its own link, /etc/systemd/system/autovt@tty{n}.service, points to {unit}@.service."
+        "VT {n} stays with {unit}@tty{n}, because its own link, /etc/systemd/system/autovt@tty{n}.service, points to {unit}@.service."
     )
 }
 
@@ -759,7 +769,7 @@ pub fn kept_own_link(n: u16, unit: &str) -> String {
 /// keeps.
 pub fn kept_high_getty(n: u16) -> String {
     format!(
-        "VT {n} keeps its login prompt (getty@tty{n}): logind starts consoles by itself only on VTs 1 to 6. Run vtium console enable {n} to give VT {n} to vtium."
+        "VT {n} keeps its login prompt (getty@tty{n}), because logind starts consoles by itself only on VTs 1 to 6. To give VT {n} to vtium, run vtium console enable {n}."
     )
 }
 
@@ -767,7 +777,7 @@ pub fn kept_high_getty(n: u16) -> String {
 pub const NOT_GIVEN_ANY: &str = "vtium is not enabled on any VT. Nothing changed.";
 
 /// What `disable --all` says once it is done.
-pub const TAKEN_BACK_ALL: &str = "vtium is disabled on every VT from its next start. The login prompts vtium replaced are enabled again, and autovt@.service points where it pointed before.";
+pub const TAKEN_BACK_ALL: &str = "vtium is disabled on every VT from its next start. vtium console enables again the login prompts that vtium replaced. autovt@.service points again where it pointed before.";
 
 /// What `disable` adds for the VTs `vts`, where vtium still runs until it
 /// stops.
@@ -778,14 +788,14 @@ pub fn still_running(vts: &[u16]) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     format!(
-        "vtium keeps running on VT {list} until it stops. To stop it now, run systemctl stop vtium@ttyN.service, or in seat mode vtium-seat@ttyN.service or vtium-seat-split@ttyN.service, whichever runs there; that ends every session on that VT."
+        "vtium stays on VT {list} until vtium stops. To stop vtium now, run systemctl stop with the unit that runs there: vtium@ttyN.service, or in seat mode vtium-seat@ttyN.service or vtium-seat-split@ttyN.service. That command ends every session on that VT."
     )
 }
 
 /// The line of `vtium console status` when no unit directory has
 /// autovt@.service.
 pub fn template_none() -> String {
-    "On a VT with no link of its own, logind starts nothing: no unit directory has autovt@.service."
+    "On a VT with no link of its own, logind starts nothing, because no unit folder has autovt@.service."
         .to_owned()
 }
 
@@ -840,7 +850,7 @@ pub fn fallback_one_vt() -> String {
 /// tell what starting one would stop, because of `why`.
 pub fn fallback_cannot_tell(n: u16, why: &str) -> String {
     format!(
-        "vtium on VT {n} failed, and VT {n} has no console now. No login prompt was started, because vtium cannot tell whether starting getty@tty{n}.service would stop another program. {why}"
+        "vtium on VT {n} failed. VT {n} has no console now. vtium starts no login prompt, because vtium cannot tell whether getty@tty{n}.service would stop another program. {why}"
     )
 }
 
@@ -871,7 +881,7 @@ pub fn fallback_held_back(n: u16, units: &[super::fallback::UnitState]) -> Strin
         .collect::<Vec<_>>()
         .join(", ");
     format!(
-        "vtium on VT {n} failed, and VT {n} has no console now. No login prompt was started, because getty@tty{n}.service would stop {list}. Log in on another VT or over ssh, and restart vtium with systemctl restart vtium@tty{n}.service."
+        "vtium on VT {n} failed. VT {n} has no console now. vtium starts no login prompt, because getty@tty{n}.service would stop {list}. Log in on another VT or over ssh. Then restart vtium with systemctl restart vtium@tty{n}.service."
     )
 }
 
@@ -879,7 +889,7 @@ pub fn fallback_held_back(n: u16, units: &[super::fallback::UnitState]) -> Strin
 /// `n`.
 pub fn fallback_starting(n: u16) -> String {
     format!(
-        "vtium on VT {n} failed. Starting a login prompt (getty@tty{n}.service) in its place; this stops no other program."
+        "vtium on VT {n} failed. vtium starts a login prompt (getty@tty{n}.service) in its place. The login prompt stops no other program."
     )
 }
 
@@ -892,12 +902,12 @@ pub fn advice(facts: &Facts, which: Which, refusals: &Refusals, sudo: bool) -> V
     let sudo = if sudo { "sudo " } else { "" };
     let word = super::which_word(which);
     let mut lines = vec![
-        "vtium console enable turns nothing on without a mode. This is what it finds on this machine:".to_owned(),
+        "vtium console enable turns nothing on without a mode. vtium console finds these facts on this machine:".to_owned(),
         "- systemd runs as PID 1, so vtium console can turn vtium on.".to_owned(),
         if facts.seat0 {
             "- logind runs and manages seat0.".to_owned()
         } else {
-            "- logind manages no seat0 here (there is no /run/systemd/seats/seat0).".to_owned()
+            "- logind manages no seat0 here (/run/systemd/seats/seat0 is missing).".to_owned()
         },
         if facts.seat_build {
             "- This vtium is built with libseat and logind, which seat mode needs.".to_owned()
@@ -907,27 +917,27 @@ pub fn advice(facts: &Facts, which: Which, refusals: &Refusals, sudo: bool) -> V
     ];
     if let Some(dm) = &facts.display_manager {
         lines.push(format!(
-            "- The display manager {dm} is enabled, so VT 1 and the other VTs it holds stay its own."
+            "- The display manager {dm} is enabled. VT 1 and the other VTs that {dm} holds stay with {dm}."
         ));
     }
     let mode = advice::recommend(facts);
     lines.push(String::new());
     lines.push(match mode {
-        Mode::Direct => "vtium recommends direct mode for this machine. In direct mode, vtium opens the screen and the keyboards itself, and each login at vtium's prompt gets an active logind session on seat0, as a login at a getty does. So sound, removable disks and the actions that polkit allows the active session work as usual.".to_owned(),
+        Mode::Direct => "vtium recommends direct mode for this machine. In direct mode, vtium opens the screen and the keyboards itself. Each login at vtium's prompt gets an active logind session on seat0, as a login at a getty does. Sound, removable disks and the actions that polkit allows the active session then work as usual.".to_owned(),
         Mode::Seat => "vtium recommends seat mode for this machine.".to_owned(),
     });
     lines.push(match advice::seat_block(facts) {
         None => {
-            let cost = "Seat mode can also run here. In seat mode, vtium takes the screen, the keyboards and VT switching from logind, and each login gets a logind session with no seat. polkit treats that session as inactive, and udev gives it no devices, such as sound cards.";
+            let cost = "Seat mode can also run here. In seat mode, vtium gets the screen, the keyboards and the VT switches from logind. Each login gets a logind session with no seat. polkit treats that session as inactive, and udev gives that session no devices, such as sound cards.";
             match refusals.seat {
                 None => format!("{cost} To use seat mode, run {sudo}vtium console enable --seat {word}."),
                 Some(_) => cost.to_owned(),
             }
         }
-        Some(SeatBlock::Build) => "Seat mode cannot run with this vtium, because it is built without libseat and logind.".to_owned(),
-        Some(SeatBlock::Unit) => "Seat mode cannot run here, because no systemd unit directory has vtium-seat@.service.".to_owned(),
+        Some(SeatBlock::Build) => "Seat mode cannot run with this vtium, because this vtium is built without libseat and logind.".to_owned(),
+        Some(SeatBlock::Unit) => "Seat mode cannot run here, because no systemd unit folder has vtium-seat@.service.".to_owned(),
         Some(SeatBlock::Masked) => "Seat mode cannot run here, because vtium-seat@.service is masked.".to_owned(),
-        Some(SeatBlock::Pam) => "Seat mode cannot run here, because there is no /etc/pam.d/vtium, the PAM file that seat mode opens vtium's own session with.".to_owned(),
+        Some(SeatBlock::Pam) => "Seat mode cannot run here, because /etc/pam.d/vtium is missing. Seat mode opens the session of vtium with that PAM file.".to_owned(),
         Some(SeatBlock::Logind) => "Seat mode cannot run here, because logind manages no seat0.".to_owned(),
     });
     let what = match which {

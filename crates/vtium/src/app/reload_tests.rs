@@ -623,7 +623,7 @@ fn a_reload_of_kernel_messages_changes_who_shows_them() {
 fn soft_cursor_is_logged_once_as_having_no_effect() {
     let line = (
         log::Level::Info,
-        "soft-cursor has no effect: vtium always draws the mouse pointer into the picture"
+        "soft-cursor changes nothing, because vtium always draws the mouse pointer into the picture"
             .to_owned(),
     );
     let dir = Scratch::new("reload-soft");

@@ -632,7 +632,9 @@ fn a_display_past_the_gpus_largest_renderbuffer_is_refused_before_its_set_up() {
     let wide = one_at(&mut painter, (64, 16));
     let why = wide.refused_gpu.unwrap_or_default();
     assert!(
-        why.contains("its 64x16 buffer passes the GPU's largest renderbuffer, 40,"),
+        why.contains(
+            "the display's 64x16 buffer is larger than the GPU's largest renderbuffer, 40,"
+        ),
         "{why}"
     );
     assert_eq!(*gpu.live.lock().unwrap(), (0, 0, 0), "nothing made");

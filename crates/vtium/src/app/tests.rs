@@ -2194,7 +2194,7 @@ fn a_struck_set_with_no_cell_logs_that_it_draws_as_wide_as_the_built_in_font() {
     assert_eq!(
         lines,
         [format!(
-            "the font set t's cell at {size} pixels is not known (the font helper gave no answer in 100 ms): it draws as wide as the built-in font"
+            "the font set t's cell at {size} pixels is not known (the font helper gave no answer in 100 ms). The font set draws as wide as the built-in font."
         )]
     );
 }
@@ -2235,7 +2235,7 @@ fn a_zoom_out_at_the_shortest_strike_logs_why_it_stops_once() {
             )
         } else {
             format!(
-                "head {name}: the font helper could not say which strike of the font set t draws below {size} pixels ({why}), so a zoom out stops there"
+                "head {name}: a zoom out stops at {size} pixels. The font helper cannot say which strike of the font set t draws below {size} pixels ({why})."
             )
         };
         let stops: Vec<String> = crate::getty::tests::logged()
@@ -3464,9 +3464,9 @@ fn a_late_refusal_names_the_font_set_and_the_helpers_reason_and_what_to_do() {
         lines,
         [
             format!(
-                "The font set t has no character cell of its own. The font helper answered after vtium stopped waiting for it: {why}. The font set keeps the character cell it draws in now. To see each font the font set lacks, and to activate a font that is not active, run vtium config fonts."
+                "The font set t has no character cell of its own. The font helper answered too late, after vtium stopped its wait: {why}. The font set keeps the character cell that it draws in now. To see each font that the font set lacks, and to activate a font, run vtium config fonts."
             ),
-            "The font set t has no character cell of its own. The font helper could not answer: the helper ended. The font set keeps the character cell it draws in now.".to_owned(),
+            "The font set t has no character cell of its own. The font helper could not answer: the helper ended. The font set keeps the character cell that it draws in now.".to_owned(),
         ]
     );
 }
