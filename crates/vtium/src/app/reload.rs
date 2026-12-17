@@ -45,6 +45,7 @@
 //! - ADR-1406 D6: a change that would end sessions waits for them to end.
 //! - ADR-1406 D8: under the split the drawing process ignores SIGHUP.
 
+use std::path::Path;
 use std::time::Instant;
 
 use vtium_platform::event_loop::{Loop, Signal};
@@ -328,13 +329,21 @@ impl App {
         Ok(waiting)
     }
 
+    /// The heads' start of `file`, read from `path`, on the VT vtium runs
+    /// on, so the heads it starts again are the heads of that VT alone
+    /// (ADR-1401 D2). A reload, the trial of a configuration and its end,
+    /// and a kept look laid again each run it.
+    pub(super) fn head_file(&self, path: &Path, file: &File) -> crate::head::Start {
+        crate::head::rules(path, file).on_vt(self.vt_heads.vt())
+    }
+
     /// The heads' start of `loaded`, once its warnings are logged, or why
     /// it does not apply while the running policy runs.
     pub(super) fn admit(&self, loaded: &Loaded) -> Result<crate::head::Start, Refused> {
         for w in crate::check::warnings(loaded) {
             crate::warn::warn(w);
         }
-        let start = crate::head::rules(&loaded.path, &loaded.file);
+        let start = self.head_file(&loaded.path, &loaded.file);
         let refused = match &loaded.file {
             File::Read(_) => App::refusal(self.outcome.policy, start.read(), &loaded.reports),
             File::Missing => Some(Refused::Missing),

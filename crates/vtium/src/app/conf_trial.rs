@@ -457,7 +457,7 @@ impl App {
         } else {
             File::Read(bytes.clone())
         };
-        let start = crate::head::rules(&path, &file);
+        let start = self.head_file(&path, &file);
         self.reread = ran.reread;
         self.batch_places.0.file = ran.batch;
         self.put(ran.config, bytes, start, ran.outcome, now);

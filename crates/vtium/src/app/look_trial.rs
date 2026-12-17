@@ -560,7 +560,7 @@ impl App {
     pub(super) fn lay_again(&mut self, base: &[u8], ended: &[String], now: Instant) {
         let bytes = self.laid_again(base, ended);
         let path = crate::config::path(&self.config);
-        let start = crate::head::rules(&path, &File::Read(bytes.clone()));
+        let start = self.head_file(&path, &File::Read(bytes.clone()));
         let outcome = self.outcome.reload(&start.read());
         self.put(self.config.clone(), bytes, start, outcome, now);
     }
