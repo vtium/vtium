@@ -36,7 +36,10 @@ the session's script guest/t3-use-cases at the shell. Then, for each case:
    a grid is the session's: it writes XTWINOPS 8 on the console with
    printf. An edit of vtium.conf in another editor is the agent's, as
    root (`uc-edit`), which saves /etc/vtium/vtium.conf with the plan's text
-   while vtium-config runs on.
+   while vtium-config runs on. An edit as text is the session's: its
+   vtium-config runs with a `$VISUAL` of the session's, which saves the file
+   it is given with the step's text, `edits/N`, as the person's editor
+   would.
 3. A Save or an Install tries the new configuration on the console first,
    and writes /etc/vtium only once k is pressed on the console (ADR-1401
    D12). The case keeps the trial through a step of its own, `Press k on the
@@ -295,6 +298,8 @@ def read_plan(path):
                 steps[int(fields[1])]["actions"].append(("restart", None))
             elif kind in ("grid", "edit"):
                 steps[int(fields[1])]["actions"].append((kind, fields[2]))
+            elif kind == "editor":
+                steps[int(fields[1])]["actions"].append(("editor", None))
             elif kind == "trial":
                 steps[int(fields[1])]["actions"].append(("trial", None))
             elif kind == "console":
@@ -361,10 +366,12 @@ def plain(device):
 
 def for_session(step):
     """Whether the session plays something of `step`: a label check, a
-    macro line, a command or a program's request for a grid. A restart of
-    vtium and an edit of vtium.conf in another editor are the agent's, as
-    root, and a key on the console the driver's."""
-    return any(kind in ("offered", "macro", "command", "grid") for kind, _ in step["actions"])
+    macro line, a command, a program's request for a grid, or the text an
+    edit as text leaves in the person's editor. A restart of vtium and an
+    edit of vtium.conf in another editor are the agent's, as root, and a
+    key on the console the driver's."""
+    return any(kind in ("offered", "macro", "command", "grid", "editor")
+               for kind, _ in step["actions"])
 
 
 def on_console(step):
@@ -417,6 +424,8 @@ def keys_so_far(plan, number):
                 out.append("# a program asks for a grid of %s" % text)
             elif kind == "edit":
                 out.append("# %s saved in another editor" % text)
+            elif kind == "editor":
+                out.append("# the editor saves the text of step %d" % step["number"])
     return out
 
 
@@ -536,21 +545,26 @@ def asked_name(name):
 def facts(log, head):
     """The facts of the head `head` that the console's log `log` gives: the
     font set it was last asked for, the one it draws, whether it fell back
-    to the built-in font, its cell, grid and palette. A fact the log gives
-    no line for is None."""
+    to the built-in font, its cell, grid and palette, and the display
+    groups the console runs, one a word: each that the current vtium has
+    logged a head line for. A fact the log gives no line for is None."""
     out = {"font": None, "draws": None, "fell-back": None, "cell": None, "grid": None,
-           "palette": None}
+           "palette": None, "runs": None}
+    runs = []
     asked = None
     # where the font the head draws now was last taken: the current vtium's
     # start, or the last switch OSC 50 made
     taken = 0
     for n, line in enumerate(log.splitlines()):
         m = HEAD_LINE.search(line)
+        if m and m.group(1) not in runs:
+            runs.append(m.group(1))
         if m and m.group(1) == head:
             out["draws"], out["cell"], out["grid"], out["palette"] = m.group(2, 3, 4, 5)
             continue
         if REVISION in line:
             taken = n
+            runs = []
             continue
         m = SWITCHED.search(line)
         if m:
@@ -560,6 +574,7 @@ def facts(log, head):
         m = REFUSED.search(line)
         if m:
             asked = asked_name(m.group(1))
+    out["runs"] = " ".join(runs) or None
     if out["draws"] is None:
         return out
     out["font"] = asked or out["draws"]
@@ -724,7 +739,9 @@ def judge(text, state):
         if got["cell"] is None:
             return "the console logged no line for the head %s since the case began" % (
                 state["head"])
-        if got.get(fact) != want:
+        holds = (want in (got.get(fact) or "").split() if fact == "runs"
+                 else got.get(fact) == want)
+        if not holds:
             return "the console's %s is %s, not %s" % (fact, got.get(fact), want)
         if fact == "grid" and state.get("grid") != want:
             return ("the session's pty is %s, where the console's head line says %s"

@@ -398,6 +398,8 @@ impl Request {
                         NotTried::TrialRunning => 5,
                         NotTried::NoSupervisor => 6,
                         NotTried::Runs => 7,
+                        NotTried::NoSession => 9,
+                        NotTried::ClosesPolicy => 10,
                     }),
                 }
                 o
@@ -552,6 +554,8 @@ impl Request {
                     6 => TrialAnswer::NotTried(NotTried::NoSupervisor),
                     7 => TrialAnswer::NotTried(NotTried::Runs),
                     8 => TrialAnswer::TimedOut,
+                    9 => TrialAnswer::NotTried(NotTried::NoSession),
+                    10 => TrialAnswer::NotTried(NotTried::ClosesPolicy),
                     _ => return Err(Refusal::Field(words::TRIAL_ANSWER)),
                 },
             },
@@ -712,6 +716,10 @@ impl Order {
                 });
                 o.u32(candidate.conf.bytes);
                 o.u8(u8::from(candidate.batch));
+                o.u8(u8::from(candidate.session.is_some()));
+                if let Some(session) = &candidate.session {
+                    o.console(session);
+                }
                 o
             }
             Order::GoBack => Out::new(GO_BACK),
@@ -819,6 +827,10 @@ impl Order {
                     _ => return Err(Refusal::Field(words::CONF_BYTES)),
                 },
                 batch: r.bool("batch")?,
+                session: match r.bool("session")? {
+                    true => Some(r.console()?),
+                    false => None,
+                },
             }),
             GO_BACK => Order::GoBack,
             KEEP => Order::Keep,

@@ -35,6 +35,17 @@
 //! its own state back, as for a candidate that was not tried, and passes
 //! `runs` on.
 //!
+//! A preview names the session that asked for it, which the root process
+//! passes on with the candidate: a preview that names none gets `error
+//! no-session` at once, and one whose candidate closes the open policy
+//! `error closes-policy`. The drawing process alone decides how a preview
+//! ends. `k` keeps the candidate there for that session, which it answers
+//! `ok`, and the root process passes `ok` on and puts its own state back,
+//! since every new session starts from the installed configuration. A
+//! preview's connection that closes orders the drawing process to go back,
+//! and the preview ends at the drawing process's answer: `error reverted`,
+//! or `ok` where `k` came first.
+//!
 //! The trial's connection decides the rest, as in one process:
 //! `installed` after `kept` keeps the candidate, and a close before
 //! `installed` goes back. The root process then orders the
@@ -73,6 +84,7 @@
 //!
 //! References:
 //! - ADR-1401 D12, the control socket's table: `trial` and `preview`, from root alone, their answers, and the trial's connection.
+//! - The UI spec's rules on every screen, rule 4: a confirmed route lasts as long as a confirmed look, for the session that confirmed it.
 //! - The UI spec's rules on every screen, rule 5: Save installs with no trial when the session already runs every change.
 //! - ADR-1401 D10: a candidate in `trial/` applies only when root alone can write it.
 //! - ADR-1401 D12, "The countdown starts when the person can see it": the first `ok` once the notice is drawn, and the limits.
@@ -98,7 +110,7 @@ use vtium_settings::Outcome;
 use vtium_settings::control::Answer;
 
 use super::super::protocol::{
-    Candidate, ConfFile, Head, NotTried, Order, Reloaded, SESSIONS_END_MAX, TrialAnswer,
+    Candidate, ConfFile, ConsoleRef, Head, NotTried, Order, Reloaded, SESSIONS_END_MAX, TrialAnswer,
 };
 use super::super::sessions::{SessionKeys, Sessions};
 use super::super::watch::Seen;
@@ -125,6 +137,9 @@ struct Running {
     shown: bool,
     /// `k` kept the candidate, and `kept` went out.
     kept: bool,
+    /// The preview's connection closed, and the order to go back went to
+    /// the drawing process, whose answer ends the preview.
+    closing: bool,
     /// The heads the drawing process named for the first `ok`, kept for
     /// their sessions, at most [`SESSIONS_END_MAX`].
     heads: Vec<Head>,
@@ -137,7 +152,7 @@ struct Running {
 pub(super) struct Trials {
     /// Where root stages a candidate, in the VT's run directory.
     run_dir: RunDir,
-    waiting: VecDeque<(Kind, Asked)>,
+    waiting: VecDeque<(Kind, Option<ConsoleRef>, Asked)>,
     running: Option<Running>,
     orders: Vec<Order>,
     /// The id the next trial takes, never 0.
@@ -170,9 +185,9 @@ impl Trials {
     }
 
     /// Takes a request of `kind` for a trial, which begins at the turn's
-    /// end.
-    pub(super) fn ask(&mut self, kind: Kind, asked: Asked) {
-        self.waiting.push_back((kind, asked));
+    /// end, with the session that asked for a preview.
+    pub(super) fn ask(&mut self, kind: Kind, session: Option<ConsoleRef>, asked: Asked) {
+        self.waiting.push_back((kind, session, asked));
     }
 
     /// Takes a head that the drawing process kept for its sessions, which
@@ -290,12 +305,12 @@ impl Reloads {
             return None;
         }
         if self.trial_runs() {
-            for (_, asked) in std::mem::take(&mut self.trials.waiting) {
+            for (_, _, asked) in std::mem::take(&mut self.trials.waiting) {
                 asked.answer(&Answer::TrialRunning.to_string());
             }
             return None;
         }
-        let (kind, asked) = self.trials.waiting.pop_front()?;
+        let (kind, session, asked) = self.trials.waiting.pop_front()?;
         let handle = match &self.control {
             Some((_, _, handle)) => handle.clone(),
             None => return None,
@@ -321,6 +336,11 @@ impl Reloads {
             }
         };
         let outcome = self.outcome.reload(&start.read());
+        if kind == Kind::Preview && closes(self.outcome, outcome) {
+            log::warn!(target: "broker", "{}", words::PREVIEW_CLOSES_POLICY);
+            asked.answer(&Answer::ClosesPolicy.to_string());
+            return None;
+        }
         if closes(self.outcome, outcome) && !self.trials.supervisor.restarts() {
             log::warn!(target: "broker", "{}", words::no_supervisor(&loaded.path));
             asked.answer(&Answer::NoSupervisor.to_string());
@@ -357,6 +377,7 @@ impl Reloads {
             held: Held::watch(asked, &handle),
             shown: false,
             kept: false,
+            closing: false,
             heads: Vec::new(),
             before,
         });
@@ -365,6 +386,7 @@ impl Reloads {
             kind,
             conf,
             batch: candidate.batch.is_some(),
+            session,
         });
         Some((order, fd))
     }
@@ -455,6 +477,8 @@ impl Reloads {
                     NotTried::TrialRunning => Answer::TrialRunning,
                     NotTried::NoSupervisor => Answer::NoSupervisor,
                     NotTried::Runs => Answer::Runs,
+                    NotTried::NoSession => Answer::NoSession,
+                    NotTried::ClosesPolicy => Answer::ClosesPolicy,
                 };
                 let line = code.to_string();
                 // the drawing process logs that it runs the candidate
@@ -490,7 +514,20 @@ impl Reloads {
             let Some(kept) = self.trials.running.as_ref().map(|r| r.kept) else {
                 return;
             };
+            let preview = self
+                .trials
+                .running
+                .as_mut()
+                .filter(|r| r.kind == Kind::Preview);
             match line {
+                // the drawing process decides how a preview ends: it goes
+                // back and answers so, unless `k` kept the candidate first
+                Heard::Closed if preview.is_some() => {
+                    if let Some(running) = preview.filter(|r| !r.closing) {
+                        running.closing = true;
+                        self.trials.orders.push(Order::GoBack);
+                    }
+                }
                 Heard::Closed => {
                     log::warn!(target: "broker", "{}", words::TRIAL_CLOSED);
                     self.end_trial(

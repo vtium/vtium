@@ -1105,8 +1105,18 @@ impl App {
             Order::Wake => self.order(blank::Order::Wake),
             Order::Reload(conf) => self.reload_from_root(conf, fd),
             Order::Trial(candidate) => self.trial_from_root(candidate, fd),
+            // The root process heard the connection of the trial that runs
+            // close. The trial or preview that runs goes back and answers
+            // so, and the root process takes that answer; a preview that `k`
+            // kept has answered `ok` already, which the root process takes
+            // first, so the drawing process alone decides how it ends.
             Order::GoBack => {
-                self.go_back();
+                if self.served().is_some() {
+                    let reverted = vtium_settings::control::Answer::Reverted;
+                    self.end_back(Some(&reverted), vtium_term::TrialOutcome::Reverted);
+                } else {
+                    self.go_back();
+                }
             }
             // The trial went back at its limit before the order came; the
             // root process, which kept the candidate, reloads at that answer.
@@ -1273,7 +1283,12 @@ impl App {
         };
         let request = match candidate.kind {
             TrialKind::Trial => crate::control::Request::Trial,
-            TrialKind::Preview => crate::control::Request::Preview,
+            TrialKind::Preview => crate::control::Request::Preview(candidate.session.map(|c| {
+                vtium_settings::control::Session {
+                    head: c.head.as_str().to_owned(),
+                    console: c.console,
+                }
+            })),
         };
         let now = (self.clock)();
         FROM_ROOT.with(|slot| *slot.borrow_mut() = Some(bytes));
@@ -1372,6 +1387,8 @@ impl App {
             Answer::TrialRunning => TrialAnswer::NotTried(NotTried::TrialRunning),
             Answer::NoSupervisor => TrialAnswer::NotTried(NotTried::NoSupervisor),
             Answer::Runs => TrialAnswer::NotTried(NotTried::Runs),
+            Answer::NoSession => TrialAnswer::NotTried(NotTried::NoSession),
+            Answer::ClosesPolicy => TrialAnswer::NotTried(NotTried::ClosesPolicy),
             other => {
                 log::debug!(target: "broker", "vtium's drawing process does not pass {other:?} on to its root process");
                 return;
@@ -2967,14 +2984,19 @@ mod tests {
 
     /// The root process's order to try `text`, trial `trial` of `kind`,
     /// sent from `root` with the sealed file of its bytes, naming a batch
-    /// where `batch`.
+    /// where `batch`; a preview is for the session of head `a`'s console 1.
     fn order_trial(root: &Link, trial: u32, kind: TrialKind, text: &str, batch: bool) {
         let (conf, file) = ConfFile::file(text.as_bytes()).unwrap().unwrap();
+        let session = (kind == TrialKind::Preview).then(|| ConsoleRef {
+            head: Head::new("a").unwrap(),
+            console: 1,
+        });
         let order = Order::Trial(Candidate {
             trial,
             kind,
             conf,
             batch,
+            session,
         });
         root.order(&order, Some(file.as_fd())).unwrap();
     }
@@ -3075,7 +3097,13 @@ mod tests {
         assert_eq!(trial_steps(&mut lp, &mut app, &root, start), [applied(8)]);
         assert_eq!(app.config.text(&PALETTE), Some("legacy"));
         root.order(&Order::GoBack, None).unwrap();
-        assert_eq!(trial_steps(&mut lp, &mut app, &root, start), []);
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, start),
+            [Request::TrialAnswer {
+                trial: 8,
+                answer: TrialAnswer::Reverted
+            }]
+        );
         assert!(!app.trial_runs(), "gone back");
         assert_eq!(app.config.text(&PALETTE), Some("nord"));
         // the count, from the drawn notice, which ends as timed out
@@ -3099,6 +3127,129 @@ mod tests {
             }]
         );
         assert!(!app.trial_runs());
+    }
+
+    // Under the split, the drawing process alone decides how a preview
+    // ends. `k` keeps the candidate for the session that asked, and the
+    // drawing process answers `ok`; an order to go back that comes after,
+    // as when the preview's connection closed while `k` was pressed, finds
+    // no trial and changes nothing. A preview that waits for its key goes
+    // back at that order, and answers so. A preview for a session the
+    // drawing process does not run is not tried.
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test's seat reads the host's clock, as the seat tests' do"
+    )]
+    fn under_the_split_the_drawing_process_alone_decides_how_a_preview_ends() {
+        use crate::app::reload_tests::TWO;
+        use crate::config::keys::PALETTE;
+        use std::time::Instant;
+        use vtium_platform::input::Mods;
+        let dir = crate::scratch::Scratch::new("split-conf-preview");
+        let nord = format!("palette = nord\n{TWO}");
+        let (mut lp, mut app, root) =
+            split_trial_seat(&dir, &format!("palette = legacy\n{TWO}"), &nord);
+        let start = Instant::now();
+        let id = app.heads[0].console.id;
+        let order = |root: &Link, trial: u32, console: u64| {
+            let (conf, file) = ConfFile::file(nord.as_bytes()).unwrap().unwrap();
+            let session = Some(ConsoleRef {
+                head: Head::new("a").unwrap(),
+                console,
+            });
+            let order = Order::Trial(Candidate {
+                trial,
+                kind: TrialKind::Preview,
+                conf,
+                batch: false,
+                session,
+            });
+            root.order(&order, Some(file.as_fd())).unwrap();
+        };
+        order(&root, 1, id.wrapping_add(5));
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, start),
+            [Request::TrialAnswer {
+                trial: 1,
+                answer: TrialAnswer::NotTried(NotTried::NoSession)
+            }]
+        );
+        order(&root, 2, id);
+        let _ = trial_steps(&mut lp, &mut app, &root, start);
+        assert!(app.trial_runs());
+        root.order(&Order::GoBack, None).unwrap();
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, start),
+            [Request::TrialAnswer {
+                trial: 2,
+                answer: TrialAnswer::Reverted
+            }]
+        );
+        assert_eq!(app.config.text(&PALETTE), Some("legacy"));
+        order(&root, 3, id);
+        let _ = trial_steps(&mut lp, &mut app, &root, start);
+        let node = Path::new("/dev/input/event7");
+        app.device_input(
+            node,
+            crate::app::conf_trial_tests::press(0x6b, Mods::empty()),
+            start,
+        );
+        let steps = trial_steps(&mut lp, &mut app, &root, start);
+        assert!(
+            matches!(
+                steps.as_slice(),
+                [Request::TrialAnswer {
+                    trial: 3,
+                    answer: TrialAnswer::Ok { .. }
+                }]
+            ),
+            "{steps:?}"
+        );
+        root.order(&Order::GoBack, None).unwrap();
+        assert_eq!(trial_steps(&mut lp, &mut app, &root, start), []);
+        assert!(!app.trial_runs());
+        assert_eq!(app.config.text(&PALETTE), Some("nord"), "kept");
+    }
+
+    // Under the split, a preview whose candidate closes the open policy is
+    // not tried, and the drawing process tells the root process why, which
+    // the control socket answers `error closes-policy`.
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test's seat reads the host's clock, as the seat tests' do"
+    )]
+    fn under_the_split_a_preview_that_closes_the_policy_reaches_the_root_process() {
+        use crate::app::reload_tests::TWO;
+        use crate::config::keys::PALETTE;
+        use std::time::Instant;
+        let dir = crate::scratch::Scratch::new("split-conf-preview-closes");
+        let closed = format!("policy = closed\n{TWO}");
+        let (mut lp, mut app, root) =
+            split_trial_seat(&dir, &format!("palette = legacy\n{TWO}"), &closed);
+        let (conf, file) = ConfFile::file(closed.as_bytes()).unwrap().unwrap();
+        let session = Some(ConsoleRef {
+            head: Head::new("a").unwrap(),
+            console: app.heads[0].console.id,
+        });
+        let order = Order::Trial(Candidate {
+            trial: 1,
+            kind: TrialKind::Preview,
+            conf,
+            batch: false,
+            session,
+        });
+        root.order(&order, Some(file.as_fd())).unwrap();
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, Instant::now()),
+            [Request::TrialAnswer {
+                trial: 1,
+                answer: TrialAnswer::NotTried(NotTried::ClosesPolicy)
+            }]
+        );
+        assert!(!app.trial_runs());
+        assert_eq!(app.config.text(&PALETTE), Some("legacy"));
     }
 
     // Under the split, the drawing process counts the trial's 30 s from

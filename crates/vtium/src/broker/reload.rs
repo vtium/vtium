@@ -65,7 +65,8 @@ use vtium_settings::Outcome;
 use vtium_settings::control::{Answer, HeadAnswer, IdentifyAnswer};
 
 use super::protocol::{
-    ConfFile, Head, HeadActive, Identified, KeySet, NotApplied, Order, Reloaded, SESSIONS_END_MAX,
+    ConfFile, ConsoleRef, Head, HeadActive, Identified, KeySet, NotApplied, Order, Reloaded,
+    SESSIONS_END_MAX,
 };
 use super::sessions::Sessions;
 use super::watch::Seen;
@@ -209,8 +210,22 @@ impl Reloads {
                     self.asked.set(true);
                     self.asking.push(asked);
                 }
-                Request::Trial => self.trials.ask(trial::Kind::Trial, asked),
-                Request::Preview => self.trials.ask(trial::Kind::Preview, asked),
+                Request::Trial => self.trials.ask(trial::Kind::Trial, None, asked),
+                // a preview names the session that keeps it, which the
+                // drawing process looks for; a name vtium.conf would not
+                // allow names no session
+                Request::Preview(session) => {
+                    match session.and_then(|s| Some((Head::new(&s.head)?, s.console))) {
+                        Some((head, console)) => {
+                            let session = ConsoleRef { head, console };
+                            self.trials.ask(trial::Kind::Preview, Some(session), asked);
+                        }
+                        None => {
+                            log::warn!(target: "broker", "{}", words::PREVIEW_NO_SESSION);
+                            asked.answer(&Answer::NoSession.to_string());
+                        }
+                    }
+                }
                 // the listener answers `installed` itself, as a line of a
                 // trial's connection and no request of its own
                 Request::Installed => asked.answer(&Answer::UnknownRequest.to_string()),

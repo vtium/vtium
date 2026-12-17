@@ -14,7 +14,10 @@
 #                 fails the step unless the screen offers its key with its
 #                 label, so the key after it is pressed only then; a
 #                 program's request for a grid, the plan's record grid,
-#                 writes XTWINOPS 8 on this session's terminal, vtium's VT
+#                 writes XTWINOPS 8 on this session's terminal, vtium's VT;
+#                 an edit as text, the plan's record editor, hands the
+#                 person's editor the step's text, edits/N, which the
+#                 editor saves when the step's key runs it
 #   end CASE      ends vtium-config if it still runs, so the next case
 #                 starts from the shell
 # The request names a case and a number. The text the session plays comes
@@ -73,6 +76,11 @@ lines=0
 
 id_of() { printf '%s\n' "${1//\//--}"; }
 
+# The person's editor, $VISUAL to vtium-config: it saves the file it is
+# given with the text that the case's latest edit as text left in the
+# case's folder, and leaves a file as it is before any.
+editor=$out/editor
+
 # Whether vtium-config still runs. The subshell that started it writes its
 # exit status into the case's exited file once it leaves, so the agent reads
 # the status while the session waits for its next request.
@@ -95,7 +103,8 @@ start_tui() {
     echo no > "$case_dir/exited"
     rm -f "$case_dir/tui.pid"
     (
-        "$config" --no-banner tui --macro - --live --macro-debug "$dbg" \
+        VISUAL=$editor T3_UC_EDITOR_TEXT=$case_dir/editor-text \
+            "$config" --no-banner tui --macro - --live --macro-debug "$dbg" \
             < "$case_dir/macro" 2> "$case_dir/tui-$run.err" &
         echo $! > "$case_dir/tui.pid"
         wait $!
@@ -248,8 +257,16 @@ play() {
         grid)
             grid_ "$text" || break
             ;;
+        editor)
+            # the text the person leaves in the editor that the step's key
+            # runs next
+            if ! cp "$plans/$name/edits/$n" "$case_dir/editor-text"; then
+                why="the plan holds no text for the editor at step $n"
+                break
+            fi
+            ;;
         esac
-    done < <(awk -F'\t' -v n="$n" '($1 == "offered" || $1 == "macro" || $1 == "command" || $1 == "grid") && $2 == n {
+    done < <(awk -F'\t' -v n="$n" '($1 == "offered" || $1 == "macro" || $1 == "command" || $1 == "grid" || $1 == "editor") && $2 == n {
         print $1 "\t" $3 ($1 == "offered" ? "\t" $4 : "") }' "$plan")
     if [ -n "$why" ]; then
         printf 'failed\n%s\n' "$why" > "$dir/played"
@@ -270,10 +287,14 @@ end() {
     tui=
     exec 5>&-
     run=0
+    rm -f "$case_dir/editor-text"
     : > "$case_dir/ended"
 }
 
 mkdir -p "$out"
+printf '%s\n' '#!/bin/sh' \
+    '[ ! -f "$T3_UC_EDITOR_TEXT" ] || cat "$T3_UC_EDITOR_TEXT" > "$1"' > "$editor"
+chmod 755 "$editor"
 echo "T3-USE-CASES ready" > "$events"
 while true; do
     # the pipe closes after each request, so it is opened for each line;

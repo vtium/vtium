@@ -434,14 +434,17 @@ fn a_reload_during_a_trial_gets_trial_running_and_a_close_goes_back() {
 
 // `revert` on a trial's or a preview's own connection is no request: it
 // answers `error unknown-request`, and the trial goes on. The connection
-// that closes then orders the drawing process to go back.
+// that closes then orders the drawing process to go back. A trial ends
+// there; a preview ends at the drawing process's answer, since the
+// drawing process alone decides whether `k` kept it first.
 //
 // References:
 // - ADR-1401 D12, the control socket's table: the trial's connection, which goes back when it closes.
 #[test]
 fn revert_on_its_own_connection_is_no_request_and_a_close_goes_back() {
-    for request in ["trial", "preview"] {
-        let scratch = Scratch::new(&format!("trial-own-revert-{request}"));
+    for request in ["trial", "preview a 1"] {
+        let preview = request != "trial";
+        let scratch = Scratch::new(&format!("trial-own-revert-{preview}"));
         let (mut jobs, broker, drawer) = started(&scratch, "", "sleep 1000");
         let mut lp: Loop<Seen> = Loop::new().unwrap();
         let mut out = Outbox::new(&broker);
@@ -466,14 +469,57 @@ fn revert_on_its_own_connection_is_no_request_and_a_close_goes_back() {
             matches!(next(&drawer), Some((Order::GoBack, None))),
             "{request}"
         );
-        assert!(!reloads(&mut jobs).trial_runs(), "{request}");
+        assert_eq!(reloads(&mut jobs).trial_runs(), preview, "{request}");
+        if preview {
+            let Some(trial) = reloads(&mut jobs).trials.running.as_ref().map(|r| r.trial) else {
+                panic!("the preview runs");
+            };
+            tell(&mut jobs, &mut out, trial, TrialAnswer::Reverted);
+            turn(&mut jobs, &mut lp, &mut out);
+            assert_eq!(next(&drawer).map(|(o, _)| o), None, "one order");
+            assert!(!reloads(&mut jobs).trial_runs(), "{request}");
+        }
     }
+}
+
+// A preview names the session that asked for it: a preview that names
+// none gets `error no-session` at once, and the root process orders
+// nothing. A preview's `k`, which the drawing process answers `ok`, keeps
+// the candidate in the drawing process for that session: the root
+// process orders nothing, passes `ok` on, and puts its own state back,
+// since every new session starts from the installed configuration.
+#[test]
+fn a_preview_names_its_session_and_the_drawers_ok_keeps_it() {
+    let scratch = Scratch::new("trial-preview-kept");
+    let (mut jobs, broker, drawer) = started(&scratch, "palette = legacy\n", "sleep 1000");
+    let mut lp: Loop<Seen> = Loop::new().unwrap();
+    let mut out = Outbox::new(&broker);
+    let path = listen(&mut jobs, &scratch, &lp);
+    stage(&scratch, "palette = nord\n");
+    let conn = ask_for(&path, "preview");
+    assert_eq!(
+        heard(&mut jobs, &mut lp, &mut out, &conn).as_deref(),
+        Some("error no-session")
+    );
+    assert_eq!(next(&drawer).map(|(o, _)| o), None);
+    let conn = ask_for(&path, "preview left 1");
+    turn(&mut jobs, &mut lp, &mut out);
+    let Some((Order::Trial(c), _)) = next(&drawer) else {
+        panic!("no preview order");
+    };
+    let session = c.session.as_ref().map(|s| (s.head.as_str(), s.console));
+    assert_eq!((c.kind, session), (TrialKind::Preview, Some(("left", 1))));
+    tell(&mut jobs, &mut out, c.trial, shown(KeySet::default()));
+    assert_eq!(answer_on(&conn).as_deref(), Some("ok"));
+    turn(&mut jobs, &mut lp, &mut out);
+    assert_eq!(next(&drawer).map(|(o, _)| o), None, "an order");
+    assert!(!reloads(&mut jobs).trial_runs());
 }
 
 // The drawing process ends a trial by itself: another key goes back and
 // the trial's connection hears `error reverted`, a candidate it did not
-// try gets the drawing process's code, `runs` among them, and a preview's `k` goes back and
-// answers `ok`. The root process orders no going back for any of them,
+// try gets the drawing process's code, `runs` among them. The root process
+// orders no going back for any of them,
 // since the drawing process went back already, and puts its own state
 // back. The candidate closes the open policy, so a trial the drawing
 // process tried goes back by a restart, and one it did not try changes
@@ -503,7 +549,6 @@ fn the_drawers_own_ends_reach_the_socket_without_an_order() {
             "runs",
             false,
         ),
-        ("preview", shown(KeySet::default()), "ok", true),
     ];
     for (n, (request, answer, line, restarts)) in cases.into_iter().enumerate() {
         let scratch = Scratch::new(&format!("trial-drawer-ends-{n}"));
@@ -533,11 +578,12 @@ fn the_drawers_own_ends_reach_the_socket_without_an_order() {
     }
 }
 
-// A trial or a preview of a candidate that closes the open policy, where
-// the root process found no supervisor at its start, gets `error
-// no-supervisor` before anything applies: the root process orders
-// nothing, writes no marker, and the next session runs the login command
-// that runs. An open candidate is still tried.
+// A trial of a candidate that closes the open policy, where the root
+// process found no supervisor at its start, gets `error no-supervisor`
+// before anything applies, and a preview of it `error closes-policy`,
+// which it gets wherever a supervisor would start vtium again: the root
+// process orders nothing, writes no marker, and the next session runs the
+// login command that runs. An open candidate is still tried.
 #[test]
 fn with_no_supervisor_a_closed_candidate_under_open_is_refused_before_anything_applies() {
     let scratch = Scratch::new("trial-no-supervisor");
@@ -552,11 +598,14 @@ fn with_no_supervisor_a_closed_candidate_under_open_is_refused_before_anything_a
         &scratch,
         &format!("login = {}\n{}", script.display(), heads("closed")),
     );
-    for request in ["trial", "preview"] {
+    for (request, answer) in [
+        ("trial", "error no-supervisor"),
+        ("preview left 1", "error closes-policy"),
+    ] {
         let conn = ask_for(&path, request);
         assert_eq!(
             heard(&mut jobs, &mut lp, &mut out, &conn).as_deref(),
-            Some("error no-supervisor"),
+            Some(answer),
             "{request}"
         );
         assert_eq!(next(&drawer).map(|(o, _)| o), None, "{request}: an order");
@@ -646,7 +695,7 @@ fn a_candidate_that_is_missing_unsafe_or_invalid_is_refused_at_once() {
         "a candidate others can write"
     );
     stage(&scratch, "bell = maybe\n");
-    let conn = ask_for(&path, "preview");
+    let conn = ask_for(&path, "preview left 1");
     assert_eq!(
         heard(&mut jobs, &mut lp, &mut out, &conn).as_deref(),
         Some("error candidate-invalid")
