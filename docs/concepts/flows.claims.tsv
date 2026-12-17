@@ -2,7 +2,7 @@ element	file	symbol
 a head is a terminal for one or more displays, with its own grid, look and consoles	crates/vtium-settings/src/config.rs	Head
 a console is one session of a head with its own screen and scrollback	crates/vtium/src/head/console.rs	Console
 a head that names no look uses the default look	crates/vtium-settings/src/config.rs	Config::look
-in vtium.conf a path is one head section and the rules that name it	crates/vtium-config-tab-flow/src/paths.rs	read
+in vtium.conf a path is one head section and the rules that name it	crates/vtium-config-core/src/route/paths.rs	read
 vtium checks each device against the rules from the top, and the first match decides	crates/vtium-settings/src/place.rs	Config::walk_at
 a rule sends a device to a head, roaming, ignore or off	crates/vtium-settings/src/config.rs	Target
 an ignored input's keys reach no session, and an off display shows nothing	crates/vtium-settings/src/place.rs	Disposition
@@ -24,8 +24,8 @@ with no sections vtium runs its built-in configuration	crates/vtium-settings/src
 the built-in configuration's lines	crates/vtium-settings/src/config.rs	TEMPLATE
 the built-in configuration ignores every input its classes do not name	crates/vtium-settings/templates/heads.conf	input * -> ignore
 vtium runs the built-in default only for an open file with no head and no rule	crates/vtium-settings/src/place.rs	Config::uses_builtin
-the default picture groups the keyboard and key classes as All keyboards	crates/vtium-config-tab-flow/src/paths.rs	ANY_KEYBOARD
-the default picture groups the pointer classes as All mice and touchpads	crates/vtium-config-tab-flow/src/paths.rs	POINTER_CLASSES
+the default picture groups the keyboard and key classes as All keyboards	crates/vtium-config-core/src/route/paths.rs	ANY_KEYBOARD
+the default picture groups the pointer classes as All mice and touchpads	crates/vtium-config-core/src/route/paths.rs	POINTER_CLASSES
 a head with no vt key runs on every VT	crates/vtium-settings/src/config.rs	Head::runs_on
 the kiosk file's admin head sets isolated = no	docs/heads/kiosk-admin.conf	isolated = no
 the kiosk file sends the spare port 3.3 to roaming	docs/heads/kiosk-admin.conf	input path:pci-0000:15:00.0-usb-0:3.3 -> roaming
