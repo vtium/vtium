@@ -198,6 +198,14 @@ const CLIPBOARD: Bound = bound! {
     cite: "vtium's own: the largest power of two whose base64, 699,052 bytes, fits vtium-parse's `OSC_MAX` with its `52;` and targets, so one byte over still reaches the check; tmux drops a sequence past 1 MiB, its `input-buffer-size` (`tmux.h:3509` at `df302c5`), and Ghostty an OSC 52 past 8 MiB (`src/terminal/osc.zig:365` at `a732580`)",
 };
 
+const LOOK_TRIAL: Bound = bound! {
+    name: "LOOK_TRIAL_MAX",
+    value: 4096,
+    what: "Bytes of the vtium.conf text one OSC 50 `trial:look:` request carries, decoded from base64, which the terminal holds until the host takes them; a later request replaces one the host has not taken",
+    past: "The request is dropped whole, and no trial starts",
+    cite: "vtium's own: a page of memory; one look's section of vtium.conf sets each of the 19 keys a look takes on a line of its own in well under 2 KiB",
+};
+
 const SGR_STACK: Bound = bound! {
     name: "SGR_STACK_MAX",
     value: 10,
@@ -292,7 +300,7 @@ const MOVE_LOG_BOUND: Bound = bound! {
 
 /// Every bound, in the README table's order.
 #[cfg(test)]
-pub(crate) const BOUNDS: [Bound; 30] = [
+pub(crate) const BOUNDS: [Bound; 31] = [
     COLUMNS,
     ROWS,
     CLUSTER,
@@ -312,6 +320,7 @@ pub(crate) const BOUNDS: [Bound; 30] = [
     XTGETTCAP_NAMES_BOUND,
     XTGETTCAP_REPLY,
     CLIPBOARD,
+    LOOK_TRIAL,
     LINKS_BYTES,
     SGR_STACK,
     COLOR_STACK,
@@ -473,6 +482,10 @@ pub const XTGETTCAP_REPLY_MAX: usize = XTGETTCAP_REPLY.value;
 
 /// The most bytes of selection one OSC 52 sets, decoded: 512 KiB.
 pub const CLIPBOARD_MAX: usize = CLIPBOARD.value;
+
+/// The most bytes of vtium.conf text one OSC 50 trial of a look carries,
+/// decoded: 4 KiB.
+pub const LOOK_TRIAL_MAX: usize = LOOK_TRIAL.value;
 
 /// Bytes the link store charges for the OSC 8 links it holds.
 pub const LINKS_BYTES_MAX: usize = LINKS_BYTES.value;

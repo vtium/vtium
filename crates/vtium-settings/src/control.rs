@@ -18,8 +18,9 @@
 //! change that waits after a reload; `kept`, on a trial's connection once
 //! `k` keeps the candidate; or `error` and a code, `not-applied` with its
 //! reason, `not-allowed`, `no-candidate`, `candidate-invalid`,
-//! `trial-running`, `no-trial`, `no-supervisor`, `reverted` or
-//! `unknown-request`. `head active` has codes of its own, which
+//! `trial-running`, `no-trial`, `no-supervisor`, `reverted`, `timed-out`
+//! or `unknown-request`. A trial ends in one of three outcomes, each with
+//! its answer: `kept`, `error reverted` and `error timed-out`. `head active` has codes of its own, which
 //! [`HeadAnswer`] reads: `ok`, `error no-such-head` and the name asked
 //! for, and `error isolated`. `identify` has codes of its own too, which
 //! [`IdentifyAnswer`] reads: `ok`, and `error osd-off` when the on-screen
@@ -243,8 +244,13 @@ pub enum Answer {
     /// found no service manager that would start it again.
     NoSupervisor,
     /// The trial or preview went back to the configuration that ran
-    /// before it: a key other than `k` was pressed, or the time ran out.
+    /// before it: a key other than `k` was pressed, `revert` asked for
+    /// it, or a kept trial's `installed` never came. A preview answers it
+    /// at the end of its count too.
     Reverted,
+    /// The trial went back to the configuration that ran before it,
+    /// because vtium's countdown ended with no key pressed.
+    TimedOut,
     /// vtium does not know the request.
     UnknownRequest,
     /// An answer this reader does not know, as it came.
@@ -269,6 +275,7 @@ pub const ANSWERS: &[&str] = &[
     "error no-trial", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
     "error no-supervisor", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
     "error reverted", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
+    "error timed-out", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
     "error unknown-request", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
 ];
 
@@ -306,6 +313,7 @@ impl Answer {
             (Some("error"), Some("no-trial"), None, None) => Answer::NoTrial,
             (Some("error"), Some("no-supervisor"), None, None) => Answer::NoSupervisor,
             (Some("error"), Some("reverted"), None, None) => Answer::Reverted,
+            (Some("error"), Some("timed-out"), None, None) => Answer::TimedOut,
             (Some("error"), Some("unknown-request"), None, None) => Answer::UnknownRequest,
             _ => Answer::Other(line.to_owned()),
         }
@@ -434,6 +442,7 @@ impl fmt::Display for Answer {
             Answer::NoTrial => f.write_str("error no-trial"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
             Answer::NoSupervisor => f.write_str("error no-supervisor"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
             Answer::Reverted => f.write_str("error reverted"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
+            Answer::TimedOut => f.write_str("error timed-out"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
             Answer::UnknownRequest => f.write_str("error unknown-request"), // not on screen: a reply of the control socket's protocol, which vtium reload reads
             Answer::Other(line) => f.write_str(line),
         }
@@ -483,6 +492,7 @@ mod tests {
             ("error no-trial", Answer::NoTrial),
             ("error no-supervisor", Answer::NoSupervisor),
             ("error reverted", Answer::Reverted),
+            ("error timed-out", Answer::TimedOut),
             ("error unknown-request", Answer::UnknownRequest),
             ("busy", Answer::Other("busy".into())),
             ("kept later", Answer::Other("kept later".into())),
@@ -553,7 +563,8 @@ mod tests {
                 Answer::NoTrial => 10,
                 Answer::NoSupervisor => 11,
                 Answer::Reverted => 12,
-                Answer::UnknownRequest => 13,
+                Answer::TimedOut => 13,
+                Answer::UnknownRequest => 14,
                 Answer::NotApplied(Reason::Other(_)) | Answer::Other(_) => return None,
             })
         }
@@ -565,7 +576,20 @@ mod tests {
                 form(&answer)
             })
             .collect();
-        assert_eq!(forms, (0..=13).map(Some).collect::<Vec<_>>());
+        assert_eq!(forms, (0..=14).map(Some).collect::<Vec<_>>());
+    }
+
+    // A trial whose countdown ran out has an answer of its own, apart from
+    // one a key or `revert` sent back: the list of answers holds it, and it
+    // reads as a code this reader knows, not as an answer kept as it came.
+    #[test]
+    fn a_trial_that_timed_out_has_an_answer_of_its_own() {
+        let line = "error timed-out";
+        assert!(ANSWERS.contains(&line), "the list holds {line}");
+        let answer = Answer::parse(line);
+        assert!(!matches!(answer, Answer::Other(_)), "{answer:?}");
+        assert_ne!(answer, Answer::Reverted);
+        assert_eq!(answer.to_string(), line);
     }
 
     // Each answer to `identify` reads into its parts and writes back as

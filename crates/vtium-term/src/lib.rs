@@ -61,7 +61,8 @@
 //! machine's memory;
 //! and the replies' [`REPLIES_PENDING_MAX`], [`VERSION_MAX`], [`TERMCAP_ENTRIES_MAX`],
 //! [`TERMCAP_NAME_MAX`], [`TERMCAP_VALUE_MAX`], [`XTGETTCAP_NAMES`] and
-//! [`XTGETTCAP_REPLY_MAX`]; OSC 52's [`CLIPBOARD_MAX`]; OSC 8's link
+//! [`XTGETTCAP_REPLY_MAX`]; OSC 52's [`CLIPBOARD_MAX`]; OSC 50's
+//! [`LOOK_TRIAL_MAX`]; OSC 8's link
 //! store's [`LINKS_BYTES_MAX`]; and the stacks' [`SGR_STACK_MAX`],
 //! [`COLOR_STACK_MAX`] and [`KEYBOARD_FLAGS_MAX`].
 
@@ -86,10 +87,10 @@ mod words;
 
 pub use bounds::{
     CLIPBOARD_MAX, CLUSTER_BYTES_PER_CELL, CLUSTER_MAX, COLOR_STACK_MAX, COLUMNS_MAX,
-    KEYBOARD_FLAGS_MAX, LINKS_BYTES_MAX, REPLIES_PENDING_MAX, ROWS_MAX, SB_MEMORY_MAX,
-    SB_MEMORY_MIN, SB_SIZE_CAP_LARGE, SB_SIZE_CAP_MEDIUM, SB_SIZE_CAP_SMALL, SB_SIZE_MAX,
-    SGR_STACK_MAX, TERMCAP_ENTRIES_MAX, TERMCAP_NAME_MAX, TERMCAP_VALUE_MAX, VERSION_MAX,
-    XTGETTCAP_NAMES, XTGETTCAP_REPLY_MAX,
+    KEYBOARD_FLAGS_MAX, LINKS_BYTES_MAX, LOOK_TRIAL_MAX, REPLIES_PENDING_MAX, ROWS_MAX,
+    SB_MEMORY_MAX, SB_MEMORY_MIN, SB_SIZE_CAP_LARGE, SB_SIZE_CAP_MEDIUM, SB_SIZE_CAP_SMALL,
+    SB_SIZE_MAX, SGR_STACK_MAX, TERMCAP_ENTRIES_MAX, TERMCAP_NAME_MAX, TERMCAP_VALUE_MAX,
+    VERSION_MAX, XTGETTCAP_NAMES, XTGETTCAP_REPLY_MAX,
 };
 pub use cell::{Cell, ClusterOffset, Content, LinkIndex, StyleIndex, Width};
 pub use damage::{Age, Damage, Move, Moves};
@@ -118,7 +119,7 @@ pub use terminal::TextDirection;
 pub use terminal::{
     BlankRequest, BlankTimeout, CursorStyle, DisplayRequest, Extent, FontRequest, FontTrial,
     GridRequest, Key, KeyEvent, Mods, MouseButton, MouseEvent, MouseTracking,
-    POINTER_QUERY_NAMES_MAX, POINTER_STACK_MAX, PointerShape, Terminal, VersionError,
+    POINTER_QUERY_NAMES_MAX, POINTER_STACK_MAX, PointerShape, Terminal, TrialOutcome, VersionError,
     clipboard_len,
 };
 #[cfg(feature = "images")]

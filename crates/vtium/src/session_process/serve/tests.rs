@@ -959,3 +959,51 @@ fn an_animated_gif_plays_in_a_session_process() {
     drop(helper.socket);
     shows_in_turn(&mut harness, &[RED, BLUE, RED, BLUE]);
 }
+
+// A program's trial of a look crosses to the compositor with the look's
+// text whether font operations are on or off, and keeps the program's
+// output back until the compositor's `Answered`, as a font request does.
+// The compositor's outcome then reaches the terminal, whose `trial:?`
+// reports it.
+//
+// References:
+// - The UI spec's rules on every screen, rules 4 and 5: Use asks for the one trial through the terminal, allow-font-ops stops no trial, and `trial:?` reads its outcome.
+// - ADR-1400 D4, the later note of 2026-12-02 on the compositor's messages: a session process stays paused until `Answered`.
+#[test]
+fn a_look_s_trial_crosses_and_its_outcome_reaches_the_terminal() {
+    let mut harness = Harness::start();
+    harness.output(b"\x1b[5n");
+    harness.frames_until_parsed();
+    // "[look warm]\npalette = nord\n"
+    harness
+        .output(b"\x1b]50;trial:look:W2xvb2sgd2FybV0KcGFsZXR0ZSA9IG5vcmQK\x07\x1b]50;trial:?\x07");
+    harness.until(|_, m| {
+        matches!(
+            m,
+            FromSession::Text {
+                kind: vtium_session_protocol::TextKind::Look,
+                bytes: 27
+            }
+        )
+    });
+    let mut buf = [0u8; 16];
+    let waiting = rustix::io::read(&harness.slave, &mut buf);
+    assert_eq!(
+        waiting,
+        Err(rustix::io::Errno::AGAIN),
+        "the query was answered early"
+    );
+    let name = write_sealed("name", b"warm").unwrap();
+    harness
+        .link
+        .send_to_session(
+            &ToSession::Outcome {
+                outcome: vtium_session_protocol::TrialOutcome::Running,
+                bytes: 4,
+            },
+            Some(name.as_fd()),
+        )
+        .unwrap();
+    harness.send(&ToSession::Answered(vtium_session_protocol::Asked::Font));
+    harness.program_reads(b"\x1b]50;trial:running:warm\x07");
+}

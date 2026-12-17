@@ -714,6 +714,7 @@ pub fn said(vt: u16, answer: &str) -> (String, bool) {
         Answer::NoTrial => words::no_trial(vt),
         Answer::NoSupervisor => words::no_supervisor(vt),
         Answer::Reverted => words::reverted(vt),
+        Answer::TimedOut => words::timed_out(vt),
         Answer::UnknownRequest => words::unknown_request(vt),
         Answer::NotApplied(Reason::Other(_)) | Answer::Other(_) => words::answered(vt, answer),
     };

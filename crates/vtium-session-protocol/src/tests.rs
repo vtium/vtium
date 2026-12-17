@@ -138,6 +138,10 @@ fn from_session_all() -> Vec<FromSession> {
         FromSession::Display(DisplayRequest::Background),
         FromSession::Display(DisplayRequest::Foreground),
         FromSession::ImageHelper,
+        FromSession::Text {
+            kind: TextKind::Look,
+            bytes: LOOK_BYTES_MAX,
+        },
     ]
 }
 
@@ -321,6 +325,14 @@ fn to_session_all() -> Vec<ToSession> {
             button: PointerButton::WheelDown,
             ..pointer()
         }),
+        ToSession::Outcome {
+            outcome: TrialOutcome::Running,
+            bytes: LOOK_NAME_BYTES_MAX,
+        },
+        ToSession::Outcome {
+            outcome: TrialOutcome::Busy,
+            bytes: 0,
+        },
     ]
 }
 
@@ -628,7 +640,10 @@ fn every_field_a_session_process_sends_is_bounded() {
         bytes: 0,
     }
     .encode();
-    bound(d, t, 4, &[3, 1], &[4, 1], words::TEXT_KIND);
+    bound(d, t, 4, &[3, 1], &[5, 1], words::TEXT_KIND);
+    bound(d, t, 4, &[4], &[5], words::TEXT_KIND);
+    let look = patch(t, 4, &[4]);
+    bound(d, look, 5, &le32(0), &le32(1), words::COPY_ID);
     bound(d, t, 4, &[1], &[0], words::TEXT_KIND);
     bound(d, t, 5, &le32(0), &le32(1), words::COPY_ID);
     let copied = patch(t, 4, &[3, 1, 0, 0, 0]);
@@ -638,6 +653,7 @@ fn every_field_a_session_process_sends_is_bounded() {
         (1, CLIPBOARD_BYTES_MAX),
         (2, FONT_NAME_BYTES_MAX),
         (3, 16 << 20),
+        (4, LOOK_BYTES_MAX),
     ] {
         let kind = patch(copied, 4, &[tag]);
         let kind = if tag == 3 {
@@ -945,6 +961,22 @@ fn every_field_the_compositor_sends_is_bounded() {
     let none = patch(trial, 4, &le32(0));
     bound(d, none, 8, &[0], &[1], words::TRIAL_SIZE);
 
+    let outcome = ToSession::Outcome {
+        outcome: TrialOutcome::Kept,
+        bytes: 0,
+    }
+    .encode();
+    bound(d, outcome, 4, &[7], &[8], words::TRIAL_OUTCOME);
+    bound(d, outcome, 4, &[1], &[0], words::TRIAL_OUTCOME);
+    bound(
+        d,
+        outcome,
+        5,
+        &le32(LOOK_NAME_BYTES_MAX),
+        &le32(LOOK_NAME_BYTES_MAX + 1),
+        words::LOOK_NAME_BYTES,
+    );
+
     let off = ToSession::Offer(offer()).encode();
     bound(
         d,
@@ -1192,6 +1224,14 @@ fn each_message_carries_exactly_the_descriptors_its_kind_names() {
     assert!(!carries(ToSession::Trial {
         bytes: 0,
         points: None
+    }));
+    assert!(carries(ToSession::Outcome {
+        outcome: TrialOutcome::Kept,
+        bytes: 1
+    }));
+    assert!(!carries(ToSession::Outcome {
+        outcome: TrialOutcome::Invalid,
+        bytes: 0
     }));
     assert!(carries(ToSession::Note { bytes: 1 }));
     assert!(!carries(ToSession::Note { bytes: 0 }));

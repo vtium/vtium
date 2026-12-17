@@ -122,6 +122,14 @@ pub fn reverted(vt: u16) -> String {
     )
 }
 
+/// The answer `error timed-out`: the trial's countdown ended with no key
+/// pressed.
+pub fn timed_out(vt: u16) -> String {
+    format!(
+        "vtium restored the previous configuration on VT {vt}. The countdown of the live trial ended before someone pressed [k]."
+    )
+}
+
 /// The answer `error unknown-request`: the console does not know the
 /// request `reload`.
 pub fn unknown_request(vt: u16) -> String {

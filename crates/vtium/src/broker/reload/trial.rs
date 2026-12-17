@@ -25,8 +25,10 @@
 //! notice is drawn, which the root process passes on as the trial's first
 //! `ok`, when `k` keeps the candidate, which it passes on as `kept`, and
 //! when the drawing process goes back by itself, at another key or at the
-//! end of its count, which it passes on as `error reverted`. The 10 s and
-//! 30 s limits count in the drawing process, from its drawn notice.
+//! end of its count, which it passes on as `error reverted`, since the
+//! protocol between the two processes has no code for a count that ended.
+//! The count of 10 s, and the limit of 30 s on a kept trial's `installed`,
+//! run in the drawing process, from its drawn notice.
 //!
 //! The trial's connection decides the rest, as in one process: `revert`
 //! on it goes back and answers `ok`, or `error reverted` for a preview,

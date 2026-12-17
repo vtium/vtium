@@ -661,6 +661,38 @@ fn read(head: &str, name: &str) -> (Chosen, Option<String>) {
     )
 }
 
+/// The first shader file that the vtlook `name` names and that is
+/// installed but not active, as vtium would read the vtlook for a head:
+/// a shader folder holds the file, and the batch does not list it.
+#[cfg(feature = "filters")]
+pub(crate) fn inactive_shader(name: &str) -> Option<std::path::PathBuf> {
+    let gate = crate::font::gate();
+    #[cfg(test)]
+    if let Some((dir, trust)) = TEST_FOLDER.with_borrow(Clone::clone) {
+        let folders = [dir.as_path()];
+        let shaders = vtlook::Shaders {
+            folders: &folders,
+            gate: &gate,
+        };
+        return vtlook::inactive_shaders(name, &folders, &trust, &shaders)
+            .into_iter()
+            .next();
+    }
+    let shaders = vtlook::Shaders {
+        folders: &shader_folders(),
+        gate: &gate,
+    };
+    vtlook::inactive_shaders(name, &vtlook::folders(), &crate::font::trust(), &shaders)
+        .into_iter()
+        .next()
+}
+
+/// A build without frame filters reads no vtlook, so none needs a shader.
+#[cfg(not(feature = "filters"))]
+pub(crate) fn inactive_shader(_: &str) -> Option<std::path::PathBuf> {
+    None
+}
+
 /// The folders vtium reads shader files from, in the order it looks in
 /// them: the administrator's and then the package's.
 #[cfg(feature = "filters")]

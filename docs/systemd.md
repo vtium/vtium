@@ -280,7 +280,7 @@ The holder exits once no vtium is connected and it holds no master. An init may 
 
 ### Going back from a trial by a restart
 
-vtium-config's Save and `vtium config install` try a new vtium.conf on the running console before they install it. vtium runs the new file, and goes back to the file it ran unless you press k before the countdown ends. See [the trial issue](https://github.com/vtium/vtium/issues/331).
+vtium-config's Save and `vtium config install` try a new vtium.conf on the running console before they install it. vtium runs the new file, and goes back to the file it ran unless you press k before the countdown ends. vtium counts the countdown of 10 s itself. Its control socket then says how the trial ended: `kept` once you press k, `error reverted` after another key, and `error timed-out` when the countdown ends. See [the trial issue](https://github.com/vtium/vtium/issues/331).
 
 A new file that sets `policy = closed` while the open policy runs cannot go back that way, because vtium keeps a closed policy until it exits. So vtium goes back by a restart. It leaves each session running, as [Sessions that survive a vtium restart](#sessions-that-survive-a-vtium-restart) describes, and exits with status 100. The service manager that supervises vtium starts it again, and the new vtium reads the installed vtium.conf, which the trial never changed. vtium exits with no other status than 0, 1 and 100.
 

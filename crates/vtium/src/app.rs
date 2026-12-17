@@ -182,6 +182,9 @@ mod key_order;
 pub mod keyboard_layout;
 #[cfg(test)]
 mod login_scope;
+mod look_trial;
+#[cfg(test)]
+mod look_trial_tests;
 mod notices;
 mod output_hold;
 mod pointers;
@@ -566,6 +569,16 @@ pub struct App {
     /// What ran before the trial of a candidate that runs, which going
     /// back applies again; `None` while no trial runs.
     ran: Option<conf_trial::Ran>,
+    /// The looks that sessions kept after the trial of a look, which vtium
+    /// lays over each vtium.conf it reads until each session ends.
+    kept_looks: Vec<look_trial::Laid>,
+    /// The look whose trial a console asked for, while vtium makes the
+    /// candidate's heads, before the trial serves it.
+    laying: Option<look_trial::Laid>,
+    /// The vtium.conf the running configuration comes from, before the
+    /// kept looks were laid over it; `None` while no session keeps a look,
+    /// and [`App::running_file`] is that file.
+    conf_base: Option<Vec<u8>>,
     /// What starts vtium again after it exits, which `main` finds at the
     /// start; a trial that only a restart can end goes back by it.
     supervisor: crate::survive::supervisor::Supervisor,
@@ -822,6 +835,9 @@ impl App {
             running_file: Vec::new(),
             read_at: None,
             ran: None,
+            kept_looks: Vec::new(),
+            laying: None,
+            conf_base: None,
             supervisor: crate::survive::supervisor::Supervisor::Unwatched,
             reload_due: false,
             control: None,

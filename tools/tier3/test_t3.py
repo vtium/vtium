@@ -9212,16 +9212,18 @@ done
             logged="[   20.1] vtium[832]: %s\n" % t3_apply.WENT_BACK)
         self.assertEqual(caps, {})
         self.assertIn("vtium[765]", errors[t3_apply.REVERT_CASE])
-        # a vtium that went back only by the trial's own time limit, as
-        # apply's way back did not reach it
-        caps, errors, vm, _ = self.drive_revert(logged=self.TIMED_OUT + self.BACK)
+        # a vtium that went back with no reason logged
+        caps, errors, vm, _ = self.drive_revert(logged=self.BACK)
         self.assertEqual((caps, vm.pressed), ({}, []))
         self.assertTrue(errors[t3_apply.REVERT_CASE].startswith(
-            "vtium did not log that apply asked it to revert"), errors)
-        caps, errors, vm, _ = self.drive_revert(logged=self.ASKED + self.TIMED_OUT + self.BACK)
-        self.assertEqual((caps, vm.pressed), ({}, []))
-        self.assertTrue(errors[t3_apply.REVERT_CASE].startswith(
-            "vtium logged that the trial's time ran out"), errors)
+            "vtium did not log that apply asked it to revert, or that the trial's count "
+            "ended"), errors)
+        # vtium counts the trial itself, so its count may end the trial
+        # before apply's revert reaches it
+        for logged in (self.TIMED_OUT + self.BACK, self.ASKED + self.TIMED_OUT + self.BACK):
+            caps, errors, vm, _ = self.drive_revert(logged=logged)
+            self.assertEqual(errors, {}, logged)
+            self.assertEqual(vm.pressed, [t3_apply.TYPED, ("backspace",)], logged)
         # another vtium's line does not count
         caps, errors, vm, _ = self.drive_revert(
             logged=self.ASKED.replace("765", "832") + self.BACK)
@@ -9357,7 +9359,13 @@ class TrialTest(unittest.TestCase):
         self.assertIn("policy = open", t3_heads.guest_conf(v).splitlines())
         self.assertEqual(t3_scenario.variant_cases("trial"), t3_trial.CASES)
         self.assertEqual(t3_trial.CASES, ["trial-kept", "trial-revert", "trial-killed",
-                                          "trial-reload", "trial-restart"])
+                                          "trial-reload", "trial-restart", "trial-look"])
+        # the shell types the look's request and its query on the
+        # console's keyboard, and the request carries the look whole
+        for ch in t3_trial.LOOK_ASK + t3_trial.LOOK_QUERY:
+            t3_qemu.char_qcodes(ch)
+        sent = t3_trial.LOOK_ASK.split("trial:look:")[1].split("\\")[0]
+        self.assertEqual(base64.b64decode(sent).decode(), t3_trial.LOOK_TEXT)
         for case in t3_trial.CASES:
             self.assertIn(case, t3_evaluate.NO_BASELINE)
             self.assertIn(case, t3_evaluate.CHECKS)
@@ -9843,21 +9851,30 @@ class TrialTest(unittest.TestCase):
                            ("reload", "vtium did not log that apply asked it to revert")):
             case = self.CASE_OF[name]
             with self.subTest(name):
-                caps, errors, _, _ = self.drive(name, ended=self.TIMED_OUT)
-                self.assertEqual(caps, {})
-                self.assertTrue(errors.get(case, "").startswith(want), errors)
+                if name != "revert":
+                    caps, errors, _, _ = self.drive(name, ended=self.TIMED_OUT)
+                    self.assertEqual(caps, {})
+                    self.assertTrue(errors.get(case, "").startswith(want), errors)
                 # the drawing process's line is not the root process's
                 drawer = self.ENDED[name].replace("vtium[798]: broker: ", "vtium[799]: ")
                 caps, errors, _, _ = self.drive(name, ended=drawer)
                 self.assertTrue(errors.get(case, "").startswith(want), errors)
         # the line apply's way back asks for, then the limit's as well
-        for name in ("kept", "killed", "revert", "reload"):
+        for name in ("kept", "killed", "reload"):
             case = self.CASE_OF[name]
             with self.subTest(name):
                 caps, errors, _, _ = self.drive(name, ended=self.ENDED[name] + self.TIMED_OUT)
                 self.assertEqual(caps, {})
                 self.assertTrue(errors.get(case, "").startswith(
                     "vtium logged that the trial's time ran out"), errors)
+        # the trial no key answers: vtium's own count may end it before
+        # apply's revert, so its line stands for the reason
+        case = self.CASE_OF["revert"]
+        for ended in (self.TIMED_OUT, self.ENDED["revert"] + self.TIMED_OUT):
+            with self.subTest(ended=ended):
+                caps, errors, _, _ = self.drive("revert", ended=ended)
+                self.assertEqual(errors, {})
+                self.assertIn(case, caps)
 
     def test_a_check_that_fails_while_the_trial_runs_still_ends_it(self):
         # the trial's palette never shows, so the check stops before its
