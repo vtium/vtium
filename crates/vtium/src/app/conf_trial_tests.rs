@@ -843,6 +843,136 @@ fn a_reload_of_other_parts_keeps_the_kept_preview() {
     assert!(runs.contains("[look big]"), "{runs}");
 }
 
+/// The installed file of [`kept_route_of_c`]: [`TWO`] with a third
+/// display group, `c`, that no rule names.
+const THREE: &str = "palette = legacy\nversion = 1\n[display-group a]\n[display-group b]\n[display-group c]\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
+
+/// The rule that the route kept in [`kept_route_of_c`] adds: display C,
+/// which is not there, goes to `c`.
+const TO_C: &str = "display connector:mem/C -> c\n";
+
+/// A seat that runs [`THREE`], whose session on head `a` kept a preview
+/// that sets the nord color scheme and sends display C to `c`; with its
+/// loop.
+fn kept_route_of_c(dir: &Path) -> (Loop<App>, App) {
+    let candidate = THREE
+        .replace("legacy", "nord")
+        .replace("[rules]\n", &format!("[rules]\n{TO_C}"));
+    let (mut lp, mut app, path) = served_with(dir, THREE, &candidate);
+    let node = keyboard(&mut app);
+    let start = Instant::now();
+    let preview = ask(&path, &preview_for(&app, "a"));
+    turns(&mut lp, &mut app, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    assert_eq!(heard(&mut lp, &mut app, &preview, start), "ok");
+    assert_eq!(drawn(&app), Palette::named("nord").unwrap().color(1));
+    (lp, app)
+}
+
+// A kept route yields to an installed file that it no longer fits. Root
+// removes display group `c`, which only the kept rules name, and leaves
+// the rules as the kept route's base has them. Laid over root's file, the
+// kept rules would name a display group that is not there, and every
+// reload would be refused until the session ends. So the reload applies
+// root's file without the route, and the log says so in one line. The
+// route does not come back at the next reload.
+//
+// References:
+// - The UI spec's rules on every screen, rule 4: a confirmed route lasts as long as a confirmed look, through a reload.
+#[test]
+fn a_reload_the_kept_route_no_longer_fits_runs_the_installed_file() {
+    let dir = Scratch::new("conf-trial-kept-unfit");
+    let (mut lp, mut app) = kept_route_of_c(&dir);
+    let console = app.heads[super::reload_tests::at(&app, "a")].console.id;
+    crate::getty::tests::logged();
+    let root = THREE.replace("[display-group c]\n", "");
+    conf(&dir, &root);
+    assert!(app.reload().is_ok(), "root's file applies");
+    turns(&mut lp, &mut app, Instant::now());
+    assert_eq!(
+        String::from_utf8_lossy(&app.running_file),
+        root,
+        "root's file runs, without the route"
+    );
+    assert_eq!(app.config.text(&keys::PALETTE), Some("legacy"));
+    assert_eq!(drawn(&app), Palette::named("legacy").unwrap().color(1));
+    let yielded = super::words::route_yielded("a", console);
+    assert_eq!(
+        crate::getty::tests::logged()
+            .iter()
+            .filter(|l| **l == yielded)
+            .count(),
+        1,
+        "one line says the route went"
+    );
+    assert_eq!(app.reload(), Ok(Vec::new()), "the next reload");
+    turns(&mut lp, &mut app, Instant::now());
+    assert_eq!(String::from_utf8_lossy(&app.running_file), root);
+}
+
+// Under the split, the root process checks root's file alone, which
+// applies, and orders the reload. The drawing process, which holds the
+// kept route, applies root's file without the route and answers that the
+// reload applied, so both processes run one file.
+#[cfg(feature = "split")]
+#[test]
+fn under_the_split_a_reload_the_kept_route_no_longer_fits_applies() {
+    use std::os::fd::AsFd;
+    use std::rc::Rc;
+    use vtium_broker_protocol::{ConfFile, Courier, Got, Link, Order, Reloaded, Request};
+    let dir = Scratch::new("conf-trial-kept-unfit-split");
+    let (mut lp, mut app) = kept_route_of_c(&dir);
+    let (root, theirs) = Link::pair().unwrap();
+    app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+        .unwrap();
+    let file = THREE.replace("[display-group c]\n", "");
+    conf(&dir, &file);
+    let (conf, fd) = ConfFile::file(file.as_bytes()).unwrap().unwrap();
+    root.order(&Order::Reload(conf), Some(fd.as_fd())).unwrap();
+    let mut answer = None;
+    for _ in 0..1000 {
+        lp.dispatch(Some(Duration::from_millis(10)), &mut app)
+            .unwrap();
+        while let Got::Message(Ok(request)) = root.next_request().unwrap() {
+            if let Request::Reloaded(reloaded) = request {
+                answer = Some(reloaded);
+            }
+        }
+        if answer.is_some() {
+            break;
+        }
+    }
+    assert!(
+        matches!(answer, Some(Reloaded::Applied { .. })),
+        "{answer:?}"
+    );
+    assert_eq!(String::from_utf8_lossy(&app.running_file), file);
+}
+
+// A file that does not apply without the kept route either is refused as
+// before, and the route stays, since the route is not what refused it:
+// root's rules name a display group that is not there. The next file
+// that applies keeps the route.
+#[test]
+fn a_file_refused_without_the_kept_route_keeps_the_route() {
+    let dir = Scratch::new("conf-trial-kept-refused");
+    let (mut lp, mut app) = kept_route_of_c(&dir);
+    crate::getty::tests::logged();
+    let refused = THREE.replace("[rules]\n", "[rules]\ndisplay connector:mem/D -> d\n");
+    conf(&dir, &refused);
+    assert_eq!(app.reload(), Err(super::reload::Refused::Invalid));
+    turns(&mut lp, &mut app, Instant::now());
+    assert!(String::from_utf8_lossy(&app.running_file).contains(TO_C));
+    assert_eq!(drawn(&app), Palette::named("nord").unwrap().color(1));
+    conf(&dir, &format!("{THREE}[look big]\nfont-size = 20\n"));
+    assert_eq!(app.reload(), Ok(Vec::new()), "a file that applies");
+    turns(&mut lp, &mut app, Instant::now());
+    assert!(
+        String::from_utf8_lossy(&app.running_file).contains(TO_C),
+        "the route stays"
+    );
+}
+
 // A preview names the session that asked for it, by its display group
 // and its console. A preview that names none, or a session vtium does not
 // run, gets `error no-session`, and nothing is tried.

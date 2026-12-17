@@ -172,6 +172,16 @@ pub fn preview_dropped(head: &str, console: u64) -> String {
     )
 }
 
+/// The log line of the configuration that the session in console
+/// `console` of display group `head` kept from a preview, which goes at a
+/// reload because the installed vtium.conf read there does not apply with
+/// the route laid over it.
+pub fn route_yielded(head: &str, console: u64) -> String {
+    format!(
+        "vtium runs the installed configuration without the route that the session in console {console} of display group {head} kept. The route does not apply to the installed vtium.conf."
+    )
+}
+
 /// The log line of a trial that goes back by a restart, because the new
 /// configuration closed the policy that was open, with `supervisor`, the
 /// name of what starts vtium again.
