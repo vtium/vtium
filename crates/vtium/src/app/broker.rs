@@ -3205,6 +3205,35 @@ mod tests {
         assert_eq!(app.config.text(&PALETTE), Some("legacy"));
     }
 
+    // Under the split, this process decides whether it runs every change
+    // of the candidate the root process ordered, and passes `runs` on to
+    // the root process as a trial it did not try: no trial runs here, and
+    // the configuration that ran stays. The root process then ends its
+    // trial with nothing tried, and vtium-config hears `runs`.
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test's seat reads the host's clock, as the seat tests' do"
+    )]
+    fn under_the_split_a_candidate_that_runs_already_reaches_the_root_process_as_runs() {
+        use crate::app::reload_tests::TWO;
+        use crate::config::keys::PALETTE;
+        let dir = crate::scratch::Scratch::new("split-conf-trial-runs");
+        let legacy = format!("palette = legacy\n{TWO}");
+        let (mut lp, mut app, root) = split_trial_seat(&dir, &legacy, &legacy);
+        order_trial(&root, 5, TrialKind::Trial, &legacy, false);
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, std::time::Instant::now()),
+            [Request::TrialAnswer {
+                trial: 5,
+                answer: TrialAnswer::NotTried(NotTried::Runs)
+            }]
+        );
+        assert!(!app.trial_runs(), "nothing is tried");
+        assert!(app.heads.iter().all(|h| h.notice().is_none()), "no banner");
+        assert_eq!(app.config.text(&PALETTE), Some("legacy"));
+    }
+
     // Under the split, the root process, which the supervisor starts and
     // watches, decides whether a candidate that closes the open policy may
     // be tried, and refuses one where it found no supervisor. This

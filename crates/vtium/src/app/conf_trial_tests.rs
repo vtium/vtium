@@ -519,6 +519,39 @@ fn a_batch_file_vtium_has_not_applied_is_tried() {
     }
 }
 
+// Each part of a candidate that runs is checked on its own: a candidate
+// that changes only its staged batch, only a head rule, or only the
+// policy is tried, though every key it sets runs. A staged batch that is
+// the one vtium applied, with nothing else changed, runs already.
+#[test]
+fn a_candidate_that_changes_only_its_batch_a_rule_or_the_policy_is_tried() {
+    let rule = running().replace("[rules]\n", "[rules]\ndisplay connector:mem/B -> a\n");
+    let policy = running().replace("version = 1\n", "version = 1\npolicy = closed\n");
+    for (what, candidate, staged, answer) in [
+        ("nothing", running(), "applied.palette", "runs"),
+        ("the batch", running(), "other.palette", "ok"),
+        ("a rule", rule, "applied.palette", "ok"),
+        ("the policy", policy, "applied.palette", "ok"),
+    ] {
+        let dir = Scratch::new("conf-trial-runs-parts");
+        let applied = activates(&dir, "applied.palette");
+        let (mut lp, mut app, path, _) = batched(&dir, &candidate, &applied);
+        // a closed policy is tried only where something starts vtium again
+        app.set_supervisor(Supervisor::Systemd);
+        write(
+            &dir.join("trial").join("batch.conf"),
+            &activates(&dir, staged),
+        );
+        let trial = ask(&path, "trial");
+        assert_eq!(
+            heard(&mut lp, &mut app, &trial, Instant::now()),
+            answer,
+            "{what}"
+        );
+        assert_eq!(app.trial_runs(), answer == "ok", "{what}");
+    }
+}
+
 // vtium counts the trial's countdown itself: a trial that nothing ends
 // goes back by itself 10 s after its first `ok`, when its notice's count
 // ends, and answers `error timed-out`, apart from a trial that a key sent
