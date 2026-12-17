@@ -34,7 +34,7 @@ vtium-config treats the configuration as one document, the way an editor treats 
 - `q` quits. With changes that are not saved, it asks first: `[s]` saves them, then quits, `[q]` quits and the draft keeps them, and Esc stays. The draft keeps every change, and vtium-config opens it again next time.
 - Alt+P lists the problems. Each one offers `[f] Fix`, which takes you to the place and, where it can, makes the change as one change that Ctrl+Z takes back. A fix never saves.
 
-![The configuration as a document: the installed files, the draft, changes, Undo and Redo, Save's review and its install, a file changed on disk, History, Revert, and quitting](figures/config-document.svg)
+![The configuration as a document: the installed files, the draft, changes, Undo and Redo, Save's review and its install over a file changed on disk, History, Revert, and quitting](figures/config-document.svg)
 
 This is Save's review of one change, the size 11 pt added to the look `big`:
 
@@ -281,34 +281,13 @@ The Fonts and Effects tabs preview fonts and effects, and send nothing to the co
 
 ## A hand edit while a draft is open
 
-Root can edit `/etc/vtium/vtium.conf` with any editor while your draft holds changes. vtium-config notices when you save: the installed file is no longer the one your draft started from.
+Root can edit `/etc/vtium/vtium.conf` with any editor while your draft holds changes. Save installs what vtium-config shows, so a save replaces the hand edit, and History keeps the edited file as a snapshot.
 
-Say you set `my-look`'s size to 12 pt, and meanwhile someone adds `dpms-timeout = 300` to the installed file with `sudoedit`. When you press Ctrl+S, Save shows `The file changed on disk since you opened it.` with that change, then yours, and says whether the two touch the same lines. You then have three choices:
+Say you set `my-look`'s size to 12 pt, and meanwhile someone adds `dpms-timeout = 300` to the installed file with `sudoedit`. When you press Ctrl+S, Save's review counts your document against the edited file. It shows `-dpms-timeout = 300` beside `+font-size = 12`, because the save removes the line that the edit added. Save asks nothing about the edit, and Ctrl+S installs your document. To keep the edit's line, add it in vtium-config before you save, or bring the edited file back from History afterwards, as [Restore a snapshot](#restore-a-snapshot) describes.
 
-- `[u] Update` brings the file's change into your document, then shows the review again. Press Ctrl+S there to save both.
-- `[o] Overwrite` saves your document over the file's change. The file it replaces stays in History.
-- `[r] Revert` asks first, then reloads the file from disk and drops your changes.
-
-![Save's screen for a file changed on disk: the file's change, your change, and Update, Overwrite and Revert](figures/howto-hand-edit-draft.png)
-
-Where both sides changed the same lines, Update lists those lines one by one. `[m]` keeps yours and `[i]` keeps the installed file's, and Save appears once each is settled.
-
-After Update and Save, `/etc/vtium/vtium.conf` holds both changes, among its other lines:
-
-```
-dpms-timeout = 300
-version = 1
-
-[look my-look]
-font-size = 12
-font-name = terminus
-```
-
-The command line has the same choices. `vtium config update` merges the file's change into the draft, and `vtium config install --overwrite` installs the draft over it. `vtium config revert` starts the draft again from the installed file.
+The command line asks first. `vtium config install` refuses to install over a file that changed after the draft was made. `vtium config update` merges the file's change into the draft, and `vtium config install --overwrite` installs the draft over it. `vtium config revert` starts the draft again from the installed file.
 
 Whoever edits the file by hand checks the edit with `vtium check-config` before vtium next starts. vtium reads vtium.conf only when root owns it and nobody else can write it, and `sudoedit` keeps both true.
-
-![A hand edit while a draft is open: Save's changed-on-disk screen, Update by a three-way merge or Overwrite, and vtium check-config on the hand edit](figures/scenario-hand-edit-draft.svg)
 
 ## Restore a snapshot
 

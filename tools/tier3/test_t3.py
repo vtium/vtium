@@ -12669,6 +12669,44 @@ class UseCasesTest(unittest.TestCase):
         plan = t3_use_cases.read_plan(self.write_plan(["plan\t1", "case\tlooks/add", ""]))
         self.assertEqual(plan["starts"], "shell")
 
+    def test_a_program_s_grid_and_an_edit_in_another_editor_read_back(self):
+        # the session writes a program's request for a grid; the agent saves
+        # vtium.conf as root, so the session plays nothing of an edit
+        plan = t3_use_cases.read_plan(self.write_plan([
+            "plan\t1", "case\tlooks/resize", "starts\ttui",
+            "step\t1\t10\tGo to the Looks tab.", "macro\t1\tClick \"Looks\"",
+            "step\t2\t11\tEdit vtium.conf in another editor.",
+            "edit\t2\t/etc/vtium/vtium.conf",
+            "step\t3\t14\tA program asks for a grid of 100x40.", "grid\t3\t100x40", ""]))
+        one, two, three = plan["steps"]
+        self.assertEqual(two["actions"], [("edit", "/etc/vtium/vtium.conf")])
+        self.assertEqual(three["actions"], [("grid", "100x40")])
+        self.assertFalse(t3_use_cases.for_session(two))
+        self.assertTrue(t3_use_cases.for_session(three))
+        self.assertEqual(t3_use_cases.keys_so_far(plan, 3),
+                         ["Set Live", "Click \"Looks\"",
+                          "# /etc/vtium/vtium.conf saved in another editor",
+                          "# a program asks for a grid of 100x40"])
+
+    def test_an_edit_in_another_editor_is_the_agent_s(self):
+        asked = []
+
+        def ask(request, timeout=30):
+            asked.append(request)
+            return answer
+        run = t3_use_cases.Run.__new__(t3_use_cases.Run)
+        run.vm, run.name, run.log = types.SimpleNamespace(ask=ask), "looks/edit", lambda _: None
+        run.step, run.left = 0, None
+        edit = {"number": 2, "line": 11, "sentence": "Edit vtium.conf in another editor.",
+                "actions": [("edit", "/etc/vtium/vtium.conf")], "checks": [], "look_for": []}
+        answer = ["edited"]
+        run.play(edit)
+        self.assertEqual(asked, ["uc-edit looks/edit 2"])
+        answer = ["install: cannot create regular file"]
+        with self.assertRaises(RuntimeError) as e:
+            run.play(edit)
+        self.assertIn("did not save vtium.conf at step 2", str(e.exception))
+
     def write_plan(self, rows):
         path = os.path.join(tempfile.mkdtemp(), "plan.tsv")
         self.addCleanup(shutil.rmtree, os.path.dirname(path))
@@ -12851,6 +12889,7 @@ class UseCasesTest(unittest.TestCase):
             ["bash", os.path.join(t3_common.GUEST, "t3-use-cases")],
             env=dict(os.environ, HOME=d.name, T3_UC_PLANS=plans, T3_UC_CTL=ctl,
                      T3_UC_OUT=out, T3_UC_CONFIG=fake, T3_EVENTS=events,
+                     T3_UC_TTY=os.path.join(d.name, "tty"),
                      T3_UC_LINE_LIMIT="10", T3_UC_LEAVE_LIMIT="2"),
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True)
@@ -12957,6 +12996,21 @@ done
             self.assertEqual(f.read(), "status 3 of `echo installed; exit 3`\n")
         tell2("step looks/use-it 4", "step-4/done")
         self.assertFalse(os.path.exists(os.path.join(case2, "lines")))
+
+    def test_the_session_writes_a_program_s_request_for_a_grid_on_its_terminal(self):
+        plan = self.PLAN.replace("command\t3\tvtium-config install", "grid\t3\t100x40")
+        tell, case = self.session(plan, self.FAKE)
+        tell("step looks/use-it 3", "step-3/done")
+        self.assertEqual(self.read(os.path.join(case, "step-3", "played")), "ok\n")
+        tty = os.path.join(os.path.dirname(case), "..", "tty")
+        self.assertEqual(self.read(tty), "\x1b[8;40;100t")
+        # a grid that is not COLSxROWS fails the step and writes nothing more
+        plan = self.PLAN.replace("command\t3\tvtium-config install", "grid\t3\t100x40;id")
+        tell, case = self.session(plan, self.FAKE)
+        tell("step looks/use-it 3", "step-3/done")
+        self.assertEqual(self.read(os.path.join(case, "step-3", "played")),
+                         "failed\n100x40;id is not a grid of COLSxROWS\n")
+        self.assertFalse(os.path.exists(os.path.join(os.path.dirname(case), "..", "tty")))
 
     def test_a_step_whose_screen_has_no_fields_file_keeps_none(self):
         # the session keeps a fields file for the step only when the player
@@ -13494,9 +13548,17 @@ done
     def test_the_agent_refuses_requests_that_name_no_plan(self):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
-        os.makedirs(os.path.join(d.name, "looks", "use-it"))
-        open(os.path.join(d.name, "looks", "use-it", "plan.tsv"), "w").close()
-        for words in (["machine", "looks/nope"], ["machine", "../etc"],
+        os.makedirs(os.path.join(d.name, "looks", "use-it", "edits"))
+        with open(os.path.join(d.name, "looks", "use-it", "plan.tsv"), "w") as f:
+            f.write("step\t2\t11\tEdit vtium.conf in another editor.\n"
+                    "edit\t2\t/etc/elsewhere.conf\n")
+        open(os.path.join(d.name, "looks", "use-it", "edits", "2"), "w").close()
+        # an edit saves only the installed vtium.conf, at a step whose plan
+        # edits it
+        for words in (["edit", "looks/use-it", "2"], ["edit", "looks/use-it", "3"],
+                      ["edit", "looks/use-it", "x"], ["edit", "looks/nope", "2"],
+                      ["edit", "looks/use-it"],
+                      ["machine", "looks/nope"], ["machine", "../etc"],
                       ["step", "looks/use-it", "x"], ["step", "looks/use-it", "1;id"],
                       ["wait", "looks/use-it"], ["files", "now"], ["rm", "-rf"],
                       ["machine", "looks/use-it", "extra"]):
