@@ -110,7 +110,7 @@ impl Local {
             Kind::Bell => terminal.take_bell().then_some(Request::Bell),
             Kind::Clipboard => terminal.take_clipboard_write().map(Request::Clipboard),
             Kind::Font => terminal
-                .take_font_switch()
+                .take_font_request()
                 .map(Request::Font)
                 .or_else(|| terminal.take_look_trial().map(Request::Look)),
             Kind::Grid => terminal.take_grid_request().map(Request::Grid),
@@ -125,10 +125,6 @@ impl Local {
         match answer {
             Answer::HoldReplies => terminal.hold_replies(),
             Answer::SendHeldReplies => self.send_held_replies(),
-            Answer::Trial { name, points } => {
-                terminal.set_font_trial(name, points);
-            }
-            Answer::NoTrial => terminal.clear_font_trial(),
             Answer::TrialOutcome { outcome, name } => {
                 terminal.set_trial_outcome(outcome, name);
             }

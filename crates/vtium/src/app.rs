@@ -206,9 +206,6 @@ mod slide_tests;
 mod start_glyphs;
 pub mod state;
 mod survive;
-pub(crate) mod trial;
-#[cfg(test)]
-mod trial_tests;
 mod turn;
 mod window_ops;
 mod words;

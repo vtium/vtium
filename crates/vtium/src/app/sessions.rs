@@ -528,21 +528,19 @@ impl App {
             }
             bell |= session.request(Kind::Bell, true).is_some();
             match session.request(Kind::Font, console.id == shown) {
-                Some(Request::Font(request)) => font = Some(request),
+                Some(Request::Font(name)) => font = Some(name),
                 Some(Request::Look(text)) => look = Some((console.id, text)),
                 _ => {}
             }
         }
-        if let Some(request) = font {
-            self.font_request(h, request, now);
+        if let Some(name) = font {
+            self.switch_font(h, &name);
         }
         // The trial of a look, from any program, under `allow-font-ops`
         // or not, since the person keeps it only by a key.
         if let Some((console, text)) = look {
             self.look_trial_asked(h, console, &text, now);
         }
-        // A live trial that vtium-config did not end ends by itself.
-        self.end_trial_due(h, now, false);
         // And XTWINOPS 8 only under `allow-window-ops`.
         if let Some(Request::Grid(request)) = self.shown_request(h, Kind::Grid) {
             self.request_grid(h, request);

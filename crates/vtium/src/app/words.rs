@@ -1218,16 +1218,6 @@ pub fn head_console_cannot_watch<R>(
     ))
 }
 
-/// A warning that `App::take_points` logs.
-pub fn try_live_asked_pt<R>(
-    points: impl fmt::Display,
-    out: impl FnOnce(fmt::Arguments<'_>) -> R,
-) -> R {
-    out(format_args!(
-        "Font size unchanged. The font renders no glyphs at the size requested by Try live ({points} pt)."
-    ))
-}
-
 /// A warning that `App::turn` logs.
 pub fn did_let_go_displays<R>(
     cards: impl fmt::Display,

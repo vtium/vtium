@@ -56,7 +56,7 @@ use crate::termcap::Termcap;
 pub use blank::{BlankRequest, BlankTimeout};
 pub use clipboard::clipboard_len;
 pub use display::DisplayRequest;
-pub use font::{FontRequest, FontTrial, TrialOutcome};
+pub use font::TrialOutcome;
 pub use input::{Key, KeyEvent, Mods, MouseButton, MouseEvent};
 pub use modes::MouseTracking;
 pub use pointer::{POINTER_QUERY_NAMES_MAX, POINTER_STACK_MAX, PointerShape};
@@ -193,14 +193,10 @@ struct HostSettings {
     font_ops: bool,
     /// The font set in use, as OSC 50's query reports it.
     font_name: Option<String>,
-    /// What `trial:?` reports after `trial:`: `SIZE:NAME` while a trial
-    /// of a font runs, the size in points the console draws at, empty for
-    /// a size in pixels, and the font tried; or `OUTCOME:NAME`, the last
-    /// trial of a look's outcome and the look it tried.
-    font_trial: Option<String>,
-    /// `font_trial` holds the outcome of a trial of a look, which
-    /// `trial:?` reports while font operations are off too.
-    look_outcome: bool,
+    /// What `trial:?` reports after `trial:`: `OUTCOME:NAME`, the last
+    /// trial of a look's outcome and the look it tried, once the host has
+    /// said it.
+    trial_outcome: Option<String>,
     /// XTWINOPS 8 is taken: the host's `allow-window-ops`.
     window_ops: bool,
     /// setBackground and setForeground are taken: the host's
@@ -284,9 +280,8 @@ struct State {
     blank: BlankRequest,
     /// The selection OSC 52 set last, until the host takes it.
     clipboard: Option<clipboard::Selection>,
-    /// The set OSC 50 asked for last, with the live trial it starts or
-    /// ends, until the host takes it.
-    font_request: Option<FontRequest>,
+    /// The set OSC 50 asked for last, until the host takes it.
+    font_request: Option<String>,
     /// The vtium.conf text of the look OSC 50's `trial:look:` asked to
     /// try last, until the host takes it.
     look_trial: Option<String>,
@@ -331,8 +326,7 @@ impl Terminal {
                 palette: Palette::default(),
                 font_ops: false,
                 font_name: None,
-                font_trial: None,
-                look_outcome: false,
+                trial_outcome: None,
                 window_ops: false,
                 display_ops: false,
                 #[cfg(feature = "bidi")]
@@ -512,8 +506,8 @@ impl Terminal {
 
     /// Takes OSC 50 while `on`, both a set asked for and the query; off,
     /// as until the host first turns it on, both are ignored, while the
-    /// trial of a look is taken either way, and `trial:?` once the host
-    /// has said how a trial of a look went (`terminal/font.rs`).
+    /// trial of a look and `trial:?` are taken either way
+    /// (`terminal/font.rs`).
     pub fn set_font_ops(&mut self, on: bool) {
         self.state.host.font_ops = on;
         if !on {
@@ -543,29 +537,6 @@ impl Terminal {
         self.state.host.font_name = None;
     }
 
-    /// Says that vtium-config's live trial of the font `name` runs, drawn
-    /// at `points`, 0 for the automatic size and `None` for a size in
-    /// pixels, which OSC 50's `trial:?` then reports. It returns false,
-    /// keeping what it reported before, for a `name` that
-    /// [`set_font_name`](Self::set_font_name) would refuse.
-    pub fn set_font_trial(&mut self, name: &str, points: Option<u32>) -> bool {
-        let ok = font::is_set_name(name.as_bytes())
-            || font::is_family(name)
-            || font::is_reported_path(name);
-        if ok {
-            let size = points.map(|p| p.to_string()).unwrap_or_default();
-            self.state.host.font_trial = Some(format!("{size}:{name}"));
-            self.state.host.look_outcome = false;
-        }
-        ok
-    }
-
-    /// Says that no live trial runs: OSC 50's `trial:?` then reports none.
-    pub fn clear_font_trial(&mut self) {
-        self.state.host.font_trial = None;
-        self.state.host.look_outcome = false;
-    }
-
     /// Says how the last trial of the look `name` went, which OSC 50's
     /// `trial:?` then reports as `trial:OUTCOME:NAME` until the host says
     /// otherwise. `name` is empty where the request named no look the
@@ -574,8 +545,7 @@ impl Terminal {
     pub fn set_trial_outcome(&mut self, outcome: TrialOutcome, name: &str) -> bool {
         let ok = name.is_empty() || font::is_set_name(name.as_bytes());
         if ok {
-            self.state.host.font_trial = Some(format!("{}:{name}", outcome.word()));
-            self.state.host.look_outcome = true;
+            self.state.host.trial_outcome = Some(format!("{}:{name}", outcome.word()));
         }
         ok
     }
@@ -601,15 +571,6 @@ impl Terminal {
     /// switches to it when it is built, and names the set in use with
     /// [`set_font_name`](Self::set_font_name).
     pub fn take_font_request(&mut self) -> Option<String> {
-        self.state.font_request.take().map(|r| r.name)
-    }
-
-    /// The set a program asked for with OSC 50 since the last call, as
-    /// [`take_font_request`](Self::take_font_request) gives it, with the
-    /// live trial the request starts or ends: vtium-config's Try live
-    /// names its font set in one of three forms of its own
-    /// (`terminal/font.rs`).
-    pub fn take_font_switch(&mut self) -> Option<FontRequest> {
         self.state.font_request.take()
     }
 

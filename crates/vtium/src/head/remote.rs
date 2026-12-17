@@ -33,7 +33,7 @@
 //! When the broker starts the console's session process again, the
 //! remote takes the new socket, empties the mirror, and sends the new
 //! process everything the compositor sent the old one that sets its
-//! state: the settings, the font's name and trial, the picture offer,
+//! state: the settings, the font's name, the last trial's outcome, the picture offer,
 //! the rows above, the display's size, the grid, focus, whether the
 //! console shows and the cell under the pointer.
 //!
@@ -52,7 +52,7 @@ use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 
 use vtium_session_protocol::{self as protocol, FromSession, Got, Link, Refusal, ToSession};
-use vtium_term::{BlankRequest, BlankTimeout, FontRequest, GridRequest, Key, LinkId, Mods};
+use vtium_term::{BlankRequest, BlankTimeout, GridRequest, Key, LinkId, Mods};
 
 use super::mirror::{Mirror, ScreenFile};
 use super::words;
@@ -121,7 +121,7 @@ pub struct Remote {
 struct Asks {
     bell: bool,
     clipboard: Option<Vec<u8>>,
-    font: Option<FontRequest>,
+    font: Option<String>,
     /// The vtium.conf text of the look that OSC 50's `trial:look:` asked
     /// to try.
     look: Option<String>,
@@ -146,8 +146,6 @@ struct Asks {
 struct Sent {
     settings: Option<protocol::Settings>,
     font_name: Option<String>,
-    /// The live trial's font and size; `None` when no trial runs.
-    trial: Option<(String, Option<u32>)>,
     /// How the last trial of a look that the console asked for went, and
     /// the look's name; `None` before one was asked for.
     outcome: Option<(vtium_term::TrialOutcome, String)>,
@@ -270,7 +268,7 @@ impl Remote {
     }
 
     /// Sends the session process everything in [`Sent`], in the order a
-    /// session's start sends it: the settings, the font's name and trial,
+    /// session's start sends it: the settings, the font's name, the last trial's outcome,
     /// the picture offer, the rows above, the display's size before the
     /// grid it goes with, then focus and whether the console shows, and
     /// the cell under the pointer, so the new process names the link
@@ -281,15 +279,6 @@ impl Remote {
         }
         if let Some(name) = self.sent.font_name.clone() {
             self.send_text(ToSession::FontName { bytes: len(&name) }, name.as_bytes());
-        }
-        if let Some((name, points)) = self.sent.trial.clone() {
-            self.send_text(
-                ToSession::Trial {
-                    bytes: len(&name),
-                    points,
-                },
-                name.as_bytes(),
-            );
         }
         if let Some((outcome, name)) = self.sent.outcome.clone() {
             self.send_outcome(outcome, &name);
@@ -604,18 +593,7 @@ impl Remote {
             protocol::TextKind::Clipboard => {
                 self.asked.clipboard = Some(text?.into_bytes());
             }
-            protocol::TextKind::Font(trial) => {
-                self.asked.font = Some(FontRequest {
-                    name: text?,
-                    trial: trial.map(|t| match t {
-                        protocol::FontTrial::Start { points } => {
-                            vtium_term::FontTrial::Start { points }
-                        }
-                        protocol::FontTrial::Keep => vtium_term::FontTrial::Keep,
-                        protocol::FontTrial::Back => vtium_term::FontTrial::Back,
-                    }),
-                });
-            }
+            protocol::TextKind::Font => self.asked.font = Some(text?),
             protocol::TextKind::Copied(id) => self.take_copy_answer(id, bytes, text)?,
             protocol::TextKind::Look => self.asked.look = Some(text?),
         }
@@ -714,21 +692,6 @@ impl Remote {
                 if std::mem::take(&mut self.asked.replies_held) {
                     self.send(&ToSession::HoldReplies(false));
                 }
-            }
-            Answer::Trial { name, points } => {
-                self.sent.trial = Some((name.to_owned(), points));
-                let message = ToSession::Trial {
-                    bytes: len(name),
-                    points,
-                };
-                self.send_text(message, name.as_bytes());
-            }
-            Answer::NoTrial => {
-                self.sent.trial = None;
-                self.send(&ToSession::Trial {
-                    bytes: 0,
-                    points: None,
-                });
             }
             Answer::TrialOutcome { outcome, name } => {
                 self.sent.outcome = Some((outcome, name.to_owned()));

@@ -100,7 +100,6 @@ impl App {
             frit.own.clear();
         }
         self.drop_glyphs();
-        self.rehelp_granted();
         crate::config::Config::forget_palettes();
         let top = self.config.palette();
         for h in 0..self.heads.len() {

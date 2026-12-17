@@ -249,14 +249,6 @@ pub const TEXT_KIND: &str = "text kind";
 /// line of a refused one names.
 pub const COPY_ID: &str = "copy id";
 
-/// The field "font trial" of a message, a row or a memory file, which the
-/// log line of a refused one names.
-pub const FONT_TRIAL: &str = "font trial";
-
-/// The field "trial size" of a message, a row or a memory file, which the
-/// log line of a refused one names.
-pub const TRIAL_SIZE: &str = "trial size";
-
 /// The field "trial outcome" of a message, a row or a memory file, which
 /// the log line of a refused one names.
 pub const TRIAL_OUTCOME: &str = "trial outcome";

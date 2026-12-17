@@ -263,10 +263,9 @@ fn a_color_a_program_set_stays_until_the_program_resets_it() {
 // A font a program switched to with OSC 50 stays through a reload that
 // changes the configured font size, and a reload that configures the font
 // and the size the switch shows ends the switch with nothing on screen
-// changed. A font trial that runs is left as it is, even by a reload that
-// configures the font and the size it shows.
+// changed.
 #[test]
-fn a_font_a_program_switched_to_and_a_trial_stay_through_a_reload() {
+fn a_font_a_program_switched_to_stays_through_a_reload() {
     let dir = Scratch::new("reload-osc50");
     let (_lp, mut app) = seat(&dir, "font-size = 16\nallow-font-ops\n");
     let t = Instant::now();
@@ -294,32 +293,6 @@ fn a_font_a_program_switched_to_and_a_trial_stay_through_a_reload() {
     assert!(head.switched.is_none(), "the switch ends");
     assert_eq!(head.chosen().name(size, "C"), font.name(size, "C"));
     assert_eq!(head.font_size, size);
-    // a trial runs, and a reload leaves it as it is: the configuration
-    // names no font again, so the built-in font the trial names is
-    // another font than the one configured
-    conf(&dir, "font-size = 16\nallow-font-ops\n");
-    assert_eq!(app.reload(), Ok(Vec::new()));
-    app.term_mut()
-        .unwrap()
-        .parse(b"\x1b]50;trial:20:vtium-builtin\x07", &mut |_| {});
-    app.turn(t);
-    let head = app.heads.first().unwrap();
-    assert!(head.trial.is_some(), "the trial runs");
-    let tried = (head.chosen().name(20, "C").to_owned(), head.font_size);
-    // the reload configures the font and the size the trial shows, which
-    // would end a plain switch, and the trial goes on as it was
-    conf(
-        &dir,
-        "font-name = vtium-builtin\nfont-size = 20\nallow-font-ops\n",
-    );
-    assert_eq!(app.reload(), Ok(Vec::new()));
-    let head = app.heads.first().unwrap();
-    assert!(head.trial.is_some(), "the trial still runs");
-    assert!(head.switched.is_some(), "the trial's switch stays");
-    assert_eq!(
-        (head.chosen().name(20, "C").to_owned(), head.font_size),
-        tried
-    );
 }
 
 // A key that only a restart changes, and a key that each console takes at

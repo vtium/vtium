@@ -186,7 +186,6 @@ fn sealed_bytes(message: &ToSession) -> Option<u64> {
         ToSession::Paste { bytes }
         | ToSession::Settings { bytes, .. }
         | ToSession::FontName { bytes }
-        | ToSession::Trial { bytes, .. }
         | ToSession::Outcome { bytes, .. }
         | ToSession::Note { bytes } => Some(u64::from(bytes)),
         ToSession::LoginPicture(picture) => Some(picture.bytes()),

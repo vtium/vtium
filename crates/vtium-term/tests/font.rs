@@ -2,7 +2,7 @@
 //! host takes with `Terminal::take_font_request`, or asks which set is in
 //! use. Both are ignored until the host turns font operations on.
 
-use vtium_term::{FontRequest, FontTrial, Terminal};
+use vtium_term::{Terminal, TrialOutcome};
 
 /// A terminal whose host takes OSC 50 and draws `unifont`.
 fn on() -> Terminal {
@@ -31,64 +31,30 @@ fn a_set_asked_for_waits_for_the_host() {
     assert_eq!(t.take_replies(), b"", "a set asked for gets no reply");
 }
 
-// vtium-config's Try live names its font set in three forms of its own:
-// `trial:SIZE:NAME` starts a trial, `keep:NAME` keeps it and `back:NAME`
-// puts the font back. A plain request carries no trial, and a form whose
-// size or name a request cannot take is ignored as any other Pt is.
-//
-// References:
-// - ADR-1201 D4, its note of 2026-11-28: the forms of the live trial's request.
+// A Pt that starts with `keep:` or `back:`, or with `trial:` but is no
+// trial of a look, as an earlier vtium's trial of a font read it, is a
+// plain request's Pt: with no `/` it names no font and is ignored, and
+// with one it is a relative path, which the host refuses.
 #[test]
-fn try_live_s_forms_carry_the_trial_with_the_font() {
+fn the_old_forms_of_a_font_s_trial_are_plain_requests() {
     let mut t = on();
-    let asked = |t: &mut Terminal, bytes: &[u8]| {
-        feed(t, bytes);
-        t.take_font_switch()
-    };
-    let request = |name: &str, trial| {
-        Some(FontRequest {
-            name: name.to_owned(),
-            trial,
-        })
-    };
-    let start = |points| Some(FontTrial::Start { points });
-    assert_eq!(
-        asked(&mut t, b"\x1b]50;trial:11:cullet-mono\x1b\\"),
-        request("cullet-mono", start(Some(11)))
-    );
-    assert_eq!(
-        asked(&mut t, b"\x1b]50;trial::JetBrains Mono\x1b\\"),
-        request("JetBrains Mono", start(None))
-    );
-    assert_eq!(
-        asked(&mut t, b"\x1b]50;trial:0:/usr/share/fonts/a.ttf\x07"),
-        request("/usr/share/fonts/a.ttf", start(Some(0)))
-    );
-    assert_eq!(
-        asked(&mut t, b"\x1b]50;keep:cullet-mono\x1b\\"),
-        request("cullet-mono", Some(FontTrial::Keep))
-    );
-    assert_eq!(
-        asked(&mut t, b"\x1b]50;back:cullet-mono\x1b\\"),
-        request("cullet-mono", Some(FontTrial::Back))
-    );
-    assert_eq!(
-        asked(&mut t, b"\x1b]50;cullet-mono\x1b\\"),
-        request("cullet-mono", None)
-    );
-    // the plain take gives the name alone
-    feed(&mut t, b"\x1b]50;trial:9:unifont\x1b\\");
-    assert_eq!(t.take_font_request().as_deref(), Some("unifont"));
     for ignored in [
-        &b"\x1b]50;trial:11\x1b\\"[..],
-        b"\x1b]50;trial:12345:unifont\x1b\\",
-        b"\x1b]50;trial:1x:unifont\x1b\\",
-        b"\x1b]50;trial:11:\x1b\\",
-        b"\x1b]50;keep:\x1b\\",
-        b"\x1b]50;back:a;b\x1b\\",
+        &b"\x1b]50;trial:11:cullet-mono\x1b\\"[..],
+        b"\x1b]50;trial::JetBrains Mono\x1b\\",
+        b"\x1b]50;keep:cullet-mono\x1b\\",
+        b"\x1b]50;back:cullet-mono\x07",
+        b"\x1b]50;trial:look\x07",
     ] {
-        assert_eq!(asked(&mut t, ignored), None, "{ignored:?}");
+        feed(&mut t, ignored);
+        assert_eq!(t.take_font_request(), None, "{ignored:?}");
+        assert_eq!(t.take_look_trial(), None, "{ignored:?}");
     }
+    feed(&mut t, b"\x1b]50;trial:0:/usr/share/fonts/a.ttf\x07");
+    assert_eq!(
+        t.take_font_request().as_deref(),
+        Some("trial:0:/usr/share/fonts/a.ttf"),
+        "a relative path, for the host to refuse"
+    );
     assert_eq!(t.take_replies(), b"", "a request gets no reply");
 }
 
@@ -107,65 +73,43 @@ fn the_query_names_the_hosts_set_ended_as_it_was_asked() {
     assert_eq!(t.take_replies(), b"\x1b]50;other\x07");
 }
 
-// `trial:?` says whether vtium-config's live trial runs, as the host says
-// it: none until the host starts one, then its size and its font, and
-// none again once the host ends it. A request of the trial's form alone
-// changes nothing, since only the host starts a trial. The host cannot
-// report a name the font query would refuse.
+// `trial:?` is silent until the host says how a trial of a look went,
+// whether font operations are on or off, and a request of a trial's form
+// alone changes nothing, since only the host says how a trial goes. Once
+// the host has said it, `trial:?` reports it with font operations on or
+// off, because allow-font-ops stops no trial.
 //
 // References:
-// - ADR-1201 D4, its note of 2026-11-28: the forms of the live trial's request.
+// - The UI spec's rules on every screen, rule 4 (docs/design-notes/vtium-config/ui-spec/every-screen.md): allow-font-ops does not stop Use.
 #[test]
-fn trial_query_reports_the_trial_the_host_says_runs() {
+fn trial_query_is_silent_until_the_host_says_how_a_trial_went() {
     let mut t = on();
     t.input(b"\x1b]50;trial:?\x1b\\");
-    assert_eq!(t.take_replies(), b"\x1b]50;trial:\x1b\\");
-    feed(&mut t, b"\x1b]50;trial:11:unifont\x07\x1b]50;trial:?\x07");
-    assert_eq!(
-        t.take_replies(),
-        b"\x1b]50;trial:\x07",
-        "the host starts it"
+    assert_eq!(t.take_replies(), b"", "no trial yet");
+    // "[look warm]\n"
+    feed(
+        &mut t,
+        b"\x1b]50;trial:look:W2xvb2sgd2FybV0K\x07\x1b]50;trial:?\x07",
     );
-    assert!(t.take_font_switch().is_some());
-    assert!(t.set_font_trial("unifont", Some(11)));
-    t.input(b"\x1b]50;trial:?\x07");
-    assert_eq!(t.take_replies(), b"\x1b]50;trial:11:unifont\x07");
-    assert!(t.set_font_trial("/usr/share/fonts/a.ttf", None));
-    t.input(b"\x1b]50;trial:?\x07");
-    assert_eq!(
-        t.take_replies(),
-        b"\x1b]50;trial::/usr/share/fonts/a.ttf\x07"
-    );
-    assert!(!t.set_font_trial("a;b", Some(0)));
-    assert!(!t.set_font_trial("trial:?", Some(0)));
-    t.input(b"\x1b]50;trial:?\x07");
-    assert_eq!(
-        t.take_replies(),
-        b"\x1b]50;trial::/usr/share/fonts/a.ttf\x07"
-    );
-    t.clear_font_trial();
-    t.input(b"\x1b]50;trial:?\x07");
-    assert_eq!(t.take_replies(), b"\x1b]50;trial:\x07");
-    assert_eq!(t.take_font_switch(), None, "the query asks for no font");
-    assert!(!t.font_requested());
-    // ignored while font operations are off, as every OSC 50 is, until
-    // the host says how a trial of a look went, since `allow-font-ops`
-    // stops no such trial; vtium-config's Try live reads the silence as a
-    // terminal that takes no font operations
+    assert_eq!(t.take_replies(), b"", "the host has not said");
+    assert!(t.take_look_trial().is_some());
     t.set_font_ops(false);
     t.input(b"\x1b]50;trial:?\x07");
-    assert_eq!(t.take_replies(), b"", "no trial of a look yet");
+    assert_eq!(t.take_replies(), b"", "off, no trial yet");
     t.input(b"\x1b]50;?\x07");
     assert_eq!(t.take_replies(), b"");
-    assert!(t.set_trial_outcome(vtium_term::TrialOutcome::Running, "warm"));
+    assert!(t.set_trial_outcome(TrialOutcome::Running, "warm"));
     t.input(b"\x1b]50;trial:?\x07");
-    assert_eq!(t.take_replies(), b"\x1b]50;trial:running:warm\x07");
-    t.clear_font_trial();
-    t.input(b"\x1b]50;trial:?\x07");
-    assert_eq!(t.take_replies(), b"", "the host said no trial runs");
+    assert_eq!(t.take_replies(), b"\x1b]50;trial:running:warm\x07", "off");
     t.set_font_ops(true);
-    t.input(b"\x1b]50;trial:?\x07");
-    assert_eq!(t.take_replies(), b"\x1b]50;trial:\x07", "and on again");
+    t.input(b"\x1b]50;trial:?\x1b\\");
+    assert_eq!(
+        t.take_replies(),
+        b"\x1b]50;trial:running:warm\x1b\\",
+        "and on again"
+    );
+    assert_eq!(t.take_font_request(), None, "the query asks for no font");
+    assert!(!t.font_requested());
 }
 
 // The trial of a look, `trial:look:` and the look's vtium.conf text in
@@ -193,7 +137,7 @@ fn a_look_s_trial_waits_for_the_host_with_font_operations_off() {
         Some("[look warm]\npalette = nord\n")
     );
     assert_eq!(t.take_look_trial(), None, "taken once");
-    assert_eq!(t.take_font_switch(), None, "no font is asked for");
+    assert_eq!(t.take_font_request(), None, "no font is asked for");
     assert_eq!(t.take_replies(), b"", "the request gets no reply");
 }
 
@@ -251,7 +195,6 @@ fn a_look_s_trial_the_terminal_cannot_read_is_ignored() {
 // - The UI spec's rules on every screen, rule 5: `trial:?` answers with the last trial's outcome and the name it tried, until the next trial starts.
 #[test]
 fn trial_query_reports_the_outcome_of_a_look_s_trial() {
-    use vtium_term::TrialOutcome;
     let mut t = Terminal::new(10, 5, 10);
     for (outcome, reply) in [
         (
@@ -539,21 +482,4 @@ fn the_input_returns_after_a_set_asked_for_so_a_query_names_the_new_set() {
     assert!(t.set_font_name("ter-v16n"));
     assert_eq!(t.input(&both[set.len()..]), both.len() - set.len());
     assert_eq!(t.take_replies(), b"\x1b]50;ter-v16n\x07");
-}
-
-// A request of Try live's trial form starts the next trial, so `trial:?`
-// no longer reports how the last trial of a look went: until the host
-// says Try live's trial runs, the reply is the bare `trial:` it gives
-// when no trial runs, as for a font the host refuses.
-//
-// References:
-// - The UI spec's rules on every screen, rule 5: the outcome stays until the next trial starts.
-// - ADR-1201 D4, its note of 2026-11-28: the forms of Try live's trial.
-#[test]
-fn try_live_s_request_ends_the_report_of_a_look_s_outcome() {
-    let mut t = on();
-    assert!(t.set_trial_outcome(vtium_term::TrialOutcome::Kept, "warm"));
-    feed(&mut t, b"\x1b]50;trial:11:unifont\x07\x1b]50;trial:?\x07");
-    assert_eq!(t.take_replies(), b"\x1b]50;trial:\x07");
-    assert!(t.take_font_switch().is_some());
 }
