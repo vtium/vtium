@@ -498,6 +498,11 @@ impl Helper {
             .fold(0, |mask, (i, _)| mask | bit(i))
     }
 
+    /// The active fonts' request this helper sends first at each start.
+    pub(crate) fn active(&self) -> Option<&[u8]> {
+        self.launcher.active()
+    }
+
     /// Tells the helper the active fonts of `launcher`, the console's
     /// launcher once the batch changed at a new login: the request goes to
     /// the running helper at once, and to each helper started after this

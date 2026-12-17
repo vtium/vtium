@@ -125,7 +125,10 @@ impl App {
         let frit = self.frits.get(name)?;
         if frit.helper.is_none() && !frit.refused {
             let record = Rc::clone(self.failures.entry(name.to_owned()).or_default());
-            let launcher = self.launcher.clone();
+            // the helper of a font set that a trial of a look tries, or
+            // that a session's kept look draws, reads the fonts the trial
+            // adds to the batch too
+            let launcher = self.launcher_for(name);
             let started = match launcher.and_then(|l| self.helper_wake().map(|w| (l, w))) {
                 Ok((launcher, wake)) => {
                     let helper = Helper::new(

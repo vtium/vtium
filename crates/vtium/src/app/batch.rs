@@ -170,8 +170,13 @@ impl App {
     /// - ADR-1205 D4, its note of 2026-11-19: a deactivation takes effect at the next login.
     fn drop_glyphs(&mut self) {
         let now = (self.clock)();
-        for frit in self.frits.values_mut() {
-            match (frit.helper.as_mut(), &self.launcher) {
+        let launchers: Vec<_> = self
+            .frits
+            .keys()
+            .map(|name| self.launcher_for(name))
+            .collect();
+        for (frit, launcher) in self.frits.values_mut().zip(launchers) {
+            match (frit.helper.as_mut(), &launcher) {
                 (Some(helper), Ok(launcher)) => helper.begin_again(launcher),
                 (Some(helper), Err(_)) => helper.retain(&[], now),
                 (None, _) => crate::deferred::lock(&frit.generated).retain(&[]),
