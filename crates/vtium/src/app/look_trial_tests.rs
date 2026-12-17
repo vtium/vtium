@@ -10,10 +10,11 @@
 //! - The UI spec's rules on every screen, rule 5: one trial whichever program asks, vtium counts it, and `trial:?` reads its outcome.
 //! - ADR-1205 D4: the batch lists the active resources.
 #![expect(
+    clippy::arithmetic_side_effects,
     clippy::disallowed_methods,
     clippy::unwrap_used,
     clippy::indexing_slicing,
-    reason = "a test's clock is the host's, and a test fails by panicking"
+    reason = "a test's numbers are small, its clock is the host's, and a test fails by panicking"
 )]
 
 use std::os::unix::fs::PermissionsExt;

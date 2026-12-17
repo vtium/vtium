@@ -847,7 +847,7 @@ fn a_trial_wakes_the_displays_and_holds_off_the_blank() {
         !app.blank.blanked() && app.awake,
         "the trial woke the displays"
     );
-    turns(&mut lp, &mut app, t + Duration::from_secs(20));
+    turns(&mut lp, &mut app, t + Duration::from_secs(8));
     assert!(!app.blank.blanked(), "no blank after its timeout");
     let powered_down = |app: &mut App| {
         let video = app.videos.get_mut(Path::new("/dev/mem0")).unwrap();
@@ -856,15 +856,15 @@ fn a_trial_wakes_the_displays_and_holds_off_the_blank() {
     };
     let before = powered_down(&mut app);
     app.order = Some(crate::blank::Order::Blank);
-    turns(&mut lp, &mut app, t + Duration::from_secs(21));
+    turns(&mut lp, &mut app, t + Duration::from_millis(8500));
     assert!(!app.blank.blanked(), "no blank from outside");
     assert_eq!(powered_down(&mut app), before, "no display went off");
     say(&trial, "revert");
     assert_eq!(
-        heard(&mut lp, &mut app, &trial, t + Duration::from_secs(22)),
+        heard(&mut lp, &mut app, &trial, t + Duration::from_secs(9)),
         "ok"
     );
-    turns(&mut lp, &mut app, t + Duration::from_secs(28));
+    turns(&mut lp, &mut app, t + Duration::from_secs(15));
     assert!(app.blank.blanked(), "the blank after the trial");
 }
 

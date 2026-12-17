@@ -305,9 +305,14 @@ impl App {
     /// it applies: the installed one at a reload, or a candidate at a
     /// trial. Both go through the same checks and the same changes, and
     /// the log names each changed key that waits. Returns those keys, or
-    /// why nothing changed.
-    pub(super) fn apply(&mut self, loaded: Loaded, now: Instant) -> Reloaded {
+    /// why nothing changed. The looks that sessions kept are laid over the
+    /// file first, so a reload keeps each (`look_trial.rs`).
+    pub(super) fn apply(&mut self, mut loaded: Loaded, now: Instant) -> Reloaded {
+        let raw = self.lay_kept_looks(&mut loaded);
         let start = self.admit(&loaded)?;
+        if raw.is_some() {
+            self.conf_base = raw;
+        }
         let outcome = self.outcome.reload(&start.read());
         let waiting = self.put(loaded.config, bytes_of(&loaded.file), start, outcome, now);
         for (when, key) in &waiting {

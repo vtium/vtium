@@ -515,6 +515,7 @@ impl App {
         head.session_answers(&mut self.selection);
         let mut bell = false;
         let mut font = None;
+        let mut look = None;
         let shown = head.console.id;
         for console in head.consoles_mut() {
             let session = &mut console.session;
@@ -524,12 +525,19 @@ impl App {
                 self.selection = Some(selection);
             }
             bell |= session.request(Kind::Bell, true).is_some();
-            if let Some(Request::Font(request)) = session.request(Kind::Font, console.id == shown) {
-                font = Some(request);
+            match session.request(Kind::Font, console.id == shown) {
+                Some(Request::Font(request)) => font = Some(request),
+                Some(Request::Look(text)) => look = Some((console.id, text)),
+                _ => {}
             }
         }
         if let Some(request) = font {
             self.font_request(h, request, now);
+        }
+        // The trial of a look, from any program, under `allow-font-ops`
+        // or not, since the person keeps it only by a key.
+        if let Some((console, text)) = look {
+            self.look_trial_asked(h, console, &text, now);
         }
         // A live trial that vtium-config did not end ends by itself.
         self.end_trial_due(h, now, false);

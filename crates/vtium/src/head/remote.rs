@@ -714,6 +714,9 @@ impl Remote {
                     points: None,
                 });
             }
+            // the protocol carries no trial's outcome yet, so a session
+            // process's `trial:?` reports none
+            Answer::TrialOutcome { .. } => {}
             Answer::FontName(name) => {
                 self.sent.font_name = Some(name.to_owned());
                 self.send_text(ToSession::FontName { bytes: len(name) }, name.as_bytes());

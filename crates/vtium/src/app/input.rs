@@ -213,7 +213,8 @@ impl App {
             return;
         }
         // While a trial's countdown is on screen, every key from every
-        // keyboard vtium has open is the person's answer to it, and none
+        // keyboard vtium has open is the person's answer to it, or for the
+        // trial of a look every key typed into the head that asked, and none
         // reaches a session: `k` keeps the trial and any other key goes
         // back. A modifier pressed alone and a key's repeat answer
         // nothing, and the VT's keys switch the VT as they always do and
@@ -223,6 +224,7 @@ impl App {
         if let InputEvent::Key(key) = &event
             && self.trial_counts()
             && self.awake
+            && self.trial_takes_key(node)
         {
             self.activity(now);
             let vt_keys = self.routes.vt_keys(&self.rules, node);

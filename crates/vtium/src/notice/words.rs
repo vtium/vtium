@@ -191,11 +191,12 @@ pub fn trial(left: u64) -> String {
 
 /// The countdown's notice of a preview of a change to vtium.conf
 /// (ADR-1401 D12, ADR-1403 D7), with the whole seconds `left` before the
-/// preview ends. The preview always goes back: `k` keeps the change among
-/// the unsaved changes in vtium config, and any other key drops it.
+/// preview ends. The preview always goes back on screen: `k` tells the
+/// program that asked to keep the change, and any other key drops it. The
+/// notice is vtium's, so it names no program.
 pub fn preview(left: u64) -> String {
     format!(
-        "Live trial of a change. Press k to keep the change in vtium config, or any other key to drop the change. The live trial ends in {left} s."
+        "Live trial of a change. Press k to keep the change, or any other key to drop the change. The live trial ends in {left} s."
     )
 }
 

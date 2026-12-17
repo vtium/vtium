@@ -12,7 +12,7 @@
 //! References:
 //! - ADR-1400 D4, "One process for each session": what crosses from a session to the compositor, and the requests the head or vtium answers.
 
-use vtium_term::{BlankRequest, DisplayRequest, FontRequest, GridRequest};
+use vtium_term::{BlankRequest, DisplayRequest, FontRequest, GridRequest, TrialOutcome};
 
 #[cfg(doc)]
 use super::Local;
@@ -29,6 +29,10 @@ pub enum Request {
     /// The font set that OSC 50 asked for, with the live trial it starts
     /// or ends.
     Font(FontRequest),
+    /// The vtium.conf text of the look that OSC 50's `trial:look:` asked
+    /// to try. It is a request of [`Kind::Font`], since the trial changes
+    /// what the head draws.
+    Look(String),
     /// The text area that XTWINOPS 8 asked for.
     Grid(GridRequest),
     /// setBackground or setForeground.
@@ -82,6 +86,12 @@ pub enum Answer<'a> {
     Trial { name: &'a str, points: Option<u32> },
     /// No live trial runs.
     NoTrial,
+    /// How the last trial of the look `name` went, which OSC 50's
+    /// `trial:?` reports until the next trial starts.
+    TrialOutcome {
+        outcome: TrialOutcome,
+        name: &'a str,
+    },
     /// The font the head draws the console in is `name`, which OSC 50's
     /// query reports. A name that OSC 50 does not take, such as a font
     /// file's path or a family, is reported as no name.
@@ -191,6 +201,10 @@ mod fold {
                     protocol::TextKind::Font(font.trial.map(trial_to)),
                     font.name.as_bytes(),
                 ),
+                // the protocol has no message for the trial of a look yet,
+                // so a session process drops it, and the compositor never
+                // starts it
+                Request::Look(_) => None,
                 Request::Grid(grid) => Some((
                     M::Resize {
                         cols: extent_to(grid.cols)?,
@@ -287,7 +301,8 @@ mod fold {
                         (bytes != 0).then(|| name.as_bytes().to_vec()),
                     ))
                 }
-                Answer::GridWaits(_) => None,
+                // the protocol has no message for a trial's outcome yet
+                Answer::GridWaits(_) | Answer::TrialOutcome { .. } => None,
                 Answer::GridDone => Some((M::Answered(protocol::Asked::Grid), None)),
             }
         }
@@ -372,7 +387,7 @@ mod tests {
             .map(|r| match r {
                 Request::Bell => Kind::Bell,
                 Request::Clipboard(_) => Kind::Clipboard,
-                Request::Font(_) => Kind::Font,
+                Request::Font(_) | Request::Look(_) => Kind::Font,
                 Request::Grid(_) => Kind::Grid,
                 Request::Display(_) => Kind::Display,
                 Request::Blank(_) => Kind::Blank,
