@@ -1331,7 +1331,7 @@ impl App {
     /// the root process as a typed answer: the first `ok`, with the keys
     /// that wait and the heads kept for their sessions, each named before
     /// it as for a reload; `kept`; `error reverted`; or the code of a trial
-    /// that was not tried. A line that says none of these goes nowhere.
+    /// that was not tried, `runs` among them. A line that says none of these goes nowhere.
     fn relay_line(&mut self, trial: u32, line: &str) {
         use vtium_settings::control::{Answer, Wait};
         let answer = match Answer::parse(line) {
@@ -1371,6 +1371,7 @@ impl App {
             Answer::CandidateInvalid => TrialAnswer::NotTried(NotTried::CandidateInvalid),
             Answer::TrialRunning => TrialAnswer::NotTried(NotTried::TrialRunning),
             Answer::NoSupervisor => TrialAnswer::NotTried(NotTried::NoSupervisor),
+            Answer::Runs => TrialAnswer::NotTried(NotTried::Runs),
             other => {
                 log::debug!(target: "broker", "vtium's drawing process does not pass {other:?} on to its root process");
                 return;

@@ -42,7 +42,10 @@
 //! The control socket serves the trial. `trial` and `preview`, which only
 //! root may send, read the candidate root staged in the VT's `trial/`
 //! (`trial_grant.rs`), and vtium holds their connection while the trial
-//! runs. A `trial/` with no batch file tries the candidate's vtium.conf
+//! runs. A `trial` whose candidate, with the looks that sessions keep laid
+//! over it, changes nothing that runs, as after a person confirmed the
+//! same look with Use, gets `runs`: vtium tries nothing and shows no
+//! banner, and vtium-config installs the candidate with no trial. A `trial/` with no batch file tries the candidate's vtium.conf
 //! with the installed batch, since a draft that changes no resource
 //! stages none; a batch file that is there must pass the same check as
 //! vtium.conf. A candidate that is not there, or fails that check, gets
@@ -70,34 +73,30 @@
 //! nothing, and the VT's keys and the rescue key act as they always do
 //! and answer nothing. A count that ends answers `error timed-out`. After
 //! `kept`, the keys reach the sessions again, and `installed` on the same
-//! connection ends the trial with the candidate kept. `revert` on that
-//! connection goes back and answers `ok`. A connection that closes before
-//! `installed` goes back, and so does a kept trial whose `installed` has
-//! not come 30 s after its notice was drawn, which then answers `error
-//! reverted`. The trial of a look ends at `k`, and the look stays for
+//! connection ends the trial with the candidate kept. A connection that
+//! closes before `installed` goes back, as when vtium-config cannot write
+//! the kept candidate or stops, and so does a kept trial whose `installed`
+//! has not come 30 s after its notice was drawn, which then answers
+//! `error reverted`. The trial of a look ends at `k`, and the look stays for
 //! the session that asked (`look_trial.rs`).
 //!
 //! A preview answers once, at its end. It shows the same notice and takes
 //! the same keys, and vtium counts its 10 s itself from the drawn notice
-//! and always goes back: `k` answers `ok`, and any other key, the end of
-//! the count or a `revert` answers `error reverted`. A preview whose
-//! connection closes goes back at once.
-//!
-//! `revert` on any other connection, from anyone who may reload, goes
-//! back and answers `ok`; the trial's own connection then gets `error
-//! reverted`. With no trial running, `revert` answers `error no-trial`.
+//! and always goes back: `k` answers `ok`, and any other key or the end of
+//! the count answers `error reverted`. A preview whose connection closes
+//! goes back at once.
 //!
 //! References:
 //! - ADR-1401 D12, "A candidate is tried before it is kept": the candidate applies live through the reload, as a reload applies it, and the configuration that ran stays in memory.
 //! - ADR-1401 D12, "A closed candidate tried under an open policy goes back by a restart": the restart, its exit status 100, and `no-supervisor` before anything applies.
 //! - ADR-1401 D13: how vtium leaves with the sessions kept.
 //! - ADR-1406 D2, D7: during a trial a reload answers `trial-running` and changes nothing.
-//! - ADR-1401 D12, the control socket's table: `trial`, `preview` and `revert`, their answers, and the trial's connection.
+//! - ADR-1401 D12, the control socket's table: `trial` and `preview`, their answers, and the trial's connection.
 //! - ADR-1401 D12, "The countdown starts when the person can see it": the notice on every lit display, the first `ok` once it is drawn, vtium going back by itself after it, and the displays woken with the blank held off.
 //! - ADR-1401 D12, "Only a key at the machine confirms": every keyboard, `k` as a keysym in the candidate's layout, a modifier alone, and the VT's and the rescue keys.
 //! - ADR-1401 D12, "A preview is a trial that always goes back": vtium counts 10 s itself, and `k` answers `ok`.
 //! - ADR-1401 D12, "After `k`, the candidate runs until `/etc/vtium` holds it": `installed`, and the close before it.
-//! - The UI spec's rules on every screen, rule 5 (docs/design-notes/vtium-config/ui-spec/every-screen.md): one trial whichever program asks, vtium counts every countdown, and the control socket answers kept, reverted or timed out.
+//! - The UI spec's rules on every screen, rule 5 (docs/design-notes/vtium-config/ui-spec/every-screen.md): one trial whichever program asks, vtium counts every countdown, the control socket answers kept, reverted or timed out, and Save installs with no trial when the session already runs every change.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -582,12 +581,6 @@ impl App {
             match request {
                 Request::Trial => self.begin_trial(Kind::Trial, asked, now),
                 Request::Preview => self.begin_trial(Kind::Preview, asked, now),
-                Request::Revert if self.trial_runs() => {
-                    log::info!("{}", words::REVERT_ASKED);
-                    self.end_back(Some(&Answer::Reverted), TrialOutcome::Reverted);
-                    asked.answer(&Answer::Ok(Vec::new()).to_string());
-                }
-                Request::Revert => asked.answer(&Answer::NoTrial.to_string()),
                 // the listener answers `installed` itself, and `reload_turn`
                 // takes each `reload`, `head active` and `identify`
                 Request::Reload
@@ -614,32 +607,23 @@ impl App {
         self.end_back(Some(&answer), TrialOutcome::TimedOut);
     }
 
-    /// Takes what came on the trial's connection: `revert` goes back and
-    /// answers `ok`, or `error reverted` for a preview, whose one line is
-    /// its answer; `installed` after `kept` keeps the candidate, and a
-    /// close before `installed` goes back. Any other line gets `error
-    /// unknown-request`, and the trial goes on.
+    /// Takes what came on the trial's connection: `installed` after
+    /// `kept` keeps the candidate, and a close before `installed` goes
+    /// back. Any other line gets `error unknown-request`, and the trial
+    /// goes on.
     fn trial_heard(&mut self) {
         let heard = match self.serving().map(|s| &mut s.asker) {
             Some(Asker::Socket(held)) => held.heard(),
             Some(Asker::Console(_)) | None => return,
         };
         for line in heard {
-            let Some((kind, kept)) = self.serving().map(|s| (s.kind, s.kept)) else {
+            let Some(kept) = self.serving().map(|s| s.kept) else {
                 return;
             };
             match line {
                 Heard::Closed => {
                     log::warn!("{}", words::TRIAL_CLOSED);
                     self.end_back(None, TrialOutcome::Reverted);
-                }
-                Heard::Line(Some(Request::Revert)) => {
-                    log::info!("{}", words::REVERT_ASKED);
-                    let answer = match kind {
-                        Kind::Trial => Answer::Ok(Vec::new()),
-                        Kind::Preview => Answer::Reverted,
-                    };
-                    self.end_back(Some(&answer), TrialOutcome::Reverted);
                 }
                 // the connection closes once the trial has ended
                 Heard::Line(Some(Request::Installed)) if kept => {
@@ -657,7 +641,8 @@ impl App {
     /// Begins a trial of `kind` for the request on `asked`: reads the
     /// candidate staged in the run directory's `trial/`, lays the looks
     /// that sessions kept over it, tries it, and holds the connection, or
-    /// answers why nothing was tried.
+    /// answers why nothing was tried. A `trial` whose candidate changes
+    /// nothing that runs answers `runs`, and nothing changes.
     fn begin_trial(&mut self, kind: Kind, asked: Asked, now: Instant) {
         if self.trial_runs() {
             asked.answer(&Answer::TrialRunning.to_string());
@@ -674,6 +659,11 @@ impl App {
             return;
         };
         let kept = self.lay_kept_looks(&mut loaded);
+        if kind == Kind::Trial && self.runs_already(&loaded, candidate.batch.as_deref()) {
+            log::info!("{}", words::TRIAL_RUNS);
+            asked.answer(&Answer::Runs.to_string());
+            return;
+        }
         let answer = match self.try_laid(loaded, candidate.batch, kept) {
             Ok(waits) => {
                 let first = match kind {
@@ -696,6 +686,54 @@ impl App {
             }
         };
         asked.answer(&answer.to_string());
+    }
+
+    /// Whether `loaded`, a candidate vtium.conf with the looks that
+    /// sessions keep laid over it, and the batch in the file `batch`, or
+    /// the running batch where `batch` is `None`, would change nothing that
+    /// runs, so the VT already runs every change the candidate makes. That
+    /// holds when the candidate applies under the policy that runs and
+    /// keeps it, declares the same heads, rules and labels, has each head
+    /// draw what it draws now, sets every key that runs as the running
+    /// file sets it, and comes with the same batch. A look that no head
+    /// draws in either file runs nowhere, so a change to it counts for
+    /// nothing. vtium decides from what it runs, the looks that sessions
+    /// keep included, so a look a person confirmed with Use counts as
+    /// running.
+    ///
+    /// References:
+    /// - The UI spec's rules on every screen, rule 5: Save installs with no trial when the running session already runs every change that Save installs.
+    fn runs_already(&self, loaded: &Loaded, batch: Option<&Path>) -> bool {
+        use vtium_settings::keys::reload::{Place, changes};
+        let File::Read(new) = &loaded.file else {
+            return false;
+        };
+        if let Some(batch) = batch {
+            let staged = std::fs::read(batch).ok();
+            let running = std::fs::read(&self.batch_places.0.file).ok();
+            if staged.is_none() || staged != running {
+                return false;
+            }
+        }
+        let start = self.head_file(&loaded.path, &loaded.file);
+        if App::refusal(self.outcome.policy, start.read(), &loaded.reports).is_some()
+            || self.outcome.reload(&start.read()) != self.outcome
+            || super::reheads::reshaped(&self.file_rules, &start.rules)
+            || self.drawings_move(&start)
+        {
+            return false;
+        }
+        let drawn = |name: &str| {
+            start
+                .rules
+                .heads
+                .iter()
+                .chain(&self.file_rules.heads)
+                .any(|head| head.look == name)
+        };
+        changes(&self.running_file, new)
+            .iter()
+            .all(|c| matches!(&c.place, Place::Look(name) if !drawn(name)))
     }
 
     /// Ends the trial that runs by going back. A trial of the control

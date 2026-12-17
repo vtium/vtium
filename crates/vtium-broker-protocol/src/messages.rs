@@ -396,6 +396,7 @@ impl Request {
                         NotTried::CandidateInvalid => 4,
                         NotTried::TrialRunning => 5,
                         NotTried::NoSupervisor => 6,
+                        NotTried::Runs => 7,
                     }),
                 }
                 o
@@ -548,6 +549,7 @@ impl Request {
                     4 => TrialAnswer::NotTried(NotTried::CandidateInvalid),
                     5 => TrialAnswer::NotTried(NotTried::TrialRunning),
                     6 => TrialAnswer::NotTried(NotTried::NoSupervisor),
+                    7 => TrialAnswer::NotTried(NotTried::Runs),
                     _ => return Err(Refusal::Field(words::TRIAL_ANSWER)),
                 },
             },

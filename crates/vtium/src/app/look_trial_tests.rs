@@ -29,7 +29,7 @@ use vtium_settings::cullet::Rule;
 use vtium_term::Palette;
 
 use super::App;
-use super::conf_trial_tests::{keyboard, press, turns};
+use super::conf_trial_tests::{heard, keyboard, press, turns};
 use super::reload_tests::{TWO, at, seat_on};
 use crate::font;
 use crate::scratch::Scratch;
@@ -604,6 +604,54 @@ fn closing_the_console_ends_its_trial_and_drops_its_kept_look() {
     assert_eq!(red(&app, "a"), legacy());
 }
 
+// After a person kept a look with `k`, the trial of a configuration that
+// gives that look to the display group, as Save installs it after a
+// confirmed Use, answers `runs`: the session runs every change already,
+// so vtium tries nothing and the look stays. The kept look lies over the
+// configuration's own look of that name until the session ends, so a
+// configuration that gives the look other keys changes nothing that runs
+// either. A configuration that changes what another display group draws
+// is tried as before.
+//
+// References:
+// - The UI spec's rules on every screen, rule 5: Save installs with no trial when the session already runs every change.
+#[test]
+fn a_configuration_that_gives_the_kept_look_runs_with_no_trial() {
+    let dir = Scratch::new("look-trial-runs-kept");
+    let start = Instant::now();
+    let (mut lp, mut app, path) = super::conf_trial_tests::serve(&dir, true, &running(""), "");
+    keep_warm(&mut lp, &mut app, start);
+    let given = format!("{}{WARM}", running(""))
+        .replace("[display-group a]\n", "[display-group a]\nlook = warm\n");
+    for (candidate, answer) in [
+        (given.clone(), "runs"),
+        (given.replace("palette = nord", "palette = vga"), "runs"),
+        (
+            given.replace("palette = legacy", "palette = solarized"),
+            "ok",
+        ),
+        (
+            given.replace("[display-group b]\n", "[display-group b]\nlook = warm\n"),
+            "ok",
+        ),
+    ] {
+        super::conf_trial_tests::stage(&mut app, &dir, &candidate);
+        let conn = super::conf_trial_tests::ask(&path, "trial");
+        assert_eq!(
+            heard(&mut lp, &mut app, &conn, start),
+            answer,
+            "{candidate}"
+        );
+        if answer == "ok" {
+            rustix::net::shutdown(&conn, rustix::net::Shutdown::Write).unwrap();
+            turns(&mut lp, &mut app, start);
+        }
+        assert!(!app.trial_runs(), "{candidate}");
+        assert_eq!(red(&app, "a"), nord(), "the kept look stays: {candidate}");
+        assert_eq!(red(&app, "b"), legacy(), "{candidate}");
+    }
+}
+
 /// Keeps the look [`WARM`] on head `a`: its trial, asked for by `a`'s
 /// shown console, and `k`.
 fn keep_warm(lp: &mut Loop<App>, app: &mut App, start: Instant) {
@@ -680,7 +728,7 @@ fn a_configuration_s_trial_that_goes_back_leaves_the_kept_looks_as_they_were() {
             let conn = super::conf_trial_tests::ask(&path, request);
             turns(&mut lp, &mut app, start);
             assert!(app.trial_runs(), "{request}: {candidate}");
-            super::conf_trial_tests::say(&conn, "revert");
+            rustix::net::shutdown(&conn, rustix::net::Shutdown::Write).unwrap();
             turns(&mut lp, &mut app, start);
             assert!(!app.trial_runs(), "{request}: {candidate}");
             assert_eq!(app.kept_looks, kept, "{request}: {candidate}");
@@ -699,7 +747,7 @@ fn a_configuration_s_trial_that_goes_back_leaves_the_kept_looks_as_they_were() {
 // - The UI spec's rules on every screen, rule 4: a confirmed Use lasts until the person logs out of that VT.
 #[test]
 fn a_look_whose_session_ends_during_a_configuration_s_trial_goes_once_it_ends() {
-    use super::conf_trial_tests::{ask, heard, say};
+    use super::conf_trial_tests::{ask, say};
     let dir = Scratch::new("look-trial-ends-in-trial");
     let start = Instant::now();
     let candidate = format!("palette = solarized\n{TWO}");
@@ -715,8 +763,8 @@ fn a_look_whose_session_ends_during_a_configuration_s_trial_goes_once_it_ends() 
     assert_eq!(red(&app, "b"), solarized, "the candidate");
     log_out(&mut lp, &mut app, "a", start);
     assert!(app.trial_runs());
-    say(&trial, "revert");
-    assert_eq!(heard(&mut lp, &mut app, &trial, start), "ok");
+    rustix::net::shutdown(&trial, rustix::net::Shutdown::Write).unwrap();
+    assert_eq!(heard(&mut lp, &mut app, &trial, start), "");
     assert!(!app.trial_runs());
     assert_eq!(
         red(&app, "a"),
@@ -826,7 +874,7 @@ fn scans(app: &mut App) -> u32 {
 // - ADR-1406 D6: a head kept for its sessions runs as it was.
 #[test]
 fn a_head_kept_for_its_session_after_the_file_moved_it_starts_no_head_again() {
-    use super::conf_trial_tests::{ask, heard, say, stage};
+    use super::conf_trial_tests::{ask, stage};
     use crate::control::Who;
     let dir = Scratch::new("look-trial-kept-head");
     let start = Instant::now();
@@ -871,8 +919,8 @@ fn a_head_kept_for_its_session_after_the_file_moved_it_starts_no_head_again() {
     assert_eq!(heard(&mut lp, &mut app, &trial, start), "ok");
     assert_eq!(red(&app, "b"), solarized, "the candidate runs");
     assert_eq!(scans(&mut app), before, "the trial's start");
-    say(&trial, "revert");
-    assert_eq!(heard(&mut lp, &mut app, &trial, start), "ok");
+    rustix::net::shutdown(&trial, rustix::net::Shutdown::Write).unwrap();
+    assert_eq!(heard(&mut lp, &mut app, &trial, start), "");
     assert!(!app.trial_runs());
     assert_eq!(red(&app, "b"), legacy(), "the trial went back");
     assert_eq!(scans(&mut app), before, "the trial's going back");

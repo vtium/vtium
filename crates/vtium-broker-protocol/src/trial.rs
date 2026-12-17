@@ -61,6 +61,10 @@ pub enum NotTried {
     /// Going back from the candidate needs a restart, and nothing would
     /// start vtium again.
     NoSupervisor,
+    /// The drawer runs every change of the candidate already, as after a
+    /// person confirmed the same look with Use, so there is nothing to
+    /// try, and the control socket answers `runs`.
+    Runs,
 }
 
 /// What the drawer tells the root process about a trial, which
