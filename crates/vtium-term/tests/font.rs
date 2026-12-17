@@ -176,6 +176,98 @@ fn a_look_s_trial_waits_for_the_host_with_font_operations_off() {
         request.len() - b"after".len(),
         "the input call returns"
     );
+    assert!(t.font_requested(), "the request waits");
+    assert_eq!(
+        t.take_look_trial().as_deref(),
+        Some("[look warm]\npalette = nord\n")
+    );
+    assert_eq!(t.take_look_trial(), None, "taken once");
+    assert_eq!(t.take_font_switch(), None, "no font is asked for");
+    assert_eq!(t.take_replies(), b"", "the request gets no reply");
+}
+
+// A look's text that is not base64, whose bytes are not UTF-8, or that is
+// longer than LOOK_TRIAL_MAX is ignored, and the input goes on; text at the
+// bound waits for the host.
+#[test]
+fn a_look_s_trial_the_terminal_cannot_read_is_ignored() {
+    use vtium_term::LOOK_TRIAL_MAX;
+    let encode = |bytes: &[u8]| {
+        const ALPHABET: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in bytes.chunks(3) {
+            let b = [
+                chunk[0],
+                chunk.get(1).copied().unwrap_or(0),
+                chunk.get(2).copied().unwrap_or(0),
+            ];
+            let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+            for i in 0..4 {
+                if i <= chunk.len() {
+                    out.push(char::from(ALPHABET[((n >> (18 - 6 * i)) & 63) as usize]));
+                } else {
+                    out.push('=');
+                }
+            }
+        }
+        out
+    };
+    let mut t = Terminal::new(10, 5, 10);
+    for text in [
+        "not base64!".to_owned(),
+        encode(b"\xff\xfe[look warm]\n"),
+        encode("#".repeat(LOOK_TRIAL_MAX + 1).as_bytes()),
+    ] {
+        let request = format!("\x1b]50;trial:look:{text}\x07after");
+        assert_eq!(t.input(request.as_bytes()), request.len(), "{text:.20}");
+        assert_eq!(t.take_look_trial(), None, "{text:.20}");
+    }
+    let at_bound = "#".repeat(LOOK_TRIAL_MAX);
+    feed(
+        &mut t,
+        format!("\x1b]50;trial:look:{}\x07", encode(at_bound.as_bytes())).as_bytes(),
+    );
+    assert_eq!(t.take_look_trial(), Some(at_bound));
+}
+
+// `trial:?` reports the outcome of the last trial of a look, as the host
+// says it, until the host says another: the outcome's word and the look's
+// name, or an empty name where the request named none the host could read.
+// No look's name can end the reply early.
+//
+// References:
+// - The UI spec's rules on every screen, rule 5: `trial:?` answers with the last trial's outcome and the name it tried, until the next trial starts.
+#[test]
+fn trial_query_reports_the_outcome_of_a_look_s_trial() {
+    use vtium_term::TrialOutcome;
+    let mut t = Terminal::new(10, 5, 10);
+    for (outcome, reply) in [
+        (
+            TrialOutcome::Running,
+            &b"\x1b]50;trial:running:warm\x07"[..],
+        ),
+        (TrialOutcome::Kept, b"\x1b]50;trial:kept:warm\x07"),
+        (TrialOutcome::Reverted, b"\x1b]50;trial:reverted:warm\x07"),
+        (TrialOutcome::TimedOut, b"\x1b]50;trial:timed-out:warm\x07"),
+        (TrialOutcome::Inactive, b"\x1b]50;trial:inactive:warm\x07"),
+        (TrialOutcome::Busy, b"\x1b]50;trial:busy:warm\x07"),
+    ] {
+        assert!(t.set_trial_outcome(outcome, "warm"));
+        t.input(b"\x1b]50;trial:?\x07");
+        assert_eq!(t.take_replies(), reply, "{outcome:?}");
+    }
+    assert!(t.set_trial_outcome(TrialOutcome::Invalid, ""));
+    t.input(b"\x1b]50;trial:?\x1b\\");
+    assert_eq!(t.take_replies(), b"\x1b]50;trial:invalid:\x1b\\");
+    assert!(!t.set_trial_outcome(TrialOutcome::Kept, "a\x07b"));
+    assert!(!t.set_trial_outcome(TrialOutcome::Kept, "two words"));
+    t.input(b"\x1b]50;trial:?\x07");
+    assert_eq!(
+        t.take_replies(),
+        b"\x1b]50;trial:invalid:\x07",
+        "kept as it was"
+    );
 }
 
 // A Pt that names no font set, no outline family and no font file is
