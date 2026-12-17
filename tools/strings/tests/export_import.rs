@@ -362,6 +362,9 @@ fn the_command_exits_1_on_a_refused_row_or_a_finding_and_2_when_it_cannot_run() 
 /// `bom`.
 struct Saved {
     bom: bool,
+    /// The character between fields: a comma, or a semicolon as a
+    /// spreadsheet in a semicolon locale saves the file.
+    sep: char,
     eol: &'static str,
     quote_all: bool,
     empty: usize,
@@ -380,7 +383,7 @@ fn saved(root: &Path, id: &str, new: &str, how: &Saved) -> String {
         let fields: Vec<String> = fields
             .iter()
             .map(|f| {
-                if how.quote_all || f.contains([',', '"', '\n', '\r']) {
+                if how.quote_all || f.contains([how.sep, '"', '\n', '\r']) {
                     format!("\"{}\"", f.replace('"', "\"\""))
                 } else {
                     f.clone()
@@ -388,7 +391,7 @@ fn saved(root: &Path, id: &str, new: &str, how: &Saved) -> String {
             })
             .chain(std::iter::repeat_n(String::new(), width - fields.len()))
             .collect();
-        out.push_str(&fields.join(","));
+        out.push_str(&fields.join(&how.sep.to_string()));
         out.push_str(how.eol);
     };
     for record in &records {
@@ -413,6 +416,7 @@ fn a_spreadsheet_s_file_with_a_byte_order_mark_and_crlf_endings_imports() {
         "Press \"Esc\" to leave the list.",
         &Saved {
             bom: true,
+            sep: ',',
             eol: "\r\n",
             quote_all: true,
             empty: 0,
@@ -438,6 +442,7 @@ fn a_spreadsheet_s_file_with_lf_endings_and_empty_columns_and_rows_imports() {
         "close the demo",
         &Saved {
             bom: false,
+            sep: ',',
             eol: "\n",
             quote_all: false,
             empty: 3,
@@ -452,6 +457,69 @@ fn a_spreadsheet_s_file_with_lf_endings_and_empty_columns_and_rows_imports() {
     assert_eq!(
         read(&root, "docs/architecture/platform/ADR-1407-commands.tsv"),
         COMMANDS.replace("leave the demo", "close the demo")
+    );
+}
+
+#[test]
+fn a_spreadsheet_s_file_with_semicolons_between_its_fields_imports() {
+    let root = tree("spreadsheet-semicolon");
+    let file = saved(
+        &root,
+        "demo::words::GREETING",
+        "Hello, person; good day.",
+        &Saved {
+            bom: false,
+            sep: ';',
+            eol: "\r\n",
+            quote_all: false,
+            empty: 0,
+            rows: 0,
+        },
+    );
+    assert!(file.starts_with("identifier;describes;text;replacement;criteria;where\r\n"));
+    let outcome = import(&root, &file).expect("the import runs");
+    assert_eq!(outcome.refused, []);
+    assert_eq!(outcome.applied.len(), 1);
+    assert!(
+        read(&root, "crates/demo/src/words.rs")
+            .contains(r#"pub const GREETING: &str = "Hello, person; good day.";"#)
+    );
+}
+
+#[test]
+fn an_import_leaves_each_words_rs_as_rustfmt_writes_it() {
+    let root = tree("rustfmt");
+    // too long for the line of its name, and short enough for a line of its own
+    let long = "Hello there, person. This greeting is too long for the line that names it.";
+    let outcome = import(
+        &root,
+        &rows(&[("demo::words::GREETING", "Hello there, person.", long)]),
+    )
+    .expect("the import runs");
+    assert_eq!(outcome.refused, []);
+    let words = read(&root, "crates/demo/src/words.rs");
+    assert!(
+        words.contains(&format!("pub const GREETING: &str =\n    \"{long}\";\n")),
+        "{words}"
+    );
+    assert_eq!(
+        outcome.applied[0].line,
+        words
+            .lines()
+            .position(|l| l.contains(long))
+            .map(|i| i as u32 + 1)
+            .expect("the text is in the file"),
+        "the line the import reports is the text's line after rustfmt"
+    );
+    let check = Command::new("rustfmt")
+        .args(["--check", "--edition", "2024"])
+        .arg(root.join("crates/demo/src/words.rs"))
+        .output()
+        .expect("rustfmt runs");
+    assert!(
+        check.status.success(),
+        "{}",
+        String::from_utf8_lossy(&check.stdout)
     );
 }
 
@@ -532,6 +600,7 @@ fn the_export_names_its_commit_and_the_import_reports_what_changed_since() {
         "Good day.",
         &Saved {
             bom: false,
+            sep: ',',
             eol: "\r\n",
             quote_all: false,
             empty: 0,
