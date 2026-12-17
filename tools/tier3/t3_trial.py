@@ -63,12 +63,13 @@ through uinput before apply starts. The trial runs on VT 2, the VT shown.
 
 - trial-look runs last, since the look it keeps lasts while the shell's
   session runs. The logged-in shell, as the user tester, prints OSC 50's
-  `trial:look:` with a look of palette = nord, the request any program in
+  `trial:look:` with a look of palette = solarized, the request any program in
   the session may send with no root (the UI spec's rules on every screen,
   rules 4 and 5). It crosses from the console's session process to the
   compositor. While the trial's notice shows, the background must be
-  nord's. k typed on the console's keyboard keeps the look, so the
-  background stays nord's, and `trial:?` from the shell must then read
+  solarized's, since trial-kept installed nord. k typed on the console's
+  keyboard keeps the look, so the background stays solarized's, and
+  `trial:?` from the shell must then read
   `trial:kept:warm`, which crosses back to the session process: the
   shell writes the reply where the agent reads it.
 
@@ -126,7 +127,8 @@ CHECKS = {
              "goes back by exiting with status 100, systemd starts it again, the sessions are "
              "kept, the open configuration runs and the shell answers (ADR-1401 D12, D13)",
     LOOK: "a program in the logged-in shell asks with OSC 50's trial:look: for the trial of a "
-          "look with palette = nord, as its user with no root: the console draws nord while the "
+          "look with palette = solarized, as its user with no root: the console draws solarized "
+          "while the "
           "trial's notice shows, k typed on the console keeps it, and the shell's trial:? reads "
           "trial:kept:warm, each crossing between the session process and the compositor (the "
           "UI spec's rules on every screen, rules 4 and 5; ADR-1400 D4)",
@@ -136,7 +138,7 @@ CHECKS = {
 # and write the reply to `trial:?` where the agent reads it as the answer
 # `look`, with ESC and BEL taken out. The terminal holds the reply back
 # from no read, so the shell reads it with a time limit of 2 s.
-LOOK_TEXT = "[look warm]\npalette = nord\n"
+LOOK_TEXT = "[look warm]\npalette = solarized\n"
 LOOK_ASK = "printf '\\033]50;trial:look:%s\\007'\n" % base64.b64encode(
     LOOK_TEXT.encode()).decode()
 LOOK_QUERY = ("stty -echo -icanon min 0 time 20; printf '\\033]50;trial:?\\007'; "
@@ -610,13 +612,14 @@ def check_look(v, vm, work, caps, errors, log):
     `trial:?`."""
     case = LOOK
     path = os.path.join(work, case + ".ppm")
-    want = BACKGROUNDS["nord"]
+    # trial-kept installed nord, so the look tries solarized
+    want = BACKGROUNDS["solarized"]
     try:
         packaged(vm, "before the trial")
         old = background(wait_stable(vm, path, want=not_blank))
         if old == want:
-            raise RuntimeError("the screen's background is nord's before the trial, so the "
-                               "look's palette cannot be told from it")
+            raise RuntimeError("the screen's background is solarized's before the trial, so "
+                               "the look's palette cannot be told from it")
         vm.type(LOOK_ASK)
         wait_background(vm, os.path.join(work, case + "-trial.ppm"), want, SHOWN_TIMEOUT,
                         "while the trial of the look a program asked for shows")
