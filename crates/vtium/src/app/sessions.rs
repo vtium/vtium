@@ -510,7 +510,7 @@ impl App {
         // held for a paste, or dropped under `no-clipboard-write`.
         // Any console's BEL rings the VT under `bell`, a hidden console's as
         // well as the shown one's. The terminal takes OSC 50 only under
-        // `allow-font-ops`.
+        // `allow-font-ops`, apart from the trial of a look.
         // What the console's session process answered since: the
         // notices of what the compositor refused, and the copies.
         #[cfg(feature = "session-processes")]

@@ -171,7 +171,7 @@
 ## A switch lasts until that program's session ends. vtium then returns to the
 ## font and size that `font-name` and `font-size` set.
 ##
-## When off, vtium ignores OSC 50, queries included.
+## When off, vtium ignores a switch and a query.
 
 #allow-font-ops
 
