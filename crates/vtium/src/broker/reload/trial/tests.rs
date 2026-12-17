@@ -267,7 +267,9 @@ fn a_closed_connection_sends_the_go_back_order_and_puts_the_root_processs_own_st
     assert!(read_until(&during, "LOGIN").contains("NEW-LOGIN"));
     tell(&mut jobs, &mut out, c.trial, shown(KeySet::default()));
     assert_eq!(answer_on(&conn).as_deref(), Some("ok"));
-    drop(conn);
+    // a shutdown ends the connection at once, where a copy of the
+    // descriptor that a test's child inherited would keep a drop open
+    rustix::net::shutdown(&conn, rustix::net::Shutdown::Write).unwrap();
     turn(&mut jobs, &mut lp, &mut out);
     assert!(matches!(next(&drawer), Some((Order::GoBack, None))));
     assert!(reloads(&mut jobs).restarts(), "the closed policy went back");
@@ -350,7 +352,9 @@ fn the_image_budget_follows_a_trial_its_going_back_and_its_keep() {
         none,
         "the candidate's"
     );
-    drop(conn);
+    // a shutdown ends the connection at once, where a copy of the
+    // descriptor that a test's child inherited would keep a drop open
+    rustix::net::shutdown(&conn, rustix::net::Shutdown::Write).unwrap();
     turn(&mut jobs, &mut lp, &mut out);
     assert!(matches!(ordered(), Some((Order::GoBack, None))));
     assert_eq!(
