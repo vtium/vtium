@@ -678,6 +678,88 @@ fn k_on_a_preview_keeps_the_candidate_until_the_session_that_asked_ends() {
     assert_eq!(drawn(&app), legacy.color(1), "and the reload keeps that");
 }
 
+// A session that kept a preview logs out while another session's preview
+// counts down. `k` then keeps that other preview whole: the console draws
+// its candidate and its keys of the top level, over the installed file,
+// and the configuration the first session kept does not come back, at a
+// reload or once the second session ends.
+//
+// References:
+// - The UI spec's rules on every screen, rule 4: a confirmed route lasts as long as a confirmed look, until the person logs out of that VT.
+#[test]
+fn k_on_a_preview_while_a_kept_preview_s_session_ends_keeps_the_new_one() {
+    use crate::head::chord::HeadChord;
+    const WAITS: &str = "display-wait = forever\n";
+    let dir = Scratch::new("conf-trial-preview-ended");
+    // a's candidate adds a rule for a display that is not there, so no
+    // display moves between the heads
+    let rule = "display connector:mem/C -> a\n";
+    let (mut lp, mut app, path) = served_with(
+        &dir,
+        &format!("{WAITS}{}", running()),
+        &format!("{WAITS}palette = nord\n{TWO}").replace("[rules]\n", &format!("[rules]\n{rule}")),
+    );
+    let runs_rule = |app: &App| String::from_utf8_lossy(&app.running_file).contains(rule);
+    let node = keyboard(&mut app);
+    let (nord, legacy, solarized) = (
+        Palette::named("nord").unwrap(),
+        Palette::named("legacy").unwrap(),
+        Palette::named("solarized").unwrap(),
+    );
+    let on_b = |app: &App| {
+        let b = super::reload_tests::at(app, "b");
+        app.heads[b]
+            .console
+            .session
+            .term()
+            .terminal
+            .palette()
+            .color(1)
+    };
+    let start = Instant::now();
+    let a = super::reload_tests::at(&app, "a");
+    assert!(app.open_console(a, start), "a second console on a");
+    turns(&mut lp, &mut app, start);
+    // the session on a keeps its preview
+    let preview = ask(&path, &preview_for(&app, "a"));
+    turns(&mut lp, &mut app, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    assert_eq!(heard(&mut lp, &mut app, &preview, start), "ok");
+    assert_eq!(drawn(&app), nord.color(1));
+    assert!(runs_rule(&app));
+    // the session on b previews its own candidate, made from the installed
+    // file, and the session on a logs out during its count
+    conf(
+        &dir.join("trial"),
+        &format!("{WAITS}palette = solarized\n{TWO}"),
+    );
+    let b = super::reload_tests::at(&app, "b");
+    let preview = ask(&path, &preview_for(&app, "b"));
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs());
+    app.chord(Some(a), HeadChord::CloseConsole, false, start);
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "the preview of b still runs");
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    assert_eq!(heard(&mut lp, &mut app, &preview, start), "ok");
+    turns(&mut lp, &mut app, start);
+    assert_eq!(on_b(&app), solarized.color(1), "b's candidate runs");
+    assert_eq!(app.config.text(&keys::PALETTE), Some("solarized"));
+    assert!(!runs_rule(&app), "a's rule went with a");
+    assert_eq!(app.reload(), Ok(Vec::new()), "a reload");
+    turns(&mut lp, &mut app, start);
+    assert_eq!(on_b(&app), solarized.color(1), "the reload kept b's");
+    assert_eq!(app.config.text(&keys::PALETTE), Some("solarized"));
+    assert!(!runs_rule(&app), "and a's did not come back");
+    // the session on b logs out
+    let id = app.heads[b].console.id;
+    app.look_session_ended(b, id, start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(on_b(&app), legacy.color(1), "b's went with its session");
+    assert_eq!(app.config.text(&keys::PALETTE), Some("legacy"));
+    assert!(!runs_rule(&app), "and a's did not come back");
+}
+
 // A preview names the session that asked for it, by its display group
 // and its console. A preview that names none, or a session vtium does not
 // run, gets `error no-session`, and nothing is tried.
