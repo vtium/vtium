@@ -264,9 +264,11 @@ impl App {
                             .and_then(|head| head.close_shown(visible))
                             .map(|console| console.id);
                         // Its session ended, and with it the hand-over it
-                        // began (ADR-1401 D16).
+                        // began (ADR-1401 D16), and the trial of a look it
+                        // asked for or the look it kept (`look_trial.rs`).
                         if let Some(id) = closed {
                             self.hand_over_session_ended(h, id);
+                            self.look_session_ended(h, id, now);
                         }
                         // And the switch it made (ADR-1201 D11).
                         if let Some(id) = closed.filter(|&id| {

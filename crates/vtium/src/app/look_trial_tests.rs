@@ -557,3 +557,49 @@ fn a_look_with_a_built_in_look_s_name_draws_that_built_in_look() {
     assert_eq!(drawing(&app), Drawing::Builtin(BuiltinLook::VtConsole));
     assert_eq!(red(&app, "a"), nord());
 }
+
+// The close key ends the session of the console it closes, as a logout
+// does: the look that session kept goes, and stays gone through a reload,
+// and a trial that session asked for goes back.
+//
+// References:
+// - The UI spec's rules on every screen, rule 4: a confirmed Use lasts until the person logs out of that VT.
+#[test]
+fn closing_the_console_ends_its_trial_and_drops_its_kept_look() {
+    use crate::head::chord::HeadChord;
+    let dir = Scratch::new("look-trial-closed");
+    let start = Instant::now();
+    let (mut lp, mut app) = seat_on(&dir, &running(""), &[(1, "A"), (2, "B")]);
+    let node = keyboard(&mut app);
+    let a = at(&app, "a");
+    assert!(app.open_console(a, start), "a second console on a");
+    turns(&mut lp, &mut app, start);
+    ask_trial(&mut app, "a", WARM);
+    turns(&mut lp, &mut app, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(red(&app, "a"), nord(), "kept");
+    app.chord(Some(a), HeadChord::CloseConsole, false, start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(
+        red(&app, "a"),
+        legacy(),
+        "the kept look went with its session"
+    );
+    assert_eq!(app.reload(), Ok(Vec::new()), "a reload");
+    turns(&mut lp, &mut app, start);
+    assert_eq!(
+        red(&app, "a"),
+        legacy(),
+        "and a reload does not bring it back"
+    );
+    assert!(app.open_console(a, start), "a second console again");
+    turns(&mut lp, &mut app, start);
+    ask_trial(&mut app, "a", WARM);
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs());
+    app.chord(Some(a), HeadChord::CloseConsole, false, start);
+    turns(&mut lp, &mut app, start);
+    assert!(!app.trial_runs(), "the trial went back with its session");
+    assert_eq!(red(&app, "a"), legacy());
+}

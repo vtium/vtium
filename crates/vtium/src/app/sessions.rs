@@ -428,8 +428,10 @@ impl App {
                 log::info!("child exited: {status}");
             }
             // The session that sent setBackground ended: its hand-over
-            // ends (ADR-1401 D16).
+            // ends (ADR-1401 D16). So does the trial of a look it asked
+            // for, and the look it kept, however the console goes on.
             self.hand_over_session_ended(h, id);
+            self.look_session_ended(h, id, now);
             let Some(head) = self.heads.get_mut(h) else {
                 return;
             };
