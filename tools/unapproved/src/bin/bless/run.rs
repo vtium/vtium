@@ -302,7 +302,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(store_of(&failed[0]), ["tab-flow"]);
-        assert_eq!(store_of(&failed[1]), ["acceptance"]);
+        assert_eq!(store_of(&failed[1]), ["scenarios", "acceptance"]);
         assert_eq!(store_of(&failed[2]), ["screens"]);
         let scenarios = named("scenarios").expect("the walk's store");
         assert!(runs(
@@ -311,7 +311,13 @@ mod tests {
             Some("scenarios"),
             "every_screen_fits_works_at_80x25_and_reads_without_color"
         ));
-        assert!(!runs(scenarios, "vtium-config", Some("scenarios"), "map"));
+        assert!(runs(
+            scenarios,
+            "vtium-config",
+            Some("scenarios"),
+            "every_key_in_every_state_keeps_the_rules"
+        ));
+        assert!(!runs(scenarios, "vtium-config", Some("screens"), "map"));
     }
 
     #[test]

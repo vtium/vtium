@@ -90,6 +90,9 @@ pub static STORES: &[Store] = &[
     snapshots!("tab-settings", "vtium-config-tab-settings"),
     snapshots!("tui", "vtium-config-tui"),
     snapshots!("widgets", "vtium-config-widgets"),
+    // the whole binary, because the walk's test
+    // (every_key_in_every_state_keeps_the_rules) writes the walk's maps,
+    // map-*.tsv, beside the snapshots
     Store {
         name: "scenarios",
         list: "crates/vtium-config/tests/scenarios/snapshots/unapproved.tsv",
@@ -97,7 +100,7 @@ pub static STORES: &[Store] = &[
         step: Step::Tests {
             package: "vtium-config",
             binary: Some("scenarios"),
-            test: Some("every_screen"),
+            test: None,
             with: &[],
         },
         asked: None,
