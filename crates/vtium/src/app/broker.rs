@@ -1388,6 +1388,7 @@ impl App {
             Answer::NoSupervisor => TrialAnswer::NotTried(NotTried::NoSupervisor),
             Answer::Runs => TrialAnswer::NotTried(NotTried::Runs),
             Answer::NoSession => TrialAnswer::NotTried(NotTried::NoSession),
+            Answer::ClosesPolicy => TrialAnswer::NotTried(NotTried::ClosesPolicy),
             other => {
                 log::debug!(target: "broker", "vtium's drawing process does not pass {other:?} on to its root process");
                 return;
