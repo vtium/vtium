@@ -31,7 +31,9 @@ through uinput before apply starts. The trial runs on VT 2, the VT shown.
   notice shows, the background must be solarized's. Once the count runs
   out, apply must exit with a failure, say that the trial went back and
   that nothing was installed, and leave /etc/vtium as it was, file for
-  file. vtium's root process must log that apply asked it to revert. The
+  file. vtium must log why it went back: its own count of 10 s ended, or
+  its root process logs that apply asked it to revert, since apply counts
+  the same 10 s and either may come first. The
   same vtium must run, the background must be what it was before the
   trial, and the shell must answer.
 - trial-killed tries palette = solarized and kills apply with SIGKILL
@@ -59,10 +61,11 @@ through uinput before apply starts. The trial runs on VT 2, the VT shown.
   and login prompt on the same ptys at the same sizes, their masters held
   by the new vtium, and the shell answering a line typed.
 
-vtium also goes back by itself once the trial's time limit of 30 s runs
-out, whatever apply did. So in the four palette checks vtium must not log
-that the trial's time ran out, and a trial that went back must have gone
-back for the reason its check drove, as the root process logs it.
+vtium counts the trial's countdown of 10 s itself, and goes back by itself
+when it ends with no key pressed. So in the three palette checks that act
+before the count ends vtium must not log that the trial's time ran out,
+and a trial that went back must have gone back for the reason its check
+drove, as the root process logs it.
 
 Each check keeps the screen after the shell answered, judged by no baseline.
 
@@ -96,7 +99,7 @@ CHECKS = {
           "(ADR-1401 D12)",
     REVERT: "apply tries palette = solarized and no key answers: the console draws solarized "
             "during the trial, then apply says the trial went back and nothing was installed, "
-            "vtium logs that apply asked it to revert and not that the trial's time ran out, "
+            "vtium logs that its count ended or that apply asked it to revert, "
             "/etc/vtium is as it was, the old palette is back and the shell answers "
             "(ADR-1401 D12)",
     KILLED: "apply is killed with SIGKILL while the trial runs: vtium logs that the connection "
@@ -159,6 +162,10 @@ ROOT_LINE = "vtium[%d]: broker: %s"
 WHY_BACK = {KILLED: (t3_apply.TRIAL_CLOSED, "the connection closed"),
             REVERT: (t3_apply.REVERT_ASKED, "apply asked it to revert"),
             RELOAD: (t3_apply.REVERT_ASKED, "apply asked it to revert")}
+# The checks whose trial no key answers: vtium's own count may end the
+# trial before apply's `revert`, sent at the end of the same 10 s, reaches
+# it, and vtium then logs that the trial's time ran out.
+COUNT_ENDS = {REVERT}
 # Exit status of a process that SIGKILL ended, as the shell reports it.
 KILLED_STATUS = 128 + 9
 
@@ -435,9 +442,11 @@ def check_palette(v, vm, work, caps, errors, log, case):
     """trial-kept, trial-revert, trial-killed or trial-reload (CHECKS): one
     trial of a palette, the screen read while it shows and after it ended,
     vtium's root process's line that says why the trial went back (WHY_BACK),
-    then a line typed in the shell, and no line of vtium's that the trial's
-    time ran out. Once the trial started, a check that fails before it asked
-    trial-end asks it (end_failed)."""
+    or vtium's line that its count ended for a check whose trial no key
+    answers (COUNT_ENDS), then a line typed in the shell, and for the other
+    checks no line of vtium's that the trial's time ran out. Once the trial
+    started, a check that fails before it asked trial-end asks it
+    (end_failed)."""
     name, kind = TRIALS[case]
     path = os.path.join(work, case + ".ppm")
     try:
@@ -477,7 +486,8 @@ def check_palette(v, vm, work, caps, errors, log, case):
         why = end_verdict(case, start, end, key=key, reload=reload)
         if why:
             raise RuntimeError(why)
-        if case in WHY_BACK:
+        counted = case in COUNT_ENDS and t3_apply.timed_out(vm, since)
+        if case in WHY_BACK and not counted:
             line, what = WHY_BACK[case]
             try:
                 vm.wait_serial(ROOT_LINE % (start["before"], line), timeout=t3_apply.LOG_TIMEOUT,
@@ -492,7 +502,7 @@ def check_palette(v, vm, work, caps, errors, log, case):
         shell_answers(vm, shell, name)
         wait_stable(vm, path, settle=1.0, timeout=60, want=lambda img: background(img) == want)
         why = t3_apply.timed_out(vm, since)
-        if why:
+        if why and case not in COUNT_ENDS:
             raise RuntimeError(why)
     except (RuntimeError, OSError) as e:
         errors[case] = str(e)
