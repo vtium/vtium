@@ -136,18 +136,21 @@
 #   trial-start NAME KIND
 #                    one trial of vtium-config apply as root on the running
 #                    vtium (t3_trial.py), named NAME, one of kept, revert,
-#                    killed, reload and restart: builds a bundle that
-#                    writes vtium.conf alone, the installed one with
-#                    palette = KIND at its top for nord and solarized, or
-#                    with policy = closed for closed; makes the agent's
+#                    killed, reload, restart and preview: builds a bundle
+#                    that writes vtium.conf alone, the installed one with
+#                    palette = KIND at its top for nord and solarized, with
+#                    policy = closed for closed, or for preview with
+#                    palette = solarized-white in display group console,
+#                    as a preview for the session that
+#                    /tmp/t3-answer-session names; makes the agent's
 #                    keyboard through uinput; runs apply on the bundle in
 #                    the background, and waits for apply to say the trial
-#                    shows. Answers the lines the candidate changes,
+#                    shows, or that the preview waits. Answers the lines the candidate changes,
 #                    vtium's PID, what the keyboard
 #                    said, apply's output so far, and "shown", "ended
 #                    STATUS" or "waiting"
 #   trial-key NAME   presses k on the agent's keyboard until apply says the
-#                    trial is kept, up to 5 times, 3 s apart; answers what
+#                    trial or the preview is kept, up to 5 times, 3 s apart; answers what
 #                    the keyboard said and "kept" or "not kept"
 #   trial-reload NAME
 #                    runs vtium reload --vt=tty2 while the trial runs;
@@ -813,9 +816,19 @@ trial_bundle() {
                 > "$1/vtium.conf"
             ;;
         closed) sed 's/^policy = open$/policy = closed/' "$etc/vtium.conf" > "$1/vtium.conf" ;;
+        preview)
+            sed 's/^\[display-group console\]$/&\npalette = solarized-white/' "$etc/vtium.conf" \
+                > "$1/vtium.conf"
+            ;;
     esac
     printf 'write\tvtium.conf\t%s\n' "$(sha256sum < "$etc/vtium.conf" | cut -d' ' -f1)" \
         > "$1/MANIFEST"
+    # a preview names the session that asked, as the logged-in shell wrote
+    # its VTIUM_HEAD and VTIUM_CONSOLE
+    if [ "$2" = preview ]; then
+        read -r head console < /tmp/t3-answer-session
+        printf 'preview\t%s\t%s\n' "$head" "$console" >> "$1/MANIFEST"
+    fi
 }
 
 # apply's private folders in /run, one a line.
@@ -825,7 +838,8 @@ apply_folders() {
 
 # The request `trial-start NAME KIND`: a bundle that changes vtium.conf as
 # KIND says (trial_bundle), then apply run on it in the background, as root,
-# with no options. Before apply starts, the agent makes its keyboard
+# with no options. KIND preview makes the bundle a preview for the session
+# the logged-in shell named, which apply says waits once vtium shows it. Before apply starts, the agent makes its keyboard
 # (apply_keyboard), which reads its presses from a pipe in the folder, so
 # vtium has it open when the trial shows. Waits up to 60 s for apply to say
 # that the trial shows, or to end. Answers each line the candidate changes,
@@ -860,13 +874,13 @@ trial_start() {
     ) > /dev/null 2>&1 3>&- 4>&- &
     for _ in $(seq 600); do
         [ -e "$d/status" ] && break
-        grep -qs '^trial shown ' "$d/out" && break
+        grep -qsE '^(trial shown|preview wait) ' "$d/out" && break
         sleep 0.1
     done
     sed "s/^/$1 said /" "$d/out"
     if [ -e "$d/status" ]; then
         echo "$1 ended $(cat "$d/status")"
-    elif grep -qs '^trial shown ' "$d/out"; then
+    elif grep -qsE '^(trial shown|preview wait) ' "$d/out"; then
         echo "$1 shown"
     else
         echo "$1 waiting"
@@ -874,8 +888,8 @@ trial_start() {
 }
 
 # The request `trial-key NAME`: presses k on the agent's keyboard, as a
-# person keeps the trial, and waits up to 3 s for apply to say the trial is
-# kept; presses again if not, up to 5 times, since a press before vtium
+# person keeps the trial or the preview, and waits up to 3 s for apply to
+# say it is kept; presses again if not, up to 5 times, since a press before vtium
 # opened the keyboard is lost. Answers what the keyboard said, and "kept"
 # or "not kept".
 trial_key() {
@@ -885,11 +899,12 @@ trial_key() {
         return
     fi
     seen=$(wc -l < "$d/keyboard")
-    while [ ! -e "$d/status" ] && [ "$presses" -lt 5 ] && ! grep -qs '^trial kept ' "$d/out"; do
+    while [ ! -e "$d/status" ] && [ "$presses" -lt 5 ] \
+        && ! grep -qsE '^(trial|preview) kept ' "$d/out"; do
         echo k > "$d/keys"
         presses=$((presses + 1))
         for _ in $(seq 30); do
-            [ -e "$d/status" ] || grep -qs '^trial kept ' "$d/out" && break
+            [ -e "$d/status" ] || grep -qsE '^(trial|preview) kept ' "$d/out" && break
             sleep 0.1
         done
     done
@@ -900,7 +915,11 @@ trial_key() {
         sleep 0.1
     done
     tail -n "+$((seen + 1))" "$d/keyboard" | sed "s/^/$1 keyboard /"
-    if grep -qs '^trial kept ' "$d/out"; then echo "$1 kept"; else echo "$1 not kept"; fi
+    if grep -qsE '^(trial|preview) kept ' "$d/out"; then
+        echo "$1 kept"
+    else
+        echo "$1 not kept"
+    fi
 }
 
 # The request `trial-reload NAME`: vtium reload --vt=tty2 while the trial
