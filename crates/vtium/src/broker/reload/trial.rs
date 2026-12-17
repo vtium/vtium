@@ -478,6 +478,7 @@ impl Reloads {
                     NotTried::NoSupervisor => Answer::NoSupervisor,
                     NotTried::Runs => Answer::Runs,
                     NotTried::NoSession => Answer::NoSession,
+                    NotTried::ClosesPolicy => Answer::ClosesPolicy,
                 };
                 let line = code.to_string();
                 // the drawing process logs that it runs the candidate

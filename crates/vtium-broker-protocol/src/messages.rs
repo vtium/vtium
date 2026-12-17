@@ -399,6 +399,7 @@ impl Request {
                         NotTried::NoSupervisor => 6,
                         NotTried::Runs => 7,
                         NotTried::NoSession => 9,
+                        NotTried::ClosesPolicy => 10,
                     }),
                 }
                 o
@@ -554,6 +555,7 @@ impl Request {
                     7 => TrialAnswer::NotTried(NotTried::Runs),
                     8 => TrialAnswer::TimedOut,
                     9 => TrialAnswer::NotTried(NotTried::NoSession),
+                    10 => TrialAnswer::NotTried(NotTried::ClosesPolicy),
                     _ => return Err(Refusal::Field(words::TRIAL_ANSWER)),
                 },
             },

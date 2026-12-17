@@ -188,6 +188,10 @@ fn requests() -> Vec<Request> {
             trial: 3,
             answer: TrialAnswer::NotTried(NotTried::NoSession),
         },
+        Request::TrialAnswer {
+            trial: 3,
+            answer: TrialAnswer::NotTried(NotTried::ClosesPolicy),
+        },
         Request::StatePart { bytes: vec![b'{'] },
         Request::StatePart {
             bytes: vec![0xff; STATE_PART_MAX],

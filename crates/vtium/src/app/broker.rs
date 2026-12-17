@@ -3211,6 +3211,46 @@ mod tests {
         assert_eq!(app.config.text(&PALETTE), Some("nord"), "kept");
     }
 
+    // Under the split, a preview whose candidate closes the open policy is
+    // not tried, and the drawing process tells the root process why, which
+    // the control socket answers `error closes-policy`.
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test's seat reads the host's clock, as the seat tests' do"
+    )]
+    fn under_the_split_a_preview_that_closes_the_policy_reaches_the_root_process() {
+        use crate::app::reload_tests::TWO;
+        use crate::config::keys::PALETTE;
+        use std::time::Instant;
+        let dir = crate::scratch::Scratch::new("split-conf-preview-closes");
+        let closed = format!("policy = closed\n{TWO}");
+        let (mut lp, mut app, root) =
+            split_trial_seat(&dir, &format!("palette = legacy\n{TWO}"), &closed);
+        let (conf, file) = ConfFile::file(closed.as_bytes()).unwrap().unwrap();
+        let session = Some(ConsoleRef {
+            head: Head::new("a").unwrap(),
+            console: app.heads[0].console.id,
+        });
+        let order = Order::Trial(Candidate {
+            trial: 1,
+            kind: TrialKind::Preview,
+            conf,
+            batch: false,
+            session,
+        });
+        root.order(&order, Some(file.as_fd())).unwrap();
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, Instant::now()),
+            [Request::TrialAnswer {
+                trial: 1,
+                answer: TrialAnswer::NotTried(NotTried::ClosesPolicy)
+            }]
+        );
+        assert!(!app.trial_runs());
+        assert_eq!(app.config.text(&PALETTE), Some("legacy"));
+    }
+
     // Under the split, the drawing process counts the trial's 30 s from
     // its drawn notice, and goes back at the limit though `k` kept the
     // candidate, when vtium-config's `installed` has not reached the root

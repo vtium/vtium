@@ -74,6 +74,9 @@ pub enum NotTried {
     Runs,
     /// The preview names a session that the drawer does not run.
     NoSession,
+    /// The preview's candidate closes the open policy, which a kept
+    /// preview would keep until a restart.
+    ClosesPolicy,
 }
 
 /// What the drawer tells the root process about a trial, which
