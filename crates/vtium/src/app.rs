@@ -206,9 +206,6 @@ mod slide_tests;
 mod start_glyphs;
 pub mod state;
 mod survive;
-pub(crate) mod trial;
-#[cfg(test)]
-mod trial_tests;
 mod turn;
 mod window_ops;
 mod words;
@@ -601,9 +598,9 @@ pub struct App {
     /// resources, and the trust rule each resource passes: this
     /// machine's, or a test's.
     batch_places: (vtium_settings::batch::Places, vtium_settings::cullet::Rule),
-    /// The grants root writes for live trials of fonts the batch does not
-    /// make active, in this VT's run directory.
-    grants: crate::trial_grant::Grants,
+    /// This VT's run directory, where root stages the candidate of a
+    /// trial of vtium.conf.
+    run_dir: crate::candidate::RunDir,
     /// How many times a reading of the batch found it changed since vtium
     /// started. Each head keeps the count it last caught up with.
     batch_changes: u64,
@@ -755,11 +752,11 @@ impl App {
             (!forever)
                 .then(|| Duration::from_secs(config.number(&keys::DISPLAY_WAIT).unwrap_or(10))),
         );
-        // a test reads no grant of the host's; its own sets its folder
+        // a test reads no candidate of the host's; its own sets its folder
         #[cfg(not(test))]
-        let grants = crate::trial_grant::Grants::of_vt(vt.number());
+        let run_dir = crate::candidate::RunDir::of_vt(vt.number());
         #[cfg(test)]
-        let grants = crate::trial_grant::Grants::default();
+        let run_dir = crate::candidate::RunDir::default();
         #[cfg(feature = "images")]
         let image_helpers = Some(crate::head::images::hosts(&config, &inherited));
         #[cfg(not(feature = "images"))]
@@ -849,7 +846,7 @@ impl App {
                 vtium_settings::batch::Places::system(),
                 vtium_settings::cullet::Rule::new(font::trust()),
             ),
-            grants,
+            run_dir,
             batch_changes: 0,
             pointers: Vec::new(),
             frits: BTreeMap::new(),

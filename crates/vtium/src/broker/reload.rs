@@ -211,7 +211,6 @@ impl Reloads {
                 }
                 Request::Trial => self.trials.ask(trial::Kind::Trial, asked),
                 Request::Preview => self.trials.ask(trial::Kind::Preview, asked),
-                Request::Revert => self.revert(asked, sessions),
                 // the listener answers `installed` itself, as a line of a
                 // trial's connection and no request of its own
                 Request::Installed => asked.answer(&Answer::UnknownRequest.to_string()),

@@ -464,7 +464,7 @@ impl App {
             look,
             head.made.as_ref(),
             &font::font_folders(&self.config),
-            &self.switch_gate(h, name),
+            &crate::font::gate(),
         );
         let new = new.and_then(|new| {
             let Some(head) = self.heads.get_mut(h) else {
@@ -705,17 +705,9 @@ impl App {
     /// - ADR-1200 D16: a frit's own character cell follows whether `font-size` is configured.
     /// - ADR-1205 D4, its note of 2026-11-19: the batch is read again at each new login.
     pub(super) fn return_font(&mut self, h: usize, id: u64) {
-        // a live trial ends with the session it ran in, and a kept trial's
-        // size to give back with it, so the next session's plain switch
-        // gives back nothing from this one
-        let now = (self.clock)();
-        self.end_trial_due(h, now, true);
-        self.drop_grant_at_session_end(h);
         // the person logged out, so the look the session kept goes
+        let now = (self.clock)();
         self.look_session_ended(h, id, now);
-        if let Some(head) = self.heads.get_mut(h) {
-            head.kept_size = None;
-        }
         // the batch changed since the head's font was resolved, so the
         // font is resolved again, as a newly active first source can set
         // its cell
@@ -852,14 +844,14 @@ impl App {
     /// display. Where a program switched the head's font with OSC 50, the
     /// switch stays, and the end of its session returns the head to the
     /// reloaded font. A reload that configures the font and the size the
-    /// switch shows ends the switch, and nothing on screen changes. A font
-    /// trial that runs is left as it is. Otherwise the head takes the
-    /// configured font where it differs, or wherever the batch changed
-    /// since the head's font was resolved, with `rebatched`. Where the
-    /// configured size changed, every console of the head, the shown one
-    /// and the hidden ones, takes it, and a zoom ends there. A configured
-    /// font that draws nothing at that size leaves the font and the size
-    /// as they were, with one line saying why.
+    /// switch shows ends the switch, and nothing on screen changes.
+    /// Otherwise the head takes the configured font where it differs, or
+    /// wherever the batch changed since the head's font was resolved, with
+    /// `rebatched`. Where the configured size changed, every console of
+    /// the head, the shown one and the hidden ones, takes it, and a zoom
+    /// ends there. A configured font that draws nothing at that size
+    /// leaves the font and the size as they were, with one line saying
+    /// why.
     ///
     /// References:
     /// - ADR-1406 D3: the font keys apply at once on every console.
@@ -870,9 +862,6 @@ impl App {
         let Some(head) = self.heads.get_mut(h) else {
             return;
         };
-        if head.trial.is_some() {
-            return;
-        }
         let shown = head.console.id;
         let kept = head.keep(shown);
         let before = head.fresh_fit();

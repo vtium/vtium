@@ -103,9 +103,10 @@ pub fn candidate_invalid(vt: u16) -> String {
     )
 }
 
-/// The answer `error no-trial`.
-pub fn no_trial(vt: u16) -> String {
-    format!("No live trial is running on VT {vt}. There is nothing to revert.")
+/// The answer `runs`: VT `vt` already runs every change of the new
+/// configuration, so vtium ran no live trial.
+pub fn runs(vt: u16) -> String {
+    format!("VT {vt} already runs the new configuration, so vtium ran no live trial.")
 }
 
 /// The answer `error no-supervisor`.

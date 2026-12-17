@@ -6,7 +6,6 @@
 //! - ADR-1400 D4, "One process for each session": what crosses from a session process to the compositor, and back.
 //! - ADR-1400 D4, "The third slice's design": one fixed-size message for each frame.
 
-use crate::fields::{read_points, write_points};
 use crate::wire::{In, Out};
 use crate::words;
 use crate::{
@@ -238,11 +237,6 @@ pub enum ToSession {
     /// that OSC 50 does not take, such as a font file's path, which is
     /// reported as no name.
     FontName { bytes: u32 },
-    /// vtium-config's live trial of the font named in a sealed memory
-    /// file of `bytes` bytes runs, drawn at `points`: 0 for the automatic
-    /// size and `None` for a size in pixels. 0 bytes, which comes with no
-    /// file and no size, says that no trial runs.
-    Trial { bytes: u32, points: Option<u32> },
     /// How the last trial of a look that the console asked for went, and
     /// the look's name, in a sealed memory file of `bytes` bytes, which
     /// comes with the message when `bytes` is not 0. 0 bytes is a request
@@ -320,7 +314,6 @@ const HINTS: u16 = 0x10d;
 const HOLD_REPLIES: u16 = 0x10e;
 const ANSWERED: u16 = 0x10f;
 const FONT_NAME: u16 = 0x110;
-const TRIAL: u16 = 0x111;
 const OFFER: u16 = 0x112;
 const IMAGE_HELPER: u16 = 0x113;
 const LOGIN_PICTURE: u16 = 0x114;
@@ -540,7 +533,6 @@ impl ToSession {
             | ToSession::ImageHelper { started: true, .. } => true,
             ToSession::Paste { bytes }
             | ToSession::FontName { bytes }
-            | ToSession::Trial { bytes, .. }
             | ToSession::Outcome { bytes, .. }
             | ToSession::Note { bytes } => *bytes != 0,
             _ => false,
@@ -617,11 +609,6 @@ impl ToSession {
             ToSession::FontName { bytes } => {
                 o = Out::message(FONT_NAME);
                 o.u32(*bytes);
-            }
-            ToSession::Trial { bytes, points } => {
-                o = Out::message(TRIAL);
-                o.u32(*bytes);
-                write_points(*points, &mut o);
             }
             ToSession::Outcome { outcome, bytes } => {
                 o = Out::message(OUTCOME);
@@ -709,14 +696,6 @@ impl ToSession {
             FONT_NAME => ToSession::FontName {
                 bytes: r.u32_in(0, FONT_NAME_BYTES_MAX, words::FONT_NAME_BYTES)?,
             },
-            TRIAL => {
-                let bytes = r.u32_in(0, FONT_NAME_BYTES_MAX, words::FONT_NAME_BYTES)?;
-                let points = read_points(&mut r, words::TRIAL_SIZE)?;
-                if bytes == 0 && points.is_some() {
-                    return Err(Refusal::Field(words::TRIAL_SIZE));
-                }
-                ToSession::Trial { bytes, points }
-            }
             OUTCOME => ToSession::Outcome {
                 outcome: TrialOutcome::read(&mut r)?,
                 bytes: r.u32_in(0, LOOK_NAME_BYTES_MAX, words::LOOK_NAME_BYTES)?,

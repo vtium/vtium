@@ -61,6 +61,10 @@ pub enum NotTried {
     /// Going back from the candidate needs a restart, and nothing would
     /// start vtium again.
     NoSupervisor,
+    /// The drawer runs every change of the candidate already, as after a
+    /// person confirmed the same look with Use, so there is nothing to
+    /// try, and the control socket answers `runs`.
+    Runs,
 }
 
 /// What the drawer tells the root process about a trial, which
@@ -80,9 +84,12 @@ pub enum TrialAnswer {
     /// `k` kept the trial's candidate, which runs until the root process
     /// orders [`Order::Keep`] or [`Order::GoBack`].
     Kept,
-    /// The drawer went back by itself: another key, or the end of the
-    /// count.
+    /// The drawer went back by itself: another key, the end of a
+    /// preview's count, or a kept trial's limit.
     Reverted,
+    /// The drawer went back by itself because the trial's count ended with
+    /// no key pressed, which the control socket answers `error timed-out`.
+    TimedOut,
     /// The drawer did not try the candidate, and nothing changed.
     NotTried(NotTried),
 }

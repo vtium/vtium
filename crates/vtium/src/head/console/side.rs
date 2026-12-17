@@ -140,7 +140,6 @@ impl Drop for Elsewhere {
 struct Kept {
     settings: Option<Settings>,
     font_name: Option<String>,
-    trial: Option<(String, Option<u32>)>,
     size: Option<((u32, u32), (u32, u32))>,
     grid: Option<(usize, usize)>,
     focus: Option<bool>,
@@ -375,12 +374,6 @@ impl Session {
         if let Some(name) = &kept.font_name {
             remote.answer(requests::Answer::FontName(name));
         }
-        if let Some((name, points)) = &kept.trial {
-            remote.answer(requests::Answer::Trial {
-                name,
-                points: *points,
-            });
-        }
         if let Some((cell, display)) = kept.size {
             remote.input(Input::Size { cell, display });
         }
@@ -557,13 +550,8 @@ impl Session {
 
     /// Takes the compositor's `answer`, as [`Local::answer`] does.
     pub fn answer(&mut self, answer: requests::Answer<'_>) {
-        match answer {
-            requests::Answer::FontName(name) => self.kept.font_name = Some(name.to_owned()),
-            requests::Answer::Trial { name, points } => {
-                self.kept.trial = Some((name.to_owned(), points));
-            }
-            requests::Answer::NoTrial => self.kept.trial = None,
-            _ => {}
+        if let requests::Answer::FontName(name) = answer {
+            self.kept.font_name = Some(name.to_owned());
         }
         match &mut self.remote {
             Some(remote) => remote.answer(answer),

@@ -771,10 +771,7 @@ fn the_session_s_requests_reach_the_head_and_are_answered() {
     let (stand, mut remote) = pair(10, 4, 0);
     stand.messages();
     stand.send(&FromSession::Bell, None);
-    stand.text(
-        protocol::TextKind::Font(Some(protocol::FontTrial::Start { points: Some(12) })),
-        b"unscii-8",
-    );
+    stand.text(protocol::TextKind::Font, b"unscii-8");
     stand.send(
         &FromSession::Resize {
             cols: protocol::Extent::Cells(30),
@@ -809,10 +806,7 @@ fn the_session_s_requests_reach_the_head_and_are_answered() {
     // shown
     assert_eq!(
         remote.request(Kind::Font, true),
-        Some(Request::Font(FontRequest {
-            name: "unscii-8".to_owned(),
-            trial: Some(vtium_term::FontTrial::Start { points: Some(12) }),
-        }))
+        Some(Request::Font("unscii-8".to_owned()))
     );
     assert_eq!(
         remote.request(Kind::Grid, true),
@@ -894,7 +888,6 @@ fn each_input_crosses_as_its_message() {
     remote.reach(4);
     remote.answer(Answer::HoldReplies);
     remote.answer(Answer::SendHeldReplies);
-    remote.answer(Answer::NoTrial);
     let told = stand.told();
     assert_eq!(
         told,
@@ -933,10 +926,6 @@ fn each_input_crosses_as_its_message() {
             ToSession::Reach { above: 4 },
             ToSession::HoldReplies(true),
             ToSession::HoldReplies(false),
-            ToSession::Trial {
-                bytes: 0,
-                points: None
-            },
         ]
     );
     // a note crosses as text

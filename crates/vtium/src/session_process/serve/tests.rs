@@ -754,7 +754,7 @@ fn a_font_request_holds_the_output_until_it_is_answered() {
         matches!(
             m,
             FromSession::Text {
-                kind: vtium_session_protocol::TextKind::Font(None),
+                kind: vtium_session_protocol::TextKind::Font,
                 bytes: 8
             }
         )

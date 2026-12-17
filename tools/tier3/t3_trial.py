@@ -2,7 +2,8 @@
 
 `sudo vtium-config apply` on a running vtium tries the new vtium.conf on the
 console first, through the live reload, and writes /etc/vtium only once a
-person presses k there within the trial's count of 10 s. Without k, when
+person presses k there within vtium's count of 10 s, which vtium counts
+itself while apply waits for its outcome. Without k, when
 apply ends early, or when the connection to vtium closes, vtium goes back
 to the configuration it ran before. A candidate that closes an open policy
 goes back by a restart: vtium exits with status 100 and its supervisor
@@ -28,12 +29,10 @@ through uinput before apply starts. The trial runs on VT 2, the VT shown.
   background once the notice is gone, and a line typed in the shell must
   reach it.
 - trial-revert tries palette = solarized and presses no key. While the
-  notice shows, the background must be solarized's. Once the count runs
-  out, apply must exit with a failure, say that the trial went back and
-  that nothing was installed, and leave /etc/vtium as it was, file for
-  file. vtium must log why it went back: its own count of 10 s ended, or
-  its root process logs that apply asked it to revert, since apply counts
-  the same 10 s and either may come first. The
+  notice shows, the background must be solarized's. Once vtium's count
+  runs out, apply must exit with a failure, say that the trial timed out
+  and that nothing was installed, and leave /etc/vtium as it was, file for
+  file. vtium must log why it went back: its own count of 10 s ended. The
   same vtium must run, the background must be what it was before the
   trial, and the shell must answer.
 - trial-killed tries palette = solarized and kills apply with SIGKILL
@@ -47,12 +46,13 @@ through uinput before apply starts. The trial runs on VT 2, the VT shown.
   and the background must still be solarized's, so the reload changed
   nothing. The agent then sends apply SIGINT, as Ctrl-C does: apply must
   say that the trial was stopped and that nothing was installed, vtium's
-  root process must log that apply asked it to revert, and /etc/vtium,
+  root process must log that the trial's connection closed, since apply
+  closes it to end the trial, and /etc/vtium,
   the background and the shell must be as in trial-revert.
 - trial-restart tries the installed vtium.conf with policy = closed and
   presses no key. While the notice shows, the closed policy's marker
   /run/vtium/tty2.closed must exist. Once the count runs out, apply must
-  say that the trial went back and leave /etc/vtium as it was. vtium must
+  say that the trial timed out and leave /etc/vtium as it was. vtium must
   log that it goes back by a restart, and systemd must start a new vtium,
   counting one restart of the unit (RestartForceExitStatus=100), and its
   journal must show the restart and name no failure of the unit. The new
@@ -86,6 +86,7 @@ References:
 - ADR-1401 D13: the sessions that survive a restart of vtium.
 - ADR-1406 D2, D7: a reload during a trial answers `trial-running` and changes nothing.
 - ADR-1400 D4: the privilege split with a session process for each console.
+- The UI spec's rules on every screen, rule 5 (docs/design-notes/vtium-config/ui-spec/every-screen.md): vtium counts the countdown, and apply reads the outcome, kept, reverted or timed out, on the control socket.
 """
 
 import base64
@@ -112,17 +113,17 @@ CHECKS = {
           "writes vtium.conf, the same vtium keeps drawing nord and the shell answers "
           "(ADR-1401 D12)",
     REVERT: "apply tries palette = solarized and no key answers: the console draws solarized "
-            "during the trial, then apply says the trial went back and nothing was installed, "
-            "vtium logs that its count ended or that apply asked it to revert, "
+            "during the trial, then apply says the trial timed out and nothing was installed, "
+            "vtium logs that its count ended, "
             "/etc/vtium is as it was, the old palette is back and the shell answers "
-            "(ADR-1401 D12)",
+            "(ADR-1401 D12; the UI spec's rules on every screen, rule 5)",
     KILLED: "apply is killed with SIGKILL while the trial runs: vtium logs that the connection "
             "closed and not that the trial's time ran out, and goes back by itself, /etc/vtium "
             "is as it was, the old palette is back and the shell answers (ADR-1401 D12)",
     RELOAD: "vtium reload during a trial fails with trial-running and changes nothing; Ctrl-C "
-            "then stops apply, which installs nothing, vtium logs that apply asked it to "
-            "revert and not that the trial's time ran out, and the old palette is back "
-            "(ADR-1401 D12, ADR-1406 D7)",
+            "then stops apply, which closes the trial's connection and installs nothing, vtium "
+            "logs that the connection closed and not that the trial's time ran out, and the "
+            "old palette is back (ADR-1401 D12, ADR-1406 D7)",
     RESTART: "apply tries a vtium.conf that closes the open policy and no key answers: vtium "
              "goes back by exiting with status 100, systemd starts it again, the sessions are "
              "kept, the open configuration runs and the shell answers (ADR-1401 D12, D13)",
@@ -175,6 +176,7 @@ RESTART_TIMEOUT = 60
 # when it installed nothing (apply/words.rs, NOTHING_INSTALLED).
 TRIAL_KEPT = "trial kept "
 TRIAL_REVERTED = "trial reverted "
+TRIAL_TIMED_OUT = t3_apply.TRIAL_TIMED_OUT_LINE
 TRIAL_STOPPED = "trial stopped "
 NOTHING_INSTALLED = t3_apply.NOTHING_INSTALLED
 WROTE_CONF = "wrote /etc/vtium/vtium.conf"
@@ -189,15 +191,14 @@ BY_RESTART = ("vtium restarts to go back to the configuration from before the li
 # A line of vtium's root process, PID and line: the root process logs
 # under the target broker (crates/vtium/src/broker/reload/trial.rs).
 ROOT_LINE = "vtium[%d]: broker: %s"
-# Why each trial that goes back must go back, as the root process logs it
-# (t3_apply's REVERT_ASKED and TRIAL_CLOSED), and how the check says it
-# did not log it.
+# Why each trial that a connection's end sends back must go back, as the
+# root process logs it (t3_apply's TRIAL_CLOSED), and how the check says
+# it did not log it: apply killed, or apply stopped by Ctrl-C, which
+# closes its side of the trial's connection.
 WHY_BACK = {KILLED: (t3_apply.TRIAL_CLOSED, "the connection closed"),
-            REVERT: (t3_apply.REVERT_ASKED, "apply asked it to revert"),
-            RELOAD: (t3_apply.REVERT_ASKED, "apply asked it to revert")}
-# The checks whose trial no key answers: vtium's own count may end the
-# trial before apply's `revert`, sent at the end of the same 10 s, reaches
-# it, and vtium then logs that the trial's time ran out.
+            RELOAD: (t3_apply.TRIAL_CLOSED, "the connection closed when Ctrl-C stopped apply")}
+# The checks whose trial no key answers: vtium's own count ends the trial,
+# and vtium logs that the trial's time ran out.
 COUNT_ENDS = {REVERT}
 # Exit status of a process that SIGKILL ended, as the shell reports it.
 KILLED_STATUS = 128 + 9
@@ -321,11 +322,11 @@ def end_verdict(case, start, end, key=None, reload=None):
         if end["status"] != KILLED_STATUS:
             return "apply was not ended by SIGKILL: it exited %s: %s" % (end["status"], said)
         if any(line.startswith(TRIAL_REVERTED) or line.startswith(TRIAL_STOPPED)
-               for line in end["said"]):
+               or line.startswith(TRIAL_TIMED_OUT) for line in end["said"]):
             return "apply, killed, still said how the trial ended: %s" % said
     if case in (REVERT, RESTART):
-        if not any(line.startswith(TRIAL_REVERTED) for line in end["said"]):
-            return "apply did not say that the trial no key answered went back: %s" % said
+        if not any(line.startswith(TRIAL_TIMED_OUT) for line in end["said"]):
+            return "apply did not say that the trial no key answered timed out: %s" % said
     if case == RELOAD:
         if reload is None or reload["reload_status"] in (None, 0):
             return "vtium reload during the trial exited %s: %s" % (
@@ -475,7 +476,7 @@ def check_palette(v, vm, work, caps, errors, log, case):
     """trial-kept, trial-revert, trial-killed or trial-reload (CHECKS): one
     trial of a palette, the screen read while it shows and after it ended,
     vtium's root process's line that says why the trial went back (WHY_BACK),
-    or vtium's line that its count ended for a check whose trial no key
+    and vtium's line that its count ended for a check whose trial no key
     answers (COUNT_ENDS), then a line typed in the shell, and for the other
     checks no line of vtium's that the trial's time ran out. Once the trial
     started, a check that fails before it asked trial-end asks it
@@ -519,8 +520,10 @@ def check_palette(v, vm, work, caps, errors, log, case):
         why = end_verdict(case, start, end, key=key, reload=reload)
         if why:
             raise RuntimeError(why)
-        counted = case in COUNT_ENDS and t3_apply.timed_out(vm, since)
-        if case in WHY_BACK and not counted:
+        if case in COUNT_ENDS and not t3_apply.timed_out(vm, since):
+            raise RuntimeError("vtium did not log that the trial's count ended: %s"
+                               % t3_apply.TRIAL_TIMED_OUT)
+        if case in WHY_BACK:
             line, what = WHY_BACK[case]
             try:
                 vm.wait_serial(ROOT_LINE % (start["before"], line), timeout=t3_apply.LOG_TIMEOUT,

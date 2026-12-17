@@ -9,7 +9,7 @@
 //!
 //! References:
 //! - ADR-1401 D12: the candidate applies live, and vtium goes back to the configuration it ran before.
-//! - ADR-1401 D12, the control socket's table: `trial`, `preview` and `revert` and their answers, from root alone.
+//! - ADR-1401 D12, the control socket's table: `trial` and `preview` and their answers, from root alone.
 //! - ADR-1406 D2, D7: a reload during a trial answers `trial-running` and changes nothing.
 //! - ADR-1401 D12, "A closed candidate tried under an open policy goes back by a restart": exit status 100, and `no-supervisor` before anything applies.
 #![expect(
@@ -236,7 +236,7 @@ pub(super) fn serve(
     let path = dir.join("control");
     app.listen_control_for(crate::control::bind_at(&path).unwrap(), who);
     stage(&mut app, dir, candidate);
-    app.set_grants(dir.to_path_buf(), me);
+    app.set_run_dir(dir.to_path_buf(), me);
     (lp, app, path)
 }
 
@@ -356,38 +356,35 @@ fn installed_after_kept_keeps_the_candidate() {
     assert_eq!(app.config.text(&keys::PALETTE), Some("nord"));
 }
 
-// `revert` with no trial running answers `error no-trial`. During a trial,
-// `revert` from a user logged in on a console, on a connection of its
-// own, goes back and answers `ok`, and the trial's connection hears
-// `error reverted`. Any other key than `k` goes back too.
+// `revert` is no request: on a connection of its own it gets `error
+// unknown-request` whether a trial runs or not, and on a trial's own
+// connection it gets the same and the trial goes on. A connection that
+// closes, or any other key than `k`, goes back.
 #[test]
-fn revert_goes_back_and_with_no_trial_answers_no_trial() {
+fn revert_is_no_request_and_the_trial_goes_on() {
     let dir = Scratch::new("conf-trial-revert");
     let (mut lp, mut app, path) = served(&dir, true);
     let legacy = Palette::named("legacy").unwrap();
+    let nord = Palette::named("nord").unwrap();
     let revert = ask(&path, "revert");
     assert_eq!(
         heard(&mut lp, &mut app, &revert, Instant::now()),
-        "error no-trial"
+        "error unknown-request"
     );
     let trial = ask(&path, "trial");
     assert_eq!(heard(&mut lp, &mut app, &trial, Instant::now()), "ok");
     let revert = ask(&path, "revert");
-    assert_eq!(heard(&mut lp, &mut app, &revert, Instant::now()), "ok");
-    assert!(!app.trial_runs());
-    assert_eq!(drawn(&app), legacy.color(1));
+    assert_eq!(
+        heard(&mut lp, &mut app, &revert, Instant::now()),
+        "error unknown-request"
+    );
+    say(&trial, "revert");
     assert_eq!(
         heard(&mut lp, &mut app, &trial, Instant::now()),
-        "error reverted"
+        "error unknown-request"
     );
-    // on the trial's own connection, and by a key
-    let trial = ask(&path, "trial");
-    assert_eq!(heard(&mut lp, &mut app, &trial, Instant::now()), "ok");
-    say(&trial, "revert");
-    assert_eq!(heard(&mut lp, &mut app, &trial, Instant::now()), "ok");
-    assert!(!app.trial_runs());
-    let trial = ask(&path, "trial");
-    assert_eq!(heard(&mut lp, &mut app, &trial, Instant::now()), "ok");
+    assert!(app.trial_runs(), "the trial goes on");
+    assert_eq!(drawn(&app), nord.color(1));
     assert!(app.trial_answered(false), "another key");
     assert_eq!(
         heard(&mut lp, &mut app, &trial, Instant::now()),
@@ -396,10 +393,169 @@ fn revert_goes_back_and_with_no_trial_answers_no_trial() {
     assert_eq!(drawn(&app), legacy.color(1));
 }
 
+// A `trial` whose candidate changes nothing that runs answers `runs`, and
+// vtium tries nothing: no trial runs, no banner shows, and the connection
+// closes. A look that no head draws runs nowhere, so a candidate that
+// adds one or changes one runs already too. A candidate that changes a
+// key that runs, or a look a head draws, is tried as before, and so is a
+// preview of a candidate that changes nothing.
+//
+// References:
+// - The UI spec's rules on every screen, rule 5: Save installs with no trial when the session already runs every change.
+#[test]
+fn a_trial_of_a_candidate_that_changes_nothing_that_runs_answers_runs() {
+    let unused = "[look spare]\npalette = nord\n";
+    for (candidate, answer) in [
+        (running(), "runs"),
+        (format!("{}{unused}", running()), "runs"),
+        (
+            format!("{}[look spare]\npalette = vga\n", running()),
+            "runs",
+        ),
+        (candidate(), "ok"),
+        (
+            format!("{}[look spare]\npalette = nord\n", running())
+                .replace("[display-group a]\n", "[display-group a]\nlook = spare\n"),
+            "ok",
+        ),
+    ] {
+        let dir = Scratch::new("conf-trial-runs");
+        let (mut lp, mut app, path) =
+            serve(&dir, true, &format!("{}{unused}", running()), &candidate);
+        let trial = ask(&path, "trial");
+        assert_eq!(
+            heard(&mut lp, &mut app, &trial, Instant::now()),
+            answer,
+            "{candidate}"
+        );
+        if answer == "runs" {
+            assert!(!app.trial_runs(), "{candidate}");
+            assert!(
+                app.heads.iter().all(|h| h.notice().is_none()),
+                "{candidate}"
+            );
+            assert_eq!(
+                heard(&mut lp, &mut app, &trial, Instant::now()),
+                "",
+                "closed"
+            );
+        } else {
+            assert!(app.trial_runs(), "{candidate}");
+        }
+    }
+    let dir = Scratch::new("conf-trial-runs-preview");
+    let (mut lp, mut app, path) = serve(&dir, true, &running(), &running());
+    let _preview = ask(&path, "preview");
+    turns(&mut lp, &mut app, Instant::now());
+    assert!(app.trial_runs(), "a preview runs whatever it changes");
+}
+
+/// Writes `text` to `path`, readable by everyone and written by its owner
+/// alone, as the trust rule asks.
+fn write(path: &Path, text: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(path, text).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644)).unwrap();
+}
+
+/// A batch file's text that activates the file `name` in `dir`.
+fn activates(dir: &Path, name: &str) -> String {
+    format!("{}\n", dir.join(name).display())
+}
+
+/// [`serve`] by root, with `candidate` staged, where vtium reads its batch
+/// from `dir`'s `batch.conf`, which holds `applied`, and trusts the test's
+/// user's files below `dir`, so that the staged batch counts as root's.
+/// Returns the installed batch file too.
+fn batched(dir: &Path, candidate: &str, applied: &str) -> (Loop<App>, App, PathBuf, PathBuf) {
+    use vtium_settings::Trust;
+    use vtium_settings::batch::Places;
+    use vtium_settings::cullet::Rule;
+    let (lp, mut app, path) = serve(dir, true, &running(), candidate);
+    let me = rustix::process::geteuid().as_raw();
+    app.set_font_sources(crate::font::Sources {
+        trust: Trust::owner(me).below(dir),
+        ..super::tests::no_fonts()
+    });
+    let installed = dir.join("batch.conf");
+    write(&installed, applied);
+    app.set_batch_places(
+        Places {
+            file: installed.clone(),
+            vconsole_conf: PathBuf::from("/dev/null"),
+            cmdline: PathBuf::from("/dev/null"),
+            ..Places::system()
+        },
+        Rule::new(Trust::owner(me)).below(dir),
+    );
+    (lp, app, path, installed)
+}
+
+// vtium answers `runs` only for the batch it applied, not for the batch
+// file on disk now. Root can write a batch file that vtium has not read:
+// by hand, with no reload, or by an apply whose batch file was written
+// and whose vtium.conf write then failed, so the trial went back. A
+// candidate that stages that new batch, or stages none and so runs the
+// installed file's, changes what runs, and is tried.
+#[test]
+fn a_batch_file_vtium_has_not_applied_is_tried() {
+    for staged in [true, false] {
+        let dir = Scratch::new("conf-trial-runs-unread");
+        let applied = activates(&dir, "applied.palette");
+        let (mut lp, mut app, path, installed) = batched(&dir, &running(), &applied);
+        let new = activates(&dir, "new.palette");
+        // root's batch file, which vtium has not read
+        write(&installed, &new);
+        if staged {
+            write(&dir.join("trial").join("batch.conf"), &new);
+        }
+        let trial = ask(&path, "trial");
+        assert_eq!(
+            heard(&mut lp, &mut app, &trial, Instant::now()),
+            "ok",
+            "a staged batch: {staged}"
+        );
+        assert!(app.trial_runs(), "a staged batch: {staged}");
+    }
+}
+
+// Each part of a candidate that runs is checked on its own: a candidate
+// that changes only its staged batch, only a head rule, or only the
+// policy is tried, though every key it sets runs. A staged batch that is
+// the one vtium applied, with nothing else changed, runs already.
+#[test]
+fn a_candidate_that_changes_only_its_batch_a_rule_or_the_policy_is_tried() {
+    let rule = running().replace("[rules]\n", "[rules]\ndisplay connector:mem/B -> a\n");
+    let policy = running().replace("version = 1\n", "version = 1\npolicy = closed\n");
+    for (what, candidate, staged, answer) in [
+        ("nothing", running(), "applied.palette", "runs"),
+        ("the batch", running(), "other.palette", "ok"),
+        ("a rule", rule, "applied.palette", "ok"),
+        ("the policy", policy, "applied.palette", "ok"),
+    ] {
+        let dir = Scratch::new("conf-trial-runs-parts");
+        let applied = activates(&dir, "applied.palette");
+        let (mut lp, mut app, path, _) = batched(&dir, &candidate, &applied);
+        // a closed policy is tried only where something starts vtium again
+        app.set_supervisor(Supervisor::Systemd);
+        write(
+            &dir.join("trial").join("batch.conf"),
+            &activates(&dir, staged),
+        );
+        let trial = ask(&path, "trial");
+        assert_eq!(
+            heard(&mut lp, &mut app, &trial, Instant::now()),
+            answer,
+            "{what}"
+        );
+        assert_eq!(app.trial_runs(), answer == "ok", "{what}");
+    }
+}
+
 // vtium counts the trial's countdown itself: a trial that nothing ends
 // goes back by itself 10 s after its first `ok`, when its notice's count
-// ends, and answers `error timed-out`, apart from a trial that a key or
-// `revert` sent back.
+// ends, and answers `error timed-out`, apart from a trial that a key sent
+// back.
 #[test]
 fn a_trial_nothing_ends_times_out_at_the_end_of_its_count() {
     let dir = Scratch::new("conf-trial-limit");
@@ -440,9 +596,9 @@ fn a_kept_trial_waits_for_installed_past_its_count() {
 }
 
 // A preview answers once, at its end, and always goes back: after 10 s
-// with `error reverted`, on `k` with `ok`, and at a `revert` on its own
-// connection with `error reverted`. It shows the preview's
-// countdown and takes the keyboards' keys as a trial does.
+// with `error reverted`, and on `k` with `ok`. A preview whose connection
+// closes goes back at once. It shows the preview's countdown and takes
+// the keyboards' keys as a trial does.
 #[test]
 fn a_preview_always_goes_back_and_k_answers_ok() {
     // the seat runs on past its 10 s with no display drawn anew, so it
@@ -481,12 +637,12 @@ fn a_preview_always_goes_back_and_k_answers_ok() {
     assert_eq!(heard(&mut lp, &mut app, &preview, start), "ok");
     assert!(!app.trial_runs());
     assert_eq!(app.config.text(&keys::PALETTE), Some("legacy"));
-    // `revert` on the preview's own connection: the preview's one line is
-    // its answer, so it says the preview went back
+    // the preview's connection closes: it goes back with no answer
     let preview = ask(&path, "preview");
     turns(&mut lp, &mut app, start);
-    say(&preview, "revert");
-    assert_eq!(heard(&mut lp, &mut app, &preview, start), "error reverted");
+    assert!(app.trial_runs());
+    rustix::net::shutdown(&preview, rustix::net::Shutdown::Write).unwrap();
+    assert_eq!(heard(&mut lp, &mut app, &preview, start), "");
     assert!(!app.trial_runs());
 }
 
@@ -864,10 +1020,10 @@ fn a_trial_wakes_the_displays_and_holds_off_the_blank() {
     turns(&mut lp, &mut app, t + Duration::from_millis(8500));
     assert!(!app.blank.blanked(), "no blank from outside");
     assert_eq!(powered_down(&mut app), before, "no display went off");
-    say(&trial, "revert");
+    rustix::net::shutdown(&trial, rustix::net::Shutdown::Write).unwrap();
     assert_eq!(
         heard(&mut lp, &mut app, &trial, t + Duration::from_secs(9)),
-        "ok"
+        ""
     );
     turns(&mut lp, &mut app, t + Duration::from_secs(15));
     assert!(app.blank.blanked(), "the blank after the trial");
