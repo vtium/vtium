@@ -536,21 +536,26 @@ def asked_name(name):
 def facts(log, head):
     """The facts of the head `head` that the console's log `log` gives: the
     font set it was last asked for, the one it draws, whether it fell back
-    to the built-in font, its cell, grid and palette. A fact the log gives
-    no line for is None."""
+    to the built-in font, its cell, grid and palette, and the display
+    groups the console runs, one a word: each that the current vtium has
+    logged a head line for. A fact the log gives no line for is None."""
     out = {"font": None, "draws": None, "fell-back": None, "cell": None, "grid": None,
-           "palette": None}
+           "palette": None, "runs": None}
+    runs = []
     asked = None
     # where the font the head draws now was last taken: the current vtium's
     # start, or the last switch OSC 50 made
     taken = 0
     for n, line in enumerate(log.splitlines()):
         m = HEAD_LINE.search(line)
+        if m and m.group(1) not in runs:
+            runs.append(m.group(1))
         if m and m.group(1) == head:
             out["draws"], out["cell"], out["grid"], out["palette"] = m.group(2, 3, 4, 5)
             continue
         if REVISION in line:
             taken = n
+            runs = []
             continue
         m = SWITCHED.search(line)
         if m:
@@ -560,6 +565,7 @@ def facts(log, head):
         m = REFUSED.search(line)
         if m:
             asked = asked_name(m.group(1))
+    out["runs"] = " ".join(runs) or None
     if out["draws"] is None:
         return out
     out["font"] = asked or out["draws"]
@@ -724,7 +730,9 @@ def judge(text, state):
         if got["cell"] is None:
             return "the console logged no line for the head %s since the case began" % (
                 state["head"])
-        if got.get(fact) != want:
+        holds = (want in (got.get(fact) or "").split() if fact == "runs"
+                 else got.get(fact) == want)
+        if not holds:
             return "the console's %s is %s, not %s" % (fact, got.get(fact), want)
         if fact == "grid" and state.get("grid") != want:
             return ("the session's pty is %s, where the console's head line says %s"

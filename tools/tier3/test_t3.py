@@ -13185,7 +13185,16 @@ done
     def test_the_console_s_facts_come_from_its_last_lines(self):
         facts = t3_use_cases.facts(self.LOG, "console")
         self.assertEqual(facts, {"font": "mono", "draws": "mono", "fell-back": "no",
-                                 "cell": "16x32", "grid": "50x15", "palette": "vga"})
+                                 "cell": "16x32", "grid": "50x15", "palette": "vga",
+                                 "runs": "console other"})
+        # the display groups run are those the current vtium logged a line for
+        later = self.LOG + ("[   14.0] vtium[701]: log: vtium Revision v1\n"
+                            "[   14.1] vtium[701]: display-group route: font set mono, cell "
+                            "16x32, grid 50x15, palette vga\n")
+        self.assertEqual(t3_use_cases.facts(later, "console")["runs"], "route")
+        judge = t3_use_cases.judge
+        self.assertIsNone(judge("console runs other", self.state()))
+        self.assertIn("not route", judge("console runs route", self.state()) or "")
         before = t3_use_cases.facts(self.LOG.split("[   12.0]")[0], "console")
         self.assertEqual(before["font"], "vtium-builtin")
         self.assertEqual(before["grid"], "100x30")
@@ -13350,7 +13359,7 @@ done
             "batch has \"fonts/mono.bdf\"", "draft head console font-name mono",
             "installed look big font-name mono", "draft display Virtual-1 reaches console",
             "draft input USB Keyboard reaches roams"])
-        self.assertEqual(len(kinds["runner"]), 16, kinds["runner"])
+        self.assertEqual(len(kinds["runner"]), 17, kinds["runner"])
 
     def test_a_field_check_reads_the_fields_the_session_kept_for_its_step(self):
         # the agent's uc-evidence copies out the session's folder, where the
