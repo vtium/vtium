@@ -182,6 +182,16 @@ pub fn route_yielded(head: &str, console: u64) -> String {
     )
 }
 
+/// The log line of the configuration that the session in console
+/// `console` of display group `head` kept from a preview, which goes when
+/// the person keeps the trial of a new vtium.conf. The trial ran the new
+/// vtium.conf without the route, because the route does not apply to it.
+pub fn route_yielded_to_trial(head: &str, console: u64) -> String {
+    format!(
+        "vtium keeps the new configuration without the route that the session in console {console} of display group {head} kept. The route does not apply to the new vtium.conf."
+    )
+}
+
 /// The log line of a trial that goes back by a restart, because the new
 /// configuration closed the policy that was open, with `supervisor`, the
 /// name of what starts vtium again.
