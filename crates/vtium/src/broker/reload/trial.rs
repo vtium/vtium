@@ -40,10 +40,7 @@
 //! candidate, with [`Order::Keep`]. Going back puts the root process's own
 //! policy, marker, session keys and image budget back. Keeping the candidate keeps the
 //! candidate's keys, with the installed configuration directory, since
-//! the installed directory now holds the candidate. A preview's `k`
-//! keeps the candidate in the drawing process, which answers `ok`: the
-//! root process then keeps the candidate's state too, orders nothing, and
-//! passes the `ok` on.
+//! the installed directory now holds the candidate.
 //!
 //! A candidate that closes the open policy that runs cannot go back while
 //! vtium runs, since a closed policy stays closed for the rest of a run,
@@ -209,11 +206,8 @@ enum End {
     /// order to go back reaches it; not when the order to try it never
     /// left, or the drawing process did not try it.
     Back { order: bool, tried: bool },
-    /// The candidate is kept: now that vtium-config has installed it, or
-    /// at a preview's `k`. `order` when the root process keeps it, so the
-    /// drawing process must keep it too; not when the drawing process
-    /// kept it itself, at a preview's `k`.
-    Keep { order: bool },
+    /// The candidate is kept, now that vtium-config has installed it.
+    Keep,
 }
 
 /// `args`, the command line the root process started with, reading
@@ -424,10 +418,12 @@ impl Reloads {
                 };
                 running.held.say(&super::answer(&applied, &heads));
             }
-            // the drawing process kept the candidate at `k`
             (TrialAnswer::Ok { .. }, Kind::Preview) => {
                 self.end_trial(
-                    End::Keep { order: false },
+                    End::Back {
+                        order: false,
+                        tried: true,
+                    },
                     Some(&Answer::Ok(Vec::new()).to_string()),
                     sessions,
                 );
@@ -533,7 +529,7 @@ impl Reloads {
                 }
                 // the connection closes once the trial has ended
                 Heard::Line(Some(Request::Installed)) if kept => {
-                    self.end_trial(End::Keep { order: true }, None, sessions);
+                    self.end_trial(End::Keep, None, sessions);
                 }
                 Heard::Line(_) => {
                     if let Some(running) = &self.trials.running {
@@ -555,7 +551,7 @@ impl Reloads {
         let Some(running) = self.trials.running.take() else {
             return;
         };
-        self.trials.kept = (end == End::Keep { order: true }).then_some(running.trial);
+        self.trials.kept = (end == End::Keep).then_some(running.trial);
         match end {
             End::Back { order, tried } => {
                 if order {
@@ -576,10 +572,8 @@ impl Reloads {
                 }
                 sessions.put_keys(running.before.keys);
             }
-            End::Keep { order } => {
-                if order {
-                    self.trials.orders.push(Order::Keep);
-                }
+            End::Keep => {
+                self.trials.orders.push(Order::Keep);
                 sessions.keep_keys(&running.before.keys);
             }
         }

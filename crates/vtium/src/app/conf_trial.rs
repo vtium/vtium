@@ -78,13 +78,10 @@
 //! the session that asked (`look_trial.rs`).
 //!
 //! A preview answers once, at its end. It shows the same notice and takes
-//! the same keys, and vtium counts its 10 s itself from the drawn notice.
-//! `k` answers `ok` and keeps the candidate in the running session, so a
-//! route the person confirmed stays there until vtium reads its
-//! configuration again: at a reload, at a session's end, or at a
-//! restart. Any other key, the end of the count or a `revert` goes back
-//! and answers `error reverted`. A preview whose connection closes goes
-//! back at once.
+//! the same keys, and vtium counts its 10 s itself from the drawn notice
+//! and always goes back: `k` answers `ok`, and any other key, the end of
+//! the count or a `revert` answers `error reverted`. A preview whose
+//! connection closes goes back at once.
 //!
 //! `revert` on any other connection, from anyone who may reload, goes
 //! back and answers `ok`; the trial's own connection then gets `error
@@ -99,7 +96,6 @@
 //! - ADR-1401 D12, "The countdown starts when the person can see it": the notice on every lit display, the first `ok` once it is drawn, vtium going back by itself after it, and the displays woken with the blank held off.
 //! - ADR-1401 D12, "Only a key at the machine confirms": every keyboard, `k` as a keysym in the candidate's layout, a modifier alone, and the VT's and the rescue keys.
 //! - ADR-1401 D12, "A preview is a trial that always goes back": vtium counts 10 s itself, and `k` answers `ok`.
-//! - The UI spec's rules on every screen, rule 4 (docs/design-notes/vtium-config/ui-spec/every-screen.md): the live trial of a route is a Use, and a confirmed route stays in the running session.
 //! - ADR-1401 D12, "After `k`, the candidate runs until `/etc/vtium` holds it": `installed`, and the close before it.
 //! - The UI spec's rules on every screen, rule 5 (docs/design-notes/vtium-config/ui-spec/every-screen.md): one trial whichever program asks, vtium counts every countdown, and the control socket answers kept, reverted or timed out.
 
@@ -726,7 +722,7 @@ impl App {
     /// request, a key from a keyboard (`input.rs`): `k` when `keep`, any
     /// other key otherwise. In a trial of the control socket `k` answers
     /// `kept`, and the candidate runs until `installed`; in a preview it
-    /// answers `ok` and keeps the candidate; in the trial of a look it keeps the
+    /// goes back and answers `ok`; in the trial of a look it keeps the
     /// look for the session that asked. Any other key goes back and
     /// answers `error reverted`. Returns whether a trial took the key,
     /// which is not so once `k` has kept it.
@@ -745,12 +741,8 @@ impl App {
                 serving.say(&Answer::Kept.to_string());
                 log::info!("{}", words::TRIAL_K);
             }
-            // the person confirmed the route the preview showed, which
-            // stays in the running session
             (Kind::Preview, true) => {
-                serving.say(&Answer::Ok(Vec::new()).to_string());
-                log::info!("{}", words::PREVIEW_K);
-                self.keep();
+                self.end_back(Some(&Answer::Ok(Vec::new())), TrialOutcome::Reverted);
             }
             (_, false) => self.end_back(Some(&Answer::Reverted), TrialOutcome::Reverted),
         }

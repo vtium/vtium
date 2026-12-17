@@ -460,15 +460,13 @@ fn revert_on_its_own_connection_answers_ok_for_a_trial_and_reverted_for_a_previe
 }
 
 // The drawing process ends a trial by itself: another key goes back and
-// the trial's connection hears `error reverted`, and a candidate it did
-// not try gets the drawing process's code. The root process orders no
-// going back for either, since the drawing process went back already,
-// and puts its own state back. The candidate closes the open policy, so
-// a trial the drawing process tried goes back by a restart, and one it
-// did not try changes nothing that needs one. A preview's `k` keeps the
-// candidate, which the drawing process kept itself: the connection hears
-// `ok`, the root process orders nothing and keeps the candidate's state,
-// so the closed policy needs no restart.
+// the trial's connection hears `error reverted`, a candidate it did not
+// try gets the drawing process's code, and a preview's `k` goes back and
+// answers `ok`. The root process orders no going back for any of them,
+// since the drawing process went back already, and puts its own state
+// back. The candidate closes the open policy, so a trial the drawing
+// process tried goes back by a restart, and one it did not try changes
+// nothing that needs one.
 #[test]
 fn the_drawers_own_ends_reach_the_socket_without_an_order() {
     let cases = [
@@ -486,7 +484,7 @@ fn the_drawers_own_ends_reach_the_socket_without_an_order() {
             "error no-candidate",
             false,
         ),
-        ("preview", shown(KeySet::default()), "ok", false),
+        ("preview", shown(KeySet::default()), "ok", true),
     ];
     for (n, (request, answer, line, restarts)) in cases.into_iter().enumerate() {
         let scratch = Scratch::new(&format!("trial-drawer-ends-{n}"));
@@ -505,12 +503,7 @@ fn the_drawers_own_ends_reach_the_socket_without_an_order() {
         assert_eq!(answer_on(&conn).as_deref(), Some(line), "{request}");
         turn(&mut jobs, &mut lp, &mut out);
         assert_eq!(next(&drawer).map(|(o, _)| o), None, "{request}: an order");
-        // the kept candidate's closed policy keeps its marker
-        assert_eq!(
-            scratch.marker().exists(),
-            request == "preview",
-            "{request}: the marker"
-        );
+        assert!(!scratch.marker().exists(), "{request}: the marker stays");
         assert_eq!(reloads(&mut jobs).restarts(), restarts, "{request} {line}");
         assert_eq!(jobs.restarts(), restarts, "{request} {line}");
         assert_eq!(
@@ -518,13 +511,6 @@ fn the_drawers_own_ends_reach_the_socket_without_an_order() {
             restarts,
             "{request} {line}"
         );
-        if request == "preview" {
-            assert_eq!(
-                reloads(&mut jobs).outcome.policy,
-                vtium_settings::Policy::Closed,
-                "the kept candidate's policy"
-            );
-        }
     }
 }
 
