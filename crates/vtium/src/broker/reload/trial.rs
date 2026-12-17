@@ -23,9 +23,9 @@
 //! and answers at each step with `Request::TrialAnswer`: once the
 //! notice is drawn, which the root process passes on as the trial's first
 //! `ok`, when `k` keeps the candidate, which it passes on as `kept`, and
-//! when the drawing process goes back by itself, at another key or at the
-//! end of its count, which it passes on as `error reverted`, since the
-//! protocol between the two processes has no code for a count that ended.
+//! when the drawing process goes back by itself, which it passes on as
+//! `error reverted` for another key and `error timed-out` for the end of
+//! its count.
 //! The count of 10 s, and the limit of 30 s on a kept trial's `installed`,
 //! run in the drawing process, from its drawn notice.
 //!
@@ -434,13 +434,17 @@ impl Reloads {
                 running.kept = true;
                 running.held.say(&Answer::Kept.to_string());
             }
-            (TrialAnswer::Reverted, _) => {
+            (TrialAnswer::Reverted | TrialAnswer::TimedOut, _) => {
+                let line = match answer {
+                    TrialAnswer::TimedOut => Answer::TimedOut,
+                    _ => Answer::Reverted,
+                };
                 self.end_trial(
                     End::Back {
                         order: false,
                         tried: true,
                     },
-                    Some(&Answer::Reverted.to_string()),
+                    Some(&line.to_string()),
                     sessions,
                 );
             }

@@ -1330,7 +1330,8 @@ impl App {
     /// Passes `line`, which the trial `trial` said on its connection, on to
     /// the root process as a typed answer: the first `ok`, with the keys
     /// that wait and the heads kept for their sessions, each named before
-    /// it as for a reload; `kept`; `error reverted`; or the code of a trial
+    /// it as for a reload; `kept`; `error reverted`; `error timed-out`; or
+    /// the code of a trial
     /// that was not tried, `runs` among them. A line that says none of these goes nowhere.
     fn relay_line(&mut self, trial: u32, line: &str) {
         use vtium_settings::control::{Answer, Wait};
@@ -1364,9 +1365,8 @@ impl App {
                 }
             }
             Answer::Kept => TrialAnswer::Kept,
-            // the broker's protocol has no code for a count that ended, so
-            // the root process says the trial went back
-            Answer::Reverted | Answer::TimedOut => TrialAnswer::Reverted,
+            Answer::Reverted => TrialAnswer::Reverted,
+            Answer::TimedOut => TrialAnswer::TimedOut,
             Answer::NoCandidate => TrialAnswer::NotTried(NotTried::NoCandidate),
             Answer::CandidateInvalid => TrialAnswer::NotTried(NotTried::CandidateInvalid),
             Answer::TrialRunning => TrialAnswer::NotTried(NotTried::TrialRunning),
@@ -3078,14 +3078,14 @@ mod tests {
         assert_eq!(trial_steps(&mut lp, &mut app, &root, start), []);
         assert!(!app.trial_runs(), "gone back");
         assert_eq!(app.config.text(&PALETTE), Some("nord"));
-        // the limit, counted from the drawn notice
+        // the count, from the drawn notice, which ends as timed out
         order_trial(&root, 9, TrialKind::Trial, &legacy, false);
         assert_eq!(trial_steps(&mut lp, &mut app, &root, start), [applied(9)]);
         assert_eq!(
             trial_steps(&mut lp, &mut app, &root, start + Duration::from_secs(10)),
             [Request::TrialAnswer {
                 trial: 9,
-                answer: TrialAnswer::Reverted
+                answer: TrialAnswer::TimedOut
             }]
         );
         assert_eq!(app.config.text(&PALETTE), Some("nord"));

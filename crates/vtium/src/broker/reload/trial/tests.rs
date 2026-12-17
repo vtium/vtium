@@ -478,6 +478,7 @@ fn revert_on_its_own_connection_is_no_request_and_a_close_goes_back() {
 fn the_drawers_own_ends_reach_the_socket_without_an_order() {
     let cases = [
         ("trial", TrialAnswer::Reverted, "error reverted", true),
+        ("trial", TrialAnswer::TimedOut, "error timed-out", true),
         (
             "trial",
             TrialAnswer::NotTried(NotTried::NoSupervisor),

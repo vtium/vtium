@@ -391,6 +391,7 @@ impl Request {
                     }
                     TrialAnswer::Kept => o.u8(1),
                     TrialAnswer::Reverted => o.u8(2),
+                    TrialAnswer::TimedOut => o.u8(8),
                     TrialAnswer::NotTried(why) => o.u8(match why {
                         NotTried::NoCandidate => 3,
                         NotTried::CandidateInvalid => 4,
@@ -550,6 +551,7 @@ impl Request {
                     5 => TrialAnswer::NotTried(NotTried::TrialRunning),
                     6 => TrialAnswer::NotTried(NotTried::NoSupervisor),
                     7 => TrialAnswer::NotTried(NotTried::Runs),
+                    8 => TrialAnswer::TimedOut,
                     _ => return Err(Refusal::Field(words::TRIAL_ANSWER)),
                 },
             },
