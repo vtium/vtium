@@ -105,6 +105,35 @@ fn shape(rules: &vtium_settings::Config) -> vtium_settings::Config {
 }
 
 impl App {
+    /// The look that `head` of the head file `rules` draws. A look that a
+    /// console tries or keeps is laid under a section of its own, and one
+    /// that bears a built-in look's name draws as that look adjusted
+    /// (`look_trial.rs`).
+    fn drawing_of(
+        &self,
+        rules: &vtium_settings::Config,
+        head: &vtium_settings::Head,
+    ) -> crate::font::Drawing {
+        self.stands_for(&head.look).map_or_else(
+            || crate::font::Drawing::of(rules.drawn(head)),
+            crate::font::Drawing::Builtin,
+        )
+    }
+
+    /// Whether a head that runs would draw another look under the head
+    /// file `rules`, which its heads start again for. A look that a
+    /// console tries lies under the section of the look its session
+    /// keeps, so the head's `look =` stays while the built-in look it
+    /// draws changes.
+    pub(super) fn drawings_move(&self, rules: &vtium_settings::Config) -> bool {
+        rules.heads.iter().any(|declared| {
+            let drawing = self.drawing_of(rules, declared);
+            self.heads
+                .iter()
+                .any(|head| head.name() == declared.name && head.drawing != drawing)
+        })
+    }
+
     /// Makes the heads of `file` and runs them: one for each head of the
     /// VT the file declares, in the file's order, then the screen for a
     /// notice alone under a closed policy, then `kept`, the heads kept for
@@ -135,13 +164,8 @@ impl App {
             session::scrollback_bytes(&self.config, self.caps, declared.heads.len());
         let scrollback = (self.scrollback, self.scrollback_bytes);
         let mut made = session::heads(&declared, &self.config, scrollback, self.caps, &self.clock);
-        // A look that a console tries or keeps is laid under a section of
-        // its own, and one that bears a built-in look's name draws as that
-        // look adjusted (`look_trial.rs`).
-        for (fresh, declared) in made.iter_mut().zip(&declared.heads) {
-            if let Some(look) = self.stands_for(&declared.look) {
-                fresh.drawing = crate::font::Drawing::Builtin(look);
-            }
+        for (fresh, head) in made.iter_mut().zip(&declared.heads) {
+            fresh.drawing = self.drawing_of(&declared, head);
         }
         let mut moved = BTreeMap::new();
         let mut heads = Vec::with_capacity(made.len().saturating_add(kept.len()));

@@ -746,3 +746,54 @@ fn a_look_whose_session_ends_during_a_configuration_s_trial_goes_once_it_ends() 
     );
     assert_eq!(app.kept_looks, []);
 }
+
+// A head whose session keeps a look tries another, which vtium lays under
+// the kept look's section: the head draws the built-in look the tried one
+// stands for, or the look the request wrote, through the trial, and the
+// kept look's own again once the trial goes back. A built-in look first,
+// then a written one, and the other way round.
+//
+// References:
+// - ADR-1204 D16: a section with a built-in look's name adjusts that look.
+#[test]
+fn a_second_trial_on_a_head_that_keeps_a_look_draws_the_look_it_tries() {
+    use crate::font::Drawing;
+    use vtium_settings::looks::BuiltinLook;
+    let console = "[look vt-console]\npalette = nord\n";
+    let builtin = Drawing::Builtin(BuiltinLook::VtConsole);
+    for (kept, tried) in [(console, WARM), (WARM, console)] {
+        let dir = Scratch::new("look-trial-second");
+        let start = Instant::now();
+        let (mut lp, mut app) = seat_on(&dir, &running(""), &[(1, "A"), (2, "B")]);
+        let node = keyboard(&mut app);
+        ask_trial(&mut app, "a", kept);
+        turns(&mut lp, &mut app, start);
+        app.device_input(node, press(0x6b, Mods::empty()), start);
+        turns(&mut lp, &mut app, start);
+        let section = app.kept_looks[0].section.clone();
+        let written = Drawing::Written(section);
+        let drawing = |app: &App| app.heads[at(app, "a")].drawing.clone();
+        let (keeps, tries) = if kept == console {
+            (&builtin, &written)
+        } else {
+            (&written, &builtin)
+        };
+        assert_eq!(&drawing(&app), keeps, "kept {kept:?}");
+        ask_trial(&mut app, "a", tried);
+        turns(&mut lp, &mut app, start);
+        assert!(app.trial_runs(), "{tried:?}");
+        assert_eq!(&drawing(&app), tries, "tries {tried:?} over {kept:?}");
+        app.device_input(node, press(0x78, Mods::empty()), start);
+        turns(&mut lp, &mut app, start);
+        assert!(!app.trial_runs());
+        assert_eq!(&drawing(&app), keeps, "back to {kept:?}");
+        ask_trial(&mut app, "a", tried);
+        turns(&mut lp, &mut app, start);
+        app.device_input(node, press(0x6b, Mods::empty()), start);
+        turns(&mut lp, &mut app, start);
+        assert_eq!(&drawing(&app), tries, "keeps {tried:?}");
+        assert_eq!(app.reload(), Ok(Vec::new()), "a reload");
+        turns(&mut lp, &mut app, start);
+        assert_eq!(&drawing(&app), tries, "{tried:?} after a reload");
+    }
+}

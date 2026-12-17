@@ -361,7 +361,9 @@ impl App {
     ) -> Vec<(Waits, String)> {
         let changed = changes(&self.running_file, &new);
         let (mut waiting, rebuilt) = self.waiting(&changed, &mut config);
-        let rebuild = rebuilt || super::reheads::reshaped(&self.file_rules, &start.rules);
+        let rebuild = rebuilt
+            || super::reheads::reshaped(&self.file_rules, &start.rules)
+            || self.drawings_move(&start.rules);
         if rebuild {
             for name in self.kept_for_sessions(&start) {
                 waiting.push((Waits::SessionsEnd, name));

@@ -489,7 +489,9 @@ impl App {
     /// The built-in look that the look section `section` stands for, where
     /// it holds a look that a console tries or that a session keeps and
     /// that bears a built-in look's name: the head that draws the section
-    /// draws that built-in look, adjusted by the section's keys.
+    /// draws that built-in look, adjusted by the section's keys. A look
+    /// that a head tries lies under the section of the look its session
+    /// keeps, so the look it tries is the one the section holds.
     pub(super) fn stands_for(&self, section: &str) -> Option<BuiltinLook> {
         let trying = self.served().and_then(|s| match &s.asker {
             Asker::Console(laid) => Some(laid),
@@ -502,9 +504,10 @@ impl App {
             .as_ref()
             .and_then(|r| r.kept.as_ref())
             .map_or(self.kept_looks.as_slice(), |k| k.looks.as_slice());
-        kept.iter()
+        self.laying
+            .iter()
             .chain(trying)
-            .chain(self.laying.as_ref())
+            .chain(kept)
             .find(|laid| laid.section == section)
             .and_then(Laid::builtin)
     }
