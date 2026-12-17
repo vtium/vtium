@@ -652,7 +652,7 @@ fn each_request_field_is_refused_out_of_range() {
     cases.extend([
         (with(kept, BODY, &[0; 4]), Refusal::Field(words::TRIAL)),
         (
-            with(kept, BODY + 4, &[10]),
+            with(kept, BODY + 4, &[11]),
             Refusal::Field(words::TRIAL_ANSWER),
         ),
         (
