@@ -182,6 +182,8 @@ mod key_order;
 pub mod keyboard_layout;
 #[cfg(test)]
 mod login_scope;
+#[cfg(test)]
+mod look_trial_tests;
 mod notices;
 mod output_hold;
 mod pointers;

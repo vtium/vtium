@@ -714,4 +714,19 @@ mod tests {
         assert_eq!(osd_line(true, "desk", 2, 3), "● desk · console 2 of 3");
         assert_eq!(osd_line(false, "panel", 1, 1), "○ panel · console 1 of 1");
     }
+
+    // The banner of a trial belongs to vtium, whichever program asked for
+    // the trial, so neither countdown names a program.
+    //
+    // References:
+    // - The UI spec's rules on every screen, rule 5: the banner names no program.
+    #[test]
+    fn the_trial_s_banners_name_no_program() {
+        for banner in [trial(10), preview(10)] {
+            assert!(
+                !banner.contains("vtium config") && !banner.contains("vtium-config"),
+                "{banner}"
+            );
+        }
+    }
 }

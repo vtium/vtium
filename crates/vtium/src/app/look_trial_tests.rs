@@ -1,0 +1,333 @@
+//! The trial a program asks for in the terminal: OSC 50's `trial:look:`
+//! carries a look as vtium.conf text, and vtium tries it on the display
+//! group of the console that asked, with the banner, the countdown and
+//! the keys of every trial. `k` keeps the look for that session, through
+//! a reload, until the session ends; any other key, and the end of the
+//! count, put the session back. `trial:?` reads the outcome back.
+//!
+//! References:
+//! - The UI spec's rules on every screen, rule 4: Use tries a change in the person's own session, needs no sudo, draws active resources alone, and a confirmed Use lasts until the person logs out of that VT; allow-font-ops stops no trial.
+//! - The UI spec's rules on every screen, rule 5: one trial whichever program asks, vtium counts it, and `trial:?` reads its outcome.
+//! - ADR-1205 D4: the batch lists the active resources.
+#![expect(
+    clippy::disallowed_methods,
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "a test's clock is the host's, and a test fails by panicking"
+)]
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use vtium_platform::event_loop::Loop;
+use vtium_platform::input::Mods;
+use vtium_settings::Trust;
+use vtium_settings::batch::Places;
+use vtium_settings::cullet::Rule;
+use vtium_term::Palette;
+
+use super::App;
+use super::conf_trial_tests::{keyboard, press, turns};
+use super::reload_tests::{TWO, at, seat_on};
+use crate::font;
+use crate::scratch::Scratch;
+
+/// The look every test tries: the nord color scheme.
+const WARM: &str = "[look warm]\npalette = nord\n";
+
+/// `text` in base64 (RFC 4648, section 4), as OSC 50's trial form carries
+/// it.
+fn base64(text: &str) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in text.as_bytes().chunks(3) {
+        let b = [
+            chunk[0],
+            chunk.get(1).copied().unwrap_or(0),
+            chunk.get(2).copied().unwrap_or(0),
+        ];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                let index = usize::try_from((n >> (18 - 6 * i)) & 63).unwrap();
+                out.push(char::from(ALPHABET[index]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// The running configuration: heads `a` and `b`, each on its own
+/// display, and the legacy color scheme, with `top` above it.
+fn running(top: &str) -> String {
+    format!("{top}palette = legacy\n{TWO}")
+}
+
+/// Head `name`'s shown console parses `bytes`, as its program writes
+/// them, and returns the replies.
+fn write(app: &mut App, name: &str, bytes: &[u8]) -> Vec<u8> {
+    let h = at(app, name);
+    let mut out = Vec::new();
+    app.heads[h]
+        .console
+        .session
+        .term_mut()
+        .parse(bytes, &mut |r| out.extend_from_slice(r));
+    out
+}
+
+/// The program on head `name`'s shown console asks for a trial of the
+/// look `text`.
+fn ask_trial(app: &mut App, name: &str, text: &str) {
+    let request = format!("\x1b]50;trial:look:{}\x07", base64(text));
+    write(app, name, request.as_bytes());
+}
+
+/// What head `name`'s shown console answers `trial:?`.
+fn outcome(app: &mut App, name: &str) -> String {
+    let reply = write(app, name, b"\x1b]50;trial:?\x07");
+    String::from_utf8(reply).unwrap()
+}
+
+/// The reply `OSC 50 ; trial:WORD:NAME BEL`.
+fn said(word: &str, name: &str) -> String {
+    format!("\x1b]50;trial:{word}:{name}\x07")
+}
+
+/// The color 1 that head `name`'s shown console draws.
+fn red(app: &App, name: &str) -> vtium_term::Rgb {
+    app.heads[at(app, name)]
+        .console
+        .session
+        .term()
+        .terminal
+        .palette()
+        .color(1)
+}
+
+fn nord() -> vtium_term::Rgb {
+    Palette::named("nord").unwrap().color(1)
+}
+
+fn legacy() -> vtium_term::Rgb {
+    Palette::named("legacy").unwrap().color(1)
+}
+
+/// The seat of two heads under `running(top)`, with the trial of
+/// [`WARM`] asked for on head `a` and its notice drawn at `start`.
+fn tried(dir: &Scratch, top: &str, start: Instant) -> (Loop<App>, App) {
+    let (mut lp, mut app) = seat_on(dir, &running(top), &[(1, "A"), (2, "B")]);
+    ask_trial(&mut app, "a", WARM);
+    turns(&mut lp, &mut app, start);
+    (lp, app)
+}
+
+// A program asks for the trial of a look in its terminal, as the user who
+// runs it: vtium tries the look on the display group of the console that
+// asked, and on no other. The banner of every trial shows across that
+// display group's displays, with vtium's countdown, and `trial:?` says
+// that the trial of the look runs.
+#[test]
+fn a_look_asked_for_in_the_terminal_runs_one_trial_on_its_display_group() {
+    let dir = Scratch::new("look-trial-runs");
+    let start = Instant::now();
+    let (_lp, mut app) = tried(&dir, "", start);
+    assert!(app.trial_runs(), "the trial runs");
+    assert!(app.trial_counts(), "its count runs");
+    assert_eq!(red(&app, "a"), nord(), "the look's color scheme on a");
+    assert_eq!(red(&app, "b"), legacy(), "b draws what it drew");
+    let banner = crate::notice::words::trial(10);
+    assert_eq!(app.heads[at(&app, "a")].notice(), Some(banner.as_str()));
+    assert_eq!(app.heads[at(&app, "b")].notice(), None, "no banner on b");
+    assert_eq!(outcome(&mut app, "a"), said("running", "warm"));
+}
+
+// `k` keeps the look for the session that asked: the trial ends, the
+// display group goes on drawing the look, and `trial:?` says it was
+// kept. A reload, which reads the installed vtium.conf again, keeps it.
+// When the session in that console ends, the person has logged out, and
+// the display group draws the installed configuration again.
+#[test]
+fn k_keeps_the_look_through_a_reload_until_the_session_ends() {
+    let dir = Scratch::new("look-trial-kept");
+    let start = Instant::now();
+    let (mut lp, mut app) = tried(&dir, "", start);
+    let node = keyboard(&mut app);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert!(!app.trial_runs(), "k ended the trial");
+    assert_eq!(red(&app, "a"), nord(), "the look stays");
+    assert_eq!(outcome(&mut app, "a"), said("kept", "warm"));
+    assert_eq!(app.reload(), Ok(Vec::new()), "a reload");
+    turns(&mut lp, &mut app, start);
+    assert_eq!(red(&app, "a"), nord(), "the reload kept the look");
+    assert_eq!(red(&app, "b"), legacy());
+    let a = at(&app, "a");
+    let id = app.heads[a].console.id;
+    app.return_font(a, id);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(red(&app, "a"), legacy(), "the session's end dropped it");
+}
+
+// Any key other than `k` puts the session back at once, and so does the
+// end of vtium's count of 10 s, with no program counting. `trial:?` tells
+// the two apart.
+#[test]
+fn another_key_or_the_end_of_the_count_puts_the_session_back() {
+    let dir = Scratch::new("look-trial-back");
+    let start = Instant::now();
+    let (mut lp, mut app) = tried(&dir, "", start);
+    let node = keyboard(&mut app);
+    app.device_input(node, press(0x78, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert!(!app.trial_runs());
+    assert_eq!(red(&app, "a"), legacy(), "x put the session back");
+    assert_eq!(outcome(&mut app, "a"), said("reverted", "warm"));
+    ask_trial(&mut app, "a", WARM);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(outcome(&mut app, "a"), said("running", "warm"));
+    turns(&mut lp, &mut app, start + Duration::from_millis(9900));
+    assert!(app.trial_runs(), "within its count");
+    turns(&mut lp, &mut app, start + Duration::from_secs(10));
+    assert!(!app.trial_runs(), "the count ended it");
+    assert_eq!(red(&app, "a"), legacy());
+    assert_eq!(outcome(&mut app, "a"), said("timed-out", "warm"));
+}
+
+// Only a keyboard that types into the display group answers its trial: a
+// key typed into another display group goes on to its session, and the
+// trial goes on.
+#[test]
+fn a_key_typed_into_another_display_group_answers_no_trial() {
+    let dir = Scratch::new("look-trial-other-group");
+    let start = Instant::now();
+    let (mut lp, mut app) = tried(&dir, "", start);
+    let node = keyboard(&mut app);
+    assert_eq!(
+        app.head_active("b"),
+        vtium_settings::control::HeadAnswer::Ok
+    );
+    app.device_input(node, press(0x78, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "x typed into b answered nothing");
+    assert_eq!(
+        app.head_active("a"),
+        vtium_settings::control::HeadAnswer::Ok
+    );
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert!(!app.trial_runs());
+    assert_eq!(outcome(&mut app, "a"), said("kept", "warm"));
+}
+
+// allow-font-ops keeps programs from switching the font unasked, and a
+// trial lasts only when the person presses `k`, so the setting stops no
+// trial.
+#[test]
+fn allow_font_ops_off_stops_no_trial() {
+    let dir = Scratch::new("look-trial-font-ops");
+    let start = Instant::now();
+    let (_lp, mut app) = tried(&dir, "no-allow-font-ops\n", start);
+    assert!(app.trial_runs());
+    assert_eq!(red(&app, "a"), nord());
+    assert_eq!(outcome(&mut app, "a"), said("running", "warm"));
+}
+
+// A request that is no look vtium takes, such as text that holds a
+// display group or a key a look does not take, is refused, and so is a
+// request while another trial runs. Nothing changes, and `trial:?` reads
+// the refusal back on the console that asked.
+#[test]
+fn a_request_vtium_cannot_try_is_refused_and_the_refusal_reads_back() {
+    let dir = Scratch::new("look-trial-refused");
+    let (mut lp, mut app) = seat_on(&dir, &running(""), &[(1, "A"), (2, "B")]);
+    let start = Instant::now();
+    for text in [
+        "[look warm]\npalette = nord\n[display-group a]\nlook = warm\n",
+        "[look warm]\nlogin = /bin/sh\n",
+        "palette = nord\n",
+    ] {
+        ask_trial(&mut app, "a", text);
+        turns(&mut lp, &mut app, start);
+        assert!(!app.trial_runs(), "{text:?}");
+        assert_eq!(red(&app, "a"), legacy(), "{text:?}");
+        assert!(
+            outcome(&mut app, "a").starts_with("\x1b]50;trial:invalid:"),
+            "{text:?}"
+        );
+    }
+    ask_trial(&mut app, "a", WARM);
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs());
+    ask_trial(&mut app, "b", "[look cool]\npalette = nord\n");
+    turns(&mut lp, &mut app, start);
+    assert_eq!(red(&app, "b"), legacy(), "b's request changed nothing");
+    assert_eq!(outcome(&mut app, "b"), said("busy", "cool"));
+    assert_eq!(outcome(&mut app, "a"), said("running", "warm"));
+}
+
+// A trial draws only the resources the batch makes active: a look whose
+// font set names a font file the batch does not list is refused, nothing
+// changes, and `trial:?` says why. A look whose fonts are active runs.
+#[test]
+fn a_look_that_needs_a_font_that_is_not_active_is_refused() {
+    let dir = Scratch::new("look-trial-inactive");
+    std::fs::set_permissions(&*dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(dir.join("t.vtfrit"), "source=builtin:unifont\n").unwrap();
+    let off = dir.join("u.bdf");
+    std::fs::write(&off, "STARTFONT 2.1\n").unwrap();
+    std::fs::set_permissions(&off, std::fs::Permissions::from_mode(0o644)).unwrap();
+    std::fs::write(
+        dir.join("u.vtfrit"),
+        format!("source=bdf:{}\n", off.display()),
+    )
+    .unwrap();
+    let file = dir.join("batch.conf");
+    std::fs::write(&file, "/usr/share/fonts/trial-1.bdf\n").unwrap();
+    let me = rustix::process::geteuid().as_raw();
+    let fonts = font::Sources {
+        frits: dir.to_path_buf(),
+        trust: Trust::owner(me).below(&dir),
+        helper: None,
+    };
+    let (mut lp, mut app) = super::tests::seat_with(&["--font-name=t"], None, fonts);
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(super::tests::Still::new(&[(1, "A")])),
+    );
+    app.set_batch_places(
+        Places {
+            file,
+            vconsole_conf: PathBuf::from("/dev/null"),
+            cmdline: PathBuf::from("/dev/null"),
+            ..Places::system()
+        },
+        Rule::new(Trust::owner(me)).below(&dir),
+    );
+    let start = Instant::now();
+    super::tests::shown_at(&mut app, start);
+    let ask = |app: &mut App, text: &str| {
+        let request = format!("\x1b]50;trial:look:{}\x07", base64(text));
+        app.term_mut()
+            .unwrap()
+            .parse(request.as_bytes(), &mut |_| {});
+    };
+    let answer = |app: &mut App| {
+        let mut out = Vec::new();
+        app.term_mut()
+            .unwrap()
+            .parse(b"\x1b]50;trial:?\x07", &mut |r| out.extend_from_slice(r));
+        String::from_utf8(out).unwrap()
+    };
+    ask(&mut app, "[look big]\nfont-name = u\n");
+    turns(&mut lp, &mut app, start);
+    assert!(!app.trial_runs(), "a font that is not active");
+    assert_eq!(answer(&mut app), said("inactive", "big"));
+    ask(&mut app, "[look small]\nfont-name = t\n");
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "a font set whose fonts are active");
+    assert_eq!(answer(&mut app), said("running", "small"));
+}

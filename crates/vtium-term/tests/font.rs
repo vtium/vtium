@@ -148,10 +148,34 @@ fn trial_query_reports_the_trial_the_host_says_runs() {
     assert_eq!(t.take_replies(), b"\x1b]50;trial:\x07");
     assert_eq!(t.take_font_switch(), None, "the query asks for no font");
     assert!(!t.font_requested());
-    // ignored, as every OSC 50, while font operations are off
+    // answered while font operations are off too, since `allow-font-ops`
+    // stops no trial, while the font's own query is not
     t.set_font_ops(false);
     t.input(b"\x1b]50;trial:?\x07");
+    assert_eq!(t.take_replies(), b"\x1b]50;trial:\x07");
+    t.input(b"\x1b]50;?\x07");
     assert_eq!(t.take_replies(), b"");
+}
+
+// The trial of a look, `trial:look:` and the look's vtium.conf text in
+// base64, waits for the host whether font operations are on or off: the
+// input call returns after it, as after any request the host takes before
+// the next byte.
+//
+// References:
+// - The UI spec's rules on every screen, rules 4 and 5: Use asks for one trial through the terminal, and allow-font-ops stops no trial.
+#[test]
+fn a_look_s_trial_waits_for_the_host_with_font_operations_off() {
+    let mut t = Terminal::new(10, 5, 10);
+    t.set_font_ops(false);
+    // "[look warm]\npalette = nord\n"
+    let request = b"\x1b]50;trial:look:W2xvb2sgd2FybV0KcGFsZXR0ZSA9IG5vcmQK\x07after";
+    let taken = t.input(request);
+    assert_eq!(
+        taken,
+        request.len() - b"after".len(),
+        "the input call returns"
+    );
 }
 
 // A Pt that names no font set, no outline family and no font file is

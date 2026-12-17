@@ -268,7 +268,7 @@ fn heard(lp: &mut Loop<App>, app: &mut App, conn: &OwnedFd, now: Instant) -> Str
 }
 
 /// Turns the seat's loop a few times, each turn's end at `now`.
-fn turns(lp: &mut Loop<App>, app: &mut App, now: Instant) {
+pub(super) fn turns(lp: &mut Loop<App>, app: &mut App, now: Instant) {
     for _ in 0..5 {
         lp.dispatch(Some(Duration::from_millis(10)), app).unwrap();
         app.turn(now);
@@ -391,23 +391,47 @@ fn revert_goes_back_and_with_no_trial_answers_no_trial() {
     assert_eq!(drawn(&app), legacy.color(1));
 }
 
-// A trial that nothing ends goes back by itself 30 s after its first `ok`,
-// and answers `error reverted`.
+// vtium counts the trial's countdown itself: a trial that nothing ends
+// goes back by itself 10 s after its first `ok`, when its notice's count
+// ends, and answers `error timed-out`, apart from a trial that a key or
+// `revert` sent back.
 #[test]
-fn a_trial_nothing_ends_goes_back_after_thirty_seconds() {
+fn a_trial_nothing_ends_times_out_at_the_end_of_its_count() {
     let dir = Scratch::new("conf-trial-limit");
     let (mut lp, mut app, path) = served(&dir, true);
     let start = Instant::now();
     let trial = ask(&path, "trial");
     assert_eq!(heard(&mut lp, &mut app, &trial, start), "ok");
-    turns(&mut lp, &mut app, start + Duration::from_secs(29));
-    assert!(app.trial_runs(), "within its 30 s");
+    turns(&mut lp, &mut app, start + Duration::from_millis(9900));
+    assert!(app.trial_runs(), "within its count");
     assert_eq!(
-        heard(&mut lp, &mut app, &trial, start + Duration::from_secs(30)),
-        "error reverted"
+        heard(&mut lp, &mut app, &trial, start + Duration::from_secs(10)),
+        "error timed-out"
     );
     assert!(!app.trial_runs());
     assert_eq!(app.config.text(&keys::PALETTE), Some("legacy"));
+}
+
+// Once `k` kept a trial, the count no longer ends it: vtium runs the
+// candidate while vtium-config installs it, until `installed`, and goes
+// back only 30 s after the notice was drawn, the recovery limit for an
+// install that never ends, with `error reverted`.
+#[test]
+fn a_kept_trial_waits_for_installed_past_its_count() {
+    let dir = Scratch::new("conf-trial-kept-wait");
+    let (mut lp, mut app, path) = served(&dir, true);
+    let start = Instant::now();
+    let trial = ask(&path, "trial");
+    assert_eq!(heard(&mut lp, &mut app, &trial, start), "ok");
+    assert!(app.trial_answered(true), "k");
+    assert_eq!(heard(&mut lp, &mut app, &trial, start), "kept");
+    turns(&mut lp, &mut app, start + Duration::from_secs(20));
+    assert!(app.trial_runs(), "past the count, the candidate runs");
+    assert_eq!(
+        heard(&mut lp, &mut app, &trial, start + TRIAL_LIMIT),
+        "error reverted"
+    );
+    assert!(!app.trial_runs());
 }
 
 // A preview answers once, at its end, and always goes back: after 10 s
@@ -544,7 +568,7 @@ fn a_trial_from_a_user_other_than_root_is_not_allowed() {
 
 /// A press of the key whose keysym is `sym`, with `mods` held, as a
 /// keyboard sends it.
-fn press(sym: u32, mods: Mods) -> InputEvent {
+pub(super) fn press(sym: u32, mods: Mods) -> InputEvent {
     InputEvent::Key(KeyEvent {
         keycode: 30,
         ascii: 0,
@@ -560,7 +584,7 @@ fn press(sym: u32, mods: Mods) -> InputEvent {
 
 /// The keyboard every test below types on, which roams under the open
 /// policy, so its keys reach the active head.
-fn keyboard(app: &mut App) -> &'static Path {
+pub(super) fn keyboard(app: &mut App) -> &'static Path {
     let node = Path::new("/dev/input/event7");
     let identity = vtium_settings::Identity::input().with_class(vtium_settings::Class::Keyboard);
     app.add_input(node, identity);
@@ -741,14 +765,19 @@ fn the_first_ok_waits_until_the_vt_is_shown() {
     );
     assert!(app.trial_runs());
     super::tests::shown_at(&mut app, back + Duration::from_secs(6));
-    turns(&mut lp, &mut app, back + Duration::from_secs(29));
-    assert!(app.trial_runs(), "its 30 s count from the notice");
+    turns(&mut lp, &mut app, back + Duration::from_millis(9900));
+    assert!(app.trial_runs(), "its count runs from the notice");
+    assert_eq!(
+        heard(&mut lp, &mut app, &trial, back + Duration::from_secs(10)),
+        "error timed-out",
+        "its count of 10 s from the notice"
+    );
 }
 
 // The loop wakes by itself for the trial: on a seat where nothing else is
 // due, no blink, a steady cursor, the built-in font and no blank, the loop
-// wakes as the notice's seconds change, and at the bound, 30 s after the
-// notice was drawn, when the trial goes back.
+// wakes as the notice's seconds change, and at the end of the count, 10 s
+// after the notice was drawn, when the trial goes back.
 #[test]
 fn the_loop_wakes_for_the_trials_bound() {
     const QUIET: &str =
@@ -775,14 +804,16 @@ fn the_loop_wakes_for_the_trials_bound() {
         "nothing else is due: {quiet:?}"
     );
     let _trial = counting(&mut lp, &mut app, &path, t);
-    let late = t + TRIAL_LIMIT - Duration::from_millis(300);
+    let late = t + Duration::from_millis(9700);
     turns(&mut lp, &mut app, late);
     assert!(app.trial_runs());
     assert_eq!(
         app.next_wake(late),
         Some(Duration::from_millis(300)),
-        "the loop wakes at the trial's bound"
+        "the loop wakes at the end of the count"
     );
+    turns(&mut lp, &mut app, t + Duration::from_secs(10));
+    assert!(!app.trial_runs(), "the count ended the trial");
 }
 
 // A trial wakes every display and holds off the blank until it ends: a
@@ -872,8 +903,8 @@ fn a_closed_candidate_under_open_with_no_supervisor_gets_no_supervisor() {
 }
 
 // A trial of a candidate that closes the open policy, which nothing ends,
-// goes back after 30 s by a restart: the trial's connection hears `error
-// reverted`, and vtium exits with the status 100, for its supervisor to
+// goes back at the end of its count by a restart: the trial's connection
+// hears `error timed-out`, and vtium exits with the status 100, for its supervisor to
 // start it again. Until it has left, no reload or other trial begins. It
 // leaves as at a stop: each session its keeper holds, here vtium's holder,
 // runs on for the next vtium.
@@ -908,8 +939,8 @@ fn a_closed_candidate_under_open_with_no_k_goes_back_by_exit_100() {
     assert_eq!(heard(&mut lp, &mut app, &trial, start), "ok");
     assert_eq!(app.outcome.policy, vtium_settings::Policy::Closed);
     assert_eq!(app.exit, None, "the trial runs");
-    let limit = start + TRIAL_LIMIT;
-    assert_eq!(heard(&mut lp, &mut app, &trial, limit), "error reverted");
+    let limit = start + Duration::from_secs(10);
+    assert_eq!(heard(&mut lp, &mut app, &trial, limit), "error timed-out");
     assert_eq!(app.exit, Some(Exit::Restart));
     assert_eq!(Exit::Restart.status(), 100);
     assert_eq!(

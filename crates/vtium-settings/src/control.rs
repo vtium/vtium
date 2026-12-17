@@ -568,6 +568,19 @@ mod tests {
         assert_eq!(forms, (0..=13).map(Some).collect::<Vec<_>>());
     }
 
+    // A trial whose countdown ran out has an answer of its own, apart from
+    // one a key or `revert` sent back: the list of answers holds it, and it
+    // reads as a code this reader knows, not as an answer kept as it came.
+    #[test]
+    fn a_trial_that_timed_out_has_an_answer_of_its_own() {
+        let line = "error timed-out";
+        assert!(ANSWERS.contains(&line), "the list holds {line}");
+        let answer = Answer::parse(line);
+        assert!(!matches!(answer, Answer::Other(_)), "{answer:?}");
+        assert_ne!(answer, Answer::Reverted);
+        assert_eq!(answer.to_string(), line);
+    }
+
     // Each answer to `identify` reads into its parts and writes back as
     // the line that came; an answer of another form reads as the control
     // socket's other answers do.
