@@ -190,9 +190,16 @@ impl App {
         let Some((session, candidate)) = serving.preview.clone() else {
             return;
         };
-        let base = match self.kept_conf.take() {
-            Some(conf) => conf.installed,
-            None => Installed {
+        // the installed file the candidate was made from: the one a
+        // session's kept configuration lies over, or, where that session
+        // ended during this preview, the one that would have run again
+        let base = match (self.kept_conf.take(), ran.dropped.take()) {
+            (Some(conf), _) => conf.installed,
+            (None, Some(dropped)) => Installed {
+                bytes: dropped.bytes,
+                config: dropped.config,
+            },
+            (None, None) => Installed {
                 bytes: self
                     .conf_base
                     .clone()
@@ -206,9 +213,10 @@ impl App {
             .iter()
             .map(|vtium_settings::batch::Entry::Path(p)| p.clone())
             .collect();
+        // the candidate's keys of the top level, as they run now
+        let config = self.config.clone();
         self.keep();
         log::info!("{}", words::preview_kept(&session.head, session.console));
-        let config = self.config.clone();
         self.kept_conf = Some(KeptConf::new(session, base, candidate, config, paths));
         serving.say(&Answer::Ok(Vec::new()).to_string());
     }
