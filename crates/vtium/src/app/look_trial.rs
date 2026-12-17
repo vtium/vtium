@@ -324,9 +324,10 @@ impl App {
 
     /// `loaded`, a vtium.conf read for a reload or the trial of a
     /// configuration, with each kept look laid over it. Returns the file as
-    /// it was read, where it laid any look. A kept look that the file has
-    /// no place for, such as one whose head the file removes, is dropped
-    /// with one line in the log.
+    /// it was read, where it laid a look, which becomes the file the
+    /// running configuration comes from once `loaded` applies. A kept look
+    /// that the file has no place for, such as one whose head the file
+    /// removes, is dropped with one line in the log.
     pub(super) fn lay_kept_looks(&mut self, loaded: &mut Loaded) -> Option<Vec<u8>> {
         if self.kept_looks.is_empty() {
             return None;
@@ -337,7 +338,7 @@ impl App {
         let raw = raw.clone();
         let laid = self.laid(&raw);
         loaded.file = File::Read(laid);
-        Some(raw)
+        (!self.kept_looks.is_empty()).then_some(raw)
     }
 
     /// `raw` with each kept look laid over it, in the order the sessions
@@ -365,8 +366,9 @@ impl App {
     /// The session in console `id` of head `h` ended. A trial of a look
     /// that the console asked for goes back, and a look that its session
     /// kept goes: the head draws the configuration again with the looks
-    /// that other sessions keep, unless a trial runs, whose end applies
-    /// the configuration it ends with.
+    /// that other sessions keep. While a trial of a configuration runs,
+    /// vtium changes nothing, and the look goes from the screen at the
+    /// next reload or trial, which lays only the looks still kept.
     pub(super) fn look_session_ended(&mut self, h: usize, id: u64, now: Instant) {
         let Some(head) = self.heads.get(h).map(|head| head.name().to_owned()) else {
             return;
