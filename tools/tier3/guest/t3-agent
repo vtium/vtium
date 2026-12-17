@@ -800,7 +800,7 @@ apply_revert() {
 # the screen while the trial runs. NAME names the trial, one of these, and
 # its folder $apply_home/t3-trial-NAME, which holds the bundle, apply's
 # output and exit status, and the keyboard.
-trial_names='kept|revert|killed|reload|restart'
+trial_names='kept|revert|killed|reload|restart|preview'
 
 # A bundle in the new folder $1 that writes vtium.conf alone: the installed
 # vtium.conf changed as $2 says. nord and solarized drop any palette line
@@ -1067,7 +1067,7 @@ answer() {
         "trial-start "*)
             read -r name kind extra <<< "${request#trial-start }"
             if [ -n "$extra" ] || ! [[ $name =~ ^($trial_names)$ ]] \
-                || ! [[ $kind =~ ^(nord|solarized|closed)$ ]]; then
+                || ! [[ $kind =~ ^(nord|solarized|closed|preview)$ ]]; then
                 echo "refused $request"
             else
                 trial_start "$name" "$kind"
