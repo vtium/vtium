@@ -30,6 +30,13 @@
 //! tries that route, and a display group that root removes with the rules
 //! that name it goes.
 //!
+//! The parts laid can still leave a file that does not apply, where the
+//! file read changed a part that the candidate's parts need, such as a
+//! display group that only the candidate's `[rules]` name. A reload of
+//! such a file would be refused until the session ends. So where the laid
+//! file does not apply and the file read does, the kept candidate yields
+//! whole: vtium drops it, applies the file read, and logs one line.
+//!
 //! A candidate that closes the open policy that runs is refused before
 //! anything applies, since a kept closed policy would refuse every reload
 //! until a restart. A preview installs nothing, so the kept candidate
@@ -209,6 +216,29 @@ impl App {
         };
         let laid = conf.lay(loaded, &installed.bytes);
         Some(Laid { installed, laid })
+    }
+
+    /// `loaded`, a vtium.conf read at a reload, with the configuration a
+    /// session kept laid over it as `laid`. Where the laid file does not
+    /// apply and the file read does, the kept configuration no longer fits
+    /// the installed file, so it yields: vtium drops it and logs one line,
+    /// and `loaded` is the file read again. Returns `laid` where the kept
+    /// configuration stays.
+    pub(super) fn fit_kept_conf(&mut self, loaded: &mut Loaded, laid: Laid) -> Option<Laid> {
+        let read = File::Read(laid.installed.bytes.clone());
+        let refused = |file: &File| {
+            let start = self.head_file(&loaded.path, file);
+            self.refused(file, &start, &loaded.reports).is_some()
+        };
+        if !refused(&loaded.file) || refused(&read) {
+            return Some(laid);
+        }
+        if let Some(conf) = self.kept_conf.take() {
+            log::warn!("{}", words::route_yielded(&conf.head, conf.console));
+        }
+        loaded.file = read;
+        loaded.config = laid.installed.config;
+        None
     }
 
     /// `k` kept the preview that runs: vtium answers `ok`, and the
