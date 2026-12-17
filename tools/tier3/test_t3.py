@@ -11200,10 +11200,23 @@ class FontSourcesTest(unittest.TestCase):
                 self.assertIn("display-dpi=72", top)
                 self.assertIn("font-size=%d" % size, top)
                 self.assertEqual([line for line in top if line.startswith("font-name")], [])
-                looks = conf[len(top):]
+                sections = [line for line in conf[len(top):] if line]
+                looks = sections[sections.index("[look %s]" % t3_fonts.REFERENCE_LOOK):] \
+                    if frit == cullet else sections
                 self.assertEqual(looks, ["[look %s]" % t3_fonts.REFERENCE_LOOK,
                                          "font-name=%s" % t3_fonts.REFERENCE]
                                  if frit == cullet else [])
+                # vtium and vtium-config read a file's sections only after
+                # its version line, and vtium lays a look a program tries
+                # into the file's own display group: vtium's built-in flow,
+                # written out
+                self.assertEqual("version = 1" in top, bool(looks))
+                if looks:
+                    with open(os.path.join(t3_common.ROOT, "crates", "vtium-settings",
+                                           "templates", "heads.conf")) as f:
+                        flow = [line.strip() for line in f
+                                if line.strip() and not line.startswith("#")]
+                    self.assertEqual(sections[:-len(looks)], flow[flow.index("[display-group console]"):])
                 self.assertNotIn("conf_extra", v)
                 self.assertEqual((v["chose"], v["frit"], v["size"]), (chose, frit, size))
                 # the full console misses Cullet Mono's min-cell at 16
