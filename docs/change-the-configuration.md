@@ -277,7 +277,7 @@ Use needs no sudo, because it asks vtium through the terminal it runs in, for yo
 
 vtium-config says why Use is off where it cannot run. In a terminal that is not a vtium console, such as one on your desktop, it says `Use requires a vtium console. This terminal is not one. [F1] Details`
 
-The Fonts and Effects tabs preview fonts and effects, and send nothing to the console. On the command line, `vtium config use-frit cullet-mono` switches the console you run it in to a font set until you log out.
+The Fonts and Effects tabs preview fonts and effects, and send nothing to the console. On the command line, `vtium config look use NAME` uses the look NAME on the console you run it in, as `u` does.
 
 ## A hand edit while a draft is open
 

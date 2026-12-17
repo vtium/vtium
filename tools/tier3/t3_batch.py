@@ -189,25 +189,30 @@ def default_sets(variant, tree_features=()):
 
 
 def variant_fonts(variant, conf_text, tree_features=()):
-    """The font files `variant` can draw: those its configuration
-    `conf_text` names, with the frits of its looks, and those of each frit
-    its disc carries. With no font named, those of its default sets, on a
-    tree whose console has `tree_features` (default_sets)."""
-    names = []
+    """The font files `variant` can draw: those that the top level of its
+    configuration `conf_text` names, or with no font named there those of
+    its default sets, on a tree whose console has `tree_features`
+    (default_sets); those that each section names, such as a look that a
+    check uses on the console; and those of each frit its disc carries."""
+    top, sections = [], []
     engine = None
+    section = False
     for line in conf_text.splitlines():
         line = re.sub(r"\s+#.*$", "", line.strip())
+        if line.startswith("["):
+            section = True
+            continue
         key, eq, value = line.partition("=")
         if not eq or line.startswith("#"):
             continue
         key, value = key.strip(), value.strip()
         if key == "font-name" and value:
-            names.append(value)
+            (sections if section else top).append(value)
         elif key == "font-engine":
             engine = value
     seen = set()
     out = []
-    for name in names or default_sets(variant, tree_features):
+    for name in (top or default_sets(variant, tree_features)) + sections:
         out += named_fonts(name, engine, seen)
     for frit in variant.get("frits", []) + variant.get("deferred_frits", []):
         out += file_fonts(frit_file(frit[:-len(".vtfrit")]), seen)

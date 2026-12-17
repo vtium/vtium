@@ -1,6 +1,6 @@
 # vtium-config-terminal fuzz target
 
-A cargo-fuzz target in its own workspace, so the main workspace and CI never build it or pull `libfuzzer-sys`. The terminal's bytes are untrusted, and the reply reader reads every byte the terminal sends while vtium-config waits for the replies to a batch: the probe's, `use-frit`'s and `preview`'s. So the reader runs under fuzzing. The target depends on this crate. Run it on nightly from this directory: `cargo +nightly fuzz run replies corpus/replies seeds/replies`. Your own corpus directory comes first and the seeds after it.
+A cargo-fuzz target in its own workspace, so the main workspace and CI never build it or pull `libfuzzer-sys`. The terminal's bytes are untrusted, and the reply reader reads every byte the terminal sends while vtium-config waits for the replies to a batch: the probe's, `look use`'s and `preview`'s. So the reader runs under fuzzing. The target depends on this crate. Run it on nightly from this directory: `cargo +nightly fuzz run replies corpus/replies seeds/replies`. Your own corpus directory comes first and the seeds after it.
 
 From the repository's root, `make fuzz FUZZ_TARGETS=vtium-config-terminal:replies` runs the target from a fresh corpus outside the repository, with the seeds copied in. It appends a row to `runs.tsv`, which records how long each run lasted, against which commit, and what it found.
 

@@ -484,8 +484,8 @@ fn the_signal_mask_comes_back_after_the_probe() {
 
 // Keys typed once the probe has begun are dropped: those before DA1's
 // reply as the probe reads them, and those after it when the probe puts
-// the mode back, so nothing reaches the shell's prompt, as use-frit drops
-// them.
+// the mode back, so nothing reaches the shell's prompt, as each batch of
+// `look use` drops them.
 #[test]
 fn keys_typed_during_the_probe_are_dropped() {
     let run = run(Other::Typing, "xterm-vtium", WAIT);

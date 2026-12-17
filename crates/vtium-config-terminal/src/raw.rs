@@ -10,7 +10,6 @@
 //!
 //! References:
 //! - ADR-1407 D5: every batch ends with DA1, and the wait is one second.
-//! - ADR-1200 D5: `use-frit` asks its batch this way.
 
 use std::fs::File;
 use std::io::{self, Read, Write};

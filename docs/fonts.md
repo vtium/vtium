@@ -320,19 +320,20 @@ You can also run the tool in a terminal that is not vtium, such as a desktop ter
 
 ## Switching and zooming
 
-`vtium config use-frit NAME` switches the console it runs in to the frit NAME. NAME can also be the built-in font, `vtium-builtin`:
+`vtium config look use NAME` uses the look NAME on the console it runs in, as `u` does in the Looks tab. To switch the console to a font set, use a look that names the font set. A look you add to your draft can be used at once:
 
 ```
-$ vtium config use-frit monoid
+$ vtium config look add mono --frit monoid
+$ vtium config look use mono
 ```
 
-The command writes xterm's font sequence, OSC 50, to its own terminal. vtium acts on that sequence while the `allow-font-ops` key is on, as it is by default.
+vtium's banner then counts down across the top of the display. Press `k` in the banner to keep the look until you log out. Any other key, or the end of the countdown, puts the console back. A look you keep also goes into your draft as the look of the console's display group, a change that waits for Save or `vtium config install`.
 
-`vtium config use-frit` first asks the terminal what it is. It sends nothing to a terminal that is not vtium, such as a desktop terminal, and prints `failed` there. Run it inside a vtium console.
+`vtium config look use` first asks the terminal what it is. It sends nothing more to a terminal that is not vtium, such as a desktop terminal, and says so there. Run it inside a vtium console.
 
 Ctrl+= zooms the console on screen in, and Ctrl+- zooms it out. Ctrl with the mouse wheel zooms too. Outside the minspec build, a zoom in the built-in look `default` can also change the text font: Cullet Mono renders from 18 pixels up, and Terminus below that. See [The built-in looks](#the-built-in-looks) for details.
 
-A font switch and a zoom last until you log out. When the session in a console ends, vtium reads `font-name`, `font-size`, `font-engine` and `font-line-spacing` from `vtium.conf` again. It returns that console to the font, size and line spacing those keys give, before the next login prompt appears. So the next login sees the font you installed with `vtium config`, and a font you only tried is gone.
+A look you keep, a font switch that a program sends with OSC 50, and a zoom last until you log out. When the session in a console ends, vtium reads `font-name`, `font-size`, `font-engine` and `font-line-spacing` from `vtium.conf` again. It returns that console to the font, size and line spacing those keys give, before the next login prompt appears. So the next login sees the font you installed with `vtium config`, and a font you only tried is gone.
 
 A screen can have several consoles. Logging out of one of them returns the font in only two cases. In the first, the switch came from that console. In the second, that console is the only one left. Two other events return the font too:
 
