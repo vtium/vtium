@@ -582,13 +582,6 @@ def flat(text):
 
 
 FIELD = re.compile(r'^field "([^"]+)" shows "([^"]*)"$')
-# The document's facts at the top row's right end, as the frame draws them
-# (crates/vtium-config-widgets/src/frame/top.rs, facts): the mode of the
-# macro's run, then ● and the count not saved, or ● alone where the row is
-# short, then the problems. The use-case reader's own reads.rs reads it the
-# same way for the stand-in runner.
-TOP_FACTS = re.compile(r"(?:^|(?<= ))(?:LIVE|scratch copy)( ●(?: ([1-9]\d*) not saved)?)?"
-                       r"(?: · \d+ problems?)?$")
 COMMAND_STATUS = re.compile(r"^status (\d+) of `(.*)`$")
 
 
@@ -602,15 +595,62 @@ def shown(value):
 def waiting(top):
     """Whether the top row `top` says that changes wait to be saved, or None
     when its end is not the document's facts as the frame draws them, or a
-    ● or a count stands before them, as when the count moved."""
-    top = top.rstrip()
-    m = TOP_FACTS.search(top)
-    if m is None:
+    ● or a count stands before them, as when the count moved. The frame
+    draws the facts in the first of its forms that fits
+    (crates/vtium-config-widgets/src/frame/top.rs, layout and facts): the
+    mode of the macro's run, LIVE or scratch copy, then, when changes wait,
+    `● 3 not saved`, `3 not saved` without ●, `● 3`, or ● alone where the
+    count cannot be opened, then the problems, `2 problems` or the number
+    alone, after ` · `, or after `, ` where a number of changes stands
+    before them. Where even the numbers do not fit, the mode goes. The
+    use-case reader's own reads.rs reads it the same way for the stand-in
+    runner, and both read the rows of tools/use-cases/tests/top-rows."""
+    def number(s):
+        return s.isdigit() and s.isascii() and s.strip("0") != ""
+
+    rest = top.rstrip()
+    # the problems, last: with their word or the number alone
+    joined = None
+    for sep in (" · ", ", "):
+        before, found, last = rest.rpartition(sep)
+        if found:
+            n = last.removesuffix(" problems").removesuffix(" problem")
+            if number(n):
+                rest, joined = before, sep
+                break
+    # the changes not saved
+    head, dot, n = rest.rpartition("● ")
+    if rest.endswith(" not saved"):
+        before, _, n = rest.removesuffix(" not saved").rpartition(" ")
+        if not number(n):
+            return None
+        if before.endswith(" ●"):
+            rest, changes = before.removesuffix(" ●"), "dot"
+        else:
+            rest, changes = before, "words"
+    elif dot and number(n) and (head == "" or head.endswith(" ")):
+        rest, changes = head.rstrip(), "number"
+    elif rest.endswith(" ●"):
+        rest, changes = rest.removesuffix(" ●"), "dot"
+    else:
+        changes = None
+    counted = changes in ("words", "number")
+    if (joined == ", " and not counted) or (joined == " · " and counted):
         return None
-    before = top[:m.start()]
-    if "●" in before or "not saved" in before:
+    # the mode, which goes only where ● and the numbers do not fit beside
+    # it, and before it no other ● or count, and no name where a count
+    # stands without ● or without its words
+    for mode in ("LIVE", "scratch copy"):
+        before = rest.removesuffix(mode)
+        if before != rest and (before == "" or before.endswith(" ")):
+            break
+    else:
+        if changes != "number":
+            return None
+        before = rest
+    if "●" in before or "not saved" in before or (counted and before.rstrip().endswith("·")):
         return None
-    return m.group(1) is not None
+    return changes is not None
 
 
 def judge(text, state):
