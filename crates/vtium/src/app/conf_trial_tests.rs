@@ -236,7 +236,7 @@ pub(super) fn serve(
     let path = dir.join("control");
     app.listen_control_for(crate::control::bind_at(&path).unwrap(), who);
     stage(&mut app, dir, candidate);
-    app.set_grants(dir.to_path_buf(), me);
+    app.set_run_dir(dir.to_path_buf(), me);
     (lp, app, path)
 }
 

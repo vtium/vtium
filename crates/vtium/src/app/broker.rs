@@ -1255,7 +1255,7 @@ impl App {
                 return;
             }
         };
-        let staged = self.grants.candidate().map(|c| c.batch.is_some());
+        let staged = self.run_dir.candidate().map(|c| c.batch.is_some());
         if staged != Some(candidate.batch) {
             log::warn!(target: "broker", "{}", words::TRIAL_NOT_AS_STAGED);
             self.tell_trial(trial, TrialAnswer::NotTried(NotTried::NoCandidate));
@@ -2995,7 +2995,7 @@ mod tests {
         let (root, theirs) = Link::pair().unwrap();
         app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
             .unwrap();
-        app.set_grants(dir.to_path_buf(), rustix::process::geteuid().as_raw());
+        app.set_run_dir(dir.to_path_buf(), rustix::process::geteuid().as_raw());
         let trial = dir.join("trial");
         std::fs::create_dir_all(&trial).unwrap();
         std::fs::set_permissions(&trial, std::fs::Permissions::from_mode(0o755)).unwrap();

@@ -90,10 +90,10 @@ use std::path::{Path, PathBuf};
 use vtium::app::App;
 use vtium::app::conf_trial::closes;
 use vtium::app::reload::Refused;
+use vtium::candidate::RunDir;
 use vtium::config::File;
 use vtium::control::{Asked, Heard, Held};
 use vtium::survive::supervisor::Supervisor;
-use vtium::trial_grant::Grants;
 use vtium_settings::Outcome;
 use vtium_settings::control::Answer;
 
@@ -136,7 +136,7 @@ struct Running {
 /// the loop's turn to go to the drawing process.
 pub(super) struct Trials {
     /// Where root stages a candidate, in the VT's run directory.
-    grants: Grants,
+    run_dir: RunDir,
     waiting: VecDeque<(Kind, Asked)>,
     running: Option<Running>,
     orders: Vec<Order>,
@@ -158,7 +158,7 @@ impl Trials {
     /// kernel VT, where no candidate is ever found.
     pub(super) fn new(run: Option<PathBuf>) -> Trials {
         Trials {
-            grants: Grants::new(run, 0),
+            run_dir: RunDir::new(run, 0),
             waiting: VecDeque::new(),
             running: None,
             orders: Vec::new(),
@@ -266,7 +266,7 @@ impl Reloads {
     /// of the VT's run directory owned by root: a test's.
     #[cfg(test)]
     pub(in crate::broker) fn stage_trials_in(&mut self, run: PathBuf, owner: u32) {
-        self.trials.grants = Grants::new(Some(run), owner);
+        self.trials.run_dir = RunDir::new(Some(run), owner);
     }
 
     /// The orders for the drawing process that ended trials since the last
@@ -300,7 +300,7 @@ impl Reloads {
             Some((_, _, handle)) => handle.clone(),
             None => return None,
         };
-        let Some(candidate) = self.trials.grants.candidate() else {
+        let Some(candidate) = self.trials.run_dir.candidate() else {
             log::warn!(target: "broker", "{}", words::NO_CANDIDATE);
             asked.answer(&Answer::NoCandidate.to_string());
             return None;

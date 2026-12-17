@@ -79,7 +79,6 @@ mod file;
 mod findings;
 pub mod fit;
 pub mod fontpath;
-pub mod grant;
 mod identity;
 pub mod keys;
 pub mod looks;
@@ -93,6 +92,7 @@ mod parse;
 mod place;
 mod route;
 pub mod rules;
+pub mod run;
 #[cfg(test)]
 mod scratch;
 mod split;

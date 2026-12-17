@@ -913,7 +913,7 @@ fn a_head_kept_for_its_session_after_the_file_moved_it_starts_no_head_again() {
         &dir,
         &moved.replace("palette = legacy", "palette = solarized"),
     );
-    app.set_grants(dir.to_path_buf(), me);
+    app.set_run_dir(dir.to_path_buf(), me);
     let solarized = Palette::named("solarized").unwrap().color(1);
     let trial = ask(&path, "trial");
     assert_eq!(heard(&mut lp, &mut app, &trial, start), "ok");

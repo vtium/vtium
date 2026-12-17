@@ -151,7 +151,7 @@ impl fmt::Display for Request {
 }
 
 /// The control socket of VT `vt` under `run`, the folder of the VTs' run
-/// directories: `/run/vtium/ttyN/control` for [`crate::grant::RUN_DIR`].
+/// directories: `/run/vtium/ttyN/control` for [`crate::run::RUN_DIR`].
 pub fn socket_path(run: &Path, vt: u16) -> PathBuf {
     run.join(format!("tty{vt}")).join(FILE)
 }
@@ -673,7 +673,7 @@ mod tests {
     #[test]
     fn a_vt_s_socket_is_in_its_run_directory() {
         assert_eq!(
-            socket_path(Path::new(crate::grant::RUN_DIR), 2),
+            socket_path(Path::new(crate::run::RUN_DIR), 2),
             Path::new("/run/vtium/tty2/control")
         );
     }

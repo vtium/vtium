@@ -41,7 +41,7 @@
 //!
 //! The control socket serves the trial. `trial` and `preview`, which only
 //! root may send, read the candidate root staged in the VT's `trial/`
-//! (`trial_grant.rs`), and vtium holds their connection while the trial
+//! (`candidate.rs`), and vtium holds their connection while the trial
 //! runs. A `trial` whose candidate, with the looks that sessions keep laid
 //! over it, changes nothing that runs, as after a person confirmed the
 //! same look with Use, gets `runs`: vtium tries nothing and shows no
@@ -648,7 +648,7 @@ impl App {
             asked.answer(&Answer::TrialRunning.to_string());
             return;
         }
-        let Some(candidate) = self.grants.candidate() else {
+        let Some(candidate) = self.run_dir.candidate() else {
             log::warn!("{}", words::NO_CANDIDATE);
             asked.answer(&Answer::NoCandidate.to_string());
             return;
