@@ -3211,15 +3211,16 @@ mod tests {
     // process, whose parent is the root process, finds no supervisor of its
     // own, so it tries what the root process orders: the trial that vtium
     // in one process would refuse with `no-supervisor` applies. Going back
-    // from it is a restart, so the order to go back asks this process to
-    // exit with the status 100, and the trial stays until it has left.
+    // from it is a restart, which the root process owns: this process tells
+    // the root process how the trial ended, keeps the trial until the root
+    // process stops it, and asks for no exit of its own, so its last answer
+    // reaches the root process before it ends.
     #[test]
     #[expect(
         clippy::disallowed_methods,
         reason = "the test's seat reads the host's clock, as the seat tests' do"
     )]
     fn under_the_split_a_closed_candidate_under_open_is_tried_as_the_root_process_orders() {
-        use crate::app::Exit;
         use crate::app::reload_tests::TWO;
         use vtium_settings::Policy;
         let dir = crate::scratch::Scratch::new("split-conf-trial-closed");
@@ -3246,9 +3247,30 @@ mod tests {
         );
         assert_eq!(app.outcome.policy, Policy::Closed);
         assert_eq!(app.exit, None, "the trial runs");
+        // the count ends: this process tells its root process, which owns
+        // the restart, and leaves only when the root process stops it, so
+        // the answer reaches the root process before this process ends
+        assert_eq!(
+            trial_steps(
+                &mut lp,
+                &mut app,
+                &root,
+                start + std::time::Duration::from_secs(10)
+            ),
+            [Request::TrialAnswer {
+                trial: 4,
+                answer: TrialAnswer::TimedOut
+            }]
+        );
+        // the seat's display wait may end in the 10 s, but no restart of
+        // this process's own is asked for
+        let restart = Some(crate::app::Exit::Restart);
+        assert_ne!(app.exit, restart, "the root process stops this process");
+        assert!(app.trial_runs(), "the trial stays until vtium has left");
+        // the root process's own order to go back changes nothing more
         root.order(&Order::GoBack, None).unwrap();
         assert_eq!(trial_steps(&mut lp, &mut app, &root, start), []);
-        assert_eq!(app.exit, Some(Exit::Restart), "went back by a restart");
+        assert_ne!(app.exit, restart, "the root process stops this process");
         assert!(app.trial_runs(), "the trial stays until vtium has left");
     }
 

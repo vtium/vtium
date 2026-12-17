@@ -430,15 +430,20 @@ impl App {
     /// before it: its vtium.conf, its policy, its head rules and its
     /// batch, with every session kept. Where the candidate closed the open
     /// policy, only a restart goes back, so vtium asks to exit with the
-    /// status 100, and its supervisor starts it again. Returns how it went
-    /// back, or `None` when no trial runs.
+    /// status 100, and its supervisor starts it again; under the privilege
+    /// split the root process does both and stops this process, which asks
+    /// for no exit of its own, so the trial's last answer reaches the root
+    /// process first. Returns how it went back, or `None` when no trial
+    /// runs.
     pub fn go_back(&mut self) -> Option<Back> {
         let ran = self.ran.as_ref()?;
         if closes(ran.outcome, self.outcome) {
+            // under the privilege split the root process owns the restart:
+            // it stops this process once it has heard how the trial ended
             if !self.root_restarts() {
                 log::warn!("{}", words::back_by_restart(self.supervisor.name()));
+                self.request_exit(Exit::Restart);
             }
-            self.request_exit(Exit::Restart);
             return Some(Back::Restart);
         }
         let ran = self.ran.take()?;
