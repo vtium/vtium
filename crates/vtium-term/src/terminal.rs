@@ -198,6 +198,9 @@ struct HostSettings {
     /// a size in pixels, and the font tried; or `OUTCOME:NAME`, the last
     /// trial of a look's outcome and the look it tried.
     font_trial: Option<String>,
+    /// `font_trial` holds the outcome of a trial of a look, which
+    /// `trial:?` reports while font operations are off too.
+    look_outcome: bool,
     /// XTWINOPS 8 is taken: the host's `allow-window-ops`.
     window_ops: bool,
     /// setBackground and setForeground are taken: the host's
@@ -329,6 +332,7 @@ impl Terminal {
                 font_ops: false,
                 font_name: None,
                 font_trial: None,
+                look_outcome: false,
                 window_ops: false,
                 display_ops: false,
                 #[cfg(feature = "bidi")]
@@ -508,8 +512,8 @@ impl Terminal {
 
     /// Takes OSC 50 while `on`, both a set asked for and the query; off,
     /// as until the host first turns it on, both are ignored, while the
-    /// trial of a look and `trial:?` are taken either way
-    /// (`terminal/font.rs`).
+    /// trial of a look is taken either way, and `trial:?` once the host
+    /// has said how a trial of a look went (`terminal/font.rs`).
     pub fn set_font_ops(&mut self, on: bool) {
         self.state.host.font_ops = on;
         if !on {
@@ -551,6 +555,7 @@ impl Terminal {
         if ok {
             let size = points.map(|p| p.to_string()).unwrap_or_default();
             self.state.host.font_trial = Some(format!("{size}:{name}"));
+            self.state.host.look_outcome = false;
         }
         ok
     }
@@ -558,6 +563,7 @@ impl Terminal {
     /// Says that no live trial runs: OSC 50's `trial:?` then reports none.
     pub fn clear_font_trial(&mut self) {
         self.state.host.font_trial = None;
+        self.state.host.look_outcome = false;
     }
 
     /// Says how the last trial of the look `name` went, which OSC 50's
@@ -569,6 +575,7 @@ impl Terminal {
         let ok = name.is_empty() || font::is_set_name(name.as_bytes());
         if ok {
             self.state.host.font_trial = Some(format!("{}:{name}", outcome.word()));
+            self.state.host.look_outcome = true;
         }
         ok
     }

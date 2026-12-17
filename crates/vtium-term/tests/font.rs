@@ -148,13 +148,24 @@ fn trial_query_reports_the_trial_the_host_says_runs() {
     assert_eq!(t.take_replies(), b"\x1b]50;trial:\x07");
     assert_eq!(t.take_font_switch(), None, "the query asks for no font");
     assert!(!t.font_requested());
-    // answered while font operations are off too, since `allow-font-ops`
-    // stops no trial, while the font's own query is not
+    // ignored while font operations are off, as every OSC 50 is, until
+    // the host says how a trial of a look went, since `allow-font-ops`
+    // stops no such trial; vtium-config's Try live reads the silence as a
+    // terminal that takes no font operations
     t.set_font_ops(false);
     t.input(b"\x1b]50;trial:?\x07");
-    assert_eq!(t.take_replies(), b"\x1b]50;trial:\x07");
+    assert_eq!(t.take_replies(), b"", "no trial of a look yet");
     t.input(b"\x1b]50;?\x07");
     assert_eq!(t.take_replies(), b"");
+    assert!(t.set_trial_outcome(vtium_term::TrialOutcome::Running, "warm"));
+    t.input(b"\x1b]50;trial:?\x07");
+    assert_eq!(t.take_replies(), b"\x1b]50;trial:running:warm\x07");
+    t.clear_font_trial();
+    t.input(b"\x1b]50;trial:?\x07");
+    assert_eq!(t.take_replies(), b"", "the host said no trial runs");
+    t.set_font_ops(true);
+    t.input(b"\x1b]50;trial:?\x07");
+    assert_eq!(t.take_replies(), b"\x1b]50;trial:\x07", "and on again");
 }
 
 // The trial of a look, `trial:look:` and the look's vtium.conf text in
@@ -528,4 +539,21 @@ fn the_input_returns_after_a_set_asked_for_so_a_query_names_the_new_set() {
     assert!(t.set_font_name("ter-v16n"));
     assert_eq!(t.input(&both[set.len()..]), both.len() - set.len());
     assert_eq!(t.take_replies(), b"\x1b]50;ter-v16n\x07");
+}
+
+// A request of Try live's trial form starts the next trial, so `trial:?`
+// no longer reports how the last trial of a look went: until the host
+// says Try live's trial runs, the reply is the bare `trial:` it gives
+// when no trial runs, as for a font the host refuses.
+//
+// References:
+// - The UI spec's rules on every screen, rule 5: the outcome stays until the next trial starts.
+// - ADR-1201 D4, its note of 2026-11-28: the forms of Try live's trial.
+#[test]
+fn try_live_s_request_ends_the_report_of_a_look_s_outcome() {
+    let mut t = on();
+    assert!(t.set_trial_outcome(vtium_term::TrialOutcome::Kept, "warm"));
+    feed(&mut t, b"\x1b]50;trial:11:unifont\x07\x1b]50;trial:?\x07");
+    assert_eq!(t.take_replies(), b"\x1b]50;trial:\x07");
+    assert!(t.take_font_switch().is_some());
 }

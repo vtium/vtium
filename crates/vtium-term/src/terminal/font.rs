@@ -61,7 +61,8 @@
 //!
 //! Until the host turns font operations on, OSC 50 and its query are
 //! ignored, as xterm ignores them under `allowFontOps: false`, apart from
-//! the trial of a look and `trial:?`. The setting keeps a program from
+//! the trial of a look, and `trial:?` once the host has said how a trial
+//! of a look went. The setting keeps a program from
 //! switching the font unasked, and a trial lasts only once a person at the
 //! machine keeps it, so the setting stops no trial.
 //!
@@ -255,7 +256,10 @@ pub(super) fn is_set_name(name: &[u8]) -> bool {
 impl State {
     /// OSC 50 from its `Pt`, the string past `50;`.
     pub(super) fn osc_font(&mut self, pt: &[u8], end: StringEnd) {
-        if pt == b"trial:?" {
+        // Off, `trial:?` stays as silent as every OSC 50 until the host says
+        // how a trial of a look went, so a client that tells a terminal
+        // with font operations off by its silence still can.
+        if pt == b"trial:?" && (self.host.font_ops || self.host.look_outcome) {
             let reply = format!(
                 "\x1b]50;trial:{}{}",
                 self.host.font_trial.as_deref().unwrap_or_default(),
@@ -293,6 +297,12 @@ impl State {
             };
             if !is_font(name) {
                 return;
+            }
+            // Try live's request starts the next trial, so the outcome of
+            // the last trial of a look is no longer what `trial:?` reports.
+            if trial.is_some() && self.host.look_outcome {
+                self.host.font_trial = None;
+                self.host.look_outcome = false;
             }
             self.font_request = core::str::from_utf8(name).ok().map(|name| FontRequest {
                 name: name.to_owned(),
