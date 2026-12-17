@@ -35,7 +35,13 @@
 //! display group that only the candidate's `[rules]` name. A reload of
 //! such a file would be refused until the session ends. So where the laid
 //! file does not apply and the file read does, the kept candidate yields
-//! whole: vtium drops it, applies the file read, and logs one line.
+//! whole: vtium drops it, applies the file read, and logs one line. The
+//! trial of a configuration, such as a Save's, runs such a file on its
+//! own, and the kept candidate's fate waits for the person: once `k`
+//! keeps the trial and vtium-config has installed it, vtium drops the
+//! kept candidate and logs one line; a trial that goes back runs what ran
+//! before, the kept candidate included. A file that does not apply on its
+//! own is refused as before, and the kept candidate stays.
 //!
 //! A candidate that closes the open policy that runs is refused before
 //! anything applies, since a kept closed policy would refuse every reload
@@ -218,27 +224,68 @@ impl App {
         Some(Laid { installed, laid })
     }
 
-    /// `loaded`, a vtium.conf read at a reload, with the configuration a
-    /// session kept laid over it as `laid`. Where the laid file does not
-    /// apply and the file read does, the kept configuration no longer fits
-    /// the installed file, so it yields: vtium drops it and logs one line,
-    /// and `loaded` is the file read again. Returns `laid` where the kept
-    /// configuration stays.
-    pub(super) fn fit_kept_conf(&mut self, loaded: &mut Loaded, laid: Laid) -> Option<Laid> {
+    /// Whether the configuration a session kept no longer fits the file
+    /// read as `laid.installed`: `loaded`, that file with the kept
+    /// configuration laid over it as `laid`, does not apply, and the file
+    /// read does. Where so, `loaded` is the file read again.
+    fn unlaid_where_unfit(&self, loaded: &mut Loaded, laid: &Laid) -> bool {
         let read = File::Read(laid.installed.bytes.clone());
         let refused = |file: &File| {
             let start = self.head_file(&loaded.path, file);
             self.refused(file, &start, &loaded.reports).is_some()
         };
         if !refused(&loaded.file) || refused(&read) {
+            return false;
+        }
+        loaded.file = read;
+        loaded.config = laid.installed.config.clone();
+        true
+    }
+
+    /// `loaded`, a vtium.conf read at a reload, with the configuration a
+    /// session kept laid over it as `laid`. Where the kept configuration no
+    /// longer fits the file read, it yields: vtium drops it and logs one
+    /// line, and `loaded` is the file read again. Returns `laid` where the
+    /// kept configuration stays.
+    pub(super) fn fit_kept_conf(&mut self, loaded: &mut Loaded, laid: Laid) -> Option<Laid> {
+        if !self.unlaid_where_unfit(loaded, &laid) {
             return Some(laid);
         }
         if let Some(conf) = self.kept_conf.take() {
             log::warn!("{}", words::route_yielded(&conf.head, conf.console));
         }
-        loaded.file = read;
-        loaded.config = laid.installed.config;
         None
+    }
+
+    /// `loaded`, a candidate read for the trial of a configuration, with
+    /// the configuration a session kept laid over it as `laid`. Where the
+    /// kept configuration no longer fits the candidate, the trial runs the
+    /// candidate on its own, and the kept configuration's fate waits for
+    /// the person: `loaded` is the candidate read again, and the returned
+    /// `Laid` holds it as both read and laid. Returns that `Laid`, with
+    /// whether the kept configuration yields once the trial is kept.
+    pub(super) fn fit_kept_trial(&self, loaded: &mut Loaded, laid: Laid) -> (Laid, bool) {
+        if !self.unlaid_where_unfit(loaded, &laid) {
+            return (laid, false);
+        }
+        let alone = Laid {
+            laid: laid.installed.bytes.clone(),
+            installed: laid.installed,
+        };
+        (alone, true)
+    }
+
+    /// The trial of a configuration that the configuration a session kept
+    /// no longer fits was kept: vtium drops the kept configuration and
+    /// logs one line. A session that ended during the trial took its kept
+    /// configuration with it already.
+    pub(super) fn yield_kept_conf_to_trial(&mut self) {
+        if let Some(conf) = self.kept_conf.take() {
+            log::warn!(
+                "{}",
+                words::route_yielded_to_trial(&conf.head, conf.console)
+            );
+        }
     }
 
     /// `k` kept the preview that runs: vtium answers `ok`, and the
