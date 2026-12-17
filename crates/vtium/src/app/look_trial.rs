@@ -185,13 +185,16 @@ fn read_look(text: &str) -> Option<Look> {
 /// The vtium.conf `bytes` with `look`'s keys in the look section
 /// `section`, in place of a section of that name, and that section given
 /// to the head `head`; `None` where the writer cannot place it, as in a
-/// file that is not UTF-8 or has no section for the head. A file with no
-/// flow runs the compiled-in flow, so the look goes into that flow's
-/// sections. No other section changes.
+/// file that is not UTF-8 or has no section for the head. A file that
+/// declares no display group and no rule runs the compiled-in flow, though
+/// it holds a look section or a policy line, so the look goes into that
+/// flow's sections. No other section changes.
 fn with_look(bytes: &[u8], head: &str, look: &Look, section: &str) -> Option<Vec<u8>> {
     let mut text = String::from_utf8(bytes.to_vec()).ok()?;
     let file = vtium_settings::split(bytes);
-    if !file.has_flow() {
+    let declares_nothing = vtium_settings::sections(bytes)
+        .is_none_or(|r| r.kept() == vtium_settings::Kept::Nothing && r.scopes.is_empty());
+    if declares_nothing {
         let versioned = file
             .top_lines()
             .any(|(_, l)| vtium_settings::key_line(l).is_some_and(|k| k.key == b"version"));
@@ -678,5 +681,28 @@ mod tests {
         assert_eq!(read.heads.first().unwrap().look, "trial.console", "{bare}");
         assert!(!read.rules.is_empty(), "the compiled-in rules: {bare}");
         assert_eq!(with_look(running.as_bytes(), "c", &look, "trial.c"), None);
+    }
+
+    // A vtium.conf that declares no display group and no rule runs the
+    // compiled-in flow, though it holds a look section or a policy line,
+    // so the look goes into that flow's display group there too.
+    #[test]
+    fn a_file_that_declares_no_flow_gains_the_compiled_in_flow() {
+        let look = read_look("[look warm]\npalette = nord\n").unwrap();
+        for running in [
+            "version = 1\n[look big]\nfont-size = 14\n",
+            "version = 1\npolicy = open\n",
+            "version = 1\nfont-size = 12\n# a comment\n[look big]\nfont-size = 14\n",
+        ] {
+            let laid = with_look(running.as_bytes(), "console", &look, "trial.console");
+            let laid = String::from_utf8(laid.unwrap_or_default()).unwrap();
+            let read = vtium_settings::parse(&laid).unwrap().config;
+            assert_eq!(
+                read.heads.first().map(|h| h.look.as_str()),
+                Some("trial.console"),
+                "{running:?} gave {laid:?}"
+            );
+            assert!(!read.rules.is_empty(), "the compiled-in rules: {laid}");
+        }
     }
 }
