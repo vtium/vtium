@@ -12737,6 +12737,20 @@ class UseCasesTest(unittest.TestCase):
                           "# /etc/vtium/vtium.conf saved in another editor",
                           "# a program asks for a grid of 100x40"])
 
+    def test_an_edit_as_text_reads_back_before_the_key_that_runs_the_editor(self):
+        # the session hands the person's editor the step's text, edits/N,
+        # before it presses the key that runs the editor
+        plan = t3_use_cases.read_plan(self.write_plan([
+            "plan\t1", "case\tinstall-and-restore/save", "starts\ttui",
+            "step\t1\t10\tPress e to edit as text.", "offered\t1\te\tEdit as text",
+            "editor\t1", "macro\t1\te", ""]))
+        one, = plan["steps"]
+        self.assertEqual(one["actions"],
+                         [("offered", "[e] Edit as text"), ("editor", None), ("macro", "e")])
+        self.assertTrue(t3_use_cases.for_session(one))
+        self.assertEqual(t3_use_cases.keys_so_far(plan, 1),
+                         ["Set Live", "# the editor saves the text of step 1", "e"])
+
     def test_an_edit_in_another_editor_is_the_agent_s(self):
         asked = []
 
@@ -13045,6 +13059,33 @@ done
             self.assertEqual(f.read(), "status 3 of `echo installed; exit 3`\n")
         tell2("step looks/use-it 4", "step-4/done")
         self.assertFalse(os.path.exists(os.path.join(case2, "lines")))
+
+    # vtium-config's stand-in for an edit as text: at the line e it runs the
+    # person's editor, $VISUAL, on a file of its own, as Edit as text runs
+    # it on a copy of vtium.conf, and records each line as FAKE does.
+    EDITS = FAKE.replace(
+        '    [ "$line" = q ] && exit 0\n',
+        '    [ "$line" = e ] && sh -c "$VISUAL \\"\\$1\\"" sh "$dbg/../edited"\n'
+        '    [ "$line" = q ] && exit 0\n')
+
+    def test_the_session_hands_the_person_s_editor_the_step_s_text(self):
+        plan = self.PLAN.replace(
+            "step\t2\t16\tPress q to quit.\noffered\t2\tq\tQuit\nmacro\t2\tq",
+            "step\t2\t16\tPress e to edit as text.\noffered\t2\te\tEdit as text\n"
+            "editor\t2\nmacro\t2\te")
+        self.assertIn("editor\t2", plan)
+        fake = self.EDITS.replace("[q]   Quit", "[e]   Edit as text")
+        tell, case = self.session(plan, fake)
+        edits = os.path.join(os.path.dirname(os.path.dirname(case)), "plans", "looks",
+                             "use-it", "edits")
+        os.makedirs(edits)
+        with open(os.path.join(edits, "2"), "w") as f:
+            f.write("version = 1\nfont-size = 12\n")
+        tell("step looks/use-it 1", "step-1/done")
+        tell("step looks/use-it 2", "step-2/done")
+        self.assertEqual(self.read(os.path.join(case, "step-2", "played")), "ok\n")
+        self.assertEqual(self.read(os.path.join(case, "edited")),
+                         "version = 1\nfont-size = 12\n")
 
     def test_the_session_writes_a_program_s_request_for_a_grid_on_its_terminal(self):
         plan = self.PLAN.replace("command\t3\tvtium-config install", "grid\t3\t100x40")
