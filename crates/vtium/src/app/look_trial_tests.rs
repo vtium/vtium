@@ -275,6 +275,11 @@ fn a_request_vtium_cannot_try_is_refused_and_the_refusal_reads_back() {
 /// and the font set `u`, which names a font file the batch does not list.
 /// Returns the seat and when its head was shown.
 fn batch_seat(dir: &Scratch) -> (Loop<App>, App, Instant) {
+    batch_seat_with(dir, None)
+}
+
+/// [`batch_seat`], running the head file `heads` where one is given.
+fn batch_seat_with(dir: &Scratch, heads: Option<&str>) -> (Loop<App>, App, Instant) {
     std::fs::set_permissions(&**dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::write(dir.join("t.vtfrit"), "source=builtin:unifont\n").unwrap();
     let off = dir.join("u.bdf");
@@ -293,7 +298,7 @@ fn batch_seat(dir: &Scratch) -> (Loop<App>, App, Instant) {
         trust: Trust::owner(me).below(dir),
         helper: None,
     };
-    let (lp, mut app) = super::tests::seat_with(&["--font-name=t"], None, fonts);
+    let (lp, mut app) = super::tests::seat_with(&["--font-name=t"], heads, fonts);
     app.add_video(
         PathBuf::from("/dev/mem0"),
         Box::new(super::tests::Still::new(&[(1, "A")])),
@@ -345,6 +350,36 @@ fn a_look_that_needs_a_font_that_is_not_active_is_refused() {
     turns(&mut lp, &mut app, start);
     assert!(app.trial_runs(), "a font set whose fonts are active");
     assert_eq!(answer(&mut app), said("running", "small"));
+}
+
+// A trial of a built-in look draws what that look draws installed: the
+// top level names the font set t, which `default` and a look a person
+// wrote take, while `vt-console` and `builtin` draw their own fonts. The
+// trial lays the look under a section of its own, `trial.HEAD`, and still
+// draws the built-in look's own font, not the top level's.
+//
+// References:
+// - ADR-1204 D16: `vt-console` and `builtin` win over the top level's `font-name`.
+#[test]
+fn a_trial_of_a_built_in_look_draws_that_look_s_own_font() {
+    for look in ["vt-console", "builtin"] {
+        let dir = Scratch::new("look-trial-own-font");
+        let installed = format!(
+            "version = 1\n[display-group console]\nlook = {look}\n[rules]\ndisplay * -> console\n"
+        );
+        let (mut lp, mut app, start) = batch_seat_with(&dir, Some(&installed));
+        turns(&mut lp, &mut app, start);
+        let own = app.font_name().to_owned();
+        assert_ne!(own, "t", "{look} installed draws its own font");
+        let dir = Scratch::new("look-trial-own-font-trial");
+        let (mut lp, mut app, start) = batch_seat(&dir);
+        turns(&mut lp, &mut app, start);
+        assert_eq!(app.font_name(), "t", "default takes the top level's font");
+        ask(&mut app, &format!("[look {look}]\npalette = nord\n"));
+        turns(&mut lp, &mut app, start);
+        assert!(app.trial_runs(), "{look}");
+        assert_eq!(app.font_name(), own, "the trial of {look}");
+    }
 }
 
 // A look that names a font file by a path the batch does not list is
@@ -703,8 +738,8 @@ fn a_refused_reload_leaves_the_kept_look_until_the_session_ends() {
     assert_eq!(app.kept_looks, []);
 }
 
-// A preview always goes back, and so do a trial a key sends back and a
-// `revert`: what ran before runs again, the looks that sessions keep and
+// A preview and a trial whose connection closes before a key go back:
+// what ran before runs again, the looks that sessions keep and
 // the sections they lie under included, even where the candidate held no
 // place for a kept look, or gave a kept look's section name to a look of
 // its own. The session's end still takes the look away.
@@ -724,8 +759,9 @@ fn a_configuration_s_trial_that_goes_back_leaves_the_kept_looks_as_they_were() {
     let no_a = "version = 1\npalette = legacy\n[display-group b]\n[rules]\ndisplay * -> b\n";
     for candidate in [taken.as_str(), no_a] {
         super::conf_trial_tests::stage(&mut app, &dir, candidate);
-        for request in ["preview", "trial"] {
-            let conn = super::conf_trial_tests::ask(&path, request);
+        let console = app.heads[at(&app, "a")].console.id;
+        for request in [format!("preview a {console}"), "trial".to_owned()] {
+            let conn = super::conf_trial_tests::ask(&path, &request);
             turns(&mut lp, &mut app, start);
             assert!(app.trial_runs(), "{request}: {candidate}");
             rustix::net::shutdown(&conn, rustix::net::Shutdown::Write).unwrap();

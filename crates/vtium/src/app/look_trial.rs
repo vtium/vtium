@@ -185,13 +185,16 @@ fn read_look(text: &str) -> Option<Look> {
 /// The vtium.conf `bytes` with `look`'s keys in the look section
 /// `section`, in place of a section of that name, and that section given
 /// to the head `head`; `None` where the writer cannot place it, as in a
-/// file that is not UTF-8 or has no section for the head. A file with no
-/// flow runs the compiled-in flow, so the look goes into that flow's
-/// sections. No other section changes.
+/// file that is not UTF-8 or has no section for the head. A file that
+/// declares no display group and no rule runs the compiled-in flow, though
+/// it holds a look section or a policy line, so the look goes into that
+/// flow's sections. No other section changes.
 fn with_look(bytes: &[u8], head: &str, look: &Look, section: &str) -> Option<Vec<u8>> {
     let mut text = String::from_utf8(bytes.to_vec()).ok()?;
     let file = vtium_settings::split(bytes);
-    if !file.has_flow() {
+    let declares_nothing = vtium_settings::sections(bytes)
+        .is_none_or(|r| r.kept() == vtium_settings::Kept::Nothing && r.scopes.is_empty());
+    if declares_nothing {
         let versioned = file
             .top_lines()
             .any(|(_, l)| vtium_settings::key_line(l).is_some_and(|k| k.key == b"version"));
@@ -566,11 +569,12 @@ impl App {
     }
 
     /// The session in console `id` of head `h` ended. A trial of a look
-    /// that the console asked for goes back, and a look that its session
-    /// kept goes: the head draws the configuration again with the looks
-    /// that other sessions keep. While the trial of a configuration runs,
-    /// vtium changes nothing, and the look goes from the screen once that
-    /// trial ends, whether it goes back or is kept.
+    /// or a preview that the console asked for goes back, and a look that
+    /// its session kept goes, as does the configuration it kept from a
+    /// preview (`kept_conf.rs`): the head draws the configuration again
+    /// with the looks that other sessions keep. While the trial of a
+    /// configuration runs, vtium changes nothing, and the look goes from
+    /// the screen once that trial ends, whether it goes back or is kept.
     pub(super) fn look_session_ended(&mut self, h: usize, id: u64, now: Instant) {
         let Some(head) = self.heads.get(h).map(|head| head.name().to_owned()) else {
             return;
@@ -581,6 +585,7 @@ impl App {
         if asked {
             self.end_back(None, TrialOutcome::Reverted);
         }
+        let dropped = self.conf_session_ended(&head, id);
         let ended = |k: &Laid| k.head == head && k.console == id;
         let before = self.kept_looks.len();
         self.kept_looks.retain(|k| !ended(k));
@@ -597,14 +602,18 @@ impl App {
             }
             return;
         }
-        if !gone {
+        if !gone && dropped.is_none() {
             return;
         }
-        let base = self
-            .conf_base
-            .clone()
+        if let Some(dropped) = &dropped {
+            dropped.restore(&mut self.config, None);
+        }
+        let base = dropped
+            .map(|d| d.bytes)
+            .or_else(|| self.conf_base.clone())
             .unwrap_or_else(|| self.running_file.clone());
-        self.lay_again(&base, &[head], now);
+        let ended: Vec<String> = gone.then_some(head).into_iter().collect();
+        self.lay_again(&base, &ended, now);
     }
 }
 
@@ -678,5 +687,28 @@ mod tests {
         assert_eq!(read.heads.first().unwrap().look, "trial.console", "{bare}");
         assert!(!read.rules.is_empty(), "the compiled-in rules: {bare}");
         assert_eq!(with_look(running.as_bytes(), "c", &look, "trial.c"), None);
+    }
+
+    // A vtium.conf that declares no display group and no rule runs the
+    // compiled-in flow, though it holds a look section or a policy line,
+    // so the look goes into that flow's display group there too.
+    #[test]
+    fn a_file_that_declares_no_flow_gains_the_compiled_in_flow() {
+        let look = read_look("[look warm]\npalette = nord\n").unwrap();
+        for running in [
+            "version = 1\n[look big]\nfont-size = 14\n",
+            "version = 1\npolicy = open\n",
+            "version = 1\nfont-size = 12\n# a comment\n[look big]\nfont-size = 14\n",
+        ] {
+            let laid = with_look(running.as_bytes(), "console", &look, "trial.console");
+            let laid = String::from_utf8(laid.unwrap_or_default()).unwrap();
+            let read = vtium_settings::parse(&laid).unwrap().config;
+            assert_eq!(
+                read.heads.first().map(|h| h.look.as_str()),
+                Some("trial.console"),
+                "{running:?} gave {laid:?}"
+            );
+            assert!(!read.rules.is_empty(), "the compiled-in rules: {laid}");
+        }
     }
 }

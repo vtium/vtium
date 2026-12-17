@@ -116,6 +116,20 @@ pub fn no_supervisor(vt: u16) -> String {
     )
 }
 
+/// The answer `error no-session`.
+pub fn no_session(vt: u16) -> String {
+    format!(
+        "vtium could not start the live trial of a route on VT {vt}. The request names no session that runs on VT {vt}, and only a session there can keep the route."
+    )
+}
+
+/// The answer `error closes-policy`.
+pub fn closes_policy(vt: u16) -> String {
+    format!(
+        "vtium could not start the live trial of a route on VT {vt}. The new configuration uses a closed policy, which no live trial of a route can turn on. Save the configuration to turn the closed policy on."
+    )
+}
+
 /// The answer `error reverted`.
 pub fn reverted(vt: u16) -> String {
     format!(

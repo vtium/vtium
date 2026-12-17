@@ -493,7 +493,7 @@ impl Listener {
                 continue;
             }
             match c.request {
-                Some(Request::Trial | Request::Preview) if !who.is_root(c.uid) => {
+                Some(Request::Trial | Request::Preview(_)) if !who.is_root(c.uid) => {
                     log::info!(
                         "vtium refuses a trial on its control socket from user {}, since it takes a trial from root alone",
                         c.uid
@@ -713,6 +713,8 @@ pub fn said(vt: u16, answer: &str) -> (String, bool) {
         Answer::CandidateInvalid => words::candidate_invalid(vt),
         Answer::TrialRunning => words::trial_running(vt),
         Answer::NoSupervisor => words::no_supervisor(vt),
+        Answer::NoSession => words::no_session(vt),
+        Answer::ClosesPolicy => words::closes_policy(vt),
         Answer::Reverted => words::reverted(vt),
         Answer::TimedOut => words::timed_out(vt),
         Answer::UnknownRequest => words::unknown_request(vt),

@@ -177,6 +177,7 @@ mod identify;
 #[cfg(test)]
 mod identify_tests;
 mod input;
+mod kept_conf;
 mod key_order;
 #[cfg(feature = "logind")]
 pub mod keyboard_layout;
@@ -576,6 +577,10 @@ pub struct App {
     /// kept looks were laid over it; `None` while no session keeps a look,
     /// and [`App::running_file`] is that file.
     conf_base: Option<Vec<u8>>,
+    /// The configuration a session kept from the live trial of a route,
+    /// which vtium lays over each vtium.conf it reads until that session
+    /// ends; `None` while no session keeps one.
+    kept_conf: Option<kept_conf::KeptConf>,
     /// What starts vtium again after it exits, which `main` finds at the
     /// start; a trial that only a restart can end goes back by it.
     supervisor: crate::survive::supervisor::Supervisor,
@@ -835,6 +840,7 @@ impl App {
             kept_looks: Vec::new(),
             laying: None,
             conf_base: None,
+            kept_conf: None,
             supervisor: crate::survive::supervisor::Supervisor::Unwatched,
             reload_due: false,
             control: None,
