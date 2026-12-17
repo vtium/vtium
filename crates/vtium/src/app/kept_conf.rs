@@ -18,12 +18,17 @@
 //! memory alone. A second kept preview takes the place of the first.
 //!
 //! The candidate is laid as the changes it made to the file that ran when
-//! its trial began. vtium compares the two files part by part: each key of
-//! the top level, by its name, and each section, by its heading. Each part
-//! that the candidate added, changed or removed is laid over the file read,
-//! in place of that file's own part of the same name, and every other part
-//! stays as the file read has it. So a route's display group and the rules
-//! it changed stay, and a reload's other changes take effect.
+//! its trial began, its base. vtium compares the files part by part: each
+//! key of the top level, by its name, and each section, by its heading,
+//! `[rules]` whole. Each part that the candidate added, changed or removed
+//! is laid over the file read, in place of that file's own part of the
+//! same name, where the file read still holds the base's version of that
+//! part. Where the file changed that part since, the newer file wins, and
+//! the candidate yields that part for good: each file that applies becomes
+//! the base of the next lay. So a reload's other changes take effect
+//! beside the route's display group and rules, a Save of another route
+//! tries that route, and a display group that root removes with the rules
+//! that name it goes.
 //!
 //! The kept candidate also keeps drawing the resources its batch made
 //! active: while it runs, the console's gate opens each path the batch held
@@ -53,17 +58,21 @@ pub(super) struct KeptConf {
     pub(super) head: String,
     /// That session's console, by its id.
     pub(super) console: u64,
-    /// The file that ran when the preview began, without the looks that
-    /// sessions keep.
+    /// The installed file the candidate was made from, without the looks
+    /// that sessions keep: the file that ran when the preview began, and
+    /// since then the file read at each reload or trial that applied.
     base: Vec<u8>,
-    /// The candidate as root staged it, which `k` kept.
+    /// The candidate as root staged it, which `k` kept; since then, the
+    /// file that each reload or trial applied with the candidate's parts
+    /// laid over it.
     candidate: Vec<u8>,
     /// The paths the batch held when `k` kept the candidate.
     pub(super) paths: Vec<PathBuf>,
     /// The running configuration when `k` kept the candidate, which gives
     /// the keys of the top level that the candidate changed.
     config: Config,
-    /// The keys of the top level that the candidate changed.
+    /// The keys of the top level that the candidate changed and that no
+    /// file read since has changed.
     top: Vec<&'static Key>,
     /// The vtium.conf vtium read last, from its installed place, without
     /// the kept candidate laid over it: the file that runs again once the
@@ -77,6 +86,15 @@ pub(super) struct KeptConf {
 pub(super) struct Installed {
     pub(super) bytes: Vec<u8>,
     pub(super) config: Config,
+}
+
+/// A vtium.conf read from its installed place, and the file that the
+/// configuration a session kept made of it: the parts of the kept
+/// candidate that the file read left as their base has them, laid over
+/// that file.
+pub(super) struct Laid {
+    pub(super) installed: Installed,
+    laid: Vec<u8>,
 }
 
 /// The configuration a session kept from a preview, once that session
@@ -109,11 +127,7 @@ impl KeptConf {
         config: Config,
         paths: Vec<PathBuf>,
     ) -> KeptConf {
-        let top = vtium_settings::keys::reload::changes(&base.bytes, &candidate)
-            .into_iter()
-            .filter(|c| c.place == vtium_settings::keys::reload::Place::Top)
-            .map(|c| c.key)
-            .collect();
+        let top = top_changes(&base.bytes, &candidate);
         KeptConf {
             head: session.head,
             console: session.console,
@@ -126,13 +140,48 @@ impl KeptConf {
         }
     }
 
-    /// `loaded`, a vtium.conf that was read, with the kept candidate's
-    /// changes laid over its bytes, and the keys of the top level that the
-    /// candidate changed taken as the candidate sets them.
-    pub(super) fn lay(&self, loaded: &mut Loaded, file: &[u8]) {
-        loaded.file = File::Read(lay(&self.base, &self.candidate, file));
-        loaded.config.take_keys(&self.config, &self.top);
+    /// `loaded`, a vtium.conf that was read as `file`, with the kept
+    /// candidate's changes laid over its bytes where `file` holds the
+    /// base's version of the part, and the keys of the top level that the
+    /// candidate changed taken as the candidate sets them where `file`
+    /// holds the base's line of the key. Returns the laid bytes.
+    fn lay(&self, loaded: &mut Loaded, file: &[u8]) -> Vec<u8> {
+        let (was, read) = (parts(&self.base), parts(file));
+        let held: Vec<&Key> = self
+            .top
+            .iter()
+            .copied()
+            .filter(|k| {
+                let part = Part::Key(k.name.as_bytes().to_vec());
+                was.of(&part) == read.of(&part)
+            })
+            .collect();
+        let laid = lay(&self.base, &self.candidate, file);
+        loaded.file = File::Read(laid.clone());
+        loaded.config.take_keys(&self.config, &held);
+        laid
     }
+
+    /// `laid`, a file read and the kept candidate laid over it, applied: it
+    /// is the installed file that runs again once the session ends, and
+    /// the base of the next lay, with its laid bytes as the candidate. A
+    /// part that the file read changed is then the file's for good, as a
+    /// later file that puts the part back as it was changes it again.
+    pub(super) fn applied(&mut self, laid: Laid) {
+        self.top = top_changes(&laid.installed.bytes, &laid.laid);
+        self.base.clone_from(&laid.installed.bytes);
+        self.candidate = laid.laid;
+        self.installed = laid.installed;
+    }
+}
+
+/// The keys of the top level that `candidate` changes from `base`.
+fn top_changes(base: &[u8], candidate: &[u8]) -> Vec<&'static Key> {
+    vtium_settings::keys::reload::changes(base, candidate)
+        .into_iter()
+        .filter(|c| c.place == vtium_settings::keys::reload::Place::Top)
+        .map(|c| c.key)
+        .collect()
 }
 
 impl App {
@@ -153,10 +202,10 @@ impl App {
 
     /// `loaded`, a vtium.conf read for a reload or the trial of a
     /// configuration, with the configuration a session kept from a preview
-    /// laid over it. Returns the file as it was read, which becomes the
-    /// installed file the kept configuration lies over once it runs, or
-    /// `None` where no session keeps one.
-    pub(super) fn lay_kept_conf(&self, loaded: &mut Loaded) -> Option<Installed> {
+    /// laid over it. Returns the file as it was read and as it was laid,
+    /// which [`KeptConf::applied`] takes once it runs, or `None` where no
+    /// session keeps one.
+    pub(super) fn lay_kept_conf(&self, loaded: &mut Loaded) -> Option<Laid> {
         let conf = self.kept_conf.as_ref()?;
         let File::Read(raw) = &loaded.file else {
             return None;
@@ -165,8 +214,8 @@ impl App {
             bytes: raw.clone(),
             config: loaded.config.clone(),
         };
-        conf.lay(loaded, &installed.bytes);
-        Some(installed)
+        let laid = conf.lay(loaded, &installed.bytes);
+        Some(Laid { installed, laid })
     }
 
     /// The paths the batch held when `k` kept a preview's candidate, which
@@ -352,11 +401,13 @@ impl<'a> Parts<'a> {
 }
 
 /// `file` with each part that `candidate` added, changed or removed from
-/// `base` laid over it in place of the file's own part of that name. A key
-/// of the top level goes where the file sets it, or after the file's other
-/// top-level lines; a section goes where the file has it, or at the end.
-/// Every other line stays as `file` has it. Over `base` itself, or over
-/// a file that is the candidate already, the candidate is laid whole.
+/// `base`, and that `file` holds as `base` has it, laid over it in place of
+/// the file's own part of that name. A part that `file` changed since
+/// `base` stays as `file` has it: the newer file wins. A key of the top
+/// level goes where the file sets it, or after the file's other top-level
+/// lines; a section goes where the file has it, or at the end. Every other
+/// line stays as `file` has it. Over `base` itself, or over a file that is
+/// the candidate already, the candidate is laid whole.
 fn lay(base: &[u8], candidate: &[u8], file: &[u8]) -> Vec<u8> {
     if file == base || file == candidate {
         return candidate.to_vec();
@@ -368,7 +419,7 @@ fn lay(base: &[u8], candidate: &[u8], file: &[u8]) -> Vec<u8> {
     names.dedup();
     let changed: Vec<(Part, Option<Vec<&[u8]>>)> = names
         .into_iter()
-        .filter(|p| was.of(p) != now.of(p))
+        .filter(|p| was.of(p) != now.of(p) && read.of(p) == was.of(p))
         .map(|p| {
             let lines = now.of(&p);
             (p, lines)

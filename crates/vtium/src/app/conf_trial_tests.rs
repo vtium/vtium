@@ -812,9 +812,12 @@ fn a_reload_that_removes_a_display_group_the_kept_rules_name_applies() {
         &dir,
         "palette = legacy\nversion = 1\n[display-group a]\n[rules]\ndisplay connector:mem/A -> a\n",
     );
-    assert_eq!(app.reload(), Ok(Vec::new()), "root's file applies");
+    // the display group goes once its sessions end
+    let ends = vec![(super::reload::Waits::SessionsEnd, "b".to_owned())];
+    assert_eq!(app.reload(), Ok(ends), "root's file applies");
     turns(&mut lp, &mut app, Instant::now());
-    assert!(app.heads.iter().all(|h| h.name() != "b"), "b is gone");
+    let runs = String::from_utf8_lossy(&app.running_file).into_owned();
+    assert!(!runs.contains("[display-group b]"), "{runs}");
     assert!(!ids(&app, "a").contains(&2), "the kept rule went");
     assert_eq!(drawn(&app), Palette::named("nord").unwrap().color(1));
     conf(&dir, &running());

@@ -155,10 +155,11 @@ pub(super) struct Ran {
     /// ran, whose looks go once the trial ends.
     pub(super) ended: Vec<String>,
     /// The candidate as it was read, before the configuration that a
-    /// session kept from a preview was laid over it: the installed file
-    /// once a trial of the control socket keeps it. `None` where no
-    /// session kept a preview's configuration when the trial began.
-    installed: Option<super::kept_conf::Installed>,
+    /// session kept from a preview was laid over it, and as it was laid:
+    /// the installed file once a trial of the control socket keeps it.
+    /// `None` where no session kept a preview's configuration when the
+    /// trial began.
+    installed: Option<super::kept_conf::Laid>,
     /// The installed file that runs again once the trial ends, where the
     /// session that kept a preview's configuration ended while the trial
     /// ran.
@@ -523,17 +524,17 @@ impl App {
             (Some(dropped), _) => Some(
                 ran.installed
                     .as_ref()
-                    .map_or_else(|| dropped.bytes.clone(), |i| i.bytes.clone()),
+                    .map_or_else(|| dropped.bytes.clone(), |i| i.installed.bytes.clone()),
             ),
             (None, Some(kept)) => Some(kept.raw().to_vec()),
             (None, None) => self.conf_base.clone(),
         };
         if let Some(dropped) = &ran.dropped {
-            let from = ran.installed.as_ref().map(|i| &i.config);
+            let from = ran.installed.as_ref().map(|i| &i.installed.config);
             dropped.restore(&mut self.config, from);
         }
-        if let (Some(conf), Some(installed)) = (self.kept_conf.as_mut(), ran.installed) {
-            conf.installed = installed;
+        if let (Some(conf), Some(laid)) = (self.kept_conf.as_mut(), ran.installed) {
+            conf.applied(laid);
         }
         if let Some(kept) = ran.kept {
             self.take_kept(kept);

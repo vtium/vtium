@@ -313,8 +313,8 @@ impl App {
         let installed = self.lay_kept_conf(&mut loaded);
         let kept = self.lay_kept_looks(&mut loaded);
         let start = self.admit(&loaded)?;
-        if let (Some(conf), Some(installed)) = (self.kept_conf.as_mut(), installed) {
-            conf.installed = installed;
+        if let (Some(conf), Some(laid)) = (self.kept_conf.as_mut(), installed) {
+            conf.applied(laid);
         }
         if let Some(kept) = kept {
             self.take_kept(kept);
