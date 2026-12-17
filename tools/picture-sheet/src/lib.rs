@@ -43,6 +43,7 @@
 pub mod apply;
 pub mod layout;
 pub mod rewording;
+pub mod rules;
 pub mod screens;
 pub mod stores;
 

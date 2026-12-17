@@ -22,15 +22,22 @@
 //! sample of them to DIR, `target/words-review` by default. It applies
 //! nothing. `make words-review` runs it.
 //!
+//! `picture-sheet --layout-rules [--root DIR]`: checks every text
+//! baseline of vtium-config's screens in ROOT's working tree against the
+//! layout rules of every screen, and the list of the breaks that wait,
+//! `tools/picture-sheet/layout-exempt.tsv` ([`vtium_picture_sheet::rules`]).
+//! It prints each failure and exits 1 when it finds one. The crate's test
+//! `layout_rules` runs the same check.
+//!
 //! The tool exits 2 when it cannot do what it is asked. `make
 //! picture-sheet` runs it.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use vtium_picture_sheet::{Change, Options, Source, Today, rewording};
+use vtium_picture_sheet::{Change, Options, Source, Today, rewording, rules};
 
-const USAGE: &str = "usage: picture-sheet --base REV [--head REV] [--notes FILE] [--out DIR] [--title TEXT] [--root DIR] [--only tier1,tier2,render,specimens,tier3,screens,snapshots] [--changed]\n       picture-sheet --apply FILE [--root DIR]\n       picture-sheet --words-check --base REV [--head REV] [--words CSV] [--seed N] [--out DIR] [--root DIR]";
+const USAGE: &str = "usage: picture-sheet --base REV [--head REV] [--notes FILE] [--out DIR] [--title TEXT] [--root DIR] [--only tier1,tier2,render,specimens,tier3,screens,snapshots] [--changed]\n       picture-sheet --apply FILE [--root DIR]\n       picture-sheet --words-check --base REV [--head REV] [--words CSV] [--seed N] [--out DIR] [--root DIR]\n       picture-sheet --layout-rules [--root DIR]";
 
 fn main() -> ExitCode {
     let mut options = Options {
@@ -45,6 +52,7 @@ fn main() -> ExitCode {
     let mut out = None;
     let mut approvals = None;
     let mut words_check = false;
+    let mut layout_rules = false;
     let mut words = None;
     let mut seed = None;
     let mut args = std::env::args().skip(1);
@@ -55,6 +63,10 @@ fn main() -> ExitCode {
         }
         if arg == "--words-check" {
             words_check = true;
+            continue;
+        }
+        if arg == "--layout-rules" {
+            layout_rules = true;
             continue;
         }
         let Some(value) = args.next() else {
@@ -96,6 +108,9 @@ fn main() -> ExitCode {
     }
     if let Some(file) = approvals {
         return apply(&options.root, &file);
+    }
+    if layout_rules {
+        return layout(&options.root);
     }
     if options.base.is_empty() || options.head.is_empty() {
         eprintln!("{USAGE}");
@@ -160,6 +175,31 @@ fn main() -> ExitCode {
         );
     }
     ExitCode::SUCCESS
+}
+
+/// Checks the text baselines under `root` against the layout rules, and
+/// prints each failure.
+fn layout(root: &std::path::Path) -> ExitCode {
+    match rules::check(root) {
+        Ok(failures) if failures.is_empty() => {
+            println!("picture-sheet: every screen keeps the layout rules");
+            ExitCode::SUCCESS
+        }
+        Ok(failures) => {
+            for line in &failures {
+                eprintln!("{line}");
+            }
+            eprintln!(
+                "picture-sheet: {} breaks of the layout rules",
+                failures.len()
+            );
+            ExitCode::from(1)
+        }
+        Err(e) => {
+            eprintln!("picture-sheet: {e}");
+            ExitCode::from(2)
+        }
+    }
 }
 
 /// Takes the rows `file` names off their lists under `root`.
