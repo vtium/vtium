@@ -571,7 +571,10 @@ pub struct App {
     ran: Option<conf_trial::Ran>,
     /// The looks that sessions kept after the trial of a look, which vtium
     /// lays over each vtium.conf it reads until each session ends.
-    kept_looks: Vec<look_trial::KeptLook>,
+    kept_looks: Vec<look_trial::Laid>,
+    /// The look whose trial a console asked for, while vtium makes the
+    /// candidate's heads, before the trial serves it.
+    laying: Option<look_trial::Laid>,
     /// The vtium.conf the running configuration comes from, before the
     /// kept looks were laid over it; `None` while no session keeps a look,
     /// and [`App::running_file`] is that file.
@@ -833,6 +836,7 @@ impl App {
             read_at: None,
             ran: None,
             kept_looks: Vec::new(),
+            laying: None,
             conf_base: None,
             supervisor: crate::survive::supervisor::Supervisor::Unwatched,
             reload_due: false,

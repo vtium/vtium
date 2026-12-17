@@ -134,7 +134,15 @@ impl App {
         self.scrollback_bytes =
             session::scrollback_bytes(&self.config, self.caps, declared.heads.len());
         let scrollback = (self.scrollback, self.scrollback_bytes);
-        let made = session::heads(&declared, &self.config, scrollback, self.caps, &self.clock);
+        let mut made = session::heads(&declared, &self.config, scrollback, self.caps, &self.clock);
+        // A look that a console tries or keeps is laid under a section of
+        // its own, and one that bears a built-in look's name draws as that
+        // look adjusted (`look_trial.rs`).
+        for (fresh, declared) in made.iter_mut().zip(&declared.heads) {
+            if let Some(look) = self.stands_for(&declared.look) {
+                fresh.drawing = crate::font::Drawing::Builtin(look);
+            }
+        }
         let mut moved = BTreeMap::new();
         let mut heads = Vec::with_capacity(made.len().saturating_add(kept.len()));
         for fresh in made {

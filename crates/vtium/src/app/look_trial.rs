@@ -6,8 +6,13 @@
 //! comments and a `version` line beside it and nothing else. The program
 //! runs as the user who logged in, so the request needs no root, and it
 //! reaches only the head of the console that asked, the display group the
-//! person sees. vtium makes a candidate of the vtium.conf that runs with
-//! that look in it and given to that head, and tries the candidate as the
+//! person sees. vtium makes a candidate of the vtium.conf that runs, with
+//! the look laid under a section name of its own that only that head
+//! draws, `trial.HEAD` or the first free `trial.N`. So no other head
+//! changes, even one that draws a look of the same name, and the section
+//! the file gives that name stays as the file has it. A look that bears a
+//! built-in look's name draws as that built-in look adjusted by the
+//! request's keys, as its section would. vtium tries the candidate as the
 //! trial of the control socket tries one (`conf_trial.rs`): the same
 //! checks, the same banner and countdown, and the same keys, from the
 //! keyboards that type into that head. The look may exist only in a
@@ -42,6 +47,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use vtium_font::set::scope::{self, CurrentSource, Describes};
+use vtium_settings::looks::BuiltinLook;
 use vtium_settings::{Look, Of, SectionEdit, add_section, remove_section, set_key};
 use vtium_term::TrialOutcome;
 
@@ -51,13 +57,44 @@ use super::words;
 use crate::config::{File, Loaded};
 use crate::term::requests::Answer;
 
-/// A look that a session kept: the head it was tried on and the console
-/// whose session keeps it, by the console's id.
+/// A look that a console asked to try, or that its session kept: the
+/// head it reaches, the console that asked, by its id, the look as the
+/// request gave it, and the section name it is laid under.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct KeptLook {
-    head: String,
-    console: u64,
-    look: Look,
+pub(super) struct Laid {
+    pub(super) head: String,
+    pub(super) console: u64,
+    pub(super) look: Look,
+    pub(super) section: String,
+}
+
+impl Laid {
+    /// The built-in look that the head draws for this look's section: the
+    /// one whose name the request gave the look, where it gave one.
+    fn builtin(&self) -> Option<BuiltinLook> {
+        BuiltinLook::named(&self.look.name)
+    }
+}
+
+/// The section name of the look tried on head `head`, among the sections
+/// of the vtium.conf `text`: `prefer` where the text has no look of that
+/// name, then `trial.HEAD`, then the first `trial.N` the text has no look
+/// of. `None` for a text the writer cannot read.
+fn free_section(text: &[u8], head: &str, prefer: Option<&str>) -> Option<String> {
+    let text = std::str::from_utf8(text).ok()?;
+    let free = |name: &String| {
+        name.len() <= vtium_settings::NAME_MAX
+            && matches!(
+                remove_section(text, Of::Look(name)),
+                Err(SectionEdit::NoSection(_))
+            )
+    };
+    prefer
+        .map(str::to_owned)
+        .into_iter()
+        .chain([format!("trial.{head}")])
+        .chain((1_u32..).map(|n| format!("trial.{n}")))
+        .find(free)
 }
 
 /// The look that `text` holds, or `None` where it is no look vtium takes:
@@ -84,12 +121,13 @@ fn read_look(text: &str) -> Option<Look> {
     }
 }
 
-/// The vtium.conf `bytes` with `look` in it, in place of a look of its
-/// name, and given to the head `head`; `None` where the writer cannot
-/// place it, as in a file that is not UTF-8 or has no section for the
-/// head. A file with no flow runs the compiled-in flow, so the look goes
-/// into that flow's sections.
-fn with_look(bytes: &[u8], head: &str, look: &Look) -> Option<Vec<u8>> {
+/// The vtium.conf `bytes` with `look`'s keys in the look section
+/// `section`, in place of a section of that name, and that section given
+/// to the head `head`; `None` where the writer cannot place it, as in a
+/// file that is not UTF-8 or has no section for the head. A file with no
+/// flow runs the compiled-in flow, so the look goes into that flow's
+/// sections. No other section changes.
+fn with_look(bytes: &[u8], head: &str, look: &Look, section: &str) -> Option<Vec<u8>> {
     let mut text = String::from_utf8(bytes.to_vec()).ok()?;
     let file = vtium_settings::split(bytes);
     if !file.has_flow() {
@@ -105,7 +143,7 @@ fn with_look(bytes: &[u8], head: &str, look: &Look) -> Option<Vec<u8>> {
         let flow = vtium_settings::split(vtium_settings::TEMPLATE.as_bytes()).sections;
         text.push_str(std::str::from_utf8(flow).ok()?);
     }
-    let of = Of::Look(&look.name);
+    let of = Of::Look(section);
     text = match remove_section(&text, of) {
         Ok(text) => text,
         Err(SectionEdit::NoSection(_)) => text,
@@ -118,7 +156,7 @@ fn with_look(bytes: &[u8], head: &str, look: &Look) -> Option<Vec<u8>> {
     if let Some(vtlook) = &look.vtlook {
         text = set_key(&text, of, "vtlook", Some(vtlook)).ok()?;
     }
-    text = set_key(&text, Of::Head(head), "look", Some(&look.name)).ok()?;
+    text = set_key(&text, Of::Head(head), "look", Some(section)).ok()?;
     Some(text.into_bytes())
 }
 
@@ -184,10 +222,29 @@ impl App {
             self.tell_outcome(&head, console, TrialOutcome::Inactive, &look.name);
             return;
         }
-        let Some(bytes) = with_look(&self.running_file, &head, &look) else {
+        // the head's own section, where its session keeps a look, is the
+        // one place the running file holds that is the trial's already
+        let ours = self
+            .kept_looks
+            .iter()
+            .find(|k| k.head == head)
+            .map(|k| k.section.clone());
+        let laid = ours
+            .or_else(|| free_section(&self.running_file, &head, None))
+            .and_then(|section| {
+                let bytes = with_look(&self.running_file, &head, &look, &section)?;
+                Some((section, bytes))
+            });
+        let Some((section, bytes)) = laid else {
             log::warn!("{}", words::look_trial_invalid(&head));
             self.tell_outcome(&head, console, TrialOutcome::Invalid, &look.name);
             return;
+        };
+        let laid = Laid {
+            head: head.clone(),
+            console,
+            look,
+            section,
         };
         let loaded = Loaded {
             config: self.config.clone(),
@@ -202,20 +259,21 @@ impl App {
             file: File::Read(bytes),
         };
         log::info!("{}", words::look_trial_asked(&name, &head));
-        let outcome = match self.try_candidate(loaded, None) {
+        // the heads the candidate makes read which built-in look the
+        // trial's section stands for
+        self.laying = Some(laid.clone());
+        let tried = self.try_candidate(loaded, None);
+        self.laying = None;
+        let outcome = match tried {
             Ok(_) => TrialOutcome::Running,
             Err(NotTried::Running) => TrialOutcome::Busy,
             Err(NotTried::Refused(_) | NotTried::NoSupervisor) => TrialOutcome::Invalid,
         };
-        let tried = look.name.clone();
+        let tried = laid.look.name.clone();
         if outcome == TrialOutcome::Running
             && let Some(ran) = self.ran.as_mut()
         {
-            let asker = Asker::Console {
-                head: head.clone(),
-                console,
-                look,
-            };
+            let asker = Asker::Console(laid);
             ran.serving = Some(Serving::new(Kind::Trial, asker, None));
             // the displays wake at once, as a key would wake them
             self.activity(now);
@@ -297,12 +355,7 @@ impl App {
             return;
         };
         let before = ran.bytes().to_vec();
-        let Some(Asker::Console {
-            head,
-            console,
-            look,
-        }) = ran.serving.take().map(|s| s.asker)
-        else {
+        let Some(Asker::Console(laid)) = ran.serving.take().map(|s| s.asker) else {
             return;
         };
         self.keep();
@@ -311,15 +364,33 @@ impl App {
         }
         log::info!(
             "{}",
-            words::look_kept(&super::logged_name(&look.name), &head)
+            words::look_kept(&super::logged_name(&laid.look.name), &laid.head)
         );
-        self.tell_outcome(&head, console, TrialOutcome::Kept, &look.name);
-        self.kept_looks.retain(|k| k.head != head);
-        self.kept_looks.push(KeptLook {
-            head,
-            console,
-            look,
+        self.tell_outcome(
+            &laid.head,
+            laid.console,
+            TrialOutcome::Kept,
+            &laid.look.name,
+        );
+        self.kept_looks.retain(|k| k.head != laid.head);
+        self.kept_looks.push(laid);
+    }
+
+    /// The built-in look that the look section `section` stands for, where
+    /// it holds a look that a console tries or that a session keeps and
+    /// that bears a built-in look's name: the head that draws the section
+    /// draws that built-in look, adjusted by the section's keys.
+    pub(super) fn stands_for(&self, section: &str) -> Option<BuiltinLook> {
+        let trying = self.served().and_then(|s| match &s.asker {
+            Asker::Console(laid) => Some(laid),
+            Asker::Socket(_) => None,
         });
+        self.kept_looks
+            .iter()
+            .chain(trying)
+            .chain(self.laying.as_ref())
+            .find(|laid| laid.section == section)
+            .and_then(Laid::builtin)
     }
 
     /// `loaded`, a vtium.conf read for a reload or the trial of a
@@ -345,10 +416,15 @@ impl App {
     /// kept them, dropping each that it has no place for.
     fn laid(&mut self, raw: &[u8]) -> Vec<u8> {
         let mut bytes = raw.to_vec();
-        self.kept_looks
-            .retain(|k| match with_look(&bytes, &k.head, &k.look) {
-                Some(laid) => {
+        self.kept_looks.retain_mut(|k| {
+            let section = free_section(&bytes, &k.head, Some(&k.section));
+            match section.and_then(|section| {
+                let laid = with_look(&bytes, &k.head, &k.look, &section)?;
+                Some((section, laid))
+            }) {
+                Some((section, laid)) => {
                     bytes = laid;
+                    k.section = section;
                     true
                 }
                 None => {
@@ -356,7 +432,8 @@ impl App {
                     log::warn!("{}", words::look_not_laid(&name, &k.head));
                     false
                 }
-            });
+            }
+        });
         if self.kept_looks.is_empty() {
             self.conf_base = None;
         }
@@ -373,9 +450,9 @@ impl App {
         let Some(head) = self.heads.get(h).map(|head| head.name().to_owned()) else {
             return;
         };
-        let asked = self.served().is_some_and(|s| {
-            matches!(&s.asker, Asker::Console { head: on, console, .. } if *on == head && *console == id)
-        });
+        let asked = self.served().is_some_and(
+            |s| matches!(&s.asker, Asker::Console(laid) if laid.head == head && laid.console == id),
+        );
         if asked {
             self.end_back(None, TrialOutcome::Reverted);
         }
@@ -426,27 +503,47 @@ mod tests {
         }
     }
 
-    // The look goes into the running file in place of a look of its name,
-    // and the head takes it; a file with no flow gains the compiled-in
-    // flow, so its one display group takes the look; and a head the file
-    // has no section for gives no place.
+    // The look goes into the running file under a section of its own,
+    // which only its head takes: a look of the request's name keeps the
+    // keys the file gives it, and a head that draws it goes on drawing it.
+    // The section is `trial.HEAD`, or the first free `trial.N` where the
+    // file has a look of that name. A file with no flow gains the
+    // compiled-in flow, so its one display group takes the look; and a
+    // head the file has no section for gives no place.
     #[test]
-    fn a_look_goes_into_the_file_and_to_its_head() {
+    fn a_look_goes_into_the_file_under_its_own_section_and_to_its_head() {
         let look = read_look("[look warm]\npalette = nord\n").unwrap();
-        let running = "version = 1\n[look warm]\npalette = solarized\n[display-group a]\nlook = cool\n[display-group b]\n[rules]\ndisplay * -> a\n";
-        let laid = String::from_utf8(with_look(running.as_bytes(), "a", &look).unwrap()).unwrap();
-        let read = vtium_settings::parse(&laid).unwrap().config;
-        let warm = read.looks.iter().find(|l| l.name == "warm").unwrap();
-        assert_eq!(warm.settings.first().unwrap().value, "nord");
-        assert_eq!(read.looks.len(), 1, "{laid}");
+        let running = "version = 1\n[look warm]\npalette = solarized\n[display-group a]\nlook = cool\n[display-group b]\nlook = warm\n[rules]\ndisplay * -> a\n";
+        let section = free_section(running.as_bytes(), "a", None).unwrap();
+        assert_eq!(section, "trial.a");
+        let laid = with_look(running.as_bytes(), "a", &look, &section).unwrap();
+        let read = vtium_settings::parse(std::str::from_utf8(&laid).unwrap())
+            .unwrap()
+            .config;
+        let value = |name: &str| {
+            let look = read.looks.iter().find(|l| l.name == name).unwrap();
+            look.settings.first().unwrap().value.clone()
+        };
+        assert_eq!(value("trial.a"), "nord");
+        assert_eq!(value("warm"), "solarized", "the file's own look");
         let a = read.heads.iter().find(|h| h.name == "a").unwrap();
         let b = read.heads.iter().find(|h| h.name == "b").unwrap();
-        assert_eq!((a.look.as_str(), b.look.as_str()), ("warm", "default"));
-        let bare =
-            String::from_utf8(with_look(b"font-size = 12\n", "console", &look).unwrap()).unwrap();
+        assert_eq!((a.look.as_str(), b.look.as_str()), ("trial.a", "warm"));
+        let taken = "version = 1\n[look trial.a]\n[look trial.1]\n[display-group a]\n";
+        assert_eq!(
+            free_section(taken.as_bytes(), "a", None).as_deref(),
+            Some("trial.2")
+        );
+        assert_eq!(
+            free_section(taken.as_bytes(), "a", Some("trial.a")).as_deref(),
+            Some("trial.2"),
+            "a preferred name the file has"
+        );
+        let bare = with_look(b"font-size = 12\n", "console", &look, "trial.console").unwrap();
+        let bare = String::from_utf8(bare).unwrap();
         let read = vtium_settings::parse(&bare).unwrap().config;
-        assert_eq!(read.heads.first().unwrap().look, "warm", "{bare}");
+        assert_eq!(read.heads.first().unwrap().look, "trial.console", "{bare}");
         assert!(!read.rules.is_empty(), "the compiled-in rules: {bare}");
-        assert_eq!(with_look(running.as_bytes(), "c", &look), None);
+        assert_eq!(with_look(running.as_bytes(), "c", &look, "trial.c"), None);
     }
 }

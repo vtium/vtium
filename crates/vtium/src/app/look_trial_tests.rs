@@ -332,3 +332,127 @@ fn a_look_that_needs_a_font_that_is_not_active_is_refused() {
     assert!(app.trial_runs(), "a font set whose fonts are active");
     assert_eq!(answer(&mut app), said("running", "small"));
 }
+
+/// What a head shows that another display group's trial must not change:
+/// its color 1, its grid, the look it draws, and the keys its sections
+/// set, each by its name and value.
+type Own = (
+    vtium_term::Rgb,
+    (usize, usize),
+    String,
+    Vec<(String, String)>,
+);
+
+/// What head `name` shows, as [`Own`] says.
+fn own(app: &App, name: &str) -> Own {
+    let head = &app.heads[at(app, name)];
+    let keys = head
+        .settings
+        .iter()
+        .map(|s| (s.key.name.to_owned(), s.value.clone()))
+        .collect();
+    (
+        red(app, name),
+        head.grid(),
+        format!("{:?}", head.drawing),
+        keys,
+    )
+}
+
+/// The keys of the look section `name` that the running configuration
+/// has, each by its name and value.
+fn installed(app: &App, name: &str) -> Vec<(String, String)> {
+    app.rules
+        .looks
+        .iter()
+        .find(|l| l.name == name)
+        .map(|l| {
+            l.settings
+                .iter()
+                .map(|s| (s.key.name.to_owned(), s.value.clone()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+// A trial changes only the display group that asked for it. Display group
+// b draws a look of the name that a's program asks to try: `warm`, which
+// both name with `look =`, and `default`, which each draws that names no
+// look. b's colors, grid, look and keys stay as they were through a's
+// trial, after `k` keeps the look for a's session, and after a reload,
+// and the installed section of that name keeps the keys the file gives
+// it.
+//
+// References:
+// - The UI spec's rules on every screen, rule 4: Use changes only the person's own display group.
+#[test]
+fn a_trial_and_a_kept_look_reach_no_other_display_group() {
+    let rules = "[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
+    for (look, file) in [
+        (
+            "warm",
+            format!(
+                "version = 1\npalette = legacy\n[look warm]\npalette = legacy\n[display-group a]\nlook = warm\n[display-group b]\nlook = warm\n{rules}"
+            ),
+        ),
+        (
+            "default",
+            format!(
+                "version = 1\npalette = legacy\n[look default]\npalette = legacy\n[display-group a]\n[display-group b]\n{rules}"
+            ),
+        ),
+    ] {
+        let dir = Scratch::new("look-trial-own-group");
+        let (mut lp, mut app) = seat_on(&dir, &file, &[(1, "A"), (2, "B")]);
+        let start = Instant::now();
+        turns(&mut lp, &mut app, start);
+        let b = own(&app, "b");
+        let admin = installed(&app, look);
+        assert_eq!(admin, [("palette".to_owned(), "legacy".to_owned())]);
+        ask_trial(&mut app, "a", &format!("[look {look}]\npalette = nord\n"));
+        turns(&mut lp, &mut app, start);
+        assert!(app.trial_runs(), "{look}");
+        assert_eq!(red(&app, "a"), nord(), "a tries the look: {look}");
+        assert_eq!(own(&app, "b"), b, "b during a's trial: {look}");
+        assert_eq!(installed(&app, look), admin, "{look}");
+        let node = keyboard(&mut app);
+        app.device_input(node, press(0x6b, Mods::empty()), start);
+        turns(&mut lp, &mut app, start);
+        assert_eq!(outcome(&mut app, "a"), said("kept", look));
+        assert_eq!(own(&app, "b"), b, "b after a kept it: {look}");
+        assert_eq!(app.reload(), Ok(Vec::new()), "a reload: {look}");
+        turns(&mut lp, &mut app, start);
+        assert_eq!(red(&app, "a"), nord(), "the reload kept a's look: {look}");
+        assert_eq!(own(&app, "b"), b, "b after a reload: {look}");
+        assert_eq!(installed(&app, look), admin, "{look}");
+    }
+}
+
+// A look that bears a built-in look's name draws as that built-in look,
+// adjusted by the request's keys as a section of its name adjusts it,
+// though vtium lays it under a section of its own: through the trial,
+// after `k`, and after a reload.
+//
+// References:
+// - ADR-1204 D16: a section with a built-in look's name adjusts that look.
+#[test]
+fn a_look_with_a_built_in_look_s_name_draws_that_built_in_look() {
+    use crate::font::Drawing;
+    use vtium_settings::looks::BuiltinLook;
+    let dir = Scratch::new("look-trial-built-in");
+    let start = Instant::now();
+    let (mut lp, mut app) = seat_on(&dir, &running(""), &[(1, "A"), (2, "B")]);
+    ask_trial(&mut app, "a", "[look vt-console]\npalette = nord\n");
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs());
+    let drawing = |app: &App| app.heads[at(app, "a")].drawing.clone();
+    assert_eq!(drawing(&app), Drawing::Builtin(BuiltinLook::VtConsole));
+    assert_eq!(red(&app, "a"), nord());
+    let node = keyboard(&mut app);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(app.reload(), Ok(Vec::new()), "a reload");
+    turns(&mut lp, &mut app, start);
+    assert_eq!(drawing(&app), Drawing::Builtin(BuiltinLook::VtConsole));
+    assert_eq!(red(&app, "a"), nord());
+}

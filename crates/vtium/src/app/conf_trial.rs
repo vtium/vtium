@@ -164,14 +164,11 @@ pub(super) enum Asker {
     /// A request on the control socket, whose connection vtium holds while
     /// the trial runs.
     Socket(Held<App>),
-    /// A program in the terminal of console `console` of the head named
-    /// `head`, which asked for the trial of the look `look` with OSC 50.
-    /// That console's `trial:?` reads how the trial goes.
-    Console {
-        head: String,
-        console: u64,
-        look: vtium_settings::Look,
-    },
+    /// A program in the terminal of a console, which asked for the trial
+    /// of a look with OSC 50: the look, laid under a section of its own
+    /// for the console's head. That console's `trial:?` reads how the
+    /// trial goes.
+    Console(super::look_trial::Laid),
 }
 
 /// The trial that runs for a request: who asked, and its count once its
@@ -242,7 +239,7 @@ impl Serving {
     fn head(&self) -> Option<&str> {
         match &self.asker {
             Asker::Socket(_) => None,
-            Asker::Console { head, .. } => Some(head),
+            Asker::Console(laid) => Some(&laid.head),
         }
     }
 
@@ -592,7 +589,7 @@ impl App {
     fn trial_heard(&mut self) {
         let heard = match self.serving().map(|s| &mut s.asker) {
             Some(Asker::Socket(held)) => held.heard(),
-            Some(Asker::Console { .. }) | None => return,
+            Some(Asker::Console(_)) | None => return,
         };
         for line in heard {
             let Some((kind, kept)) = self.serving().map(|s| (s.kind, s.kept)) else {
@@ -682,11 +679,9 @@ impl App {
                     held.say(&answer.to_string());
                 }
             }
-            Some(Asker::Console {
-                head,
-                console,
-                look,
-            }) => self.tell_outcome(&head, console, outcome, &look.name),
+            Some(Asker::Console(laid)) => {
+                self.tell_outcome(&laid.head, laid.console, outcome, &laid.look.name);
+            }
             None => {}
         }
     }
@@ -706,7 +701,7 @@ impl App {
         if serving.kept {
             return false;
         }
-        let look = matches!(serving.asker, Asker::Console { .. });
+        let look = matches!(serving.asker, Asker::Console(_));
         match (serving.kind, keep) {
             (_, true) if look => self.keep_look(),
             (Kind::Trial, true) => {
