@@ -154,7 +154,7 @@ pub fn start_batch(places: &batch::Places, trust: &Trust, rule: Rule) -> Option<
     if HELD.with_borrow(Option::is_some) {
         return None;
     }
-    load_batch(places, trust, rule)
+    load_batch(places, trust, rule, &[])
 }
 
 /// The console's gate for this login. The first call before any
@@ -180,12 +180,27 @@ pub fn package_palettes() -> PathBuf {
 /// console held, which it does at the first read, the result is what vtium
 /// found reading the batch file and the lists, for the caller to log. The
 /// result is `None` when the batch is the same, so a login that changes
-/// nothing logs nothing.
+/// nothing logs nothing. Each path of `kept` is active too, as a line of
+/// the batch file that names it would make it: the paths the batch held
+/// when a session kept a preview's configuration, which goes on drawing
+/// them until that session ends.
 ///
 /// References:
 /// - ADR-1205 D4, its note of 2026-11-19: the console reads the batch again at each new login, so an activation takes effect at the next login.
-pub fn load_batch(places: &batch::Places, trust: &Trust, rule: Rule) -> Option<Found> {
-    load_batch_with(places, trust, rule, Mounts::system().unwrap_or_default())
+/// - The UI spec's rules on every screen, rule 4: a confirmed route lasts as long as a confirmed look, so the resources it draws stay active as long.
+pub fn load_batch(
+    places: &batch::Places,
+    trust: &Trust,
+    rule: Rule,
+    kept: &[PathBuf],
+) -> Option<Found> {
+    load_batch_with(
+        places,
+        trust,
+        rule,
+        kept,
+        Mounts::system().unwrap_or_default(),
+    )
 }
 
 /// [`load_batch`], judging filesystems by `mounts`. The gate takes the
@@ -197,9 +212,13 @@ pub(super) fn load_batch_with(
     places: &batch::Places,
     trust: &Trust,
     rule: Rule,
+    kept: &[PathBuf],
     mounts: Mounts,
 ) -> Option<Found> {
-    let read = batch::Batch::system(places, trust);
+    let mut read = batch::Batch::system(places, trust);
+    for path in kept {
+        read.batch.activate(path);
+    }
     let (same, kept) = HELD.with_borrow(|held| {
         let Some(h) = held else {
             return (false, false);

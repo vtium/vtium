@@ -80,11 +80,15 @@
 //! `error reverted`. The trial of a look ends at `k`, and the look stays for
 //! the session that asked (`look_trial.rs`).
 //!
-//! A preview answers once, at its end. It shows the same notice and takes
-//! the same keys, and vtium counts its 10 s itself from the drawn notice
-//! and always goes back: `k` answers `ok`, and any other key or the end of
-//! the count answers `error reverted`. A preview whose connection closes
-//! goes back at once.
+//! A preview answers once, at its end. It names the session that asked for
+//! it, by its display group and its console, and vtium refuses one that
+//! names no session it runs with `error no-session`, and one whose
+//! candidate closes the open policy with `error closes-policy`. It shows
+//! the same notice and takes the same keys, and vtium counts its 10 s
+//! itself from the drawn notice. `k` answers `ok`, and the candidate goes
+//! on running for that session until it ends (`kept_conf.rs`); any other
+//! key or the end of the count goes back and answers `error reverted`. A
+//! preview whose connection closes before `k` goes back at once.
 //!
 //! References:
 //! - ADR-1401 D12, "A candidate is tried before it is kept": the candidate applies live through the reload, as a reload applies it, and the configuration that ran stays in memory.
@@ -94,7 +98,8 @@
 //! - ADR-1401 D12, the control socket's table: `trial` and `preview`, their answers, and the trial's connection.
 //! - ADR-1401 D12, "The countdown starts when the person can see it": the notice on every lit display, the first `ok` once it is drawn, vtium going back by itself after it, and the displays woken with the blank held off.
 //! - ADR-1401 D12, "Only a key at the machine confirms": every keyboard, `k` as a keysym in the candidate's layout, a modifier alone, and the VT's and the rescue keys.
-//! - ADR-1401 D12, "A preview is a trial that always goes back": vtium counts 10 s itself, and `k` answers `ok`.
+//! - ADR-1401 D12, "A preview is a trial that always goes back", and its dated note of 2026-12-16: vtium counts 10 s itself, `k` answers `ok`, and keeps the change as the spec's rules 4 and 5 say.
+//! - The UI spec's rules on every screen, rule 4: a confirmed route lasts as long as a confirmed look.
 //! - ADR-1401 D12, "After `k`, the candidate runs until `/etc/vtium` holds it": `installed`, and the close before it.
 //! - The UI spec's rules on every screen, rule 5 (docs/design-notes/vtium-config/ui-spec/every-screen.md): one trial whichever program asks, vtium counts every countdown, the control socket answers kept, reverted or timed out, and Save installs with no trial when the session already runs every change.
 
@@ -102,7 +107,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use vtium_settings::Outcome;
-use vtium_settings::control::Answer;
+use vtium_settings::control::{Answer, Session};
 use vtium_term::TrialOutcome;
 
 use super::reload::{Refused, Waits};
@@ -149,6 +154,15 @@ pub(super) struct Ran {
     /// The heads whose session that kept a look ended while the trial
     /// ran, whose looks go once the trial ends.
     pub(super) ended: Vec<String>,
+    /// The candidate as it was read, before the configuration that a
+    /// session kept from a preview was laid over it: the installed file
+    /// once a trial of the control socket keeps it. `None` where no
+    /// session kept a preview's configuration when the trial began.
+    installed: Option<super::kept_conf::Installed>,
+    /// The installed file that runs again once the trial ends, where the
+    /// session that kept a preview's configuration ended while the trial
+    /// ran.
+    pub(super) dropped: Option<super::kept_conf::Dropped>,
 }
 
 /// Which request runs a trial.
@@ -156,7 +170,8 @@ pub(super) struct Ran {
 pub enum Kind {
     /// `trial`, which `k` keeps until `installed`.
     Trial,
-    /// `preview`, which always goes back.
+    /// `preview`, which `k` keeps for the session that asked until that
+    /// session ends (`kept_conf.rs`).
     Preview,
 }
 
@@ -183,6 +198,10 @@ pub(super) struct Serving {
     shown: Option<Instant>,
     /// `k` kept the trial, and vtium answered `kept`.
     kept: bool,
+    /// For a preview, the session that asked, which keeps the candidate,
+    /// and the candidate as root staged it, before the looks that sessions
+    /// keep were laid over it.
+    pub(super) preview: Option<(Session, Vec<u8>)>,
 }
 
 impl Serving {
@@ -195,6 +214,7 @@ impl Serving {
             first,
             shown: None,
             kept: false,
+            preview: None,
         }
     }
 
@@ -246,7 +266,7 @@ impl Serving {
 
     /// Says `line` on the trial's connection, where a request on the
     /// control socket asked for it.
-    fn say(&self, line: &str) {
+    pub(super) fn say(&self, line: &str) {
         if let Asker::Socket(held) = &self.asker {
             held.say(line);
         }
@@ -318,6 +338,11 @@ impl Ran {
     /// The bytes of the vtium.conf that ran before the trial.
     pub(super) fn bytes(&self) -> &[u8] {
         &self.bytes
+    }
+
+    /// The configuration that ran before the trial.
+    pub(super) fn config(&self) -> &Config {
+        &self.config
     }
 }
 
@@ -417,6 +442,8 @@ impl App {
             serving: None,
             kept,
             ended: Vec::new(),
+            installed: None,
+            dropped: None,
         };
         self.ran = Some(ran);
         if let Some(batch) = batch {
@@ -449,11 +476,21 @@ impl App {
         let ran = self.ran.take()?;
         let now = (self.clock)();
         let path = crate::config::path(&ran.config);
-        // the looks of the sessions that ended during the trial go now
-        let bytes = if ran.ended.is_empty() {
+        // the looks of the sessions that ended during the trial go now, and
+        // so does the configuration a session kept from a preview, where
+        // that session ended: the installed file runs again
+        let mut config = ran.config;
+        let bytes = if ran.ended.is_empty() && ran.dropped.is_none() {
             ran.bytes
         } else {
-            let base = self.conf_base.clone().unwrap_or(ran.bytes);
+            if let Some(dropped) = &ran.dropped {
+                dropped.restore(&mut config, None);
+            }
+            let base = ran
+                .dropped
+                .map(|d| d.bytes)
+                .or_else(|| self.conf_base.clone())
+                .unwrap_or(ran.bytes);
             self.laid_again(&base, &ran.ended)
         };
         let file = if bytes.is_empty() {
@@ -464,7 +501,7 @@ impl App {
         let start = self.head_file(&path, &file);
         self.reread = ran.reread;
         self.batch_places.0.file = ran.batch;
-        self.put(ran.config, bytes, start, ran.outcome, now);
+        self.put(config, bytes, start, ran.outcome, now);
         log::info!("{}", words::WENT_BACK);
         Some(Back::Went)
     }
@@ -472,16 +509,32 @@ impl App {
     /// Ends the trial that runs with the candidate kept, once the
     /// configuration directory holds it: vtium.conf is read from there
     /// again at a session's end and at a reload, and the batch from its
-    /// installed place. Returns whether a trial ran.
+    /// installed place. Where a session keeps a preview's configuration,
+    /// the candidate as it was read is the installed file it lies over from
+    /// now on. Returns whether a trial ran.
     pub fn keep(&mut self) -> bool {
         let Some(ran) = self.ran.take() else {
             return false;
         };
-        // the file the kept looks lie over from now on
-        let base = match &ran.kept {
-            Some(kept) => Some(kept.raw().to_vec()),
-            None => self.conf_base.clone(),
+        // the file the kept looks lie over from now on, which is the
+        // candidate as it was read where the session that kept a preview's
+        // configuration ended during the trial
+        let base = match (&ran.dropped, &ran.kept) {
+            (Some(dropped), _) => Some(
+                ran.installed
+                    .as_ref()
+                    .map_or_else(|| dropped.bytes.clone(), |i| i.bytes.clone()),
+            ),
+            (None, Some(kept)) => Some(kept.raw().to_vec()),
+            (None, None) => self.conf_base.clone(),
         };
+        if let Some(dropped) = &ran.dropped {
+            let from = ran.installed.as_ref().map(|i| &i.config);
+            dropped.restore(&mut self.config, from);
+        }
+        if let (Some(conf), Some(installed)) = (self.kept_conf.as_mut(), ran.installed) {
+            conf.installed = installed;
+        }
         if let Some(kept) = ran.kept {
             self.take_kept(kept);
         }
@@ -490,8 +543,9 @@ impl App {
         // the candidate was read from its own directory
         self.config.take_keys(&ran.config, &[&keys::CONFIGDIR]);
         log::info!("{}", words::TRIAL_KEPT);
-        // the looks of the sessions that ended during the trial go now
-        if !ran.ended.is_empty() {
+        // the looks of the sessions that ended during the trial go now, and
+        // the configuration of a preview whose session ended
+        if !ran.ended.is_empty() || ran.dropped.is_some() {
             let base = base.unwrap_or_else(|| self.running_file.clone());
             let now = (self.clock)();
             self.lay_again(&base, &ran.ended, now);
@@ -584,8 +638,10 @@ impl App {
         self.trial_heard();
         for (request, asked) in asked {
             match request {
-                Request::Trial => self.begin_trial(Kind::Trial, asked, now),
-                Request::Preview => self.begin_trial(Kind::Preview, asked, now),
+                Request::Trial => self.begin_trial(Kind::Trial, None, asked, now),
+                Request::Preview(session) => {
+                    self.begin_trial(Kind::Preview, Some(session), asked, now);
+                }
                 // the listener answers `installed` itself, and `reload_turn`
                 // takes each `reload`, `head active` and `identify`
                 Request::Reload
@@ -644,15 +700,35 @@ impl App {
     }
 
     /// Begins a trial of `kind` for the request on `asked`: reads the
-    /// candidate staged in the run directory's `trial/`, lays the looks
-    /// that sessions kept over it, tries it, and holds the connection, or
-    /// answers why nothing was tried. A `trial` whose candidate changes
-    /// nothing that runs answers `runs`, and nothing changes.
-    fn begin_trial(&mut self, kind: Kind, asked: Asked, now: Instant) {
+    /// candidate staged in the run directory's `trial/`, lays over it the
+    /// configuration a session kept from a preview and the looks that
+    /// sessions kept, tries it, and holds the connection, or answers why
+    /// nothing was tried. A `trial` whose candidate changes nothing that
+    /// runs answers `runs`, and nothing changes. A preview, which
+    /// `preview` names as `Some`, is tried for the session it names, which
+    /// must run here, and its candidate takes the place of a configuration
+    /// a session kept before, so nothing is laid over it but the looks. A
+    /// preview whose candidate closes the open policy is refused.
+    fn begin_trial(
+        &mut self,
+        kind: Kind,
+        preview: Option<Option<Session>>,
+        asked: Asked,
+        now: Instant,
+    ) {
         if self.trial_runs() {
             asked.answer(&Answer::TrialRunning.to_string());
             return;
         }
+        let session = match preview {
+            Some(Some(session)) if self.runs_session(&session) => Some(session),
+            Some(_) => {
+                log::warn!("{}", words::PREVIEW_NO_SESSION);
+                asked.answer(&Answer::NoSession.to_string());
+                return;
+            }
+            None => None,
+        };
         let Some(candidate) = self.run_dir.candidate() else {
             log::warn!("{}", words::NO_CANDIDATE);
             asked.answer(&Answer::NoCandidate.to_string());
@@ -663,6 +739,16 @@ impl App {
             asked.answer(&Answer::NoCandidate.to_string());
             return;
         };
+        let raw = super::reload::bytes_of(&loaded.file);
+        let installed = match session {
+            None => self.lay_kept_conf(&mut loaded),
+            Some(_) => None,
+        };
+        if session.is_some() && self.closes_policy(&loaded) {
+            log::warn!("{}", words::PREVIEW_CLOSES_POLICY);
+            asked.answer(&Answer::ClosesPolicy.to_string());
+            return;
+        }
         let kept = self.lay_kept_looks(&mut loaded);
         if kind == Kind::Trial && self.runs_already(&loaded, candidate.batch.as_deref()) {
             log::info!("{}", words::TRIAL_RUNS);
@@ -677,7 +763,10 @@ impl App {
                 };
                 let held = Held::watch(asked, &self.handle);
                 if let Some(ran) = self.ran.as_mut() {
-                    ran.serving = Some(Serving::new(kind, Asker::Socket(held), first));
+                    let mut serving = Serving::new(kind, Asker::Socket(held), first);
+                    serving.preview = session.map(|s| (s, raw));
+                    ran.serving = Some(serving);
+                    ran.installed = installed;
                 }
                 // the displays wake at once, as a key would wake them
                 self.activity(now);
@@ -728,7 +817,11 @@ impl App {
             file: batch.map_or_else(|| installed.file.clone(), Path::to_path_buf),
             ..installed.clone()
         };
-        let read = Batch::system(&places, &self.font_sources.trust);
+        let mut read = Batch::system(&places, &self.font_sources.trust);
+        // the paths a session's kept preview keeps open, as the gate holds them
+        for path in self.kept_paths() {
+            read.batch.activate(path);
+        }
         let unread = read.findings.iter().any(|f| {
             matches!(
                 f,
@@ -783,8 +876,9 @@ impl App {
     /// request, a key from a keyboard (`input.rs`): `k` when `keep`, any
     /// other key otherwise. In a trial of the control socket `k` answers
     /// `kept`, and the candidate runs until `installed`; in a preview it
-    /// goes back and answers `ok`; in the trial of a look it keeps the
-    /// look for the session that asked. Any other key goes back and
+    /// answers `ok` and keeps the candidate for the session that asked
+    /// (`kept_conf.rs`); in the trial of a look it keeps the look for the
+    /// session that asked. Any other key goes back and
     /// answers `error reverted`. Returns whether a trial took the key,
     /// which is not so once `k` has kept it.
     pub(crate) fn trial_answered(&mut self, keep: bool) -> bool {
@@ -802,9 +896,7 @@ impl App {
                 serving.say(&Answer::Kept.to_string());
                 log::info!("{}", words::TRIAL_K);
             }
-            (Kind::Preview, true) => {
-                self.end_back(Some(&Answer::Ok(Vec::new())), TrialOutcome::Reverted);
-            }
+            (Kind::Preview, true) => self.keep_preview(),
             (_, false) => self.end_back(Some(&Answer::Reverted), TrialOutcome::Reverted),
         }
         true

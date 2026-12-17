@@ -152,6 +152,14 @@ pub const RELOAD_TRIAL_RUNNING: &str =
 /// the VT's run directory, or the staged files fail the check.
 pub const NO_CANDIDATE: &str = "vtium did not start a live trial. The trial folder in vtium's run folder holds no new configuration, or root alone does not own the files there.";
 
+/// The journal line of a preview that names no session a display group
+/// could hold, so vtium does not try it.
+pub const PREVIEW_NO_SESSION: &str = "vtium did not start the live trial of a route. The request names no session, and only a session on this VT can keep the route.";
+
+/// The journal line of a preview whose new configuration closes the open
+/// policy, so vtium does not try it.
+pub const PREVIEW_CLOSES_POLICY: &str = "vtium did not start the live trial of a route. The new configuration uses a closed policy, and a live trial of a route cannot turn on the closed policy.";
+
 /// The journal line of a trial whose candidate, the vtium.conf at `path`,
 /// would not apply as a reload, so nothing changes.
 pub fn not_tried(path: &std::path::Path) -> String {

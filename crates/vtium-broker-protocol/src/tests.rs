@@ -184,6 +184,10 @@ fn requests() -> Vec<Request> {
             trial: 9,
             answer: TrialAnswer::NotTried(NotTried::Runs),
         },
+        Request::TrialAnswer {
+            trial: 3,
+            answer: TrialAnswer::NotTried(NotTried::NoSession),
+        },
         Request::StatePart { bytes: vec![b'{'] },
         Request::StatePart {
             bytes: vec![0xff; STATE_PART_MAX],
@@ -335,12 +339,14 @@ fn orders() -> Vec<Order> {
                 bytes: CONF_BYTES_MAX,
             },
             batch: true,
+            session: Some(console()),
         }),
         Order::Trial(Candidate {
             trial: 1,
             kind: TrialKind::Trial,
             conf: ConfFile { bytes: 0 },
             batch: false,
+            session: None,
         }),
         Order::GoBack,
         Order::Keep,
@@ -642,7 +648,7 @@ fn each_request_field_is_refused_out_of_range() {
     cases.extend([
         (with(kept, BODY, &[0; 4]), Refusal::Field(words::TRIAL)),
         (
-            with(kept, BODY + 4, &[9]),
+            with(kept, BODY + 4, &[10]),
             Refusal::Field(words::TRIAL_ANSWER),
         ),
         (
@@ -786,6 +792,7 @@ fn each_order_field_is_refused_out_of_range() {
         kind: TrialKind::Trial,
         conf: ConfFile { bytes: 1 },
         batch: false,
+        session: None,
     })
     .encode();
     cases.extend([
@@ -803,7 +810,8 @@ fn each_order_field_is_refused_out_of_range() {
             Refusal::Field(words::CONF_BYTES),
         ),
         (with(trial, BODY + 9, &[2]), Refusal::Field("batch")),
-        (with(trial, BODY + 10, &[1]), Refusal::Padding),
+        (with(trial, BODY + 10, &[2]), Refusal::Field("session")),
+        (with(trial, BODY + 11, &[1]), Refusal::Padding),
         (with(Order::GoBack.encode(), BODY, &[1]), Refusal::Padding),
         (with(Order::Keep.encode(), BODY, &[1]), Refusal::Padding),
     ]);
@@ -1266,6 +1274,7 @@ fn the_kernels_log_and_font_and_a_reloads_file_come_with_a_descriptor() {
         kind: TrialKind::Trial,
         conf: ConfFile { bytes: 1 },
         batch: true,
+        session: None,
     });
     for order in [
         Order::Kmsg,

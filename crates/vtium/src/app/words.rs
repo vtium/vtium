@@ -147,6 +147,31 @@ pub const TRIAL_TIMED_OUT: &str = "vtium goes back to the configuration that ran
 /// The log line of a trial that ended with the new configuration kept.
 pub const TRIAL_KEPT: &str = "vtium kept the configuration from the live trial.";
 
+/// The log line of a preview that names no session, or one that vtium
+/// does not run, so vtium does not try it.
+pub const PREVIEW_NO_SESSION: &str = "vtium did not start the live trial of a route. The request names no session that runs on this VT, and only a session here can keep the route.";
+
+/// The log line of a preview whose new configuration closes the open
+/// policy, so vtium does not try it.
+pub const PREVIEW_CLOSES_POLICY: &str = "vtium did not start the live trial of a route. The new configuration uses a closed policy, and a live trial of a route cannot turn on the closed policy.";
+
+/// The log line of a preview that a person kept with `k` for the session
+/// in console `console` of display group `head`.
+pub fn preview_kept(head: &str, console: u64) -> String {
+    format!(
+        "A person pressed k to keep the route from the live trial. vtium runs the new configuration until the session in console {console} of display group {head} ends."
+    )
+}
+
+/// The log line of the configuration that the session in console
+/// `console` of display group `head` kept from a preview, which goes when
+/// that session ends.
+pub fn preview_dropped(head: &str, console: u64) -> String {
+    format!(
+        "The session in console {console} of display group {head} ended. vtium runs the installed configuration again, without the route that session kept."
+    )
+}
+
 /// The log line of a trial that goes back by a restart, because the new
 /// configuration closed the policy that was open, with `supervisor`, the
 /// name of what starts vtium again.

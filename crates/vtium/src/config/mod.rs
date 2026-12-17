@@ -549,11 +549,17 @@ impl Config {
     }
 
     /// Takes `keys` as `from` holds them, each value with where it came
-    /// from; every other key keeps its own.
+    /// from, and a key `from` leaves unset unset; every other key keeps its
+    /// own.
     pub fn take_keys(&mut self, from: &Config, keys: &[&Key]) {
         for key in keys {
-            if let Some(v) = from.values.get(key.name) {
-                self.values.insert(key.name, v.clone());
+            match from.values.get(key.name) {
+                Some(v) => {
+                    self.values.insert(key.name, v.clone());
+                }
+                None => {
+                    self.values.remove(key.name);
+                }
             }
         }
     }

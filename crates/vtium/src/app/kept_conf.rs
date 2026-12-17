@@ -1,0 +1,472 @@
+//! The configuration that a person kept from the live trial of a route,
+//! which runs in that person's session until they log out.
+//!
+//! The Flow tab's live trial of a route, and `vtium-config route use`, ask
+//! root through sudo for a `preview` on the control socket, naming the
+//! session that asked by its display group and its console. vtium tries
+//! the staged candidate as it tries any (`conf_trial.rs`). `k` keeps it:
+//! vtium answers `ok`, and the candidate goes on running. Any other key,
+//! the end of the count, or a connection that closes before `k`, goes
+//! back and answers `error reverted`.
+//!
+//! A kept candidate lasts as long as a look that a session keeps
+//! (`look_trial.rs`). vtium lays it over each vtium.conf it reads, at a
+//! reload or at the trial of a configuration, so a reload keeps it, until
+//! the session that asked for it ends: the person has logged out of that
+//! console, and vtium runs the installed configuration again. A restart of
+//! vtium is a new start, so it drops the kept candidate, since it lives in
+//! memory alone. A second kept preview takes the place of the first.
+//!
+//! The candidate is laid as the changes it made to the file that ran when
+//! its trial began. vtium compares the two files part by part: each key of
+//! the top level, by its name, and each section, by its heading. Each part
+//! that the candidate added, changed or removed is laid over the file read,
+//! in place of that file's own part of the same name, and every other part
+//! stays as the file read has it. So a route's display group and the rules
+//! it changed stay, and a reload's other changes take effect.
+//!
+//! The kept candidate also keeps drawing the resources its batch made
+//! active: while it runs, the console's gate opens each path the batch held
+//! when `k` kept it, besides those the installed batch lists. A candidate
+//! that closes the open policy that runs is refused before anything
+//! applies, since a kept closed policy would refuse every reload until a
+//! restart.
+//!
+//! References:
+//! - The UI spec's rules on every screen, rule 4 (docs/design-notes/vtium-config/ui-spec/every-screen.md): the Flow tab's live trial of a route is a Use, and a confirmed route lasts as long as a confirmed look: until the person logs out of that VT, through a reload, and not through a restart.
+//! - ADR-1401 D12, its dated note of 2026-12-16: the preview's `k` keeps the change as rules 4 and 5 say.
+
+use std::path::PathBuf;
+
+use vtium_settings::control::{Answer, Session};
+
+use super::conf_trial::closes;
+use super::{App, words};
+use crate::config::{Config, File, Loaded};
+use vtium_settings::keys::Key;
+
+/// The configuration a person kept from a preview, and whose session keeps
+/// it.
+pub(super) struct KeptConf {
+    /// The display group of the session that asked for the preview, by its
+    /// name.
+    pub(super) head: String,
+    /// That session's console, by its id.
+    pub(super) console: u64,
+    /// The file that ran when the preview began, without the looks that
+    /// sessions keep.
+    base: Vec<u8>,
+    /// The candidate as root staged it, which `k` kept.
+    candidate: Vec<u8>,
+    /// The paths the batch held when `k` kept the candidate.
+    pub(super) paths: Vec<PathBuf>,
+    /// The running configuration when `k` kept the candidate, which gives
+    /// the keys of the top level that the candidate changed.
+    config: Config,
+    /// The keys of the top level that the candidate changed.
+    top: Vec<&'static Key>,
+    /// The vtium.conf vtium read last, from its installed place, without
+    /// the kept candidate laid over it: the file that runs again once the
+    /// session ends.
+    pub(super) installed: Installed,
+}
+
+/// A vtium.conf as vtium read it from its installed place, before the
+/// configuration a session kept was laid over it, and the configuration
+/// read from it.
+pub(super) struct Installed {
+    pub(super) bytes: Vec<u8>,
+    pub(super) config: Config,
+}
+
+/// The configuration a session kept from a preview, once that session
+/// ended: the installed file that runs again, and how the configuration
+/// that runs takes the installed keys back.
+pub(super) struct Dropped {
+    pub(super) bytes: Vec<u8>,
+    config: Config,
+    top: Vec<&'static Key>,
+}
+
+impl Dropped {
+    /// Gives `config` back the keys of the top level that the kept
+    /// candidate changed, as `from`, the installed configuration, or with
+    /// none the one read when the candidate was last laid, sets them.
+    pub(super) fn restore(&self, config: &mut Config, from: Option<&Config>) {
+        config.take_keys(from.unwrap_or(&self.config), &self.top);
+    }
+}
+
+impl KeptConf {
+    /// The candidate `candidate` that `session` kept, which changed
+    /// `base`, the installed file that ran, with `config`, the
+    /// configuration that runs it, and the batch's `paths` when `k` kept
+    /// it.
+    pub(super) fn new(
+        session: Session,
+        base: Installed,
+        candidate: Vec<u8>,
+        config: Config,
+        paths: Vec<PathBuf>,
+    ) -> KeptConf {
+        let top = vtium_settings::keys::reload::changes(&base.bytes, &candidate)
+            .into_iter()
+            .filter(|c| c.place == vtium_settings::keys::reload::Place::Top)
+            .map(|c| c.key)
+            .collect();
+        KeptConf {
+            head: session.head,
+            console: session.console,
+            base: base.bytes.clone(),
+            installed: base,
+            candidate,
+            paths,
+            config,
+            top,
+        }
+    }
+
+    /// `loaded`, a vtium.conf that was read, with the kept candidate's
+    /// changes laid over its bytes, and the keys of the top level that the
+    /// candidate changed taken as the candidate sets them.
+    pub(super) fn lay(&self, loaded: &mut Loaded, file: &[u8]) {
+        loaded.file = File::Read(lay(&self.base, &self.candidate, file));
+        loaded.config.take_keys(&self.config, &self.top);
+    }
+}
+
+impl App {
+    /// Whether vtium runs `session`: a display group of its name with a
+    /// console of its id.
+    pub(super) fn runs_session(&self, session: &Session) -> bool {
+        self.heads
+            .iter()
+            .filter(|h| h.name() == session.head)
+            .any(|h| h.consoles().any(|c| c.id == session.console))
+    }
+
+    /// Whether `loaded`, a candidate, closes the open policy that runs.
+    pub(super) fn closes_policy(&self, loaded: &Loaded) -> bool {
+        let start = self.head_file(&loaded.path, &loaded.file);
+        closes(self.outcome, self.outcome.reload(&start.read()))
+    }
+
+    /// `loaded`, a vtium.conf read for a reload or the trial of a
+    /// configuration, with the configuration a session kept from a preview
+    /// laid over it. Returns the file as it was read, which becomes the
+    /// installed file the kept configuration lies over once it runs, or
+    /// `None` where no session keeps one.
+    pub(super) fn lay_kept_conf(&self, loaded: &mut Loaded) -> Option<Installed> {
+        let conf = self.kept_conf.as_ref()?;
+        let File::Read(raw) = &loaded.file else {
+            return None;
+        };
+        let installed = Installed {
+            bytes: raw.clone(),
+            config: loaded.config.clone(),
+        };
+        conf.lay(loaded, &installed.bytes);
+        Some(installed)
+    }
+
+    /// The paths the batch held when `k` kept a preview's candidate, which
+    /// the console's gate keeps open while that candidate runs.
+    pub(super) fn kept_paths(&self) -> &[PathBuf] {
+        self.kept_conf.as_ref().map_or(&[], |c| c.paths.as_slice())
+    }
+
+    /// `k` kept the preview that runs: vtium answers `ok`, and the
+    /// candidate goes on running for the session that asked, in place of a
+    /// configuration a session kept before. The candidate's changes lie
+    /// over the installed file vtium read last, and the batch keeps every
+    /// path it holds now.
+    pub(super) fn keep_preview(&mut self) {
+        let Some(ran) = self.ran.as_mut() else {
+            return;
+        };
+        let Some(serving) = ran.serving.take() else {
+            return;
+        };
+        let Some((session, candidate)) = serving.preview.clone() else {
+            return;
+        };
+        let base = match self.kept_conf.take() {
+            Some(conf) => conf.installed,
+            None => Installed {
+                bytes: self
+                    .conf_base
+                    .clone()
+                    .unwrap_or_else(|| ran.bytes().to_vec()),
+                config: ran.config().clone(),
+            },
+        };
+        let paths = crate::font::gate()
+            .batch
+            .entries()
+            .iter()
+            .map(|vtium_settings::batch::Entry::Path(p)| p.clone())
+            .collect();
+        self.keep();
+        log::info!("{}", words::preview_kept(&session.head, session.console));
+        let config = self.config.clone();
+        self.kept_conf = Some(KeptConf::new(session, base, candidate, config, paths));
+        serving.say(&Answer::Ok(Vec::new()).to_string());
+    }
+
+    /// The session in console `id` of the display group `head` ended. A
+    /// preview it asked for goes back, and the configuration it kept from
+    /// a preview goes. Returns the installed file vtium read last, which
+    /// runs again, with the looks that other sessions keep. While a trial
+    /// runs, vtium changes nothing, the configuration goes once that trial
+    /// ends, and this returns `None`, as it does where the session kept no
+    /// configuration.
+    pub(super) fn conf_session_ended(&mut self, head: &str, id: u64) -> Option<Dropped> {
+        let asked = self
+            .served()
+            .and_then(|s| s.preview.as_ref())
+            .is_some_and(|(s, _)| s.head == head && s.console == id);
+        if asked {
+            self.end_back(Some(&Answer::Reverted), vtium_term::TrialOutcome::Reverted);
+        }
+        let conf = self
+            .kept_conf
+            .take_if(|c| c.head == head && c.console == id)?;
+        log::info!("{}", words::preview_dropped(head, id));
+        let dropped = Dropped {
+            bytes: conf.installed.bytes,
+            config: conf.installed.config,
+            top: conf.top,
+        };
+        match self.ran.as_mut() {
+            Some(ran) => {
+                ran.dropped = Some(dropped);
+                None
+            }
+            None => Some(dropped),
+        }
+    }
+}
+
+/// One part of a vtium.conf: a key of the top level by its name, or a
+/// section by its heading.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Part {
+    Key(Vec<u8>),
+    Section(Vec<u8>),
+}
+
+/// The lines of a vtium.conf, each with its newline, by the part each
+/// belongs to: the top level's key lines by their key, the top level's
+/// other lines under `None`, and each section's lines, its heading first.
+struct Parts<'a> {
+    top: Vec<(Option<Part>, &'a [u8])>,
+    sections: Vec<(Part, Vec<&'a [u8]>)>,
+}
+
+/// The name a heading line gives its section: the text up to `]`, its
+/// words one space apart, so `[display-group  a]` and `[display-group a]`
+/// name one section.
+fn heading_name(line: &[u8]) -> Vec<u8> {
+    let end = line
+        .iter()
+        .position(|&b| b == b']')
+        .map_or(line.len(), |at| at.saturating_add(1));
+    let text = line.get(..end).unwrap_or(line);
+    text.split(u8::is_ascii_whitespace)
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(&b' ')
+}
+
+/// Whether `line`, after its leading blanks, begins a section.
+fn is_heading(line: &[u8]) -> bool {
+    line.iter()
+        .find(|b| !matches!(b, b' ' | b'\t'))
+        .is_some_and(|&b| b == b'[')
+}
+
+/// The parts of the vtium.conf `bytes`.
+fn parts(bytes: &[u8]) -> Parts<'_> {
+    let mut out = Parts {
+        top: Vec::new(),
+        sections: Vec::new(),
+    };
+    for line in bytes.split_inclusive(|&b| b == b'\n') {
+        if is_heading(line) {
+            out.sections
+                .push((Part::Section(heading_name(line)), vec![line]));
+            continue;
+        }
+        match out.sections.last_mut() {
+            Some((_, lines)) => lines.push(line),
+            None => {
+                let key = vtium_settings::key_line(line).map(|k| Part::Key(k.key.to_vec()));
+                out.top.push((key, line));
+            }
+        }
+    }
+    out
+}
+
+impl<'a> Parts<'a> {
+    /// The lines of `part`, `None` where the file has no such part.
+    fn of(&self, part: &Part) -> Option<Vec<&'a [u8]>> {
+        match part {
+            Part::Key(_) => {
+                let lines: Vec<&[u8]> = self
+                    .top
+                    .iter()
+                    .filter(|(p, _)| p.as_ref() == Some(part))
+                    .map(|(_, line)| *line)
+                    .collect();
+                (!lines.is_empty()).then_some(lines)
+            }
+            Part::Section(_) => self
+                .sections
+                .iter()
+                .find(|(p, _)| p == part)
+                .map(|(_, lines)| lines.clone()),
+        }
+    }
+
+    /// Every part the file has, each once.
+    fn names(&self) -> Vec<Part> {
+        let mut names: Vec<Part> = self
+            .top
+            .iter()
+            .filter_map(|(p, _)| p.clone())
+            .chain(self.sections.iter().map(|(p, _)| p.clone()))
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+}
+
+/// `file` with each part that `candidate` added, changed or removed from
+/// `base` laid over it in place of the file's own part of that name. A key
+/// of the top level goes where the file sets it, or after the file's other
+/// top-level lines; a section goes where the file has it, or at the end.
+/// Every other line stays as `file` has it. Over `base` itself, or over
+/// a file that is the candidate already, the candidate is laid whole.
+fn lay(base: &[u8], candidate: &[u8], file: &[u8]) -> Vec<u8> {
+    if file == base || file == candidate {
+        return candidate.to_vec();
+    }
+    let (was, now, read) = (parts(base), parts(candidate), parts(file));
+    let mut names = was.names();
+    names.extend(now.names());
+    names.sort();
+    names.dedup();
+    let changed: Vec<(Part, Option<Vec<&[u8]>>)> = names
+        .into_iter()
+        .filter(|p| was.of(p) != now.of(p))
+        .map(|p| {
+            let lines = now.of(&p);
+            (p, lines)
+        })
+        .collect();
+    let laid = |part: &Part| changed.iter().find(|(p, _)| p == part);
+    let mut out: Vec<u8> = Vec::with_capacity(file.len().max(candidate.len()));
+    let mut placed: Vec<&Part> = Vec::new();
+    for (part, line) in &read.top {
+        match part.as_ref().and_then(laid) {
+            Some((p, lines)) => {
+                if !placed.contains(&p) {
+                    placed.push(p);
+                    for l in lines.iter().flatten() {
+                        push_line(&mut out, l);
+                    }
+                }
+            }
+            None => push_line(&mut out, line),
+        }
+    }
+    for (p, lines) in &changed {
+        if matches!(p, Part::Key(_)) && !placed.contains(&p) {
+            placed.push(p);
+            for l in lines.iter().flatten() {
+                push_line(&mut out, l);
+            }
+        }
+    }
+    for (part, lines) in &read.sections {
+        let lines = match laid(part) {
+            Some((p, now)) => {
+                placed.push(p);
+                now.clone().unwrap_or_default()
+            }
+            None => lines.clone(),
+        };
+        for l in lines {
+            push_line(&mut out, l);
+        }
+    }
+    for (p, lines) in &changed {
+        if matches!(p, Part::Section(_)) && !placed.contains(&p) {
+            for l in lines.iter().flatten() {
+                push_line(&mut out, l);
+            }
+        }
+    }
+    out
+}
+
+/// Adds `line` to `out`, with a newline where it has none, so a last line
+/// without one never joins the next.
+fn push_line(out: &mut Vec<u8>, line: &[u8]) {
+    out.extend_from_slice(line);
+    if !line.ends_with(b"\n") {
+        out.push(b'\n');
+    }
+}
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+mod tests {
+    use super::*;
+
+    const BASE: &str = "version = 1\nfont-size = 12\n[display-group console]\nvt = 5\n[rules]\ndisplay connector:eDP-1 -> console\n";
+    const ROUTE: &str = "version = 1\nfont-size = 12\n[display-group console]\nvt = 5\n[display-group display-group-1]\n[rules]\ndisplay connector:eDP-1 -> console\ndisplay connector:HDMI-A-1 -> display-group-1\n";
+
+    fn text(bytes: &[u8]) -> String {
+        String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    // Laid over the file it was made from, or over itself, the candidate
+    // is the candidate.
+    #[test]
+    fn the_candidate_laid_over_its_own_base_or_itself_is_the_candidate() {
+        let (base, route) = (BASE.as_bytes(), ROUTE.as_bytes());
+        assert_eq!(text(&lay(base, route, base)), ROUTE);
+        assert_eq!(text(&lay(base, route, route)), ROUTE);
+    }
+
+    // A file that changed elsewhere keeps its own changes, and takes the
+    // route's display group and rules: a key of the top level that the
+    // route left alone, a look it added, and a display group it removed.
+    #[test]
+    fn a_reload_keeps_its_own_changes_and_takes_the_route_s() {
+        let read = "version = 1\nfont-size = 16\n[look big]\nfont-size = 20\n[display-group console]\nvt = 5\nlook = big\n[rules]\ndisplay connector:eDP-1 -> console\n";
+        let laid = text(&lay(BASE.as_bytes(), ROUTE.as_bytes(), read.as_bytes()));
+        assert_eq!(
+            laid,
+            "version = 1\nfont-size = 16\n[look big]\nfont-size = 20\n[display-group console]\nvt = 5\nlook = big\n[rules]\ndisplay connector:eDP-1 -> console\ndisplay connector:HDMI-A-1 -> display-group-1\n[display-group display-group-1]\n"
+        );
+        let gone = "version = 1\n[display-group a]\n[display-group b]\n";
+        let less = "version = 1\npolicy = open\n[display-group a]\n";
+        let laid = text(&lay(gone.as_bytes(), less.as_bytes(), gone.as_bytes()));
+        assert_eq!(laid, "version = 1\npolicy = open\n[display-group a]\n");
+    }
+
+    // A section's heading names it with its words one space apart and its
+    // comment left out.
+    #[test]
+    fn a_heading_names_its_section_by_its_words() {
+        assert_eq!(
+            heading_name(b"  [display-group   a]  # left\n"),
+            b"[display-group a]"
+        );
+        assert_eq!(heading_name(b"[rules]\n"), b"[rules]");
+    }
+}

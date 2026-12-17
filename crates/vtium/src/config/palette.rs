@@ -260,14 +260,14 @@ mod tests {
         };
         let rule = Rule::new(Trust::owner(me)).below(&dir);
         let trust = Trust::owner(me).below(&dir);
-        let _ = crate::font::load_batch(&places(true), &trust, rule.clone());
+        let _ = crate::font::load_batch(&places(true), &trust, rule.clone(), &[]);
         assert!(
             file_palette("palette-threads").is_some(),
             "the listed scheme"
         );
         let empty = places(false);
         let other = std::thread::spawn(move || {
-            let _ = crate::font::load_batch(&empty, &trust, rule);
+            let _ = crate::font::load_batch(&empty, &trust, rule, &[]);
             file_palette("palette-threads").is_some()
         });
         assert_eq!(

@@ -569,11 +569,12 @@ impl App {
     }
 
     /// The session in console `id` of head `h` ended. A trial of a look
-    /// that the console asked for goes back, and a look that its session
-    /// kept goes: the head draws the configuration again with the looks
-    /// that other sessions keep. While the trial of a configuration runs,
-    /// vtium changes nothing, and the look goes from the screen once that
-    /// trial ends, whether it goes back or is kept.
+    /// or a preview that the console asked for goes back, and a look that
+    /// its session kept goes, as does the configuration it kept from a
+    /// preview (`kept_conf.rs`): the head draws the configuration again
+    /// with the looks that other sessions keep. While the trial of a
+    /// configuration runs, vtium changes nothing, and the look goes from
+    /// the screen once that trial ends, whether it goes back or is kept.
     pub(super) fn look_session_ended(&mut self, h: usize, id: u64, now: Instant) {
         let Some(head) = self.heads.get(h).map(|head| head.name().to_owned()) else {
             return;
@@ -584,6 +585,7 @@ impl App {
         if asked {
             self.end_back(None, TrialOutcome::Reverted);
         }
+        let dropped = self.conf_session_ended(&head, id);
         let ended = |k: &Laid| k.head == head && k.console == id;
         let before = self.kept_looks.len();
         self.kept_looks.retain(|k| !ended(k));
@@ -600,14 +602,18 @@ impl App {
             }
             return;
         }
-        if !gone {
+        if !gone && dropped.is_none() {
             return;
         }
-        let base = self
-            .conf_base
-            .clone()
+        if let Some(dropped) = &dropped {
+            dropped.restore(&mut self.config, None);
+        }
+        let base = dropped
+            .map(|d| d.bytes)
+            .or_else(|| self.conf_base.clone())
             .unwrap_or_else(|| self.running_file.clone());
-        self.lay_again(&base, &[head], now);
+        let ended: Vec<String> = gone.then_some(head).into_iter().collect();
+        self.lay_again(&base, &ended, now);
     }
 }
 

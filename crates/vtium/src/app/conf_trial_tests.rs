@@ -445,7 +445,7 @@ fn a_trial_of_a_candidate_that_changes_nothing_that_runs_answers_runs() {
     }
     let dir = Scratch::new("conf-trial-runs-preview");
     let (mut lp, mut app, path) = serve(&dir, true, &running(), &running());
-    let _preview = ask(&path, "preview");
+    let _preview = ask(&path, &preview_for(&app, "a"));
     turns(&mut lp, &mut app, Instant::now());
     assert!(app.trial_runs(), "a preview runs whatever it changes");
 }
@@ -595,12 +595,25 @@ fn a_kept_trial_waits_for_installed_past_its_count() {
     assert!(!app.trial_runs());
 }
 
-// A preview answers once, at its end, and always goes back: after 10 s
-// with `error reverted`, and on `k` with `ok`. A preview whose connection
-// closes goes back at once. It shows the preview's countdown and takes
-// the keyboards' keys as a trial does.
+/// The line that asks for a preview for the session shown on head `name`.
+fn preview_for(app: &App, name: &str) -> String {
+    let a = super::reload_tests::at(app, name);
+    format!("preview {name} {}", app.heads[a].console.id)
+}
+
+// A preview answers once, at its end. After 10 s with no key, and on any
+// other key than `k`, it goes back and answers `error reverted`; a preview
+// whose connection closes goes back at once. It shows the preview's
+// countdown and takes the keyboards' keys as a trial does. `k` answers
+// `ok`, and the candidate goes on running for the session that asked: a
+// reload keeps it, and once that session ends, vtium runs the installed
+// configuration again, which a reload then keeps.
+//
+// References:
+// - The UI spec's rules on every screen, rule 4: a confirmed route lasts as long as a confirmed look, until the person logs out of that VT, through a reload.
 #[test]
-fn a_preview_always_goes_back_and_k_answers_ok() {
+fn k_on_a_preview_keeps_the_candidate_until_the_session_that_asked_ends() {
+    use crate::head::chord::HeadChord;
     // the seat runs on past its 10 s with no display drawn anew, so it
     // waits for a display for ever
     const WAITS: &str = "display-wait = forever\n";
@@ -611,9 +624,15 @@ fn a_preview_always_goes_back_and_k_answers_ok() {
         &format!("{WAITS}{}", candidate()),
     );
     let node = keyboard(&mut app);
-    let nord = Palette::named("nord").unwrap();
+    let (nord, legacy) = (
+        Palette::named("nord").unwrap(),
+        Palette::named("legacy").unwrap(),
+    );
     let start = Instant::now();
-    let preview = ask(&path, "preview");
+    let a = super::reload_tests::at(&app, "a");
+    assert!(app.open_console(a, start), "a second console on a");
+    turns(&mut lp, &mut app, start);
+    let preview = ask(&path, &preview_for(&app, "a"));
     turns(&mut lp, &mut app, start);
     assert!(app.trial_runs());
     assert!(app.trial_counts(), "its count runs from the drawn notice");
@@ -631,19 +650,99 @@ fn a_preview_always_goes_back_and_k_answers_ok() {
         "error reverted"
     );
     assert_eq!(app.config.text(&keys::PALETTE), Some("legacy"));
-    let preview = ask(&path, "preview");
-    turns(&mut lp, &mut app, start);
-    app.device_input(node, press(0x6b, Mods::empty()), start);
-    assert_eq!(heard(&mut lp, &mut app, &preview, start), "ok");
-    assert!(!app.trial_runs());
-    assert_eq!(app.config.text(&keys::PALETTE), Some("legacy"));
     // the preview's connection closes: it goes back with no answer
-    let preview = ask(&path, "preview");
+    let preview = ask(&path, &preview_for(&app, "a"));
     turns(&mut lp, &mut app, start);
     assert!(app.trial_runs());
     rustix::net::shutdown(&preview, rustix::net::Shutdown::Write).unwrap();
     assert_eq!(heard(&mut lp, &mut app, &preview, start), "");
     assert!(!app.trial_runs());
+    assert_eq!(drawn(&app), legacy.color(1));
+    // k keeps the candidate
+    let preview = ask(&path, &preview_for(&app, "a"));
+    turns(&mut lp, &mut app, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    assert_eq!(heard(&mut lp, &mut app, &preview, start), "ok");
+    assert!(!app.trial_runs());
+    assert_eq!(drawn(&app), nord.color(1), "kept");
+    assert_eq!(app.reload(), Ok(Vec::new()), "a reload");
+    turns(&mut lp, &mut app, start);
+    assert_eq!(drawn(&app), nord.color(1), "the reload kept it");
+    assert!(ids(&app, "a").contains(&2), "and the candidate's rule");
+    app.chord(Some(a), HeadChord::CloseConsole, false, start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(drawn(&app), legacy.color(1), "it went with its session");
+    assert!(!ids(&app, "a").contains(&2));
+    assert_eq!(app.reload(), Ok(Vec::new()), "a reload");
+    turns(&mut lp, &mut app, start);
+    assert_eq!(drawn(&app), legacy.color(1), "and the reload keeps that");
+}
+
+// A preview names the session that asked for it, by its display group
+// and its console. A preview that names none, or a session vtium does not
+// run, gets `error no-session`, and nothing is tried.
+#[test]
+fn a_preview_for_a_session_vtium_does_not_run_gets_no_session() {
+    let dir = Scratch::new("conf-trial-preview-session");
+    let (mut lp, mut app, path) = served(&dir, true);
+    let id = app.heads[super::reload_tests::at(&app, "a")].console.id;
+    for line in [
+        "preview".to_owned(),
+        format!("preview a {}", id.wrapping_add(7)),
+        format!("preview c {id}"),
+    ] {
+        let conn = ask(&path, &line);
+        assert_eq!(
+            heard(&mut lp, &mut app, &conn, Instant::now()),
+            "error no-session",
+            "{line}"
+        );
+        assert!(!app.trial_runs(), "{line}");
+    }
+}
+
+// A preview of a candidate that closes the open policy gets `error
+// closes-policy` before anything applies, wherever a supervisor would
+// start vtium again: a kept closed policy would refuse every reload until
+// a restart.
+#[test]
+fn a_preview_that_closes_the_policy_gets_closes_policy() {
+    let dir = Scratch::new("conf-trial-preview-closes");
+    let (mut lp, mut app, path) = served_with(&dir, &running(), &closed());
+    app.set_supervisor(Supervisor::Init);
+    let conn = ask(&path, &preview_for(&app, "a"));
+    assert_eq!(
+        heard(&mut lp, &mut app, &conn, Instant::now()),
+        "error closes-policy"
+    );
+    assert!(!app.trial_runs());
+    assert_eq!(app.outcome.policy, vtium_settings::Policy::Open);
+}
+
+// A kept preview keeps drawing what its staged batch made active: a
+// reload of the installed batch, which lacks it, leaves it active while
+// the candidate runs.
+#[test]
+fn a_kept_preview_keeps_the_resources_its_batch_made_active() {
+    let dir = Scratch::new("conf-trial-preview-batch");
+    let applied = activates(&dir, "applied.palette");
+    let (mut lp, mut app, path, _) = batched(&dir, &candidate(), &applied);
+    let new = activates(&dir, "new.palette");
+    write(&dir.join("trial").join("batch.conf"), &new);
+    let node = keyboard(&mut app);
+    let start = Instant::now();
+    let preview = ask(&path, &preview_for(&app, "a"));
+    turns(&mut lp, &mut app, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    assert_eq!(heard(&mut lp, &mut app, &preview, start), "ok");
+    std::fs::remove_dir_all(dir.join("trial")).unwrap();
+    assert_eq!(app.reload(), Ok(Vec::new()), "a reload");
+    let gate = crate::font::gate();
+    assert!(gate.holds(&dir.join("new.palette")), "the kept batch's");
+    assert!(
+        gate.holds(&dir.join("applied.palette")),
+        "the installed batch's"
+    );
 }
 
 // vtium tries a candidate only where root owns it and no one else can
@@ -1035,16 +1134,18 @@ fn closed() -> String {
     candidate().replace("version = 1\n", "version = 1\npolicy = closed\n")
 }
 
-// A trial or a preview of a candidate that closes the open policy, asked
-// for where vtium found no supervisor at its start, gets `error
-// no-supervisor` before anything applies: the color scheme and the policy
-// that ran stay, and no trial runs. Under init, the same trial applies.
+// A trial of a candidate that closes the open policy, asked for where
+// vtium found no supervisor at its start, gets `error no-supervisor`
+// before anything applies: the color scheme and the policy that ran stay,
+// and no trial runs. Under init, the same trial applies. A preview of it
+// gets `error closes-policy` (below).
 #[test]
 fn a_closed_candidate_under_open_with_no_supervisor_gets_no_supervisor() {
     let dir = Scratch::new("conf-trial-no-supervisor");
     let (mut lp, mut app, path) = served_with(&dir, &running(), &closed());
     let legacy = Palette::named("legacy").unwrap();
-    for request in ["trial", "preview"] {
+    {
+        let request = "trial";
         let conn = ask(&path, request);
         assert_eq!(
             heard(&mut lp, &mut app, &conn, Instant::now()),

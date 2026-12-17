@@ -7593,6 +7593,7 @@ fn a_qualifying_font(
         &places,
         &vtium::font::trust().below(&dir),
         vtium_settings::cullet::Rule::new(vtium_settings::Trust::owner(me)).below(&dir),
+        &[],
     );
     let kinds = dir.join("kinds");
     let go = held.then(|| go_fifo(&dir));

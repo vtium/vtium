@@ -78,7 +78,9 @@ impl App {
     pub(super) fn batch_changed(&mut self, now: bool) {
         let before = font::gate();
         let (places, rule) = &self.batch_places;
-        let Some(found) = font::load_batch(places, &self.font_sources.trust, rule.clone()) else {
+        let kept = self.kept_paths();
+        let Some(found) = font::load_batch(places, &self.font_sources.trust, rule.clone(), kept)
+        else {
             return;
         };
         found.log();

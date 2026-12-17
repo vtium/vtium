@@ -703,8 +703,8 @@ fn a_refused_reload_leaves_the_kept_look_until_the_session_ends() {
     assert_eq!(app.kept_looks, []);
 }
 
-// A preview always goes back, and so do a trial a key sends back and a
-// `revert`: what ran before runs again, the looks that sessions keep and
+// A preview and a trial whose connection closes before a key go back:
+// what ran before runs again, the looks that sessions keep and
 // the sections they lie under included, even where the candidate held no
 // place for a kept look, or gave a kept look's section name to a look of
 // its own. The session's end still takes the look away.
@@ -724,8 +724,9 @@ fn a_configuration_s_trial_that_goes_back_leaves_the_kept_looks_as_they_were() {
     let no_a = "version = 1\npalette = legacy\n[display-group b]\n[rules]\ndisplay * -> b\n";
     for candidate in [taken.as_str(), no_a] {
         super::conf_trial_tests::stage(&mut app, &dir, candidate);
-        for request in ["preview", "trial"] {
-            let conn = super::conf_trial_tests::ask(&path, request);
+        let console = app.heads[at(&app, "a")].console.id;
+        for request in [format!("preview a {console}"), "trial".to_owned()] {
+            let conn = super::conf_trial_tests::ask(&path, &request);
             turns(&mut lp, &mut app, start);
             assert!(app.trial_runs(), "{request}: {candidate}");
             rustix::net::shutdown(&conn, rustix::net::Shutdown::Write).unwrap();

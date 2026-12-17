@@ -267,6 +267,7 @@ fn activate(dir: &Scratch) {
         &places,
         &trust,
         vtium_settings::cullet::Rule::new(trust.clone()),
+        &[],
     );
 }
 
