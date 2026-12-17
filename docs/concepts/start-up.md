@@ -50,7 +50,7 @@ Under the closed policy, it can happen that none of the surviving heads has a di
 
 **What to do.** Run `vtium check-config /etc/vtium/vtium.conf` to see each error with its line. Fix the file, then restart vtium or reboot.
 
-**How to avoid it.** Edit the file with `vtium config edit --install`. When your editor exits, it checks the file and prints each error with its line. It installs the file only when the check passes.
+**How to avoid it.** Edit the file with `vtium config edit --install`. When your editor exits, it checks the file and prints each error with its line. It installs the file when the check passes. When the check finds problems, it asks whether to install anyway, and offers to list them or to edit the file again.
 
 ### vtium.conf has errors and counts as closed: all input is off.
 
