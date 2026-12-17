@@ -109,13 +109,13 @@
 <text x="808" y="594" font-size="12" text-anchor="middle" fill="#1f2933">files, and draws each style</text>
 <text x="808" y="610" font-size="12" text-anchor="middle" fill="#1f2933">from its own file at the</text>
 <text x="808" y="626" font-size="12" text-anchor="middle" fill="#1f2933">character cell's size</text>
-<!-- the session switches the font -->
+<!-- the session uses a look, and so its font set -->
 <rect x="672" y="660" width="272" height="108" fill="#fbecd0" stroke="#9aa5b1" stroke-width="1"/>
 <text x="688" y="682" font-size="14" fill="#1f2933">your session</text>
-<text x="808" y="702" font-size="13" text-anchor="middle" fill="#1f2933">vtium config use-frit NAME</text>
-<text x="808" y="722" font-size="12" text-anchor="middle" fill="#1f2933">switches the console's font</text>
-<text x="808" y="738" font-size="12" text-anchor="middle" fill="#1f2933">with OSC 50 until the session</text>
-<text x="808" y="754" font-size="12" text-anchor="middle" fill="#1f2933">ends, while allow-font-ops is on</text>
+<text x="808" y="702" font-size="13" text-anchor="middle" fill="#1f2933">vtium config look use NAME</text>
+<text x="808" y="722" font-size="12" text-anchor="middle" fill="#1f2933">tries the look with OSC 50;</text>
+<text x="808" y="738" font-size="12" text-anchor="middle" fill="#1f2933">k in vtium's banner keeps its</text>
+<text x="808" y="754" font-size="12" text-anchor="middle" fill="#1f2933">font set until the session ends</text>
 <line x1="672" y1="714" x2="562" y2="714" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
 <text x="615" y="706" font-size="12" text-anchor="middle" fill="#1f2933">OSC 50</text>
 <!-- legend -->

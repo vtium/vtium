@@ -15,7 +15,7 @@
 //! native, which says what styled output may use there, and asks the
 //! terminal only when that is safe. [`env`](mod@env) reads what `TERM`, `COLORTERM`
 //! and `NO_COLOR` say of it. [`raw`] asks a batch of queries in raw mode
-//! and waits for the replies, which `use-frit`, `preview` and the probe
+//! and waits for the replies, which `look use`, `preview` and the probe
 //! do, and [`reply`] reads the replies, for those batches and for the
 //! TUI's decoders. [`query`] holds the queries' bytes.
 //!

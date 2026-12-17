@@ -1715,7 +1715,6 @@ pub const ALLOW_FONT_OPS: Key = Key {
     what: "Let programs switch the console's font, and ask which font is in use, with OSC 50.\n\n\
            A program switches with `OSC 50 ; NAME ST` and asks with `OSC 50 ; ? ST`. vtium reads both as xterm's control sequences define OSC 50.\n\n\
            A switch lasts until that program's session ends. vtium then returns to the font and size that `font-name` and `font-size` set.\n\n\
-           [docs] `vtium-config use-frit NAME` switches the font with the same sequence.\n\n\
            [docs] The query reports the name of the font on screen: the name of a font set or of a built-in font. For a font that `font-name` gives as a file's path or as a font family, the query reports that path or the family's name. A program can send that name back to return to that font.\n\n\
            When off, vtium ignores OSC 50, queries included.\n\n\
            [docs] The key is on by default. A program can choose an installed font set, a built-in font, or the font that its console started in. A program can also choose a font file that root installed and activated. vtium takes such a file only when the file is active and sits in a folder that vtium searches for fonts. A file is active when `batch.conf` or a list in `/usr/share/vtium/batch.d` or `/etc/vtium/batch.d` names it. Root must own that folder, and only root can change that folder or a folder above it. See [Active fonts](fonts.md#active-fonts).\n\n\

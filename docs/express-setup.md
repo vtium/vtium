@@ -60,13 +60,14 @@ $ sudo systemctl start vtium@tty3.service
 
 ## Try other fonts
 
-In a session in vtium, these commands switch the console to another font set until you log out:
+In a session in vtium, these commands add to your draft a look that uses the font set `jetbrains-mono`, and then use that look on the console:
 
 ```
-$ vtium config use-frit jetbrains-mono
-$ vtium config use-frit monoid
-$ vtium config use-frit cullet-mono
+$ vtium config look add jetbrains --frit jetbrains-mono
+$ vtium config look use jetbrains
 ```
+
+vtium's banner counts down across the top of the display. Press `k` to keep the look until you log out, or any other key to put the console back.
 
 Ctrl+= zooms in and Ctrl+- zooms out, also until you log out.
 

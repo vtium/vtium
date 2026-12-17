@@ -118,9 +118,9 @@
 <!-- your session -->
 <rect x="664" y="628" width="280" height="96" fill="#fbecd0" stroke="#9aa5b1" stroke-width="1"/>
 <text x="680" y="652" font-size="14" fill="#1f2933">your session, at the console</text>
-<text x="804" y="674" font-size="13" text-anchor="middle" fill="#1f2933">vtium config use-frit NAME</text>
+<text x="804" y="674" font-size="13" text-anchor="middle" fill="#1f2933">vtium config look use NAME</text>
 <text x="804" y="694" font-size="12" text-anchor="middle" fill="#1f2933">asks with OSC 50, and vtium</text>
-<text x="804" y="710" font-size="12" text-anchor="middle" fill="#1f2933">reads that frit and uses it</text>
+<text x="804" y="710" font-size="12" text-anchor="middle" fill="#1f2933">tries the look and its frit</text>
 <path d="M 944 676 L 952 676 L 952 36 L 946 36" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
 <!-- legend -->
 <text x="24" y="764" font-size="13" fill="#1f2933">owned or run by</text>
