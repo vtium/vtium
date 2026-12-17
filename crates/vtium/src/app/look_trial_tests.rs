@@ -270,13 +270,12 @@ fn a_request_vtium_cannot_try_is_refused_and_the_refusal_reads_back() {
     assert_eq!(outcome(&mut app, "a"), said("running", "warm"));
 }
 
-// A trial draws only the resources the batch makes active: a look whose
-// font set names a font file the batch does not list is refused, nothing
-// changes, and `trial:?` says why. A look whose fonts are active runs.
-#[test]
-fn a_look_that_needs_a_font_that_is_not_active_is_refused() {
-    let dir = Scratch::new("look-trial-inactive");
-    std::fs::set_permissions(&*dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+/// A seat of one head whose batch lists one font file, with the font set
+/// `t` in its folder of font sets, which names only the built-in Unifont,
+/// and the font set `u`, which names a font file the batch does not list.
+/// Returns the seat and when its head was shown.
+fn batch_seat(dir: &Scratch) -> (Loop<App>, App, Instant) {
+    std::fs::set_permissions(&**dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::write(dir.join("t.vtfrit"), "source=builtin:unifont\n").unwrap();
     let off = dir.join("u.bdf");
     std::fs::write(&off, "STARTFONT 2.1\n").unwrap();
@@ -291,10 +290,10 @@ fn a_look_that_needs_a_font_that_is_not_active_is_refused() {
     let me = rustix::process::geteuid().as_raw();
     let fonts = font::Sources {
         frits: dir.to_path_buf(),
-        trust: Trust::owner(me).below(&dir),
+        trust: Trust::owner(me).below(dir),
         helper: None,
     };
-    let (mut lp, mut app) = super::tests::seat_with(&["--font-name=t"], None, fonts);
+    let (lp, mut app) = super::tests::seat_with(&["--font-name=t"], None, fonts);
     app.add_video(
         PathBuf::from("/dev/mem0"),
         Box::new(super::tests::Still::new(&[(1, "A")])),
@@ -306,23 +305,38 @@ fn a_look_that_needs_a_font_that_is_not_active_is_refused() {
             cmdline: PathBuf::from("/dev/null"),
             ..Places::system()
         },
-        Rule::new(Trust::owner(me)).below(&dir),
+        Rule::new(Trust::owner(me)).below(dir),
     );
     let start = Instant::now();
     super::tests::shown_at(&mut app, start);
-    let ask = |app: &mut App, text: &str| {
-        let request = format!("\x1b]50;trial:look:{}\x07", base64(text));
-        app.term_mut()
-            .unwrap()
-            .parse(request.as_bytes(), &mut |_| {});
-    };
-    let answer = |app: &mut App| {
-        let mut out = Vec::new();
-        app.term_mut()
-            .unwrap()
-            .parse(b"\x1b]50;trial:?\x07", &mut |r| out.extend_from_slice(r));
-        String::from_utf8(out).unwrap()
-    };
+    (lp, app, start)
+}
+
+/// The program on the shown console asks for the trial of the look
+/// `text`.
+fn ask(app: &mut App, text: &str) {
+    let request = format!("\x1b]50;trial:look:{}\x07", base64(text));
+    app.term_mut()
+        .unwrap()
+        .parse(request.as_bytes(), &mut |_| {});
+}
+
+/// What the shown console answers `trial:?`.
+fn answer(app: &mut App) -> String {
+    let mut out = Vec::new();
+    app.term_mut()
+        .unwrap()
+        .parse(b"\x1b]50;trial:?\x07", &mut |r| out.extend_from_slice(r));
+    String::from_utf8(out).unwrap()
+}
+
+// A trial draws only the resources the batch makes active: a look whose
+// font set names a font file the batch does not list is refused, nothing
+// changes, and `trial:?` says why. A look whose fonts are active runs.
+#[test]
+fn a_look_that_needs_a_font_that_is_not_active_is_refused() {
+    let dir = Scratch::new("look-trial-inactive");
+    let (mut lp, mut app, start) = batch_seat(&dir);
     ask(&mut app, "[look big]\nfont-name = u\n");
     turns(&mut lp, &mut app, start);
     assert!(!app.trial_runs(), "a font that is not active");
@@ -331,6 +345,36 @@ fn a_look_that_needs_a_font_that_is_not_active_is_refused() {
     turns(&mut lp, &mut app, start);
     assert!(app.trial_runs(), "a font set whose fonts are active");
     assert_eq!(answer(&mut app), said("running", "small"));
+}
+
+// A look that names a font file by a path the batch does not list is
+// refused the same way whether anything exists at the path or not, so a
+// program learns nothing of the paths that exist: vtium refuses it before
+// it looks at the path at all.
+//
+// References:
+// - ADR-1205 D4: the gate opens only what the batch lists.
+#[test]
+fn a_font_path_the_batch_does_not_list_is_refused_whether_it_exists_or_not() {
+    let dir = Scratch::new("look-trial-unlisted-path");
+    let (mut lp, mut app, start) = batch_seat(&dir);
+    let there = dir.join("u.bdf");
+    let not_there = dir.join("none.bdf");
+    assert!(there.exists() && !not_there.exists());
+    for path in [&there, &not_there] {
+        ask(
+            &mut app,
+            &format!("[look big]\nfont-name = {}\n", path.display()),
+        );
+        turns(&mut lp, &mut app, start);
+        assert!(!app.trial_runs(), "{}", path.display());
+        assert_eq!(
+            answer(&mut app),
+            said("inactive", "big"),
+            "{}",
+            path.display()
+        );
+    }
 }
 
 /// What a head shows that another display group's trial must not change:

@@ -283,8 +283,9 @@ impl App {
 
     /// The first resource that `look` needs and the console's gate does
     /// not open, by its name or its path: a font file that the font set
-    /// it names gives by its path, or a font file it names itself, or its
-    /// color scheme file. `None` where every one is active.
+    /// it names gives by its path, or a font file it names itself, which
+    /// the batch must list, or its color scheme file. `None` where every
+    /// one is active.
     fn not_active(&self, look: &Look) -> Option<String> {
         use vtium_settings::palette;
         let gate = crate::font::gate();
@@ -292,9 +293,15 @@ impl App {
             let value = setting.value.as_str();
             match setting.key.name {
                 "font-name" if value.contains('/') => {
-                    let refused = gate
-                        .open(Path::new(value))
-                        .is_err_and(|r| r.check != vtium_settings::cullet::Check::Missing);
+                    // A path the batch does not list is refused before
+                    // anything looks at it, whether a file is there or not,
+                    // so the answer tells a program nothing of the paths
+                    // that exist, and no mount wakes or hangs for it.
+                    let path = Path::new(value);
+                    let refused = !gate.holds(path)
+                        || gate
+                            .open(path)
+                            .is_err_and(|r| r.check != vtium_settings::cullet::Check::Missing);
                     if refused {
                         return Some(value.to_owned());
                     }
