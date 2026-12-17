@@ -8817,8 +8817,8 @@ class ApplyRootTest(unittest.TestCase):
             "apply checked /run/vtium-config-apply-0123abcd/t3-apply.vtfrit root 700",
             "apply status 0", "apply frit root 644", "apply left 0", "apply conf 1",
             "apply console kept", "open was 755",
-            "open said vtium-config: vtium reads no font set in /etc/vtium/fonts, so the "
-            "install writes none there: other users can change \"/etc/vtium/fonts\" (mode "
+            "open said vtium-config: The install writes no font set in /etc/vtium/fonts, "
+            "because vtium reads no font set there: other users can change \"/etc/vtium/fonts\" (mode "
             "777). Run `chmod go-w /etc/vtium/fonts` so that only the owner can change that path.",
             "open said vtium-config did not install anything.",
             "open status 1", "open frit none", "open left 0", "open conf 0", "open mode 755",
@@ -8916,7 +8916,7 @@ want=$(printf 'write\tvtium.conf\t%s' "$(sha256sum < "$r/etc/vtium/vtium.conf" |
 frit=$(sed -n 's|^write\tfonts/\(.*\)\tnew$|\1|p' "$d/MANIFEST")
 grep -qxF "$want" "$d/MANIFEST" || { echo "vtium-config: changed"; exit 1; }
 if [ "$(stat -c %a "$r/etc/vtium/fonts")" = 777 ]; then
-    echo "vtium-config: vtium reads no font set in /etc/vtium/fonts, so the install writes none there: other users can change it"
+    echo "vtium-config: The install writes no font set in /etc/vtium/fonts, because vtium reads no font set there: other users can change it"
     echo "vtium-config did not install anything."
     exit 1
 fi
