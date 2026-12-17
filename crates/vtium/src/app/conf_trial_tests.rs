@@ -1080,14 +1080,16 @@ fn a_save_the_kept_route_no_longer_fits_goes_back_with_the_route() {
 }
 
 // A Save's candidate that is refused on its own, as well as with the kept
-// route laid over it, is refused as before, and the route stays: root's
-// rules name a display group that is not there.
+// route laid over it, is refused as before, and the route stays, since
+// the route is not what refused it: root's rules name a display group
+// that is not there. The next file that applies keeps the route.
 #[test]
 fn a_save_refused_without_the_kept_route_is_refused() {
     let dir = Scratch::new("conf-trial-kept-unfit-refused");
     let (mut lp, mut app) = kept_route_of_c(&dir);
     let refused = without_c().replace("[rules]\n", "[rules]\ndisplay connector:mem/D -> d\n");
     conf(&dir.join("trial"), &refused);
+    yields_logged(&app);
     let trial = ask(&dir.join("control"), "trial");
     assert_eq!(
         heard(&mut lp, &mut app, &trial, Instant::now()),
@@ -1096,6 +1098,14 @@ fn a_save_refused_without_the_kept_route_is_refused() {
     assert!(!app.trial_runs());
     assert!(String::from_utf8_lossy(&app.running_file).contains(TO_C));
     assert_eq!(drawn(&app), Palette::named("nord").unwrap().color(1));
+    assert_eq!(yields_logged(&app), 0, "no line says the route went");
+    conf(&dir, &format!("{THREE}[look big]\nfont-size = 20\n"));
+    assert_eq!(app.reload(), Ok(Vec::new()), "a file that applies");
+    turns(&mut lp, &mut app, Instant::now());
+    assert!(
+        String::from_utf8_lossy(&app.running_file).contains(TO_C),
+        "the route stays"
+    );
 }
 
 // Under the split, the root process checks a Save's candidate on its own,
