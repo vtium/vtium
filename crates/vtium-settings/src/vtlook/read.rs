@@ -108,15 +108,17 @@ impl Vtlook {
 /// the file's order and counts the rest. The built-in vtlook's name is an
 /// error here, since no file may take it.
 pub fn read(name: &str, dir: &Path, trust: &Trust) -> Result<Vtlook, Failure> {
-    read_in(name, dir, trust, None)
+    read_in(name, dir, trust, None, &mut Vec::new())
 }
 
-/// [`read`], with the shader files of `shaders` when given.
+/// [`read`], with the shader files of `shaders` when given, noting in
+/// `inactive` each shader file that is installed but not active.
 fn read_in(
     name: &str,
     dir: &Path,
     trust: &Trust,
     shaders: Option<&Shaders>,
+    inactive: &mut Vec<PathBuf>,
 ) -> Result<Vtlook, Failure> {
     let file = dir.join(format!("{name}{SUFFIX}"));
     let fail = |file: &Path, message: String| {
@@ -137,7 +139,7 @@ fn read_in(
         return fail(dir, words::bad_vtlook_name(quoted(name), crate::NAME_MAX));
     }
     match read_limited(&file, trust, VTLOOK_FILE_MAX) {
-        Ok(Some(bytes)) => read_bytes(name, &file, &bytes, filter::COLOR, shaders),
+        Ok(Some(bytes)) => read_bytes(name, &file, &bytes, filter::COLOR, shaders, inactive),
         Ok(None) if dangling(&file) => {
             fail(&file, words::dangling_link(name, SUFFIX, dir.display()))
         }
@@ -170,7 +172,7 @@ fn read_in(
 /// - ADR-1304 D4, its note of 2026-11-19: the administrator's vtlook wins over a preset of the same name.
 /// - ADR-1304 D15: the rule it follows, a local shader hiding a packaged one until it is removed.
 pub fn find(name: &str, folders: &[&Path], trust: &Trust) -> Result<Vtlook, Failure> {
-    find_in(name, folders, trust, None)
+    find_in(name, folders, trust, None, &mut Vec::new())
 }
 
 /// [`find`], with each `[spatial NAME]` section looked up as a shader file
@@ -186,7 +188,28 @@ pub fn find_with(
     trust: &Trust,
     shaders: &Shaders,
 ) -> Result<Vtlook, Failure> {
-    find_in(name, folders, trust, Some(shaders))
+    find_in(name, folders, trust, Some(shaders), &mut Vec::new())
+}
+
+/// The shader files that the vtlook `name` names and that are installed
+/// but not active, as [`find_with`] reads the vtlook: a folder of
+/// `shaders` holds the file, and the batch does not list it. A vtlook that
+/// needs one reads as an error, and its head draws the built-in vtlook,
+/// so vtium refuses to try a look that names it.
+///
+/// References:
+/// - ADR-1205 D4: the batch lists the active resources.
+/// - The UI spec's rules on every screen, rule 4 (docs/design-notes/vtium-config/ui-spec/every-screen.md): Use draws only active resources.
+pub fn inactive_shaders(
+    name: &str,
+    folders: &[&Path],
+    trust: &Trust,
+    shaders: &Shaders,
+) -> Vec<PathBuf> {
+    let mut inactive = Vec::new();
+    // the vtlook's other errors are its own; only the files matter here
+    let _ = find_in(name, folders, trust, Some(shaders), &mut inactive);
+    inactive
 }
 
 fn find_in(
@@ -194,11 +217,12 @@ fn find_in(
     folders: &[&Path],
     trust: &Trust,
     shaders: Option<&Shaders>,
+    inactive: &mut Vec<PathBuf>,
 ) -> Result<Vtlook, Failure> {
     let first = folders.first().copied().unwrap_or(Path::new(LOOKS));
     if name == DEFAULT || !named(name) {
         // the name is no file's in any folder, and read says why
-        return read_in(name, first, trust, shaders);
+        return read_in(name, first, trust, shaders, inactive);
     }
     let file = format!("{name}{SUFFIX}");
     let holds = |dir: &&Path| match dir.join(&file).symlink_metadata() {
@@ -212,7 +236,7 @@ fn find_in(
     if let Some(dir) = rest.find(|dir| holds(dir)) {
         // the folders after the one read, where a hidden preset may lie
         return match (
-            read_in(name, dir, trust, shaders),
+            read_in(name, dir, trust, shaders, inactive),
             rest.find(|dir| holds(dir)),
         ) {
             (Err(mut failure), Some(preset)) if dangling(&dir.join(&file)) => {
@@ -290,6 +314,9 @@ struct Reader<'a> {
     shader_reports: Vec<Report>,
     /// The shader files' errors past those kept.
     shader_more: usize,
+    /// The shader files the sections name that are installed but not
+    /// active.
+    inactive: Vec<PathBuf>,
 }
 
 impl Reader<'_> {
@@ -346,18 +373,20 @@ pub fn read_text_with(
     bytes: &[u8],
     color: &[&'static Declaration],
 ) -> Result<Vtlook, Failure> {
-    read_bytes(name, file, bytes, color, None)
+    read_bytes(name, file, bytes, color, None, &mut Vec::new())
 }
 
 /// Reads a vtlook's bytes against the color filters `color`, and each
 /// spatial filter against its shader file in `shaders`, or as planned
-/// when `shaders` is `None` or holds no file of its name.
+/// when `shaders` is `None` or holds no file of its name. Each shader
+/// file that is installed but not active goes into `inactive`.
 fn read_bytes(
     name: &str,
     file: &Path,
     bytes: &[u8],
     color: &[&'static Declaration],
     shaders: Option<&Shaders>,
+    inactive: &mut Vec<PathBuf>,
 ) -> Result<Vtlook, Failure> {
     let mut r = Reader {
         name,
@@ -367,6 +396,7 @@ fn read_bytes(
         shaders,
         shader_reports: Vec::new(),
         shader_more: 0,
+        inactive: Vec::new(),
     };
     let sections = lines(&mut r, bytes);
     let mut look = Vtlook {
@@ -378,6 +408,7 @@ fn read_bytes(
         planned: Vec::new(),
     };
     check(&mut r, &sections, color, &mut look);
+    inactive.append(&mut r.inactive);
     if r.reports.is_empty() && r.shader_reports.is_empty() {
         return Ok(look);
     }
@@ -707,6 +738,7 @@ fn filter_section(
             }
             Found::Inactive(file) => {
                 let message = super::words::inactive_shader(&file.display().to_string());
+                r.inactive.push(file);
                 r.error(Some(s.line), Some(part), Stage::Reading, message);
                 return None;
             }

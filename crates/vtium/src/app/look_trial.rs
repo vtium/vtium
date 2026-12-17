@@ -99,7 +99,10 @@ fn free_section(text: &[u8], head: &str, prefer: Option<&str>) -> Option<String>
 
 /// The look that `text` holds, or `None` where it is no look vtium takes:
 /// one `[look NAME]` section that the section reader reads with no error,
-/// and above it only blank lines, comments and a `version` line.
+/// and above it only blank lines, comments and a `version` line. The look
+/// sets no `login-image`: the login picture shows only at a login prompt,
+/// which no trial in a session shows, and vtium opens its file as the
+/// process that holds the seat.
 fn read_look(text: &str) -> Option<Look> {
     let split = vtium_settings::split(text.as_bytes());
     let top = split.top_lines().all(|(_, line)| {
@@ -116,7 +119,9 @@ fn read_look(text: &str) -> Option<Look> {
     let config = parsed.config;
     let alone = config.heads.is_empty() && config.rules.is_empty() && config.labels.is_empty();
     match <[Look; 1]>::try_from(config.looks) {
-        Ok([look]) if alone => Some(look),
+        Ok([look]) if alone && !look.settings.iter().any(|s| s.key.name == "login-image") => {
+            Some(look)
+        }
         _ => None,
     }
 }
@@ -195,6 +200,25 @@ fn refused_font(file: &Path, trust: &vtium_settings::Trust) -> Option<std::path:
         }
     }
     None
+}
+
+/// Whether the gate refuses the pointer file or the cursor theme's folder
+/// at `path`: the batch does not list it, which vtium checks before it
+/// looks at the path, or it fails the trust rule. A path the batch lists
+/// with nothing there is the missing file, which keeps vtium's own
+/// pictures.
+fn not_listed(gate: &vtium_settings::cullet::Gate, path: &Path) -> bool {
+    use crate::pointer_file::{Located, locate};
+    if !gate.holds(path) {
+        return true;
+    }
+    let missing =
+        |r: &vtium_settings::cullet::Refused| r.check == vtium_settings::cullet::Check::Missing;
+    match locate(path) {
+        Located::Theme(_) => gate.theme(path).is_err_and(|r| !missing(&r)),
+        Located::Svg(_) => gate.open(path).is_err_and(|r| !missing(&r)),
+        Located::Unusable(_) => false,
+    }
 }
 
 impl App {
@@ -283,12 +307,20 @@ impl App {
 
     /// The first resource that `look` needs and the console's gate does
     /// not open, by its name or its path: a font file that the font set
-    /// it names gives by its path, or a font file it names itself, which
-    /// the batch must list, or its color scheme file. `None` where every
-    /// one is active.
+    /// it names gives by its path, or a font file it names itself, or its
+    /// pointer file, which the batch must list, or its color scheme file,
+    /// or a shader file its vtlook names. `None` where every one is
+    /// active.
     fn not_active(&self, look: &Look) -> Option<String> {
         use vtium_settings::palette;
         let gate = crate::font::gate();
+        if let Some(shader) = look
+            .vtlook
+            .as_deref()
+            .and_then(crate::head::look::inactive_shader)
+        {
+            return Some(shader.display().to_string());
+        }
         for setting in &look.settings {
             let value = setting.value.as_str();
             match setting.key.name {
@@ -313,6 +345,9 @@ impl App {
                     if let Some(font) = refused {
                         return Some(font.display().to_string());
                     }
+                }
+                "pointer-theme" if not_listed(&gate, Path::new(value)) => {
+                    return Some(value.to_owned());
                 }
                 "palette" if !palette::built_in(value) && value != palette::CUSTOM => {
                     let package = crate::font::package_palettes();

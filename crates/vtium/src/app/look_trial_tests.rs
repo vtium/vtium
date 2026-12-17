@@ -377,6 +377,63 @@ fn a_font_path_the_batch_does_not_list_is_refused_whether_it_exists_or_not() {
     }
 }
 
+// A look whose pointer file the batch does not list is refused before the
+// trial starts, as a look whose font is not active is: a trial draws only
+// active resources.
+//
+// References:
+// - ADR-1205 D4, D6: the batch lists the active resources, a pointer theme by its folder.
+#[test]
+fn a_look_whose_pointer_file_is_not_active_is_refused() {
+    let dir = Scratch::new("look-trial-pointer");
+    let (mut lp, mut app, start) = batch_seat(&dir);
+    let svg = dir.join("p.svg");
+    std::fs::write(&svg, "<svg/>").unwrap();
+    ask(
+        &mut app,
+        &format!("[look pt]\npointer-theme = {}\n", svg.display()),
+    );
+    turns(&mut lp, &mut app, start);
+    assert!(!app.trial_runs());
+    assert_eq!(answer(&mut app), said("inactive", "pt"));
+}
+
+// A look whose vtlook names a shader file that is installed but not
+// active is refused before the trial starts: its head would draw the
+// built-in vtlook in its place.
+//
+// References:
+// - ADR-1304 D15: a shader file is read only when the batch lists it.
+#[cfg(feature = "filters")]
+#[test]
+fn a_look_whose_vtlook_needs_a_shader_that_is_not_active_is_refused() {
+    let dir = Scratch::new("look-trial-vtlook");
+    let (mut lp, mut app, start) = batch_seat(&dir);
+    std::fs::write(dir.join("glow.vtlook"), "version = 1\n[spatial glow]\n").unwrap();
+    std::fs::write(dir.join("glow.vtshader"), "not read\n").unwrap();
+    let me = rustix::process::geteuid().as_raw();
+    crate::head::look::read_from(Some((dir.to_path_buf(), Trust::owner(me).below(&dir))));
+    ask(&mut app, "[look fx]\nvtlook = glow\n");
+    turns(&mut lp, &mut app, start);
+    crate::head::look::read_from(None);
+    assert!(!app.trial_runs());
+    assert_eq!(answer(&mut app), said("inactive", "fx"));
+}
+
+// The trial's look takes no login picture: the picture shows only at a
+// login prompt, which a session's trial never shows, and vtium opens the
+// file as the process that holds the seat. A look that sets one is no
+// look the trial takes.
+#[test]
+fn a_look_that_sets_a_login_picture_is_refused() {
+    let dir = Scratch::new("look-trial-login-image");
+    let (mut lp, mut app, start) = batch_seat(&dir);
+    ask(&mut app, "[look pic]\nlogin-image = /root/picture.png\n");
+    turns(&mut lp, &mut app, start);
+    assert!(!app.trial_runs());
+    assert!(answer(&mut app).starts_with("\x1b]50;trial:invalid:"));
+}
+
 /// What a head shows that another display group's trial must not change:
 /// its color 1, its grid, the look it draws, and the keys its sections
 /// set, each by its name and value.
