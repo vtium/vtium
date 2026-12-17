@@ -53,9 +53,12 @@ the font helper draws each style from its own file: an ask carries its style	cra
 the font helper exits when it has nothing to do	crates/vtium-font-helper/src/serve.rs	HELPER_IDLE_MS
 vtium starts a crashed font helper again a limited number of times per boot	crates/vtium/src/helper.rs	RESTARTS_MAX
 font files: the directories where the font helper finds installed fonts	crates/vtium/src/helper/launcher.rs	font_dirs
-your session: vtium config use-frit NAME	crates/vtium-config-core/src/switch.rs	command
-use-frit switches to another font set or to a built-in font	crates/vtium-config-core/src/switch.rs	known
-transition OSC 50, through the pty	crates/vtium-config-core/src/switch.rs	switch
+your session: vtium config look use NAME	crates/vtium-config-core/src/using/command.rs	run
+look use tries the look with OSC 50's trial form	crates/vtium-config-core/src/using/mod.rs	request
+transition OSC 50, through the pty	crates/vtium-config-core/src/using/command.rs	batch
+vtium takes the look that OSC 50's trial form carries	crates/vtium-term/src/terminal.rs	Terminal::take_look_trial
+vtium tries the look on the console that asked	crates/vtium/src/app/look_trial.rs	App::look_trial_asked
+k in vtium's banner keeps the look until the session ends	crates/vtium/src/app/look_trial.rs	App::keep_look
 vtium takes the font that OSC 50 names	crates/vtium-term/src/terminal.rs	Terminal::take_font_request
 vtium switches the console to that font	crates/vtium/src/app/fonts.rs	App::switch_font
 while allow-font-ops is on, as it is by default	crates/vtium-settings/src/keys.rs	key allow-font-ops
