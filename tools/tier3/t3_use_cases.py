@@ -25,7 +25,10 @@ the session's script guest/t3-use-cases at the shell. Then, for each case:
    (`uc-step`). The session plays the step's macro lines in vtium-config's
    TUI, `vtium-config --no-banner tui --macro - --live --macro-debug DIR`,
    whose first line is `Set Live`, and runs its commands at the shell as
-   the person. Before the key of a `Press` step that names a label, the
+   the person. A case starts where its plan's `starts` record says: a task
+   done at the shell starts there with no vtium-config open, and a case
+   whose first step is in the TUI has vtium-config opened before step 1.
+   A later step in the TUI opens vtium-config where it does not run. Before the key of a `Press` step that names a label, the
    session reads the latest screen the player wrote and presses the key
    only when the screen offers it with that label, `[KEY] Label`;
    otherwise the step fails, naming the key and the label. The driver asks `uc-wait` until the step has played. A
@@ -248,12 +251,14 @@ def variant(size=FIRST):
 
 def read_plan(path):
     """The plan at `path` as a dict: case, waits_for, terminal, head,
-    devices, the checks at the start, and each step with its number, line,
-    sentence, actions (kind, text), checks and look-for lines. A check is
-    {"line", "at", "text"}. A label check's text is what the screen must
-    offer, `[KEY] Label`."""
+    starts, devices, the checks at the start, and each step with its number,
+    line, sentence, actions (kind, text), checks and look-for lines. A check
+    is {"line", "at", "text"}. A label check's text is what the screen must
+    offer, `[KEY] Label`. starts is where the case starts, "tui" or "shell":
+    a runner opens vtium-config before the first step only where the plan
+    says "tui", so a plan that names no start starts at the shell."""
     plan = {"case": None, "waits_for": None, "terminal": (100, 30), "head": "console",
-            "devices": [], "start": [], "steps": []}
+            "starts": "shell", "devices": [], "start": [], "steps": []}
     steps = {}
     with open(path) as f:
         for row in f:
@@ -268,6 +273,8 @@ def read_plan(path):
                 plan["terminal"] = (int(cols), int(rows))
             elif kind == "head":
                 plan["head"] = fields[1]
+            elif kind == "starts":
+                plan["starts"] = fields[1]
             elif kind == "device":
                 plan["devices"].append(fields[1])
             elif kind == "step":
@@ -374,17 +381,27 @@ def console_qcodes(key):
 
 def keys_so_far(plan, number):
     """The keys from the start to step `number`, which played as a macro
-    reach the same screen (ADR-1208 D6): `Set Live`, each macro line in
-    order, and each command after a `$ `."""
-    out = ["Set Live"]
+    reach the same screen (ADR-1208 D6): `Set Live` where vtium-config
+    opens, each macro line in order, and each command after a `$ `.
+    vtium-config opens before the first step when the plan starts in the
+    TUI, and otherwise at the first label check or macro line. A command
+    runs once vtium-config has left, so it opens again at the next one."""
+    out = []
+    open_ = plan["starts"] == "tui"
+    if open_:
+        out.append("Set Live")
     for step in plan["steps"]:
         if step["number"] > number:
             break
         for kind, text in step["actions"]:
+            if kind in ("offered", "macro") and not open_:
+                out.append("Set Live")
+                open_ = True
             if kind == "macro":
                 out.append(text)
             elif kind == "command":
                 out.append("$ " + text)
+                open_ = False
             elif kind == "console":
                 out.append("# %s on the console" % text)
             elif kind == "restart":
@@ -779,7 +796,8 @@ class Run:
                                                "plan.tsv"))
         else:
             self.plan = {"case": name, "waits_for": None, "terminal": (100, 30),
-                         "head": "console", "devices": [], "start": [], "steps": []}
+                         "head": "console", "starts": "shell", "devices": [], "start": [],
+                         "steps": []}
         self.since = t3_heads.serial_size(vm)
         self.trial_seen = 0
         self.kept = 0
