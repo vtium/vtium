@@ -9347,10 +9347,12 @@ class TrialTest(unittest.TestCase):
         self.assertIn("policy = open", t3_heads.guest_conf(v).splitlines())
         self.assertEqual(t3_scenario.variant_cases("trial"), t3_trial.CASES)
         self.assertEqual(t3_trial.CASES, ["trial-kept", "trial-revert", "trial-killed",
-                                          "trial-reload", "trial-restart", "trial-look"])
-        # the shell types the look's request and its query on the
-        # console's keyboard, and the request carries the look whole
-        for ch in t3_trial.LOOK_ASK + t3_trial.LOOK_QUERY:
+                                          "trial-reload", "trial-restart", "trial-look",
+                                          "trial-preview"])
+        # the shell types the look's request, its query and the line that
+        # names its session on the console's keyboard, and the request
+        # carries the look whole
+        for ch in t3_trial.LOOK_ASK + t3_trial.LOOK_QUERY + t3_trial.SESSION_ASK:
             t3_qemu.char_qcodes(ch)
         sent = t3_trial.LOOK_ASK.split("trial:look:")[1].split("\\")[0]
         self.assertEqual(base64.b64decode(sent).decode(), t3_trial.LOOK_TEXT)

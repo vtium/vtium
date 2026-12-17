@@ -61,8 +61,8 @@ through uinput before apply starts. The trial runs on VT 2, the VT shown.
   and login prompt on the same ptys at the same sizes, their masters held
   by the new vtium, and the shell answering a line typed.
 
-- trial-look runs last, since the look it keeps lasts while the shell's
-  session runs. The logged-in shell, as the user tester, prints OSC 50's
+- trial-look runs after trial-restart, since the look it keeps lasts
+  while the shell's session runs. The logged-in shell, as the user tester, prints OSC 50's
   `trial:look:` with a look of palette = solarized, the request any program in
   the session may send with no root (the UI spec's rules on every screen,
   rules 4 and 5). It crosses from the console's session process to the
