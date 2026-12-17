@@ -139,10 +139,10 @@
 #                    killed, reload, restart and preview: builds a bundle
 #                    that writes vtium.conf alone, the installed one with
 #                    palette = KIND at its top for nord and solarized, with
-#                    policy = closed for closed, or for preview with
-#                    palette = solarized-white in display group console,
-#                    as a preview for the session that
-#                    /tmp/t3-answer-session names; makes the agent's
+#                    policy = closed for closed, or for preview with every
+#                    display routed to a new display group route, whose
+#                    look draws solarized-white, as a preview for the
+#                    session that /tmp/t3-answer-session names; makes the agent's
 #                    keyboard through uinput; runs apply on the bundle in
 #                    the background, and waits for apply to say the trial
 #                    shows, or that the preview waits. Answers the lines the candidate changes,
@@ -817,17 +817,23 @@ trial_bundle() {
             ;;
         closed) sed 's/^policy = open$/policy = closed/' "$etc/vtium.conf" > "$1/vtium.conf" ;;
         preview)
-            sed 's/^\[display-group console\]$/&\npalette = solarized-white/' "$etc/vtium.conf" \
+            # a route: every display moves to the new display group route,
+            # whose look draws solarized-white, and the keyboards stay
+            # with console, whose session asked
+            sed 's/^display \* -> console$/display * -> route\n&/' "$etc/vtium.conf" \
                 > "$1/vtium.conf"
+            printf '[display-group route]\nlook = route\n[look route]\npalette = %s\n' \
+                solarized-white >> "$1/vtium.conf"
             ;;
     esac
     printf 'write\tvtium.conf\t%s\n' "$(sha256sum < "$etc/vtium.conf" | cut -d' ' -f1)" \
         > "$1/MANIFEST"
     # a preview names the session that asked, as the logged-in shell wrote
-    # its VTIUM_HEAD and VTIUM_CONSOLE
+    # its VTIUM_HEAD and VTIUM_CONSOLE; its route leaves console with no
+    # display, which the check accepts
     if [ "$2" = preview ]; then
         read -r head console < /tmp/t3-answer-session
-        printf 'preview\t%s\t%s\n' "$head" "$console" >> "$1/MANIFEST"
+        printf 'accept\tproblems\npreview\t%s\t%s\n' "$head" "$console" >> "$1/MANIFEST"
     fi
 }
 

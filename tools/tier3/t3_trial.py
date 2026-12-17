@@ -74,18 +74,19 @@ through uinput before apply starts. The trial runs on VT 2, the VT shown.
   shell writes the reply where the agent reads it.
 - trial-preview runs after trial-look, since it ends the shell's session.
   The shell writes its own VTIUM_HEAD and VTIUM_CONSOLE where the agent
-  reads them, and the agent runs apply as root on a preview of the route's
-  kind: a bundle whose vtium.conf gives display group console palette =
-  solarized-white, with the manifest's preview line naming that session.
-  While the preview's notice shows, the background must be
-  solarized-white's, since the display group's own key sits over the look
-  the session kept. The agent presses k: apply must exit 0, say that the
-  preview was kept, and leave /etc/vtium as it was. The background must
-  stay solarized-white's, and stay so through vtium reload --vt=tty2,
-  which must succeed, since a reload keeps a kept preview. Then exit typed
-  in the shell logs out of that console: its session ends, and the
-  background must go back to nord's, which /etc/vtium sets, since the
-  session's end drops the kept preview and the kept look alike.
+  reads them, and the agent runs apply as root on the preview of a route:
+  a bundle whose vtium.conf sends every display to a new display group
+  route, whose look draws solarized-white, while the keyboards stay with
+  console, with the manifest's preview line naming that session. While
+  the preview's notice shows, the background must be solarized-white's.
+  The agent presses k: apply must exit 0, say that the preview was kept,
+  and leave /etc/vtium as it was. The background must stay
+  solarized-white's, and stay so through vtium reload --vt=tty2, which
+  must succeed, since a reload keeps a kept preview. Then exit typed on
+  the keyboard, which still types into console, logs out of that console:
+  its session ends, and the background must go back to nord's, which
+  /etc/vtium sets, since the session's end drops the kept route and the
+  kept look alike.
 
 vtium counts the trial's countdown of 10 s itself, and goes back by itself
 when it ends with no key pressed. So in the three palette checks that act
@@ -149,11 +150,11 @@ CHECKS = {
           "trial's notice shows, k typed on the console keeps it, and the shell's trial:? reads "
           "trial:kept:warm, each crossing between the session process and the compositor (the "
           "UI spec's rules on every screen, rules 4 and 5; ADR-1400 D4)",
-    PREVIEW: "sudo vtium-config apply previews display group console with palette = "
-             "solarized-white for the logged-in shell's session: k keeps it, apply exits 0 "
-             "and installs nothing, the preview stays through vtium reload, and the session's "
-             "logout drops it, so the installed nord is back (the UI spec's rules on every "
-             "screen, rule 4)",
+    PREVIEW: "sudo vtium-config apply previews a route of every display to a display group "
+             "whose look draws solarized-white, for the logged-in shell's session: k keeps it, "
+             "apply exits 0 and installs nothing, the route stays through vtium reload, and the "
+             "session's logout drops it, so the installed nord is back (the UI spec's rules on "
+             "every screen, rule 4)",
 }
 
 # The look trial-look asks for, and the shell's lines that ask for its trial
@@ -182,9 +183,10 @@ BACKGROUNDS = {"nord": (46, 52, 64), "solarized": (7, 54, 66),
 # The shell's line that writes its session's display group and console
 # where the agent reads them for trial-preview's manifest.
 SESSION_ASK = "echo \"$VTIUM_HEAD $VTIUM_CONSOLE\" > /tmp/t3-answer-session\n"
-# The line the preview's candidate adds, and the start of apply's line
+# The lines the preview's candidate adds, and the start of apply's line
 # when k kept the preview (crates/vtium-config-core/src/apply/trial.rs).
-PREVIEW_LINE = "palette = solarized-white"
+PREVIEW_ADDS = ["display * -> route", "[display-group route]", "look = route", "[look route]",
+                "palette = solarized-white"]
 PREVIEW_KEPT = "preview kept "
 
 # How long the agent may take for each request: trial-start waits up to
@@ -711,11 +713,11 @@ def check_preview(v, vm, work, caps, errors, log):
         try:
             start = ask(vm, "trial-start %s preview" % name, name, log, case, START_TIMEOUT)
             added = [line[2:] for line in start["candidate"] if line.startswith("> ")]
-            if added != [PREVIEW_LINE] or start["state"] != "shown":
+            if added != PREVIEW_ADDS or start["state"] != "shown":
                 raise RuntimeError("the preview did not show (%s), or its candidate does not "
-                                   "add %s alone (%s): %s" % (start["state"], PREVIEW_LINE,
-                                                              start["candidate"],
-                                                              said_of(start)))
+                                   "add the route alone (%s): %s" % (start["state"],
+                                                                     start["candidate"],
+                                                                     said_of(start)))
             wait_background(vm, os.path.join(work, case + "-trial.ppm"), want, SHOWN_TIMEOUT,
                             "while the preview shows")
             key = ask(vm, "trial-key " + name, name, log, case)
