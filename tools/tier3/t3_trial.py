@@ -61,6 +61,17 @@ through uinput before apply starts. The trial runs on VT 2, the VT shown.
   and login prompt on the same ptys at the same sizes, their masters held
   by the new vtium, and the shell answering a line typed.
 
+- trial-look runs last, since the look it keeps lasts while the shell's
+  session runs. The logged-in shell, as the user tester, prints OSC 50's
+  `trial:look:` with a look of palette = nord, the request any program in
+  the session may send with no root (the UI spec's rules on every screen,
+  rules 4 and 5). It crosses from the console's session process to the
+  compositor. While the trial's notice shows, the background must be
+  nord's. k typed on the console's keyboard keeps the look, so the
+  background stays nord's, and `trial:?` from the shell must then read
+  `trial:kept:warm`, which crosses back to the session process: the
+  shell writes the reply where the agent reads it.
+
 vtium counts the trial's countdown of 10 s itself, and goes back by itself
 when it ends with no key pressed. So in the three palette checks that act
 before the count ends vtium must not log that the trial's time ran out,
@@ -76,6 +87,7 @@ References:
 - ADR-1400 D4: the privilege split with a session process for each console.
 """
 
+import base64
 import collections
 import os
 import time
@@ -90,7 +102,8 @@ REVERT = "trial-revert"
 KILLED = "trial-killed"
 RELOAD = "trial-reload"
 RESTART = "trial-restart"
-CASES = [KEPT, REVERT, KILLED, RELOAD, RESTART]
+LOOK = "trial-look"
+CASES = [KEPT, REVERT, KILLED, RELOAD, RESTART, LOOK]
 
 CHECKS = {
     KEPT: "sudo vtium-config apply tries palette = nord on vtium as the packages build it: "
@@ -112,7 +125,25 @@ CHECKS = {
     RESTART: "apply tries a vtium.conf that closes the open policy and no key answers: vtium "
              "goes back by exiting with status 100, systemd starts it again, the sessions are "
              "kept, the open configuration runs and the shell answers (ADR-1401 D12, D13)",
+    LOOK: "a program in the logged-in shell asks with OSC 50's trial:look: for the trial of a "
+          "look with palette = nord, as its user with no root: the console draws nord while the "
+          "trial's notice shows, k typed on the console keeps it, and the shell's trial:? reads "
+          "trial:kept:warm, each crossing between the session process and the compositor (the "
+          "UI spec's rules on every screen, rules 4 and 5; ADR-1400 D4)",
 }
+
+# The look trial-look asks for, and the shell's lines that ask for its trial
+# and write the reply to `trial:?` where the agent reads it as the answer
+# `look`, with ESC and BEL taken out. The terminal holds the reply back
+# from no read, so the shell reads it with a time limit of 2 s.
+LOOK_TEXT = "[look warm]\npalette = nord\n"
+LOOK_ASK = "printf '\\033]50;trial:look:%s\\007'\n" % base64.b64encode(
+    LOOK_TEXT.encode()).decode()
+LOOK_QUERY = ("stty -echo -icanon min 0 time 20; printf '\\033]50;trial:?\\007'; "
+              "r=$(dd bs=64 count=1 2>/dev/null | tr -d '\\033\\007'); stty sane; "
+              "echo \"$r\" > /tmp/t3-answer-look\n")
+# What the agent reads of that reply once k kept the look.
+LOOK_KEPT = "]50;trial:kept:warm"
 
 # Each check's trial, as the agent names it, and the candidate it tries.
 TRIALS = {KEPT: ("kept", "nord"), REVERT: ("revert", "solarized"),
@@ -572,7 +603,49 @@ def check_restart(v, vm, work, caps, errors, log):
     caps[case] = path
 
 
+def check_look(v, vm, work, caps, errors, log):
+    """trial-look (CHECKS): the trial of a look that a program in the
+    logged-in shell asks for, the screen read while it shows, k typed on
+    the console, the screen once the look is kept, and the shell's
+    `trial:?`."""
+    case = LOOK
+    path = os.path.join(work, case + ".ppm")
+    want = BACKGROUNDS["nord"]
+    try:
+        packaged(vm, "before the trial")
+        old = background(wait_stable(vm, path, want=not_blank))
+        if old == want:
+            raise RuntimeError("the screen's background is nord's before the trial, so the "
+                               "look's palette cannot be told from it")
+        vm.type(LOOK_ASK)
+        wait_background(vm, os.path.join(work, case + "-trial.ppm"), want, SHOWN_TIMEOUT,
+                        "while the trial of the look a program asked for shows")
+        # the count starts once the notice is drawn, in the frames that
+        # follow the look's, and only then does k answer the trial
+        time.sleep(1)
+        vm.type("k")
+        wait_stable(vm, path, settle=1.0, timeout=60, want=lambda img: background(img) == want)
+        vm.type(LOOK_QUERY)
+        deadline = time.time() + ANSWER_TIMEOUT
+        while True:
+            answer = t3_heads.ask_ptys(vm)["answers"].get("look")
+            if answer == LOOK_KEPT:
+                break
+            if time.time() > deadline:
+                raise RuntimeError("the shell's trial:? read %r, not %r, once k kept the look"
+                                   % (answer, LOOK_KEPT))
+            time.sleep(0.5)
+        log("%s: trial:? read %s" % (case, answer))
+        wait_stable(vm, path, settle=1.0, timeout=60, want=lambda img: background(img) == want)
+        packaged(vm, "after the trial")
+    except (RuntimeError, OSError) as e:
+        errors[case] = str(e)
+        return
+    caps[case] = path
+
+
 CHECK_RUNS = {case: (lambda v, vm, work, caps, errors, log, case=case:
                      check_palette(v, vm, work, caps, errors, log, case))
               for case in (KEPT, REVERT, KILLED, RELOAD)}
 CHECK_RUNS[RESTART] = check_restart
+CHECK_RUNS[LOOK] = check_look

@@ -118,9 +118,35 @@ pub enum Answer<'a> {
 mod fold {
     use super::super::words;
     use vtium_session_protocol as protocol;
-    use vtium_term::{BlankTimeout, DisplayRequest, Extent, FontTrial};
+    use vtium_term::{BlankTimeout, DisplayRequest, Extent, FontTrial, TrialOutcome};
 
     use super::{Answer, Request};
+
+    /// The outcome of a trial of a look, as the protocol carries it.
+    pub(crate) fn outcome_to(o: TrialOutcome) -> protocol::TrialOutcome {
+        match o {
+            TrialOutcome::Running => protocol::TrialOutcome::Running,
+            TrialOutcome::Kept => protocol::TrialOutcome::Kept,
+            TrialOutcome::Reverted => protocol::TrialOutcome::Reverted,
+            TrialOutcome::TimedOut => protocol::TrialOutcome::TimedOut,
+            TrialOutcome::Inactive => protocol::TrialOutcome::Inactive,
+            TrialOutcome::Invalid => protocol::TrialOutcome::Invalid,
+            TrialOutcome::Busy => protocol::TrialOutcome::Busy,
+        }
+    }
+
+    /// The outcome the protocol carries, as vtium-term says it.
+    fn outcome_from(o: protocol::TrialOutcome) -> TrialOutcome {
+        match o {
+            protocol::TrialOutcome::Running => TrialOutcome::Running,
+            protocol::TrialOutcome::Kept => TrialOutcome::Kept,
+            protocol::TrialOutcome::Reverted => TrialOutcome::Reverted,
+            protocol::TrialOutcome::TimedOut => TrialOutcome::TimedOut,
+            protocol::TrialOutcome::Inactive => TrialOutcome::Inactive,
+            protocol::TrialOutcome::Invalid => TrialOutcome::Invalid,
+            protocol::TrialOutcome::Busy => TrialOutcome::Busy,
+        }
+    }
 
     fn extent_to(e: Extent) -> Option<protocol::Extent> {
         Some(match e {
@@ -201,10 +227,7 @@ mod fold {
                     protocol::TextKind::Font(font.trial.map(trial_to)),
                     font.name.as_bytes(),
                 ),
-                // the protocol has no message for the trial of a look yet,
-                // so a session process drops it, and the compositor never
-                // starts it
-                Request::Look(_) => None,
+                Request::Look(look) => text(protocol::TextKind::Look, look.as_bytes()),
                 Request::Grid(grid) => Some((
                     M::Resize {
                         cols: extent_to(grid.cols)?,
@@ -249,6 +272,10 @@ mod fold {
                     name: std::str::from_utf8(text).ok()?.to_owned(),
                     trial: trial.map(trial_from),
                 }),
+                M::Text {
+                    kind: protocol::TextKind::Look,
+                    ..
+                } => Request::Look(std::str::from_utf8(text).ok()?.to_owned()),
                 M::Resize { cols, rows } => Request::Grid(GridRequest {
                     cols: extent_from(cols),
                     rows: extent_from(rows),
@@ -301,8 +328,17 @@ mod fold {
                         (bytes != 0).then(|| name.as_bytes().to_vec()),
                     ))
                 }
-                // the protocol has no message for a trial's outcome yet
-                Answer::GridWaits(_) | Answer::TrialOutcome { .. } => None,
+                Answer::TrialOutcome { outcome, name } => {
+                    let bytes = named(name)?;
+                    Some((
+                        M::Outcome {
+                            outcome: outcome_to(*outcome),
+                            bytes,
+                        },
+                        (bytes != 0).then(|| name.as_bytes().to_vec()),
+                    ))
+                }
+                Answer::GridWaits(_) => None,
                 Answer::GridDone => Some((M::Answered(protocol::Asked::Grid), None)),
             }
         }
@@ -330,6 +366,10 @@ mod fold {
                     points,
                 }),
                 M::FontName { .. } => take(Answer::FontName(name()?)),
+                M::Outcome { outcome, .. } => take(Answer::TrialOutcome {
+                    outcome: outcome_from(outcome),
+                    name: name()?,
+                }),
                 M::Answered(protocol::Asked::Grid) => take(Answer::GridDone),
                 _ => return Ok(false),
             }
@@ -526,6 +566,7 @@ mod tests {
                 name: "x".to_owned(),
                 trial: None,
             }),
+            Request::Look("[look warm]\npalette = nord\n".to_owned()),
             Request::Grid(GridRequest {
                 cols: Extent::Cells(80),
                 rows: Extent::Display,
@@ -572,6 +613,18 @@ mod tests {
             Answer::FontName("unscii-8"),
             Answer::FontName(""),
             Answer::GridDone,
+            Answer::TrialOutcome {
+                outcome: vtium_term::TrialOutcome::Running,
+                name: "warm",
+            },
+            Answer::TrialOutcome {
+                outcome: vtium_term::TrialOutcome::TimedOut,
+                name: "warm",
+            },
+            Answer::TrialOutcome {
+                outcome: vtium_term::TrialOutcome::Invalid,
+                name: "",
+            },
         ];
         for answer in answers {
             let (message, text) = answer.message().unwrap();

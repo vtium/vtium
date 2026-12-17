@@ -257,6 +257,14 @@ pub const FONT_TRIAL: &str = "font trial";
 /// log line of a refused one names.
 pub const TRIAL_SIZE: &str = "trial size";
 
+/// The field "trial outcome" of a message, a row or a memory file, which
+/// the log line of a refused one names.
+pub const TRIAL_OUTCOME: &str = "trial outcome";
+
+/// The field "look name bytes" of a message, a row or a memory file,
+/// which the log line of a refused one names.
+pub const LOOK_NAME_BYTES: &str = "look name bytes";
+
 /// The field "copy target" of a message, a row or a memory file, which the
 /// log line of a refused one names.
 pub const COPY_TARGET: &str = "copy target";

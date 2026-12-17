@@ -11,8 +11,8 @@ use crate::wire::{In, Out};
 use crate::words;
 use crate::{
     BLANK_MINUTES_MAX, CELL_MAX, CLIPBOARD_BYTES_MAX, COLUMNS_MAX, COPY_BYTES_MAX,
-    FONT_NAME_BYTES_MAX, IMAGE_BUDGET_MAX, LABEL_BYTES_MAX, PICTURE_BYTES_MAX, PICTURE_SIDE_MAX,
-    ROWS_MAX, Refusal, TRIAL_POINTS_MAX,
+    FONT_NAME_BYTES_MAX, IMAGE_BUDGET_MAX, LABEL_BYTES_MAX, LOOK_BYTES_MAX, PICTURE_BYTES_MAX,
+    PICTURE_SIDE_MAX, ROWS_MAX, Refusal, TRIAL_POINTS_MAX,
 };
 
 /// A direct color.
@@ -577,6 +577,9 @@ pub enum TextKind {
     Font(Option<FontTrial>),
     /// The answer to [`crate::ToSession::Copy`] with this id.
     Copied(u32),
+    /// The vtium.conf text of the look that one OSC 50 `trial:look:` asks
+    /// to try.
+    Look,
 }
 
 impl TextKind {
@@ -588,6 +591,7 @@ impl TextKind {
             TextKind::Clipboard => CLIPBOARD_BYTES_MAX,
             TextKind::Font(_) => FONT_NAME_BYTES_MAX,
             TextKind::Copied(_) => COPY_BYTES_MAX,
+            TextKind::Look => LOOK_BYTES_MAX,
         }
     }
 
@@ -597,6 +601,7 @@ impl TextKind {
             TextKind::Clipboard => (1, 0, None),
             TextKind::Font(trial) => (2, 0, trial),
             TextKind::Copied(id) => (3, id, None),
+            TextKind::Look => (4, 0, None),
         };
         o.u8(tag);
         o.u32(id);
@@ -608,7 +613,8 @@ impl TextKind {
             (1, 0) => TextKind::Clipboard,
             (2, 0) => TextKind::Font(None),
             (3, id @ 1..) => TextKind::Copied(id),
-            (1..=3, _) => return Err(Refusal::Field(words::COPY_ID)),
+            (4, 0) => TextKind::Look,
+            (1..=4, _) => return Err(Refusal::Field(words::COPY_ID)),
             _ => return Err(Refusal::Field(words::TEXT_KIND)),
         };
         match (kind, FontTrial::read(r)?) {
@@ -616,6 +622,47 @@ impl TextKind {
             (kind, None) => Ok(kind),
             (_, Some(_)) => Err(Refusal::Field(words::FONT_TRIAL)),
         }
+    }
+}
+
+/// How the last trial of a look went, as vtium-term's `TrialOutcome`
+/// says, which the console's `trial:?` reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrialOutcome {
+    Running,
+    Kept,
+    Reverted,
+    TimedOut,
+    Inactive,
+    Invalid,
+    Busy,
+}
+
+impl TrialOutcome {
+    /// One byte, from 1.
+    pub(crate) fn write(self, o: &mut Out) {
+        o.u8(match self {
+            TrialOutcome::Running => 1,
+            TrialOutcome::Kept => 2,
+            TrialOutcome::Reverted => 3,
+            TrialOutcome::TimedOut => 4,
+            TrialOutcome::Inactive => 5,
+            TrialOutcome::Invalid => 6,
+            TrialOutcome::Busy => 7,
+        });
+    }
+
+    pub(crate) fn read(r: &mut In<'_>) -> Result<TrialOutcome, Refusal> {
+        Ok(match r.u8(words::TRIAL_OUTCOME)? {
+            1 => TrialOutcome::Running,
+            2 => TrialOutcome::Kept,
+            3 => TrialOutcome::Reverted,
+            4 => TrialOutcome::TimedOut,
+            5 => TrialOutcome::Inactive,
+            6 => TrialOutcome::Invalid,
+            7 => TrialOutcome::Busy,
+            _ => return Err(Refusal::Field(words::TRIAL_OUTCOME)),
+        })
     }
 }
 
