@@ -8934,7 +8934,7 @@ for _ in $(seq 30); do
 done
 if ! grep -qx k "$r/dev/uinput"; then
     rm "$r/etc/vtium/fonts/$frit"
-    printf 'trial reverted 2\nremoved\t/etc/vtium/fonts/%s\nvtium-config did not install anything.\n' "$frit"
+    printf 'trial timed-out 2\nremoved\t/etc/vtium/fonts/%s\nvtium-config did not install anything.\n' "$frit"
     exit 1
 fi
 echo "trial kept 2"
@@ -9040,7 +9040,7 @@ done
         got = t3_apply.parse_revert(answer)
         self.assertEqual(got, {
             "said": ["wrote\t/etc/vtium/fonts/t3-revert.vtfrit", "trial wait 2", "trial shown 2",
-                     "trial reverted 2", "removed\t/etc/vtium/fonts/t3-revert.vtfrit",
+                     "trial timed-out 2", "removed\t/etc/vtium/fonts/t3-revert.vtfrit",
                      "vtium-config did not install anything."],
             "status": 1, "frit": "none", "left": 0, "conf": 0, "etc": "same",
             "before": 765, "after": 765}, answer)
@@ -9069,13 +9069,13 @@ done
     REVERTED = ["revert before 765",
                 "revert said wrote\t/etc/vtium/fonts/t3-revert.vtfrit",
                 "revert said trial wait 2", "revert said trial shown 2",
-                "revert said VT 2 runs the new configuration. Press k there within 10 s to "
-                "keep it. Any other key, or none, goes back to the configuration it ran before.",
-                "revert said 1 s left to press k.",
-                "revert said trial reverted 2",
+                "revert said VT 2 runs the new configuration. Press k there before the banner's "
+                "countdown ends to keep the new configuration. Any other key, or no key, puts "
+                "back the configuration that VT 2 ran before.",
+                "revert said trial timed-out 2",
                 "revert said removed\t/etc/vtium/fonts/t3-revert.vtfrit",
                 "revert said vtium-config: vtium restored the previous configuration on VT 2. "
-                "Someone pressed a key other than [k], or the confirmation timed out.",
+                "The countdown ended before anyone pressed [k].",
                 "revert said vtium-config did not install anything.",
                 "revert status 1", "revert frit none", "revert left 0", "revert conf 0",
                 "revert etc same", "revert after 765"]
@@ -9087,10 +9087,12 @@ done
                  "apply installed with no key pressed on the trial (exit 0): "),
                 (("revert status 1", "none"),
                  "apply installed with no key pressed on the trial (exit None): "),
-                (("revert said trial reverted 2", "revert said trial kept 2"),
-                 "apply did not say that the trial no key answered went back: "),
-                (("revert said trial reverted 2", "revert said trial closed 2"),
-                 "apply did not say that the trial no key answered went back: "),
+                (("revert said trial timed-out 2", "revert said trial kept 2"),
+                 "apply did not say that the trial no key answered timed out: "),
+                (("revert said trial timed-out 2", "revert said trial closed 2"),
+                 "apply did not say that the trial no key answered timed out: "),
+                (("revert said trial timed-out 2", "revert said trial reverted 2"),
+                 "apply did not say that the trial no key answered timed out: "),
                 (("revert said vtium-config did not install anything.", "revert said Something was installed."),
                  "the trial that went back does not say that nothing was installed: "),
                 (("revert etc same", "revert etc changed > f 644 root ./fonts/t3-revert.vtfrit"),
@@ -9156,9 +9158,8 @@ done
     # A line the console logged before the request: an earlier trial's.
     EARLIER = (b"[    7.0] vtium[765]: vtium restored the configuration that was active "
                b"before the live trial.\n")
-    # What vtium logs while the agent works: apply asked it to revert, and
-    # it went back; or its own time limit ran out.
-    ASKED = "[   20.0] vtium[765]: %s\r\n" % t3_apply.REVERT_ASKED
+    # What vtium logs while the agent works: its own count ran out, and it
+    # went back.
     BACK = ("[   20.1] vtium[765]: \x1b[0mvtium restored the configuration that was active "
             "before the live trial.\n")
     TIMED_OUT = "[   40.0] vtium[765]: \x1b[33m%s\x1b[0m\n" % t3_apply.TRIAL_TIMED_OUT
@@ -9172,7 +9173,7 @@ done
         with open(serial, "wb") as f:
             f.write(self.EARLIER)
         if logged is None:
-            logged = self.ASKED + self.BACK
+            logged = self.TIMED_OUT + self.BACK
         vm = self.TypingVm(serial, answer or self.REVERTED, logged.encode(), echo)
 
         def stable(vm_, path, settle=1.0, timeout=60, want=None, output=None):
@@ -9191,8 +9192,7 @@ done
         self.assertEqual(vm.asked, [t3_apply.REVERT_CASE])
         # the line counts from the vtium that ran before the trial, logged
         # after the request
-        self.assertEqual(vm.waited, [("vtium[765]: " + t3_apply.WENT_BACK, len(self.EARLIER)),
-                                     ("vtium[765]: " + t3_apply.REVERT_ASKED, len(self.EARLIER))])
+        self.assertEqual(vm.waited, [("vtium[765]: " + t3_apply.WENT_BACK, len(self.EARLIER))])
         self.assertEqual(vm.pressed, [t3_apply.TYPED, ("backspace",)])
         self.assertEqual(caps, {t3_apply.REVERT_CASE: os.path.join(work, "apply-revert.ppm")})
 
@@ -9216,19 +9216,7 @@ done
         caps, errors, vm, _ = self.drive_revert(logged=self.BACK)
         self.assertEqual((caps, vm.pressed), ({}, []))
         self.assertTrue(errors[t3_apply.REVERT_CASE].startswith(
-            "vtium did not log that apply asked it to revert, or that the trial's count "
-            "ended"), errors)
-        # vtium counts the trial itself, so its count may end the trial
-        # before apply's revert reaches it
-        for logged in (self.TIMED_OUT + self.BACK, self.ASKED + self.TIMED_OUT + self.BACK):
-            caps, errors, vm, _ = self.drive_revert(logged=logged)
-            self.assertEqual(errors, {}, logged)
-            self.assertEqual(vm.pressed, [t3_apply.TYPED, ("backspace",)], logged)
-        # another vtium's line does not count
-        caps, errors, vm, _ = self.drive_revert(
-            logged=self.ASKED.replace("765", "832") + self.BACK)
-        self.assertEqual(caps, {})
-        self.assertIn("vtium[765]", errors[t3_apply.REVERT_CASE])
+            "vtium did not log that the trial's count ended"), errors)
         # a prompt the keys do not reach
         caps, errors, vm, _ = self.drive_revert(echo=False)
         self.assertEqual(caps, {})
@@ -9407,10 +9395,10 @@ class TrialTest(unittest.TestCase):
             "start": ["revert candidate < palette = nord", "revert candidate > palette = solarized",
                       "revert before 798", "revert keyboard made",
                       "revert said trial shown 2", "revert shown"],
-            "end": ["revert said trial shown 2", "revert said 1 s left to press k.",
-                    "revert said trial reverted 2",
+            "end": ["revert said trial shown 2",
+                    "revert said trial timed-out 2",
                     "revert said vtium-config: vtium restored the previous configuration on "
-                    "VT 2. Someone pressed a key other than [k], or the confirmation timed out.",
+                    "VT 2. The countdown ended before anyone pressed [k].",
                     "revert said vtium-config did not install anything.", "revert status 1", "revert etc same",
                     "revert conf palette = nord", "revert conf policy = open", "revert left 0",
                     "revert staged 0", "revert after 798"]},
@@ -9440,7 +9428,7 @@ class TrialTest(unittest.TestCase):
             "start": ["restart candidate < policy = open", "restart candidate > policy = closed",
                       "restart before 798", "restart keyboard made",
                       "restart said trial shown 2", "restart shown"],
-            "end": ["restart said trial shown 2", "restart said trial reverted 2",
+            "end": ["restart said trial shown 2", "restart said trial timed-out 2",
                     "restart said vtium-config did not install anything.", "restart status 1",
                     "restart etc same", "restart conf palette = nord",
                     "restart conf policy = open", "restart left 0", "restart staged 0",
@@ -9552,8 +9540,8 @@ class TrialTest(unittest.TestCase):
             ("revert", {"end": self.swap(g["revert"]["end"], "revert etc same",
                                          "revert etc changed > f 644 root ./vtium.conf.bak")},
              "the trial that went back changed /etc/vtium: > f 644 root ./vtium.conf.bak"),
-            ("revert", {"end": [l for l in g["revert"]["end"] if "trial reverted" not in l]},
-             "apply did not say that the trial no key answered went back"),
+            ("revert", {"end": [l for l in g["revert"]["end"] if "trial timed-out" not in l]},
+             "apply did not say that the trial no key answered timed out"),
             ("revert", {"end": [l for l in g["revert"]["end"] if t3_trial.NOTHING_INSTALLED not in l]},
              "the trial that went back does not say that nothing was installed"),
             ("revert", {"end": self.swap(g["revert"]["end"], "revert after 798",
@@ -9579,8 +9567,8 @@ class TrialTest(unittest.TestCase):
                                          "reload etc changed > x  ./vtium.conf")},
              "the trial that went back changed /etc/vtium"),
             # the closed candidate: nothing installed, policy = open kept
-            ("restart", {"end": [l for l in g["restart"]["end"] if "trial reverted" not in l]},
-             "apply did not say that the trial no key answered went back"),
+            ("restart", {"end": [l for l in g["restart"]["end"] if "trial timed-out" not in l]},
+             "apply did not say that the trial no key answered timed out"),
             ("restart", {"end": self.swap(g["restart"]["end"], "restart conf policy = open",
                                           "restart conf policy = closed")},
              "the installed vtium.conf does not keep policy = open"),
@@ -9665,10 +9653,10 @@ class TrialTest(unittest.TestCase):
                                    "words.rs")) as f:
                 return " ".join(f.read().split())
         app, broker = words("app"), words("broker")
-        for line in (t3_apply.WENT_BACK, t3_apply.REVERT_ASKED, t3_apply.TRIAL_CLOSED,
-                     t3_apply.TRIAL_TIMED_OUT, t3_trial.BY_RESTART):
+        for line in (t3_apply.WENT_BACK, t3_apply.TRIAL_CLOSED, t3_apply.TRIAL_TIMED_OUT,
+                     t3_trial.BY_RESTART):
             self.assertIn(line, app)
-        for line in (t3_apply.REVERT_ASKED, t3_apply.TRIAL_CLOSED, t3_trial.BY_RESTART):
+        for line in (t3_apply.TRIAL_CLOSED, t3_trial.BY_RESTART):
             self.assertIn(line, broker)
 
     def test_the_background_is_the_color_most_of_the_screen_shows(self):
@@ -9749,11 +9737,11 @@ class TrialTest(unittest.TestCase):
     # back, as in tier 3's console log.
     WENT_BACK = "[   20.1] vtium[799]: %s\n" % t3_apply.WENT_BACK
     ENDED = {"kept": "[   20.0] vtium[799]: vtium kept the configuration from the live trial.\n",
-             "revert": "[   20.0] vtium[798]: broker: %s\r\n" % t3_apply.REVERT_ASKED + WENT_BACK,
+             "revert": "[   20.0] vtium[799]: %s\n" % t3_apply.TRIAL_TIMED_OUT + WENT_BACK,
              "killed": "[   20.0] vtium[798]: broker: %s\r\n" % t3_apply.TRIAL_CLOSED + WENT_BACK,
-             "reload": "[   20.0] vtium[798]: broker: %s\r\n" % t3_apply.REVERT_ASKED + WENT_BACK,
-             "restart": "[   20.0] vtium[798]: broker: %s\r\n" % t3_apply.REVERT_ASKED}
-    # What vtium logs when it goes back only by the trial's own time limit.
+             "reload": "[   20.0] vtium[798]: broker: %s\r\n" % t3_apply.TRIAL_CLOSED + WENT_BACK,
+             "restart": "[   20.0] vtium[799]: %s\n" % t3_apply.TRIAL_TIMED_OUT}
+    # What vtium's drawing process logs when the trial's own count ends.
     TIMED_OUT = "[   41.0] vtium[799]: %s\n" % t3_apply.TRIAL_TIMED_OUT + WENT_BACK
 
     def drive(self, name, answers=None, backgrounds=None, answering=True, ended=None):
@@ -9844,22 +9832,20 @@ class TrialTest(unittest.TestCase):
                       errors["trial-killed"])
 
     def test_a_trial_that_went_back_by_its_own_time_limit_fails(self):
-        # vtium goes back 30 s after the notice whatever apply did, and the
-        # screen shows the old palette again in time for the check
-        for name, want in (("killed", "vtium did not log that the connection closed"),
-                           ("revert", "vtium did not log that apply asked it to revert"),
-                           ("reload", "vtium did not log that apply asked it to revert")):
+        # vtium goes back at the end of its count whatever apply did, and
+        # the screen shows the old palette again in time for the check
+        for name in ("killed", "reload"):
             case = self.CASE_OF[name]
+            want = "vtium did not log that the connection closed"
             with self.subTest(name):
-                if name != "revert":
-                    caps, errors, _, _ = self.drive(name, ended=self.TIMED_OUT)
-                    self.assertEqual(caps, {})
-                    self.assertTrue(errors.get(case, "").startswith(want), errors)
+                caps, errors, _, _ = self.drive(name, ended=self.TIMED_OUT)
+                self.assertEqual(caps, {})
+                self.assertTrue(errors.get(case, "").startswith(want), errors)
                 # the drawing process's line is not the root process's
                 drawer = self.ENDED[name].replace("vtium[798]: broker: ", "vtium[799]: ")
                 caps, errors, _, _ = self.drive(name, ended=drawer)
                 self.assertTrue(errors.get(case, "").startswith(want), errors)
-        # the line apply's way back asks for, then the limit's as well
+        # the line apply's way back asks for, then the count's as well
         for name in ("kept", "killed", "reload"):
             case = self.CASE_OF[name]
             with self.subTest(name):
@@ -9867,14 +9853,16 @@ class TrialTest(unittest.TestCase):
                 self.assertEqual(caps, {})
                 self.assertTrue(errors.get(case, "").startswith(
                     "vtium logged that the trial's time ran out"), errors)
-        # the trial no key answers: vtium's own count may end it before
-        # apply's revert, so its line stands for the reason
+        # the trial no key answers: vtium's own count ends it, and vtium
+        # must log so
         case = self.CASE_OF["revert"]
-        for ended in (self.TIMED_OUT, self.ENDED["revert"] + self.TIMED_OUT):
-            with self.subTest(ended=ended):
-                caps, errors, _, _ = self.drive("revert", ended=ended)
-                self.assertEqual(errors, {})
-                self.assertIn(case, caps)
+        caps, errors, _, _ = self.drive("revert", ended=self.WENT_BACK)
+        self.assertEqual(caps, {})
+        self.assertTrue(errors.get(case, "").startswith(
+            "vtium did not log that the trial's count ended"), errors)
+        caps, errors, _, _ = self.drive("revert", ended=self.TIMED_OUT)
+        self.assertEqual(errors, {})
+        self.assertIn(case, caps)
 
     def test_a_check_that_fails_while_the_trial_runs_still_ends_it(self):
         # the trial's palette never shows, so the check stops before its
@@ -9995,7 +9983,7 @@ for _ in $(seq 20); do
 done
 rm -r "$staged"
 if ! grep -qsx k "$r/dev/uinput"; then
-    printf 'trial reverted 2\nvtium-config did not install anything.\n'
+    printf 'trial timed-out 2\nvtium-config did not install anything.\n'
     exit 1
 fi
 echo "trial kept 2"
