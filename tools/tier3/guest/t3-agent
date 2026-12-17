@@ -149,6 +149,10 @@
 #                    vtium's PID, what the keyboard
 #                    said, apply's output so far, and "shown", "ended
 #                    STATUS" or "waiting"
+#   trial-logout PID sends SIGHUP to PID, the shell of the user tester that
+#                    leads a session, which logs that session out as a
+#                    hangup of its terminal would; answers "logout PID sent"
+#                    or refuses another process
 #   trial-key NAME   presses k on the agent's keyboard until apply says the
 #                    trial or the preview is kept, up to 5 times, 3 s apart; answers what
 #                    the keyboard said and "kept" or "not kept"
@@ -818,8 +822,8 @@ trial_bundle() {
         closed) sed 's/^policy = open$/policy = closed/' "$etc/vtium.conf" > "$1/vtium.conf" ;;
         preview)
             # a route: every display moves to the new display group route,
-            # whose look draws solarized-white, and the keyboards stay
-            # with console, whose session asked
+            # whose look draws solarized-white, and the rules still send
+            # the keyboards to console, whose session asked
             sed 's/^display \* -> console$/display * -> route\n&/' "$etc/vtium.conf" \
                 > "$1/vtium.conf"
             printf '[display-group route]\nlook = route\n[look route]\npalette = %s\n' \
@@ -1089,6 +1093,15 @@ answer() {
                     trial-reload) trial_reload "$name" ;;
                     trial-end) trial_end "$name" ;;
                 esac
+            fi
+            ;;
+        "trial-logout "*)
+            pid=${request#trial-logout }
+            if ! [[ $pid =~ ^[0-9]+$ ]] || [ "$(cat "/proc/$pid/comm" 2>/dev/null)" != bash ] \
+                || [ "$(stat -c %U "/proc/$pid" 2>/dev/null)" != tester ]; then
+                echo "refused $request"
+            else
+                kill -s HUP "$pid" && echo "logout $pid sent"
             fi
             ;;
         "trial-signal "*)

@@ -76,17 +76,19 @@ through uinput before apply starts. The trial runs on VT 2, the VT shown.
   The shell writes its own VTIUM_HEAD and VTIUM_CONSOLE where the agent
   reads them, and the agent runs apply as root on the preview of a route:
   a bundle whose vtium.conf sends every display to a new display group
-  route, whose look draws solarized-white, while the keyboards stay with
-  console, with the manifest's preview line naming that session. While
-  the preview's notice shows, the background must be solarized-white's.
+  route, whose look draws solarized-white, while the rules still send the
+  keyboards to console, with the manifest's preview line naming that
+  session. While the preview's notice shows, the background must be
+  solarized-white's.
   The agent presses k: apply must exit 0, say that the preview was kept,
   and leave /etc/vtium as it was. The background must stay
   solarized-white's, and stay so through vtium reload --vt=tty2, which
-  must succeed, since a reload keeps a kept preview. Then exit typed on
-  the keyboard, which still types into console, logs out of that console:
-  its session ends, and the background must go back to nord's, which
-  /etc/vtium sets, since the session's end drops the kept route and the
-  kept look alike.
+  must succeed, since a reload keeps a kept preview. The keyboards then
+  type into route, since vtium's anti-lockout sends them where a display
+  is lit, so the agent logs the shell out by its request trial-logout,
+  which hangs the shell up. Its session ends, and the background must go
+  back to nord's, which /etc/vtium sets, since the session's end drops the
+  kept route and the kept look alike.
 
 vtium counts the trial's countdown of 10 s itself, and goes back by itself
 when it ends with no key pressed. So in the three palette checks that act
@@ -703,6 +705,10 @@ def check_preview(v, vm, work, caps, errors, log):
         if old == want:
             raise RuntimeError("the screen's background is solarized-white's before the "
                                "preview, so the preview cannot be told from it")
+        shell = t3_heads.shell_of(t3_heads.ask_ptys(vm))
+        if shell is None:
+            raise RuntimeError("no one shell leads a session before the preview: %s" % (
+                t3_heads.ask_ptys(vm)["ptys"]))
         vm.type(SESSION_ASK)
         deadline = time.time() + ANSWER_TIMEOUT
         while not t3_heads.ask_ptys(vm)["answers"].get("session"):
@@ -746,7 +752,11 @@ def check_preview(v, vm, work, caps, errors, log):
                     want=lambda img: background(img) == want)
         if background(vm.screendump(path)) != want:
             raise RuntimeError("the reload dropped the kept preview")
-        vm.type("exit\n")
+        sent = vm.ask("trial-logout %d" % shell, timeout=30)
+        for line in sent:
+            log("%s: %s" % (case, line))
+        if "logout %d sent" % shell not in sent:
+            raise RuntimeError("the agent did not log the shell %d out: %s" % (shell, sent))
         wait_background(vm, os.path.join(work, case + "-logout.ppm"), BACKGROUNDS["nord"],
                         BACK_TIMEOUT, "the installed nord, once the session that kept the "
                         "preview logged out")
