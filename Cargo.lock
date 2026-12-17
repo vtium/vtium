@@ -2248,7 +2248,9 @@ dependencies = [
 name = "vtium-use-cases"
 version = "0.1.0-alpha.15.1"
 dependencies = [
+ "ratatui-core",
  "vtium-config-macro",
+ "vtium-config-widgets",
  "vtium-font-helper",
  "vtium-settings",
  "vtium-unapproved",
