@@ -86,9 +86,12 @@ through uinput before apply starts. The trial runs on VT 2, the VT shown.
   must succeed, since a reload keeps a kept preview. The keyboards then
   type into route, since vtium's anti-lockout sends them where a display
   is lit, so the agent logs the shell out by its request trial-logout,
-  which hangs the shell up. Its session ends, and the background must go
-  back to nord's, which /etc/vtium sets, since the session's end drops the
-  kept route and the kept look alike.
+  which hangs the shell up. Its session ends, and vtium must log that it
+  runs the installed configuration again, and then draw display group
+  console with nord, which /etc/vtium sets, since the session's end drops
+  the kept route and the kept look alike. The display stays with route
+  while route's own login prompt runs, as a display group that a reload
+  removes stays for its sessions.
 
 vtium counts the trial's countdown of 10 s itself, and goes back by itself
 when it ends with no key pressed. So in the three palette checks that act
@@ -190,6 +193,13 @@ SESSION_ASK = "echo \"$VTIUM_HEAD $VTIUM_CONSOLE\" > /tmp/t3-answer-session\n"
 PREVIEW_ADDS = ["display * -> route", "[display-group route]", "look = route", "[look route]",
                 "palette = solarized-white"]
 PREVIEW_KEPT = "preview kept "
+# What vtium logs once the session that kept the route ended
+# (crates/vtium/src/app/words.rs, preview_dropped), and once it draws
+# display group console with the installed nord again.
+DROPPED = ("The session in console %s of display group console ended. vtium runs the installed "
+           "configuration again, without the route that session kept.")
+CONSOLE_NORD = ("display-group console: font set vtium-test-8x16, cell 8x16, grid 80x30, "
+                "palette nord")
 
 # How long the agent may take for each request: trial-start waits up to
 # 60 s for the trial to show, and trial-end up to 70 s for apply to end.
@@ -752,14 +762,19 @@ def check_preview(v, vm, work, caps, errors, log):
                     want=lambda img: background(img) == want)
         if background(vm.screendump(path)) != want:
             raise RuntimeError("the reload dropped the kept preview")
+        shell_console = t3_heads.ask_ptys(vm)["answers"]["session"].split()[-1]
+        since = t3_heads.serial_size(vm)
         sent = vm.ask("trial-logout %d" % shell, timeout=30)
         for line in sent:
             log("%s: %s" % (case, line))
         if "logout %d sent" % shell not in sent:
             raise RuntimeError("the agent did not log the shell %d out: %s" % (shell, sent))
-        wait_background(vm, os.path.join(work, case + "-logout.ppm"), BACKGROUNDS["nord"],
-                        BACK_TIMEOUT, "the installed nord, once the session that kept the "
-                        "preview logged out")
+        for line in (DROPPED % shell_console, CONSOLE_NORD):
+            try:
+                vm.wait_serial(line, timeout=BACK_TIMEOUT, since=since)
+            except RuntimeError as e:
+                raise RuntimeError("vtium did not log, once the session that kept the route "
+                                   "logged out, %r: %s" % (line, e)) from None
         packaged(vm, "after the logout")
     except (RuntimeError, OSError) as e:
         errors[case] = str(e)
