@@ -700,25 +700,43 @@ impl App {
     /// holds when the candidate applies under the policy that runs and
     /// keeps it, declares the same heads, rules and labels, has each head
     /// draw what it draws now, sets every key that runs as the running
-    /// file sets it, and comes with the same batch. A look that no head
-    /// draws in either file runs nowhere, so a change to it counts for
+    /// file sets it, and comes with the batch vtium applied. A look that no
+    /// head draws in either file runs nowhere, so a change to it counts for
     /// nothing. vtium decides from what it runs, the looks that sessions
     /// keep included, so a look a person confirmed with Use counts as
     /// running.
     ///
+    /// The batch the trial would read, the staged file or, where none is
+    /// staged, the installed one, is read as the trial reads it and
+    /// compared with the console's gate, which holds the batch vtium read
+    /// last: at its start, a login, a reload, or a trial and its end. A
+    /// batch file that root wrote and vtium has not read, by hand or by an
+    /// apply that failed after its batch file was written, thus counts as
+    /// a change. A staged batch file vtium cannot read cleanly counts as
+    /// one too.
+    ///
     /// References:
     /// - The UI spec's rules on every screen, rule 5: Save installs with no trial when the running session already runs every change that Save installs.
     fn runs_already(&self, loaded: &Loaded, batch: Option<&Path>) -> bool {
+        use vtium_settings::batch::{Batch, Finding, Places};
         use vtium_settings::keys::reload::{Place, changes};
         let File::Read(new) = &loaded.file else {
             return false;
         };
-        if let Some(batch) = batch {
-            let staged = std::fs::read(batch).ok();
-            let running = std::fs::read(&self.batch_places.0.file).ok();
-            if staged.is_none() || staged != running {
-                return false;
-            }
+        let installed = &self.batch_places.0;
+        let places = Places {
+            file: batch.map_or_else(|| installed.file.clone(), Path::to_path_buf),
+            ..installed.clone()
+        };
+        let read = Batch::system(&places, &self.font_sources.trust);
+        let unread = read.findings.iter().any(|f| {
+            matches!(
+                f,
+                Finding::Missing { path } | Finding::Refused { path, .. } if *path == places.file
+            )
+        });
+        if (batch.is_some() && unread) || read.batch != crate::font::gate().batch {
+            return false;
         }
         let start = self.head_file(&loaded.path, &loaded.file);
         if App::refusal(self.outcome.policy, start.read(), &loaded.reports).is_some()
