@@ -133,6 +133,10 @@ pub const NO_CANDIDATE: &str = "vtium did not start a live trial. The trial fold
 /// vtium-config has installed it.
 pub const TRIAL_K: &str = "A person pressed k to keep the new configuration. vtium runs the new configuration until vtium-config installs it.";
 
+/// The log line of a preview that a person kept with `k`, whose
+/// configuration then runs until vtium reads its configuration again.
+pub const PREVIEW_K: &str = "A person pressed k to keep the change of the live trial. vtium runs it until vtium reads its configuration again.";
+
 /// The log line of a trial ended by a request to revert.
 pub const REVERT_ASKED: &str =
     "A request asked vtium to revert the new configuration of the live trial.";

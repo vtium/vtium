@@ -439,12 +439,19 @@ fn a_kept_trial_waits_for_installed_past_its_count() {
     assert!(!app.trial_runs());
 }
 
-// A preview answers once, at its end, and always goes back: after 10 s
-// with `error reverted`, on `k` with `ok`, and at a `revert` on its own
-// connection with `error reverted`. It shows the preview's
-// countdown and takes the keyboards' keys as a trial does.
+// A preview answers once, at its end. It goes back after 10 s with
+// `error reverted`, and at a `revert` on its own connection with `error
+// reverted`. `k` answers `ok` and keeps the candidate in the running
+// session, so a route the person confirmed stays there. It shows the
+// preview's countdown and takes the keyboards' keys as a trial does.
+//
+// References:
+// - The UI spec's rules on every screen, rule 4
+//   (docs/design-notes/vtium-config/ui-spec/every-screen.md): the live
+//   trial of a route is a Use, and a confirmed route stays in the
+//   running session.
 #[test]
-fn a_preview_always_goes_back_and_k_answers_ok() {
+fn a_preview_goes_back_unless_k_keeps_it() {
     // the seat runs on past its 10 s with no display drawn anew, so it
     // waits for a display for ever
     const WAITS: &str = "display-wait = forever\n";
@@ -475,12 +482,6 @@ fn a_preview_always_goes_back_and_k_answers_ok() {
         "error reverted"
     );
     assert_eq!(app.config.text(&keys::PALETTE), Some("legacy"));
-    let preview = ask(&path, "preview");
-    turns(&mut lp, &mut app, start);
-    app.device_input(node, press(0x6b, Mods::empty()), start);
-    assert_eq!(heard(&mut lp, &mut app, &preview, start), "ok");
-    assert!(!app.trial_runs());
-    assert_eq!(app.config.text(&keys::PALETTE), Some("legacy"));
     // `revert` on the preview's own connection: the preview's one line is
     // its answer, so it says the preview went back
     let preview = ask(&path, "preview");
@@ -488,6 +489,15 @@ fn a_preview_always_goes_back_and_k_answers_ok() {
     say(&preview, "revert");
     assert_eq!(heard(&mut lp, &mut app, &preview, start), "error reverted");
     assert!(!app.trial_runs());
+    assert_eq!(app.config.text(&keys::PALETTE), Some("legacy"));
+    // `k` keeps the candidate, which then runs
+    let preview = ask(&path, "preview");
+    turns(&mut lp, &mut app, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    assert_eq!(heard(&mut lp, &mut app, &preview, start), "ok");
+    assert!(!app.trial_runs());
+    assert_eq!(app.config.text(&keys::PALETTE), Some("nord"), "kept");
+    assert_eq!(drawn(&app), nord.color(1), "the kept color scheme");
 }
 
 // vtium tries a candidate only where root owns it and no one else can
