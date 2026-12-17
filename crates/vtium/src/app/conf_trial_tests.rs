@@ -450,6 +450,75 @@ fn a_trial_of_a_candidate_that_changes_nothing_that_runs_answers_runs() {
     assert!(app.trial_runs(), "a preview runs whatever it changes");
 }
 
+/// Writes `text` to `path`, readable by everyone and written by its owner
+/// alone, as the trust rule asks.
+fn write(path: &Path, text: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(path, text).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644)).unwrap();
+}
+
+/// A batch file's text that activates the file `name` in `dir`.
+fn activates(dir: &Path, name: &str) -> String {
+    format!("{}\n", dir.join(name).display())
+}
+
+/// [`serve`] by root, with `candidate` staged, where vtium reads its batch
+/// from `dir`'s `batch.conf`, which holds `applied`, and trusts the test's
+/// user's files below `dir`, so that the staged batch counts as root's.
+/// Returns the installed batch file too.
+fn batched(dir: &Path, candidate: &str, applied: &str) -> (Loop<App>, App, PathBuf, PathBuf) {
+    use vtium_settings::Trust;
+    use vtium_settings::batch::Places;
+    use vtium_settings::cullet::Rule;
+    let (lp, mut app, path) = serve(dir, true, &running(), candidate);
+    let me = rustix::process::geteuid().as_raw();
+    app.set_font_sources(crate::font::Sources {
+        trust: Trust::owner(me).below(dir),
+        ..super::tests::no_fonts()
+    });
+    let installed = dir.join("batch.conf");
+    write(&installed, applied);
+    app.set_batch_places(
+        Places {
+            file: installed.clone(),
+            vconsole_conf: PathBuf::from("/dev/null"),
+            cmdline: PathBuf::from("/dev/null"),
+            ..Places::system()
+        },
+        Rule::new(Trust::owner(me)).below(dir),
+    );
+    (lp, app, path, installed)
+}
+
+// vtium answers `runs` only for the batch it applied, not for the batch
+// file on disk now. Root can write a batch file that vtium has not read:
+// by hand, with no reload, or by an apply whose batch file was written
+// and whose vtium.conf write then failed, so the trial went back. A
+// candidate that stages that new batch, or stages none and so runs the
+// installed file's, changes what runs, and is tried.
+#[test]
+fn a_batch_file_vtium_has_not_applied_is_tried() {
+    for staged in [true, false] {
+        let dir = Scratch::new("conf-trial-runs-unread");
+        let applied = activates(&dir, "applied.palette");
+        let (mut lp, mut app, path, installed) = batched(&dir, &running(), &applied);
+        let new = activates(&dir, "new.palette");
+        // root's batch file, which vtium has not read
+        write(&installed, &new);
+        if staged {
+            write(&dir.join("trial").join("batch.conf"), &new);
+        }
+        let trial = ask(&path, "trial");
+        assert_eq!(
+            heard(&mut lp, &mut app, &trial, Instant::now()),
+            "ok",
+            "a staged batch: {staged}"
+        );
+        assert!(app.trial_runs(), "a staged batch: {staged}");
+    }
+}
+
 // vtium counts the trial's countdown itself: a trial that nothing ends
 // goes back by itself 10 s after its first `ok`, when its notice's count
 // ends, and answers `error timed-out`, apart from a trial that a key sent
