@@ -17,8 +17,8 @@
 //! `make strings-export` runs it.
 //!
 //! `vtium-strings import FILE [--root DIR] [--commit COMMIT]`: writes
-//! each replacement of the CSV file FILE into the tree at DIR, then runs
-//! the words check. First it prints which words.rs files and tables
+//! each replacement of the CSV file FILE into the tree at DIR, runs
+//! rustfmt on each Rust file it changed, then runs the words check. First it prints which words.rs files and tables
 //! changed between the commit of the export and the working tree, and how
 //! many of FILE's rows sit in them. COMMIT names that commit, or else
 //! FILE's name, as `strings-<commit>.csv`; when neither does, it says so.

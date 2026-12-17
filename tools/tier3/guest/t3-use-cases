@@ -12,7 +12,9 @@
 #                 command runs at this shell as the person. A label check,
 #                 the plan's record offered, reads the latest screen and
 #                 fails the step unless the screen offers its key with its
-#                 label, so the key after it is pressed only then
+#                 label, so the key after it is pressed only then; a
+#                 program's request for a grid, the plan's record grid,
+#                 writes XTWINOPS 8 on this session's terminal, vtium's VT
 #   end CASE      ends vtium-config if it still runs, so the next case
 #                 starts from the shell
 # The request names a case and a number. The text the session plays comes
@@ -55,6 +57,8 @@ ctl=${T3_UC_CTL:-/run/t3-use-cases/steps}
 out=${T3_UC_OUT:-$HOME/t3-use-cases}
 config=${T3_UC_CONFIG:-vtium-config}
 events=${T3_EVENTS:-/dev/ttyS1}
+# The session's terminal, where a program's request for a grid goes.
+tty=${T3_UC_TTY:-/dev/tty}
 # How long one macro line may take to play, and how long vtium-config may
 # take to leave once a step quit it, before a command runs.
 line_limit=${T3_UC_LINE_LIMIT:-60}
@@ -153,6 +157,17 @@ command_() {
     return 0
 }
 
+# A program on the console asks for a grid of $1, COLSxROWS: it writes
+# XTWINOPS 8, CSI 8 ; ROWS ; COLS t, on the session's terminal, which vtium
+# grants only while allow-window-ops is on.
+grid_() {
+    if [[ ! $1 =~ ^([1-9][0-9]{0,4})x([1-9][0-9]{0,4})$ ]]; then
+        why="$1 is not a grid of COLSxROWS"
+        return 1
+    fi
+    printf '\033[8;%s;%st' "${BASH_REMATCH[2]}" "${BASH_REMATCH[1]}" > "$tty"
+}
+
 # The latest step file of vtium-config's latest run that wrote one.
 latest() {
     local r last
@@ -198,8 +213,12 @@ $(screen)"
     return 1
 }
 
-# Plays step $2 of the case $1: its label checks, macro lines and commands,
-# in order, from the case's plan.
+# Plays step $2 of the case $1: its label checks, macro lines, commands and
+# requests for a grid, in order, from the case's plan. The plan's starts record says where the
+# case starts: with "tui", vtium-config opens before step 1, so its label
+# check reads the screen vtium-config opened on; with "shell", step 1 runs
+# at this shell with no vtium-config open. A later label check or macro
+# line opens vtium-config where it does not run.
 play() {
     local name=$1 n=$2 plan dir kind text label
     plan=$plans/$name/plan.tsv
@@ -207,7 +226,11 @@ play() {
     rm -rf "$dir"
     mkdir -p "$dir"
     why=
-    while IFS=$'\t' read -r kind text label; do
+    if [ "$n" = 1 ] && ! running &&
+        [ "$(awk -F'\t' '$1 == "starts" { print $2 }' "$plan")" = tui ]; then
+        start_tui
+    fi
+    while [ -z "$why" ] && IFS=$'\t' read -r kind text label; do
         case $kind in
         offered | macro)
             if ! running; then
@@ -222,8 +245,11 @@ play() {
         command)
             command_ "$text" || break
             ;;
+        grid)
+            grid_ "$text" || break
+            ;;
         esac
-    done < <(awk -F'\t' -v n="$n" '($1 == "offered" || $1 == "macro" || $1 == "command") && $2 == n {
+    done < <(awk -F'\t' -v n="$n" '($1 == "offered" || $1 == "macro" || $1 == "command" || $1 == "grid") && $2 == n {
         print $1 "\t" $3 ($1 == "offered" ? "\t" $4 : "") }' "$plan")
     if [ -n "$why" ]; then
         printf 'failed\n%s\n' "$why" > "$dir/played"

@@ -3,7 +3,10 @@
 //! A field that holds a comma, a double quote or a line break is quoted,
 //! and a double quote inside it is written twice. The reader also takes
 //! records ended by a bare LF and a byte order mark at the start, as a
-//! spreadsheet may save them.
+//! spreadsheet may save them. A spreadsheet in a locale whose decimal mark
+//! is a comma saves its CSV files with semicolons between the fields, so
+//! the reader takes the separator from the header row: a semicolon when
+//! the header holds more semicolons than commas, and a comma otherwise.
 //!
 //! References:
 //! - RFC 4180, Common Format and MIME Type for Comma-Separated Values
@@ -34,18 +37,21 @@ pub struct Record {
     pub fields: Vec<String>,
 }
 
-/// Reads every record of `text`, the header included. A line that holds
-/// nothing is passed over. Fails on a quoted field that never closes, and
-/// on text after a quoted field's closing quote, naming the line.
+/// Reads every record of `text`, the header included, with the fields
+/// split at the separator that [`separator`] reads from the header. A
+/// line that holds nothing is passed over. Fails on a quoted field that
+/// never closes, and on text after a quoted field's closing quote, naming
+/// the line.
 pub fn parse(text: &str) -> Result<Vec<Record>, String> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let sep = separator(text);
     let mut out = Vec::new();
     let mut chars = text.chars().peekable();
     let mut line: u32 = 1;
     let mut fields: Vec<String> = Vec::new();
     let mut field = String::new();
     let mut start = 1;
-    // whether the record so far holds anything, a comma or a quote included
+    // whether the record so far holds anything, a separator or a quote included
     let mut any = false;
     while let Some(c) = chars.next() {
         match c {
@@ -70,13 +76,15 @@ pub fn parse(text: &str) -> Result<Vec<Record>, String> {
                         }
                     }
                 }
-                if !matches!(chars.peek(), None | Some(',' | '\r' | '\n')) {
+                if let Some(&next) = chars.peek()
+                    && ![sep, '\r', '\n'].contains(&next)
+                {
                     return Err(format!(
                         "line {line}: text follows a quoted field's closing quote"
                     ));
                 }
             }
-            ',' => {
+            c if c == sep => {
                 any = true;
                 fields.push(std::mem::take(&mut field));
             }
@@ -104,6 +112,23 @@ pub fn parse(text: &str) -> Result<Vec<Record>, String> {
         });
     }
     Ok(out)
+}
+
+/// The separator of the file `text`: a semicolon when its first line, the
+/// header row, holds more semicolons than commas outside quotes, and a
+/// comma otherwise.
+fn separator(text: &str) -> char {
+    let (mut commas, mut semicolons, mut quoted) = (0, 0, false);
+    for c in text.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            '\n' if !quoted => break,
+            ',' if !quoted => commas += 1,
+            ';' if !quoted => semicolons += 1,
+            _ => {}
+        }
+    }
+    if semicolons > commas { ';' } else { ',' }
 }
 
 #[cfg(test)]
@@ -153,6 +178,26 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_header_with_more_semicolons_than_commas_splits_the_file_at_semicolons() {
+        let read = parse("a;b\r\n1;\"x;y\"\r\n2,3;z\r\n").expect("the file reads");
+        let fields: Vec<Vec<&str>> = read
+            .iter()
+            .map(|r| r.fields.iter().map(String::as_str).collect())
+            .collect();
+        assert_eq!(fields, [vec!["a", "b"], vec!["1", "x;y"], vec!["2,3", "z"]]);
+    }
+
+    #[test]
+    fn a_comma_file_whose_texts_hold_semicolons_still_splits_at_commas() {
+        let read = parse("a,b,c\nx;y;z,1;2,3\n").expect("the file reads");
+        let fields: Vec<Vec<&str>> = read
+            .iter()
+            .map(|r| r.fields.iter().map(String::as_str).collect())
+            .collect();
+        assert_eq!(fields, [vec!["a", "b", "c"], vec!["x;y;z", "1;2", "3"]]);
     }
 
     #[test]

@@ -25,11 +25,18 @@ the session's script guest/t3-use-cases at the shell. Then, for each case:
    (`uc-step`). The session plays the step's macro lines in vtium-config's
    TUI, `vtium-config --no-banner tui --macro - --live --macro-debug DIR`,
    whose first line is `Set Live`, and runs its commands at the shell as
-   the person. Before the key of a `Press` step that names a label, the
+   the person. A case starts where its plan's `starts` record says: a task
+   done at the shell starts there with no vtium-config open, and a case
+   whose first step is in the TUI has vtium-config opened before step 1.
+   A later step in the TUI opens vtium-config where it does not run. Before the key of a `Press` step that names a label, the
    session reads the latest screen the player wrote and presses the key
    only when the screen offers it with that label, `[KEY] Label`;
    otherwise the step fails, naming the key and the label. The driver asks `uc-wait` until the step has played. A
-   restart of vtium is the agent's (`uc-restart`).
+   restart of vtium is the agent's (`uc-restart`). A program's request for
+   a grid is the session's: it writes XTWINOPS 8 on the console with
+   printf. An edit of vtium.conf in another editor is the agent's, as
+   root (`uc-edit`), which saves /etc/vtium/vtium.conf with the plan's text
+   while vtium-config runs on.
 3. A Save or an Install tries the new configuration on the console first,
    and writes /etc/vtium only once k is pressed on the console (ADR-1401
    D12). The case keeps the trial through a step of its own, `Press k on the
@@ -248,12 +255,14 @@ def variant(size=FIRST):
 
 def read_plan(path):
     """The plan at `path` as a dict: case, waits_for, terminal, head,
-    devices, the checks at the start, and each step with its number, line,
-    sentence, actions (kind, text), checks and look-for lines. A check is
-    {"line", "at", "text"}. A label check's text is what the screen must
-    offer, `[KEY] Label`."""
+    starts, devices, the checks at the start, and each step with its number,
+    line, sentence, actions (kind, text), checks and look-for lines. A check
+    is {"line", "at", "text"}. A label check's text is what the screen must
+    offer, `[KEY] Label`. starts is where the case starts, "tui" or "shell":
+    a runner opens vtium-config before the first step only where the plan
+    says "tui", so a plan that names no start starts at the shell."""
     plan = {"case": None, "waits_for": None, "terminal": (100, 30), "head": "console",
-            "devices": [], "start": [], "steps": []}
+            "starts": "shell", "devices": [], "start": [], "steps": []}
     steps = {}
     with open(path) as f:
         for row in f:
@@ -268,6 +277,8 @@ def read_plan(path):
                 plan["terminal"] = (int(cols), int(rows))
             elif kind == "head":
                 plan["head"] = fields[1]
+            elif kind == "starts":
+                plan["starts"] = fields[1]
             elif kind == "device":
                 plan["devices"].append(fields[1])
             elif kind == "step":
@@ -282,6 +293,8 @@ def read_plan(path):
                     ("offered", "[%s] %s" % (fields[2], fields[3])))
             elif kind == "restart":
                 steps[int(fields[1])]["actions"].append(("restart", None))
+            elif kind in ("grid", "edit"):
+                steps[int(fields[1])]["actions"].append((kind, fields[2]))
             elif kind == "trial":
                 steps[int(fields[1])]["actions"].append(("trial", None))
             elif kind == "console":
@@ -348,9 +361,10 @@ def plain(device):
 
 def for_session(step):
     """Whether the session plays something of `step`: a label check, a
-    macro line or a command. A restart of vtium is the agent's, and a key on
-    the console the driver's."""
-    return any(kind in ("offered", "macro", "command") for kind, _ in step["actions"])
+    macro line, a command or a program's request for a grid. A restart of
+    vtium and an edit of vtium.conf in another editor are the agent's, as
+    root, and a key on the console the driver's."""
+    return any(kind in ("offered", "macro", "command", "grid") for kind, _ in step["actions"])
 
 
 def on_console(step):
@@ -374,21 +388,35 @@ def console_qcodes(key):
 
 def keys_so_far(plan, number):
     """The keys from the start to step `number`, which played as a macro
-    reach the same screen (ADR-1208 D6): `Set Live`, each macro line in
-    order, and each command after a `$ `."""
-    out = ["Set Live"]
+    reach the same screen (ADR-1208 D6): `Set Live` where vtium-config
+    opens, each macro line in order, and each command after a `$ `.
+    vtium-config opens before the first step when the plan starts in the
+    TUI, and otherwise at the first label check or macro line. A command
+    runs once vtium-config has left, so it opens again at the next one."""
+    out = []
+    open_ = plan["starts"] == "tui"
+    if open_:
+        out.append("Set Live")
     for step in plan["steps"]:
         if step["number"] > number:
             break
         for kind, text in step["actions"]:
+            if kind in ("offered", "macro") and not open_:
+                out.append("Set Live")
+                open_ = True
             if kind == "macro":
                 out.append(text)
             elif kind == "command":
                 out.append("$ " + text)
+                open_ = False
             elif kind == "console":
                 out.append("# %s on the console" % text)
             elif kind == "restart":
                 out.append("# restart vtium")
+            elif kind == "grid":
+                out.append("# a program asks for a grid of %s" % text)
+            elif kind == "edit":
+                out.append("# %s saved in another editor" % text)
     return out
 
 
@@ -779,7 +807,8 @@ class Run:
                                                "plan.tsv"))
         else:
             self.plan = {"case": name, "waits_for": None, "terminal": (100, 30),
-                         "head": "console", "devices": [], "start": [], "steps": []}
+                         "head": "console", "starts": "shell", "devices": [], "start": [],
+                         "steps": []}
         self.since = t3_heads.serial_size(vm)
         self.trial_seen = 0
         self.kept = 0
@@ -991,6 +1020,11 @@ class Run:
                 self.left = step["number"]
                 return
             self.wait_step(step["number"])
+        if any(kind == "edit" for kind, _ in step["actions"]):
+            answer = self.ask("uc-edit %s %d" % (self.name, step["number"]))
+            if answer != ["edited"]:
+                raise RuntimeError("the agent did not save vtium.conf at step %d: %s"
+                                   % (step["number"], "; ".join(answer)))
         if any(kind == "restart" for kind, _ in step["actions"]):
             self.since_restart(self.ask("uc-restart", timeout=60))
 

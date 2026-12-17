@@ -116,9 +116,10 @@ HELPER_TROUBLE = ("The font helper sent more than", "and goes on with the font h
 CHECKED_COPY = re.compile(r"/run/vtium-config-apply-[^/ ]+/t3-apply\.vtfrit root 700")
 # Terminal escape sequences, left out of the console log before it is read.
 ESCAPES = re.compile(r"\x1b\[[0-9;?!]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
-# The start of apply's refusal of a frits' directory the console would
-# refuse, after the directory's path.
-OPEN_REFUSAL = "so the install writes none there: other users can change"
+# The middle of apply's refusal of a frits' directory the console would
+# refuse, after the directory's path (crates/vtium-config-core/src/apply/
+# words.rs, writes_none_there).
+OPEN_REFUSAL = "because vtium reads no font set there:"
 # The frits' directory in the guest.
 FRITS = "/etc/vtium/fonts"
 # How long the agent may take for the trial no key answers: apply's check,

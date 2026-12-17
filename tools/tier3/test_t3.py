@@ -8817,8 +8817,8 @@ class ApplyRootTest(unittest.TestCase):
             "apply checked /run/vtium-config-apply-0123abcd/t3-apply.vtfrit root 700",
             "apply status 0", "apply frit root 644", "apply left 0", "apply conf 1",
             "apply console kept", "open was 755",
-            "open said vtium-config: vtium reads no font set in /etc/vtium/fonts, so the "
-            "install writes none there: other users can change \"/etc/vtium/fonts\" (mode "
+            "open said vtium-config: The install writes no font set in /etc/vtium/fonts, "
+            "because vtium reads no font set there: other users can change \"/etc/vtium/fonts\" (mode "
             "777). Run `chmod go-w /etc/vtium/fonts` so that only the owner can change that path.",
             "open said vtium-config did not install anything.",
             "open status 1", "open frit none", "open left 0", "open conf 0", "open mode 755",
@@ -8916,7 +8916,7 @@ want=$(printf 'write\tvtium.conf\t%s' "$(sha256sum < "$r/etc/vtium/vtium.conf" |
 frit=$(sed -n 's|^write\tfonts/\(.*\)\tnew$|\1|p' "$d/MANIFEST")
 grep -qxF "$want" "$d/MANIFEST" || { echo "vtium-config: changed"; exit 1; }
 if [ "$(stat -c %a "$r/etc/vtium/fonts")" = 777 ]; then
-    echo "vtium-config: vtium reads no font set in /etc/vtium/fonts, so the install writes none there: other users can change it"
+    echo "vtium-config: The install writes no font set in /etc/vtium/fonts, because vtium reads no font set there: other users can change it"
     echo "vtium-config did not install anything."
     exit 1
 fi
@@ -12577,7 +12577,7 @@ class UseCasesTest(unittest.TestCase):
 
     PLAN = "\n".join([
         "plan\t1", "case\tlooks/use-it", "kind\thow-do-i", "title\tHow do I use it?",
-        "waits-for\ta decision", "terminal\t100x40", "head\tconsole",
+        "waits-for\ta decision", "terminal\t100x40", "head\tconsole", "starts\ttui",
         "file\t/etc/vtium/vtium.conf", "device\tdisplay Virtual-1 RHT:0x1234:",
         "draft\tfrom-installed",
         "check\t0\t12\tthe start\tconsole draws vtium-builtin",
@@ -12623,6 +12623,7 @@ class UseCasesTest(unittest.TestCase):
         self.assertEqual(plan["waits_for"], "a decision")
         self.assertEqual(plan["terminal"], (100, 40))
         self.assertEqual(plan["head"], "console")
+        self.assertEqual(plan["starts"], "tui")
         self.assertEqual(plan["start"], [{"line": 12, "at": "the start",
                                           "text": "console draws vtium-builtin"}])
         self.assertEqual([s["number"] for s in plan["steps"]], [1, 2, 3, 4])
@@ -12645,6 +12646,73 @@ class UseCasesTest(unittest.TestCase):
         # reach the same screen; a label check presses no key
         self.assertEqual(t3_use_cases.keys_so_far(plan, 3),
                          ["Set Live", "Click \"Looks\"", "q", "$ vtium-config install"])
+
+    def test_a_task_at_the_shell_starts_there_in_the_keys_from_the_start(self):
+        # vtium-config opens before the first step only where the plan
+        # starts in the TUI; at the shell, it opens at the first macro line,
+        # and again at a macro line after a command, which runs once it left
+        plan = t3_use_cases.read_plan(self.write_plan([
+            "plan\t1", "case\tlooks/add", "starts\tshell",
+            "step\t1\t10\tRun `vtium-config look add big`.",
+            "command\t1\tvtium-config look add big",
+            "step\t2\t11\tGo to the Looks tab.", "macro\t2\tClick \"Looks\"",
+            "step\t3\t12\tPress q to quit.", "offered\t3\tq\tQuit", "macro\t3\tq",
+            "step\t4\t13\tRun `vtium-config install`.", "command\t4\tvtium-config install",
+            "step\t5\t14\tGo to the Looks tab.", "macro\t5\tClick \"Looks\"", ""]))
+        self.assertEqual(plan["starts"], "shell")
+        self.assertEqual(t3_use_cases.keys_so_far(plan, 1), ["$ vtium-config look add big"])
+        self.assertEqual(t3_use_cases.keys_so_far(plan, 5),
+                         ["$ vtium-config look add big", "Set Live", "Click \"Looks\"", "q",
+                          "$ vtium-config install", "Set Live", "Click \"Looks\""])
+        # a plan that names no start starts at the shell, since a runner
+        # opens vtium-config before the first step only where the plan says
+        plan = t3_use_cases.read_plan(self.write_plan(["plan\t1", "case\tlooks/add", ""]))
+        self.assertEqual(plan["starts"], "shell")
+
+    def test_a_program_s_grid_and_an_edit_in_another_editor_read_back(self):
+        # the session writes a program's request for a grid; the agent saves
+        # vtium.conf as root, so the session plays nothing of an edit
+        plan = t3_use_cases.read_plan(self.write_plan([
+            "plan\t1", "case\tlooks/resize", "starts\ttui",
+            "step\t1\t10\tGo to the Looks tab.", "macro\t1\tClick \"Looks\"",
+            "step\t2\t11\tEdit vtium.conf in another editor.",
+            "edit\t2\t/etc/vtium/vtium.conf",
+            "step\t3\t14\tA program asks for a grid of 100x40.", "grid\t3\t100x40", ""]))
+        one, two, three = plan["steps"]
+        self.assertEqual(two["actions"], [("edit", "/etc/vtium/vtium.conf")])
+        self.assertEqual(three["actions"], [("grid", "100x40")])
+        self.assertFalse(t3_use_cases.for_session(two))
+        self.assertTrue(t3_use_cases.for_session(three))
+        self.assertEqual(t3_use_cases.keys_so_far(plan, 3),
+                         ["Set Live", "Click \"Looks\"",
+                          "# /etc/vtium/vtium.conf saved in another editor",
+                          "# a program asks for a grid of 100x40"])
+
+    def test_an_edit_in_another_editor_is_the_agent_s(self):
+        asked = []
+
+        def ask(request, timeout=30):
+            asked.append(request)
+            return answer
+        run = t3_use_cases.Run.__new__(t3_use_cases.Run)
+        run.vm, run.name, run.log = types.SimpleNamespace(ask=ask), "looks/edit", lambda _: None
+        run.step, run.left = 0, None
+        edit = {"number": 2, "line": 11, "sentence": "Edit vtium.conf in another editor.",
+                "actions": [("edit", "/etc/vtium/vtium.conf")], "checks": [], "look_for": []}
+        answer = ["edited"]
+        run.play(edit)
+        self.assertEqual(asked, ["uc-edit looks/edit 2"])
+        answer = ["install: cannot create regular file"]
+        with self.assertRaises(RuntimeError) as e:
+            run.play(edit)
+        self.assertIn("did not save vtium.conf at step 2", str(e.exception))
+
+    def write_plan(self, rows):
+        path = os.path.join(tempfile.mkdtemp(), "plan.tsv")
+        self.addCleanup(shutil.rmtree, os.path.dirname(path))
+        with open(path, "w") as f:
+            f.write("\n".join(rows))
+        return path
 
     def test_a_key_on_the_console_reads_back_as_the_trial_and_its_key(self):
         path = os.path.join(tempfile.mkdtemp(), "plan.tsv")
@@ -12723,7 +12791,8 @@ class UseCasesTest(unittest.TestCase):
             run.machine()
         self.assertIn("the use-case reader cannot plan the case on this guest", str(e.exception))
         self.assertIn("a line that does not read", str(e.exception))
-        self.assertEqual(t3_use_cases.keys_so_far(run.plan, 0), ["Set Live"])
+        # nothing played, so vtium-config never opened
+        self.assertEqual(t3_use_cases.keys_so_far(run.plan, 0), [])
 
     def played(self, steps, shows_trial=True):
         """Run.play over `steps` against a stand-in guest whose session
@@ -12820,6 +12889,7 @@ class UseCasesTest(unittest.TestCase):
             ["bash", os.path.join(t3_common.GUEST, "t3-use-cases")],
             env=dict(os.environ, HOME=d.name, T3_UC_PLANS=plans, T3_UC_CTL=ctl,
                      T3_UC_OUT=out, T3_UC_CONFIG=fake, T3_EVENTS=events,
+                     T3_UC_TTY=os.path.join(d.name, "tty"),
                      T3_UC_LINE_LIMIT="10", T3_UC_LEAVE_LIMIT="2"),
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True)
@@ -12927,6 +12997,21 @@ done
         tell2("step looks/use-it 4", "step-4/done")
         self.assertFalse(os.path.exists(os.path.join(case2, "lines")))
 
+    def test_the_session_writes_a_program_s_request_for_a_grid_on_its_terminal(self):
+        plan = self.PLAN.replace("command\t3\tvtium-config install", "grid\t3\t100x40")
+        tell, case = self.session(plan, self.FAKE)
+        tell("step looks/use-it 3", "step-3/done")
+        self.assertEqual(self.read(os.path.join(case, "step-3", "played")), "ok\n")
+        tty = os.path.join(os.path.dirname(case), "..", "tty")
+        self.assertEqual(self.read(tty), "\x1b[8;40;100t")
+        # a grid that is not COLSxROWS fails the step and writes nothing more
+        plan = self.PLAN.replace("command\t3\tvtium-config install", "grid\t3\t100x40;id")
+        tell, case = self.session(plan, self.FAKE)
+        tell("step looks/use-it 3", "step-3/done")
+        self.assertEqual(self.read(os.path.join(case, "step-3", "played")),
+                         "failed\n100x40;id is not a grid of COLSxROWS\n")
+        self.assertFalse(os.path.exists(os.path.join(os.path.dirname(case), "..", "tty")))
+
     def test_a_step_whose_screen_has_no_fields_file_keeps_none(self):
         # the session keeps a fields file for the step only when the player
         # wrote one beside the screen, so the host reports a field check
@@ -13007,6 +13092,24 @@ done
             self.assertEqual(f.read().splitlines(), ["Set Live", "Click \"Looks\""])
         self.assertEqual(self.read(os.path.join(case, "exited")), "no\n")
         tell("end looks/use-it", "ended")
+
+    def test_the_session_opens_vtium_config_before_the_first_step_where_the_plan_says(self):
+        # the plan's starts record decides: in the TUI, the session opens
+        # vtium-config before step 1, so a command there comes while it
+        # runs; at the shell, step 1's command runs with none open
+        plan = self.PLAN.replace("macro\t1\tClick \"Looks\"", "command\t1\techo at the shell")
+        tell, case = self.session(plan, self.FAKE)
+        tell("step looks/use-it 1", "step-1/done")
+        with open(os.path.join(case, "step-1", "played")) as f:
+            self.assertIn("comes while vtium-config still runs", f.read())
+        with open(os.path.join(case, "lines")) as f:
+            self.assertEqual(f.read().splitlines(), ["Set Live"])
+        tell("end looks/use-it", "ended")
+        tell, case = self.session(plan.replace("starts\ttui", "starts\tshell"), self.FAKE)
+        tell("step looks/use-it 1", "step-1/done")
+        self.assertEqual(self.read(os.path.join(case, "step-1", "played")), "ok\n")
+        self.assertEqual(self.read(os.path.join(case, "said")), "at the shell\n")
+        self.assertFalse(os.path.exists(os.path.join(case, "lines")))
 
     def test_the_agent_s_answer_to_wait_reads_back(self):
         self.assertEqual(t3_use_cases.parse_wait(["running"]), {"done": False})
@@ -13445,9 +13548,17 @@ done
     def test_the_agent_refuses_requests_that_name_no_plan(self):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
-        os.makedirs(os.path.join(d.name, "looks", "use-it"))
-        open(os.path.join(d.name, "looks", "use-it", "plan.tsv"), "w").close()
-        for words in (["machine", "looks/nope"], ["machine", "../etc"],
+        os.makedirs(os.path.join(d.name, "looks", "use-it", "edits"))
+        with open(os.path.join(d.name, "looks", "use-it", "plan.tsv"), "w") as f:
+            f.write("step\t2\t11\tEdit vtium.conf in another editor.\n"
+                    "edit\t2\t/etc/elsewhere.conf\n")
+        open(os.path.join(d.name, "looks", "use-it", "edits", "2"), "w").close()
+        # an edit saves only the installed vtium.conf, at a step whose plan
+        # edits it
+        for words in (["edit", "looks/use-it", "2"], ["edit", "looks/use-it", "3"],
+                      ["edit", "looks/use-it", "x"], ["edit", "looks/nope", "2"],
+                      ["edit", "looks/use-it"],
+                      ["machine", "looks/nope"], ["machine", "../etc"],
                       ["step", "looks/use-it", "x"], ["step", "looks/use-it", "1;id"],
                       ["wait", "looks/use-it"], ["files", "now"], ["rm", "-rf"],
                       ["machine", "looks/use-it", "extra"]):
