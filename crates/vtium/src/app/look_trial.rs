@@ -28,9 +28,14 @@
 //! look over each vtium.conf it reads, at a reload or at the trial of a
 //! configuration, so the look stays through them, until the session in
 //! that console ends: the person has logged out of that VT, and the head
-//! draws the installed configuration again. A restart of vtium is a new
-//! start, so it drops every kept look. Any other key, the end of the
-//! count, or the end of the session, puts the session back at once.
+//! draws the installed configuration again. vtium takes the looks as a
+//! file lays them only once that file runs: a reload it refuses, or the
+//! trial of a configuration that goes back, leaves each kept look as it
+//! was. A session that ends while the trial of a configuration runs
+//! loses its look once that trial ends, since vtium changes nothing
+//! while a trial runs. A restart of vtium is a new start, so it drops
+//! every kept look. Any other key than `k`, the end of the count, or the
+//! end of the session, puts the session back from the trial at once.
 //!
 //! The console that asked reads how the trial goes with `trial:?`:
 //! running, kept, reverted or timed out, or why vtium refused it, until
@@ -74,6 +79,57 @@ impl Laid {
     fn builtin(&self) -> Option<BuiltinLook> {
         BuiltinLook::named(&self.look.name)
     }
+}
+
+/// The looks that sessions keep, laid over a vtium.conf that was read,
+/// which vtium takes as its own only once that file runs
+/// ([`App::take_kept`]).
+pub(super) struct Kept {
+    /// The file as it was read, which the looks lie over.
+    raw: Vec<u8>,
+    /// Each kept look the file has a place for, under the section the
+    /// laid file gives it.
+    looks: Vec<Laid>,
+    /// Each kept look the file has no place for, which goes once the file
+    /// runs.
+    lost: Vec<Laid>,
+}
+
+impl Kept {
+    /// The file as it was read, which the looks lie over.
+    pub(super) fn raw(&self) -> &[u8] {
+        &self.raw
+    }
+}
+
+/// `raw` with each look of `kept` laid over it, in the order the sessions
+/// kept them, and the looks as it lays them.
+fn lay(raw: &[u8], kept: &[Laid]) -> (Vec<u8>, Kept) {
+    let mut bytes = raw.to_vec();
+    let mut looks = Vec::with_capacity(kept.len());
+    let mut lost = Vec::new();
+    for k in kept {
+        let placed = free_section(&bytes, &k.head, Some(&k.section)).and_then(|section| {
+            let laid = with_look(&bytes, &k.head, &k.look, &section)?;
+            Some((section, laid))
+        });
+        match placed {
+            Some((section, laid)) => {
+                bytes = laid;
+                looks.push(Laid {
+                    section,
+                    ..k.clone()
+                });
+            }
+            None => lost.push(k.clone()),
+        }
+    }
+    let kept = Kept {
+        raw: raw.to_vec(),
+        looks,
+        lost,
+    };
+    (bytes, kept)
 }
 
 /// The section name of the look tried on head `head`, among the sections
@@ -396,14 +452,28 @@ impl App {
         let Some(ran) = self.ran.as_mut() else {
             return;
         };
-        let before = ran.bytes().to_vec();
         let Some(Asker::Console(laid)) = ran.serving.take().map(|s| s.asker) else {
             return;
         };
+        // the looks lie over the file they lie over already, or where no
+        // session kept one, over the file that ran before the trial
+        let raw = self
+            .conf_base
+            .clone()
+            .unwrap_or_else(|| ran.bytes().to_vec());
+        let mut looks: Vec<Laid> = self
+            .kept_looks
+            .iter()
+            .filter(|k| k.head != laid.head)
+            .cloned()
+            .collect();
+        looks.push(laid.clone());
+        ran.kept = Some(Kept {
+            raw,
+            looks,
+            lost: Vec::new(),
+        });
         self.keep();
-        if self.conf_base.is_none() {
-            self.conf_base = Some(before);
-        }
         log::info!(
             "{}",
             words::look_kept(&super::logged_name(&laid.look.name), &laid.head)
@@ -414,8 +484,6 @@ impl App {
             TrialOutcome::Kept,
             &laid.look.name,
         );
-        self.kept_looks.retain(|k| k.head != laid.head);
-        self.kept_looks.push(laid);
     }
 
     /// The built-in look that the look section `section` stands for, where
@@ -427,8 +495,14 @@ impl App {
             Asker::Console(laid) => Some(laid),
             Asker::Socket(_) => None,
         });
-        self.kept_looks
-            .iter()
+        // while the trial of a configuration runs, the looks as its
+        // candidate lays them
+        let kept = self
+            .ran
+            .as_ref()
+            .and_then(|r| r.kept.as_ref())
+            .map_or(self.kept_looks.as_slice(), |k| k.looks.as_slice());
+        kept.iter()
             .chain(trying)
             .chain(self.laying.as_ref())
             .find(|laid| laid.section == section)
@@ -436,58 +510,64 @@ impl App {
     }
 
     /// `loaded`, a vtium.conf read for a reload or the trial of a
-    /// configuration, with each kept look laid over it. Returns the file as
-    /// it was read, where it laid a look, which becomes the file the
-    /// running configuration comes from once `loaded` applies. A kept look
-    /// that the file has no place for, such as one whose head the file
-    /// removes, is dropped with one line in the log.
-    pub(super) fn lay_kept_looks(&mut self, loaded: &mut Loaded) -> Option<Vec<u8>> {
+    /// configuration, with each kept look laid over it. Returns the looks
+    /// as it lays them, which [`App::take_kept`] takes once `loaded` runs,
+    /// or `None` where no session keeps a look. Nothing else changes, so a
+    /// file that does not run leaves the kept looks as they were.
+    pub(super) fn lay_kept_looks(&self, loaded: &mut Loaded) -> Option<Kept> {
         if self.kept_looks.is_empty() {
             return None;
         }
         let File::Read(raw) = &loaded.file else {
             return None;
         };
-        let raw = raw.clone();
-        let laid = self.laid(&raw);
-        loaded.file = File::Read(laid);
-        (!self.kept_looks.is_empty()).then_some(raw)
+        let (bytes, kept) = lay(raw, &self.kept_looks);
+        loaded.file = File::Read(bytes);
+        Some(kept)
     }
 
-    /// `raw` with each kept look laid over it, in the order the sessions
-    /// kept them, dropping each that it has no place for.
-    fn laid(&mut self, raw: &[u8]) -> Vec<u8> {
-        let mut bytes = raw.to_vec();
-        self.kept_looks.retain_mut(|k| {
-            let section = free_section(&bytes, &k.head, Some(&k.section));
-            match section.and_then(|section| {
-                let laid = with_look(&bytes, &k.head, &k.look, &section)?;
-                Some((section, laid))
-            }) {
-                Some((section, laid)) => {
-                    bytes = laid;
-                    k.section = section;
-                    true
-                }
-                None => {
-                    let name = super::logged_name(&k.look.name);
-                    log::warn!("{}", words::look_not_laid(&name, &k.head));
-                    false
-                }
-            }
-        });
-        if self.kept_looks.is_empty() {
-            self.conf_base = None;
+    /// The file that `kept` was laid over runs: its looks become the kept
+    /// looks, each under the section that file gives it, and the file
+    /// becomes the one the kept looks lie over. A kept look that the file
+    /// has no place for, such as one whose head the file removes, goes,
+    /// with one line in the log.
+    pub(super) fn take_kept(&mut self, kept: Kept) {
+        for k in &kept.lost {
+            let name = super::logged_name(&k.look.name);
+            log::warn!("{}", words::look_not_laid(&name, &k.head));
+        }
+        self.conf_base = (!kept.looks.is_empty()).then_some(kept.raw);
+        self.kept_looks = kept.looks;
+    }
+
+    /// `base` with the looks that sessions keep laid over it again, once
+    /// the sessions that kept a look on the heads `ended` have ended: the
+    /// bytes to run, whose looks vtium takes.
+    pub(super) fn laid_again(&mut self, base: &[u8], ended: &[String]) -> Vec<u8> {
+        let (bytes, kept) = lay(base, &self.kept_looks);
+        self.take_kept(kept);
+        for head in ended {
+            log::info!("{}", words::look_dropped(head));
         }
         bytes
+    }
+
+    /// Runs `base` with the looks that sessions keep laid over it again,
+    /// once the sessions that kept a look on the heads `ended` have ended.
+    pub(super) fn lay_again(&mut self, base: &[u8], ended: &[String], now: Instant) {
+        let bytes = self.laid_again(base, ended);
+        let path = crate::config::path(&self.config);
+        let start = crate::head::rules(&path, &File::Read(bytes.clone()));
+        let outcome = self.outcome.reload(&start.read());
+        self.put(self.config.clone(), bytes, start, outcome, now);
     }
 
     /// The session in console `id` of head `h` ended. A trial of a look
     /// that the console asked for goes back, and a look that its session
     /// kept goes: the head draws the configuration again with the looks
-    /// that other sessions keep. While a trial of a configuration runs,
-    /// vtium changes nothing, and the look goes from the screen at the
-    /// next reload or trial, which lays only the looks still kept.
+    /// that other sessions keep. While the trial of a configuration runs,
+    /// vtium changes nothing, and the look goes from the screen once that
+    /// trial ends, whether it goes back or is kept.
     pub(super) fn look_session_ended(&mut self, h: usize, id: u64, now: Instant) {
         let Some(head) = self.heads.get(h).map(|head| head.name().to_owned()) else {
             return;
@@ -498,22 +578,30 @@ impl App {
         if asked {
             self.end_back(None, TrialOutcome::Reverted);
         }
+        let ended = |k: &Laid| k.head == head && k.console == id;
         let before = self.kept_looks.len();
-        self.kept_looks
-            .retain(|k| !(k.head == head && k.console == id));
-        if self.kept_looks.len() == before || self.trial_runs() {
+        self.kept_looks.retain(|k| !ended(k));
+        let mut gone = self.kept_looks.len() != before;
+        if let Some(ran) = self.ran.as_mut() {
+            // the trial's candidate lays the look too
+            if let Some(kept) = ran.kept.as_mut() {
+                let before = kept.looks.len();
+                kept.looks.retain(|k| !ended(k));
+                gone |= kept.looks.len() != before;
+            }
+            if gone {
+                ran.ended.push(head);
+            }
+            return;
+        }
+        if !gone {
             return;
         }
         let base = self
             .conf_base
             .clone()
             .unwrap_or_else(|| self.running_file.clone());
-        let bytes = self.laid(&base);
-        let path = crate::config::path(&self.config);
-        let start = crate::head::rules(&path, &File::Read(bytes.clone()));
-        let outcome = self.outcome.reload(&start.read());
-        log::info!("{}", words::look_dropped(&head));
-        self.put(self.config.clone(), bytes, start, outcome, now);
+        self.lay_again(&base, &[head], now);
     }
 }
 

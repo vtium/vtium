@@ -143,11 +143,13 @@ pub(super) struct Ran {
     /// Who asked for the trial and hears how it ends, once the trial has
     /// begun to serve it.
     pub(super) serving: Option<Serving>,
-    /// The candidate's own vtium.conf, before the looks that sessions
-    /// kept were laid over it, which a kept trial leaves as the file the
-    /// running configuration comes from; `None` where nothing was laid
-    /// over it.
-    pub(super) raw: Option<Vec<u8>>,
+    /// The looks that sessions keep as the candidate lays them, which a
+    /// kept trial takes and a trial that goes back drops; `None` where the
+    /// candidate lays the kept looks as the file that ran lays them.
+    pub(super) kept: Option<super::look_trial::Kept>,
+    /// The heads whose session that kept a look ended while the trial
+    /// ran, whose looks go once the trial ends.
+    pub(super) ended: Vec<String>,
 }
 
 /// Which request runs a trial.
@@ -377,6 +379,18 @@ impl App {
         loaded: Loaded,
         batch: Option<PathBuf>,
     ) -> Result<Vec<(Waits, String)>, NotTried> {
+        self.try_laid(loaded, batch, None)
+    }
+
+    /// [`App::try_candidate`] of `loaded`, over which `kept` laid the
+    /// looks that sessions keep, where it laid them; the trial takes them
+    /// if it is kept.
+    fn try_laid(
+        &mut self,
+        loaded: Loaded,
+        batch: Option<PathBuf>,
+        kept: Option<super::look_trial::Kept>,
+    ) -> Result<Vec<(Waits, String)>, NotTried> {
         if self.trial_runs() {
             return Err(NotTried::Running);
         }
@@ -402,7 +416,8 @@ impl App {
             batch: self.batch_places.0.file.clone(),
             reread: self.reread.replace(Box::new(move || copy(&given))),
             serving: None,
-            raw: None,
+            kept,
+            ended: Vec::new(),
         };
         self.ran = Some(ran);
         if let Some(batch) = batch {
@@ -430,15 +445,22 @@ impl App {
         let ran = self.ran.take()?;
         let now = (self.clock)();
         let path = crate::config::path(&ran.config);
-        let file = if ran.bytes.is_empty() {
+        // the looks of the sessions that ended during the trial go now
+        let bytes = if ran.ended.is_empty() {
+            ran.bytes
+        } else {
+            let base = self.conf_base.clone().unwrap_or(ran.bytes);
+            self.laid_again(&base, &ran.ended)
+        };
+        let file = if bytes.is_empty() {
             File::Missing
         } else {
-            File::Read(ran.bytes.clone())
+            File::Read(bytes.clone())
         };
         let start = crate::head::rules(&path, &file);
         self.reread = ran.reread;
         self.batch_places.0.file = ran.batch;
-        self.put(ran.config, ran.bytes, start, ran.outcome, now);
+        self.put(ran.config, bytes, start, ran.outcome, now);
         log::info!("{}", words::WENT_BACK);
         Some(Back::Went)
     }
@@ -451,14 +473,25 @@ impl App {
         let Some(ran) = self.ran.take() else {
             return false;
         };
-        if let Some(raw) = ran.raw {
-            self.conf_base = Some(raw);
+        // the file the kept looks lie over from now on
+        let base = match &ran.kept {
+            Some(kept) => Some(kept.raw().to_vec()),
+            None => self.conf_base.clone(),
+        };
+        if let Some(kept) = ran.kept {
+            self.take_kept(kept);
         }
         self.reread = ran.reread;
         self.batch_places.0.file = ran.batch;
         // the candidate was read from its own directory
         self.config.take_keys(&ran.config, &[&keys::CONFIGDIR]);
         log::info!("{}", words::TRIAL_KEPT);
+        // the looks of the sessions that ended during the trial go now
+        if !ran.ended.is_empty() {
+            let base = base.unwrap_or_else(|| self.running_file.clone());
+            let now = (self.clock)();
+            self.lay_again(&base, &ran.ended, now);
+        }
         true
     }
 }
@@ -640,8 +673,8 @@ impl App {
             asked.answer(&Answer::NoCandidate.to_string());
             return;
         };
-        let raw = self.lay_kept_looks(&mut loaded);
-        let answer = match self.try_candidate(loaded, candidate.batch) {
+        let kept = self.lay_kept_looks(&mut loaded);
+        let answer = match self.try_laid(loaded, candidate.batch, kept) {
             Ok(waits) => {
                 let first = match kind {
                     Kind::Trial => Some(crate::control::answer(&Ok(waits))),
@@ -650,7 +683,6 @@ impl App {
                 let held = Held::watch(asked, &self.handle);
                 if let Some(ran) = self.ran.as_mut() {
                     ran.serving = Some(Serving::new(kind, Asker::Socket(held), first));
-                    ran.raw = raw;
                 }
                 // the displays wake at once, as a key would wake them
                 self.activity(now);

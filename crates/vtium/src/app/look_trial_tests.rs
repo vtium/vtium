@@ -603,3 +603,146 @@ fn closing_the_console_ends_its_trial_and_drops_its_kept_look() {
     assert!(!app.trial_runs(), "the trial went back with its session");
     assert_eq!(red(&app, "a"), legacy());
 }
+
+/// Keeps the look [`WARM`] on head `a`: its trial, asked for by `a`'s
+/// shown console, and `k`.
+fn keep_warm(lp: &mut Loop<App>, app: &mut App, start: Instant) {
+    ask_trial(app, "a", WARM);
+    turns(lp, app, start);
+    assert!(app.trial_runs(), "the trial of the look");
+    let node = keyboard(app);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    turns(lp, app, start);
+    assert_eq!(outcome(app, "a"), said("kept", "warm"));
+}
+
+/// The session in head `name`'s shown console ends, as at a logout.
+fn log_out(lp: &mut Loop<App>, app: &mut App, name: &str, start: Instant) {
+    let h = at(app, name);
+    let id = app.heads[h].console.id;
+    app.return_font(h, id);
+    turns(lp, app, start);
+}
+
+// A reload that vtium refuses changes nothing, the looks that sessions
+// keep included: here vtium.conf has lost display group a, which the
+// kept look has no place without, and has a value no key takes, or is
+// not UTF-8. The look stays on a, and vtium still knows it is kept, so
+// the session's end takes it away.
+//
+// References:
+// - The UI spec's rules on every screen, rule 4: a confirmed Use lasts until the person logs out of that VT.
+#[test]
+fn a_refused_reload_leaves_the_kept_look_until_the_session_ends() {
+    let dir = Scratch::new("look-trial-refused-reload");
+    let start = Instant::now();
+    let (mut lp, mut app) = seat_on(&dir, &running(""), &[(1, "A"), (2, "B")]);
+    keep_warm(&mut lp, &mut app, start);
+    let kept = app.kept_looks.clone();
+    assert_eq!(kept.len(), 1);
+    let no_a = format!("font-size = banana\n{}", running("")).replace("[display-group a]\n", "");
+    let not_utf8 = [running("").as_bytes(), b"font-size = banana\n# \xff\n"].concat();
+    for bytes in [no_a.into_bytes(), not_utf8] {
+        std::fs::write(dir.join("vtium.conf"), &bytes).unwrap();
+        let refused = String::from_utf8_lossy(&bytes);
+        assert!(app.reload().is_err(), "{refused:?}");
+        turns(&mut lp, &mut app, start);
+        assert_eq!(red(&app, "a"), nord(), "the look stays: {refused:?}");
+        assert_eq!(app.kept_looks, kept, "{refused:?}");
+    }
+    log_out(&mut lp, &mut app, "a", start);
+    assert_eq!(red(&app, "a"), legacy(), "the session's end took the look");
+    assert_eq!(app.kept_looks, []);
+}
+
+// A preview always goes back, and so do a trial a key sends back and a
+// `revert`: what ran before runs again, the looks that sessions keep and
+// the sections they lie under included, even where the candidate held no
+// place for a kept look, or gave a kept look's section name to a look of
+// its own. The session's end still takes the look away.
+#[test]
+fn a_configuration_s_trial_that_goes_back_leaves_the_kept_looks_as_they_were() {
+    let dir = Scratch::new("look-trial-preview-back");
+    let start = Instant::now();
+    let (mut lp, mut app, path) = super::conf_trial_tests::serve(&dir, true, &running(""), "");
+    keep_warm(&mut lp, &mut app, start);
+    let kept = app.kept_looks.clone();
+    assert_eq!(kept.len(), 1);
+    let taken = format!(
+        "{}[look {}]\npalette = solarized\n",
+        running(""),
+        kept[0].section
+    );
+    let no_a = "version = 1\npalette = legacy\n[display-group b]\n[rules]\ndisplay * -> b\n";
+    for candidate in [taken.as_str(), no_a] {
+        super::conf_trial_tests::stage(&mut app, &dir, candidate);
+        for request in ["preview", "trial"] {
+            let conn = super::conf_trial_tests::ask(&path, request);
+            turns(&mut lp, &mut app, start);
+            assert!(app.trial_runs(), "{request}: {candidate}");
+            super::conf_trial_tests::say(&conn, "revert");
+            turns(&mut lp, &mut app, start);
+            assert!(!app.trial_runs(), "{request}: {candidate}");
+            assert_eq!(app.kept_looks, kept, "{request}: {candidate}");
+            assert_eq!(red(&app, "a"), nord(), "{request}: {candidate}");
+        }
+    }
+    log_out(&mut lp, &mut app, "a", start);
+    assert_eq!(red(&app, "a"), legacy(), "the session's end took the look");
+}
+
+// While the trial of a configuration runs, the session that kept a look
+// ends: vtium changes nothing until the trial ends, and then the look is
+// gone, whether the trial goes back or the candidate is kept.
+//
+// References:
+// - The UI spec's rules on every screen, rule 4: a confirmed Use lasts until the person logs out of that VT.
+#[test]
+fn a_look_whose_session_ends_during_a_configuration_s_trial_goes_once_it_ends() {
+    use super::conf_trial_tests::{ask, heard, say};
+    let dir = Scratch::new("look-trial-ends-in-trial");
+    let start = Instant::now();
+    let candidate = format!("palette = solarized\n{TWO}");
+    let (mut lp, mut app, path) =
+        super::conf_trial_tests::serve(&dir, true, &running(""), &candidate);
+    let solarized = Palette::named("solarized").unwrap().color(1);
+    let node = keyboard(&mut app);
+    // the trial goes back
+    keep_warm(&mut lp, &mut app, start);
+    let trial = ask(&path, "trial");
+    assert_eq!(heard(&mut lp, &mut app, &trial, start), "ok");
+    assert_eq!(red(&app, "a"), nord(), "the kept look over the candidate");
+    assert_eq!(red(&app, "b"), solarized, "the candidate");
+    log_out(&mut lp, &mut app, "a", start);
+    assert!(app.trial_runs());
+    say(&trial, "revert");
+    assert_eq!(heard(&mut lp, &mut app, &trial, start), "ok");
+    assert!(!app.trial_runs());
+    assert_eq!(
+        red(&app, "a"),
+        legacy(),
+        "the look went when the trial went back"
+    );
+    assert_eq!(app.kept_looks, []);
+    // the candidate is kept
+    keep_warm(&mut lp, &mut app, start);
+    let trial = ask(&path, "trial");
+    assert_eq!(heard(&mut lp, &mut app, &trial, start), "ok");
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    assert_eq!(heard(&mut lp, &mut app, &trial, start), "kept");
+    log_out(&mut lp, &mut app, "a", start);
+    assert_eq!(
+        red(&app, "a"),
+        nord(),
+        "nothing changes while the trial runs"
+    );
+    say(&trial, "installed");
+    assert_eq!(heard(&mut lp, &mut app, &trial, start), "", "closed");
+    assert!(!app.trial_runs());
+    assert_eq!(
+        red(&app, "a"),
+        solarized,
+        "the look went once the trial was kept"
+    );
+    assert_eq!(app.kept_looks, []);
+}

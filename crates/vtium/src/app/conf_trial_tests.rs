@@ -55,7 +55,7 @@ fn candidate() -> String {
 /// gives `app` a reader of a directory's vtium.conf with `check-config`'s
 /// reader, which skips the ownership check, as the reload's tests do.
 /// Returns the trial directory.
-fn stage(app: &mut App, dir: &Path, text: &str) -> std::path::PathBuf {
+pub(super) fn stage(app: &mut App, dir: &Path, text: &str) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let trial = dir.join("trial");
     std::fs::create_dir_all(&trial).unwrap();
@@ -223,7 +223,12 @@ fn served_with(dir: &Path, running: &str, candidate: &str) -> (Loop<App>, App, P
 
 /// [`served`], with `running` as the seat's vtium.conf and `candidate`
 /// staged.
-fn serve(dir: &Path, root: bool, running: &str, candidate: &str) -> (Loop<App>, App, PathBuf) {
+pub(super) fn serve(
+    dir: &Path,
+    root: bool,
+    running: &str,
+    candidate: &str,
+) -> (Loop<App>, App, PathBuf) {
     let (lp, mut app) = seat_on(dir, running, &[(1, "A"), (2, "B")]);
     let me = rustix::process::geteuid().as_raw();
     let who = Who::with(me.wrapping_add(1), Path::new("/proc"));
@@ -236,7 +241,7 @@ fn serve(dir: &Path, root: bool, running: &str, candidate: &str) -> (Loop<App>, 
 }
 
 /// A connection to the control socket at `path` that has sent `line`.
-fn ask(path: &Path, line: &str) -> OwnedFd {
+pub(super) fn ask(path: &Path, line: &str) -> OwnedFd {
     let conn = rustix::net::socket(
         rustix::net::AddressFamily::UNIX,
         rustix::net::SocketType::SEQPACKET,
@@ -249,13 +254,13 @@ fn ask(path: &Path, line: &str) -> OwnedFd {
 }
 
 /// Sends `line` on `conn`.
-fn say(conn: &OwnedFd, line: &str) {
+pub(super) fn say(conn: &OwnedFd, line: &str) {
     rustix::net::send(conn, line.as_bytes(), SendFlags::empty()).unwrap();
 }
 
 /// Turns the seat's loop until `conn` holds a packet, each turn's end at
 /// `now`, and returns it as text; empty once vtium has closed it.
-fn heard(lp: &mut Loop<App>, app: &mut App, conn: &OwnedFd, now: Instant) -> String {
+pub(super) fn heard(lp: &mut Loop<App>, app: &mut App, conn: &OwnedFd, now: Instant) -> String {
     let mut bytes = [0_u8; 256];
     for _ in 0..100 {
         lp.dispatch(Some(Duration::from_millis(10)), app).unwrap();
