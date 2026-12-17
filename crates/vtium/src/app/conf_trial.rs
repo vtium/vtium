@@ -818,11 +818,7 @@ impl App {
             file: batch.map_or_else(|| installed.file.clone(), Path::to_path_buf),
             ..installed.clone()
         };
-        let mut read = Batch::system(&places, &self.font_sources.trust);
-        // the paths a session's kept preview keeps open, as the gate holds them
-        for path in self.kept_paths() {
-            read.batch.activate(path);
-        }
+        let read = Batch::system(&places, &self.font_sources.trust);
         let unread = read.findings.iter().any(|f| {
             matches!(
                 f,

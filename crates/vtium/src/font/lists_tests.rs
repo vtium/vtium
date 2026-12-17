@@ -27,15 +27,7 @@ fn the_console_logs_each_finding_of_the_lists_once() {
     file(&refused, b"/opt/fonts/a.ttf\n", 0o666);
     let minus = places.package_lists().join("fonts.conf");
     file(&minus, b"/opt/fonts/b.ttf\n-/opt/fonts/c.ttf\n", 0o644);
-    let read = || {
-        load_batch_with(
-            &places,
-            &trust,
-            Rule::new(trust.clone()),
-            &[],
-            Mounts::default(),
-        )
-    };
+    let read = || load_batch_with(&places, &trust, Rule::new(trust.clone()), Mounts::default());
     let found = read().expect("the first read logs");
     let warnings: Vec<String> = found
         .lines()

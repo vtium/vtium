@@ -2474,10 +2474,10 @@ fn each_login_judges_by_the_mount_table_read_again() {
     let ext4 = Mounts::parse("40 22 8:17 / /mnt rw - ext4 /dev/sdb1 rw\n", sys);
     let nfs = Mounts::parse("40 22 0:52 / /mnt rw - nfs4 host:/share rw\n", sys);
     let rule = || Rule::new(trust.clone());
-    assert!(load_batch_with(&places, &trust, rule(), &[], ext4.clone()).is_some());
+    assert!(load_batch_with(&places, &trust, rule(), ext4.clone()).is_some());
     assert_eq!(gate().mounts.as_ref(), Some(&ext4));
     assert!(
-        load_batch_with(&places, &trust, rule(), &[], nfs.clone()).is_none(),
+        load_batch_with(&places, &trust, rule(), nfs.clone()).is_none(),
         "the batch is the same, so there is nothing to log"
     );
     assert_eq!(gate().mounts.as_ref(), Some(&nfs));
@@ -2507,14 +2507,8 @@ fn a_batch_past_the_error_bound_logs_the_count_of_the_rest() {
         ..batch::Places::system()
     };
     let trust = Trust::owner(me).below(&dir);
-    let found = load_batch_with(
-        &places,
-        &trust,
-        Rule::new(trust.clone()),
-        &[],
-        Mounts::default(),
-    )
-    .expect("the first read logs");
+    let found = load_batch_with(&places, &trust, Rule::new(trust.clone()), Mounts::default())
+        .expect("the first read logs");
     assert_eq!(found.findings.len(), vtium_settings::ERRORS_MAX);
     assert_eq!(
         found.more,

@@ -30,18 +30,16 @@
 //! tries that route, and a display group that root removes with the rules
 //! that name it goes.
 //!
-//! The kept candidate also keeps drawing the resources its batch made
-//! active: while it runs, the console's gate opens each path the batch held
-//! when `k` kept it, besides those the installed batch lists. A candidate
-//! that closes the open policy that runs is refused before anything
-//! applies, since a kept closed policy would refuse every reload until a
-//! restart.
+//! A candidate that closes the open policy that runs is refused before
+//! anything applies, since a kept closed policy would refuse every reload
+//! until a restart. A preview installs nothing, so the kept candidate
+//! draws only resources the installed configuration holds: vtium-config
+//! offers Save first for a route that needs others, and the console's
+//! gate keeps opening the paths the installed batch lists.
 //!
 //! References:
 //! - The UI spec's rules on every screen, rule 4 (docs/design-notes/vtium-config/ui-spec/every-screen.md): the Flow tab's live trial of a route is a Use, and a confirmed route lasts as long as a confirmed look: until the person logs out of that VT, through a reload, and not through a restart.
 //! - ADR-1401 D12, its dated note of 2026-12-16: the preview's `k` keeps the change as rules 4 and 5 say.
-
-use std::path::PathBuf;
 
 use vtium_settings::control::{Answer, Session};
 
@@ -66,8 +64,6 @@ pub(super) struct KeptConf {
     /// file that each reload or trial applied with the candidate's parts
     /// laid over it.
     candidate: Vec<u8>,
-    /// The paths the batch held when `k` kept the candidate.
-    pub(super) paths: Vec<PathBuf>,
     /// The running configuration when `k` kept the candidate, which gives
     /// the keys of the top level that the candidate changed.
     config: Config,
@@ -118,14 +114,12 @@ impl Dropped {
 impl KeptConf {
     /// The candidate `candidate` that `session` kept, which changed
     /// `base`, the installed file that ran, with `config`, the
-    /// configuration that runs it, and the batch's `paths` when `k` kept
-    /// it.
+    /// configuration that runs it.
     pub(super) fn new(
         session: Session,
         base: Installed,
         candidate: Vec<u8>,
         config: Config,
-        paths: Vec<PathBuf>,
     ) -> KeptConf {
         let top = top_changes(&base.bytes, &candidate);
         KeptConf {
@@ -134,7 +128,6 @@ impl KeptConf {
             base: base.bytes.clone(),
             installed: base,
             candidate,
-            paths,
             config,
             top,
         }
@@ -218,17 +211,10 @@ impl App {
         Some(Laid { installed, laid })
     }
 
-    /// The paths the batch held when `k` kept a preview's candidate, which
-    /// the console's gate keeps open while that candidate runs.
-    pub(super) fn kept_paths(&self) -> &[PathBuf] {
-        self.kept_conf.as_ref().map_or(&[], |c| c.paths.as_slice())
-    }
-
     /// `k` kept the preview that runs: vtium answers `ok`, and the
     /// candidate goes on running for the session that asked, in place of a
     /// configuration a session kept before. The candidate's changes lie
-    /// over the installed file vtium read last, and the batch keeps every
-    /// path it holds now.
+    /// over the installed file vtium read last.
     pub(super) fn keep_preview(&mut self) {
         let Some(ran) = self.ran.as_mut() else {
             return;
@@ -256,17 +242,11 @@ impl App {
                 config: ran.config().clone(),
             },
         };
-        let paths = crate::font::gate()
-            .batch
-            .entries()
-            .iter()
-            .map(|vtium_settings::batch::Entry::Path(p)| p.clone())
-            .collect();
         // the candidate's keys of the top level, as they run now
         let config = self.config.clone();
         self.keep();
         log::info!("{}", words::preview_kept(&session.head, session.console));
-        self.kept_conf = Some(KeptConf::new(session, base, candidate, config, paths));
+        self.kept_conf = Some(KeptConf::new(session, base, candidate, config));
         serving.say(&Answer::Ok(Vec::new()).to_string());
     }
 
