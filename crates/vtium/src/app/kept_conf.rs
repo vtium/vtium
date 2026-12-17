@@ -467,6 +467,24 @@ mod tests {
         assert_eq!(laid, "version = 1\npolicy = open\n[display-group a]\n");
     }
 
+    // A part that the file read changed since the candidate's base is the
+    // file's: the newer file wins, and the candidate yields that part. A
+    // part the file left as the base has it is the candidate's.
+    #[test]
+    fn a_part_the_file_changed_since_the_base_is_the_file_s() {
+        let read = "version = 1\nfont-size = 12\n[display-group console]\nvt = 5\n[display-group b]\n[rules]\ndisplay connector:eDP-1 -> console\ndisplay connector:DP-1 -> b\n";
+        let laid = text(&lay(BASE.as_bytes(), ROUTE.as_bytes(), read.as_bytes()));
+        assert_eq!(
+            laid,
+            "version = 1\nfont-size = 12\n[display-group console]\nvt = 5\n[display-group b]\n[rules]\ndisplay connector:eDP-1 -> console\ndisplay connector:DP-1 -> b\n[display-group display-group-1]\n"
+        );
+        let saved = ROUTE.replace("HDMI-A-1", "DP-1");
+        assert_eq!(
+            text(&lay(BASE.as_bytes(), ROUTE.as_bytes(), saved.as_bytes())),
+            saved
+        );
+    }
+
     // A section's heading names it with its words one space apart and its
     // comment left out.
     #[test]

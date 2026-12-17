@@ -760,6 +760,86 @@ fn k_on_a_preview_while_a_kept_preview_s_session_ends_keeps_the_new_one() {
     assert!(!runs_rule(&app), "and a's did not come back");
 }
 
+/// A seat whose session on head `a` kept a preview of [`candidate`],
+/// which changed `palette` and the rules, over the installed
+/// [`running`]; with its loop, the control socket's path, and the
+/// keyboard.
+fn kept_preview(dir: &Path) -> (Loop<App>, App, PathBuf, &'static Path) {
+    let (mut lp, mut app, path) = served(dir, true);
+    let node = keyboard(&mut app);
+    let start = Instant::now();
+    let preview = ask(&path, &preview_for(&app, "a"));
+    turns(&mut lp, &mut app, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    assert_eq!(heard(&mut lp, &mut app, &preview, start), "ok");
+    assert_eq!(drawn(&app), Palette::named("nord").unwrap().color(1));
+    (lp, app, path, node)
+}
+
+// The newer file wins over a kept preview. A Save of another route after
+// a preview was kept tries that route: the trial's file changed the
+// rules and `palette` since the kept candidate's base, so it keeps its
+// own, and the trial runs, in place of answering `runs` for the kept
+// candidate laid over it.
+//
+// References:
+// - The UI spec's rules on every screen, rule 5: Save installs with no trial only when the session already runs every change.
+#[test]
+fn a_save_of_another_route_after_a_kept_preview_tries_that_route() {
+    let dir = Scratch::new("conf-trial-kept-then-save");
+    let (mut lp, mut app, path, _) = kept_preview(&dir);
+    let other = "display connector:mem/C -> a\n";
+    let saved = format!("palette = nord\n{TWO}").replace("[rules]\n", &format!("[rules]\n{other}"));
+    conf(&dir.join("trial"), &saved);
+    let trial = ask(&path, "trial");
+    assert_eq!(heard(&mut lp, &mut app, &trial, Instant::now()), "ok");
+    assert!(app.trial_runs(), "the saved route is tried");
+    let runs = String::from_utf8_lossy(&app.running_file).into_owned();
+    assert!(runs.contains(other), "{runs}");
+    assert!(!runs.contains("mem/B -> a"), "{runs}");
+}
+
+// The newer file wins over a kept preview. Root removes a display group
+// that the kept candidate's rules name, with the rules that name it: a
+// reload applies root's file, since it changed the rules since the kept
+// candidate's base. The rules stay root's once root puts them back, since
+// they changed after `k`, and the kept color scheme stays.
+#[test]
+fn a_reload_that_removes_a_display_group_the_kept_rules_name_applies() {
+    let dir = Scratch::new("conf-trial-kept-group-gone");
+    let (mut lp, mut app, _, _) = kept_preview(&dir);
+    conf(
+        &dir,
+        "palette = legacy\nversion = 1\n[display-group a]\n[rules]\ndisplay connector:mem/A -> a\n",
+    );
+    assert_eq!(app.reload(), Ok(Vec::new()), "root's file applies");
+    turns(&mut lp, &mut app, Instant::now());
+    assert!(app.heads.iter().all(|h| h.name() != "b"), "b is gone");
+    assert!(!ids(&app, "a").contains(&2), "the kept rule went");
+    assert_eq!(drawn(&app), Palette::named("nord").unwrap().color(1));
+    conf(&dir, &running());
+    assert_eq!(app.reload(), Ok(Vec::new()), "root's first file again");
+    turns(&mut lp, &mut app, Instant::now());
+    assert_eq!((ids(&app, "a"), ids(&app, "b")), (vec![1], vec![2]));
+    assert_eq!(drawn(&app), Palette::named("nord").unwrap().color(1));
+}
+
+// A reload that leaves the kept candidate's parts as its base has them
+// keeps the candidate: its color scheme and its rule stay, beside the
+// reload's own change.
+#[test]
+fn a_reload_of_other_parts_keeps_the_kept_preview() {
+    let dir = Scratch::new("conf-trial-kept-other");
+    let (mut lp, mut app, _, _) = kept_preview(&dir);
+    conf(&dir, &format!("{}[look big]\nfont-size = 20\n", running()));
+    assert_eq!(app.reload(), Ok(Vec::new()), "a reload");
+    turns(&mut lp, &mut app, Instant::now());
+    assert_eq!(drawn(&app), Palette::named("nord").unwrap().color(1));
+    assert!(ids(&app, "a").contains(&2), "the kept rule stays");
+    let runs = String::from_utf8_lossy(&app.running_file).into_owned();
+    assert!(runs.contains("[look big]"), "{runs}");
+}
+
 // A preview names the session that asked for it, by its display group
 // and its console. A preview that names none, or a session vtium does not
 // run, gets `error no-session`, and nothing is tried.
