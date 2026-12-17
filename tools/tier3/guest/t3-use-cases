@@ -199,7 +199,11 @@ $(screen)"
 }
 
 # Plays step $2 of the case $1: its label checks, macro lines and commands,
-# in order, from the case's plan.
+# in order, from the case's plan. The plan's starts record says where the
+# case starts: with "tui", vtium-config opens before step 1, so its label
+# check reads the screen vtium-config opened on; with "shell", step 1 runs
+# at this shell with no vtium-config open. A later label check or macro
+# line opens vtium-config where it does not run.
 play() {
     local name=$1 n=$2 plan dir kind text label
     plan=$plans/$name/plan.tsv
@@ -207,7 +211,11 @@ play() {
     rm -rf "$dir"
     mkdir -p "$dir"
     why=
-    while IFS=$'\t' read -r kind text label; do
+    if [ "$n" = 1 ] && ! running &&
+        [ "$(awk -F'\t' '$1 == "starts" { print $2 }' "$plan")" = tui ]; then
+        start_tui
+    fi
+    while [ -z "$why" ] && IFS=$'\t' read -r kind text label; do
         case $kind in
         offered | macro)
             if ! running; then

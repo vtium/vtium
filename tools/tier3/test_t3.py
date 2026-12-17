@@ -12577,7 +12577,7 @@ class UseCasesTest(unittest.TestCase):
 
     PLAN = "\n".join([
         "plan\t1", "case\tlooks/use-it", "kind\thow-do-i", "title\tHow do I use it?",
-        "waits-for\ta decision", "terminal\t100x40", "head\tconsole",
+        "waits-for\ta decision", "terminal\t100x40", "head\tconsole", "starts\ttui",
         "file\t/etc/vtium/vtium.conf", "device\tdisplay Virtual-1 RHT:0x1234:",
         "draft\tfrom-installed",
         "check\t0\t12\tthe start\tconsole draws vtium-builtin",
@@ -12623,6 +12623,7 @@ class UseCasesTest(unittest.TestCase):
         self.assertEqual(plan["waits_for"], "a decision")
         self.assertEqual(plan["terminal"], (100, 40))
         self.assertEqual(plan["head"], "console")
+        self.assertEqual(plan["starts"], "tui")
         self.assertEqual(plan["start"], [{"line": 12, "at": "the start",
                                           "text": "console draws vtium-builtin"}])
         self.assertEqual([s["number"] for s in plan["steps"]], [1, 2, 3, 4])
@@ -12645,6 +12646,35 @@ class UseCasesTest(unittest.TestCase):
         # reach the same screen; a label check presses no key
         self.assertEqual(t3_use_cases.keys_so_far(plan, 3),
                          ["Set Live", "Click \"Looks\"", "q", "$ vtium-config install"])
+
+    def test_a_task_at_the_shell_starts_there_in_the_keys_from_the_start(self):
+        # vtium-config opens before the first step only where the plan
+        # starts in the TUI; at the shell, it opens at the first macro line,
+        # and again at a macro line after a command, which runs once it left
+        plan = t3_use_cases.read_plan(self.write_plan([
+            "plan\t1", "case\tlooks/add", "starts\tshell",
+            "step\t1\t10\tRun `vtium-config look add big`.",
+            "command\t1\tvtium-config look add big",
+            "step\t2\t11\tGo to the Looks tab.", "macro\t2\tClick \"Looks\"",
+            "step\t3\t12\tPress q to quit.", "offered\t3\tq\tQuit", "macro\t3\tq",
+            "step\t4\t13\tRun `vtium-config install`.", "command\t4\tvtium-config install",
+            "step\t5\t14\tGo to the Looks tab.", "macro\t5\tClick \"Looks\"", ""]))
+        self.assertEqual(plan["starts"], "shell")
+        self.assertEqual(t3_use_cases.keys_so_far(plan, 1), ["$ vtium-config look add big"])
+        self.assertEqual(t3_use_cases.keys_so_far(plan, 5),
+                         ["$ vtium-config look add big", "Set Live", "Click \"Looks\"", "q",
+                          "$ vtium-config install", "Set Live", "Click \"Looks\""])
+        # a plan that names no start starts at the shell, since a runner
+        # opens vtium-config before the first step only where the plan says
+        plan = t3_use_cases.read_plan(self.write_plan(["plan\t1", "case\tlooks/add", ""]))
+        self.assertEqual(plan["starts"], "shell")
+
+    def write_plan(self, rows):
+        path = os.path.join(tempfile.mkdtemp(), "plan.tsv")
+        self.addCleanup(shutil.rmtree, os.path.dirname(path))
+        with open(path, "w") as f:
+            f.write("\n".join(rows))
+        return path
 
     def test_a_key_on_the_console_reads_back_as_the_trial_and_its_key(self):
         path = os.path.join(tempfile.mkdtemp(), "plan.tsv")
@@ -12723,7 +12753,8 @@ class UseCasesTest(unittest.TestCase):
             run.machine()
         self.assertIn("the use-case reader cannot plan the case on this guest", str(e.exception))
         self.assertIn("a line that does not read", str(e.exception))
-        self.assertEqual(t3_use_cases.keys_so_far(run.plan, 0), ["Set Live"])
+        # nothing played, so vtium-config never opened
+        self.assertEqual(t3_use_cases.keys_so_far(run.plan, 0), [])
 
     def played(self, steps, shows_trial=True):
         """Run.play over `steps` against a stand-in guest whose session
@@ -13007,6 +13038,24 @@ done
             self.assertEqual(f.read().splitlines(), ["Set Live", "Click \"Looks\""])
         self.assertEqual(self.read(os.path.join(case, "exited")), "no\n")
         tell("end looks/use-it", "ended")
+
+    def test_the_session_opens_vtium_config_before_the_first_step_where_the_plan_says(self):
+        # the plan's starts record decides: in the TUI, the session opens
+        # vtium-config before step 1, so a command there comes while it
+        # runs; at the shell, step 1's command runs with none open
+        plan = self.PLAN.replace("macro\t1\tClick \"Looks\"", "command\t1\techo at the shell")
+        tell, case = self.session(plan, self.FAKE)
+        tell("step looks/use-it 1", "step-1/done")
+        with open(os.path.join(case, "step-1", "played")) as f:
+            self.assertIn("comes while vtium-config still runs", f.read())
+        with open(os.path.join(case, "lines")) as f:
+            self.assertEqual(f.read().splitlines(), ["Set Live"])
+        tell("end looks/use-it", "ended")
+        tell, case = self.session(plan.replace("starts\ttui", "starts\tshell"), self.FAKE)
+        tell("step looks/use-it 1", "step-1/done")
+        self.assertEqual(self.read(os.path.join(case, "step-1", "played")), "ok\n")
+        self.assertEqual(self.read(os.path.join(case, "said")), "at the shell\n")
+        self.assertFalse(os.path.exists(os.path.join(case, "lines")))
 
     def test_the_agent_s_answer_to_wait_reads_back(self):
         self.assertEqual(t3_use_cases.parse_wait(["running"]), {"done": False})
