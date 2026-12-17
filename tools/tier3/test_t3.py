@@ -11192,9 +11192,18 @@ class FontSourcesTest(unittest.TestCase):
                 self.assertIn(name, minimal.split())
                 with open(os.path.join(t3_common.GUEST, v["conf"])) as f:
                     conf = [line.strip() for line in f if not line.startswith("#")]
-                self.assertIn("display-dpi=72", conf)
-                self.assertIn("font-size=%d" % size, conf)
-                self.assertEqual([line for line in conf if line.startswith("font-name")], [])
+                # the top level names no font; a variant whose probes Cullet
+                # Mono draws has the look that names the reference set, which
+                # no display group draws at the start
+                top = conf[:next((i for i, line in enumerate(conf) if line.startswith("[")),
+                                 len(conf))]
+                self.assertIn("display-dpi=72", top)
+                self.assertIn("font-size=%d" % size, top)
+                self.assertEqual([line for line in top if line.startswith("font-name")], [])
+                looks = conf[len(top):]
+                self.assertEqual(looks, ["[look %s]" % t3_fonts.REFERENCE_LOOK,
+                                         "font-name=%s" % t3_fonts.REFERENCE]
+                                 if frit == cullet else [])
                 self.assertNotIn("conf_extra", v)
                 self.assertEqual((v["chose"], v["frit"], v["size"]), (chose, frit, size))
                 # the full console misses Cullet Mono's min-cell at 16
@@ -11537,12 +11546,13 @@ class FontSourcesTest(unittest.TestCase):
 
     class FakeVm:
         """The parts of a VM the check reads: the console log, the event
-        port, and the keys typed."""
+        port, and the keys typed. vtium logs the countdown of a live trial
+        when `shown`, which the check waits for in the serial log."""
 
-        def __init__(self, d, cell, events=(), logged=""):
+        def __init__(self, d, cell, events=(), logged="", shown=True):
             self.serial = os.path.join(d, "serial.log")
             self.events = os.path.join(d, "events.log")
-            self.typed = []
+            self.typed, self.waited, self.shown = [], [], shown
             with open(self.serial, "w") as f:
                 f.write(logged)
                 f.write("vtium[7]: Display Virtual-1 with backend [drm2d] text renderer [cpu], "
@@ -11556,13 +11566,20 @@ class FontSourcesTest(unittest.TestCase):
         def wait_event(self, marker, timeout):
             return marker
 
-    def check(self, variant, shots, cell, events=(), logged=""):
+        def wait_serial(self, marker, timeout, since=0):
+            self.waited.append(marker)
+            if not self.shown:
+                raise RuntimeError("no %r within %d s" % (marker, timeout))
+            return marker
+
+    def check(self, variant, shots, cell, events=(), logged="", shown=True):
         """(caps, errors, the keys typed) of the check on a console whose
         screens are `shots`, the screen before the probes first, and whose
-        log holds `logged` before its display line."""
+        log holds `logged` before its display line, and that logs the
+        countdown of a live trial when `shown`."""
         glyphs = self.sources()
         with tempfile.TemporaryDirectory() as d:
-            vm = self.FakeVm(d, cell, events, logged)
+            vm = self.FakeVm(d, cell, events, logged, shown)
             caps, errors = {}, {}
             with mock.patch.object(t3_fonts, "wait_stable", side_effect=shots), \
                     mock.patch.object(t3_fonts, "source_glyphs", return_value=glyphs):
@@ -11581,6 +11598,11 @@ class FontSourcesTest(unittest.TestCase):
         """The log of the vconsole variant's guest, which names the kbd font,
         and of a vtium that chose `font`."""
         return self.REPORT % t3_fonts.VCONSOLE_FONT + self.CHOSE % font
+
+    # font-probe-alone.sh's report once look use kept the look alone, with
+    # what look use printed (crates/vtium-config-core/src/using/words.rs).
+    KEPT = ("T3-LOOK-USE 0 The look of display group console changed to alone. The change "
+            "is not saved yet. vtium-config install saves it. ")
 
     # vtium's line when the look default's Cullet Mono misses its min-cell
     # at 16 pixels, as the serial log holds it.
@@ -11643,28 +11665,37 @@ class FontSourcesTest(unittest.TestCase):
         caps, errors, _ = self.check("default-font-24", [self.screen(cell), good], cell)
         self.assertEqual((caps, errors), ({}, {t3_fonts.CASE: "RuntimeError: the console's cell "
                                                               "is 8x16, not 24 pixels high"}))
-        # Cullet Mono from 24 pixels, with and without the switch to the
-        # reference set
+        # Cullet Mono from 24 pixels, with and without the look that names
+        # the reference set kept on the console: k goes once vtium logs the
+        # trial's countdown, and only then
         cell = (11, 24)
         img, reference = self.cullet_screens(cell, glyphs)
         shots = [self.screen(cell), img, reference]
-        caps, errors, typed = self.check("cullet-mono-24", shots, cell,
-                                         ["T3-USE-FRIT set\tcullet-alone "],
+        caps, errors, typed = self.check("cullet-mono-24", shots, cell, [self.KEPT],
                                          logged=self.CHOSE % cullet)
         self.assertEqual((list(caps), errors), ([t3_fonts.CASE], {}))
-        self.assertEqual(typed, ["t3 font-probe\n", "t3 font-probe-alone\n"])
-        caps, errors, _ = self.check("cullet-mono-24", shots, cell,
-                                     ["T3-USE-FRIT vtium-config: no font set cullet-alone "],
+        self.assertEqual(typed, ["t3 font-probe\n", "t3 font-probe-alone\n", "k"])
+        # the console went back: look use exits 1
+        went_back = "T3-LOOK-USE 1 The console went back: no key answered vtium's banner. "
+        caps, errors, _ = self.check("cullet-mono-24", shots, cell, [went_back],
                                      logged=self.CHOSE % cullet)
         self.assertEqual(caps, {})
-        self.assertEqual(errors, {t3_fonts.CASE: "RuntimeError: vtium-config use-frit "
-                                                 "cullet-alone did not switch the console: "
-                                                 "T3-USE-FRIT vtium-config: no font set "
-                                                 "cullet-alone "})
+        self.assertEqual(errors, {t3_fonts.CASE: "RuntimeError: vtium-config look use alone "
+                                                 "did not keep the look on the console: "
+                                                 + went_back})
+        # look use refused the look, so no countdown came and no k went
+        refused = ("T3-LOOK-USE 1 The console did not try alone: it needs a resource that is "
+                   "not active. ")
+        caps, errors, typed = self.check("cullet-mono-24", shots, cell, [refused],
+                                         logged=self.CHOSE % cullet, shown=False)
+        self.assertEqual(caps, {})
+        self.assertEqual(typed, ["t3 font-probe\n", "t3 font-probe-alone\n"])
+        self.assertEqual(errors, {t3_fonts.CASE: "RuntimeError: vtium-config look use alone "
+                                                 "did not keep the look on the console: "
+                                                 + refused})
         # a console that read the catalog's set cullet-mono, as before the
         # built-in looks, names that set
-        caps, errors, _ = self.check("cullet-mono-24", shots, cell,
-                                     ["T3-USE-FRIT set\tcullet-alone "],
+        caps, errors, _ = self.check("cullet-mono-24", shots, cell, [self.KEPT],
                                      logged=self.CHOSE % "cullet-mono")
         self.assertEqual(errors, {t3_fonts.CASE: "RuntimeError: vtium chose cullet-mono, not "
                                                  "the built-in look default's "
@@ -11840,7 +11871,7 @@ class FontSourcesTest(unittest.TestCase):
         glyphs = self.sources()
         fallback, own = (12, 24), (13, 24)
         img, reference = self.cullet_screens(own, glyphs)
-        switch = ["T3-USE-FRIT set\tcullet-alone "]
+        switch = [self.KEPT]
         late = self.LATE % (t3_fonts.CULLET_MONO, 13, 24, 24)
         alone = self.OUTLINE % ("cullet-alone", 13, 24, 24)
         caps, errors = self.late_check("cullet-mono-24", fallback, [
@@ -11853,7 +11884,7 @@ class FontSourcesTest(unittest.TestCase):
         # though the capture would pass in the fallback cell.
         glyphs = self.sources()
         fallback, own = (12, 24), (13, 24)
-        switch = ["T3-USE-FRIT set\tcullet-alone "]
+        switch = [self.KEPT]
         late = self.LATE % (t3_fonts.CULLET_MONO, 13, 24, 24)
         alone = self.OUTLINE % ("cullet-alone", 13, 24, 24)
         img, reference = self.cullet_screens(fallback, glyphs)
