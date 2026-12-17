@@ -13249,16 +13249,20 @@ done
                                               self.state(fields=None)))
         # the top row's count of the changes not saved
         wait, none = "changes wait to be saved", "no change waits to be saved"
-        for facts in ("mine · LIVE ● 4 not saved", "LIVE ●", "LIVE ● 2 not saved · 1 problem"):
+        for facts in ("mine · LIVE ● 4 not saved", "LIVE ●", "LIVE ● 2 not saved · 1 problem",
+                      "LIVE 1 not saved, 1 problem", "LIVE ● 1284, 57 problems",
+                      "LIVE ● 99999, 9999", "● 99999999, 99999999"):
             screen = self.state(screen="%s%s\n─────\n" % (self.BAR, facts))
             self.assertIsNone(judge(wait, screen), facts)
             self.assertIn("says that changes wait to be saved", judge(none, screen))
-        for facts in ("mine · LIVE", "LIVE · 2 problems"):
+        for facts in ("mine · LIVE", "LIVE · 2 problems", "LIVE · 57"):
             screen = self.state(screen="%s%s\n─────\n" % (self.BAR, facts))
             self.assertIsNone(judge(none, screen), facts)
             self.assertIn("says that no change waits to be saved", judge(wait, screen))
         # a count that moved off the row's end reads as neither
-        for facts in ("● 4 not saved · mine · LIVE", "mine · LIVE 4 not saved", "mine", ""):
+        for facts in ("● 4 not saved · mine · LIVE", "mine · LIVE 4 not saved", "mine", "",
+                      "mine · LIVE ● 3, 1 problem", "LIVE ● 3 · 1 problem",
+                      "LIVE ● 3 not saved, 1 problem", "LIVE · 1 problem, 2"):
             screen = self.state(screen="%s%s\n─────\n" % (self.BAR, facts))
             for check in (wait, none):
                 self.assertIn("does not end with the document's facts", judge(check, screen),
@@ -13274,6 +13278,19 @@ done
         self.assertEqual(t3_use_cases.kind_of("field \"Size\" shows \"24 pt\""), "runner")
         self.assertEqual(t3_use_cases.kind_of(wait), "runner")
         self.assertEqual(t3_use_cases.kind_of("command exited 0"), "runner")
+
+    def test_the_runner_reads_every_form_of_the_top_row_the_frame_draws(self):
+        # the use-case reader's tests draw the top row through
+        # vtium-config's frame in each of its forms, and write each distinct
+        # one to tests/top-rows after whether changes wait; this runner
+        # reads each row as the stand-in runner does
+        path = os.path.join(t3_common.ROOT, "tools", "use-cases", "tests", "top-rows")
+        with open(path) as f:
+            rows = [line.rstrip("\n").split("\t", 1) for line in f
+                    if line.strip() and not line.startswith("#")]
+        self.assertGreater(len(rows), 20)
+        for want, row in rows:
+            self.assertEqual(t3_use_cases.waiting(row), want == "wait", row)
 
     def test_the_runner_reads_each_check_in_the_form_the_plan_writes(self):
         # the use-case reader writes each check into the plan in its one
