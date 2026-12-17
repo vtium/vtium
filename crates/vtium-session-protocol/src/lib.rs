@@ -87,6 +87,7 @@ pub use fields::{
     Asked, Blank, Color, CopyWhat, Cursor, CursorShape, DisplayRequest, Extent, FontTrial, Grid,
     HintStep, Hover, Key, KeyEvent, Letters, LoginPicture, MouseTracking, Offer, Pointer,
     PointerAction, PointerButton, PointerShape, Recolor, Rgb, Select, Style, TextKind,
+    TrialOutcome,
 };
 pub use link::{Got, Link, Refused};
 pub use messages::{Frame, FromSession, ToSession};
@@ -168,6 +169,14 @@ pub const CLIPBOARD_BYTES_MAX: u32 = 512 * 1024;
 /// names the compositor sends back: the font the head draws in, and the
 /// font on trial.
 pub const FONT_NAME_BYTES_MAX: u32 = 4096;
+
+/// The most bytes of the vtium.conf text of a look that one OSC 50
+/// `trial:look:` asks to try, as vtium-term bounds it: 4 KiB.
+pub const LOOK_BYTES_MAX: u32 = 4096;
+
+/// The most bytes of a look's name in the outcome of its trial, which
+/// vtium.conf's name rule bounds to 64 characters of ASCII.
+pub const LOOK_NAME_BYTES_MAX: u32 = 64;
 
 /// The largest size, in points, that a font's live trial names: OSC 50's
 /// trial takes at most 4 digits, as vtium-term reads it.

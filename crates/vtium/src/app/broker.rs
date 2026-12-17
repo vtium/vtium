@@ -1364,7 +1364,9 @@ impl App {
                 }
             }
             Answer::Kept => TrialAnswer::Kept,
-            Answer::Reverted => TrialAnswer::Reverted,
+            // the broker's protocol has no code for a count that ended, so
+            // the root process says the trial went back
+            Answer::Reverted | Answer::TimedOut => TrialAnswer::Reverted,
             Answer::NoCandidate => TrialAnswer::NotTried(NotTried::NoCandidate),
             Answer::CandidateInvalid => TrialAnswer::NotTried(NotTried::CandidateInvalid),
             Answer::TrialRunning => TrialAnswer::NotTried(NotTried::TrialRunning),
@@ -3021,7 +3023,8 @@ mod tests {
     // its notice drawn, with the keys that wait, then `k` from a keyboard.
     // The order to keep the candidate ends the trial with it running. The
     // order to go back restores what ran. A trial nothing ends goes back by
-    // itself 30 s after its notice and says so, and a candidate whose batch
+    // itself at the end of its count, 10 s after its notice, and says so,
+    // which the broker's protocol carries as `error reverted`, and a candidate whose batch
     // the drawing process does not find as the root process found it is
     // not tried.
     #[test]
@@ -3078,7 +3081,7 @@ mod tests {
         order_trial(&root, 9, TrialKind::Trial, &legacy, false);
         assert_eq!(trial_steps(&mut lp, &mut app, &root, start), [applied(9)]);
         assert_eq!(
-            trial_steps(&mut lp, &mut app, &root, start + Duration::from_secs(30)),
+            trial_steps(&mut lp, &mut app, &root, start + Duration::from_secs(10)),
             [Request::TrialAnswer {
                 trial: 9,
                 answer: TrialAnswer::Reverted

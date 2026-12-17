@@ -1,0 +1,682 @@
+//! The trial of a look that a program asks for in its terminal, and the
+//! looks that sessions keep.
+//!
+//! A program asks with OSC 50's `trial:look:` form, which carries the
+//! look as vtium.conf text: one `[look NAME]` section, with blank lines,
+//! comments and a `version` line beside it and nothing else. The program
+//! runs as the user who logged in, so the request needs no root, and it
+//! reaches only the head of the console that asked, the display group the
+//! person sees. vtium makes a candidate of the vtium.conf that runs, with
+//! the look laid under a section name of its own that only that head
+//! draws, `trial.HEAD` or the first free `trial.N`. So no other head
+//! changes, even one that draws a look of the same name, and the section
+//! the file gives that name stays as the file has it. A look that bears a
+//! built-in look's name draws as that built-in look adjusted by the
+//! request's keys, as its section would. vtium tries the candidate as the
+//! trial of the control socket tries one (`conf_trial.rs`): the same
+//! checks, the same banner and countdown, and the same keys, from the
+//! keyboards that type into that head. The look may exist only in a
+//! client's draft, which is why the request carries it whole.
+//!
+//! The trial draws only the resources the batch makes active: a font set
+//! whose fonts it names by path, and a color scheme file, must each pass
+//! the console's gate. vtium refuses a look that needs another, before
+//! anything changes. It refuses text that is no look it takes, and a
+//! request while another trial runs, in the same way.
+//!
+//! `k` keeps the look for the session that asked. vtium then lays the
+//! look over each vtium.conf it reads, at a reload or at the trial of a
+//! configuration, so the look stays through them, until the session in
+//! that console ends: the person has logged out of that VT, and the head
+//! draws the installed configuration again. vtium takes the looks as a
+//! file lays them only once that file runs: a reload it refuses, or the
+//! trial of a configuration that goes back, leaves each kept look as it
+//! was. A session that ends while the trial of a configuration runs
+//! loses its look once that trial ends, since vtium changes nothing
+//! while a trial runs. A restart of vtium is a new start, so it drops
+//! every kept look. Any other key than `k`, the end of the count, or the
+//! end of the session, puts the session back from the trial at once.
+//!
+//! The console that asked reads how the trial goes with `trial:?`:
+//! running, kept, reverted or timed out, or why vtium refused it, until
+//! the next trial starts. vtium never sends the outcome unasked, since a
+//! program that has quit would see it typed at its shell's prompt.
+//!
+//! References:
+//! - The UI spec's rules on every screen, rule 4 (docs/design-notes/vtium-config/ui-spec/every-screen.md): Use applies a change to the person's own display group with no sudo, draws only active resources, and a confirmed Use lasts until the person logs out of that VT, through a reload and not through a restart.
+//! - The UI spec's rules on every screen, rule 5: one trial whichever program asks, and its outcome, which any program in the session reads and vtium never sends unasked.
+//! - ADR-1205 D4: the batch lists the active resources, and the gate opens only those.
+//! - ADR-1401 D12: the trial of a candidate, which this trial is one kind of.
+
+use std::path::Path;
+use std::time::Instant;
+
+use vtium_font::set::scope::{self, CurrentSource, Describes};
+use vtium_settings::looks::BuiltinLook;
+use vtium_settings::{Look, Of, SectionEdit, add_section, remove_section, set_key};
+use vtium_term::TrialOutcome;
+
+use super::App;
+use super::conf_trial::{Asker, Kind, NotTried, Serving};
+use super::words;
+use crate::config::{File, Loaded};
+use crate::term::requests::Answer;
+
+/// A look that a console asked to try, or that its session kept: the
+/// head it reaches, the console that asked, by its id, the look as the
+/// request gave it, and the section name it is laid under.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Laid {
+    pub(super) head: String,
+    pub(super) console: u64,
+    pub(super) look: Look,
+    pub(super) section: String,
+}
+
+impl Laid {
+    /// The built-in look that the head draws for this look's section: the
+    /// one whose name the request gave the look, where it gave one.
+    fn builtin(&self) -> Option<BuiltinLook> {
+        BuiltinLook::named(&self.look.name)
+    }
+}
+
+/// The looks that sessions keep, laid over a vtium.conf that was read,
+/// which vtium takes as its own only once that file runs
+/// ([`App::take_kept`]).
+pub(super) struct Kept {
+    /// The file as it was read, which the looks lie over.
+    raw: Vec<u8>,
+    /// Each kept look the file has a place for, under the section the
+    /// laid file gives it.
+    looks: Vec<Laid>,
+    /// Each kept look the file has no place for, which goes once the file
+    /// runs.
+    lost: Vec<Laid>,
+}
+
+impl Kept {
+    /// The file as it was read, which the looks lie over.
+    pub(super) fn raw(&self) -> &[u8] {
+        &self.raw
+    }
+}
+
+/// `raw` with each look of `kept` laid over it, in the order the sessions
+/// kept them, and the looks as it lays them.
+fn lay(raw: &[u8], kept: &[Laid]) -> (Vec<u8>, Kept) {
+    let mut bytes = raw.to_vec();
+    let mut looks = Vec::with_capacity(kept.len());
+    let mut lost = Vec::new();
+    for k in kept {
+        let placed = free_section(&bytes, &k.head, Some(&k.section)).and_then(|section| {
+            let laid = with_look(&bytes, &k.head, &k.look, &section)?;
+            Some((section, laid))
+        });
+        match placed {
+            Some((section, laid)) => {
+                bytes = laid;
+                looks.push(Laid {
+                    section,
+                    ..k.clone()
+                });
+            }
+            None => lost.push(k.clone()),
+        }
+    }
+    let kept = Kept {
+        raw: raw.to_vec(),
+        looks,
+        lost,
+    };
+    (bytes, kept)
+}
+
+/// The section name of the look tried on head `head`, among the sections
+/// of the vtium.conf `text`: `prefer` where the text has no look of that
+/// name, then `trial.HEAD`, then the first `trial.N` the text has no look
+/// of. `None` for a text the writer cannot read.
+fn free_section(text: &[u8], head: &str, prefer: Option<&str>) -> Option<String> {
+    let text = std::str::from_utf8(text).ok()?;
+    let free = |name: &String| {
+        name.len() <= vtium_settings::NAME_MAX
+            && matches!(
+                remove_section(text, Of::Look(name)),
+                Err(SectionEdit::NoSection(_))
+            )
+    };
+    prefer
+        .map(str::to_owned)
+        .into_iter()
+        .chain([format!("trial.{head}")])
+        .chain((1_u32..).map(|n| format!("trial.{n}")))
+        .find(free)
+}
+
+/// The look that `text` holds, or `None` where it is no look vtium takes:
+/// one `[look NAME]` section that the section reader reads with no error,
+/// and above it only blank lines, comments and a `version` line. The look
+/// sets no `login-image`: the login picture shows only at a login prompt,
+/// which no trial in a session shows, and vtium opens its file as the
+/// process that holds the seat.
+fn read_look(text: &str) -> Option<Look> {
+    let split = vtium_settings::split(text.as_bytes());
+    let top = split.top_lines().all(|(_, line)| {
+        let trimmed = line.trim_ascii();
+        trimmed.is_empty()
+            || trimmed.starts_with(b"#")
+            || vtium_settings::key_line(line).is_some_and(|l| l.key == b"version")
+    });
+    if !top {
+        return None;
+    }
+    let sections = std::str::from_utf8(split.sections).ok()?;
+    let parsed = vtium_settings::parse_sections(&format!("version = 1\n{sections}")).ok()??;
+    let config = parsed.config;
+    let alone = config.heads.is_empty() && config.rules.is_empty() && config.labels.is_empty();
+    match <[Look; 1]>::try_from(config.looks) {
+        Ok([look]) if alone && !look.settings.iter().any(|s| s.key.name == "login-image") => {
+            Some(look)
+        }
+        _ => None,
+    }
+}
+
+/// The vtium.conf `bytes` with `look`'s keys in the look section
+/// `section`, in place of a section of that name, and that section given
+/// to the head `head`; `None` where the writer cannot place it, as in a
+/// file that is not UTF-8 or has no section for the head. A file with no
+/// flow runs the compiled-in flow, so the look goes into that flow's
+/// sections. No other section changes.
+fn with_look(bytes: &[u8], head: &str, look: &Look, section: &str) -> Option<Vec<u8>> {
+    let mut text = String::from_utf8(bytes.to_vec()).ok()?;
+    let file = vtium_settings::split(bytes);
+    if !file.has_flow() {
+        let versioned = file
+            .top_lines()
+            .any(|(_, l)| vtium_settings::key_line(l).is_some_and(|k| k.key == b"version"));
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        if !versioned {
+            text.push_str("version = 1\n");
+        }
+        let flow = vtium_settings::split(vtium_settings::TEMPLATE.as_bytes()).sections;
+        text.push_str(std::str::from_utf8(flow).ok()?);
+    }
+    let of = Of::Look(section);
+    text = match remove_section(&text, of) {
+        Ok(text) => text,
+        Err(SectionEdit::NoSection(_)) => text,
+        Err(_) => return None,
+    };
+    text = add_section(&text, of).ok()?;
+    for setting in &look.settings {
+        text = set_key(&text, of, setting.key.name, Some(&setting.value)).ok()?;
+    }
+    if let Some(vtlook) = &look.vtlook {
+        text = set_key(&text, of, "vtlook", Some(vtlook)).ok()?;
+    }
+    text = set_key(&text, Of::Head(head), "look", Some(section)).ok()?;
+    Some(text.into_bytes())
+}
+
+/// The first font file that the font set at `file` names by its path, in
+/// a line the font set's reader reads, and that the console's gate
+/// refuses as not active or untrusted. A file that does not exist is the
+/// font set's missing font, which the font set draws past.
+fn refused_font(file: &Path, trust: &vtium_settings::Trust) -> Option<std::path::PathBuf> {
+    let text = crate::font::frit_text(file, trust).ok()?;
+    let gate = crate::font::gate();
+    let mut current = CurrentSource::default();
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or_default();
+        let Some((key, value)) = line.trim().split_once('=') else {
+            continue;
+        };
+        let (key, value) = (key.trim(), value.trim());
+        let read = match (key, current.read(key, value)) {
+            ("source", _) => true,
+            ("script-source", Describes::Source(source)) => scope::takes_script_sources(source),
+            ("strike", Describes::Source(source)) => scope::takes_strikes(source),
+            _ => false,
+        };
+        let Some((kind, font)) = value.split_once(':').filter(|_| read) else {
+            continue;
+        };
+        let font = Path::new(font);
+        if !matches!(kind, "file" | "bdf" | "hex" | "outline") || !font.is_absolute() {
+            continue;
+        }
+        match gate.open(font) {
+            Err(r) if r.check != vtium_settings::cullet::Check::Missing => {
+                return Some(font.to_path_buf());
+            }
+            Ok(_) | Err(_) => {}
+        }
+    }
+    None
+}
+
+/// Whether the gate refuses the pointer file or the cursor theme's folder
+/// at `path`: the batch does not list it, which vtium checks before it
+/// looks at the path, or it fails the trust rule. A path the batch lists
+/// with nothing there is the missing file, which keeps vtium's own
+/// pictures.
+fn not_listed(gate: &vtium_settings::cullet::Gate, path: &Path) -> bool {
+    use crate::pointer_file::{Located, locate};
+    if !gate.holds(path) {
+        return true;
+    }
+    let missing =
+        |r: &vtium_settings::cullet::Refused| r.check == vtium_settings::cullet::Check::Missing;
+    match locate(path) {
+        Located::Theme(_) => gate.theme(path).is_err_and(|r| !missing(&r)),
+        Located::Svg(_) => gate.open(path).is_err_and(|r| !missing(&r)),
+        Located::Unusable(_) => false,
+    }
+}
+
+impl App {
+    /// The program on console `console` of head `h` asked, at `now`, for
+    /// the trial of the look that `text` holds. vtium tries it on head `h`
+    /// alone, or refuses it, and the console's `trial:?` reads which.
+    pub(super) fn look_trial_asked(&mut self, h: usize, console: u64, text: &str, now: Instant) {
+        let Some(head) = self.heads.get(h).map(|head| head.name().to_owned()) else {
+            return;
+        };
+        let Some(look) = read_look(text) else {
+            log::warn!("{}", words::look_trial_invalid(&head));
+            self.tell_outcome(&head, console, TrialOutcome::Invalid, "");
+            return;
+        };
+        let name = super::logged_name(&look.name);
+        if self.trial_runs() {
+            log::warn!("{}", words::look_trial_busy(&name, &head));
+            self.tell_outcome(&head, console, TrialOutcome::Busy, &look.name);
+            return;
+        }
+        if let Some(resource) = self.not_active(&look) {
+            let resource = super::logged_name(&resource);
+            log::warn!("{}", words::look_trial_inactive(&name, &head, &resource));
+            self.tell_outcome(&head, console, TrialOutcome::Inactive, &look.name);
+            return;
+        }
+        // the head's own section, where its session keeps a look, is the
+        // one place the running file holds that is the trial's already
+        let ours = self
+            .kept_looks
+            .iter()
+            .find(|k| k.head == head)
+            .map(|k| k.section.clone());
+        let laid = ours
+            .or_else(|| free_section(&self.running_file, &head, None))
+            .and_then(|section| {
+                let bytes = with_look(&self.running_file, &head, &look, &section)?;
+                Some((section, bytes))
+            });
+        let Some((section, bytes)) = laid else {
+            log::warn!("{}", words::look_trial_invalid(&head));
+            self.tell_outcome(&head, console, TrialOutcome::Invalid, &look.name);
+            return;
+        };
+        let laid = Laid {
+            head: head.clone(),
+            console,
+            look,
+            section,
+        };
+        let loaded = Loaded {
+            config: self.config.clone(),
+            reports: Vec::new(),
+            check: false,
+            candidate: None,
+            no_devices: false,
+            draft_frits: Default::default(),
+            draft_palettes: Default::default(),
+            draft_active: Vec::new(),
+            path: crate::config::path(&self.config),
+            file: File::Read(bytes),
+        };
+        log::info!("{}", words::look_trial_asked(&name, &head));
+        // the heads the candidate makes read which built-in look the
+        // trial's section stands for
+        self.laying = Some(laid.clone());
+        let tried = self.try_candidate(loaded, None);
+        self.laying = None;
+        let outcome = match tried {
+            Ok(_) => TrialOutcome::Running,
+            Err(NotTried::Running) => TrialOutcome::Busy,
+            Err(NotTried::Refused(_) | NotTried::NoSupervisor) => TrialOutcome::Invalid,
+        };
+        let tried = laid.look.name.clone();
+        if outcome == TrialOutcome::Running
+            && let Some(ran) = self.ran.as_mut()
+        {
+            let asker = Asker::Console(laid);
+            ran.serving = Some(Serving::new(Kind::Trial, asker, None));
+            // the displays wake at once, as a key would wake them
+            self.activity(now);
+        }
+        self.tell_outcome(&head, console, outcome, &tried);
+    }
+
+    /// The first resource that `look` needs and the console's gate does
+    /// not open, by its name or its path: a font file that the font set
+    /// it names gives by its path, or a font file it names itself, or its
+    /// pointer file, which the batch must list, or its color scheme file,
+    /// or a shader file its vtlook names. `None` where every one is
+    /// active.
+    fn not_active(&self, look: &Look) -> Option<String> {
+        use vtium_settings::palette;
+        let gate = crate::font::gate();
+        if let Some(shader) = look
+            .vtlook
+            .as_deref()
+            .and_then(crate::head::look::inactive_shader)
+        {
+            return Some(shader.display().to_string());
+        }
+        for setting in &look.settings {
+            let value = setting.value.as_str();
+            match setting.key.name {
+                "font-name" if value.contains('/') => {
+                    // A path the batch does not list is refused before
+                    // anything looks at it, whether a file is there or not,
+                    // so the answer tells a program nothing of the paths
+                    // that exist, and no mount wakes or hangs for it.
+                    let path = Path::new(value);
+                    let refused = !gate.holds(path)
+                        || gate
+                            .open(path)
+                            .is_err_and(|r| r.check != vtium_settings::cullet::Check::Missing);
+                    if refused {
+                        return Some(value.to_owned());
+                    }
+                }
+                "font-name" => {
+                    let sources = &self.font_sources;
+                    let refused = crate::font::frit(&sources.frits, value)
+                        .and_then(|file| refused_font(&file, &sources.trust));
+                    if let Some(font) = refused {
+                        return Some(font.display().to_string());
+                    }
+                }
+                "pointer-theme" if not_listed(&gate, Path::new(value)) => {
+                    return Some(value.to_owned());
+                }
+                "palette" if !palette::built_in(value) && value != palette::CUSTOM => {
+                    let package = crate::font::package_palettes();
+                    let folders = [Path::new(palette::FOLDERS[0]), package.as_path()];
+                    let refused = palette::read(value, &folders, &gate).is_err_and(|f| {
+                        f.faults.first().is_some_and(|fault| {
+                            matches!(
+                                fault.reason,
+                                palette::Reason::Inactive | palette::Reason::Refused(_)
+                            )
+                        })
+                    });
+                    if refused {
+                        return Some(value.to_owned());
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// Says `outcome` for the look `look` to console `console` of the head
+    /// named `head`, whose `trial:?` then reports it.
+    pub(super) fn tell_outcome(
+        &mut self,
+        head: &str,
+        console: u64,
+        outcome: TrialOutcome,
+        look: &str,
+    ) {
+        let Some(head) = self.heads.iter_mut().find(|h| h.name() == head) else {
+            return;
+        };
+        if let Some(c) = head.consoles_mut().find(|c| c.id == console) {
+            c.session.answer(Answer::TrialOutcome {
+                outcome,
+                name: look,
+            });
+        }
+    }
+
+    /// `k` kept the trial of a look: the trial ends with the candidate kept,
+    /// and the session that asked keeps the look until it ends.
+    pub(super) fn keep_look(&mut self) {
+        let Some(ran) = self.ran.as_mut() else {
+            return;
+        };
+        let Some(Asker::Console(laid)) = ran.serving.take().map(|s| s.asker) else {
+            return;
+        };
+        // the looks lie over the file they lie over already, or where no
+        // session kept one, over the file that ran before the trial
+        let raw = self
+            .conf_base
+            .clone()
+            .unwrap_or_else(|| ran.bytes().to_vec());
+        let mut looks: Vec<Laid> = self
+            .kept_looks
+            .iter()
+            .filter(|k| k.head != laid.head)
+            .cloned()
+            .collect();
+        looks.push(laid.clone());
+        ran.kept = Some(Kept {
+            raw,
+            looks,
+            lost: Vec::new(),
+        });
+        self.keep();
+        log::info!(
+            "{}",
+            words::look_kept(&super::logged_name(&laid.look.name), &laid.head)
+        );
+        self.tell_outcome(
+            &laid.head,
+            laid.console,
+            TrialOutcome::Kept,
+            &laid.look.name,
+        );
+    }
+
+    /// The built-in look that the look section `section` stands for, where
+    /// it holds a look that a console tries or that a session keeps and
+    /// that bears a built-in look's name: the head that draws the section
+    /// draws that built-in look, adjusted by the section's keys. A look
+    /// that a head tries lies under the section of the look its session
+    /// keeps, so the look it tries is the one the section holds.
+    pub(super) fn stands_for(&self, section: &str) -> Option<BuiltinLook> {
+        let trying = self.served().and_then(|s| match &s.asker {
+            Asker::Console(laid) => Some(laid),
+            Asker::Socket(_) => None,
+        });
+        // while the trial of a configuration runs, the looks as its
+        // candidate lays them
+        let kept = self
+            .ran
+            .as_ref()
+            .and_then(|r| r.kept.as_ref())
+            .map_or(self.kept_looks.as_slice(), |k| k.looks.as_slice());
+        self.laying
+            .iter()
+            .chain(trying)
+            .chain(kept)
+            .find(|laid| laid.section == section)
+            .and_then(Laid::builtin)
+    }
+
+    /// `loaded`, a vtium.conf read for a reload or the trial of a
+    /// configuration, with each kept look laid over it. Returns the looks
+    /// as it lays them, which [`App::take_kept`] takes once `loaded` runs,
+    /// or `None` where no session keeps a look. Nothing else changes, so a
+    /// file that does not run leaves the kept looks as they were.
+    pub(super) fn lay_kept_looks(&self, loaded: &mut Loaded) -> Option<Kept> {
+        if self.kept_looks.is_empty() {
+            return None;
+        }
+        let File::Read(raw) = &loaded.file else {
+            return None;
+        };
+        let (bytes, kept) = lay(raw, &self.kept_looks);
+        loaded.file = File::Read(bytes);
+        Some(kept)
+    }
+
+    /// The file that `kept` was laid over runs: its looks become the kept
+    /// looks, each under the section that file gives it, and the file
+    /// becomes the one the kept looks lie over. A kept look that the file
+    /// has no place for, such as one whose head the file removes, goes,
+    /// with one line in the log.
+    pub(super) fn take_kept(&mut self, kept: Kept) {
+        for k in &kept.lost {
+            let name = super::logged_name(&k.look.name);
+            log::warn!("{}", words::look_not_laid(&name, &k.head));
+        }
+        self.conf_base = (!kept.looks.is_empty()).then_some(kept.raw);
+        self.kept_looks = kept.looks;
+    }
+
+    /// `base` with the looks that sessions keep laid over it again, once
+    /// the sessions that kept a look on the heads `ended` have ended: the
+    /// bytes to run, whose looks vtium takes.
+    pub(super) fn laid_again(&mut self, base: &[u8], ended: &[String]) -> Vec<u8> {
+        let (bytes, kept) = lay(base, &self.kept_looks);
+        self.take_kept(kept);
+        for head in ended {
+            log::info!("{}", words::look_dropped(head));
+        }
+        bytes
+    }
+
+    /// Runs `base` with the looks that sessions keep laid over it again,
+    /// once the sessions that kept a look on the heads `ended` have ended.
+    pub(super) fn lay_again(&mut self, base: &[u8], ended: &[String], now: Instant) {
+        let bytes = self.laid_again(base, ended);
+        let path = crate::config::path(&self.config);
+        let start = self.head_file(&path, &File::Read(bytes.clone()));
+        let outcome = self.outcome.reload(&start.read());
+        self.put(self.config.clone(), bytes, start, outcome, now);
+    }
+
+    /// The session in console `id` of head `h` ended. A trial of a look
+    /// that the console asked for goes back, and a look that its session
+    /// kept goes: the head draws the configuration again with the looks
+    /// that other sessions keep. While the trial of a configuration runs,
+    /// vtium changes nothing, and the look goes from the screen once that
+    /// trial ends, whether it goes back or is kept.
+    pub(super) fn look_session_ended(&mut self, h: usize, id: u64, now: Instant) {
+        let Some(head) = self.heads.get(h).map(|head| head.name().to_owned()) else {
+            return;
+        };
+        let asked = self.served().is_some_and(
+            |s| matches!(&s.asker, Asker::Console(laid) if laid.head == head && laid.console == id),
+        );
+        if asked {
+            self.end_back(None, TrialOutcome::Reverted);
+        }
+        let ended = |k: &Laid| k.head == head && k.console == id;
+        let before = self.kept_looks.len();
+        self.kept_looks.retain(|k| !ended(k));
+        let mut gone = self.kept_looks.len() != before;
+        if let Some(ran) = self.ran.as_mut() {
+            // the trial's candidate lays the look too
+            if let Some(kept) = ran.kept.as_mut() {
+                let before = kept.looks.len();
+                kept.looks.retain(|k| !ended(k));
+                gone |= kept.looks.len() != before;
+            }
+            if gone {
+                ran.ended.push(head);
+            }
+            return;
+        }
+        if !gone {
+            return;
+        }
+        let base = self
+            .conf_base
+            .clone()
+            .unwrap_or_else(|| self.running_file.clone());
+        self.lay_again(&base, &[head], now);
+    }
+}
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+mod tests {
+    use super::*;
+
+    // The text of a look is one look's section: a heading and its keys,
+    // with blank lines, comments and `version` above it. Text with a
+    // display group, rules, a top-level key, a policy, two looks, or a key
+    // a look does not take, is no look.
+    #[test]
+    fn a_look_s_text_holds_one_look_and_nothing_else() {
+        let look = read_look("# warm\nversion = 1\n\n[look warm]\npalette = nord\n").unwrap();
+        assert_eq!(look.name, "warm");
+        assert_eq!(look.settings.len(), 1);
+        for text in [
+            "",
+            "palette = nord\n",
+            "policy = closed\n[look warm]\npalette = nord\n",
+            "palette = legacy\n[look warm]\npalette = nord\n",
+            "[look warm]\npalette = nord\n[look cool]\npalette = nord\n",
+            "[look warm]\nlogin = /bin/sh\n",
+            "[look warm]\n[display-group a]\n",
+            "[look warm]\n[rules]\ndisplay * -> a\n",
+        ] {
+            assert_eq!(read_look(text), None, "{text:?}");
+        }
+    }
+
+    // The look goes into the running file under a section of its own,
+    // which only its head takes: a look of the request's name keeps the
+    // keys the file gives it, and a head that draws it goes on drawing it.
+    // The section is `trial.HEAD`, or the first free `trial.N` where the
+    // file has a look of that name. A file with no flow gains the
+    // compiled-in flow, so its one display group takes the look; and a
+    // head the file has no section for gives no place.
+    #[test]
+    fn a_look_goes_into_the_file_under_its_own_section_and_to_its_head() {
+        let look = read_look("[look warm]\npalette = nord\n").unwrap();
+        let running = "version = 1\n[look warm]\npalette = solarized\n[display-group a]\nlook = cool\n[display-group b]\nlook = warm\n[rules]\ndisplay * -> a\n";
+        let section = free_section(running.as_bytes(), "a", None).unwrap();
+        assert_eq!(section, "trial.a");
+        let laid = with_look(running.as_bytes(), "a", &look, &section).unwrap();
+        let read = vtium_settings::parse(std::str::from_utf8(&laid).unwrap())
+            .unwrap()
+            .config;
+        let value = |name: &str| {
+            let look = read.looks.iter().find(|l| l.name == name).unwrap();
+            look.settings.first().unwrap().value.clone()
+        };
+        assert_eq!(value("trial.a"), "nord");
+        assert_eq!(value("warm"), "solarized", "the file's own look");
+        let a = read.heads.iter().find(|h| h.name == "a").unwrap();
+        let b = read.heads.iter().find(|h| h.name == "b").unwrap();
+        assert_eq!((a.look.as_str(), b.look.as_str()), ("trial.a", "warm"));
+        let taken = "version = 1\n[look trial.a]\n[look trial.1]\n[display-group a]\n";
+        assert_eq!(
+            free_section(taken.as_bytes(), "a", None).as_deref(),
+            Some("trial.2")
+        );
+        assert_eq!(
+            free_section(taken.as_bytes(), "a", Some("trial.a")).as_deref(),
+            Some("trial.2"),
+            "a preferred name the file has"
+        );
+        let bare = with_look(b"font-size = 12\n", "console", &look, "trial.console").unwrap();
+        let bare = String::from_utf8(bare).unwrap();
+        let read = vtium_settings::parse(&bare).unwrap().config;
+        assert_eq!(read.heads.first().unwrap().look, "trial.console", "{bare}");
+        assert!(!read.rules.is_empty(), "the compiled-in rules: {bare}");
+        assert_eq!(with_look(running.as_bytes(), "c", &look, "trial.c"), None);
+    }
+}

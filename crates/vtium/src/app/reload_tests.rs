@@ -57,6 +57,17 @@ fn seat(dir: &Path, text: &str) -> (Loop<App>, App) {
 /// names, each head's console running `sleep` and holding its own
 /// numbered lines.
 pub(super) fn seat_on(dir: &Path, text: &str, ids: &[(u32, &'static str)]) -> (Loop<App>, App) {
+    seat_on_vt(dir, text, ids, None)
+}
+
+/// [`seat_on`] on VT `vt`, which builds the heads that run there, or with
+/// no VT, where every head runs.
+pub(super) fn seat_on_vt(
+    dir: &Path,
+    text: &str,
+    ids: &[(u32, &'static str)],
+    vt: Option<u16>,
+) -> (Loop<App>, App) {
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     conf(dir, text);
     let configdir = format!("--configdir={}", dir.display());
@@ -76,13 +87,13 @@ pub(super) fn seat_on(dir: &Path, text: &str, ids: &[(u32, &'static str)]) -> (L
     let mut lp: Loop<App> = Loop::new().unwrap();
     let mut app = App::new(
         loaded.config,
-        Box::new(FakeVt::new()),
+        Box::new(vt.map_or_else(FakeVt::new, FakeVt::with_number)),
         lp.handle(),
         Rc::new(Instant::now),
         vec![("PATH".into(), "/usr/bin:/bin".into())],
     );
     app.set_font_sources(no_fonts());
-    app.set_heads(crate::head::rules(&loaded.path, &loaded.file));
+    app.set_heads(crate::head::rules(&loaded.path, &loaded.file).on_vt(vt));
     app.set_config_reader(Box::new(move || {
         config::load(&args, &mut config::read_bytes)
     }));
@@ -1075,6 +1086,41 @@ fn a_rebuild_while_another_vt_shows_waits_for_vtiums_vt() {
     shown_at(&mut app, Instant::now());
     assert_eq!((ids(&app, "a"), ids(&app, "b")), (vec![1, 2], vec![]));
     assert_eq!(both(&mut app), before);
+}
+
+// On VT 1, a reload that moves head b to VT 2 and adds head c there
+// builds the heads of VT 1 alone: b keeps running for its session, which
+// the answer names, and c is not built. A reload that changes nothing
+// leaves b as it runs and still builds no head of VT 2.
+//
+// References:
+// - ADR-1401 D2: the vtium on one VT builds the heads that run there.
+// - ADR-1406 D6: a head kept for its sessions.
+#[test]
+fn a_reload_on_a_vt_builds_the_heads_of_that_vt_alone() {
+    let dir = Scratch::new("reheads-own-vt");
+    let on_1 = TWO.replace("[display-group b]", "[display-group b]\nvt = 1");
+    let moved = format!(
+        "{}[display-group c]\nvt = 2\n",
+        TWO.replace("[display-group b]", "[display-group b]\nvt = 2")
+    );
+    let (_lp, mut app) = seat_on_vt(&dir, &on_1, &[(1, "A"), (2, "B")], Some(1));
+    let names = |app: &App| -> Vec<(String, bool)> {
+        app.heads
+            .iter()
+            .filter(|h| !h.notice_only)
+            .map(|h| (h.name().to_owned(), h.kept_for_sessions))
+            .collect()
+    };
+    let built = |list: &[(&str, bool)]| -> Vec<(String, bool)> {
+        list.iter().map(|&(n, k)| (n.to_owned(), k)).collect()
+    };
+    assert_eq!(names(&app), built(&[("a", false), ("b", false)]));
+    conf(&dir, &moved);
+    assert_eq!(app.reload(), waits(&[(Waits::SessionsEnd, "b")]));
+    assert_eq!(names(&app), built(&[("a", false), ("b", true)]));
+    assert_eq!(app.reload(), waits(&[]), "a reload that changes nothing");
+    assert_eq!(names(&app), built(&[("a", false), ("b", true)]));
 }
 
 // `mouse` applies by starting the heads again: a pointer that roamed to

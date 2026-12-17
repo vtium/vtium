@@ -5,7 +5,9 @@
 //! configuration: the trial's start, a candidate not tried or not found,
 //! one refused because nothing would start vtium again, its countdown
 //! shown, a blank it holds off, the person's `k`, going back and why, by a
-//! restart included, and keeping. The line of a request that moved the
+//! restart included, and keeping. Words it logs for the trial of a look
+//! that a program asks for in its terminal: the request, each refusal, the
+//! look a session kept, and its end. The line of a request that moved the
 //! active display group, and the lines of a request to identify the
 //! displays. The head line, which tier 3 reads, lives in
 //! [`super::head_line`].
@@ -35,6 +37,62 @@ pub const RELOADED: &str = "vtium reloaded vtium.conf.";
 /// new configuration runs.
 pub const RELOAD_TRIAL_RUNNING: &str =
     "vtium cannot reload vtium.conf during a live trial. Try again when the trial ends.";
+
+/// The log line of a program's request, on display group `head`, for the
+/// live trial of the look `look`.
+pub fn look_trial_asked(look: &str, head: &str) -> String {
+    format!(
+        "A program on display group {head} asks for a live trial of the look {look}. vtium goes back to the configuration that ran before, unless a person presses k to keep the look."
+    )
+}
+
+/// The log line of a request for the trial of a look, on display group
+/// `head`, whose text is no look vtium takes.
+pub fn look_trial_invalid(head: &str) -> String {
+    format!(
+        "A program on display group {head} asked for a live trial of a look. vtium did not start the live trial, because the request holds no look that vtium can read."
+    )
+}
+
+/// The log line of a request for the trial of the look `look`, on display
+/// group `head`, while another trial runs.
+pub fn look_trial_busy(look: &str, head: &str) -> String {
+    format!(
+        "A program on display group {head} asked for a live trial of the look {look}. vtium did not start the live trial, because another live trial runs."
+    )
+}
+
+/// The log line of a request for the trial of the look `look`, on display
+/// group `head`, that needs `resource`, which is not active.
+pub fn look_trial_inactive(look: &str, head: &str, resource: &str) -> String {
+    format!(
+        "A program on display group {head} asked for a live trial of the look {look}. vtium did not start the live trial, because the look needs {resource}, which is not active."
+    )
+}
+
+/// The log line of the look `look` that a person kept on display group
+/// `head` with `k`.
+pub fn look_kept(look: &str, head: &str) -> String {
+    format!(
+        "A person pressed k to keep the look {look} on display group {head}. The look stays until the session that asked for it ends."
+    )
+}
+
+/// The log line of a look that a session kept on display group `head`,
+/// which goes when that session ends.
+pub fn look_dropped(head: &str) -> String {
+    format!(
+        "The session that kept a look on display group {head} ended. Display group {head} uses the configuration without that look again."
+    )
+}
+
+/// The log line of the look `look`, which a session kept on display group
+/// `head`, that the configuration vtium read has no place for.
+pub fn look_not_laid(look: &str, head: &str) -> String {
+    format!(
+        "vtium no longer keeps the look {look} on display group {head}, because the configuration that vtium read has no display group {head}."
+    )
+}
 
 /// The log line of a trial that began, with `path`, the vtium.conf vtium
 /// tries.

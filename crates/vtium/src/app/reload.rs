@@ -45,6 +45,7 @@
 //! - ADR-1406 D6: a change that would end sessions waits for them to end.
 //! - ADR-1406 D8: under the split the drawing process ignores SIGHUP.
 
+use std::path::Path;
 use std::time::Instant;
 
 use vtium_platform::event_loop::{Loop, Signal};
@@ -305,9 +306,14 @@ impl App {
     /// it applies: the installed one at a reload, or a candidate at a
     /// trial. Both go through the same checks and the same changes, and
     /// the log names each changed key that waits. Returns those keys, or
-    /// why nothing changed.
-    pub(super) fn apply(&mut self, loaded: Loaded, now: Instant) -> Reloaded {
+    /// why nothing changed. The looks that sessions kept are laid over the
+    /// file first, so a reload keeps each (`look_trial.rs`).
+    pub(super) fn apply(&mut self, mut loaded: Loaded, now: Instant) -> Reloaded {
+        let kept = self.lay_kept_looks(&mut loaded);
         let start = self.admit(&loaded)?;
+        if let Some(kept) = kept {
+            self.take_kept(kept);
+        }
         let outcome = self.outcome.reload(&start.read());
         let waiting = self.put(loaded.config, bytes_of(&loaded.file), start, outcome, now);
         for (when, key) in &waiting {
@@ -323,13 +329,21 @@ impl App {
         Ok(waiting)
     }
 
+    /// The heads' start of `file`, read from `path`, on the VT vtium runs
+    /// on, so the heads it starts again are the heads of that VT alone
+    /// (ADR-1401 D2). A reload, the trial of a configuration and its end,
+    /// and a kept look laid again each run it.
+    pub(super) fn head_file(&self, path: &Path, file: &File) -> crate::head::Start {
+        crate::head::rules(path, file).on_vt(self.vt_heads.vt())
+    }
+
     /// The heads' start of `loaded`, once its warnings are logged, or why
     /// it does not apply while the running policy runs.
     pub(super) fn admit(&self, loaded: &Loaded) -> Result<crate::head::Start, Refused> {
         for w in crate::check::warnings(loaded) {
             crate::warn::warn(w);
         }
-        let start = crate::head::rules(&loaded.path, &loaded.file);
+        let start = self.head_file(&loaded.path, &loaded.file);
         let refused = match &loaded.file {
             File::Read(_) => App::refusal(self.outcome.policy, start.read(), &loaded.reports),
             File::Missing => Some(Refused::Missing),
@@ -356,7 +370,9 @@ impl App {
     ) -> Vec<(Waits, String)> {
         let changed = changes(&self.running_file, &new);
         let (mut waiting, rebuilt) = self.waiting(&changed, &mut config);
-        let rebuild = rebuilt || super::reheads::reshaped(&self.file_rules, &start.rules);
+        let rebuild = rebuilt
+            || super::reheads::reshaped(&self.file_rules, &start.rules)
+            || self.drawings_move(&start);
         if rebuild {
             for name in self.kept_for_sessions(&start) {
                 waiting.push((Waits::SessionsEnd, name));

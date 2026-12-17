@@ -55,9 +55,10 @@ and presses no key, so the trial's count runs out. apply must exit with a
 failure, say that the trial on VT 2 went back and that nothing was
 installed, and leave /etc/vtium as it was, file for file, with nothing left
 in /run. vtium must be the same process before and after, and log that
-apply asked it to revert and that it went back to the configuration it
-ran before the trial. It must not log that the trial's time ran out, since
-vtium goes back by itself at that limit of 30 s whatever apply did. Then
+it went back to the configuration it ran before the trial, and why: its
+own count of 10 s ended, or apply asked it to revert. vtium counts the
+trial's countdown itself, and apply counts the same 10 s and sends
+`revert` at their end, so either may come first. Then
 the login prompt must still answer: a letter typed on the console shows,
 and BackSpace takes it away again, so the keys reach the session once
 more. The capture is the login prompt once the letter is gone, judged by
@@ -87,9 +88,8 @@ CHECKS = {
     REVERT_CASE: "As root, vtium-config apply tries a vtium.conf that names a new font set, and "
                  "no key answers the trial: apply says the trial went back and nothing was "
                  "installed, /etc/vtium holds what it held before, the same vtium logs that "
-                 "apply asked it to revert, not that the trial's time ran out, and goes back to "
-                 "its configuration, and the login prompt still answers the keys "
-                 "(ADR-1401 D12)",
+                 "its count ended or apply asked it to revert, and goes back to its "
+                 "configuration, and the login prompt still answers the keys (ADR-1401 D12)",
 }
 
 # How long the agent may take for both installs, each of which runs the
@@ -377,11 +377,10 @@ def timed_out(vm, since):
 
 def check_apply_revert(v, vm, work, caps, errors, log):
     """The apply-revert check (CHECKS): the agent's `apply-revert`, judged
-    by revert_verdict; then vtium's lines that it went back and that apply
-    asked it to, from the PID that ran before the trial, and no line that
-    the trial's time ran out; then a letter typed on the login prompt,
-    which must show, and BackSpace, which must take the screen back to
-    what it was."""
+    by revert_verdict; then vtium's lines that it went back, from the PID
+    that ran before the trial, and why: its count ended, or apply asked it
+    to revert; then a letter typed on the login prompt, which must show,
+    and BackSpace, which must take the screen back to what it was."""
     path = os.path.join(work, REVERT_CASE + ".ppm")
     try:
         with open(vm.serial, "rb") as f:
@@ -395,14 +394,14 @@ def check_apply_revert(v, vm, work, caps, errors, log):
             errors[REVERT_CASE] = why
             return
         vm.wait_serial("vtium[%d]: %s" % (parsed["before"], WENT_BACK), timeout=30, since=since)
-        try:
-            vm.wait_serial("vtium[%d]: %s" % (parsed["before"], REVERT_ASKED),
-                           timeout=LOG_TIMEOUT, since=since)
-        except RuntimeError as e:
-            raise RuntimeError("vtium did not log that apply asked it to revert: %s" % e) from None
-        why = timed_out(vm, since)
-        if why:
-            raise RuntimeError(why)
+        # vtium logs why before it logs that it went back
+        if not timed_out(vm, since):
+            try:
+                vm.wait_serial("vtium[%d]: %s" % (parsed["before"], REVERT_ASKED),
+                               timeout=LOG_TIMEOUT, since=since)
+            except RuntimeError as e:
+                raise RuntimeError("vtium did not log that apply asked it to revert, or that "
+                                   "the trial's count ended: %s" % e) from None
         prompt = wait_stable(vm, path, settle=2.0, timeout=60, want=not_blank)
         vm.type(TYPED)
         try:

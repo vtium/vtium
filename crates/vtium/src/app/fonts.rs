@@ -711,6 +711,8 @@ impl App {
         let now = (self.clock)();
         self.end_trial_due(h, now, true);
         self.drop_grant_at_session_end(h);
+        // the person logged out, so the look the session kept goes
+        self.look_session_ended(h, id, now);
         if let Some(head) = self.heads.get_mut(h) {
             head.kept_size = None;
         }
