@@ -52,6 +52,11 @@ impl Tree {
             .cloned()
             .collect()
     }
+
+    /// Whether the file at `path` differs from what git holds, or is new.
+    pub fn differs(&self, path: &str) -> bool {
+        matches!(self.0.get(path), Some(Some(_)))
+    }
 }
 
 /// A hash of the file's bytes, or none when it cannot be read.
@@ -89,6 +94,8 @@ mod tests {
             ["deleted", "new", "put-back", "rewritten"]
         );
         assert_eq!(before.moved(&before), Vec::<String>::new());
+        assert!(after.differs("rewritten") && after.differs("new"));
+        assert!(!after.differs("put-back") && !after.differs("deleted"));
     }
 
     #[test]

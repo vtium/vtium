@@ -13,7 +13,7 @@
 //! Before and after the steps it takes the state of the working tree, and
 //! each file whose state differs moved. For a store whose step lists
 //! nothing, such as a crate's snapshots, it lists each baseline that moved
-//! in the store's list, as unapproved since DATE, with `--reason`'s TEXT
+//! and now differs from what git holds in the store's list, as unapproved since DATE, with `--reason`'s TEXT
 //! or a reason of its own. It never takes a row off a list: a bless only
 //! writes baselines and lists them, and the maintainer approves them.
 //!
@@ -137,7 +137,8 @@ fn bless() -> Result<bool, String> {
     let start = std::time::Instant::now();
     let outcomes = run::run(&root, &logs, &chosen);
     let took = start.elapsed().as_secs();
-    let moved = tree.moved(&moved::Tree::take(&root)?);
+    let now = moved::Tree::take(&root)?;
+    let moved = tree.moved(&now);
 
     let reason = format!(
         "unapproved since {}: {}",
@@ -159,8 +160,9 @@ fn bless() -> Result<bool, String> {
             let mut list = List::read_or_empty(root.join(store.list))?;
             let mut added = false;
             for path in &files {
+                // a baseline put back as git holds it is the approved one
                 if let Some(key) = store.key_of(path)
-                    && root.join(path).exists()
+                    && now.differs(path)
                 {
                     added |= list.add(&key, &reason)?;
                 }
