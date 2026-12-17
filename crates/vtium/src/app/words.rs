@@ -133,9 +133,9 @@ pub const NO_CANDIDATE: &str = "vtium did not start a live trial. The trial fold
 /// vtium-config has installed it.
 pub const TRIAL_K: &str = "A person pressed k to keep the new configuration. vtium runs the new configuration until vtium-config installs it.";
 
-/// The log line of a trial ended by a request to revert.
-pub const REVERT_ASKED: &str =
-    "A request asked vtium to revert the new configuration of the live trial.";
+/// The log line of a request for the trial of a new configuration that
+/// changes nothing the VT does not run already, so vtium runs no trial.
+pub const TRIAL_RUNS: &str = "The new configuration changes nothing that vtium does not run already, so vtium runs no live trial.";
 
 /// The log line of a trial whose connection closed before vtium-config
 /// installed the new configuration.
@@ -1215,16 +1215,6 @@ pub fn head_console_cannot_watch<R>(
 ) -> R {
     out(format_args!(
         "display-group {head_name}: console {id}: cannot watch the recovered session: {e}"
-    ))
-}
-
-/// A warning that `App::take_points` logs.
-pub fn try_live_asked_pt<R>(
-    points: impl fmt::Display,
-    out: impl FnOnce(fmt::Arguments<'_>) -> R,
-) -> R {
-    out(format_args!(
-        "Font size unchanged. The font renders no glyphs at the size requested by Try live ({points} pt)."
     ))
 }
 

@@ -267,7 +267,9 @@ fn a_closed_connection_sends_the_go_back_order_and_puts_the_root_processs_own_st
     assert!(read_until(&during, "LOGIN").contains("NEW-LOGIN"));
     tell(&mut jobs, &mut out, c.trial, shown(KeySet::default()));
     assert_eq!(answer_on(&conn).as_deref(), Some("ok"));
-    drop(conn);
+    // a shutdown ends the connection at once, where a copy of the
+    // descriptor that a test's child inherited would keep a drop open
+    rustix::net::shutdown(&conn, rustix::net::Shutdown::Write).unwrap();
     turn(&mut jobs, &mut lp, &mut out);
     assert!(matches!(next(&drawer), Some((Order::GoBack, None))));
     assert!(reloads(&mut jobs).restarts(), "the closed policy went back");
@@ -350,7 +352,9 @@ fn the_image_budget_follows_a_trial_its_going_back_and_its_keep() {
         none,
         "the candidate's"
     );
-    drop(conn);
+    // a shutdown ends the connection at once, where a copy of the
+    // descriptor that a test's child inherited would keep a drop open
+    rustix::net::shutdown(&conn, rustix::net::Shutdown::Write).unwrap();
     turn(&mut jobs, &mut lp, &mut out);
     assert!(matches!(ordered(), Some((Order::GoBack, None))));
     assert_eq!(
@@ -375,12 +379,12 @@ fn the_image_budget_follows_a_trial_its_going_back_and_its_keep() {
 
 // While a trial runs, a request to reload gets `error trial-running` and
 // the root process orders no reload, nor does SIGHUP, and a second trial
-// gets `error trial-running` too. `revert` from another connection then
-// orders the drawing process to go back and answers `ok`, while the
-// trial's connection hears `error reverted`. A reload after the trial
-// reads the installed file again.
+// gets `error trial-running` too. `revert` is no request, so it gets
+// `error unknown-request`, and the trial goes on. The trial's connection
+// that closes orders the drawing process to go back. A reload after the
+// trial reads the installed file again.
 #[test]
-fn a_reload_during_a_trial_gets_trial_running_and_revert_goes_back() {
+fn a_reload_during_a_trial_gets_trial_running_and_a_close_goes_back() {
     let scratch = Scratch::new("trial-reload");
     let (mut jobs, broker, drawer) = started(&scratch, "", "sleep 1000");
     let mut lp: Loop<Seen> = Loop::new().unwrap();
@@ -390,7 +394,7 @@ fn a_reload_during_a_trial_gets_trial_running_and_revert_goes_back() {
     let revert = ask_for(&path, "revert");
     assert_eq!(
         heard(&mut jobs, &mut lp, &mut out, &revert).as_deref(),
-        Some("error no-trial")
+        Some("error unknown-request")
     );
     let trial = ask_for(&path, "trial");
     turn(&mut jobs, &mut lp, &mut out);
@@ -411,9 +415,11 @@ fn a_reload_during_a_trial_gets_trial_running_and_revert_goes_back() {
     let revert = ask_for(&path, "revert");
     assert_eq!(
         heard(&mut jobs, &mut lp, &mut out, &revert).as_deref(),
-        Some("ok")
+        Some("error unknown-request")
     );
-    assert_eq!(answer_on(&trial).as_deref(), Some("error reverted"));
+    assert!(reloads(&mut jobs).trial_runs(), "the trial goes on");
+    rustix::net::shutdown(&trial, rustix::net::Shutdown::Write).unwrap();
+    turn(&mut jobs, &mut lp, &mut out);
     assert!(matches!(next(&drawer), Some((Order::GoBack, None))));
     scratch.conf("term = vtium\n");
     let reload = ask(&path);
@@ -426,16 +432,15 @@ fn a_reload_during_a_trial_gets_trial_running_and_revert_goes_back() {
     assert_eq!(answer_on(&reload), None);
 }
 
-// `revert` on a trial's own connection orders the drawing process to go
-// back and answers `ok`. On a preview's own connection it answers `error
-// reverted`, since a preview's one line is its answer, and `ok` there
-// would read as `k` keeping the path the preview showed.
+// `revert` on a trial's or a preview's own connection is no request: it
+// answers `error unknown-request`, and the trial goes on. The connection
+// that closes then orders the drawing process to go back.
 //
 // References:
-// - ADR-1401 D12, the control socket's table: `revert`, and a preview's one answer.
+// - ADR-1401 D12, the control socket's table: the trial's connection, which goes back when it closes.
 #[test]
-fn revert_on_its_own_connection_answers_ok_for_a_trial_and_reverted_for_a_preview() {
-    for (request, line) in [("trial", "ok"), ("preview", "error reverted")] {
+fn revert_on_its_own_connection_is_no_request_and_a_close_goes_back() {
+    for request in ["trial", "preview"] {
         let scratch = Scratch::new(&format!("trial-own-revert-{request}"));
         let (mut jobs, broker, drawer) = started(&scratch, "", "sleep 1000");
         let mut lp: Loop<Seen> = Loop::new().unwrap();
@@ -448,9 +453,15 @@ fn revert_on_its_own_connection_answers_ok_for_a_trial_and_reverted_for_a_previe
         say(&conn, "revert");
         assert_eq!(
             heard(&mut jobs, &mut lp, &mut out, &conn).as_deref(),
-            Some(line),
+            Some("error unknown-request"),
             "{request}"
         );
+        assert!(
+            reloads(&mut jobs).trial_runs(),
+            "{request}: the trial goes on"
+        );
+        rustix::net::shutdown(&conn, rustix::net::Shutdown::Write).unwrap();
+        turn(&mut jobs, &mut lp, &mut out);
         assert!(
             matches!(next(&drawer), Some((Order::GoBack, None))),
             "{request}"
@@ -461,7 +472,7 @@ fn revert_on_its_own_connection_answers_ok_for_a_trial_and_reverted_for_a_previe
 
 // The drawing process ends a trial by itself: another key goes back and
 // the trial's connection hears `error reverted`, a candidate it did not
-// try gets the drawing process's code, and a preview's `k` goes back and
+// try gets the drawing process's code, `runs` among them, and a preview's `k` goes back and
 // answers `ok`. The root process orders no going back for any of them,
 // since the drawing process went back already, and puts its own state
 // back. The candidate closes the open policy, so a trial the drawing
@@ -471,6 +482,7 @@ fn revert_on_its_own_connection_answers_ok_for_a_trial_and_reverted_for_a_previe
 fn the_drawers_own_ends_reach_the_socket_without_an_order() {
     let cases = [
         ("trial", TrialAnswer::Reverted, "error reverted", true),
+        ("trial", TrialAnswer::TimedOut, "error timed-out", true),
         (
             "trial",
             TrialAnswer::NotTried(NotTried::NoSupervisor),
@@ -482,6 +494,13 @@ fn the_drawers_own_ends_reach_the_socket_without_an_order() {
             "trial",
             TrialAnswer::NotTried(NotTried::NoCandidate),
             "error no-candidate",
+            false,
+        ),
+        // the drawing process runs every change of the candidate already
+        (
+            "trial",
+            TrialAnswer::NotTried(NotTried::Runs),
+            "runs",
             false,
         ),
         ("preview", shown(KeySet::default()), "ok", true),
@@ -563,12 +582,12 @@ fn with_no_supervisor_a_closed_candidate_under_open_is_refused_before_anything_a
 
 // Where systemd starts vtium again, a candidate that closes the open
 // policy is tried: the root process orders it and writes the marker.
-// `revert` then orders the drawing process to go back, puts the root
-// process's own state back, and asks the root process to leave by a
-// restart, with the status 100. Until it has left, a reload and another
-// trial get `error trial-running`, and `revert` finds no trial.
+// The trial's connection that closes then orders the drawing process to
+// go back, puts the root process's own state back, and asks the root
+// process to leave by a restart, with the status 100. Until it has left,
+// a reload and another trial get `error trial-running`.
 #[test]
-fn with_systemd_a_closed_candidate_under_open_is_tried_and_its_revert_asks_for_exit_100() {
+fn with_systemd_a_closed_candidate_under_open_is_tried_and_its_close_asks_for_exit_100() {
     let scratch = Scratch::new("trial-restart");
     let (mut jobs, broker, drawer) = started(&scratch, "", "sleep 1000");
     let mut lp: Loop<Seen> = Loop::new().unwrap();
@@ -584,12 +603,8 @@ fn with_systemd_a_closed_candidate_under_open_is_tried_and_its_revert_asks_for_e
     assert!(!jobs.restarts(), "the trial runs");
     tell(&mut jobs, &mut out, c.trial, shown(KeySet::default()));
     assert_eq!(answer_on(&trial).as_deref(), Some("ok"));
-    let revert = ask_for(&path, "revert");
-    assert_eq!(
-        heard(&mut jobs, &mut lp, &mut out, &revert).as_deref(),
-        Some("ok")
-    );
-    assert_eq!(answer_on(&trial).as_deref(), Some("error reverted"));
+    rustix::net::shutdown(&trial, rustix::net::Shutdown::Write).unwrap();
+    turn(&mut jobs, &mut lp, &mut out);
     assert!(matches!(next(&drawer), Some((Order::GoBack, None))));
     assert!(!scratch.marker().exists(), "the marker went back");
     assert!(jobs.restarts(), "the root process leaves by a restart");
@@ -601,11 +616,6 @@ fn with_systemd_a_closed_candidate_under_open_is_tried_and_its_revert_asks_for_e
             "{request}"
         );
     }
-    let revert = ask_for(&path, "revert");
-    assert_eq!(
-        heard(&mut jobs, &mut lp, &mut out, &revert).as_deref(),
-        Some("error no-trial")
-    );
     assert_eq!(next(&drawer).map(|(o, _)| o), None, "no reload, no trial");
 }
 

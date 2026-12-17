@@ -1,9 +1,8 @@
 //! The trial of a candidate configuration under the privilege split, on
 //! the root process's side.
 //!
-//! The root process owns the control socket, so it takes `trial`,
-//! `preview` and `revert`, and holds a trial's connection while the trial
-//! runs. For `trial` and `preview`, which only root may send, it checks
+//! The root process owns the control socket, so it takes `trial` and
+//! `preview`, and holds a trial's connection while the trial runs. For `trial` and `preview`, which only root may send, it checks
 //! the candidate root staged in the VT's `trial/`, with the check vtium
 //! in one process uses: the run directory, the folder, its vtium.conf and
 //! its batch file, if one is there, must each be owned by root with no
@@ -24,18 +23,21 @@
 //! and answers at each step with `Request::TrialAnswer`: once the
 //! notice is drawn, which the root process passes on as the trial's first
 //! `ok`, when `k` keeps the candidate, which it passes on as `kept`, and
-//! when the drawing process goes back by itself, at another key or at the
-//! end of its count, which it passes on as `error reverted`, since the
-//! protocol between the two processes has no code for a count that ended.
+//! when the drawing process goes back by itself, which it passes on as
+//! `error reverted` for another key and `error timed-out` for the end of
+//! its count.
 //! The count of 10 s, and the limit of 30 s on a kept trial's `installed`,
 //! run in the drawing process, from its drawn notice.
 //!
-//! The trial's connection decides the rest, as in one process: `revert`
-//! on it goes back and answers `ok`, or `error reverted` for a preview,
-//! whose one line is its answer, `installed` after `kept` keeps the
-//! candidate, and a close before `installed` goes back. `revert` on any
-//! other connection goes back too, answers `ok`, and the trial's
-//! connection hears `error reverted`. The root process then orders the
+//! The drawing process answers `runs` in place of trying a `trial` whose
+//! candidate changes nothing that it runs, with the looks that sessions
+//! keep, which only the drawing process holds. The root process then puts
+//! its own state back, as for a candidate that was not tried, and passes
+//! `runs` on.
+//!
+//! The trial's connection decides the rest, as in one process:
+//! `installed` after `kept` keeps the candidate, and a close before
+//! `installed` goes back. The root process then orders the
 //! drawing process to go back, with [`Order::GoBack`], or to keep the
 //! candidate, with [`Order::Keep`]. Going back puts the root process's own
 //! policy, marker, session keys and image budget back. Keeping the candidate keeps the
@@ -67,11 +69,11 @@
 //! asked for while a reload waits for the drawing process's answer begins
 //! once that answer has come. The drawing process logs each step of the
 //! trial it runs, and the root process logs only what the drawing process
-//! cannot see: a candidate it refused, a `revert`, and a connection that
-//! closed.
+//! cannot see: a candidate it refused, and a connection that closed.
 //!
 //! References:
-//! - ADR-1401 D12, the control socket's table: `trial`, `preview` and `revert`, from root alone, their answers, and the trial's connection.
+//! - ADR-1401 D12, the control socket's table: `trial` and `preview`, from root alone, their answers, and the trial's connection.
+//! - The UI spec's rules on every screen, rule 5: Save installs with no trial when the session already runs every change.
 //! - ADR-1401 D10: a candidate in `trial/` applies only when root alone can write it.
 //! - ADR-1401 D12, "The countdown starts when the person can see it": the first `ok` once the notice is drawn, and the limits.
 //! - ADR-1401 D12, "After `k`, the candidate runs until `/etc/vtium` holds it": `installed`, and the close before it.
@@ -88,10 +90,10 @@ use std::path::{Path, PathBuf};
 use vtium::app::App;
 use vtium::app::conf_trial::closes;
 use vtium::app::reload::Refused;
+use vtium::candidate::RunDir;
 use vtium::config::File;
 use vtium::control::{Asked, Heard, Held};
 use vtium::survive::supervisor::Supervisor;
-use vtium::trial_grant::Grants;
 use vtium_settings::Outcome;
 use vtium_settings::control::Answer;
 
@@ -134,7 +136,7 @@ struct Running {
 /// the loop's turn to go to the drawing process.
 pub(super) struct Trials {
     /// Where root stages a candidate, in the VT's run directory.
-    grants: Grants,
+    run_dir: RunDir,
     waiting: VecDeque<(Kind, Asked)>,
     running: Option<Running>,
     orders: Vec<Order>,
@@ -156,7 +158,7 @@ impl Trials {
     /// kernel VT, where no candidate is ever found.
     pub(super) fn new(run: Option<PathBuf>) -> Trials {
         Trials {
-            grants: Grants::new(run, 0),
+            run_dir: RunDir::new(run, 0),
             waiting: VecDeque::new(),
             running: None,
             orders: Vec::new(),
@@ -264,7 +266,7 @@ impl Reloads {
     /// of the VT's run directory owned by root: a test's.
     #[cfg(test)]
     pub(in crate::broker) fn stage_trials_in(&mut self, run: PathBuf, owner: u32) {
-        self.trials.grants = Grants::new(Some(run), owner);
+        self.trials.run_dir = RunDir::new(Some(run), owner);
     }
 
     /// The orders for the drawing process that ended trials since the last
@@ -298,7 +300,7 @@ impl Reloads {
             Some((_, _, handle)) => handle.clone(),
             None => return None,
         };
-        let Some(candidate) = self.trials.grants.candidate() else {
+        let Some(candidate) = self.trials.run_dir.candidate() else {
             log::warn!(target: "broker", "{}", words::NO_CANDIDATE);
             asked.answer(&Answer::NoCandidate.to_string());
             return None;
@@ -432,13 +434,17 @@ impl Reloads {
                 running.kept = true;
                 running.held.say(&Answer::Kept.to_string());
             }
-            (TrialAnswer::Reverted, _) => {
+            (TrialAnswer::Reverted | TrialAnswer::TimedOut, _) => {
+                let line = match answer {
+                    TrialAnswer::TimedOut => Answer::TimedOut,
+                    _ => Answer::Reverted,
+                };
                 self.end_trial(
                     End::Back {
                         order: false,
                         tried: true,
                     },
-                    Some(&Answer::Reverted.to_string()),
+                    Some(&line.to_string()),
                     sessions,
                 );
             }
@@ -448,9 +454,14 @@ impl Reloads {
                     NotTried::CandidateInvalid => Answer::CandidateInvalid,
                     NotTried::TrialRunning => Answer::TrialRunning,
                     NotTried::NoSupervisor => Answer::NoSupervisor,
+                    NotTried::Runs => Answer::Runs,
                 };
                 let line = code.to_string();
-                log::warn!(target: "broker", "{}", words::drawer_not_tried(&line));
+                // the drawing process logs that it runs the candidate
+                // already, which is no fault
+                if why != NotTried::Runs {
+                    log::warn!(target: "broker", "{}", words::drawer_not_tried(&line));
+                }
                 self.end_trial(
                     End::Back {
                         order: false,
@@ -466,38 +477,17 @@ impl Reloads {
         }
     }
 
-    /// `revert` from a connection of its own: goes back from the trial that
-    /// runs and answers `ok`, while the trial's connection hears `error
-    /// reverted`. With no trial running, it answers `error no-trial`.
-    pub(super) fn revert(&mut self, asked: Asked, sessions: &mut Sessions) {
-        if self.trials.running.is_none() {
-            asked.answer(&Answer::NoTrial.to_string());
-            return;
-        }
-        log::info!(target: "broker", "{}", words::REVERT_ASKED);
-        self.end_trial(
-            End::Back {
-                order: true,
-                tried: true,
-            },
-            Some(&Answer::Reverted.to_string()),
-            sessions,
-        );
-        asked.answer(&Answer::Ok(Vec::new()).to_string());
-    }
-
-    /// Takes what came on the trial's connection: `revert` goes back and
-    /// answers `ok`, or `error reverted` for a preview, whose one line is
-    /// its answer; `installed` after `kept` keeps the candidate, and a
-    /// close before `installed` goes back. Any other line gets `error
-    /// unknown-request`, and the trial goes on.
+    /// Takes what came on the trial's connection: `installed` after
+    /// `kept` keeps the candidate, and a close before `installed` goes
+    /// back. Any other line gets `error unknown-request`, and the trial
+    /// goes on.
     pub(super) fn trial_heard(&mut self, sessions: &mut Sessions) {
         let heard = match &self.trials.running {
             Some(running) => running.held.heard(),
             None => return,
         };
         for line in heard {
-            let Some((kind, kept)) = self.trials.running.as_ref().map(|r| (r.kind, r.kept)) else {
+            let Some(kept) = self.trials.running.as_ref().map(|r| r.kept) else {
                 return;
             };
             match line {
@@ -509,21 +499,6 @@ impl Reloads {
                             tried: true,
                         },
                         None,
-                        sessions,
-                    );
-                }
-                Heard::Line(Some(Request::Revert)) => {
-                    log::info!(target: "broker", "{}", words::REVERT_ASKED);
-                    let answer = match kind {
-                        Kind::Trial => Answer::Ok(Vec::new()),
-                        Kind::Preview => Answer::Reverted,
-                    };
-                    self.end_trial(
-                        End::Back {
-                            order: true,
-                            tried: true,
-                        },
-                        Some(&answer.to_string()),
                         sessions,
                     );
                 }

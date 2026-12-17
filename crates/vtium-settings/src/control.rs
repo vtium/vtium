@@ -6,7 +6,7 @@
 //! `reload` reads vtium.conf and the batch again; `trial` tries the
 //! candidate staged in the VT's `trial/` until a person keeps it with
 //! `k`; `preview` shows that candidate for a while and always goes back;
-//! `revert` ends a trial that runs; `head active NAME` makes the head
+//! `head active NAME` makes the head
 //! named NAME the active head, the one roaming keyboards type into; and
 //! `identify` labels every lit display for a few seconds with its name and
 //! its head's. On a trial's connection, vtium-config sends one more line,
@@ -16,11 +16,15 @@
 //! An answer is one line of codes: `ok`, then an item
 //! `next-session=KEY`, `restart=KEY` or `sessions-end=head:NAME` for each
 //! change that waits after a reload; `kept`, on a trial's connection once
-//! `k` keeps the candidate; or `error` and a code, `not-applied` with its
-//! reason, `not-allowed`, `no-candidate`, `candidate-invalid`,
-//! `trial-running`, `no-trial`, `no-supervisor`, `reverted`, `timed-out`
-//! or `unknown-request`. A trial ends in one of three outcomes, each with
-//! its answer: `kept`, `error reverted` and `error timed-out`. `head active` has codes of its own, which
+//! `k` keeps the candidate; `runs`, to a `trial` whose candidate changes
+//! nothing that the VT runs already, so vtium tries nothing; or `error`
+//! and a code, `not-applied` with its reason, `not-allowed`,
+//! `no-candidate`, `candidate-invalid`, `trial-running`, `no-supervisor`,
+//! `reverted`, `timed-out` or `unknown-request`. A trial ends in one of
+//! three outcomes, each with its answer: `kept`, `error reverted` and
+//! `error timed-out`. A trial's connection that closes before `installed`
+//! goes back, which is how vtium-config ends a trial it does not go on
+//! with. `head active` has codes of its own, which
 //! [`HeadAnswer`] reads: `ok`, `error no-such-head` and the name asked
 //! for, and `error isolated`. `identify` has codes of its own too, which
 //! [`IdentifyAnswer`] reads: `ok`, and `error osd-off` when the on-screen
@@ -52,9 +56,6 @@ pub const TRIAL: &str = "trial";
 /// The request that asks vtium to show the candidate staged in its VT's
 /// `trial/` for a while and then go back.
 pub const PREVIEW: &str = "preview";
-
-/// The request that asks vtium to end the trial that runs and go back.
-pub const REVERT: &str = "revert";
 
 /// The line vtium-config sends on a trial's connection once it has
 /// written the kept candidate into `/etc/vtium`, which ends the trial.
@@ -89,9 +90,6 @@ pub enum Request {
     /// Apply the candidate staged in the VT's `trial/`, show the
     /// countdown's notice, and always go back once it ends.
     Preview,
-    /// End the trial that runs and go back to the configuration that ran
-    /// before it.
-    Revert,
     /// On a trial's connection after `kept`: the kept candidate is now in
     /// `/etc/vtium`, so the trial ends and vtium keeps running it.
     Installed,
@@ -111,7 +109,6 @@ impl Request {
             RELOAD => Some(Request::Reload),
             TRIAL => Some(Request::Trial),
             PREVIEW => Some(Request::Preview),
-            REVERT => Some(Request::Revert),
             INSTALLED => Some(Request::Installed),
             IDENTIFY => Some(Request::Identify),
             line => {
@@ -128,7 +125,6 @@ impl Request {
             Request::Reload => RELOAD,
             Request::Trial => TRIAL,
             Request::Preview => PREVIEW,
-            Request::Revert => REVERT,
             Request::Installed => INSTALLED,
             Request::HeadActive(_) => HEAD_ACTIVE,
             Request::Identify => IDENTIFY,
@@ -155,7 +151,7 @@ impl fmt::Display for Request {
 }
 
 /// The control socket of VT `vt` under `run`, the folder of the VTs' run
-/// directories: `/run/vtium/ttyN/control` for [`crate::grant::RUN_DIR`].
+/// directories: `/run/vtium/ttyN/control` for [`crate::run::RUN_DIR`].
 pub fn socket_path(run: &Path, vt: u16) -> PathBuf {
     run.join(format!("tty{vt}")).join(FILE)
 }
@@ -219,11 +215,16 @@ pub enum Answer {
     /// The request did what it asked. After `reload`, the file applied
     /// and these changes wait. After `trial` or `preview`, the
     /// countdown's notice shows; after `preview`, a second `ok` says that
-    /// `k` kept the previewed path. After `revert`, vtium went back.
+    /// `k` kept the previewed path.
     Ok(Vec<Wait>),
     /// A person pressed `k` during a trial's countdown, so vtium keeps
     /// the candidate until vtium-config sends `installed`.
     Kept,
+    /// The answer to `trial` when the VT already runs every change the
+    /// candidate makes, as after a confirmed Use: vtium tries nothing and
+    /// shows no banner, and vtium-config installs the candidate with no
+    /// trial.
+    Runs,
     /// The file did not apply, for this reason, and vtium keeps its
     /// running configuration.
     NotApplied(Reason),
@@ -238,14 +239,12 @@ pub enum Answer {
     /// A trial of a configuration runs, so vtium did not reload or start
     /// another trial.
     TrialRunning,
-    /// No trial runs, so there is nothing to revert.
-    NoTrial,
     /// Going back from the candidate needs vtium to restart, and vtium
     /// found no service manager that would start it again.
     NoSupervisor,
     /// The trial or preview went back to the configuration that ran
-    /// before it: a key other than `k` was pressed, `revert` asked for
-    /// it, or a kept trial's `installed` never came. A preview answers it
+    /// before it: a key other than `k` was pressed, or a kept trial's
+    /// `installed` never came. A preview answers it
     /// at the end of its count too.
     Reverted,
     /// The trial went back to the configuration that ran before it,
@@ -264,6 +263,7 @@ pub enum Answer {
 pub const ANSWERS: &[&str] = &[
     "ok",
     "kept",
+    "runs",
     "error not-applied invalid", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
     "error not-applied untrusted", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
     "error not-applied missing", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
@@ -272,7 +272,6 @@ pub const ANSWERS: &[&str] = &[
     "error no-candidate", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
     "error candidate-invalid", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
     "error trial-running", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
-    "error no-trial", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
     "error no-supervisor", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
     "error reverted", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
     "error timed-out", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
@@ -306,11 +305,11 @@ impl Answer {
                 Answer::NotApplied(Reason::read(code))
             }
             (Some("kept"), None, ..) => Answer::Kept,
+            (Some("runs"), None, ..) => Answer::Runs,
             (Some("error"), Some("not-allowed"), None, None) => Answer::NotAllowed,
             (Some("error"), Some("no-candidate"), None, None) => Answer::NoCandidate,
             (Some("error"), Some("candidate-invalid"), None, None) => Answer::CandidateInvalid,
             (Some("error"), Some("trial-running"), None, None) => Answer::TrialRunning,
-            (Some("error"), Some("no-trial"), None, None) => Answer::NoTrial,
             (Some("error"), Some("no-supervisor"), None, None) => Answer::NoSupervisor,
             (Some("error"), Some("reverted"), None, None) => Answer::Reverted,
             (Some("error"), Some("timed-out"), None, None) => Answer::TimedOut,
@@ -435,11 +434,11 @@ impl fmt::Display for Answer {
             }
             Answer::NotApplied(reason) => write!(f, "error not-applied {}", reason.code()), // not on screen: a reply of the control socket's protocol, which vtium reload reads
             Answer::Kept => f.write_str("kept"),
+            Answer::Runs => f.write_str("runs"),
             Answer::NotAllowed => f.write_str("error not-allowed"), // not on screen: a reply of the control socket's protocol, which vtium reload reads
             Answer::NoCandidate => f.write_str("error no-candidate"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
             Answer::CandidateInvalid => f.write_str("error candidate-invalid"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
             Answer::TrialRunning => f.write_str("error trial-running"), // not on screen: a reply of the control socket's protocol, which vtium reload reads
-            Answer::NoTrial => f.write_str("error no-trial"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
             Answer::NoSupervisor => f.write_str("error no-supervisor"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
             Answer::Reverted => f.write_str("error reverted"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
             Answer::TimedOut => f.write_str("error timed-out"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
@@ -486,10 +485,10 @@ mod tests {
             ),
             ("error not-allowed", Answer::NotAllowed),
             ("kept", Answer::Kept),
+            ("runs", Answer::Runs),
             ("error no-candidate", Answer::NoCandidate),
             ("error candidate-invalid", Answer::CandidateInvalid),
             ("error trial-running", Answer::TrialRunning),
-            ("error no-trial", Answer::NoTrial),
             ("error no-supervisor", Answer::NoSupervisor),
             ("error reverted", Answer::Reverted),
             ("error timed-out", Answer::TimedOut),
@@ -552,15 +551,15 @@ mod tests {
             Some(match answer {
                 Answer::Ok(_) => 0,
                 Answer::Kept => 1,
-                Answer::NotApplied(Reason::Invalid) => 2,
-                Answer::NotApplied(Reason::Untrusted) => 3,
-                Answer::NotApplied(Reason::Missing) => 4,
-                Answer::NotApplied(Reason::ClosedPolicy) => 5,
-                Answer::NotAllowed => 6,
-                Answer::NoCandidate => 7,
-                Answer::CandidateInvalid => 8,
-                Answer::TrialRunning => 9,
-                Answer::NoTrial => 10,
+                Answer::Runs => 2,
+                Answer::NotApplied(Reason::Invalid) => 3,
+                Answer::NotApplied(Reason::Untrusted) => 4,
+                Answer::NotApplied(Reason::Missing) => 5,
+                Answer::NotApplied(Reason::ClosedPolicy) => 6,
+                Answer::NotAllowed => 7,
+                Answer::NoCandidate => 8,
+                Answer::CandidateInvalid => 9,
+                Answer::TrialRunning => 10,
                 Answer::NoSupervisor => 11,
                 Answer::Reverted => 12,
                 Answer::TimedOut => 13,
@@ -580,7 +579,7 @@ mod tests {
     }
 
     // A trial whose countdown ran out has an answer of its own, apart from
-    // one a key or `revert` sent back: the list of answers holds it, and it
+    // one a key sent back: the list of answers holds it, and it
     // reads as a code this reader knows, not as an answer kept as it came.
     #[test]
     fn a_trial_that_timed_out_has_an_answer_of_its_own() {
@@ -635,7 +634,6 @@ mod tests {
             ("reload", Request::Reload),
             ("trial", Request::Trial),
             ("preview", Request::Preview),
-            ("revert", Request::Revert),
             ("installed", Request::Installed),
             ("identify", Request::Identify),
             ("head active desk", Request::HeadActive("desk".into())),
@@ -655,7 +653,8 @@ mod tests {
             "confirm",
             "trial now",
             "Trial",
-            "revert\n\n",
+            "revert",
+            "installed\n\n",
             "kept",
             "identify now",
             "Identify",
@@ -674,7 +673,7 @@ mod tests {
     #[test]
     fn a_vt_s_socket_is_in_its_run_directory() {
         assert_eq!(
-            socket_path(Path::new(crate::grant::RUN_DIR), 2),
+            socket_path(Path::new(crate::run::RUN_DIR), 2),
             Path::new("/run/vtium/tty2/control")
         );
     }

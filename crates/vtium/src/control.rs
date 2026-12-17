@@ -20,7 +20,7 @@
 //! `preview` try the candidate that root staged in the VT's `trial/`, and
 //! vtium holds their connection while the trial runs, answers on it
 //! again, and goes back when it closes too early (`app/conf_trial.rs`).
-//! `revert` ends a trial on any connection. `installed` is a line of a
+//! `installed` is a line of a
 //! trial's connection, and no request of its own. A request vtium does
 //! not know, or one that is not a short line of text, gets `error
 //! unknown-request`, and vtium goes on serving. The answers are fixed
@@ -708,10 +708,10 @@ pub fn said(vt: u16, answer: &str) -> (String, bool) {
         Answer::NotApplied(Reason::Missing) => words::missing(vt),
         Answer::NotApplied(Reason::ClosedPolicy) => words::closed_policy(vt),
         Answer::Kept => words::kept(vt),
+        Answer::Runs => words::runs(vt),
         Answer::NoCandidate => words::no_candidate(vt),
         Answer::CandidateInvalid => words::candidate_invalid(vt),
         Answer::TrialRunning => words::trial_running(vt),
-        Answer::NoTrial => words::no_trial(vt),
         Answer::NoSupervisor => words::no_supervisor(vt),
         Answer::Reverted => words::reverted(vt),
         Answer::TimedOut => words::timed_out(vt),

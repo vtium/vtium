@@ -63,7 +63,7 @@ pub const BYTES_MAX: usize = 256 * 1024;
 const DEPTH_MAX: usize = 8;
 
 /// The state file of VT `vt` under `run`, the folder of the VTs' run
-/// directories: `/run/vtium/ttyN/state` for [`crate::grant::RUN_DIR`].
+/// directories: `/run/vtium/ttyN/state` for [`crate::run::RUN_DIR`].
 pub fn path(run: &Path, vt: u16) -> PathBuf {
     run.join(format!("tty{vt}")).join(FILE)
 }

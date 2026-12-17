@@ -161,6 +161,10 @@ fn requests() -> Vec<Request> {
             answer: TrialAnswer::Reverted,
         },
         Request::TrialAnswer {
+            trial: 2,
+            answer: TrialAnswer::TimedOut,
+        },
+        Request::TrialAnswer {
             trial: 3,
             answer: TrialAnswer::NotTried(NotTried::NoCandidate),
         },
@@ -175,6 +179,10 @@ fn requests() -> Vec<Request> {
         Request::TrialAnswer {
             trial: 3,
             answer: TrialAnswer::NotTried(NotTried::NoSupervisor),
+        },
+        Request::TrialAnswer {
+            trial: 9,
+            answer: TrialAnswer::NotTried(NotTried::Runs),
         },
         Request::StatePart { bytes: vec![b'{'] },
         Request::StatePart {
@@ -634,7 +642,7 @@ fn each_request_field_is_refused_out_of_range() {
     cases.extend([
         (with(kept, BODY, &[0; 4]), Refusal::Field(words::TRIAL)),
         (
-            with(kept, BODY + 4, &[7]),
+            with(kept, BODY + 4, &[9]),
             Refusal::Field(words::TRIAL_ANSWER),
         ),
         (
@@ -1403,7 +1411,7 @@ fn the_fuzz_seeds_are_accepted_messages() {
         );
         seen += 1;
     }
-    assert_eq!(seen, 50);
+    assert_eq!(seen, 52);
 }
 
 /// Each kind of message that either reader takes has a fuzz seed of its

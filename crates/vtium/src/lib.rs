@@ -39,6 +39,7 @@ pub mod deferred;
 pub mod font;
 // The frame clock asks for the frames of a look whose shaders read the
 // time, which only the GPU path draws.
+pub mod candidate;
 #[cfg(all(feature = "gpu", feature = "filters"))]
 mod frame_clock;
 pub mod getty;
@@ -72,7 +73,6 @@ pub mod survive;
 pub mod sync;
 pub mod term;
 pub mod termcap;
-pub mod trial_grant;
 pub mod video;
 pub mod wait;
 pub mod warn;

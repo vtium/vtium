@@ -12,7 +12,7 @@ use crate::words;
 use crate::{
     BLANK_MINUTES_MAX, CELL_MAX, CLIPBOARD_BYTES_MAX, COLUMNS_MAX, COPY_BYTES_MAX,
     FONT_NAME_BYTES_MAX, IMAGE_BUDGET_MAX, LABEL_BYTES_MAX, LOOK_BYTES_MAX, PICTURE_BYTES_MAX,
-    PICTURE_SIDE_MAX, ROWS_MAX, Refusal, TRIAL_POINTS_MAX,
+    PICTURE_SIDE_MAX, ROWS_MAX, Refusal,
 };
 
 /// A direct color.
@@ -572,9 +572,8 @@ impl Blank {
 pub enum TextKind {
     /// The text one OSC 52 puts in the clipboard.
     Clipboard,
-    /// The font one OSC 50 asks for, by name, and what the request does
-    /// to vtium-config's live trial: `None` for a plain request.
-    Font(Option<FontTrial>),
+    /// The font one OSC 50 asks for, by name.
+    Font,
     /// The answer to [`crate::ToSession::Copy`] with this id.
     Copied(u32),
     /// The vtium.conf text of the look that one OSC 50 `trial:look:` asks
@@ -589,38 +588,32 @@ impl TextKind {
     pub fn bytes_max(self) -> u32 {
         match self {
             TextKind::Clipboard => CLIPBOARD_BYTES_MAX,
-            TextKind::Font(_) => FONT_NAME_BYTES_MAX,
+            TextKind::Font => FONT_NAME_BYTES_MAX,
             TextKind::Copied(_) => COPY_BYTES_MAX,
             TextKind::Look => LOOK_BYTES_MAX,
         }
     }
 
-    /// Nine bytes: the kind, the copy's id, and the font request's trial.
+    /// Five bytes: the kind and the copy's id.
     pub(crate) fn write(self, o: &mut Out) {
-        let (tag, id, trial) = match self {
-            TextKind::Clipboard => (1, 0, None),
-            TextKind::Font(trial) => (2, 0, trial),
-            TextKind::Copied(id) => (3, id, None),
-            TextKind::Look => (4, 0, None),
+        let (tag, id) = match self {
+            TextKind::Clipboard => (1, 0),
+            TextKind::Font => (2, 0),
+            TextKind::Copied(id) => (3, id),
+            TextKind::Look => (4, 0),
         };
         o.u8(tag);
         o.u32(id);
-        FontTrial::write(trial, o);
     }
 
     pub(crate) fn read(r: &mut In<'_>) -> Result<TextKind, Refusal> {
-        let kind = match (r.u8(words::TEXT_KIND)?, r.u32(words::COPY_ID)?) {
-            (1, 0) => TextKind::Clipboard,
-            (2, 0) => TextKind::Font(None),
-            (3, id @ 1..) => TextKind::Copied(id),
-            (4, 0) => TextKind::Look,
-            (1..=4, _) => return Err(Refusal::Field(words::COPY_ID)),
-            _ => return Err(Refusal::Field(words::TEXT_KIND)),
-        };
-        match (kind, FontTrial::read(r)?) {
-            (TextKind::Font(_), trial) => Ok(TextKind::Font(trial)),
-            (kind, None) => Ok(kind),
-            (_, Some(_)) => Err(Refusal::Field(words::FONT_TRIAL)),
+        match (r.u8(words::TEXT_KIND)?, r.u32(words::COPY_ID)?) {
+            (1, 0) => Ok(TextKind::Clipboard),
+            (2, 0) => Ok(TextKind::Font),
+            (3, id @ 1..) => Ok(TextKind::Copied(id)),
+            (4, 0) => Ok(TextKind::Look),
+            (1..=4, _) => Err(Refusal::Field(words::COPY_ID)),
+            _ => Err(Refusal::Field(words::TEXT_KIND)),
         }
     }
 }
@@ -663,69 +656,6 @@ impl TrialOutcome {
             7 => TrialOutcome::Busy,
             _ => return Err(Refusal::Field(words::TRIAL_OUTCOME)),
         })
-    }
-}
-
-/// What an OSC 50 request of vtium-config's live trial does to the trial,
-/// as vtium-term's `FontTrial` says.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FontTrial {
-    /// `trial:SIZE:NAME`: starts a trial of the font at `points`, `None`
-    /// for the size in use and `Some(0)` for the automatic size, 0 to
-    /// [`TRIAL_POINTS_MAX`].
-    Start { points: Option<u32> },
-    /// `keep:NAME`: ends the trial, and the font and the size stay.
-    Keep,
-    /// `back:NAME`: ends the trial and puts back the font and the size
-    /// from before it.
-    Back,
-}
-
-impl FontTrial {
-    /// Four bytes: 0 for no trial, 1 to 3 for start, keep and back, then
-    /// a start's size as [`write_points`] writes it.
-    fn write(trial: Option<FontTrial>, o: &mut Out) {
-        let (tag, points) = match trial {
-            None => (0, None),
-            Some(FontTrial::Start { points }) => (1, points),
-            Some(FontTrial::Keep) => (2, None),
-            Some(FontTrial::Back) => (3, None),
-        };
-        o.u8(tag);
-        write_points(points, o);
-    }
-
-    fn read(r: &mut In<'_>) -> Result<Option<FontTrial>, Refusal> {
-        let tag = r.u8(words::FONT_TRIAL)?;
-        let points = read_points(r, words::TRIAL_SIZE)?;
-        match (tag, points) {
-            (0, None) => Ok(None),
-            (1, points) => Ok(Some(FontTrial::Start { points })),
-            (2, None) => Ok(Some(FontTrial::Keep)),
-            (3, None) => Ok(Some(FontTrial::Back)),
-            (0 | 2 | 3, Some(_)) => Err(Refusal::Field(words::TRIAL_SIZE)),
-            _ => Err(Refusal::Field(words::FONT_TRIAL)),
-        }
-    }
-}
-
-/// Writes a font's size in three bytes: whether it is set, then the
-/// points as a `u16`. A size past [`TRIAL_POINTS_MAX`] writes a value the
-/// reader refuses.
-pub(crate) fn write_points(points: Option<u32>, o: &mut Out) {
-    o.bool(points.is_some());
-    o.u16(points.map_or(0, |p| u16::try_from(p).unwrap_or(u16::MAX)));
-}
-
-/// A font's size as [`write_points`] writes it: 0 to [`TRIAL_POINTS_MAX`]
-/// points, and zero bytes when it is not set.
-pub(crate) fn read_points(r: &mut In<'_>, field: &'static str) -> Result<Option<u32>, Refusal> {
-    let set = r.bool(field)?;
-    let points = u32::from(r.u16(field)?);
-    match set {
-        true if points <= TRIAL_POINTS_MAX => Ok(Some(points)),
-        false if points == 0 => Ok(None),
-        _ => Err(Refusal::Field(field)),
     }
 }
 

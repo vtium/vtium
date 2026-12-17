@@ -264,8 +264,8 @@ fn main() -> ExitCode {
         path.as_deref(),
         heads.outcome.policy,
     );
-    // no live trial runs yet, so no grant of an earlier vtium's stands
-    vtium::trial_grant::clear_at_start(Path::new(vtium::getty::DIR), path.as_deref());
+    // no trial runs yet, so vtium never tries a candidate an earlier vtium left
+    vtium::candidate::clear_at_start(Path::new(vtium::getty::DIR), path.as_deref());
     // Before the loop blocks any signal, since a holder started here
     // inherits the mask (ADR-1401 D13).
     let env: Vec<(OsString, OsString)> = std::env::vars_os().collect();

@@ -51,14 +51,13 @@ is not blank. The capture is that screen, judged by no baseline.
 The variant's first case, apply-revert, comes before apply-root and runs
 the trial no key answers. The agent's request `apply-revert` runs apply on
 a bundle that writes the font set t3-revert and a vtium.conf that names it,
-and presses no key, so the trial's count runs out. apply must exit with a
-failure, say that the trial on VT 2 went back and that nothing was
-installed, and leave /etc/vtium as it was, file for file, with nothing left
-in /run. vtium must be the same process before and after, and log that
-it went back to the configuration it ran before the trial, and why: its
-own count of 10 s ended, or apply asked it to revert. vtium counts the
-trial's countdown itself, and apply counts the same 10 s and sends
-`revert` at their end, so either may come first. Then
+and presses no key, so the trial's count runs out. vtium counts the
+countdown itself, and apply counts nothing: it waits for vtium's outcome.
+apply must exit with a failure, say that the trial on VT 2 timed out and
+that nothing was installed, and leave /etc/vtium as it was, file for file,
+with nothing left in /run. vtium must be the same process before and
+after, and log that it went back to the configuration it ran before the
+trial because its own count of 10 s ended. Then
 the login prompt must still answer: a letter typed on the console shows,
 and BackSpace takes it away again, so the keys reach the session once
 more. The capture is the login prompt once the letter is gone, judged by
@@ -68,6 +67,7 @@ References:
 - ADR-1403 D8, "What `install` does": apply's check reads root's copies of the bundle's font sets from a private folder under /run, and apply checks the frits' directory with the console's walk before it writes there.
 - ADR-1401 D10: the ownership check that every installed font set and the folders above it pass.
 - ADR-1401 D12: apply tries vtium.conf on the running vtium, writes /etc/vtium once k is pressed, and goes back when no key or another key answers the trial.
+- The UI spec's rules on every screen, rule 5 (docs/design-notes/vtium-config/ui-spec/every-screen.md): vtium counts the countdown, and apply reads the outcome, kept, reverted or timed out, on the control socket.
 """
 
 import os
@@ -86,10 +86,11 @@ CHECKS = {
           "leaves nothing in /run (ADR-1403 D8). The agent presses k on the trial, so the "
           "install is kept (ADR-1401 D12)",
     REVERT_CASE: "As root, vtium-config apply tries a vtium.conf that names a new font set, and "
-                 "no key answers the trial: apply says the trial went back and nothing was "
+                 "no key answers the trial: apply says the trial timed out and nothing was "
                  "installed, /etc/vtium holds what it held before, the same vtium logs that "
-                 "its count ended or apply asked it to revert, and goes back to its "
-                 "configuration, and the login prompt still answers the keys (ADR-1401 D12)",
+                 "its count ended and goes back to its configuration, and the login prompt "
+                 "still answers the keys (ADR-1401 D12; the UI spec's rules on every screen, "
+                 "rule 5)",
 }
 
 # How long the agent may take for both installs, each of which runs the
@@ -123,19 +124,17 @@ OPEN_REFUSAL = "because vtium reads no font set there:"
 # The frits' directory in the guest.
 FRITS = "/etc/vtium/fonts"
 # How long the agent may take for the trial no key answers: apply's check,
-# the trial's count of 10 s and its going back.
+# vtium's count of 10 s and its going back.
 REVERT_TIMEOUT = 120
 # The line vtium logs when a trial goes back (crates/vtium/src/app/words.rs,
 # WENT_BACK), and the start of apply's lines that say the trial was kept or
 # went back (crates/vtium-config-core/src/apply/trial.rs).
 WENT_BACK = "vtium restored the configuration that was active before the live trial."
-# Why a trial went back, as vtium logs it before it goes back: apply asked
-# it to revert, the connection that asked for the trial closed, or the
-# trial's own time limit ran out (crates/vtium/src/app/words.rs, and for
-# the first two under the privilege split the root process's
-# crates/vtium/src/broker/words.rs: REVERT_ASKED, TRIAL_CLOSED and
-# TRIAL_TIMED_OUT).
-REVERT_ASKED = "A request asked vtium to revert the new configuration of the live trial."
+# Why a trial went back, as vtium logs it before it goes back: the
+# connection that asked for the trial closed, as when apply was stopped, or
+# the trial's own count ran out (crates/vtium/src/app/words.rs, and for the
+# first under the privilege split the root process's
+# crates/vtium/src/broker/words.rs: TRIAL_CLOSED and TRIAL_TIMED_OUT).
 TRIAL_CLOSED = ("vtium goes back to the configuration from before the live trial. The connection "
                 "that asked for the live trial closed before vtium-config installed the new "
                 "configuration.")
@@ -148,6 +147,9 @@ TRIAL_KEPT = "trial kept "
 # (crates/vtium-config-core/src/apply/words.rs, NOTHING_INSTALLED).
 NOTHING_INSTALLED = "vtium-config did not install anything."
 TRIAL_REVERTED = "trial reverted "
+# The start of apply's line that says vtium's count ended with no key
+# (crates/vtium-config-core/src/apply/trial.rs).
+TRIAL_TIMED_OUT_LINE = "trial timed-out "
 # The letter typed on the login prompt after the trial went back.
 TYPED = "t"
 
@@ -342,8 +344,8 @@ def revert_verdict(answer):
     if answer["status"] in (None, 0):
         return "apply installed with no key pressed on the trial (exit %s): %s" % (
             answer["status"], said)
-    if not any(line.startswith(TRIAL_REVERTED) for line in answer["said"]):
-        return "apply did not say that the trial no key answered went back: %s" % said
+    if not any(line.startswith(TRIAL_TIMED_OUT_LINE) for line in answer["said"]):
+        return "apply did not say that the trial no key answered timed out: %s" % said
     if NOTHING_INSTALLED not in answer["said"]:
         return "the trial that went back does not say that nothing was installed: %s" % said
     if answer["etc"] != "same":
@@ -378,8 +380,8 @@ def timed_out(vm, since):
 def check_apply_revert(v, vm, work, caps, errors, log):
     """The apply-revert check (CHECKS): the agent's `apply-revert`, judged
     by revert_verdict; then vtium's lines that it went back, from the PID
-    that ran before the trial, and why: its count ended, or apply asked it
-    to revert; then a letter typed on the login prompt, which must show,
+    that ran before the trial, and why: its count ended; then a letter
+    typed on the login prompt, which must show,
     and BackSpace, which must take the screen back to what it was."""
     path = os.path.join(work, REVERT_CASE + ".ppm")
     try:
@@ -396,12 +398,8 @@ def check_apply_revert(v, vm, work, caps, errors, log):
         vm.wait_serial("vtium[%d]: %s" % (parsed["before"], WENT_BACK), timeout=30, since=since)
         # vtium logs why before it logs that it went back
         if not timed_out(vm, since):
-            try:
-                vm.wait_serial("vtium[%d]: %s" % (parsed["before"], REVERT_ASKED),
-                               timeout=LOG_TIMEOUT, since=since)
-            except RuntimeError as e:
-                raise RuntimeError("vtium did not log that apply asked it to revert, or that "
-                                   "the trial's count ended: %s" % e) from None
+            raise RuntimeError("vtium did not log that the trial's count ended: %s"
+                               % TRIAL_TIMED_OUT)
         prompt = wait_stable(vm, path, settle=2.0, timeout=60, want=not_blank)
         vm.type(TYPED)
         try:
