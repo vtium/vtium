@@ -795,5 +795,86 @@ fn a_second_trial_on_a_head_that_keeps_a_look_draws_the_look_it_tries() {
         assert_eq!(app.reload(), Ok(Vec::new()), "a reload");
         turns(&mut lp, &mut app, start);
         assert_eq!(&drawing(&app), tries, "{tried:?} after a reload");
+        let before = scans(&mut app);
+        assert_eq!(
+            app.reload(),
+            Ok(Vec::new()),
+            "a reload that changes nothing"
+        );
+        turns(&mut lp, &mut app, start);
+        assert_eq!(scans(&mut app), before, "{tried:?}: no head starts again");
     }
+}
+
+/// The scans the card has run: each start of the heads again runs one.
+fn scans(app: &mut App) -> u32 {
+    app.videos
+        .get_mut(std::path::Path::new("/dev/mem0"))
+        .and_then(|v| v.as_any().downcast_mut::<super::tests::Still>())
+        .unwrap()
+        .hotplugs
+}
+
+// On VT 1, head a draws the look warm and its session runs. A reload of a
+// file that moves a to VT 2, drawing vt-console there, keeps a on VT 1
+// for its session, drawing warm. From then on, a reload that changes
+// nothing, and the trial of a configuration that keeps the heads as they
+// are, its start and its going back, start no head again: the head the
+// file declares on VT 2 is not the one that runs on VT 1.
+//
+// References:
+// - ADR-1406 D6: a head kept for its sessions runs as it was.
+#[test]
+fn a_head_kept_for_its_session_after_the_file_moved_it_starts_no_head_again() {
+    use super::conf_trial_tests::{ask, heard, say, stage};
+    use crate::control::Who;
+    let dir = Scratch::new("look-trial-kept-head");
+    let start = Instant::now();
+    let on_1 = running("").replace(
+        "[display-group a]\n[display-group b]\n",
+        &format!("{WARM}[display-group a]\nvt = 1\nlook = warm\n[display-group b]\nvt = 1\n"),
+    );
+    let moved = on_1.replace("vt = 1\nlook = warm", "vt = 2\nlook = vt-console");
+    assert_ne!(on_1, moved);
+    let (mut lp, mut app) =
+        super::reload_tests::seat_on_vt(&dir, &on_1, &[(1, "A"), (2, "B")], Some(1));
+    let drawing = |app: &App| app.heads[at(app, "a")].drawing.clone();
+    let warm = drawing(&app);
+    assert_eq!(red(&app, "a"), nord());
+    std::fs::write(dir.join("vtium.conf"), &moved).unwrap();
+    let kept = vec![(super::reload::Waits::SessionsEnd, "a".to_owned())];
+    assert_eq!(app.reload(), Ok(kept), "a runs on for its session");
+    turns(&mut lp, &mut app, start);
+    assert!(app.heads[at(&app, "a")].kept_for_sessions);
+    assert_eq!(drawing(&app), warm);
+    let before = scans(&mut app);
+    assert_eq!(
+        app.reload(),
+        Ok(Vec::new()),
+        "a reload that changes nothing"
+    );
+    turns(&mut lp, &mut app, start);
+    assert_eq!(scans(&mut app), before, "the reload");
+    // the trial of a configuration that changes a color alone
+    let me = rustix::process::geteuid().as_raw();
+    let who = Who::with(me.wrapping_add(1), std::path::Path::new("/proc")).root_is(me);
+    let path = dir.join("control");
+    app.listen_control_for(crate::control::bind_at(&path).unwrap(), who);
+    stage(
+        &mut app,
+        &dir,
+        &moved.replace("palette = legacy", "palette = solarized"),
+    );
+    app.set_grants(dir.to_path_buf(), me);
+    let solarized = Palette::named("solarized").unwrap().color(1);
+    let trial = ask(&path, "trial");
+    assert_eq!(heard(&mut lp, &mut app, &trial, start), "ok");
+    assert_eq!(red(&app, "b"), solarized, "the candidate runs");
+    assert_eq!(scans(&mut app), before, "the trial's start");
+    say(&trial, "revert");
+    assert_eq!(heard(&mut lp, &mut app, &trial, start), "ok");
+    assert!(!app.trial_runs());
+    assert_eq!(red(&app, "b"), legacy(), "the trial went back");
+    assert_eq!(scans(&mut app), before, "the trial's going back");
+    assert_eq!(drawing(&app), warm);
 }

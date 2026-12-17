@@ -372,7 +372,7 @@ impl App {
         let (mut waiting, rebuilt) = self.waiting(&changed, &mut config);
         let rebuild = rebuilt
             || super::reheads::reshaped(&self.file_rules, &start.rules)
-            || self.drawings_move(&start.rules);
+            || self.drawings_move(&start);
         if rebuild {
             for name in self.kept_for_sessions(&start) {
                 waiting.push((Waits::SessionsEnd, name));
