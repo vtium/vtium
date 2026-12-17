@@ -6,12 +6,13 @@
 //! placeholders, and writes the replacement in place of the text. A words
 //! item's text becomes a Rust string literal written as its old literal
 //! was, and a table's text takes its cell's place. Every other byte of the
-//! file stays as it was. It refuses a row that fails a check, applies the
-//! rest, and then runs the words check on the tree, so a replacement that
-//! breaks a rule shows at once. A row whose replacement the source already
-//! says is passed over, so the same file can be imported again after its
-//! refused rows are fixed. `criteria`, `describes` and `where` never
-//! reach the source.
+//! file stays as it was, until rustfmt formats each Rust file the import
+//! wrote, so that a long text leaves the file as `cargo fmt` writes it. It
+//! refuses a row that fails a check, applies the rest, and then runs the
+//! words check on the tree, so a replacement that breaks a rule shows at
+//! once. A row whose replacement the source already says is passed over,
+//! so the same file can be imported again after its refused rows are
+//! fixed. `criteria`, `describes` and `where` never reach the source.
 //!
 //! References:
 //! - ADR-1514 D4: a tool that exports the words for editing elsewhere and
@@ -23,6 +24,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
+use std::process::Command;
 
 use crate::check::{Finding, check};
 use crate::csv;
@@ -67,8 +69,9 @@ struct Edit {
 /// Applies the replacements of `file`, the text of a CSV file that the
 /// export wrote, to the tree at `root`. Fails, writing nothing, when the
 /// file has no `identifier`, `text` or `replacement` column, or when the
-/// tree cannot be read; fails after writing when a file cannot be written
-/// or the words check cannot run.
+/// tree cannot be read; fails after writing when a file cannot be written,
+/// rustfmt cannot format a Rust file it wrote, or the words check cannot
+/// run.
 pub fn import(root: &Path, file: &str) -> Result<Outcome, String> {
     let records = csv::parse(file)?;
     let Some((header, rows)) = records.split_first() else {
@@ -185,6 +188,7 @@ pub fn import(root: &Path, file: &str) -> Result<Outcome, String> {
         }
     }
 
+    let mut rust = Vec::new();
     for (file, mut edits) in edits {
         let path = root.join(&file);
         let mut source =
@@ -195,11 +199,54 @@ pub fn import(root: &Path, file: &str) -> Result<Outcome, String> {
             source.replace_range(e.start..e.end, &e.new);
         }
         fs::write(&path, source).map_err(|e| format!("cannot write {file}: {e}"))?;
+        if file.ends_with(".rs") {
+            rust.push(path);
+        }
+    }
+    if !rust.is_empty() {
+        rustfmt(root, &rust)?;
+        // rustfmt can move a long text to the line after its name
+        let moved = targets(root)?;
+        for a in &mut outcome.applied {
+            if let [t] = moved
+                .iter()
+                .filter(|t| t.identifier == a.identifier)
+                .collect::<Vec<_>>()[..]
+            {
+                a.line = t.line;
+            }
+        }
     }
     if !outcome.applied.is_empty() {
         outcome.findings = check(root)?.findings;
     }
     Ok(outcome)
+}
+
+/// Formats the Rust files at `paths` as `cargo fmt` does, so that a text
+/// that makes its line too long leaves the file as `cargo fmt --all
+/// --check` wants it. rustfmt takes the edition from the workspace's
+/// `Cargo.toml` at `root`, as cargo passes it, or 2024 when that file
+/// names none.
+fn rustfmt(root: &Path, paths: &[std::path::PathBuf]) -> Result<(), String> {
+    let manifest = fs::read_to_string(root.join("Cargo.toml")).unwrap_or_default();
+    let edition = manifest
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("edition = "))
+        .map_or("2024", |e| e.trim_matches('"'));
+    let out = Command::new("rustfmt")
+        .args(["--edition", edition])
+        .args(paths)
+        .output()
+        .map_err(|e| format!("wrote the texts, and cannot run rustfmt on them: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "wrote the texts, and rustfmt could not format them: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ))
+    }
 }
 
 /// Why no text has the identifier `id`: an item that has a different

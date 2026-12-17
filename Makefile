@@ -1064,6 +1064,15 @@ conformance-testcases-write: ## Write tier 1's state baselines of the test cases
 	cargo build --release -p vtium-conformance --features images,bidi,smooth-scroll --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/conformance testcases --write $(if $(REPLACE),--replace) --date $$(date +%F) $(IDS)
 
+# Writes the transcript of each behaviour scenario that NAMES names, from
+# vtium's output, and lists it as unapproved; not a gate. make bless runs
+# it for each behaviour scenario that has no transcript.
+.PHONY: conformance-scenarios-write
+conformance-scenarios-write: ## Write the transcript of each behaviour scenario NAMES='key-cursor-decckm ...' names, listed as unapproved; it refuses a scenario whose transcript exists
+	$(if $(NAMES),,$(error conformance-scenarios-write needs NAMES='scenario ...'))
+	cargo build --release -p vtium-conformance --features images,bidi,smooth-scroll --bins
+	$(or $(CARGO_TARGET_DIR),target)/release/conformance scenarios --write $(NAMES)
+
 # Records real programs through a pty with this machine's bash, less, vim
 # and tmux; not a gate.
 .PHONY: conformance-record
@@ -1600,6 +1609,22 @@ strings-export: ## Write every text that vtium shows a person into one CSV file,
 strings-import: ## Write the replacements of FILE, a CSV file from make strings-export, into the words.rs files and tables, after saying which of them changed since the export's commit, refusing a row whose text changed or whose placeholders differ, then run the words check (FILE=..., COMMIT=... when FILE's name does not name it)
 	@[ -n "$(FILE)" ] || { echo "make strings-import takes FILE=..., the CSV file that make strings-export wrote" >&2; exit 2; }
 	cargo run -q --release -p vtium-strings -- import $(FILE) $(if $(filter command line environment,$(origin COMMIT)),--commit $(COMMIT))
+
+# make bless writes the baselines of every store again from vtium's output
+# in one pass, with each store's own step: vtium-config's tests with
+# VTIUM_CONFIG_BLESS=1 in one cargo-nextest run, and tier 1's writers of
+# missing baselines. It lists each baseline that moved and that the step
+# did not list as unapproved, with REASON or a reason of its own, and
+# prints, store by store, the files that moved and the rows each list
+# gained. It never takes a row off a list. STORES names the stores to run;
+# the specimens and tier 2's test cases, which fetch fonts the first time,
+# run only when STORES names them. The output of each build is in
+# target/bless/. tools/unapproved/src/bin/bless/stores.rs lists the stores.
+.PHONY: bless
+bless: export BLESS_REASON = $(value REASON)
+bless: ## Write each store's baselines again from vtium's output in one pass, list each moved baseline as unapproved, and print what moved in each store (STORES='tab-flow screens ...', REASON=TEXT); the specimens and tier 2's test cases run only when STORES names them
+	$(nextest-version)
+	cargo run -q -p vtium-unapproved --bin bless -- --date $$(date +%F) --reason "$$BLESS_REASON" $(STORES)
 
 # make picture-sheet writes the picture sheet on which the maintainer
 # approves vtium's baselines at V3: a card for every baseline that an
