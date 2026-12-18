@@ -1216,8 +1216,13 @@ mod tests {
         assert_eq!(order(&drawer), None, "a reload while the session runs");
         let mut ended = false;
         let mut ordered = None;
-        for _ in 0..300 {
-            std::thread::sleep(std::time::Duration::from_millis(10));
+        for _ in 0..1000 {
+            // the loop waits a little for the session's end
+            lp.dispatch(
+                Some(std::time::Duration::from_millis(10)),
+                &mut Seen::default(),
+            )
+            .unwrap();
             turn(&mut jobs, &mut lp, &mut out);
             loop {
                 match drawer.next_order().unwrap() {
