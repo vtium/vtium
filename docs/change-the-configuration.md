@@ -188,14 +188,15 @@ $ vtium check-config
 
 ## Activate a font family
 
-The Fonts tab lists every font on the machine as a tree: bitmap or outline fonts, then a class such as Monospace, then each family, then its styles. Right or Enter opens a branch. Space activates or deactivates a family, with every style of it, or one style. On the groups above a family, Space activates nothing, so you never activate every font of a kind by accident. Activating the whole family lets a font set render the family's real bold and italic instead of making them up.
+The Fonts tab opens on the fonts that can draw text, one line for each family with its state, such as `ready` or `not active`. Its Show filter's choice File types lists every font on the machine as a tree. The tree holds bitmap or outline fonts, then a class such as Monospace, then each family, then its styles. Right or Enter opens a branch. Space activates or deactivates a family, with every style of it, or one style. On the groups above a family, Space activates nothing, so you never activate every font of a kind by accident. Activating the whole family lets a font set render the family's real bold and italic instead of making them up.
 
 These steps activate the family JetBrains Mono:
 
 1. Press Alt+N for the Fonts tab.
-2. Press Down to `Monospace`, under `Outline`, and Right to open it.
-3. Press Down to `JetBrains Mono` and Space. The row reads `● active`.
-4. Press Ctrl+S, read the review, and press Ctrl+S to save.
+2. Press Enter on the line `Show: Fonts for text`, then Down to `File types` and Enter.
+3. Press Down to `Monospace`, under `Outline`, and Right to open it.
+4. Press Down to `JetBrains Mono` and Space. The row reads `● active`.
+5. Press Ctrl+S, read the review, and press Ctrl+S to save.
 
 ![The Fonts tab's tree: Bitmap and Outline, Monospace open, the family DejaVu Sans Mono open on its style Regular, and the style's detail beside the list](figures/howto-activate-family.png)
 
