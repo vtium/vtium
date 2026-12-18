@@ -256,7 +256,16 @@ Use Fonts to install fonts and choose which ones vtium can use. The tab opens on
 
 A family marked **system** is installed for everyone. A family marked **user** needs a system copy. Press Space on either to activate it. You can choose **active** families in Looks. For **active on save**, save before trying the font on the console.
 
-Press `h` to hide a family from Fonts for text. Press End to reach **Hidden fonts**, then Enter to open it. Highlight a family and press `h` or Enter to show it again. vtium-config remembers each hidden family in your `vtium-config.conf` across drafts. Hiding a font leaves it available to the looks that use it.
+Press `h` to hide a family from Fonts for text. Press End to reach **Hidden fonts**, then Enter to open it. Highlight a family and press `h` or Enter to show it again. vtium-config remembers each hidden family in your `vtium-config.conf` across drafts. Hiding a family leaves its activation and the font sets that use it unchanged.
+
+A reserved family stays visible. By default, vtium-config reserves the families in the font list that ships with vtium. To reserve another family too, edit `$XDG_CONFIG_HOME/vtium/vtium-config.conf` (usually `~/.config/vtium/vtium-config.conf`). Use the name shown in Fonts.
+
+```ini
+always-show-font = @shipped
+always-show-font = DejaVu Sans Mono
+```
+
+Remove the `@shipped` line to reserve only the families you name. A single empty `always-show-font =` reserves none. If you remove every such line or delete the settings file, the shipped families are reserved again. A reservation takes precedence over a previous Hide and leaves activation up to you.
 
 To see individual files, set Show to File types. The tree splits bitmap fonts from outline fonts. The next level is a class, such as Monospace, Symbols and glyphs, or Built into vtium. Under a class come the families, such as Terminus or JetBrains Mono, and under each family its styles, such as Regular and Bold. A last group, Not installed, lists the fonts that a font set names and this machine lacks. Below a divider at the end, Active fonts lists every font that vtium may use, by family and style. Each one shows where its activation comes from: `batch.conf`, a package's list such as `vtium-fonts.conf`, vtium itself, or your changes not saved. Space on a style or family there deactivates it, as it does in the tree. Right or Enter opens a branch. Each family and style shows whether it is active and whether it passes the trust rule, and each group counts its fonts and how many are active. A font is active when vtium may use it. [Active resources and the trust rule](concepts/resources.md) explains the list of active fonts and the rule each font file must pass.
 
@@ -292,7 +301,7 @@ The Looks tab lists four groups: the looks in your draft, the font sets, the col
 Press Enter on a look to open its card. The card shows which display groups use the look, its name, font set, text font, size, color scheme, and effects. Press Enter on the name to edit it.
 
 - Font set names the set the look uses. Press Enter to choose another set or `e` to edit its roles. If another look uses the same set or the set ships with vtium, keeping the edit gives this look a copy.
-- Text font is a shortcut. Type part of a family name and press Enter to choose a matching set. If none fits, vtium-config makes one. The list shows only active text fonts. If a font is missing from the list, check its state in [Fonts](#the-fonts-tab). A family you activate there appears in Looks before you save.
+- Text font is a shortcut. Type part of a family name and press Enter to choose a matching set. If none fits, vtium-config makes one. The list shows active text fonts. Press Ctrl+A here or in a font set’s role list to include hidden fonts. Press it again to exclude them. Each list opens with hidden fonts excluded. If a font is still missing, check its state in [Fonts](#the-fonts-tab). A family you activate there appears in Looks before you save.
 - The size line offers the sizes that the look's text font supplies. A bitmap font offers the point sizes that draw each of its bitmap sizes. An outline font offers vtium-config's usual sizes, since it can take any size.
 - The color scheme line offers the scheme that vtium.conf sets first, then the schemes built into vtium, then the active scheme files.
 - The Effects line offers No filter, the presets and the vtlooks in `/etc/vtium/looks`, in the Effects tab's order. A vtlook with an error shows the error, and the look can still choose it.

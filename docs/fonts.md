@@ -286,7 +286,7 @@ $ vtium config tui
 
 The tool opens on Flow. Manage your fonts in **Fonts** (`1` or Alt+N). Choose an active font and its size in **Looks** (`3` or Alt+L).
 
-1. In Looks, open the look marked `this console` and press Enter on Font. The list shows only active text fonts. Type part of the family name, such as `JetBrains`, and press Enter on the font you want. vtium-config finds a matching font set or creates one for you.
+1. In Looks, open the look marked `this console` and press Enter on Font. The list shows active text fonts. Press Ctrl+A to include hidden families for this search. Type part of the family name, such as `JetBrains`, and press Enter on the font you want. vtium-config finds a matching font set or creates one for you.
 2. Open Size and pick the size you want. The card previews the look in terminals that support kitty graphics. A preview leaves your console unchanged.
 3. Press `u` to try the look on the console. Press `k` in the banner to keep the look until you log out. Any other key or the end of the countdown restores your previous look.
 4. Press Ctrl+S to review your changes, then Ctrl+S again to save.
