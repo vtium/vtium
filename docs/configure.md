@@ -138,13 +138,13 @@ These commands change the draft. `vtium config --help` lists every command, and 
 | Command | What it does |
 |---|---|
 | `vtium config flow [--json]` | prints the draft's flow, from the displays to the input devices. It places the devices plugged in now on the flow, and numbers each rule. Under each device it prints the match keys that name the device in a rule, and `rule add` takes each key as printed. `--json` prints the flow for scripts. |
-| `vtium config diff` | prints the difference between the installed file and the draft, then each font set and color scheme change the draft holds |
+| `vtium config diff [--verbose]` | prints the difference between the installed file and the draft, then each font set and color scheme change the draft holds. It counts the fonts an install activates on one line, and `--verbose` lists each one. |
 | `vtium config get KEY` | prints a setting's value in the draft, or its default |
-| `vtium config set KEY VALUE`, `set --unset KEY` | sets a setting at the top of the draft, or leaves it at its default |
+| `vtium config set KEY VALUE`, `set --unset KEY` | sets a setting at the top of the draft, or leaves it at its default. When `font-name` names an installed font, such as `'Cascadia Code NF'`, `set` also finds or makes a font set for the font and activates its files. |
 | `vtium config rule add [--before N] 'KIND SELECTOR -> TARGET'` | adds a rule, such as `'input path:pci-0000:15:00.0-usb-0:3.3 -> desk'` |
 | `vtium config rule set N ...`, `rule move N --before M`, `rule move N --last`, `rule rm N` | replaces rule N or changes its selector or target, moves it, or removes it |
 | `vtium config display-group add NAME [--look L]`, `display-group set NAME ...`, `display-group rm NAME` | adds a display group, changes its keys or its name, or deletes it |
-| `vtium config look add NAME [--frit F] [--size PT]`, `look set NAME ...`, `look rm NAME [--force]` | adds a look, changes its keys or its name, or deletes it |
+| `vtium config look add NAME [--frit F] [--size PT]`, `look set NAME ...`, `look rm NAME [--force]` | adds a look, changes its keys or its name, or deletes it. `--frit` takes an installed font's name too, as `set font-name` does. |
 | `vtium config edit [--install]` | opens the draft in your editor, as `visudo` opens sudoers |
 | `vtium config install [--overwrite] [--force]` | checks the draft and installs it as `/etc/vtium/vtium.conf` |
 | `vtium config update` | brings into the draft a change that someone made to the installed vtium.conf |
