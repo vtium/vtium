@@ -105,15 +105,15 @@ look = my-look
 
 These steps give the look the font set `cullet-mono` at 11 pt:
 
-1. Press Alt+L for the Looks tab. The looks come first in its list, and the tab opens on `my-look`, the first look of your own. Press Enter on `my-look` to open its card.
-2. Press Down to `Font set` and Enter. A list box opens under the line.
+1. Press Alt+L for the Looks tab. The looks come first in its list, and the look this console draws, `my-look`, is on top, marked `this console`. Press Enter on `my-look` to open its card.
+2. The card's `Font` line picks an installed font by its name, and the font set waits under the card's last line, `More details`. Press Down to `More details` and Enter, then Down to `Font set` and Enter. A list box opens under the line.
 3. Press Ctrl+F to search the list box, type `cullet`, and press Enter to pick `cullet-mono`.
-4. Press Down to `Size` and Enter. Pick `11 pt` and press Enter. Left and Right also step a line through its choices, where the line shows ◂ ▸.
+4. Press Up to `Size` and Enter. Pick `11 pt` and press Enter. Left and Right also step a line through its choices, where the line shows ◂ ▸.
 5. Press Esc to go back to the list, with the changes kept. Press Ctrl+S, read the review, and press Ctrl+S to save.
 
 ![A look's card with the list box of its font sets open under the Font set line](figures/howto-cullet-mono-11.png)
 
-The card lists the fonts the look draws, by role. With `cullet-mono` it says `1 font not active` when Noto Color Emoji, for the emoji layer, is not active. Save still works with that warning. `[A] Activate` on the card activates the font, as the next section shows.
+Under More details, the card lists the fonts the look draws, by role. With `cullet-mono` it says `1 font not active` when Noto Color Emoji, for the emoji layer, is not active. Save still works with that warning. `[A] Activate` on the card activates the font, as the next section shows.
 
 The save changes the look's section of `/etc/vtium/vtium.conf`:
 
@@ -131,7 +131,7 @@ To make the same change by hand, edit the look's section with `sudoedit /etc/vti
 
 ## The built-in looks
 
-The Looks tab lists vtium's three built-in looks first: `default`, `vt-console` and `builtin`. Each is marked `built in`, and the mark reads `built in, adjusted` when vtium.conf has a section of the look's name. A built-in look's card shows the fonts vtium compiles in for it, such as `cullet-mono, then terminus, built in`. [The built-in looks](fonts.md#the-built-in-looks) describes each look.
+The Looks tab lists vtium's three built-in looks after the looks of your own: `default`, `vt-console` and `builtin`. Each is marked `built in`, and the mark reads `built in, adjusted` when vtium.conf has a section of the look's name. A built-in look's card shows the fonts vtium compiles in for it, such as `cullet-mono, then terminus, built in`. [The built-in looks](fonts.md#the-built-in-looks) describes each look.
 
 A built-in look stays in vtium: `r` on one says so, and its name cannot be changed. You can still change a built-in look's keys on its card. The first change writes a section of the look's name, such as `[look default]`, which adjusts the built-in look and never replaces it. To start a look of your own from any look, press `c`. The copy is named after the look, such as `vt-console-copy`, and holds every key the look sets.
 
@@ -151,7 +151,7 @@ vtium renders a font only while it is active. The vtium-fonts package activates 
 
 These steps give the look `my-look` the font set `jetbrains-mono`, and activate its fonts:
 
-1. Press Alt+L, Enter on `my-look`, Down to `Font set` and Enter.
+1. Press Alt+L, Enter on `my-look`, Down to `More details` and Enter, then Down to `Font set` and Enter.
 2. Press Ctrl+F, type `^jetbrains-mono` and press Enter to pick `jetbrains-mono`. A search that starts with `^` matches names that start with what follows.
 3. The card's fonts read `3 fonts not active · [A] Activate`. Press `f` for `[f] Fix`. It activates the fonts and says `Activated 3 fonts that the configuration uses. Press [Ctrl+Z] to undo.`
 4. Press Esc, then Ctrl+S. The review lists the fonts under `Fonts that Save activates or deactivates`. Press Ctrl+S to save.
@@ -245,7 +245,7 @@ A look is made in the Looks tab and given to a display group in the Flow tab. Sa
 
 1. Press Alt+L for the Looks tab, and press `n` for a new look.
 2. Erase the name, type `big`, and press Enter. The look's card opens with its name, font set, size and color scheme.
-3. Set Font set to `mono`, Size to `24 pt` and Color scheme to `vga`. Press Esc to go back to the list.
+3. Set Size to `24 pt` and Color scheme to `vga`. Open `More details` and set Font set to `mono`. Press Esc to go back to the list.
 4. Press Alt+O for the Flow tab, choose the display group `console`, and set its Look to `big`. Press Esc.
 5. Press Ctrl+S to see what saving changes, and Ctrl+S again to save.
 6. The console tries the new configuration and shows a countdown. Press `k` on the console to keep it.
