@@ -284,25 +284,20 @@ Run this command inside a vtium console to open vtium-config's full-screen tool:
 $ vtium config tui
 ```
 
-Two of the tool's tabs work with fonts. The Fonts tab lists the font files on this machine as a tree, and sets which of them vtium may use. The Looks tab combines fonts into font sets, and gives each look a font set and a size. The tool opens on its Flow tab. Press `1` or Alt+N for the Fonts tab, and `3` or Alt+L for the Looks tab. [The TUI](configure.md#the-tui) describes every tab and its keys.
+The tool opens on Flow. Manage your fonts in **Fonts** (`1` or Alt+N). Choose a ready font and its size in **Looks** (`3` or Alt+L).
 
-To render text in a font you have not used yet, take these steps:
+1. In Looks, open the look marked `this console` and press Enter on Font. The list shows only active text fonts. Type part of the family name, such as `JetBrains`, and press Enter on the font you want. vtium-config finds a matching font set or creates one for you.
+2. Open Size and pick the size you want. The card previews the look in terminals that support kitty graphics. A preview leaves your console unchanged.
+3. Press `u` to try the look on the console. Press `k` in the banner to keep the look until you log out. Any other key or the end of the countdown restores your previous look.
+4. Press Ctrl+S to review your changes, then Ctrl+S again to save.
 
-1. Skip this step unless the font is in your own folder, such as `~/.local/share/fonts`. vtium cannot use such a font, because root does not own the file, so vtium-config installs it as a system font. In the Fonts tab, highlight the font's family or one of its styles and press Space. vtium-config shows what it copies into `/usr/local/share/fonts` and asks first. Press `y` to install the font and activate it in one step, and skip step 2. Save copies the files through sudo in step 4.
-2. In the Fonts tab, find the font's family in the tree. The tree goes from Bitmap or Outline to the class, such as Monospace, then to the family and its styles. Enter or Right opens a level, and Ctrl+F searches the names. Press Space on the family to activate every style of it, so that the console renders the family's own bold and italic. Press Space on one style to activate only that file. A font you installed and activated in step 1 is active already. Active fonts, below a divider at the end of the tree, lists every font vtium may use, with where its activation comes from.
-3. In the Looks tab, highlight a font set and press `n` to open the form for a new font set. Press Enter on the text font's field and pick the font from the list, or pick Other… and type the font's family name, such as `JetBrains Mono`. Press Enter on the name to type it, then Enter on the form's last row to add the font set.
-4. Press Ctrl+S. Save shows a review of what it changes: the new font set, the fonts it activates, and the lines of `vtium.conf`. Press Ctrl+S again to save.
-5. Log out and back in, because the console reads the list of active fonts again at the next login. Then run `vtium config tui` again.
-6. In the Looks tab, highlight a look and press Enter to open its card. Choose the new font set on its Font set line, and a size on its Size line. For a bitmap font, the Size line offers only the point sizes that draw the font's bitmap sizes. When your displays have different densities, these sizes are for the display with the lowest density.
-7. Press Esc to close the card, and `u` to use the look on the console. The console draws the look at once and asks whether to keep it.
-8. Press Enter to keep it. Save's review opens, and Ctrl+S saves. The look's color scheme and vtlook take effect once Save has saved them, when vtium reloads the new file.
+**If your font is missing from Looks**, go to Fonts and press Ctrl+F to find the family. If the family says `not active`, press Space to activate it. You can then choose the family in Looks before you save.
 
-Moving the highlight never changes the console's font. `u` (Use) on a look in the Looks tab switches the console to the look's font set at its size, and asks whether to keep it for 10 seconds. Esc, any other key, or the end of the 10 seconds puts back the font the console used before. So a font that makes the screen unreadable undoes itself. Enter keeps the look: the console's terminal gets it in your draft, and Save's review opens, so one Save makes it the configuration's. Use needs a vtium console with the `allow-font-ops` key on.
+For a font in your home folder, open the family's card in Fonts and press `u` for Use in a look. Choose a look and confirm the offer to install the font for everyone. Save copies the font into `/usr/local/share/fonts` through sudo. The console needs that system copy before it can try the font.
 
-Under the list, both tabs preview the highlighted item, and `p` switches the preview between the sample characters and a picture of the console. What the preview shows depends on where the tool runs:
+To see individual files or choose a separate font for each role, see [The Fonts tab](configure.md#the-fonts-tab) and [The Looks tab](configure.md#the-looks-tab).
 
-- In a vtium console with `allow-font-ops` on, the preview is text that the console draws in the font it uses now. To see a font set there, use a look in it with `u`.
-- Anywhere else, the preview shows the highlighted font. If the terminal can show kitty graphics images, the preview is an image. Otherwise, the tool describes the character cell and the grid in words. The grid is the number of columns and rows of characters that fit on the display.
+Under the list, both tabs preview the highlighted item. Press `p` to switch between sample characters and a picture of the console. When the terminal cannot show images, a vtium console uses its current font for the text sample. Other terminals describe the character cell and the grid in words. The grid is the number of columns and rows of characters that fit on the display.
 
 An image of the sample characters is a specimen, a sample of every character the font covers, at its real size. A character that the font itself does not have shows in grey where the built-in font supplies it. It shows as an empty box where no font supplies it. `vtium config preview FONT` prints the same specimen. The Looks tab previews a look at the look's size. A vtium console shows images when vtium is built with the `images` feature.
 
