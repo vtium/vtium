@@ -344,9 +344,12 @@ impl App {
     /// the log names each changed key that waits. Returns those keys, or
     /// why nothing changed. The configuration a session kept from a
     /// preview, then the looks that sessions kept, are laid over the file
-    /// first, so a reload keeps each (`kept_conf.rs`, `look_trial.rs`).
+    /// first, so a reload keeps each (`kept_conf.rs`, `look_trial.rs`). A
+    /// kept configuration that the file no longer fits yields to the file.
     pub(super) fn apply(&mut self, mut loaded: Loaded, now: Instant) -> Reloaded {
-        let installed = self.lay_kept_conf(&mut loaded);
+        let installed = self
+            .lay_kept_conf(&mut loaded)
+            .and_then(|laid| self.fit_kept_conf(&mut loaded, laid));
         let kept = self.lay_kept_looks(&mut loaded);
         let start = self.admit(&loaded)?;
         if let (Some(conf), Some(laid)) = (self.kept_conf.as_mut(), installed) {
@@ -385,14 +388,25 @@ impl App {
             crate::warn::warn(w);
         }
         let start = self.head_file(&loaded.path, &loaded.file);
-        let refused = match &loaded.file {
-            File::Read(_) => App::refusal(self.outcome.policy, start.read(), &loaded.reports),
-            File::Missing => Some(Refused::Missing),
-            File::Untrusted(_) | File::Inaccessible => Some(Refused::Untrusted),
-        };
-        match refused {
+        match self.refused(&loaded.file, &start, &loaded.reports) {
             Some(why) => Err(why),
             None => Ok(start),
+        }
+    }
+
+    /// Why `file`, whose heads' start is `start` and whose top level gave
+    /// `reports`, does not apply while the running policy runs, or `None`
+    /// when it applies. It logs nothing.
+    pub(super) fn refused(
+        &self,
+        file: &File,
+        start: &crate::head::Start,
+        reports: &[crate::config::Report],
+    ) -> Option<Refused> {
+        match file {
+            File::Read(_) => App::refusal(self.outcome.policy, start.read(), reports),
+            File::Missing => Some(Refused::Missing),
+            File::Untrusted(_) | File::Inaccessible => Some(Refused::Untrusted),
         }
     }
 
