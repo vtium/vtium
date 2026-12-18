@@ -1105,7 +1105,7 @@ answer() {
             ;;
         "trial-logout "*)
             pid=${request#trial-logout }
-            comm= owner=
+            comm='' owner=''
             if [[ $pid =~ ^[0-9]+$ ]]; then
                 comm=$(cat "/proc/$pid/comm" 2>/dev/null)
                 owner=$(stat -c %U "/proc/$pid" 2>/dev/null)
