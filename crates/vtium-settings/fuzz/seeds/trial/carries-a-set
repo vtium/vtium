@@ -1,0 +1,8 @@
+version = 1
+[look big]
+font-name = made
+[font-set made]
+# made for Cascadia Code NF
+name=made
+source=font:Cascadia Code NF
+layer=unifont

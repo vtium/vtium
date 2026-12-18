@@ -32,9 +32,10 @@
 //! time, and a refused trial costs none.
 //!
 //! The head that tries the look draws from a helper of its own, keyed by
-//! the font set and the files the trial adds, and told those files beside
-//! the batch's ([`App::launcher_for`]). It keeps that helper while its
-//! session keeps the look. Every other head that draws the same font set
+//! the font set, the head and the lines of the set where the trial
+//! carries the set, and the files the trial adds, and told those files
+//! beside the batch's ([`App::launcher_for`]). It keeps that helper while
+//! its session keeps the look. Every other head that draws the same font set
 //! keeps the helper it shares, which is never told the added files and
 //! never starts again for the trial. The trying head's helper goes when
 //! the trial goes back or runs out, when the session that kept the look
@@ -209,17 +210,38 @@ fn with_added(batch: &Batch, added: &[PathBuf]) -> Batch {
 }
 
 /// The key of the font set `name` among the frits in use, for a head that
-/// draws `added` beside the batch: `name` alone where it adds none, so
-/// every such head shares one helper, and else `name` and each added file,
-/// each after a NUL, which no set's name or path holds, so the key of a
-/// trial's helper is never a set's own.
-pub(super) fn frit_key(name: &str, added: &[PathBuf]) -> String {
+/// draws `added` beside the batch, and draws the font set a look's trial
+/// carries where `carried` gives that set's part of the key
+/// ([`carried_key`]): `name` alone where it adds none and draws a set of
+/// the frits' directory, so every such head shares one helper; and else
+/// `name`, then `set` and the carried set's part for a carried set, then
+/// each added file, each after a NUL, which no set's name, head's name or
+/// path holds. So the key of a trial's helper is never a set's own, and a
+/// carried set never shares the helper of an installed set of the same
+/// name, whose text differs.
+pub(super) fn frit_key(name: &str, carried: Option<&str>, added: &[PathBuf]) -> String {
     let mut key = name.to_owned();
+    if let Some(carried) = carried {
+        // an added file's path starts with `/`, so it never reads `set`
+        key.push_str("\0set\0");
+        key.push_str(carried);
+    }
     for path in added {
         key.push('\0');
         key.push_str(&path.to_string_lossy());
     }
     key
+}
+
+/// The part of a frit's key ([`frit_key`]) for the font set whose lines,
+/// with its layers in place, are `text`, carried by the trial of a look on
+/// the head `head`: the head's name, then a NUL and the SHA-256 of the
+/// lines. So a carried set's helper belongs to the head that tried it,
+/// and a second trial that carries other lines under the same name draws
+/// them from a helper of their own.
+pub(super) fn carried_key(head: &str, text: &str) -> String {
+    let digest = vtium_font::Sha256::digest(text.as_bytes());
+    format!("{head}\0{}", vtium_font::sha256_hex(&digest))
 }
 
 /// The font set's name in the key `key` ([`frit_key`]), as a log line
@@ -229,16 +251,11 @@ pub(super) fn set_of(key: &str) -> &str {
 }
 
 impl App {
-    /// The font files that head `h` draws beside the batch with the font
-    /// set it draws: those of the look it tries, or of the look its
-    /// session keeps, where that look draws this font set; else none.
-    pub(super) fn tried_for(&self, h: usize) -> Vec<PathBuf> {
-        let Some(head) = self.heads.get(h) else {
-            return Vec::new();
-        };
-        let Some(Chosen::Frit { name, .. }) = &head.font else {
-            return Vec::new();
-        };
+    /// The look that head `h` tries, or that its session keeps: as the
+    /// candidate of its trial lays it, as the trial that runs or the
+    /// trial of a configuration lays it, or as the session kept it.
+    fn laid_for(&self, h: usize) -> Option<&super::look_trial::Laid> {
+        let head = self.heads.get(h)?;
         let trying = self.served().and_then(|s| match &s.asker {
             super::conf_trial::Asker::Console(laid) => Some(laid),
             super::conf_trial::Asker::Socket(_) => None,
@@ -256,8 +273,34 @@ impl App {
             .chain(kept)
             .chain(&self.kept_looks)
             .find(|laid| laid.head == head.name())
+    }
+
+    /// The font files that head `h` draws beside the batch with the font
+    /// set it draws, and the part of its key ([`carried_key`]) where that
+    /// set is the one the look's trial carries: those of the look it
+    /// tries, or of the look its session keeps, where that look draws this
+    /// font set; else none, from the frits' directory.
+    pub(super) fn tried_for(&self, h: usize) -> (Option<String>, Vec<PathBuf>) {
+        let Some(Chosen::Frit { name, .. }) = self.heads.get(h).and_then(|head| head.font.as_ref())
+        else {
+            return (None, Vec::new());
+        };
+        self.laid_for(h)
             .filter(|laid| laid.set.as_deref() == Some(name.as_str()))
-            .map_or_else(Vec::new, |laid| laid.fonts.clone())
+            .map_or_else(
+                || (None, Vec::new()),
+                |laid| {
+                    let carried = laid.carried.as_ref();
+                    let key = carried.map(|set| carried_key(&laid.head, &set.text));
+                    (key, laid.fonts.clone())
+                },
+            )
+    }
+
+    /// The font set, with its layers in place, that the look head `h`
+    /// tries or keeps carries, where the look's text carried one.
+    pub(super) fn carried_for(&self, h: usize) -> Option<&crate::helper::FritText> {
+        self.laid_for(h).and_then(|laid| laid.carried.as_deref())
     }
 
     /// The launcher a font set's helper starts from: the console's, whose

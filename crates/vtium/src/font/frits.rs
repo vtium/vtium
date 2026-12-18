@@ -28,7 +28,7 @@ pub fn frits(config: &Config) -> PathBuf {
 
 /// Whether `name` is a frit's name (ADR-1200 D1): 1 to 64 characters of
 /// `A-Z a-z 0-9 . _ + -`, not starting with `.`.
-pub(super) fn frit_name(name: &str) -> bool {
+pub fn frit_name(name: &str) -> bool {
     (1..=64).contains(&name.len())
         && !name.starts_with('.')
         && name

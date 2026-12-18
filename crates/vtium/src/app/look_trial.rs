@@ -16,11 +16,22 @@
 //! trial of the control socket tries one (`conf_trial.rs`): the same
 //! checks, the same banner and countdown, and the same keys, from the
 //! keyboards that type into that head. The look may exist only in a
-//! client's draft, which is why the request carries it whole.
+//! client's draft, which is why the request carries it whole. So may the
+//! font set it names, which the request then carries after the look
+//! under a `[font-set NAME]` heading ([`vtium_settings::trial`]): vtium
+//! reads it as it reads a set file, with its layers from the layers'
+//! folder, and the head that tries the look draws it in place of any set
+//! of that name in the frits' directory. The carried set lives as long as
+//! the trial and the look its session keeps, and no other head draws it.
+//! vtium refuses a carried set with more sources than a font set holds,
+//! or more lines that name a file than it judges ([`CARRIED_FILES_MAX`]),
+//! before it judges any, and logs one sentence about its layers for each
+//! trial at most.
 //!
 //! The trial draws the resources the batch makes active, and a font that
 //! root installed for everyone that is not active yet (`look_fonts.rs`):
-//! a font file that the font set names, a color scheme file, a pointer
+//! a font file that the font set names, a carried set's as an installed
+//! set's, a color scheme file, a pointer
 //! file and a shader must each pass the console's gate, and a font file
 //! the batch does not list must lie in a font folder, pass the trust rule
 //! and not be turned off. vtium refuses a look that needs another, before
@@ -48,6 +59,7 @@
 //! References:
 //! - The UI spec's rules on every screen, rule 4 (docs/design-notes/vtium-config/ui-spec/every-screen.md): Use applies a change to the person's own display group with no sudo, and a confirmed Use lasts until the person logs out of that VT, through a reload and not through a restart.
 //! - The UI spec's fonts and looks page, decision 1 (docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md): Use draws a font that is installed for everyone and trusted but not active yet.
+//! - The UI spec's fonts and looks page, the task "How do I switch my console to a font I name?", step 4: the console draws the look at once when the person presses u, though the pick made the look's font set in the draft.
 //! - The UI spec's rules on every screen, rule 5: one trial whichever program asks, and its outcome, which any program in the session reads and vtium never sends unasked.
 //! - ADR-1205 D4: the batch lists the active resources, and the gate opens a file only under the trust rule.
 //! - ADR-1401 D12: the trial of a candidate, which this trial is one kind of.
@@ -64,13 +76,16 @@ use super::App;
 use super::conf_trial::{Asker, Kind, NotTried, Serving};
 use super::words;
 use crate::config::{File, Loaded};
+use crate::helper::FritText;
 use crate::term::requests::Answer;
 
 /// A look that a console asked to try, or that its session kept: the
 /// head it reaches, the console that asked, by its id, the look as the
 /// request gave it, the section name it is laid under, the font set it
-/// draws by name, and the font files it draws with that set though the
-/// batch does not list them (`look_fonts.rs`).
+/// draws by name, the font files it draws with that set though the batch
+/// does not list them (`look_fonts.rs`), and the font set the request
+/// carried, with its layers in place, where the set exists only in the
+/// client's draft.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Laid {
     pub(super) head: String,
@@ -79,6 +94,8 @@ pub(super) struct Laid {
     pub(super) section: String,
     pub(super) set: Option<String>,
     pub(super) fonts: Vec<PathBuf>,
+    /// Boxed, so a trial that carries no set holds one pointer for it.
+    pub(super) carried: Option<Box<FritText>>,
 }
 
 impl Laid {
@@ -237,24 +254,27 @@ fn with_look(bytes: &[u8], head: &str, look: &Look, section: &str) -> Option<Vec
     Some(text.into_bytes())
 }
 
-/// What the font set at `file`, `name`, draws with its layers, in a line
-/// the font set's reader reads, beyond the batch: each file it names by
-/// its path that the trial draws beside the batch, and each family it
-/// names, whose files vtium looks for once every other check of the look
-/// passes (`look_fonts.rs`). `Err` names the first file it names by its
-/// path that the console refuses. A file that does not exist is the font
-/// set's missing font, which the font set draws past.
-fn set_fonts(
-    name: &str,
-    file: &Path,
-    sources: &crate::font::Sources,
-    folders: &[PathBuf],
-) -> Result<(Vec<PathBuf>, Vec<String>), PathBuf> {
+/// What the font set whose lines are `text`, with its layers in place,
+/// draws, in a line the font set's reader reads, beyond the batch: each
+/// file it names by its path that the trial draws beside the batch, and
+/// each family it names, whose files vtium looks for once every other
+/// check of the look passes (`look_fonts.rs`). `Err` names the first file
+/// it names by its path that the console refuses. A file that does not
+/// exist is the font set's missing font, which the font set draws past.
+///
+/// A line names a file by its path where the font helper would read that
+/// file: a `source=`, `script-source=` or `strike=` line with a `file:`,
+/// `bdf:`, `hex:` or `outline:` path or a `kbd:` name that is a path, and
+/// a `unimap=` line with a path. The helper takes a kbd name or a unimap
+/// that is a path with each of kbd's suffixes after it ([`kbd_files`]),
+/// so vtium judges every file of those names that exists. The set's other
+/// keys name no file: `layer=` names a layer of the layers' folder, which
+/// vtium has already put in place, `url=` names where the font came from,
+/// and a `console:`, `builtin:` or `vconsole` source names the kernel's,
+/// vtium's own or the system's console font.
+fn set_fonts(text: &str, folders: &[PathBuf]) -> Result<(Vec<PathBuf>, Vec<String>), PathBuf> {
     use super::look_fonts::{Stands, stands};
-    let Ok(text) = crate::font::frit_text(file, &sources.trust) else {
-        return Ok((Vec::new(), Vec::new()));
-    };
-    let (text, _) = crate::font::with_layers(name, &sources.frits, &text, &sources.trust);
+    use vtium_settings::batch::{FONT_SUFFIXES, UNIMAP_SUFFIXES};
     let gate = crate::font::gate();
     let mut current = CurrentSource::default();
     let mut added = Vec::new();
@@ -271,26 +291,108 @@ fn set_fonts(
             ("strike", Describes::Source(source)) => scope::takes_strikes(source),
             _ => false,
         };
-        let Some((kind, font)) = value.split_once(':').filter(|_| read) else {
-            continue;
-        };
-        if kind == "font" {
-            if !families.iter().any(|f| f == font) {
-                families.push(font.to_owned());
+        let files: Vec<PathBuf> = match value.split_once(':').filter(|_| read) {
+            _ if key == "unimap" && value.starts_with('/') => kbd_files(value, &UNIMAP_SUFFIXES),
+            Some(("font", family)) => {
+                if !families.iter().any(|f| f == family) {
+                    families.push(family.to_owned());
+                }
+                continue;
             }
-            continue;
-        }
-        let font = Path::new(font);
-        if !matches!(kind, "file" | "bdf" | "hex" | "outline") || !font.is_absolute() {
-            continue;
-        }
-        match stands(&gate, folders, font) {
-            Stands::Drawn => {}
-            Stands::Added => added.push(font.to_path_buf()),
-            Stands::Refused => return Err(font.to_path_buf()),
+            Some(("kbd", name)) if name.starts_with('/') => kbd_files(name, &FONT_SUFFIXES),
+            Some(("file" | "bdf" | "hex" | "outline", path)) if path.starts_with('/') => {
+                vec![PathBuf::from(path)]
+            }
+            _ => continue,
+        };
+        for font in files {
+            match stands(&gate, folders, &font) {
+                Stands::Drawn => {}
+                Stands::Added => added.push(font),
+                Stands::Refused => return Err(font),
+            }
         }
     }
     Ok((added, families))
+}
+
+/// The files that the font helper may read for the kbd font or unimap
+/// named by the path `name`, as kbd's `setfont` finds one: `name` with
+/// each of `suffixes` after it, each plain and then with each compression
+/// of [`COMPRESSED`](vtium_settings::batch::COMPRESSED), where something
+/// is at that path. vtium looks at each path, and opens none.
+fn kbd_files(name: &str, suffixes: &[&str]) -> Vec<PathBuf> {
+    use vtium_settings::batch::COMPRESSED;
+    suffixes
+        .iter()
+        .flat_map(|suffix| COMPRESSED.iter().map(move |z| format!("{name}{suffix}{z}")))
+        .map(PathBuf::from)
+        .filter(|path| path.symlink_metadata().is_ok())
+        .collect()
+}
+
+/// The most lines of a font set that a look's trial carries that name a
+/// file vtium judges ([`set_fonts`]): `source=`, `script-source=`,
+/// `strike=` and `unimap=` lines. Each judgement may read the system's
+/// mount table, so vtium refuses a set with more before it judges any. A
+/// set holds at most [`SET_SOURCES_MAX`](vtium_font::set::layer::SET_SOURCES_MAX)
+/// sources, and this leaves each of them room for a unimap and two
+/// smaller fonts on average; a set that a pick makes names one file.
+pub(super) const CARRIED_FILES_MAX: usize = 4 * vtium_font::set::layer::SET_SOURCES_MAX;
+
+/// Whether the lines `text` of a font set that a look's trial carries
+/// stay within the bounds vtium judges a carried set within: at most
+/// [`SET_SOURCES_MAX`](vtium_font::set::layer::SET_SOURCES_MAX) `source=`
+/// lines, and at most [`CARRIED_FILES_MAX`] lines that may name a file.
+fn within_bounds(text: &str) -> bool {
+    let keys = || {
+        text.lines().filter_map(|line| {
+            let line = line.split('#').next().unwrap_or_default();
+            line.split_once('=').map(|(key, _)| key.trim())
+        })
+    };
+    let sources = keys().filter(|&key| key == "source").count();
+    let files = keys()
+        .filter(|key| matches!(*key, "source" | "script-source" | "strike" | "unimap"))
+        .count();
+    sources <= vtium_font::set::layer::SET_SOURCES_MAX && files <= CARRIED_FILES_MAX
+}
+
+/// The font set `carried` that the text of the trial of `look` carries,
+/// read as vtium reads a font set file: its layers put in place from the
+/// layers' folder of `sources`, under the same limits, and its `cell=`,
+/// `size=` and `line-spacing=` lines checked as vtium checks a font set's.
+/// `None` where it is no font set vtium takes: its name is no font set's
+/// name, the look does not name it, it is past the bounds of
+/// [`within_bounds`], or one of those lines is wrong.
+///
+/// A sentence about its layers, such as a layer the layers' folder does
+/// not hold, is logged once for the trial, the first of them alone, and
+/// not through the boot's own sentences about layers, which a program
+/// that asks for trial after trial would otherwise use up.
+fn carried_set(
+    carried: vtium_settings::trial::Carried<'_>,
+    look: &Look,
+    sources: &crate::font::Sources,
+) -> Option<FritText> {
+    let named = look
+        .settings
+        .iter()
+        .any(|s| s.key.name == "font-name" && s.value == carried.name);
+    if !named || !crate::font::frit_name(carried.name) || !within_bounds(carried.text) {
+        return None;
+    }
+    let (text, notes) =
+        crate::font::with_layers(carried.name, &sources.frits, carried.text, &sources.trust);
+    if let Some(note) = notes.first() {
+        log::warn!("{note}");
+    }
+    let frit = FritText {
+        name: carried.name.to_owned(),
+        text,
+    };
+    crate::font::Chosen::frit(frit.clone(), false, None).ok()?;
+    Some(frit)
 }
 
 /// Whether the gate refuses the pointer file or the cursor theme's folder
@@ -320,18 +422,29 @@ impl App {
         let Some(head) = self.heads.get(h).map(|head| head.name().to_owned()) else {
             return;
         };
-        let Some(look) = read_look(text) else {
+        let read = vtium_settings::trial::split(text)
+            .and_then(|(text, carried)| Some((read_look(text)?, carried)));
+        let Some((look, carried)) = read else {
             log::warn!("{}", words::look_trial_invalid(&head));
             self.tell_outcome(&head, console, TrialOutcome::Invalid, "");
             return;
         };
         let name = super::logged_name(&look.name);
+        let carried = match carried.map(|c| carried_set(c, &look, &self.font_sources)) {
+            None => None,
+            Some(Some(set)) => Some(set),
+            Some(None) => {
+                log::warn!("{}", words::look_trial_invalid(&head));
+                self.tell_outcome(&head, console, TrialOutcome::Invalid, &look.name);
+                return;
+            }
+        };
         if self.trial_runs() {
             log::warn!("{}", words::look_trial_busy(&name, &head));
             self.tell_outcome(&head, console, TrialOutcome::Busy, &look.name);
             return;
         }
-        let (set, fonts) = match self.needs(&look) {
+        let (set, fonts) = match self.needs(&look, carried.as_ref()) {
             Ok(needs) => needs,
             Err(resource) => {
                 let resource = super::logged_name(&resource);
@@ -365,6 +478,7 @@ impl App {
             section,
             set,
             fonts,
+            carried: carried.map(Box::new),
         };
         let loaded = Loaded {
             config: self.config.clone(),
@@ -404,7 +518,9 @@ impl App {
 
     /// The font set that `look` draws, by its name, and the font files it
     /// draws with that set though the batch does not list them
-    /// (`look_fonts.rs`). `Err` names the first resource that `look` needs
+    /// (`look_fonts.rs`): the set `carried` where the request carried the
+    /// one the look names, else the set of that name in the frits'
+    /// directory. `Err` names the first resource that `look` needs
     /// and the console does not open, by its name or its path: a font
     /// file that the font set it names gives by its path, or a font file
     /// it names itself, which the batch must list, or its pointer file,
@@ -412,7 +528,11 @@ impl App {
     /// file its vtlook names. vtium looks in the font folders for the files
     /// of the families the font set names only once every other check
     /// passes, so a refused look costs no walk of the folders.
-    fn needs(&self, look: &Look) -> Result<(Option<String>, Vec<PathBuf>), String> {
+    fn needs(
+        &self,
+        look: &Look,
+        carried: Option<&FritText>,
+    ) -> Result<(Option<String>, Vec<PathBuf>), String> {
         use vtium_settings::palette;
         let gate = crate::font::gate();
         if let Some(shader) = look
@@ -445,8 +565,17 @@ impl App {
                 }
                 "font-name" => {
                     let sources = &self.font_sources;
-                    if let Some(file) = crate::font::frit(&sources.frits, value) {
-                        (fonts, families) = set_fonts(value, &file, sources, &folders)
+                    let text = match carried.filter(|c| c.name == value) {
+                        Some(carried) => Some(carried.text.clone()),
+                        None => crate::font::frit(&sources.frits, value)
+                            .and_then(|file| crate::font::frit_text(&file, &sources.trust).ok())
+                            .map(|text| {
+                                let frits = &sources.frits;
+                                crate::font::with_layers(value, frits, &text, &sources.trust).0
+                            }),
+                    };
+                    if let Some(text) = text {
+                        (fonts, families) = set_fonts(&text, &folders)
                             .map_err(|font| font.display().to_string())?;
                     }
                     set = Some(value.to_owned());

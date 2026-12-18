@@ -52,7 +52,9 @@
 //! a look can name beside the built-in palettes. [`fontpath`] holds the rules for a
 //! font file named by its path, which the console and vtium-config's
 //! Fonts tab share: the folders the console searches, the paths it
-//! takes, and the source each file's extension names.
+//! takes, and the source each file's extension names. [`trial`] holds the
+//! text of OSC 50's trial of a look: the look's section, and the font set
+//! it carries where that set exists only in a client's draft.
 //!
 //! References:
 //! - ADR-1201 D1: the key table that vtium-config shows.
@@ -98,6 +100,7 @@ mod scratch;
 mod split;
 pub mod state;
 pub mod translation;
+pub mod trial;
 pub mod vtlook;
 pub mod words;
 mod write;

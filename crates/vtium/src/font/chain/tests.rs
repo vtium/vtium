@@ -364,7 +364,16 @@ fn with_no_font_helper_every_chain_is_the_built_in_font_alone() {
     for look in BuiltinLook::ALL {
         let drawing = Drawing::Builtin(look);
         for (wanted, from_section) in [(None, false), (Some(&mine), false), (Some(&mine), true)] {
-            let c = chain_with_helper(&sources, &drawing, wanted, from_section, None, &there, gone);
+            let c = chain_with_helper(
+                &sources,
+                &drawing,
+                wanted,
+                from_section,
+                None,
+                &there,
+                gone,
+                None,
+            );
             assert_eq!(names(&c), [(builtin, None)], "{} {wanted:?}", look.name());
             assert!(matches!(
                 c.chosen(0, false, None),
@@ -373,14 +382,32 @@ fn with_no_font_helper_every_chain_is_the_built_in_font_alone() {
         }
     }
     let written = Drawing::Written("own".into());
-    let c = chain_with_helper(&sources, &written, Some(&mine), false, None, &there, gone);
+    let c = chain_with_helper(
+        &sources,
+        &written,
+        Some(&mine),
+        false,
+        None,
+        &there,
+        gone,
+        None,
+    );
     assert_eq!(names(&c), [(builtin, None)]);
     // the built-in font, named, stays the built-in font
     let named = Wanted {
         name: super::super::BUILTIN_NAME.into(),
         came: Came::Config,
     };
-    let c = chain_with_helper(&sources, &written, Some(&named), false, None, &there, gone);
+    let c = chain_with_helper(
+        &sources,
+        &written,
+        Some(&named),
+        false,
+        None,
+        &there,
+        gone,
+        None,
+    );
     assert!(matches!(c.links[0].font, LinkFont::Builtin { named: true }));
     // with a helper, the same chains draw their frits
     let c = chain_with_helper(
@@ -391,6 +418,7 @@ fn with_no_font_helper_every_chain_is_the_built_in_font_alone() {
         None,
         &there,
         Ok(()),
+        None,
     );
     assert_eq!(c.links.len(), 2);
     assert!(matches!(c.links[0].font, LinkFont::Frit { .. }));

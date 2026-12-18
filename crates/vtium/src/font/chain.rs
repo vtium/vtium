@@ -348,6 +348,7 @@ pub fn chain(
         min_cell,
         active,
         Ok(()),
+        None,
     )
 }
 
@@ -356,11 +357,21 @@ pub fn chain(
 /// every font of the chain that is a frit counts as missing, for the
 /// reason `helper` gives, and the built-in font ends the chain alone, in
 /// its own cell, with no layer: a font vtium cannot read draws no glyph.
+/// `carried` is the font set that the trial of a look carries for this
+/// head, with its layers in place: the font a person chose is that set
+/// where it bears the name chosen, in place of the frits' directory's
+/// set of that name, and like a frit made on the fly it lives in the
+/// head's copy alone.
 ///
 /// References:
 /// - ADR-1204 D16: where a layer's font file is missing, the next layer or
 ///   the built-in font draws.
 /// - ADR-1204 D1: the built-in font draws without the font helper.
+/// - The UI spec's fonts and looks page, the task "How do I switch my console to a font I name?", step 4 (docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md): Use draws the look at once, though the pick made its font set in the draft.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is one input the chain is judged from, and a struct for them would be built at its one call"
+)]
 pub fn chain_with_helper(
     sources: &Sources,
     look: &Drawing,
@@ -369,6 +380,7 @@ pub fn chain_with_helper(
     min_cell: Option<MinCell>,
     active: &dyn Fn(&Path) -> bool,
     helper: Result<(), &str>,
+    carried: Option<&FritText>,
 ) -> Chain {
     let fonts = package_fonts();
     let wanted = wanted.filter(|w| w.came != Came::Default);
@@ -383,12 +395,13 @@ pub fn chain_with_helper(
             missing: None,
         }],
         Some(w) => {
-            let read = frit_named(sources, w);
+            let carried = carried.filter(|c| c.name == w.name);
+            let read = carried.cloned().map_or_else(|| frit_named(sources, w), Ok);
             let tail = match look {
                 Drawing::Builtin(l) if from_section => own(*l, &fonts, active),
                 _ => fall(sources, w, read.as_ref().ok(), &fonts, active),
             };
-            std::iter::once(chosen_font(sources, w, read))
+            std::iter::once(chosen_font(sources, w, read, carried.is_some()))
                 .chain(tail)
                 .collect()
         }
@@ -587,8 +600,14 @@ fn inactive(text: &str, active: &dyn Fn(&Path) -> bool) -> Option<Missing> {
 }
 
 /// The font a person chose, `wanted`, as its chain's first font, read as
-/// `read` gives it.
-fn chosen_font(sources: &Sources, wanted: &Wanted, read: Result<FritText, String>) -> Candidate {
+/// `read` gives it, from the font set a look's trial carries where
+/// `carried`.
+fn chosen_font(
+    sources: &Sources,
+    wanted: &Wanted,
+    read: Result<FritText, String>,
+    carried: bool,
+) -> Candidate {
     let missing = match &read {
         Err(why) => Some(Missing::Unread(why.clone())),
         Ok(frit) => match Chosen::frit(frit.clone(), false, None) {
@@ -607,8 +626,8 @@ fn chosen_font(sources: &Sources, wanted: &Wanted, read: Result<FritText, String
         },
     };
     // a frit read from its file is found by its name again; one made on
-    // the fly lives in the head's copy alone
-    let made = super::frit(&sources.frits, &wanted.name).is_none();
+    // the fly, or carried by a look's trial, lives in the head's copy alone
+    let made = carried || super::frit(&sources.frits, &wanted.name).is_none();
     Candidate {
         link: Link {
             name: wanted.name.clone(),

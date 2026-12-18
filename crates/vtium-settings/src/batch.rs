@@ -137,6 +137,12 @@ pub const CONSOLE_FONT_FOLDERS: [&str; 4] = [
 /// list, so the fresh-install list holds every file the helper can find.
 pub const FONT_SUFFIXES: [&str; 5] = ["", ".psfu", ".psf", ".cp", ".fnt"];
 
+/// The suffixes kbd's `setfont` tries after a unimap's name, in order
+/// (`src/libkfont/context.c`). The font helper searches with the same
+/// list, and vtium judges every file of those names that a font set
+/// carried by a look's trial names.
+pub const UNIMAP_SUFFIXES: [&str; 3] = ["", ".uni", ".sfm"];
+
 /// The compressions `setfont` tries after each suffix, in order
 /// (`kbdfile.c`).
 pub const COMPRESSED: [&str; 5] = ["", ".gz", ".bz2", ".xz", ".zst"];

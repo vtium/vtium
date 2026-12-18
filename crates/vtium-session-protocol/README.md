@@ -56,7 +56,7 @@ The crate forbids unsafe code and depends on std and rustix alone. Its tests als
 | `PICTURE_BYTES_MAX` | 512 MiB of pixels in one picture, the login picture's too, which holds a picture at the default `max-graphic-size` of 10000 by 10000 | The picture is refused. |
 | `CLIPBOARD_BYTES_MAX` | 512 KiB of text from one OSC 52, as vtium-term bounds it | The text is refused. |
 | `FONT_NAME_BYTES_MAX` | 4096 bytes of a font's name from one OSC 50, and of the font name that the compositor sends | The text or the message is refused. |
-| `LOOK_BYTES_MAX` | 4096 bytes of the vtium.conf text of a look that one OSC 50 `trial:look:` asks to try, as vtium-term bounds it | The text is refused. |
+| `LOOK_BYTES_MAX` | 5120 bytes of the vtium.conf text of a look that one OSC 50 `trial:look:` asks to try, with the font set it carries, as vtium-term bounds it | The text is refused. |
 | `LOOK_NAME_BYTES_MAX` | 64 bytes of a look's name in a trial's outcome, vtium.conf's name rule | The message is refused. |
 | `IMAGE_BUDGET_MAX` | 1 TiB of picture budget, as `image-storage-limit` bounds it | The offer is refused. |
 | `TERM_BYTES_MAX` | 4095 bytes of `TERM`, as vtium.conf bounds a text value | The settings are refused. |
