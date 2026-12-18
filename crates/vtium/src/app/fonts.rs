@@ -395,8 +395,9 @@ impl App {
     }
 
     /// Head `h`'s frit joins the frits in use under its key: the font
-    /// set's name, with whether a trial of a look carries the set and the
-    /// files the trial adds beside the batch for this head
+    /// set's name, with the head and the set's lines where a trial of a
+    /// look carries the set, and the files the trial adds beside the batch
+    /// for this head
     /// ([`App::tried_for`]). A frit another head draws under
     /// that key already gives the head its store, and one no head draws
     /// yet is added, its helper started at its first need. A head whose
@@ -414,7 +415,7 @@ impl App {
         else {
             return;
         };
-        let wanted = super::look_fonts::frit_key(name, carried, &added);
+        let wanted = super::look_fonts::frit_key(name, carried.as_deref(), &added);
         if *key != wanted {
             *key = wanted;
             *generated = crate::deferred::Shared::default();

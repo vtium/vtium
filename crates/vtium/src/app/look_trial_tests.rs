@@ -1467,3 +1467,179 @@ fn a_carried_set_the_look_does_not_name_or_that_does_not_read_is_invalid() {
         assert_eq!(app.font_name(), "t");
     }
 }
+
+// A carried font set names a file by its path on more lines than
+// `source=`: a unimap by its path, a kbd console font by its path, and a
+// strike or a script source by either. vtium judges each by the rule it
+// judges a font file by, under every name the font helper would take the
+// file by, a kbd suffix after the name included. One outside every font
+// folder refuses the trial, and nothing changes. A unimap in a font
+// folder that the batch does not list is one the trial draws beside it.
+//
+// References:
+// - ADR-1205 D4: the console reads a file a person names by its path only when it passes the gate.
+#[test]
+fn a_carried_set_whose_unimap_or_kbd_font_lies_outside_the_font_folders_is_refused() {
+    let dir = Scratch::new("look-trial-carried-paths");
+    let (mut lp, mut app, start, fonts) = font_seat(&dir, "t");
+    let w = fonts.join("w.bdf");
+    for (file, bytes) in [
+        (dir.join("u.uni"), "0x41 U+0041\n"),
+        (dir.join("k.psf"), "font"),
+        (fonts.join("m.uni"), "0x41 U+0041\n"),
+    ] {
+        std::fs::write(&file, bytes).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    let (out, bare) = (dir.join("u.uni"), dir.join("u"));
+    let kbd = dir.join("k");
+    for lines in [
+        format!("source=file:{}\nunimap={}\n", w.display(), out.display()),
+        format!("source=file:{}\nunimap={}\n", w.display(), bare.display()),
+        format!("source=kbd:{}\n", kbd.display()),
+        format!(
+            "source=file:{}\nstrike=kbd:{}\n",
+            w.display(),
+            kbd.display()
+        ),
+        format!(
+            "source=file:{}\nscript-source=kbd:{}\n",
+            w.display(),
+            kbd.display()
+        ),
+    ] {
+        ask(&mut app, &carrying("big", "made", &lines));
+        turns(&mut lp, &mut app, start);
+        assert!(!app.trial_runs(), "{lines}");
+        assert_eq!(answer(&mut app), said("inactive", "big"), "{lines}");
+        assert_eq!(app.font_name(), "t");
+    }
+    let unimap = fonts.join("m.uni");
+    let lines = format!("source=file:{}\nunimap={}\n", w.display(), unimap.display());
+    ask(&mut app, &carrying("big", "made", &lines));
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "a unimap in a font folder");
+    assert!(told(&app, 0, &unimap), "the helper reads the unimap");
+}
+
+// Each trial that carries a font set draws the lines it carries: a second
+// Use of a set the person edited in the draft draws the edited lines, not
+// the first trial's, though the set keeps its name.
+//
+// References:
+// - The UI spec's fonts and looks page, the task "How do I switch my console to a font I name?", step 4: the console draws the look at once.
+#[test]
+fn a_second_use_of_an_edited_carried_set_draws_its_new_lines() {
+    let dir = Scratch::new("look-trial-carried-edited");
+    let (mut lp, mut app, start, _) = font_seat(&dir, "t");
+    let node = keyboard(&mut app);
+    ask(
+        &mut app,
+        &carrying("big", "made", "source=builtin:unifont\nline-spacing=1\n"),
+    );
+    turns(&mut lp, &mut app, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(answer(&mut app), said("kept", "big"));
+    assert!(
+        drawn(&app, 0).contains("line-spacing=1"),
+        "{}",
+        drawn(&app, 0)
+    );
+    ask(
+        &mut app,
+        &carrying("big", "made", "source=builtin:unifont\nline-spacing=2\n"),
+    );
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "the second trial runs");
+    assert!(
+        drawn(&app, 0).contains("line-spacing=2"),
+        "{}",
+        drawn(&app, 0)
+    );
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert!(
+        drawn(&app, 0).contains("line-spacing=2"),
+        "kept: {}",
+        drawn(&app, 0)
+    );
+}
+
+// A carried font set belongs to the head that tried it: another head
+// that tries a set of the same name and the same lines draws it from a
+// helper of its own, and the first head's session ending leaves the
+// second head's helper in place.
+#[test]
+fn a_carried_set_is_never_shared_between_heads() {
+    let dir = Scratch::new("look-trial-carried-heads");
+    let (mut lp, mut app, start, _) = font_seat_on(&dir, "t", Some(PAIR), &[(1, "A"), (2, "B")]);
+    turns(&mut lp, &mut app, start);
+    let (a, b) = (at(&app, "a"), at(&app, "b"));
+    let text = carrying("big", "made", "source=builtin:unifont\nline-spacing=1\n");
+    let node = keyboard(&mut app);
+    ask_trial(&mut app, "a", &text);
+    turns(&mut lp, &mut app, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(outcome(&mut app, "a"), said("kept", "big"));
+    ask_trial(&mut app, "b", &text);
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "b's trial runs");
+    assert!(key(&app, b).starts_with("made\0"), "{:?}", key(&app, b));
+    assert_ne!(key(&app, a), key(&app, b));
+    let id = app.heads[a].console.id;
+    app.return_font(a, id);
+    turns(&mut lp, &mut app, start);
+    assert!(app.frits.contains_key(&key(&app, b)), "{:?}", helpers(&app));
+}
+
+// A carried font set names layers that the layers' folder does not hold:
+// vtium logs one line for the trial, whatever the number of notes, and
+// none of them through the boot's budget of layer notes, which a program
+// asking for trials could spend.
+#[test]
+fn a_carried_set_s_layer_notes_log_one_line() {
+    let dir = Scratch::new("look-trial-carried-notes");
+    let (mut lp, mut app, start, _) = font_seat(&dir, "t");
+    crate::getty::tests::logged();
+    let lines = "source=builtin:unifont\nlayer=absent-one\nlayer=absent-two\nlayer=absent-three\n";
+    ask(&mut app, &carrying("big", "made", lines));
+    turns(&mut lp, &mut app, start);
+    let notes: Vec<String> = crate::getty::tests::logged()
+        .into_iter()
+        .filter(|line| line.contains("absent-"))
+        .collect();
+    assert_eq!(notes.len(), 1, "{notes:#?}");
+}
+
+// A carried font set with more `source=` lines than a font set holds, or
+// more lines that may name a file than vtium judges, is no trial vtium
+// takes, and vtium judges none of its files: each set below names a file
+// outside every font folder on each such line, and the trial is refused
+// as invalid, not for the file.
+#[test]
+fn a_carried_set_with_too_many_sources_is_invalid_before_any_is_judged() {
+    let dir = Scratch::new("look-trial-carried-many");
+    let (mut lp, mut app, start, _) = font_seat(&dir, "t");
+    let source = format!("source=bdf:{}\n", dir.join("o.bdf").display());
+    let most = vtium_font::set::layer::SET_SOURCES_MAX;
+    let smaller = |n: usize| -> String {
+        (0..n)
+            .map(|i| format!("script-source=bdf:/s{i}.bdf\n"))
+            .collect()
+    };
+    let files = super::look_trial::CARRIED_FILES_MAX;
+    for (lines, over) in [
+        (source.repeat(most), false),
+        (source.repeat(most + 1), true),
+        (format!("{source}{}", smaller(files - 1)), false),
+        (format!("{source}{}", smaller(files)), true),
+    ] {
+        ask(&mut app, &carrying("big", "made", &lines));
+        turns(&mut lp, &mut app, start);
+        assert!(!app.trial_runs());
+        let word = if over { "invalid" } else { "inactive" };
+        assert_eq!(answer(&mut app), said(word, "big"), "{lines}");
+    }
+}
