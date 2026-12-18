@@ -68,9 +68,12 @@ impl App {
     /// is laid out. The font draws in the cell the head's look states, the
     /// built-in font as a frit does (ADR-1200 D7, ADR-1403 D5). With it
     /// comes the frit vtium made, where no file holds it, which OSC 50
-    /// switches back to by that name ([`font::by_name`]). Where the head
-    /// already draws a font of the same chain, that font stays, with what
-    /// vtium judged of the chain's cells.
+    /// switches back to by that name ([`font::by_name`]). The font set
+    /// that a look's trial carries for the head, where the look names it,
+    /// stands in for the frits' directory's set of that name
+    /// ([`App::carried_for`]). Where the head already draws a font of the
+    /// same chain, that font stays, with what vtium judged of the chain's
+    /// cells.
     ///
     /// A head that draws `default`'s own chain on a small display, its
     /// views' sizes and `adding` among them, draws the built-in font
@@ -115,9 +118,13 @@ impl App {
         {
             return Configured::builtins(look);
         }
+        // the font set a look's trial carries for this head, where the
+        // look names it
+        let carried = self.carried_for(h).filter(|c| c.name == wanted.name);
         // a configured name that differs from a frit's only in case: the
         // journal names that frit, since names match case-sensitively
         if wanted.came == font::Came::Config
+            && carried.is_none()
             && font::frit(&s.frits, &wanted.name).is_none()
             && let Some(line) = font::other_case_warning(&s.frits, &wanted.name)
         {
@@ -138,6 +145,7 @@ impl App {
             min_cell,
             &|path| path.is_file() && gate.holds(path),
             helper,
+            carried,
         )
         .keeping(head.chain.clone());
         let at = chain.link_of(head.chosen()).unwrap_or(0);
@@ -387,14 +395,15 @@ impl App {
     }
 
     /// Head `h`'s frit joins the frits in use under its key: the font
-    /// set's name, with the files a trial of a look adds beside the batch
-    /// for this head ([`App::tried_for`]). A frit another head draws under
+    /// set's name, with whether a trial of a look carries the set and the
+    /// files the trial adds beside the batch for this head
+    /// ([`App::tried_for`]). A frit another head draws under
     /// that key already gives the head its store, and one no head draws
     /// yet is added, its helper started at its first need. A head whose
     /// key changes leaves the store it drew from to the heads that keep
     /// the old key.
     pub(super) fn share(&mut self, h: usize) {
-        let added = self.tried_for(h);
+        let (carried, added) = self.tried_for(h);
         let Some(Chosen::Frit {
             name,
             key,
@@ -405,7 +414,7 @@ impl App {
         else {
             return;
         };
-        let wanted = super::look_fonts::frit_key(name, &added);
+        let wanted = super::look_fonts::frit_key(name, carried, &added);
         if *key != wanted {
             *key = wanted;
             *generated = crate::deferred::Shared::default();
