@@ -850,7 +850,8 @@ mod tests {
                 .unwrap()
                 .lines()
                 .filter(|l| l.starts_with("source="))
-                .map(str::to_owned)
+                .filter_map(|l| l.split('#').next())
+                .map(|l| l.trim_end().to_owned())
                 .collect::<Vec<_>>()
         };
         let cullet = [
