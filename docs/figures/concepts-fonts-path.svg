@@ -24,9 +24,9 @@
 <rect x="32" y="276" width="288" height="96" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="176" y="298" font-size="13" text-anchor="middle" fill="#1f2933">the Looks tab</text>
 <text x="48" y="320" font-size="12" fill="#2f6fb0">[n] New font set</text>
-<text x="48" y="336" font-size="12" fill="#1f2933">the text font brings its family's</text>
-<text x="48" y="352" font-size="12" fill="#1f2933">Bold and Italic; a look's Font set</text>
-<text x="48" y="368" font-size="12" fill="#1f2933">line names the font set</text>
+<text x="48" y="336" font-size="12" fill="#1f2933">The text font fills empty styles.</text>
+<text x="48" y="352" font-size="12" fill="#1f2933">Change any style, then choose</text>
+<text x="48" y="368" font-size="12" fill="#1f2933">the set on a look's Font set line.</text>
 <rect x="32" y="384" width="288" height="52" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="176" y="406" font-size="13" text-anchor="middle" fill="#1f2933">Save (Ctrl+S)</text>
 <text x="176" y="426" font-size="12" text-anchor="middle" fill="#1f2933">installs it all, with one sudo</text>
