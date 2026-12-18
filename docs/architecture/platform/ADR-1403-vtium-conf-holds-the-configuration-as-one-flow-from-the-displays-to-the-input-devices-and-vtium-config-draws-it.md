@@ -649,6 +649,9 @@ considered:
   - operator: aaronsb
     said: "once root token is established in the session, we could just re-use it. if it times out or invalidates, we just re-establish it again. any activities that need root use the same flow."
     via: The maintainer reviewing vtium-config on Padnoir, 2026-12-18
+  - operator: aaronsb
+    said: "we need to clearly indicate is that a look uses a font set, not a specific font."
+    via: The maintainer reviewing Looks on Padnoir, 2026-12-18
 status: accepted
 date: 2026-11-04
 deciders:
@@ -1857,6 +1860,8 @@ The two nodes that the code review of the generated key lines split out of the F
 > Note 2026-11-19, later the same day: the maintainer answered the two questions the rows left open (`considered`). A look may pick a vtlook that has an error: the card shows the reason beside the choice, and the head draws "No filter" until the file is fixed, because blocking the pick would stop the person mid-task, and showing the reason points to the fix. The key `p` does nothing on a color scheme, since a scheme's preview is already its 16 colors beside text.
 
 ### D11: vtium-config works like an application, with the configuration as its one open document
+
+> Updated 2026-12-18. Fonts activates the files. A font set combines their roles. Each look selects a set, and Flow assigns looks to display groups. The Looks tab lists font sets from the start. A look's card shows its font set without opening More details. Choosing a text family as a shortcut must say that it selects a set. The person can edit the roles of the selected set from the look and from the set itself. The editor names the looks that use the set. A copy made for a look belongs to that look in the same undo step. Editing a named set in place changes it for every look that uses it.
 
 > Updated 2026-12-18. The CLI lets operators compose commands in the order they choose. The TUI leads a person through a task, calling the same operations and asking only for decisions that remain. For example, in Fonts, Space makes a family available in Looks. Save copies any files that need a trusted system location (ADR-1205 D5). The action bar gives the common steps first and keeps the other commands in More even on a wide terminal. A test drives those steps with the keys a person presses.
 
