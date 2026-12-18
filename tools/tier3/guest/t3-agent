@@ -136,10 +136,12 @@
 #   trial-start NAME KIND
 #                    one trial of vtium-config apply as root on the running
 #                    vtium (t3_trial.py), named NAME, one of kept, revert,
-#                    killed, reload, restart and preview: builds a bundle
-#                    that writes vtium.conf alone, the installed one with
-#                    palette = KIND at its top for nord and solarized, with
-#                    policy = closed for closed, or for preview with every
+#                    killed, reload, restart, away and preview: builds a
+#                    bundle that writes vtium.conf alone, the installed one
+#                    with palette = KIND at its top for nord and solarized,
+#                    with policy = closed for closed, for away with
+#                    palette = base16-light as saved away from the console,
+#                    which apply installs with no trial, or for preview with every
 #                    display routed to a new display group route, whose
 #                    look draws solarized-white, as a preview for the
 #                    session that /tmp/t3-answer-session names; makes the agent's
@@ -150,9 +152,10 @@
 #                    said, apply's output so far, and "shown", "ended
 #                    STATUS" or "waiting"
 #   trial-logout PID sends SIGHUP to PID, the shell of the user tester that
-#                    leads a session, which logs that session out as a
-#                    hangup of its terminal would; answers "logout PID sent"
-#                    or refuses another process
+#                    leads a session, or a login prompt that nobody has
+#                    used, which ends that session as a hangup of its
+#                    terminal would; answers "logout PID sent" or refuses
+#                    another process
 #   trial-key NAME   presses k on the agent's keyboard until apply says the
 #                    trial or the preview is kept, up to 5 times, 3 s apart; answers what
 #                    the keyboard said and "kept" or "not kept"
@@ -804,19 +807,23 @@ apply_revert() {
 # the screen while the trial runs. NAME names the trial, one of these, and
 # its folder $apply_home/t3-trial-NAME, which holds the bundle, apply's
 # output and exit status, and the keyboard.
-trial_names='kept|revert|killed|reload|restart|preview'
+trial_names='kept|revert|killed|reload|restart|away|preview'
 
 # A bundle in the new folder $1 that writes vtium.conf alone: the installed
 # vtium.conf changed as $2 says. nord and solarized drop any palette line
 # and put "palette = $2" at the top, above the head file's sections; closed
-# turns the line "policy = open" into "policy = closed". MANIFEST gives the
+# turns the line "policy = open" into "policy = closed"; away puts
+# "palette = base16-light" at the top, as saved away from the console, so
+# the manifest says away and apply runs no trial. MANIFEST gives the
 # installed vtium.conf's SHA-256, as a draft made from it does.
 trial_bundle() {
     local etc=$bare_root/etc/vtium
     mkdir -m 700 "$1"
     case $2 in
-        nord | solarized)
-            { printf 'palette = %s\n' "$2"; sed '/^palette[[:space:]]*=/d' "$etc/vtium.conf"; } \
+        nord | solarized | away)
+            local palette=$2
+            [ "$2" = away ] && palette=base16-light
+            { printf 'palette = %s\n' "$palette"; sed '/^palette[[:space:]]*=/d' "$etc/vtium.conf"; } \
                 > "$1/vtium.conf"
             ;;
         closed) sed 's/^policy = open$/policy = closed/' "$etc/vtium.conf" > "$1/vtium.conf" ;;
@@ -832,6 +839,7 @@ trial_bundle() {
     esac
     printf 'write\tvtium.conf\t%s\n' "$(sha256sum < "$etc/vtium.conf" | cut -d' ' -f1)" \
         > "$1/MANIFEST"
+    [ "$2" = away ] && printf 'away\n' >> "$1/MANIFEST"
     # a preview names the session that asked, as the logged-in shell wrote
     # its VTIUM_HEAD and VTIUM_CONSOLE; its route leaves console with no
     # display, which the check accepts
@@ -1077,7 +1085,7 @@ answer() {
         "trial-start "*)
             read -r name kind extra <<< "${request#trial-start }"
             if [ -n "$extra" ] || ! [[ $name =~ ^($trial_names)$ ]] \
-                || ! [[ $kind =~ ^(nord|solarized|closed|preview)$ ]]; then
+                || ! [[ $kind =~ ^(nord|solarized|closed|away|preview)$ ]]; then
                 echo "refused $request"
             else
                 trial_start "$name" "$kind"
@@ -1097,8 +1105,12 @@ answer() {
             ;;
         "trial-logout "*)
             pid=${request#trial-logout }
-            if ! [[ $pid =~ ^[0-9]+$ ]] || [ "$(cat "/proc/$pid/comm" 2>/dev/null)" != bash ] \
-                || [ "$(stat -c %U "/proc/$pid" 2>/dev/null)" != tester ]; then
+            comm= owner=
+            if [[ $pid =~ ^[0-9]+$ ]]; then
+                comm=$(cat "/proc/$pid/comm" 2>/dev/null)
+                owner=$(stat -c %U "/proc/$pid" 2>/dev/null)
+            fi
+            if ! [[ "$comm $owner" =~ ^(bash\ tester|login\ root)$ ]]; then
                 echo "refused $request"
             else
                 kill -s HUP "$pid" && echo "logout $pid sent"

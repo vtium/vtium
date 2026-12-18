@@ -14,7 +14,7 @@ session-processes, which builds split too, so vtium runs as a root process,
 a compositor and a session process for each console (ADR-1400 D4). Its
 guest is heads-survive's, with the head file guest/heads/trial.conf: one
 head with two consoles under an open policy. The scenario logs in on the
-first console, so a shell runs there, and the variant's five checks follow
+first console, so a shell runs there, and the variant's checks follow
 in order. Each check runs one trial through the agent's requests
 trial-start, trial-key, trial-reload, trial-signal and trial-end
 (guest/t3-agent). The agent runs /usr/bin/vtium-config apply as root on a
@@ -61,13 +61,23 @@ through uinput before apply starts. The trial runs on VT 2, the VT shown.
   and login prompt on the same ptys at the same sizes, their masters held
   by the new vtium, and the shell answering a line typed.
 
-- trial-look runs after trial-restart, since the look it keeps lasts
+- trial-away runs after trial-restart. The agent runs apply as root on a
+  bundle that tries palette = base16-light, with the manifest's line away,
+  as a Save away from the console writes it, so apply runs no trial. apply
+  must exit 0, say that it installs with no trial and write vtium.conf,
+  and vtium's root process must log that the new vtium.conf waits for the
+  next session. The running sessions keep what they run: the background
+  must stay nord's. The agent then ends the login prompt nobody used on
+  the second console, as a logout there ends a session, and a new login
+  prompt starts. vtium must then draw display group console with
+  base16-light, which /etc/vtium now sets.
+- trial-look runs after trial-away, since the look it keeps lasts
   while the shell's session runs. The logged-in shell, as the user tester, prints OSC 50's
   `trial:look:` with a look of palette = solarized, the request any program in
   the session may send with no root (the UI spec's rules on every screen,
   rules 4 and 5). It crosses from the console's session process to the
   compositor. While the trial's notice shows, the background must be
-  solarized's, since trial-kept installed nord. k typed on the console's
+  solarized's, since trial-away installed base16-light. k typed on the console's
   keyboard keeps the look, so the background stays solarized's, and
   `trial:?` from the shell must then read
   `trial:kept:warm`, which crosses back to the session process: the
@@ -88,7 +98,7 @@ through uinput before apply starts. The trial runs on VT 2, the VT shown.
   is lit, so the agent logs the shell out by its request trial-logout,
   which hangs the shell up. Its session ends, and vtium must log that it
   runs the installed configuration again, and then draw display group
-  console with nord, which /etc/vtium sets, since the session's end drops
+  console with base16-light, which /etc/vtium sets, since the session's end drops
   the kept route and the kept look alike. The display stays with route
   while route's own login prompt runs, as a display group that a reload
   removes stays for its sessions.
@@ -108,6 +118,7 @@ References:
 - ADR-1400 D4: the privilege split with a session process for each console.
 - The UI spec's rules on every screen, rule 5 (docs/design-notes/vtium-config/ui-spec/every-screen.md): vtium counts the countdown, and apply reads the outcome, kept, reverted or timed out, on the control socket.
 - The UI spec's rules on every screen, rule 4: a confirmed route lasts as long as a confirmed look, through a reload, until the person logs out of that VT.
+- The UI spec's Fonts and looks, decision 2 (docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md): a Save away from the console installs with no trial, leaves the running sessions, and the next login on a VT takes the change.
 """
 
 import base64
@@ -125,9 +136,10 @@ REVERT = "trial-revert"
 KILLED = "trial-killed"
 RELOAD = "trial-reload"
 RESTART = "trial-restart"
+AWAY = "trial-away"
 LOOK = "trial-look"
 PREVIEW = "trial-preview"
-CASES = [KEPT, REVERT, KILLED, RELOAD, RESTART, LOOK, PREVIEW]
+CASES = [KEPT, REVERT, KILLED, RELOAD, RESTART, AWAY, LOOK, PREVIEW]
 
 CHECKS = {
     KEPT: "sudo vtium-config apply tries palette = nord on vtium as the packages build it: "
@@ -149,6 +161,10 @@ CHECKS = {
     RESTART: "apply tries a vtium.conf that closes the open policy and no key answers: vtium "
              "goes back by exiting with status 100, systemd starts it again, the sessions are "
              "kept, the open configuration runs and the shell answers (ADR-1401 D12, D13)",
+    AWAY: "apply installs palette = base16-light saved away from the console with no trial, "
+          "vtium logs that the new file waits for the next session and keeps drawing nord, and "
+          "once the unused login prompt's session ends, the new login draws base16-light (the "
+          "UI spec's Fonts and looks, decision 2)",
     LOOK: "a program in the logged-in shell asks with OSC 50's trial:look: for the trial of a "
           "look with palette = solarized, as its user with no root: the console draws solarized "
           "while the "
@@ -158,7 +174,8 @@ CHECKS = {
     PREVIEW: "sudo vtium-config apply previews a route of every display to a display group "
              "whose look draws solarized-white, for the logged-in shell's session: k keeps it, "
              "apply exits 0 and installs nothing, the route stays through vtium reload, and the "
-             "session's logout drops it, so the installed nord is back (the UI spec's rules on "
+             "session's logout drops it, so the installed base16-light is back (the UI spec's "
+             "rules on "
              "every screen, rule 4)",
 }
 
@@ -178,12 +195,12 @@ LOOK_KEPT = "]50;trial:kept:warm"
 # Each check's trial, as the agent names it, and the candidate it tries.
 TRIALS = {KEPT: ("kept", "nord"), REVERT: ("revert", "solarized"),
           KILLED: ("killed", "solarized"), RELOAD: ("reload", "solarized"),
-          RESTART: ("restart", "closed")}
+          RESTART: ("restart", "closed"), AWAY: ("away", "away")}
 
 # The backgrounds of the palettes the candidates name
 # (crates/vtium-term/src/palette.rs).
 BACKGROUNDS = {"nord": (46, 52, 64), "solarized": (7, 54, 66),
-               "solarized-white": (238, 232, 213)}
+               "solarized-white": (238, 232, 213), "base16-light": (216, 216, 216)}
 
 # The shell's line that writes its session's display group and console
 # where the agent reads them for trial-preview's manifest.
@@ -195,11 +212,19 @@ PREVIEW_ADDS = ["display * -> route", "[display-group route]", "look = route", "
 PREVIEW_KEPT = "preview kept "
 # What vtium logs once the session that kept the route ended
 # (crates/vtium/src/app/words.rs, preview_dropped), and once it draws
-# display group console with the installed nord again.
+# display group console with the palette that /etc/vtium sets, as trial-away
+# installed it.
 DROPPED = ("The session in console %s of display group console ended. vtium runs the installed "
            "configuration again, without the route that session kept.")
-CONSOLE_NORD = ("display-group console: font set vtium-test-8x16, cell 8x16, grid 80x30, "
-                "palette nord")
+CONSOLE_DRAWS = ("display-group console: font set vtium-test-8x16, cell 8x16, grid 80x30, "
+                 "palette %s")
+# What apply says when it installs with no trial, saved away from the
+# console (crates/vtium-config-core/src/apply/trial.rs), and what vtium's
+# root process logs when it hears that the new file waits for the next
+# session (crates/vtium/src/app/words.rs, RELOAD_WAITS).
+TRIAL_AWAY = "trial away"
+WAITS = ("A new vtium.conf is installed. vtium reloads it when a session ends, before the "
+         "console's next session starts.")
 
 # How long the agent may take for each request: trial-start waits up to
 # 60 s for the trial to show, and trial-end up to 70 s for apply to end.
@@ -652,6 +677,66 @@ def check_restart(v, vm, work, caps, errors, log):
     caps[case] = path
 
 
+def check_away(v, vm, work, caps, errors, log):
+    """trial-away (CHECKS): an install saved away from the console, which
+    runs no trial and leaves the running sessions, and the login that
+    takes it."""
+    case = AWAY
+    name, kind = TRIALS[case]
+    path = os.path.join(work, case + ".ppm")
+    nord, want = BACKGROUNDS["nord"], BACKGROUNDS["base16-light"]
+    try:
+        packaged(vm, "before the install")
+        old = background(wait_stable(vm, path, want=not_blank))
+        if old != nord:
+            raise RuntimeError("the screen's background is %s before the install, not the "
+                               "installed nord's" % (old,))
+        prompt = t3_heads.prompt_of(t3_heads.ask_ptys(vm))
+        if prompt is None:
+            raise RuntimeError("no one login prompt leads a session before the install: %s" % (
+                t3_heads.ask_ptys(vm)["ptys"]))
+        since = t3_heads.serial_size(vm)
+        start = ask(vm, "trial-start %s %s" % (name, kind), name, log, case, START_TIMEOUT)
+        end = ask(vm, "trial-end " + name, name, log, case, END_TIMEOUT)
+        said = said_of(end)
+        if start["state"] != "ended" or end["status"] != 0:
+            raise RuntimeError("apply did not install with no trial (%s, exit %s): %s" % (
+                start["state"], end["status"], said))
+        if TRIAL_AWAY not in end["said"] or any(
+                line.startswith("trial shown") for line in end["said"]):
+            raise RuntimeError("apply did not say that it installs with no trial: %s" % said)
+        if "palette = base16-light" not in end["conf"]:
+            raise RuntimeError("the installed vtium.conf does not set palette = base16-light: "
+                               "%s" % (end["conf"],))
+        try:
+            vm.wait_serial(WAITS, timeout=BACK_TIMEOUT, since=since)
+        except RuntimeError as e:
+            raise RuntimeError("vtium did not log that the new vtium.conf waits for the next "
+                               "session: %s" % e) from None
+        # the running sessions keep what they run
+        time.sleep(SHOWN_TIMEOUT)
+        if background(vm.screendump(path)) != nord:
+            raise RuntimeError("the install changed the running sessions' palette before a "
+                               "session ended")
+        since = t3_heads.serial_size(vm)
+        sent = vm.ask("trial-logout %d" % prompt, timeout=30)
+        for line in sent:
+            log("%s: %s" % (case, line))
+        if "logout %d sent" % prompt not in sent:
+            raise RuntimeError("the agent did not end the login prompt %d: %s" % (prompt, sent))
+        try:
+            vm.wait_serial(CONSOLE_DRAWS % "base16-light", timeout=BACK_TIMEOUT, since=since)
+        except RuntimeError as e:
+            raise RuntimeError("vtium did not draw base16-light once a session ended after "
+                               "the install: %s" % e) from None
+        wait_background(vm, path, want, BACK_TIMEOUT, "after the next login")
+        packaged(vm, "after the next login")
+    except (RuntimeError, OSError) as e:
+        errors[case] = str(e)
+        return
+    caps[case] = path
+
+
 def check_look(v, vm, work, caps, errors, log):
     """trial-look (CHECKS): the trial of a look that a program in the
     logged-in shell asks for, the screen read while it shows, k typed on
@@ -659,7 +744,7 @@ def check_look(v, vm, work, caps, errors, log):
     `trial:?`."""
     case = LOOK
     path = os.path.join(work, case + ".ppm")
-    # trial-kept installed nord, so the look tries solarized
+    # trial-away installed base16-light, so the look tries solarized
     want = BACKGROUNDS["solarized"]
     try:
         packaged(vm, "before the trial")
@@ -698,6 +783,7 @@ CHECK_RUNS = {case: (lambda v, vm, work, caps, errors, log, case=case:
                      check_palette(v, vm, work, caps, errors, log, case))
               for case in (KEPT, REVERT, KILLED, RELOAD)}
 CHECK_RUNS[RESTART] = check_restart
+CHECK_RUNS[AWAY] = check_away
 CHECK_RUNS[LOOK] = check_look
 
 
@@ -769,7 +855,7 @@ def check_preview(v, vm, work, caps, errors, log):
             log("%s: %s" % (case, line))
         if "logout %d sent" % shell not in sent:
             raise RuntimeError("the agent did not log the shell %d out: %s" % (shell, sent))
-        for line in (DROPPED % shell_console, CONSOLE_NORD):
+        for line in (DROPPED % shell_console, CONSOLE_DRAWS % "base16-light"):
             try:
                 vm.wait_serial(line, timeout=BACK_TIMEOUT, since=since)
             except RuntimeError as e:

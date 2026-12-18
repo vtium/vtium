@@ -416,6 +416,15 @@ impl App {
                 c.session.take_exit().map(|status| (c.id, status, adopted))
             })
             .collect();
+        // A vtium.conf that waits for the next session applies before the
+        // console's next session starts.
+        let h = match exited.is_empty() {
+            true => h,
+            false => match self.reload_waiting(h, now) {
+                Some(h) => h,
+                None => return,
+            },
+        };
         for (id, status, adopted) in exited {
             if adopted {
                 // vtium did not start it, so it cannot read its status

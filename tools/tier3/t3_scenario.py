@@ -846,7 +846,7 @@ VARIANTS["split-survive"] = dict(VARIANTS["heads-survive"], tree_features=["spli
 # trial runs vtium as the packages build it, a console built with
 # session-processes, which builds split too, on heads-survive's machine with
 # the head file trial.conf, under an open policy. The scenario logs in on
-# its first console, and each of its five checks (t3_trial) runs one trial of
+# its first console, and each of its checks (t3_trial) runs one trial of
 # vtium-config apply as root on the running vtium, which the agent keeps
 # with k from a keyboard of its own, lets run out, kills, interrupts after a
 # reload, or lets go back by a restart. The variant runs only when named.

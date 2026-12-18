@@ -88,6 +88,15 @@ running() {
     [ -n "$tui" ] && [ "$(cat "$case_dir/exited" 2>/dev/null)" = no ]
 }
 
+# The words that run a program of the case $name away from the console,
+# where its plan says `session away`: vtium gave the session neither its
+# head nor its console, as over ssh. None on the console.
+away() {
+    if [ "$(awk -F'\t' '$1 == "session" { print $2 }' "$plans/$name/plan.tsv")" = away ]; then
+        echo env -u VTIUM_HEAD -u VTIUM_CONSOLE
+    fi
+}
+
 # Starts vtium-config for the case's next run, its macro's lines from the
 # pipe on fd 5, and hands it `Set Live`. Each of the functions that play an
 # action fails with why in $why.
@@ -103,8 +112,9 @@ start_tui() {
     echo no > "$case_dir/exited"
     rm -f "$case_dir/tui.pid"
     (
+        # shellcheck disable=SC2046 # away's words split on purpose
         VISUAL=$editor T3_UC_EDITOR_TEXT=$case_dir/editor-text \
-            "$config" --no-banner tui --macro - --live --macro-debug "$dbg" \
+            $(away) "$config" --no-banner tui --macro - --live --macro-debug "$dbg" \
             < "$case_dir/macro" 2> "$case_dir/tui-$run.err" &
         echo $! > "$case_dir/tui.pid"
         wait $!
@@ -160,7 +170,8 @@ command_() {
         why="the command \`$1\` comes while vtium-config still runs; a case quits it first"
         return 1
     fi
-    bash -c "$1" < /dev/null >> "$case_dir/said" 2>&1
+    # shellcheck disable=SC2046 # away's words split on purpose
+    $(away) bash -c "$1" < /dev/null >> "$case_dir/said" 2>&1
     status=$?
     echo "status $status of \`$1\`" >> "$case_dir/commands"
     return 0
