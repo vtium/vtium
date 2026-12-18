@@ -144,14 +144,18 @@ impl Launcher {
     /// - ADR-1200 D25: `font-paths` names the font folders.
     /// - ADR-1205 D4: the helper draws only from the active fonts.
     pub fn configured(config: &Config) -> Result<Launcher, String> {
+        Self::for_batch(config, &crate::font::gate().batch)
+    }
+
+    /// Starts the same helper with a specific list of active fonts. The
+    /// configuration check includes the fonts a draft activates.
+    pub(crate) fn for_batch(config: &Config, batch: &Batch) -> Result<Launcher, String> {
         let mut command = Command::system(&program(config))?;
         command.args.extend(font_dirs(config));
         command.args.extend(sandbox_args(config));
-        let me = rustix::process::geteuid().as_raw();
-        Launcher::open(command).map(|l| {
-            l.with_active(me, &crate::font::gate().batch)
-                .telling_reads()
-        })
+        let launcher = Launcher::open(command)?;
+        let owner = launcher.owner();
+        Ok(launcher.with_active(owner, batch).telling_reads())
     }
 
     /// This launcher, asking each helper it starts to say as it begins

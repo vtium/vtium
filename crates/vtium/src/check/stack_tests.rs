@@ -55,13 +55,7 @@ fn checked(fixture: &str, text: &str) -> (Outcome, String) {
         .iter()
         .map(OsString::from)
         .collect();
-    let out = outcome_with(
-        &config::load(&args, &mut config::read_bytes),
-        &host,
-        None,
-        None,
-        None,
-    );
+    let out = outcome(&config::load(&args, &mut config::read_bytes), &host);
     (out, file.display().to_string())
 }
 
