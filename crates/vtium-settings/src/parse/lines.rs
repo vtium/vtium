@@ -238,7 +238,7 @@ pub(crate) fn takes(key: &str) -> Takes {
 /// a value out of bounds is an error in the section, never clamped
 /// (ADR-1403 D5). Each section key is of a kind this reads, which
 /// `every_section_key_is_of_a_kind_the_section_reader_checks` holds.
-pub(super) fn table_value(key: &'static Key, value: &str) -> Result<(), Problem> {
+pub fn table_value(key: &'static Key, value: &str) -> Result<(), Problem> {
     let bad = || Problem::BadValue {
         key: key.name,
         value: Quoted::new(value),
