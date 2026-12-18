@@ -32,6 +32,10 @@ pub(crate) struct Frit {
     /// The helper's answer to each cell query, or why there was none, by
     /// the height asked at.
     pub(crate) own: BTreeMap<u32, Result<crate::helper::OwnCell, crate::helper::NoCell>>,
+    /// The font files the frit's helper draws beside the batch, which a
+    /// trial of a look adds for the head that tries it
+    /// (`app/look_fonts.rs`); none for a frit the heads share.
+    pub(crate) added: Vec<std::path::PathBuf>,
 }
 
 impl Frit {
@@ -71,10 +75,12 @@ impl Frit {
 }
 
 impl Head {
-    /// The name of the frit the head draws, a frit's as it was given.
+    /// The key of the frit the head draws among the frits in use: its
+    /// name as it was given, or with the files a trial of a look adds
+    /// beside the batch for this head ([`Chosen::Frit`]'s `key`).
     pub(crate) fn frit(&self) -> Option<&str> {
         match &self.font {
-            Some(Chosen::Frit { name, .. }) => Some(name),
+            Some(Chosen::Frit { key, .. }) => Some(key),
             _ => None,
         }
     }

@@ -76,6 +76,9 @@ pub struct Launcher {
     /// The active fonts' request, which each helper is sent first; `None`
     /// sends none, for a test's stand-in helper.
     pub(super) active: Option<Arc<[u8]>>,
+    /// The account whose files pass the trust rule beside root's in the
+    /// active fonts' request ([`Launcher::with_active`]).
+    owner: u32,
     /// Whether each helper is asked first to say as it reads each source
     /// of the frit ([`Launcher::telling_reads`]); off for a test's
     /// stand-in helper, whose requests a test reads byte for byte.
@@ -127,6 +130,7 @@ impl Launcher {
             command,
             program: Arc::new(program),
             active: None,
+            owner: me,
             tells_reads: false,
         })
     }
@@ -174,7 +178,15 @@ impl Launcher {
     /// - ADR-1205 D4: vtium draws only from the active resources, and an unprivileged vtium accepts its own account's files.
     pub fn with_active(mut self, owner: u32, batch: &Batch) -> Launcher {
         self.active = Some(active_request(owner, batch).into());
+        self.owner = owner;
         self
+    }
+
+    /// The account whose files pass the trust rule beside root's in the
+    /// active fonts' request: the one [`Launcher::with_active`] was last
+    /// given, else the account vtium runs as.
+    pub fn owner(&self) -> u32 {
+        self.owner
     }
 
     /// The request naming the active fonts that each helper this launcher

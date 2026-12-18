@@ -183,6 +183,7 @@ mod key_order;
 pub mod keyboard_layout;
 #[cfg(test)]
 mod login_scope;
+mod look_fonts;
 mod look_trial;
 #[cfg(test)]
 mod look_trial_tests;

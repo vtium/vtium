@@ -30,8 +30,10 @@
 //! file fails the owner and mode check or is too large, because a batch
 //! that anyone else could have written says nothing about what root
 //! chose. The built-in font is always active and never appears in the
-//! file. [`Batch::holds`] answers whether a path is in the batch, and
-//! [`Batch::origin`] says which file activates it.
+//! file. [`Batch::holds`] answers whether a path is in the batch,
+//! [`Batch::origin`] says which file activates it, and
+//! [`Batch::masked_by`] which of root's entries turns off a path that a
+//! package's list names.
 //!
 //! References:
 //! - ADR-1205 D4: the batch, its file, the fresh-install list, the note of 2026-11-18 on a missing file, and the note of 2026-11-19 on where the console font is found and on a batch file vtium cannot use.
@@ -279,6 +281,12 @@ pub struct Batch {
     off: BTreeSet<PathBuf>,
     lists: Vec<List>,
     listed: BTreeMap<PathBuf, usize>,
+    /// Each path of a package's list that root's entry of the same name
+    /// turns off or replaces, with that entry ([`Batch::masked_by`]).
+    masked: BTreeMap<PathBuf, PathBuf>,
+    /// Root's entry of the first such list whose paths would take
+    /// `masked` past [`MERGED_BATCH_MAX`] bytes.
+    masked_past: Option<PathBuf>,
 }
 
 /// Which file activates a path, as the batch keeps it: the index of a
@@ -489,6 +497,29 @@ impl Batch {
         }
         self.paths.insert(path.clone(), Source::File);
         self.entries.push(Entry::Path(path));
+    }
+
+    /// Root's entry in its folder of lists that turns `path` off: the
+    /// entry that turns off or replaces a package's list that names the
+    /// path, which the batch then does not hold. `None` when the batch
+    /// holds the path, or when no such list names it. Past
+    /// [`MERGED_BATCH_MAX`] bytes of such paths the batch can no longer
+    /// tell which paths root turned off, so every path it does not hold
+    /// counts as turned off by root's entry of the first list it could not
+    /// take whole: a font root may have turned off never draws through a
+    /// rule that the batch does not hold it.
+    ///
+    /// References:
+    /// - ADR-1205 D4, as amended on 2026-11-27: turning a package's list off from /etc turns off the paths it names, and a font turned off on purpose stays off.
+    pub fn masked_by(&self, path: &Path) -> Option<&Path> {
+        let path = plain(path.to_str()?).ok()?;
+        if self.paths.contains_key(&path) {
+            return None;
+        }
+        self.masked
+            .get(&path)
+            .or(self.masked_past.as_ref())
+            .map(PathBuf::as_path)
     }
 
     /// Whether the batch file turns `path` off with a `-` line.
