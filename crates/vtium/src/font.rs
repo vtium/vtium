@@ -138,8 +138,7 @@ pub fn missing(config: &Config) -> Missing {
     }
 }
 
-/// The size tried once when the first lookup fails.
-pub const FALLBACK_SIZE: u32 = 16;
+pub use vtium_font::{FALLBACK_SIZE, auto_size, small_display};
 
 /// Looks a font up at `size` with `find`, which gives the font at a size
 /// or why there is none; `in_use` says whether a font is in use. Returns
@@ -154,40 +153,6 @@ pub fn select<F, E>(
         Err(e) if in_use => Err(e),
         Err(_) => find(FALLBACK_SIZE).map(|f| (f, FALLBACK_SIZE)),
     }
-}
-
-/// The height `font-size=0` picks for a display `width` by `height`, for
-/// a font whose smallest height is `smallest`: at most 120 columns,
-/// taking a cell as half as wide as it is high, and at least 40 rows, and
-/// never under 16; but where 16-pixel cells
-/// would leave fewer than 80 by 25, the font's own smallest height, so a
-/// 320x240 display draws an 8x8 font as 40 by 30 cells (vtium/vtium#118).
-pub fn auto_size(width: u32, height: u32, smallest: u32) -> u32 {
-    if width == 0 || height == 0 {
-        return FALLBACK_SIZE;
-    }
-    let by_width = width.saturating_mul(2) / 120;
-    let size = by_width.min(height / 40).max(16);
-    if small_display(width, height) {
-        size.min(smallest.max(1))
-    } else {
-        size
-    }
-}
-
-/// Whether a display `width` by `height` is small: 16-pixel cells, 8
-/// pixels wide, would leave it fewer than 80 columns or 25 rows. There
-/// [`auto_size`] takes the font's own smallest height, and with no font
-/// named vtium draws the built-in font's 8×8 strike in place of the
-/// default set, so a 320×240 panel shows 40 columns by 30 rows. A display
-/// whose size is not known yet, 0 by 0, is not small.
-///
-/// References:
-/// - ADR-1200 D17: the small-display rule.
-/// - ADR-1204 D2: an 8-pixel cell draws the built-in font's 8×8 strike,
-///   because Terminus has no strike under 12 pixels.
-pub fn small_display(width: u32, height: u32) -> bool {
-    width != 0 && height != 0 && (width < 80 * 8 || height < 25 * 16)
 }
 
 /// Whether vtium draws the look `default`'s chain on a head whose
