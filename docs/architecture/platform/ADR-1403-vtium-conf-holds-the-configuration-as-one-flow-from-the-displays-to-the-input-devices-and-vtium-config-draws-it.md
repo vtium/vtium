@@ -655,6 +655,9 @@ considered:
   - operator: aaronsb
     said: "I think the configuration file allows setting an explicit dpi - probably configuring that in the flow view (where we can look at specific devices) would be where we can set that"
     via: The maintainer checking point sizes on Padnoir, 2026-12-18
+  - operator: aaronsb
+    said: "since we now are exposing the actual roles in a font set now, we should make sure that the shipping font sets (including the builtin constructor that comes from crate) populates these correctlyt"
+    via: The maintainer reviewing font roles, 2026-12-18
 status: accepted
 date: 2026-11-04
 deciders:
@@ -1869,6 +1872,8 @@ The two nodes that the code review of the generated key lines split out of the F
 ### D11: vtium-config works like an application, with the configuration as its one open document
 
 > Updated 2026-12-18. Fonts activates the files. A font set combines their roles. Each look selects a set, and Flow assigns looks to display groups. The Looks tab lists font sets from the start. A look's card shows its font set without opening More details. Choosing a text family as a shortcut must say that it selects a set. The person can edit the roles of the selected set from the look and from the set itself. The editor names the looks that use the set. A copy made for a look belongs to that look in the same undo step. Editing a named set in place changes it for every look that uses it.
+
+> Updated 2026-12-18. A shipped set shows the roles of its sources and layers in the order the console tries them. Editing the set of a built-in look starts a copy from the first text font of its chain and the look's own compiled sources. The copy keeps the coverage of the icons with Symbols, including their bold face. When the catalog names a family, a new copy fills empty text styles from that family's active files. Roles with no separate face keep their usual defaults.
 
 > Updated 2026-12-18. The CLI lets operators compose commands in the order they choose. The TUI leads a person through a task, calling the same operations and asking only for decisions that remain. For example, in Fonts, Space makes a family available in Looks. Save copies any files that need a trusted system location (ADR-1205 D5). The action bar gives the common steps first and keeps the other commands in More even on a wide terminal. A test drives those steps with the keys a person presses.
 
