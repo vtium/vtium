@@ -250,6 +250,9 @@ fn with_look(bytes: &[u8], head: &str, look: &Look, section: &str) -> Option<Vec
     if let Some(vtlook) = &look.vtlook {
         text = set_key(&text, of, "vtlook", Some(vtlook)).ok()?;
     }
+    // The trial carries the draft group's density in its temporary
+    // look. Leave the installed value in the file that logout restores.
+    text = set_key(&text, Of::Head(head), "display-dpi", None).ok()?;
     text = set_key(&text, Of::Head(head), "look", Some(section)).ok()?;
     Some(text.into_bytes())
 }

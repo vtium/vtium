@@ -1143,6 +1143,22 @@ fn a_looks_own_display_depth_and_dpi_judge_its_font_set() {
             .any(|l| l.contains("Look plain asks for font-size")),
         "{out:#?}"
     );
+
+    // Group a's 96 DPI gives the font its 16-pixel strike. A second
+    // group can still use the same look at the look's own density.
+    let text = text.replace("look = one", "look = one\ndisplay-dpi = 96");
+    let out = run("group-dpi", &text);
+    assert!(!out.contains(&size), "{out:#?}");
+    let shared = text
+        .replace("look = plain", "look = one")
+        .replace("dpi = 96", "dpi = 192");
+    let out = run("shared-dpi", &shared);
+    assert!(out.contains(&size), "{out:#?}");
+    let group_size = format!(
+        "3: {}",
+        said::look_size_not_supplied("one", "desk", 12, 32, &said::nearest_height(16))
+    );
+    assert!(out.contains(&group_size), "{out:#?}");
 }
 
 // check-config reads a set's layers as the start reads them, and

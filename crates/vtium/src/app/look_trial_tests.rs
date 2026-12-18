@@ -156,7 +156,15 @@ fn a_look_asked_for_in_the_terminal_runs_one_trial_on_its_display_group() {
 fn k_keeps_the_look_through_a_reload_until_the_session_ends() {
     let dir = Scratch::new("look-trial-kept");
     let start = Instant::now();
-    let (mut lp, mut app) = tried(&dir, "", start);
+    let conf = running("").replace("[display-group a]", "[display-group a]\ndisplay-dpi = 69");
+    let (mut lp, mut app) = seat_on(&dir, &conf, &[(1, "A"), (2, "B")]);
+    let density = |app: &App| {
+        app.head_config(at(app, "a"))
+            .number(&vtium_settings::keys::DISPLAY_DPI)
+    };
+    ask_trial(&mut app, "a", &format!("{WARM}display-dpi = 142\n"));
+    turns(&mut lp, &mut app, start);
+    assert_eq!(density(&app), Some(142));
     let node = keyboard(&mut app);
     app.device_input(node, press(0x6b, Mods::empty()), start);
     turns(&mut lp, &mut app, start);
@@ -167,11 +175,13 @@ fn k_keeps_the_look_through_a_reload_until_the_session_ends() {
     turns(&mut lp, &mut app, start);
     assert_eq!(red(&app, "a"), nord(), "the reload kept the look");
     assert_eq!(red(&app, "b"), legacy());
+    assert_eq!(density(&app), Some(142), "reload keeps the trial density");
     let a = at(&app, "a");
     let id = app.heads[a].console.id;
     app.return_font(a, id);
     turns(&mut lp, &mut app, start);
     assert_eq!(red(&app, "a"), legacy(), "the session's end dropped it");
+    assert_eq!(density(&app), Some(69), "logout restores the group setting");
 }
 
 // Any key other than `k` puts the session back at once, and so does the
