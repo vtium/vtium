@@ -190,6 +190,9 @@ considered:
   - operator: aaronsb
     said: "the point of the tui is to make it easier to perform complex tasks, and activating/deactivating a font should basically automate the various stages of making a font active and availble."
     via: The maintainer reviewing vtium-config on Padnoir, 2026-12-18
+  - operator: aaronsb
+    said: "font sets use composed fonts by all the roles: text, symbols, emoji, legacy compute, etc."
+    via: The maintainer reviewing font sets on Padnoir, 2026-12-18
 observable:
   - "vtium-config's tabs read Fonts, Effects, Looks, Flow, Settings and Help, and vtium-config opens on Flow"
   - "The Effects tab lists the color maps and shaders in the folders that ADR-1304 gives them, shows each one's trust mark, activates or deactivates each with the same controls as the Fonts tab, and previews an effect as a picture of the console"
@@ -484,6 +487,10 @@ A look's font set is assembled by role. The roles extend ADR-1204 D6's, with no 
 | Fallback | every character the fonts before it lack | as before |
 
 One font may fill every role, or several fonts may share them. The fonts keep ADR-1204 D6's order: the text font, the scripts, the symbols and icons, the emoji, the fallback, and last the built-in font. Box drawing is not a place in that order. vtium's sprites draw it whatever the order, unless the look gives the role to a font.
+
+> Updated 2026-12-18. The set can mix bitmap and outline fonts. The editor names the job of each font separately from its family and file. A person can change each role and each text style. The console reads sources in order, with the same coverage and style rules as before. The editor keeps an explicit choice of role with a source when its face alone cannot tell the reader which role the person chose. Old sets still open by source order, face and layer role.
+>
+> Box drawing, block elements, braille, sextants, octants and legacy computing each have a separate drawing choice. The choice can follow the default, use vtium's sprites, use the set's fonts or let vtium choose. A drawing choice applies to that range. It adds no source to the fallback order.
 
 A look also takes active effects: the color maps and shaders that its vtlook names (ADR-1304 D4, D11).
 
