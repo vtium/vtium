@@ -222,7 +222,7 @@ source=kbd:ter-116n
 script-source=kbd:ter-112n
 ```
 
-The smaller font's characters must be from half to three quarters as high as the main font's characters. `vtium-config check /etc/vtium/fonts/NAME.vtfrit` tells you when a `script-source=` font is outside that range.
+The smaller font's characters must be from half to three quarters as high as the main font's characters. `vtium-config check --verbose /etc/vtium/fonts/NAME.vtfrit` tells you when a `script-source=` font is outside that range.
 
 A bitmap font with no smaller size shows its superscripts and subscripts scaled to two thirds. An outline font renders them at two thirds of its size.
 

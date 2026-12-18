@@ -85,7 +85,7 @@ pub mod looks;
 mod matching;
 pub mod messages;
 pub mod mounts;
-mod near;
+pub mod near;
 mod outcome;
 pub mod palette;
 mod parse;

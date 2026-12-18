@@ -38,6 +38,7 @@ mod needs;
 mod parse;
 
 pub use layers::{ignored_warning, layer_file, layer_why, read_layer};
+pub use parse::KEYS;
 
 /// The most bytes a frit holds, and with its layers in place.
 pub const FRIT_BYTES_MAX: usize = layer::SET_BYTES_MAX;
