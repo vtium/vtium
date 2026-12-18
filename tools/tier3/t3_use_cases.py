@@ -803,13 +803,29 @@ def write_disc(disc, work, log=lambda _line: None):
 LACKS = 3
 
 
+# Why this runner skips a case that logs out of the console: it plays each
+# case in the person's session on the console, which a logout would end.
+# The trial variant's check trial-away (t3_trial) logs in after a Save away
+# from the console instead.
+LOGS_OUT = ("the case logs out of the console, and this runner plays each case in the session "
+            "that the logout would end; the trial variant's trial-away checks that login")
+
+
+def logs_out(path):
+    """Whether the plan at `path` has a step that logs out of the console
+    and logs in again, its record `login`."""
+    with open(path) as f:
+        return any(line.split("\t", 1)[0] == "login" for line in f)
+
+
 def plan_cases(program, plans, guest, names):
     """Writes the plan of each case of `names` under `plans`, its devices
     mapped onto the guest's in the file `guest`, one case at a time, so a
     case the reader cannot plan stops alone. Returns {name: (skips, why)}
-    for each case the use-case reader could not plan: `skips` is whether the
-    guest lacks a device the case names (LACKS), so the case cannot run
-    here, against any other failure, which fails the case."""
+    for each case the use-case reader could not plan, or that this runner
+    cannot play: `skips` is whether the guest lacks a device the case names
+    (LACKS), or the case logs out of the console (LOGS_OUT), so the case
+    cannot run here, against any other failure, which fails the case."""
     unplanned = {}
     for name in names:
         done = subprocess.run([program, "plan", "--out", plans, "--guest", guest, name],
@@ -818,6 +834,8 @@ def plan_cases(program, plans, guest, names):
             why = done.stderr.strip().splitlines()[0] if done.stderr.strip() \
                 else "use-cases plan exited %d" % done.returncode
             unplanned[name] = (done.returncode == LACKS, why)
+        elif logs_out(os.path.join(plans, name, "plan.tsv")):
+            unplanned[name] = (True, LOGS_OUT)
     return unplanned
 
 
