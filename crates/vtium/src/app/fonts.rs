@@ -97,10 +97,10 @@ impl App {
         let Some(top) = font::wanted(&config) else {
             return Configured::builtins(look);
         };
-        let from_section = head.font_name.is_some();
-        let wanted = match &head.font_name {
+        let from_section = head.font_name().is_some();
+        let wanted = match head.font_name() {
             Some(name) => font::Wanted {
-                name: name.clone(),
+                name: name.to_owned(),
                 came: font::Came::Config,
             },
             None if head.drawing.takes_top_level() => top,

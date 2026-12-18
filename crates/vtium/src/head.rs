@@ -214,9 +214,6 @@ pub struct Head {
     /// The mouse tracking the program asked for, last seen: a change
     /// clears the selection.
     tracking: MouseTracking,
-    /// The frit the head's look names with `font-name` (ADR-1403 D5),
-    /// `None` for the top level's own choice.
-    pub(crate) font_name: Option<String>,
     /// The look the head draws, built in or written, which gives the head
     /// its chain of text fonts: `default` for a head made otherwise than
     /// from vtium.conf's heads.
@@ -651,13 +648,6 @@ impl Head {
         term: Term,
         scrollback: Scrollback,
     ) -> Head {
-        let own = |key: &keys::Key| {
-            settings
-                .iter()
-                .find(|s| s.key.name == key.name)
-                .map(|s| s.value.clone())
-        };
-        let font_name = own(&keys::FONT_NAME);
         #[cfg(not(feature = "images"))]
         images::login_unsupported(config);
         let bindings = crate::grab::Bindings::of(config);
@@ -718,7 +708,6 @@ impl Head {
             pointer: Pointer::default(),
             focused: false,
             tracking: MouseTracking::Off,
-            font_name,
             drawing: crate::font::Drawing::default(),
             chain: None,
             vtlook: look::Chosen::default(),
@@ -1114,6 +1103,17 @@ impl Head {
     /// is the automatic size.
     pub(crate) fn sized(&self) -> bool {
         self.sized
+    }
+
+    /// The frit the head's look names with `font-name` (ADR-1403 D5),
+    /// `None` for the top level's own choice. It reads the head's settings
+    /// as they stand, so a reload, or the trial of a look, that gives the
+    /// head another font set reaches the font the head draws.
+    pub(crate) fn font_name(&self) -> Option<&str> {
+        self.settings
+            .iter()
+            .find(|s| s.key.name == keys::FONT_NAME.name)
+            .map(|s| s.value.as_str())
     }
 
     /// The cell the head's look states, which the frit it draws takes.
