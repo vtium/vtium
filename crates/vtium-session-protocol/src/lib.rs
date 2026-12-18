@@ -169,8 +169,9 @@ pub const CLIPBOARD_BYTES_MAX: u32 = 512 * 1024;
 pub const FONT_NAME_BYTES_MAX: u32 = 4096;
 
 /// The most bytes of the vtium.conf text of a look that one OSC 50
-/// `trial:look:` asks to try, as vtium-term bounds it: 4 KiB.
-pub const LOOK_BYTES_MAX: u32 = 4096;
+/// `trial:look:` asks to try, with the font set it carries, as
+/// vtium-term bounds it: 5 KiB.
+pub const LOOK_BYTES_MAX: u32 = 5120;
 
 /// The most bytes of a look's name in the outcome of its trial, which
 /// vtium.conf's name rule bounds to 64 characters of ASCII.
