@@ -30,9 +30,9 @@ vtium-config treats the configuration as one document, the way an editor treats 
 - Ctrl+Z undoes the last change and Ctrl+Y redoes it. Both keep working after a save.
 - Ctrl+S opens Save's review, titled `Save to /etc/vtium/vtium.conf`. It shows the lines of vtium.conf that change, what the save activates or deactivates, and the problems the check reports. Each kind of resource it activates has its own heading, such as `Fonts that Save activates or deactivates` or `Pointer themes that Save activates or deactivates`. Ctrl+S again saves, and Esc cancels.
 - When `vtium check-config` refuses the file, the review says what you can do. You can fix the problems, or stop and come back later, because the draft already keeps every change. You can also save anyway: Ctrl+S then asks first. If vtium cannot use the file when it starts, it may fall back to its defaults, and History keeps the file the save replaced.
-- To save, vtium-config runs sudo once, so sudo asks for your password on the terminal. Each running vtium then reloads the new file and keeps its sessions. vtium-config asks first whether to restart vtium only where a change waits for a restart, and the question names those changes.
+- Save uses sudo and asks for your password if needed. Each running vtium then reloads the new file and keeps its sessions. vtium-config asks first whether to restart vtium only where a change waits for a restart, and the question names those changes.
 - `q` quits. With changes that are not saved, it asks first: `[s]` saves them, then quits, `[q]` quits and the draft keeps them, and Esc stays. The draft keeps every change, and vtium-config opens it again next time.
-- Alt+P lists the problems. Each one offers `[f] Fix`, which takes you to the place and, where it can, makes the change as one change that Ctrl+Z takes back. A fix never saves.
+- Alt+P lists the problems. Press `f` to apply the fix or open the editor at the problem. Ctrl+Z undoes a fix. A fix never saves.
 
 ![The configuration as a document: the installed files, the draft, changes, Undo and Redo, Save's review and its install over a file changed on disk, History, Revert, and quitting](figures/config-document.svg)
 
@@ -188,7 +188,15 @@ $ vtium check-config
 
 ## Activate a font family
 
-The Fonts tab opens on the fonts that can draw text, one line for each family with its state, such as `ready` or `not active`. Its Show filter's choice File types lists every font on the machine as a tree. The tree holds bitmap or outline fonts, then a class such as Monospace, then each family, then its styles. Right or Enter opens a branch. Space activates or deactivates a family, with every style of it, or one style. On the groups above a family, Space activates nothing, so you never activate every font of a kind by accident. Activating the whole family lets a font set render the family's real bold and italic instead of making them up.
+1. In Fonts, press Ctrl+F to find the family by name. The preview shows its characters.
+2. Press Space to activate it. A text font is now available in Looks. You can choose it there or keep browsing fonts.
+3. Press Ctrl+S to review the changes. If a font is in your home folder, Save copies it to `/usr/local/share/fonts` for everyone. Check the copies and press Ctrl+S to save.
+
+Press Space again to deactivate a family. Before Save this also cancels the copies the activation would have made. Installed files stay on disk.
+
+The bottom line shows **sudo active** while sudo can validate your session without asking for a password. Save and Flow previews use that authorization. Click the indicator or choose Actions › Forget sudo authorization to clear it for this session. When it expires the indicator disappears. The next operation that needs root can ask for your password again.
+
+For individual styles, choose File types under Show. Open a family with Enter and press Space on a style. Press `.` for More to see additional commands, including Add to set for choosing a role by hand.
 
 These steps activate the family JetBrains Mono:
 
@@ -215,13 +223,13 @@ To make the same change by hand, list the family's files in a file of your own i
 
 ## Fix a problem with [f] Fix
 
-vtium-config checks the document after each change. Alt+P, or Problems in the File menu, opens the Problems screen. It shows each problem the check finds in one sentence, with the key that fixes it at the end of its line, such as `[f] Activate the font`. Problems that make `vtium check-config` refuse the file come first, then warnings. Save saves a file with warnings, and asks first before it saves a file the check refuses. `f` plays the problem's fix, a short sequence of keys on the open document. The fix goes to the place of the problem and, where vtium-config can resolve it, makes the change. A problem it cannot resolve, such as a font that is not installed, is only shown, with what to do there. F1 on a problem shows where it is, the check's own words and what to do. For a font that a font set names and that is not installed, F1 says to make the font files available on this machine. Where vtium knows the package that installs the font, F1 names it too, such as `ttf-jetbrains-mono`.
+vtium-config checks the document after each change. Alt+P, or Problems in the File menu, opens the Problems screen. It shows each problem the check finds in one sentence, with the key that fixes it at the end of its line, such as `[f] Activate the font`. Problems that make `vtium check-config` refuse the file come first, then warnings. Save saves a file with warnings, and asks first before it saves a file the check refuses. Press `f` to apply the fix in one step. When you need to make a choice, vtium-config opens the relevant screen and tells you what to do there. F1 on a problem shows where it is, the check's own words and what to do. For a font that a font set names and that is not installed, F1 says to make the font files available on this machine. Where vtium knows the package that installs the font, F1 names it too, such as `ttf-jetbrains-mono`.
 
 These steps set `font-name` to `jetbrains-mono`, whose fonts are not active, and fix the problem:
 
 1. Press Alt+S, Enter on Fonts and text, Enter on `font-name`, type `jetbrains-mono`, and press Enter. Press Esc.
 2. Press Alt+P. The Problems screen lists, under Warnings, `3 fonts that the configuration uses are not active.`
-3. Press `f`. The fix opens the Fonts tab and runs Activate needed fonts: `Activated 3 fonts that the configuration uses. Press [Ctrl+Z] to undo.`
+3. Press `f`. The fix activates the fonts in your draft. The message reads `Activated 3 fonts that the configuration uses. Press [Ctrl+Z] to undo.`
 4. Ctrl+Z takes the fix back, as `Undone: Activate needed fonts (3).` says, and Ctrl+Y makes it again.
 5. Press Ctrl+S, read the review, and press Ctrl+S to save.
 
@@ -231,7 +239,7 @@ The save writes `font-name=jetbrains-mono` at the top of `/etc/vtium/vtium.conf`
 
 By hand, `vtium check-config` lists the same problems, each with its file and line. Change the line it names with `sudoedit`, and run `vtium check-config` again until it exits 0.
 
-![Fix a problem: the Problems screen, [f] Fix playing on the open document, Undo taking it back, and Save making it real](figures/scenario-fix.svg)
+![Fix a problem: the Problems screen, [f] Fix changing the draft, Undo taking it back, and Save making it real](figures/scenario-fix.svg)
 
 ## Make a look and use it on the console
 
