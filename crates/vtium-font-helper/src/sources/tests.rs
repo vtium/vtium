@@ -912,6 +912,54 @@ fn a_font_the_batch_does_not_list_is_refused() {
     assert!(resolve(&source("f", Origin::File(font), None), &h).is_ok());
 }
 
+// Through an active gate, a unimap that a source's `unimap=` names by its
+// absolute path is read through the gate, as a font file is: one the
+// batch does not list counts as missing and is never read, whether the
+// line names the file or its name before a suffix. One the batch lists
+// reads. A unimap named by kbd's name is still found in kbd's folders.
+//
+// References:
+// - ADR-1205 D4: the console's helper opens a file only through the gate.
+#[test]
+fn an_absolute_unimap_the_batch_does_not_list_is_refused() {
+    let t = Tree::new("gate-unimap");
+    let font = t.file("fonts/f.psf", b"font bytes");
+    let unimap = t.file("home/u.uni", b"0x41 U+0041\n");
+    let named = t.file("kbd/unimaps/n.uni", b"0x42 U+0042\n");
+    for path in [&font, &unimap, &named] {
+        set_mode(path, 0o644);
+    }
+    let consoles = Graphics;
+    let bare = t.0.join("home/u");
+    for spelling in [&unimap, &bare] {
+        let s = source(
+            "f",
+            Origin::File(font.clone()),
+            Some(&spelling.display().to_string()),
+        );
+        let gate = active(&t, &[&font]);
+        let h = host_through(&t, &consoles, &gate);
+        assert_eq!(
+            resolve(&s, &h).unwrap_err(),
+            SourceError::Refused {
+                path: unimap.clone(),
+                because: NOT_ACTIVE.to_owned()
+            },
+            "{}",
+            spelling.display()
+        );
+        let gate = active(&t, &[&font, &unimap]);
+        let h = host_through(&t, &consoles, &gate);
+        let r = request(resolve(&s, &h).unwrap());
+        assert_eq!(r.unimap.as_deref(), Some(&b"0x41 U+0041\n"[..]));
+    }
+    let gate = active(&t, &[&font]);
+    let h = host_through(&t, &consoles, &gate);
+    let s = source("f", Origin::File(font.clone()), Some("n"));
+    let r = request(resolve(&s, &h).unwrap());
+    assert_eq!(r.unimap.as_deref(), Some(&b"0x42 U+0042\n"[..]));
+}
+
 // A font file its group can write fails the rule, even
 // when the batch lists it, and the refusal names the file and the mode
 //
