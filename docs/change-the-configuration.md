@@ -203,20 +203,20 @@ $ vtium check-config
 
 ## Activate a font family
 
-1. In Fonts, press Ctrl+F to find the family by name. The preview shows its characters.
-2. Press Space to activate it. A text font is now available in Looks. You can choose it there or keep browsing fonts.
+1. In Fonts, press Ctrl+F to search all groups by name. To browse by script instead, press Enter on **Organize by: Family** and open a writing system.
+2. Press Space on a family to activate it. In Looks, you can now add the family to a font set.
 3. Press Ctrl+S to review the changes. If a font is in your home folder, Save copies it to `/usr/local/share/fonts` for everyone. Check the copies and press Ctrl+S to save.
 
 Press Space again to deactivate a family. Before Save this also cancels the copies the activation would have made. Installed files stay on disk.
 
 The bottom line shows **sudo active** while sudo can validate your session without asking for a password. Save and Flow previews use that authorization. Click the indicator or choose Actions › Forget sudo authorization to clear it for this session. When it expires the indicator disappears. The next operation that needs root can ask for your password again.
 
-For individual styles, choose File types under Show. Open a family with Enter and press Space on a style. Press `.` for More to see additional commands, including Add to set for choosing a role by hand.
+For individual styles, open **File types** near the bottom of the list. Open a family with Enter and press Space on a style. To return to the family list, press Home and Enter. Press `.` for More to see additional commands, including Add to set for choosing a role by hand.
 
-These steps activate the family JetBrains Mono:
+You can also activate a whole family, such as JetBrains Mono, from the file tree.
 
 1. Press Alt+N for the Fonts tab.
-2. Press Enter on the line `Show: Fonts for text`, then Down to `File types` and Enter.
+2. Move down to **File types** and press Enter.
 3. Press Down to `Monospace`, under `Outline`, and Right to open it.
 4. Press Down to `JetBrains Mono` and Space. The row reads `● active`.
 5. Press Ctrl+S, read the review, and press Ctrl+S to save.
