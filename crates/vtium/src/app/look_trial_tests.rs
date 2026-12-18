@@ -1643,3 +1643,46 @@ fn a_carried_set_with_too_many_sources_is_invalid_before_any_is_judged() {
         assert_eq!(answer(&mut app), said(word, "big"), "{lines}");
     }
 }
+
+// The display group already draws an installed look whose section names a
+// font set. The trial of a look that names another font set, carried or
+// from the frits' directory, draws that set, as does the look its session
+// keeps once `k` keeps it, and the group's own set comes back when the
+// trial goes back.
+//
+// References:
+// - The UI spec's fonts and looks page, the task "How do I switch my console to a font I name?", step 4: the console draws the look at once, though the pick made its font set in the draft.
+#[test]
+fn a_trial_on_a_group_whose_look_names_a_font_set_draws_the_set_it_tries() {
+    let dir = Scratch::new("look-trial-over-a-look-s-set");
+    let heads = "version = 1\n[look mine]\nfont-name = w\n[display-group a]\nlook = mine\n[rules]\ndisplay connector:mem/A -> a\n";
+    let (mut lp, mut app, start, fonts) = font_seat_on(&dir, "t", Some(heads), &[(1, "A")]);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(key(&app, 0), "w", "before the trial");
+    let node = keyboard(&mut app);
+    // a set of the frits' directory, which the trial goes back from
+    ask_trial(
+        &mut app,
+        "a",
+        "[look mine]\nfont-size = 14\nfont-name = t\n",
+    );
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "the trial runs");
+    assert_eq!(key(&app, 0), "t", "the trial draws the set it tries");
+    app.device_input(node, press(0x78, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(key(&app, 0), "w", "after it went back");
+    // a set only the draft holds, which k keeps
+    let lines = format!("source=bdf:{}\n", fonts.join("w.bdf").display());
+    ask_trial(&mut app, "a", &carrying("mine", "made", &lines));
+    turns(&mut lp, &mut app, start);
+    assert!(key(&app, 0).starts_with("made\0set"), "{:?}", key(&app, 0));
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(outcome(&mut app, "a"), said("kept", "mine"));
+    assert!(
+        key(&app, 0).starts_with("made\0set"),
+        "kept: {:?}",
+        key(&app, 0)
+    );
+}
