@@ -187,6 +187,9 @@ considered:
   - operator: aaronsb
     said: "agree [the batch's backup stays batch.conf.bak, the existing convention]"
     via: the maintainer's answers to the overnight list, in conversation, 2026-12-02
+  - operator: aaronsb
+    said: "the point of the tui is to make it easier to perform complex tasks, and activating/deactivating a font should basically automate the various stages of making a font active and availble."
+    via: The maintainer reviewing vtium-config on Padnoir, 2026-12-18
 observable:
   - "vtium-config's tabs read Fonts, Effects, Looks, Flow, Settings and Help, and vtium-config opens on Flow"
   - "The Effects tab lists the color maps and shaders in the folders that ADR-1304 gives them, shows each one's trust mark, activates or deactivates each with the same controls as the Fonts tab, and previews an effect as a picture of the console"
@@ -462,6 +465,8 @@ The install step copies one font file into `/usr/local/share/fonts`, and never i
 > Note 2026-11-18: the maintainer decided what the install step does when `/usr/local/share/fonts` already holds a file of the same name (`considered`, 2026-11-18). vtium-config shows both files, each with its size, its date, and the font's own family name and version. vtium-config then asks the person whether to replace the existing file or to cancel. When the two files are identical, vtium-config says that the font is already installed and does nothing.
 
 > Note 2026-11-28, evening: the maintainer decided on this date that installing a font of the person's own as a system font offers to activate it in the same step. The install step is now a change of the open document. The draft keeps each font it installs, with the path it installs the font at, and Save copies those fonts with the draft's other files, through the one privileged step that installs the draft. `apply` writes the system fonts first, so the batch file it writes after them can activate the copies, and it checks each copy against D4's rule once the copy is written. The step copies every file of a family or a style the person chose, in one draft. vtium-config still asks before each install, and Save shows the exact command before it runs it. Activating a font that is a system font already never installs anything. ADR-1403 D11 says how the Fonts tab asks. The paragraph above said that the install step copies one font file, and that a user's font is first installed as a system font, then activated, in two steps.
+
+> Updated 2026-12-18. Space in Fonts activates a family or a style in one change. For a font in the home folder the change includes the copy for everyone that Save must make. The person can see which files Save will copy and must agree to any replacement. Reversing the activation before Save cancels the copies it added. Deactivating an installed font leaves its files in place. The root ownership and trust checks still apply.
 
 **A font installed twice.** A package may later install the same font in `/usr/share/fonts` that the person installed by hand in `/usr/local/share/fonts`. The package's copy is then the active one, and the Fonts tab points out the local copy as a duplicate that the person can remove.
 

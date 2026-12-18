@@ -49,6 +49,9 @@ considered:
   - operator: aaronsb
     said: "I think it's any alt or ctrl. It's not that complex of an application."
     via: in conversation, 2026-11-28 morning, on the morning list's decision 1
+  - operator: aaronsb
+    said: "an example of a poor workaround in the tui is using an automation script to 'fix' a problem. there's no need for that. then, all these changes go back to the test automation that runs the keypresses and verifies the flow"
+    via: The maintainer reviewing vtium-config on Padnoir, 2026-12-18
 status: proposed
 date: 2026-11-27
 deciders:
@@ -279,15 +282,11 @@ These use the same player and need nothing more from this record. Each waits for
 
 > Edited 2026-11-28: the maintainer's decision on the sides of the modifiers (D2) added the player's second sentence, on the side a key keeps.
 
-### D11: a fix plays as a macro in the open session
+### D11: Fix calls the operation that resolves the problem
 
-> Added 2026-11-28: the maintainer decided that a problem's fix uses the macro system, because a macro reliably gets the person to the right place and saves building a navigation event for each fix.
+> Changed 2026-12-18. On 2026-11-28 the maintainer chose to play a short macro for each fix. That made a fix depend on the tab, search text, and keys that reached the operation. The maintainer now wants the TUI to call the operation directly and the tests to play the keys.
 
-Each kind of problem in ADR-1403 D11's table of fixes maps to a short macro in this record's format, kept as data beside the table. `[f] Fix` hands the loop the problem's fix, and the loop plays its macro through the player as a second source of events, ahead of any macro the command line plays. A fix plays on the open document: the run is not live, it makes no scratch copy, and the top row says nothing of a macro. The table's macros never press Save, so the change waits for Save as any other does, and Undo takes it back. A macro starts from a tab with nothing open over it, because the fix closes what is open first, and it ends with an `Expect At` at the place it promises. A macro that needs the problem's item, such as a look's name, holds a placeholder that the fix fills; an item with a quote, a space or a control character would break the macro's quoted text, so the fix refuses it and says why. A key from the terminal stops a fix as it stops any macro. Each macro is checked as D8's macros are: it parses, it plays against the fixtures in a test, its last `Expect At` holds, and the test reads the line that says what the fix did.
-
-> Note 2026-12-14: under ADR-1518, proposed for the maintainer, the `Expect` that ends a fix is an `Expect At` at the place the fix promises, and the test that plays each fix, in `tests/scenarios/fixes.rs`, checks the line that says what the fix did. The fixes `fonts-not-active` and `look-fonts-not-active` end with `Expect "Activated"` until the build rewrites them.
-
-> Edited 2026-12-15: ADR-1518 is accepted and built, and each fix ends with `Expect At`. The paragraph said that a fix ends with an `Expect` at the screen it promises, and that its last `Expect` holds.
+The Problems list and the screen that shows a problem use the same fix (ADR-1403 D11). When a choice remains, the TUI opens the relevant screen at the item the person needs to change. An automatic fix edits the draft in one step. Undo takes it back and Save applies it. A test presses the key and checks the result. The macro player remains available to operators and tests.
 
 ## Consequences
 
