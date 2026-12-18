@@ -172,8 +172,8 @@ impl App {
         let now = (self.clock)();
         let launchers: Vec<_> = self
             .frits
-            .keys()
-            .map(|name| self.launcher_for(name))
+            .values()
+            .map(|frit| self.launcher_for(&frit.added))
             .collect();
         for (frit, launcher) in self.frits.values_mut().zip(launchers) {
             match (frit.helper.as_mut(), &launcher) {

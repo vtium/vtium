@@ -341,32 +341,33 @@ impl App {
                     return;
                 };
                 let own = helper.own_cell(height, wait, &*clock);
+                let set = super::look_fonts::set_of(&name);
                 // A font set with strikes, like an outline one, draws a
                 // cell at each height, as wide as the built-in font where
                 // the helper gives none.
                 match (&own, outline || struck) {
                     (Ok(helper::OwnCell::Bitmap(cell)), _) if struck => log::info!(
-                        "the font set {name} draws its {}x{} strike at {height} pixels",
+                        "the font set {set} draws its {}x{} strike at {height} pixels",
                         cell.width,
                         cell.height
                     ),
                     (Ok(helper::OwnCell::Bitmap(cell)), _) => log::info!(
-                        "the frit {name} draws in its fonts' own {}x{} cell",
+                        "the frit {set} draws in its fonts' own {}x{} cell",
                         cell.width,
                         cell.height
                     ),
                     (Ok(helper::OwnCell::Outline(cell)), _) => log::info!(
-                        "the frit {name} draws in its outline font's {}x{} cell at {height} pixels",
+                        "the frit {set} draws in its outline font's {}x{} cell at {height} pixels",
                         cell.width,
                         cell.height
                     ),
                     (Err(why), false) => words::font_set_own_cell_known(
-                        &name,
+                        set,
                         why,
                         crate::log_to::warn(module_path!()),
                     ),
                     (Err(why), true) => words::font_set_cell_pixels_known(
-                        &name,
+                        set,
                         height,
                         why,
                         crate::log_to::warn(module_path!()),
@@ -385,12 +386,18 @@ impl App {
         }
     }
 
-    /// Head `h`'s frit joins the frits in use: a frit another head draws
-    /// already gives the head its store, and one no head draws yet is
-    /// added, its helper started at its first need.
+    /// Head `h`'s frit joins the frits in use under its key: the font
+    /// set's name, with the files a trial of a look adds beside the batch
+    /// for this head ([`App::tried_for`]). A frit another head draws under
+    /// that key already gives the head its store, and one no head draws
+    /// yet is added, its helper started at its first need. A head whose
+    /// key changes leaves the store it drew from to the heads that keep
+    /// the old key.
     pub(super) fn share(&mut self, h: usize) {
+        let added = self.tried_for(h);
         let Some(Chosen::Frit {
             name,
+            key,
             frit,
             generated,
             ..
@@ -398,11 +405,16 @@ impl App {
         else {
             return;
         };
-        match self.frits.get(name.as_str()) {
+        let wanted = super::look_fonts::frit_key(name, &added);
+        if *key != wanted {
+            *key = wanted;
+            *generated = crate::deferred::Shared::default();
+        }
+        match self.frits.get(key.as_str()) {
             Some(shared) => *generated = std::sync::Arc::clone(&shared.generated),
             None => {
                 self.frits.insert(
-                    name.clone(),
+                    key.clone(),
                     Frit {
                         frit: frit.clone(),
                         generated: std::sync::Arc::clone(generated),
@@ -410,6 +422,7 @@ impl App {
                         refused: false,
                         asked: Vec::new(),
                         own: BTreeMap::new(),
+                        added,
                     },
                 );
             }
@@ -418,7 +431,7 @@ impl App {
 
     /// Drops each frit no head draws any more, and with it its helper. The
     /// record of what the frit's helpers used up stays in `failures`.
-    fn prune(&mut self) {
+    pub(super) fn prune(&mut self) {
         let used = ordered::set(self.heads.iter().filter_map(Head::frit).map(str::to_owned));
         self.frits.retain(|name, _| used.contains(name));
     }

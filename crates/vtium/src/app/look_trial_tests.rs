@@ -966,27 +966,43 @@ fn a_head_kept_for_its_session_after_the_file_moved_it_starts_no_head_again() {
     assert_eq!(drawing(&app), warm);
 }
 
-/// A seat of one head whose font folder is `fonts` under `dir`, which
-/// holds `w.bdf`, which the batch does not list, `x.bdf`, which the batch
-/// file turns off with a `-` line, and the outline files of the family
-/// Wide, `Wide-Regular.ttf` and `Wide-Bold.ttf`, beside
-/// `Wider-Regular.ttf`. The font sets `t` (the built-in Unifont), `w`,
-/// `x` and `f`, which names the family Wide, lie in `dir`, and `o`, which
-/// names `dir/o.bdf`, a file outside the font folder. The font helper is a
-/// stand-in that reads its requests and draws nothing. The seat draws the
-/// font set `font`. Returns the seat, when its head was shown, and the
-/// font folder.
+/// A seat of one head whose font folder is `fonts` under `dir`
+/// ([`font_seat_on`]), which draws the font set `font`. Returns the seat,
+/// when its head was shown, and the font folder.
 fn font_seat(dir: &Scratch, font: &str) -> (Loop<App>, App, Instant, PathBuf) {
+    font_seat_on(dir, font, None, &[(1, "A")])
+}
+
+/// A seat that runs the head file `heads`, where one is given, on the
+/// displays `displays`, and draws the font set `font`. Its font folder is
+/// `fonts` under `dir`, which holds `w.bdf`, which the batch does not
+/// list, `x.bdf`, which the batch file turns off with a `-` line, `p.bdf`,
+/// which a package's list names and root's empty list of the same name
+/// turns off, and the outline files `Wide-Regular.ttf`, `Wide-Bold.ttf`
+/// and `Wider-Regular.ttf`. The font sets lie in `dir`: `t` (the built-in
+/// Unifont), `w`, `x` and `p`, each naming its file, `f`, which names the
+/// families Wide and Wide Bold, `r`, which names Wide alone, and `o`,
+/// which names `dir/o.bdf`, a file outside the font folder. The font
+/// helper is a stand-in that reads its requests and draws nothing.
+fn font_seat_on(
+    dir: &Scratch,
+    font: &str,
+    heads: Option<&str>,
+    displays: &[(u32, &'static str)],
+) -> (Loop<App>, App, Instant, PathBuf) {
     let mode = |p: &std::path::Path, m: u32| {
         std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
     };
     mode(dir, 0o755);
     let fonts = dir.join("fonts");
-    std::fs::create_dir_all(&fonts).unwrap();
-    mode(&fonts, 0o755);
+    for folder in ["fonts", "pkg", "pkg/fonts", "pkg/batch.d", "batch.d"] {
+        std::fs::create_dir_all(dir.join(folder)).unwrap();
+        mode(&dir.join(folder), 0o755);
+    }
     for file in [
         "w.bdf",
         "x.bdf",
+        "p.bdf",
         "Wide-Regular.ttf",
         "Wide-Bold.ttf",
         "Wider-Regular.ttf",
@@ -997,20 +1013,36 @@ fn font_seat(dir: &Scratch, font: &str) -> (Loop<App>, App, Instant, PathBuf) {
     std::fs::write(dir.join("o.bdf"), "STARTFONT 2.1\n").unwrap();
     mode(&dir.join("o.bdf"), 0o644);
     std::fs::write(dir.join("t.vtfrit"), "source=builtin:unifont\n").unwrap();
-    for (set, source) in [
-        ("w", format!("bdf:{}", fonts.join("w.bdf").display())),
-        ("x", format!("bdf:{}", fonts.join("x.bdf").display())),
-        ("o", format!("bdf:{}", dir.join("o.bdf").display())),
-        ("f", "font:Wide".to_owned()),
+    for (set, sources) in [
+        (
+            "w",
+            format!("source=bdf:{}\n", fonts.join("w.bdf").display()),
+        ),
+        (
+            "x",
+            format!("source=bdf:{}\n", fonts.join("x.bdf").display()),
+        ),
+        (
+            "p",
+            format!("source=bdf:{}\n", fonts.join("p.bdf").display()),
+        ),
+        ("o", format!("source=bdf:{}\n", dir.join("o.bdf").display())),
+        (
+            "f",
+            "source=font:Wide\nsource=font:Wide Bold\nstyle=bold\n".to_owned(),
+        ),
+        ("r", "source=font:Wide\n".to_owned()),
     ] {
-        std::fs::write(
-            dir.join(format!("{set}.vtfrit")),
-            format!("source={source}\n"),
-        )
-        .unwrap();
+        std::fs::write(dir.join(format!("{set}.vtfrit")), sources).unwrap();
     }
     let file = dir.join("batch.conf");
     std::fs::write(&file, format!("-{}\n", fonts.join("x.bdf").display())).unwrap();
+    let list = dir.join("pkg/batch.d/fonts.conf");
+    std::fs::write(&list, format!("{}\n", fonts.join("p.bdf").display())).unwrap();
+    mode(&list, 0o644);
+    let mask = dir.join("batch.d/fonts.conf");
+    std::fs::write(&mask, "").unwrap();
+    mode(&mask, 0o644);
     let read = dir.join("read");
     std::fs::create_dir_all(&read).unwrap();
     let me = rustix::process::geteuid().as_raw();
@@ -1030,16 +1062,17 @@ fn font_seat(dir: &Scratch, font: &str) -> (Loop<App>, App, Instant, PathBuf) {
     };
     let paths = format!("--font-paths={}", fonts.display());
     let font = format!("--font-name={font}");
-    let (lp, mut app) = super::tests::seat_with(&[&font, &paths], None, sources);
+    let (lp, mut app) = super::tests::seat_with(&[&font, &paths], heads, sources);
     app.add_video(
         PathBuf::from("/dev/mem0"),
-        Box::new(super::tests::Still::new(&[(1, "A")])),
+        Box::new(super::tests::Still::new(displays)),
     );
     app.set_batch_places(
         Places {
             file,
             vconsole_conf: PathBuf::from("/dev/null"),
             cmdline: PathBuf::from("/dev/null"),
+            fonts: dir.join("pkg/fonts"),
             ..Places::system()
         },
         Rule::new(Trust::owner(me)).below(dir),
@@ -1049,22 +1082,34 @@ fn font_seat(dir: &Scratch, font: &str) -> (Loop<App>, App, Instant, PathBuf) {
     (lp, app, start, fonts)
 }
 
-/// Whether the active fonts that a helper of the font set `set` is told
-/// now name the file `path`, and whether the set's helper was told so.
-fn told(app: &App, set: &str, path: &std::path::Path) -> (bool, bool) {
+/// The font set head `h` draws, as its frit's key among the frits in use.
+fn key(app: &App, h: usize) -> String {
+    app.heads[h].frit().unwrap().to_owned()
+}
+
+/// Whether the running helper of the font set head `h` draws is told the
+/// file `path` among its active fonts.
+fn told(app: &App, h: usize, path: &std::path::Path) -> bool {
     let path = path.as_os_str().as_encoded_bytes();
     let names = |request: &[u8]| request.windows(path.len()).any(|w| w == path);
-    let launcher = app.launcher_for(set).unwrap();
-    let helper = app.frits.get(set).and_then(|f| f.helper.as_ref());
-    let running = helper.is_some_and(|h| h.active().is_some_and(names));
-    (launcher.active().is_some_and(names), running)
+    let helper = app.frits.get(&key(app, h)).and_then(|f| f.helper.as_ref());
+    helper.is_some_and(|h| h.active().is_some_and(names))
+}
+
+/// Each font set in use, by its key, and how many times its helper was
+/// started again.
+fn helpers(app: &App) -> Vec<(String, u32)> {
+    app.frits
+        .iter()
+        .map(|(k, f)| (k.clone(), f.helper.as_ref().map_or(0, |h| h.begun())))
+        .collect()
 }
 
 // A font that root installed for everyone and that the batch does not
 // list yet draws in the trial of a look: it lies in a font folder and
 // passes the trust rule. The helper of the font set tried is told it
-// beside the batch while the trial runs, and the batch alone again once
-// the trial goes back. `k` keeps it with the look until the session ends.
+// beside the batch while the trial runs, and none is once the trial goes
+// back. `k` keeps it with the look until the session ends.
 //
 // References:
 // - The UI spec's fonts and looks page, decision 1: Use draws a font that is installed for everyone and trusted but not active yet, and the trial lasts only when the person presses k.
@@ -1073,61 +1118,78 @@ fn a_trial_draws_a_font_installed_for_everyone_that_is_not_active_yet() {
     let dir = Scratch::new("look-trial-not-active-yet");
     let (mut lp, mut app, start, fonts) = font_seat(&dir, "t");
     let w = fonts.join("w.bdf");
-    assert_eq!(told(&app, "w", &w), (false, false), "before the trial");
     ask(&mut app, "[look big]\nfont-name = w\n");
     turns(&mut lp, &mut app, start);
     assert!(app.trial_runs(), "the trial runs");
     assert_eq!(answer(&mut app), said("running", "big"));
     assert_eq!(app.font_name(), "w");
-    assert_eq!(told(&app, "w", &w), (true, true), "during the trial");
+    assert!(told(&app, 0, &w), "during the trial");
     let node = keyboard(&mut app);
     app.device_input(node, press(0x78, Mods::empty()), start);
     turns(&mut lp, &mut app, start);
     assert!(!app.trial_runs());
-    assert_eq!(told(&app, "w", &w), (false, false), "after it went back");
+    assert_eq!(app.font_name(), "t", "after it went back");
+    assert!(
+        !app.frits.keys().any(|k| k.starts_with('w')),
+        "{:?}",
+        helpers(&app)
+    );
     ask(&mut app, "[look big]\nfont-name = w\n");
     turns(&mut lp, &mut app, start);
     app.device_input(node, press(0x6b, Mods::empty()), start);
     turns(&mut lp, &mut app, start);
     assert_eq!(answer(&mut app), said("kept", "big"));
-    assert_eq!(told(&app, "w", &w), (true, true), "kept for the session");
+    assert!(told(&app, 0, &w), "kept for the session");
     let id = app.heads[0].console.id;
     app.return_font(0, id);
     turns(&mut lp, &mut app, start);
-    assert_eq!(told(&app, "w", &w), (false, false), "after the session");
+    assert!(
+        !app.frits.keys().any(|k| k.contains('\0')),
+        "{:?}",
+        helpers(&app)
+    );
 }
 
-// A font set that names a family draws the family's files that the batch
-// does not list, found by their names: the family's own and its styles',
-// and not a family whose name only begins the same.
+// A font set that names a family draws, of the family's files that the
+// batch does not list, those the font helper takes by their names: a
+// file named for the family, alone or with Regular after it. A style
+// that the set draws from a file of its own names the style in its
+// family, so `Wide Bold` draws `Wide-Bold.ttf` and `Wide` does not, and
+// neither draws a family whose name only begins the same.
+//
+// References:
+// - ADR-1500 D8: how a `font:` source finds its file.
 #[test]
-fn a_trial_draws_the_files_of_a_family_that_are_not_active_yet() {
-    let dir = Scratch::new("look-trial-family-not-active");
-    let (mut lp, mut app, start, fonts) = font_seat(&dir, "t");
-    ask(&mut app, "[look big]\nfont-name = f\n");
-    turns(&mut lp, &mut app, start);
-    assert!(app.trial_runs(), "the trial runs");
-    for (file, drawn) in [
-        ("Wide-Regular.ttf", true),
-        ("Wide-Bold.ttf", true),
-        ("Wider-Regular.ttf", false),
-    ] {
-        assert_eq!(told(&app, "f", &fonts.join(file)).0, drawn, "{file}");
+fn a_trial_draws_the_files_named_for_a_family_that_are_not_active_yet() {
+    for (set, bold) in [("f", true), ("r", false)] {
+        let dir = Scratch::new("look-trial-family-not-active");
+        let (mut lp, mut app, start, fonts) = font_seat(&dir, "t");
+        ask(&mut app, &format!("[look big]\nfont-name = {set}\n"));
+        turns(&mut lp, &mut app, start);
+        assert!(app.trial_runs(), "the trial of {set} runs");
+        for (file, drawn) in [
+            ("Wide-Regular.ttf", true),
+            ("Wide-Bold.ttf", bold),
+            ("Wider-Regular.ttf", false),
+        ] {
+            assert_eq!(told(&app, 0, &fonts.join(file)), drawn, "{set}: {file}");
+        }
     }
 }
 
 // The trust rule otherwise holds: a font file that the batch file turns
-// off stays off in a trial, and a file outside every font folder that the
-// batch does not list is refused before vtium looks at it. Each look is
-// refused, and nothing changes.
+// off stays off in a trial, so does a font of a package's list that root
+// turned off with an empty list of the same name, and a file outside
+// every font folder that the batch does not list is refused before vtium
+// looks at it. Each look is refused, and nothing changes.
 //
 // References:
-// - ADR-1205 D4: a font root turned off stays off, and the trust rule.
+// - ADR-1205 D4: a font root turned off stays off, a list root turned off is turned off on purpose, and the trust rule.
 #[test]
 fn a_trial_refuses_a_font_turned_off_or_outside_the_font_folders() {
     let dir = Scratch::new("look-trial-off-or-outside");
     let (mut lp, mut app, start, _) = font_seat(&dir, "t");
-    for set in ["x", "o"] {
+    for set in ["x", "p", "o"] {
         ask(&mut app, &format!("[look big]\nfont-name = {set}\n"));
         turns(&mut lp, &mut app, start);
         assert!(!app.trial_runs(), "{set}");
@@ -1136,9 +1198,106 @@ fn a_trial_refuses_a_font_turned_off_or_outside_the_font_folders() {
     }
 }
 
+// vtium looks for a family's files only once every other check of the
+// look passes: a look that needs a pointer file the batch does not list
+// is refused before vtium reads a font folder, so a program that asks
+// again and again for a refused trial makes vtium read none.
+#[test]
+fn a_refused_trial_reads_no_font_folder() {
+    let dir = Scratch::new("look-trial-refused-no-walk");
+    let (mut lp, mut app, start, _) = font_seat(&dir, "t");
+    let before = super::look_fonts::walks();
+    ask(
+        &mut app,
+        "[look big]\nfont-name = f\npointer-theme = /nonexistent/vtium-pointers.svg\n",
+    );
+    turns(&mut lp, &mut app, start);
+    assert_eq!(answer(&mut app), said("inactive", "big"));
+    assert_eq!(super::look_fonts::walks(), before, "no folder was read");
+    ask(&mut app, "[look big]\nfont-name = f\n");
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs());
+    assert_eq!(
+        super::look_fonts::walks(),
+        before + 1,
+        "one walk for the trial"
+    );
+}
+
+/// Two heads, `a` and `b`, each on a display of its own.
+const PAIR: &str = "version = 1\n[display-group a]\n[display-group b]\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
+
+// The head that tries a look draws from a helper of its own, keyed by the
+// font set and the files the trial adds, while the trial runs and while
+// its session keeps the look. Another head that draws the same font set
+// keeps the shared helper, which is never told the added files and never
+// starts again for the trial. The trying head's helper goes when the
+// trial goes back, when the session that kept the look ends, and when a
+// second trial on the head tries another look.
+//
+// References:
+// - The UI spec's fonts and looks page, decision 1: Use draws a font that is installed for everyone and trusted but not active yet.
+// - The UI spec's rules on every screen, rule 4: Use changes only the person's own display group.
+#[test]
+fn the_head_that_tries_a_look_draws_from_a_helper_of_its_own() {
+    let dir = Scratch::new("look-trial-own-helper");
+    let (mut lp, mut app, start, fonts) =
+        font_seat_on(&dir, "w", Some(PAIR), &[(1, "A"), (2, "B")]);
+    turns(&mut lp, &mut app, start);
+    let w = fonts.join("w.bdf");
+    let (a, b) = (at(&app, "a"), at(&app, "b"));
+    let shared = || vec![("w".to_owned(), 0)];
+    assert_eq!(helpers(&app), shared(), "before the trial");
+    // the look draws the font set a draws already, at the same size, so
+    // a keeps its font and changes only the helper it draws from
+    ask_trial(&mut app, "a", "[look same]\nfont-name = w\n");
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "the trial runs");
+    assert_ne!(key(&app, a), "w", "a draws from a helper of its own");
+    assert_eq!(key(&app, b), "w", "b keeps the shared helper");
+    assert!(told(&app, a, &w), "a's helper draws the added file");
+    assert!(!told(&app, b, &w), "b's helper is not told it");
+    let tried = key(&app, a);
+    assert_eq!(helpers(&app), [("w".to_owned(), 0), (tried.clone(), 0)]);
+    let node = keyboard(&mut app);
+    app.device_input(node, press(0x78, Mods::empty()), start);
+    assert!(!app.trial_runs());
+    assert!(
+        !app.frits.contains_key(&tried),
+        "the trial's helper goes as the trial goes back"
+    );
+    turns(&mut lp, &mut app, start);
+    assert_eq!(helpers(&app), shared(), "after the trial went back");
+    assert_eq!(key(&app, a), "w");
+
+    ask_trial(&mut app, "a", "[look big]\nfont-name = w\nfont-size = 20\n");
+    turns(&mut lp, &mut app, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(outcome(&mut app, "a"), said("kept", "big"));
+    assert_eq!(key(&app, a), tried, "the kept look keeps a's helper");
+    assert_eq!(helpers(&app), [("w".to_owned(), 0), (tried.clone(), 0)]);
+    ask_trial(&mut app, "a", "[look small]\nfont-name = f\n");
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "a second trial runs");
+    assert!(
+        !app.frits.contains_key(&tried),
+        "the second trial drops the first's helper: {:?}",
+        helpers(&app)
+    );
+    assert_eq!(key(&app, b), "w");
+    app.device_input(node, press(0x78, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(key(&app, a), tried, "the kept look's helper again");
+    let id = app.heads[a].console.id;
+    app.return_font(a, id);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(helpers(&app), shared(), "after the session ended");
+}
+
 // The helper of a font set that the console draws before the trial, and
-// draws again after it, reads the batch alone again once the trial goes
-// back, so the font the trial added draws no more.
+// draws again after it, draws from the batch alone after the trial: the
+// trial's own helper went with it.
 #[test]
 fn a_set_drawn_before_and_after_the_trial_draws_from_the_batch_alone_after_it() {
     let dir = Scratch::new("look-trial-set-drawn-after");
@@ -1148,10 +1307,11 @@ fn a_set_drawn_before_and_after_the_trial_draws_from_the_batch_alone_after_it() 
     ask(&mut app, "[look big]\nfont-name = w\nfont-size = 20\n");
     turns(&mut lp, &mut app, start);
     assert!(app.trial_runs(), "the trial runs");
-    assert_eq!(told(&app, "w", &w), (true, true), "during the trial");
+    assert!(told(&app, 0, &w), "during the trial");
     let node = keyboard(&mut app);
     app.device_input(node, press(0x78, Mods::empty()), start);
     turns(&mut lp, &mut app, start);
     assert_eq!(app.font_name(), "w", "the set is drawn again");
-    assert_eq!(told(&app, "w", &w), (false, false), "after it went back");
+    assert_eq!(key(&app, 0), "w");
+    assert!(!told(&app, 0, &w), "after it went back");
 }

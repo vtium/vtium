@@ -856,9 +856,8 @@ impl App {
     pub(super) fn end_back(&mut self, answer: Option<&Answer>, outcome: TrialOutcome) {
         let serving = self.ran.as_mut().and_then(|r| r.serving.take());
         self.go_back();
-        // the helper of the font set the trial of a look tried draws from
-        // the batch alone again
-        self.rehelp_tried();
+        // the head that tried a look draws from the helper it shares again
+        self.own_helpers();
         match serving.map(|s| s.asker) {
             Some(Asker::Socket(held)) => {
                 if let Some(answer) = answer {

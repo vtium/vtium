@@ -52,7 +52,7 @@
 //! - ADR-1205 D4: the batch lists the active resources, and the gate opens a file only under the trust rule.
 //! - ADR-1401 D12: the trial of a candidate, which this trial is one kind of.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use vtium_font::set::scope::{self, CurrentSource, Describes};
@@ -78,7 +78,7 @@ pub(super) struct Laid {
     pub(super) look: Look,
     pub(super) section: String,
     pub(super) set: Option<String>,
-    pub(super) fonts: Vec<std::path::PathBuf>,
+    pub(super) fonts: Vec<PathBuf>,
 }
 
 impl Laid {
@@ -237,27 +237,28 @@ fn with_look(bytes: &[u8], head: &str, look: &Look, section: &str) -> Option<Vec
     Some(text.into_bytes())
 }
 
-/// The font files that the font set at `file`, `name`, draws with its
-/// layers, in a line the font set's reader reads: each file it names by
-/// its path, and the files named for each family it names
-/// (`look_fonts.rs`), that the trial draws beside the batch. `Err` names
-/// the first file it names by its path that the console's gate refuses. A
-/// file that does not exist is the font set's missing font, which the font
-/// set draws past, and so is a file of a family that the gate refuses.
+/// What the font set at `file`, `name`, draws with its layers, in a line
+/// the font set's reader reads, beyond the batch: each file it names by
+/// its path that the trial draws beside the batch, and each family it
+/// names, whose files vtium looks for once every other check of the look
+/// passes (`look_fonts.rs`). `Err` names the first file it names by its
+/// path that the console refuses. A file that does not exist is the font
+/// set's missing font, which the font set draws past.
 fn set_fonts(
     name: &str,
     file: &Path,
     sources: &crate::font::Sources,
-    folders: &[std::path::PathBuf],
-) -> Result<Vec<std::path::PathBuf>, std::path::PathBuf> {
-    use super::look_fonts::{Stands, family_files, stands};
+    folders: &[PathBuf],
+) -> Result<(Vec<PathBuf>, Vec<String>), PathBuf> {
+    use super::look_fonts::{Stands, stands};
     let Ok(text) = crate::font::frit_text(file, &sources.trust) else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     };
     let (text, _) = crate::font::with_layers(name, &sources.frits, &text, &sources.trust);
     let gate = crate::font::gate();
     let mut current = CurrentSource::default();
     let mut added = Vec::new();
+    let mut families: Vec<String> = Vec::new();
     for line in text.lines() {
         let line = line.split('#').next().unwrap_or_default();
         let Some((key, value)) = line.trim().split_once('=') else {
@@ -274,10 +275,8 @@ fn set_fonts(
             continue;
         };
         if kind == "font" {
-            for path in family_files(font, folders) {
-                if stands(&gate, folders, &path) == Stands::Added {
-                    added.push(path);
-                }
+            if !families.iter().any(|f| f == font) {
+                families.push(font.to_owned());
             }
             continue;
         }
@@ -291,9 +290,7 @@ fn set_fonts(
             Stands::Refused => return Err(font.to_path_buf()),
         }
     }
-    added.sort();
-    added.dedup();
-    Ok(added)
+    Ok((added, families))
 }
 
 /// Whether the gate refuses the pointer file or the cursor theme's folder
@@ -401,19 +398,21 @@ impl App {
             // the displays wake at once, as a key would wake them
             self.activity(now);
         }
-        self.rehelp_tried();
+        self.own_helpers();
         self.tell_outcome(&head, console, outcome, &tried);
     }
 
     /// The font set that `look` draws, by its name, and the font files it
     /// draws with that set though the batch does not list them
     /// (`look_fonts.rs`). `Err` names the first resource that `look` needs
-    /// and the console's gate does not open, by its name or its path: a
-    /// font file that the font set it names gives by its path, or a font
-    /// file it names itself, which the batch must list, or its pointer
-    /// file, which the batch must list, or its color scheme file, or a
-    /// shader file its vtlook names.
-    fn needs(&self, look: &Look) -> Result<(Option<String>, Vec<std::path::PathBuf>), String> {
+    /// and the console does not open, by its name or its path: a font
+    /// file that the font set it names gives by its path, or a font file
+    /// it names itself, which the batch must list, or its pointer file,
+    /// which the batch must list, or its color scheme file, or a shader
+    /// file its vtlook names. vtium looks in the font folders for the files
+    /// of the families the font set names only once every other check
+    /// passes, so a refused look costs no walk of the folders.
+    fn needs(&self, look: &Look) -> Result<(Option<String>, Vec<PathBuf>), String> {
         use vtium_settings::palette;
         let gate = crate::font::gate();
         if let Some(shader) = look
@@ -425,6 +424,8 @@ impl App {
         }
         let mut set = None;
         let mut fonts = Vec::new();
+        let mut families = Vec::new();
+        let folders = crate::font::font_folders(&self.config);
         for setting in &look.settings {
             let value = setting.value.as_str();
             match setting.key.name {
@@ -444,9 +445,8 @@ impl App {
                 }
                 "font-name" => {
                     let sources = &self.font_sources;
-                    let folders = crate::font::font_folders(&self.config);
                     if let Some(file) = crate::font::frit(&sources.frits, value) {
-                        fonts = set_fonts(value, &file, sources, &folders)
+                        (fonts, families) = set_fonts(value, &file, sources, &folders)
                             .map_err(|font| font.display().to_string())?;
                     }
                     set = Some(value.to_owned());
@@ -472,6 +472,19 @@ impl App {
                 _ => {}
             }
         }
+        // every other check passed: the files of the set's families, each
+        // that the trial draws beside the batch, or none where the walk
+        // passes its bounds
+        let gate = crate::font::gate();
+        let found = super::look_fonts::family_files(&families, &folders).unwrap_or_default();
+        for path in found {
+            if super::look_fonts::stands(&gate, &folders, &path) == super::look_fonts::Stands::Added
+            {
+                fonts.push(path);
+            }
+        }
+        fonts.sort();
+        fonts.dedup();
         Ok((set, fonts))
     }
 
@@ -523,7 +536,7 @@ impl App {
             lost: Vec::new(),
         });
         self.keep();
-        self.rehelp_tried();
+        self.own_helpers();
         log::info!(
             "{}",
             words::look_kept(&super::logged_name(&laid.look.name), &laid.head)
@@ -591,7 +604,7 @@ impl App {
         }
         self.conf_base = (!kept.looks.is_empty()).then_some(kept.raw);
         self.kept_looks = kept.looks;
-        self.rehelp_tried();
+        self.own_helpers();
     }
 
     /// `base` with the looks that sessions keep laid over it again, once

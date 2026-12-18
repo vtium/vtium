@@ -124,11 +124,13 @@ impl App {
     pub(super) fn helper(&mut self, name: &str) -> Option<&mut Helper> {
         let frit = self.frits.get(name)?;
         if frit.helper.is_none() && !frit.refused {
-            let record = Rc::clone(self.failures.entry(name.to_owned()).or_default());
-            // the helper of a font set that a trial of a look tries, or
-            // that a session's kept look draws, reads the fonts the trial
-            // adds to the batch too
-            let launcher = self.launcher_for(name);
+            // a font set's chances are counted by its name, whichever
+            // heads' helper uses them
+            let set = super::look_fonts::set_of(name).to_owned();
+            // the helper of the head that tries a look, or whose session
+            // keeps it, reads the fonts the trial adds to the batch too
+            let launcher = self.launcher_for(&frit.added);
+            let record = Rc::clone(self.failures.entry(set).or_default());
             let started = match launcher.and_then(|l| self.helper_wake().map(|w| (l, w))) {
                 Ok((launcher, wake)) => {
                     let helper = Helper::new(
@@ -448,19 +450,20 @@ impl App {
         if held.is_some_and(|known| !known.is_err_and(|no| no.late)) {
             return;
         }
+        let set = super::look_fonts::set_of(name);
         match &answer {
             Ok(helper::OwnCell::Bitmap(cell)) if struck => log::info!(
-                "the font set {name}'s {}x{} strike at {height} pixels came after the wait: it draws it from the next frame",
+                "the font set {set}'s {}x{} strike at {height} pixels came after the wait: it draws it from the next frame",
                 cell.width,
                 cell.height
             ),
             Ok(helper::OwnCell::Bitmap(cell)) => log::info!(
-                "the frit {name}'s own {}x{} cell came after the wait: it draws in it from the next frame",
+                "the frit {set}'s own {}x{} cell came after the wait: it draws in it from the next frame",
                 cell.width,
                 cell.height
             ),
             Ok(helper::OwnCell::Outline(cell)) => log::info!(
-                "the frit {name}'s {}x{} cell at {height} pixels came after the wait: it draws in it from the next frame",
+                "the frit {set}'s {}x{} cell at {height} pixels came after the wait: it draws in it from the next frame",
                 cell.width,
                 cell.height
             ),
@@ -522,7 +525,7 @@ impl App {
             let at = draw_height(head, dpi, &self.locale);
             let took = match &head.font {
                 Some(Chosen::Frit {
-                    name: drawn,
+                    key: drawn,
                     own,
                     heights,
                     ..
@@ -533,7 +536,8 @@ impl App {
                 drawing.push(h);
             }
         }
-        log::info!("{}", late_refusal_line(name, no, !drawing.is_empty()));
+        let set = super::look_fonts::set_of(name);
+        log::info!("{}", late_refusal_line(set, no, !drawing.is_empty()));
         if drawing.is_empty() {
             return;
         }
