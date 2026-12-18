@@ -1921,10 +1921,10 @@ pub const DISPLAY_DPI: Key = Key {
     },
     default: Default::Unset,
     scope: Scope::Anywhere,
-    levels: TOP_LOOK,
+    levels: TOP_LOOK_HEAD,
     reload: Reload::InPlace,
-    what: "The pixel density (DPI) used to turn `font-size` and a font set's `size=` from points into pixels, instead of the density each display reports.\n\n\
-           When unset, vtium measures each display's density from the physical size it reports. If a display reports none, vtium assumes 96 DPI and logs a warning once for that display.",
+    what: "Pixel density for converting font sizes from points to pixels. The display group's setting overrides the look's, which overrides the top level.\n\n\
+           With none set, vtium uses the group's lowest density. A display without a reported size counts as 96 DPI.",
 };
 
 pub const VTLOOK: Key = Key {
@@ -3382,6 +3382,7 @@ mod tests {
                 "smooth-scroll-catch-up",
                 "smooth-scroll-min-speed",
                 "smooth-scroll-max-delay",
+                "display-dpi",
                 "look-clock",
                 "look-min-fps"
             ]

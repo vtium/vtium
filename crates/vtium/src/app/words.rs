@@ -33,6 +33,10 @@ pub const RELOAD_CLOSED_POLICY: &str = "vtium could not reload vtium.conf. Switc
 /// The log line of a reload that applied vtium.conf.
 pub const RELOADED: &str = "vtium reloaded vtium.conf.";
 
+/// The log line when `next-session` says that a new vtium.conf is
+/// installed and waits for the next session.
+pub const RELOAD_WAITS: &str = "A new vtium.conf is installed. vtium reloads it when a session ends, before the console's next session starts.";
+
 /// The log line of a reload that changed nothing because a trial of a
 /// new configuration runs.
 pub const RELOAD_TRIAL_RUNNING: &str =
@@ -169,6 +173,26 @@ pub fn preview_kept(head: &str, console: u64) -> String {
 pub fn preview_dropped(head: &str, console: u64) -> String {
     format!(
         "The session in console {console} of display group {head} ended. vtium runs the installed configuration again, without the route that session kept."
+    )
+}
+
+/// The log line of the configuration that the session in console
+/// `console` of display group `head` kept from a preview, which goes at a
+/// reload because the installed vtium.conf read there does not apply with
+/// the route laid over it.
+pub fn route_yielded(head: &str, console: u64) -> String {
+    format!(
+        "vtium runs the installed configuration without the route that the session in console {console} of display group {head} kept. The route does not apply to the installed vtium.conf."
+    )
+}
+
+/// The log line of the configuration that the session in console
+/// `console` of display group `head` kept from a preview, which goes when
+/// the person keeps the trial of a new vtium.conf. The trial ran the new
+/// vtium.conf without the route, because the route does not apply to it.
+pub fn route_yielded_to_trial(head: &str, console: u64) -> String {
+    format!(
+        "vtium keeps the new configuration without the route that the session in console {console} of display group {head} kept. The route does not apply to the new vtium.conf."
     )
 }
 

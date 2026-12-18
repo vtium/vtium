@@ -6,7 +6,8 @@
 //! count, put the session back. `trial:?` reads the outcome back.
 //!
 //! References:
-//! - The UI spec's rules on every screen, rule 4: Use tries a change in the person's own session, needs no sudo, draws active resources alone, and a confirmed Use lasts until the person logs out of that VT; allow-font-ops stops no trial.
+//! - The UI spec's rules on every screen, rule 4: Use tries a change in the person's own session, needs no sudo, and a confirmed Use lasts until the person logs out of that VT; allow-font-ops stops no trial.
+//! - The UI spec's fonts and looks page, decision 1: Use draws a font that is installed for everyone and trusted but not active yet.
 //! - The UI spec's rules on every screen, rule 5: one trial whichever program asks, vtium counts it, and `trial:?` reads its outcome.
 //! - ADR-1205 D4: the batch lists the active resources.
 #![expect(
@@ -155,7 +156,15 @@ fn a_look_asked_for_in_the_terminal_runs_one_trial_on_its_display_group() {
 fn k_keeps_the_look_through_a_reload_until_the_session_ends() {
     let dir = Scratch::new("look-trial-kept");
     let start = Instant::now();
-    let (mut lp, mut app) = tried(&dir, "", start);
+    let conf = running("").replace("[display-group a]", "[display-group a]\ndisplay-dpi = 69");
+    let (mut lp, mut app) = seat_on(&dir, &conf, &[(1, "A"), (2, "B")]);
+    let density = |app: &App| {
+        app.head_config(at(app, "a"))
+            .number(&vtium_settings::keys::DISPLAY_DPI)
+    };
+    ask_trial(&mut app, "a", &format!("{WARM}display-dpi = 142\n"));
+    turns(&mut lp, &mut app, start);
+    assert_eq!(density(&app), Some(142));
     let node = keyboard(&mut app);
     app.device_input(node, press(0x6b, Mods::empty()), start);
     turns(&mut lp, &mut app, start);
@@ -166,11 +175,13 @@ fn k_keeps_the_look_through_a_reload_until_the_session_ends() {
     turns(&mut lp, &mut app, start);
     assert_eq!(red(&app, "a"), nord(), "the reload kept the look");
     assert_eq!(red(&app, "b"), legacy());
+    assert_eq!(density(&app), Some(142), "reload keeps the trial density");
     let a = at(&app, "a");
     let id = app.heads[a].console.id;
     app.return_font(a, id);
     turns(&mut lp, &mut app, start);
     assert_eq!(red(&app, "a"), legacy(), "the session's end dropped it");
+    assert_eq!(density(&app), Some(69), "logout restores the group setting");
 }
 
 // Any key other than `k` puts the session back at once, and so does the
@@ -335,9 +346,11 @@ fn answer(app: &mut App) -> String {
     String::from_utf8(out).unwrap()
 }
 
-// A trial draws only the resources the batch makes active: a look whose
-// font set names a font file the batch does not list is refused, nothing
-// changes, and `trial:?` says why. A look whose fonts are active runs.
+// A trial draws the fonts the batch makes active, and a font installed
+// for everyone that is not active yet: a look whose font set names a font
+// file the batch does not list, outside every font folder, is refused,
+// nothing changes, and `trial:?` says why. A look whose fonts are active
+// runs.
 #[test]
 fn a_look_that_needs_a_font_that_is_not_active_is_refused() {
     let dir = Scratch::new("look-trial-inactive");
@@ -961,4 +974,725 @@ fn a_head_kept_for_its_session_after_the_file_moved_it_starts_no_head_again() {
     assert_eq!(red(&app, "b"), legacy(), "the trial went back");
     assert_eq!(scans(&mut app), before, "the trial's going back");
     assert_eq!(drawing(&app), warm);
+}
+
+/// A seat of one head whose font folder is `fonts` under `dir`
+/// ([`font_seat_on`]), which draws the font set `font`. Returns the seat,
+/// when its head was shown, and the font folder.
+fn font_seat(dir: &Scratch, font: &str) -> (Loop<App>, App, Instant, PathBuf) {
+    font_seat_on(dir, font, None, &[(1, "A")])
+}
+
+/// A seat that runs the head file `heads`, where one is given, on the
+/// displays `displays`, and draws the font set `font`. Its font folder is
+/// `fonts` under `dir`, which holds `w.bdf`, which the batch does not
+/// list, `x.bdf`, which the batch file turns off with a `-` line, `p.bdf`,
+/// which a package's list names and root's empty list of the same name
+/// turns off, and the outline files `Wide-Regular.ttf`, `Wide-Bold.ttf`
+/// and `Wider-Regular.ttf`. The font sets lie in `dir`: `t` (the built-in
+/// Unifont), `w`, `x` and `p`, each naming its file, `f`, which names the
+/// families Wide and Wide Bold, `r`, which names Wide alone, and `o`,
+/// which names `dir/o.bdf`, a file outside the font folder. The font
+/// helper is a stand-in that reads its requests and draws nothing.
+fn font_seat_on(
+    dir: &Scratch,
+    font: &str,
+    heads: Option<&str>,
+    displays: &[(u32, &'static str)],
+) -> (Loop<App>, App, Instant, PathBuf) {
+    let mode = |p: &std::path::Path, m: u32| {
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+    };
+    mode(dir, 0o755);
+    let fonts = dir.join("fonts");
+    for folder in ["fonts", "pkg", "pkg/fonts", "pkg/batch.d", "batch.d"] {
+        std::fs::create_dir_all(dir.join(folder)).unwrap();
+        mode(&dir.join(folder), 0o755);
+    }
+    for file in [
+        "w.bdf",
+        "x.bdf",
+        "p.bdf",
+        "Wide-Regular.ttf",
+        "Wide-Bold.ttf",
+        "Wider-Regular.ttf",
+    ] {
+        std::fs::write(fonts.join(file), "STARTFONT 2.1\n").unwrap();
+        mode(&fonts.join(file), 0o644);
+    }
+    std::fs::write(dir.join("o.bdf"), "STARTFONT 2.1\n").unwrap();
+    mode(&dir.join("o.bdf"), 0o644);
+    std::fs::write(dir.join("t.vtfrit"), "source=builtin:unifont\n").unwrap();
+    for (set, sources) in [
+        (
+            "w",
+            format!("source=bdf:{}\n", fonts.join("w.bdf").display()),
+        ),
+        (
+            "x",
+            format!("source=bdf:{}\n", fonts.join("x.bdf").display()),
+        ),
+        (
+            "p",
+            format!("source=bdf:{}\n", fonts.join("p.bdf").display()),
+        ),
+        ("o", format!("source=bdf:{}\n", dir.join("o.bdf").display())),
+        (
+            "f",
+            "source=font:Wide\nsource=font:Wide Bold\nstyle=bold\n".to_owned(),
+        ),
+        ("r", "source=font:Wide\n".to_owned()),
+    ] {
+        std::fs::write(dir.join(format!("{set}.vtfrit")), sources).unwrap();
+    }
+    let file = dir.join("batch.conf");
+    std::fs::write(&file, format!("-{}\n", fonts.join("x.bdf").display())).unwrap();
+    let list = dir.join("pkg/batch.d/fonts.conf");
+    std::fs::write(&list, format!("{}\n", fonts.join("p.bdf").display())).unwrap();
+    mode(&list, 0o644);
+    let mask = dir.join("batch.d/fonts.conf");
+    std::fs::write(&mask, "").unwrap();
+    mode(&mask, 0o644);
+    let read = dir.join("read");
+    std::fs::create_dir_all(&read).unwrap();
+    let me = rustix::process::geteuid().as_raw();
+    let sources = font::Sources {
+        frits: dir.to_path_buf(),
+        trust: Trust::owner(me).below(dir),
+        helper: Some(crate::helper::Command {
+            program: crate::helper::stand_in_shell().to_path_buf(),
+            args: vec![
+                "-c".into(),
+                "exec cat >\"$1/$$\"".into(),
+                "stand-in".into(),
+                read.into(),
+            ],
+            account: None,
+        }),
+    };
+    let paths = format!("--font-paths={}", fonts.display());
+    let font = format!("--font-name={font}");
+    let (lp, mut app) = super::tests::seat_with(&[&font, &paths], heads, sources);
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(super::tests::Still::new(displays)),
+    );
+    app.set_batch_places(
+        Places {
+            file,
+            vconsole_conf: PathBuf::from("/dev/null"),
+            cmdline: PathBuf::from("/dev/null"),
+            fonts: dir.join("pkg/fonts"),
+            ..Places::system()
+        },
+        Rule::new(Trust::owner(me)).below(dir),
+    );
+    let start = Instant::now();
+    super::tests::shown_at(&mut app, start);
+    (lp, app, start, fonts)
+}
+
+/// The font set head `h` draws, as its frit's key among the frits in use.
+fn key(app: &App, h: usize) -> String {
+    app.heads[h].frit().unwrap().to_owned()
+}
+
+/// Whether the running helper of the font set head `h` draws is told the
+/// file `path` among its active fonts.
+fn told(app: &App, h: usize, path: &std::path::Path) -> bool {
+    let path = path.as_os_str().as_encoded_bytes();
+    let names = |request: &[u8]| request.windows(path.len()).any(|w| w == path);
+    let helper = app.frits.get(&key(app, h)).and_then(|f| f.helper.as_ref());
+    helper.is_some_and(|h| h.active().is_some_and(names))
+}
+
+/// The lines of the font set head `h` draws, as its helper is told them.
+fn drawn(app: &App, h: usize) -> String {
+    app.frits[&key(app, h)].frit.text.clone()
+}
+
+/// Each font set in use, by its key, and how many times its helper was
+/// started again.
+fn helpers(app: &App) -> Vec<(String, u32)> {
+    app.frits
+        .iter()
+        .map(|(k, f)| (k.clone(), f.helper.as_ref().map_or(0, |h| h.begun())))
+        .collect()
+}
+
+// A font that root installed for everyone and that the batch does not
+// list yet draws in the trial of a look: it lies in a font folder and
+// passes the trust rule. The helper of the font set tried is told it
+// beside the batch while the trial runs, and none is once the trial goes
+// back. `k` keeps it with the look until the session ends.
+//
+// References:
+// - The UI spec's fonts and looks page, decision 1: Use draws a font that is installed for everyone and trusted but not active yet, and the trial lasts only when the person presses k.
+#[test]
+fn a_trial_draws_a_font_installed_for_everyone_that_is_not_active_yet() {
+    let dir = Scratch::new("look-trial-not-active-yet");
+    let (mut lp, mut app, start, fonts) = font_seat(&dir, "t");
+    let w = fonts.join("w.bdf");
+    ask(&mut app, "[look big]\nfont-name = w\n");
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "the trial runs");
+    assert_eq!(answer(&mut app), said("running", "big"));
+    assert_eq!(app.font_name(), "w");
+    assert!(told(&app, 0, &w), "during the trial");
+    let node = keyboard(&mut app);
+    app.device_input(node, press(0x78, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert!(!app.trial_runs());
+    assert_eq!(app.font_name(), "t", "after it went back");
+    assert!(
+        !app.frits.keys().any(|k| k.starts_with('w')),
+        "{:?}",
+        helpers(&app)
+    );
+    ask(&mut app, "[look big]\nfont-name = w\n");
+    turns(&mut lp, &mut app, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(answer(&mut app), said("kept", "big"));
+    assert!(told(&app, 0, &w), "kept for the session");
+    let id = app.heads[0].console.id;
+    app.return_font(0, id);
+    turns(&mut lp, &mut app, start);
+    assert!(
+        !app.frits.keys().any(|k| k.contains('\0')),
+        "{:?}",
+        helpers(&app)
+    );
+}
+
+// A font set that names a family draws, of the family's files that the
+// batch does not list, those the font helper takes by their names: a
+// file named for the family, alone or with Regular after it. A style
+// that the set draws from a file of its own names the style in its
+// family, so `Wide Bold` draws `Wide-Bold.ttf` and `Wide` does not, and
+// neither draws a family whose name only begins the same.
+//
+// References:
+// - ADR-1500 D8: how a `font:` source finds its file.
+#[test]
+fn a_trial_draws_the_files_named_for_a_family_that_are_not_active_yet() {
+    for (set, bold) in [("f", true), ("r", false)] {
+        let dir = Scratch::new("look-trial-family-not-active");
+        let (mut lp, mut app, start, fonts) = font_seat(&dir, "t");
+        ask(&mut app, &format!("[look big]\nfont-name = {set}\n"));
+        turns(&mut lp, &mut app, start);
+        assert!(app.trial_runs(), "the trial of {set} runs");
+        for (file, drawn) in [
+            ("Wide-Regular.ttf", true),
+            ("Wide-Bold.ttf", bold),
+            ("Wider-Regular.ttf", false),
+        ] {
+            assert_eq!(told(&app, 0, &fonts.join(file)), drawn, "{set}: {file}");
+        }
+    }
+}
+
+// The trust rule otherwise holds: a font file that the batch file turns
+// off stays off in a trial, so does a font of a package's list that root
+// turned off with an empty list of the same name, and a file outside
+// every font folder that the batch does not list is refused before vtium
+// looks at it. Each look is refused, and nothing changes.
+//
+// References:
+// - ADR-1205 D4: a font root turned off stays off, a list root turned off is turned off on purpose, and the trust rule.
+#[test]
+fn a_trial_refuses_a_font_turned_off_or_outside_the_font_folders() {
+    let dir = Scratch::new("look-trial-off-or-outside");
+    let (mut lp, mut app, start, _) = font_seat(&dir, "t");
+    for set in ["x", "p", "o"] {
+        ask(&mut app, &format!("[look big]\nfont-name = {set}\n"));
+        turns(&mut lp, &mut app, start);
+        assert!(!app.trial_runs(), "{set}");
+        assert_eq!(answer(&mut app), said("inactive", "big"), "{set}");
+        assert_eq!(app.font_name(), "t", "{set}");
+    }
+}
+
+// vtium looks for a family's files only once every other check of the
+// look passes: a look that needs a pointer file the batch does not list
+// is refused before vtium reads a font folder, so a program that asks
+// again and again for a refused trial makes vtium read none.
+#[test]
+fn a_refused_trial_reads_no_font_folder() {
+    let dir = Scratch::new("look-trial-refused-no-walk");
+    let (mut lp, mut app, start, _) = font_seat(&dir, "t");
+    let before = super::look_fonts::walks();
+    ask(
+        &mut app,
+        "[look big]\nfont-name = f\npointer-theme = /nonexistent/vtium-pointers.svg\n",
+    );
+    turns(&mut lp, &mut app, start);
+    assert_eq!(answer(&mut app), said("inactive", "big"));
+    assert_eq!(super::look_fonts::walks(), before, "no folder was read");
+    ask(&mut app, "[look big]\nfont-name = f\n");
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs());
+    assert_eq!(
+        super::look_fonts::walks(),
+        before + 1,
+        "one walk for the trial"
+    );
+}
+
+/// Two heads, `a` and `b`, each on a display of its own.
+const PAIR: &str = "version = 1\n[display-group a]\n[display-group b]\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
+
+// The head that tries a look draws from a helper of its own, keyed by the
+// font set and the files the trial adds, while the trial runs and while
+// its session keeps the look. Another head that draws the same font set
+// keeps the shared helper, which is never told the added files and never
+// starts again for the trial. The trying head's helper goes when the
+// trial goes back, when the session that kept the look ends, and when a
+// second trial on the head tries another look.
+//
+// References:
+// - The UI spec's fonts and looks page, decision 1: Use draws a font that is installed for everyone and trusted but not active yet.
+// - The UI spec's rules on every screen, rule 4: Use changes only the person's own display group.
+#[test]
+fn the_head_that_tries_a_look_draws_from_a_helper_of_its_own() {
+    let dir = Scratch::new("look-trial-own-helper");
+    let (mut lp, mut app, start, fonts) =
+        font_seat_on(&dir, "w", Some(PAIR), &[(1, "A"), (2, "B")]);
+    turns(&mut lp, &mut app, start);
+    let w = fonts.join("w.bdf");
+    let (a, b) = (at(&app, "a"), at(&app, "b"));
+    let shared = || vec![("w".to_owned(), 0)];
+    assert_eq!(helpers(&app), shared(), "before the trial");
+    // the look draws the font set a draws already, at the same size, so
+    // a keeps its font and changes only the helper it draws from
+    ask_trial(&mut app, "a", "[look same]\nfont-name = w\n");
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "the trial runs");
+    assert_ne!(key(&app, a), "w", "a draws from a helper of its own");
+    assert_eq!(key(&app, b), "w", "b keeps the shared helper");
+    assert!(told(&app, a, &w), "a's helper draws the added file");
+    assert!(!told(&app, b, &w), "b's helper is not told it");
+    let tried = key(&app, a);
+    assert_eq!(helpers(&app), [("w".to_owned(), 0), (tried.clone(), 0)]);
+    let node = keyboard(&mut app);
+    app.device_input(node, press(0x78, Mods::empty()), start);
+    assert!(!app.trial_runs());
+    assert!(
+        !app.frits.contains_key(&tried),
+        "the trial's helper goes as the trial goes back"
+    );
+    turns(&mut lp, &mut app, start);
+    assert_eq!(helpers(&app), shared(), "after the trial went back");
+    assert_eq!(key(&app, a), "w");
+
+    ask_trial(&mut app, "a", "[look big]\nfont-name = w\nfont-size = 20\n");
+    turns(&mut lp, &mut app, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(outcome(&mut app, "a"), said("kept", "big"));
+    assert_eq!(key(&app, a), tried, "the kept look keeps a's helper");
+    assert_eq!(helpers(&app), [("w".to_owned(), 0), (tried.clone(), 0)]);
+    ask_trial(&mut app, "a", "[look small]\nfont-name = f\n");
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "a second trial runs");
+    assert!(
+        !app.frits.contains_key(&tried),
+        "the second trial drops the first's helper: {:?}",
+        helpers(&app)
+    );
+    assert_eq!(key(&app, b), "w");
+    app.device_input(node, press(0x78, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(key(&app, a), tried, "the kept look's helper again");
+    let id = app.heads[a].console.id;
+    app.return_font(a, id);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(helpers(&app), shared(), "after the session ended");
+}
+
+// The helper of a font set that the console draws before the trial, and
+// draws again after it, draws from the batch alone after the trial: the
+// trial's own helper went with it.
+#[test]
+fn a_set_drawn_before_and_after_the_trial_draws_from_the_batch_alone_after_it() {
+    let dir = Scratch::new("look-trial-set-drawn-after");
+    let (mut lp, mut app, start, fonts) = font_seat(&dir, "w");
+    let w = fonts.join("w.bdf");
+    assert_eq!(app.font_name(), "w");
+    ask(&mut app, "[look big]\nfont-name = w\nfont-size = 20\n");
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "the trial runs");
+    assert!(told(&app, 0, &w), "during the trial");
+    let node = keyboard(&mut app);
+    app.device_input(node, press(0x78, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(app.font_name(), "w", "the set is drawn again");
+    assert_eq!(key(&app, 0), "w");
+    assert!(!told(&app, 0, &w), "after it went back");
+}
+
+/// The text of the trial of the look `look`, whose font set `set` the
+/// request carries with the lines `lines`, as vtium-config writes it when
+/// the set exists only in its draft.
+fn carrying(look: &str, set: &str, lines: &str) -> String {
+    vtium_settings::trial::with_set(&format!("[look {look}]\nfont-name = {set}\n"), set, lines)
+        .unwrap()
+}
+
+// A font set that exists only in the client's draft draws in the trial
+// that carries it: the set's file is in no frits' directory, and its font
+// is installed for everyone and not active yet. The head draws it from a
+// helper of its own, keyed apart from any set of the frits' directory of
+// that name, and the set goes with the trial's helper when the trial goes
+// back, and when the session that kept it ends. A family the carried set
+// names draws its files named for the family, as an installed set's does.
+//
+// References:
+// - The UI spec's fonts and looks page, the task "How do I switch my console to a font I name?", step 4: the console draws the look at once, though the pick made its font set in the draft.
+// - The UI spec's fonts and looks page, decision 1: Use draws a font that is installed for everyone and trusted but not active yet.
+#[test]
+fn a_trial_draws_a_font_set_that_exists_only_in_the_draft() {
+    let dir = Scratch::new("look-trial-carried-set");
+    let (mut lp, mut app, start, fonts) = font_seat(&dir, "t");
+    let w = fonts.join("w.bdf");
+    let lines = format!("# made in a draft\nsource=bdf:{}\n", w.display());
+    ask(&mut app, &carrying("big", "made", &lines));
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "the trial runs");
+    assert_eq!(answer(&mut app), said("running", "big"));
+    assert_eq!(app.font_name(), "made");
+    assert!(key(&app, 0).starts_with("made\0set"), "{:?}", key(&app, 0));
+    assert!(drawn(&app, 0).starts_with(&lines), "{}", drawn(&app, 0));
+    assert!(told(&app, 0, &w), "the helper draws the set's font");
+    let node = keyboard(&mut app);
+    app.device_input(node, press(0x78, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(app.font_name(), "t", "after it went back");
+    assert!(
+        !app.frits.keys().any(|k| k.starts_with("made")),
+        "{:?}",
+        helpers(&app)
+    );
+
+    ask(&mut app, &carrying("big", "made", "source=font:Wide\n"));
+    turns(&mut lp, &mut app, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(answer(&mut app), said("kept", "big"));
+    assert_eq!(app.font_name(), "made", "kept for the session");
+    assert!(told(&app, 0, &fonts.join("Wide-Regular.ttf")));
+    assert!(!told(&app, 0, &fonts.join("Wider-Regular.ttf")));
+    let id = app.heads[0].console.id;
+    app.return_font(0, id);
+    turns(&mut lp, &mut app, start);
+    assert!(
+        !app.frits.keys().any(|k| k.starts_with("made")),
+        "the set goes with the session: {:?}",
+        helpers(&app)
+    );
+}
+
+// A carried font set bears the name of a set of the frits' directory and
+// other lines: the head that tries it draws the carried set from a helper
+// of its own, and another head that draws the directory's set keeps the
+// shared helper, which never draws the carried set's font.
+#[test]
+fn a_carried_set_never_shares_the_helper_of_a_set_of_its_name() {
+    let dir = Scratch::new("look-trial-carried-own-helper");
+    let (mut lp, mut app, start, fonts) =
+        font_seat_on(&dir, "t", Some(PAIR), &[(1, "A"), (2, "B")]);
+    turns(&mut lp, &mut app, start);
+    let (a, b) = (at(&app, "a"), at(&app, "b"));
+    // a set that adds no file beside the batch
+    ask_trial(
+        &mut app,
+        "a",
+        &carrying("big", "t", "source=builtin:unifont\nline-spacing=2\n"),
+    );
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "the trial runs");
+    assert_eq!(key(&app, b), "t", "b keeps the set of the frits' directory");
+    assert_ne!(key(&app, a), "t", "a draws the carried set");
+    assert!(
+        drawn(&app, a).contains("line-spacing=2"),
+        "{}",
+        drawn(&app, a)
+    );
+    assert!(!drawn(&app, b).contains("line-spacing=2"));
+    let node = keyboard(&mut app);
+    app.device_input(node, press(0x78, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(helpers(&app), [("t".to_owned(), 0)], "after it went back");
+    // a set whose font the trial adds beside the batch
+    let w = fonts.join("w.bdf");
+    let lines = format!("source=bdf:{}\n", w.display());
+    ask_trial(&mut app, "a", &carrying("big", "t", &lines));
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "the second trial runs");
+    assert_eq!(key(&app, b), "t");
+    assert!(told(&app, a, &w));
+    assert!(!told(&app, b, &w));
+}
+
+// A carried font set's sources pass the rule an installed set's do: a
+// file root turned off, one of a package's list that root turned off, and
+// one outside every font folder each refuse the trial, as for a set of
+// the frits' directory, and nothing changes.
+//
+// References:
+// - ADR-1205 D4: a font root turned off stays off, a list root turned off is turned off on purpose, and the trust rule.
+#[test]
+fn a_carried_set_whose_font_is_turned_off_or_outside_the_font_folders_is_refused() {
+    let dir = Scratch::new("look-trial-carried-refused");
+    let (mut lp, mut app, start, fonts) = font_seat(&dir, "t");
+    for file in [fonts.join("x.bdf"), fonts.join("p.bdf"), dir.join("o.bdf")] {
+        let lines = format!("source=bdf:{}\n", file.display());
+        ask(&mut app, &carrying("big", "made", &lines));
+        turns(&mut lp, &mut app, start);
+        assert!(!app.trial_runs(), "{}", file.display());
+        assert_eq!(answer(&mut app), said("inactive", "big"));
+        assert_eq!(app.font_name(), "t");
+    }
+}
+
+// A request whose carried font set is not the one its look names, whose
+// name is no font set's, or one of whose lines vtium cannot read, is no
+// trial vtium takes, and nothing changes.
+#[test]
+fn a_carried_set_the_look_does_not_name_or_that_does_not_read_is_invalid() {
+    let dir = Scratch::new("look-trial-carried-invalid");
+    let (mut lp, mut app, start, fonts) = font_seat(&dir, "t");
+    let source = format!("source=bdf:{}\n", fonts.join("w.bdf").display());
+    let other = vtium_settings::trial::with_set("[look big]\nfont-name = made\n", "other", &source)
+        .unwrap();
+    for text in [
+        other,
+        carrying("big", ".made", &source),
+        carrying("big", "made", &format!("{source}cell=0x0\n")),
+    ] {
+        ask(&mut app, &text);
+        turns(&mut lp, &mut app, start);
+        assert!(!app.trial_runs(), "{text}");
+        assert_eq!(answer(&mut app), said("invalid", "big"), "{text}");
+        assert_eq!(app.font_name(), "t");
+    }
+}
+
+// A carried font set names a file by its path on more lines than
+// `source=`: a unimap by its path, a kbd console font by its path, and a
+// strike or a script source by either. vtium judges each by the rule it
+// judges a font file by, under every name the font helper would take the
+// file by, a kbd suffix after the name included. One outside every font
+// folder refuses the trial, and nothing changes. A unimap in a font
+// folder that the batch does not list is one the trial draws beside it.
+//
+// References:
+// - ADR-1205 D4: the console reads a file a person names by its path only when it passes the gate.
+#[test]
+fn a_carried_set_whose_unimap_or_kbd_font_lies_outside_the_font_folders_is_refused() {
+    let dir = Scratch::new("look-trial-carried-paths");
+    let (mut lp, mut app, start, fonts) = font_seat(&dir, "t");
+    let w = fonts.join("w.bdf");
+    for (file, bytes) in [
+        (dir.join("u.uni"), "0x41 U+0041\n"),
+        (dir.join("k.psf"), "font"),
+        (fonts.join("m.uni"), "0x41 U+0041\n"),
+    ] {
+        std::fs::write(&file, bytes).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    let (out, bare) = (dir.join("u.uni"), dir.join("u"));
+    let kbd = dir.join("k");
+    for lines in [
+        format!("source=file:{}\nunimap={}\n", w.display(), out.display()),
+        format!("source=file:{}\nunimap={}\n", w.display(), bare.display()),
+        format!("source=kbd:{}\n", kbd.display()),
+        format!(
+            "source=file:{}\nstrike=kbd:{}\n",
+            w.display(),
+            kbd.display()
+        ),
+        format!(
+            "source=file:{}\nscript-source=kbd:{}\n",
+            w.display(),
+            kbd.display()
+        ),
+    ] {
+        ask(&mut app, &carrying("big", "made", &lines));
+        turns(&mut lp, &mut app, start);
+        assert!(!app.trial_runs(), "{lines}");
+        assert_eq!(answer(&mut app), said("inactive", "big"), "{lines}");
+        assert_eq!(app.font_name(), "t");
+    }
+    let unimap = fonts.join("m.uni");
+    let lines = format!("source=file:{}\nunimap={}\n", w.display(), unimap.display());
+    ask(&mut app, &carrying("big", "made", &lines));
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "a unimap in a font folder");
+    assert!(told(&app, 0, &unimap), "the helper reads the unimap");
+}
+
+// Each trial that carries a font set draws the lines it carries: a second
+// Use of a set the person edited in the draft draws the edited lines, not
+// the first trial's, though the set keeps its name.
+//
+// References:
+// - The UI spec's fonts and looks page, the task "How do I switch my console to a font I name?", step 4: the console draws the look at once.
+#[test]
+fn a_second_use_of_an_edited_carried_set_draws_its_new_lines() {
+    let dir = Scratch::new("look-trial-carried-edited");
+    let (mut lp, mut app, start, _) = font_seat(&dir, "t");
+    let node = keyboard(&mut app);
+    ask(
+        &mut app,
+        &carrying("big", "made", "source=builtin:unifont\nline-spacing=1\n"),
+    );
+    turns(&mut lp, &mut app, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(answer(&mut app), said("kept", "big"));
+    assert!(
+        drawn(&app, 0).contains("line-spacing=1"),
+        "{}",
+        drawn(&app, 0)
+    );
+    ask(
+        &mut app,
+        &carrying("big", "made", "source=builtin:unifont\nline-spacing=2\n"),
+    );
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "the second trial runs");
+    assert!(
+        drawn(&app, 0).contains("line-spacing=2"),
+        "{}",
+        drawn(&app, 0)
+    );
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert!(
+        drawn(&app, 0).contains("line-spacing=2"),
+        "kept: {}",
+        drawn(&app, 0)
+    );
+}
+
+// A carried font set belongs to the head that tried it: another head
+// that tries a set of the same name and the same lines draws it from a
+// helper of its own, and the first head's session ending leaves the
+// second head's helper in place.
+#[test]
+fn a_carried_set_is_never_shared_between_heads() {
+    let dir = Scratch::new("look-trial-carried-heads");
+    let (mut lp, mut app, start, _) = font_seat_on(&dir, "t", Some(PAIR), &[(1, "A"), (2, "B")]);
+    turns(&mut lp, &mut app, start);
+    let (a, b) = (at(&app, "a"), at(&app, "b"));
+    let text = carrying("big", "made", "source=builtin:unifont\nline-spacing=1\n");
+    let node = keyboard(&mut app);
+    ask_trial(&mut app, "a", &text);
+    turns(&mut lp, &mut app, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(outcome(&mut app, "a"), said("kept", "big"));
+    ask_trial(&mut app, "b", &text);
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "b's trial runs");
+    assert!(key(&app, b).starts_with("made\0"), "{:?}", key(&app, b));
+    assert_ne!(key(&app, a), key(&app, b));
+    let id = app.heads[a].console.id;
+    app.return_font(a, id);
+    turns(&mut lp, &mut app, start);
+    assert!(app.frits.contains_key(&key(&app, b)), "{:?}", helpers(&app));
+}
+
+// A carried font set names layers that the layers' folder does not hold:
+// vtium logs one line for the trial, whatever the number of notes, and
+// none of them through the boot's budget of layer notes, which a program
+// asking for trials could spend.
+#[test]
+fn a_carried_set_s_layer_notes_log_one_line() {
+    let dir = Scratch::new("look-trial-carried-notes");
+    let (mut lp, mut app, start, _) = font_seat(&dir, "t");
+    crate::getty::tests::logged();
+    let lines = "source=builtin:unifont\nlayer=absent-one\nlayer=absent-two\nlayer=absent-three\n";
+    ask(&mut app, &carrying("big", "made", lines));
+    turns(&mut lp, &mut app, start);
+    let notes: Vec<String> = crate::getty::tests::logged()
+        .into_iter()
+        .filter(|line| line.contains("absent-"))
+        .collect();
+    assert_eq!(notes.len(), 1, "{notes:#?}");
+}
+
+// A carried font set with more `source=` lines than a font set holds, or
+// more lines that may name a file than vtium judges, is no trial vtium
+// takes, and vtium judges none of its files: each set below names a file
+// outside every font folder on each such line, and the trial is refused
+// as invalid, not for the file.
+#[test]
+fn a_carried_set_with_too_many_sources_is_invalid_before_any_is_judged() {
+    let dir = Scratch::new("look-trial-carried-many");
+    let (mut lp, mut app, start, _) = font_seat(&dir, "t");
+    let source = format!("source=bdf:{}\n", dir.join("o.bdf").display());
+    let most = vtium_font::set::layer::SET_SOURCES_MAX;
+    let smaller = |n: usize| -> String {
+        (0..n)
+            .map(|i| format!("script-source=bdf:/s{i}.bdf\n"))
+            .collect()
+    };
+    let files = super::look_trial::CARRIED_FILES_MAX;
+    for (lines, over) in [
+        (source.repeat(most), false),
+        (source.repeat(most + 1), true),
+        (format!("{source}{}", smaller(files - 1)), false),
+        (format!("{source}{}", smaller(files)), true),
+    ] {
+        ask(&mut app, &carrying("big", "made", &lines));
+        turns(&mut lp, &mut app, start);
+        assert!(!app.trial_runs());
+        let word = if over { "invalid" } else { "inactive" };
+        assert_eq!(answer(&mut app), said(word, "big"), "{lines}");
+    }
+}
+
+// The display group already draws an installed look whose section names a
+// font set. The trial of a look that names another font set, carried or
+// from the frits' directory, draws that set, as does the look its session
+// keeps once `k` keeps it, and the group's own set comes back when the
+// trial goes back.
+//
+// References:
+// - The UI spec's fonts and looks page, the task "How do I switch my console to a font I name?", step 4: the console draws the look at once, though the pick made its font set in the draft.
+#[test]
+fn a_trial_on_a_group_whose_look_names_a_font_set_draws_the_set_it_tries() {
+    let dir = Scratch::new("look-trial-over-a-look-s-set");
+    let heads = "version = 1\n[look mine]\nfont-name = w\n[display-group a]\nlook = mine\n[rules]\ndisplay connector:mem/A -> a\n";
+    let (mut lp, mut app, start, fonts) = font_seat_on(&dir, "t", Some(heads), &[(1, "A")]);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(key(&app, 0), "w", "before the trial");
+    let node = keyboard(&mut app);
+    // a set of the frits' directory, which the trial goes back from
+    ask_trial(
+        &mut app,
+        "a",
+        "[look mine]\nfont-size = 14\nfont-name = t\n",
+    );
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "the trial runs");
+    assert_eq!(key(&app, 0), "t", "the trial draws the set it tries");
+    app.device_input(node, press(0x78, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(key(&app, 0), "w", "after it went back");
+    // a set only the draft holds, which k keeps
+    let lines = format!("source=bdf:{}\n", fonts.join("w.bdf").display());
+    ask_trial(&mut app, "a", &carrying("mine", "made", &lines));
+    turns(&mut lp, &mut app, start);
+    assert!(key(&app, 0).starts_with("made\0set"), "{:?}", key(&app, 0));
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(outcome(&mut app, "a"), said("kept", "mine"));
+    assert!(
+        key(&app, 0).starts_with("made\0set"),
+        "kept: {:?}",
+        key(&app, 0)
+    );
 }

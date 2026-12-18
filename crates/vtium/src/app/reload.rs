@@ -21,6 +21,13 @@
 //! until the program resets it, and a font it switched to keeps drawing
 //! until its session ends, while a font trial that runs is left as it is.
 //!
+//! A request `next-session` on the control socket says that a new
+//! vtium.conf is installed and waits, as a Save away from the console
+//! leaves it: vtium answers `ok` and changes nothing yet. When a session
+//! ends, as the person logs out, vtium reloads before the console's next
+//! session starts, so that login draws the new file and takes the keys
+//! that wait for a console's next session. A restart reads the file too.
+//!
 //! In one process SIGHUP, or a request to reload on the control socket,
 //! asks for a reload, which runs at the end of the loop's next turn, so a
 //! reload never runs inside a turn, and several signals and requests
@@ -44,6 +51,7 @@
 //! - ADR-1406 D5: a font a program switched stays until its session ends.
 //! - ADR-1406 D6: a change that would end sessions waits for them to end.
 //! - ADR-1406 D8: under the split the drawing process ignores SIGHUP.
+//! - The UI spec's Fonts and looks, decision 2 (docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md): a Save away from the console leaves the running sessions, and the next login on a VT takes the change.
 
 use std::path::Path;
 use std::time::Instant;
@@ -91,6 +99,13 @@ impl Refused {
             Refused::ClosedPolicy => words::RELOAD_CLOSED_POLICY,
         }
     }
+}
+
+/// The log line when `next-session` says that a new vtium.conf is
+/// installed and waits for the next session, in one process or in the
+/// root process under the split.
+pub fn waits_said() -> &'static str {
+    words::RELOAD_WAITS
 }
 
 /// When a changed key that a reload leaves running takes effect.
@@ -240,6 +255,11 @@ impl App {
                     self.reload_due = true;
                     self.asking.push(asked);
                 }
+                crate::control::Request::NextSession => {
+                    log::info!("{}", waits_said());
+                    self.reload_waits = true;
+                    asked.answer(&vtium_settings::control::Answer::Ok(Vec::new()).to_string());
+                }
                 crate::control::Request::HeadActive(name) => {
                     asked.answer(&self.head_active(&name).to_string());
                 }
@@ -272,6 +292,22 @@ impl App {
                 asked.answer(&line);
             }
         }
+    }
+
+    /// Reloads the vtium.conf that `next-session` said waits, as a session
+    /// of head `h` ended, so the console's next session starts with it;
+    /// returns where head `h` is after the reload, by its name, `None`
+    /// where it is gone. While a trial runs, nothing reloads, and the file
+    /// waits for the next session that ends after the trial.
+    pub(super) fn reload_waiting(&mut self, h: usize, now: Instant) -> Option<usize> {
+        if !self.reload_waits || self.trial_runs() {
+            return Some(h);
+        }
+        self.reload_waits = false;
+        let name = self.heads.get(h)?.name().to_owned();
+        let _ = self.reload_at(now);
+        self.state_due = true;
+        self.heads.iter().position(|head| head.name() == name)
     }
 
     /// Reads vtium.conf and the batch again and applies them, as the
@@ -308,9 +344,12 @@ impl App {
     /// the log names each changed key that waits. Returns those keys, or
     /// why nothing changed. The configuration a session kept from a
     /// preview, then the looks that sessions kept, are laid over the file
-    /// first, so a reload keeps each (`kept_conf.rs`, `look_trial.rs`).
+    /// first, so a reload keeps each (`kept_conf.rs`, `look_trial.rs`). A
+    /// kept configuration that the file no longer fits yields to the file.
     pub(super) fn apply(&mut self, mut loaded: Loaded, now: Instant) -> Reloaded {
-        let installed = self.lay_kept_conf(&mut loaded);
+        let installed = self
+            .lay_kept_conf(&mut loaded)
+            .and_then(|laid| self.fit_kept_conf(&mut loaded, laid));
         let kept = self.lay_kept_looks(&mut loaded);
         let start = self.admit(&loaded)?;
         if let (Some(conf), Some(laid)) = (self.kept_conf.as_mut(), installed) {
@@ -349,14 +388,25 @@ impl App {
             crate::warn::warn(w);
         }
         let start = self.head_file(&loaded.path, &loaded.file);
-        let refused = match &loaded.file {
-            File::Read(_) => App::refusal(self.outcome.policy, start.read(), &loaded.reports),
-            File::Missing => Some(Refused::Missing),
-            File::Untrusted(_) | File::Inaccessible => Some(Refused::Untrusted),
-        };
-        match refused {
+        match self.refused(&loaded.file, &start, &loaded.reports) {
             Some(why) => Err(why),
             None => Ok(start),
+        }
+    }
+
+    /// Why `file`, whose heads' start is `start` and whose top level gave
+    /// `reports`, does not apply while the running policy runs, or `None`
+    /// when it applies. It logs nothing.
+    pub(super) fn refused(
+        &self,
+        file: &File,
+        start: &crate::head::Start,
+        reports: &[crate::config::Report],
+    ) -> Option<Refused> {
+        match file {
+            File::Read(_) => App::refusal(self.outcome.policy, start.read(), reports),
+            File::Missing => Some(Refused::Missing),
+            File::Untrusted(_) | File::Inaccessible => Some(Refused::Untrusted),
         }
     }
 

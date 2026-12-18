@@ -514,7 +514,7 @@ GALLERY := tools/gallery/gallery
 .PHONY: config-release
 config-release: ## Build vtium-config, the configuration tool, and vtium-font-helper, the font helper, for INSTALL_TARGET (default x86_64-unknown-linux-gnu) against its glibc 2.36 sysroot, target/INSTALL_TARGET/release/vtium-config and vtium-font-helper
 	tools/arm/sysroot fetch $(INSTALL_ARCH)
-	$(build_settings)cargo build --release -p vtium-config -p vtium-font-helper --target $(INSTALL_TARGET)
+	$(config_settings)cargo build --release -p vtium-config -p vtium-font-helper --target $(INSTALL_TARGET)
 	$(call check-glibc,$(CONFIG_RELEASE))
 	$(call check-glibc,$(FONT_HELPER_RELEASE))
 
@@ -734,6 +734,9 @@ TERMINFO_SRC := $(VTIUM_INSTALL)/xterm-vtium.ti
 # no console. It refuses each of the settings named on make's command line,
 # because it could not give that setting to the binary.
 build_settings = $(if $(HWACCEL),VTIUM_HWACCEL=$(HWACCEL) )$(if $(DISPLAY_BUFFERS),VTIUM_DISPLAY_BUFFERS=$(DISPLAY_BUFFERS) )$(if $(DEFAULT_FONT),VTIUM_DEFAULT_FONT=$(DEFAULT_FONT) )
+# vtium-config builds separately, without the console's features.
+# Pass the minspec order on a build with no explicit font or features.
+config_settings = $(build_settings)$(if $(strip $(DEFAULT_FONT) $(FEATURES)),,VTIUM_DEFAULT_FONT=terminus )
 SETTINGS_GOALS := install install-build install-tree minspec vt-dev-console config-release image-release $(VT_GOALS) vt-install tier3 tier3-minimal tier3-images tier3-nosystemd
 ifneq ($(filter $(SETTINGS_GOALS),$(MAKECMDGOALS)),)
 ifneq ($(and $(HWACCEL),$(filter-out on off,$(HWACCEL))$(word 2,$(HWACCEL))),)
@@ -797,7 +800,7 @@ install-build: ## Build what make install stages, for PREFIX (default /usr/local
 ifneq ($(IMAGES),)
 	grep -qaF '$(PREFIX)/bin/vtium-image' $(INSTALL_TARGET_DIR)/minspec/vtium || { echo "$(INSTALL_TARGET_DIR)/minspec/vtium does not start its image helper at $(PREFIX)/bin/vtium-image" >&2; exit 1; }
 endif
-	$(build_settings)$(package_folders) $(call build-dir,$(INSTALL_TARGET_DIR)) cargo build $(CARGO_BUILD_FLAGS) --release -p vtium-config -p vtium-font-helper -p vtium-clipboard $(if $(IMAGES),-p vtium-image-helper) --target-dir $(INSTALL_TARGET_DIR)
+	$(config_settings)$(package_folders) $(call build-dir,$(INSTALL_TARGET_DIR)) cargo build $(CARGO_BUILD_FLAGS) --release -p vtium-config -p vtium-font-helper -p vtium-clipboard $(if $(IMAGES),-p vtium-image-helper) --target-dir $(INSTALL_TARGET_DIR)
 
 .PHONY: install
 install: font-files-check install-build ## Stage what the vtium package ships under DESTDIR=DIR, for PREFIX (default /usr/local), PKGNAME (default vtium) and FRITS='...' (default terminus cullet-mono jetbrains-mono unifont-icons unscii-icons), with the font files make font-files and make cullet-mono stage: make install DESTDIR=DIR PREFIX=/usr

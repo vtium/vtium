@@ -156,9 +156,10 @@ impl From<vtium_sandbox::MissingLandlock> for NoDomain {
 /// it, each as far as the kernel's landlock version knows it. The domain
 /// leaves reads open, because a helper that vtium-config starts reads a
 /// font in a user's folder to preview it ([`DescribeAsk`]). The console's
-/// helper opens a font only through its gate, which takes only the active
-/// fonts. Returns `None` when the domain is in force, and otherwise why
-/// the kernel gives none; the helper then runs as before, without it.
+/// helper opens a font, and a unimap named by its path, only through its
+/// gate, which takes only the active fonts. Returns `None` when the
+/// domain is in force, and otherwise why the kernel gives none; the
+/// helper then runs as before, without it.
 ///
 /// References:
 /// - ADR-1200 D15: the domain and what it refuses (the maintainer,

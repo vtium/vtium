@@ -9347,8 +9347,8 @@ class TrialTest(unittest.TestCase):
         self.assertIn("policy = open", t3_heads.guest_conf(v).splitlines())
         self.assertEqual(t3_scenario.variant_cases("trial"), t3_trial.CASES)
         self.assertEqual(t3_trial.CASES, ["trial-kept", "trial-revert", "trial-killed",
-                                          "trial-reload", "trial-restart", "trial-look",
-                                          "trial-preview"])
+                                          "trial-reload", "trial-restart", "trial-away",
+                                          "trial-look", "trial-preview"])
         # the shell types the look's request, its query and the line that
         # names its session on the console's keyboard, and the request
         # carries the look whole
@@ -12814,12 +12814,17 @@ class UseCasesTest(unittest.TestCase):
                     "case $last in *no-edid) echo \"use-cases: the guest has 0 displays on a card "
                     "with no path\" >&2; exit 3;; *broken) echo \"use-cases: a line that does "
                     "not read\" >&2; exit 2;; esac\n"
-                    "mkdir -p \"$3/$last\" && : > \"$3/$last/plan.tsv\"\n")
+                    "mkdir -p \"$3/$last\" && : > \"$3/$last/plan.tsv\"\n"
+                    "case $last in *log-in) printf 'step\\t2\\nlogin\\t2\\n' "
+                    "> \"$3/$last/plan.tsv\";; esac\n")
         os.chmod(program, 0o755)
         plans = os.path.join(d.name, "plans")
-        names = ["heads/no-edid", "heads/broken", "looks/new"]
+        names = ["heads/no-edid", "heads/broken", "looks/new", "looks/log-in"]
         unplanned = t3_use_cases.plan_cases(program, plans, "guest.devices", names)
-        self.assertEqual(sorted(unplanned), ["heads/broken", "heads/no-edid"])
+        self.assertEqual(sorted(unplanned), ["heads/broken", "heads/no-edid", "looks/log-in"])
+        # a case that logs out of the console would end the session that
+        # plays it, so this runner skips it
+        self.assertEqual(unplanned["looks/log-in"], (True, t3_use_cases.LOGS_OUT))
         self.assertEqual(unplanned["heads/no-edid"][0], True)
         self.assertIn("0 displays on a card with no path", unplanned["heads/no-edid"][1])
         self.assertEqual(unplanned["heads/broken"], (False, "use-cases: a line that does not read"))

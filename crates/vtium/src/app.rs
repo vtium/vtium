@@ -183,6 +183,7 @@ mod key_order;
 pub mod keyboard_layout;
 #[cfg(test)]
 mod login_scope;
+mod look_fonts;
 mod look_trial;
 #[cfg(test)]
 mod look_trial_tests;
@@ -586,6 +587,10 @@ pub struct App {
     supervisor: crate::survive::supervisor::Supervisor,
     /// A reload was asked for, which the turn's end runs.
     reload_due: bool,
+    /// A new vtium.conf is installed and waits for the next session that
+    /// ends, which reloads it before the console's next session starts
+    /// (`next-session` on the control socket).
+    reload_waits: bool,
     /// The control socket and who may use it, where vtium listens on one:
     /// in one process as root on a VT.
     control: Option<(crate::control::Listener, crate::control::Who)>,
@@ -843,6 +848,7 @@ impl App {
             kept_conf: None,
             supervisor: crate::survive::supervisor::Supervisor::Unwatched,
             reload_due: false,
+            reload_waits: false,
             control: None,
             asking: Vec::new(),
             notifier: None,

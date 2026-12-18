@@ -38,7 +38,7 @@ fn glyph_source_range(name: &str) -> Option<Range> {
 
 /// The keys of a frit and its layers, apart from `glyph-source-<range>=`,
 /// whose ranges are [`GLYPH_SOURCE_RANGES`].
-pub(super) const KEYS: [&str; 23] = [
+pub const KEYS: [&str; 23] = [
     "name",
     "source",
     "layer",

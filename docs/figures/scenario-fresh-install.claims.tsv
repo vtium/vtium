@@ -12,7 +12,7 @@ vtium-config names the draft it makes for the machine's hostname	crates/vtium-co
 a draft made from nothing holds the comment at the top of vtium.conf	crates/vtium-config-core/src/drafts.rs	HEADER
 [Ctrl+F] finds the key in Settings	docs/architecture/platform/ADR-1403-keys.tsv	enter.typing.find
 Settings writes a top-level key as KEY=VALUE	crates/vtium-config-core/src/ops.rs	set_top
-the one problem: 1 font that the configuration uses is not active	crates/vtium-config-core/src/fontuse/activate/words.rs	problem
+the one problem: 1 font that the configuration uses is not active	crates/vtium-config-tui/src/sheets/words.rs	inactive_line
 transition [A] Activate needed (1)	docs/architecture/platform/ADR-1403-keys.tsv	shift-a.view.fonts
 Activated 1 font that the configuration uses. Press [Ctrl+Z] to undo.	crates/vtium-config-core/src/fontuse/activate/words.rs	activated
 with nothing to activate: Every font that the configuration uses is active.	crates/vtium-config-core/src/fontuse/activate/words.rs	ALL_ACTIVE

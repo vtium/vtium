@@ -128,6 +128,70 @@ pub fn path_source(path: &str) -> String {
     format!("{kind}:{path}")
 }
 
+/// The extensions of an outline font file, which the font helper's
+/// search for a family takes.
+const OUTLINE: [&str; 4] = ["ttf", "otf", "ttc", "otc"];
+
+/// `name` lowercased with its blanks left out, and for an outline font
+/// its `-` and `_` too, as the font helper compares a family with a file's
+/// name.
+fn family_key(name: &str, outline: bool) -> String {
+    name.chars()
+        .filter(|c| !c.is_whitespace() && !(outline && matches!(c, '-' | '_')))
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// `name` less a compression's suffix and then a kbd font's suffix.
+fn console_stem(name: &str) -> &str {
+    let name = batch::COMPRESSED
+        .iter()
+        .filter(|z| !z.is_empty())
+        .find_map(|z| name.strip_suffix(z))
+        .unwrap_or(name);
+    batch::FONT_SUFFIXES
+        .iter()
+        .filter(|s| !s.is_empty())
+        .find_map(|s| name.strip_suffix(s))
+        .unwrap_or(name)
+}
+
+/// Whether the font file named `file` is one that a `font:` source of
+/// `family` takes by its name, as the font helper's search takes it among
+/// the files it may open. A kbd console font, `console`, is named for the
+/// family less its suffixes, with case and blanks ignored. An outline
+/// file, a TrueType or OpenType file or collection, is named for the
+/// family alone or with `Regular` after it, with case, blanks, `-` and `_`
+/// ignored. A style that a font set draws from a file of its own has a
+/// source of its own, whose family names the style, as `font:DejaVu Sans
+/// Mono Bold Oblique` names `DejaVuSansMono-BoldOblique.ttf`.
+///
+/// The trial of a look draws, of the files a font set names by a family
+/// and the batch does not list, only these, so the console and
+/// vtium-config agree on which files the trial draws without opening any
+/// of them. A file that holds the family under another name draws once
+/// Save activates it.
+///
+/// References:
+/// - ADR-1500 D8: how a `font:` source finds its file, the files named for the family first.
+/// - The UI spec's fonts and looks page, decision 1 (docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md): Use draws a font that is installed for everyone and trusted but not active yet.
+pub fn named_for(file: &str, family: &str, console: bool) -> bool {
+    if console {
+        let key = family_key(family, false);
+        return !key.is_empty() && family_key(console_stem(file), false) == key;
+    }
+    let key = family_key(family, true);
+    let Some((stem, ext)) = file.rsplit_once('.') else {
+        return false;
+    };
+    if key.is_empty() || !OUTLINE.iter().any(|o| o.eq_ignore_ascii_case(ext)) {
+        return false;
+    }
+    let stem = family_key(stem, true);
+    stem.strip_prefix(&key)
+        .is_some_and(|rest| rest.is_empty() || rest == "regular")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -208,5 +272,45 @@ mod tests {
         ] {
             assert_eq!(path_source(path), format!("{kind}:{path}"), "{path}");
         }
+    }
+
+    // A `font:` source draws, of the files the batch does not list, only
+    // those the font helper takes by their names: an outline file named
+    // for the family alone or with `Regular` after it, with case, blanks,
+    // `-` and `_` ignored, and a kbd console font named for the family. A
+    // style's own source names the style in its family, so its file is
+    // named for that.
+    #[test]
+    fn a_family_s_file_is_named_for_it_as_the_font_helper_finds_it() {
+        for (file, family) in [
+            ("CascadiaCodeNF.ttf", "Cascadia Code NF"),
+            ("CascadiaCodeNF-Regular.ttf", "Cascadia Code NF"),
+            ("cascadia_code_nf-regular.TTF", "Cascadia Code NF"),
+            ("CascadiaCodeNF-Bold.otf", "Cascadia Code NF Bold"),
+            (
+                "DejaVuSansMono-BoldOblique.ttf",
+                "DejaVu Sans Mono Bold Oblique",
+            ),
+            (
+                "CascadiaCodeNF-BoldItalic.ttc",
+                "Cascadia Code NF Bold Italic",
+            ),
+        ] {
+            assert!(named_for(file, family, false), "{file} for {family}");
+        }
+        for (file, family) in [
+            ("CascadiaCodeNF-Bold.ttf", "Cascadia Code NF"),
+            ("CascadiaCodeNFMono-Regular.ttf", "Cascadia Code NF"),
+            ("CaskaydiaCove.ttf", "Cascadia Code NF"),
+            ("CascadiaCodeNF-Regular.bdf", "Cascadia Code NF"),
+            ("CascadiaCodeNF", "Cascadia Code NF"),
+            ("x.ttf", ""),
+        ] {
+            assert!(!named_for(file, family, false), "{file} for {family}");
+        }
+        assert!(named_for("ter-v16n.psf.gz", "ter-v16n", true));
+        assert!(named_for("Ter-V16N.psfu", "ter-v16n", true));
+        assert!(!named_for("ter-v16b.psf.gz", "ter-v16n", true));
+        assert!(!named_for("terv16n.psf.gz", "ter-v16n", true));
     }
 }

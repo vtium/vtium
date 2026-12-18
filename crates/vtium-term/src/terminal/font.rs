@@ -24,7 +24,9 @@
 //! - `OSC 50 ; trial:look:TEXT ST` asks for the trial of a look. TEXT is
 //!   base64 (RFC 4648, section 4) of vtium.conf text, UTF-8 of at most
 //!   [`LOOK_TRIAL_MAX`](crate::LOOK_TRIAL_MAX) bytes, that holds the look's
-//!   `[look NAME]` section. The host reads the look from
+//!   `[look NAME]` section, and after it the font set the look names
+//!   where that set exists only in the client's draft, which the terminal
+//!   passes on as it is. The host reads the look from
 //!   [`Terminal::take_look_trial`](crate::Terminal::take_look_trial), tries
 //!   it on its own display, with its own banner and countdown, and keeps it
 //!   only when a person at the machine says so. Text that is not base64,

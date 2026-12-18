@@ -200,10 +200,10 @@ const CLIPBOARD: Bound = bound! {
 
 const LOOK_TRIAL: Bound = bound! {
     name: "LOOK_TRIAL_MAX",
-    value: 4096,
-    what: "Bytes of the vtium.conf text one OSC 50 `trial:look:` request carries, decoded from base64, which the terminal holds until the host takes them; a later request replaces one the host has not taken",
+    value: 5120,
+    what: "Bytes of the vtium.conf text one OSC 50 `trial:look:` request carries, decoded from base64, with the font set it carries where that set exists only in a client's draft, which the terminal holds until the host takes them; a later request replaces one the host has not taken",
     past: "The request is dropped whole, and no trial starts",
-    cite: "vtium's own: a page of memory; one look's section of vtium.conf sets each of the 19 keys a look takes on a line of its own in well under 2 KiB",
+    cite: "vtium's own: 4 KiB for the look, a page of memory, since one look's section of vtium.conf sets each of the 19 keys a look takes on a line of its own in well under 2 KiB, and 1 KiB for the font set that vtium-config makes when a person picks a font, which holds its heading, a comment, its name, one source, a `check=` line and three layers, with the font's name and path each well under 256 bytes",
 };
 
 const SGR_STACK: Bound = bound! {

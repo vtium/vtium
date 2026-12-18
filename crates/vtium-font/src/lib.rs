@@ -103,7 +103,8 @@ pub use bounds::{
     SET_RECORD_BYTES_MAX, SET_RUNS_MAX, SET_SECTIONS_MAX, SET_STRIKES_MAX,
 };
 pub use face::{
-    Cell, Decorations, Doubled, Drawn, Face, Font, REPLACEMENT, ScriptFrom, Style, Width,
+    Cell, Decorations, Doubled, Drawn, FALLBACK_SIZE, Face, Font, REPLACEMENT, ScriptFrom, Style,
+    Width, auto_size, small_display,
 };
 pub use glyph::{Format, Glyph, Ink, Narrowing};
 pub use policy::{Coverage, Missing, RangeCoverage, Source, SpritePolicy};

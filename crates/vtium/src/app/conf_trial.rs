@@ -160,6 +160,10 @@ pub(super) struct Ran {
     /// `None` where no session kept a preview's configuration when the
     /// trial began.
     installed: Option<super::kept_conf::Laid>,
+    /// The configuration that a session kept from a preview no longer fits
+    /// the candidate, so the trial runs the candidate on its own, and the
+    /// kept configuration goes once the trial is kept.
+    yields: bool,
     /// The installed file that runs again once the trial ends, where the
     /// session that kept a preview's configuration ended while the trial
     /// ran.
@@ -444,6 +448,7 @@ impl App {
             kept,
             ended: Vec::new(),
             installed: None,
+            yields: false,
             dropped: None,
         };
         self.ran = Some(ran);
@@ -512,7 +517,8 @@ impl App {
     /// again at a session's end and at a reload, and the batch from its
     /// installed place. Where a session keeps a preview's configuration,
     /// the candidate as it was read is the installed file it lies over from
-    /// now on. Returns whether a trial ran.
+    /// now on, or, where it no longer fit the candidate, it goes. Returns
+    /// whether a trial ran.
     pub fn keep(&mut self) -> bool {
         let Some(ran) = self.ran.take() else {
             return false;
@@ -532,6 +538,9 @@ impl App {
         if let Some(dropped) = &ran.dropped {
             let from = ran.installed.as_ref().map(|i| &i.installed.config);
             dropped.restore(&mut self.config, from);
+        }
+        if ran.yields {
+            self.yield_kept_conf_to_trial();
         }
         if let (Some(conf), Some(laid)) = (self.kept_conf.as_mut(), ran.installed) {
             conf.applied(laid);
@@ -644,8 +653,10 @@ impl App {
                     self.begin_trial(Kind::Preview, Some(session), asked, now);
                 }
                 // the listener answers `installed` itself, and `reload_turn`
-                // takes each `reload`, `head active` and `identify`
+                // takes each `reload`, `next-session`, `head active` and
+                // `identify`
                 Request::Reload
+                | Request::NextSession
                 | Request::Installed
                 | Request::HeadActive(_)
                 | Request::Identify => {
@@ -704,8 +715,11 @@ impl App {
     /// candidate staged in the run directory's `trial/`, lays over it the
     /// configuration a session kept from a preview and the looks that
     /// sessions kept, tries it, and holds the connection, or answers why
-    /// nothing was tried. A `trial` whose candidate changes nothing that
-    /// runs answers `runs`, and nothing changes. A preview, which
+    /// nothing was tried. A candidate that the configuration a session
+    /// kept no longer fits is tried on its own, and the kept configuration
+    /// goes only once the trial is kept (`kept_conf.rs`). A `trial` whose
+    /// candidate changes nothing that runs answers `runs`, and nothing
+    /// changes. A preview, which
     /// `preview` names as `Some`, is tried for the session it names, which
     /// must run here, and its candidate takes the place of a configuration
     /// a session kept before, so nothing is laid over it but the looks. A
@@ -741,10 +755,13 @@ impl App {
             return;
         };
         let raw = super::reload::bytes_of(&loaded.file);
-        let installed = match session {
-            None => self.lay_kept_conf(&mut loaded),
+        let fitted = match session {
+            None => self
+                .lay_kept_conf(&mut loaded)
+                .map(|laid| self.fit_kept_trial(&mut loaded, laid)),
             Some(_) => None,
         };
+        let (installed, yields) = fitted.map_or((None, false), |(laid, y)| (Some(laid), y));
         if session.is_some() && self.closes_policy(&loaded) {
             log::warn!("{}", words::PREVIEW_CLOSES_POLICY);
             asked.answer(&Answer::ClosesPolicy.to_string());
@@ -768,6 +785,7 @@ impl App {
                     serving.preview = session.map(|s| (s, raw));
                     ran.serving = Some(serving);
                     ran.installed = installed;
+                    ran.yields = yields;
                 }
                 // the displays wake at once, as a key would wake them
                 self.activity(now);
@@ -856,6 +874,8 @@ impl App {
     pub(super) fn end_back(&mut self, answer: Option<&Answer>, outcome: TrialOutcome) {
         let serving = self.ran.as_mut().and_then(|r| r.serving.take());
         self.go_back();
+        // the head that tried a look draws from the helper it shares again
+        self.own_helpers();
         match serving.map(|s| s.asker) {
             Some(Asker::Socket(held)) => {
                 if let Some(answer) = answer {

@@ -31,8 +31,8 @@
 <text x="44" y="360" font-size="13" fill="#2f6fb0">Settings: font-name = cullet-mono</text>
 <text x="44" y="376" font-size="12" fill="#1f2933">[Ctrl+F] font-name, [Enter], [Enter], type the</text>
 <text x="44" y="392" font-size="12" fill="#1f2933">name, [Enter]. The top row counts 1 problem:</text>
-<text x="44" y="408" font-size="12" xml:space="preserve" fill="#3e4c59">"Fonts  1 font that the configuration uses is not</text>
-<text x="44" y="424" font-size="12" fill="#3e4c59">active". Noto Color Emoji waits to be activated.</text>
+<text x="44" y="408" font-size="12" xml:space="preserve" fill="#3e4c59">"A font that the configuration uses is not</text>
+<text x="44" y="424" font-size="12" fill="#3e4c59">active." Noto Color Emoji waits to be activated.</text>
 <rect x="32" y="458" width="416" height="112" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="478" font-size="13" fill="#2f6fb0">[Alt+N] Fonts, then [A] Activate needed (1)</text>
 <text x="44" y="494" font-size="12" fill="#3e4c59">"Activated 1 font that the configuration uses.</text>

@@ -342,6 +342,11 @@ pub struct Helper {
     /// test that moves its clock only once the helper's frames are in.
     #[cfg(test)]
     taken: u64,
+    /// How many times [`Helper::begin_again`] started the helper again,
+    /// for a test that a trial on one head leaves another head's helper
+    /// running.
+    #[cfg(test)]
+    begun: u32,
     /// The pointer ask the helper has not answered whole, its frames so
     /// far, and when it was sent.
     pointer: Option<(crate::pointer_file::Reply, Instant)>,
@@ -432,6 +437,8 @@ impl Helper {
             root: None,
             #[cfg(test)]
             taken: 0,
+            #[cfg(test)]
+            begun: 0,
             pointer: None,
             pointer_done: None,
             pointers_only: false,
@@ -498,6 +505,13 @@ impl Helper {
             .fold(0, |mask, (i, _)| mask | bit(i))
     }
 
+    /// The active fonts' request this helper sends first at each start,
+    /// for a test of which fonts a helper draws.
+    #[cfg(test)]
+    pub(crate) fn active(&self) -> Option<&[u8]> {
+        self.launcher.active()
+    }
+
     /// Tells the helper the active fonts of `launcher`, the console's
     /// launcher once the batch changed at a new login: the request goes to
     /// the running helper at once, and to each helper started after this
@@ -530,6 +544,10 @@ impl Helper {
     /// References:
     /// - ADR-1205 D4, its note of 2026-11-19: an activation or a deactivation takes effect at the next login, with no restart.
     pub fn begin_again(&mut self, launcher: &Launcher) {
+        #[cfg(test)]
+        {
+            self.begun = self.begun.saturating_add(1);
+        }
         self.launcher.active.clone_from(&launcher.active);
         self.deferred.extend(self.late.drain(..));
         self.stop();
@@ -1128,6 +1146,12 @@ impl Helper {
     #[cfg(test)]
     pub(crate) fn used(&self) -> (u32, u32) {
         (self.restarts(), self.left_out())
+    }
+
+    /// How many times [`Helper::begin_again`] started the helper again.
+    #[cfg(test)]
+    pub(crate) fn begun(&self) -> u32 {
+        self.begun
     }
 
     /// The heights of the cell queries the running helper has been asked

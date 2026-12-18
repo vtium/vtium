@@ -49,11 +49,11 @@ use crate::outcome::scope;
 mod lines;
 mod parser;
 
-pub use lines::escape_label;
 pub(crate) use lines::{
     CONF_HEAD_KEYS, DISPLAY_GROUP, OLD_DISPLAY_GROUP, POLICY, RESERVED, Takes, VTLOOK, blanks,
     content, content_range, good_name, key_value, range, rule_line, rules_heading, takes,
 };
+pub use lines::{escape_label, table_value};
 
 /// A valid head file, or what survives of one, and what its check found.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

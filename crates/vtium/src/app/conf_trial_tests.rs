@@ -843,6 +843,352 @@ fn a_reload_of_other_parts_keeps_the_kept_preview() {
     assert!(runs.contains("[look big]"), "{runs}");
 }
 
+/// The installed file of [`kept_route_of_c`]: [`TWO`] with a third
+/// display group, `c`, that no rule names.
+const THREE: &str = "palette = legacy\nversion = 1\n[display-group a]\n[display-group b]\n[display-group c]\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
+
+/// The rule that the route kept in [`kept_route_of_c`] adds: display C,
+/// which is not there, goes to `c`.
+const TO_C: &str = "display connector:mem/C -> c\n";
+
+/// A seat that runs [`THREE`], whose session on head `a` kept a preview
+/// that sets the nord color scheme and sends display C to `c`; with its
+/// loop.
+fn kept_route_of_c(dir: &Path) -> (Loop<App>, App) {
+    let candidate = THREE
+        .replace("legacy", "nord")
+        .replace("[rules]\n", &format!("[rules]\n{TO_C}"));
+    let (mut lp, mut app, path) = served_with(dir, THREE, &candidate);
+    let node = keyboard(&mut app);
+    let start = Instant::now();
+    let preview = ask(&path, &preview_for(&app, "a"));
+    turns(&mut lp, &mut app, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    assert_eq!(heard(&mut lp, &mut app, &preview, start), "ok");
+    assert_eq!(drawn(&app), Palette::named("nord").unwrap().color(1));
+    (lp, app)
+}
+
+// A kept route yields to an installed file that it no longer fits. Root
+// removes display group `c`, which only the kept rules name, and leaves
+// the rules as the kept route's base has them. Laid over root's file, the
+// kept rules would name a display group that is not there, and every
+// reload would be refused until the session ends. So the reload applies
+// root's file without the route, and the log says so in one line. The
+// route does not come back at the next reload.
+//
+// References:
+// - The UI spec's rules on every screen, rule 4: a confirmed route lasts as long as a confirmed look, through a reload.
+#[test]
+fn a_reload_the_kept_route_no_longer_fits_runs_the_installed_file() {
+    let dir = Scratch::new("conf-trial-kept-unfit");
+    let (mut lp, mut app) = kept_route_of_c(&dir);
+    let console = app.heads[super::reload_tests::at(&app, "a")].console.id;
+    crate::getty::tests::logged();
+    let root = THREE.replace("[display-group c]\n", "");
+    conf(&dir, &root);
+    assert!(app.reload().is_ok(), "root's file applies");
+    turns(&mut lp, &mut app, Instant::now());
+    assert_eq!(
+        String::from_utf8_lossy(&app.running_file),
+        root,
+        "root's file runs, without the route"
+    );
+    assert_eq!(app.config.text(&keys::PALETTE), Some("legacy"));
+    assert_eq!(drawn(&app), Palette::named("legacy").unwrap().color(1));
+    let yielded = super::words::route_yielded("a", console);
+    assert_eq!(
+        crate::getty::tests::logged()
+            .iter()
+            .filter(|l| **l == yielded)
+            .count(),
+        1,
+        "one line says the route went"
+    );
+    assert_eq!(app.reload(), Ok(Vec::new()), "the next reload");
+    turns(&mut lp, &mut app, Instant::now());
+    assert_eq!(String::from_utf8_lossy(&app.running_file), root);
+}
+
+// Under the split, the root process checks root's file alone, which
+// applies, and orders the reload. The drawing process, which holds the
+// kept route, applies root's file without the route and answers that the
+// reload applied, so both processes run one file.
+#[cfg(feature = "split")]
+#[test]
+fn under_the_split_a_reload_the_kept_route_no_longer_fits_applies() {
+    use std::os::fd::AsFd;
+    use std::rc::Rc;
+    use vtium_broker_protocol::{ConfFile, Courier, Got, Link, Order, Reloaded, Request};
+    let dir = Scratch::new("conf-trial-kept-unfit-split");
+    let (mut lp, mut app) = kept_route_of_c(&dir);
+    let (root, theirs) = Link::pair().unwrap();
+    app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+        .unwrap();
+    let file = THREE.replace("[display-group c]\n", "");
+    conf(&dir, &file);
+    let (conf, fd) = ConfFile::file(file.as_bytes()).unwrap().unwrap();
+    root.order(&Order::Reload(conf), Some(fd.as_fd())).unwrap();
+    let mut answer = None;
+    for _ in 0..1000 {
+        lp.dispatch(Some(Duration::from_millis(10)), &mut app)
+            .unwrap();
+        while let Got::Message(Ok(request)) = root.next_request().unwrap() {
+            if let Request::Reloaded(reloaded) = request {
+                answer = Some(reloaded);
+            }
+        }
+        if answer.is_some() {
+            break;
+        }
+    }
+    assert!(
+        matches!(answer, Some(Reloaded::Applied { .. })),
+        "{answer:?}"
+    );
+    assert_eq!(String::from_utf8_lossy(&app.running_file), file);
+}
+
+// A file that does not apply without the kept route either is refused as
+// before, and the route stays, since the route is not what refused it:
+// root's rules name a display group that is not there. The next file
+// that applies keeps the route.
+#[test]
+fn a_file_refused_without_the_kept_route_keeps_the_route() {
+    let dir = Scratch::new("conf-trial-kept-refused");
+    let (mut lp, mut app) = kept_route_of_c(&dir);
+    crate::getty::tests::logged();
+    let refused = THREE.replace("[rules]\n", "[rules]\ndisplay connector:mem/D -> d\n");
+    conf(&dir, &refused);
+    assert_eq!(app.reload(), Err(super::reload::Refused::Invalid));
+    turns(&mut lp, &mut app, Instant::now());
+    assert!(String::from_utf8_lossy(&app.running_file).contains(TO_C));
+    assert_eq!(drawn(&app), Palette::named("nord").unwrap().color(1));
+    conf(&dir, &format!("{THREE}[look big]\nfont-size = 20\n"));
+    assert_eq!(app.reload(), Ok(Vec::new()), "a file that applies");
+    turns(&mut lp, &mut app, Instant::now());
+    assert!(
+        String::from_utf8_lossy(&app.running_file).contains(TO_C),
+        "the route stays"
+    );
+}
+
+/// The candidate of a Save that removes display group `c`, which only the
+/// rules that [`kept_route_of_c`] kept name: [`THREE`] without `c`.
+fn without_c() -> String {
+    THREE.replace("[display-group c]\n", "")
+}
+
+/// How many lines of the log since the last call say that the route of
+/// [`kept_route_of_c`] went at a kept trial.
+fn yields_logged(app: &App) -> usize {
+    let console = app.heads[super::reload_tests::at(app, "a")].console.id;
+    let yielded = super::words::route_yielded_to_trial("a", console);
+    crate::getty::tests::logged()
+        .iter()
+        .filter(|l| **l == yielded)
+        .count()
+}
+
+// A Save's trial that the kept route no longer fits runs the candidate on
+// its own. The candidate removes display group `c`, which only the kept
+// rules name: laid over it, the kept rules would name a display group
+// that is not there, and the Save could not be tried until the session
+// ends. `k` keeps the candidate, and once vtium-config has installed it,
+// the route goes, which the log says in one line. A reload of the
+// installed candidate does not bring the route back.
+//
+// References:
+// - The UI spec's rules on every screen, rule 4: a confirmed route lasts as long as a confirmed look, through a reload.
+// - The UI spec's rules on every screen, rule 5: a Save is tried, and `k` keeps it.
+#[test]
+fn a_save_the_kept_route_no_longer_fits_is_tried_and_k_drops_the_route() {
+    let dir = Scratch::new("conf-trial-kept-unfit-save");
+    let (mut lp, mut app) = kept_route_of_c(&dir);
+    let saved = without_c();
+    conf(&dir.join("trial"), &saved);
+    yields_logged(&app);
+    let trial = ask(&dir.join("control"), "trial");
+    assert_eq!(heard(&mut lp, &mut app, &trial, Instant::now()), "ok");
+    assert_eq!(
+        String::from_utf8_lossy(&app.running_file),
+        saved,
+        "the candidate runs on its own"
+    );
+    assert_eq!(drawn(&app), Palette::named("legacy").unwrap().color(1));
+    assert!(app.trial_answered(true), "k");
+    assert_eq!(heard(&mut lp, &mut app, &trial, Instant::now()), "kept");
+    say(&trial, "installed");
+    assert_eq!(
+        heard(&mut lp, &mut app, &trial, Instant::now()),
+        "",
+        "closed"
+    );
+    assert!(!app.trial_runs());
+    assert_eq!(yields_logged(&app), 1, "one line says the route went");
+    conf(&dir, &saved);
+    assert_eq!(
+        app.reload(),
+        Ok(Vec::new()),
+        "a reload of the installed file"
+    );
+    turns(&mut lp, &mut app, Instant::now());
+    assert_eq!(String::from_utf8_lossy(&app.running_file), saved);
+    assert_eq!(drawn(&app), Palette::named("legacy").unwrap().color(1));
+}
+
+// A Save's trial that ran without the kept route goes back to what ran
+// before, the route included, on any key other than `k` and at the end
+// of its count. The route then lasts through a reload as before, and no
+// line says it went.
+#[test]
+fn a_save_the_kept_route_no_longer_fits_goes_back_with_the_route() {
+    let dir = Scratch::new("conf-trial-kept-unfit-back");
+    let (mut lp, mut app) = kept_route_of_c(&dir);
+    let saved = without_c();
+    conf(&dir.join("trial"), &saved);
+    yields_logged(&app);
+    let runs_route = |app: &App| {
+        let runs = String::from_utf8_lossy(&app.running_file).into_owned();
+        runs.contains(TO_C) && runs.contains("[display-group c]")
+    };
+    let nord = Palette::named("nord").unwrap().color(1);
+    let trial = ask(&dir.join("control"), "trial");
+    assert_eq!(heard(&mut lp, &mut app, &trial, Instant::now()), "ok");
+    assert!(!runs_route(&app), "the candidate runs on its own");
+    assert!(app.trial_answered(false), "another key");
+    assert_eq!(
+        heard(&mut lp, &mut app, &trial, Instant::now()),
+        "error reverted"
+    );
+    assert!(runs_route(&app), "the route runs again");
+    assert_eq!(drawn(&app), nord);
+    let start = Instant::now();
+    let trial = ask(&dir.join("control"), "trial");
+    assert_eq!(heard(&mut lp, &mut app, &trial, start), "ok");
+    assert!(!runs_route(&app), "the candidate runs on its own");
+    assert_eq!(
+        heard(&mut lp, &mut app, &trial, start + Duration::from_secs(10)),
+        "error timed-out"
+    );
+    assert!(runs_route(&app), "the route runs again");
+    assert_eq!(drawn(&app), nord);
+    assert_eq!(app.reload(), Ok(Vec::new()), "a reload");
+    turns(&mut lp, &mut app, Instant::now());
+    assert!(runs_route(&app), "the route stays");
+    assert_eq!(yields_logged(&app), 0, "no line says the route went");
+}
+
+// A Save's candidate that is refused on its own, as well as with the kept
+// route laid over it, is refused as before, and the route stays, since
+// the route is not what refused it: root's rules name a display group
+// that is not there. The next file that applies keeps the route.
+#[test]
+fn a_save_refused_without_the_kept_route_is_refused() {
+    let dir = Scratch::new("conf-trial-kept-unfit-refused");
+    let (mut lp, mut app) = kept_route_of_c(&dir);
+    let refused = without_c().replace("[rules]\n", "[rules]\ndisplay connector:mem/D -> d\n");
+    conf(&dir.join("trial"), &refused);
+    yields_logged(&app);
+    let trial = ask(&dir.join("control"), "trial");
+    assert_eq!(
+        heard(&mut lp, &mut app, &trial, Instant::now()),
+        "error candidate-invalid"
+    );
+    assert!(!app.trial_runs());
+    assert!(String::from_utf8_lossy(&app.running_file).contains(TO_C));
+    assert_eq!(drawn(&app), Palette::named("nord").unwrap().color(1));
+    assert_eq!(yields_logged(&app), 0, "no line says the route went");
+    conf(&dir, &format!("{THREE}[look big]\nfont-size = 20\n"));
+    assert_eq!(app.reload(), Ok(Vec::new()), "a file that applies");
+    turns(&mut lp, &mut app, Instant::now());
+    assert!(
+        String::from_utf8_lossy(&app.running_file).contains(TO_C),
+        "the route stays"
+    );
+}
+
+// Under the split, the root process checks a Save's candidate on its own,
+// which applies, and orders its trial. The drawing process, which holds
+// the kept route, decides the route's fate as vtium in one process does:
+// it tries the candidate on its own and answers that it applied, so both
+// processes run one file. The order to go back brings the route back; a
+// candidate refused on its own as well is not tried; and the order to
+// keep the candidate drops the route, with one line in the log.
+#[cfg(feature = "split")]
+#[test]
+fn under_the_split_a_save_the_kept_route_no_longer_fits_is_tried_on_its_own() {
+    use std::os::fd::AsFd;
+    use std::rc::Rc;
+    use vtium_broker_protocol::{
+        Candidate, ConfFile, Courier, Got, Link, NotTried, Order, Request, TrialAnswer, TrialKind,
+    };
+    let dir = Scratch::new("conf-trial-kept-unfit-save-split");
+    let (mut lp, mut app) = kept_route_of_c(&dir);
+    let (root, theirs) = Link::pair().unwrap();
+    app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+        .unwrap();
+    yields_logged(&app);
+    let order = |trial: u32, text: &str| {
+        conf(&dir.join("trial"), text);
+        let (conf, fd) = ConfFile::file(text.as_bytes()).unwrap().unwrap();
+        let order = Order::Trial(Candidate {
+            trial,
+            kind: TrialKind::Trial,
+            conf,
+            batch: false,
+            session: None,
+        });
+        root.order(&order, Some(fd.as_fd())).unwrap();
+    };
+    let answer = |lp: &mut Loop<App>, app: &mut App| {
+        for _ in 0..100 {
+            lp.dispatch(Some(Duration::from_millis(10)), app).unwrap();
+            app.turn(Instant::now());
+            while let Got::Message(Ok(request)) = root.next_request().unwrap() {
+                if let Request::TrialAnswer { answer, .. } = request {
+                    return Some(answer);
+                }
+            }
+        }
+        None
+    };
+    let runs = |app: &App| String::from_utf8_lossy(&app.running_file).into_owned();
+    let saved = without_c();
+    order(1, &saved);
+    let applied = answer(&mut lp, &mut app);
+    assert!(
+        matches!(applied, Some(TrialAnswer::Ok { .. })),
+        "{applied:?}"
+    );
+    assert_eq!(runs(&app), saved, "the candidate runs on its own");
+    root.order(&Order::GoBack, None).unwrap();
+    assert_eq!(answer(&mut lp, &mut app), Some(TrialAnswer::Reverted));
+    assert!(runs(&app).contains(TO_C), "the route runs again");
+    order(
+        2,
+        &saved.replace("[rules]\n", "[rules]\ndisplay connector:mem/D -> d\n"),
+    );
+    assert_eq!(
+        answer(&mut lp, &mut app),
+        Some(TrialAnswer::NotTried(NotTried::CandidateInvalid))
+    );
+    assert!(runs(&app).contains(TO_C), "the route stays");
+    order(3, &saved);
+    let applied = answer(&mut lp, &mut app);
+    assert!(
+        matches!(applied, Some(TrialAnswer::Ok { .. })),
+        "{applied:?}"
+    );
+    assert!(app.trial_answered(true), "k");
+    assert_eq!(answer(&mut lp, &mut app), Some(TrialAnswer::Kept));
+    root.order(&Order::Keep, None).unwrap();
+    turns(&mut lp, &mut app, Instant::now());
+    assert!(!app.trial_runs(), "kept");
+    assert_eq!(runs(&app), saved);
+    assert_eq!(yields_logged(&app), 1, "one line says the route went");
+}
+
 // A preview names the session that asked for it, by its display group
 // and its console. A preview that names none, or a session vtium does not
 // run, gets `error no-session`, and nothing is tried.

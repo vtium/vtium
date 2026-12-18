@@ -1773,7 +1773,6 @@ dependencies = [
  "nix",
  "rustix",
  "vtium-config-core",
- "vtium-config-macro",
  "vtium-config-terminal",
  "vtium-config-widgets",
  "vtium-devices",
@@ -1791,6 +1790,9 @@ dependencies = [
 [[package]]
 name = "vtium-config-macro"
 version = "0.1.0-alpha.15.1"
+dependencies = [
+ "vtium-config-macro",
+]
 
 [[package]]
 name = "vtium-config-tab-effects"

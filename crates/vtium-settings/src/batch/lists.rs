@@ -347,6 +347,42 @@ impl Read {
             self.list_findings
                 .push(ListFinding::MoreLists { count: more });
         }
+        self.mask(trust);
+    }
+
+    /// Keeps in the batch each path of a package's list that root's entry
+    /// of the same name turns off or replaces, and that the batch does not
+    /// hold, with root's entry ([`super::Batch::masked_by`]). vtium does
+    /// not add such a list, so this reads each one as it reads any list,
+    /// under `trust` and within [`BATCH_MAX`]. A list that does not read
+    /// turns nothing off on purpose. The paths kept come to at most
+    /// [`MERGED_BATCH_MAX`] bytes; past them the batch counts every path
+    /// it does not hold as turned off.
+    fn mask(&mut self, trust: &Trust) {
+        let masked: Vec<(PathBuf, PathBuf)> = self
+            .list_files
+            .iter()
+            .filter(|f| f.folder == Folder::Package)
+            .filter(|f| matches!(f.state, ListState::TurnedOff | ListState::Replaced))
+            .map(|f| (f.path.clone(), f.set_by.clone()))
+            .collect();
+        let mut total = 0_usize;
+        for (file, set_by) in masked {
+            let Ok(Some(bytes)) = crate::file::read_limited(&file, trust, BATCH_MAX) else {
+                continue;
+            };
+            for path in lines(&bytes, &file, false).paths {
+                if self.batch.holds(&path) || self.batch.masked.contains_key(&path) {
+                    continue;
+                }
+                total = total.saturating_add(path.as_os_str().len());
+                if total > MERGED_BATCH_MAX {
+                    self.batch.masked_past = Some(set_by);
+                    return;
+                }
+                self.batch.masked.insert(path, set_by.clone());
+            }
+        }
     }
 
     /// Adds an entry's line to [`Read::list_files`].

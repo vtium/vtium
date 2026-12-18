@@ -416,6 +416,11 @@ fn a_reload_reaches_the_next_session_a_console_starts_again() {
 /// Sends `reload` on a new connection to the control socket at `path`
 /// and turns the seat until the answer comes, at most 100 turns.
 pub(super) fn ask_over_socket(lp: &mut Loop<App>, app: &mut App, path: &Path) -> String {
+    send_over_socket(lp, app, path, b"reload")
+}
+
+/// Sends the request `line` as [`ask_over_socket`] sends `reload`.
+fn send_over_socket(lp: &mut Loop<App>, app: &mut App, path: &Path, line: &[u8]) -> String {
     use rustix::net::{RecvFlags, SendFlags, SocketAddrUnix};
     let conn = rustix::net::socket(
         rustix::net::AddressFamily::UNIX,
@@ -424,7 +429,7 @@ pub(super) fn ask_over_socket(lp: &mut Loop<App>, app: &mut App, path: &Path) ->
     )
     .unwrap();
     rustix::net::connect(&conn, &SocketAddrUnix::new(path).unwrap()).unwrap();
-    rustix::net::send(&conn, b"reload", SendFlags::empty()).unwrap();
+    rustix::net::send(&conn, line, SendFlags::empty()).unwrap();
     let mut bytes = [0_u8; 256];
     for _ in 0..100 {
         lp.dispatch(Some(Duration::from_millis(10)), app).unwrap();
@@ -468,6 +473,81 @@ term = vtium
     let nord = Palette::named("nord").unwrap();
     assert_eq!(color(&app, 1), nord.color(1), "the color scheme");
     assert_eq!(app.config.text(&keys::TERM), Some("vtium"));
+}
+
+// `next-session` says that a new vtium.conf is installed and waits: vtium
+// answers `ok` and changes nothing while the session runs. When the
+// session ends, vtium reads the file as a reload does before the console's
+// next session starts, so that login draws the new color scheme and takes
+// the keys that wait for a console's next session.
+//
+// References:
+// - The UI spec's Fonts and looks, decision 2: away from the console, the next login on a VT takes the change.
+#[test]
+fn a_file_that_waits_for_the_next_session_applies_when_a_session_ends() {
+    let dir = Scratch::new("reload-next-session");
+    let (mut lp, mut app) = seat(&dir, "palette = legacy\nno-backspace-delete\n");
+    let path = dir.join("control");
+    let me = rustix::process::geteuid().as_raw();
+    let who = Who::with(me.wrapping_add(1), Path::new("/proc"));
+    app.listen_control_for(crate::control::bind_at(&path).unwrap(), who);
+    let legacy = color(&app, 1);
+    conf(&dir, "palette = nord\nbackspace-delete\n");
+    assert_eq!(
+        send_over_socket(&mut lp, &mut app, &path, b"next-session"),
+        "ok"
+    );
+    for _ in 0..10 {
+        lp.dispatch(Some(Duration::from_millis(10)), &mut app)
+            .unwrap();
+        app.turn(Instant::now());
+    }
+    assert_eq!(color(&app, 1), legacy, "the running session keeps its look");
+    let pid = app.pty().and_then(|p| p.child_id()).unwrap();
+    let _ = rustix::process::kill_process(
+        rustix::process::Pid::from_raw(i32::try_from(pid).unwrap()).unwrap(),
+        rustix::process::Signal::KILL,
+    );
+    let again = |app: &App| {
+        app.pty()
+            .and_then(|p| p.child_id())
+            .is_some_and(|p| p != pid)
+    };
+    for _ in 0..1000 {
+        if again(&app) {
+            break;
+        }
+        lp.dispatch(Some(Duration::from_millis(10)), &mut app)
+            .unwrap();
+        app.turn(Instant::now());
+    }
+    assert!(again(&app), "the console's program starts again");
+    let nord = Palette::named("nord").unwrap();
+    assert_eq!(color(&app, 1), nord.color(1), "the color scheme");
+    let (backspace, ..) = next_session_keys(&mut app);
+    assert_eq!(backspace, [0x7f], "the next session's backspace-delete");
+    // the file applied once: a second session's end reads nothing again
+    conf(&dir, "palette = legacy\nbackspace-delete\n");
+    let pid = app.pty().and_then(|p| p.child_id()).unwrap();
+    let _ = rustix::process::kill_process(
+        rustix::process::Pid::from_raw(i32::try_from(pid).unwrap()).unwrap(),
+        rustix::process::Signal::KILL,
+    );
+    let again = |app: &App| {
+        app.pty()
+            .and_then(|p| p.child_id())
+            .is_some_and(|p| p != pid)
+    };
+    for _ in 0..1000 {
+        if again(&app) {
+            break;
+        }
+        lp.dispatch(Some(Duration::from_millis(10)), &mut app)
+            .unwrap();
+        app.turn(Instant::now());
+    }
+    assert!(again(&app), "the console's program starts again");
+    assert_eq!(color(&app, 1), nord.color(1), "no second reload");
 }
 
 // A request from a user who is neither root, the user vtium runs as, nor

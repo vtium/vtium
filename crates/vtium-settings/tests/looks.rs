@@ -27,8 +27,8 @@ fn catalog(path: &str) -> String {
 /// A frit's or a layer's lines that say something: no comment, no blank.
 fn keyed(text: &str) -> Vec<String> {
     text.lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|line| line.split('#').next().unwrap_or_default().trim())
+        .filter(|l| !l.is_empty())
         .map(str::to_owned)
         .collect()
 }
