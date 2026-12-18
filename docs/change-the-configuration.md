@@ -220,9 +220,9 @@ vtium-config checks the document after each change. Alt+P, or Problems in the Fi
 These steps set `font-name` to `jetbrains-mono`, whose fonts are not active, and fix the problem:
 
 1. Press Alt+S, Enter on Fonts and text, Enter on `font-name`, type `jetbrains-mono`, and press Enter. Press Esc.
-2. Press Alt+P. The Problems screen lists, under Fonts, `3 fonts that the configuration uses are not active`.
+2. Press Alt+P. The Problems screen lists, under Warnings, `3 fonts that the configuration uses are not active.`
 3. Press `f`. The fix opens the Fonts tab and runs Activate needed fonts: `Activated 3 fonts that the configuration uses. Press [Ctrl+Z] to undo.`
-4. Ctrl+Z takes the fix back, as `Undid Activate needed fonts (3).` says, and Ctrl+Y makes it again.
+4. Ctrl+Z takes the fix back, as `Undone: Activate needed fonts (3).` says, and Ctrl+Y makes it again.
 5. Press Ctrl+S, read the review, and press Ctrl+S to save.
 
 ![The Problems screen: one warning about a font that is not installed, what to do, the package that installs it, and [f] Fix](figures/howto-fix.png)
