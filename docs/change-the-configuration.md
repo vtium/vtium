@@ -106,7 +106,7 @@ look = my-look
 These steps give the look the font set `cullet-mono` at 11 pt:
 
 1. Press Alt+L for the Looks tab. The looks come first in its list, and the look this console draws, `my-look`, is on top, marked `this console`. Press Enter on `my-look` to open its card.
-2. The card's `Font` line picks an installed font by its name, and the font set waits under the card's last line, `More details`. Press Down to `More details` and Enter, then Down to `Font set` and Enter. A list box opens under the line.
+2. The card's `Font` line lists active text fonts by name. To choose a specific font set, use `More details`. Press Down to `More details` and Enter, then Down to `Font set` and Enter. A list box opens under the line.
 3. Press Ctrl+F to search the list box, type `cullet`, and press Enter to pick `cullet-mono`.
 4. Press Up to `Size` and Enter. Pick `11 pt` and press Enter. Left and Right also step a line through its choices, where the line shows ◂ ▸.
 5. Press Esc to go back to the list, with the changes kept. Press Ctrl+S, read the review, and press Ctrl+S to save.
@@ -244,7 +244,7 @@ A look is made in the Looks tab and given to a display group in the Flow tab. Sa
 </figure>
 
 1. Press Alt+L for the Looks tab, and press `n` for a new look.
-2. Erase the name, type `big`, and press Enter. The look's card opens with its name, font set, size and color scheme.
+2. Erase the name, type `big`, and press Enter. The look's card opens with its name, font, size, color scheme, and effects.
 3. Set Size to `24 pt` and Color scheme to `vga`. Open `More details` and set Font set to `mono`. Press Esc to go back to the list.
 4. Press Alt+O for the Flow tab, choose the display group `console`, and set its Look to `big`. Press Esc.
 5. Press Ctrl+S to see what saving changes, and Ctrl+S again to save.
@@ -267,14 +267,14 @@ look = big
 On a vtium console, vtium-config can ask vtium to try a look on your console at once, and you keep it only if you like it:
 
 1. Press Alt+L for the Looks tab, and highlight a look, such as `my-look`.
-2. Press `u` for Use. The console draws the whole look at once, its font set at its size, its color scheme and its effect. vtium's banner counts down across the top of the display, and the message row says `The console tries the look my-look. [k] in vtium's banner keeps it.`
+2. Press `u` for Try it now. The console draws the whole look at once with its font, size, color scheme, and effect. vtium's banner counts down across the top of the display, and the message row says `The console tries the look my-look. [k] in vtium's banner keeps it.`
 3. Press any key other than `k`, or let the countdown end, and the console goes back. vtium-config takes back the change it made, so your draft stays as it was.
 4. Press `u` again, and this time press `k` in vtium's banner. The console keeps the look until you log out of that VT. The configuration gives the look to the console's display group, as one change that is not saved, and the message row names it: `The look of display group console changed to my-look.`
 5. Press Ctrl+S, read the review, and press Ctrl+S to save. The look is then saved too.
 
 ![The message row over the Looks tab while vtium's banner asks whether to keep the look](figures/howto-use-look.png)
 
-Use needs no sudo, because it asks vtium through the terminal it runs in, for your own session only. vtium's banner draws only fonts and color schemes that are active. When a look needs a font that only your unsaved changes activate, vtium-config says so and asks you to save first. Leaving vtium-config gives the console nothing back: a look you kept stays until you log out, and the next login starts from the saved configuration.
+Trying a look needs no sudo. You can try a trusted system font that you activated in the draft. If the font still needs a system copy, vtium-config asks you to save first. A look you keep stays on the console until you log out, even if you quit vtium-config. The next login starts from the saved configuration.
 
 vtium-config says why Use is off where it cannot run. In a terminal that is not a vtium console, such as one on your desktop, it says `Use requires a vtium console. This terminal is not one. [F1] Details`
 
