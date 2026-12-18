@@ -140,7 +140,7 @@ fn lay(raw: &[u8], kept: &[Laid]) -> (Vec<u8>, Kept) {
     let mut lost = Vec::new();
     for k in kept {
         let placed = free_section(&bytes, &k.head, Some(&k.section)).and_then(|section| {
-            let laid = with_look(&bytes, &k.head, &k.look, &section)?;
+            let laid = with_look(&bytes, &k.head, &k.look, &section, false)?;
             Some((section, laid))
         });
         match placed {
@@ -219,7 +219,7 @@ fn read_look(text: &str) -> Option<Look> {
 /// declares no display group and no rule runs the compiled-in flow, though
 /// it holds a look section or a policy line, so the look goes into that
 /// flow's sections. No other section changes.
-fn with_look(bytes: &[u8], head: &str, look: &Look, section: &str) -> Option<Vec<u8>> {
+fn with_look(bytes: &[u8], head: &str, look: &Look, section: &str, trial: bool) -> Option<Vec<u8>> {
     let mut text = String::from_utf8(bytes.to_vec()).ok()?;
     let file = vtium_settings::split(bytes);
     let declares_nothing = vtium_settings::sections(bytes)
@@ -249,6 +249,11 @@ fn with_look(bytes: &[u8], head: &str, look: &Look, section: &str) -> Option<Vec
     }
     if let Some(vtlook) = &look.vtlook {
         text = set_key(&text, of, "vtlook", Some(vtlook)).ok()?;
+    }
+    // The trial carries the draft group's density in its temporary
+    // look. On a reload the new file's display group takes precedence.
+    if trial {
+        text = set_key(&text, Of::Head(head), "display-dpi", None).ok()?;
     }
     text = set_key(&text, Of::Head(head), "look", Some(section)).ok()?;
     Some(text.into_bytes())
@@ -463,7 +468,7 @@ impl App {
         let laid = ours
             .or_else(|| free_section(&self.running_file, &head, None))
             .and_then(|section| {
-                let bytes = with_look(&self.running_file, &head, &look, &section)?;
+                let bytes = with_look(&self.running_file, &head, &look, &section, true)?;
                 Some((section, bytes))
             });
         let Some((section, bytes)) = laid else {
@@ -848,7 +853,7 @@ mod tests {
         let running = "version = 1\n[look warm]\npalette = solarized\n[display-group a]\nlook = cool\n[display-group b]\nlook = warm\n[rules]\ndisplay * -> a\n";
         let section = free_section(running.as_bytes(), "a", None).unwrap();
         assert_eq!(section, "trial.a");
-        let laid = with_look(running.as_bytes(), "a", &look, &section).unwrap();
+        let laid = with_look(running.as_bytes(), "a", &look, &section, true).unwrap();
         let read = vtium_settings::parse(std::str::from_utf8(&laid).unwrap())
             .unwrap()
             .config;
@@ -871,12 +876,35 @@ mod tests {
             Some("trial.2"),
             "a preferred name the file has"
         );
-        let bare = with_look(b"font-size = 12\n", "console", &look, "trial.console").unwrap();
+        let bare = with_look(b"font-size = 12\n", "console", &look, "trial.console", true).unwrap();
         let bare = String::from_utf8(bare).unwrap();
         let read = vtium_settings::parse(&bare).unwrap().config;
         assert_eq!(read.heads.first().unwrap().look, "trial.console", "{bare}");
         assert!(!read.rules.is_empty(), "the compiled-in rules: {bare}");
-        assert_eq!(with_look(running.as_bytes(), "c", &look, "trial.c"), None);
+        assert_eq!(
+            with_look(running.as_bytes(), "c", &look, "trial.c", true),
+            None
+        );
+    }
+
+    #[test]
+    fn a_trial_can_change_the_running_density_for_one_group() {
+        let look = read_look("[look warm]\ndisplay-dpi = 142\n").unwrap();
+        let running = b"version = 1\n[display-group a]\ndisplay-dpi = 69\n[display-group b]\ndisplay-dpi = 96\n[rules]\ndisplay * -> a\n";
+        let bytes = with_look(running, "a", &look, "trial.a", true).unwrap();
+        let config = vtium_settings::sections(&bytes).unwrap().parsed.config;
+        let dpi = |name| {
+            config
+                .settings(config.head(name).unwrap())
+                .into_iter()
+                .find(|(_, s)| s.key.name == "display-dpi")
+                .unwrap()
+                .1
+                .value
+                .clone()
+        };
+        assert_eq!(dpi("a"), "142");
+        assert_eq!(dpi("b"), "96");
     }
 
     // A vtium.conf that declares no display group and no rule runs the
@@ -890,7 +918,7 @@ mod tests {
             "version = 1\npolicy = open\n",
             "version = 1\nfont-size = 12\n# a comment\n[look big]\nfont-size = 14\n",
         ] {
-            let laid = with_look(running.as_bytes(), "console", &look, "trial.console");
+            let laid = with_look(running.as_bytes(), "console", &look, "trial.console", true);
             let laid = String::from_utf8(laid.unwrap_or_default()).unwrap();
             let read = vtium_settings::parse(&laid).unwrap().config;
             assert_eq!(
