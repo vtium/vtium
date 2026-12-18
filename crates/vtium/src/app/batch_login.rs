@@ -79,15 +79,21 @@ fn an_activation_between_two_logins_reaches_the_next_login() {
     shown_at(&mut app, t);
     let kiln = Rgb::new(0x28, 0x2a, 0x36);
     let id = app.heads.first().unwrap().console.id;
-    let names = |app: &super::App, path: &Path| {
-        let request = app.active_fonts_request().unwrap_or_default();
+    let names = |launcher: &crate::helper::Launcher, path: &Path| {
+        let request = launcher.active().unwrap();
         let path = path.as_os_str().as_encoded_bytes();
         request.windows(path.len()).any(|w| w == path)
     };
     // the first login's session ends with nothing activated
     app.return_font(0, id);
     assert_ne!(app.heads.first().unwrap().palette().bg(), kiln);
-    assert!(!names(&app, &font));
+    assert!(!names(app.launcher.as_ref().unwrap(), &font));
+    // In a split console the broker launches the helper for root.
+    // The drawing process rereads the batch under its own account.
+    app.launcher = app
+        .launcher
+        .clone()
+        .map(|l| l.with_active(0, &app.gate().batch));
     // root activates the scheme and the font, and the next login takes them
     write(
         &file,
@@ -112,7 +118,15 @@ fn an_activation_between_two_logins_reaches_the_next_login() {
         kiln,
         "the next session's palette"
     );
-    assert!(names(&app, &font), "the font helper's active fonts");
+    assert!(
+        names(app.launcher.as_ref().unwrap(), &font),
+        "the font helper's active fonts"
+    );
+    assert_eq!(app.launcher.as_ref().unwrap().owner(), 0);
+    let added = PathBuf::from("/usr/share/fonts/trial.bdf");
+    let trial = app.launcher_for(std::slice::from_ref(&added)).unwrap();
+    assert_eq!(trial.owner(), 0);
+    assert!(names(&trial, &font) && names(&trial, &added));
     assert!(app.gate().holds(&scheme));
     // a login that finds the batch as it was keeps it
     let gate = app.gate();
