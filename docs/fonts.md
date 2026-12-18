@@ -284,16 +284,16 @@ Run this command inside a vtium console to open vtium-config's full-screen tool:
 $ vtium config tui
 ```
 
-The tool opens on Flow. Manage your fonts in **Fonts** (`1` or Alt+N). Choose a ready font and its size in **Looks** (`3` or Alt+L).
+The tool opens on Flow. Manage your fonts in **Fonts** (`1` or Alt+N). Choose an active font and its size in **Looks** (`3` or Alt+L).
 
 1. In Looks, open the look marked `this console` and press Enter on Font. The list shows only active text fonts. Type part of the family name, such as `JetBrains`, and press Enter on the font you want. vtium-config finds a matching font set or creates one for you.
 2. Open Size and pick the size you want. The card previews the look in terminals that support kitty graphics. A preview leaves your console unchanged.
 3. Press `u` to try the look on the console. Press `k` in the banner to keep the look until you log out. Any other key or the end of the countdown restores your previous look.
 4. Press Ctrl+S to review your changes, then Ctrl+S again to save.
 
-**If your font is missing from Looks**, go to Fonts and press Ctrl+F to find the family. If the family says `not active`, press Space to activate it. You can then choose the family in Looks before you save.
+**If your font is missing from Looks**, go to Fonts and press Ctrl+F to find the family. If the family says `system` or `user`, press Space to activate it. You can then choose the family in Looks before you save.
 
-For a font in your home folder, open the family's card in Fonts and press `u` for Use in a look. Choose a look and confirm the offer to install the font for everyone. Save copies the font into `/usr/local/share/fonts` through sudo. The console needs that system copy before it can try the font.
+A family marked `user` needs a system copy. Space adds that copy to your changes. Save copies the font into `/usr/local/share/fonts` through sudo. The console needs that system copy before it can try the font.
 
 To see individual files or choose a separate font for each role, see [The Fonts tab](configure.md#the-fonts-tab) and [The Looks tab](configure.md#the-looks-tab).
 
