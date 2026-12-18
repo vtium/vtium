@@ -1923,8 +1923,8 @@ pub const DISPLAY_DPI: Key = Key {
     scope: Scope::Anywhere,
     levels: TOP_LOOK_HEAD,
     reload: Reload::InPlace,
-    what: "The pixel density (DPI) used to turn `font-size` and a font set's `size=` from points into pixels, instead of the density each display reports.\n\n\
-           The display group's value overrides its look's value, which overrides the top-level value. With none set, vtium uses the lowest density in the group. A display that reports no physical size counts as 96 DPI.",
+    what: "Pixel density for converting font sizes from points to pixels. The display group's setting overrides the look's, which overrides the top level.\n\n\
+           With none set, vtium uses the group's lowest density. A display without a reported size counts as 96 DPI.",
 };
 
 pub const VTLOOK: Key = Key {

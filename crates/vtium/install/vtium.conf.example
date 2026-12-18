@@ -751,13 +751,12 @@
 ## 16 shades. vtium sends color, and the panel turns it to gray. `color` is
 ## full color. `auto` uses what the display reports.
 #
-## display-dpi (at once): The pixel density (DPI) used to turn `font-size` and
-## a font set's `size=` from points into pixels, instead of the density each
-## display reports.
+## display-dpi (at once): Pixel density for converting font sizes from points
+## to pixels. The display group's setting overrides the look's, which
+## overrides the top level.
 ##
-## The display group's value overrides its look's value, which overrides the
-## top-level value. With none set, vtium uses the lowest density in the group.
-## A display that reports no physical size counts as 96 DPI.
+## With none set, vtium uses the group's lowest density. A display without a
+## reported size counts as 96 DPI.
 
 #display-depth=auto
 #display-dpi=
