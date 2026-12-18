@@ -6,7 +6,7 @@ the emoji layer names Noto Color Emoji	crates/vtium-config/frits/layers/noto-emo
 the card's Fonts by role marks each font active, not active or missing	crates/vtium-config-tab-looks/src/missing.rs	RoleRow
 the marks: ● active, ○ not active, ✗ missing	crates/vtium-config-core/src/fontuse/states.rs	mark
 [Alt+P] lists the problems	docs/architecture/platform/ADR-1403-keys.tsv	alt-p.view
-the Problems line: Fonts, N fonts that the configuration uses are not active	crates/vtium-config-core/src/fontuse/activate/words.rs	problem
+the Problems line: Fonts, N fonts that the configuration uses are not active	crates/vtium-config-tui/src/sheets/words.rs	inactive_line
 1 warning: Save still works	crates/vtium-config-tui/src/sheets/words.rs	warnings
 transition [f] Fix on the look's card	docs/architecture/platform/ADR-1403-keys.tsv	f.layer.look
 transition [f] Fix on the Problems screen	docs/architecture/platform/ADR-1403-keys.tsv	f.layer.problems
