@@ -1209,11 +1209,11 @@ A reload applies a change by starting the head again in place. Its consoles keep
 \fBdisplay-dpi\fR
 The pixel density (DPI) used to turn \fBfont\-size\fR and a font set's \fBsize=\fR from points into pixels, instead of the density each display reports.
 .IP
-When unset, vtium measures each display's density from the physical size it reports. If a display reports none, vtium assumes 96 DPI and logs a warning once for that display.
+The display group's value overrides its look's value, which overrides the top-level value. With none set, vtium uses the lowest density in the group. A display that reports no physical size counts as 96 DPI.
 .IP
 It takes a number in dpi: 20 to 1000; vtium clamps a number outside that range. Default: unset.
 .IP
-Set it in the top level or a \fB[look NAME]\fR section, or on vtium's command line with \fB\-\-display\-dpi=VALUE\fR.
+Set it in the top level, a \fB[look NAME]\fR section or a \fB[display\-group NAME]\fR section, or on vtium's command line with \fB\-\-display\-dpi=VALUE\fR.
 .IP
 A reload applies a change at once, and the sessions keep running.
 .TP
