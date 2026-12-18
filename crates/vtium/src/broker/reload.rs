@@ -16,8 +16,13 @@
 //!
 //! The root process also listens on the control socket, since it holds
 //! the session, and a request to reload there does the same work as
-//! SIGHUP. `head active NAME` and `identify` go to the drawing process,
-//! which holds the heads and the displays, and its answer goes back on the
+//! SIGHUP. `next-session` says that a new vtium.conf is installed and
+//! waits: the root process answers `ok`, and when a session ends it asks
+//! for a reload, which begins in that turn, so the root process takes the
+//! file's keys before the drawing process asks for the console's next
+//! session. So both processes run the new file from that login on.
+//! `head active NAME` and `identify` go to the drawing process, which
+//! holds the heads and the displays, and its answer goes back on the
 //! request's connection. The root process also writes the state file that
 //! the drawing process sends, since only root writes the run directory
 //! (`reload/state.rs`). Each request gets the answer of the reload it asked for, once
@@ -43,6 +48,7 @@
 //! - ADR-1406 D2, D7: during a trial a reload answers `trial-running` and changes nothing.
 //! - ADR-1401 D12: `head active NAME` and its answer.
 //! - ADR-1401 D12, "The request in code": the root process passes `identify` to the drawing process, which answers.
+//! - The UI spec's Fonts and looks, decision 2 (docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md): a Save away from the console leaves the running sessions, and the next login on a VT takes the change.
 
 mod state;
 mod trial;
@@ -85,6 +91,9 @@ pub type Read = Box<dyn FnMut(&Path) -> io::Result<Option<Vec<u8>>>>;
 pub struct Reloads {
     asked: Rc<Cell<bool>>,
     waiting: bool,
+    /// A new vtium.conf is installed and waits for the next session that
+    /// ends, which asks for a reload (`next-session`).
+    waits: bool,
     /// The heads kept for their sessions that the drawing process named
     /// for the reload that waits, at most [`SESSIONS_END_MAX`].
     kept: Vec<Head>,
@@ -150,6 +159,7 @@ impl Reloads {
         Reloads {
             asked: Rc::default(),
             waiting: false,
+            waits: false,
             kept: Vec::new(),
             control: None,
             asking: Vec::new(),
@@ -228,6 +238,11 @@ impl Reloads {
                 }
                 // the listener answers `installed` itself, as a line of a
                 // trial's connection and no request of its own
+                Request::NextSession => {
+                    log::info!(target: "broker", "{}", vtium::app::reload::waits_said());
+                    self.waits = true;
+                    asked.answer(&Answer::Ok(Vec::new()).to_string());
+                }
                 Request::Installed => asked.answer(&Answer::UnknownRequest.to_string()),
                 // A name vtium.conf would not allow names no head.
                 Request::HeadActive(name) => match Head::new(&name) {
@@ -298,6 +313,18 @@ impl Reloads {
     /// or a trial's candidate while it runs and once it is kept.
     pub fn image_limit(&self) -> Option<u64> {
         self.image_limit
+    }
+
+    /// A session ended: where `next-session` said that a new vtium.conf
+    /// waits, a reload is asked for, which begins before the console's
+    /// next session opens, as the drawing process asks for it once it
+    /// hears of the end. While a trial runs, the file waits for the next
+    /// session that ends after it.
+    pub fn session_ended(&mut self) {
+        if self.waits && !self.trial_runs() {
+            self.waits = false;
+            self.asked.set(true);
+        }
     }
 
     /// Whether a reload is asked for and none waits for the drawing
@@ -1163,6 +1190,51 @@ mod tests {
             answer_on(&second).as_deref(),
             Some("error not-applied invalid")
         );
+    }
+
+    // Under the split, `next-session` says that a new vtium.conf waits: the
+    // root process answers `ok` and orders nothing while the session runs.
+    // When the session ends, it reads the file and orders the drawing
+    // process to reload, before the console's next session opens, so both
+    // processes run the new file from that login on.
+    #[test]
+    fn a_file_that_waits_for_the_next_session_reloads_when_a_session_ends() {
+        let scratch = Scratch::new("control-next-session");
+        let (mut jobs, broker, drawer) = started(&scratch, "", "sleep 1");
+        let mut lp: Loop<Seen> = Loop::new().unwrap();
+        let mut out = Outbox::new(&broker);
+        let path = control(&mut jobs, &scratch, &lp, false);
+        let _session = jobs
+            .processes
+            .sessions
+            .open(&console("left", 1), &GRID, Display::Kms, true)
+            .unwrap();
+        scratch.conf("term = vtium\n");
+        let asked = ask_for(&path, "next-session");
+        turn(&mut jobs, &mut lp, &mut out);
+        assert_eq!(answer_on(&asked).as_deref(), Some("ok"));
+        assert_eq!(order(&drawer), None, "a reload while the session runs");
+        let mut ended = false;
+        let mut ordered = None;
+        for _ in 0..300 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            turn(&mut jobs, &mut lp, &mut out);
+            loop {
+                match drawer.next_order().unwrap() {
+                    Got::Message(Ok((Order::SessionExit { .. }, _))) => ended = true,
+                    Got::Message(Ok((Order::Reload(conf), Some(file)))) => {
+                        assert!(ended, "the reload comes after the session's end");
+                        ordered = Some(conf.read(&file).unwrap());
+                    }
+                    Got::Nothing => break,
+                    other => panic!("{other:?}"),
+                }
+            }
+            if ordered.is_some() {
+                break;
+            }
+        }
+        assert_eq!(ordered.as_deref(), Some(b"term = vtium\n".as_slice()));
     }
 
     // Under the split, a reload whose file removes a head that holds a

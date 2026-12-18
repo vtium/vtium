@@ -493,6 +493,11 @@ impl Processes {
             self.unasked.extend(reloads.control_orders());
         }
         for (console, status) in self.sessions.reap() {
+            // a vtium.conf that waits for the next session reloads in this
+            // turn, before the console's next session opens
+            if let Some(reloads) = &mut self.reloads {
+                reloads.session_ended();
+            }
             self.helpers.stop_console(&console);
             #[cfg(feature = "session-processes")]
             if let Some(processes) = &mut self.session_processes {

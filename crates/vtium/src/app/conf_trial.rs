@@ -644,8 +644,10 @@ impl App {
                     self.begin_trial(Kind::Preview, Some(session), asked, now);
                 }
                 // the listener answers `installed` itself, and `reload_turn`
-                // takes each `reload`, `head active` and `identify`
+                // takes each `reload`, `next-session`, `head active` and
+                // `identify`
                 Request::Reload
+                | Request::NextSession
                 | Request::Installed
                 | Request::HeadActive(_)
                 | Request::Identify => {

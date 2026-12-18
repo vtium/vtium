@@ -3,7 +3,10 @@
 //! its parts and written back as the line that was sent.
 //!
 //! vtium listens on `/run/vtium/ttyN/control`. A request is one line:
-//! `reload` reads vtium.conf and the batch again; `trial` tries the
+//! `reload` reads vtium.conf and the batch again; `next-session` says that
+//! a new vtium.conf and batch are installed and wait, so vtium reads them
+//! again, as `reload` does, when the next session starts on the VT, and
+//! leaves the running sessions as they are until then; `trial` tries the
 //! candidate staged in the VT's `trial/` until a person keeps it with
 //! `k`; `preview HEAD CONSOLE` shows that candidate for a while, keeps
 //! it for the session in console CONSOLE of the display group HEAD when a
@@ -13,6 +16,8 @@
 //! its head's. On a trial's connection, vtium-config sends one more line,
 //! `installed`, once it has written the kept candidate into `/etc/vtium`.
 //! Only `head active` and `preview` take arguments.
+//! vtium answers `next-session` with `ok` at once, and the reload it waits
+//! for answers no request.
 //!
 //! An answer is one line of codes: `ok`, then an item
 //! `next-session=KEY`, `restart=KEY` or `sessions-end=head:NAME` for each
@@ -41,6 +46,7 @@
 //! - ADR-1406 D7: the answer to `reload`, its codes, and that a code keeps its meaning.
 //! - ADR-1401 D5: which head can be the active head.
 //! - ADR-1401 D12, "The overlay" and the bullets after it: `identify`, its answer type and its codes.
+//! - The UI spec's Fonts and looks, decision 2 (docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md): a Save away from the console installs with no trial, and the next login on a VT takes the change, which `next-session` tells vtium.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -50,6 +56,11 @@ pub const FILE: &str = "control";
 
 /// The request that asks vtium to reload vtium.conf and the batch.
 pub const RELOAD: &str = "reload";
+
+/// The request that tells vtium that a new vtium.conf and batch are
+/// installed, and that it reads them again, as `reload` does, when the
+/// next session starts on its VT.
+pub const NEXT_SESSION: &str = "next-session";
 
 /// The request that asks vtium to try the candidate staged in its VT's
 /// `trial/` until a person keeps it.
@@ -86,6 +97,10 @@ pub const HEAD_NAME_MAX: usize = crate::NAME_MAX;
 pub enum Request {
     /// Read vtium.conf and the batch again and apply them.
     Reload,
+    /// A new vtium.conf and batch are installed: read them again and apply
+    /// them, as [`Request::Reload`] does, when the next session starts on
+    /// the VT, so the sessions that run keep what they run until then.
+    NextSession,
     /// Apply the candidate staged in the VT's `trial/`, show the
     /// countdown's notice, and keep the candidate only if a person
     /// presses `k` at the machine.
@@ -112,6 +127,7 @@ impl Request {
     pub fn parse(line: &str) -> Option<Request> {
         match line.strip_suffix('\n').unwrap_or(line) {
             RELOAD => Some(Request::Reload),
+            NEXT_SESSION => Some(Request::NextSession),
             TRIAL => Some(Request::Trial),
             PREVIEW => Some(Request::Preview(None)),
             INSTALLED => Some(Request::Installed),
@@ -132,6 +148,7 @@ impl Request {
     pub fn word(&self) -> &'static str {
         match self {
             Request::Reload => RELOAD,
+            Request::NextSession => NEXT_SESSION,
             Request::Trial => TRIAL,
             Request::Preview(_) => PREVIEW,
             Request::Installed => INSTALLED,
@@ -689,6 +706,7 @@ mod tests {
     fn each_request_reads_from_its_line_and_writes_back_as_it_came() {
         for (line, request) in [
             ("reload", Request::Reload),
+            ("next-session", Request::NextSession),
             ("trial", Request::Trial),
             ("preview", Request::Preview(None)),
             (

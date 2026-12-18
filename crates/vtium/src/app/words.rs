@@ -33,6 +33,10 @@ pub const RELOAD_CLOSED_POLICY: &str = "vtium could not reload vtium.conf. Switc
 /// The log line of a reload that applied vtium.conf.
 pub const RELOADED: &str = "vtium reloaded vtium.conf.";
 
+/// The log line when `next-session` says that a new vtium.conf is
+/// installed and waits for the next session.
+pub const RELOAD_WAITS: &str = "A new vtium.conf is installed. vtium reloads it when a session ends, before the console's next session starts.";
+
 /// The log line of a reload that changed nothing because a trial of a
 /// new configuration runs.
 pub const RELOAD_TRIAL_RUNNING: &str =
