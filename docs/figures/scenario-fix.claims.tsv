@@ -5,12 +5,9 @@ the Problems screen counts its problems, and says a warning lets Save work	crate
 problems that stop Save come first, then warnings	crates/vtium-config-tui/src/sheets/problems.rs	Problems::new
 the line: N fonts that the configuration uses are not active	crates/vtium-config-tui/src/sheets/words.rs	inactive_line
 transition [f] Fix on the Problems screen	docs/architecture/platform/ADR-1403-keys.tsv	f.layer.problems
-the table of fixes, one row for each kind of problem	crates/vtium-config-core/src/fixes/mod.rs	Kind::row
 a problem's kind is found from its line	crates/vtium-config-core/src/fixes/mod.rs	Fix::of_finding
-each fix is a macro	crates/vtium-config-core/src/fixes/mod.rs	Fix::to_macro
-the fix of fonts not active: Alt+N, Expect At fonts, A, Expect At fonts	crates/vtium-config-core/src/fixes/fonts-not-active.vtmacro	Expect At fonts
-[f] Fix closes what is open and hands the loop the fix	crates/vtium-config-tui/src/app/fix.rs	App::fix
-the fix plays on the open document, not a scratch copy, and never saves	crates/vtium-config-tui/src/player/fix.rs	Playing
+[f] Fix invokes the operation for this kind of problem	crates/vtium-config-tui/src/app/fix.rs	App::fix
+the fix activates the required fonts in the draft	crates/vtium-config-core/src/fontuse/activate.rs	Activated::commands
 Activate needed fonts makes one change	crates/vtium-config-core/src/fontuse/activate/words.rs	step
 Activated 3 fonts that the configuration uses. Press [Ctrl+Z] to undo.	crates/vtium-config-core/src/fontuse/activate/words.rs	activated
 transition [Ctrl+Z]: Undone: ... [Ctrl+Y] redoes it.	crates/vtium-config-core/src/document/words.rs	undid

@@ -52,12 +52,12 @@ Each row is a statement of the amended records, read against the tests as they a
 
 ## Where the macro engine already drives vtium-config
 
-"Fix it for me" plays a macro in the product. `crates/vtium-config-core/src/fixes/mod.rs` keeps a table of fixes, each with a macro from the 12 `.vtmacro` files beside it. `[f] Fix` hands the problem's `Fix` to the TUI's loop, and `vtium-config-tui/src/player/fix.rs` plays its macro through the `Player` as a second source of events (ADR-1208 D11). `vtium config tui --macro FILE` and `--macro -` play a macro from the command line, on a scratch copy unless the run is live (ADR-1208 D4, D5).
+The TUI calls each fix directly. The scenarios in `vtium-config/tests/scenarios/fixes.rs` check what the Fix key changes or where it takes the person.
 
 The tests that reach the engine fall into four kinds:
 
 - **The player's own tests** check the engine against the TUI: `vtium-config-tui/tests/player.rs`, `player_choose.rs`, `player_rest.rs` and `player_scroll.rs` (52 tests), and the parser's 69 tests in `crates/vtium-config-macro/tests/`.
-- **Macro test cases** play a macro and check where it ends. `vtium-config-tui/tests/fix.rs` and `vtium-config/tests/scenarios/fixes.rs` play the 12 fix macros. `vtium-config/tests/scenarios/macros/` holds 3 macros and `vtium-config-tui/tests/macros/` 3 more. `vtium-config/tests/doc_scenarios.rs` plays the 8 tapes of `docs/scenarios/`, and `tools/tui-review/tests/book.rs` the 8 chapter macros of `tools/tui-review/book/`.
+- **Macro test cases** play a macro and check where it ends. `vtium-config/tests/scenarios/macros/` holds 3 macros and `vtium-config-tui/tests/macros/` 3 more. `vtium-config/tests/doc_scenarios.rs` plays the 8 tapes of `docs/scenarios/`, and `tools/tui-review/tests/book.rs` the 8 chapter macros of `tools/tui-review/book/`.
 - **The use cases**: 29 `.case` files under `crates/vtium-config/tests/scenarios/cases/`, whose plans play as macro lines on the real binary over a pty, and whose commands run at the shell. `scenarios/use_cases.rs` holds 11 tests.
 - **The binary headless**: `vtium-config/tests/macro_cli.rs` (10 tests) and `scenarios/pairs.rs`.
 
@@ -126,7 +126,7 @@ These verify state, not drawing, and live in tier 1 alone. They are 23 `key-*` b
 
 Near-duplicates are common between them. For example, 28 of the 30 rows of `vtium-config-tab-effects/tests/snapshots/effects-list.txt` match `vtium-config/tests/screens/effects-100x30.txt`. The File menu has a screen in three stores: `menu-file.txt` in the widgets crate, `any.menu.file.txt` in the walk's snapshots and `menu-file-*.txt` under `tests/screens/`. The design notes book, `docs/design-notes/vtium-config/`, shows ten chapters of screens. Eight macros under `tools/tui-review/book/` draw the screens of chapters 1 to 5 and 10. Two of them are a second macro for chapter 2 at 80×25 and a live run. `tools/tui-review/tests/book.rs` checks that those chapters still match the TUI.
 
-The macros sit in six folders, one for each purpose, which `MACRO_FOLDERS` in `tools/use-cases/src/case.rs` lists. Two files are named `refuse-builtin.vtmacro`, and they differ on purpose: the copy in `crates/vtium-config/tests/scenarios/macros/` is the macro an acceptance test case plays, and the copy in `crates/vtium-config-tui/tests/macros/` is the one whose key path the player test checks. The third copy, a fuzz seed in `crates/vtium-config-macro/fuzz/seeds/parse/`, is gone (move 12, 2026-12-16).
+An acceptance case looks up macros in `crates/vtium-config/tests/scenarios/macros/`. Two files are named `refuse-builtin.vtmacro`, and they differ on purpose: the copy in `crates/vtium-config/tests/scenarios/macros/` is the macro an acceptance test case plays, and the copy in `crates/vtium-config-tui/tests/macros/` is the one whose key path the player test checks. The third copy, a fuzz seed in `crates/vtium-config-macro/fuzz/seeds/parse/`, is gone (move 12, 2026-12-16).
 
 ### vtium-config's tests that drive it another way
 
