@@ -990,6 +990,7 @@ fn check_config_prints_the_rule_checkers_findings_on_a_look() {
         outcome_with(
             &config::load(&args, &mut config::read_bytes),
             &host,
+            check_batch(&host, &[]),
             None,
             None,
             Some(Cells { starts, ask: &ask }),
@@ -1083,6 +1084,7 @@ fn a_looks_own_display_depth_and_dpi_judge_its_font_set() {
         let out = outcome_with(
             &config::load(&args, &mut config::read_bytes),
             &host,
+            check_batch(&host, &[]),
             None,
             None,
             Some(Cells {
@@ -3852,6 +3854,7 @@ fn each_font_set_is_asked_each_question_once() {
     let out = outcome_with(
         &config::load(&args, &mut config::read_bytes),
         &host,
+        check_batch(&host, &[]),
         Some(Squeeze {
             locale: "hi_IN.UTF-8",
             ask: &cover,
@@ -3901,13 +3904,7 @@ fn a_font_file_line_is_said_once_for_a_set_the_top_level_and_looks_share() {
         .iter()
         .map(OsString::from)
         .collect();
-    let out = outcome_with(
-        &config::load(&args, &mut config::read_bytes),
-        &host,
-        None,
-        None,
-        None,
-    );
+    let out = outcome(&config::load(&args, &mut config::read_bytes), &host);
     let said: Vec<&String> = out
         .stderr
         .iter()
@@ -3960,6 +3957,7 @@ fn a_missing_font_is_a_warning_and_an_older_one_a_note() {
         outcome_with(
             &config::load(&args, &mut config::read_bytes),
             &host,
+            check_batch(&host, &[]),
             None,
             Some(FontSources { ask: &ask }),
             None,
@@ -4079,6 +4077,7 @@ fn a_family_several_font_files_hold_is_a_note_naming_the_file_drawn() {
         outcome_with(
             &config::load(&args, &mut config::read_bytes),
             &host,
+            check_batch(&host, &[]),
             None,
             Some(FontSources { ask: &ask }),
             None,
@@ -4155,6 +4154,7 @@ fn only_missing_fonts_exit_with_their_own_status() {
         let out = outcome_with(
             &config::load(&args, &mut config::read_bytes),
             &host,
+            check_batch(&host, &[]),
             None,
             Some(FontSources { ask: &ask }),
             None,
@@ -4224,13 +4224,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
             .chain([file.to_str().unwrap()])
             .map(OsString::from)
             .collect();
-        let out = outcome_with(
-            &config::load(&all, &mut config::read_bytes),
-            &host,
-            None,
-            None,
-            None,
-        );
+        let out = outcome(&config::load(&all, &mut config::read_bytes), &host);
         let looked = format!(
             "vtium looked for the font set file \"{{name}}.vtfrit\" in {:?} and in its category folders. vtium also looked for a kbd console font named \"{{name}}\" in {:?} and {:?}.",
             frits.to_string_lossy(),
@@ -4329,13 +4323,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
         gpu: false,
         sessions: Sessions::Run,
     };
-    let out = outcome_with(
-        &config::load(&args, &mut config::read_bytes),
-        &host,
-        None,
-        None,
-        None,
-    );
+    let out = outcome(&config::load(&args, &mut config::read_bytes), &host);
     assert_eq!((out.status, out.stderr), (0, Vec::<String>::new()));
     // a path is a font file's, which this check leaves to the start
     assert_eq!(check("path", &top("/nonexistent/f.ttf"), &[]).0, 0);
@@ -5675,4 +5663,30 @@ fn a_connector_rule_names_a_card_without_a_udev_daemon() {
         "{f}: Display \"fb\" stays off, because no rule matches the display. If a display group should use the display, add a `display` rule for the display."
     );
     assert!(out.stdout.contains(&fb), "{:?}", out.stdout);
+}
+
+#[test]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn the_font_helper_checks_installed_fonts_and_the_ones_the_draft_activates() {
+    let dir = Scratch::new("check-draft-font");
+    let args = [
+        SUBCOMMAND,
+        "--font-helper=/proc/self/exe",
+        WITH_ACTIVE,
+        "/fonts/draft.ttf",
+    ]
+    .map(OsString::from);
+    let loaded = config::load(&args, &mut |_: &Path| Ok(None));
+    let host = Host {
+        batch: dir.join("batch.conf"),
+        frit_trust: font::trust().below(&dir),
+        ..Host::system(&loaded.config)
+    };
+    crate::scratch::file(&host.batch, b"/fonts/installed.ttf\n", 0o644);
+    let (read, launcher) = check_resources(&loaded, &host);
+    let launcher = launcher.unwrap();
+    assert!(read.batch.holds(Path::new("/fonts/draft.ttf")));
+    assert!(read.batch.holds(Path::new("/fonts/installed.ttf")));
+    let expected = launcher.clone().with_active(launcher.owner(), &read.batch);
+    assert_eq!(launcher.active(), expected.active());
 }
