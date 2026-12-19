@@ -1524,7 +1524,10 @@ fn a_carried_set_whose_unimap_or_kbd_font_lies_outside_the_font_folders_is_refus
     }
     let (out, bare) = (dir.join("u.uni"), dir.join("u"));
     let kbd = dir.join("k");
+    let absent = dir.join("absent");
     for lines in [
+        format!("source=file:{}\nunimap={}\n", w.display(), absent.display()),
+        format!("source=kbd:{}\n", absent.display()),
         format!("source=file:{}\nunimap={}\n", w.display(), out.display()),
         format!("source=file:{}\nunimap={}\n", w.display(), bare.display()),
         format!("source=kbd:{}\n", kbd.display()),
@@ -1551,6 +1554,19 @@ fn a_carried_set_whose_unimap_or_kbd_font_lies_outside_the_font_folders_is_refus
     turns(&mut lp, &mut app, start);
     assert!(app.trial_runs(), "a unimap in a font folder");
     assert!(told(&app, 0, &unimap), "the helper reads the unimap");
+
+    // The batch can list a file outside the font folders by its full name.
+    let node = keyboard(&mut app);
+    app.device_input(node, press(0x78, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert!(!app.trial_runs());
+    let listed = dir.join("k.psf");
+    std::fs::write(dir.join("batch.conf"), format!("{}\n", listed.display())).unwrap();
+    app.reread_batch(None);
+    let lines = format!("source=kbd:{}\n", kbd.display());
+    ask(&mut app, &carrying("big", "made", &lines));
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "the batch lists k.psf for k");
 }
 
 // Each trial that carries a font set draws the lines it carries: a second

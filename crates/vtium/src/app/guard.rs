@@ -358,9 +358,13 @@ impl App {
             .get_mut(h)
             .map(|head| head.hang_up(since, oneshot))
             .unwrap_or_default();
+        let mut h = h;
         for (id, after) in ended {
             if matches!(after, AfterExit::Restart | AfterExit::Ended) {
-                self.return_font(h, id);
+                let Some(current) = self.return_font(h, id) else {
+                    break;
+                };
+                h = current;
             }
             if after == AfterExit::Restart {
                 self.spawn(h, id);

@@ -678,6 +678,55 @@ fn k_on_a_preview_keeps_the_candidate_until_the_session_that_asked_ends() {
     assert_eq!(drawn(&app), legacy.color(1), "and the reload keeps that");
 }
 
+// Both groups have a console 1. When b logs out, the installed file puts a first again. Only b gets a new login.
+//
+// References:
+// - ADR-1406 D3: a rebuilt display group keeps each session by group name and console id.
+// - The UI spec's rules on every screen, rule 4: a confirmed route lasts until logout.
+#[test]
+fn logout_after_a_preview_reorders_groups_restarts_only_the_session_that_ended() {
+    use super::reload_tests::at;
+    let dir = Scratch::new("conf-preview-reorder");
+    let reversed = TWO.replace(
+        "[display-group a]\n[display-group b]",
+        "[display-group b]\n[display-group a]",
+    );
+    let (mut lp, mut app, path) = served_with(&dir, TWO, &reversed);
+    let node = keyboard(&mut app);
+    let start = Instant::now();
+    let before = both(&mut app);
+    assert_eq!(before[0].0, before[1].0);
+    let (_, (Some(pid), _)) = before[1] else {
+        panic!("b has no session");
+    };
+    assert_eq!(at(&app, "a"), 0);
+    let preview = ask(&path, &preview_for(&app, "b"));
+    turns(&mut lp, &mut app, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    assert_eq!(heard(&mut lp, &mut app, &preview, start), "ok");
+    assert_eq!(at(&app, "b"), 0);
+    assert_eq!(both(&mut app), before);
+
+    rustix::process::kill_process(
+        rustix::process::Pid::from_raw(i32::try_from(pid).unwrap()).unwrap(),
+        rustix::process::Signal::KILL,
+    )
+    .unwrap();
+    for _ in 0..1000 {
+        if at(&app, "a") == 0 {
+            break;
+        }
+        lp.dispatch(Some(Duration::from_millis(10)), &mut app)
+            .unwrap();
+        app.turn(start);
+    }
+    assert_eq!(at(&app, "a"), 0, "logout restores the installed order");
+    let after = both(&mut app);
+    assert_eq!(after[0], before[0], "a keeps its session and text");
+    let (_, (next, _)) = after[1];
+    assert!(next.is_some_and(|p| p != pid), "b starts a new login");
+}
+
 // A session that kept a preview logs out while another session's preview
 // counts down. `k` then keeps that other preview whole: the console draws
 // its candidate and its keys of the top level, over the installed file,
