@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! Sample text for vtium-config's Fonts tab.
+//! Sample text for vtium-config's Fonts and Looks tabs.
 //!
 //! [`terminal`] gives a common set of characters to compare across fonts.
 //! [`attribute`] supplies lines that bring out a font property, and

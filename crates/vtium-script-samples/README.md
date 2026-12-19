@@ -1,6 +1,6 @@
 # vtium-script-samples
 
-This crate supplies text for the Fonts tab of vtium-config. Use `terminal()` for a common sample across fonts, `attribute()` to compare a feature such as spacing, and `alphabet()` for a writing system. The font helper reports which characters the font covers. The caller chooses the sample and renders the text. The console never links this crate.
+This crate supplies text for the Fonts and Looks tabs of vtium-config. Use `terminal()` for a common sample across fonts, `attribute()` to compare a feature such as spacing, and `alphabet()` for a writing system. The font helper reports which characters the font covers. The caller chooses the sample and renders the text. The console never links this crate.
 
 The script cards can also show running text. The function `of()` finds the sentences for a script by its name in Unicode's Scripts.txt. The Braille card has patterns to fill its remaining rows.
 

@@ -1,6 +1,6 @@
 [package]
 name = "vtium-script-samples"
-description = "Terminal samples, font features, alphabets, sentences and Braille patterns for the Fonts tab in vtium-config"
+description = "Terminal samples, font features, alphabets, sentences and Braille patterns for the Fonts and Looks tabs in vtium-config"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
