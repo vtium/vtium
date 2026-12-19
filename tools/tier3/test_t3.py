@@ -14514,9 +14514,7 @@ class TestCasesTest(unittest.TestCase):
         with open(os.path.join(screens, "testcases-1.sh")) as f:
             self.assertIn("\ntestcases 20x21 1\n", f.read())
 
-    def run_screen(self, size, present=True):
-        """The bytes testcases.inc's screen 1 draws on a terminal whose
-        `stty size` says `size`, and the events it reports."""
+    def screen_script(self, present=True):
         screens = self.path("screens", "testcases", "x")[:-len("/testcases/x")]
         shutil.copy(os.path.join(t3_evaluate.GUEST, "screens", "testcases.inc"), screens)
         if present:
@@ -14526,17 +14524,46 @@ class TestCasesTest(unittest.TestCase):
             os.unlink(os.path.join(screens, "testcases", "1"))
         with open(os.path.join(screens, "testcases-1.sh"), "w") as f:
             f.write(t3_testcases.script(1, (6, 4), ["g/a"]))
+        return os.path.join(screens, "testcases-1.sh")
+
+    def run_screen(self, size, present=True):
         events = self.path("events")
         open(events, "w").close()
         out = subprocess.run(
             ["bash", "-c", 'stty() { echo "%s"; }; export -f stty; bash "$1"' % size, "-",
-             os.path.join(screens, "testcases-1.sh")],
+             self.screen_script(present)],
             capture_output=True, check=True, env=dict(os.environ, T3_EVENTS=events)).stdout
         with open(events) as f:
             return out, f.read().splitlines()
 
     def test_a_screen_draws_its_bytes_on_its_grid(self):
         self.assertEqual(self.run_screen("4 6"), (b"\x1b[1;1Hdrawn\x1b[4;1H", []))
+
+    def test_a_screen_consumes_kitty_replies_before_the_prompt(self):
+        # The two replies in pictures/kitty-spec used to echo at the
+        # prompt, scrolling the screen before the driver captured it.
+        import pty
+        import select
+        import termios
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        termios.tcsetwinsize(slave, (4, 6))
+        before = termios.tcgetattr(slave)
+        with subprocess.Popen(["bash", self.screen_script()], stdin=slave, stdout=slave) as draw:
+            output = b""
+            while b"\x1b[5n" not in output:
+                self.assertTrue(select.select([master], [], [], 3)[0], output)
+                output += os.read(master, 1024)
+                self.assertFalse(termios.tcgetattr(slave)[3] & termios.ECHO, output)
+            os.write(master, b"\x1b_Gi=44;ENOENT:no frame\x1b\\\x1b_Gi=44,p=1;ECYCLE:cycle\x1b\\\x1b[0n")
+            self.assertEqual(draw.wait(timeout=5), 0)
+        self.assertEqual(termios.tcgetattr(slave), before)
+        self.assertTrue(select.select([master], [], [], 3)[0])
+        self.assertEqual(os.read(master, 1024), b"\x1b[4;1H")
+        os.write(master, b"\n")
+        self.assertTrue(select.select([slave], [], [], 3)[0])
+        self.assertEqual(os.read(slave, 1024), b"\n")
 
     def test_a_screen_on_another_grid_or_without_bytes_reports_it(self):
         out, events = self.run_screen("5 6")
