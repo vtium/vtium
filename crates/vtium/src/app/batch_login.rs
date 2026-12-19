@@ -61,7 +61,11 @@ fn an_activation_between_two_logins_reaches_the_next_login() {
         "--font-helper={}",
         crate::helper::stand_in_shell().display()
     );
-    let (_lp, mut app) = seat_with(&["--palette=batch-login", helper.as_str()], None, fonts);
+    let (_lp, mut app) = seat_with(
+        &["--palette=batch-login", "--font-size=12", helper.as_str()],
+        None,
+        fonts,
+    );
     app.add_video(
         PathBuf::from("/dev/mem0"),
         Box::new(Still::new(&[(1, "A")])),
@@ -94,6 +98,14 @@ fn an_activation_between_two_logins_reaches_the_next_login() {
         .launcher
         .clone()
         .map(|l| l.with_active(0, &app.gate().batch));
+    // At the same height a family that was missing may now be active.
+    app.heads
+        .first_mut()
+        .unwrap()
+        .chain
+        .as_mut()
+        .unwrap()
+        .judge(0, 37, false);
     // root activates the scheme and the font, and the next login takes them
     write(
         &file,
@@ -123,6 +135,16 @@ fn an_activation_between_two_logins_reaches_the_next_login() {
         "the font helper's active fonts"
     );
     assert_eq!(app.launcher.as_ref().unwrap().owner(), 0);
+    assert_eq!(
+        app.heads
+            .first()
+            .unwrap()
+            .chain
+            .as_ref()
+            .unwrap()
+            .judged(0, 37),
+        None
+    );
     let added = PathBuf::from("/usr/share/fonts/trial.bdf");
     let trial = app.launcher_for(std::slice::from_ref(&added)).unwrap();
     assert_eq!(trial.owner(), 0);

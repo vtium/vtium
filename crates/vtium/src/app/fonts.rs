@@ -217,45 +217,54 @@ impl App {
                 true => None,
                 false => chain.chosen(at, head.sized(), head.look_cell()),
             };
-            let height = height_of(
-                head,
-                candidate.as_ref().unwrap_or(head.chosen()),
-                (head.points, head.auto_size),
-                dpi,
-                &self.locale,
-            );
+            let font = candidate.as_ref().unwrap_or(head.chosen());
+            let family = font.names_family();
+            let height = height_of(head, font, (head.points, head.auto_size), dpi, &self.locale);
             let met = match (next, chain.judged(at, height)) {
                 (None, _) | (_, Some(true)) => true,
                 (Some(_), Some(false)) => false,
-                _ if min == vtium_settings::looks::MinCell::Any => true,
+                _ if !family && min == vtium_settings::looks::MinCell::Any => true,
                 (Some(next), None) => {
                     self.put_link(h, at);
                     self.own_cell(h, height);
                     let Some(head) = self.heads.get_mut(h) else {
                         return;
                     };
-                    match head.chosen().known_cell(height) {
-                        // the helper's answer comes later, and lays the
-                        // head out again
-                        None => true,
-                        Some(cell) => {
-                            let met = min.met_by(cell.width, cell.height);
-                            if let Some(chain) = head.chain.as_mut() {
-                                chain.judge(at, height, met);
-                                if !met {
-                                    crate::words::chain_font_under_min_cell(
-                                        &chain.look,
-                                        &name,
-                                        format_args!("{}x{}", cell.width, cell.height),
-                                        min,
-                                        &next,
-                                        crate::log_to::at(log::Level::Info, module_path!()),
-                                    );
-                                }
+                    // A timeout or a dead helper says nothing about the
+                    // family. Only an answer from the set can rule it out.
+                    let refusal = head
+                        .frit()
+                        .and_then(|key| self.frits.get(key))
+                        .and_then(|f| f.own.get(&height))
+                        .and_then(|answer| answer.as_ref().err());
+                    let cell = head.chosen().known_cell(height);
+                    let met = match (refusal, cell) {
+                        (Some(no), _) if family => {
+                            if !no.from_frit {
+                                break;
                             }
-                            met
+                            false
+                        }
+                        (_, None) => break, // a late answer lays the head out again
+                        (_, Some(cell)) => min.met_by(cell.width, cell.height),
+                    };
+                    if let Some(chain) = head.chain.as_mut() {
+                        chain.judge(at, height, met);
+                        if !met
+                            && refusal.is_none()
+                            && let Some(cell) = cell
+                        {
+                            crate::words::chain_font_under_min_cell(
+                                &chain.look,
+                                &name,
+                                format_args!("{}x{}", cell.width, cell.height),
+                                min,
+                                &next,
+                                crate::log_to::at(log::Level::Info, module_path!()),
+                            );
                         }
                     }
+                    met
                 }
             };
             if met {
