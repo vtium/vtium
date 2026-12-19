@@ -254,7 +254,7 @@ impl App {
     /// The look that head `h` tries, or that its session keeps: as the
     /// candidate of its trial lays it, as the trial that runs or the
     /// trial of a configuration lays it, or as the session kept it.
-    fn laid_for(&self, h: usize) -> Option<&super::look_trial::Laid> {
+    pub(super) fn laid_for(&self, h: usize) -> Option<&super::look_trial::Laid> {
         let head = self.heads.get(h)?;
         let trying = self.served().and_then(|s| match &s.asker {
             super::conf_trial::Asker::Console(laid) => Some(laid),
