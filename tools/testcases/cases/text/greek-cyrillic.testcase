@@ -1,5 +1,5 @@
 title: Greek and Cyrillic
-covers: none
+covers: ADR-1306 D2
 expected: The Greek and Cyrillic capitals and small letters, the accented ones with their accents.
 fail: A Latin letter in place of a Greek or Cyrillic one, a missing accent, or a box.
 size: 40x4
