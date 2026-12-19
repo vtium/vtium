@@ -1,6 +1,8 @@
 # vtium's tier 3 baselines
 
-Every baseline here is vtium's own: a capture of vtium that the maintainer has reviewed, or one listed in `../unapproved.tsv`, which judges nothing until the maintainer reviews it. The maintainer has reviewed every baseline here but those that `../unapproved.tsv` lists. The last ones reviewed, on 2026-11-24, are the four panic baselines of `heads-closed-broken` and `heads-policy-typo`, whose second line now says that no display head can run. Tier 3 began with baselines copied from an earlier harness that judged another console (`../README.md`, The copies), and ADR-1503 D1 made them vtium's. Each copied baseline that vtium did not draw pixel for pixel has been replaced by vtium's capture in a commit of its own, and the copied baselines that vtium draws pixel for pixel stay as vtium's baselines. The sections below say what each group of baselines shows and where it came from.
+Tier 3 compares each screen with a capture of vtium. [The review list](../unapproved.tsv) names the captures that still need the maintainer's review. For those, the report shows the comparison and leaves the verdict open.
+
+Tier 3 began with baselines copied from an earlier harness that judged another console (`../README.md`, The copies), and ADR-1503 D1 made them vtium's. Each copied baseline that vtium did not draw pixel for pixel has been replaced by vtium's capture in a commit of its own, and the copied baselines that vtium draws pixel for pixel stay as vtium's baselines. The sections below say what each group of baselines shows and where it came from.
 
 ## The small displays
 
