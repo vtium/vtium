@@ -1,12 +1,12 @@
 # The on-screen display and notices
 
-vtium draws a few things of its own on top of your session. The on-screen display, or OSD, is a small sign of vtium's status. It tells you which head is active, and which console a head shows. Notices are boxes that tell you something went wrong, such as an error in vtium.conf. This page explains both, and how the `osd` setting in vtium.conf controls them.
+If you use one keyboard with two monitors, how do you tell which one will receive the next keystroke? The on-screen display (OSD) marks the active terminal and identifies the visible console. Notices warn you about problems such as an error in `vtium.conf`.
 
-A head is a terminal that shows on one or more displays. A console is one session within a head, with its own login, screen and scrollback. [Heads](heads.md) explains both. vtium draws the OSD and the notices apart from your session, so they never reach a program or the scrollback. See [the on-screen display issue](https://github.com/vtium/vtium/issues/169) for the work behind the OSD.
+Each [display group](heads.md), also called a head, can have several consoles. Each console has its own login and scrollback. vtium overlays the OSD and notices on the screen, so they stay out of your programs and scrollback.
 
 ## The four levels of `osd`
 
-The `osd` setting works like a log level. It takes one of four values: `full`, `minimal`, `off` and `silent`. Each value hides everything that the value before it hides, and more.
+Set `osd` in `vtium.conf` to choose how much status information you see. Each step down this table hides more of the overlay.
 
 | Level | The status vtium draws | vtium's notices |
 |---|---|---|

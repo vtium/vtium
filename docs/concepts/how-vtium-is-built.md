@@ -1,24 +1,10 @@
 # How VTium is built
 
-vtium has one maintainer. The maintainer decides what vtium does and judges whether it does it. AI coding agents do most of the writing: the code, the tests, the tools, and the docs. This page explains how that works and why the result can be trusted. [AGENTS.md](https://github.com/vtium/vtium/blob/main/AGENTS.md) describes the working loop that the agents follow. [CONTRIBUTING.md](https://github.com/vtium/vtium/blob/main/CONTRIBUTING.md) says what a contribution must show. This page gives the reasons behind both.
+One maintainer decides how vtium should behave and reviews the results. AI coding agents write most of the code, tests, tools, and documentation. The [contribution guidelines](https://github.com/vtium/vtium/blob/main/CONTRIBUTING.md) describe what a change must demonstrate. [AGENTS.md](https://github.com/vtium/vtium/blob/main/AGENTS.md) sets out the steps from a local branch to integration.
 
 ## The idea
 
-Any program worth using is more than one person can hold in their head, just as nobody can memorize a whole city. So the project has to be easy to find your way around. Whoever works on one part of it, a person or an agent, finds that part and its context from where they stand, without knowing the rest.
-
-vtium keeps its knowledge where it can be found when it is needed:
-
-- in the decision records
-- in each crate's README
-- in AGENTS.md
-- in tests tagged with the id of the mode or feature they cover
-- in baselines, the saved expected results, kept beside the screens they judge
-- in guidance that reaches an agent at the moment it starts a kind of work
-- in this section of the docs, one concept to a page
-
-Agents can do dependable work on vtium because the project tells them where they are and what judges their work. Nobody has to hold the whole program in mind. With enough machine time and money, the same structure lets one person maintain vtium without spending all of their time on it. The agents carry the labour. The person keeps the decisions and the judgement, and does not hand those to an agent.
-
-An agent writes code quickly, and the code usually looks right. A change from an agent is a claim until something the agent did not write has checked it. So vtium puts its effort into the checks, and lets the agents put theirs into the code.
+Suppose a change affects how vtium renders a character. The author needs to know which specification applies, where the renderer lives, and how to check the result. Start with the decision record for the feature and the README in the crate that implements it. The tests use the feature's identifier to link a requirement to its expected output. AGENTS.md lists the checks to run and who reviews the results.
 
 ## The judge comes first
 

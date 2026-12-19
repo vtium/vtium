@@ -1,0 +1,3 @@
+element	file	symbol
+The helper reads the fonts named by the set	crates/vtium-font-helper/src/serve/engine.rs	load
+The helper renders glyphs for the requested cell	crates/vtium-font-helper/src/serve/engine/draw.rs	draw

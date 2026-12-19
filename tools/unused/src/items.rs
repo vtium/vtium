@@ -95,6 +95,8 @@ pub enum Context {
     Bare,
     /// After a `.`, as a method call or a field.
     Dot,
+    /// After `self.` or `Self::` in an inherent impl, with its type.
+    OnSelf(String),
     /// After `Q::`, with Q the identifier before the `::`, or empty when
     /// something else comes before it, as in `<T as Trait>::name`.
     Path(String),
@@ -575,6 +577,14 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// The item spans are disjoint and in source order. Trait impls
+    /// contribute no items, so their calls keep the ordinary rules.
+    fn owner_at(&self, at: usize) -> Option<&str> {
+        let defs = &self.out.defs;
+        let i = defs.partition_point(|d| d.span.1 <= at);
+        defs.get(i).filter(|d| d.span.0 <= at)?.owner.as_deref()
+    }
+
     /// Records each name the code mentions, outside `use` declarations and
     /// the names of the file's own items.
     fn mentions(&mut self, strings_mention: bool) {
@@ -603,9 +613,16 @@ impl<'a> Parser<'a> {
                     // `.name` is a method or a field, and `..name` a range.
                     let dot =
                         i > 0 && self.is_punct(i - 1, ".") && !(i > 1 && self.is_punct(i - 2, "."));
-                    let context = if dot {
+                    let path = i > 0 && self.kind(i - 1) == Some(Kind::PathSep);
+                    let on_self = i > 1
+                        && ((dot && self.is_ident(i - 2, "self"))
+                            || (path && self.is_ident(i - 2, "Self")));
+                    let context = if on_self && let Some(owner) = self.owner_at(self.code[i].start)
+                    {
+                        Context::OnSelf(owner.to_owned())
+                    } else if dot {
                         Context::Dot
-                    } else if i > 0 && self.kind(i - 1) == Some(Kind::PathSep) {
+                    } else if path {
                         let q = if i > 1 && self.kind(i - 2) == Some(Kind::Ident) {
                             self.text(i - 2).to_owned()
                         } else {

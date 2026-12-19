@@ -8,7 +8,7 @@
 //! `builtin` win over the top level's `font-name`, and a font a person
 //! chose falls to Terminus. vconsole's console font is not in the order.
 //! Each test boots the seat on the fake VT with one display in memory,
-//! with a font helper that starts and answers nothing, and expects its
+//! with a silent helper unless the test needs family lookup. It expects its
 //! build's order, `vtium::font::DEFAULT_SETS`. With no font helper at
 //! all, every font of a chain counts as missing, and the built-in font
 //! draws alone.
@@ -23,10 +23,6 @@
 #[path = "common/scratch.rs"]
 mod scratch;
 #[path = "common/helper.rs"]
-#[expect(
-    dead_code,
-    reason = "this binary's helper is the stand-in shell, which answers nothing"
-)]
 mod stand_in;
 
 use std::any::Any;
@@ -555,4 +551,27 @@ fn logged() -> Vec<String> {
         log::set_max_level(log::LevelFilter::Info);
     });
     LINES.with(|l| std::mem::take(&mut *l.borrow_mut()))
+}
+
+#[test]
+fn a_missing_text_family_falls_to_terminus() {
+    let dir = Scratch::new("missing-family");
+    package(&dir, &PACKAGED);
+    std::fs::create_dir_all(dir.join("frits")).expect("the frits' directory");
+    std::fs::write(
+        dir.join("frits/mine.vtfrit"),
+        format!(
+            "cell=8x16\nsource=outline:{}\nstyle=bold\nsource=font:VT420 Missing\n",
+            dir.join("fonts/CulletMono-Bold.ttf").display()
+        ),
+    )
+    .expect("the set");
+    // Silence is no evidence that the family is missing.
+    let (_lp, app, _) = boot_with(1920, 1080, &dir, &["--font-name=mine"], None);
+    assert_eq!(app.font_name(), "mine");
+    let _wait = vtium::helper::CellWait::new(std::time::Duration::from_secs(30));
+    let helper = stand_in::real_helper(&dir.join("requests"), None);
+    let (_lp, app, lines) =
+        boot_helped(1920, 1080, &dir, &["--font-name=mine"], None, Some(helper));
+    assert_eq!(app.font_name(), "mine.terminus", "{lines:?}");
 }

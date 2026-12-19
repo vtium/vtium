@@ -25,8 +25,8 @@ use crate::identity::Kind;
 use crate::keys::{self, Level};
 use crate::matching::Match;
 use crate::parse::{
-    CONF_HEAD_KEYS, DISPLAY_GROUP, OLD_DISPLAY_GROUP, RESERVED, VTLOOK, content, content_range,
-    good_name, key_value, rule_line, rules_heading,
+    DISPLAY_GROUP, OLD_DISPLAY_GROUP, RESERVED, content, content_range, good_name, key_value,
+    rule_line, rules_heading,
 };
 
 /// The kind word of a look's heading, `[look NAME]`.
@@ -286,28 +286,6 @@ pub fn rule_lines(text: &str) -> Vec<usize> {
     Lines::of(text).rules()
 }
 
-/// The refusal of the key `key`, which a section of kind `of` does not
-/// take.
-fn bad_key(of: Of<'_>, key: &str) -> SectionEdit {
-    let section = match of {
-        Of::Head(_) => Level::Head,
-        Of::Look(_) => Level::Look,
-    };
-    SectionEdit::BadKey {
-        key: key.to_owned(),
-        section,
-    }
-}
-
-/// Whether a section of kind `of` takes the key `key` (ADR-1403 D5).
-fn takes(of: Of<'_>, key: &str) -> bool {
-    let (own, level): (&[&str], Level) = match of {
-        Of::Head(_) => (&CONF_HEAD_KEYS, Level::Head),
-        Of::Look(_) => (&[VTLOOK], Level::Look),
-    };
-    own.contains(&key) || keys::at(level).any(|k| k.name == key)
-}
-
 /// Sets the key `key` of the section `of` to `value`, or with `None`
 /// unsets it, and returns the whole file with only that line changed.
 ///
@@ -322,8 +300,16 @@ pub fn set_key(
     key: &str,
     value: Option<&str>,
 ) -> Result<String, SectionEdit> {
-    if !takes(of, key) {
-        return Err(bad_key(of, key));
+    let section = match of {
+        Of::Head(_) => Level::Head,
+        Of::Look(_) => Level::Look,
+    };
+    let bad_key = || SectionEdit::BadKey {
+        key: key.to_owned(),
+        section,
+    };
+    if !section.takes(key) {
+        return Err(bad_key());
     }
     if let Some(value) = value {
         let line = format!("{key} = {value}");
@@ -352,7 +338,7 @@ pub fn set_key(
             let inner = body.get(range.clone()).unwrap_or_default();
             // the value runs from after `=` and its blanks to the content's end
             let Some(eq) = inner.find('=') else {
-                return Err(bad_key(of, key));
+                return Err(bad_key());
             };
             let after = inner.get(eq.saturating_add(1)..).unwrap_or_default();
             let lead = after

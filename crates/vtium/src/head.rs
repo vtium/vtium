@@ -911,28 +911,31 @@ impl Head {
         }
     }
 
-    /// A new console `id` of the head, on the terminal `term`, at a
-    /// [`Head::fresh_fit`]. Its session takes the head's settings record,
-    /// with the head's palette as the one it is configured with. Once the
-    /// head has laid out its font, the terminal also takes the name of the
-    /// font on screen and the cell and display size of the fit it starts
-    /// in. A console that the head opens hidden then answers OSC 50's query
-    /// and the size reports in pixels before it is first shown, and the
-    /// name and the cell describe the same font.
+    /// A new console starts at the head's grid, even when it opens
+    /// hidden. A session process takes that grid when it attaches and
+    /// sizes the pty to it, including a pty kept through a restart.
+    /// Once the head has laid out its font, the terminal also takes its
+    /// name and pixel sizes for OSC 50 and the size reports.
+    ///
+    /// References:
+    /// - ADR-1401 D1 and D13: each console keeps its grid and a
+    ///   recovered pty takes the grid of its console.
     pub(crate) fn fresh_console(&self, id: u64, term: Term) -> Console {
         let fit = self.fresh_fit();
         let mut console = Console::new(id, term, fit);
-        console
-            .session
-            .take_settings(self.term_settings.clone(), Recolor::Now);
+        let session = &mut console.session;
+        session.take_settings(self.term_settings.clone(), Recolor::Now);
         if let Some(name) = &self.named {
-            let session = &mut console.session;
             session.answer(Answer::FontName(name));
             session.input(Input::Size {
                 cell: fit.cell,
                 display: self.pixels(fit.grid),
             });
         }
+        session.input(Input::Resize {
+            cols: fit.grid.0,
+            rows: fit.grid.1,
+        });
         console
     }
 

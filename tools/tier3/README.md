@@ -75,7 +75,7 @@ The release check covers every variant in five runs. Each builds its own tree.
 
 1. `make tier3-nosystemd` runs all six `sysvinit-` variants and `busybox-power-off`. Their Debian guest lacks `libseat.so.1`, so a console built with `libseat` cannot start there.
 2. `make tier3 VARIANTS="reload-direct hand-over boot-claim heads-open-away use-cases novt-closed-unmatched novt-closed-broken novt-open"` runs the variants that need one process. They forbid `split` and `session-processes`.
-3. `make tier3 VARIANTS=trial` builds with `split` and `session-processes`.
+3. `make tier3 VARIANTS="trial split-sessions-survive"` builds with `split` and `session-processes`.
 4. `make tier3 VARIANTS="2d-potato-min 2d-potato-min-psf default-font-16 default-font-24 default-font-40 kmsg-notice apply-root"` builds the minspec console. These screens and font probes need the minspec font order. The apply check follows the trial in a single process.
 5. `make tier3 VARIANTS="..."` runs all remaining variants. Include `split-survive` here because it forbids `session-processes`.
 
@@ -102,7 +102,7 @@ The tree goes on the run's disc as `tree.tar`, every entry owned by root, and `g
 | The split's accounts | when the tree holds `vtium-split.conf`, `setup` runs `systemd-sysusers` on it and reports the ids of the accounts `vtium` and `vtium-session` on its `TIER3-INSTALL-OK` line (`split:`); a variant whose console is built with split fails unless both accounts are there and none of their ids is 0. |
 | Log | stdout and stderr, which `setup` routes to the journal and the serial console. The driver waits for `vt: using tty /dev/tty2`, and `/dev/tty3` after the VT switch; requires every `Display NAME with backend [...] text renderer [...]` line to name the variant's renderer; reads the benchmark figures from the `terminal: render-timer: ...` lines `render-timer=log` writes (`t3_bench.py`); and reads `cell size WxH` when present. |
 | Revision | `log: vtium Revision REV`, the first such line on the console. A run fails every case of a variant whose console logged no such line, or logged another name. |
-| Size | the binary at most 4,390,912 bytes (4 MiB + 192 KiB), the maintainer's budget (`BINARY_BUDGET` in `t3_impl.py`), raised from 2.50 MiB to 3 MiB on 2026-10-29, to 3.5 MiB on 2026-10-31, to 4 MiB on 2026-11-07, to 4 MiB + 64 KiB on 2026-11-15, to 4 MiB + 128 KiB on 2026-11-19 and to 4 MiB + 192 KiB on 2026-11-21 by the maintainer's decisions recorded in ADR-1200 D19. The minspec link packs relative relocations (`-z pack-relative-relocs`, DT_RELR), which takes the binary from 2,627,808 to 2,561,720 bytes; `make minspec`, `make arm` and `make install-tree` fail on a binary with no DT_RELR. DT_RELR needs glibc 2.36 at run time (vtium/vtium#143's floor) and binutils 2.38 (or lld 15) at build. A run whose binary is larger than the budget fails, whatever its cases; raising the budget is a decision recorded in an ADR, this one ADR-1200 D19. The budget judges the minspec tree alone, built without features: a tree whose console carries a feature, such as images or the GPU path, is measured and reported, and its size fails nothing. |
+| Size | The minspec console must fit in 4,521,984 bytes (4 MiB + 320 KiB). See `BINARY_BUDGET` in `t3_impl.py` and ADR-1200 D19. Tier 3 reports the size of builds with optional features without applying this limit. The minspec link uses packed relative relocations (`DT_RELR`), which require glibc 2.36 at runtime and binutils 2.38 or lld 15 at build time. |
 
 The guest must hold no kmscon, libtsm or vtium package, and `setup` reports the digest of the `tree.tar` it unpacked, which must be the run's. The digest shows the guest unpacked this run's archive. What built the tree is the console's own account, its Revision line, which each variant records as `console`.
 
@@ -522,6 +522,8 @@ In a run that builds the tree with `split`, `libseat` and `logind`, such as `mak
 Seen red: a build with `broker::SPLIT` false, which runs as one process, fails `drawer-status` ("runs no drawing process") and `drawer-kill`. A drawing process that skips `PR_SET_DUMPABLE` fails `drawer-status`, a root process that never drops DRM master fails `split-switch`, and a root process that puts nothing of the VT back fails `drawer-kill` (`KD_GRAPHICS`).
 
 ### Session processes
+
+`make tier3 VARIANTS=split-sessions-survive` runs the same two-shell restart as `split-survive` with a process for each session. It checks both pty sizes before switching consoles, while the second console is still hidden.
 
 A console built with `session-processes` runs one session process for each console whose session is open, as the account `vtium-session` (ADR-1400 D4, the third slice). The variant `split-sessions` checks them. It runs on the minspec machine in direct mode, on a tree built with `split`, and its console is built for it alone with `images`, `session-processes` and `split` (`"features"`). It logs in on tty2, draws `seat-seatd`'s screens and switches to tty3 and back, judged by `2d-potato-min`'s baselines. The switch starts vtium on tty3 too, so two consoles run on two VTs, each with its root process and its session process. The variant runs only when named, as in `make tier3 VARIANTS=split-sessions`. Its four checks (`t3_sessions.py`) ask the agent, which runs as root:
 

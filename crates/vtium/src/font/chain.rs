@@ -188,6 +188,12 @@ impl Chain {
         self.judged.insert((at, height), met);
     }
 
+    /// A change to the available fonts can change the cell without
+    /// changing any of the names or sizes in the chain.
+    pub(crate) fn forget_cells(&mut self) {
+        self.judged.clear();
+    }
+
     /// The chain's fonts with what vtium judged of `kept`'s, where the two
     /// are the same chain.
     pub fn keeping(self, kept: Option<Chain>) -> Chain {
@@ -240,10 +246,8 @@ fn moved(text: &str, fonts: &Path) -> String {
 /// The font files that a frit's `text` names by their paths on its own
 /// `source=` lines, outside its layers.
 fn own_sources(text: &str) -> Vec<&Path> {
-    text.split('\n')
-        .zip(layer::lines(text))
-        .filter(|(_, from)| matches!(from, layer::Line::Set(_)))
-        .filter_map(|(line, _)| source_path(line))
+    super::frits::set_sources(text)
+        .filter_map(path_of)
         .collect()
 }
 
@@ -259,8 +263,14 @@ fn all_sources(text: &str) -> impl Iterator<Item = &Path> {
 /// or vconsole's font.
 fn source_path(line: &str) -> Option<&Path> {
     let (key, value) = line.split('#').next()?.split_once('=')?;
-    let (_, path) = value.trim().split_once(':')?;
-    (key.trim() == "source" && path.starts_with('/')).then(|| Path::new(path))
+    (key.trim() == "source")
+        .then(|| path_of(value.trim()))
+        .flatten()
+}
+
+fn path_of(value: &str) -> Option<&Path> {
+    let (_, path) = value.split_once(':')?;
+    path.starts_with('/').then(|| Path::new(path))
 }
 
 /// The layers a frit's spliced `text` holds, by name, in order: each layer
@@ -612,6 +622,8 @@ fn chosen_font(
         Err(why) => Some(Missing::Unread(why.clone())),
         Ok(frit) => match Chosen::frit(frit.clone(), false, None) {
             Err(why) => Some(Missing::Unread(why)),
+            // A style file cannot decide whether the text family exists.
+            Ok(chosen) if chosen.names_family() => None,
             // the font is missing where none of its own files is there; a
             // set draws without those of its fonts that are missing
             Ok(_) => {
