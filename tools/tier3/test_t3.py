@@ -1431,12 +1431,12 @@ class PreflightTest(unittest.TestCase):
         """Raised where the run would start its variants."""
 
     def run_tree(self, **given):
-        """t3.run on 2d-potato-min with `given` arguments, up to the point it
+        """t3.run on heads-partly-open with `given` arguments, up to the point it
         starts the variants, in a scratch target/tier3: the tree is TREE,
         make writes it, and the variants are not run. Returns the impl the
         variants would get, or raises what run raised."""
         out = os.path.join(self.root, "tier3")
-        args = argparse.Namespace(variants=["2d-potato-min"], tree=None, features=None,
+        args = argparse.Namespace(variants=["heads-partly-open"], tree=None, features=None,
                                   tree_target=None, jobs=1, deadline=1)
         vars(args).update(given)
         base = os.path.join(self.root, "base.qcow2")
@@ -14307,6 +14307,10 @@ class TreeWithoutTest(unittest.TestCase):
                          [["seat-seatd"], guests])
         errors = t3_scenario.check_tree_without(["busybox-power-off"], ["libseat"])
         self.assertIn("libseat.so.1", errors[0])
+
+    def test_minspec_and_root_apply_get_compatible_builds(self):
+        variants = ["2d-1280x800", "default-font-16", "2d-potato-min", "kmsg-notice", "apply-root"]
+        self.assertEqual(t3_scenario.tree_groups(variants), [variants[:1], variants[1:]])
 
     def test_groups(self):
         self.assertEqual(t3_scenario.tree_groups(["2d-1280x800", "reload-direct", "split-direct"]),
