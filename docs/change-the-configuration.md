@@ -13,7 +13,7 @@ Run `vtium config tui` as yourself. vtium-config keeps changes in your draft unt
 
 For the command line and configuration file, see [Configure vtium](configure.md). For keyboard shortcuts, see [Screens and keys](reference/vtium-config-keys.md).
 
-## How vtium-config changes them
+## Navigate the editor and save your changes {#how-vtium-config-changes-them}
 
 The editor opens on **Flow**. You need a terminal at least 80×25, preferably 100×30 or larger. If your console is too small, open the editor over SSH from a larger terminal.
 
@@ -167,7 +167,7 @@ min-cell = 8x16
 
 The Looks tab also marks a look whose font set names a layer for Chinese, Japanese or Korean without the `unifont` layer after it, for example `cjk-jp without unifont`. Save still installs such a look. See [Layers that frits share](fonts.md#layers-that-frits-share) for details.
 
-## JetBrains Mono, whose fonts are not active
+## Activate JetBrains Mono from a look {#jetbrains-mono-whose-fonts-are-not-active}
 
 Installing a font and activating it for vtium are separate steps. On Arch, for example, `ttf-jetbrains-mono` supplies the files. The `vtium-fonts` package activates fonts through `/usr/share/vtium/batch.d/vtium-fonts.conf`. If your files are installed but inactive, you can activate them from the look's card.
 
@@ -239,7 +239,7 @@ For manual activation, list the paths in a file under `/etc/vtium/batch.d` and c
 
 ![Activate a font family: Space on a family in the Fonts tree, every trusted style activated, and the batch.conf lines](figures/scenario-activate-family.svg)
 
-## Fix a problem with [f] Fix
+## Resolve a warning in Problems {#fix-a-problem-with-f-fix}
 
 Press Alt+P or choose **File › Problems**. Problems that prevent a normal save appear first, followed by warnings. Highlight a problem and press F1 for details. For a missing font, the details may name the package to install.
 
@@ -263,7 +263,7 @@ By hand, `vtium check-config` lists the same problems, each with its file and li
 
 ![Fix a problem: the Problems screen, [f] Fix changing the draft, Undo taking it back, and Save making it real](figures/scenario-fix.svg)
 
-## Make a look and use it on the console
+## Create a look and assign it to a display group {#make-a-look-and-use-it-on-the-console}
 
 Create the look in **Looks**, then assign it to a display group in **Flow**. Run the editor on a vtium console to try the result before you save.
 
@@ -294,7 +294,7 @@ font-name = mono
 look = big
 ```
 
-## Use a look on the console
+## Try a look before saving {#use-a-look-on-the-console}
 
 To try a look without saving, open vtium-config on the vtium console you want to change. A desktop terminal can show previews but can't run a live trial.
 
@@ -310,7 +310,7 @@ Trying a look needs no sudo. You can try a trusted system font you just activate
 
 From the command line, run `vtium config look use NAME` on the console to try a look.
 
-## A hand edit while a draft is open
+## Review changes made outside the editor {#a-hand-edit-while-a-draft-is-open}
 
 If someone edits `/etc/vtium/vtium.conf` while your draft is open, Save compares the draft with the latest file on disk. **Saving replaces the file with your draft.** The editor keeps the old file in History.
 

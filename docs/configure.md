@@ -19,7 +19,7 @@ A **draft** is your working copy. You can preview changes before you install the
 
 In the commands below, `#` marks a command that you run as root, for example with sudo. `$` marks a command that you run as your own user.
 
-## The TUI
+## Find a setting in vtium-config {#the-tui}
 
 Start `vtium config tui` in a terminal with at least 80 columns and 25 rows. At 100×30 you can see more of each card. If a trial font leaves too few rows or columns, press `u` on the size warning to restore the starting font and size. [The commands](#the-commands) work at any size.
 
@@ -252,7 +252,7 @@ Run `vtium config tui --macro FILE` to rehearse on a temporary copy of your draf
 
 `--live` plays the macro on the real configuration and runs the real commands, Save through sudo included. The macro must also start with the line `Set Live`, so that a macro written for a test never runs live by accident. vtium-config logs each real command in the system journal before it runs it. `no-allow-macro-live` in `/etc/vtium/vtium.conf` turns live runs off for the whole machine. Each problem's `[f] Fix` is a macro too, which vtium-config plays on your open configuration.
 
-## The file
+## Edit and reload vtium.conf {#the-file}
 
 vtium reads `/etc/vtium/vtium.conf`. If the file is missing, vtium uses its built-in configuration. The package includes a commented example at `/etc/vtium/vtium.conf.example`.
 
@@ -323,7 +323,7 @@ A keyboard that roams types into whichever display group is on screen. When the 
 
 Sometimes no display or no keyboard is connected, as in a container. `check-config` then judges the rules alone, and says so. `vtium check-config --no-devices FILE` asks for that reading on any machine. Use it for a file written for another machine, whose monitors and keyboards are not plugged in here. The configuration that vtium ships always passes the check.
 
-## Change it with vtium config
+## Change a setting from the command line {#change-it-with-vtium-config}
 
 The [full-screen editor](#the-tui) and the commands both work on your draft. You can switch between them. For example, change a look in the editor, leave with Ctrl+C, and run `vtium config diff` to see what changed.
 
@@ -453,7 +453,7 @@ While **sudo active** appears at the bottom, vtium-config can reuse your authori
 
 The full-screen editor refuses to run as root. CLI commands run directly as root use root's own drafts, normally in `/root/.config/vtium/drafts/`.
 
-## How an install reaches the VTs
+## When changes take effect on each VT {#how-an-install-reaches-the-vts}
 
 **On a vtium console**, Save may ask you to try the configuration before writing it. Switch to the VT shown on screen and press `k` during the countdown to accept it. If the trial ends without confirmation, the installed file stays as it was and your changes remain in the draft.
 
@@ -480,7 +480,7 @@ If you already have a configuration, edit `/etc/vtium/vtium.conf` with `sudoedit
 
 [Reload the file](#the-file) when the checks pass. Use `vtium config update` to bring the changes into an older draft.
 
-## Blanking from a script
+## Blank the screen from a script {#blanking-from-a-script}
 
 `vtium blank --vt N` turns off the displays of the vtium on VT N at once. `vtium wake --vt N` turns them on again, as a key press does. Root and the user that vtium runs as may send these commands:
 
