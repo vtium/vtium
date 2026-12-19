@@ -254,13 +254,24 @@ The TUI treats the configuration as one document. Each change writes your draft 
 
 Use Fonts to install fonts and choose which ones vtium can use. If you know the name, press Ctrl+F and type part of the family or file name. The search covers all groups and lists each matching family once.
 
-To browse by script, press Enter on **Organize by: Family**. For example, open **Arabic** to see families that cover Arabic, including those that also cover Latin. Latin comes first, then the other groups in alphabetical order. **CJK** combines Han, Hangul, Hiragana, and Katakana. You can also open each of those groups separately. **Other** includes fonts whose script vtium cannot identify.
+Press Home to reach **Organize by**. Each press of Enter moves to the next view in this table. After the fourth view, Enter returns to **Family**.
 
-Press Home and Enter to switch back to grouping by family. Open **All families** or choose a group such as **Monospaced**, **Nerd Fonts**, or **Box drawing**. Only groups with matching families appear. Enter opens a group in place and closes the previous one. Left closes the group. Enter on a family opens its card, which shows the available styles and the looks that use the family.
+| View | What to open |
+|---|---|
+| **Family** | Choose a feature such as **Bitmap**, **Monospaced**, or **Nerd Fonts**. |
+| **Writing system** | Choose a script such as **Arabic** to see all families that cover it. |
+| **Family → Writing system** | Open **Bitmap** and then **Latin** to see bitmap fonts that cover Latin. |
+| **Writing system → Family** | Open **Latin** and then **Bitmap** or **Outline** to compare the two kinds of font. |
+
+Only groups with matching families appear. Wherever you choose a writing system, Latin comes first, followed by the other groups in alphabetical order. **CJK** combines Han, Hangul, Hiragana, and Katakana. You can also open each of those groups separately. **Other** includes fonts whose script vtium cannot identify.
+
+Press Enter on a group to open or close it. Opening another group at the same level closes the previous one. Right opens a group or moves to its first row if it's already open. From a family, Left closes the nearest group and returns to its heading. Enter on a family opens its card, which shows the available styles and the looks that use the family.
+
+In either view that starts with **Family**, open **All families** to see each visible family once. This group comes after **File types**, just above **Hidden fonts** if you've hidden any families.
 
 A family marked **system** is installed for everyone. A family marked **user** needs a system copy. Press Space on either to activate it. You can choose **active** families in Looks. For **active on save**, save before trying the font on the console.
 
-Press `h` to hide a family from both views. Press End to reach **Hidden fonts**, then Enter to open it. Highlight a family and press `h` or Enter to show it again. vtium-config remembers each hidden family in your `vtium-config.conf` across drafts. Hiding a family leaves its activation and the font sets that use it unchanged.
+Press `h` to hide a family from all four views. Press End to reach **Hidden fonts**, then Enter to open it. Highlight a family and press `h` or Enter to show it again. vtium-config remembers each hidden family in your `vtium-config.conf` across drafts. Hiding a family leaves its activation and the font sets that use it unchanged.
 
 A reserved family stays visible. By default, vtium-config reserves the families in the font list that ships with vtium. To reserve another family too, edit `$XDG_CONFIG_HOME/vtium/vtium-config.conf` (usually `~/.config/vtium/vtium-config.conf`). Use the name shown in Fonts.
 

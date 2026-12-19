@@ -203,7 +203,7 @@ $ vtium check-config
 
 ## Activate a font family
 
-1. In Fonts, press Ctrl+F to search all groups by name. To browse by script instead, press Enter on **Organize by: Family** and open a writing system.
+1. In Fonts, press Ctrl+F to search all groups by name. To browse, press Home and then Enter to cycle through the [four ways to group families](configure.md#the-fonts-tab).
 2. Press Space on a family to activate it. In Looks, you can now add the family to a font set.
 3. Press Ctrl+S to review the changes. If a font is in your home folder, Save copies it to `/usr/local/share/fonts` for everyone. Check the copies and press Ctrl+S to save.
 
