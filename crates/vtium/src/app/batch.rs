@@ -106,6 +106,9 @@ impl App {
         for h in 0..self.heads.len() {
             let config = self.head_config(h);
             if let Some(head) = self.heads.get_mut(h) {
+                if let Some(chain) = &mut head.chain {
+                    chain.forget_cells();
+                }
                 head.repalette(&config, top.clone(), now);
             }
         }
