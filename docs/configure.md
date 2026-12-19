@@ -263,9 +263,13 @@ Press Home to reach **Organize by**. Each press of Enter moves to the next view 
 | **Family → Writing system** | Open **Bitmap** and then **Latin** to see bitmap fonts that cover Latin. |
 | **Writing system → Family** | Open **Latin** and then **Bitmap** or **Outline** to compare the two kinds of font. |
 
-Only groups with matching families appear. Wherever you choose a writing system, Latin comes first, followed by the other groups in alphabetical order. **CJK** combines Han, Hangul, Hiragana, and Katakana. You can also open each of those groups separately. **Other** includes fonts whose script vtium cannot identify.
+Only groups with matching families appear. Wherever you choose a writing system, Latin comes first, followed by the other groups in alphabetical order. **CJK** combines Han, Hangul, Hiragana, and Katakana. You can also open each of those groups separately. When the font helper identifies no script, vtium-config checks the characters the font covers for other writing systems. Fonts it still cannot classify appear under **Other**.
 
 Press Enter on a group to open or close it. Opening another group at the same level closes the previous one. Right opens a group or moves to its first row if it's already open. From a family, Left closes the nearest group and returns to its heading. Enter on a family opens its card, which shows the available styles and the looks that use the family.
+
+The sample under the list shows why a font belongs to the group. Open **Box drawing** to compare the lines and corners. Choose **Greek → Outline** or **Outline → Greek** to see Greek letters, even in a font that also covers Latin.
+
+Press `s` in the list or on a family's card to switch between that sample and a terminal sample with Latin letters, code, and box drawing. **All families**, **File types**, and search results start with the terminal sample. Press `s` there to see characters specific to the font. The preview uses characters the font covers and can enlarge them to fit. Press `p` in the list to see the console at actual size or return to the sample.
 
 In either view that starts with **Family**, open **All families** to see each visible family once. This group comes after **File types**, just above **Hidden fonts** if you've hidden any families.
 
@@ -289,7 +293,6 @@ The tree splits bitmap fonts from outline fonts. The next level is a class, such
 - Space on a family activates every file of it that passes the trust rule, or deactivates them where they are all active, as one change. Space on a style activates or deactivates its one file. On bitmap or outline fonts and on a class, Space does nothing, because a whole group is too wide to activate. Before it deactivates a font that a look uses, vtium-config asks, and names those looks.
 - `A`, Activate needed fonts, activates every font the configuration uses that is installed and trusted but not active, as one change. While there are such fonts, the action bar shows it short, with the count, as in `[A] Activate needed (3)`, and the More menu names it in full. Activate needed fonts skips a font that a `-` line of `batch.conf` turns off on purpose.
 - Enter on a style opens the font's detail: its file and folder, its face and version, and the characters and scripts it covers. The detail also shows its sizes, its trust mark, and the looks that use it.
-- The sample under the list shows characters the font can draw. It can enlarge them to fit the space. Press `p` to see the console at actual size or to go back to the sample.
 - If the regular face covers every printable ASCII character, press `u` on the family's card for Use in a look. Choose a look to use the family and activate it if needed. To choose a font for a particular role in a font set, press `a` on an active family or style.
 
 Press Space on a family or style in your home folder to activate it. Save lists the files to copy to `/usr/local/share/fonts` for everyone. If a copy would replace a file, vtium-config asks you first. Ctrl+Z undoes the change before you save. To install a font without activating it, choose Install as a system font from Actions and press `i`. See [Choosing a font with vtium config](fonts.md#choosing-a-font-with-vtium-config).
@@ -312,6 +315,8 @@ Beside the list, the tab shows a picture of the console in the draft's font and 
 ### The Looks tab
 
 The Looks tab lists four groups: the looks in your draft, the font sets, the color schemes, and the installed pointer themes. A look is a `[look NAME]` section of vtium.conf. It sets the font set, size, color scheme and vtlook of the display groups that name it. [Looks and effects](concepts/looks.md) explains what a look holds. Beside the list, the tab previews the highlighted look, font set or color scheme, and `p` switches the preview between the sample characters and a picture of the console.
+
+Highlight a look and press `s` to compare symbols and writing systems on a test card. Press `s` again to return to the usual sample. The preview leaves your settings unchanged.
 
 Press Enter on a look to open its card. The card shows which display groups use the look, its name, font set, text font, size, color scheme, and effects. Press Enter on the name to edit it.
 
