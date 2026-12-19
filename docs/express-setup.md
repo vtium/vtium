@@ -40,7 +40,7 @@ The `vtium` package includes Cullet Mono, the default font. The optional `vtium-
 
 A **font set** combines fonts for different roles, such as regular text, bold text, symbols, and emoji. The `vtium-fonts` package activates the fonts it lists in `/usr/share/vtium/batch.d/vtium-fonts.conf` once their files are installed. See [Choose a font](fonts.md) for details.
 
-Installation leaves your current sessions running. SDDM keeps VT 1, and your desktop keeps its VT. Each free VT switches to vtium the next time it starts. See [VTs that other programs hold](install.md#vts-that-other-programs-hold).
+Installation leaves your current sessions running. vtium reserves VT 1 for the display manager, even if the login screen appears on another VT. Your desktop keeps its VT. Each free VT switches to vtium the next time it starts. See [VTs that other programs hold](install.md#vts-that-other-programs-hold).
 
 ## Choose the font (optional)
 
@@ -64,17 +64,19 @@ If you still see the old text login prompt on VT 3, getty is already running the
 $ sudo systemctl start vtium@tty3.service
 ```
 
-Press Ctrl+Alt+F3 again to log in. If you chose a different VT, substitute its number in both the command and the key combination. See [Install vtium and give it VTs](install.md) for other setups.
+Press Ctrl+Alt+F3 again to log in. If you chose a different VT, substitute its number in both the command and the key combination. See [Installation and upgrades](install.md) for other setups.
 
 ## Try other fonts
 
 Run `vtium config tui` on the vtium console. Press Alt+L for **Looks**, select a look, and press `u` to try it. If you can't read the result, wait 10 seconds. The console restores the previous look. You can also press Esc to go back immediately.
 
-In 0.1.0-alpha.16, press `k` during the countdown to keep the look for this session. The display group's choice goes into your draft. Press Ctrl+S to review the changes and Ctrl+S again to save them for future logins.
+Press `k` during the countdown to keep the look for this session. The display group's choice goes into your draft. Press Ctrl+S to review the changes and Ctrl+S again to save them for future logins.
 
-**Using the 0.1.0-alpha.15.1 release?** Its prompt uses Enter to keep the look and open the save review. Follow the keys on your screen.
+![The Looks tab shows the selected look and its font set, with a prompt to keep the trial or return to the previous look.](figures/howto-use-look.png)
 
-You can also try a look from the command line on `main`. For example, create a look named `jetbrains` that uses the `jetbrains-mono` font set.
+Older versions may use Enter to keep a trial. Follow the prompt on your screen.
+
+You can also try a look from the command line. For example, create a look named `jetbrains` that uses the `jetbrains-mono` font set.
 
 ```
 $ vtium config look add jetbrains --frit jetbrains-mono
