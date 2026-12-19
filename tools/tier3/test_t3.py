@@ -1715,93 +1715,12 @@ class VtiumBaselineTest(unittest.TestCase):
             f.write("# a comment\n" + text)
         return path
 
-    def test_shipped(self):
-        # The maintainer has reviewed every baseline that tier 3 has listed as
-        # unapproved, so the list in the tree is empty. The reviews ran from
-        # 2026-11-05 to 2026-11-24:
-        # - 2026-11-05: every unapproved baseline at that date.
-        # - 2026-11-06: the four notice baselines, recaptured with the reworded
-        #   notices, and the ten screens of each default 2D variant,
-        #   re-baselined on vtium's captures with the font set tier3-text
-        #   (vtium/vtium#275).
-        # - 2026-11-08: the three sgr baselines of the minimal variants,
-        #   recaptured with the italic bands of 2026-11-07 (vtium/vtium#273).
-        # - 2026-11-11: card 1b's kernel-message baseline.
-        # - 2026-11-13: the four panic baselines with the maintainer's drawing
-        #   of Tux, and the img-delete baseline with kitty 0.50.0's replies.
-        # - 2026-11-15: the login picture's capture and the built-in font's
-        #   two captures.
-        # - 2026-11-24: the four panic baselines whose second line says no
-        #   display head can run. heads-closed-broken's errors there are
-        #   those of `consoles = 0` and `isolated = maybe`, because vtium
-        #   ignores an unknown key alone.
-        # A baseline that the list names must also be one that a case draws.
-        #
-        # References:
-        # - ADR-1302 D4: the italic bands that the sgr baselines show.
-        # - ADR-1401 D7: the panic screen that the panic baselines show.
-        # - ADR-1100 D15: kitty's replies that the img-delete baseline follows.
-        # - ADR-1100 D17: the login picture.
-        # - ADR-1204 D1: the built-in font.
-        # - ADR-1510 D2: vtium ignores an unknown key in a section alone.
-        # - 2026-11-25: ADR-1310 D10 puts the grid flush to the bottom, which
-        #   moves every baseline of the five variants whose screen is not a
-        #   whole number of rows tall. They are unapproved until the B8c
-        #   cards have moved them all and the maintainer has reviewed the one
-        #   redraw; that baseline commit empties MOVING again.
-        # - 2026-11-25: ADR-1310 D12 centres the grid on both axes again
-        #   while smooth scrolling is off, the default, which every variant
-        #   runs with, so most of these baselines may match their committed
-        #   pixels again; the same redraw shows which.
-        # - 2026-12-02: the frame clock's baseline of roll and afterglow under
-        #   look-clock = off (card T3) is new, and unapproved until the
-        #   maintainer reviews it.
-        # - 2026-12-02: card 5b of ADR-1204 D14 takes the compiled-in GNU
-        #   Unifont and Unscii-8 out of the console. builtin-login draws in
-        #   vtium built-in, the 8x8 test font's gaps and the held frit draw
-        #   in it too, and the sets default8x16 and dejavu-mono draw Unifont
-        #   from its layer, on their own baselines. Those baselines are
-        #   unapproved until the maintainer reviews them.
-        # - 2026-12-04: the two policy-panic baselines of heads-policy-typo,
-        #   redrawn after the panic text gained its "Did you mean" sentence,
-        #   are unapproved until the maintainer reviews the redraw.
-        # - 2026-12-08: the two baselines of gl-1280x800-ghostty, sgr and cjk
-        #   under Ghostty's crt.glsl (card G4 of vtium/vtium#497), are new and
-        #   unapproved until the maintainer reviews them.
-        # - 2026-12-09: usb-keyboards' identify, the label vtium identify
-        #   shows on the guest's display (vtium/vtium#367), is new and
-        #   unapproved until the maintainer reviews it.
-        moving = ("2d-1280x800", "2d-1366x768-potato", "2d-7680x2160",
-                  "2d-7680x2160-font32", "2d-potato-min")
-        new = ["gl-1280x800-clock/clock-off"]
-        builtin = (["builtin-font/builtin-login"]
-                   + ["2d-potato-min-psf/" + s for s in ("underline-styles", "strike",
-                                                         "wide-margin", "combining", "emoji",
-                                                         "cjk")]
-                   + ["2d-320x240-psf8/" + s for s in ("underline-styles", "strike",
-                                                       "wide-margin", "cjk")]
-                   + ["2d-640x480-frit/cjk", "2d-640x480-frit-held/small-console",
-                      "2d-640x480-frit-held/cjk"])
-        redrawn = ["heads-policy-typo/policy-panic", "heads-policy-typo/policy-panic+images"]
-        ghostty = ["gl-1280x800-ghostty/" + s for s in t3_ghostty.SCREENS]
-        identify = ["usb-keyboards/" + t3_identify.CASE]
-        expected = sorted(
-            ["%s/%s" % (v, os.path.splitext(n)[0]) for v in moving
-             for n in os.listdir(os.path.join(t3_evaluate.BASELINES, v))
-             if n.endswith(".png")] + new + builtin + redrawn + ghostty + identify)
-        prov = t3_evaluate.read_unapproved()
-        self.assertEqual(sorted(prov), expected)
-        self.assertTrue(all("ADR-1310 D10" in prov[g] for g in prov
-                            if g not in new + builtin + redrawn + ghostty + identify))
-        self.assertTrue(all("vtium/vtium#367" in prov[g] for g in identify))
-        self.assertTrue(all("card G4" in prov[g] for g in ghostty))
-        self.assertTrue(all("card T3" in prov[g] for g in new))
-        self.assertTrue(all("Did you mean" in prov[g] for g in redrawn))
-        self.assertTrue(all("card 5b of ADR-1204 D14" in prov[g] for g in builtin))
+    def test_shipped_baselines_belong_to_cases(self):
+        # Approving a picture removes its row. Check the list against the
+        # pictures and cases that ship with it at every stage of review.
         self.assertEqual(t3_evaluate.check_baselines(t3_scenario.baseline_cases(),
-                                                   t3_evaluate.BASELINES, prov), [])
-        with open(os.path.join(t3_common.HERE, "baselines", "README.md")) as f:
-            self.assertIn("unapproved.tsv", f.read())
+                                                     t3_evaluate.BASELINES,
+                                                     t3_evaluate.read_unapproved()), [])
 
     def test_refused(self):
         # the file's first line is a comment, so the first row is line 2
