@@ -7,7 +7,7 @@
 2d-1280x800/cjk	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-1280x800/colour-forms	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-1280x800/combining	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
-2d-1280x800/emoji	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/emoji	The alpha 16 VM redrew this screen with the current font and text decorations. The maintainer has not reviewed this capture.
 2d-1280x800/flood	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-1280x800/kitty-files	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-1280x800/kitty-layers	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
@@ -19,8 +19,8 @@
 2d-1280x800/photo-scroll	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-1280x800/photos	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-1280x800/s1-scroll	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
-2d-1280x800/sgr	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
-2d-1280x800/sixel-article	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/sgr	The alpha 16 VM redrew this screen with the current font and text decorations. The maintainer has not reviewed this capture.
+2d-1280x800/sixel-article	The alpha 16 VM redrew this screen with the current font and text decorations. The maintainer has not reviewed this capture.
 2d-1280x800/sixel-bound	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-1280x800/sixel-evict-history	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-1280x800/sixel-evict	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
@@ -28,15 +28,15 @@
 2d-1280x800/sixel-evict-zoomed	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-1280x800/sixel	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-1280x800/sixel-ramps	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
-2d-1280x800/strike	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/strike	The alpha 16 VM redrew this screen with the current font and text decorations. The maintainer has not reviewed this capture.
 2d-1280x800/sync-hold	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-1280x800/tmux-2x2	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-1280x800/tmux-3x3	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
-2d-1280x800/underline-colour	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
-2d-1280x800/underline-styles	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1280x800/underline-colour	The alpha 16 VM redrew this screen with the current font and text decorations. The maintainer has not reviewed this capture.
+2d-1280x800/underline-styles	The alpha 16 VM redrew this screen with the current font and text decorations. The maintainer has not reviewed this capture.
 2d-1280x800/wide-margin	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-1366x768-potato/cjk	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
-2d-1366x768-potato/emoji	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/emoji	The alpha 16 VM redrew this screen with the current font and text decorations. The maintainer has not reviewed this capture.
 2d-1366x768-potato/flood	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-1366x768-potato/kitty-files	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-1366x768-potato/kitty-layers	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
@@ -47,7 +47,7 @@
 2d-1366x768-potato/photo-scroll	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-1366x768-potato/photos	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-1366x768-potato/s1-scroll	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
-2d-1366x768-potato/sixel-article	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/sixel-article	The alpha 16 VM redrew this screen with the current font and text decorations. The maintainer has not reviewed this capture.
 2d-1366x768-potato/sixel-bound	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-1366x768-potato/sixel-evict-history	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-1366x768-potato/sixel-evict	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
@@ -58,10 +58,10 @@
 2d-1366x768-potato/sync-hold	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-1366x768-potato/tmux-2x2	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-1366x768-potato/tmux-3x3	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
-2d-1366x768-potato/underline-styles	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-1366x768-potato/underline-styles	The alpha 16 VM redrew this screen with the current font and text decorations. The maintainer has not reviewed this capture.
 2d-1366x768-potato/wide-margin	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-7680x2160/cjk	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
-2d-7680x2160/emoji	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/emoji	The alpha 16 VM redrew this screen with the current font and text decorations. The maintainer has not reviewed this capture.
 2d-7680x2160/flood	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-7680x2160/kitty-files	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-7680x2160/kitty-layers	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
@@ -72,7 +72,7 @@
 2d-7680x2160/photo-scroll	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-7680x2160/photos	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-7680x2160/s1-scroll	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
-2d-7680x2160/sixel-article	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/sixel-article	The alpha 16 VM redrew this screen with the current font and text decorations. The maintainer has not reviewed this capture.
 2d-7680x2160/sixel-bound	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-7680x2160/sixel-evict-history	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-7680x2160/sixel-evict	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
@@ -83,10 +83,10 @@
 2d-7680x2160/sync-hold	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-7680x2160/tmux-2x2	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-7680x2160/tmux-3x3	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
-2d-7680x2160/underline-styles	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160/underline-styles	The alpha 16 VM redrew this screen with the current font and text decorations. The maintainer has not reviewed this capture.
 2d-7680x2160/wide-margin	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-7680x2160-font32/cjk	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
-2d-7680x2160-font32/emoji	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/emoji	The alpha 16 VM redrew this screen with the current font and text decorations. The maintainer has not reviewed this capture.
 2d-7680x2160-font32/flood	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-7680x2160-font32/kitty-files	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-7680x2160-font32/kitty-layers	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
@@ -97,7 +97,7 @@
 2d-7680x2160-font32/photo-scroll	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-7680x2160-font32/photos	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-7680x2160-font32/s1-scroll	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
-2d-7680x2160-font32/sixel-article	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/sixel-article	The alpha 16 VM redrew this screen with the current font and text decorations. The maintainer has not reviewed this capture.
 2d-7680x2160-font32/sixel-bound	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-7680x2160-font32/sixel-evict-history	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-7680x2160-font32/sixel-evict	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
@@ -108,7 +108,7 @@
 2d-7680x2160-font32/sync-hold	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-7680x2160-font32/tmux-2x2	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-7680x2160-font32/tmux-3x3	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
-2d-7680x2160-font32/underline-styles	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+2d-7680x2160-font32/underline-styles	The alpha 16 VM redrew this screen with the current font and text decorations. The maintainer has not reviewed this capture.
 2d-7680x2160-font32/wide-margin	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-potato-min/blocks	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-potato-min/boxdraw	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
@@ -154,11 +154,11 @@ builtin-font/builtin-login	new with card 5b of ADR-1204 D14: the login prompt in
 2d-640x480-frit/cjk	moves with card 5b of ADR-1204 D14: the set dejavu-mono names the unifont layer, whose CJK glyphs sit on DejaVu Sans Mono's baseline, 1 to 2 pixels from where the compiled-in Unifont drew them; for the maintainer's V3 sheet
 2d-640x480-frit-held/small-console	moves with card 5b of ADR-1204 D14: before the helper answers, the screen draws in vtium built-in's 8×16 strike, CJK as hollow boxes, where the compiled-in Unifont drew it; for the maintainer's V3 sheet
 2d-640x480-frit-held/cjk	moves with card 5b of ADR-1204 D14: before the helper answers, the screen draws in vtium built-in's 8×16 strike, CJK as hollow boxes, where the compiled-in Unifont drew it; for the maintainer's V3 sheet
-heads-policy-typo/policy-panic	redrawn from tier 3's capture: the panic text gained its "Did you mean `open`?" sentence before "Change it to one of `open`, `closed`.", and only those two rows of text moved (710 px); the maintainer has not seen the redraw
-heads-policy-typo/policy-panic+images	redrawn from tier 3's capture on a tree with images: the panic text gained its "Did you mean `open`?" sentence before "Change it to one of `open`, `closed`.", and only those two rows of text moved (710 px); the maintainer has not seen the redraw
-gl-1280x800-ghostty/sgr	new under ADR-1304 D20, card G4 of #497: the sgr screen under crt.glsl, Ghostty's CRT shader as its author wrote it, installed in /etc/vtium/shaders and drawn on virgl's desktop OpenGL context, captured on 2026-12-08
+heads-policy-typo/policy-panic	The message names the display group. The maintainer has not reviewed this capture.
+heads-policy-typo/policy-panic+images	The message names the display group. The maintainer has not reviewed this capture.
+gl-1280x800-ghostty/sgr	The alpha 16 VM redrew this screen with the current font and text decorations. The maintainer has not reviewed this capture.
 gl-1280x800-ghostty/cjk	new under ADR-1304 D20, card G4 of #497: the cjk screen under crt.glsl, as gl-1280x800-ghostty/sgr; vt-restore compares with it, and the run of 2026-12-08 restored it byte for byte
-usb-keyboards/identify	new with vtium identify (vtium/vtium#367, ADR-1401 D12): the label of the guest display and its head on real DRM, unapproved until the maintainer reviews it
+usb-keyboards/identify	The message names the display group. The maintainer has not reviewed this capture.
 heads-closed-broken/panic	The text console names the display group and its section. The maintainer has not reviewed this capture.
 heads-closed-broken/panic+images	The console with images names the display group and its section. The maintainer has not reviewed this capture.
 heads-partly-open/partly-notice	The first line says vtium uses only the valid parts of the file. The maintainer has not reviewed this capture.
