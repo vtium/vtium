@@ -8,7 +8,9 @@
 //! which the helper maps onto their cells from the font's full block.
 //! The first byte's next two bits pick the style synthesised over the
 //! glyphs (ADR-1302 D4): bold emboldens each outline and italic slants it.
-//! The bits above them pick the script (ADR-1202 D2, D5): normal,
+//! The high bit also requests A, a known outline in the test font,
+//! and stretches the requested characters to their cells (ADR-1209 D5).
+//! The bits above the style pick the script (ADR-1202 D2, D5): normal,
 //! superscript or subscript, whose color glyphs fit two thirds of their
 //! cells against the cell's top or bottom. Each cluster is also asked for
 //! as a piece of a syllable (ADR-1203 D3), its place among the syllable's
@@ -89,7 +91,13 @@ fuzz_target!(|data: &[u8]| {
     };
     let pieces: Vec<Vec<u32>> = keys.iter().filter_map(|k| piece(k)).collect();
     let keys: Vec<Vec<u32>> = keys.into_iter().chain(pieces).collect();
-    let cover: Vec<(u32, u32)> = keys.iter().flatten().map(|&c| (c, c)).collect();
+    let mut cover: Vec<(u32, u32)> = keys.iter().flatten().map(|&c| (c, c)).collect();
+    let stretch = if pick & 0x80 != 0 {
+        cover.push((0x41, 0x41));
+        vec![(0, 0x10ffff)]
+    } else {
+        Vec::new()
+    };
     let request = OutlineRequest {
         double_width: false,
         cluster_width: Default::default(),
@@ -98,7 +106,7 @@ fuzz_target!(|data: &[u8]| {
         family: String::new(),
         cells: vec![(0, 16), (8, 16), (12, 24)],
         cover,
-        stretch: Vec::new(),
+        stretch,
         clusters: keys.iter().map(|k| ask(k)).collect(),
         baselines: Vec::new(),
         sizes: Vec::new(),

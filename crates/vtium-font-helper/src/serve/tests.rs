@@ -5365,25 +5365,28 @@ fn a_stretched_outline_glyph_fills_its_cell_from_the_fonts_box() {
     );
 }
 
-// ADR-1209 D5: the parts of a picture meet at their cells' edges, so a
-// stretched outline part stays upright under synthetic italic, as the
-// bitmap parts and vtium's own box lines do. Slanted, Test Mono's full
-// U+1CC5A would start its top rows a few columns in and lose a pixel of
-// its bottom row; upright, it fills its 24×20 cell as the plain one does.
+// Give a Powerline separator and a picture piece the same full-cell
+// outline. Slanting either glyph pulls its top rows away from the edge.
+//
+// References:
+// - ADR-1200 D17 and ADR-1209 D5: stretched glyphs stay upright.
 #[test]
 fn a_stretched_outline_glyph_stays_upright_under_italic() {
     let mut font = super::ttf::test_mono();
     font.glyphs
         .push(super::ttf::Glyph::rect(600, 0, -200, 600, 800));
     let full = u16::try_from(font.glyphs.len() - 1).unwrap();
-    font.cmap.push((0x1cc5a, full));
+    font.cmap.extend([(0xe0b0, full), (0x1cc5a, full)]);
     font.cmap.sort_unstable();
     let (mono, _dir) = outline_frit("stretch-upright", "", &[Ok(font)]);
     let cell = Cell {
         width: 24,
         height: 20,
     };
-    let (plain, _) = spaced_rows(&mono, cell, Band::NONE, &['\u{1cc5a}']);
-    let (italic, _) = styled_rows(&mono, cell, Band::NONE, ITALIC, &['\u{1cc5a}']);
-    assert_eq!(italic[0], plain[0], "the italic part fills its cell");
+    let chars = ['\u{e0b0}', '\u{1cc5a}'];
+    let (plain, _) = spaced_rows(&mono, cell, Band::NONE, &chars);
+    let (italic, _) = styled_rows(&mono, cell, Band::NONE, ITALIC, &chars);
+    for (i, c) in chars.iter().enumerate() {
+        assert_eq!(italic[i], plain[i], "{c:?} stays upright");
+    }
 }
