@@ -163,7 +163,7 @@ pub(super) fn markdown() -> String {
          - `[display-group NAME]` configures a group of screens that share a terminal.\n\
          - `[rules]` assigns displays and input devices to groups.\n\
          \n\
-         If you use sections, set `version = 1`. A display group overrides its look, and the look overrides the top-level defaults. See [vtium.conf file format](head-file.md) for examples and precedence rules.\n\
+         If you use sections, set `version = 1`. A display group overrides its look, and the look overrides the top-level defaults. The top-level `vt` selects the terminal device. Inside a group, `vt` lists [VT numbers](head-file.md#groups-on-specific-vts) separated by spaces.\n\
          \n\
          Root must own the file. If you run vtium as another user, that user can own it instead. The file and its parent directories must deny write access to the group and other users. If these checks fail, vtium uses its built-in configuration and reports the path and the command to fix it.\n\
          \n\
@@ -269,6 +269,9 @@ fn row(out: &mut String, k: &Key) {
         (Level::Head, "`[display-group NAME]`"),
     ]
     .into_iter()
+    // A group's vt lists memberships. This row describes the device
+    // opened at startup, which happens to have the same key.
+    .filter(|(level, _)| !(*level == Level::Head && k.name == super::keys::VT.name))
     .filter(|(level, _)| level.takes(k.name))
     .map(|(_, place)| place)
     .chain((k.scope != Scope::Section).then_some("command line"))
@@ -992,6 +995,11 @@ mod tests {
             .find(|line| line.starts_with("| `vtlook` |"))
             .expect("vtlook row");
         assert!(effects.contains("| top level, `[look NAME]`, command line |"));
+        let vt = md
+            .lines()
+            .find(|line| line.starts_with("| `vt` |"))
+            .expect("vt row");
+        assert!(vt.contains("| top level, command line |"));
         for s in &SECTIONS {
             assert!(
                 md.contains(&format!("\n## {}\n\n{}\n\n| Key |", s.title, s.about)),

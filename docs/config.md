@@ -22,7 +22,7 @@ Everything before the first section heading is at the top level. Put shared defa
 - `[display-group NAME]` configures a group of screens that share a terminal.
 - `[rules]` assigns displays and input devices to groups.
 
-If you use sections, set `version = 1`. A display group overrides its look, and the look overrides the top-level defaults. See [vtium.conf file format](head-file.md) for examples and precedence rules.
+If you use sections, set `version = 1`. A display group overrides its look, and the look overrides the top-level defaults. The top-level `vt` selects the terminal device. Inside a group, `vt` lists [VT numbers](head-file.md#groups-on-specific-vts) separated by spaces.
 
 Root must own the file. If you run vtium as another user, that user can own it instead. The file and its parent directories must deny write access to the group and other users. If these checks fail, vtium uses its built-in configuration and reports the path and the command to fix it.
 
@@ -223,7 +223,7 @@ How many consoles the heads can have, and the VT vtium runs on.
 |---|---|---|---|---|---|---|---|---|---|
 | `display-group-consoles-max` | `--display-group-consoles-max=VALUE` | number (consoles) | 4 | 1 to 50, clamped | vtium | top level, command line | display group restarts | The most consoles that one display group can have, whatever its `consoles` line says. | [the heads issue](https://github.com/vtium/vtium/issues/156) |
 | `consoles-max` | `--consoles-max=VALUE` | number (consoles) | 8 | 1 to 50, clamped | vtium | top level, command line | display group restarts | The most consoles of all display groups together. Every display group keeps its first console. More consoles open, in vtium.conf's order, until the total reaches this number. | [the heads issue](https://github.com/vtium/vtium/issues/156) |
-| `vt` | `--vt=VALUE` | text | unset | 4095 bytes, no control character | vtium-platform | top level, `[display-group NAME]`, command line | vtium restarts | The VT to run on: a number N for `/dev/ttyN`, a name under `/dev`, or a path. When unset, vtium runs on the VT where it starts, or else on the next free VT. | kmscon's `vt` key |
+| `vt` | `--vt=VALUE` | text | unset | 4095 bytes, no control character | vtium-platform | top level, command line | vtium restarts | The VT to run on: a number N for `/dev/ttyN`, a name under `/dev`, or a path. When unset, vtium runs on the VT where it starts, or else on the next free VT. | kmscon's `vt` key |
 | `switchvt` | `--switchvt`, `--no-switchvt` | switch | on | on or off | vtium-platform | top level, command line | vtium restarts | Switch to vtium's VT when vtium starts. When off, vtium waits until another program switches to its VT. | kmscon's `switchvt` key |
 
 ## On-screen display and notices
