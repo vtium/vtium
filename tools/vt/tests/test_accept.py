@@ -3167,44 +3167,40 @@ class CardWalk(Case):
         self.assertEqual(d.finish(), 0)
         return d, asked
 
-    def test_every_card_test_is_asked_once_and_every_page_once(self):
-        ids = [q[0] for q in card_questions()]
-        self.assertGreater(len(ids), 1)
-        for size in self.SIZES:
-            with self.subTest(size=size):
-                _, asked = self.full_pass(size)
-                lone = [id for id, _ in lone_questions()]
-                self.assertEqual([a[0] for a in asked], ids + lone + ["one", "two", "unshown", "reverse"])
-                os.unlink(self.record()[0])
-
-    def test_each_questions_heading_is_on_the_screen_the_walk_shows(self):
+    def test_full_pass_shows_and_records_each_question_and_page_once(self):
         questions = card_questions()
+        ids = [q[0] for q in questions]
+        self.assertGreater(len(ids), 1)
+        lone = [id for id, _ in lone_questions()]
         for size in self.SIZES:
             with self.subTest(size=size):
                 _, asked = self.full_pass(size)
-                os.unlink(self.record()[0])
-                for (id, heading, right, _), (name, card, _, screen) in zip(questions, asked):
-                    self.assertEqual(name, id)
-                    h = re.escape(heading.encode())
-                    # the card draws the heading in its heading color, at a
-                    # place of its own on the screen
-                    self.assertRegex(card, rb"\x1b\[\d+;\d+H\x1b\[33m" + h + rb"\x1b\[m", id)
-                    # and the footer names the test by it, with its guidance
-                    self.assertRegex(screen, rb"test:     \x1b\[33m" + h + rb"\x1b\[m", id)
-                    self.assertIn(right.split()[0].encode(), screen.rsplit(b"test:", 1)[1])
-                places = [a[2] for a in asked[:len(questions)]]
-                if size == (50, 200):
-                    # questions on one screen share it: it is drawn once
-                    self.assertLess(len(set(places)), len(places))
-                    self.assertEqual(sorted(places), places)
-                else:
-                    # each footer took a screen of its own
-                    self.assertEqual(len(set(places)), len(places))
+                path, text = self.record()
+                os.unlink(path)
+                self.assertEqual([a[0] for a in asked], ids + lone + ["one", "two", "unshown", "reverse"])
+                self.check_card_layout(size, questions, asked)
+                self.check_answers(ids, questions, text)
 
-    def test_the_record_keeps_one_answer_for_each_question(self):
-        ids = [q[0] for q in card_questions()]
-        _, asked = self.full_pass((50, 200))
-        _, text = self.record()
+    def check_card_layout(self, size, questions, asked):
+        for (id, heading, right, _), (name, card, _, screen) in zip(questions, asked):
+            self.assertEqual(name, id)
+            h = re.escape(heading.encode())
+            # the card draws the heading in its heading color, at a
+            # place of its own on the screen
+            self.assertRegex(card, rb"\x1b\[\d+;\d+H\x1b\[33m" + h + rb"\x1b\[m", id)
+            # and the footer names the test by it, with its guidance
+            self.assertRegex(screen, rb"test:     \x1b\[33m" + h + rb"\x1b\[m", id)
+            self.assertIn(right.split()[0].encode(), screen.rsplit(b"test:", 1)[1])
+        places = [a[2] for a in asked[:len(questions)]]
+        if size == (50, 200):
+            # questions on one screen share it: it is drawn once
+            self.assertLess(len(set(places)), len(places))
+            self.assertEqual(sorted(places), places)
+        else:
+            # each footer took a screen of its own
+            self.assertEqual(len(set(places)), len(places))
+
+    def check_answers(self, ids, questions, text):
         answers = ["yes", "no", "unsure", "skip"]
         want = [(id, answers[k % 4]) for k, id in enumerate(ids)]
         # each test case asked in a font set, which the stand-in pages'
@@ -3215,7 +3211,7 @@ class CardWalk(Case):
         self.assertEqual([r[:2] for r in self.rows(text)], want)
         self.assertIn(f"- answered: {len(want)} of {len(want)}\n", text)
         # the record's guidance for a card question is its test's look-for
-        for id, _, right, _ in card_questions():
+        for id, _, right, _ in questions:
             self.assertIn(f"\n- {id}: {right}\n", text)
 
     def test_back_answers_a_card_question_again_and_its_one_answer_stands(self):

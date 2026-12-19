@@ -28,6 +28,7 @@ import tempfile
 import termios
 import time
 import unittest
+from pathlib import Path
 
 # The tests start the tools as a terminal starts them, with the signals a
 # terminal sends at their defaults. A launcher can leave one of them ignored:
@@ -55,7 +56,10 @@ RUN_VT = os.path.join(VT, "run-vt.sh")
 VT_INSTALL = os.path.join(VT, "vt-install.sh")
 VT_SH = os.path.join(VT, "vt.sh")
 UNITS_SH = os.path.join(VT, "units.sh")
-GUIDE_SH = os.path.join(VT, "checks", "guide.sh")
+CHECKS = os.path.join(VT, "checks")
+GUIDE_SH = os.path.join(CHECKS, "guide.sh")
+START_GUIDE = os.path.join(CHECKS, "start.guide")
+GUIDES = sorted(Path(CHECKS).glob("*.guide"))
 ACCEPT_SH = os.path.join(VT, "accept.sh")
 FEEDBACK_SH = os.path.join(VT, "feedback.sh")
 # The sysroot cache tools/arm/sysroot keeps, which every checkout shares, as
@@ -1301,8 +1305,7 @@ class RunVt(Case):
         stage = os.path.join(self.s.standins, "run-vtium-vt")
         conf = os.path.join(self.s.tmp, "t.conf")
         write(conf, "login-image=/usr/share/pixmaps/t.png\n", 0o644)
-        guide = os.path.join(VT, "checks", "start.guide")
-        for session in ("--login", "--shell", f"--guide={guide}"):
+        for session in ("--login", "--shell", f"--guide={START_GUIDE}"):
             with self.subTest(session=session):
                 p = self.run_vt(session, f"--config={conf}", "--dry-run", "8")
                 self.assertEqual(p.returncode, 0, p.stderr)
@@ -1613,8 +1616,7 @@ class RunVt(Case):
         self.assertNotIn("The system has no xterm-vtium terminfo entry", p.stdout)
 
     def test_a_guide_runs_as_the_user_with_its_vt_and_steps(self):
-        guide = os.path.join(VT, "checks", "start.guide")
-        p = self.run_vt(f"--guide={os.path.relpath(guide, self.s.tmp)}", "--steps=2,1", "8")
+        p = self.run_vt(f"--guide={os.path.relpath(START_GUIDE, self.s.tmp)}", "--steps=2,1", "8")
         self.assertEqual(p.returncode, 0, p.stderr)
         argv = read(self.s.bin_args).splitlines()
         self.assertIn("--oneshot", argv)
@@ -1622,12 +1624,12 @@ class RunVt(Case):
                          ["/usr/bin/env", f"TERMINFO={self.s.standins}/run-vtium-vt/terminfo",
                           "GUIDE_VT=8", "GUIDE_DESKTOP=7", "GUIDE_STEPS=2,1",
                           "/bin/bash",
-                          os.path.join(VT, "checks", "guide.sh"), guide])
+                          GUIDE_SH, START_GUIDE])
         for opts, why in ((["--steps=1;2"], "--steps takes step numbers"),
                           (["--steps=0"], "--steps takes step numbers"),
                           (["--login"], "with no login")):
             with self.subTest(opts=opts):
-                self.refused(self.run_vt(f"--guide={guide}", *opts, "8"), why)
+                self.refused(self.run_vt(f"--guide={START_GUIDE}", *opts, "8"), why)
         self.refused(self.run_vt("--steps=1", "8"), "--steps goes with --guide")
 
     def test_a_login_ends_at_the_first_logout(self):
@@ -1699,9 +1701,8 @@ class RunVt(Case):
         # setpriv --reset-env drops LANG, and bash's line editing at a
         # page's prompt then deletes one byte of a character of several.
         self.s.locale('LANG=vi_VN.UTF-8\nLC_TIME="en_GB.UTF-8"\nLANGUAGE=vi\n')
-        guide = os.path.join(VT, "checks", "start.guide")
         for opts, script in (([], os.path.join(VT, "accept.sh")),
-                             ([f"--guide={guide}"], os.path.join(VT, "checks", "guide.sh"))):
+                             ([f"--guide={START_GUIDE}"], GUIDE_SH)):
             with self.subTest(opts=opts):
                 p = self.run_vt(*opts, "8")
                 self.assertEqual(p.returncode, 0, p.stderr)
@@ -1767,9 +1768,8 @@ class RunVt(Case):
         self.assertFalse(os.path.exists(self.s.bin_args))
 
     def test_the_shell_takes_no_other_session(self):
-        guide = os.path.join(VT, "checks", "start.guide")
         for opts, why in ((["--shell", "--login"], "--shell runs your shell"),
-                          (["--shell", f"--guide={guide}"], "--shell runs your shell"),
+                          (["--shell", f"--guide={START_GUIDE}"], "--shell runs your shell"),
                           (["--transcript=/tmp/x"], "--transcript goes with --shell")):
             with self.subTest(opts=opts):
                 self.refused(self.run_vt(*opts, "8"), why)
@@ -2460,7 +2460,7 @@ class VtSh(Case):
                            capture_output=True, text=True, timeout=BUILD_BOUND)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         log = read(os.path.join(self.s.dir, "vt-check.log"))
-        self.assertRegex(log, r"=== vtium starts and runs a shell, .*, guide " + os.path.join(VT, "checks", "start.guide"))
+        self.assertRegex(log, r"=== vtium starts and runs a shell, .*, guide " + START_GUIDE)
         self.assertIn("-- step 1 of 2: The first screen\n  answer: yes  note: all drawn\n", log)
         self.assertIn("-- step 2 of 2: A shell prompt\n  answer: no\n=== done", log)
         # The caller prints what the run added, and where the log is.
@@ -5565,7 +5565,7 @@ class Pty:
 class GuideWait(unittest.TestCase):
     """guide-wait: a run: command's hold, ended by a key or a mouse press."""
 
-    WAIT = os.path.join(VT, "checks", "guide-wait")
+    WAIT = os.path.join(CHECKS, "guide-wait")
 
     def start(self, *args, before="", then=""):
         """guide-wait with ARGS, run by a shell that runs BEFORE first and
@@ -5671,11 +5671,10 @@ class GuideWait(unittest.TestCase):
         # for a fixed time; it ends with guide-wait instead. A sleep inside
         # the command, which times the behaviour the step shows, stays, and
         # a hold that is itself the behaviour ends in "# timed".
-        checks = os.path.join(VT, "checks")
-        for g in sorted(f for f in os.listdir(checks) if f.endswith(".guide")):
-            for line in open(os.path.join(checks, g), encoding="utf-8"):
+        for guide in GUIDES:
+            for line in guide.read_text(encoding="utf-8").splitlines():
                 if line.startswith("run:") and not line.rstrip().endswith("# timed"):
-                    with self.subTest(guide=g, line=line.strip()):
+                    with self.subTest(guide=guide.name, line=line.strip()):
                         self.assertNotRegex(line.rstrip(), r"sleep [0-9.]+;?\s*(clear)?;?\s*$")
 
 
@@ -5689,12 +5688,10 @@ class Guide(Case):
                               capture_output=True, text=True, timeout=WAIT_BOUND)
 
     def test_every_guide_in_the_tree_passes_its_check(self):
-        checks = os.path.join(VT, "checks")
-        guides = sorted(f for f in os.listdir(checks) if f.endswith(".guide"))
-        self.assertIn("start.guide", guides)
-        for g in guides:
-            with self.subTest(guide=g):
-                p = subprocess.run(["bash", GUIDE_SH, "--check", os.path.join(checks, g)],
+        self.assertIn(Path(START_GUIDE), GUIDES)
+        for guide in GUIDES:
+            with self.subTest(guide=guide.name):
+                p = subprocess.run(["bash", GUIDE_SH, "--check", guide],
                                    capture_output=True, text=True, timeout=WAIT_BOUND)
                 self.assertEqual(p.returncode, 0, p.stderr)
 
@@ -5709,14 +5706,13 @@ class Guide(Case):
         frits = os.path.join(VT, "sections", "frits")
         catalog = {f[:-len(".vtfrit")] for _, _, fs in os.walk(os.path.join(ROOT, "crates", "vtium-config", "frits"))
                    for f in fs if f.endswith(".vtfrit")}
-        checks = os.path.join(VT, "checks")
         named = []
-        for g in sorted(f for f in os.listdir(checks) if f.endswith(".guide")):
-            for name in re.findall(r"\\033\]50;([^\\?%]+?)\\a", read(os.path.join(checks, g))):
+        for guide in GUIDES:
+            for name in re.findall(r"\\033\]50;([^\\?%]+?)\\a", guide.read_text(encoding="utf-8")):
                 named.append(name)
-                with self.subTest(guide=g, font=name):
+                with self.subTest(guide=guide.name, font=name):
                     self.assertTrue(os.path.isfile(os.path.join(frits, f"{name}.vtfrit")) or name in catalog,
-                                    f"{g} switches to {name}, which is no staged frit and no set of vtium's catalog")
+                                    f"{guide.name} switches to {name}, which is no staged frit and no set of vtium's catalog")
         self.assertIn("script-unifont", named)
         sources = re.findall(r"^(?:source|script-source|strike)=\w+:(/\S+)",
                              read(os.path.join(frits, "script-unifont.vtfrit")), re.M)
@@ -5862,9 +5858,8 @@ class Guide(Case):
         # closed vtium.conf goes into a directory of root's under /run, and a
         # drop-in under /run/systemd/system gives vtium-dev@ttyN alone that
         # directory as --configdir. Step 8 and the cleanup remove both.
-        checks = os.path.join(VT, "checks")
-        text = read(os.path.join(checks, "restart.guide"))
-        dropin = read(os.path.join(checks, "restart-closed.service.conf"))
+        text = read(os.path.join(CHECKS, "restart.guide"))
+        dropin = read(os.path.join(CHECKS, "restart-closed.service.conf"))
         confdir = "/run/vtium-restart-guide"
         unitdir = "/run/systemd/system/vtium-dev@tty{vt}.service.d"
         # The drop-in's ExecStart is make vt-install's, with the directory.
@@ -5911,7 +5906,6 @@ class Guide(Case):
         return env
 
     def test_the_answers_log_refuses_a_directory_not_the_users_own(self):
-        guide = os.path.join(VT, "checks", "start.guide")
         os.symlink(self.s.tmp, self.s.dir)
         open_dir = os.path.join(self.s.tmp, "open")
         os.mkdir(open_dir)
@@ -5920,7 +5914,7 @@ class Guide(Case):
                          (self.guide_env(VTIUM_VT_DIR="/usr"), b"/usr is a symlink, or not a directory of yours"),
                          (self.guide_env(VTIUM_VT_DIR=open_dir), b"open is a symlink, or not a directory of yours")):
             with self.subTest(dir=env["VTIUM_VT_DIR"]):
-                g = Pty(["/bin/bash", GUIDE_SH, guide], env)
+                g = Pty(["/bin/bash", GUIDE_SH, START_GUIDE], env)
                 g.wait_for(why)
                 g.wait_for(b"Press Enter to end.")
                 g.send(b"\r")
