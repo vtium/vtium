@@ -31,42 +31,45 @@ See [Find out what went wrong](troubleshooting.md) and [Upgrading and removing](
 
 ## What vtium does
 
-- [Text in any script](home/text.md) covers right-to-left text, shaping for complex scripts, and color emoji. You can combine bitmap and outline fonts in a single font set.
-- vtium can draw [Symbols for Legacy Computing](https://arewelegacycomputingyet.com/) from both Unicode blocks even when your font lacks them.
-- [Looks and effects](concepts/looks.md) let you choose a font set, size, and color scheme for each display group. You can add an amber tint, adjust colors for color blindness, or run Ghostty shaders on the GPU.
-- [A terminal on each display](home/displays.md) lets several people share one machine. Each person can have a separate keyboard, mouse, and terminal.
-- [Image support](home/images.md) includes sixel, the kitty graphics protocol, and iTerm2 inline images.
-- [Keyboards and mice](home/input.md) explains which keys control the machine and what programs receive when you type or click.
+- **Read and write in several languages.** Mix Arabic, English, and emoji on one line. A [font set](home/text.md) can pair bitmap letters with outline fonts for other scripts. vtium can render [Symbols for Legacy Computing](https://arewelegacycomputingyet.com/) even when your fonts lack them.
+- **Customize each screen.** A [look](concepts/looks.md) combines a font set, size, color scheme, and effects. Try larger text on a laptop or a high-contrast palette on a projector.
+- **Share a machine.** Mirror a terminal on [multiple displays](home/displays.md) or give each person a separate login with a dedicated [keyboard and mouse](home/input.md).
+- **Preview files in the terminal.** File managers and plotting tools can show [inline images](home/images.md) using sixel, kitty graphics, or iTerm2.
 
-For technical details, see [The terminal's language](home/language.md), [Where vtium runs](home/where-it-runs.md), and [Security and the system](home/security-and-system.md). For links, split panes, and window management, see [What vtium leaves to other tools](home/leaves-to-other-tools.md).
+For application support, see [Escape sequences and protocols](home/language.md) and [Links, clipboards, and tmux](home/leaves-to-other-tools.md). Before deploying vtium, check the [hardware requirements](home/where-it-runs.md) and [permissions](home/security-and-system.md).
 
 ## Where to start
 
-On Arch Linux, install `vtium` from the Arch User Repository (AUR) for the [latest release](https://github.com/vtium/vtium/releases). Choose `vtium-git` for the latest commit on `main`. Both packages enable GPU rendering by default. For other distributions and source builds, see [Install vtium and give it VTs](install.md).
+On Arch Linux, install `vtium` from the Arch User Repository (AUR) for the [latest release](https://github.com/vtium/vtium/releases). Choose `vtium-git` for the latest commit on `main`. Both packages enable GPU rendering by default. For other distributions and source builds, see [Install vtium on a virtual terminal](install.md).
 
-These instructions follow `main`, which can be ahead of the release. Run `vtium config tui` to open the full-screen configuration tool. You can also use `vtcfg tui`. Bash, zsh, and fish support Tab completion for the commands.
+## Configure your console
 
-1. In **Flow**, follow the connections from your displays to the terminals, keyboards, and mice they use. A display group lets several screens share a terminal.
-2. In **Fonts**, browse by family or writing system. Press Space to activate an inactive family or style in your draft. If it's already active, Space deactivates it.
-3. In **Looks**, choose a font set for your look. The set assigns fonts to roles such as regular text, symbols, and emoji. On a vtium console, press `u` to try the look. Press `k` within 10 seconds to keep the look for this session, or wait to go back.
-4. Press Ctrl+S to review your draft. Press Ctrl+S again to save the changes for future sessions. If the console asks you to confirm a live trial, press `k` there.
+Open `vtium config tui` (or `vtcfg tui`). The instructions here follow `main`, which may be ahead of the latest release.
 
-You can undo changes before you save. Hiding a font only removes it from the usual lists. Any font set that uses it keeps working. Open **Problems** with Alt+P to find a setting that needs attention. When saving requires administrator access, vtium-config uses sudo.
+1. Start in **Flow** to see which displays, keyboards, and mice share a terminal. Select a display group to see which look it uses.
+2. To add a font, open **Fonts** and browse by family or writing system. Press Space to activate a font in your draft. Hiding a font tidies the list without affecting any font sets that use it.
+3. In **Looks**, choose a font set for your look. You can use different fonts for regular text, symbols, and emoji. Press `u` on a vtium console to try the look. Press `k` within 10 seconds to keep it for this session, or let the trial expire.
+4. Press Ctrl+S to review your changes and Ctrl+S again to save. If vtium needs administrator access, it prompts you through sudo. If a trial banner appears, press `k` to confirm.
+
+You can undo edits before saving. Press Alt+P to open **Problems** and find the setting that needs attention.
 
 If you prefer to edit files directly, start with `/etc/vtium/vtium.conf`. The lists in `/etc/vtium/batch.conf` and the `batch.d` directories control which fonts and color schemes vtium can use. Run `vtium check-config` to check your edits.
 
 Run `vtium status` to see how vtium assigned your devices. To match names to physical screens, run `vtium identify` for a five-second label on each display. [Identifying a keyboard by pressing a key](https://github.com/vtium/vtium/issues/367) is still on the roadmap.
 
-| If you want to | Start here |
+## Guides and reference
+
+| Task | Guide |
 |---|---|
-| set vtium up quickly on an Arch desktop with KDE Plasma and SDDM | [Set up vtium on an Arch desktop](express-setup.md) |
-| try vtium on one VT and get back to your desktop afterward | [Try vtium on one VT](tutorial-try-vtium.md) |
-| install vtium, configure it, choose a font, connect displays and keyboards, or fix a problem | [Install vtium and give it VTs](install.md), [Configure vtium](configure.md), [Choose a font](fonts.md), [Set up displays and keyboards](heads.md), or [Find out what went wrong](troubleshooting.md) |
-| change a font, a size or another setting with vtium-config, step by step | [Change vtium's configuration](change-the-configuration.md) |
-| get back a console that a font or size made hard to use | [Get a usable console back](get-a-usable-console-back.md) |
-| look up a feature, a key, or a setting | [What vtium does](features.md), [Keys](keys.md), [Configuration keys](config.md), [The head file](head-file.md), [Modes](modes.md), or [systemd, logind and PID 1](systemd.md) |
-| understand how vtium works and why | [VTium in depth](vtium-in-depth.md), [Why vtium](why-vtium.md), and [Concepts](concepts/index.md) |
-| read the reasoning behind a decision | [Decision records](architecture/INDEX.md) |
-| contribute | [For contributors](architecture.md), [CONTRIBUTING.md](https://github.com/vtium/vtium/blob/main/CONTRIBUTING.md), and [AGENTS.md](https://github.com/vtium/vtium/blob/main/AGENTS.md) |
+| Try vtium without changing your usual login | [Browser demo](try-in-browser.md) or [Try vtium on one VT](tutorial-try-vtium.md) |
+| Install vtium | [Arch desktop setup](express-setup.md) or [Installation guide](install.md) |
+| Change the text size or colors | [Edit a look](change-the-configuration.md) |
+| Combine fonts for different languages | [Choose a font](fonts.md) and [Fonts for other scripts](fonts-for-scripts.md) |
+| Assign a keyboard to a screen | [Connect displays and input devices](heads.md) |
+| Fix a problem | [Troubleshooting](troubleshooting.md) or [Recover a readable console](get-a-usable-console-back.md) |
+| Look up a command or setting | [Configuration](configure.md), [Keys](keys.md), [Configuration keys](config.md), and [vtium.conf file format](head-file.md) |
+| Check application compatibility | [Features](features.md), [Modes](modes.md), and [Escape sequences](sequences/index.md) |
+| Understand the design | [VTium in depth](vtium-in-depth.md), [Concepts](concepts/index.md), and [Decision records](architecture/INDEX.md) |
+| Contribute | [Architecture](architecture.md) and [Contribution guidelines](https://github.com/vtium/vtium/blob/main/CONTRIBUTING.md) |
 
 vtium began as a Rust port of two C programs. See [Provenance](vtium-in-depth.md#provenance) for the history. The source is at [github.com/vtium/vtium](https://github.com/vtium/vtium).

@@ -26,6 +26,10 @@ basis:
   - precedent: ADR-1503
   - precedent: ADR-1502
   - precedent: ADR-1401
+  - operator: aaronsb
+    level: guided
+    said: just the topics on the 'home' page read strangely
+    via: documentation review on 2026-12-19
 agent:
   name: Claude
   model: claude-opus-5-5
@@ -114,7 +118,7 @@ The pages say plainly what vtium does not do, with the reason where a reader wou
 
 ### D8: the shape of the two pages
 
-The README and the Home tell the same story in the same order: the introduction of D1, the screenshot, a linked list of topics, and where to start. The list names one topic page for each part of D3 to D7, each a page under the site's Home: Text in any script, A terminal on each display, Images, Keyboards and mice, The terminal's language, Where vtium runs, Security and the system, and What vtium leaves to other tools. Security and the system gathers what runs as root, the sandboxed font and image helpers, the reply rule of D4, and how vtium works with systemd and logind and without them (D3). Where to start gives the Arch install from the AUR and one table of tasks and pages, the same on both front pages. The two pages differ only where their settings differ. The README keeps the badges, of which only the AUR's packaging badge remains, the sections on contributing and the license, and links each topic page on the site. The Home keeps the vtium-config paragraph of D9 and its note that the site describes `main`. A change to the story goes to both pages in the same change. Each page says each fact once and links the fuller page.
+The README and the Home tell the same story in the same order: the introduction of D1, the screenshot, a linked list of topics, and where to start. The links use familiar subject names. For example, readers looking for escape sequences can find those words in the menu. The pages cover fonts and writing systems, displays, images, input, terminal protocols, hardware, security, and related tools. The security page explains what runs as root, the sandboxed helpers, the reply rule of D4, and integration with systemd and logind (D3). Where to start gives the Arch install from the AUR and one table of tasks and pages, the same on both front pages. The two pages differ only where their settings differ. The README keeps the badges, of which only the AUR's packaging badge remains, the sections on contributing and the license, and links each topic page on the site. The Home keeps the vtium-config paragraph of D9 and its note that the site describes `main`. A change to the story goes to both pages in the same change. Each page says each fact once and links the fuller page.
 
 D8 amends ADR-1502 D2, which made the README short and gave the two pages one shared paragraph. The README stays the front door on GitHub and the Home the front door of the site, as ADR-1502 D2 decided. What changes is that both now carry the story: a short introduction and a list of topic pages.
 
