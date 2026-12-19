@@ -18,7 +18,7 @@ use crate::bounds::{
 use crate::set::format::{
     CHUNK_DEFLATED, CHUNK_RECORD, CLUS, CLUSTER_RECORD, CMAP, COVERAGE_RECORD, FORMAT_BITS,
     FORMAT_R8, FORMAT_RGBA, GLYF, INK_CLUSTER, INK_GLYPH, INK_RECORD, INKX, InkRect, MAGIC, MAJOR,
-    META, MINOR, POLY, PRELUDE_BYTES, RUN_RECORD, RUN_WIDE, SCRIPT_SUB, SECTION_BYTES, SOURCE_AUTO,
+    META, MINOR, POLY, PRELUDE_BYTES, RUN_RECORD, RUN_WIDE, SCRIPT_SUB, SECTION_BYTES, SOURCE_NONE,
     STRIKE_RECORD, STRK, glyph_bytes,
 };
 use crate::set::pack::deflate;
@@ -564,7 +564,7 @@ fn encode_within(set: &RawSet, chunks_max: u32) -> Result<Vec<u8>, WriteError> {
     if u32_of(meta.len())? > SET_META_BYTES_MAX {
         return Err(words::META_LARGER_THAN_SET_META_BYTES);
     }
-    if set.policy.iter().any(|&s| s > SOURCE_AUTO) {
+    if set.policy.iter().any(|&s| s > SOURCE_NONE) {
         return Err(words::UNKNOWN_SPRITE_SOURCE);
     }
 

@@ -64,6 +64,11 @@ impl SetFace {
         &self.set
     }
 
+    /// A helper reply may hold just the requested style, with no regular strike.
+    pub fn has_style(&self, c: char, style: Style) -> bool {
+        self.set.has_style(self.cell, c, style)
+    }
+
     /// The glyph the set draws for `cluster` whole, at this face's cell and
     /// scale: a cluster its `CLUS` maps, such as an emoji sequence or a
     /// letter's joining form; `None` for one it does not map.

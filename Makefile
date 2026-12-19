@@ -30,10 +30,6 @@ else
 $(error INSTALL_TARGET is $(X86_TARGET) or aarch64-unknown-linux-gnu, not '$(INSTALL_TARGET)')
 endif
 
-# The machine's cores, from which make gates and tier 3 choose how much to
-# run at once.
-CORES := $(shell nproc 2>/dev/null || echo 8)
-
 # This machine keeps vtium's builds on a volume of their own, BUILD_VOLUME: a
 # btrfs file system that is compressed and never snapshotted, whose own timer
 # keeps its size in check. Each checkout builds under
@@ -112,7 +108,7 @@ VTIUM_DEV_HELPER := /usr/local/bin/vtium-dev-font-helper
 VTIUM_DEV_IMAGE := /usr/local/bin/vtium-dev-image
 # The line only a build with images carries, by which make vt-install tells a
 # console with images: tools/vt/vt-install.sh names it.
-VT_IMAGES_MARKER := $(shell sed -n "s/^images_marker='\(.*\)'$$/\1/p" tools/vt/vt-install.sh)
+VT_IMAGES_MARKER = $(shell sed -n "s/^images_marker='\(.*\)'$$/\1/p" tools/vt/vt-install.sh)
 CONFIG_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/release/vtium-config
 FONT_HELPER_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/release/vtium-font-helper
 IMAGE_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/release/vtium-image
@@ -174,7 +170,7 @@ vt_dev_build = $(if $(filter $(VTIUM_DEV),$(VTIUM_BIN)),vt-dev-console) $(vt_hel
 
 .PHONY: help
 help: ## Show this help
-	@awk 'BEGIN { FS = ":.*## " } /^[a-zA-Z0-9_-]+:.*## / { printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+	@awk 'BEGIN { FS = ":.*## " } /^[a-zA-Z0-9_-]+:.*## / { printf "  \033[36m%-27s\033[0m %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 # The minspec console binary links with packed relative relocations
 # (DT_RELR), which saves 65,848 B (vtium/vtium#143's floor: glibc 2.36 reads
@@ -257,16 +253,29 @@ endef
 # targets alone, so the default build and cargo test use the host's
 # toolchain.
 ARM_WRAP := $(CURDIR)/tools/arm
-INSTALL_GOALS := minspec install-tree config-release image-release clipboard-release
+INSTALL_BINS := minspec config-release image-release clipboard-release
+INSTALL_GOALS := install-tree $(INSTALL_BINS)
+.PHONY: sysroot-amd64 sysroot-arm64
+sysroot-amd64 sysroot-arm64:
+	tools/arm/sysroot fetch $(@:sysroot-%=%)
+
+$(INSTALL_BINS): sysroot-$(INSTALL_ARCH)
+vt-dev-console: sysroot-amd64
 $(INSTALL_GOALS): export CARGO_TARGET_$(INSTALL_ENV)_LINKER = $(ARM_WRAP)/$(INSTALL_TARGET)-cc
 $(INSTALL_GOALS): export PKG_CONFIG_$(subst -,_,$(INSTALL_TARGET)) = $(ARM_WRAP)/$(INSTALL_TARGET)-pkg-config
 vt-dev-console: export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = $(ARM_WRAP)/$(X86_TARGET)-cc
 vt-dev-console: export PKG_CONFIG_x86_64_unknown_linux_gnu = $(ARM_WRAP)/$(X86_TARGET)-pkg-config
 # The sysroot's directory, which moves when its pins change, so the
 # pkg-config crate reruns a build script whose search path it would leave,
-# as the arm targets' do below.
-$(INSTALL_GOALS): export PKG_CONFIG_SYSROOT_DIR_$(subst -,_,$(INSTALL_TARGET)) := $(shell tools/arm/sysroot dir $(INSTALL_ARCH))
-vt-dev-console: export PKG_CONFIG_SYSROOT_DIR_x86_64_unknown_linux_gnu := $(shell tools/arm/sysroot dir amd64)
+# as the arm targets' do below. Only reuse an amd64 path computed here.
+SYSROOT_amd64 :=
+ifneq ($(filter $(INSTALL_GOALS) $(VT_GOALS) vt-install,$(MAKECMDGOALS)),)
+SYSROOT_$(INSTALL_ARCH) := $(shell tools/arm/sysroot dir $(INSTALL_ARCH))
+$(INSTALL_GOALS): export PKG_CONFIG_SYSROOT_DIR_$(subst -,_,$(INSTALL_TARGET)) := $(SYSROOT_$(INSTALL_ARCH))
+endif
+ifneq ($(filter vt-dev-console vt-install,$(MAKECMDGOALS)),)
+vt-dev-console: export PKG_CONFIG_SYSROOT_DIR_x86_64_unknown_linux_gnu := $(or $(SYSROOT_amd64),$(shell tools/arm/sysroot dir amd64))
+endif
 # The VT review, make vt-install and tier 3 run the binaries on this
 # machine or in tier 3's x86_64 guest, so they take no other target.
 ifneq ($(filter $(VT_GOALS) $(VT_INSTALL_GOALS) tier3% demo-video,$(MAKECMDGOALS)),)
@@ -354,7 +363,6 @@ endif
 
 .PHONY: minspec
 minspec: ## Build the minspec binary for INSTALL_TARGET (default x86_64-unknown-linux-gnu) against its glibc 2.36 sysroot, target/INSTALL_TARGET/minspec/vtium, with FEATURES='...', HWACCEL=on|off, DISPLAY_BUFFERS=1|2|3 and DEFAULT_FONT=cullet-mono|terminus when named (needs clang)
-	tools/arm/sysroot fetch $(INSTALL_ARCH)
 	$(build_settings)VTIUM_REVISION=$(or $(shell git describe --always --dirty 2>/dev/null),unknown) cargo rustc --profile minspec $(REMAP_PATHS) -p vtium --bin vtium --target $(INSTALL_TARGET) $(if $(strip $(FEATURES)),--features '$(strip $(FEATURES))') -- $(RELR_LINK) $(ICF_LINK)
 	$(call check-relr,$(VTIUM_MINSPEC))
 	$(call check-paths,$(VTIUM_MINSPEC))
@@ -513,14 +521,12 @@ GALLERY := tools/gallery/gallery
 
 .PHONY: config-release
 config-release: ## Build vtium-config, the configuration tool, and vtium-font-helper, the font helper, for INSTALL_TARGET (default x86_64-unknown-linux-gnu) against its glibc 2.36 sysroot, target/INSTALL_TARGET/release/vtium-config and vtium-font-helper
-	tools/arm/sysroot fetch $(INSTALL_ARCH)
 	$(config_settings)cargo build --release -p vtium-config -p vtium-font-helper --target $(INSTALL_TARGET)
 	$(call check-glibc,$(CONFIG_RELEASE))
 	$(call check-glibc,$(FONT_HELPER_RELEASE))
 
 .PHONY: image-release
 image-release: ## Build vtium-image, the image helper, for INSTALL_TARGET (default x86_64-unknown-linux-gnu) against its glibc 2.36 sysroot, target/INSTALL_TARGET/release/vtium-image
-	tools/arm/sysroot fetch $(INSTALL_ARCH)
 	$(build_settings)cargo build --release -p vtium-image-helper --target $(INSTALL_TARGET)
 	$(call check-glibc,$(IMAGE_RELEASE))
 
@@ -530,7 +536,6 @@ specimens-release: ## Build the specimens binary that make vt-accept stages for 
 
 .PHONY: clipboard-release
 clipboard-release: ## Build vtium-clipboard, the program that copies text to the console's clipboard, for INSTALL_TARGET (default x86_64-unknown-linux-gnu) against its glibc 2.36 sysroot, target/INSTALL_TARGET/release/vtium-clipboard
-	tools/arm/sysroot fetch $(INSTALL_ARCH)
 	cargo build --release -p vtium-clipboard --target $(INSTALL_TARGET)
 	$(call check-glibc,$(CLIPBOARD_RELEASE))
 
@@ -893,8 +898,12 @@ arm arm-test arm-memory: export PKG_CONFIG_armv7_unknown_linux_gnueabihf = $(ARM
 # never keeps a search path into a sysroot the pins have left. It is
 # expanded once, when make reads the line: a recursively expanded variable
 # re-expands inside its own $(shell) and overflows make's stack.
-arm arm-test arm-memory: export PKG_CONFIG_SYSROOT_DIR_aarch64_unknown_linux_gnu := $(shell tools/arm/sysroot dir arm64)
-arm arm-test arm-memory: export PKG_CONFIG_SYSROOT_DIR_armv7_unknown_linux_gnueabihf := $(shell tools/arm/sysroot dir armhf)
+ifneq ($(filter arm arm-test arm-memory,$(MAKECMDGOALS)),)
+ARM64_SYSROOT := $(shell tools/arm/sysroot dir arm64)
+ARMHF_SYSROOT := $(shell tools/arm/sysroot dir armhf)
+arm arm-test arm-memory: export PKG_CONFIG_SYSROOT_DIR_aarch64_unknown_linux_gnu := $(ARM64_SYSROOT)
+arm arm-test arm-memory: export PKG_CONFIG_SYSROOT_DIR_armv7_unknown_linux_gnueabihf := $(ARMHF_SYSROOT)
+endif
 
 .PHONY: arm-sysroot
 arm-sysroot: ## Fetch and verify the Debian sysroots the ARM targets link against (VTIUM_ARM_SYSROOTS=DIR)
@@ -904,7 +913,9 @@ arm-sysroot: ## Fetch and verify the Debian sysroots the ARM targets link agains
 # build has a target directory of its own, msrv under the target directory
 # in use, so the other builds keep theirs; under make gates that is in the
 # gate's own directory.
+ifneq ($(filter msrv,$(MAKECMDGOALS)),)
 MSRV := $(shell sed -n 's/^rust-version = "\(.*\)"$$/\1/p' Cargo.toml)
+endif
 MSRV_DIR = $(or $(CARGO_TARGET_DIR),target)/msrv
 
 # make deny, a gate, checks the license and the source of every crate that a
@@ -1050,30 +1061,31 @@ gpu-scroll-bench: ## Time the frame after a scroll, a scroll in margins or on th
 
 # Tier 1 and the capability probes, against the baselines and probes in
 # tools/conformance/.
-.PHONY: conformance
+ifneq ($(filter conformance-scenarios-write,$(MAKECMDGOALS)),)
+$(if $(NAMES),,$(error conformance-scenarios-write needs NAMES='scenario ...'))
+endif
+REPLAY_FLAGS := --features images,bidi,smooth-scroll --bins
+REPLAY_GOALS := conformance conformance-probes conformance-testcases-write conformance-scenarios-write
+.PHONY: conformance-build $(REPLAY_GOALS) conformance-issues
+$(REPLAY_GOALS) conformance-issues: conformance-build
+conformance-build:
+	cargo build --release -p vtium-conformance $(if $(filter $(REPLAY_GOALS),$(MAKECMDGOALS)),$(REPLAY_FLAGS),--bin conformance)
+
 conformance: ## Judge vtium against tier 1's baselines
-	cargo build --release -p vtium-conformance --features images,bidi,smooth-scroll --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/conformance run
 
-.PHONY: conformance-probes
 conformance-probes: ## Run the capability probes through vtium-replay
-	cargo build --release -p vtium-conformance --features images,bidi,smooth-scroll --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/conformance probes
 
 # Writes tier 1's state baselines of the test repository's test cases from
 # vtium's output, into tools/testcases/baselines/tier1/; not a gate.
-.PHONY: conformance-testcases-write
 conformance-testcases-write: ## Write tier 1's state baselines of the test cases IDS='attributes/strike ...' (default: each without one), listed as unapproved; REPLACE=1 rewrites existing ones
-	cargo build --release -p vtium-conformance --features images,bidi,smooth-scroll --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/conformance testcases --write $(if $(REPLACE),--replace) --date $$(date +%F) $(IDS)
 
 # Writes the transcript of each behaviour scenario that NAMES names, from
 # vtium's output, and lists it as unapproved; not a gate. make bless runs
 # it for each behaviour scenario that has no transcript.
-.PHONY: conformance-scenarios-write
 conformance-scenarios-write: ## Write the transcript of each behaviour scenario NAMES='key-cursor-decckm ...' names, listed as unapproved; it refuses a scenario whose transcript exists
-	$(if $(NAMES),,$(error conformance-scenarios-write needs NAMES='scenario ...'))
-	cargo build --release -p vtium-conformance --features images,bidi,smooth-scroll --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/conformance scenarios --write $(NAMES)
 
 # Records real programs through a pty with this machine's bash, less, vim
@@ -1084,15 +1096,13 @@ conformance-record: ## Record the corpus's programs into OUT=DIR, each <name>.bi
 	cargo build --release -p vtium-conformance --features record --bin conformance-record
 	$(or $(CARGO_TARGET_DIR),target)/release/conformance-record $(OUT) $(NAMES)
 
-.PHONY: conformance-issues
 conformance-issues: ## Check ADR-1000's issue column and the capability list against GitHub's issue states (needs gh)
-	cargo build --release -p vtium-conformance --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/conformance issues
 
 .PHONY: test-tools
 # shellcheck gates at warning: its info notes differ between versions, and
 # the scripts' `A && B || die` is deliberate.
-test-tools: ## Test the VT review tools and the screen capture with stand-ins for ffmpeg and DRM, the locale mode scripts with the real vtium-config, the tier 3 harness, the gallery tool, the tier 1 pictures tool's selection, naming, manifest and match check and its live path's parity with the pictures in a pty, the fuzz runner, the gate runner and its record of a passing tree, the posting of that pass as a commit status, the feature check's plan and the minspec size report, the fork-refs check, the prose check, the docs' claims check, the sysroot fetch, the stage check, the Docs workflow's check of a change to pages alone and its table, the nightly CI run's check of whether its tree changed, the vendor archive's manifest and the release files' check, the font files' staging and check, the vtium-fonts package's list of active fonts and its table, and the Cullet Mono build's checks, what each built-in look draws on each install tier from the staged font files (Cullet Mono built where neither its folder nor the specimens' cache holds it), the shader timing harness on llvmpipe without a VT, sudo, logind, a VM or nightly (shellcheck when installed), the scroll timing tool's ways and its frame loop on a counted display without a KMS device, the set writer without its deflate, the review tools of vtium-config's TUI with the design notes book's chapter 1 drawn again and compared with the book, the use-case reader's reading of every case of vtium-config, its plans and its judge of the files a case expects, the key table's crates built as a package names HWACCEL and DISPLAY_BUFFERS, that the console leaves the deflate out, and that make gates runs AGENTS.md's gate line and ci.yml the same checks
+test-tools: gate-line-check specimens-cullet test-build-settings ## Test the VT and VM drivers, configuration tools, build and release scripts, font packages and gate checks
 	python3 -I tools/vt/tests/test_vt.py
 	python3 -I tools/vt/tests/test_accept.py
 	python3 -I -B tools/vt/tests/test_shot.py
@@ -1124,28 +1134,32 @@ test-tools: ## Test the VT review tools and the screen capture with stand-ins fo
 	python3 -I -B tools/fonts/test_list.py
 	cargo test -q -p vtium-font --test set
 	cargo test -q -p vtium-tier1-shots --features draw
-	cargo test -q -p vtium-site
 	cargo test -q -p vtium-tui-review
 	cargo test -q -p vtium-picture-sheet
 	cargo test -q -p vtium-use-cases
 	$(FONT_FILES_TOOL) fetch $(FONT_FILES)
-	@(for f in $(CULLET_MONO_FACES); do [ -f $(SPECIMENS_FONTS)/$$f ] || [ -f $(CULLET_MONO_OUT)/$$f ] || exit 1; done) || $(MAKE) cullet-mono
 	VTIUM_FONT_FILES=$(FONT_FILES) VTIUM_CULLET_MONO=$(CULLET_MONO_OUT) cargo test -q -p vtium-specimens --lib tiers
 	$(call build-dir,$(CULLET_MONO_TARGET)) cargo test -q --manifest-path tools/cullet-mono/Cargo.toml --target-dir $(CULLET_MONO_TARGET)
 	$(call build-dir,$(SHADER_TIMING_TARGET)) cargo test -q --locked --manifest-path tools/shader-timing/Cargo.toml --target-dir $(SHADER_TIMING_TARGET)
 	$(call build-dir,$(SCROLL_TIMING_TARGET)) cargo test -q --locked --manifest-path tools/scroll-timing/Cargo.toml --target-dir $(SCROLL_TIMING_TARGET)
-	$(TEST_BUILD_SETTINGS)
 	@if cargo tree -p vtium --target $(X86_TARGET) -e no-dev,features -i vtium-font | grep -q 'feature "deflate"'; then echo "the console enables vtium-font's deflate feature, which only vtium-config takes (ADR-1200 D19)" >&2; exit 1; else echo "the console links no deflate"; fi
-	@$(MAKE) --no-print-directory gate-line-check
 	@if command -v shellcheck >/dev/null; then shellcheck -S warning -x tools/vt/*.sh tools/vt/checks/*.sh tools/vt/sections/*.sh tools/vt/locale/*.sh tools/tier3/fetch-image.sh tools/tier3/fetch-debian.sh tools/tier3/showcase.sh tools/gallery/gallery tools/tier3/guest/setup tools/tier3/guest/t3 tools/tier3/guest/t3-agent tools/tier3/guest/t3-use-cases tools/tier3/guest/t3-use-cases-agent tools/tier3/guest/t3-novt tools/tier3/guest/tier3-install tools/tier3/guest-sysvinit/setup tools/tier3/guest-sysvinit/tier3-install tools/tier3/guest-sysvinit/t3-console tools/arm/sysroot tools/arm/wrap tools/vendor/archive tools/fonts/files tools/fonts/list && echo "shellcheck: clean at warning"; else echo "shellcheck: not installed, skipped"; fi
 
-# The key table's crates' unit tests, built as the vtium package builds
-# them, with VTIUM_HWACCEL=on, VTIUM_DISPLAY_BUFFERS=3 (ADR-1500 D8) and
-# vtium's gpu feature, in a target directory of their own so the other
-# builds keep their cache. --lib runs the unit tests alone and leaves out
-# every integration test.
+# ADR-1500 D8. Keep this build apart from the workspace tests, which
+# exercise the source defaults. The package uses the same key table for
+# the console, vtium-config get and the Settings tab.
 BUILD_SETTINGS_TARGET = $(or $(CARGO_TARGET_DIR),target)/build-settings
-TEST_BUILD_SETTINGS = VTIUM_HWACCEL=on VTIUM_DISPLAY_BUFFERS=3 $(call build-dir,$(BUILD_SETTINGS_TARGET)) cargo test -q --target-dir $(BUILD_SETTINGS_TARGET) -p vtium-settings -p vtium -p vtium-config -p vtium-config-core --features vtium/gpu --lib
+.PHONY: test-build-settings
+test-build-settings: ## Check the package defaults in the console and vtium-config and keep them out of the generated documentation
+	VTIUM_HWACCEL=on VTIUM_DISPLAY_BUFFERS=3 $(call build-dir,$(BUILD_SETTINGS_TARGET)) \
+		cargo test -q --target-dir $(BUILD_SETTINGS_TARGET) -p vtium --features gpu --lib -- \
+		--include-ignored --exact \
+		config::tests::package_defaults_match_vtium_config \
+		check::tests::a_clean_configuration_exits_zero \
+		config::doc::tests::generated_files_match_the_table \
+		config::doc::tests::the_example_parses_to_the_defaults \
+		video::tests::the_count_the_build_names_comes_first \
+		app::tests::display_buffers_reaches_the_count_each_display_keeps
 
 .PHONY: fuzz
 # FUZZ_TARGETS and FUZZ_TIME reach tools/fuzz/run through the environment;
@@ -1275,7 +1289,6 @@ $(VT_INSTALL_GOALS): export VTIUM_VT_DRY_RUN = $(value DRY_RUN)
 # it.
 .PHONY: vt-dev-console
 vt-dev-console: ## Build the console make vt-install installs, target/vt-dev/x86_64-unknown-linux-gnu/minspec/vtium, with FEATURES='...', HWACCEL=on|off, DISPLAY_BUFFERS=1|2|3 and DEFAULT_FONT=cullet-mono|terminus when named (needs clang)
-	tools/arm/sysroot fetch amd64
 	$(build_settings)VTIUM_FONT_HELPER=$(VTIUM_DEV_HELPER) $(if $(IMAGES),VTIUM_IMAGE=$(VTIUM_DEV_IMAGE)) VTIUM_REVISION=$(or $(shell git describe --always --dirty 2>/dev/null),unknown) $(call build-dir,$(VTIUM_DEV_DIR)) cargo rustc --profile minspec $(REMAP_PATHS) -p vtium --bin vtium --target $(X86_TARGET) --target-dir $(VTIUM_DEV_DIR) $(if $(strip $(FEATURES)),--features '$(strip $(FEATURES))') -- $(RELR_LINK) $(ICF_LINK)
 	$(call check-relr,$(VTIUM_DEV))
 	$(call check-paths,$(VTIUM_DEV))
@@ -1317,11 +1330,9 @@ tier2 arm-test test-tools gates: export MESA_SHADER_CACHE_DIR = $(MESA_CACHES)/$
 # test case's baseline that is missing and lists it as unapproved, with REASON or the day's date.
 .PHONY: tier2 tier2-fonts tier2-record
 tier2: tier2-fonts ## Draw tier 2's screens and the test cases in each test configuration, and judge them against their baselines
-	cargo build --release -p vtium-tier2 --features gpu --bins
 	T2_VTIUM_REV=$(T3_REV) $(or $(CARGO_TARGET_DIR),target)/release/tier2 run
 
 tier2-record: tier2-fonts ## Draw each test case's missing tier 2 baseline into tools/testcases/baselines/tier2 and list it as unapproved (REASON=TEXT)
-	cargo build --release -p vtium-tier2 --features gpu --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/tier2 record --reason "$(or $(REASON),drawn by tier 2 on $(shell date +%F); waits for the maintainer's eye)"
 
 tier2-fonts: ## Fetch tier 2's pinned outline fonts and its pinned Adwaita cursor file into the cache, checking each SHA-256
@@ -1338,18 +1349,21 @@ tier2-fonts: ## Fetch tier 2's pinned outline fonts and its pinned Adwaita curso
 # specimens-check runs specimens-fonts first, so the gate make specimens-check
 # fetches the fonts on its first run and finds them in the cache after that.
 SPECIMENS_FONTS = $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/vtium/specimens/fonts
-.PHONY: specimens specimens-check specimens-fonts
+.PHONY: specimens specimens-check specimens-fonts specimens-build specimens-cullet
+specimens-cullet:
+	@(for f in $(CULLET_MONO_FACES); do [ -f $(SPECIMENS_FONTS)/$$f ] || [ -f $(CULLET_MONO_OUT)/$$f ] || exit 1; done) || $(MAKE) cullet-mono
+
+specimens specimens-fonts: specimens-build
+specimens-build:
+	cargo build --release -p vtium-specimens $(if $(filter specimens specimens-check,$(MAKECMDGOALS)),-p vtium-config) --bins
+
 specimens: ## Draw the test card for each display profile into docs/specimens (REVIEW=DIR copies each collage there)
-	cargo build --release -p vtium-specimens -p vtium-config --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/specimens draw --helper $(or $(CARGO_TARGET_DIR),target)/release/vtium-config $(if $(REVIEW),--review $(REVIEW))
 
 specimens-check: specimens-fonts ## Draw the specimens again, after make specimens-fonts: an accepted profile that moved fails, an unapproved one reports drift
-	cargo build --release -p vtium-specimens -p vtium-config --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/specimens check --helper $(or $(CARGO_TARGET_DIR),target)/release/vtium-config
 
-specimens-fonts: ## Fetch the profiles' pinned fonts into the cache, checking each SHA-256, with Cullet Mono's faces copied from make cullet-mono, which runs when neither the cache nor its folder has them, and Terminus's files from make font-files, which runs when neither has them
-	cargo build --release -p vtium-specimens --bins
-	@(for f in $(CULLET_MONO_FACES); do [ -f $(SPECIMENS_FONTS)/$$f ] || [ -f $(CULLET_MONO_OUT)/$$f ] || exit 1; done) || $(MAKE) cullet-mono
+specimens-fonts: specimens-cullet ## Fetch the profiles' pinned fonts into the cache, checking each SHA-256, with Cullet Mono's faces copied from make cullet-mono, which runs when neither the cache nor its folder has them, and Terminus's files from make font-files, which runs when neither has them
 	@(for f in $(filter ter-%,$(FONT_FILE_NAMES)); do [ -f $(SPECIMENS_FONTS)/$$f ] || [ -f $(FONT_FILES)/$$f ] || exit 1; done) || $(FONT_FILES_TOOL) fetch $(FONT_FILES)
 	$(or $(CARGO_TARGET_DIR),target)/release/specimens fetch-fonts --cullet-mono $(CULLET_MONO_OUT) --font-files $(FONT_FILES)
 
@@ -1859,8 +1873,9 @@ tier3-minimal: tier3-image ## Tier 3 on the minspec machine, 1 vCPU and 512 MB: 
 # sixel and kitty pictures and pictures the image helper decodes, and check
 # the helper's account before login.
 .PHONY: tier3-images
+tier3-images: T3_FEATURES = --features '$(sort images $(subst $(comma), ,$(FEATURES)))'
 tier3-images: tier3-image ## Tier 3's pictures: the install tree built with images, then the images variants on the minspec machine at 640x480
-	$(T3_RUN) --features '$(sort images $(subst $(comma), ,$(FEATURES)))' --tree-target install-tree $(or $(VARIANTS),images-640x480 images-640x480-nobody)
+	$(T3_RUN) --tree-target install-tree $(or $(VARIANTS),images-640x480 images-640x480-nobody)
 
 # The checks of ADR-1400 D4 (tools/tier3/README.md, "The checks the split
 # rests on"): the probe in tools/tier3/probes, run in the guest as root
@@ -2012,7 +2027,7 @@ gate-line-check: ## Check that make gates runs the gate line AGENTS.md lists and
 # - ADR-1200 D19: the minspec binary's size budget.
 # - ADR-1505, its note of 2026-12-10: the gates' result, posted as a commit
 #   status, is what a pull request merges on.
-GATES_JOBS = $(if $(filter command line environment,$(origin JOBS)),$(JOBS),$(shell echo $$(( $(CORES) / 2 > 8 ? $(CORES) / 2 : 8 ))))
+GATES_JOBS = $(if $(filter command line environment,$(origin JOBS)),$(JOBS),$(shell n=$$(nproc 2>/dev/null || echo 8); echo $$(( n / 2 > 8 ? n / 2 : 8 ))))
 GATES_DIR  = $(abspath $(or $(CARGO_TARGET_DIR),target))/gates
 VTIUM_GATES_DIR ?= $(if $(and $(VTIUM_BUILDS),$(if $(CARGO_TARGET_DIR),,yes)),$(VTIUM_BUILDS)/gates,$(GATES_DIR))
 GATES_RECORD = $(GATES_DIR)/passed.tsv

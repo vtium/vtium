@@ -490,6 +490,8 @@ def recording(rec, variants):
     name = t3_use_cases.VARIANT
     plain = variants[name]
     variants[name] = t3_use_cases.variant(rec.size)
+    # The TUI queries the console for kitty graphics before drawing previews.
+    variants[name]["tree_features"].append("images")
     t3_use_cases.RECORDER = rec
     try:
         yield
@@ -518,7 +520,7 @@ def run(args, log):
     rec = Recorder(args.case, args.mode, os.path.join(RUNDIR, variant, "demo-video"), log,
                    rate=args.rate, tree=tree, size=args.size)
     t3_runner.raise_on_sigterm(log)
-    with t3_runner.run_lock():
+    with t3_runner.run_lock(), recording(rec, t3_scenario.VARIANTS):
         if args.tree:
             impl = t3_impl.tree(tree, features=t3.tree_features(None, [variant]))
         else:
@@ -530,8 +532,7 @@ def run(args, log):
         impl["fonts"] = t3.build_fonts([variant], log)
         impl["text_fonts"] = t3.text_fonts([variant], log)
         log("demo: the guest's displays at %dx%d" % args.size)
-        with recording(rec, t3_scenario.VARIANTS):
-            t3_scenario.variant_job(variant, impl, log)
+        t3_scenario.variant_job(variant, impl, log)
     if rec.result is not None:
         log("demo: %s did not pass, so no video is written: %s" % (args.case, rec.result))
         return 1

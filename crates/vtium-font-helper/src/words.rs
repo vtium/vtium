@@ -1068,8 +1068,8 @@ pub fn k_appears_twice(k: impl fmt::Display) -> String {
 
 /// An error or a warning in a font set's file. check-config and
 /// vtium-config show it beside the font set, and the console logs it.
-pub fn k_takes_font_sprites_auto(k: impl fmt::Display) -> String {
-    format!("{k}= takes font, sprites or auto")
+pub fn glyph_source_choices(k: impl fmt::Display) -> String {
+    format!("{k}= takes font, sprites, none or auto")
 }
 
 /// An error or a warning in a font set's file. check-config and

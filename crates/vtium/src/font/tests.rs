@@ -13,7 +13,9 @@ use super::named::one_source;
 use crate::helper::{FritText, OwnCell};
 use crate::layout::Zoom;
 use crate::scratch::Scratch;
+use vtium_font::Source;
 use vtium_font::Width;
+use vtium_font::sprite::Range;
 
 /// With nothing installed, no vtium.conf, no font sets, no font files
 /// and no font helper, vtium draws its terminal, the login prompt among
@@ -163,6 +165,30 @@ fn a_frits_glyph_source_is_its_policy_under_the_keys() {
             frit_policy(frit, face)
         ),
         own.with(Range::Braille, Source::Sprites)
+    );
+}
+
+#[test]
+fn none_treats_a_covered_range_as_missing_until_overridden() {
+    let policy_set = frit_policy("glyph-source-box=none\n", SpritePolicy::SPRITES);
+    let font = vtium_font::Font::new(
+        vtium_font::set::own::face(Cell {
+            width: 8,
+            height: 16,
+        })
+        .unwrap(),
+    )
+    .with_policy(policy_set);
+    assert!(!font.has_glyph('─'));
+    assert!(
+        font.drawn(&['─'], Width::Narrow, Default::default())
+            .unwrap()
+            .missing
+    );
+    assert!(font.has_glyph('█'));
+    assert_eq!(
+        policy(&config(&["--glyph-source-box=sprites"]), policy_set),
+        SpritePolicy::SPRITES
     );
 }
 

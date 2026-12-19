@@ -22,5 +22,5 @@ a change: Activate needed fonts	crates/vtium-config-core/src/fontuse/activate.rs
 a change: Use this snapshot in File › History	crates/vtium-config-core/src/versions/history.rs	use_version
 a change: a Save over a file changed on disk	crates/vtium-config-core/src/versions/overwrite.rs	overwrite
 only Save writes /etc/vtium	crates/vtium-config-tui/src/save/privileged.rs	TARGET
-closed: the undo history lives only while vtium-config runs	crates/vtium-config-core/src/document/undo.rs	History
-closed: the draft keeps its text, and the next start opens it	crates/vtium-config-core/src/document/desk.rs	OnDisk
+exit: q then q discards unsaved changes	crates/vtium-config-tui/src/app/keep.rs	App::discard
+exit: Ctrl+C keeps the draft	crates/vtium-config-core/src/document/desk.rs	OnDisk::open

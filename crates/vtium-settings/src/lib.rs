@@ -81,6 +81,7 @@ mod file;
 mod findings;
 pub mod fit;
 pub mod fontpath;
+pub mod glyph;
 mod identity;
 pub mod keys;
 pub mod looks;

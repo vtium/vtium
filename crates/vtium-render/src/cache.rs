@@ -565,11 +565,21 @@ impl<T: Held> GlyphCache<T> {
         if missing {
             self.missing.extend_from_slice(text);
         }
-        let (glyph, scale) = self.stand_in(glyph, scale, (text, width, variant));
+        // The missing glyph has its own shape. A display fallback for the
+        // original character would put a disabled sprite back in its place.
+        let (glyph, scale) = if missing {
+            (glyph, scale)
+        } else {
+            self.stand_in(glyph, scale, (text, width, variant))
+        };
         let (glyph, scale, beside) = match piece.doubled() {
             None => (glyph, scale, None),
             Some(size) => {
-                let drawn = self.doubled_glyph(font, (text, width, variant), size);
+                let drawn = if missing {
+                    None
+                } else {
+                    self.doubled_glyph(font, (text, width, variant), size)
+                };
                 let at = (font.cell(), width);
                 let (cut, cut_scale) = double::piece_glyph(drawn, (&glyph, scale), at, piece)?;
                 let gap = magnification(piece);

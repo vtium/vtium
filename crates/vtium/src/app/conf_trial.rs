@@ -144,6 +144,10 @@ pub(super) struct Ran {
     /// The reader of the installed vtium.conf, which the trial replaces
     /// with one that gives the candidate.
     reread: Option<Reread>,
+    /// Keeps the root process from ordering a reload while a console
+    /// tries a look. Both keeping the look and going back release it.
+    #[cfg(feature = "split")]
+    pub(super) look: Option<super::broker::LookTrial>,
     /// Who asked for the trial and hears how it ends, once the trial has
     /// begun to serve it.
     pub(super) serving: Option<Serving>,
@@ -436,6 +440,11 @@ impl App {
             log::warn!("{}", words::no_supervisor(&loaded.path));
             return Err(NotTried::NoSupervisor);
         }
+        #[cfg(feature = "split")]
+        let look = match (&self.laying, &self.broker) {
+            (Some(_), Some(courier)) => Some(super::broker::LookTrial::reserve(courier)?),
+            _ => None,
+        };
         log::info!("{}", words::trying(&loaded.path));
         let given = copy(&loaded);
         let ran = Ran {
@@ -444,6 +453,8 @@ impl App {
             outcome: self.outcome,
             batch: self.batch_places.0.file.clone(),
             reread: self.reread.replace(Box::new(move || copy(&given))),
+            #[cfg(feature = "split")]
+            look,
             serving: None,
             kept,
             ended: Vec::new(),

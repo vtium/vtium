@@ -123,7 +123,11 @@ fn small_set(compress: bool) -> Vec<u8> {
         .meta("frit", "source=file:/a.psf")
         .meta("frit", "size=8")
         .meta("license", "OFL-1.1")
-        .policy(SpritePolicy::SPRITES.with(Range::Braille, Source::Auto))
+        .policy(
+            SpritePolicy::SPRITES
+                .with(Range::Braille, Source::Auto)
+                .with(Range::Octants, Source::None),
+        )
         .strike(r8)
         .strike(regular)
         .strike(bold)
@@ -177,7 +181,9 @@ fn a_set_reads_back_every_field() {
     );
     assert_eq!(
         set.policy(),
-        SpritePolicy::SPRITES.with(Range::Braille, Source::Auto)
+        SpritePolicy::SPRITES
+            .with(Range::Braille, Source::Auto)
+            .with(Range::Octants, Source::None)
     );
     let strikes: Vec<_> = set.strikes().collect();
     // sorted by cell height, width and style
@@ -995,8 +1001,8 @@ fn inconsistent_tables_are_refused() {
     };
     // POLY's coverage of box drawing, first strike
     malformed(with_section(&set, b"POLY", |p| put32(p, 16, 2)));
-    // a sprite source past Auto
-    malformed(with_section(&set, b"POLY", |p| p[0] = 3));
+    // an unknown sprite source
+    malformed(with_section(&set, b"POLY", |p| p[0] = 4));
     // the first strike's glyph count
     malformed(with_section(&set, b"STRK", |s| put32(s, 8 + 20, 2)));
     // two runs out of order: the first strike's first run starts past its

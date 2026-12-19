@@ -93,13 +93,13 @@
 
 # -- Box drawing and block characters (at once) ------------------------------
 
-## glyph-source: Who draws the characters of six ranges, such as box drawing
-## and blocks: the font, or vtium itself.
+## glyph-source: How to draw six character groups, including box drawing and
+## blocks.
 ##
-## `font` uses the font's characters, `sprites` uses vtium's own shapes, and
-## `auto` uses the font's where the font has the character. When unset, vtium
-## draws all six ranges itself, unless a font set's `glyph-source` lines say
-## otherwise. This key and the per-range keys override those lines.
+## `font` uses the font, `sprites` uses vtium's shapes, and `auto` uses
+## sprites where the font lacks a character. `none` shows the missing
+## character marker. A group's own key overrides this one. Both override the
+## font set. The default is `sprites`.
 #
 ## glyph-source-box: Overrides `glyph-source` for box drawing (U+2500 to
 ## U+257F).

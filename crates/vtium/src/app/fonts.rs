@@ -704,6 +704,13 @@ impl App {
         false
     }
 
+    /// Drops the session's look, restores its font, and returns the head's index after a preview ends.
+    pub(super) fn return_font(&mut self, h: usize, id: u64) -> Option<usize> {
+        let h = self.look_session_ended(h, id, (self.clock)())?;
+        self.restore_font(h, id);
+        Some(h)
+    }
+
     /// The session in head `h`'s console `id` ended, or the console closed.
     /// vtium first reads the batch again, as at each new login. When the
     /// batch changed, the font helpers start again with the new active
@@ -727,10 +734,7 @@ impl App {
     /// - ADR-1201 D11: what the end of a session returns, the font and the size.
     /// - ADR-1200 D16: a frit's own character cell follows whether `font-size` is configured.
     /// - ADR-1205 D4, its note of 2026-11-19: the batch is read again at each new login.
-    pub(super) fn return_font(&mut self, h: usize, id: u64) {
-        // the person logged out, so the look the session kept goes
-        let now = (self.clock)();
-        self.look_session_ended(h, id, now);
+    pub(super) fn restore_font(&mut self, h: usize, id: u64) {
         // the batch changed since the head's font was resolved, so the
         // font is resolved again, as a newly active first source can set
         // its cell

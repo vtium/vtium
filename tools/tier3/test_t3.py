@@ -6620,9 +6620,9 @@ class ImagesVariantTest(unittest.TestCase):
                         if "/t3.py run " in l]
                 self.assertEqual(len(runs), 1)
                 args = shlex.split(runs[0].split("/t3.py run ", 1)[1])
-                last = len(args) - 1 - args[::-1].index("--features")
-                self.assertEqual(args[last + 1], features)
-                self.assertEqual(args[last + 2:], ["--tree-target", "install-tree"] + variants)
+                self.assertEqual(args.count("--features"), 1)
+                start = args.index("--features")
+                self.assertEqual(args[start + 1:], [features, "--tree-target", "install-tree"] + variants)
 
 
 class PictureBaselineTest(unittest.TestCase):
@@ -12668,6 +12668,18 @@ class UseCasesTest(unittest.TestCase):
         self.assertFalse(v["login"])
         self.assertFalse(v.get("first_switch", True))
 
+    def test_a_prefix_skips_unselected_cases_and_must_match_one(self):
+        vm = types.SimpleNamespace(skipped={})
+        errors = {}
+        with mock.patch.dict(os.environ, T3_USE_CASE="looks/create"):
+            t3_use_cases.run_case("heads/example", {}, vm, None, {}, errors, LOG)
+        self.assertEqual(errors, {})
+        self.assertIn("looks/create", vm.skipped["heads--example"])
+        with mock.patch.dict(os.environ, T3_USE_CASE="no-such-case/"), \
+                mock.patch.object(t3_use_cases, "build_program", side_effect=AssertionError), \
+                self.assertRaisesRegex(RuntimeError, "no-such-case/"):
+            t3_use_cases.write_disc(None, None)
+
     def test_a_plan_reads_back_its_steps_actions_and_checks(self):
         plan = self.plan()
         self.assertEqual(plan["case"], "looks/use-it")
@@ -13771,6 +13783,7 @@ class DemoTest(unittest.TestCase):
             v = variants[t3_use_cases.VARIANT]
             self.assertIn("xres=1920,yres=1080,", v["device"])
             self.assertEqual({o["size"] for o in v["outputs"] + v["sized"]}, {(1920, 1080)})
+            self.assertIn("images", v["tree_features"])
             self.assertIs(t3_use_cases.RECORDER, rec)
             self.assertEqual(t3_use_cases.first_size(), (1920, 1080))
         self.assertIs(variants[t3_use_cases.VARIANT], plain)

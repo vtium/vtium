@@ -184,6 +184,27 @@ fn k_keeps_the_look_through_a_reload_until_the_session_ends() {
     assert_eq!(density(&app), Some(69), "logout restores the group setting");
 }
 
+// The draft removes display-dpi from the top level. Both displays report 72 DPI.
+#[test]
+fn a_trial_without_a_density_uses_the_display_measurement_only_on_its_group() {
+    let dir = Scratch::new("look-trial-measured");
+    let start = Instant::now();
+    let (mut lp, mut app) = tried(&dir, "display-dpi = 96\n", start);
+    let densities = |app: &App| (app.dpi(at(app, "a")), app.dpi(at(app, "b")));
+    assert_eq!(densities(&app), (72.0, 96.0));
+    let node = keyboard(&mut app);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(outcome(&mut app, "a"), said("kept", "warm"));
+    assert_eq!(app.reload(), Ok(Vec::new()));
+    turns(&mut lp, &mut app, start);
+    assert_eq!(densities(&app), (72.0, 96.0));
+    let a = at(&app, "a");
+    app.return_font(a, app.heads[a].console.id);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(densities(&app), (96.0, 96.0));
+}
+
 // Any key other than `k` puts the session back at once, and so does the
 // end of vtium's count of 10 s, with no program counting. `trial:?` tells
 // the two apart.
@@ -1503,7 +1524,10 @@ fn a_carried_set_whose_unimap_or_kbd_font_lies_outside_the_font_folders_is_refus
     }
     let (out, bare) = (dir.join("u.uni"), dir.join("u"));
     let kbd = dir.join("k");
+    let absent = dir.join("absent");
     for lines in [
+        format!("source=file:{}\nunimap={}\n", w.display(), absent.display()),
+        format!("source=kbd:{}\n", absent.display()),
         format!("source=file:{}\nunimap={}\n", w.display(), out.display()),
         format!("source=file:{}\nunimap={}\n", w.display(), bare.display()),
         format!("source=kbd:{}\n", kbd.display()),
@@ -1530,6 +1554,19 @@ fn a_carried_set_whose_unimap_or_kbd_font_lies_outside_the_font_folders_is_refus
     turns(&mut lp, &mut app, start);
     assert!(app.trial_runs(), "a unimap in a font folder");
     assert!(told(&app, 0, &unimap), "the helper reads the unimap");
+
+    // The batch can list a file outside the font folders by its full name.
+    let node = keyboard(&mut app);
+    app.device_input(node, press(0x78, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert!(!app.trial_runs());
+    let listed = dir.join("k.psf");
+    std::fs::write(dir.join("batch.conf"), format!("{}\n", listed.display())).unwrap();
+    app.reread_batch(None);
+    let lines = format!("source=kbd:{}\n", kbd.display());
+    ask(&mut app, &carrying("big", "made", &lines));
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "the batch lists k.psf for k");
 }
 
 // Each trial that carries a font set draws the lines it carries: a second

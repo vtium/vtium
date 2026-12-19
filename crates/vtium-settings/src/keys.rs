@@ -420,7 +420,7 @@ impl Key {
 }
 
 /// The values of `glyph-source` and its per-range keys.
-const GLYPH_SOURCES: &[&str] = &["font", "sprites", "auto"];
+pub const GLYPH_SOURCES: &[&str] = &vtium_font::Source::NAMES;
 
 /// The bound of a number with no bound of its own: the largest value a
 /// 32-bit unsigned field holds.
@@ -1774,8 +1774,8 @@ pub const GLYPH_SOURCE: Key = Key {
     scope: Scope::Anywhere,
     levels: TOP,
     reload: Reload::InPlace,
-    what: "Who draws the characters of six ranges, such as box drawing and blocks: the font, or vtium itself.\n\n\
-           `font` uses the font's characters, `sprites` uses vtium's own shapes, and `auto` uses the font's where the font has the character. When unset, vtium draws all six ranges itself, unless a font set's `glyph-source` lines say otherwise. This key and the per-range keys override those lines.",
+    what: "How to draw six character groups, including box drawing and blocks.\n\n\
+           `font` uses the font, `sprites` uses vtium's shapes, and `auto` uses sprites where the font lacks a character. `none` shows the missing character marker. A group's own key overrides this one. Both override the font set. The default is `sprites`.",
 };
 
 pub const GLYPH_SOURCE_BOX: Key = Key {

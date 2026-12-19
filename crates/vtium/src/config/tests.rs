@@ -147,6 +147,30 @@ fn defaults() {
     assert_eq!(c.origin(&SB_SIZE), Some(&Origin::Default));
 }
 
+// The packaged console and the value reader shared by get and Settings
+// must agree both before and after the user overrides the package.
+//
+// References:
+// - ADR-1500 D8: the vtium package enables acceleration and uses three buffers.
+#[test]
+#[ignore = "make test-build-settings builds with the vtium package defaults"]
+fn package_defaults_match_vtium_config() {
+    use vtium_config_core::commands::value_text;
+
+    let loaded = main_file("");
+    assert!(loaded.config.switch(&HWACCEL));
+    assert_eq!(loaded.config.display_buffers(), Some(3));
+    assert_eq!(value_text(&HWACCEL, None), ("on".into(), false));
+    assert_eq!(value_text(&DISPLAY_BUFFERS, None), ("3".into(), false));
+
+    let text = "no-hwaccel\ndisplay-buffers=1\n";
+    let loaded = main_file(text);
+    assert!(!loaded.config.switch(&HWACCEL));
+    assert_eq!(loaded.config.display_buffers(), Some(1));
+    assert_eq!(value_text(&HWACCEL, Some(text)), ("off".into(), true));
+    assert_eq!(value_text(&DISPLAY_BUFFERS, Some(text)), ("1".into(), true));
+}
+
 #[test]
 fn command_line_wins_over_the_file() {
     let l = load_with(

@@ -262,11 +262,32 @@ impl App {
         Ok(())
     }
 
+    /// A reload can move the group a watch belongs to. Try its original index first, then find the group by name.
+    ///
+    /// References:
+    /// - ADR-1406 D3: a rebuilt display group keeps its sessions by group name and console id.
+    fn watched_head(&mut self, h: usize, name: &str) -> Option<&mut Head> {
+        if self.heads.get(h).is_some_and(|head| head.name() == name) {
+            self.heads.get_mut(h)
+        } else {
+            self.heads.iter_mut().find(|head| head.name() == name)
+        }
+    }
+
     /// Puts `pty`, the session of head `h`'s console `id`, in the loop,
     /// which feeds its output to the console's terminal.
     pub(super) fn watch(&self, h: usize, id: u64, pty: &mut Pty) -> io::Result<()> {
+        let name = self
+            .heads
+            .get(h)
+            .ok_or(io::ErrorKind::NotFound)?
+            .name()
+            .to_owned();
         pty.insert(&self.handle, move |app: &mut App| {
-            app.heads.get_mut(h)?.console_mut(id)?.session.watched()
+            app.watched_head(h, &name)?
+                .console_mut(id)?
+                .session
+                .watched()
         })
     }
 
@@ -278,12 +299,11 @@ impl App {
     pub(super) fn watch_remote(&self, h: usize, id: u64) {
         use vtium_platform::calloop::generic::Generic;
         use vtium_platform::calloop::{Interest, Mode, PostAction};
-        let Some(session) = self
-            .heads
-            .get(h)
-            .and_then(|head| head.consoles().find(|c| c.id == id))
-            .map(|c| &c.session)
-        else {
+        let Some(head) = self.heads.get(h) else {
+            return;
+        };
+        let name = head.name().to_owned();
+        let Some(session) = head.consoles().find(|c| c.id == id).map(|c| &c.session) else {
             return;
         };
         let generation = session.generation();
@@ -299,8 +319,7 @@ impl App {
             Generic::new(socket, Interest::READ, Mode::Level),
             move |_, _, app: &mut App| {
                 let session = app
-                    .heads
-                    .get_mut(h)
+                    .watched_head(h, &name)
                     .and_then(|head| head.console_mut(id))
                     .map(|c| &mut c.session)
                     .filter(|s| s.generation() == generation);
@@ -401,7 +420,8 @@ impl App {
     /// ([`session`]): each starts again in its console, ends its console
     /// under `oneshot`, or ends vtium after too many quick exits; under
     /// `oneshot` vtium ends once no head that started still runs.
-    fn child_exited(&mut self, h: usize, now: Instant) {
+    /// Returns the head's index after a reload or the end of a preview.
+    fn child_exited(&mut self, h: usize, now: Instant) -> Option<usize> {
         let since = now.saturating_duration_since(self.epoch);
         let exited: Vec<(u64, std::process::ExitStatus, bool)> = self
             .heads
@@ -418,12 +438,10 @@ impl App {
             .collect();
         // A vtium.conf that waits for the next session applies before the
         // console's next session starts.
-        let h = match exited.is_empty() {
-            true => h,
-            false => match self.reload_waiting(h, now) {
-                Some(h) => h,
-                None => return,
-            },
+        let mut h = if exited.is_empty() {
+            h
+        } else {
+            self.reload_waiting(h, now)?
         };
         for (id, status, adopted) in exited {
             if adopted {
@@ -440,10 +458,12 @@ impl App {
             // ends (ADR-1401 D16). So does the trial of a look it asked
             // for, and the look it kept, however the console goes on.
             self.hand_over_session_ended(h, id);
-            self.look_session_ended(h, id, now);
-            let Some(head) = self.heads.get_mut(h) else {
-                return;
-            };
+            // A preview can put another group at this index. Each remaining exit belongs to this group by name, and console ids are local to the group.
+            //
+            // References:
+            // - ADR-1406 D3: a rebuilt display group keeps its sessions by group name and console id.
+            h = self.look_session_ended(h, id, now)?;
+            let head = self.heads.get_mut(h)?;
             // A head kept for its sessions starts no new one: the console
             // closes as its session ends (ADR-1406 D6).
             let oneshot = self.oneshot || head.kept_for_sessions;
@@ -451,7 +471,7 @@ impl App {
             // Before the console's next session starts, at the size it
             // returns to.
             if matches!(after, Some(AfterExit::Restart | AfterExit::Ended)) {
-                self.return_font(h, id);
+                self.restore_font(h, id);
             }
             match after {
                 // No login starts in the turn vtium exits, which hangs
@@ -464,6 +484,7 @@ impl App {
         if let Some(exit) = session::exit_due(&self.heads) {
             self.request_exit(exit);
         }
+        Some(h)
     }
 
     /// A session kept ending as soon as it started, which ends the run
@@ -559,8 +580,8 @@ impl App {
         self.display_requests(h);
         // After the exit, whose respawn's RIS returns the blank to
         // `dpms-timeout` for the next session.
-        self.child_exited(h, now);
-        if let Some(Request::Blank(request)) = self.shown_request(h, Kind::Blank)
+        if let Some(h) = self.child_exited(h, now)
+            && let Some(Request::Blank(request)) = self.shown_request(h, Kind::Blank)
             && self.program_blank
         {
             self.blank_request(request, now);

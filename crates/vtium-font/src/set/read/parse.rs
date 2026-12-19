@@ -17,7 +17,7 @@ use crate::script::Script;
 use crate::set::format::{
     CHUNK_DEFLATED, CHUNK_RECORD, CLUSTER_RECORD, COVERAGE_RECORD, INK_CLUSTER, INK_GLYPH,
     INK_RECORD, INK_RECORD_MIN, RUN_RECORD, RUN_WIDE, SCRIPT_BASELINE, SCRIPT_SUB, SCRIPT_SUPER,
-    SOURCE_AUTO, SOURCE_FONT, SOURCE_SPRITES, STRIKE_RECORD, STYLE_BOLD, STYLE_ITALIC,
+    SOURCE_AUTO, SOURCE_FONT, SOURCE_NONE, SOURCE_SPRITES, STRIKE_RECORD, STYLE_BOLD, STYLE_ITALIC,
     TABLE_HEAD_BYTES, glyph_bytes, valid_name,
 };
 use crate::sprite::Range;
@@ -290,6 +290,7 @@ pub(super) fn parse_poly(bytes: &[u8], strikes: &mut [Strike]) -> Result<SpriteP
             SOURCE_FONT => Source::Font,
             SOURCE_SPRITES => Source::Sprites,
             SOURCE_AUTO => Source::Auto,
+            SOURCE_NONE => Source::None,
             _ => return Err(SetError::Malformed(words::UNKNOWN_SPRITE_SOURCE)),
         };
         policy = policy.with(range, source);

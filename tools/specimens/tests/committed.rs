@@ -101,9 +101,8 @@ fn key(line: &str) -> &str {
 
 // The job the first test names runs in CI on its daily schedule and by
 // hand, as the other jobs do, and a change to pages alone cannot edit a
-// specimen. In its own steps the job fetches the pinned fonts and then runs
-// the check, and nothing in it skips a step or lets the job or a step fail
-// without failing the workflow. The job skips only as every job but
+// specimen. The job runs the check, which fetches its pinned fonts. No step
+// may silently skip the check or excuse a failure. The job skips only as every job but
 // advisories does: on a night whose tree the last completed scheduled run
 // already tested, which the job `changes` decides (tools/ci/nightly).
 #[test]
@@ -164,16 +163,9 @@ fn ci_runs_the_job_that_judges_what_cargo_test_skips() {
         NIGHTLY_IF.trim(),
         NIGHTLY_NEEDS.trim()
     );
-    let runs: Vec<&str> = job
-        .iter()
-        .filter_map(|l| key(l).strip_prefix("run: "))
-        .collect();
-    let at = |cmd: &str| runs.iter().position(|r| *r == cmd);
-    let fonts = at("make specimens-fonts");
-    let check = at("make specimens-check");
     assert!(
-        fonts.is_some() && check.is_some() && fonts < check,
-        "the job {} must run `make specimens-fonts` and then `make specimens-check`: {runs:?}",
+        job.iter().any(|l| key(l) == "run: make specimens-check"),
+        "the job {} must run `make specimens-check`",
         job!()
     );
 }
