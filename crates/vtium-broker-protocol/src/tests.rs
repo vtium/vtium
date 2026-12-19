@@ -206,6 +206,8 @@ fn requests() -> Vec<Request> {
         Request::HeadActive {
             answer: HeadActive::Isolated,
         },
+        Request::LookTrial { trial: 1 },
+        Request::LookTrialEnd { trial: u32::MAX },
         Request::Identify {
             answer: Identified::Ok,
         },
@@ -358,6 +360,14 @@ fn orders() -> Vec<Order> {
             head: Head::new("desk").unwrap(),
         },
         Order::Identify,
+        Order::LookTrial {
+            trial: 1,
+            allowed: true,
+        },
+        Order::LookTrial {
+            trial: u32::MAX,
+            allowed: false,
+        },
     ]
 }
 
@@ -635,6 +645,12 @@ fn each_request_field_is_refused_out_of_range() {
         ),
         (with(sessions_end, AFTER_HEAD, &[1]), Refusal::Padding),
     ]);
+    for request in [
+        Request::LookTrial { trial: 0 },
+        Request::LookTrialEnd { trial: 0 },
+    ] {
+        cases.push((request.encode(), Refusal::Field(words::TRIAL)));
+    }
     let kept = Request::TrialAnswer {
         trial: 1,
         answer: TrialAnswer::Kept,
@@ -676,6 +692,19 @@ fn each_request_field_is_refused_out_of_range() {
 /// field's own name.
 #[test]
 fn each_order_field_is_refused_out_of_range() {
+    let look = Order::LookTrial {
+        trial: 1,
+        allowed: true,
+    }
+    .encode();
+    assert_eq!(
+        Order::decode(&with(look, BODY, &[0; 4])),
+        Err(Refusal::Field(words::TRIAL))
+    );
+    assert_eq!(
+        Order::decode(&with(look, BODY + 4, &[2])),
+        Err(Refusal::Field(words::TRIAL_ANSWER))
+    );
     let device = Order::Device {
         device: 1,
         opened: Ok(()),
@@ -842,12 +871,12 @@ fn the_frame_around_the_fields_is_checked() {
         Err(Refusal::Kind(0))
     );
     assert_eq!(
-        Request::decode(&with(ready, 0, &[23, 0])),
-        Err(Refusal::Kind(23))
+        Request::decode(&with(ready, 0, &[25, 0])),
+        Err(Refusal::Kind(25))
     );
     assert_eq!(
-        Order::decode(&with(ready, 0, &[0x18, 1])),
-        Err(Refusal::Kind(0x118))
+        Order::decode(&with(ready, 0, &[0x19, 1])),
+        Err(Refusal::Kind(0x119))
     );
     assert_eq!(
         Request::decode(&with(ready, 2, &[1])),
@@ -1150,6 +1179,13 @@ fn a_refused_request_that_waits_for_an_answer_gets_an_error() {
             },
         ),
         (
+            Request::LookTrial { trial: 5 },
+            Order::LookTrial {
+                trial: 5,
+                allowed: false,
+            },
+        ),
+        (
             Request::TakeMaster { device: 4 },
             Order::Master {
                 device: 4,
@@ -1424,7 +1460,7 @@ fn the_fuzz_seeds_are_accepted_messages() {
         );
         seen += 1;
     }
-    assert_eq!(seen, 52);
+    assert_eq!(seen, 55);
 }
 
 /// Each kind of message that either reader takes has a fuzz seed of its
@@ -1442,7 +1478,7 @@ fn each_kind_of_message_has_a_fuzz_seed() {
     };
     let kinds: BTreeSet<u16> = (0..=u16::MAX).filter(|k| taken(*k)).collect();
     // the first request and the last order, which the readers know
-    assert!(kinds.contains(&1) && kinds.contains(&0x115), "{kinds:x?}");
+    assert!(kinds.contains(&1) && kinds.contains(&0x118), "{kinds:x?}");
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fuzz/seeds/protocol");
     let seeded: BTreeSet<u16> = std::fs::read_dir(&dir)
         .unwrap()

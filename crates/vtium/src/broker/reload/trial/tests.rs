@@ -93,6 +93,15 @@ fn heard(
     answer_on(conn)
 }
 
+/// A child forked by another test can hold the peer's descriptor
+/// until exec. Check that the broker closes without another reply.
+fn assert_closed(conn: &OwnedFd) {
+    Link::passed(conn.try_clone().unwrap())
+        .unwrap()
+        .wait_for_close();
+    assert_eq!(answer_on(conn).as_deref(), Some(""));
+}
+
 /// The stand-in drawing process tells the root process `answer` about
 /// trial `trial`.
 fn tell(jobs: &mut Jobs, out: &mut Outbox<'_>, trial: u32, answer: TrialAnswer) {
@@ -117,6 +126,92 @@ fn key(name: &str) -> u16 {
         .position(|k| k.name == name)
         .unwrap();
     u16::try_from(n).unwrap()
+}
+
+// A look trial that begins in the drawer excludes a reload or a control
+// socket trial before the broker changes the policy or the session keys.
+// A reload already sent to the drawer excludes the look trial too.
+//
+// References:
+// - ADR-1406 D2, D7, D8: a reload during a trial changes nothing, and the root process owns the reload.
+#[test]
+fn a_look_trial_and_a_reload_exclude_each_other() {
+    let scratch = Scratch::new("look-trial");
+    let (mut jobs, broker, drawer) =
+        started(&scratch, &heads("open"), "echo FIRST-LOGIN; sleep 1000");
+    let mut lp: Loop<Seen> = Loop::new().unwrap();
+    let mut out = Outbox::new(&broker);
+    let path = listen(&mut jobs, &scratch, &lp);
+    let closed = heads("closed");
+    scratch.conf(&closed);
+    stage(&scratch, &closed);
+    jobs.serve(Request::LookTrial { trial: 1 }, &mut out)
+        .unwrap();
+    assert_eq!(
+        next(&drawer),
+        Some((
+            Order::LookTrial {
+                trial: 1,
+                allowed: true
+            },
+            None
+        ))
+    );
+    jobs.serve(Request::LookTrialEnd { trial: 2 }, &mut out)
+        .unwrap();
+    for request in ["reload", "trial", "preview left 1"] {
+        let conn = ask_for(&path, request);
+        assert_eq!(
+            heard(&mut jobs, &mut lp, &mut out, &conn).as_deref(),
+            Some("error trial-running"),
+            "{request}"
+        );
+    }
+    reloads(&mut jobs).ask();
+    turn(&mut jobs, &mut lp, &mut out);
+    assert_eq!(next(&drawer), None);
+    assert!(!scratch.marker().exists());
+    let session = jobs
+        .processes
+        .sessions
+        .open(&console("left", 1), &GRID, Display::Kms, true)
+        .unwrap();
+    assert!(read_until(&session, "LOGIN").contains("FIRST-LOGIN"));
+
+    jobs.serve(Request::LookTrialEnd { trial: 1 }, &mut out)
+        .unwrap();
+    let _conn = ask(&path);
+    turn(&mut jobs, &mut lp, &mut out);
+    assert!(
+        matches!(next(&drawer), Some((Order::Reload(_), Some(bytes))) if bytes == closed.as_bytes())
+    );
+    assert!(scratch.marker().is_file());
+    jobs.serve(Request::LookTrial { trial: 3 }, &mut out)
+        .unwrap();
+    assert_eq!(
+        next(&drawer),
+        Some((
+            Order::LookTrial {
+                trial: 3,
+                allowed: false
+            },
+            None
+        ))
+    );
+}
+
+// A grant that never reaches the drawer leaves the broker free to reload.
+#[test]
+fn a_look_trial_that_cannot_be_sent_releases_the_broker() {
+    let scratch = Scratch::new("look-trial-failed");
+    let (mut jobs, broker, drawer) = started(&scratch, "", "sleep 1000");
+    let mut out = Outbox::new(&broker);
+    rustix::net::shutdown(&drawer, rustix::net::Shutdown::Both).unwrap();
+    assert!(
+        jobs.serve(Request::LookTrial { trial: 1 }, &mut out)
+            .is_err()
+    );
+    assert!(!reloads(&mut jobs).trial_runs());
 }
 
 // `trial` on the control socket makes the root process read the candidate
@@ -166,12 +261,9 @@ fn a_trial_orders_the_candidates_bytes_and_the_drawers_kept_reaches_the_socket()
     tell(&mut jobs, &mut out, c.trial, TrialAnswer::Kept);
     assert_eq!(answer_on(&conn).as_deref(), Some("kept"));
     say(&conn, "installed");
-    assert_eq!(
-        heard(&mut jobs, &mut lp, &mut out, &conn).as_deref(),
-        Some(""),
-        "closed"
-    );
+    turn(&mut jobs, &mut lp, &mut out);
     assert!(matches!(next(&drawer), Some((Order::Keep, None))));
+    assert_closed(&conn);
     assert!(!reloads(&mut jobs).trial_runs());
 }
 
@@ -206,12 +298,9 @@ fn a_revert_after_the_kept_trial_ended_reloads_what_the_installed_folder_holds()
     assert_eq!(answer_on(&conn).as_deref(), Some("kept"));
     scratch.conf(candidate);
     say(&conn, "installed");
-    assert_eq!(
-        heard(&mut jobs, &mut lp, &mut out, &conn).as_deref(),
-        Some(""),
-        "closed"
-    );
+    turn(&mut jobs, &mut lp, &mut out);
     assert!(matches!(next(&drawer), Some((Order::Keep, None))));
+    assert_closed(&conn);
     // the drawing process's own end of an older trial starts nothing
     tell(
         &mut jobs,
