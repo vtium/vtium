@@ -247,12 +247,12 @@ vtium comes with twelve vtlooks in `/usr/share/vtium/looks`. You can name one in
 | `protanopia` | Corrects the colors for a viewer with protanopia, who sees little red light. |
 | `deuteranopia` | Corrects the colors for a viewer with deuteranopia, who sees little green light. |
 | `tritanopia` | Corrects the colors for a viewer with tritanopia, who sees little blue light. |
-| `crt` | Draws the screen as a CRT monitor: scanlines, curvature, glow and an aperture grille mask, each at its defaults. A head on the CPU path draws the scanlines and the mask, and leaves out the curvature and the glow. |
+| `crt` | Combines scanlines, curvature, glow, and an aperture grille mask at their default values. CPU rendering uses only scanlines and the mask. |
 | `crt-afterglow` | Draws the screen as `crt` does, with the phosphor's afterglow after the scanlines. It is the one animated preset, so the GPU path redraws it at every refresh. See [Animated vtlooks](#animated-vtlooks). |
 | `night` | Warms the screen like a night light: `levels` with a white of 255,180,110. |
 | `high-contrast` | Pushes dark colors toward black and light colors toward white, with a contrast of 1.5. |
 | `dim` | Darkens the screen with `levels` and a white of 160,160,160, then lifts the middle tones with a gamma of 1.2 so dark text stays readable. |
-| `sharpen` | Sharpens edges by 0.5. It requires the GPU path, so a head on the CPU path draws the built-in vtlook instead. |
+| `sharpen` | Sharpens edges by 0.5. Requires GPU rendering. Display groups using the CPU fall back to the built-in effect. |
 
 ![btop on a 1920×1080 console under the crt-afterglow preset: the picture bows like a CRT's glass, scanlines cross the text, bright text glows, and changing numbers leave a faint afterglow](figures/looks-crt-afterglow-btop.png)
 
@@ -291,13 +291,13 @@ color = 255,176,0
 
 The time a shader reads goes back to 0 every hour. A period that divides an hour, such as 12 seconds, keeps the bar moving smoothly through that moment.
 
-`vtium check-config` notes each animated vtlook when the heads draw on the GPU path:
+For display groups using GPU rendering, `vtium check-config` reports each animated effect.
 
 ```text
 vtlook crt-afterglow is animated: the filter afterglow draws an afterglow from the previous frame, and vtium keeps that frame in two textures the size of each display. On the GPU path, a display that shows this vtlook redraws at each refresh. Each redraw costs power. look-clock limits or stops the redraws. dpms-timeout stops the redraws while the displays are blank.
 ```
 
-vtium-config's Effects tab marks the animated vtlooks and shaders. Its picture of an animated vtlook shows the first frame, and the console shows the motion.
+In **Effects**, vtium-config marks animated effects and shaders. The preview shows the first frame. Try the look on the console to see the animation.
 
 ## Display requirements
 
@@ -317,19 +317,21 @@ A minimum higher than its maximum is an error. If a display misses a requirement
 vtlook amber: display DP-1 (1280x800, 1 bit) draws the built-in vtlook because vtlook amber requires min-depth 24
 ```
 
-vtium checks each display when the display joins the head and again at each modeset that may change its size, refresh or depth. vtium checks again each time the head moves between the GPU path and the CPU path, and after you rotate the head with Super+= or Super+-. A display can report one density across and another down, and a turn changes which one `min-dpi` and `max-dpi` read. A display that meets the requirements again draws the vtlook again.
+vtium checks each display when it joins a display group or changes mode. It also checks when the group switches renderers or you rotate it with Super+= or Super+-. Rotation can change the density used for `min-dpi` and `max-dpi` if horizontal and vertical DPI differ. Once the display meets the requirements again, vtium restores the effect.
 
 ## The frame-rate floor
 
 A vtlook's spatial filters cost GPU time on every frame, and a slow GPU can fall behind a large display. So vtium measures each display on the GPU path before it keeps the vtlook. The display must reach its frame-rate floor: the higher of `look-min-fps` in vtium.conf and the vtlook's own `min-fps`. `look-min-fps` is `refresh` unless you set it, so a display must keep up with its own refresh rate. A vtlook's `min-fps` can raise the floor but never lower it, and only `look-min-fps = any` turns the measurement off.
 
-To measure, vtium draws 8 frames of the vtlook off screen at the display's size and takes the median frame's time. It measures when the display joins the head and at each modeset. It measures again when the head moves to the GPU path, and when a reload changes the vtlook or `look-min-fps`. It never measures at every frame. A display that misses its floor draws the built-in vtlook, while the head's other displays keep the vtlook. vtium logs one line for it:
+vtium renders eight frames off screen at the display's resolution and uses the median frame time. It measures when a display connects, changes mode, or switches to GPU rendering. A reload that changes the effect or `look-min-fps` also triggers a measurement.
+
+If a display misses the target, vtium switches that display to the built-in effect. Other displays in the same group keep their effects. Here's an example log entry.
 
 ```text
 vtlook film: display DP-1 (3840x2160, 24 bits) draws the built-in vtlook: measuring: measured 41 fps at 3840x2160, needs 60 (refresh)
 ```
 
-The display stays on the built-in vtlook until its next modeset or the next reload. A head that draws without the GPU meets every floor. Before you install a vtlook, `vtium check-config` measures it on the machine's GPU at 1920×1080 and notes the rate against the floor of a 60 Hz display.
+The fallback lasts until the next mode change or reload. CPU rendering skips the frame rate test. To check an effect before installing it, run `vtium check-config`. It measures performance at 1920×1080 on the machine's GPU and compares the result with the target for a 60 Hz display.
 
 ## The built-in vtlook
 
@@ -535,4 +537,4 @@ LUT_3D_INPUT_RANGE 0 1
 
 A `.cube` file that is not active, fails the ownership rule or is larger than 16 MiB counts as missing. vtium reports it at the reading stage, with the check the file failed.
 
-A build of vtium without frame filters, such as the smallest build, reads no vtlook. For each head whose look names a vtlook, vtium logs one line and draws the built-in vtlook. `vtium check-config` reports the same for each vtlook that vtium.conf names.
+Builds without frame filters, including minspec, ignore `.vtlook` files. vtium logs a message for each display group that requests one and uses the built-in effect instead. Run `vtium check-config` to see which effects your configuration requests.
