@@ -6,6 +6,7 @@
 mod east;
 mod south;
 mod southeast;
+pub(crate) mod specimen;
 mod west;
 
 use crate::{After, Sample, Sentence, Source};
