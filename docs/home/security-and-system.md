@@ -1,20 +1,25 @@
-# Security and the system
+# Permissions and security
 
-vtium starts as root and reads everything your programs print. In the packaged builds, a drawing process without root does that reading on each VT that no seat manager serves. Fonts and images are the exception: a font or image file is parsed only by a separate, locked-down helper process, never by the terminal itself. No program's output can make vtium type into your shell, or read back what you copied. At boot, vtium takes a getty's place, with systemd and logind or without them.
+vtium starts as root to take control of the virtual terminal (VT), access displays and input devices, and start `/bin/login`. You log in with your regular account. Your shell and applications run with that account's permissions.
+
+vtium reads `/etc/vtium/vtium.conf` only if root owns the file and nobody else can write to it. Otherwise it uses the built-in configuration and displays a warning.
+
+## Which process reads terminal output?
+
+In a standard package installation, a small root process manages devices, starts logins and helpers, and handles power keys. A separate process running as the system user `vtium` interprets terminal output and renders the screen. When the renderer exits, the root process restores text mode.
+
+The renderer runs without root capabilities. It receives devices from the root process or a seat manager. The seat manager can be seatd or logind with `vtium-seat-split@.service`. All consoles on one VT share a renderer, so a compromise could affect other sessions on that VT. The renderer itself has no seccomp or Landlock sandbox. See [Privilege separation](https://github.com/vtium/vtium/issues/406).
+
+The minspec build, builds without `split`, and installations without the `vtium` system account run the terminal in one root process. The `vtium-seat@.service` unit also runs this way and logs the reason.
 
 ## Helpers in a sandbox
 
-The terminal starts as root in both of its modes. In direct mode it opens the displays and input devices itself, or, in a build with the libseat feature, gets them from seatd where seatd runs. In seat mode it gets them from logind. It needs root to open the VT, take control of the displays, read the input devices, and start `/bin/login`.
+The terminal delegates font and image decoding to separate processes.
 
-In the minspec build, and in any build without the `split` feature, the terminal's own work also happens in that root process. That work is reading and acting on everything your programs print. A build with `split`, the privilege split, runs as two processes. The packages build `split` from 0.1.0-alpha.12 on. A small root process holds the VT, opens the displays and the input devices, and starts `/bin/login` and the helpers. It also runs the power keys and keeps your sessions through a restart of vtium. A drawing process does everything else as the system account `vtium`: it reads your programs' output, keeps each console's screen, and renders. The drawing process has none of root's capabilities, and no program it starts can gain any. It opens no device itself. The root process passes it each display and input device, and takes them back when you switch to another VT. When the drawing process ends for any reason, the root process puts the VT back in text mode.
+- **Fonts.** `vtium-font-helper` refuses to run as root. The system service starts it as `nobody`. Without that account, vtium logs the problem and uses its built-in fonts. When you run vtium as a regular user, the helper runs as you.
+- **Images.** `vtium-image` runs as the user logged in on that console. Before login, it reads no files.
 
-Where seatd serves vtium's seat, or logind on the split's seat unit `vtium-seat-split@.service`, the drawing process takes the displays and the keyboards from the seat manager instead. On the other seat mode unit, `vtium-seat@.service`, vtium runs as one process, as root, and logs a line that says why. Without the account `vtium`, vtium runs as one process too. The drawing process has no seccomp filter or Landlock domain of its own yet. One drawing process also holds every console of its VT, so output that took it over could reach every session there. See [the privilege split issue](https://github.com/vtium/vtium/issues/406).
-
-In every build, font and image files are parsed in two helpers, because those complex formats are where programs most often have security defects. Neither helper runs as root. The font helper, `vtium-font-helper`, refuses to run as root. vtium's service unit runs vtium as root, and a root vtium starts the font helper as the user `nobody`. If `/etc/passwd` has no user `nobody`, vtium starts no font helper, logs why, and draws with its built-in fonts. When you start vtium as yourself, the font helper runs as you. The image helper, `vtium-image`, runs as the user logged in on that console. Before anyone logs in, it reads no files at all.
-
-Before a helper reads anything, it locks itself in. It sets no-new-privileges, installs a seccomp filter on its system calls, and enters a Landlock domain that limits what it may do with files. On a kernel without Landlock, a further seccomp filter takes the domain's place. On armv7 the image helper installs no seccomp filter and relies on Landlock alone. vtium checks every glyph and picture a helper sends back before using it. The terminal itself caps how much a program can make it store, is written so that no input can make it panic, and has its output parser fuzz-tested.
-
-Its own configuration gets a check too. vtium reads `/etc/vtium/vtium.conf` only when root owns the file and no one else may write to it; otherwise it runs its built-in configuration and says so on screen.
+Helpers disable privilege gains, restrict system calls with seccomp, and limit file access with Landlock. On kernels without Landlock, an additional seccomp filter provides the fallback. On armv7, the image helper relies on Landlock alone. vtium checks the glyphs and images it receives before displaying them.
 
 ## The reply rule
 
@@ -26,10 +31,12 @@ The clipboard works one way too. A program can copy text into it with OSC 52, bu
 
 ## With systemd and logind, and without them
 
-Under systemd, vtium runs from `vtium@.service`, which takes a getty's place at boot on each free VT from 1 to 6. In seat mode, `vtium-seat@.service` holds the seat through a logind session of vtium's own, and vtium gets its displays and input devices through libseat. Either way, `pam_systemd` registers each login with logind on its seat and VT.
+On systemd, `vtium@.service` replaces getty on each free VT from 1 to 6. In seat mode, vtium opens a logind session and accesses devices through libseat. The PAM module `pam_systemd` registers each login with logind.
 
-Your sessions survive a restart of vtium. A copy of each session's terminal goes to the unit's file-descriptor store, or, without systemd, to a small holder process, `vtium hold`, that only root can reach.
+A normal restart preserves your sessions. Systemd holds the terminal file descriptors across the restart. Without systemd, a separate process, `vtium hold`, keeps them open for root.
 
-When vtium fails, its unit starts a getty on the VT, so a login prompt returns. The unit skips the getty under a closed policy, a vtium.conf setting under which vtium ignores any keyboard that no rule names. It also skips the getty when starting one would stop another program, such as a display manager. For systemd's rescue and emergency modes, vtium steps aside, and `vtium.enable=0` on the kernel command line turns it off for one boot.
+After a failure, systemd normally starts getty so you can log in again. It skips this step if starting getty would stop another program, such as a display manager. The closed input policy also disables this fallback to prevent an unassigned keyboard from reaching a login prompt.
 
-Without systemd, an inittab line, an init script, or a supervisor runs vtium where it ran a getty. [systemd, logind and PID 1](../systemd.md) lists every place vtium touches systemd, and what it does without it.
+Rescue and emergency modes bypass vtium. You can also add `vtium.enable=0` to the kernel command line for a single boot.
+
+Other init systems can start vtium from inittab, an init script, or a supervisor in place of getty. See [systemd, logind and PID 1](../systemd.md).
