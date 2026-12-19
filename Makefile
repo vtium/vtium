@@ -1127,6 +1127,8 @@ conformance-issues: ## Check ADR-1000's issue column and the capability list aga
 	$(or $(CARGO_TARGET_DIR),target)/release/conformance issues
 
 .PHONY: test-tools
+# The workspace tests cover the Rust tools. Here the font tests also
+# need the console's build without deflate and the staged font files.
 # shellcheck gates at warning: its info notes differ between versions, and
 # the scripts' `A && B || die` is deliberate.
 test-tools: gate-line-check specimens-cullet test-build-settings ## Test the VT and VM drivers, configuration tools, build and release scripts, font packages and gate checks
@@ -1160,10 +1162,6 @@ test-tools: gate-line-check specimens-cullet test-build-settings ## Test the VT 
 	python3 -I -B tools/fonts/test_files.py
 	python3 -I -B tools/fonts/test_list.py
 	cargo test -q -p vtium-font --test set
-	cargo test -q -p vtium-tier1-shots --features draw
-	cargo test -q -p vtium-tui-review
-	cargo test -q -p vtium-picture-sheet
-	cargo test -q -p vtium-use-cases
 	$(FONT_FILES_TOOL) fetch $(FONT_FILES)
 	VTIUM_FONT_FILES=$(FONT_FILES) VTIUM_CULLET_MONO=$(CULLET_MONO_OUT) cargo test -q -p vtium-specimens --lib tiers
 	$(call build-dir,$(CULLET_MONO_TARGET)) cargo test -q --manifest-path tools/cullet-mono/Cargo.toml --target-dir $(CULLET_MONO_TARGET)
