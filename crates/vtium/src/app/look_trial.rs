@@ -295,14 +295,18 @@ fn set_fonts(text: &str, folders: &[PathBuf]) -> Result<(Vec<PathBuf>, Vec<Strin
             _ => false,
         };
         let files: Vec<PathBuf> = match value.split_once(':').filter(|_| read) {
-            _ if key == "unimap" && value.starts_with('/') => kbd_files(value, &UNIMAP_SUFFIXES),
+            _ if key == "unimap" && value.starts_with('/') => {
+                kbd_files(&gate, folders, value, &UNIMAP_SUFFIXES)?
+            }
             Some(("font", family)) => {
                 if !families.iter().any(|f| f == family) {
                     families.push(family.to_owned());
                 }
                 continue;
             }
-            Some(("kbd", name)) if name.starts_with('/') => kbd_files(name, &FONT_SUFFIXES),
+            Some(("kbd", name)) if name.starts_with('/') => {
+                kbd_files(&gate, folders, name, &FONT_SUFFIXES)?
+            }
             Some(("file" | "bdf" | "hex" | "outline", path)) if path.starts_with('/') => {
                 vec![PathBuf::from(path)]
             }
@@ -319,19 +323,29 @@ fn set_fonts(text: &str, folders: &[PathBuf]) -> Result<(Vec<PathBuf>, Vec<Strin
     Ok((added, families))
 }
 
-/// The files that the font helper may read for the kbd font or unimap
-/// named by the path `name`, as kbd's `setfont` finds one: `name` with
-/// each of `suffixes` after it, each plain and then with each compression
-/// of [`COMPRESSED`](vtium_settings::batch::COMPRESSED), where something
-/// is at that path. vtium looks at each path, and opens none.
-fn kbd_files(name: &str, suffixes: &[&str]) -> Vec<PathBuf> {
+/// Each kbd spelling that the batch lists or that lies in a font folder. An empty list refuses the path. Only [`super::look_fonts::stands`] checks the filesystem, after checking each spelling against the batch.
+///
+/// References:
+/// - ADR-1205 D4: the trust rule applies to each file.
+/// - The UI spec's fonts and looks page, decision 1: a trial may draw a trusted font in a font folder before activation.
+fn kbd_files(
+    gate: &vtium_settings::cullet::Gate,
+    folders: &[PathBuf],
+    name: &str,
+    suffixes: &[&str],
+) -> Result<Vec<PathBuf>, PathBuf> {
     use vtium_settings::batch::COMPRESSED;
-    suffixes
+    let files: Vec<_> = suffixes
         .iter()
         .flat_map(|suffix| COMPRESSED.iter().map(move |z| format!("{name}{suffix}{z}")))
         .map(PathBuf::from)
-        .filter(|path| path.symlink_metadata().is_ok())
-        .collect()
+        .filter(|path| gate.holds(path) || vtium_settings::fontpath::inside(path, folders))
+        .collect();
+    if files.is_empty() {
+        Err(PathBuf::from(name))
+    } else {
+        Ok(files)
+    }
 }
 
 /// The most lines of a font set that a look's trial carries that name a
