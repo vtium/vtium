@@ -307,11 +307,6 @@ fn a_request_vtium_cannot_try_is_refused_and_the_refusal_reads_back() {
 /// and the font set `u`, which names a font file the batch does not list.
 /// Returns the seat and when its head was shown.
 fn batch_seat(dir: &Scratch) -> (Loop<App>, App, Instant) {
-    batch_seat_with(dir, None)
-}
-
-/// [`batch_seat`], running the head file `heads` where one is given.
-fn batch_seat_with(dir: &Scratch, heads: Option<&str>) -> (Loop<App>, App, Instant) {
     std::fs::set_permissions(&**dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::write(dir.join("t.vtfrit"), "source=builtin:unifont\n").unwrap();
     let off = dir.join("u.bdf");
@@ -330,7 +325,7 @@ fn batch_seat_with(dir: &Scratch, heads: Option<&str>) -> (Loop<App>, App, Insta
         trust: Trust::owner(me).below(dir),
         helper: None,
     };
-    let (lp, mut app) = super::tests::seat_with(&["--font-name=t"], heads, fonts);
+    let (lp, mut app) = super::tests::seat_with(&["--font-name=t"], None, fonts);
     app.add_video(
         PathBuf::from("/dev/mem0"),
         Box::new(super::tests::Still::new(&[(1, "A")])),
@@ -401,12 +396,12 @@ fn a_trial_of_a_built_in_look_draws_that_look_s_own_font() {
         let installed = format!(
             "version = 1\n[display-group console]\nlook = {look}\n[rules]\ndisplay * -> console\n"
         );
-        let (mut lp, mut app, start) = batch_seat_with(&dir, Some(&installed));
+        let (mut lp, mut app, start, _) = font_seat_on(&dir, "t", Some(&installed), &[(1, "A")]);
         turns(&mut lp, &mut app, start);
         let own = app.font_name().to_owned();
         assert_ne!(own, "t", "{look} installed draws its own font");
         let dir = Scratch::new("look-trial-own-font-trial");
-        let (mut lp, mut app, start) = batch_seat(&dir);
+        let (mut lp, mut app, start, _) = font_seat(&dir, "t");
         turns(&mut lp, &mut app, start);
         assert_eq!(app.font_name(), "t", "default takes the top level's font");
         ask(&mut app, &format!("[look {look}]\npalette = nord\n"));
