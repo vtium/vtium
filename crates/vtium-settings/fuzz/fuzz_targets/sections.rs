@@ -305,13 +305,17 @@ fn heading_words(line: &str) -> Option<Vec<&str>> {
     Some(inner.split([' ', '\t']).filter(|w| !w.is_empty()).collect())
 }
 
-/// Whether the heading `line` names the section `of`: `[KIND NAME]`.
-fn names(line: &str, of: Of<'_>) -> bool {
-    let (kind, name) = match of {
-        Of::Head(n) => ("head", n),
-        Of::Look(n) => ("look", n),
-    };
-    heading_words(line).is_some_and(|w| w == [kind, name])
+/// The section the heading names. A draft can still use the old spelling
+/// `[head NAME]` for a display group.
+///
+/// References:
+/// - ADR-1520 D8: the reader accepts the old spelling for one release.
+fn named_section(line: &str) -> Option<Of<'_>> {
+    match heading_words(line)?.as_slice() {
+        ["display-group" | "head", name] => Some(Of::Head(name)),
+        ["look", name] => Some(Of::Look(name)),
+        _ => None,
+    }
 }
 
 /// The index of the heading of the section that line `i` sits in.
@@ -520,7 +524,7 @@ fn lines_kept(before: &str, after: &str, op: &Op<'_>) {
                 if value.is_none() || extra != [line.as_str()] {
                     fail("the added line is not the key and its value");
                 }
-                if at == 0 || !names(new[at - 1], of) {
+                if at == 0 || named_section(new[at - 1]) != Some(of) {
                     fail("the key's line is not right below its section's heading");
                 }
                 return;
@@ -540,7 +544,7 @@ fn lines_kept(before: &str, after: &str, op: &Op<'_>) {
                 fail("the edit changes no line or more than one");
             };
             let i = *i;
-            if !section_of(&old, i).is_some_and(|h| h != i && names(old[h], of)) {
+            if !section_of(&old, i).is_some_and(|h| h != i && named_section(old[h]) == Some(of)) {
                 fail("the changed line is not in the section");
             }
             let was = key_line(body(old[i]).as_bytes());
@@ -569,7 +573,7 @@ fn lines_kept(before: &str, after: &str, op: &Op<'_>) {
                 fail("the edit changes or removes a line");
             };
             let headings: Vec<&&str> = extra.iter().filter(|l| heading(l)).collect();
-            if headings.len() != 1 || !names(headings[0], of) {
+            if headings.len() != 1 || named_section(headings[0]) != Some(of) {
                 fail("the edit does not add the one heading");
             }
             let others_fit = extra
@@ -597,7 +601,8 @@ fn lines_kept(before: &str, after: &str, op: &Op<'_>) {
                     kept == new
                 })
             };
-            let found = (0..old.len()).any(|h| heading(old[h]) && names(old[h], of) && removes(h));
+            let found = (0..old.len())
+                .any(|h| heading(old[h]) && named_section(old[h]) == Some(of) && removes(h));
             if !found {
                 fail("the edit removes other lines than the section's");
             }
@@ -612,7 +617,7 @@ fn lines_kept(before: &str, after: &str, op: &Op<'_>) {
             for i in changed() {
                 if heading(old[i]) {
                     headings += 1;
-                    if !names(old[i], of) || !names(new[i], renamed) {
+                    if named_section(old[i]) != Some(of) || named_section(new[i]) != Some(renamed) {
                         fail("the edit changes another heading");
                     }
                     continue;
@@ -620,9 +625,9 @@ fn lines_kept(before: &str, after: &str, op: &Op<'_>) {
                 let refers = match of {
                     Of::Head(_) => rule_at.contains(&i),
                     Of::Look(_) => {
-                        section_of(&old, i).is_some_and(|h| {
-                            heading_words(old[h]).is_some_and(|w| w.len() == 2 && w[0] == "head")
-                        }) && key_line(body(old[i]).as_bytes()).is_some_and(|k| k.key == b"look")
+                        section_of(&old, i)
+                            .is_some_and(|h| matches!(named_section(old[h]), Some(Of::Head(_))))
+                            && key_line(body(old[i]).as_bytes()).is_some_and(|k| k.key == b"look")
                     }
                 };
                 if !refers {
