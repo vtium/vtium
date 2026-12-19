@@ -284,7 +284,7 @@ Run this command inside a vtium console to open vtium-config's full-screen tool:
 $ vtium config tui
 ```
 
-The tool opens on Flow. Manage your fonts in **Fonts** (`1` or Alt+N). To find a font by script, press Enter on **Organize by: Family** and open a writing system, such as Arabic. Press Space on a family to activate it.
+The tool opens on Flow. Manage your fonts in **Fonts** (`1` or Alt+N). To find a font by script, press Enter on **Organize by: Family** and open a writing system, such as Arabic. To narrow the list further, choose **Writing system → Family** and open **Arabic**, then **Monospaced**. See [The Fonts tab](configure.md#the-fonts-tab) for all four views. Press Space on a family to activate it.
 
 In **Looks** (`3` or Alt+L), the **Text font** shortcut offers active families whose regular face covers every printable ASCII character. For other families, edit the font set's roles. For example, choose an upright Arabic face for **Regular**, or add a font under **Scripts** to extend another font's coverage.
 
