@@ -489,5 +489,4 @@ jobs:
         with:
           path: ~/.cache/vtium/specimens/fonts
           key: specimens-fonts-${{ hashFiles('tools/specimens/src/fonts.rs') }}
-      - run: make specimens-fonts
       - run: make specimens-check

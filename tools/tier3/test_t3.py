@@ -6620,9 +6620,9 @@ class ImagesVariantTest(unittest.TestCase):
                         if "/t3.py run " in l]
                 self.assertEqual(len(runs), 1)
                 args = shlex.split(runs[0].split("/t3.py run ", 1)[1])
-                last = len(args) - 1 - args[::-1].index("--features")
-                self.assertEqual(args[last + 1], features)
-                self.assertEqual(args[last + 2:], ["--tree-target", "install-tree"] + variants)
+                self.assertEqual(args.count("--features"), 1)
+                start = args.index("--features")
+                self.assertEqual(args[start + 1:], [features, "--tree-target", "install-tree"] + variants)
 
 
 class PictureBaselineTest(unittest.TestCase):
