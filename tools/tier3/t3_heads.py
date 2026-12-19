@@ -271,9 +271,8 @@ FIRST = {
                     "line above it, and how to read the full report; no login prompt and "
                     "no shell.",
     "partly-notice": "The notice of a vtium.conf whose open flow is partly broken, at "
-                     "the top of the head's screen: `vtium.conf has errors: running the "
-                     "parts without errors.` and what to "
-                     "do next (ADR-1401 D7). It covers the rows of the login prompt, "
+                     f"the top of the display group's screen: `{LINES['partly-notice']}` and "
+                     "what to do next (ADR-1401 D7). It covers the rows of the login prompt, "
                      "which takes keys as before. Correct: the notice over a screen "
                      "otherwise blank.",
 }

@@ -71,12 +71,13 @@ The tree's font files come from the target directory, `target/` or the one `CARG
 
 The driver checks feature conflicts before building the install tree or booting a VM. It also checks trees from earlier runs and trees supplied with `TREE=DIR`. If a variant forbids a feature, the driver explains why and suggests separate runs. See `TREE_WITHOUT` in `t3_scenario.py` for each variant's `tree_without` list.
 
-The release check covers every variant in four runs. Each builds its own tree.
+The release check covers every variant in five runs. Each builds its own tree.
 
 1. `make tier3-nosystemd` runs all six `sysvinit-` variants and `busybox-power-off`. Their Debian guest lacks `libseat.so.1`, so a console built with `libseat` cannot start there.
 2. `make tier3 VARIANTS="reload-direct hand-over boot-claim heads-open-away use-cases novt-closed-unmatched novt-closed-broken novt-open"` runs the variants that need one process. They forbid `split` and `session-processes`.
 3. `make tier3 VARIANTS=trial` builds with `split` and `session-processes`.
-4. `make tier3 VARIANTS="..."` runs all remaining variants. Include `split-survive` here because it forbids `session-processes`.
+4. `make tier3 VARIANTS="2d-potato-min 2d-potato-min-psf default-font-16 default-font-24 default-font-40 kmsg-notice apply-root"` builds the minspec console. These screens and font probes need the minspec font order. The apply check follows the trial in a single process.
+5. `make tier3 VARIANTS="..."` runs all remaining variants. Include `split-survive` here because it forbids `session-processes`.
 
 | Path | From |
 |---|---|
