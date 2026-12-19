@@ -154,6 +154,8 @@ pub(super) struct Trials {
     run_dir: RunDir,
     waiting: VecDeque<(Kind, Option<ConsoleRef>, Asked)>,
     running: Option<Running>,
+    /// The id the drawer reserved for a look trial on a console.
+    look: Option<u32>,
     orders: Vec<Order>,
     /// The id the next trial takes, never 0.
     next: u32,
@@ -176,6 +178,7 @@ impl Trials {
             run_dir: RunDir::new(run, 0),
             waiting: VecDeque::new(),
             running: None,
+            look: None,
             orders: Vec::new(),
             next: 1,
             supervisor: Supervisor::Unwatched,
@@ -255,7 +258,29 @@ impl Reloads {
     /// Whether a trial runs, or one went back by a restart and the root
     /// process is leaving.
     pub(super) fn trial_runs(&self) -> bool {
-        self.trials.running.is_some() || self.trials.restart
+        self.trials.running.is_some() || self.trials.look.is_some() || self.trials.restart
+    }
+
+    /// A console asks the drawer to try a look. Reserve the trial before
+    /// the drawer replaces its reader of the installed file. An order
+    /// already sent to reload that file must reach the original reader.
+    ///
+    /// References:
+    /// - ADR-1406 D2, D8: a trial excludes a reload, which the root process orders.
+    pub(in crate::broker) fn begin_look(&mut self, trial: u32) -> bool {
+        if self.waiting || self.trial_runs() {
+            return false;
+        }
+        self.trials.look = Some(trial);
+        true
+    }
+
+    /// Release only the trial the drawer named, even if it gave up
+    /// waiting for an answer.
+    pub(in crate::broker) fn end_look(&mut self, trial: u32) {
+        if self.trials.look == Some(trial) {
+            self.trials.look = None;
+        }
     }
 
     /// The supervisor that starts vtium again after the root process

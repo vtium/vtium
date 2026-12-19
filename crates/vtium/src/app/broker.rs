@@ -571,6 +571,50 @@ fn head_ref(head: &str) -> io::Result<Head> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, words::HEADS_NAME_ONE_CONF))
 }
 
+/// Holds off reloads and other trials in the root process while a
+/// console tries a look. The guard lives with the saved configuration.
+pub(super) struct LookTrial {
+    courier: Rc<Courier>,
+    trial: u32,
+}
+
+impl LookTrial {
+    /// Ask before replacing the installed file's reader. If the wait
+    /// fails, dropping the guard cancels even a grant still in transit.
+    pub(super) fn reserve(courier: &Rc<Courier>) -> Result<Self, super::conf_trial::NotTried> {
+        let trial = NEXT_LOOK.with(|next| next.replace(next.get().checked_add(1).unwrap_or(1)));
+        let guard = || Self {
+            courier: Rc::clone(courier),
+            trial,
+        };
+        let reply = courier.call(
+            &Request::LookTrial { trial },
+            |o| matches!(o, Order::LookTrial { trial: id, .. } if *id == trial),
+        );
+        match reply {
+            Ok((Order::LookTrial { allowed: true, .. }, _)) => Ok(guard()),
+            Ok(_) => Err(super::conf_trial::NotTried::Running),
+            Err(e) => {
+                log::warn!(target: "broker", "{}", words::trial_not_answered(&e));
+                drop(guard());
+                Err(super::conf_trial::NotTried::Running)
+            }
+        }
+    }
+}
+
+impl Drop for LookTrial {
+    fn drop(&mut self) {
+        let request = Request::LookTrialEnd { trial: self.trial };
+        while let Err(e) = self.courier.send(&request) {
+            if e.kind() != io::ErrorKind::Interrupted {
+                log::warn!(target: "broker", "{}", words::trial_not_answered(&e));
+                break;
+            }
+        }
+    }
+}
+
 /// The longest line a trial's connection carries: `ok` and an item for
 /// each key of vtium's key table, with room to spare.
 const RELAY_MAX: usize = 16 * 1024;
@@ -580,6 +624,8 @@ thread_local! {
     /// trial order, which the reader of [`from_root_or`] gives while the
     /// drawing process applies that order.
     static FROM_ROOT: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
+    /// A late answer to one request must never admit another look trial.
+    static NEXT_LOOK: Cell<u32> = const { Cell::new(1) };
 }
 
 #[cfg(test)]
@@ -1105,6 +1151,9 @@ impl App {
             Order::Wake => self.order(blank::Order::Wake),
             Order::Reload(conf) => self.reload_from_root(conf, fd),
             Order::Trial(candidate) => self.trial_from_root(candidate, fd),
+            Order::GoBack | Order::Keep if self.ran.as_ref().is_some_and(|r| r.look.is_some()) => {
+                // An order queued during the call belongs to an earlier socket trial.
+            }
             // The root process heard the connection of the trial that runs
             // close. The trial or preview that runs goes back and answers
             // so, and the root process takes that answer; a preview that `k`
@@ -1522,6 +1571,20 @@ mod tests {
                 );
                 match link.next_request().unwrap() {
                     Got::Message(Ok(request)) => {
+                        if let Request::LookTrial { trial } = &request {
+                            // The test sends a reload before the look request.
+                            let allowed = seen
+                                .iter()
+                                .any(|r| matches!(r, Request::Reloaded(Reloaded::Applied { .. })));
+                            link.order(
+                                &Order::LookTrial {
+                                    trial: *trial,
+                                    allowed,
+                                },
+                                None,
+                            )
+                            .unwrap();
+                        }
                         // The stand-in starts no session process, unless it
                         // stands in for the root process of session
                         // processes.
@@ -3038,6 +3101,80 @@ mod tests {
             vtium_settings::Identity::input().with_class(vtium_settings::Class::Keyboard);
         app.add_input(node, keyboard);
         (lp, app, root)
+    }
+
+    // A reload in progress prevents a program from starting a look
+    // trial. Once the broker admits one, both keeping the look and
+    // going back let the broker reload again.
+    #[test]
+    fn a_look_trial_asks_the_broker_before_it_starts_and_reports_when_it_ends() {
+        use crate::app::reload_tests::{TWO, at};
+        let dir = crate::scratch::Scratch::new("split-look-trial");
+        let (lp, mut app, root) = split_trial_seat(&dir, TWO, TWO);
+        let args = [std::ffi::OsString::from(format!(
+            "--configdir={}",
+            dir.display()
+        ))];
+        app.set_config_reader(Box::new(move || {
+            crate::config::load(&args, &mut from_root_or(crate::config::read_bytes))
+        }));
+        let passed = format!("palette = solarized\n{TWO}");
+        let (conf, file) = ConfFile::file(passed.as_bytes()).unwrap().unwrap();
+        root.order(&Order::Reload(conf), Some(file.as_fd()))
+            .unwrap();
+        let h = at(&app, "a");
+        let console = app.heads[h].console.id;
+        let start = |app: &mut App| {
+            app.look_trial_asked(h, console, "[look warm]\npalette = nord\n", (app.clock)());
+        };
+        let seen = stand_in(root, vec![]);
+        start(&mut app);
+        assert!(!app.trial_runs(), "the broker is reloading");
+        app.take_orders();
+        assert_eq!(
+            app.config.text(&crate::config::keys::PALETTE),
+            Some("solarized")
+        );
+        for keep in [false, true] {
+            start(&mut app);
+            assert!(app.trial_runs());
+            app.broker_order(Order::GoBack, None);
+            app.broker_order(Order::Keep, None);
+            assert!(
+                app.trial_answered(keep),
+                "only the console answers its look trial"
+            );
+            assert!(!app.trial_runs());
+            assert_eq!(
+                app.config.text(&crate::config::keys::PALETTE),
+                Some("solarized")
+            );
+        }
+        drop((app, lp));
+        let requests: Vec<_> = seen
+            .join()
+            .unwrap()
+            .into_iter()
+            .filter_map(|r| match r {
+                Request::LookTrial { trial } => Some((trial, true)),
+                Request::LookTrialEnd { trial } => Some((trial, false)),
+                _ => None,
+            })
+            .collect();
+        let [
+            (first, true),
+            (second, true),
+            (back, false),
+            (third, true),
+            (kept, false),
+        ] = &requests[..]
+        else {
+            panic!("unexpected trial requests {requests:?}");
+        };
+        assert_ne!(first, second);
+        assert_ne!(second, third);
+        assert_eq!(second, back);
+        assert_eq!(third, kept);
     }
 
     // Under the split, the root process's order to try a candidate applies

@@ -156,6 +156,10 @@ impl Serve for Unserved {
                 helper,
                 started: refused,
             },
+            Request::LookTrial { trial } => Order::LookTrial {
+                trial,
+                allowed: false,
+            },
             Request::StartSessionProcess { console } => Order::SessionProcess {
                 console,
                 started: refused,
@@ -186,6 +190,8 @@ impl Serve for Jobs {
             | Request::Power { .. }
             | Request::Reloaded(_)
             | Request::SessionsEnd { .. }
+            | Request::LookTrial { .. }
+            | Request::LookTrialEnd { .. }
             | Request::TrialAnswer { .. }
             | Request::HeadActive { .. }
             | Request::Identify { .. }
@@ -440,6 +446,23 @@ impl Processes {
                     None => {
                         log::debug!(target: "broker", "vtium's root process ignores a kept head of a reload it did not order")
                     }
+                }
+                Ok(())
+            }
+            Request::LookTrial { trial } => {
+                let allowed = self.reloads.as_mut().is_some_and(|r| r.begin_look(trial));
+                let sent = out.order(Order::LookTrial { trial, allowed }, None);
+                if allowed
+                    && sent.is_err()
+                    && let Some(reloads) = &mut self.reloads
+                {
+                    reloads.end_look(trial);
+                }
+                sent
+            }
+            Request::LookTrialEnd { trial } => {
+                if let Some(reloads) = &mut self.reloads {
+                    reloads.end_look(trial);
                 }
                 Ok(())
             }
