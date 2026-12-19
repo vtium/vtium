@@ -23,10 +23,6 @@
 #[path = "common/scratch.rs"]
 mod scratch;
 #[path = "common/helper.rs"]
-#[expect(
-    dead_code,
-    reason = "these tests need only the helper's launch commands"
-)]
 mod stand_in;
 
 use std::any::Any;
