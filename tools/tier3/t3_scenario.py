@@ -923,6 +923,7 @@ NOVT_VARIANTS = ["novt-closed-unmatched", "novt-closed-broken", "novt-open"]
 # reason, which the refusal prints.
 SINGLE_PROCESS = ("split", "session-processes")
 TREE_WITHOUT = {
+    "apply-root": (SINGLE_PROCESS, "the process that replies to apply also logs the trial"),
     "reload-direct": (SINGLE_PROCESS, "vtium runs as one process and listens on its control "
                       "socket itself"),
     "hand-over": (SINGLE_PROCESS, "one process holds the card and hands it over"),
@@ -937,6 +938,15 @@ TREE_WITHOUT = {
 TREE_WITHOUT.update({v: (SINGLE_PROCESS, "the broker refuses to start with no VT, and under "
                          "split it logs through the drawing process")
                      for v in NOVT_VARIANTS})
+TREE_WITHOUT.update({v: (("libseat",), "the guest without systemd lacks libseat.so.1")
+                     for v in SYSVINIT_VARIANTS})
+# Adding a console feature changes the built-in look's font order
+# (ADR-1204 D16, crates/vtium/src/video.rs FEATURES_ON_TOP).
+ON_TOP = ("bidi", "filters", "gpu", "images", "libseat", "logind", "scroll-pan",
+          "session-processes", "smooth-scroll", "split")
+for _name in ("2d-potato-min", "2d-potato-min-psf", "kmsg-notice",
+              *("default-font-%s" % size for size in t3_fonts.SIZES)):
+    TREE_WITHOUT[_name] = (ON_TOP, "its screens and font probes assume the minspec build")
 for _name, (_features, _why) in TREE_WITHOUT.items():
     VARIANTS[_name]["tree_without"] = list(_features)
 

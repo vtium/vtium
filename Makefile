@@ -1108,7 +1108,7 @@ test-tools: gate-line-check specimens-cullet test-build-settings ## Test the VT 
 	python3 -I -B tools/vt/tests/test_shot.py
 	python3 -I tools/vt/tests/test_typepad.py
 	python3 -I -B tools/vt/tests/test_vim_vt510.py
-	cargo build -q -p vtium-config --bin vtium-config
+	cargo build -q -p vtium-config --bin vtium-config --features vtium-config-core/test-hooks
 	python3 -I -B tools/vt/tests/test_locale.py
 	python3 -I -B tools/tier3/test_t3img.py
 	python3 -I -B tools/tier3/test_t3.py
