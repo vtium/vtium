@@ -1,9 +1,9 @@
-//! The run: each screen drawn and judged against its golden in
-//! `goldens/`, and the report.
+//! The run: each screen drawn and judged against its baseline in
+//! `baselines/`, and the report.
 //!
 //! Every row of `pending.tsv` is a case that no screen draws yet, with the
-//! issue that owes it. A golden that no screen draws is `missing`. A
-//! difference from a golden past its sidecar's tolerance is a failure.
+//! issue that owes it. A baseline that no screen draws is `missing`. A
+//! difference from a baseline past its sidecar's tolerance is a failure.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -15,6 +15,7 @@ use crate::ppm::{self, Image};
 use crate::report::{self, CaseReport, Status};
 use crate::screens::{Case, GpuOnly};
 use crate::tol::Tolerance;
+use vtium_unapproved::{FILE, List};
 
 /// The non-comment lines of a TSV, numbered from 1, split at tabs.
 fn rows(text: &str) -> impl Iterator<Item = (usize, Vec<&str>)> {
@@ -27,55 +28,44 @@ fn rows(text: &str) -> impl Iterator<Item = (usize, Vec<&str>)> {
 /// A screen that tier 2 owes and that no screen draws yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pending {
-    pub golden: String,
+    pub baseline: String,
     pub issue: String,
     pub why: String,
 }
 
-/// Reads `pending.tsv`: `GOLDEN ISSUE WHY` a line.
+/// Reads `pending.tsv`: `BASELINE ISSUE WHY` a line.
 pub fn pending(text: &str) -> Result<Vec<Pending>, String> {
     let mut seen = BTreeSet::new();
     rows(text)
         .map(|(n, f)| match f[..] {
-            [golden, issue, why] if issue.starts_with("vtium/vtium#") => {
-                if !seen.insert(golden) {
-                    return Err(format!("pending.tsv:{n}: {golden} is listed twice"));
+            [baseline, issue, why] if issue.starts_with("vtium/vtium#") => {
+                if !seen.insert(baseline) {
+                    return Err(format!("pending.tsv:{n}: {baseline} is listed twice"));
                 }
                 Ok(Pending {
-                    golden: golden.to_owned(),
+                    baseline: baseline.to_owned(),
                     issue: issue.to_owned(),
                     why: why.to_owned(),
                 })
             }
             _ => Err(format!(
-                "pending.tsv:{n}: want GOLDEN, ISSUE (vtium/vtium#N) and WHY"
+                "pending.tsv:{n}: want BASELINE, ISSUE (vtium/vtium#N) and WHY"
             )),
         })
         .collect()
 }
 
-/// Reads `provisional.tsv`: `NAME WHY` a line, each a golden of vtium's
-/// the operator has not reviewed.
-pub fn provisional(text: &str) -> Result<Vec<String>, String> {
-    let mut seen = BTreeSet::new();
-    rows(text)
-        .map(|(n, f)| match f[..] {
-            [name, why] if !why.trim().is_empty() => {
-                if !seen.insert(name) {
-                    return Err(format!("provisional.tsv:{n}: {name} is listed twice"));
-                }
-                Ok(name.to_owned())
-            }
-            _ => Err(format!("provisional.tsv:{n}: want NAME and WHY")),
-        })
-        .collect()
+/// The names the unapproved list at `path` gives, each a baseline of
+/// vtium's the operator has not reviewed.
+pub fn unapproved(path: &Path) -> Result<Vec<String>, String> {
+    Ok(List::read(path)?.keys().map(str::to_owned).collect())
 }
 
-/// What a run reads besides the goldens.
+/// What a run reads besides the baselines.
 #[derive(Clone, Debug)]
 pub struct Lists {
     pub pending: Vec<Pending>,
-    pub provisional: Vec<String>,
+    pub unapproved: Vec<String>,
 }
 
 fn read(path: &Path) -> Result<String, String> {
@@ -87,12 +77,12 @@ pub fn load(root: &Path) -> Result<Lists, String> {
     let tool = root.join("tools/tier2");
     Ok(Lists {
         pending: pending(&read(&tool.join("pending.tsv"))?)?,
-        provisional: provisional(&read(&tool.join("provisional.tsv"))?)?,
+        unapproved: unapproved(&tool.join(FILE))?,
     })
 }
 
 /// The names of the `.ppm` files in `dir`.
-fn goldens_in(dir: &Path) -> Result<BTreeSet<String>, String> {
+fn baselines_in(dir: &Path) -> Result<BTreeSet<String>, String> {
     let entries = fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut out = BTreeSet::new();
     for e in entries {
@@ -129,13 +119,13 @@ pub struct Run<'a> {
     pub cases: &'a [Case],
     /// The screens only the GPU path draws, `screens::GPU_ONLY` but in the
     /// runner's tests. The run lists their names with the others' and
-    /// knows their goldens; the GPU path judges them (`crate::gpu`).
+    /// knows their baselines; the GPU path judges them (`crate::gpu`).
     pub gpu_only: &'a [GpuOnly],
-    /// The goldens, `tools/tier2/goldens`.
-    pub goldens: &'a Path,
+    /// The baselines, `tools/tier2/baselines`.
+    pub baselines: &'a Path,
     pub pending: &'a [Pending],
-    /// vtium's goldens the operator has not reviewed.
-    pub provisional: &'a [String],
+    /// vtium's baselines the operator has not reviewed.
+    pub unapproved: &'a [String],
     /// Where `actual/` and `diff/` go.
     pub out: &'a Path,
     /// What report paths are relative to.
@@ -153,9 +143,9 @@ impl Run<'_> {
             || self.gpu_only.iter().any(|c| c.screen.name == name)
     }
 
-    /// Checks the lists against the goldens, before any case runs.
+    /// Checks the lists against the baselines, before any case runs.
     pub fn check_lists(&self) -> Result<(), String> {
-        let goldens = goldens_in(self.goldens)?;
+        let baselines = baselines_in(self.baselines)?;
         let mut names = BTreeSet::new();
         let screens = self
             .cases
@@ -167,34 +157,34 @@ impl Run<'_> {
                 return Err(format!("two screens are named {name}"));
             }
         }
-        // a golden that judges nothing would read as reviewed; a missing
+        // a baseline that judges nothing would read as reviewed; a missing
         // one is the case's own `missing`
         for c in self.gpu_only {
-            if goldens.contains(c.screen.name) && !c.judge.by_golden() {
+            if baselines.contains(c.screen.name) && !c.judge.by_baseline() {
                 return Err(format!(
-                    "{} is judged {}, and goldens/ holds a golden of its name",
+                    "{} is judged {}, and baselines/ holds a baseline of its name",
                     c.screen.name,
                     c.judge.name()
                 ));
             }
         }
         for p in self.pending {
-            if self.draws(&p.golden) {
+            if self.draws(&p.baseline) {
                 return Err(format!(
                     "pending.tsv lists {}, which a screen draws",
-                    p.golden
+                    p.baseline
                 ));
             }
-            if goldens.contains(&p.golden) {
+            if baselines.contains(&p.baseline) {
                 return Err(format!(
-                    "pending.tsv lists {}, which has a golden: a screen draws it, or the golden goes",
-                    p.golden
+                    "pending.tsv lists {}, which has a baseline: a screen draws it, or the baseline goes",
+                    p.baseline
                 ));
             }
         }
-        for p in self.provisional {
+        for p in self.unapproved {
             if !self.draws(p) {
-                return Err(format!("provisional.tsv lists {p}, which no screen draws"));
+                return Err(format!("unapproved.tsv lists {p}, which no screen draws"));
             }
         }
         Ok(())
@@ -219,19 +209,19 @@ impl Run<'_> {
         for r in self.each_case(&actual_dir, &diff_dir) {
             out.push(r?);
         }
-        // the screens tier 2 owes, and goldens no screen draws
+        // the screens tier 2 owes, and baselines no screen draws
         let mut pending = self.pending.to_vec();
-        pending.sort_by(|a, b| a.golden.cmp(&b.golden));
+        pending.sort_by(|a, b| a.baseline.cmp(&b.baseline));
         for p in pending {
-            let mut r = CaseReport::new(&p.golden, Status::Pending);
+            let mut r = CaseReport::new(&p.baseline, Status::Pending);
             r.note = Some(format!("{}: {}", p.issue, p.why));
             out.push(r);
         }
-        for name in goldens_in(self.goldens)? {
+        for name in baselines_in(self.baselines)? {
             if !self.draws(&name) {
                 let mut r = CaseReport::new(&name, Status::Missing);
-                r.golden = Some(rel(self.root, &self.goldens.join(format!("{name}.ppm"))));
-                r.note = Some("a golden that no screen draws".to_owned());
+                r.baseline = Some(rel(self.root, &self.baselines.join(format!("{name}.ppm"))));
+                r.note = Some("a baseline that no screen draws".to_owned());
                 out.push(r);
             }
         }
@@ -271,7 +261,7 @@ impl Run<'_> {
     }
 
     /// Draws one case, writes its drawing, and judges it against its
-    /// golden.
+    /// baseline.
     fn one_case(
         &self,
         case: &Case,
@@ -281,8 +271,8 @@ impl Run<'_> {
         let s = &case.screen;
         let mut r = CaseReport::new(s.name, Status::Error);
         r.description = Some(s.desc.to_owned());
-        let golden = self.goldens.join(format!("{}.ppm", s.name));
-        r.golden = Some(rel(self.root, &golden));
+        let baseline = self.baselines.join(format!("{}.ppm", s.name));
+        r.baseline = Some(rel(self.root, &baseline));
         let actual = actual_dir.join(format!("{}.ppm", s.name));
         match draw::draw(s) {
             Ok(img) => {
@@ -292,11 +282,11 @@ impl Run<'_> {
                     format!("{}\n", s.desc).as_bytes(),
                 )?;
                 r.actual = Some(rel(self.root, &actual));
-                if golden.exists() {
-                    self.judge(&mut r, &golden, &img, diff_dir);
+                if baseline.exists() {
+                    self.judge(&mut r, &baseline, &img, diff_dir);
                 } else {
                     r.status = Status::Missing;
-                    r.note = Some("no golden".to_owned());
+                    r.note = Some("no baseline".to_owned());
                 }
             }
             Err(e) => r.note = Some(format!("not drawn: {e}")),
@@ -304,41 +294,41 @@ impl Run<'_> {
         Ok(r)
     }
 
-    /// Judges `img` against the golden at `golden`, with its sidecar.
-    fn judge(&self, r: &mut CaseReport, golden: &Path, img: &Image, diff_dir: &Path) {
+    /// Judges `img` against the baseline at `baseline`, with its sidecar.
+    fn judge(&self, r: &mut CaseReport, baseline: &Path, img: &Image, diff_dir: &Path) {
         let name = r.name.clone();
         let judged = Judged {
             screen: &name,
-            golden,
-            provisional: self.provisional,
+            baseline,
+            unapproved: self.unapproved,
             diff_dir,
             root: self.root,
         };
-        judge_golden(r, &judged, img);
+        judge_baseline(r, &judged, img);
     }
 }
 
-/// What judges a drawing against a golden: the screen, its golden, the
-/// goldens not yet reviewed, where the difference goes, and what the
+/// What judges a drawing against a baseline: the screen, its baseline, the
+/// baselines not yet reviewed, where the difference goes, and what the
 /// report's paths are relative to.
 pub struct Judged<'a> {
     pub screen: &'a str,
-    pub golden: &'a Path,
-    pub provisional: &'a [String],
+    pub baseline: &'a Path,
+    pub unapproved: &'a [String],
     pub diff_dir: &'a Path,
     pub root: &'a Path,
 }
 
-/// Judges `img` against the golden `judged` names, with its sidecar,
-/// into `r`: pass, near or fail, or provisional for a golden not yet
+/// Judges `img` against the baseline `judged` names, with its sidecar,
+/// into `r`: pass, near or fail, or unapproved for a baseline not yet
 /// reviewed, with the difference written under the case's name.
-pub fn judge_golden(r: &mut CaseReport, judged: &Judged<'_>, img: &Image) {
+pub fn judge_baseline(r: &mut CaseReport, judged: &Judged<'_>, img: &Image) {
     let read = || -> Result<(Image, Tolerance), String> {
         let bytes =
-            fs::read(judged.golden).map_err(|e| format!("{}: {e}", judged.golden.display()))?;
-        let g =
-            ppm::parse(&bytes).map_err(|e| format!("golden {}: {e}", judged.golden.display()))?;
-        let tol_path = judged.golden.with_extension("tol");
+            fs::read(judged.baseline).map_err(|e| format!("{}: {e}", judged.baseline.display()))?;
+        let g = ppm::parse(&bytes)
+            .map_err(|e| format!("baseline {}: {e}", judged.baseline.display()))?;
+        let tol_path = judged.baseline.with_extension("tol");
         let tol = if tol_path.exists() {
             let text = fs::read_to_string(&tol_path)
                 .map_err(|e| format!("{}: {e}", tol_path.display()))?;
@@ -372,7 +362,9 @@ pub fn judge_golden(r: &mut CaseReport, judged: &Judged<'_>, img: &Image) {
     r.max_delta = c.max_delta;
     let mut notes = Vec::new();
     if let Some(((gw, gh), (aw, ah))) = c.size_mismatch {
-        notes.push(format!("size differs: golden {gw}x{gh}, actual {aw}x{ah}"));
+        notes.push(format!(
+            "size differs: baseline {gw}x{gh}, actual {aw}x{ah}"
+        ));
     }
     for (m, n) in tol.masks.iter().zip(&c.masked) {
         if *n == 0 {
@@ -384,12 +376,12 @@ pub fn judge_golden(r: &mut CaseReport, judged: &Judged<'_>, img: &Image) {
         Verdict::Near => Status::Near,
         Verdict::Fail => Status::Fail,
     };
-    if judged.provisional.iter().any(|p| p == judged.screen) {
+    if judged.unapproved.iter().any(|p| p == judged.screen) {
         notes.push(format!(
-            "provisional: not yet reviewed, so not judged; judged, it would be {}",
+            "unapproved: not yet reviewed, so not judged; judged, it would be {}",
             r.status.name()
         ));
-        r.status = Status::Provisional;
+        r.status = Status::Unapproved;
     }
     if c.pixels > 0 && c.size_mismatch.is_none() {
         let diff = judged.diff_dir.join(format!("{}.ppm", r.name));

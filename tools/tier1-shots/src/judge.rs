@@ -1,13 +1,13 @@
-//! The match check: an output against its golden, and the lines where
+//! The match check: an output against its baseline, and the lines where
 //! they differ.
 //!
 //! A replay case's output is compared after the masking that
-//! `conformance run` applies (INTERFACE.md, "Comparing with the goldens"):
+//! `conformance run` applies (INTERFACE.md, "Comparing with the baselines"):
 //! a nonzero `changed` or `frame-since` count reads as `N`, and a
 //! placement's `changed` flag goes. A scenario's transcript is already
 //! masked, so it is compared as it is. The lines that differ are found on
 //! the compared text, and each is reported as its file holds it, so a
-//! `changed 0` in the golden that the output prints as `changed 1` reads
+//! `changed 0` in the baseline that the output prints as `changed 1` reads
 //! as those two lines.
 
 use vtium_conformance::runner::mask_line;
@@ -15,22 +15,22 @@ use vtium_conformance::runner::mask_line;
 /// Which side of the comparison a differing line is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
-    /// A line of the golden that the output does not have.
-    Golden,
-    /// A line of the output that the golden does not have.
+    /// A line of the baseline that the output does not have.
+    Baseline,
+    /// A line of the output that the baseline does not have.
     Output,
 }
 
 impl Side {
     pub fn name(self) -> &'static str {
         match self {
-            Side::Golden => "golden",
+            Side::Baseline => "baseline",
             Side::Output => "output",
         }
     }
 }
 
-/// One line where an output differs from its golden. `number` counts the
+/// One line where an output differs from its baseline. `number` counts the
 /// lines of its own side from 1.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
@@ -42,7 +42,7 @@ pub struct Line {
 /// How the two sides are read before they are compared.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Masking {
-    /// A replay case's golden: the counts are masked as `conformance run`
+    /// A replay case's baseline: the counts are masked as `conformance run`
     /// masks them.
     Counts,
     /// A scenario's transcript, compared as it is.
@@ -53,11 +53,11 @@ pub enum Masking {
 /// every line between the common head and tail is reported.
 const PAIRS_MAX: usize = 16_000_000;
 
-/// The lines where `output` differs from `golden`, in the order a unified
-/// diff gives them: in each stretch that differs, the golden's lines,
+/// The lines where `output` differs from `baseline`, in the order a unified
+/// diff gives them: in each stretch that differs, the baseline's lines,
 /// then the output's. Empty when the two match.
-pub fn differing(golden: &str, output: &str, masking: Masking) -> Vec<Line> {
-    let raw_g: Vec<&str> = golden.lines().collect();
+pub fn differing(baseline: &str, output: &str, masking: Masking) -> Vec<Line> {
+    let raw_g: Vec<&str> = baseline.lines().collect();
     let raw_o: Vec<&str> = output.lines().collect();
     let key = |l: &&str| match masking {
         Masking::Counts => mask_line(l),
@@ -76,7 +76,7 @@ pub fn differing(golden: &str, output: &str, masking: Masking) -> Vec<Line> {
     let mut out = Vec::new();
     let mut emit = |side: Side, from: usize, to: usize| {
         let raw = match side {
-            Side::Golden => &raw_g,
+            Side::Baseline => &raw_g,
             Side::Output => &raw_o,
         };
         for n in from..to {
@@ -89,11 +89,11 @@ pub fn differing(golden: &str, output: &str, masking: Masking) -> Vec<Line> {
     };
     let (mut i, mut j) = (0, 0);
     for (mi, mj) in common(a, b) {
-        emit(Side::Golden, i, mi);
+        emit(Side::Baseline, i, mi);
         emit(Side::Output, j, mj);
         (i, j) = (mi + 1, mj + 1);
     }
-    emit(Side::Golden, i, a.len());
+    emit(Side::Baseline, i, a.len());
     emit(Side::Output, j, b.len());
     out
 }
@@ -144,7 +144,7 @@ mod tests {
     }
 
     #[test]
-    fn an_output_equal_to_its_golden_differs_nowhere() {
+    fn an_output_equal_to_its_baseline_differs_nowhere() {
         let text = "size 4x2\ncursor 0,0\nrow 0 |ab  |\n";
         assert_eq!(differing(text, text, Masking::Counts), []);
     }
@@ -152,12 +152,12 @@ mod tests {
     // the counts `conformance run` masks are equal when both are nonzero
     #[test]
     fn masked_counts_match_and_a_zero_count_against_a_nonzero_one_differs() {
-        let golden = "changed 3\nplacement 1 0,0 changed\nchanged 0\n";
+        let baseline = "changed 3\nplacement 1 0,0 changed\nchanged 0\n";
         let output = "changed 7\nplacement 1 0,0\nchanged 1\n";
         assert_eq!(
-            differing(golden, output, Masking::Counts),
+            differing(baseline, output, Masking::Counts),
             [
-                line(Side::Golden, 3, "changed 0"),
+                line(Side::Baseline, 3, "changed 0"),
                 line(Side::Output, 3, "changed 1"),
             ]
         );
@@ -169,7 +169,7 @@ mod tests {
         assert_eq!(
             diff,
             [
-                line(Side::Golden, 1, "changed 3"),
+                line(Side::Baseline, 1, "changed 3"),
                 line(Side::Output, 1, "changed 7"),
             ]
         );
@@ -181,11 +181,11 @@ mod tests {
     fn the_last_line_is_compared() {
         assert_eq!(
             differing("a\nb\nc\n", "a\nb\n", Masking::Counts),
-            [line(Side::Golden, 3, "c")]
+            [line(Side::Baseline, 3, "c")]
         );
         assert_eq!(
             differing("a\nb\nc\n", "a\nb\nd\n", Masking::Counts),
-            [line(Side::Golden, 3, "c"), line(Side::Output, 3, "d")]
+            [line(Side::Baseline, 3, "c"), line(Side::Output, 3, "d")]
         );
     }
 
@@ -199,9 +199,9 @@ mod tests {
         assert_eq!(
             differing("a\nb\nc\nd\ne\n", "a\nx\nc\ny\ne\n", Masking::Counts),
             [
-                line(Side::Golden, 2, "b"),
+                line(Side::Baseline, 2, "b"),
                 line(Side::Output, 2, "x"),
-                line(Side::Golden, 4, "d"),
+                line(Side::Baseline, 4, "d"),
                 line(Side::Output, 4, "y"),
             ]
         );

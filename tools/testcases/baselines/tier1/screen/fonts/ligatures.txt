@@ -1,0 +1,29 @@
+size 40x13
+cursor 28,12
+flags AUTO_WRAP
+row 0 |Operators in code, each over a ruler:|
+attr 0 0-36 fg=8
+row 1 |if (a != b && c >= d) || e <= f {|
+row 2 |0123456789012345678901234567890123456789|
+attr 2 0-39 fg=8
+row 3 |let f = |x| x -> y; match v { _ => 0 }|
+row 4 |0123456789012345678901234567890123456789|
+attr 4 0-39 fg=8
+row 5 |a === b /* note */ x == y|
+row 6 |0123456789012345678901234567890123456789|
+attr 6 0-39 fg=8
+row 7 ||
+row 8 |Drawn apart, each character on its own:|
+attr 8 0-38 fg=8
+row 9 |spaced:      - >  ! =  = = =|
+attr 9 0-6 fg=8
+row 10 |two colors:  ->  !=|
+attr 10 0-10 fg=8
+attr 10 13-13 fg=1
+attr 10 14-14 fg=2
+attr 10 17-17 fg=1
+attr 10 18-18 fg=2
+row 11 |letters:     www 0x 0xff|
+attr 11 0-7 fg=8
+row 12 |15 of them:  ===============|
+attr 12 0-10 fg=8

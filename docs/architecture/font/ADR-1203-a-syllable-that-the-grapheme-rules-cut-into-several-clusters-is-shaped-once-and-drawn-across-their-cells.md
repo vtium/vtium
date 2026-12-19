@@ -134,6 +134,9 @@ A bitmap font draws Indic scripts on a best-effort basis: vtium orders and shape
 - vtium-render, or the crate that finds the joined spans: the syllable finder joins ಕ್ರ, ರ್ಕ and ಕನ್ನಡ's ನ್ನ, ಸ್ತ್ರೀ's three clusters, and the five consonants of ಕಾರ್ತ್ಸ್ನ್ಯ. It joins ೱ (U+0CF1) to ka, Brahmi's U+11003 and Newa's U+11460 to the consonant after each, and a Masaram Gondi consonant after its stacker U+11D45. It joins nothing after U+200C, nothing across two scripts that share no Script_Extensions value, nothing across a row's end, and no run whose text passes 14 scalar values. Under the cursor, across a color change, across a style change and under a link's overlay, it draws split.
 - `crates/vtium-config/tests/serve.rs` or `tests/shaping.rs`: a key of several clusters takes the cells of all of them and is drawn across them, squeezed to them where it is wider.
 - `crates/vtium-config/tests/harfbuzz/`: the golden test joins syllables as the console does. The cut cases whose boundary D1 joins, such as use_indic3_001, indic_special_cases_001 and use_010, then draw as hb-shape draws them. They leave `differs.tsv` in a commit of their own, which the maintainer reviews.
+
+  > Note 2026-12-14: the shaping cases are kept once now, in `crates/vtium-font-helper/tests/harfbuzz/`, and vtium-config's copy is gone. The test this bullet names runs there.
+
 - Tier 2: a screen draws ಕ್ರ, ರ್ಕ, ಸ್ತ್ರೀ and ಕನ್ನಡ in the shipped `indic` font set, provisional until the maintainer reviews it at 1:1. The pictures in the figure are the reference the maintainer chose from.
 
 ## Consequences

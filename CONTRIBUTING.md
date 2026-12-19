@@ -10,11 +10,11 @@ This page first says what judges a change, and then how to build one.
 
 vtium is judged in tiers: unit tests, tier 1's replays of byte streams compared as text, the capability probes, tier 2's pictures compared pixel for pixel, tier 3's screens captured from vtium running on a VT in a virtual machine, and last the maintainer's review by eye on a real VT. [How vtium is judged](docs/concepts/how-vtium-is-judged.md) explains each tier, and [tools/AGENTS.md](tools/AGENTS.md#how-vtium-is-judged) gives their commands.
 
-### The goldens
+### The baselines
 
-A golden is a saved expected result that a tier compares vtium's output with. Inside a change, its author never rewrites, widens or regenerates the golden that judges it. A golden moves only in a commit of its own, which lists each value that moved and why. A contributor may propose such a commit, and never accepts its own golden. A new golden is provisional, and judges nothing, until it is accepted. Goldens are accepted in two tiers, which [ADR-1503 D10](docs/architecture/project/ADR-1503-vtium-judges-itself-by-its-own-goldens-and-its-committed-tree-names-no-c-fork.md) decides. The maintainer reviews each pixel golden, from tier 2, tier 3 or the specimens, by eye before it lands. A behaviour golden of tier 1 belongs to a readable case that cites the specification statement it tests in a `# spec:` line. You write the case's expected result from the specification, or take it from an outside reference, before you run vtium on the case. When that expectation agrees with vtium's output, a reviewer who did not write the case checks the citation. The golden is then accepted without the maintainer's review of each case. When a comparison fails, a reviewer who did not write the change settles it if the specification or a recorded decision leaves one reading. The maintainer decides the rest.
+A baseline is a saved expected result that a tier compares vtium's output with. Inside a change, its author never rewrites, widens or regenerates the baseline that judges it. A baseline moves only in a commit of its own, a baseline commit, which lists each value that moved and why. A contributor may propose such a commit, and never approves its own baseline. A new baseline is unapproved until it is approved: vtium compares it and reports a difference, and the difference fails no run. Baselines are approved in two tiers, which [ADR-1503 D10](docs/architecture/project/ADR-1503-vtium-judges-itself-by-its-own-goldens-and-its-committed-tree-names-no-c-fork.md) decides. The maintainer reviews each image baseline, from tier 2, tier 3 or the specimens, by eye before it lands. A state baseline of tier 1 belongs to a readable case that cites the specification statement it tests in a `# spec:` line. You write the case's expected result from the specification, or take it from an outside reference, before you run vtium on the case. When that expectation agrees with vtium's output, a reviewer who did not write the case checks the citation. The baseline is then approved without the maintainer's review of each case. When a comparison fails, a reviewer who did not write the change settles it if the specification or a recorded decision leaves one reading. The maintainer decides the rest.
 
-Behaviour follows the protocol specifications. Where a specification leaves room, vtium's goldens decide.
+Behaviour follows the protocol specifications. Where a specification leaves room, vtium's baselines decide.
 
 ### ADR-1000's rows
 
@@ -22,7 +22,7 @@ ADR-1000's tables list every mode and feature vtium supports, ignores or refuses
 
 ## A contribution brings its judge before its code
 
-A contribution starts with what will judge it: a test, a new golden marked provisional, or the ADR-1000 row it serves. A fix starts with a test that the defect makes fail. A capability starts with the harness case that would catch its absence, in the same pull request, and a capability without one is not accepted. A contribution that changes what vtium draws or answers brings the golden commit that records it, as a commit of its own.
+A contribution starts with what will judge it: a test, a new baseline marked unapproved, or the ADR-1000 row it serves. A fix starts with a test that the defect makes fail. A capability starts with the harness case that would catch its absence, in the same pull request, and a capability without one is not accepted. A contribution that changes what vtium draws or answers brings the baseline commit that records it, as a commit of its own.
 
 Each new test or check is seen to fail before it is trusted: it fails without the change, or with the defect it catches planted on a copy of the file, and it passes with the change.
 
@@ -49,8 +49,8 @@ You run these commands from the top of the checkout, and they cover most work on
 | `cargo test -p <crate> --all-features` | Runs one crate's tests with every feature on, as in `cargo test -p vtium-term --all-features`. |
 | `cargo clippy --workspace --all-features --all-targets -- -D warnings` | Runs clippy the way the gates run it, so every warning is an error. |
 | `make gates` | Runs every gate and reports each one's result. `make gates JOBS=N` runs up to N gates at once, 8 by default. |
-| `make conformance` | Runs tier 1: it replays the byte streams in `tools/conformance/corpus/` and compares the screens and replies with their goldens. |
-| `make tier2` | Runs tier 2: it draws its screens in memory and compares them with their goldens pixel for pixel. |
+| `make conformance` | Runs tier 1: it replays the byte streams in `tools/conformance/corpus/` and compares the screens and replies with their baselines. |
+| `make tier2` | Runs tier 2: it draws its screens in memory and compares them with their baselines pixel for pixel. |
 | `make tier3-minimal`, `make tier3` | Run tier 3 in a QEMU/KVM virtual machine: the minspec variants on 1 vCPU and 512 MB, or the five default variants. `VARIANTS="..."` names others. [tools/tier3/README.md](tools/tier3/README.md) lists what tier 3 needs. |
 | `make test-tools` | Tests the project's own tools, such as the VT review tools, the tier 3 harness, the gate runner and the docs checks. |
 | `make vt-check GUIDE=<name>`, `make vt-accept` | Run a guided check or the acceptance pass on a real VT, with sudo. See [The VT review](docs/vt-review.md#running-it) for details. |

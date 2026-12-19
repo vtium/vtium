@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: ADR-1100 D8
 # kit: kitty
 # look-for: The screen has scrolled up 3 rows, so the caption and the top two
 # look-for: bands of each picture are in the scrollback. At the top left, the

@@ -17,7 +17,7 @@
 //! its display draws on the frame clock, and its screen draws three frames
 //! at fixed ticks, with no clock at all, stacked from the top as the frame
 //! clock's screens stack theirs (`crate::clock::stack`). Each screen is
-//! judged against its own golden, drawn on llvmpipe, provisional until the
+//! judged against its own baseline, drawn on llvmpipe, unapproved until the
 //! maintainer reviews it. Each also pins its shader's translation report
 //! under llvmpipe: a set-up that logs a warning, a report that differs, or
 //! a display that drops the shader is an error, never a pass.
@@ -68,13 +68,13 @@ const VHS: Ghostty = Ghostty {
 };
 
 const GHOSTTY_CRT_DESC: &str = concat!(
-    "crt.glsl, written for Ghostty's custom-shader, as its author wrote it (tools/tier2/ghostty/crt.glsl, Unlicense), drawn on the GPU path alone on llvmpipe through the console's own set-up of a Ghostty shader: translated for the desktop OpenGL context, linked, and drawn as a pass of its own over the whole frame, judged against its own golden (ADR-1304 D20). Its translation report is empty. ",
+    "crt.glsl, written for Ghostty's custom-shader, as its author wrote it (tools/tier2/ghostty/crt.glsl, Unlicense), drawn on the GPU path alone on llvmpipe through the console's own set-up of a Ghostty shader: translated for the desktop OpenGL context, linked, and drawn as a pass of its own over the whole frame, judged against its own baseline (ADR-1304 D20). Its translation report is empty. ",
     "The screen is the shader card, 48 by 14 cells of DejaVu Sans Mono at 16 pixels, 432x224, with vtium's pointer over the word green. ",
     "Correct: the card as on a curved CRT tube, at a third of the display's resolution, since the file's SCALE of 0.33 makes each scanline 3 pixels high. The picture is coarse and soft: the large color areas and the white block keep their places and colors, while the smaller letters blur into blocks that are hard to read. Dark scanlines run across the whole picture, and a fine shadow mask textures the colors at 1:1. The picture bows slightly toward its corners, and the corners and edges are darker than the middle. The card reads the right way up, with nothing mirrored: the title row at the top, the prompt at the bottom and the colors left to right as in shader-plain."
 );
 
 const GHOSTTY_VHS_DESC: &str = concat!(
-    "vhs.glsl, written for Ghostty's custom-shader, as its author wrote it (tools/tier2/ghostty/vhs.glsl, MIT), drawn on the GPU path alone on llvmpipe through the console's own set-up of a Ghostty shader, at three ticks the case sets: time 0 at frame 0, 2.5 s at frame 150 and 12 s at frame 720. The shader reads iTime, so the display draws on the frame clock, and each tick presents a new frame. The three frames are stacked from the top, each 432x224, with a gray band 4 pixels high between two frames, judged against its own golden (ADR-1304 D20, ADR-1305). Its translation report is empty. ",
+    "vhs.glsl, written for Ghostty's custom-shader, as its author wrote it (tools/tier2/ghostty/vhs.glsl, MIT), drawn on the GPU path alone on llvmpipe through the console's own set-up of a Ghostty shader, at three ticks the case sets: time 0 at frame 0, 2.5 s at frame 150 and 12 s at frame 720. The shader reads iTime, so the display draws on the frame clock, and each tick presents a new frame. The three frames are stacked from the top, each 432x224, with a gray band 4 pixels high between two frames, judged against its own baseline (ADR-1304 D20, ADR-1305). Its translation report is empty. ",
     "The screen is the shader card, 48 by 14 cells of DejaVu Sans Mono at 16 pixels, with vtium's pointer over the word green. ",
     "Correct: each frame is the card as a worn VHS tape played on a CRT: brighter and warmer than shader-plain, with a slight bulge, darkened corners, colors smeared to the right with red and blue fringes, grain and white specks, and the text still readable. The card reads the right way up, with nothing mirrored. The frames differ in their grain. In each frame the tracking band, a strip of rows shifted sideways, sits at a height that follows the time, counted from the bottom as Ghostty counts: at the bottom and top edges in the first frame, a tenth of the way up, across the bright block's row, in the second, and about half way up, across the italic row, in the third."
 );
@@ -89,7 +89,7 @@ pub const fn screen(name: &'static str) -> Screen {
     )
 }
 
-/// The Ghostty screens, judged against their goldens.
+/// The Ghostty screens, judged against their baselines.
 pub(super) const GHOSTTY_CASES: &[GpuOnly] = &[
     GpuOnly {
         screen: card("ghostty-crt", GHOSTTY_CRT_DESC, None),

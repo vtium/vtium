@@ -11,7 +11,7 @@ display with its name and its head's for 5 s.
 
 The check judges the script's account and two captures of the display:
 the one while the label shows, which is the case's capture and is judged
-by its golden, and the one after the label has gone. The two must differ,
+by its baseline, and the one after the label has gone. The two must differ,
 and only in the top quarter of the display, where vtium draws its box.
 """
 
@@ -52,7 +52,7 @@ def judge_said(code, said):
     the VT on screen, labels its displays; else why."""
     if code != "0":
         return "vtium identify exited %r and said %r" % (code, said)
-    if not said or not said.startswith("The vtium on VT 2 "):
+    if not said or not said.startswith("vtium on VT 2 "):
         return "vtium identify asked another vtium than VT 2's, the VT on screen: %r" % said
     return None
 

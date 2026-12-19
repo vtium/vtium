@@ -1,0 +1,16 @@
+# vtium's test repository: the visual test cases, each a fixture with its
+# title, the requirements it traces to, its expected result and what a
+# failure looks like, which every tier runs.
+[package]
+name = "vtium-testcases"
+description = "vtium's test repository of visual test cases"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true

@@ -1,0 +1,26 @@
+# Blinking text, SGR 5, beside steady text: plain, colored, on a
+# background, reversed, bold, underlined, struck, CJK and combining
+# clusters, and a line that SGR 25 makes steady halfway. vtium draws the
+# off phase in the blink style blink-text chooses: full hides a blinking
+# cell's text, partial dims it halfway to its background, and off keeps it
+# steady. blink-decorations is off by default, so the underline and strike
+# stay (docs/config.md).
+title: Blink, SGR 5, ended by 25
+covers: sgr.blink, sgr.blink.style, sgr.blink.decorations
+expected: Each "blink:" run blinks in the blink style vtium runs with: full hides its text in the off phase, partial dims it halfway to its background, and off keeps it steady. Each keeps its background, underline and strike, and the rest stays still.
+fail: A run that blinks in another style, stays gone or comes back in part, or steady text, after 25 too, that flickers.
+isolated: Its text blinks, so it runs alone.
+size: 40x12
+fixture:
+1 \e[90m5             \e[m\e[5mblink: plain\e[m steady
+2 \e[90m5;31          \e[m\e[5;31mblink: red\e[m steady
+3 \e[90m5;33;44       \e[m\e[5;33;44mblink: on blue\e[m steady
+4 \e[90m5;7           \e[m\e[5;7mblink: reverse\e[m steady
+5 \e[90m5;1           \e[m\e[5;1mblink: bold\e[m steady
+6 \e[90m5;4           \e[m\e[5;4mblink: under\e[m steady
+7 \e[90m5;4:3;58:5:196\e[m\e[5;4:3;58:5:196mblink: curly\e[m steady
+8 \e[90m5;9           \e[m\e[5;9mblink: struck\e[m steady
+9 \e[90m5             \e[m\e[5mblink: 日本語\e[m steady
+10 \e[90m5             \e[m\e[5mblink: e\u{0301} a\u{0303}\u{0300} n\e[m steady
+11 \e[90m5, then 25    \e[m\e[5mblink: here\e[25m, steady now
+12 \e[90mno SGR        \e[mblink: none, a reference

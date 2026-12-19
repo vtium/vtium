@@ -1,5 +1,5 @@
 //! The display profiles: for each, the display, the font vtium draws on it,
-//! the grid that gives, and how the card's blocks are arrayed on it.
+//! the grid that gives, and how the card's test cases are laid out on it.
 //!
 //! A profile whose vtium.conf names no font draws what a default install
 //! of the build it names draws on its display: the built-in look
@@ -10,9 +10,7 @@
 
 use vtium_render::Depth;
 
-use std::ops::Range;
-
-use crate::card::{BLOCK_COLS, BLOCK_ROWS, BLOCKS, CARD, units};
+use crate::card::{COLS, TITLE_CARD_ROWS};
 
 /// What a profile draws its text with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -185,210 +183,127 @@ impl Panel {
     }
 }
 
-/// How a profile's grid holds the card: the blocks a page holds across and
-/// down, where the first sits, and the pages the card takes.
+/// How a profile's grid holds the card: where each test case sits on each
+/// page, and the pages the card takes.
 ///
-/// A grid shorter than a block's 30 rows, as a 6x9 cell gives 26 at
-/// 320x240, shows each block in slices. Each slice repeats the block's
-/// title row at its top and the block's last row, which holds its number,
-/// at its bottom, and between them holds the block's tests that fit, each
-/// whole: a block is cut between two tests, never inside one. Pages take
-/// the slices in the card's order, as many side by side as the grid's
-/// width holds blocks, one row of them a page; a grid 53 columns wide
-/// holds one.
+/// A test case takes a column [`COLS`] cells wide: its title on a row of
+/// its own, then its fixture's rows. A page holds as many columns side by
+/// side as the grid's width holds, centered, and each column holds the
+/// test cases that follow one another in the repository's order, from the
+/// grid's top row, while their rows fit the grid's height. The first
+/// column of the first page starts with the title card, so a 40x30 grid
+/// shows the card's first test cases below it. A test case is never split
+/// across two screens: the next one that does not fit goes to the next
+/// column.
 ///
-/// A screen of its own ([`crate::card::Block::alone`]) shares no page.
-/// After the pages the other blocks share, each such block, or each of
-/// its slices, takes a page to itself, drawn from the grid's left edge.
+/// An isolated test case shares no page. After the pages the others
+/// share, each takes a page to itself at the grid's top, drawn from the
+/// grid's left edge, or with its last column on the grid's last when it
+/// judges the grid's right edge.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub cols: usize,
     pub rows: usize,
+    /// The columns a page that test cases share holds side by side, and
+    /// the grid's column the first of them starts at.
     pub across: usize,
-    pub down: usize,
-    /// The top row and left column of the first block of a page that
-    /// blocks share: the blocks on such a page are centered.
-    pub top: usize,
     pub left: usize,
     pub pages: usize,
-    /// Each block's slices, in the card's order: one on a grid at least a
-    /// block high.
-    blocks: Vec<Vec<Slice>>,
-    /// Each page's blocks or slices, as the block and the slice, in the
-    /// card's order.
-    screens: Vec<Vec<(usize, usize)>>,
+    /// Each page's test cases, in the repository's order.
+    screens: Vec<Vec<Placed>>,
 }
 
-/// One screen's share of a block.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Slice {
-    /// The block's tests it shows, by their index in the block.
-    tests: Range<usize>,
-    /// The row, from the slice's top, at which it shows each of the
-    /// block's rows; `None` where it does not.
-    rows: [Option<usize>; BLOCK_ROWS],
-}
-
-/// A block, or a slice of it, as a page places it.
+/// A test case as a page places it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placed {
-    /// The block, from 0.
-    pub block: usize,
-    /// The slice of the block, from 0; always 0 on a grid a block high.
-    pub slice: usize,
-    /// The grid's row and column the slice's top left sits at.
+    /// The test case, by its index in [`vtium_testcases::cases`].
+    pub case: usize,
+    /// The grid's row of its title, the row above its fixture, and the
+    /// grid's column of its left edge, each from 0.
     pub top: usize,
     pub left: usize,
 }
 
 impl Layout {
     /// The layout of a grid `cols` by `rows`; `None` for a grid narrower
-    /// than one block, or too short to show a slice of one.
+    /// than a test case, or too short for the tallest one with its title.
     pub fn new(cols: usize, rows: usize) -> Option<Layout> {
-        let across = cols / BLOCK_COLS;
-        if across == 0 || rows < 3 {
+        let cases = vtium_testcases::cases();
+        // the card's test cases, by their indexes in the repository
+        let on: Vec<usize> = (0..cases.len())
+            .filter(|&i| crate::card::on_card(&cases[i]))
+            .collect();
+        let across = cols / COLS;
+        let tall = |i: usize| 1 + cases[i].size.rows;
+        if across == 0 || on.iter().any(|&i| tall(i) > rows) || TITLE_CARD_ROWS > rows {
             return None;
         }
-        let (down, blocks) = if rows >= BLOCK_ROWS {
-            let whole = |b: usize| Slice {
-                tests: 0..CARD[b].tests.len(),
-                rows: std::array::from_fn(Some),
-            };
-            (
-                rows / BLOCK_ROWS,
-                (0..BLOCKS).map(|b| vec![whole(b)]).collect(),
-            )
-        } else {
-            let blocks: Option<Vec<Vec<Slice>>> = (0..BLOCKS).map(|b| slices(b, rows)).collect();
-            (1, blocks?)
-        };
-        let slices = |alone: bool| {
-            blocks
-                .iter()
-                .enumerate()
-                .filter(move |&(b, _)| CARD[b].alone == alone)
-                .flat_map(|(b, slices)| (0..slices.len()).map(move |s| (b, s)))
-        };
-        let shared: Vec<(usize, usize)> = slices(false).collect();
-        let mut screens: Vec<Vec<(usize, usize)>> =
-            shared.chunks(across * down).map(<[_]>::to_vec).collect();
-        screens.extend(slices(true).map(|slice| vec![slice]));
+        let left = (cols - across * COLS) / 2;
+        let shared = on.iter().copied().filter(|&i| cases[i].isolated.is_none());
+        let columns = columns(shared, rows, TITLE_CARD_ROWS);
+        let mut screens: Vec<Vec<Placed>> = columns
+            .chunks(across)
+            .map(|page| {
+                page.iter()
+                    .enumerate()
+                    .flat_map(|(n, column)| {
+                        column.iter().map(move |&(case, top)| Placed {
+                            case,
+                            top,
+                            left: left + n * COLS,
+                        })
+                    })
+                    .collect()
+            })
+            .collect();
+        for case in on.into_iter().filter(|&i| cases[i].isolated.is_some()) {
+            let c = &cases[case];
+            let left = if c.right_edge { cols - c.size.cols } else { 0 };
+            screens.push(vec![Placed { case, top: 0, left }]);
+        }
         Some(Layout {
             cols,
             rows,
             across,
-            down,
-            top: (rows - down * BLOCK_ROWS.min(rows)) / 2,
-            left: (cols - across * BLOCK_COLS) / 2,
+            left,
             pages: screens.len(),
-            blocks,
             screens,
         })
     }
 
-    /// The slices `block` takes.
-    #[cfg(test)]
-    pub fn slices(&self, block: usize) -> usize {
-        self.blocks[block].len()
-    }
-
-    /// Whether the grid shows any block in more than one slice.
-    pub fn sliced(&self) -> bool {
-        self.blocks.iter().any(|b| b.len() > 1)
-    }
-
-    /// The blocks, or their slices, page `page` holds, in the card's order.
-    /// A screen of its own is drawn from the grid's left edge, at the top
-    /// a single block takes, so a line that changes the whole row, such
-    /// as a double-width line, counts its columns from the block's.
-    pub fn blocks(&self, page: usize) -> impl Iterator<Item = Placed> + '_ {
-        let screen = self.screens.get(page).map_or(&[][..], Vec::as_slice);
-        screen.iter().enumerate().map(move |(i, &(block, slice))| {
-            if CARD[block].alone {
-                Placed {
-                    block,
-                    slice,
-                    top: (self.rows - BLOCK_ROWS.min(self.rows)) / 2,
-                    left: 0,
-                }
-            } else {
-                Placed {
-                    block,
-                    slice,
-                    top: self.top + (i / self.across) * BLOCK_ROWS,
-                    left: self.left + (i % self.across) * BLOCK_COLS,
-                }
-            }
-        })
-    }
-
-    /// The tests page `page` shows, in the card's order, each where the
-    /// page places its block and by its index in the block's tests
-    /// ([`crate::card::CARD`]).
-    pub fn tests(&self, page: usize) -> impl Iterator<Item = (Placed, usize)> + '_ {
-        self.blocks(page).flat_map(|p| {
-            self.blocks[p.block][p.slice]
-                .tests
-                .clone()
-                .map(move |i| (p, i))
-        })
-    }
-
-    /// The row, from the slice's top, at which `slice` of `block` shows the
-    /// block's `row`; `None` where another slice shows it.
-    pub fn row(&self, block: usize, slice: usize, row: usize) -> Option<usize> {
-        self.blocks[block][slice].rows[row]
+    /// The test cases page `page` shows, in the repository's order.
+    pub fn placed(&self, page: usize) -> &[Placed] {
+        self.screens.get(page).map_or(&[], Vec::as_slice)
     }
 }
 
-/// `block`'s slices on a grid `rows` high, shorter than a block; `None`
-/// when one of its tests is taller than a slice holds.
-///
-/// Each slice shows the block's title row at its top and the block's last
-/// row, which holds its number, at its bottom. Between them it takes the
-/// block's tests in order, each whole, and the title card's rows on the
-/// first block, while they fit, and the next slice takes the rest. A test
-/// at the block's foot sits at the bottom of its slice, its last row the
-/// block's last, so its wrap lands on that row as it does on the whole
-/// block.
-fn slices(block: usize, rows: usize) -> Option<Vec<Slice>> {
-    // the rows between the title and the number
-    let room = rows - 2;
-    let empty = || Slice {
-        tests: 0..0,
-        rows: [None; BLOCK_ROWS],
-    };
-    let mut out = vec![empty()];
-    let mut used = 0;
-    for unit in units(block) {
-        // the block's last row is on every slice already
-        let n = unit.end.min(BLOCK_ROWS - 1) - unit.start;
-        if n > room {
-            return None;
-        }
-        if used > 0 && used + n > room {
-            out.push(empty());
+/// The test cases `cases`, by their indexes in [`vtium_testcases::cases`],
+/// in columns of a grid `rows` tall: each column's test cases follow one
+/// another from the column's top, each as its title's row and its
+/// fixture's rows, while their rows fit, and the next one that does not
+/// fit starts the next column. Each test case comes with the column's row
+/// of its title, from 0. The first column starts at its row `first`, below
+/// what its page keeps above it, and it holds nothing when the first test
+/// case does not fit there. The caller sees that each test case fits a
+/// column.
+pub(crate) fn columns(
+    cases: impl IntoIterator<Item = usize>,
+    rows: usize,
+    first: usize,
+) -> Vec<Vec<(usize, usize)>> {
+    let all = vtium_testcases::cases();
+    let mut columns: Vec<Vec<(usize, usize)>> = vec![Vec::new()];
+    let mut used = first;
+    for i in cases {
+        let tall = 1 + all[i].size.rows;
+        if used + tall > rows {
+            columns.push(Vec::new());
             used = 0;
         }
-        let slice = out.last_mut().expect("a slice");
-        let top = if unit.foot { rows - 1 - n } else { 1 + used };
-        for (i, row) in (unit.start..unit.start + n).enumerate() {
-            slice.rows[row] = Some(top + i);
-        }
-        if let Some(i) = unit.test {
-            slice.tests = if slice.tests.is_empty() {
-                i..i + 1
-            } else {
-                slice.tests.start..i + 1
-            };
-        }
-        used += n;
+        columns.last_mut().expect("a column").push((i, used));
+        used += tall;
     }
-    for slice in &mut out {
-        slice.rows[0] = Some(0);
-        slice.rows[BLOCK_ROWS - 1] = Some(rows - 1);
-    }
-    Some(out)
+    columns
 }
 
 const SMALL_WHY: &str = "This is what vtium draws here on a default install, with nothing configured. vtium's package installs Cullet Mono, Terminus and GNU Unifont. With no font or look named, vtium draws its built-in look `default`, whose fonts are Cullet Mono, then Terminus, then its built-in font. But 16-pixel cells would leave this display fewer than 80×25 of them. So `font-size=0` takes 8-pixel rows, and vtium draws its built-in font's 8×8 strike, cut from Unscii-8, in place of the look's fonts. See [the issue that sets the size `font-size=0` picks](https://github.com/vtium/vtium/issues/118) and [the issue about the built-in looks](https://github.com/vtium/vtium/issues/485). That gives 40 columns to 320 pixels, the most text such a display holds at a size a person can still read. GNU Unifont's glyphs are 8×16 and 16×16, too tall for an 8×8 cell, so Unifont draws nothing here. The built-in font holds printable ASCII, Latin-1, box drawing, blocks and IBM code page 437, and nothing else. So every other character, CJK, Hangul, emoji and the private-use symbols among them, draws as a hollow box as wide as its cells. A bitmap font for CJK and Hangul in cells under 16 pixels would draw them here. See [the survey of small CJK fonts](https://github.com/vtium/vtium/issues/486).";
@@ -403,7 +318,7 @@ const LAPTOP_WHY: &str = "This is what vtium draws here on a default install, wi
 
 const DESKTOP_WHY: &str = "vtium draws an outline font only when you name a font set that lists one. This profile's vtium.conf names the font set jetbrains-mono with `font-name=jetbrains-mono`. The set draws text from JetBrains Mono, Nerd Fonts' icons from Symbols Nerd Font Mono and emoji from Noto Color Emoji. GNU Unifont, which the set names last, draws in 1 bit each character of the Basic Multilingual Plane that the others lack. vtium's font helper generates the glyphs from these fonts while vtium runs. See [the issue that generates glyphs in the font helper](https://github.com/vtium/vtium/issues/145). The font set starts at 18 points, which is 24 pixels at 96 DPI, and these profiles draw it in 24- and 32-pixel cells. Outline glyphs draw antialiased at this size. The font helper draws an emoji sequence whole, so skin tones, ZWJ sequences, flags and keycaps each draw as one emoji. Scripts that need shaping, such as Devanagari and Tamil, come from Unifont, which draws them without shaping.";
 
-const TINY5_WHY: &str = "This profile shows the smallest font vtium ships a font set for: the example font set `tiny5`. vtium's own choice for this display, on a default install with nothing configured, is the built-in font's 8×8 strike, which the profile `320x240` shows. If you want `tiny5`, install the vtium-fonts package, which brings the font set and Tiny5 Mono's BDF file. Then activate the font with `vtium config` and name the set in `font-name`. Tiny5 Mono is a pixel font whose capitals are 5 pixels tall. It draws at its own 6×9 character cell, which gives this display 53×26 cells, where the built-in font's 8×8 strike gives 40×30: a third more columns, for four fewer rows. It holds ASCII, Latin-1, code page 437, Greek, Armenian, box drawing, blocks and Braille, 4,882 characters in all, so most of the card's text draws in it. vtium's sprites draw the box drawing, blocks and Braille. Without vtium-fonts, you copy the font set into place yourself, and install the font file as the font set's comment says. See [the Tiny5 Mono issue](https://github.com/vtium/vtium/issues/217). Its grid is shorter than one of the card's 40×30 blocks, so these screens cut each block between its tests. Each screen repeats the block's title row at its top and the block's last row, with its number, at its bottom. Blocks 1, 3, 7, and 9 take two screens each, and the other twelve take one. A character Tiny5 Mono lacks draws on these screens as the font's missing glyph, as CJK, Hangul and emoji do here. The console draws such a character in the built-in font where the built-in font holds it, centered in the 6×9 cell with a column cut off each side. These screens draw only the font set's own glyphs, so they do not show that. See [the issue about the fallback to the built-in font](https://github.com/vtium/vtium/issues/141).";
+const TINY5_WHY: &str = "This profile shows the smallest font vtium ships a font set for: the example font set `tiny5`. vtium's own choice for this display, on a default install with nothing configured, is the built-in font's 8×8 strike, which the profile `320x240` shows. If you want `tiny5`, install the vtium-fonts package, which brings the font set and Tiny5 Mono's BDF file. Then activate the font with `vtium config` and name the set in `font-name`. Tiny5 Mono is a pixel font whose capitals are 5 pixels tall. It draws at its own 6×9 character cell, which gives this display 53×26 cells, where the built-in font's 8×8 strike gives 40×30: a third more columns, for four fewer rows. It holds ASCII, Latin-1, code page 437, Greek, Armenian, box drawing, blocks and Braille, 4,882 characters in all, so most of the card's text draws in it. vtium's sprites draw the box drawing, blocks and Braille. Without vtium-fonts, you copy the font set into place yourself, and install the font file as the font set's comment says. See [the Tiny5 Mono issue](https://github.com/vtium/vtium/issues/217). Each screen holds one column of the card's test cases, as many as its 26 rows fit. A character Tiny5 Mono lacks draws on these screens as the font's missing glyph, as CJK, Hangul and emoji do here. The console draws such a character in the built-in font where the built-in font holds it, centered in the 6×9 cell with a column cut off each side. These screens draw only the font set's own glyphs, so they do not show that. See [the issue about the fallback to the built-in font](https://github.com/vtium/vtium/issues/141).";
 
 const TINY5_CONF: &str = "# The font set tiny5: crates/vtium-config/frits/small/tiny5.vtfrit in\n# /etc/vtium/fonts/small, with Tiny5 Mono's BDF file installed where its\n# source= line says. It draws at its own 6×9 cell.\nfont-name=tiny5\nfont-size=0\n";
 
@@ -694,7 +609,7 @@ impl Profile {
         let rows = (self.height / self.cell.1) as usize;
         Layout::new(cols, rows).ok_or_else(|| {
             format!(
-                "{}: a grid of {cols}x{rows} holds no block of {BLOCK_COLS}x{BLOCK_ROWS}",
+                "{}: a grid of {cols}x{rows} holds no test case of the card with its title",
                 self.name
             )
         })
@@ -710,114 +625,57 @@ pub fn profile(name: &str) -> Option<&'static Profile> {
 mod tests {
     use super::*;
 
+    /// Each page's test cases as their indexes, title rows and left
+    /// columns.
+    fn pages(l: &Layout) -> Vec<Vec<(usize, usize, usize)>> {
+        (0..l.pages)
+            .map(|n| {
+                l.placed(n)
+                    .iter()
+                    .map(|p| (p.case, p.top, p.left))
+                    .collect()
+            })
+            .collect()
+    }
+
+    // The test cases that share pages fill columns from the grid's top,
+    // the first column below the title card's five rows, each test case
+    // its title's row and its fixture's rows. A page holds as many columns
+    // as the grid's width does, centered.
     #[test]
-    fn the_blocks_are_centered_and_paged() {
-        // nine blocks that share pages, then seven screens of their own
+    fn the_test_cases_fill_centered_columns() {
         let l = Layout::new(40, 30).unwrap();
-        assert_eq!((l.across, l.down, l.top, l.left, l.pages), (1, 1, 0, 0, 16));
-        let l = Layout::new(60, 40).unwrap();
-        assert_eq!((l.top, l.left, l.pages), (5, 10, 16));
+        assert_eq!((l.across, l.left), (1, 0));
+        // the title card, then ASCII, Latin, Greek and Cyrillic, the
+        // combining marks and CJK; punctuation and symbols do not fit
+        assert_eq!(
+            pages(&l)[0],
+            [(0, 5, 0), (1, 9, 0), (2, 14, 0), (3, 19, 0), (4, 24, 0)]
+        );
+        assert_eq!(pages(&l)[1][0], (5, 0, 0));
         let l = Layout::new(80, 30).unwrap();
-        assert_eq!(l.pages, 5 + 7);
-        let placed = |l: &Layout, page| {
-            l.blocks(page)
-                .map(|p| (p.block, p.top, p.left))
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(placed(&l, 1), vec![(2, 0, 0), (3, 0, 40)]);
-        assert_eq!(placed(&l, 2), vec![(4, 0, 0), (5, 0, 40)]);
+        assert_eq!((l.across, l.left), (2, 0));
+        assert_eq!(pages(&l)[0][5], (5, 0, 40));
         let l = Layout::new(170, 48).unwrap();
-        assert_eq!((l.top, l.left, l.pages), (9, 5, 3 + 7));
-        assert_eq!(
-            l.blocks(0).map(|b| b.left).collect::<Vec<_>>(),
-            [5, 45, 85, 125]
-        );
-        // the last page the blocks share holds the ninth alone, centered,
-        // and a screen of its own sits at the grid's left edge
-        assert_eq!(placed(&l, 2), vec![(8, 9, 5)]);
-        assert_eq!(placed(&l, 3), vec![(9, 9, 0)]);
+        assert_eq!((l.across, l.left), (4, 5));
+        let lefts: Vec<usize> = pages(&l)[0].iter().map(|&(_, _, left)| left).collect();
+        assert!(lefts.windows(2).all(|w| w[0] <= w[1]), "{lefts:?}");
+        assert_eq!((lefts[0], *lefts.last().unwrap()), (5, 125));
         assert_eq!(Layout::new(39, 30), None);
-        assert_eq!(Layout::new(40, 2), None);
-        assert!((0..BLOCKS).all(|b| Layout::new(40, 30).unwrap().slices(b) == 1));
-        assert!(!Layout::new(40, 30).unwrap().sliced());
+        assert_eq!(Layout::new(40, 4), None);
     }
 
-    // A grid shorter than a block, as 6x9 cells give at 320x240, shows each
-    // block in slices cut between tests. Each slice repeats the block's
-    // title at its top and the block's last row, with its number, at its
-    // bottom, and shows the whole tests that fit between them.
+    // An isolated test case has a page to itself on every grid, after the
+    // pages the others share, in the repository's order: at the grid's top,
+    // from its left edge, or with its last column on the grid's last when
+    // it judges the right edge.
     #[test]
-    fn a_grid_shorter_than_a_block_shows_it_in_slices() {
-        let l = Layout::new(53, 26).unwrap();
-        assert_eq!((l.top, l.left, l.pages), (0, 6, 13 + 7));
-        assert_eq!(
-            (0..BLOCKS).map(|b| l.slices(b)).collect::<Vec<_>>(),
-            [2, 1, 2, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 1, 1]
-        );
-        let placed = |page| {
-            l.blocks(page)
-                .map(|p| (p.block, p.slice, p.top, p.left))
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(placed(0), [(0, 0, 0, 6)]);
-        assert_eq!(placed(1), [(0, 1, 0, 6)]);
-        assert_eq!(placed(12), [(8, 1, 0, 6)]);
-        assert_eq!(placed(13), [(9, 0, 0, 0)]);
-        // the text block: the title card and four tests, then the last test
-        assert_eq!(l.tests(0).map(|(_, i)| i).collect::<Vec<_>>(), [0, 1, 2, 3]);
-        assert_eq!(l.tests(1).map(|(_, i)| i).collect::<Vec<_>>(), [4]);
-        assert_eq!(
-            (
-                l.row(0, 0, 0),
-                l.row(0, 0, 23),
-                l.row(0, 0, 24),
-                l.row(0, 0, 29)
-            ),
-            (Some(0), Some(23), None, Some(25))
-        );
-        assert_eq!((l.row(0, 1, 0), l.row(0, 1, 23)), (Some(0), None));
-        assert_eq!((l.row(0, 1, 24), l.row(0, 1, 28)), (Some(1), Some(5)));
-        assert_eq!(l.row(0, 1, 29), Some(25));
-        // the last block's test at its foot ends above the number's row
-        assert_eq!((l.row(8, 1, 27), l.row(8, 1, 28)), (Some(23), Some(24)));
-        // a grid too short for the tallest test shows no card
-        let tallest = (0..BLOCKS)
-            .flat_map(units)
-            .map(|u| u.end - u.start - usize::from(u.foot))
-            .max()
-            .unwrap();
-        assert_eq!(Layout::new(40, tallest + 1), None);
-        for short in tallest + 2..BLOCK_ROWS {
-            let l = &Layout::new(40, short).unwrap();
-            assert!(l.sliced());
-            for b in 0..BLOCKS {
-                let n = l.slices(b);
-                // the title and the number on every slice, at its top and bottom
-                assert!((0..n).all(|s| l.row(b, s, 0) == Some(0)));
-                assert!((0..n).all(|s| l.row(b, s, BLOCK_ROWS - 1) == Some(short - 1)));
-                // every row of a test or the title card on one slice
-                for u in units(b) {
-                    for row in u.start..u.end.min(BLOCK_ROWS - 1) {
-                        let shown = (0..n).filter_map(|s| l.row(b, s, row)).count();
-                        assert_eq!(shown, 1, "{short} rows: block {b} row {row}");
-                    }
-                }
-                assert!(
-                    (0..n)
-                        .flat_map(|s| (0..BLOCK_ROWS).filter_map(move |r| l.row(b, s, r)))
-                        .all(|r| r < short)
-                );
-            }
-        }
-    }
-
-    // A screen of its own has a page to itself on every grid, drawn from
-    // the grid's left edge, and shares it with no other block. The screens
-    // follow the pages the other blocks share, in the card's order.
-    #[test]
-    fn a_screen_of_its_own_has_a_page_to_itself() {
-        let alone: Vec<usize> = (0..BLOCKS).filter(|&b| CARD[b].alone).collect();
-        assert!(!alone.is_empty());
+    fn an_isolated_test_case_has_a_page_to_itself() {
+        let cases = vtium_testcases::cases();
+        let isolated: Vec<usize> = (0..cases.len())
+            .filter(|&i| cases[i].isolated.is_some() && crate::card::on_card(&cases[i]))
+            .collect();
+        assert!(!isolated.is_empty());
         let mut grids: Vec<Layout> = PROFILES.iter().map(|p| p.layout().unwrap()).collect();
         for (cols, rows) in [
             (40, 30),
@@ -833,31 +691,23 @@ mod tests {
         }
         for l in grids {
             let at = format!("{}x{}", l.cols, l.rows);
-            let pages: Vec<Vec<Placed>> = (0..l.pages).map(|n| l.blocks(n).collect()).collect();
-            let first = pages
-                .iter()
-                .position(|p| p.iter().any(|b| CARD[b.block].alone))
-                .unwrap();
+            let pages = pages(&l);
+            let first = l.pages - isolated.len();
             assert!(
                 pages[..first]
                     .iter()
                     .flatten()
-                    .all(|b| !CARD[b.block].alone),
+                    .all(|&(i, _, _)| cases[i].isolated.is_none()),
                 "{at}"
             );
-            let shown: Vec<usize> = pages[first..]
-                .iter()
-                .map(|p| {
-                    assert_eq!(p.len(), 1, "{at}: {p:?}");
-                    assert_eq!(p[0].left, 0, "{at}: {p:?}");
-                    p[0].block
-                })
-                .collect();
-            let want: Vec<usize> = alone
-                .iter()
-                .flat_map(|&b| std::iter::repeat_n(b, l.slices(b)))
-                .collect();
-            assert_eq!(shown, want, "{at}");
+            for (page, &i) in pages[first..].iter().zip(&isolated) {
+                let left = if cases[i].right_edge {
+                    l.cols - cases[i].size.cols
+                } else {
+                    0
+                };
+                assert_eq!(page.as_slice(), [(i, 0, left)], "{at}");
+            }
         }
     }
 

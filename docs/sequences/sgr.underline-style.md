@@ -37,6 +37,9 @@ These tests check what vtium does with the sequences on this page.
 - `every_underline_style_skips_the_ink_of_descenders_on_the_gpu_path` in [crates/vtium-render/tests/skip_ink.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-render/tests/skip_ink.rs)
 - `the_underlined_bench_rows_draw_the_same_at_every_turn_of_the_display` in [crates/vtium-render/tests/skip_ink.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-render/tests/skip_ink.rs)
 - `underline_styles_take_a_sub_parameter` in [crates/vtium-term/tests/sgr.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/sgr.rs)
+- [tools/conformance/corpus/cases/sgr-underline-color-reset.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-underline-color-reset.bin)
+- [tools/conformance/corpus/cases/sgr-underline-extended.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-underline-extended.bin)
+- [tools/conformance/corpus/cases/sgr-underline-styles.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-underline-styles.bin)
 
 ## Where to read more
 

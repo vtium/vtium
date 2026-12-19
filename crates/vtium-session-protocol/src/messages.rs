@@ -6,15 +6,14 @@
 //! - ADR-1400 D4, "One process for each session": what crosses from a session process to the compositor, and back.
 //! - ADR-1400 D4, "The third slice's design": one fixed-size message for each frame.
 
-use crate::fields::{read_points, write_points};
 use crate::wire::{In, Out};
 use crate::words;
 use crate::{
     ABOVE_MAX, Asked, Blank, CELL_MAX, COLUMNS_MAX, CURSOR_BLINK_MS_MIN, CopyWhat, Cursor,
-    DisplayRequest, Extent, FONT_NAME_BYTES_MAX, Grid, HINTS_MAX, HintStep, Hover, Key, Layout,
-    LoginPicture, MOVES_MAX, MouseTracking, NOTE_BYTES_MAX, Offer, PASTE_BYTES_MAX,
-    PICTURE_BYTES_MAX, PICTURE_SIDE_MAX, PLACEMENTS_MAX, Pointer, PointerShape, ROWS_MAX, Recolor,
-    Refusal, SIZE, Select, Settings, TextKind, VIEW_SCROLL_MAX,
+    DisplayRequest, Extent, FONT_NAME_BYTES_MAX, Grid, HINTS_MAX, HintStep, Hover, Key,
+    LOOK_NAME_BYTES_MAX, Layout, LoginPicture, MOVES_MAX, MouseTracking, NOTE_BYTES_MAX, Offer,
+    PASTE_BYTES_MAX, PICTURE_BYTES_MAX, PICTURE_SIDE_MAX, PLACEMENTS_MAX, Pointer, PointerShape,
+    ROWS_MAX, Recolor, Refusal, SIZE, Select, Settings, TextKind, TrialOutcome, VIEW_SCROLL_MAX,
 };
 
 /// What a session process sends the compositor. The compositor trusts no
@@ -238,11 +237,11 @@ pub enum ToSession {
     /// that OSC 50 does not take, such as a font file's path, which is
     /// reported as no name.
     FontName { bytes: u32 },
-    /// vtium-config's live trial of the font named in a sealed memory
-    /// file of `bytes` bytes runs, drawn at `points`: 0 for the automatic
-    /// size and `None` for a size in pixels. 0 bytes, which comes with no
-    /// file and no size, says that no trial runs.
-    Trial { bytes: u32, points: Option<u32> },
+    /// How the last trial of a look that the console asked for went, and
+    /// the look's name, in a sealed memory file of `bytes` bytes, which
+    /// comes with the message when `bytes` is not 0. 0 bytes is a request
+    /// that named no look vtium could read.
+    Outcome { outcome: TrialOutcome, bytes: u32 },
     /// What the head's displays allow the console's pictures, at each
     /// image turn and before the login picture.
     Offer(Offer),
@@ -315,7 +314,6 @@ const HINTS: u16 = 0x10d;
 const HOLD_REPLIES: u16 = 0x10e;
 const ANSWERED: u16 = 0x10f;
 const FONT_NAME: u16 = 0x110;
-const TRIAL: u16 = 0x111;
 const OFFER: u16 = 0x112;
 const IMAGE_HELPER: u16 = 0x113;
 const LOGIN_PICTURE: u16 = 0x114;
@@ -326,6 +324,7 @@ const HOVER: u16 = 0x118;
 const WHEEL: u16 = 0x119;
 const NOTE: u16 = 0x11a;
 const DISPLAY_SIZE: u16 = 0x11b;
+const OUTCOME: u16 = 0x11c;
 
 impl FromSession {
     /// Whether the message carries a descriptor.
@@ -534,7 +533,7 @@ impl ToSession {
             | ToSession::ImageHelper { started: true, .. } => true,
             ToSession::Paste { bytes }
             | ToSession::FontName { bytes }
-            | ToSession::Trial { bytes, .. }
+            | ToSession::Outcome { bytes, .. }
             | ToSession::Note { bytes } => *bytes != 0,
             _ => false,
         }
@@ -611,10 +610,10 @@ impl ToSession {
                 o = Out::message(FONT_NAME);
                 o.u32(*bytes);
             }
-            ToSession::Trial { bytes, points } => {
-                o = Out::message(TRIAL);
+            ToSession::Outcome { outcome, bytes } => {
+                o = Out::message(OUTCOME);
+                outcome.write(&mut o);
                 o.u32(*bytes);
-                write_points(*points, &mut o);
             }
             ToSession::Offer(offer) => {
                 o = Out::message(OFFER);
@@ -697,14 +696,10 @@ impl ToSession {
             FONT_NAME => ToSession::FontName {
                 bytes: r.u32_in(0, FONT_NAME_BYTES_MAX, words::FONT_NAME_BYTES)?,
             },
-            TRIAL => {
-                let bytes = r.u32_in(0, FONT_NAME_BYTES_MAX, words::FONT_NAME_BYTES)?;
-                let points = read_points(&mut r, words::TRIAL_SIZE)?;
-                if bytes == 0 && points.is_some() {
-                    return Err(Refusal::Field(words::TRIAL_SIZE));
-                }
-                ToSession::Trial { bytes, points }
-            }
+            OUTCOME => ToSession::Outcome {
+                outcome: TrialOutcome::read(&mut r)?,
+                bytes: r.u32_in(0, LOOK_NAME_BYTES_MAX, words::LOOK_NAME_BYTES)?,
+            },
             OFFER => ToSession::Offer(Offer::read(&mut r)?),
             IMAGE_HELPER => {
                 let started = r.bool(words::IMAGE_HELPER_STARTED)?;

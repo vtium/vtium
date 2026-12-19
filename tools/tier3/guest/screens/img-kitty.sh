@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: image.kitty
 # kit: kitty
 # look-for: Four pictures of red, green, blue and yellow quarters in a white
 # look-for: frame. At row 3, column 5, the picture at its own size, 8 cells by

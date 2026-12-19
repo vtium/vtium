@@ -1,0 +1,32 @@
+# The first sentence of Article 1 of the Universal Declaration of Human
+# Rights in Hebrew, from tools/vt/sections/text/udhr-article1.tsv, then a
+# few of its words in each style SGR gives (ADR-1501 D7).
+title: Hebrew text in each style
+covers: text.bidi
+expected: Hebrew letters whole, one a cell; most letters are square blocks of one height; ל rises above them and ן drops below: both are right. Each line starts at the left edge and reads right to left: each word's first letter is its rightmost, and the words follow it leftward.
+fail: Boxes, a letter cut or overlapping its neighbour, a decoration broken between letters, or a word whose letters run left to right in typed order.
+configurations: acceptance-outline, acceptance-bitmap
+configurations-reason: The expected result is what an outline font set and a bitmap font set each draw of the text, so the test case runs in one font set of each kind: the VT review's acceptance-outline and acceptance-bitmap.
+size: 40x21
+fixture:
+1 \e[90mThe UDHR, Article 1:
+2 כל בני אדם נולדו בני חורין ושווים בערכם
+3 ובזכויותיהם.
+4 \e[90mWords for "were born free and equal":
+5 \e[90mplain     \e[m\e[0mנולדו בני חורין ושווים
+6 \e[90mbold      \e[m\e[1mנולדו בני חורין ושווים
+7 \e[90mitalic    \e[m\e[3mנולדו בני חורין ושווים
+8 \e[90mb italic  \e[m\e[1;3mנולדו בני חורין ושווים
+9 \e[90mdim       \e[m\e[2mנולדו בני חורין ושווים
+10 \e[90mreverse   \e[m\e[7mנולדו בני חורין ושווים
+11 \e[90munderline \e[m\e[4mנולדו בני חורין ושווים
+12 \e[90mdouble    \e[m\e[4:2mנולדו בני חורין ושווים
+13 \e[90mcurly     \e[m\e[4:3mנולדו בני חורין ושווים
+14 \e[90mdotted    \e[m\e[4:4mנולדו בני חורין ושווים
+15 \e[90mdashed    \e[m\e[4:5mנולדו בני חורין ושווים
+16 \e[90mred line  \e[m\e[4;58:5:196mנולדו בני חורין ושווים
+17 \e[90mstruck    \e[m\e[9mנולדו בני חורין ושווים
+18 \e[90moverline  \e[m\e[53mנולדו בני חורין ושווים
+19 \e[90mraised    \e[m\e[73mנולדו בני חורין ושווים
+20 \e[90mlowered   \e[m\e[74mנולדו בני חורין ושווים
+21 \e[90mUnicode:  \e[mx² H₂O

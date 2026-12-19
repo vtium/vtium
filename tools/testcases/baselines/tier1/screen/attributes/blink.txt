@@ -1,0 +1,38 @@
+size 40x12
+cursor 38,11
+flags AUTO_WRAP
+row 0 |5             blink: plain steady|
+attr 0 0-13 fg=8
+attr 0 14-25 blink
+row 1 |5;31          blink: red steady|
+attr 1 0-13 fg=8
+attr 1 14-23 fg=1 blink
+row 2 |5;33;44       blink: on blue steady|
+attr 2 0-13 fg=8
+attr 2 14-27 fg=3 bg=4 blink
+row 3 |5;7           blink: reverse steady|
+attr 3 0-13 fg=8
+attr 3 14-27 inverse blink
+row 4 |5;1           blink: bold steady|
+attr 4 0-13 fg=8
+attr 4 14-24 bold blink
+row 5 |5;4           blink: under steady|
+attr 5 0-13 fg=8
+attr 5 14-25 underline blink
+row 6 |5;4:3;58:5:196blink: curly steady|
+attr 6 0-13 fg=8
+attr 6 14-25 underline=curly ul=#ff0000 blink
+row 7 |5;9           blink: struck steady|
+attr 7 0-13 fg=8
+attr 7 14-26 blink strike
+row 8 |5             blink: 日本語 steady|
+attr 8 0-13 fg=8
+attr 8 14-26 blink
+row 9 |5             blink: é ã̀ n steady|
+attr 9 0-13 fg=8
+attr 9 14-25 blink
+row 10 |5, then 25    blink: here, steady now|
+attr 10 0-13 fg=8
+attr 10 14-24 blink
+row 11 |no SGR        blink: none, a reference|
+attr 11 0-13 fg=8

@@ -1,12 +1,12 @@
-# Install vtium and give it VTs
+# Install VTium and give it VTs
 
-This guide shows you how to install vtium. It says which VTs the package gives vtium, and how you choose other VTs. A VT, or virtual terminal, is one of the full-screen text screens that the Linux kernel keeps beside a desktop. vtium runs on a VT in place of the getty, the program that prints the login prompt there. If you have never run vtium, start with [Try vtium on one VT](tutorial-try-vtium.md). It walks you through a first install on one VT, and back again.
+A virtual terminal (VT) is a full-screen Linux console you can reach with Ctrl+Alt and a function key. Installing vtium changes which program starts on free VTs. To try it on just one, follow [Try VTium on one VT](tutorial-try-vtium.md).
 
 In the commands below, `#` marks a command that you run as root, for example with sudo. `$` marks a command that you run as your own user.
 
 ## Arch Linux
 
-The AUR (the Arch User Repository) carries vtium's packages for Arch. Each package is built from a recipe, a `PKGBUILD`, which is the build script that makepkg reads. The repository `vtium/vtium-arch` keeps nine recipes, one for each package. The AUR carries five of them. The six packages that hold vtium itself conflict with each other, so you install only one of them:
+Arch Linux users can install vtium from the Arch User Repository (AUR). Each package has a build recipe called a `PKGBUILD`. The [packaging repository](https://github.com/vtium/vtium-arch) also includes recipes for smaller systems.
 
 | Package | What it builds | Built from | On the AUR |
 |---|---|---|---|
@@ -19,8 +19,9 @@ The AUR (the Arch User Repository) carries vtium's packages for Arch. Each packa
 | `vtium-terminfo` | `xterm-vtium`, the terminfo entry that sessions in vtium name in `TERM` | the same release tag | yes |
 | `vtium-terminfo-git` | the same entry | the tip of `main` | yes |
 | `vtium-fonts` | the font sets of vtium's catalog that no console package installs, the fonts that Arch does not package, and dependencies on Arch's packages for the rest | the same release tag | yes |
+| `vtium-full` | The console, its terminfo entry, and the additional font sets in `vtium-fonts` | Release packages | yes |
 
-Each of those six depends on a terminfo package. A build from the release tag depends on `vtium-terminfo`, and a build from `main` depends on `vtium-terminfo-git`. Each terminfo package has a recipe of its own on the AUR. makepkg installs only dependencies from Arch's own repositories, so build and install the terminfo package first, or use an AUR helper such as paru or yay, which builds both.
+Each console package depends on the matching terminfo package. Release builds use `vtium-terminfo` and development builds use `vtium-terminfo-git`.
 
 Sessions in vtium run with `TERM=xterm-vtium`, the entry that the terminfo package installs. ssh passes `TERM` on to the remote host, and most hosts have no `xterm-vtium` entry, so programs there misbehave. [ssh from vtium](https://github.com/vtium/vtium/blob/main/crates/vtium/README.md#ssh-from-vtium) gives two fixes: a wrapper that makes ssh send `xterm-256color`, or the entry installed on a host you own.
 
@@ -46,12 +47,11 @@ v0.1.0-alpha.5 built with `HWACCEL=off`. Its vtium rendered on the CPU until a l
 
 No package sets `font-name`, so vtium renders text in its default font set, the outline set `cullet-mono`, whatever font vconsole.conf names. Where vtium cannot use `cullet-mono`, for example when its font files are missing, it renders in the bitmap set `terminus` instead. Every build installs the font files of both sets, with GNU Unifont for the characters that Terminus lacks. The minspec build renders in `terminus` by default. See [Build minspec, the smallest build](#build-minspec-the-smallest-build) for details. Each of the six packages that hold vtium installs five frits (font set files): `terminus`, `cullet-mono`, `jetbrains-mono`, `unifont-icons` and `unscii-icons`, with the layers they share. These are the frits that `make install` stages by default, as [From a checkout](#from-a-checkout) says. Each frit names the fonts it needs. A frit leaves out any font that the machine lacks, so a frit with none of its fonts installed renders in the built-in fonts. On Arch, most of their fonts are in `kbd`, `ttf-jetbrains-mono`, `ttf-nerd-fonts-symbols-mono` and `noto-fonts-emoji`. `vtium config fonts` names each font that a frit still lacks, and where to get it.
 
-makepkg refuses to build the `vtium` and `vtium-terminfo` recipes until your keyring holds the maintainer's signing key, `33F9B54FD2A4B6A4110749B3BA464FC9847A832A`. Each recipe carries a copy of the key. Import it once from there, then build and install `vtium-terminfo` and then `vtium`. With `VTIUM_FEATURES` unset, makepkg builds the recipe's default features, as above:
+For a manual install, build `vtium-terminfo` first. Review the `PKGBUILD` in each directory before running `makepkg`. Each release recipe checks the tag's SSH signature against the public key in `allowed_signers`.
 
 ```
 $ git clone https://aur.archlinux.org/vtium-terminfo.git
 $ cd vtium-terminfo
-$ gpg --import keys/pgp/33F9B54FD2A4B6A4110749B3BA464FC9847A832A.asc
 $ makepkg -si
 $ cd ..
 $ git clone https://aur.archlinux.org/vtium.git
@@ -59,14 +59,14 @@ $ cd vtium
 $ makepkg -si
 ```
 
-`gpg --recv-keys 33F9B54FD2A4B6A4110749B3BA464FC9847A832A` fetches the same key from a keyserver instead. `vtium-git` checks no signature, because GitHub signs the merge commits on `main` with its own key.
+The `-git` recipes build from the latest commit on `main`. See the [Arch packaging notes](https://github.com/vtium/vtium-arch#readme) for details about release verification.
 
 The packages install these files:
 
 | File | What it is |
 |---|---|
 | `/usr/bin/vtium` | vtium itself, with its subcommands `vtium console`, `vtium check-config`, `vtium config`, `vtium blank` and `vtium wake` |
-| `/usr/bin/vtium-config` | the configuration tool, which `vtium config` runs. It keeps your changes in a draft, and installs the draft as `/etc/vtium/vtium.conf`. `vtium config tui` opens its full-screen view, where Ctrl+S saves the draft and `u` uses a look on the live console. `vtium config use-frit` switches the font. See [Configure vtium](configure.md) for details. The same program is also the font helper, which renders a font's glyphs for vtium. |
+| `/usr/bin/vtium-config` | the configuration tool, which `vtium config` runs. It keeps your changes in a draft, and installs the draft as `/etc/vtium/vtium.conf`. `vtium config tui` opens its full-screen view, where Ctrl+S saves the draft and `u` uses a look on the live console. `vtium config look use` does the same from the command line. See [Configure vtium](configure.md) for details. The same program is also the font helper, which renders a font's glyphs for vtium. |
 | `/usr/bin/vtcfg` | a short name for `vtium-config`, a link to it |
 | `/usr/share/zsh/site-functions/_vtium-config`, `/usr/share/bash-completion/completions/vtium-config` and `/usr/share/fish/vendor_completions.d/vtium-config.fish` | vtium-config's completion for zsh, bash and fish, which completes its commands, options and names when you press Tab, under both of its names. See [Complete the commands in your shell](change-the-configuration.md#complete-the-commands-in-your-shell) for details. |
 | `/usr/bin/vtium-font-helper` | the font helper, which vtium starts to read the fonts of a font set and draw their characters, in a sandbox and never as root. vtium-config starts it too, for its previews. Nobody runs it by hand. |

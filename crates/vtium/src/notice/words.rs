@@ -17,13 +17,13 @@ use crate::grab::{Action, Bindings};
 use crate::head::chord::HeadChord;
 
 /// The start found no keyboard on the seat (ADR-1401 D8).
-pub const NO_KEYBOARD: &str = "No keyboard found. Connect one to type.";
+pub const NO_KEYBOARD: &str = "No keyboard found. Connect a keyboard to type.";
 
 /// The anti-lockout guard sent every keyboard to the head named `to`
 /// (ADR-1401 D9).
 pub fn anti_lockout(to: &str) -> String {
     format!(
-        "Every keyboard now types into {to}, because no keyboard reached a screen that is on. To send a keyboard elsewhere, change its rule in {conf_file}, then restart vtium or reboot.",
+        "Every keyboard now goes to {to}. No keyboard reached a screen that is on. To send a keyboard elsewhere, change its rule in {conf_file}. Then restart vtium or reboot.",
         conf_file = vtium_settings::CONF_FILE
     )
 }
@@ -32,7 +32,7 @@ pub fn anti_lockout(to: &str) -> String {
 /// (ADR-1401 D9).
 pub fn rescue(device: impl Display, to: &str) -> String {
     format!(
-        "Keyboard {device} now types into {to}, the active screen, until the next boot (the rescue key moved it). To keep it there, give it a rule in {conf_file}.",
+        "The rescue key sent keyboard {device} to {to}, the active screen, until the next boot. To keep the keyboard on {to}, add a rule for the keyboard in {conf_file}.",
         conf_file = vtium_settings::CONF_FILE
     )
 }
@@ -63,7 +63,7 @@ pub struct Owner<'a> {
 /// on other VTs (ADR-1401 D2).
 pub fn unused_display(vt: Option<u16>, connector: &str, owner: Option<&Owner<'_>>) -> String {
     let (Some(owner), Some(vt)) = (owner, vt) else {
-        return format!("{connector} is not configured for any terminal.");
+        return format!("{connector} is not configured for any display group.");
     };
     let vts: Vec<String> = owner.vts.iter().map(u16::to_string).collect();
     let on = match vts.as_slice() {
@@ -71,7 +71,7 @@ pub fn unused_display(vt: Option<u16>, connector: &str, owner: Option<&Owner<'_>
         _ => format!("VTs {listed}", listed = listed(&vts)),
     };
     format!(
-        "{connector} is not configured for VT {vt}. It is configured for terminal {head}, on {on}.",
+        "{connector} is not configured for VT {vt}. {connector} shows display group {head}, on {on}.",
         head = owner.head
     )
 }
@@ -121,7 +121,7 @@ fn press(bindings: &Bindings, chord: HeadChord, sentence: &str) -> String {
 /// line names the VT keys, which switch to a VT that runs a terminal.
 pub fn rescue_no_terminal(device: impl Display) -> String {
     format!(
-        "Keyboard {device} now types into the active screen until the next boot (the rescue key moved it), but no terminal runs on this VT. Press Ctrl-Alt and a function key to switch to a VT that runs one."
+        "The rescue key sent keyboard {device} to the active screen until the next boot. No terminal runs on this VT. Press Ctrl-Alt and a function key to switch to a VT with a terminal."
     )
 }
 
@@ -129,8 +129,12 @@ pub fn rescue_no_terminal(device: impl Display) -> String {
 /// (ADR-1401 D9), naming the focus chord's keys `bindings` binds.
 pub fn rescue_no_head(device: impl Display, bindings: &Bindings) -> String {
     format!(
-        "Keyboard {device} now types into the active screen until the next boot (the rescue key moved it), but no screen is active.{press}",
-        press = press(bindings, HeadChord::NextHead, "Press {keys} to choose one.")
+        "The rescue key sent keyboard {device} to the active screen until the next boot. No screen is active.{press}",
+        press = press(
+            bindings,
+            HeadChord::NextHead,
+            "Press {keys} to choose a screen."
+        )
     )
 }
 
@@ -139,7 +143,7 @@ pub fn rescue_no_head(device: impl Display, bindings: &Bindings) -> String {
 /// binds, which switch to another screen (vtium/vtium#156, ADR-1401 D1).
 pub fn session_ended(bindings: &Bindings) -> String {
     format!(
-        "Session ended. It will not start again.{press}",
+        "Session ended. vtium does not start the session again.{press}",
         press = press(
             bindings,
             HeadChord::NextHead,
@@ -153,7 +157,7 @@ pub fn session_ended(bindings: &Bindings) -> String {
 /// binds, which show that console (ADR-1401 D1, D5).
 pub fn session_ended_console(bindings: &Bindings) -> String {
     format!(
-        "Session ended. It will not start again.{press}",
+        "Session ended. vtium does not start the session again.{press}",
         press = press(
             bindings,
             HeadChord::NextConsole,
@@ -181,17 +185,18 @@ pub fn esc_dismisses(shown: usize, left: u64) -> String {
 /// the new configuration, and any other key goes back at once.
 pub fn trial(left: u64) -> String {
     format!(
-        "Trying a new configuration. Press k to keep it, or any other key to go back. Going back in {left} s."
+        "Live trial of a new configuration. Press k to keep the configuration, or any other key to go back. vtium goes back in {left} s."
     )
 }
 
 /// The countdown's notice of a preview of a change to vtium.conf
 /// (ADR-1401 D12, ADR-1403 D7), with the whole seconds `left` before the
-/// preview ends. The preview always goes back: `k` keeps the change among
-/// the unsaved changes in vtium config, and any other key drops it.
+/// preview ends. `k` keeps the change for the session that asked, until
+/// that session ends, and any other key drops it. The notice is vtium's,
+/// so it names no program.
 pub fn preview(left: u64) -> String {
     format!(
-        "Previewing a change. Press k to keep it in vtium config, or any other key to drop it. The preview ends in {left} s."
+        "Live trial of a change. Press k to keep the change, or any other key to drop the change. The live trial ends in {left} s."
     )
 }
 
@@ -199,7 +204,7 @@ pub fn preview(left: u64) -> String {
 /// the closed policy, for as long as vtium runs (ADR-1401 D1).
 pub fn stopped() -> String {
     format!(
-        "All screens stopped: a session kept ending as soon as it started. Nothing here takes input. Fix the login command in {conf_file}, then restart vtium or reboot.",
+        "All screens stopped. A session ended each time that it started. No screen here takes input. Fix the login command in {conf_file}. Then restart vtium or reboot.",
         conf_file = vtium_settings::CONF_FILE
     )
 }
@@ -208,7 +213,7 @@ pub fn stopped() -> String {
 /// broken closed head file at `path` left.
 fn no_head_left(path: &std::path::Path) -> String {
     format!(
-        "No display head can run because of the errors in {path}, listed below.",
+        "No display group can run because of the errors in {path}, listed below.",
         path = vtium_settings::Shown(path)
     )
 }
@@ -255,7 +260,7 @@ pub fn more_errors(n: usize) -> String {
 pub const NO_CONSOLE_OPENED: &str = "Console not opened: login could not start.";
 
 /// The on-screen display's brief line on head `head` when the open chord
-/// finds it at `head-consoles-max`, its `n` consoles (ADR-1401 D5).
+/// finds it at `display-group-consoles-max`, its `n` consoles (ADR-1401 D5).
 pub fn no_more_consoles(head: &str, n: usize) -> String {
     format!("No more consoles: {head} has its limit of {n}.")
 }
@@ -263,7 +268,7 @@ pub fn no_more_consoles(head: &str, n: usize) -> String {
 /// The on-screen display's brief line when the open chord finds every head
 /// together at `consoles-max`, their `n` consoles (ADR-1401 D5).
 pub fn no_more_consoles_together(n: usize) -> String {
-    format!("No more consoles: all heads together have the limit of {n}.")
+    format!("No more consoles: all display groups together have the limit of {n}.")
 }
 
 /// The on-screen display's full line on a head (ADR-1401 D5), such as
@@ -307,36 +312,39 @@ pub fn link_copied(uri: &str) -> String {
 /// The notice when a picture that a console's program sent holds more
 /// than 512 MiB of pixels, the most a console's session process may pass
 /// the process that draws, which then does not show it.
-pub const PICTURE_TOO_LARGE: &str = "A picture was not shown: it holds more than 512 MiB of pixels, the most vtium shows of one picture.";
+pub const PICTURE_TOO_LARGE: &str =
+    "Cannot display image. Its pixel data exceeds the 512 MiB limit per image.";
 
 /// The notice when a picture would take a console's pictures past
 /// `image-storage-limit`, so the process that draws does not keep it.
-pub const PICTURE_OVER_BUDGET: &str = "A picture was not shown: this console's pictures would use more memory than image-storage-limit allows.";
+pub const PICTURE_OVER_BUDGET: &str =
+    "Cannot display image. Storing it would exceed this console's image-storage-limit.";
 
 /// The notice when vtium's process for a console passed a picture in a
 /// form the process that draws does not take, such as a memory file that
 /// can still change, so the picture is not shown.
-pub const PICTURE_REFUSED: &str = "A picture was not shown: vtium's process for this console passed it in a form vtium does not accept.";
+pub const PICTURE_REFUSED: &str =
+    "Cannot display image. The console process sent image data in an unsupported format.";
 
 /// The notice when vtium's root process stopped starting a console's
 /// session process again, as it kept ending, so the console's session
 /// ended as at its program's exit.
 pub const SESSION_PROCESS_GAVE_UP: &str =
-    "A session ended: vtium's process for its console kept stopping, so vtium ended the session.";
+    "vtium ended the session because its console process stopped repeatedly.";
 
 /// The notice when the selected text a copy asked for holds more than
 /// 16 MiB, so nothing was copied.
-pub const COPY_TOO_LARGE: &str = "Nothing was copied: the selection holds more than 16 MiB of text, the most vtium copies at once.";
+pub const COPY_TOO_LARGE: &str = "Copy failed. The selection exceeds the 16 MiB copy limit.";
 
 /// The notice when vtium's process for a console answered a copy in a
 /// form the process that draws does not take, such as text that is not
 /// UTF-8 or a link's address past the bound of one, so nothing was copied.
-pub const COPY_REFUSED: &str = "Nothing was copied: vtium's process for this console passed the text in a form vtium does not accept.";
+pub const COPY_REFUSED: &str =
+    "Copy failed. The console process sent text in an unsupported format.";
 
 /// The notice when a paste holds more than 16 MiB, the most a paste
 /// passes to a console's session process, so nothing was pasted.
-pub const PASTE_TOO_LARGE: &str =
-    "Nothing was pasted: the text holds more than 16 MiB, the most vtium pastes at once.";
+pub const PASTE_TOO_LARGE: &str = "Paste failed. The text exceeds the 16 MiB paste limit.";
 
 /// What `vtium blank` and `vtium wake` print: their usage, the errors in
 /// their words, and what became of the request.
@@ -346,7 +354,7 @@ pub mod blank {
     /// `vtium blank`'s usage.
     const USAGE_BLANK_LINES: &[&str] = &[
         "Usage: vtium blank --vt N",
-        "Turns off the displays of the vtium on VT N now (it sends SIGRTMIN+1). Run it as root or as the user vtium runs as.",
+        "Turns off the displays of vtium on VT N now. vtium blank sends SIGRTMIN+1. Run vtium blank as root or as the user that vtium runs as.",
         "",
     ];
 
@@ -356,7 +364,7 @@ pub mod blank {
     /// `vtium wake`'s usage.
     const USAGE_WAKE_LINES: &[&str] = &[
         "Usage: vtium wake --vt N",
-        "Turns on the displays of the vtium on VT N (it sends SIGRTMIN+2). Run it as root or as the user vtium runs as.",
+        "Turns on the displays of vtium on VT N. vtium wake sends SIGRTMIN+2. Run vtium wake as root or as the user that vtium runs as.",
         "",
     ];
 
@@ -382,7 +390,7 @@ pub mod blank {
         format!("unknown option {word}")
     }
 
-    pub const VT_TWICE: &str = "--vt is given twice";
+    pub const VT_TWICE: &str = "--vt appears twice";
 
     pub fn not_a_vt(value: &str, last: u16) -> String {
         format!("{value} is not a VT number from 1 to {last}")
@@ -393,7 +401,7 @@ pub mod blank {
     /// No vtium found on VT `vt`, and another user's could not be read.
     pub fn none_readable(word: &str, vt: u16) -> String {
         format!(
-            "vtium {word}: no vtium found on VT {vt}. A vtium run by another user cannot be seen: run this as root or as that user."
+            "vtium {word}: no vtium found on VT {vt}. Only root or the same user can see a vtium that another user runs. Run vtium {word} as root or as that user."
         )
     }
 
@@ -419,7 +427,7 @@ pub mod config_tool {
     /// which names the path.
     pub fn refused(why: &str) -> String {
         format!(
-            "vtium config: {why}. vtium config runs vtium-config from the path vtium was built with."
+            "vtium config: {why}. vtium config runs vtium-config from the path that vtium was built with."
         )
     }
 
@@ -427,7 +435,7 @@ pub mod config_tool {
     /// `/proc/self/fd`, could not be started, for `why`.
     pub fn cannot_run(program: impl Display, why: impl Display) -> String {
         format!(
-            "vtium config: cannot start {program}: {why}. vtium config starts it through /proc/self/fd, so /proc must be mounted."
+            "vtium config: cannot start {program}: {why}. vtium config needs /proc, because vtium config starts vtium-config through /proc/self/fd."
         )
     }
 }
@@ -456,9 +464,9 @@ pub mod usage {
 
     /// `vtium config`'s help.
     const CONFIG_HELP_LINES: &[&str] = &[
-        "vtium config runs vtium-config, the font and settings tool, with the words that follow, as the user who runs it. vtium finds vtium-config at the path that the font-helper setting names, else at the path vtium was built with.",
+        "vtium config runs vtium-config, the font and settings tool, with the words that follow. vtium-config runs as the user who runs vtium config. vtium finds vtium-config at the path that the font-helper setting names, or else at the path that vtium was built with.",
         "",
-        "vtium refuses to run a file that is not a regular file, that is setuid or setgid, that an account other than root or the user owns, or that its group or others can write.",
+        "vtium runs vtium-config only from a regular file. vtium refuses a file that is setuid or setgid. vtium also refuses a file that an account other than root or the user owns, or that its group or others can write.",
         "",
     ];
 
@@ -471,7 +479,7 @@ pub mod usage {
             word: "check-config",
             forms: &[Form {
                 synopsis: "check-config [OPTION]... [FILE]",
-                does: "check the configuration without applying it",
+                does: "check the configuration and apply nothing",
             }],
             help: || crate::check::HELP,
         },
@@ -487,7 +495,7 @@ pub mod usage {
             word: "blank",
             forms: &[Form {
                 synopsis: "blank --vt N",
-                does: "turn off the displays of the vtium on VT N now",
+                does: "turn off the displays of vtium on VT N now",
             }],
             help: || super::blank::USAGE_BLANK,
         },
@@ -495,7 +503,7 @@ pub mod usage {
             word: "wake",
             forms: &[Form {
                 synopsis: "wake --vt N",
-                does: "turn on the displays of the vtium on VT N",
+                does: "turn on the displays of vtium on VT N",
             }],
             help: || super::blank::USAGE_WAKE,
         },
@@ -503,7 +511,7 @@ pub mod usage {
             word: crate::control::WORD,
             forms: &[Form {
                 synopsis: "reload --vt N",
-                does: "make the vtium on VT N apply vtium.conf again",
+                does: "make vtium on VT N apply vtium.conf again",
             }],
             help: || crate::control::USAGE,
         },
@@ -518,8 +526,8 @@ pub mod usage {
         Command {
             word: crate::control::head::WORD,
             forms: &[Form {
-                synopsis: "head active NAME [--vt N]",
-                does: "make the head NAME the active head",
+                synopsis: "display-group active NAME [--vt N]",
+                does: "make NAME the active display group",
             }],
             help: || crate::control::head::USAGE,
         },
@@ -527,7 +535,7 @@ pub mod usage {
             word: crate::control::identify::WORD,
             forms: &[Form {
                 synopsis: "identify [--vt N]",
-                does: "label each display with its name and its head's",
+                does: "label each display with its name and its display group",
             }],
             help: || crate::control::identify::USAGE,
         },
@@ -540,7 +548,7 @@ pub mod usage {
                 },
                 Form {
                     synopsis: "console disable N|--all",
-                    does: "stop running vtium on VT N, or on every VT",
+                    does: "stop vtium on VT N, or on every VT",
                 },
                 Form {
                     synopsis: "console status",
@@ -556,13 +564,19 @@ pub mod usage {
     ];
 
     /// The usage lines of `vtium --help`: the console's synopsis, then each
-    /// subcommand's forms with what each does in a column.
+    /// subcommand's forms with what each does in a column, one blank past
+    /// the longest form.
     pub fn lines() -> String {
         let mut out = format!("Usage: {SYNOPSIS}");
         out.push('\n');
-        for f in COMMANDS.iter().flat_map(|c| c.forms) {
-            let synopsis = format!("vtium {synopsis}", synopsis = f.synopsis);
-            out.push_str(&format!("       {synopsis:<39} {does}", does = f.does));
+        let forms: Vec<(String, &str)> = COMMANDS
+            .iter()
+            .flat_map(|c| c.forms)
+            .map(|f| (format!("vtium {synopsis}", synopsis = f.synopsis), f.does))
+            .collect();
+        let width = forms.iter().map(|(s, _)| s.len()).max().unwrap_or(0);
+        for (synopsis, does) in &forms {
+            out.push_str(&format!("       {synopsis:<width$} {does}"));
             out.push('\n');
         }
         out
@@ -573,13 +587,13 @@ pub mod usage {
 mod tests {
     use super::*;
 
-    // `vtium --help` lists the subcommands from the usage table in the
-    // columns it always had.
+    // `vtium --help` lists the subcommands from the usage table, with
+    // what each does in a column one blank past the longest form.
     #[test]
     fn the_usage_lines_list_each_subcommand_in_a_column() {
         assert_eq!(
             usage::lines(),
-            "Usage: vtium [OPTION]... [--login -- COMMAND...]\n       vtium check-config [OPTION]... [FILE]   check the configuration without applying it\n       vtium config [COMMAND] [ARG]...         run vtium-config, the font and settings tool\n       vtium blank --vt N                      turn off the displays of the vtium on VT N now\n       vtium wake --vt N                       turn on the displays of the vtium on VT N\n       vtium reload --vt N                     make the vtium on VT N apply vtium.conf again\n       vtium status [--json]                   show what runs on each VT and what each vtium did\n       vtium head active NAME [--vt N]         make the head NAME the active head\n       vtium identify [--vt N]                 label each display with its name and its head's\n       vtium console enable N|--all            run vtium on VT N, or on every VT, from the next start\n       vtium console disable N|--all           stop running vtium on VT N, or on every VT\n       vtium console status                    show what runs on each VT\n       vtium console fallback N                start a login prompt on VT N after vtium failed there\n"
+            "Usage: vtium [OPTION]... [--login -- COMMAND...]\n       vtium check-config [OPTION]... [FILE]    check the configuration and apply nothing\n       vtium config [COMMAND] [ARG]...          run vtium-config, the font and settings tool\n       vtium blank --vt N                       turn off the displays of vtium on VT N now\n       vtium wake --vt N                        turn on the displays of vtium on VT N\n       vtium reload --vt N                      make vtium on VT N apply vtium.conf again\n       vtium status [--json]                    show what runs on each VT and what each vtium did\n       vtium display-group active NAME [--vt N] make NAME the active display group\n       vtium identify [--vt N]                  label each display with its name and its display group\n       vtium console enable N|--all             run vtium on VT N, or on every VT, from the next start\n       vtium console disable N|--all            stop vtium on VT N, or on every VT\n       vtium console status                     show what runs on each VT\n       vtium console fallback N                 start a login prompt on VT N after vtium failed there\n"
         );
         for command in &usage::COMMANDS {
             assert!(
@@ -594,17 +608,18 @@ mod tests {
         }
     }
 
-    // The maintainer's wording, 2026-11-10: each unused display names
-    // itself and the terminal it is configured for, or says it has none.
+    // After the maintainer's wording of 2026-11-10: each unused display
+    // names itself and the display group it is configured for, or says it
+    // has none.
     #[test]
-    fn an_unused_display_says_which_terminal_it_is_configured_for() {
+    fn an_unused_display_says_which_display_group_it_is_configured_for() {
         let desk = Owner {
             head: "desk",
             vts: &[3],
         };
         assert_eq!(
             unused_display(Some(4), "DP-8", Some(&desk)),
-            "DP-8 is not configured for VT 4. It is configured for terminal desk, on VT 3."
+            "DP-8 is not configured for VT 4. DP-8 shows display group desk, on VT 3."
         );
         let panel = Owner {
             head: "panel",
@@ -612,15 +627,15 @@ mod tests {
         };
         assert_eq!(
             unused_display(Some(4), "HDMI-A-1", Some(&panel)),
-            "HDMI-A-1 is not configured for VT 4. It is configured for terminal panel, on VTs 2, 3, and 5."
+            "HDMI-A-1 is not configured for VT 4. HDMI-A-1 shows display group panel, on VTs 2, 3, and 5."
         );
         assert_eq!(
             unused_display(Some(4), "DP-9", None),
-            "DP-9 is not configured for any terminal."
+            "DP-9 is not configured for any display group."
         );
         assert_eq!(
             unused_display(None, "DP-9", None),
-            "DP-9 is not configured for any terminal."
+            "DP-9 is not configured for any display group."
         );
     }
 
@@ -650,7 +665,7 @@ mod tests {
     fn the_ended_session_names_the_keys_that_switch_screens() {
         assert_eq!(
             session_ended(&Bindings::default()),
-            "Session ended. It will not start again. Press Ctrl+Super+↑ to switch to another screen."
+            "Session ended. vtium does not start the session again. Press Ctrl+Super+↑ to switch to another screen."
         );
     }
 
@@ -660,7 +675,7 @@ mod tests {
     fn the_ended_session_names_the_keys_that_show_another_console() {
         assert_eq!(
             session_ended_console(&Bindings::default()),
-            "Session ended. It will not start again. Press Ctrl+Super+→ to show another console on this screen."
+            "Session ended. vtium does not start the session again. Press Ctrl+Super+→ to show another console on this screen."
         );
     }
 
@@ -677,15 +692,15 @@ mod tests {
         let bound = Bindings::of(&config);
         assert_eq!(
             session_ended(&bound),
-            "Session ended. It will not start again. Press Alt+n to switch to another screen."
+            "Session ended. vtium does not start the session again. Press Alt+n to switch to another screen."
         );
         assert_eq!(
             rescue_no_head("/dev/input/event3", &bound),
-            "Keyboard /dev/input/event3 now types into the active screen until the next boot (the rescue key moved it), but no screen is active. Press Alt+n to choose one."
+            "The rescue key sent keyboard /dev/input/event3 to the active screen until the next boot. No screen is active. Press Alt+n to choose a screen."
         );
         assert_eq!(
             session_ended_console(&bound),
-            "Session ended. It will not start again."
+            "Session ended. vtium does not start the session again."
         );
     }
 
@@ -699,5 +714,20 @@ mod tests {
     fn the_full_line_names_the_head_and_the_shown_console() {
         assert_eq!(osd_line(true, "desk", 2, 3), "● desk · console 2 of 3");
         assert_eq!(osd_line(false, "panel", 1, 1), "○ panel · console 1 of 1");
+    }
+
+    // The banner of a trial belongs to vtium, whichever program asked for
+    // the trial, so neither countdown names a program.
+    //
+    // References:
+    // - The UI spec's rules on every screen, rule 5: the banner names no program.
+    #[test]
+    fn the_trial_s_banners_name_no_program() {
+        for banner in [trial(10), preview(10)] {
+            assert!(
+                !banner.contains("vtium config") && !banner.contains("vtium-config"),
+                "{banner}"
+            );
+        }
     }
 }

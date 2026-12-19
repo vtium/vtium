@@ -56,6 +56,16 @@ These tests check what vtium does with the sequences on this page.
 - `frames_reserved_ahead_of_their_image_free_other_animations_and_split_or_go_back` in [crates/vtium-image/src/store/tests.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-image/src/store/tests.rs)
 - `the_parts_of_a_transfer_reach_the_iterm2_handler` in [crates/vtium-term/src/terminal/images/tests.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/src/terminal/images/tests.rs)
 - `iterm2_is_on_while_sixel_is_offered_and_a_helper_can_start` in [crates/vtium/src/head/images.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/src/head/images.rs)
+- [tools/conformance/corpus/cases/iterm2-bound.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/iterm2-bound.bin)
+- [tools/conformance/corpus/cases/iterm2-frames-max.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/iterm2-frames-max.bin)
+- [tools/conformance/corpus/cases/iterm2-gif.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/iterm2-gif.bin)
+- [tools/conformance/corpus/cases/iterm2-loops.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/iterm2-loops.bin)
+- [tools/conformance/corpus/cases/iterm2-margins.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/iterm2-margins.bin)
+- [tools/conformance/corpus/cases/iterm2-parts.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/iterm2-parts.bin)
+- [tools/conformance/corpus/cases/iterm2-place.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/iterm2-place.bin)
+- [tools/conformance/corpus/cases/iterm2-refusals.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/iterm2-refusals.bin)
+- [tools/conformance/corpus/cases/iterm2-scroll.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/iterm2-scroll.bin)
+- [tools/conformance/corpus/cases/iterm2-sizes.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/iterm2-sizes.bin)
 
 ## Where to read more
 

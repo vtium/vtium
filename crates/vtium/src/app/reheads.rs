@@ -104,7 +104,61 @@ fn shape(rules: &vtium_settings::Config) -> vtium_settings::Config {
     shape
 }
 
+/// Whether `head`, at index `h` of [`App::heads`] with `built` heads built
+/// from the head file, runs: one built from the file other than the
+/// screen for a notice alone, or one kept for its sessions.
+fn runs(built: usize, h: usize, head: &Head) -> bool {
+    (h < built && !head.notice_only) || head.kept_for_sessions
+}
+
 impl App {
+    /// The look that `head` of the head file `rules` draws. A look that a
+    /// console tries or keeps is laid under a section of its own, and one
+    /// that bears a built-in look's name draws as that look adjusted
+    /// (`look_trial.rs`).
+    fn drawing_of(
+        &self,
+        rules: &vtium_settings::Config,
+        head: &vtium_settings::Head,
+    ) -> crate::font::Drawing {
+        self.stands_for(&head.look).map_or_else(
+            || crate::font::Drawing::of(rules.drawn(head)),
+            crate::font::Drawing::Builtin,
+        )
+    }
+
+    /// The heads of the head file `rules` that the vtium on VT `vt`
+    /// builds, under the rules in force: those [`App::run_head_file`]
+    /// makes.
+    fn declared(&self, rules: vtium_settings::Config, vt: Option<u16>) -> vtium_settings::Config {
+        let rules = route::in_force(rules, &self.config);
+        vtium_settings::Config {
+            heads: VtHeads::new(&rules, vt).heads(&rules),
+            ..rules
+        }
+    }
+
+    /// Whether a head that `start`'s head file would start again in place
+    /// would draw another look, which its heads start again for. A look
+    /// that a console tries lies under the section of the look its
+    /// session keeps, so the head's `look =` stays while the built-in look
+    /// it draws changes. The heads compared are those that
+    /// [`App::reheads`] starts again: each head that runs whose name the
+    /// file declares for this VT. A head kept for its sessions that the
+    /// file declares on another VT runs on as it was, so the look the
+    /// file gives it there moves nothing.
+    pub(super) fn drawings_move(&self, start: &Start) -> bool {
+        let declared = self.declared(start.rules.clone(), start.vt);
+        declared.heads.iter().any(|head| {
+            let drawing = self.drawing_of(&declared, head);
+            self.heads.iter().enumerate().any(|(h, running)| {
+                runs(self.built, h, running)
+                    && running.name() == head.name
+                    && running.drawing != drawing
+            })
+        })
+    }
+
     /// Makes the heads of `file` and runs them: one for each head of the
     /// VT the file declares, in the file's order, then the screen for a
     /// notice alone under a closed policy, then `kept`, the heads kept for
@@ -134,7 +188,10 @@ impl App {
         self.scrollback_bytes =
             session::scrollback_bytes(&self.config, self.caps, declared.heads.len());
         let scrollback = (self.scrollback, self.scrollback_bytes);
-        let made = session::heads(&declared, &self.config, scrollback, self.caps, &self.clock);
+        let mut made = session::heads(&declared, &self.config, scrollback, self.caps, &self.clock);
+        for (fresh, head) in made.iter_mut().zip(&declared.heads) {
+            fresh.drawing = self.drawing_of(&declared, head);
+        }
         let mut moved = BTreeMap::new();
         let mut heads = Vec::with_capacity(made.len().saturating_add(kept.len()));
         for fresh in made {
@@ -206,17 +263,12 @@ impl App {
     /// `start`'s head file runs: each head that runs now, holds a running
     /// session, and has no head of its name in the file for this VT.
     pub(super) fn kept_for_sessions(&self, start: &Start) -> Vec<String> {
-        let rules = route::in_force(start.rules.clone(), &self.config);
-        let names: Vec<String> = VtHeads::new(&rules, start.vt)
-            .heads(&rules)
-            .into_iter()
-            .map(|h| h.name)
-            .collect();
+        let declared = self.declared(start.rules.clone(), start.vt);
         self.heads
             .iter()
             .enumerate()
-            .filter(|(h, head)| (*h < self.built && !head.notice_only) || head.kept_for_sessions)
-            .filter(|(_, head)| !names.iter().any(|n| n == head.name()))
+            .filter(|&(h, head)| runs(self.built, h, head))
+            .filter(|(_, head)| !declared.heads.iter().any(|d| d.name == head.name()))
             .filter(|(_, head)| head.consoles().any(|c| c.running()))
             .map(|(_, head)| head.name().to_owned())
             .collect()
@@ -268,14 +320,7 @@ impl App {
         // Every keyboard may go elsewhere, so every console gets the
         // releases of its keys still held.
         self.let_go_of_every_held_key();
-        let declared: Vec<String> = {
-            let rules = route::in_force(file.rules.clone(), &self.config);
-            VtHeads::new(&rules, file.vt)
-                .heads(&rules)
-                .into_iter()
-                .map(|h| h.name)
-                .collect()
-        };
+        let declared = self.declared(file.rules.clone(), file.vt).heads;
         let focus = self
             .focus
             .and_then(|h| self.heads.get(h))
@@ -288,8 +333,8 @@ impl App {
         let mut kept = Vec::new();
         let mut gone = Vec::new();
         for (h, mut head) in std::mem::take(&mut self.heads).into_iter().enumerate() {
-            let runs = (h < self.built && !head.notice_only) || head.kept_for_sessions;
-            if runs && declared.iter().any(|n| n == head.name()) {
+            let runs = runs(self.built, h, &head);
+            if runs && declared.iter().any(|d| d.name == head.name()) {
                 head.kept_for_sessions = false;
                 old.push((h, head));
             } else if runs && head.consoles().any(|c| c.running()) {

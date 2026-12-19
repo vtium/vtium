@@ -260,7 +260,7 @@ fn a_connector_whose_name_holds_a_slash_offers_no_connector_key() {
 #[test]
 fn a_vt_s_state_file_is_in_its_run_directory() {
     assert_eq!(
-        path(Path::new(crate::grant::RUN_DIR), 3),
+        path(Path::new(crate::run::RUN_DIR), 3),
         Path::new("/run/vtium/tty3/state")
     );
 }

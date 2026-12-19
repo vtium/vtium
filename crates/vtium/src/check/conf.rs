@@ -120,7 +120,7 @@ pub(super) fn same_file(a: &Path, b: &Path) -> bool {
 /// directory a look's frit is looked up in (D7).
 #[derive(Clone, Debug)]
 pub struct Settings<'a> {
-    /// `head-consoles-max`.
+    /// `display-group-consoles-max`.
     pub head_cap: u32,
     /// `consoles-max`.
     pub total: u32,
@@ -200,7 +200,7 @@ impl Settings<'_> {
         };
         Settings {
             head_cap: number(
-                &keys::HEAD_CONSOLES_MAX,
+                &keys::DISPLAY_GROUP_CONSOLES_MAX,
                 vtium_settings::HEAD_CONSOLES_DEFAULT,
             ),
             total: number(&keys::CONSOLES_MAX, vtium_settings::CONSOLES_TOTAL_DEFAULT),

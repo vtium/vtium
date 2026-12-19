@@ -31,7 +31,7 @@ pub fn draw_textures_textures_passes_gpu_units(
 /// An error of the GPU context, which the console logs when the GPU path
 /// cannot start or draw.
 pub fn texture_texture_no_3d_texture_context(texture: impl fmt::Display) -> String {
-    format!("texture {texture} is no 3D texture of this context's")
+    format!("texture {texture} is not a 3D texture in this context")
 }
 
 /// An error of the GPU context, which the console logs when the GPU path
@@ -86,7 +86,7 @@ pub fn stride_stride_bytes_holds_no_whole(
     stride: impl fmt::Display,
     row: impl fmt::Display,
 ) -> String {
-    format!("a stride of {stride} bytes holds no whole row of {row} bytes")
+    format!("the stride ({stride} bytes) is too small for a row of {row} bytes")
 }
 
 /// An error of the GPU context, which the console logs when the GPU path
@@ -160,7 +160,7 @@ pub fn framebuffer_framebuffer_buffer_upright_fra(framebuffer: impl fmt::Display
 /// An error of the GPU context, which the console logs when the GPU path
 /// cannot start or draw.
 pub fn framebuffer_framebuffer_no_buffer_context(framebuffer: impl fmt::Display) -> String {
-    format!("framebuffer {framebuffer} is no buffer of this context's")
+    format!("framebuffer {framebuffer} does not belong to this context")
 }
 
 /// An error of the GPU context, which the console logs when the GPU path
@@ -187,7 +187,7 @@ pub fn program_does_link(log: impl fmt::Display) -> String {
 /// An error of the GPU context, which the console logs when the GPU path
 /// cannot start or draw.
 pub fn uniform_name_uniform_holds_nul(uniform: impl fmt::Debug) -> String {
-    format!("the uniform name {uniform:?} holds a NUL")
+    format!("the uniform name {uniform:?} contains a NUL byte")
 }
 
 /// An error of the GPU context, which the console logs when the GPU path
@@ -473,7 +473,7 @@ pub const NO_DESKTOP_CONTEXT: &str = "this context has no desktop OpenGL context
 /// Why a desktop draw or free is refused before it reaches GL: `program`
 /// is no program of the desktop context. The GPU path's error carries it.
 pub fn program_program_desktop(program: impl fmt::Display) -> String {
-    format!("program {program} is no program of the desktop context")
+    format!("program {program} does not belong to the desktop context")
 }
 
 /// Why a desktop draw is refused before it reaches GL: it would read the
@@ -492,7 +492,7 @@ pub fn desktop_value_texture(name: impl fmt::Display) -> String {
 /// `name` is of another kind than the uniform the program reads. The GPU
 /// path's error carries it.
 pub fn desktop_value_kind(name: impl fmt::Display) -> String {
-    format!("{name}: the value is of another kind than the uniform the shader reads")
+    format!("{name}: value type does not match the shader's uniform type")
 }
 
 /// An error of the desktop context's draw, which the console logs when the

@@ -1,0 +1,26 @@
+size 40x6
+cursor 24,5
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 240
+frame-cursor 24,5 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |8;31      [hidden red]|
+cells 0 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 0 11-20 w=1 fg=#cd0000 bg=#000000 ul=#cd0000
+row 1 |8;30;43   [on yellow]|
+cells 1 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 1 11-19 w=1 fg=#000000 bg=#cdcd00 ul=#000000
+row 2 |8;7       [reversed]|
+cells 2 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 2 11-18 w=1 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+row 3 |8;4;9     [under, struck]|
+cells 3 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 3 11-23 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single strike
+row 4 |8 wide    [中文 wide]|
+cells 4 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 4 11-11 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 4 12-12 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 4 13-13 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 4 14-14 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+row 5 |8, 28     [hidden shown]|
+cells 5 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f

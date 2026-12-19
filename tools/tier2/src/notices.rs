@@ -1,6 +1,6 @@
 //! The words of the overlay screens (ADR-1401 D5, D7, D8, D9, D12), each from
 //! the console function that gives it, so a reworded notice moves its
-//! golden. The names and the device are the screens' own: the head `desk`,
+//! baseline. The names and the device are the screens' own: the head `desk`,
 //! active and showing console 2 of 3, the head `side` beside it, and the
 //! keyboard at `/dev/input/event3`.
 
@@ -14,11 +14,12 @@ const KEYBOARD: &str = "/dev/input/event3";
 
 /// A vtium.conf with one error in its sections, a rule naming a head the file does not
 /// declare, which drops that rule alone: partly broken.
-const ONE_ERROR: &str = "version = 1\n[head desk]\n[rules]\ndisplay * -> desc\n";
+const ONE_ERROR: &str = "version = 1\n[display-group desk]\n[rules]\ndisplay * -> desc\n";
 
 /// A vtium.conf with two errors in its sections: the same rule, and an `isolated` value
 /// vtium cannot read, which drops the head: broken, under open.
-const TWO_ERRORS: &str = "version = 1\n[head desk]\nisolated = maybe\n[rules]\ndisplay * -> desc\n";
+const TWO_ERRORS: &str =
+    "version = 1\n[display-group desk]\nisolated = maybe\n[rules]\ndisplay * -> desc\n";
 
 /// A closed kiosk's vtium.conf with four errors in its sections:
 /// `consoles = 0`, below the least value it takes, and an `isolated` value
@@ -28,7 +29,7 @@ const TWO_ERRORS: &str = "version = 1\n[head desk]\nisolated = maybe\n[rules]\nd
 ///
 /// References:
 /// - ADR-1401 D7: a closed file with no head left shows the panic screen.
-const BROKEN_CLOSED: &str = "version = 1\npolicy = closed\n[head kiosk]\nconsoles = 0\nisolated = maybe\n[rules]\ndisplay * -> kisok\n[rules]\ninput * -> kiosk\n";
+const BROKEN_CLOSED: &str = "version = 1\npolicy = closed\n[display-group kiosk]\nconsoles = 0\nisolated = maybe\n[rules]\ndisplay * -> kisok\n[rules]\ninput * -> kiosk\n";
 
 /// A closed kiosk's vtium.conf with one error in its sections:
 /// `consoles = 0`, below the least value it takes, which drops the head.
@@ -37,8 +38,7 @@ const BROKEN_CLOSED: &str = "version = 1\npolicy = closed\n[head kiosk]\nconsole
 ///
 /// References:
 /// - ADR-1401 D7: a closed file with no head left shows the panic screen.
-const ONE_ERROR_CLOSED: &str =
-    "version = 1\npolicy = closed\n[head kiosk]\nconsoles = 0\n[rules]\ndisplay * -> kiosk\n";
+const ONE_ERROR_CLOSED: &str = "version = 1\npolicy = closed\n[display-group kiosk]\nconsoles = 0\n[rules]\ndisplay * -> kiosk\n";
 
 /// `osd = full`'s line on the active head.
 pub fn osd_active() -> Result<String, String> {

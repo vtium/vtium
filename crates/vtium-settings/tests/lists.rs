@@ -326,7 +326,7 @@ fn any_entry_of_the_name_in_roots_folder_turns_the_package_list_off() {
     );
     assert!(
         said.ends_with(&format!(
-            "Its name still turns off the package's list {}.",
+            "The name of this list still turns off the package's list {}.",
             theirs.display()
         )),
         "{said}"
@@ -446,7 +446,7 @@ fn a_minus_line_in_batch_conf_turns_a_path_off_whichever_list_names_it() {
     assert_eq!(
         read.list_findings[0].to_string(),
         format!(
-            "{}:1: This line starts with -, which turns a path off, and only batch.conf can turn a path off. Because of this, vtium ignores the line.",
+            "{}:1: vtium ignores this line. This line starts with -, which turns a path off. Only batch.conf can turn a path off.",
             m.admin("root.conf").display()
         )
     );
@@ -614,4 +614,68 @@ fn the_list_folders_sit_beside_the_package_fonts_and_the_batch_file() {
         local.package_lists(),
         Path::new("/usr/local/share/vtium/batch.d")
     );
+}
+
+// The batch remembers the paths of each package's list that root's entry
+// of the same name turns off or replaces, with root's entry, so the
+// console and vtium-config both count such a path as turned off on
+// purpose. A path that another list or batch.conf activates is not turned
+// off, and nor is a path no turned-off list names.
+//
+// References:
+// - ADR-1205 D4, as amended on 2026-11-27: turning a package's list off from /etc turns off the paths it names.
+#[test]
+fn the_paths_of_a_package_list_root_turned_off_stay_off_and_name_roots_entry() {
+    let m = Machine::new("masked-by");
+    m.batch_conf("/fonts/listed.ttf\n");
+    write(
+        &m.package("off.conf"),
+        b"/fonts/off.ttf\n/fonts/listed.ttf\n/fonts/also.ttf\n",
+        0o644,
+    );
+    write(&m.package("swapped.conf"), b"/fonts/theirs.ttf\n", 0o644);
+    write(&m.package("also.conf"), b"/fonts/also.ttf\n", 0o644);
+    let mask = m.admin("off.conf");
+    let replacement = m.admin("swapped.conf");
+    write(&mask, b"", 0o644);
+    write(&replacement, b"/fonts/ours.ttf\n", 0o644);
+    let read = m.read();
+    let by = |p: &str| read.batch.masked_by(Path::new(p)).map(Path::to_path_buf);
+    assert_eq!(by("/fonts/off.ttf"), Some(mask.clone()));
+    assert_eq!(
+        by("/fonts//off.ttf"),
+        Some(mask),
+        "a path spelled another way"
+    );
+    assert_eq!(by("/fonts/theirs.ttf"), Some(replacement));
+    assert_eq!(by("/fonts/listed.ttf"), None, "batch.conf lists it");
+    assert_eq!(by("/fonts/also.ttf"), None, "another list activates it");
+    assert_eq!(by("/fonts/ours.ttf"), None, "root's own list activates it");
+    assert_eq!(by("/fonts/other.ttf"), None, "no list names it");
+}
+
+// Past MERGED_BATCH_MAX bytes of such paths, the batch can no longer tell
+// which paths root turned off, so it counts every path it does not hold
+// as turned off by the first list it could not take whole, and a trial of
+// a font the batch does not list draws none.
+#[test]
+fn past_the_bound_every_path_the_batch_does_not_hold_counts_as_turned_off() {
+    let m = Machine::new("masked-past");
+    m.batch_conf("/fonts/listed.ttf\n");
+    let line = format!("/fonts/{}.ttf\n", "x".repeat(200));
+    let lists = MERGED_BATCH_MAX / (60 * 1024) + 2;
+    for n in 0..lists {
+        let mut text = String::new();
+        let mut at = 0usize;
+        while text.len() + line.len() < 60 * 1024 {
+            text.push_str(&format!("/fonts/{n}-{at}-{}", &line[7..]));
+            at += 1;
+        }
+        write(&m.package(&format!("l{n:02}.conf")), text.as_bytes(), 0o644);
+        write(&m.admin(&format!("l{n:02}.conf")), b"", 0o644);
+    }
+    let read = m.read();
+    let past = read.batch.masked_by(Path::new("/fonts/nowhere.ttf"));
+    assert!(past.is_some(), "a path no list names counts as turned off");
+    assert_eq!(read.batch.masked_by(Path::new("/fonts/listed.ttf")), None);
 }

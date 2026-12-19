@@ -481,17 +481,24 @@ mod tests {
                 "TITLE \"x\"\nLUT_3D_SIZE 2\nLUT_3D_INPUT_RANGE 0 1\n{}",
                 zeros(2)
             )),
-            [
-                "3: found LUT_3D_INPUT_RANGE, needs TITLE, LUT_3D_SIZE, LUT_1D_SIZE, DOMAIN_MIN or DOMAIN_MAX"
-            ]
+            [format!(
+                "3: {}",
+                words::cube_unknown_keyword("LUT_3D_INPUT_RANGE")
+            )]
         );
         assert_eq!(
             faults("TITLE \"x\"\nLUT_3D_SIZE 129\n0 0 0\n"),
-            ["2: found LUT_3D_SIZE 129, needs 2 to 65"]
+            [format!(
+                "2: {}",
+                words::cube_size_out_of_range("LUT_3D_SIZE 129", 2, 65)
+            )]
         );
         assert_eq!(
             faults("TITLE \"x\"\nLUT_1D_SIZE 8192\n"),
-            ["2: found LUT_1D_SIZE 8192, needs 2 to 4096"]
+            [format!(
+                "2: {}",
+                words::cube_size_out_of_range("LUT_1D_SIZE 8192", 2, 4096)
+            )]
         );
         assert_eq!(
             faults(&format!(
@@ -506,18 +513,27 @@ mod tests {
         );
         assert_eq!(
             faults(&format!("TITLE \"x\"\nLUT_3D_SIZE 3\n{}", zeros(2))),
-            ["10: found 8 data lines, needs 27, LUT_3D_SIZE 3 cubed"]
+            [format!(
+                "10: {}",
+                words::cube_data_lines(8, 27, words::cube_size_of("LUT_3D_SIZE", 3))
+            )]
         );
         assert_eq!(
             faults("LUT_1D_SIZE 3\n0 0 0\n1 1 1\n"),
-            ["3: found 2 data lines, needs 3, LUT_1D_SIZE 3"]
+            [format!(
+                "3: {}",
+                words::cube_data_lines(2, 3, "LUT_1D_SIZE 3")
+            )]
         );
         assert_eq!(
             faults(&format!(
                 "TITLE \"x\"\nLUT_3D_SIZE 2\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1.2\n{}",
                 zeros(2)
             )),
-            ["4: found DOMAIN_MAX 1 1 1.2, needs DOMAIN_MAX 1 1 1"]
+            [format!(
+                "4: {}",
+                words::cube_bad_domain("DOMAIN_MAX 1 1 1.2", "DOMAIN_MAX", 1)
+            )]
         );
     }
 
@@ -528,11 +544,17 @@ mod tests {
     fn a_size_line_that_fails_is_not_reported_missing() {
         assert_eq!(
             faults("LUT_3D_SIZE abc\n0 0 0\n"),
-            ["1: found LUT_3D_SIZE abc, needs 2 to 65"]
+            [format!(
+                "1: {}",
+                words::cube_size_out_of_range("LUT_3D_SIZE abc", 2, 65)
+            )]
         );
         assert_eq!(
             faults("LUT_1D_SIZE 2 # two\n0 0 0\n1 1 1\n"),
-            ["1: found LUT_1D_SIZE 2 # two, needs 2 to 4096"]
+            [format!(
+                "1: {}",
+                words::cube_size_out_of_range("LUT_1D_SIZE 2 # two", 2, 4096)
+            )]
         );
         assert_eq!(
             faults("TITLE \"x\"\n0 0 0\nLUT_1D_SIZE 1\n"),
@@ -544,8 +566,8 @@ mod tests {
         assert_eq!(
             faults("lut_1d_size 2\n"),
             [
-                crate::vtlook::words::CUBE_NO_SIZE,
-                "1: found lut_1d_size, needs TITLE, LUT_3D_SIZE, LUT_1D_SIZE, DOMAIN_MIN or DOMAIN_MAX",
+                words::CUBE_NO_SIZE.to_owned(),
+                format!("1: {}", words::cube_unknown_keyword("lut_1d_size")),
             ]
         );
     }
@@ -581,15 +603,27 @@ mod tests {
         assert_eq!(
             faults("LUT_3D_SIZE 129\nLUT_1D_SIZE 2\n0 0 0\n1 1 1\n"),
             [
-                "1: found LUT_3D_SIZE 129, needs 2 to 65",
-                "2: found LUT_1D_SIZE after LUT_3D_SIZE, needs one of the two",
+                format!(
+                    "1: {}",
+                    words::cube_size_out_of_range("LUT_3D_SIZE 129", 2, 65)
+                ),
+                format!(
+                    "2: {}",
+                    words::cube_both_sizes("LUT_1D_SIZE", "LUT_3D_SIZE")
+                ),
             ]
         );
         assert_eq!(
             faults("LUT_1D_SIZE 0\nLUT_3D_SIZE 2\n"),
             [
-                "1: found LUT_1D_SIZE 0, needs 2 to 4096",
-                "2: found LUT_3D_SIZE after LUT_1D_SIZE, needs one of the two",
+                format!(
+                    "1: {}",
+                    words::cube_size_out_of_range("LUT_1D_SIZE 0", 2, 4096)
+                ),
+                format!(
+                    "2: {}",
+                    words::cube_both_sizes("LUT_3D_SIZE", "LUT_1D_SIZE")
+                ),
             ]
         );
     }
@@ -604,7 +638,7 @@ mod tests {
         assert_eq!(
             faults(text),
             [
-                "1: found TITLE x, needs TITLE \"text\"",
+                format!("1: {}", words::cube_bad_title("TITLE x")).as_str(),
                 "2: found TITLE again, needs each keyword once; the first is on line 1",
                 "5: found \"nan 0 0\", needs three numbers separated by blanks",
                 "6: found \"1e999 0 0\", needs three numbers separated by blanks",
@@ -612,7 +646,7 @@ mod tests {
                 "8: found DOMAIN_MIN after the first data line, needs every keyword line before the data",
                 "9: found a control character, needs a line with none but tab",
                 "10: found \"0x1 0 0\", needs three numbers separated by blanks",
-                "10: found 5 data lines, needs 3, LUT_1D_SIZE 3",
+                format!("10: {}", words::cube_data_lines(5, 3, "LUT_1D_SIZE 3")).as_str(),
             ]
         );
         let bad = read_cube(b"LUT_1D_SIZE 2\n\xff\n").map_err(|f| {
@@ -625,7 +659,7 @@ mod tests {
             bad.err().unwrap_or_default(),
             [
                 "2: found bytes that are not UTF-8 text, needs a line of text",
-                "2: found 0 data lines, needs 2, LUT_1D_SIZE 2"
+                format!("2: {}", words::cube_data_lines(0, 2, "LUT_1D_SIZE 2")).as_str()
             ]
         );
         assert_eq!(faults(""), [crate::vtlook::words::CUBE_NO_SIZE]);

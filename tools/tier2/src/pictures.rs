@@ -426,7 +426,7 @@ pub fn tiled(f: &mut Feed) -> Result<(), String> {
 
 // The isolated picture screens' pictures (vtium/vtium#426): each small
 // screen shows one of the kitty screen's interactions in a few cells, so a
-// moved golden names its cause. The layer screens share one text and put
+// moved baseline names its cause. The layer screens share one text and put
 // one picture at its own size over it; the selection screens are the layer
 // screens with a selection; the scale screens put their pictures on blank
 // cells.

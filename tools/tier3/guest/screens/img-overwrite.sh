@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: ADR-1100 D3, ADR-1100 D4
 # kit: kitty
 # look-for: Three pictures of red, green, blue and yellow quarters at row 3,
 # look-for: each 8 cells by 3 rows: a sixel at column 3, a kitty picture

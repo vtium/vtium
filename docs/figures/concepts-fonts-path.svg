@@ -24,9 +24,9 @@
 <rect x="32" y="276" width="288" height="96" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="176" y="298" font-size="13" text-anchor="middle" fill="#1f2933">the Looks tab</text>
 <text x="48" y="320" font-size="12" fill="#2f6fb0">[n] New font set</text>
-<text x="48" y="336" font-size="12" fill="#1f2933">the text font brings its family's</text>
-<text x="48" y="352" font-size="12" fill="#1f2933">Bold and Italic; a look's Font set</text>
-<text x="48" y="368" font-size="12" fill="#1f2933">line names the font set</text>
+<text x="48" y="336" font-size="12" fill="#1f2933">The text font fills empty styles.</text>
+<text x="48" y="352" font-size="12" fill="#1f2933">Change any style, then choose</text>
+<text x="48" y="368" font-size="12" fill="#1f2933">the set on a look's Font set line.</text>
 <rect x="32" y="384" width="288" height="52" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="176" y="406" font-size="13" text-anchor="middle" fill="#1f2933">Save (Ctrl+S)</text>
 <text x="176" y="426" font-size="12" text-anchor="middle" fill="#1f2933">installs it all, with one sudo</text>
@@ -109,13 +109,13 @@
 <text x="808" y="594" font-size="12" text-anchor="middle" fill="#1f2933">files, and draws each style</text>
 <text x="808" y="610" font-size="12" text-anchor="middle" fill="#1f2933">from its own file at the</text>
 <text x="808" y="626" font-size="12" text-anchor="middle" fill="#1f2933">character cell's size</text>
-<!-- the session switches the font -->
+<!-- the session uses a look, and so its font set -->
 <rect x="672" y="660" width="272" height="108" fill="#fbecd0" stroke="#9aa5b1" stroke-width="1"/>
 <text x="688" y="682" font-size="14" fill="#1f2933">your session</text>
-<text x="808" y="702" font-size="13" text-anchor="middle" fill="#1f2933">vtium config use-frit NAME</text>
-<text x="808" y="722" font-size="12" text-anchor="middle" fill="#1f2933">switches the console's font</text>
-<text x="808" y="738" font-size="12" text-anchor="middle" fill="#1f2933">with OSC 50 until the session</text>
-<text x="808" y="754" font-size="12" text-anchor="middle" fill="#1f2933">ends, while allow-font-ops is on</text>
+<text x="808" y="702" font-size="13" text-anchor="middle" fill="#1f2933">vtium config look use NAME</text>
+<text x="808" y="722" font-size="12" text-anchor="middle" fill="#1f2933">tries the look with OSC 50;</text>
+<text x="808" y="738" font-size="12" text-anchor="middle" fill="#1f2933">k in vtium's banner keeps its</text>
+<text x="808" y="754" font-size="12" text-anchor="middle" fill="#1f2933">font set until the session ends</text>
 <line x1="672" y1="714" x2="562" y2="714" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
 <text x="615" y="706" font-size="12" text-anchor="middle" fill="#1f2933">OSC 50</text>
 <!-- legend -->

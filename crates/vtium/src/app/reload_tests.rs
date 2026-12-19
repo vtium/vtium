@@ -57,6 +57,17 @@ fn seat(dir: &Path, text: &str) -> (Loop<App>, App) {
 /// names, each head's console running `sleep` and holding its own
 /// numbered lines.
 pub(super) fn seat_on(dir: &Path, text: &str, ids: &[(u32, &'static str)]) -> (Loop<App>, App) {
+    seat_on_vt(dir, text, ids, None)
+}
+
+/// [`seat_on`] on VT `vt`, which builds the heads that run there, or with
+/// no VT, where every head runs.
+pub(super) fn seat_on_vt(
+    dir: &Path,
+    text: &str,
+    ids: &[(u32, &'static str)],
+    vt: Option<u16>,
+) -> (Loop<App>, App) {
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     conf(dir, text);
     let configdir = format!("--configdir={}", dir.display());
@@ -76,13 +87,13 @@ pub(super) fn seat_on(dir: &Path, text: &str, ids: &[(u32, &'static str)]) -> (L
     let mut lp: Loop<App> = Loop::new().unwrap();
     let mut app = App::new(
         loaded.config,
-        Box::new(FakeVt::new()),
+        Box::new(vt.map_or_else(FakeVt::new, FakeVt::with_number)),
         lp.handle(),
         Rc::new(Instant::now),
         vec![("PATH".into(), "/usr/bin:/bin".into())],
     );
     app.set_font_sources(no_fonts());
-    app.set_heads(crate::head::rules(&loaded.path, &loaded.file));
+    app.set_heads(crate::head::rules(&loaded.path, &loaded.file).on_vt(vt));
     app.set_config_reader(Box::new(move || {
         config::load(&args, &mut config::read_bytes)
     }));
@@ -252,10 +263,9 @@ fn a_color_a_program_set_stays_until_the_program_resets_it() {
 // A font a program switched to with OSC 50 stays through a reload that
 // changes the configured font size, and a reload that configures the font
 // and the size the switch shows ends the switch with nothing on screen
-// changed. A font trial that runs is left as it is, even by a reload that
-// configures the font and the size it shows.
+// changed.
 #[test]
-fn a_font_a_program_switched_to_and_a_trial_stay_through_a_reload() {
+fn a_font_a_program_switched_to_stays_through_a_reload() {
     let dir = Scratch::new("reload-osc50");
     let (_lp, mut app) = seat(&dir, "font-size = 16\nallow-font-ops\n");
     let t = Instant::now();
@@ -283,32 +293,6 @@ fn a_font_a_program_switched_to_and_a_trial_stay_through_a_reload() {
     assert!(head.switched.is_none(), "the switch ends");
     assert_eq!(head.chosen().name(size, "C"), font.name(size, "C"));
     assert_eq!(head.font_size, size);
-    // a trial runs, and a reload leaves it as it is: the configuration
-    // names no font again, so the built-in font the trial names is
-    // another font than the one configured
-    conf(&dir, "font-size = 16\nallow-font-ops\n");
-    assert_eq!(app.reload(), Ok(Vec::new()));
-    app.term_mut()
-        .unwrap()
-        .parse(b"\x1b]50;trial:20:vtium-builtin\x07", &mut |_| {});
-    app.turn(t);
-    let head = app.heads.first().unwrap();
-    assert!(head.trial.is_some(), "the trial runs");
-    let tried = (head.chosen().name(20, "C").to_owned(), head.font_size);
-    // the reload configures the font and the size the trial shows, which
-    // would end a plain switch, and the trial goes on as it was
-    conf(
-        &dir,
-        "font-name = vtium-builtin\nfont-size = 20\nallow-font-ops\n",
-    );
-    assert_eq!(app.reload(), Ok(Vec::new()));
-    let head = app.heads.first().unwrap();
-    assert!(head.trial.is_some(), "the trial still runs");
-    assert!(head.switched.is_some(), "the trial's switch stays");
-    assert_eq!(
-        (head.chosen().name(20, "C").to_owned(), head.font_size),
-        tried
-    );
 }
 
 // A key that only a restart changes, and a key that each console takes at
@@ -432,6 +416,11 @@ fn a_reload_reaches_the_next_session_a_console_starts_again() {
 /// Sends `reload` on a new connection to the control socket at `path`
 /// and turns the seat until the answer comes, at most 100 turns.
 pub(super) fn ask_over_socket(lp: &mut Loop<App>, app: &mut App, path: &Path) -> String {
+    send_over_socket(lp, app, path, b"reload")
+}
+
+/// Sends the request `line` as [`ask_over_socket`] sends `reload`.
+fn send_over_socket(lp: &mut Loop<App>, app: &mut App, path: &Path, line: &[u8]) -> String {
     use rustix::net::{RecvFlags, SendFlags, SocketAddrUnix};
     let conn = rustix::net::socket(
         rustix::net::AddressFamily::UNIX,
@@ -440,7 +429,7 @@ pub(super) fn ask_over_socket(lp: &mut Loop<App>, app: &mut App, path: &Path) ->
     )
     .unwrap();
     rustix::net::connect(&conn, &SocketAddrUnix::new(path).unwrap()).unwrap();
-    rustix::net::send(&conn, b"reload", SendFlags::empty()).unwrap();
+    rustix::net::send(&conn, line, SendFlags::empty()).unwrap();
     let mut bytes = [0_u8; 256];
     for _ in 0..100 {
         lp.dispatch(Some(Duration::from_millis(10)), app).unwrap();
@@ -484,6 +473,81 @@ term = vtium
     let nord = Palette::named("nord").unwrap();
     assert_eq!(color(&app, 1), nord.color(1), "the color scheme");
     assert_eq!(app.config.text(&keys::TERM), Some("vtium"));
+}
+
+// `next-session` says that a new vtium.conf is installed and waits: vtium
+// answers `ok` and changes nothing while the session runs. When the
+// session ends, vtium reads the file as a reload does before the console's
+// next session starts, so that login draws the new color scheme and takes
+// the keys that wait for a console's next session.
+//
+// References:
+// - The UI spec's Fonts and looks, decision 2: away from the console, the next login on a VT takes the change.
+#[test]
+fn a_file_that_waits_for_the_next_session_applies_when_a_session_ends() {
+    let dir = Scratch::new("reload-next-session");
+    let (mut lp, mut app) = seat(&dir, "palette = legacy\nno-backspace-delete\n");
+    let path = dir.join("control");
+    let me = rustix::process::geteuid().as_raw();
+    let who = Who::with(me.wrapping_add(1), Path::new("/proc"));
+    app.listen_control_for(crate::control::bind_at(&path).unwrap(), who);
+    let legacy = color(&app, 1);
+    conf(&dir, "palette = nord\nbackspace-delete\n");
+    assert_eq!(
+        send_over_socket(&mut lp, &mut app, &path, b"next-session"),
+        "ok"
+    );
+    for _ in 0..10 {
+        lp.dispatch(Some(Duration::from_millis(10)), &mut app)
+            .unwrap();
+        app.turn(Instant::now());
+    }
+    assert_eq!(color(&app, 1), legacy, "the running session keeps its look");
+    let pid = app.pty().and_then(|p| p.child_id()).unwrap();
+    let _ = rustix::process::kill_process(
+        rustix::process::Pid::from_raw(i32::try_from(pid).unwrap()).unwrap(),
+        rustix::process::Signal::KILL,
+    );
+    let again = |app: &App| {
+        app.pty()
+            .and_then(|p| p.child_id())
+            .is_some_and(|p| p != pid)
+    };
+    for _ in 0..1000 {
+        if again(&app) {
+            break;
+        }
+        lp.dispatch(Some(Duration::from_millis(10)), &mut app)
+            .unwrap();
+        app.turn(Instant::now());
+    }
+    assert!(again(&app), "the console's program starts again");
+    let nord = Palette::named("nord").unwrap();
+    assert_eq!(color(&app, 1), nord.color(1), "the color scheme");
+    let (backspace, ..) = next_session_keys(&mut app);
+    assert_eq!(backspace, [0x7f], "the next session's backspace-delete");
+    // the file applied once: a second session's end reads nothing again
+    conf(&dir, "palette = legacy\nbackspace-delete\n");
+    let pid = app.pty().and_then(|p| p.child_id()).unwrap();
+    let _ = rustix::process::kill_process(
+        rustix::process::Pid::from_raw(i32::try_from(pid).unwrap()).unwrap(),
+        rustix::process::Signal::KILL,
+    );
+    let again = |app: &App| {
+        app.pty()
+            .and_then(|p| p.child_id())
+            .is_some_and(|p| p != pid)
+    };
+    for _ in 0..1000 {
+        if again(&app) {
+            break;
+        }
+        lp.dispatch(Some(Duration::from_millis(10)), &mut app)
+            .unwrap();
+        app.turn(Instant::now());
+    }
+    assert!(again(&app), "the console's program starts again");
+    assert_eq!(color(&app, 1), nord.color(1), "no second reload");
 }
 
 // A request from a user who is neither root, the user vtium runs as, nor
@@ -623,7 +687,7 @@ fn a_reload_of_kernel_messages_changes_who_shows_them() {
 fn soft_cursor_is_logged_once_as_having_no_effect() {
     let line = (
         log::Level::Info,
-        "soft-cursor has no effect: vtium always draws the mouse pointer into the picture"
+        "soft-cursor changes nothing, because vtium always draws the mouse pointer into the picture"
             .to_owned(),
     );
     let dir = Scratch::new("reload-soft");
@@ -793,7 +857,7 @@ fn a_reload_gives_a_running_console_its_new_picture_limits() {
 }
 
 /// Two heads, `a` and `b`, each on its own display.
-pub(super) const TWO: &str = "version = 1\n[head a]\n[head b]\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
+pub(super) const TWO: &str = "version = 1\n[display-group a]\n[display-group b]\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
 
 /// The index of the head named `name`.
 pub(super) fn at(app: &App, name: &str) -> usize {
@@ -863,7 +927,7 @@ fn a_reload_applies_the_frame_clock_keys_at_once_for_each_head() {
     let dir = Scratch::new("reload-frame-keys");
     let first = format!(
         "look-clock = 30\n{}",
-        TWO.replace("[head b]", "[head b]\nlook-min-fps = any")
+        TWO.replace("[display-group b]", "[display-group b]\nlook-min-fps = any")
     );
     let (_lp, mut app) = seat_on(&dir, &first, &[(1, "A"), (2, "B")]);
     let clocks = |app: &App| {
@@ -882,7 +946,10 @@ fn a_reload_applies_the_frame_clock_keys_at_once_for_each_head() {
     let before = both(&mut app);
     let second = format!(
         "look-clock = off\nlook-min-fps = 50\n{}",
-        TWO.replace("[head a]", "[head a]\nlook-clock = 120\nlook-min-fps = any")
+        TWO.replace(
+            "[display-group a]",
+            "[display-group a]\nlook-clock = 120\nlook-min-fps = any"
+        )
     );
     conf(&dir, &second);
     assert_eq!(app.reload(), waits(&[]), "nothing waits");
@@ -940,7 +1007,10 @@ fn a_removed_head_keeps_its_session_until_it_ends_then_its_display_follows_the_r
     let (mut lp, mut app) = seat_on(&dir, TWO, &[(1, "A"), (2, "B")]);
     let h = at(&app, "b");
     let b = kept_of(&mut app, h);
-    conf(&dir, "version = 1\n[head a]\n[rules]\ndisplay * -> a\n");
+    conf(
+        &dir,
+        "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\n",
+    );
     assert_eq!(app.reload(), waits(&[(Waits::SessionsEnd, "b")]));
     assert_eq!(
         crate::control::answer(&waits(&[(Waits::SessionsEnd, "b")])),
@@ -984,7 +1054,7 @@ fn under_the_split_the_answer_names_a_removed_head_that_holds_a_session() {
     let (root, theirs) = Link::pair().unwrap();
     app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
         .unwrap();
-    let removed = "version = 1\n[head a]\n[rules]\ndisplay * -> a\n";
+    let removed = "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\n";
     conf(&dir, removed);
     let (file, fd) = ConfFile::file(removed.as_bytes()).unwrap().unwrap();
     root.order(&Order::Reload(file), Some(fd.as_fd())).unwrap();
@@ -1019,16 +1089,16 @@ fn under_the_split_the_answer_names_a_removed_head_that_holds_a_session() {
     assert!(app.heads[at(&app, "b")].kept_for_sessions);
 }
 
-// A reload that lowers `head-consoles-max` below the consoles a head has
+// A reload that lowers `display-group-consoles-max` below the consoles a head has
 // open closes none of them, and no console opens past the new cap.
 #[test]
 fn a_lowered_cap_closes_no_console_and_opens_none_past_it() {
     let dir = Scratch::new("reheads-cap");
-    let file = "version = 1\n[head a]\nconsoles = 2\n[rules]\ndisplay * -> a\n";
+    let file = "version = 1\n[display-group a]\nconsoles = 2\n[rules]\ndisplay * -> a\n";
     let (_lp, mut app) = seat(&dir, file);
     assert_eq!(app.heads[0].console_count(), 2);
     let before = kept(&mut app);
-    conf(&dir, &format!("head-consoles-max = 1\n{file}"));
+    conf(&dir, &format!("display-group-consoles-max = 1\n{file}"));
     assert_eq!(app.reload(), waits(&[]), "the cap applies");
     assert_eq!(app.heads[0].console_count(), 2, "no console closes");
     assert!(
@@ -1069,6 +1139,41 @@ fn a_rebuild_while_another_vt_shows_waits_for_vtiums_vt() {
     shown_at(&mut app, Instant::now());
     assert_eq!((ids(&app, "a"), ids(&app, "b")), (vec![1, 2], vec![]));
     assert_eq!(both(&mut app), before);
+}
+
+// On VT 1, a reload that moves head b to VT 2 and adds head c there
+// builds the heads of VT 1 alone: b keeps running for its session, which
+// the answer names, and c is not built. A reload that changes nothing
+// leaves b as it runs and still builds no head of VT 2.
+//
+// References:
+// - ADR-1401 D2: the vtium on one VT builds the heads that run there.
+// - ADR-1406 D6: a head kept for its sessions.
+#[test]
+fn a_reload_on_a_vt_builds_the_heads_of_that_vt_alone() {
+    let dir = Scratch::new("reheads-own-vt");
+    let on_1 = TWO.replace("[display-group b]", "[display-group b]\nvt = 1");
+    let moved = format!(
+        "{}[display-group c]\nvt = 2\n",
+        TWO.replace("[display-group b]", "[display-group b]\nvt = 2")
+    );
+    let (_lp, mut app) = seat_on_vt(&dir, &on_1, &[(1, "A"), (2, "B")], Some(1));
+    let names = |app: &App| -> Vec<(String, bool)> {
+        app.heads
+            .iter()
+            .filter(|h| !h.notice_only)
+            .map(|h| (h.name().to_owned(), h.kept_for_sessions))
+            .collect()
+    };
+    let built = |list: &[(&str, bool)]| -> Vec<(String, bool)> {
+        list.iter().map(|&(n, k)| (n.to_owned(), k)).collect()
+    };
+    assert_eq!(names(&app), built(&[("a", false), ("b", false)]));
+    conf(&dir, &moved);
+    assert_eq!(app.reload(), waits(&[(Waits::SessionsEnd, "b")]));
+    assert_eq!(names(&app), built(&[("a", false), ("b", true)]));
+    assert_eq!(app.reload(), waits(&[]), "a reload that changes nothing");
+    assert_eq!(names(&app), built(&[("a", false), ("b", true)]));
 }
 
 // `mouse` applies by starting the heads again: a pointer that roamed to

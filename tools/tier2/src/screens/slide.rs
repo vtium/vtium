@@ -1,12 +1,12 @@
 //! The slide's screens: the grid drawn while it slides, as a console with
 //! smooth scrolling on draws it. On the GPU path alone, through the
 //! renderer's `set_slide` and the row slot, each screen's frames are
-//! stacked from the top into one picture, judged against its own golden
+//! stacked from the top into one picture, judged against its own baseline
 //! and against tier 2's model of the slide built from the CPU path's
 //! drawings of the same screen (`crate::slide`), with a gray band between
 //! two frames (`crate::clock::stack`). On the CPU path, through the
 //! renderer's `set_ring_lag`, the pan and the copy draw the same frames,
-//! judged against their own golden like any screen.
+//! judged against their own baseline like any screen.
 //!
 //! References:
 //! - ADR-1310 D4: only the grid's area slides; the border stays.

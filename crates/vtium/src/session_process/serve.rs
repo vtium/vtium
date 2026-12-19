@@ -186,7 +186,7 @@ fn sealed_bytes(message: &ToSession) -> Option<u64> {
         ToSession::Paste { bytes }
         | ToSession::Settings { bytes, .. }
         | ToSession::FontName { bytes }
-        | ToSession::Trial { bytes, .. }
+        | ToSession::Outcome { bytes, .. }
         | ToSession::Note { bytes } => Some(u64::from(bytes)),
         ToSession::LoginPicture(picture) => Some(picture.bytes()),
         _ => None,
@@ -510,7 +510,9 @@ impl Serve {
                     continue;
                 };
                 let asked = match &request {
-                    Request::Font(_) => Some(Asked::Font),
+                    // the trial of a look waits as a font does, so a
+                    // `trial:?` after it reads the trial it started
+                    Request::Font(_) | Request::Look(_) => Some(Asked::Font),
                     Request::Grid(grid) => {
                         session.answer(Answer::GridWaits(*grid));
                         Some(Asked::Grid)

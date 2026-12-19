@@ -8,13 +8,13 @@ use vtium_settings::state::Unread;
 /// `vtium status`'s usage, which `vtium status --help` and vtium(8) show.
 pub const USAGE: &[&str] = &[
     "Usage: vtium status [--json]",
-    "Shows which program each VT runs, and what each running vtium did with the displays and input devices present: the rule that placed each device, where it went, the active head, the guards that acted and the keyboards that reach each head. Any user may run it. With --json it prints what each running vtium did as one JSON object, without the table of the VTs. vtium console status prints the table alone.",
+    "Shows which program each VT runs, and what each running vtium did with the connected displays and input devices. For each device, vtium status shows the rule that placed the device and where the device went. vtium status also shows the active display group, the guards that acted, and the keyboards that reach each display group. Any user may run vtium status. With --json, vtium status prints what each running vtium did as one JSON object, without the table of the VTs. vtium console status prints the table alone.",
     "",
 ];
 
 /// The line in place of the table of the VTs, on a host booted without
 /// systemd.
-pub const NO_TABLE: &str = "This host does not run systemd, so vtium status cannot show which program each VT runs. What each running vtium did follows.";
+pub const NO_TABLE: &str = "This host does not run systemd, so vtium status cannot show which program each VT runs. vtium status shows only what each running vtium did.";
 
 /// The line when no VT has a state file.
 pub const NO_STATE_FILES: &str = "No running vtium has written a state file in /run/vtium, so vtium status has nothing more to show.";
@@ -38,7 +38,7 @@ pub fn unread(why: &Unread) -> String {
 /// running vtium, with `vt` and `pid`.
 pub fn not_running(vt: u16, pid: u32) -> String {
     format!(
-        "VT {vt}: the vtium there is not running. Its last state file, from process {pid}, is out of date, so it is not shown."
+        "VT {vt}: vtium does not run there. The last state file of that vtium, from process {pid}, is out of date, so vtium status does not show the file."
     )
 }
 
@@ -57,7 +57,7 @@ pub fn policy(policy: &str, runs: &str) -> String {
 pub const RUNS_FILE: &str = "vtium.conf as written";
 
 /// What runs: the file, which names no head.
-pub const RUNS_NO_HEAD: &str = "vtium.conf, which names no head";
+pub const RUNS_NO_HEAD: &str = "vtium.conf, which has no display group";
 
 /// What runs: what is left of the file after its errors.
 pub const RUNS_SURVIVORS: &str = "what is left of vtium.conf after its errors";
@@ -76,11 +76,11 @@ pub fn console_line(line: &str) -> String {
 /// The line of the active head, `head`, the one roaming keyboards type
 /// into.
 pub fn active_head(head: &str) -> String {
-    format!("The active head is {head}.")
+    format!("The active display group is {head}.")
 }
 
 /// The line when no head can be the active head.
-pub const NO_ACTIVE_HEAD: &str = "There is no active head, so roaming keyboards type nowhere.";
+pub const NO_ACTIVE_HEAD: &str = "No display group is active. Roaming keyboards cannot send input.";
 
 /// The line of the display `name`, where it `went` and what placed it,
 /// `by`.
@@ -96,11 +96,11 @@ pub fn input(name: &str, went: &str, by: &str) -> String {
 
 /// Where a device went: to the head `head`.
 pub fn went_head(head: &str) -> String {
-    format!("goes to head {head}")
+    format!("goes to display group {head}")
 }
 
 /// Where a device went: it roams.
-pub const WENT_ROAMING: &str = "roams, typing into the active head";
+pub const WENT_ROAMING: &str = "roams to the active display group";
 
 /// Where a device went: vtium ignores it.
 pub const WENT_IGNORED: &str = "is ignored";
@@ -113,7 +113,7 @@ pub const WENT_NOTICE: &str = "shows a notice and no terminal";
 
 /// Where a device went: it stays with the head `head` on another VT.
 pub fn went_elsewhere(head: &str) -> String {
-    format!("stays with head {head}, which runs on another VT")
+    format!("stays with display group {head}, which runs on another VT")
 }
 
 /// Where a device went: the display shows why it has no terminal.
@@ -155,7 +155,7 @@ pub fn guard(guard: &str, devices: &str) -> String {
 /// The line of the head `head`, with its displays and the keyboards that
 /// reach it.
 pub fn head(head: &str, displays: &str, keyboards: &str) -> String {
-    format!("Head {head} shows displays {displays}, and keyboards {keyboards} reach it.")
+    format!("Display group {head} shows displays {displays}, and keyboards {keyboards} reach it.")
 }
 
 /// The word for an empty list of displays or keyboards.

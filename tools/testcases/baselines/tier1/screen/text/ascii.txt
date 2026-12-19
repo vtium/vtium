@@ -1,0 +1,6 @@
+size 40x3
+cursor 14,2
+flags AUTO_WRAP
+row 0 |!"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGH|
+row 1 |IJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnop|
+row 2 |qrstuvwxyz{|}~|

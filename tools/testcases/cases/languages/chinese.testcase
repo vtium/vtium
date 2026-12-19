@@ -1,0 +1,31 @@
+# The first sentence of Article 1 of the Universal Declaration of Human
+# Rights in Chinese, simplified, from tools/vt/sections/text/udhr-article1.tsv, then a
+# few of its words in each style SGR gives (ADR-1501 D7).
+title: Chinese text in each style
+covers: text.grapheme
+expected: Each Chinese character whole across its two cells, all the same size in one even line; every decoration reaches across both cells of each character.
+fail: A character cut, squeezed into one cell or overlapping its neighbour, boxes, or a decoration under half a character.
+configurations: acceptance-outline, acceptance-bitmap
+configurations-reason: The expected result is what an outline font set and a bitmap font set each draw of the text, so the test case runs in one font set of each kind: the VT review's acceptance-outline and acceptance-bitmap.
+size: 40x20
+fixture:
+1 \e[90mThe UDHR, Article 1:
+2 人人生而自由，在尊严和权利上一律平等。
+3 \e[90mWords for "everyone is born free":
+4 \e[90mplain     \e[m\e[0m人人生而自由
+5 \e[90mbold      \e[m\e[1m人人生而自由
+6 \e[90mitalic    \e[m\e[3m人人生而自由
+7 \e[90mb italic  \e[m\e[1;3m人人生而自由
+8 \e[90mdim       \e[m\e[2m人人生而自由
+9 \e[90mreverse   \e[m\e[7m人人生而自由
+10 \e[90munderline \e[m\e[4m人人生而自由
+11 \e[90mdouble    \e[m\e[4:2m人人生而自由
+12 \e[90mcurly     \e[m\e[4:3m人人生而自由
+13 \e[90mdotted    \e[m\e[4:4m人人生而自由
+14 \e[90mdashed    \e[m\e[4:5m人人生而自由
+15 \e[90mred line  \e[m\e[4;58:5:196m人人生而自由
+16 \e[90mstruck    \e[m\e[9m人人生而自由
+17 \e[90moverline  \e[m\e[53m人人生而自由
+18 \e[90mraised    \e[m\e[73m人人生而自由
+19 \e[90mlowered   \e[m\e[74m人人生而自由
+20 \e[90mUnicode:  \e[mx² H₂O

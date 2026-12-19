@@ -1,0 +1,12 @@
+title: Underline styles, SGR 4:n
+covers: sgr.underline, sgr.underline-style
+expected: Each sample underlined in the style it names: single, double, curly, dotted, dashed. On the last row, 4:0 and SGR 24 each end an underline before the word off. In 8x8 cells a double or curly underline draws as a single line.
+fail: A sample with no underline, an underline under either off, or every style drawn the same in cells taller than 8 pixels.
+size: 40x6
+fixture:
+1 \e[90m4:1 single \e[m\e[4:1mSphinx of black quartz
+2 \e[90m4:2 double \e[m\e[4:2mSphinx of black quartz
+3 \e[90m4:3 curly  \e[m\e[4:3mSphinx of black quartz
+4 \e[90m4:4 dotted \e[m\e[4:4mSphinx of black quartz
+5 \e[90m4:5 dashed \e[m\e[4:5mSphinx of black quartz
+6 \e[90m4:0, 24    \e[m\e[4:3mcurly\e[4:0m off \e[4:2mdouble\e[24m off

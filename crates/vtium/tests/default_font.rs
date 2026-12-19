@@ -313,7 +313,7 @@ fn with_a_face_of_cullet_mono_missing_vtium_falls_back_to_terminus() {
     let expected: Vec<String> = (DEFAULT_SETS[0] == "cullet-mono")
         .then(|| {
             format!(
-                "look default: cullet-mono cannot draw, because its font file {}/CulletMono-Bold.ttf is missing; terminus draws.",
+                "look default: using terminus instead of cullet-mono because the font file {}/CulletMono-Bold.ttf is missing.",
                 dir.join("fonts").display()
             )
         })
@@ -362,7 +362,7 @@ fn with_no_font_file_installed_vtium_logs_why_and_draws_the_built_in_font() {
             _ => "ter-u16n.bdf.gz",
         };
         format!(
-            "look default: {font} cannot draw, because its font file {}/{file} is missing; the built-in font draws.",
+            "look default: using the built-in font instead of {font} because the font file {}/{file} is missing.",
             fonts.display()
         )
     };
@@ -394,13 +394,13 @@ fn with_no_font_helper_vtium_draws_the_built_in_font_alone() {
     assert_eq!(chain.len(), DEFAULT_SETS.len(), "{lines:?}");
     for (line, font) in chain.iter().zip(DEFAULT_SETS) {
         let start = format!(
-            "look default: {font} cannot draw, so the built-in font draws in its place. vtium cannot start the font helper, which reads every font file: "
+            "look default: using the built-in font instead of {font}. vtium cannot start the font helper, which reads every font file: "
         );
         assert!(line.starts_with(&start), "{line}");
         assert!(line.contains("/nonexistent/vtium-config"), "{line}");
     }
     // a look's section and the top level's font fall the same way
-    let heads = "version = 1\n[head desk]\nlook = vt-console\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
+    let heads = "version = 1\n[display-group desk]\nlook = vt-console\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
     let (_lp, app, _) = boot_helped(1920, 1080, &dir, &[], Some(heads), None);
     assert_eq!(app.font_name(), "vtium-builtin");
     let (_lp, app, _) = boot_helped(1920, 1080, &dir, &["--font-name=ter-v16n"], None, None);
@@ -482,7 +482,7 @@ fn a_head_s_built_in_look_wins_over_the_top_level_s_font() {
         ("gone", "ter-v16n"),
     ] {
         let heads = format!(
-            "version = 1\n[head desk]\nlook = {look}\n[rules]\ndisplay * -> desk\ninput * -> desk\n"
+            "version = 1\n[display-group desk]\nlook = {look}\n[rules]\ndisplay * -> desk\ninput * -> desk\n"
         );
         let (_lp, app, lines) =
             boot_with(1920, 1080, &dir, &["--font-name=ter-v16n"], Some(&heads));
@@ -512,18 +512,18 @@ fn a_font_a_person_chose_whose_file_is_missing_falls_to_terminus() {
     .expect("the set");
     let line = |look: &str| {
         format!(
-            "look {look}: mine cannot draw, because its font file {} is missing; terminus draws.",
+            "look {look}: using terminus instead of mine because the font file {} is missing.",
             gone.display()
         )
     };
-    let written = "version = 1\n[look own]\nfont-name = mine\n[head desk]\nlook = own\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
+    let written = "version = 1\n[look own]\nfont-name = mine\n[display-group desk]\nlook = own\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
     let (_lp, app, lines) = boot_with(1920, 1080, &dir, &[], Some(written));
     assert_eq!(app.font_name(), "mine.terminus");
     assert!(about_chain(&lines).contains(&&line("own")), "{lines:?}");
     let (_lp, app, lines) = boot_with(1920, 1080, &dir, &["--font-name=mine"], None);
     assert_eq!(app.font_name(), "mine.terminus");
     assert!(about_chain(&lines).contains(&&line("default")), "{lines:?}");
-    let adjusted = "version = 1\n[look vt-console]\nfont-name = mine\n[head desk]\nlook = vt-console\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
+    let adjusted = "version = 1\n[look vt-console]\nfont-name = mine\n[display-group desk]\nlook = vt-console\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
     let (_lp, app, lines) = boot_with(1920, 1080, &dir, &[], Some(adjusted));
     assert_eq!(app.font_name(), "vt-console.terminus");
     assert!(

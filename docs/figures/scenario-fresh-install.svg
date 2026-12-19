@@ -31,12 +31,12 @@
 <text x="44" y="360" font-size="13" fill="#2f6fb0">Settings: font-name = cullet-mono</text>
 <text x="44" y="376" font-size="12" fill="#1f2933">[Ctrl+F] font-name, [Enter], [Enter], type the</text>
 <text x="44" y="392" font-size="12" fill="#1f2933">name, [Enter]. The top row counts 1 problem:</text>
-<text x="44" y="408" font-size="12" xml:space="preserve" fill="#3e4c59">"Fonts  1 font the configuration uses is not</text>
-<text x="44" y="424" font-size="12" fill="#3e4c59">active". Noto Color Emoji waits to be activated.</text>
+<text x="44" y="408" font-size="12" xml:space="preserve" fill="#3e4c59">"A font that the configuration uses is not</text>
+<text x="44" y="424" font-size="12" fill="#3e4c59">active." Noto Color Emoji waits to be activated.</text>
 <rect x="32" y="458" width="416" height="112" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="478" font-size="13" fill="#2f6fb0">[Alt+N] Fonts, then [A] Activate needed (1)</text>
-<text x="44" y="494" font-size="12" fill="#3e4c59">"Activated 1 font the configuration uses.</text>
-<text x="44" y="510" font-size="12" fill="#3e4c59">[Ctrl+Z] undoes it."</text>
+<text x="44" y="494" font-size="12" fill="#3e4c59">"Activated 1 font that the configuration uses.</text>
+<text x="44" y="510" font-size="12" fill="#3e4c59">Press [Ctrl+Z] to undo."</text>
 <text x="44" y="526" font-size="12" fill="#1f2933">No problem is left. Symbols Nerd Font Mono, which</text>
 <text x="44" y="542" font-size="12" fill="#1f2933">a layer of the set names, stays ✗ missing: no</text>
 <text x="44" y="558" font-size="12" fill="#1f2933">package installed it, and nothing activates it.</text>
@@ -63,7 +63,7 @@
 <text x="496" y="344" font-size="12" fill="#1f2933">batch.conf keeps every font the fresh install</text>
 <text x="496" y="360" font-size="12" fill="#1f2933">activated, and adds the one you activated. With</text>
 <text x="496" y="376" font-size="12" fill="#1f2933">nothing to activate, Activate needed fonts says</text>
-<text x="496" y="392" font-size="12" fill="#3e4c59">"Every font the configuration uses is active."</text>
+<text x="496" y="392" font-size="12" fill="#3e4c59">"Every font that the configuration uses is active."</text>
 <text x="496" y="408" font-size="12" fill="#1f2933">and Save writes no batch.conf.</text>
 <line x1="56" y1="216" x2="56" y2="236" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
 <line x1="56" y1="318" x2="56" y2="338" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
@@ -73,7 +73,7 @@
 <!-- by hand -->
 <text x="32" y="740" font-size="12" fill="#2f6fb0">$ vtium check-config</text>
 <text x="343" y="740" font-size="12" fill="#1f2933">with no vtium.conf, it says so:</text>
-<text x="32" y="756" font-size="12" fill="#3e4c59">"There is no vtium.conf here, so vtium starts with its built-in configuration and shows no notice."</text>
+<text x="32" y="756" font-size="12" fill="#3e4c59">"vtium starts with its built-in configuration and shows no notice, because there is no vtium.conf here."</text>
 <text x="32" y="772" font-size="12" fill="#1f2933">It reads the installed vtium.conf and batch.conf after the first Save, as vtium does at start.</text>
 <!-- legend -->
 <rect x="24" y="806" width="24" height="14" fill="#fbecd0" stroke="#9aa5b1" stroke-width="1"/>

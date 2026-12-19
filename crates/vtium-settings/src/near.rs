@@ -12,12 +12,12 @@
 /// catches a swapped pair and a dropped letter together, as in `opn` or
 /// `clsoed`, and stays short of turning a short unrelated word into a
 /// policy word.
-pub(crate) const NEAR_MAX: usize = 2;
+pub const NEAR_MAX: usize = 2;
 
 /// The one word of `words` nearest to `value`, at most [`NEAR_MAX`] edits
 /// away with letter case ignored; `None` when no word is that near, or
 /// when two words are equally nearest.
-pub(crate) fn nearest(value: &str, words: &[&'static str]) -> Option<&'static str> {
+pub fn nearest(value: &str, words: &[&'static str]) -> Option<&'static str> {
     let value: Vec<char> = value.to_lowercase().chars().collect();
     let mut best: Option<(usize, &'static str)> = None;
     let mut tied = false;

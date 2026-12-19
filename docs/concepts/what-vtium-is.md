@@ -8,7 +8,7 @@ vtium's renderer drew these three screens in memory. They show the color palette
 
 ![vtium's drawing of the palette: the 16 background colors, the 16 foreground colors on letter pairs, a ramp through the 256-color palette, and a 24-bit gradient from red to green.](../figures/concepts-screen-palette.png) ![vtium's drawing of double-width text: Japanese, Chinese and Korean, full-width Latin, narrow letters between wide characters, and wide text in bold and in reverse.](../figures/concepts-screen-cjk.png) ![vtium's drawing of underlines: single, double, curly, dotted and dashed, each in the text color and in a color of its own, then underlines on a background, in reverse and in bold.](../figures/concepts-screen-underline.png)
 
-vtium is written in Rust. Two things set what it does: the specifications it cites, and the project's table of the modes and features it supports. vtium's own tests check it against goldens. A golden is a saved expected result that vtium's output is compared with. See [How vtium is judged](how-vtium-is-judged.md) for details.
+vtium is written in Rust. Two things set what it does: the specifications it cites, and the project's table of the modes and features it supports. vtium's own tests check it against baselines. A baseline is a saved expected result that vtium's output is compared with. See [How vtium is judged](how-vtium-is-judged.md) for details.
 
 ## Small machines first
 

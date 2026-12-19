@@ -6,7 +6,7 @@
 //! over `vtium-term`: a byte stream and the test commands
 //! in it go in, and the screen or frame view comes out as text.
 //! `conformance` replays every case of the corpus and judges each against
-//! its golden, plays every behaviour scenario and judges each against its
+//! its baseline, plays every behaviour scenario and judges each against its
 //! transcript, and judges `capabilities.list` through the capability
 //! scenarios. The crate's README describes each.
 

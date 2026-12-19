@@ -383,7 +383,7 @@ class Issue:
 # parsing), bad YAML, unclosed or missing frontmatter. Only an unreadable file
 # stops the rules. `has_frontmatter` means the file opens with `---`, so after
 # bad YAML or an unclosed block the field rules still run and report the
-# fields as missing. The goldens depend on that.
+# fields as missing. The baselines depend on that.
 #
 # A file rule looks at one ADR. A corpus rule also resolves against the whole
 # corpus through ctx. A rule registered with contract="adr/v1" runs only when

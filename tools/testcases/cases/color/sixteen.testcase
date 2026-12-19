@@ -1,0 +1,11 @@
+title: 16 colors: SGR 30-37 and 90-97, bold
+covers: sgr.palette, sgr.bold
+expected: Each color's SGR and name in the color it names: the eight colors, their bright forms, then the eight in bold. Black on a black background barely shows.
+fail: A name in another color than it names, two names in the same color, or a name in the default color.
+size: 40x5
+fixture:
+1 \e[30m30 black\e[m  \e[31m31 red\e[m  \e[32m32 green\e[m  \e[33m33 yellow\e[m
+2 \e[34m34 blue\e[m  \e[35m35 magenta\e[m  \e[36m36 cyan\e[m  \e[37m37 white\e[m
+3 \e[90m90 black\e[m  \e[91m91 red\e[m  \e[92m92 green\e[m  \e[93m93 yellow\e[m
+4 \e[94m94 blue\e[m  \e[95m95 magenta\e[m  \e[96m96 cyan\e[m  \e[97m97 white\e[m
+5 \e[1;30m 1;30\e[1;31m 1;31\e[1;32m 1;32\e[1;33m 1;33\e[1;34m 1;34\e[1;35m 1;35\e[1;36m 1;36\e[1;37m 1;37

@@ -1,0 +1,47 @@
+size 40x12
+cursor 38,11
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 480
+frame-cursor 38,11 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |5             blink: plain steady|
+cells 0 0-13 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 0 14-25 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 blink
+row 1 |5;31          blink: red steady|
+cells 1 0-13 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 1 14-23 w=1 fg=#cd0000 bg=#000000 ul=#cd0000 blink
+row 2 |5;33;44       blink: on blue steady|
+cells 2 0-13 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 2 14-27 w=1 fg=#cdcd00 bg=#0000ee ul=#cdcd00 blink
+row 3 |5;7           blink: reverse steady|
+cells 3 0-13 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 3 14-27 w=1 fg=#000000 bg=#e5e5e5 ul=#000000 blink inverse
+row 4 |5;1           blink: bold steady|
+cells 4 0-13 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 4 14-24 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold blink
+row 5 |5;4           blink: under steady|
+cells 5 0-13 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 5 14-25 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 underline=single blink
+row 6 |5;4:3;58:5:196blink: curly steady|
+cells 6 0-13 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 6 14-25 w=1 fg=#e5e5e5 bg=#000000 ul=#ff0000 ulset underline=curly blink
+row 7 |5;9           blink: struck steady|
+cells 7 0-13 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 7 14-26 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 blink strike
+row 8 |5             blink: 日本語 steady|
+cells 8 0-13 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 8 14-20 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 blink
+cells 8 21-21 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 blink
+cells 8 22-22 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 blink
+cells 8 23-23 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 blink
+cells 8 24-24 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 blink
+cells 8 25-25 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 blink
+cells 8 26-26 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 blink
+row 9 |5             blink: é ã̀ n steady|
+cells 9 0-13 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 9 14-25 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 blink
+row 10 |5, then 25    blink: here, steady now|
+cells 10 0-13 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 10 14-24 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 blink
+row 11 |no SGR        blink: none, a reference|
+cells 11 0-13 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f

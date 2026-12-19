@@ -36,7 +36,7 @@ fn the_console_logs_each_finding_of_the_lists_once() {
         .map(|(_, line)| line)
         .collect();
     let minus_line = format!(
-        "{}:2: This line starts with -, which turns a path off, and only batch.conf can turn a path off. Because of this, vtium ignores the line.",
+        "{}:2: vtium ignores this line. This line starts with -, which turns a path off. Only batch.conf can turn a path off.",
         minus.display()
     );
     assert_eq!(

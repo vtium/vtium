@@ -10,8 +10,8 @@
 
 use super::Case;
 use super::text::{
-    ASCII, BOX, CJK, COMBINING, CONCEAL, DECO_CONF, DECO_CONFIG, EMOJI, INVERSE, LEGACY, MOSAIC,
-    OVERLINE, PALETTE, STRIKE, UNDERLINE, VS16, WIDE_DECO,
+    CJK, COMBINING, CONCEAL, DECO_CONF, DECO_CONFIG, EMOJI, LEGACY, MOSAIC, OVERLINE, STRIKE,
+    UNDERLINE, VS16, WIDE_DECO,
 };
 use crate::draw::{Decorations, Emoji, FontKind, Overlay, Screen, Spacing};
 use crate::notices;
@@ -62,7 +62,7 @@ const EMOJI_SPACED: &[u8] = concat!(
 )
 .as_bytes();
 
-/// A picture screen: vtium's golden, drawn by vtium.
+/// A picture screen: vtium's baseline, drawn by vtium.
 /// A screen of `cols` by `rows` in the test frit of outline fonts
 /// (ADR-1503 D9), with its color emoji font.
 pub(super) const fn outline(
@@ -139,45 +139,9 @@ pub(super) const OUTLINE_CASES: &[Case] = &[
     // fonts, which `make tier2-fonts` fetches
     Case {
         screen: outline(
-            "ascii",
-            "Printable ASCII in the regular face: a pangram in both cases, digits and punctuation, runs of narrow and wide letters, and a line of code. In DejaVu Sans Mono at 16 pixels, its 9x16 cell. Correct: every glyph whole, anti-aliased and inside its own cell, with columns aligned down the screen.",
-            ASCII,
-            48,
-            10,
-        ),
-    },
-    Case {
-        screen: outline(
             "bold",
             "Bold beside regular, a bold pangram over two lines, bold in red, green and blue, then italic beside regular and bold italic. In DejaVu Sans Mono at 16 pixels, with its Bold, Oblique and Bold Oblique faces. Correct: the bold text drawn from DejaVu Sans Mono Bold, heavier than the regular text and at the same cell width; the colored words in their colors; the italic text slanted, drawn from DejaVu Sans Mono Oblique, and the bold italic from DejaVu Sans Mono Bold Oblique, a letter's ink leaning into the cell beside it where the face draws it there (ADR-1306 D12).",
             FACES,
-            48,
-            10,
-        ),
-    },
-    Case {
-        screen: outline(
-            "palette",
-            "The 16 ANSI background colors, the 16 foreground colors on letter pairs, a ramp through the 256-color palette, and a 24-bit gradient from red to green. In DejaVu Sans Mono at 16 pixels. Correct: each block filled edge to edge in its own color, with no gaps between cells, and each letter pair in its color.",
-            PALETTE,
-            48,
-            10,
-        ),
-    },
-    Case {
-        screen: outline(
-            "inverse",
-            "Reverse video (SGR 7): one word, a whole line, red on green swapped, and bold with reverse. In DejaVu Sans Mono at 16 pixels. Correct: foreground and background exchanged, so the swapped word is green on red, and the bold reversed text drawn from the bold face.",
-            INVERSE,
-            48,
-            10,
-        ),
-    },
-    Case {
-        screen: outline(
-            "box",
-            "Box drawing in light and double lines, shades and block elements, eighth blocks, and rounded, heavy and diagonal pieces, with the word cell in DejaVu Sans Mono at 16 pixels. Correct: vtium's sprites draw the lines and blocks, so lines join from cell to cell with no gaps and blocks fill their 9x16 cells.",
-            BOX,
             48,
             10,
         ),

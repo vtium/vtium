@@ -3,25 +3,21 @@
 //! and judged against their transcripts, `--write` for a new transcript,
 //! `--play` for a reviewer, and `--bin` for another replay program.
 
-use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use vtium_conformance::probes::Outcome;
-use vtium_conformance::runner::own;
 use vtium_conformance::scenario::play::{self, Keys};
 use vtium_conformance::scenario::run::{Runner, Verdict, verdict, write_transcript};
 use vtium_conformance::scenario::{self, Scenario, Sort, transcript};
 use vtium_conformance::spec::Spec;
+use vtium_unapproved::List;
 
-use super::{TOOL, read};
+use super::{TOOL, corpus, read};
 
 /// The scenarios, each `NAME.scenario` with a behaviour scenario's
 /// transcript, `NAME.transcript`, beside it.
 pub const DIR: &str = "scenarios";
-/// The behaviour scenarios whose transcripts wait for the maintainer's
-/// review, `NAME REASON` a line.
-pub const PROVISIONAL: &str = "scenarios/provisional.tsv";
 
 pub const USAGE: &str = "       conformance scenarios [NAME...]
        conformance scenarios --write [--replace] NAME...
@@ -56,7 +52,7 @@ pub fn all() -> Result<Vec<Scenario>, String> {
             }
             Some("transcript") if !path.with_extension("scenario").is_file() => {
                 return Err(format!(
-                    "{DIR}/{name}.transcript has no scenario beside it. A transcript is the golden of {DIR}/{name}.scenario."
+                    "{DIR}/{name}.transcript has no scenario beside it. A transcript is the baseline of {DIR}/{name}.scenario."
                 ));
             }
             _ => {}
@@ -65,22 +61,16 @@ pub fn all() -> Result<Vec<Scenario>, String> {
     Ok(out)
 }
 
-/// The provisional list, each name checked against the behaviour
-/// scenarios.
-pub fn provisional(scenarios: &[Scenario]) -> Result<BTreeMap<String, String>, String> {
-    let list = own::provisional(&read(&Path::new(TOOL).join(PROVISIONAL))?)
-        .map_err(|e| format!("{DIR}/{e}"))?;
-    for name in list.keys() {
-        if !scenarios
-            .iter()
-            .any(|s| &s.name == name && s.sort == Sort::Behaviour)
-        {
-            return Err(format!(
-                "{PROVISIONAL} names {name}, which is no behaviour scenario in {DIR}/."
-            ));
-        }
-    }
-    Ok(list)
+/// Whether `name` is a behaviour scenario of `scenarios`.
+pub fn behaviour(scenarios: &[Scenario], name: &str) -> bool {
+    scenarios
+        .iter()
+        .any(|s| s.name == name && s.sort == Sort::Behaviour)
+}
+
+/// The unapproved list, `unapproved.tsv`, which the cases share.
+fn unapproved(scenarios: &[Scenario]) -> Result<List, String> {
+    super::unapproved(&corpus()?, scenarios)
 }
 
 /// The interface check over the scenarios: each behaviour scenario's
@@ -103,12 +93,12 @@ pub fn faults(spec: &Spec, scenarios: &[Scenario]) -> Vec<String> {
 
 /// Judges `scenarios`' behaviour scenarios against their transcripts and
 /// puts each through the chunking check; prints each failure, each
-/// provisional transcript that differs and a summary. Returns whether
+/// unapproved transcript that differs and a summary. Returns whether
 /// every verdict holds.
 pub fn judge(
     runner: &Runner,
     scenarios: &[Scenario],
-    provisional: &BTreeMap<String, String>,
+    unapproved: &List,
     seed: u64,
     rounds: usize,
 ) -> bool {
@@ -118,19 +108,19 @@ pub fn judge(
         .filter(|s| s.sort == Sort::Behaviour)
         .collect();
     for s in &behaviour {
-        let reason = provisional.get(&s.name);
+        let reason = unapproved.get(&s.name);
         let on_file = std::fs::read_to_string(transcript_path(&s.name)).ok();
         let played = runner.play(s, &[]);
         let playable = played.is_ok();
         let mut ok = true;
         match verdict(&played, on_file.as_deref(), reason.is_some()) {
             Verdict::Pass => {}
-            Verdict::Provisional(why) => {
+            Verdict::Unapproved(why) => {
                 drift += 1;
                 println!(
-                    "provisional scenario {}: Its transcript judges nothing until the maintainer reviews it ({}). {why}",
+                    "unapproved scenario {}: Its transcript judges nothing until the maintainer reviews it ({}). {why}",
                     s.name,
-                    reason.map_or("", String::as_str)
+                    reason.unwrap_or("")
                 );
             }
             Verdict::Fail(why) => {
@@ -158,11 +148,11 @@ pub fn judge(
     }
     let listed = behaviour
         .iter()
-        .filter(|s| provisional.contains_key(&s.name))
+        .filter(|s| unapproved.contains(&s.name))
         .count();
     let capabilities = scenarios.len().saturating_sub(behaviour.len());
     println!(
-        "scenarios: {} behaviour scenarios, {pass} pass, {fail} FAIL, {listed} provisional, {drift} differ from a provisional transcript; {chunked} unchanged by extra cuts; {capabilities} capability scenarios, which conformance probes judges",
+        "scenarios: {} behaviour scenarios, {pass} pass, {fail} FAIL, {listed} unapproved, {drift} differ from an unapproved transcript; {chunked} unchanged by extra cuts; {capabilities} capability scenarios, which conformance probes judges",
         behaviour.len()
     );
     fail == 0
@@ -187,7 +177,7 @@ fn chosen<'a>(scenarios: &'a [Scenario], names: &[String]) -> Result<Vec<&'a Sce
 }
 
 /// `--write [--replace] NAME...`: plays each behaviour scenario and writes
-/// its transcript. A new transcript goes on the provisional list; an
+/// its transcript. A new transcript goes on the unapproved list; an
 /// existing one is refused unless `--replace` says to rewrite it.
 fn write(
     runner: &Runner,
@@ -198,7 +188,7 @@ fn write(
     if names.is_empty() {
         return Err("`--write` names the scenarios whose transcripts it writes.".to_owned());
     }
-    let list_path = Path::new(TOOL).join(PROVISIONAL);
+    let list_path = Path::new(TOOL).join(vtium_unapproved::FILE);
     for s in chosen(scenarios, names)? {
         if s.sort != Sort::Behaviour {
             return Err(format!(
@@ -208,7 +198,7 @@ fn write(
         }
         if transcript_path(&s.name).exists() && !replace {
             return Err(format!(
-                "{DIR}/{}.transcript exists. A transcript changes only in a golden commit, written with `--write --replace {}`.",
+                "{DIR}/{}.transcript exists. A transcript changes only in a baseline commit, written with `--write --replace {}`.",
                 s.name, s.name
             ));
         }
@@ -224,7 +214,7 @@ fn write(
         let listed = write_transcript(&dir(), &list_path, &s.name, &played.transcript, replace)?;
         println!("wrote {DIR}/{}.transcript", s.name);
         if listed {
-            println!("listed {} in {PROVISIONAL}", s.name);
+            println!("listed {} in {}", s.name, vtium_unapproved::FILE);
         }
     }
     Ok(true)
@@ -284,7 +274,7 @@ fn play_all(runner: &Runner, scenarios: &[Scenario], names: &[String]) -> Result
     if names.is_empty() {
         return Err("`--play` names the scenarios it plays.".to_owned());
     }
-    let list = provisional(scenarios)?;
+    let list = unapproved(scenarios)?;
     let keys = Keys::new();
     let mut stdout = std::io::stdout();
     for s in chosen(scenarios, names)? {
@@ -293,7 +283,7 @@ fn play_all(runner: &Runner, scenarios: &[Scenario], names: &[String]) -> Result
             runner,
             s,
             on_file.as_deref(),
-            list.get(&s.name).map(String::as_str),
+            list.get(&s.name),
             &mut stdout,
             &mut || keys.wait(),
         )?;
@@ -314,7 +304,7 @@ pub fn command(runner: &Runner, args: &[String], seed: u64, rounds: usize) -> Re
     let flags: Vec<&str> = flags.iter().map(|f| f.as_str()).collect();
     match flags[..] {
         [] => {
-            let list = provisional(&scenarios)?;
+            let list = unapproved(&scenarios)?;
             let chosen: Vec<Scenario> = chosen(&scenarios, &names)?.into_iter().cloned().collect();
             let mut ok = true;
             for fault in faults(runner.spec(), &chosen) {

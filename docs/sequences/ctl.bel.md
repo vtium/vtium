@@ -24,6 +24,7 @@ While mode 1042 is reset, vtium ignores BEL.
 These tests check what vtium does with the sequences on this page.
 
 - `bell_rings_the_vt_at_a_bel_while_mode_1042_lets_it_through` in [crates/vtium/tests/boot.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/tests/boot.rs)
+- [tools/conformance/corpus/cases/c0-each.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/c0-each.case)
 
 ## Where to read more
 

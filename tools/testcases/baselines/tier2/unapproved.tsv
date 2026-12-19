@@ -1,0 +1,5 @@
+# The test cases' tier 2 baselines the maintainer has not approved:
+# CONFIGURATION/ID and why. An unapproved case is drawn and compared,
+# and a difference is noted but fails no run; the row goes when the
+# maintainer approves the baseline on the approval page.
+unifont/pictures/kitty-animation	redrawn 2026-12-15: tier 2 now turns on kitty graphics, so the pictures draw

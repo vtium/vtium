@@ -27,7 +27,7 @@ mod sections;
 
 pub use sections::{
     Of, SectionEdit, add_rule, add_section, move_rule, placement, remove_rule, remove_section,
-    rename_section, rule_lines, set_key, set_rule,
+    rename_section, respell, rule_lines, set_key, set_rule,
 };
 
 /// `.NAME` with `suffix` after it, the name of a file staged beside

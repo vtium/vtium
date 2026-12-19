@@ -1,0 +1,65 @@
+size 40x12
+cursor 31,11
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 480
+frame-cursor 31,11 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |Latin, from Terminus:|
+cells 0 0-20 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 1 |Hamburgefonstiv 0123456789 AEOU aeou|
+row 2 |Symbols, from DejaVu Sans:|
+cells 2 0-25 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 3 |★ ☆ ♠ ♣ ♥ ∀ ∃ ∑ ≠ ∂ ∫ ⇒ ⇔ ✓ ✗ ♪ ♫ ℃|
+row 4 |Hebrew, Noto:   שלום עולם|
+cells 4 0-15 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 5 |Devanagari:     नमस्ते दुनिया|
+cells 5 0-15 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 5 18-18 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 19-19 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 22-22 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 23-23 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 24-24 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 25-25 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+row 6 |CJK, Noto:      中文 日本語 한국어|
+cells 6 0-15 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 6 16-16 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 6 17-17 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 6 18-18 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 6 19-19 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 6 21-21 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 6 22-22 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 6 23-23 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 6 24-24 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 6 25-25 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 6 26-26 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 6 28-28 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 6 29-29 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 6 30-30 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 6 31-31 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 6 32-32 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 6 33-33 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+row 7 |Bold:           Hamburg ★ ∀ ∑ 中文|
+cells 7 0-15 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 7 16-29 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 7 30-30 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 7 31-31 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 7 32-32 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+cells 7 33-33 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+row 8 |Reverse:        Hamburg ★ ∀ ∑ 中文|
+cells 8 0-15 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 8 16-29 w=1 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 8 30-30 w=2 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 8 31-31 w=0 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 8 32-32 w=2 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+cells 8 33-33 w=0 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+row 9 |Emoji, color:   😀 🚀 🌈|
+cells 9 0-15 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 9 16-16 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 9 17-17 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 9 19-19 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 9 20-20 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 9 22-22 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 9 23-23 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+row 10 |Boxes, vtium:   ┌──┬──┐ ▀▄█ ░▒▓|
+cells 10 0-15 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 11 |                └──┴──┘ ▄▀█ ░▒▓|

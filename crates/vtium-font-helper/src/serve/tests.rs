@@ -4009,15 +4009,17 @@ fn the_console_s_active_fonts_gate_every_font_file_the_helper_reads() {
     assert_eq!(
         String::from_utf8_lossy(&closed[0].1),
         format!(
-            "t needs the font file {}, which vtium treats as missing, because it is not among the active fonts. vtium draws the font's characters from the next font that has them.",
+            "t needs the font file {}, which vtium treats as missing, because the font is not active. vtium draws the font's characters from the next font that has them.",
             font.display()
         )
     );
     assert_eq!(
         String::from_utf8_lossy(&closed[1].1),
         format!(
-            "missing\t1\toutline:{0}\t{0}: vtium treats this file as missing, because it is not among the active fonts.",
-            font.display()
+            "missing\t1\toutline:{0}\t{0}{1}{2}",
+            font.display(),
+            crate::sources::MISSING_BECAUSE,
+            crate::sources::NOT_ACTIVE
         )
     );
     let named = ActiveAsk {
@@ -4204,11 +4206,15 @@ fn a_left_out_text_font_s_cell_reason_says_why_the_helper_left_it_out() {
         ),
     )
     .unwrap();
+    // the reason's opening, up to where the trust rule's own words go
+    let missing = crate::serve::words::font_counts_missing_because_because_instead(
+        format!("the text font source=outline:{}", open.display()),
+        "",
+        "",
+    );
     assert!(
-        untrusted.starts_with(&format!(
-            "the text font source=outline:{} counts as missing, because ",
-            open.display()
-        )) && untrusted.contains("chmod go-w")
+        untrusted.starts_with(missing.trim_end())
+            && untrusted.contains("chmod go-w")
             && untrusted.ends_with(&format!(". {tail}")),
         "{untrusted}"
     );

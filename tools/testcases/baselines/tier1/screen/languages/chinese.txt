@@ -1,0 +1,57 @@
+size 40x20
+cursor 16,19
+flags AUTO_WRAP
+row 0 |The UDHR, Article 1:|
+attr 0 0-19 fg=8
+row 1 |人人生而自由，在尊严和权利上一律平等。|
+row 2 |Words for "everyone is born free":|
+attr 2 0-33 fg=8
+row 3 |plain     人人生而自由|
+attr 3 0-9 fg=8
+row 4 |bold      人人生而自由|
+attr 4 0-9 fg=8
+attr 4 10-21 bold
+row 5 |italic    人人生而自由|
+attr 5 0-9 fg=8
+attr 5 10-21 italic
+row 6 |b italic  人人生而自由|
+attr 6 0-9 fg=8
+attr 6 10-21 bold italic
+row 7 |dim       人人生而自由|
+attr 7 0-9 fg=8
+attr 7 10-21 dim
+row 8 |reverse   人人生而自由|
+attr 8 0-9 fg=8
+attr 8 10-21 inverse
+row 9 |underline 人人生而自由|
+attr 9 0-9 fg=8
+attr 9 10-21 underline
+row 10 |double    人人生而自由|
+attr 10 0-9 fg=8
+attr 10 10-21 underline=double
+row 11 |curly     人人生而自由|
+attr 11 0-9 fg=8
+attr 11 10-21 underline=curly
+row 12 |dotted    人人生而自由|
+attr 12 0-9 fg=8
+attr 12 10-21 underline=dotted
+row 13 |dashed    人人生而自由|
+attr 13 0-9 fg=8
+attr 13 10-21 underline=dashed
+row 14 |red line  人人生而自由|
+attr 14 0-9 fg=8
+attr 14 10-21 underline ul=#ff0000
+row 15 |struck    人人生而自由|
+attr 15 0-9 fg=8
+attr 15 10-21 strike
+row 16 |overline  人人生而自由|
+attr 16 0-9 fg=8
+attr 16 10-21 overline
+row 17 |raised    人人生而自由|
+attr 17 0-9 fg=8
+attr 17 10-21 superscript
+row 18 |lowered   人人生而自由|
+attr 18 0-9 fg=8
+attr 18 10-21 subscript
+row 19 |Unicode:  x² H₂O|
+attr 19 0-9 fg=8

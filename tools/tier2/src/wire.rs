@@ -3,7 +3,7 @@
 //! encoder writes the terminal's frame into a screen file, the frame
 //! message crosses as its 64 bytes, and the compositor's mirror reads both
 //! back and gives the snapshot the screen is drawn from. A screen drawn
-//! this way must match the same golden as one drawn from the terminal
+//! this way must match the same baseline as one drawn from the terminal
 //! itself.
 //!
 //! Two parts stand in for the compositor's own, which later cards build:

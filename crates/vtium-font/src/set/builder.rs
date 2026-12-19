@@ -260,6 +260,7 @@ impl SetBuilder {
             Source::Font => super::format::SOURCE_FONT,
             Source::Sprites => super::format::SOURCE_SPRITES,
             Source::Auto => super::format::SOURCE_AUTO,
+            Source::None => super::format::SOURCE_NONE,
         });
         let strikes = self
             .strikes

@@ -111,7 +111,7 @@ pub(super) const BIDI_CASES: [Case; 16] = bidi_cases([
         ..outline("bidi-selection", BIDI_SELECTION_DESC, BIDI_MIXED, 26, 5)
     },
     Screen {
-        font: FontKind::Builtin,
+        font: FontKind::Builtin(1),
         ..Screen::new("bidi-unifont", BIDI_UNIFONT_DESC, BIDI_UNIFONT, 20, 3)
     },
 ]);

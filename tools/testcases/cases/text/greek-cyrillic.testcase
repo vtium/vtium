@@ -1,0 +1,10 @@
+title: Greek and Cyrillic
+covers: none
+expected: The Greek and Cyrillic capitals and small letters, the accented ones with their accents.
+fail: A Latin letter in place of a Greek or Cyrillic one, a missing accent, or a box.
+size: 40x4
+fixture:
+1 ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ ΆΈΉΊΌΎΏ
+2 αβγδεζηθικλμνξοπρςστυφχψω άέήίόύώϊϋ
+3 АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ ЄІЇЎ
+4 абвгдеёжзийклмнопрстуфхцчшщъыьэюя єіїў

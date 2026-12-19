@@ -1,0 +1,18 @@
+# kitty relative placements: a red square is placed at column 3 as
+# placement 1 of image 24, and a blue square, image 25, is placed relative
+# to it (P=24, Q=1) six columns right and three rows down (H=6, V=3). Then
+# the red square's placement is put again at column 20, which replaces it,
+# and the blue one follows it. Each is one RGB pixel (f=24) in 4x2 cells,
+# sent as raw pixels, which vtium decodes itself.
+title: kitty relative placements
+covers: image.kitty-relative
+expected: A red square just right of "red ->", and a blue square just right of "blue ->", three rows lower and six columns further right. Nothing at the left of the red square's row, where it first stood.
+fail: The blue square anywhere else, a red square left at the left, either square missing, or either over its label.
+size: 40x6
+fixture:
+1 \e[90mblue follows red when red moves
+2 \e[{row 2};{col 14}Hred ->\e[{row 5};{col 19}Hblue ->
++ \e[{row 2};{col 3}H\e_Ga=T,i=24,p=1,q=2,C=1,f=24,s=1,v=1,c=4,r=2;4CAg
++ \e\\\e_Ga=t,i=25,q=2,f=24,s=1,v=1;MFDw\e\\
++ \e_Ga=p,i=25,p=1,q=2,P=24,Q=1,H=6,V=3,c=4,r=2\e\\\e[{row 2};{col 20}H
++ \e_Ga=p,i=24,p=1,q=2,C=1,c=4,r=2\e\\

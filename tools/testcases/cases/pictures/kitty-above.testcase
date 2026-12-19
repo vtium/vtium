@@ -1,0 +1,23 @@
+# kitty graphics above the text: 16x8 RGB stripes (f=24) sent as raw
+# pixels, scaled into 18x5 cells at z=0 and placed at the cursor without
+# moving it (C=1). Then a=p places the image again, 4x2 cells, without
+# C=1, which moves the cursor to the cell after the picture on its last
+# row, where <cursor is written.
+title: kitty above text; a=p moves the cursor
+covers: image.kitty, image.overlap
+expected: Yellow and blue stripes hiding the words under them. Below, small stripes with <cursor just right of them, on the stripes' lower row.
+fail: Words over the stripes, the stripes missing, or <cursor anywhere but just right of the small stripes on their lower row.
+size: 40x8
+fixture:
+1 \e_Ga=T,i=3,q=2,C=1,f=24,s=16,v=8,c=18,r=5,z=0;8NIe8NIeKFDmKFDm8NIe8NI
++ eKFDmKFDm8NIe8NIeKFDmKFDm8NIe8NIeKFDmKFDm8NIe8NIeKFDmKFDm8NIe8NIeKFDmKFDm8
++ NIe8NIeKFDmKFDm8NIe8NIeKFDmKFDm8NIe8NIeKFDmKFDm8NIe8NIeKFDmKFDm8NIe8NIeKFD
++ mKFDm8NIe8NIeKFDmKFDm8NIe8NIeKFDmKFDm8NIe8NIeKFDmKFDm8NIe8NIeKFDmKFDm8NIe8
++ NIeKFDmKFDm8NIe8NIeKFDmKFDm8NIe8NIeKFDmKFDm8NIe8NIeKFDmKFDm8NIe8NIeKFDmKFD
++ m8NIe8NIeKFDmKFDm8NIe8NIeKFDmKFDm8NIe8NIeKFDmKFDm8NIe8NIeKFDmKFDm8NIe8NIeK
++ FDmKFDm8NIe8NIeKFDmKFDm8NIe8NIeKFDmKFDm8NIe8NIeKFDmKFDm8NIe8NIeKFDmKFDm8NI
++ e8NIeKFDmKFDm8NIe8NIeKFDmKFDm8NIe8NIeKFDmKFDm\e\\
+2 \e[44m blue \e[m and \e[42m green \e[m
+4 \e[44m blue \e[m and \e[42m green \e[m
+6 \e[90mabove text
+7 \e[90ma=p moves the cursor:\e[m \e_Ga=p,i=3,q=2,c=4,r=2\e\\<cursor

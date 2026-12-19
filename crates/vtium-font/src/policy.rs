@@ -15,6 +15,21 @@ pub enum Source {
     Sprites,
     /// The face's glyph where it has one, and the sprite where it doesn't.
     Auto,
+    /// Use the configured missing glyph even when the face covers the range.
+    None,
+}
+
+impl Source {
+    /// The spellings accepted in both configuration files and the editor.
+    pub const NAMES: [&'static str; 4] = ["font", "sprites", "none", "auto"];
+
+    /// The source named by a configuration value.
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::NAMES
+            .into_iter()
+            .zip([Self::Font, Self::Sprites, Self::None, Self::Auto])
+            .find_map(|(name, source)| (name == value).then_some(source))
+    }
 }
 
 /// One value for each [`Range`].

@@ -178,7 +178,7 @@ fn a_failed_scope_call_starts_the_session_all_the_same() {
     assert_eq!(env.as_deref(), Some("env:::::end"));
     assert_eq!(
         no_scope("tty2", "systemd does not run here"),
-        "The session on tty2 gets no logind session of its own: vtium cannot move it into a systemd scope, because systemd does not run here. The session runs inside vtium's own logind session instead."
+        "The session on tty2 runs inside the logind session of vtium. vtium cannot move the session into a systemd scope of its own, because systemd does not run here."
     );
     assert_eq!(
         in_scope("tty2", "vtium-login-tty2-7.scope"),

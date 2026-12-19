@@ -968,7 +968,7 @@ fn a_refused_pan_is_logged_once_and_warned_of_under_pan() {
         ),
         (
             ScrollDraw::Pan,
-            "Display PAN-1 cannot pan, because its driver does not allow it. The display scrolls by copying instead.",
+            "Display PAN-1 scrolls by a copy of its lines, because the display's driver does not allow a pan.",
         ),
     ] {
         let (mut term, mut view) = view(screen, scroll, Orientation::Normal);

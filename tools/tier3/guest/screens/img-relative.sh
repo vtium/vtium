@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: image.kitty-relative, ADR-1100 D13
 # kit: kitty
 # look-for: Two chains of pictures, each an orange and violet parent 6 cells
 # look-for: by 2 rows, a cyan and magenta child 4 by 2 that starts 8 columns

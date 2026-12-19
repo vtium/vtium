@@ -37,7 +37,7 @@ A file that no row matches is a page that no code reads, and passes. A
 pattern is a path from the repository's root, in which `*` matches within
 one folder and `**` matches across folders. When a row names a file
 exactly, a generated row whose pattern has a `*` does not apply to that
-file. So docs/specimens/provisional.tsv, which a person edits, is not one
+file. So docs/specimens/unapproved.tsv, which a person edits, is not one
 of the generated specimens around it.
 
 --dry-run prints what the script would run without running it.

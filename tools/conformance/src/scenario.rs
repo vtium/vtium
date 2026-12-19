@@ -6,7 +6,7 @@
 //! replay input (the program's bytes, a test command for each action of
 //! the user or the host, and the cuts) and plays that input through the
 //! replay code the corpus uses. A behaviour scenario has a cut after each
-//! command and is judged by its transcript, its golden, which
+//! command and is judged by its transcript, its baseline, which
 //! [`transcript`] prints from the blocks; a capability scenario has a cut
 //! at each `check` and is judged by its assertions against
 //! `capabilities.list`, with the rules [`capability`] codes. The README's
@@ -40,8 +40,8 @@ pub enum Sort {
     Behaviour,
     /// Judged by its assertions against the capability of this name.
     Capability(String),
-    /// One of vtium's own replay cases, `vtium/cases/NAME.case`: the runner
-    /// judges its replay against its goldens as it judges a `.bin` case.
+    /// A readable replay case, `corpus/cases/NAME.case`: the runner
+    /// judges its replay against its baselines as it judges a `.bin` case.
     Case,
 }
 
@@ -180,21 +180,21 @@ pub fn parse(name: &str, file: &str, text: &str) -> Result<Scenario, String> {
     finish(s, capability)
 }
 
-/// Reads one of vtium's own replay cases, `vtium/cases/NAME.case`: a
+/// Reads a readable replay case, `corpus/cases/NAME.case`: a
 /// header with `# spec:` and, where the case checks ADR-1000 rows, a
-/// line naming those rows, then the commands of a behaviour scenario. Its goldens
+/// line naming those rows, then the commands of a behaviour scenario. Its baselines
 /// judge it, so it has no assertions, and it names no capability. Its
 /// replay input has a cut after each `dump` and nowhere else.
 pub fn parse_case(name: &str, file: &str, text: &str) -> Result<Scenario, String> {
     let (mut s, capability) = read(name, file, text)?;
     if s.spec.is_empty() {
         return Err(format!(
-            "{file}: This case has no `# spec:` line. Its header names the specification or the vtium decision its golden follows, as in `# spec: ECMA-48 8.3.10 CHT`."
+            "{file}: This case has no `# spec:` line. Its header names the specification or the vtium decision its baseline follows, as in `# spec: ECMA-48 8.3.10 CHT`."
         ));
     }
     if capability.is_some() {
         return Err(format!(
-            "{file}: This case has a `# capability:` line. A capability is judged by a capability scenario under scenarios/, and a case by its goldens."
+            "{file}: This case has a `# capability:` line. A capability is judged by a capability scenario under scenarios/, and a case by its baselines."
         ));
     }
     if !hyphenated(&s.name) {
@@ -215,7 +215,7 @@ pub fn parse_case(name: &str, file: &str, text: &str) -> Result<Scenario, String
     }
     if let Some((_, n)) = s.items.iter().find(|(i, _)| !matches!(i, Item::Command(_))) {
         return Err(format!(
-            "{file}:{n}: This case has a `check`, an assertion or an example. A case is judged by its goldens, so it has only commands."
+            "{file}:{n}: This case has a `check`, an assertion or an example. A case is judged by its baselines, so it has only commands."
         ));
     }
     s.sort = Sort::Case;
@@ -264,8 +264,11 @@ fn read(name: &str, file: &str, text: &str) -> Result<(Scenario, Option<String>)
                     }
                     v.clone_into(&mut s.spec);
                 }
+                // parted by commas only, as docs/scripts/coverage reads
+                // them, so a decision such as `ADR-1401 D16` stays one id
                 (Some(("covers", v)), true) => s.row_ids.extend(
-                    v.split([',', ' '])
+                    v.split(',')
+                        .map(str::trim)
                         .filter(|id| !id.is_empty())
                         .map(str::to_owned),
                 ),

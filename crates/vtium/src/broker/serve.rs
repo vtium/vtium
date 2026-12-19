@@ -156,6 +156,10 @@ impl Serve for Unserved {
                 helper,
                 started: refused,
             },
+            Request::LookTrial { trial } => Order::LookTrial {
+                trial,
+                allowed: false,
+            },
             Request::StartSessionProcess { console } => Order::SessionProcess {
                 console,
                 started: refused,
@@ -186,6 +190,8 @@ impl Serve for Jobs {
             | Request::Power { .. }
             | Request::Reloaded(_)
             | Request::SessionsEnd { .. }
+            | Request::LookTrial { .. }
+            | Request::LookTrialEnd { .. }
             | Request::TrialAnswer { .. }
             | Request::HeadActive { .. }
             | Request::Identify { .. }
@@ -443,6 +449,23 @@ impl Processes {
                 }
                 Ok(())
             }
+            Request::LookTrial { trial } => {
+                let allowed = self.reloads.as_mut().is_some_and(|r| r.begin_look(trial));
+                let sent = out.order(Order::LookTrial { trial, allowed }, None);
+                if allowed
+                    && sent.is_err()
+                    && let Some(reloads) = &mut self.reloads
+                {
+                    reloads.end_look(trial);
+                }
+                sent
+            }
+            Request::LookTrialEnd { trial } => {
+                if let Some(reloads) = &mut self.reloads {
+                    reloads.end_look(trial);
+                }
+                Ok(())
+            }
             Request::TrialAnswer { trial, answer } => {
                 match &mut self.reloads {
                     Some(reloads) => {
@@ -493,6 +516,11 @@ impl Processes {
             self.unasked.extend(reloads.control_orders());
         }
         for (console, status) in self.sessions.reap() {
+            // a vtium.conf that waits for the next session reloads in this
+            // turn, before the console's next session opens
+            if let Some(reloads) = &mut self.reloads {
+                reloads.session_ended();
+            }
             self.helpers.stop_console(&console);
             #[cfg(feature = "session-processes")]
             if let Some(processes) = &mut self.session_processes {

@@ -1,0 +1,37 @@
+size 40x12
+cursor 28,11
+flags AUTO_WRAP
+palette legacy fg=#000000 bg=#ffffff
+changed 480
+frame-cursor 28,11 default visible w=1 fg=#ffffff bg=#000000 ul=#ffffff
+row 0 |Ink's 16 colors, as it prints them:|
+row 1 |30-33 black   red     green   yellow|
+cells 1 14-21 w=1 fg=#ff0000 bg=#ffffff ul=#ff0000
+cells 1 30-37 w=1 fg=#ff0000 bg=#ffffff ul=#ff0000
+row 2 |34-37 blue    magenta cyan    white|
+cells 2 14-21 w=1 fg=#ff0000 bg=#ffffff ul=#ff0000
+cells 2 30-37 w=1 fg=#ffffff bg=#ffffff ul=#ffffff
+row 3 |90-93 black   red     green   yellow|
+cells 3 14-21 w=1 fg=#ff0000 bg=#ffffff ul=#ff0000
+cells 3 30-37 w=1 fg=#ff0000 bg=#ffffff ul=#ff0000
+row 4 |94-97 blue    magenta cyan    white|
+cells 4 14-21 w=1 fg=#ff0000 bg=#ffffff ul=#ff0000
+cells 4 30-37 w=1 fg=#ffffff bg=#ffffff ul=#ffffff
+row 5 |white text, SGR 97, on each background:|
+row 6 |40-43  black   red     green   yellow|
+cells 6 6-13 w=1 fg=#ffffff bg=#000000 ul=#ffffff
+cells 6 14-21 w=1 fg=#ffffff bg=#ff0000 ul=#ffffff
+cells 6 22-29 w=1 fg=#ffffff bg=#000000 ul=#ffffff
+cells 6 30-37 w=1 fg=#ffffff bg=#ff0000 ul=#ffffff
+row 7 |44-47  blue    magenta cyan    white|
+cells 7 6-13 w=1 fg=#ffffff bg=#000000 ul=#ffffff
+cells 7 14-21 w=1 fg=#ffffff bg=#ff0000 ul=#ffffff
+cells 7 22-29 w=1 fg=#ffffff bg=#000000 ul=#ffffff
+cells 7 30-37 w=1 fg=#ffffff bg=#ffffff ul=#ffffff
+row 8 |error: the build failed in main.rs|
+cells 8 0-5 w=1 fg=#ff0000 bg=#ffffff ul=#ff0000 bold
+row 9 |- a deleted line|
+cells 9 0-15 w=1 fg=#ff0000 bg=#ffffff ul=#ff0000
+row 10 |+ an added line|
+row 11 | reverse video on the paper|
+cells 11 0-27 w=1 fg=#ffffff bg=#000000 ul=#ffffff inverse

@@ -1,0 +1,27 @@
+# kitty Unicode placeholders: the image is sent without a placement (a=t),
+# then placed virtually (a=p,U=1) over 4x2 cells. Text then shows it: each
+# cell is U+10EEEE, with a combining mark for its row and one for its
+# column from the protocol's table of diacritics, in a foreground color
+# that names the image (38;5;23). The cells are written three times, the
+# third with its rows in the other order, so each copy is the picture its
+# cells name. The picture is 4x2 pixels, one for each colored square.
+title: kitty Unicode placeholders
+covers: image.kitty-placeholders
+expected: Three copies of one picture of eight colored squares, red, yellow, green, cyan over blue, magenta, white, grey, each where its placeholder characters are; the third copy has its two rows swapped.
+fail: Boxes or letters where a copy should be, a copy missing, squares in another order, or a third copy not swapped.
+size: 40x4
+fixture:
+1 \e_Ga=t,i=23,q=2,f=24,s=4,v=2;4CAg8OAgIMBAINDQMFDw0DDQ8PDwgICA\e\\\e_Ga=p,U=1,i=23,q=2,c=4,r=2\e\\
+2 \e[90mfirst copy   second copy  rows swapped
+3 \e[{row 3};{col 1}H\e[38;5;23m\u{10eeee}\u{305}\u{305}
++ \u{10eeee}\u{305}\u{30d}\u{10eeee}\u{305}\u{30e}\u{10eeee}\u{305}\u{310}
++ \e[m\e[{row 3};{col 14}H\e[38;5;23m\u{10eeee}\u{305}\u{305}\u{10eeee}
++ \u{305}\u{30d}\u{10eeee}\u{305}\u{30e}\u{10eeee}\u{305}\u{310}\e[m
++ \e[{row 3};{col 27}H\e[38;5;23m\u{10eeee}\u{30d}\u{305}\u{10eeee}\u{30d}
++ \u{30d}\u{10eeee}\u{30d}\u{30e}\u{10eeee}\u{30d}\u{310}\e[m
+4 \e[{row 4};{col 1}H\e[38;5;23m\u{10eeee}\u{30d}\u{305}
++ \u{10eeee}\u{30d}\u{30d}\u{10eeee}\u{30d}\u{30e}\u{10eeee}\u{30d}\u{310}
++ \e[m\e[{row 4};{col 14}H\e[38;5;23m\u{10eeee}\u{30d}\u{305}\u{10eeee}
++ \u{30d}\u{30d}\u{10eeee}\u{30d}\u{30e}\u{10eeee}\u{30d}\u{310}\e[m
++ \e[{row 4};{col 27}H\e[38;5;23m\u{10eeee}\u{305}\u{305}\u{10eeee}\u{305}
++ \u{30d}\u{10eeee}\u{305}\u{30e}\u{10eeee}\u{305}\u{310}\e[m

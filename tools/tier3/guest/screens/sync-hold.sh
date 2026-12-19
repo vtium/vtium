@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: DEC-2026
 # look-for: Twelve frames alternate whole, never part painted; then the top
 # look-for: half of frame 13 appears a moment late. The table reads 2 1 2 2.
 # wrong-looks-like: Rows painting in one at a time and a table of 0s (stock

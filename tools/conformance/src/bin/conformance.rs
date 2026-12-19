@@ -1,5 +1,5 @@
-//! Tier 1 for vtium: the corpus and the behaviour scenarios replayed
-//! through vtium and judged against their goldens; and the capability
+//! Tier 1 for vtium: the case list and the behaviour scenarios replayed
+//! through vtium and judged against their baselines; and the capability
 //! list judged through the capability scenarios. The crate's README gives
 //! the commands.
 
@@ -13,19 +13,21 @@ use std::process::ExitCode;
 use vtium_conformance::generate::{self, Inputs};
 use vtium_conformance::interface;
 use vtium_conformance::issues;
-use vtium_conformance::runner::{self, Corpus, VIEWS, Verdict, chunking, own};
+use vtium_conformance::runner::testcases::{self, Item, Outcome, Store};
+use vtium_conformance::runner::{self, Corpus, VIEWS, Verdict, chunking, unapproved};
 use vtium_conformance::scenario::capability;
 use vtium_conformance::scenario::run::Runner;
 use vtium_conformance::spec::Spec;
 use vtium_conformance::view::View;
+use vtium_unapproved::List;
 
 const TOOL: &str = env!("CARGO_MANIFEST_DIR");
-/// The corpus.
+/// Tier 1's cases: `cases.list`, the streams and readable cases in
+/// `cases/`, and their baselines.
 const CORPUS: &str = "corpus";
-/// vtium's own cases, laid out as the corpus is, with the list of those
-/// whose goldens wait for the maintainer's review.
-const OWN_CASES: &str = "vtium";
-const PROVISIONAL: &str = "vtium/provisional.tsv";
+/// Tier 1's state baselines of the test repository's test cases, with
+/// their unapproved list, from the folder that holds this tool.
+const TESTCASES: &str = "testcases/baselines/tier1";
 /// The interface's documents, each a later version of the one before.
 const INTERFACE: [&str; 2] = ["corpus/INTERFACE.md", "INTERFACE-vtium.md"];
 /// The build features the capability list names, each with whether this
@@ -66,7 +68,8 @@ const USAGE: &str = "usage: conformance [run] [--seed N] [--rounds N]
        conformance scenarios --write [--replace] NAME...
        conformance scenarios --play NAME...
        conformance scenarios --bin NAME DIR
-       conformance cases --bin NAME DIR";
+       conformance cases --bin NAME DIR
+       conformance testcases --write [--replace] --date YYYY-MM-DD [ID...]";
 
 struct Options {
     seed: u64,
@@ -165,19 +168,13 @@ fn check_describe(spec: &Spec) -> Result<(), String> {
     Ok(())
 }
 
-/// The interface check (`vtium_conformance::interface`): the goldens
+/// The interface check (`vtium_conformance::interface`): the baselines
 /// under the grammar, the worked examples, the palettes, the refusals and
 /// the grammar's controls. Prints each fault, or one line when all hold.
 fn check_interface(spec: &Spec, corpus: &Corpus) -> Result<bool, String> {
     let texts = texts()?;
     let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
-    let own = Corpus::open(&Path::new(TOOL).join(OWN_CASES))?;
-    let check = interface::check(
-        spec,
-        &texts,
-        &[corpus, &own],
-        &vtium_conformance::describe(),
-    );
+    let check = interface::check(spec, &texts, corpus, &vtium_conformance::describe());
     let mut faults = check.faults();
     let all = scenarios::all()?;
     faults.extend(scenarios::faults(spec, &all));
@@ -201,64 +198,59 @@ fn interface() -> Result<bool, String> {
     check_interface(&spec, &corpus()?)
 }
 
-/// The provisional list: the cases, of the corpus or of vtium's own,
-/// whose goldens wait for the maintainer's review.
-fn provisional(corpus: &Corpus, own_cases: &Corpus) -> Result<BTreeMap<String, String>, String> {
-    let provisional = own::provisional(&read(&Path::new(TOOL).join(PROVISIONAL))?)?;
-    for listed in provisional.keys() {
-        if ![corpus, own_cases]
-            .iter()
-            .any(|set| set.cases.iter().any(|c| &c.name == listed))
-        {
-            return Err(format!(
-                "{PROVISIONAL}: {listed} is no case of {CORPUS}/cases.list or {OWN_CASES}/cases.list"
-            ));
-        }
-    }
-    Ok(provisional)
+/// The unapproved list, `unapproved.tsv`: the cases of `corpus` and the
+/// behaviour scenarios whose baselines wait for the maintainer's review,
+/// each name checked to be one of them.
+fn unapproved(
+    corpus: &Corpus,
+    scenarios: &[vtium_conformance::scenario::Scenario],
+) -> Result<List, String> {
+    let list = List::read(Path::new(TOOL).join(vtium_unapproved::FILE))?;
+    unapproved::check(
+        &list,
+        |name| corpus.cases.iter().any(|c| c.name == name),
+        |name| scenarios::behaviour(scenarios, name),
+    )?;
+    Ok(list)
 }
 
-/// Judges every case of `set` in each view against its golden, and prints
-/// each failure and each provisional golden that differs; `label` heads
-/// the lines. Returns whether every verdict holds.
-fn judge_set(
-    label: &str,
-    set: &Corpus,
-    provisional: &BTreeMap<String, String>,
-) -> Result<bool, String> {
+/// Judges every case of `set` in each view against its baseline, and prints
+/// each failure and each unapproved baseline that differs. Returns whether
+/// every verdict holds.
+fn judge_cases(set: &Corpus, unapproved: &List) -> Result<bool, String> {
     let mut ok = true;
-    for (view, name, golden_dir) in views(set) {
+    for (view, name, baseline_dir) in views(set) {
         let (mut pass, mut drift, mut fail) = (0, 0, 0);
         let cases: Vec<&runner::Case> = set
             .cases
             .iter()
-            .filter(|c| view_has_golden(set, c, golden_dir))
+            .filter(|c| view_has_baseline(set, c, baseline_dir))
             .collect();
         for case in cases.iter().copied() {
             let got = vtium_conformance::replay::run(&set.input(case, view)?);
-            let golden = set.golden(case, golden_dir)?;
-            match (runner::judge(&got, &golden), provisional.get(&case.name)) {
+            let baseline = set.baseline(case, baseline_dir)?;
+            match (runner::judge(&got, &baseline), unapproved.get(&case.name)) {
                 (Verdict::Pass, _) => pass += 1,
                 (Verdict::Fail(_), Some(reason)) => {
                     drift += 1;
                     println!(
-                        "provisional {label}{name} {}: differs from its golden, which judges nothing until it is reviewed ({reason})",
+                        "unapproved {name} {}: differs from its baseline, which judges nothing until it is reviewed ({reason})",
                         case.name
                     );
                 }
                 (Verdict::Fail(why), None) => {
                     fail += 1;
                     ok = false;
-                    println!("FAIL {label}{name} {}: {why}", case.name);
+                    println!("FAIL {name} {}: {why}", case.name);
                 }
             }
         }
         let listed = cases
             .iter()
-            .filter(|c| provisional.contains_key(&c.name))
+            .filter(|c| unapproved.contains(&c.name))
             .count();
         println!(
-            "{label}{name}: {} cases, {pass} match their goldens, {fail} FAIL, {listed} provisional, {drift} differ from a provisional golden",
+            "{name}: {} cases, {pass} match their baselines, {fail} FAIL, {listed} unapproved, {drift} differ from an unapproved baseline",
             cases.len()
         );
     }
@@ -267,7 +259,7 @@ fn judge_set(
 
 /// The views `set`'s cases are judged in: the screen and frame views, and
 /// in a build with the bidi feature the display view, for the cases that
-/// have a golden of it.
+/// have a baseline of it.
 fn views(set: &Corpus) -> Vec<(View, &'static str, &'static str)> {
     let _ = set;
     #[cfg(feature = "bidi")]
@@ -276,20 +268,20 @@ fn views(set: &Corpus) -> Vec<(View, &'static str, &'static str)> {
     VIEWS.to_vec()
 }
 
-/// Whether `case` is judged in the view whose goldens are in `golden_dir`:
+/// Whether `case` is judged in the view whose baselines are in `baseline_dir`:
 /// every case is in the screen and frame views, and a case is in the
-/// display view when `golden-display/` holds its golden.
-fn view_has_golden(set: &Corpus, case: &runner::Case, golden_dir: &str) -> bool {
-    VIEWS.iter().any(|(_, _, d)| *d == golden_dir)
+/// display view when `baselines-display/` holds its baseline.
+fn view_has_baseline(set: &Corpus, case: &runner::Case, baseline_dir: &str) -> bool {
+    VIEWS.iter().any(|(_, _, d)| *d == baseline_dir)
         || set
             .root
-            .join(golden_dir)
+            .join(baseline_dir)
             .join(format!("{}.txt", case.name))
             .is_file()
 }
 
 fn run(o: &Options) -> Result<bool, String> {
-    // the goldens hold what vtium-replay built with images, bidi and
+    // the baselines hold what vtium-replay built with images, bidi and
     // smooth-scroll prints
     if !vtium_conformance::command::IMAGES
         || !vtium_conformance::BIDI
@@ -301,26 +293,24 @@ fn run(o: &Options) -> Result<bool, String> {
         );
     }
     let corpus = corpus()?;
-    let own_cases = Corpus::open(&Path::new(TOOL).join(OWN_CASES))?;
-    let provisional = provisional(&corpus, &own_cases)?;
+    let all = scenarios::all()?;
+    let unapproved = unapproved(&corpus, &all)?;
     let spec = spec()?;
     check_describe(&spec)?;
     println!("conformance: {} cases", corpus.cases.len());
     let mut ok = check_interface(&spec, &corpus)?;
-    ok &= judge_set("", &corpus, &provisional)?;
-    ok &= judge_set("vtium ", &own_cases, &provisional)?;
+    ok &= judge_cases(&corpus, &unapproved)?;
     println!(
         "chunking: seed {}, {} rounds of extra cuts",
         o.seed, o.rounds
     );
-    for (view, name, golden_dir) in views(&own_cases) {
+    for (view, name, baseline_dir) in views(&corpus) {
         let mut chunked = 0;
-        let cases = corpus.cases.iter().map(|c| (&corpus, c));
-        for (set, case) in cases.chain(own_cases.cases.iter().map(|c| (&own_cases, c))) {
-            if !view_has_golden(set, case, golden_dir) {
+        for case in &corpus.cases {
+            if !view_has_baseline(&corpus, case, baseline_dir) {
                 continue;
             }
-            let input = set.input(case, view)?;
+            let input = corpus.input(case, view)?;
             match chunking::check(&input, o.seed, o.rounds) {
                 Ok(()) => chunked += 1,
                 // the replay refuses the case: the verdicts above judged
@@ -334,11 +324,186 @@ fn run(o: &Options) -> Result<bool, String> {
         }
         println!("chunking {name}: {chunked} cases unchanged");
     }
-    let all = scenarios::all()?;
-    let listed = scenarios::provisional(&all)?;
     let runner = runner(&spec)?;
-    ok &= scenarios::judge(&runner, &all, &listed, o.seed, o.rounds);
+    ok &= scenarios::judge(&runner, &all, &unapproved, o.seed, o.rounds);
+    ok &= judge_testcases(&spec, o)?;
     Ok(ok)
+}
+
+/// The store of the test cases' state baselines.
+fn store() -> Result<Store, String> {
+    let tools = Path::new(TOOL).parent().unwrap_or(Path::new(TOOL));
+    Store::open(&tools.join(TESTCASES), Item::repository())
+}
+
+/// The views a test case is judged in, each with its directory in the
+/// store: the screen and frame views, and in a build with the bidi feature
+/// the display view, for the test cases whose baseline of it is kept.
+fn testcase_views() -> Vec<(View, &'static str)> {
+    #[cfg(feature = "bidi")]
+    return testcases::VIEWS
+        .into_iter()
+        .chain([testcases::DISPLAY])
+        .collect();
+    #[cfg(not(feature = "bidi"))]
+    testcases::VIEWS.to_vec()
+}
+
+/// Judges every test case of the test repository in each view against its
+/// state baseline, and puts each through the chunking check. Prints each
+/// failure, each unapproved baseline that differs, and a summary of each
+/// view apart from the corpus's. Returns whether every verdict holds.
+fn judge_testcases(spec: &Spec, o: &Options) -> Result<bool, String> {
+    let store = store()?;
+    let list = store.unapproved()?;
+    let views = testcase_views();
+    println!(
+        "testcases: {} test cases of tools/testcases/, in tier 1's state baselines under tools/testcases/baselines/tier1/",
+        store.items.len()
+    );
+    let mut ok = true;
+    let dirs: Vec<&str> = views.iter().map(|(_, d)| *d).collect();
+    for stray in store.strays(&dirs) {
+        ok = false;
+        println!(
+            "FAIL testcases {}: a baseline of no test case of tools/testcases/cases/cases.list. Remove it, or restore its test case.",
+            stray.display()
+        );
+    }
+    for (view, dir) in views {
+        let (mut pass, mut drift, mut fail, mut chunked) = (0, 0, 0, 0);
+        let required = testcases::VIEWS.iter().any(|(_, d)| *d == dir);
+        let items: Vec<&Item> = store
+            .items
+            .iter()
+            .filter(|i| required || store.path(i, dir).is_file())
+            .collect();
+        for item in items.iter().copied() {
+            let reason = list.get(&item.id);
+            let grammar = store.baseline(item, dir).ok().and_then(|text| {
+                interface::check_output(spec, dir, &text, item.cols, item.rows, false)
+            });
+            match (store.judge(item, view, dir, reason), grammar) {
+                (_, Some(fault)) => {
+                    fail += 1;
+                    ok = false;
+                    println!(
+                        "FAIL testcases {dir} {}: its baseline breaks the interface's grammar: {fault}",
+                        item.id
+                    );
+                }
+                (Outcome::Pass, None) => pass += 1,
+                (Outcome::Unapproved(_), None) => {
+                    drift += 1;
+                    println!(
+                        "unapproved testcases {dir} {}: differs from its baseline, which judges nothing until it is reviewed ({})",
+                        item.id,
+                        reason.unwrap_or_default()
+                    );
+                }
+                (Outcome::Fail(why), None) => {
+                    fail += 1;
+                    ok = false;
+                    println!("FAIL testcases {dir} {}: {why}", item.id);
+                }
+            }
+            match chunking::check(&store.input(item, view), o.seed, o.rounds) {
+                Ok(()) => chunked += 1,
+                // the replay refuses the test case: the verdict above
+                // judged the refusal
+                Err(why) if why.starts_with("exits ") => {}
+                Err(why) => {
+                    ok = false;
+                    println!("FAIL chunking testcases {dir} {}: {why}", item.id);
+                }
+            }
+        }
+        let listed = items.iter().filter(|i| list.contains(&i.id)).count();
+        println!(
+            "testcases {dir}: {} test cases, {pass} match their baselines, {fail} FAIL, {listed} unapproved, {drift} differ from an unapproved baseline; {chunked} unchanged by extra cuts",
+            items.len()
+        );
+    }
+    Ok(ok)
+}
+
+/// `conformance testcases --write [--replace] --date DATE [ID...]`: writes the state
+/// baselines of the test cases named, or of every test case with no
+/// baseline when none is named, from vtium-replay built as make
+/// conformance builds it. A new baseline goes on the store's unapproved
+/// list, with DATE in its reason. `--replace` rewrites existing
+/// baselines, and needs the test cases named.
+fn testcases_command(args: &[String]) -> Result<bool, String> {
+    if !vtium_conformance::command::IMAGES
+        || !vtium_conformance::BIDI
+        || !vtium_conformance::SMOOTH_SCROLL
+    {
+        return Err(
+            "conformance testcases writes what vtium-replay built with images, bidi and smooth-scroll prints: build with --features images,bidi,smooth-scroll, as make conformance-testcases-write does"
+                .to_owned(),
+        );
+    }
+    let [flag, rest @ ..] = args else {
+        return Err(USAGE.to_owned());
+    };
+    if flag != "--write" {
+        return Err(USAGE.to_owned());
+    }
+    let (mut replace, mut date, mut ids) = (false, None, Vec::new());
+    let mut it = rest.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--replace" => replace = true,
+            "--date" => date = it.next(),
+            a if a.starts_with("--") => return Err(format!("unknown option {a}\n{USAGE}")),
+            id => ids.push(id.to_owned()),
+        }
+    }
+    // the day goes into each new line of the unapproved list; the tool
+    // reads no clock, so make conformance-testcases-write passes it
+    let date = date
+        .filter(|d| {
+            d.len() == 10
+                && d.bytes().enumerate().all(|(i, b)| {
+                    if i == 4 || i == 7 {
+                        b == b'-'
+                    } else {
+                        b.is_ascii_digit()
+                    }
+                })
+        })
+        .ok_or("`--write` takes the day the baselines are written, as --date YYYY-MM-DD")?;
+    if replace && ids.is_empty() {
+        return Err("`--write --replace` rewrites the baselines of the test cases it names, and names none.".to_owned());
+    }
+    let store = store()?;
+    let items: Vec<&Item> = if ids.is_empty() {
+        store
+            .items
+            .iter()
+            .filter(|i| !store.path(i, testcases::VIEWS[0].1).exists())
+            .collect()
+    } else {
+        ids.iter()
+            .map(|id| {
+                store.items.iter().find(|i| &i.id == id).ok_or_else(|| {
+                    format!("No test case is named {id}. A test case's id is its line in tools/testcases/cases/cases.list.")
+                })
+            })
+            .collect::<Result<_, _>>()?
+    };
+    let reason = testcases::recorded(date);
+    for item in &items {
+        let (written, listed) = store.write(item, replace, &reason)?;
+        for path in written {
+            println!("wrote {}", path.display());
+        }
+        if listed {
+            println!("listed {} in {}", item.id, vtium_unapproved::FILE);
+        }
+    }
+    println!("{} test cases written", items.len());
+    Ok(true)
 }
 
 /// vtium-replay's code as the scenarios meet it, with the fixtures in
@@ -381,9 +546,9 @@ fn write_cases(o: &Options) -> Result<bool, String> {
 }
 
 /// `conformance cases --bin NAME DIR`: writes the replay input of the
-/// case NAME, of the corpus or of vtium's own cases, into DIR as the files
+/// case NAME of `corpus/cases.list` into DIR as the files
 /// vtium-replay reads (`Corpus::write_input`), and prints the command line
-/// of each view the runner judges the case in, with the golden it judges
+/// of each view the runner judges the case in, with the baseline it judges
 /// that view by.
 fn cases_command(args: &[String]) -> Result<bool, String> {
     let [flag, name, dir] = args else {
@@ -394,9 +559,8 @@ fn cases_command(args: &[String]) -> Result<bool, String> {
     if flag != "--bin" {
         return Err(format!("unknown option {flag}\n{USAGE}"));
     }
-    let corpus = corpus()?;
-    let own_cases = Corpus::open(&Path::new(TOOL).join(OWN_CASES))?;
-    let (set, case) = runner::find(&[&corpus, &own_cases], name)?;
+    let set = corpus()?;
+    let case = set.find(name)?;
     let written = set.write_input(case, Path::new(dir))?;
     let (bin, cuts) = (written.bin.display(), written.cuts.display());
     match &written.fixtures {
@@ -407,25 +571,28 @@ fn cases_command(args: &[String]) -> Result<bool, String> {
         None => println!("wrote {bin} and {cuts}"),
     }
     println!(
-        "Each line below plays the case in one view. Build vtium-replay as make conformance does, with --features images,bidi,smooth-scroll, so that it prints what the goldens hold."
+        "Each line below plays the case in one view. Build vtium-replay as make conformance does, with --features images,bidi,smooth-scroll, so that it prints what the baselines hold."
     );
-    for (flag, view, golden_dir) in [
-        ("", "screen", "golden"),
-        ("--frame ", "frame", "golden-frame"),
-        ("--display ", "display", "golden-display"),
+    for (flag, view, baseline_dir) in [
+        ("", "screen", "baselines"),
+        ("--frame ", "frame", "baselines-frame"),
+        ("--display ", "display", "baselines-display"),
     ] {
-        let golden = set.root.join(golden_dir).join(format!("{}.txt", case.name));
-        if golden.is_file() {
+        let baseline = set
+            .root
+            .join(baseline_dir)
+            .join(format!("{}.txt", case.name));
+        if baseline.is_file() {
             println!(
                 "The {view} view, which the runner judges against {}:\nvtium-replay {flag}{} {} {bin} {cuts}",
-                golden.display(),
+                baseline.display(),
                 case.cols,
                 case.rows
             );
         }
     }
     println!(
-        "The runner masks each nonzero changed count and each placement's changed flag before it compares. Those can differ from the golden and still pass."
+        "The runner masks each nonzero changed count and each placement's changed flag before it compares. Those can differ from the baseline and still pass."
     );
     Ok(true)
 }
@@ -602,6 +769,8 @@ fn main() -> ExitCode {
         scenario_command(args.get(1..).unwrap_or_default())
     } else if args.first().is_some_and(|a| a == "cases") {
         cases_command(args.get(1..).unwrap_or_default())
+    } else if args.first().is_some_and(|a| a == "testcases") {
+        testcases_command(args.get(1..).unwrap_or_default())
     } else {
         options(&args).and_then(|mut o| {
             let command = if o.rest.is_empty() {

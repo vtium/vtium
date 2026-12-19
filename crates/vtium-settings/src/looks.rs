@@ -217,12 +217,19 @@ impl BuiltinLook {
     /// ([`layer_text`]). `None` for the built-in font, which the console
     /// draws itself, and for a font the look's chain does not name.
     pub fn frit(self, font: TextFont) -> Option<String> {
+        Some(self.expanded(font)?.text)
+    }
+
+    /// The same sources with the role and position of each compiled layer.
+    /// A copy of the look's font set can then keep those roles without
+    /// depending on the layer files of the installed catalog.
+    pub fn expanded(self, font: TextFont) -> Option<layer::Expanded> {
         if !self.chain(false).iter().any(|l| l.font == font) {
             return None;
         }
         let text = format!("{}\n{}", font.text()?, self.stack());
         let mut read = |name: &str| Ok(layer_text(name));
-        Some(layer::expand(&text, &mut read).text)
+        Some(layer::expand(&text, &mut read))
     }
 }
 

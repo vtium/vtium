@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: image.sixel
 # kit: sixel
 # look-for: For five seconds tmux shows 4 panes, 2 by 2, every pane playing the
 # look-for: test pattern inside its borders, its counter rising: every pane

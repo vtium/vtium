@@ -99,7 +99,7 @@ mod tests {
         let devices = devices(&listing);
         let place = |rule: &str| {
             parse(&format!(
-                "version = 1\n[head desk]\n[rules]\ndisplay {rule} -> desk\n"
+                "version = 1\n[display-group desk]\n[rules]\ndisplay {rule} -> desk\n"
             ))
             .map(|p| p.config)
             .unwrap_or_default()

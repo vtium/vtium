@@ -4,8 +4,8 @@ A console built with the feature split starts as root and runs everything
 but the jobs that need root as its drawing process, under the account vtium
 that the tree's sysusers file makes. The variant split-direct runs such a
 tree in direct mode on the minspec machine, logs in, draws its screens and
-switches VTs as 2d-potato-min does, and is judged by its goldens
-(t3_evaluate.GOLDENS_OF). Then its checks ask the agent (guest/t3-agent),
+switches VTs as 2d-potato-min does, and is judged by its baselines
+(t3_evaluate.BASELINES_OF). Then its checks ask the agent (guest/t3-agent),
 which runs as root, about the two processes:
 
 - drawer-status reads the drawing process's /proc/PID/status: it runs as
@@ -170,7 +170,7 @@ INPUT_OPEN = "the input is awake, and its devices are open"
 # answer ok (crates/vtium/src/control/words.rs, reloaded), and the line the
 # reload checks type in the session afterwards.
 RELOADED = "vtium reloaded vtium.conf; its answer is: ok"
-RELOADED_ONE = "vtium.conf was reloaded."
+RELOADED_ONE = "vtium reloaded vtium.conf."
 REPLIED = "reloaded vtium.conf."
 RELOADED_BACK = "T3-RELOADED"
 # The lines reload-look and reload-mode add to vtium.conf, and the mode the
@@ -528,7 +528,7 @@ def check_reload(v, vm, work, caps, errors, log, split=True):
         for line in sent:
             log("%s: %s" % (name, line))
         vm.wait_serial(RELOADED if split else RELOADED_ONE, timeout=30, since=since,
-                       fail="was not reloaded")
+                       fail="did not reload vtium.conf")
         path = os.path.join(work, name + ".ppm")
         wait_stable(vm, path, settle=1.0, timeout=60,
                     want=lambda img: not_blank(img) and img.data != first.data)
@@ -548,7 +548,7 @@ def check_reload(v, vm, work, caps, errors, log, split=True):
         for line in sent:
             log("%s: %s" % (name, line))
         vm.wait_serial(RELOADED if split else RELOADED_ONE, timeout=30, since=since,
-                       fail="was not reloaded with a new mode")
+                       fail="did not reload vtium.conf")
         wait_stable(vm, os.path.join(work, name + "-mode.ppm"), settle=1.0, timeout=60,
                     want=lambda img: not_blank(img) and (img.width, img.height) == MODE_SIZE)
         moded = parse_drawer(vm.ask("drawer"))
@@ -567,7 +567,7 @@ def check_reload(v, vm, work, caps, errors, log, split=True):
         for line in sent:
             log("%s: %s" % (name, line))
         vm.wait_serial(RELOADED if split else RELOADED_ONE, timeout=30, since=since,
-                       fail="was not reloaded")
+                       fail="did not reload vtium.conf")
         nexted = parse_drawer(vm.ask("drawer"))
         state = vm.ask("unit-state")
         why = judge_systemctl_reload(sent, before, nexted, state, split=split)

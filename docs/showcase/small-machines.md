@@ -2,7 +2,7 @@
 
 # Small machines
 
-The same console runs on a machine with 512 MB of memory and no GPU. These screens come from vtium's smallest build, minspec. They are tier 3 goldens: saved screens that vtium's tests in a virtual machine compare its output against. They are part of [vtium's showcase](README.md), which says how they are made.
+The same console runs on a machine with 512 MB of memory and no GPU. These screens come from vtium's smallest build, minspec. They are tier 3 baselines: saved screens that vtium's tests in a virtual machine compare its output against. They are part of [vtium's showcase](README.md), which says how they are made.
 
 ![vtium on a 320×240 display: a ruler of 40 columns, a colored directory listing, the 16 background colors, six color names, bold, faint, underlined, reversed and struck words, a box of sprite lines around cpu, mem and load figures, a line of Latin-1, four underline styles, a progress bar at 50%, and a prompt](small/small-console.png)
 

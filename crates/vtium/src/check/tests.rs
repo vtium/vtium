@@ -52,7 +52,7 @@ fn check_config_notes_the_helpers_sandbox_off() {
     assert_eq!(off.len(), 1, "{off:?}");
     let note = off.first().map(String::as_str).unwrap_or_default();
     assert!(
-        note.starts_with("helper-sandbox: the sandbox is off, so the font helper and the image helper run without their seccomp filters and landlock domains."),
+        note.starts_with("helper-sandbox: the sandbox is off. The font helper and the image helper run without their seccomp filters and landlock domains."),
         "{note}"
     );
     assert!(note.contains("open network connections"), "{note}");
@@ -114,9 +114,9 @@ fn each_warning_is_printed_and_the_status_is_one() {
     assert_eq!(
         lines,
         [
-            "argument 2: unknown key \"--bogus\", ignored",
-            "/etc/vtium/vtium.conf:1: sb-size=\"200000\" is out of range, so 100000 is used",
-            "/etc/vtium/vtium.conf:2: unknown key \"frob\", ignored",
+            "argument 2: vtium ignores the unknown key \"--bogus\"",
+            "/etc/vtium/vtium.conf:1: sb-size=\"200000\" is out of range, so vtium uses 100000",
+            "/etc/vtium/vtium.conf:2: vtium ignores the unknown key \"frob\"",
         ]
     );
 }
@@ -161,7 +161,7 @@ fn check_config_says_what_it_finds_of_the_batch_file() {
     use std::os::unix::fs::PermissionsExt;
     let (dir, file, _) = heads_fixture(
         "batch",
-        "version = 1\n[head console]\n[rules]\ndisplay * -> console\ninput * -> roaming\n",
+        "version = 1\n[display-group console]\n[rules]\ndisplay * -> console\ninput * -> roaming\n",
         0o644,
     );
     let batch = dir.join("batch.conf");
@@ -184,7 +184,7 @@ fn check_config_says_what_it_finds_of_the_batch_file() {
     assert_eq!(
         out.stdout.first().map(String::as_str),
         Some(format!(
-            "{b}: The list of active fonts, color schemes, effects and pointer themes does not exist. vtium uses the list of a fresh install instead: the built-in font, Cullet Mono, Terminus, Unifont, the console font that vconsole.conf names, the color schemes vtium ships, and vtium's pointer file. To activate a resource, press Space on it in vtium-config's Fonts, Effects or Looks tab, or run vtium-config activate PATH, then install the change. vtium-config then writes this file with the fresh-install list and your change. If you write the file by hand instead, it replaces the fresh-install list, so list every path that stays active, vtium's own fonts, color schemes and pointer file included."
+            "{b}: The list of active fonts, color schemes, effects and pointer themes does not exist. vtium uses the list of a fresh install instead. The list of a fresh install holds the built-in font, Cullet Mono, Terminus, Unifont and the console font that vconsole.conf names. The list also holds the color schemes and the pointer file that vtium ships. To activate a resource, select it on vtium-config's Fonts, Effects or Looks tab and press [Space]. Or run vtium-config activate PATH. Then install the change. vtium-config then writes this file with the list of a fresh install and your change. A file that you write by hand replaces the list of a fresh install. So list every path that stays active, with the fonts, color schemes and pointer file that vtium ships."
         ).as_str()),
         "{:#?}",
         out.stdout
@@ -198,7 +198,7 @@ fn check_config_says_what_it_finds_of_the_batch_file() {
     assert_eq!(out.status, 1, "{:#?}", out.stderr);
     assert!(
         out.stderr.contains(&format!(
-            "{b}:2: This line does not hold an absolute path, one that starts with /. Because of this, vtium ignores the line."
+            "{b}:2: vtium ignores this line. This line does not hold an absolute path. An absolute path starts with /."
         )),
         "{:#?}",
         out.stderr
@@ -210,12 +210,12 @@ fn check_config_says_what_it_finds_of_the_batch_file() {
     let listed = out
         .stderr
         .iter()
-        .filter(|l| l.ends_with("Because of this, vtium ignores the line."))
+        .filter(|l| l.contains(": vtium ignores this line. "))
         .count();
     assert_eq!(listed, vtium_settings::ERRORS_MAX, "{:#?}", out.stderr);
     assert!(
         out.stderr.contains(&format!(
-            "{b}: vtium also ignores 3 more lines of this file. Only the first {} are listed.",
+            "{b}: vtium also ignores 3 more lines of this file. Only the first {} of those lines show here.",
             vtium_settings::ERRORS_MAX
         )),
         "{:#?}",
@@ -230,7 +230,7 @@ fn check_config_says_what_it_finds_of_the_batch_file() {
     let out = outcome_on(&["--no-devices", f.as_str()], &host);
     assert_eq!(out.status, 1, "{:#?}", out.stderr);
     let refused = format!(
-        "{b}: vtium ignores this list of active fonts, color schemes, effects and pointer themes and uses the list of a fresh install, because "
+        "{b}: vtium uses the list of a fresh install. vtium ignores this list of active fonts, color schemes, effects and pointer themes, because "
     );
     assert!(
         out.stderr.iter().any(|l| l.starts_with(&refused)),
@@ -279,15 +279,15 @@ fn check_config_names_a_color_scheme_the_gate_refuses() {
         counted,
         [
             format!(
-                "{}: The color scheme is not active, so vtium treats the file as missing. A color scheme is active while {batch} lists the file's path. To activate it, press Space on it in vtium-config's Looks tab, or run vtium-config activate with the file's path, then install the change.",
+                "{}: vtium treats the file as missing, because the color scheme is not active. A color scheme is active while {batch} lists the file's path. To activate the color scheme, select it on vtium-config's Looks tab and press [Space]. Or run vtium-config activate with the file's path. Then install the change.",
                 shut.display()
             ),
-            "/etc/vtium/vtium.conf:1: The color scheme shut is not active, so the heads whose look names no color scheme of its own draw the color scheme legacy instead.".to_owned(),
+            "/etc/vtium/vtium.conf:1: The color scheme shut is not active. Display groups whose look names no color scheme of its own draw the color scheme legacy instead.".to_owned(),
             format!(
-                "{o}: vtium treats the file as missing, because other users can change \"{o}\" (mode 666). Run `chmod go-w {o}` so that only its owner can change it.",
+                "{o}: vtium treats the file as missing because other users can change \"{o}\" (mode 666). Run `chmod go-w {o}` so that only the owner can change that path.",
                 o = open.display()
             ),
-            "/etc/vtium/vtium.conf:4: vtium treats the color scheme open as missing, so the heads that use look warm draw the color scheme that vtium.conf's top level names instead, or legacy when that one fails too.".to_owned(),
+            "/etc/vtium/vtium.conf:4: vtium treats the color scheme open as missing. Display groups that use look warm draw the color scheme of vtium.conf's top level instead, or legacy if that color scheme also fails.".to_owned(),
         ]
     );
 }
@@ -393,7 +393,7 @@ fn check_config_names_each_pointer_file_the_gate_refuses() {
     assert_eq!(
         said(&linked),
         [format!(
-            "{l}: vtium treats this pointer file as missing, because {l} is a symbolic link, and vtium uses no resource reached through one. So vtium draws its own pointer pictures.",
+            "{l}: vtium draws its own pointer pictures in place of this pointer file. vtium treats the file as missing because {l} is a symbolic link. vtium does not follow a symbolic link to a resource.",
             l = linked.display()
         )]
     );
@@ -401,7 +401,7 @@ fn check_config_names_each_pointer_file_the_gate_refuses() {
     assert_eq!(
         said(&theme),
         [format!(
-            "{d}: vtium treats this file of the pointer theme {t} as missing, because the symbolic link {d} leads outside the pointer theme's folder {t}. vtium tries the shape's next file, or draws its own picture of the shape.",
+            "{d}: vtium tries the next file of the pointer theme {t} for this shape, or draws its own picture of the shape. vtium treats this file as missing, because the symbolic link {d} leads outside the pointer theme's folder {t}.",
             d = default.display(),
             t = theme.display()
         )]
@@ -409,16 +409,18 @@ fn check_config_names_each_pointer_file_the_gate_refuses() {
     assert_eq!(
         said(&outside),
         [format!(
-            "/etc/vtium/vtium.conf:2: The pointer file {} is neither an SVG file nor a folder that holds a cursors folder, so vtium draws its own pointer pictures.",
-            outside.display()
+            "/etc/vtium/vtium.conf:2: {}",
+            crate::words::pointer_file_neither_svg(outside.display())
         )]
     );
     assert_eq!(
         said_through(&theme, &unlisted),
-        [format!(
-            "{t}: vtium treats this pointer theme as missing, because it is not active: {b} does not list it. So vtium draws its own pointer pictures.",
-            t = theme.display(),
-            b = vtium_settings::batch::BATCH_FILE
+        [crate::words::treats_pointer_theme_missing(
+            theme.display(),
+            format!(
+                "the file is not active: {b} does not list the file.",
+                b = vtium_settings::batch::BATCH_FILE
+            )
         )]
     );
     assert_eq!(
@@ -458,13 +460,16 @@ fn check_config_checks_each_look_s_pointer_theme_as_the_top_level_s() {
         ("arrows".to_owned(), t.clone(), 5),
         ("lost".to_owned(), nothing.display().to_string(), 8),
     ];
-    let inactive = format!(
-        "{t}: vtium treats this pointer theme as missing, because it is not active: {b} does not list it. So vtium draws its own pointer pictures.",
-        b = vtium_settings::batch::BATCH_FILE
+    let inactive = crate::words::treats_pointer_theme_missing(
+        &t,
+        format!(
+            "the file is not active: {b} does not list the file.",
+            b = vtium_settings::batch::BATCH_FILE
+        ),
     );
     let unusable = format!(
-        "/etc/vtium/vtium.conf:8: The pointer file {} is neither an SVG file nor a folder that holds a cursors folder, so vtium draws its own pointer pictures.",
-        nothing.display()
+        "/etc/vtium/vtium.conf:8: {}",
+        crate::words::pointer_file_neither_svg(nothing.display())
     );
     assert_eq!(
         pointer_findings(None, conf, &looks, &unlisted),
@@ -542,15 +547,15 @@ fn check_config_names_each_font_file_the_gate_refuses() {
         font_files(&frit, &settings),
         [
             format!(
-                "{f}:3: vtium treats the font {o} as missing, because other users can change \"{o}\" (mode 666). Run `chmod go-w {o}` so that only its owner can change it. vtium draws its characters from the next font in the set.",
+                "{f}:3: vtium draws the characters of the font {o} from the next font in the font set. vtium treats {o} as missing, because other users can change \"{o}\" (mode 666). Run `chmod go-w {o}` so that only the owner can change that path.",
                 o = open.display()
             ),
             format!(
-                "{f}:4: The font {} is not active, so vtium treats it as missing and draws its characters from the next font in the set. A font is active while {b} lists the file's path. To activate it, press Space on it in vtium-config's Fonts tab, or run vtium-config activate with the file's path, then install the change.",
+                "{f}:4: The font {} is not active. vtium treats the font as missing and draws its characters from the next font in the font set. A font is active while {b} lists the path of the font file. To activate the font, press [Space] on it in vtium-config's Fonts tab, or run vtium-config activate with the path of the file. Then install the change.",
                 idle.display()
             ),
             format!(
-                "{f}:7: The font {} is not active, so vtium treats it as missing and draws its characters from the next font in the set. A font is active while {b} lists the file's path. To activate it, press Space on it in vtium-config's Fonts tab, or run vtium-config activate with the file's path, then install the change.",
+                "{f}:7: The font {} is not active. vtium treats the font as missing and draws its characters from the next font in the font set. A font is active while {b} lists the path of the font file. To activate the font, press [Space] on it in vtium-config's Fonts tab, or run vtium-config activate with the path of the file. Then install the change.",
                 italic.display()
             ),
         ]
@@ -611,7 +616,7 @@ fn check_config_counts_the_ignored_keys_past_the_bound() {
         notes.last().map(String::as_str),
         Some(
             format!(
-                "{}: The color scheme many sets 7 more keys that vtium ignores.",
+                "{}: vtium also ignores 7 more keys of the color scheme many.",
                 path.display()
             )
             .as_str()
@@ -669,16 +674,16 @@ fn check_config_reports_the_color_schemes_vtium_conf_names() {
                 "{b}:2: This line is not a setting. Each line of a color scheme reads key = value, or is a comment that starts with #."
             ),
             format!(
-                "{b}:3: The color \"notacolor\" of foreground is not one vtium can read. A color is #rrggbb, rrggbb or an X11 color name such as DarkSlateGray."
+                "{b}:3: vtium cannot read the color \"notacolor\" of foreground. A color is #rrggbb, rrggbb or an X11 color name, such as DarkSlateGray."
             ),
-            "/etc/vtium/vtium.conf:1: The color scheme broken has errors, so the heads whose look names no color scheme of its own draw the color scheme legacy instead.".to_owned(),
-            "/etc/vtium/vtium.conf:4: The color scheme broken has errors, so the heads that use look warm draw the color scheme that vtium.conf's top level names instead, or legacy when that one fails too.".to_owned(),
+            "/etc/vtium/vtium.conf:1: The color scheme broken has errors. Display groups whose look names no color scheme of its own draw the color scheme legacy instead.".to_owned(),
+            "/etc/vtium/vtium.conf:4: The color scheme broken has errors. Display groups that use look warm draw the color scheme of vtium.conf's top level instead, or legacy if that color scheme also fails.".to_owned(),
             format!(
-                "/etc/vtium/vtium.conf:6: The color scheme absent does not exist. No built-in color scheme has that name, and there is no file absent.palette in {}. So the heads that use look cool draw the color scheme that vtium.conf's top level names instead, or legacy when that one fails too.",
+                "/etc/vtium/vtium.conf:6: The color scheme absent does not exist. No built-in color scheme has that name, and there is no file absent.palette in {}. Display groups that use look cool draw the color scheme of vtium.conf's top level instead, or legacy if that color scheme also fails.",
                 dir.display()
             ),
             format!(
-                "{l}: The file takes the name of the built-in color scheme legacy, so vtium never reads it. Give the file another name."
+                "{l}: vtium never reads this file, because the built-in color scheme legacy has the same name. Give the file another name."
             ),
         ]
     );
@@ -687,10 +692,10 @@ fn check_config_reports_the_color_schemes_vtium_conf_names() {
         notes,
         [
             format!(
-                "{g}:2: The color scheme good sets \"cursor-text\", which vtium ignores: it is not a color vtium reads."
+                "{g}:2: vtium ignores the key \"cursor-text\" of the color scheme good: vtium reads only colors from a color scheme."
             ),
             format!(
-                "{g}:5: The color scheme good sets \"config-file\", which vtium ignores: vtium never follows it, so a color scheme sets colors and nothing else."
+                "{g}:5: vtium ignores the key \"config-file\" of the color scheme good: vtium never follows a key that names another file, so a color scheme sets only colors."
             ),
         ]
     );
@@ -733,14 +738,17 @@ fn a_key_not_built_yet_warns() {
     assert_eq!(status, 1);
     assert_eq!(
         lines,
-        ["font-hinting has no effect yet, so vtium ignores it"]
+        ["This vtium does not act on font-hinting yet, so vtium ignores font-hinting"]
     );
     assert_eq!(run_with(&["--font-line-spacing=20"], ""), (Vec::new(), 0));
     assert_eq!(run_with(&[], "font-line-spacing=100\n"), (Vec::new(), 0));
     assert_eq!(
         run_with(&["--font-hinting=full"], ""),
         (
-            vec!["font-hinting has no effect yet, so vtium ignores it".to_owned()],
+            vec![
+                "This vtium does not act on font-hinting yet, so vtium ignores font-hinting"
+                    .to_owned()
+            ],
             1
         )
     );
@@ -766,7 +774,7 @@ fn a_key_not_built_yet_warns() {
     assert_eq!(
         lines,
         [
-            "/etc/vtium/vtium.conf:1: display-buffers=\"4\" is not a value this setting takes. It takes 1, 2, or 3. Because of this error, vtium ignores this setting."
+            "/etc/vtium/vtium.conf:1: display-buffers=\"4\" is not a value that display-buffers takes. display-buffers takes 1, 2, or 3. Because of this error, vtium ignores this setting."
         ]
     );
     // ADR-1401 D15: kernel-messages takes its two values alone.
@@ -775,7 +783,7 @@ fn a_key_not_built_yet_warns() {
         run_with(&[], "kernel-messages=sometimes\n"),
         (
             vec![
-                "/etc/vtium/vtium.conf:1: kernel-messages=\"sometimes\" is not a value this setting takes. It takes after-plymouth or always. Because of this error, vtium ignores this setting.".to_owned()
+                "/etc/vtium/vtium.conf:1: kernel-messages=\"sometimes\" is not a value that kernel-messages takes. kernel-messages takes after-plymouth or always. Because of this error, vtium ignores this setting.".to_owned()
             ],
             1
         )
@@ -822,7 +830,7 @@ fn key_power_off_warns_where_init_neither_catches_nor_blocks_it() {
     assert_eq!(
         power_off_warnings(BOUND, &status("0000000000000000", "0000000000000000")),
         [
-            "the key-power-off key will not work: the init system (PID 1) neither \
+            "the key-power-off key will not work. The init system (PID 1) neither \
              handles nor blocks SIGRTMIN+4 (signal 38, from SigCgt and SigBlk in \
              /proc/1/status). Unbind the key, or use an init system that powers off on \
              that signal, such as systemd or sysvinit."
@@ -842,9 +850,9 @@ fn key_power_off_names_why_an_unreadable_status_does_not_answer() {
     assert_eq!(
         power_off_warnings(BOUND, &unreadable),
         [
-            "the key-power-off key may not work: vtium cannot tell whether the init \
-             system (PID 1) handles SIGRTMIN+4 (signal 38), because /proc/1/status could \
-             not be read: Permission denied (os error 13)"
+            "the key-power-off key may not work. vtium cannot tell whether the init \
+             system (PID 1) handles SIGRTMIN+4 (signal 38), because vtium cannot read \
+             /proc/1/status: Permission denied (os error 13)"
         ]
     );
     let says = |status: Result<String, String>, what: &str| {
@@ -858,11 +866,11 @@ fn key_power_off_names_why_an_unreadable_status_does_not_answer() {
     assert!(says(no_blk, "because /proc/1/status has no SigBlk line"));
     assert!(says(
         status("zz", "0"),
-        "because the SigCgt line of /proc/1/status is not a hex mask: \"zz\""
+        "The SigCgt line of /proc/1/status is not a hex mask: \"zz\""
     ));
     assert!(says(
         status("0", "zz"),
-        "because the SigBlk line of /proc/1/status is not a hex mask: \"zz\""
+        "The SigBlk line of /proc/1/status is not a hex mask: \"zz\""
     ));
 }
 
@@ -917,7 +925,7 @@ fn the_frit_font_name_names_is_checked() {
     assert_eq!(
         rules("small"),
         [
-            "font set small: line 1: the characters of source=builtin:unifont (8x16) do not fit the 8x12 character cell, so vtium does not use that source"
+            "font set small: line 1: vtium does not use source=builtin:unifont, because its 8x16 characters do not fit the 8x12 character cell"
         ]
     );
     assert!(rules("fine").is_empty());
@@ -939,7 +947,7 @@ fn the_frit_font_name_names_is_checked() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn check_config_prints_the_rule_checkers_findings_on_a_look() {
-    let text = "display-depth=1\nversion = 1\n[look big]\nfont-name = desk\nfont-size = 13\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n";
+    let text = "display-depth=1\nversion = 1\n[look big]\nfont-name = desk\nfont-size = 13\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\n";
     let (_dir, file, _) = heads_fixture("rule-findings", text, 0o644);
     let frits = file.with_file_name("frits");
     std::fs::create_dir_all(frits.join("layers")).unwrap();
@@ -982,6 +990,7 @@ fn check_config_prints_the_rule_checkers_findings_on_a_look() {
         outcome_with(
             &config::load(&args, &mut config::read_bytes),
             &host,
+            check_batch(&host, &[]),
             None,
             None,
             Some(Cells { starts, ask: &ask }),
@@ -1075,6 +1084,7 @@ fn a_looks_own_display_depth_and_dpi_judge_its_font_set() {
         let out = outcome_with(
             &config::load(&args, &mut config::read_bytes),
             &host,
+            check_batch(&host, &[]),
             None,
             None,
             Some(Cells {
@@ -1099,7 +1109,8 @@ fn a_looks_own_display_depth_and_dpi_judge_its_font_set() {
             said::color_on_one_bit("desk", said::DISPLAYS_DEPTH_SETS, &left)
         )
     };
-    let heads = "[head a]\nlook = one\n[head b]\nlook = plain\n[rules]\ndisplay * -> a\n";
+    let heads =
+        "[display-group a]\nlook = one\n[display-group b]\nlook = plain\n[rules]\ndisplay * -> a\n";
 
     // the top level states no depth: only the look of depth 1 gets the note
     let text = format!(
@@ -1132,6 +1143,22 @@ fn a_looks_own_display_depth_and_dpi_judge_its_font_set() {
             .any(|l| l.contains("Look plain asks for font-size")),
         "{out:#?}"
     );
+
+    // Group a's 96 DPI gives the font its 16-pixel strike. A second
+    // group can still use the same look at the look's own density.
+    let text = text.replace("look = one", "look = one\ndisplay-dpi = 96");
+    let out = run("group-dpi", &text);
+    assert!(!out.contains(&size), "{out:#?}");
+    let shared = text
+        .replace("look = plain", "look = one")
+        .replace("dpi = 96", "dpi = 192");
+    let out = run("shared-dpi", &shared);
+    assert!(out.contains(&size), "{out:#?}");
+    let group_size = format!(
+        "3: {}",
+        said::look_size_not_supplied("one", "desk", 12, 32, &said::nearest_height(16))
+    );
+    assert!(out.contains(&group_size), "{out:#?}");
 }
 
 // check-config reads a set's layers as the start reads them, and
@@ -1186,7 +1213,7 @@ fn check_config_reports_a_sets_layers() {
                 file("gone")
             ),
             format!(
-                "font set set: line 4: vtium does not read the layer theirs from {}, because other users can change {} (mode 664). Run `chmod go-w {}` so that only its owner can change it. vtium draws the font set without that layer.",
+                "font set set: line 4: vtium does not read the layer theirs from {}, because other users can change {} (mode 664). Run `chmod go-w {}` so that only the owner can change that path. vtium draws the font set without that layer.",
                 file("theirs"),
                 file("theirs"),
                 layers.join("theirs.vtlayer").display()
@@ -1198,8 +1225,7 @@ fn check_config_reports_a_sets_layers() {
         ]
     );
     // a look naming the set counts each sentence against the file
-    let text =
-        "version = 1\n[look l]\nfont-name = set\n[head a]\nlook = l\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[look l]\nfont-name = set\n[display-group a]\nlook = l\n[rules]\ndisplay * -> a\n";
     let (_heads, conf, conf_trust) = heads_fixture("look-layers", text, 0o644);
     let settings = Settings {
         frits: &dir,
@@ -1269,12 +1295,12 @@ fn a_frit_the_ownership_check_refuses_is_reported() {
     let refused = |name: &str, file: &Path, failed: &Path, mode: &str| {
         let (file, failed) = (file.display(), failed.display());
         format!(
-            "vtium does not read the font set {name} from \"{file}\", because other users can change \"{failed}\" (mode {mode}). Run `chmod go-w {failed}` so that only its owner can change it. vtium uses its built-in font instead."
+            "vtium does not read the font set {name} from \"{file}\", because other users can change \"{failed}\" (mode {mode}). Run `chmod go-w {failed}` so that only the owner can change that path. vtium uses its built-in font instead."
         )
     };
     let (g, t) = (dir.join("g.vtfrit"), dir.join("t.vtfrit"));
     let as_root = format!(
-        "When vtium runs as root, it does not read the font set t from \"{t}\", because \"{t}\" belongs to user {uid}, not to root. Run `chown root:root {t}` to make root the owner. vtium would then use its built-in font.",
+        "When vtium runs as root, vtium uses its built-in font. vtium as root does not read the font set t from \"{t}\", because \"{t}\" belongs to user {uid}, not to root. Run `chown root:root {t}` to make root the owner.",
         t = t.display()
     );
     assert_eq!(
@@ -1300,7 +1326,9 @@ fn the_density_source_is_noted_outside_the_status() {
     let note = |args: &[&str]| notes_but(&["font-helper:", "image-helper:"], args);
     assert_eq!(
         note(&["--display-dpi=109"]),
-        ["display-dpi=109: every display uses 109 DPI for font sizes, whatever density it reports"]
+        [
+            "display-dpi=109: every display uses 109 DPI for font sizes, whatever density the display reports"
+        ]
     );
     assert_eq!(note(&[]), [words::MEASURED_DENSITY]);
     assert_eq!(run_with(&["--display-dpi=109"], ""), (Vec::new(), 0));
@@ -1320,14 +1348,14 @@ fn a_helper_vtium_would_refuse_is_noted() {
         note(&["--font-helper=bin/vtium-config"]),
         [
             density,
-            "font-helper: vtium does not start the font helper bin/vtium-config: the path is not absolute. vtium would use its built-in font. vtium checks again at start, for the account it runs as."
+            "font-helper: vtium does not start the font helper bin/vtium-config: the path is not absolute. vtium would use its built-in font. vtium checks the font helper again at start, for the account that vtium runs as."
         ]
     );
     assert_eq!(
         note(&["--font-helper=/"]),
         [
             density,
-            "font-helper: vtium does not start the font helper /: it is not a regular file. vtium would use its built-in font. vtium checks again at start, for the account it runs as."
+            "font-helper: vtium does not start the font helper /: it is not a regular file. vtium would use its built-in font. vtium checks the font helper again at start, for the account that vtium runs as."
         ]
     );
     assert_eq!(
@@ -1379,14 +1407,14 @@ fn an_image_helper_vtium_would_refuse_is_noted() {
         note(&["--image-helper=bin/vtium-image"]),
         [
             density,
-            "image-helper: the image helper's path bin/vtium-image is not absolute, so vtium does not start it. vtium would refuse images sent as files or shared memory, and PNG and zlib images. vtium checks again at start, for the account it runs as."
+            "image-helper: the image helper's path bin/vtium-image is not absolute, so vtium does not start it. vtium would refuse PNG and zlib images, and images sent as files or in shared memory. vtium checks the image helper again at start, for the account that vtium runs as."
         ]
     );
     assert_eq!(
         note(&["--image-helper=/"]),
         [
             density,
-            "image-helper: the image helper / is not a regular file, so vtium does not start it. vtium would refuse images sent as files or shared memory, and PNG and zlib images. vtium checks again at start, for the account it runs as."
+            "image-helper: the image helper / is not a regular file, so vtium does not start it. vtium would refuse PNG and zlib images, and images sent as files or in shared memory. vtium checks the image helper again at start, for the account that vtium runs as."
         ]
     );
     assert_eq!(
@@ -1421,7 +1449,7 @@ fn a_login_picture_vtium_cannot_use_is_noted() {
         [
             density.to_owned(),
             format!(
-                "login-image: vtium cannot show the login picture \"{}\", because the file does not exist. vtium would start the login prompt without it.",
+                "login-image: vtium cannot show the login picture \"{}\", because the file does not exist. vtium would start the login prompt without the picture.",
                 missing.display()
             )
         ]
@@ -1431,13 +1459,13 @@ fn a_login_picture_vtium_cannot_use_is_noted() {
         [
             density.to_owned(),
             format!(
-                "login-image: vtium cannot show the login picture \"{}\", because the file is not a regular file. vtium would start the login prompt without it.",
+                "login-image: vtium cannot show the login picture \"{}\", because the file is not a regular file. vtium would start the login prompt without the picture.",
                 dir.display()
             )
         ]
     );
     let look = format!(
-        "version = 1\n[look big]\nlogin-image = {}\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n",
+        "version = 1\n[look big]\nlogin-image = {}\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\n",
         text.display()
     );
     let (_heads, file, trust) = heads_fixture("login-image", &look, 0o644);
@@ -1451,7 +1479,7 @@ fn a_login_picture_vtium_cannot_use_is_noted() {
     assert_eq!(
         said,
         [&format!(
-            "{}:3: Look \"big\": vtium cannot show its login picture \"{}\", because the file is not a PNG or JPEG picture. vtium would start the login prompt without it.",
+            "{}:3: Look \"big\": vtium cannot show its login picture \"{}\", because the file is not a PNG or JPEG picture. vtium would start the login prompt without the picture.",
             file.display(),
             text.display()
         )]
@@ -1481,7 +1509,7 @@ fn an_image_helper_the_root_start_refuses_is_noted() {
         assert_eq!(
             note.unwrap(),
             format!(
-                "image-helper: when vtium runs as root, it refuses this helper: the image helper {} is owned by uid {owner}, which is neither root nor the account vtium runs as, so vtium does not start it. vtium would then refuse images sent as files or shared memory, and PNG and zlib images.",
+                "image-helper: vtium refuses this image helper when vtium runs as root: the image helper {} is owned by uid {owner}, which is neither root nor the account vtium runs as, so vtium does not start it. vtium as root would then refuse PNG and zlib images, and images sent as files or in shared memory.",
                 program.display()
             )
         );
@@ -1511,7 +1539,7 @@ fn a_helper_the_root_start_refuses_is_noted() {
         assert_eq!(
             note.unwrap(),
             format!(
-                "font-helper: when vtium runs as root, it refuses this helper: vtium does not start the font helper {}: it belongs to uid {owner}, which is neither root nor vtium's own account. vtium would then use its built-in font.",
+                "font-helper: vtium refuses this font helper when vtium runs as root: vtium does not start the font helper {}: it belongs to uid {owner}, which is neither root nor vtium's own account. vtium as root would then use its built-in font.",
                 program.display()
             )
         );
@@ -1599,10 +1627,9 @@ fn checked(name: &str, text: &str, udev: bool) -> (HeadCheck, String) {
 //   vtium runs no session processes.
 #[test]
 fn stations_on_a_vtium_without_session_processes_warn() {
-    let closed = "version = 1\npolicy = closed\n[head kiosk]\n[head admin]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
-    let one = "version = 1\npolicy = closed\n[head kiosk]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
-    let open =
-        "version = 1\n[head kiosk]\n[head admin]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
+    let closed = "version = 1\npolicy = closed\n[display-group kiosk]\n[display-group admin]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
+    let one = "version = 1\npolicy = closed\n[display-group kiosk]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
+    let open = "version = 1\n[display-group kiosk]\n[display-group admin]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
     let check = |name: &str, text: &str, sessions: Sessions| {
         let (_dir, file, trust) = heads_fixture(name, text, 0o644);
         let machine = Machine {
@@ -1641,7 +1668,7 @@ fn stations_on_a_vtium_without_session_processes_warn() {
     // the warning names the heads and the reason
     let said = words::stations_share(2, words::SESSIONS_NOT_BUILT);
     assert!(
-        said.contains("2 heads") && said.contains("session-processes"),
+        said.contains("2 display groups") && said.contains("session-processes"),
         "{said}"
     );
 }
@@ -1672,7 +1699,7 @@ fn which_vtium_runs_session_processes() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn the_stations_warning_makes_the_status_1() {
-    let text = "version = 1\npolicy = closed\n[head kiosk]\n[head admin]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
+    let text = "version = 1\npolicy = closed\n[display-group kiosk]\n[display-group admin]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
     let (dir, file, _) = heads_fixture("stations-status", text, 0o644);
     let host = |sessions| Host {
         conf_file: file.with_file_name("installed.conf"),
@@ -1710,13 +1737,13 @@ fn the_stations_warning_makes_the_status_1() {
 fn a_head_file_warning_counts_and_its_notes_do_not() {
     let (out, f) = checked(
         "warn",
-        "version = 1\n[head desk]\n[rules]\ndisplay * -> desk\ninput * -> roaming\ninput class:keyboard -> desk\n",
+        "version = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\ninput * -> roaming\ninput class:keyboard -> desk\n",
         true,
     );
     assert_eq!(
         out.counted,
         [format!(
-            "{f}:6: this rule never matches: the rule on line 5 matches every device it would"
+            "{f}:6: this rule never matches: the rule on line 5 already matches every device that this rule would match"
         )]
     );
     assert_eq!(verdict(&out, &f), [AS_WRITTEN, UNSET]);
@@ -1739,17 +1766,17 @@ fn verdict<'a>(out: &'a HeadCheck, f: &str) -> Vec<&'a str> {
         .collect()
 }
 
-const OPEN: &str = "The policy is open: an input device no rule places roams, a head is isolated only where it says `isolated = yes`, and the keyboard safeguards (anti-lockout and the rescue key) are on.";
-const UNSET: &str = "The file sets no `policy`, so its policy is open: an input device no rule places roams, a head is isolated only where it says `isolated = yes`, and the keyboard safeguards (anti-lockout and the rescue key) are on.";
-const CLOSED: &str = "The policy is closed: an input device no rule places is ignored, a head without an `isolated` line is isolated, and the keyboard safeguards (anti-lockout and the rescue key) are off.";
+const OPEN: &str = "The policy is open. Input from a device that no rule matches goes to the active terminal. A display group is isolated only where its section says `isolated = yes`. The keyboard safeguards (anti-lockout and the rescue key) are on.";
+const UNSET: &str = "The policy is open, because the file sets no `policy`. Input from a device that no rule matches goes to the active terminal. A display group is isolated only where its section says `isolated = yes`. The keyboard safeguards (anti-lockout and the rescue key) are on.";
+const CLOSED: &str = "The policy is closed. vtium ignores input from a device that no rule matches. A display group without an `isolated` line is isolated. The keyboard safeguards (anti-lockout and the rescue key) are off.";
 const AS_WRITTEN: &str = vtium_settings::messages::words::AT_START_AS_WRITTEN;
 /// What a check with no devices says of how it judged the route
 /// (ADR-1403 D3).
 const RULES_ALONE: &str = vtium_settings::messages::words::JUDGED_RULES_ALONE;
 const NO_DISPLAY: &str = vtium_settings::messages::words::JUDGED_NO_DISPLAY;
-const PARTLY_OPEN: &str = "vtium starts with the heads and rules that have no errors, then the built-in rules. Every head acts as not isolated, whatever its `isolated` says. It shows `vtium.conf has errors: running the parts without errors.`.";
-const PARTLY_UNSET_POLICY: &str = "The file sets no `policy`, so its policy is open. Because parts of the file have errors, every head acts as not isolated, whatever its `isolated` says; an input device that no working rule places goes on to the built-in rules; and the keyboard safeguards (anti-lockout and the rescue key) are on.";
-const PARTLY_OPEN_POLICY: &str = "The policy is open. Because parts of the file have errors, every head acts as not isolated, whatever its `isolated` says; an input device that no working rule places goes on to the built-in rules; and the keyboard safeguards (anti-lockout and the rescue key) are on.";
+const PARTLY_OPEN: &str = "vtium applies the valid display groups and rules, followed by the built-in rules. vtium disables isolation for all display groups regardless of their `isolated` settings and displays `vtium.conf contains errors. vtium is using only the valid parts of the file.`.";
+const PARTLY_UNSET_POLICY: &str = "The policy is open, because the file sets no `policy`. Every display group acts as not isolated, whatever its `isolated` line says, because parts of the file have errors. An input device that no working rule matches goes on to the built-in rules. The keyboard safeguards (anti-lockout and the rescue key) are on.";
+const PARTLY_OPEN_POLICY: &str = "The policy is open. Every display group acts as not isolated, whatever its `isolated` line says, because parts of the file have errors. An input device that no working rule matches goes on to the built-in rules. The keyboard safeguards (anti-lockout and the rescue key) are on.";
 
 // ADR-1401 D7, level 3: each error names its line and what it drops,
 // and the file is read on past it, so what survives is checked too
@@ -1759,11 +1786,11 @@ fn each_error_names_its_line_and_what_it_drops() {
     let (out, f) = checked(
         "drops",
         "version = 1\n\
-         [head desk]\n\
+         [display-group desk]\n\
          frob = 1\n\
          isolated = maybe\n\
-         [head kiosk]\n\
-         [head kiosk]\n\
+         [display-group kiosk]\n\
+         [display-group kiosk]\n\
          consoles = 2\n\
          [rules]\n\
          display * -> kiosk\n\
@@ -1779,28 +1806,28 @@ fn each_error_names_its_line_and_what_it_drops() {
         [
             at(
                 3,
-                "This section has no key named \"frob\". Check the spelling, or remove the line."
+                "This section has no key named \"frob\". Correct the spelling, or remove the line."
             ),
             at(3, vtium_settings::messages::words::DROPS_LINE),
             at(
                 4,
-                "`isolated` cannot be \"maybe\". Change it to one of `yes`, `no`."
+                "`isolated` cannot be \"maybe\". Change the value to one of `yes`, `no`."
             ),
             at(4, vtium_settings::messages::words::DROPS_HEAD),
             at(
                 6,
-                "The file already has a head named \"kiosk\". Rename one of the two."
+                "The file already has a display group named \"kiosk\". Rename one of the two display groups."
             ),
             at(6, vtium_settings::messages::words::DROPS_SECTION),
             at(
                 10,
-                "This rule sends devices to head \"desc\", but the file has no head of that name. Correct the name, or add a `[head NAME]` section for it."
+                "This rule sends devices to display group \"desc\", but the file has no display group of that name. Correct the name, or add a `[display-group NAME]` section for \"desc\"."
             ),
             at(10, vtium_settings::messages::words::DROPS_RULE),
             // the survivors' own warning: line 12 went with head desk
             at(
                 13,
-                "this rule never matches: the rule on line 11 matches every device it would"
+                "this rule never matches: the rule on line 11 already matches every device that this rule would match"
             ),
         ]
     );
@@ -1812,7 +1839,7 @@ fn each_error_names_its_line_and_what_it_drops() {
 // covers: platform.heads.policy
 #[test]
 fn the_outcome_and_the_policy_close_the_report() {
-    let head = "[head a]\n[rules]\ndisplay * -> a\n";
+    let head = "[display-group a]\n[rules]\ndisplay * -> a\n";
     let rows = [
         (
             format!("version = 1\npolicy = open\n{head}"),
@@ -1842,23 +1869,23 @@ fn the_outcome_and_the_policy_close_the_report() {
         ),
         (
             format!("version = 1\npolicy = closed\n{head}display * -> b\n"),
-            "vtium starts with the heads and rules that have no errors, and the rescue key off. Each head keeps its `isolated` setting, and a head without one is isolated. It shows `vtium.conf has errors: running the parts without errors.`.",
+            "vtium applies the valid display groups and rules and disables the rescue key. Each display group retains its `isolated` setting. Groups without an `isolated` setting are isolated by default. vtium displays `vtium.conf contains errors. vtium is using only the valid parts of the file.`.",
             CLOSED,
         ),
         (
             format!("version = 2\n{head}"),
-            "Every head in this file has errors, so vtium starts with its built-in configuration and shows `vtium.conf not used: running the built-in configuration.`.",
+            "vtium starts with its built-in configuration and shows `vtium.conf not used: running the built-in configuration.` because every display group in this file has errors.",
             UNSET,
         ),
         (
             format!("version = 2\npolicy = closed\n{head}"),
-            "Every head in this file has errors and the policy is closed, so vtium takes no input and shows an error screen on the boot display, starting `vtium.conf has errors and counts as closed: all input is off.`.",
+            "vtium takes no input, because every display group in this file has errors and the policy is closed. The boot display shows an error screen that starts with `vtium.conf has errors and counts as closed: all input is off.`.",
             CLOSED,
         ),
         (
             format!("version = 1\npolicy = maybe\n{head}"),
-            "vtium cannot read a `policy` line of this file, so at start it treats the whole file as broken with the closed policy: it takes no input and shows an error screen on the boot display, starting `vtium.conf has errors and counts as closed: all input is off.`.",
-            "vtium cannot read the `policy` line above the first section, so the file's policy is closed. Write that line as `policy = open` or `policy = closed`.",
+            "At start, vtium treats the whole file as broken with the closed policy, because vtium cannot read a `policy` line of this file. vtium takes no input. The boot display shows an error screen that starts with `vtium.conf has errors and counts as closed: all input is off.`.",
+            "The policy of the file is closed, because vtium cannot read the `policy` line above the first section. Write the line as `policy = open` or `policy = closed`.",
         ),
     ];
     for (n, (text, outcome, policy)) in rows.iter().enumerate() {
@@ -1881,10 +1908,10 @@ fn the_outcome_and_the_policy_close_the_report() {
 #[test]
 fn a_policy_typo_asks_for_the_word_and_still_closes_the_file() {
     const UNREADABLE: [&str; 2] = [
-        "vtium cannot read a `policy` line of this file, so at start it treats the whole file as broken with the closed policy: it takes no input and shows an error screen on the boot display, starting `vtium.conf has errors and counts as closed: all input is off.`.",
-        "vtium cannot read the `policy` line above the first section, so the file's policy is closed. Write that line as `policy = open` or `policy = closed`.",
+        "At start, vtium treats the whole file as broken with the closed policy, because vtium cannot read a `policy` line of this file. vtium takes no input. The boot display shows an error screen that starts with `vtium.conf has errors and counts as closed: all input is off.`.",
+        "The policy of the file is closed, because vtium cannot read the `policy` line above the first section. Write the line as `policy = open` or `policy = closed`.",
     ];
-    let head = "[head a]\n[rules]\ndisplay * -> a\n";
+    let head = "[display-group a]\n[rules]\ndisplay * -> a\n";
     for (n, (value, asks)) in [
         ("opne", Some("Did you mean `open`?")),
         ("closd", Some("Did you mean `closed`?")),
@@ -1928,14 +1955,14 @@ fn a_file_with_no_head_or_rule_says_what_vtium_starts_and_what_goes_unused() {
         (
             "version = 1\n[look console]\nfont-size = 14\n",
             &[
-                "No head uses the look `console`, because this file has no head. A `[head NAME]` section uses a look by naming it, as in `look = console`.",
+                "No display shows the look `console`, because this file has no display group. A `[display-group NAME]` section names the look that it uses, as in `look = console`.",
                 BUILT_IN,
             ],
         ),
         (
             "version = 1\n[look console]\n[look big]\nfont-size = 14\n",
             &[
-                "No head uses the looks `console` and `big`, because this file has no head. A `[head NAME]` section uses a look by naming it, as in `look = console`.",
+                "No display shows the looks `console` and `big`, because this file has no display group. A `[display-group NAME]` section names the look that it uses, as in `look = console`.",
                 BUILT_IN,
             ],
         ),
@@ -2015,7 +2042,7 @@ fn a_line_that_is_not_utf8_drops_only_its_rule() {
     let (_dir, file, trust) = heads_fixture("bytes", "", 0o644);
     std::fs::write(
         &file,
-        b"version = 1\n[head a]\n[rules]\ndisplay * -> a\ninput name:\xff -> a\n",
+        b"version = 1\n[display-group a]\n[rules]\ndisplay * -> a\ninput name:\xff -> a\n",
     )
     .ok();
     let f = file.display().to_string();
@@ -2025,7 +2052,7 @@ fn a_line_that_is_not_utf8_drops_only_its_rule() {
         [
             format!("{f}:5: This line is not UTF-8 text. Save the file as UTF-8."),
             format!(
-                "{f}:5: Because of this error, vtium ignores this rule, and each device goes on to the next rule."
+                "{f}:5: Because of this error, vtium skips this rule and checks each device against the next rule."
             ),
         ]
     );
@@ -2033,14 +2060,14 @@ fn a_line_that_is_not_utf8_drops_only_its_rule() {
 }
 
 // ADR-1401 D10: a head's `consoles` past vtium.conf's
-// `head-consoles-max` gets the cap, and counts against the file, once,
+// `display-group-consoles-max` gets the cap, and counts against the file, once,
 // at its `consoles` line, past the hard cap of 50 too
 // covers: platform.heads.rules
 #[test]
 fn consoles_past_the_head_cap_count_against_the_file() {
     let past = |n: u32| {
         format!(
-            "Head \"a\" asks for more consoles than `head-consoles-max` allows, so it gets {n}. Lower its `consoles` to {n} or fewer, or raise `head-consoles-max` in vtium.conf."
+            "Display group \"a\" asks for more consoles than `display-group-consoles-max` allows. Display group \"a\" gets {n}. Lower the `consoles` line of display group \"a\" to {n} or fewer, or raise `display-group-consoles-max` in vtium.conf."
         )
     };
     for (consoles, cap, want) in [
@@ -2051,13 +2078,13 @@ fn consoles_past_the_head_cap_count_against_the_file() {
             60,
             50,
             Some(
-                "`consoles` is too high: a head can have at most 50 consoles, so this head gets 50. Lower it to 50 or fewer."
+                "`consoles` is higher than 50, the most consoles that a display group can have. This display group gets 50 consoles. Lower `consoles` to 50 or fewer."
                     .to_owned(),
             ),
         ),
     ] {
         let text =
-            format!("version = 1\n[head a]\nconsoles = {consoles}\n[rules]\ndisplay * -> a\n");
+            format!("version = 1\n[display-group a]\nconsoles = {consoles}\n[rules]\ndisplay * -> a\n");
         let (_dir, file, trust) = heads_fixture(&format!("cap-{consoles}-{cap}"), &text, 0o644);
         let f = file.display().to_string();
         let settings = Settings {
@@ -2068,6 +2095,36 @@ fn consoles_past_the_head_cap_count_against_the_file() {
         let want: Vec<String> = want.iter().map(|w| format!("{f}:3: {w}")).collect();
         assert_eq!(out.counted, want, "consoles {consoles}, cap {cap}");
     }
+}
+
+// ADR-1520 D8: `[head NAME]` is the old heading of `[display-group
+// NAME]`. For one release check-config reads it as the new heading: it
+// notes the old heading's line outside the count, and still checks the
+// section as a display group, here its `consoles` past the cap on line 3.
+#[test]
+fn an_old_head_heading_is_noted_on_its_line_and_read_as_a_display_group() {
+    let text = "version = 1\n[head desk]\nconsoles = 9\n[rules]\ndisplay * -> desk\n";
+    let (out, f) = checked("old-heading", text, true);
+    let old = "[head desk] is the old name of this section. vtium reads it as [display-group desk]. Write [display-group desk].";
+    let past = "Display group \"desk\" asks for more consoles than `display-group-consoles-max` allows. Display group \"desk\" gets 4. Lower the `consoles` line of display group \"desk\" to 4 or fewer, or raise `display-group-consoles-max` in vtium.conf.";
+    assert_eq!(out.counted, [format!("{f}:3: {past}")]);
+    assert!(
+        out.notes.contains(&format!("{f}:2: {old}")),
+        "{:?}",
+        out.notes
+    );
+}
+
+// ADR-1520 D8: the old and the new heading of one name declare one
+// display group twice, which counts against the file.
+#[test]
+fn an_old_and_a_new_heading_of_one_name_count_as_a_duplicate() {
+    let text = "version = 1\n[head desk]\n[display-group desk]\n[rules]\ndisplay * -> desk\n";
+    let (out, f) = checked("old-and-new-heading", text, true);
+    let twice = format!(
+        "{f}:3: The file already has a display group named \"desk\". Rename one of the two display groups."
+    );
+    assert!(out.counted.contains(&twice), "{:?}", out.counted);
 }
 
 // ADR-1401 D10: with vtium.conf's caps unset, check-config caps as the
@@ -2094,13 +2151,13 @@ fn the_caps_unset_are_the_seats() {
 fn consoles_past_the_total_count_against_the_file() {
     let (out, f) = checked(
         "total",
-        "version = 1\n[head a]\nconsoles = 4\n[head b]\nconsoles = 4\n[head c]\nconsoles = 4\n\
+        "version = 1\n[display-group a]\nconsoles = 4\n[display-group b]\nconsoles = 4\n[display-group c]\nconsoles = 4\n\
          [rules]\ndisplay * -> a\ninput * -> roaming\n",
         true,
     );
     let short = |line: usize, head: &str, gets: u32| {
         format!(
-            "{f}:{line}: The heads together ask for more consoles than `consoles-max` (8) allows, so head \"{head}\" gets {gets}. Lower the heads' `consoles`, or raise `consoles-max` in vtium.conf."
+            "{f}:{line}: The display groups together ask for more consoles than `consoles-max` (8) allows. Display group \"{head}\" gets {gets}. Lower the `consoles` lines of the display groups, or raise `consoles-max` in vtium.conf."
         )
     };
     assert_eq!(out.counted, [short(5, "b", 3), short(7, "c", 1)]);
@@ -2119,7 +2176,7 @@ fn consoles_past_the_total_count_against_the_file() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn a_font_set_that_leaves_the_locales_script_to_the_hollow_box_is_noted() {
-    let text = "version = 1\n[look big]\nfont-name = desk\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[look big]\nfont-name = desk\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\n";
     let (_dir, file, trust) = heads_fixture("squeeze", text, 0o644);
     let f = file.display().to_string();
     let frits = file.parent().unwrap().join("frits");
@@ -2167,7 +2224,7 @@ fn a_font_set_that_leaves_the_locales_script_to_the_hollow_box_is_noted() {
     let out = check("hi_IN.UTF-8");
     assert!(out.counted.is_empty(), "{:?}", out.counted);
     let want = format!(
-        "{f}:3: Look \"big\": the font set desk has no glyph for {left} letters that the system's language writes in the Devanagari script. vtium's built-in font has none of them either, so vtium draws each as a hollow box. The installed font Noto Sans Devanagari covers them; add it to the font set with a source=font:Noto Sans Devanagari line."
+        "{f}:3: Look \"big\": the font set desk has no glyph for {left} letters that the system's language writes in the Devanagari script. vtium's built-in font also lacks these letters, so vtium draws each one as a hollow box. The installed font Noto Sans Devanagari has these letters. Add Noto Sans Devanagari to the font set with a source=font:Noto Sans Devanagari line."
     );
     assert!(out.notes.contains(&want), "{:#?}", out.notes);
     let squeezed = |out: &HeadCheck| out.notes.iter().any(|n| n.contains("hollow box"));
@@ -2196,7 +2253,7 @@ fn a_font_set_that_leaves_the_locales_script_to_the_hollow_box_is_noted() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn a_font_a_looks_font_set_lacks_is_noted_with_its_page() {
-    let text = "version = 1\n[look big]\nfont-name = desk\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[look big]\nfont-name = desk\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\n";
     let (_dir, file, trust) = heads_fixture("font-needs", text, 0o644);
     let f = file.display().to_string();
     let frits = file.parent().unwrap().join("frits");
@@ -2239,7 +2296,7 @@ fn a_font_a_looks_font_set_lacks_is_noted_with_its_page() {
             "{f}:3: Font set desk needs the font Gone Mono, version 2.304 or later, and no font of that name is installed. You can get the font from https://example.org/gone. {page}"
         ),
         format!(
-            "{f}:3: Font set desk needs the font Nerd. The installed font of that name lacks the character U+E0B0, so it is a different font, and vtium does not use it. {page}"
+            "{f}:3: Font set desk needs the font Nerd. The installed font of that name is a different font, because that font lacks the character U+E0B0. vtium does not use that font. {page}"
         ),
     ];
     assert_eq!(out.counted, warned, "{out:#?}");
@@ -2251,7 +2308,7 @@ fn a_font_a_looks_font_set_lacks_is_noted_with_its_page() {
     assert_eq!(
         noted,
         [&format!(
-            "{f}:3: Font set desk asks for the font Old Mono, version 3.1 or later, and the installed font is version 3.000. vtium still uses it. {page}"
+            "{f}:3: Font set desk asks for the font Old Mono, version 3.1 or later. The installed font is version 3.000. vtium still uses the installed font. {page}"
         )],
         "{:#?}",
         out.notes
@@ -2271,7 +2328,7 @@ fn a_font_a_looks_font_set_lacks_is_noted_with_its_page() {
     assert_eq!(
         named,
         [&format!(
-            "{f}:3: Font set desk: vtium cannot check whether the fonts it needs are installed: the helper did not start."
+            "{f}:3: Font set desk: vtium cannot tell whether the fonts that the font set needs are installed: the helper did not start."
         )]
     );
 }
@@ -2343,7 +2400,7 @@ fn served_sources(frit: &helper::FritText) -> Result<String, String> {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn a_set_with_no_font_left_names_each_font_from_the_helpers_answer() {
-    let text = "version = 1\n[look big]\nfont-name = desk\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[look big]\nfont-name = desk\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\n";
     let (_dir, file, trust) = heads_fixture("font-needs-none-left", text, 0o644);
     let f = file.display().to_string();
     let frits = file.parent().unwrap().join("frits");
@@ -2387,7 +2444,7 @@ fn a_set_with_no_font_left_names_each_font_from_the_helpers_answer() {
 /// and the result, with the folder kept alive.
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn desk_needs(fixture: &str, frit: &str, layers: &[(&str, &str)]) -> (Scratch, String, HeadCheck) {
-    let text = "version = 1\n[look big]\nfont-name = desk\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[look big]\nfont-name = desk\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\n";
     let (dir, file, trust) = heads_fixture(fixture, text, 0o644);
     let frits = file.parent().unwrap().join("frits");
     std::fs::create_dir_all(frits.join("layers")).unwrap();
@@ -2497,7 +2554,7 @@ fn a_missing_strike_is_named_with_its_sources_version_and_page() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn a_look_naming_a_missing_frit_counts_against_the_file() {
-    let text = "version = 1\n[look big]\nfont-name = desk\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[look big]\nfont-name = desk\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\n";
     let (_dir, file, trust) = heads_fixture("frit", text, 0o644);
     let f = file.display().to_string();
     let frits = file.parent().unwrap().join("frits");
@@ -2514,7 +2571,7 @@ fn a_look_naming_a_missing_frit_counts_against_the_file() {
     assert_eq!(
         missing.counted,
         [format!(
-            "{f}:3: Look \"big\" uses the font \"desk\", and this machine has no font of that name, so vtium draws that look in its built-in font. vtium looked for the font set file \"desk.vtfrit\" in \"{dir}\" and the category folders inside it, and for a kbd console font named \"desk\" in \"/nonexistent/vtium/consolefonts\". Correct the name, or put the font set file \"desk.vtfrit\" in \"{dir}\"."
+            "{f}:3: Look \"big\" uses font \"desk\", which is missing. vtium uses its built-in font for this look. vtium looked for the font set file \"desk.vtfrit\" in \"{dir}\" and in its category folders. vtium also looked for a kbd console font named \"desk\" in \"/nonexistent/vtium/consolefonts\". Correct the name, or put the font set file \"desk.vtfrit\" in \"{dir}\"."
         )]
     );
     assert_eq!(installed.counted, [] as [String; 0]);
@@ -2529,7 +2586,7 @@ fn a_look_naming_a_missing_frit_counts_against_the_file() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn a_look_naming_a_frit_in_another_case_names_the_set() {
-    let text = "version = 1\n[look big]\nfont-name = Desk\n[look small]\nfont-name = Dusk\n[head a]\nlook = big\n[head b]\nlook = small\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[look big]\nfont-name = Desk\n[look small]\nfont-name = Dusk\n[display-group a]\nlook = big\n[display-group b]\nlook = small\n[rules]\ndisplay * -> a\n";
     let (_dir, file, trust) = heads_fixture("frit-case", text, 0o644);
     let f = file.display().to_string();
     let frits = file.parent().unwrap().join("frits");
@@ -2546,10 +2603,10 @@ fn a_look_naming_a_frit_in_another_case_names_the_set() {
         out.counted,
         [
             format!(
-                "{f}:3: Look \"big\" uses the font \"Desk\", and this machine has no font of that name, so vtium draws that look in its built-in font. vtium looked for the font set file \"Desk.vtfrit\" in \"{dir}\" and the category folders inside it, and for a kbd console font named \"Desk\" in \"/nonexistent/vtium/consolefonts\". The font set \"desk\" differs from that name only in case, and font set names match case-sensitively. Correct the name to \"desk\"."
+                "{f}:3: Look \"big\" uses font \"Desk\", which is missing. vtium uses its built-in font for this look. vtium looked for the font set file \"Desk.vtfrit\" in \"{dir}\" and in its category folders. vtium also looked for a kbd console font named \"Desk\" in \"/nonexistent/vtium/consolefonts\". The font set \"desk\" differs from that name only in case. Font set names are case-sensitive. Correct the name to \"desk\"."
             ),
             format!(
-                "{f}:5: Look \"small\" uses the font \"Dusk\", and this machine has no font of that name, so vtium draws that look in its built-in font. vtium looked for the font set file \"Dusk.vtfrit\" in \"{dir}\" and the category folders inside it, and for a kbd console font named \"Dusk\" in \"/nonexistent/vtium/consolefonts\". Correct the name, or put the font set file \"Dusk.vtfrit\" in \"{dir}\"."
+                "{f}:5: Look \"small\" uses font \"Dusk\", which is missing. vtium uses its built-in font for this look. vtium looked for the font set file \"Dusk.vtfrit\" in \"{dir}\" and in its category folders. vtium also looked for a kbd console font named \"Dusk\" in \"/nonexistent/vtium/consolefonts\". Correct the name, or put the font set file \"Dusk.vtfrit\" in \"{dir}\"."
             ),
         ],
         "{out:#?}"
@@ -2565,7 +2622,7 @@ fn a_look_naming_a_frit_in_another_case_names_the_set() {
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn a_looks_frit_the_ownership_check_refuses_is_reported() {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    let text = "version = 1\n[look big]\nfont-name = g\n[look small]\nfont-name = t\n[head a]\nlook = big\n[head b]\nlook = small\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[look big]\nfont-name = g\n[look small]\nfont-name = t\n[display-group a]\nlook = big\n[display-group b]\nlook = small\n[rules]\ndisplay * -> a\n";
     let (_dir, file, trust) = heads_fixture("look-trust", text, 0o644);
     let f = file.display().to_string();
     let frits = file.parent().unwrap().join("frits");
@@ -2593,14 +2650,14 @@ fn a_looks_frit_the_ownership_check_refuses_is_reported() {
     assert_eq!(
         refused,
         [&format!(
-            "{f}:3: Look \"big\": vtium does not read its font set g from \"{g}\", because other users can change \"{g}\" (mode 664). Run `chmod go-w {g}` so that only its owner can change it. vtium draws that look in its built-in font."
+            "{f}:3: Look \"big\": vtium draws this look in its built-in font. vtium does not read the font set g from \"{g}\", because other users can change \"{g}\" (mode 664). Run `chmod go-w {g}` so that only the owner can change that path."
         )]
     );
     let noted: Vec<&String> = out.notes.iter().filter(|l| l.contains("vtfrit")).collect();
     assert_eq!(
         noted,
         [&format!(
-            "{f}:5: Look \"small\": when vtium runs as root, it does not read its font set t from \"{t}\", because \"{t}\" belongs to user {uid}, not to root. Run `chown root:root {t}` to make root the owner. vtium would then draw that look in its built-in font."
+            "{f}:5: Look \"small\": when vtium runs as root, vtium draws this look in its built-in font. vtium as root does not read the font set t from \"{t}\", because \"{t}\" belongs to user {uid}, not to root. Run `chown root:root {t}` to make root the owner."
         )]
     );
 }
@@ -2611,28 +2668,28 @@ fn a_looks_frit_the_ownership_check_refuses_is_reported() {
 // covers: platform.heads.rules
 #[test]
 fn a_whole_file_error_and_a_line_error_say_what_they_drop() {
-    let (out, f) = checked("whole", "version = 2\n[head a]\n", true);
+    let (out, f) = checked("whole", "version = 2\n[display-group a]\n", true);
     assert_eq!(
         out.counted,
         [
             format!(
-                "{f}:1: vtium does not know version \"2\"; it reads only `version = 1`. Change the version line to `version = 1`."
+                "{f}:1: vtium does not know version \"2\". vtium reads only `version = 1`. Change the version line to `version = 1`."
             ),
             format!(
-                "{f}:1: Because of this error, vtium ignores the whole file except its `policy` line."
+                "{f}:1: Because of this error, vtium ignores everything except the `policy` line."
             ),
         ]
     );
     let (out, f) = checked(
         "line",
-        "version = 1\n[head a]\npolicy = closed\n[rules]\ndisplay * -> a\n",
+        "version = 1\n[display-group a]\npolicy = closed\n[rules]\ndisplay * -> a\n",
         true,
     );
     assert_eq!(
         out.counted,
         [
             format!(
-                "{f}:3: `policy` must be at the top of vtium.conf, above the first section, so vtium ignores this line. Move it there, beside `version`."
+                "{f}:3: vtium ignores this line. `policy` must be at the top of vtium.conf, above the first section. Move the line there, beside `version`."
             ),
             format!("{f}:3: Because of this error, vtium ignores this line."),
         ]
@@ -2646,7 +2703,7 @@ fn a_whole_file_error_and_a_line_error_say_what_they_drop() {
 fn a_policy_line_inside_a_section_leaves_the_top_levels_standing() {
     let (out, f) = checked(
         "in-section",
-        "version = 1\npolicy = open\n[head a]\npolicy = closed\n[rules]\ndisplay * -> a\n",
+        "version = 1\npolicy = open\n[display-group a]\npolicy = closed\n[rules]\ndisplay * -> a\n",
         true,
     );
     assert_eq!(verdict(&out, &f), [PARTLY_OPEN, PARTLY_OPEN_POLICY]);
@@ -2659,7 +2716,7 @@ fn a_policy_line_inside_a_section_leaves_the_top_levels_standing() {
 fn a_partly_broken_open_file_says_isolated_is_ignored() {
     let (out, f) = checked(
         "isolated",
-        "version = 1\n[head a]\nisolated = yes\n[rules]\ndisplay * -> a\ndisplay * -> b\n",
+        "version = 1\n[display-group a]\nisolated = yes\n[rules]\ndisplay * -> a\ndisplay * -> b\n",
         true,
     );
     assert_eq!(verdict(&out, &f), [PARTLY_OPEN, PARTLY_UNSET_POLICY]);
@@ -2671,7 +2728,7 @@ fn a_partly_broken_open_file_says_isolated_is_ignored() {
 fn a_head_no_rule_names_is_a_note() {
     let (out, f) = checked(
         "unnamed",
-        "version = 1\n[head a]\n[head b]\n[rules]\ndisplay * -> a\n",
+        "version = 1\n[display-group a]\n[display-group b]\n[rules]\ndisplay * -> a\n",
         true,
     );
     assert_eq!(out.counted, [] as [String; 0]);
@@ -2679,7 +2736,7 @@ fn a_head_no_rule_names_is_a_note() {
         out.notes,
         [
             format!(
-                "{f}:3: Head \"b\" is not used: no rule sends a display or input device to it. Add a rule that sends a display to it, or remove the head."
+                "{f}:3: No rule sends a display or input device to display group \"b\". Add a rule that sends a display to \"b\", or remove the display group."
             ),
             format!("{f}: {RULES_ALONE}"),
             format!("{f}: {AS_WRITTEN}"),
@@ -2718,11 +2775,11 @@ fn remarked(name: &str, text: &str, devices: &[Identity]) -> (Vec<String>, Vec<S
 
 /// What a check against the devices present counts of a file whose
 /// display rules send no display present to a head (ADR-1403 D3).
-const NO_DISPLAY_SENT: &str = "No connected display reaches a head: no rule matches display \"display 1\", so it stays off. Add a display rule that sends it to a head.";
+const NO_DISPLAY_SENT: &str = "No connected display reaches a display group: display \"display 1\" stays off, because no rule matches the display. Add a display rule that sends \"display 1\" to a display group.";
 
 /// What it counts of a file whose only head is isolated, with no
 /// input rule that sends a keyboard to it.
-const ISOLATED: &str = "Head \"a\" is isolated, so roaming keyboards do not reach it. Add an input rule that sends a keyboard to \"a\", or write `isolated = no` in its section.";
+const ISOLATED: &str = "Display group \"a\" is isolated. Keyboards that go to the active terminal never reach an isolated display group. Add an input rule that sends a keyboard to \"a\", or write `isolated = no` in the section of \"a\".";
 
 /// A display, a keyboard and a joystick, each named.
 fn present() -> Vec<Identity> {
@@ -2745,14 +2802,14 @@ fn present() -> Vec<Identity> {
 fn what_falls_to_the_open_policy_is_noted() {
     let (counted, notes) = remarked(
         "fell-open",
-        "version = 1\n[head a]\n[rules]\ndisplay * -> a\ninput class:joystick -> a\n",
+        "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\ninput class:joystick -> a\n",
         &present(),
     );
     assert_eq!(counted, [] as [String; 0]);
     assert_eq!(
         notes,
         [
-            "No rule matches input device \"Keyboard A\", so with the open policy it types into the active head. Add an `input` rule to send it somewhere else.",
+            "No rule matches input device \"Keyboard A\". With the open policy, the input of \"Keyboard A\" goes to the active terminal. To send the device somewhere else, add an `input` rule.",
         ]
     );
 }
@@ -2765,7 +2822,7 @@ fn what_falls_to_the_open_policy_is_noted() {
 fn no_head_that_can_be_active_is_noted() {
     let (counted, notes) = remarked(
         "no-active",
-        "version = 1\npolicy = closed\n[head a]\nisolated = no\n[rules]\n\
+        "version = 1\npolicy = closed\n[display-group a]\nisolated = no\n[rules]\n\
          input class:keyboard -> a\ninput * -> ignore\n",
         &present(),
     );
@@ -2773,9 +2830,9 @@ fn no_head_that_can_be_active_is_noted() {
     assert_eq!(
         notes,
         [
-            "head a has only one keyboard, \"Keyboard A\"",
+            "display group a has only one keyboard, \"Keyboard A\"",
             vtium_settings::messages::words::REMARK_NO_ACTIVE_HEAD,
-            "No rule matches display \"DP-1\", so it stays off. Add a `display` rule for it if a head should use it.",
+            "Display \"DP-1\" stays off, because no rule matches the display. If a display group should use the display, add a `display` rule for the display.",
         ]
     );
 }
@@ -2787,22 +2844,22 @@ fn no_head_that_can_be_active_is_noted() {
 fn a_closed_lockout_is_noted_first() {
     let (counted, notes) = remarked(
         "fell-closed",
-        "version = 1\npolicy = closed\n[head a]\nisolated = no\n[rules]\ndisplay * -> a\n",
+        "version = 1\npolicy = closed\n[display-group a]\nisolated = no\n[rules]\ndisplay * -> a\n",
         &present(),
     );
     assert_eq!(
         counted,
         [
-            "No keyboard reaches head \"a\", which shows on \"display 1\". Add an input rule that sends a keyboard to \"a\" or to `roaming`."
+            "No keyboard reaches display group \"a\", which shows on \"display 1\". Add an input rule that sends a keyboard to \"a\" or to `roaming`."
         ]
     );
     assert_eq!(
         notes,
         [
-            "No keyboard reaches any head, so with the closed policy nobody can type at this machine. Before you install the file, send a keyboard to a head, or to `roaming` with a head that is not isolated.",
+            "No keyboard reaches a display group. With the closed policy, nobody can type at this machine. Before you install the file, send a keyboard to a display group, or to `roaming` with a display group that is not isolated.",
             words::EVERY_KEYBOARD_IGNORED,
-            "No rule matches input device \"Keyboard A\", so with the closed policy vtium ignores it. Add an `input` rule for it if it should reach a head.",
-            "No rule matches input device \"Pad\", so with the closed policy vtium ignores it. Add an `input` rule for it if it should reach a head.",
+            "No rule matches input device \"Keyboard A\". With the closed policy, vtium ignores the device. If the device should reach a display group, add an `input` rule for the device.",
+            "No rule matches input device \"Pad\". With the closed policy, vtium ignores the device. If the device should reach a display group, add an `input` rule for the device.",
         ]
     );
 }
@@ -2814,7 +2871,7 @@ fn a_closed_lockout_is_noted_first() {
 fn every_head_isolated_is_noted() {
     let (counted, notes) = remarked(
         "isolated-all",
-        "version = 1\npolicy = closed\n[head a]\n[rules]\ndisplay * -> a\n\
+        "version = 1\npolicy = closed\n[display-group a]\n[rules]\ndisplay * -> a\n\
          input class:keyboard -> a\ninput * -> ignore\n",
         &present(),
     );
@@ -2822,8 +2879,8 @@ fn every_head_isolated_is_noted() {
     assert_eq!(
         notes,
         [
-            "head a has only one keyboard, \"Keyboard A\"",
-            "Every head is isolated, so no keyboard can switch the VT and no head can be the active head. A head gets only the keyboards its own rules send to it. Write `isolated = no` in a head's section if a keyboard should roam to it."
+            "display group a has only one keyboard, \"Keyboard A\"",
+            "Every display group is isolated. No keyboard can switch the VT. No display group can be active. A display group gets only the keyboards that its own rules send there. If keyboards that go to the active terminal should reach a display group, write `isolated = no` in the section of that display group."
         ]
     );
 }
@@ -2835,15 +2892,15 @@ fn every_head_isolated_is_noted() {
 fn a_partly_broken_open_files_devices_walk_the_shipped_tail() {
     let (counted, notes) = remarked(
         "fell-tail",
-        "version = 1\n[head a]\n[rules]\ndisplay * -> a\ndisplay * -> b\n",
+        "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\ndisplay * -> b\n",
         &present(),
     );
     assert_eq!(counted.len(), 2, "{counted:?}");
     assert_eq!(
         notes,
         [
-            "No working rule matches input device \"Keyboard A\", so it goes on to the built-in rules and types into the active head. Fix the file's errors, or add an `input` rule to send it somewhere else.",
-            "No working rule matches input device \"Pad\", so it goes on to the built-in rules, which ignore it. Fix the file's errors, or add an `input` rule for it if it should reach a head.",
+            "No working rule matches input device \"Keyboard A\". The device goes on to the built-in rules, which send the input of \"Keyboard A\" to the active terminal. Correct the errors in the file, or add an `input` rule that sends the device somewhere else.",
+            "No working rule matches input device \"Pad\". The device goes on to the built-in rules, which ignore the device. Correct the errors in the file. Or, if the device should reach a display group, add an `input` rule for the device.",
         ]
     );
 }
@@ -2857,19 +2914,19 @@ fn a_partly_broken_open_files_devices_walk_the_shipped_tail() {
 // covers: platform.heads.guards
 #[test]
 fn the_first_head_no_rule_names_is_lit_by_the_display_guard_only_for_a_file_with_errors() {
-    let file = "version = 1\n[head a]\n[rules]\ninput * -> roaming\n";
-    let unused = "Head \"a\" is not used: no rule sends a display or input device to it. Add a rule that sends a display to it, or remove the head.";
+    let file = "version = 1\n[display-group a]\n[rules]\ninput * -> roaming\n";
+    let unused = "No rule sends a display or input device to display group \"a\". Add a rule that sends a display to \"a\", or remove the display group.";
     let (counted, notes) = remarked("unnamed", file, &present());
     assert_eq!(counted, [NO_DISPLAY_SENT]);
     assert_eq!(
         notes,
         [
             vtium_settings::messages::words::REMARK_NO_ACTIVE_HEAD.to_owned(),
-            "No rule matches display \"DP-1\", so it stays off. Add a `display` rule for it if a head should use it.".to_owned(),
+            "Display \"DP-1\" stays off, because no rule matches the display. If a display group should use the display, add a `display` rule for the display.".to_owned(),
             format!("2: {unused}"),
         ]
     );
-    let lit = "No rule names head \"a\". Because the file has errors, vtium gives it the boot display under the open policy when no other head has a display. Add a rule that sends a display to it, or remove the head.";
+    let lit = "No rule names display group \"a\". Under the open policy, vtium gives the boot display to \"a\" when no other display group has a display, because the file has errors. Add a rule that sends a display to \"a\", or remove the display group.";
     let broken = format!("{file}input path:usb-0:9 -> nowhere\n");
     let (_, notes) = remarked("unnamed-guard", &broken, &present());
     assert!(notes.contains(&format!("2: {lit}")), "{notes:?}");
@@ -2898,7 +2955,7 @@ fn dark() -> Vec<Identity> {
 fn an_input_that_roams_with_no_active_head_is_noted_as_reaching_none() {
     let (counted, notes) = remarked(
         "roams-nowhere",
-        "version = 1\n[head a]\nisolated = yes\n[head b]\n[rules]\ndisplay * -> a\n\
+        "version = 1\n[display-group a]\nisolated = yes\n[display-group b]\n[rules]\ndisplay * -> a\n\
          input class:joystick -> a\n",
         &present(),
     );
@@ -2907,18 +2964,18 @@ fn an_input_that_roams_with_no_active_head_is_noted_as_reaching_none() {
         notes,
         [
             vtium_settings::messages::words::REMARK_NO_ACTIVE_HEAD,
-            "Input device \"Keyboard A\" reaches no head: no rule matches it, so with the open policy it roams, but no head that can be active has a connected display. Add an `input` rule that sends it to a head.",
-            "4: Head \"b\" is not used: no rule sends a display or input device to it. Add a rule that sends a display to it, or remove the head.",
+            "Input device \"Keyboard A\" reaches no display group. With the open policy, the input of a device that no rule matches goes to the active terminal. But no display group that can be active has a connected display. Add an `input` rule that sends the device to a display group.",
+            "4: No rule sends a display or input device to display group \"b\". Add a rule that sends a display to \"b\", or remove the display group.",
         ]
     );
     let (counted, notes) = remarked(
         "roams-nowhere-tail",
-        "version = 1\n[head a]\n[rules]\ndisplay * -> a\ndisplay * -> b\n",
+        "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\ndisplay * -> b\n",
         &dark(),
     );
     assert_eq!(counted.len(), 2, "{counted:?}");
     assert!(
-        notes.contains(&"Input device \"Keyboard A\" reaches no head: no working rule matches it, so it goes on to the built-in rules and roams, but no head that can be active has a connected display. Fix the file's errors, or add an `input` rule that sends it to a head.".to_owned()),
+        notes.contains(&"Input device \"Keyboard A\" reaches no display group. No working rule matches the device. The built-in rules send the input of the device to the active terminal. But no display group that can be active has a connected display. Correct the errors in the file, or add an `input` rule that sends the device to a display group.".to_owned()),
         "{notes:?}"
     );
 }
@@ -2930,14 +2987,14 @@ fn an_input_that_roams_with_no_active_head_is_noted_as_reaching_none() {
 fn a_closed_keyboard_roaming_with_no_active_head_is_a_lockout() {
     let (counted, notes) = remarked(
         "roams-closed",
-        "version = 1\npolicy = closed\n[head a]\n[rules]\ndisplay * -> a\ninput * -> roaming\n",
+        "version = 1\npolicy = closed\n[display-group a]\n[rules]\ndisplay * -> a\ninput * -> roaming\n",
         &present(),
     );
     assert_eq!(counted, [ISOLATED]);
     assert_eq!(
         notes.first().map(String::as_str),
         Some(
-            "No keyboard reaches any head, so with the closed policy nobody can type at this machine. Before you install the file, send a keyboard to a head, or to `roaming` with a head that is not isolated."
+            "No keyboard reaches a display group. With the closed policy, nobody can type at this machine. Before you install the file, send a keyboard to a display group, or to `roaming` with a display group that is not isolated."
         ),
         "{notes:?}"
     );
@@ -2951,11 +3008,11 @@ fn a_file_the_start_drops_draws_no_device_notes() {
     for (name, file) in [
         (
             "dropped-version",
-            "version = 2\n[head a]\n[rules]\ninput * -> a\n",
+            "version = 2\n[display-group a]\n[rules]\ninput * -> a\n",
         ),
         (
             "dropped-heads",
-            "version = 1\n[head kiosk]\nconsoles = 0\n[rules]\ninput * -> kiosk\n",
+            "version = 1\n[display-group kiosk]\nconsoles = 0\n[rules]\ninput * -> kiosk\n",
         ),
     ] {
         let (counted, notes) = remarked(name, file, &present());
@@ -2977,7 +3034,7 @@ fn a_file_the_start_drops_draws_no_device_notes() {
 fn the_first_cuts_guards_and_rescue_count_against_the_file() {
     let (out, f) = checked(
         "guards",
-        "version = 1\n[head kiosk]\nrescue = off\n[rules]\ndisplay * -> kiosk\n\
+        "version = 1\n[display-group kiosk]\nrescue = off\n[rules]\ndisplay * -> kiosk\n\
          [guards]\nanti-lockout = off\n",
         true,
     );
@@ -2988,7 +3045,10 @@ fn the_first_cuts_guards_and_rescue_count_against_the_file() {
             .any(|c| c.starts_with(&format!("{f}:{line}: ")) && c.contains(word))
     };
     assert!(at(3, "`isolated = yes`"), "{counted:?}");
-    assert!(at(3, "vtium ignores this line."), "{counted:?}");
+    assert!(
+        at(3, vtium_settings::messages::words::DROPS_LINE),
+        "{counted:?}"
+    );
     assert!(at(6, "`policy`"), "{counted:?}");
     assert_eq!(
         out.notes,
@@ -3002,7 +3062,7 @@ fn the_first_cuts_guards_and_rescue_count_against_the_file() {
 fn input_reaching_a_head_by_id_or_name_alone_is_a_note() {
     let (out, f) = checked(
         "weak",
-        "version = 1\n[head desk]\n[rules]\ndisplay * -> desk\n\
+        "version = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\n\
          input id:046d:c52b -> desk\ninput name:Foo* -> desk\n\
          input id:046d:c52c path:pci-0000:00:14.0-usb-0:1 -> desk\n",
         true,
@@ -3031,7 +3091,7 @@ fn input_reaching_a_head_by_id_or_name_alone_is_a_note() {
 // the card's path from sysfs there, and are not noted
 #[test]
 fn without_a_udev_daemon_each_rule_needing_one_is_noted_with_its_key() {
-    let text = "version = 1\n[head desk]\n[rules]\n\
+    let text = "version = 1\n[display-group desk]\n[rules]\n\
                 display card:pci-0000:03:00.0 -> desk\n\
                 display connector:pci-0000:03:00.0/DP-* -> desk\n\
                 display edid:AAA:0x0001:LARGE00001 -> desk\n\
@@ -3062,7 +3122,7 @@ fn without_a_udev_daemon_each_rule_needing_one_is_noted_with_its_key() {
 // rule is noted as unchecked, with or without a udev daemon
 #[test]
 fn each_connector_path_rule_is_noted_as_unchecked_against_the_displays_present() {
-    let text = "version = 1\n[head desk]\n[head hub]\n[rules]\n\
+    let text = "version = 1\n[display-group desk]\n[display-group hub]\n[rules]\n\
                 display connector-path:mst:63-1 -> hub\n\
                 display edid:AAA:0x0001:LARGE00001 -> desk\n\
                 display connector-path:mst:63-2 edid:BBB:0x0002:X -> hub\n\
@@ -3077,9 +3137,9 @@ fn each_connector_path_rule_is_noted_as_unchecked_against_the_displays_present()
             .collect();
         let none = |line: usize| {
             format!(
-                "{f}:{line}: `connector-path:` is not checked against the connected \
-                 displays, because check-config does not open the graphics card; vtium \
-                 matches it when it finds the display"
+                "{f}:{line}: check-config does not check `connector-path:` against the \
+                 connected displays, because check-config does not open the graphics \
+                 card. vtium matches `connector-path:` when vtium finds the display."
             )
         };
         assert_eq!(mst, [&none(5), &none(7)], "udev {udev}");
@@ -3098,7 +3158,7 @@ fn an_absent_head_file_is_a_note_and_an_absent_candidate_an_error() {
         HeadCheck {
             counted: Vec::new(),
             notes: vec![format!(
-                "{shown}: There is no vtium.conf here, so vtium starts with its built-in configuration and shows no notice."
+                "{shown}: vtium starts with its built-in configuration and shows no notice, because there is no vtium.conf here."
             )],
             refused: false,
             missing_fonts: 0,
@@ -3126,20 +3186,20 @@ fn an_absent_head_file_is_a_note_and_an_absent_candidate_an_error() {
 // (the recommendation, CANDIDATE_OWNERSHIP_COUNTS)
 #[test]
 fn ownership_counts_for_the_installed_file_and_is_a_note_for_a_candidate() {
-    let text = "version = 1\n[head desk]\n[rules]\ndisplay * -> desk\ninput * -> desc\n";
+    let text = "version = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\ninput * -> desc\n";
     let (_dir, file, trust) = heads_fixture("owner", text, 0o666);
     let f = file.display().to_string();
     // ADR-1403 D3: the refusal names the path, its mode and the
     // command that mends it
     let untrusted = format!(
-        "{f}: vtium ignores this file and uses its built-in configuration, because other users can change \"{f}\" (mode 666). Run `chmod go-w {f}` so that only its owner can change it."
+        "{f}: vtium uses its built-in configuration. vtium ignores this file because other users can change \"{f}\" (mode 666). Run `chmod go-w {f}` so that only the owner can change that path."
     );
     let installed = conf_file(&file, false, &trust, &machine(true), &caps(4));
     assert_eq!(installed.counted, [untrusted]);
     assert_eq!(
         installed.notes,
         [format!(
-            "{f}: vtium does not read a file it does not trust, so it starts with its built-in configuration and shows `vtium.conf not used: running the built-in configuration.`."
+            "{f}: vtium starts with its built-in configuration and shows `vtium.conf not used: running the built-in configuration.`, because vtium does not trust this file."
         )]
     );
     let candidate = conf_file(&file, true, &trust, &machine(true), &caps(4));
@@ -3147,7 +3207,7 @@ fn ownership_counts_for_the_installed_file_and_is_a_note_for_a_candidate() {
         candidate.notes,
         [
             format!(
-                "{f}: Other users can change \"{f}\" (mode 666). That is fine for a check: vtium reads the file once it is installed, owned by root and writable only by root."
+                "{f}: Other users can change \"{f}\" (mode 666). A check can read such a file. vtium reads the file after the install, when root owns the file and only root can change it."
             ),
             format!("{f}: {RULES_ALONE}"),
             format!("{f}: {PARTLY_OPEN}"),
@@ -3158,10 +3218,10 @@ fn ownership_counts_for_the_installed_file_and_is_a_note_for_a_candidate() {
         candidate.counted,
         [
             format!(
-                "{f}:5: This rule sends devices to head \"desc\", but the file has no head of that name. Correct the name, or add a `[head NAME]` section for it."
+                "{f}:5: This rule sends devices to display group \"desc\", but the file has no display group of that name. Correct the name, or add a `[display-group NAME]` section for \"desc\"."
             ),
             format!(
-                "{f}:5: Because of this error, vtium ignores this rule, and each device goes on to the next rule."
+                "{f}:5: Because of this error, vtium skips this rule and checks each device against the next rule."
             ),
         ]
     );
@@ -3173,7 +3233,7 @@ fn ownership_counts_for_the_installed_file_and_is_a_note_for_a_candidate() {
 #[test]
 fn device_findings_name_idle_rules_and_lockouts_with_the_device_escaped() {
     use vtium_settings::{Class, parse};
-    let text = "version = 1\n[head desk]\n[head panel]\n[rules]\n\
+    let text = "version = 1\n[display-group desk]\n[display-group panel]\n[rules]\n\
                 display * -> desk\n\
                 input name:Keyb* -> desk\n\
                 input class:mouse -> panel\n\
@@ -3187,8 +3247,8 @@ fn device_findings_name_idle_rules_and_lockouts_with_the_device_escaped() {
         device_findings(path, &config, &[Identity::display(), keyboard, mouse], &[]),
         [
             "/etc/vtium/heads.conf:8: the rule matches no connected device",
-            "/etc/vtium/heads.conf: head desk has only one keyboard, \"Keyb\\u{1b}[2J\"",
-            "/etc/vtium/heads.conf: head panel has mice but no keyboard: every keyboard goes to another head",
+            "/etc/vtium/heads.conf: display group desk has only one keyboard, \"Keyb\\u{1b}[2J\"",
+            "/etc/vtium/heads.conf: display group panel has mice but no keyboard: every keyboard goes to another display group",
         ]
     );
 }
@@ -3286,7 +3346,7 @@ use crate::console::{Enabled, Mode};
 /// A laptop's file: a head with no `vt` and a head on `vts`.
 fn two_heads_on(vts: &str) -> String {
     format!(
-        "version = 1\n[head console]\n[head terminal-1]\nvt = {vts}\n[rules]\ndisplay card:card1 -> terminal-1\ndisplay * -> console\n"
+        "version = 1\n[display-group console]\n[display-group terminal-1]\nvt = {vts}\n[rules]\ndisplay card:card1 -> terminal-1\ndisplay * -> console\n"
     )
 }
 
@@ -3318,7 +3378,7 @@ fn a_head_on_vts_where_vtium_is_not_enabled_is_noted_with_the_command() {
     assert_eq!(out.counted, Vec::<String>::new());
     assert!(
         out.notes.contains(&format!(
-            "{f}:3: Head terminal-1 runs only on VT 12, and vtium is not enabled on VT 12, so nothing shows this head. To enable vtium there, run sudo vtium console enable --direct 12."
+            "{f}:3: No display shows display group terminal-1. Display group terminal-1 runs only on VT 12, and vtium is not enabled on VT 12. To enable vtium on VT 12, run sudo vtium console enable --direct 12."
         )),
         "{:#?}",
         out.notes
@@ -3330,7 +3390,7 @@ fn a_head_on_vts_where_vtium_is_not_enabled_is_noted_with_the_command() {
     let (out, f) = vt_notes("vt-two", &two_heads_on("7 12"), VtsEnabled::On(&seat));
     assert!(
         out.notes.contains(&format!(
-            "{f}:3: Head terminal-1 runs only on VTs 7 and 12, and vtium is enabled on none of them, so nothing shows this head. To enable vtium on VT 7, run sudo vtium console enable --seat 7."
+            "{f}:3: No display shows display group terminal-1. Display group terminal-1 runs only on VTs 7 and 12, and vtium is enabled on none of them. To enable vtium on VT 7, run sudo vtium console enable --seat 7."
         )),
         "{:#?}",
         out.notes
@@ -3364,7 +3424,7 @@ fn where_the_enabled_vts_were_not_read_the_check_says_so() {
             "{:#?}",
             out.notes
         );
-        let text = "version = 1\n[head console]\n[rules]\ndisplay * -> console\n";
+        let text = "version = 1\n[display-group console]\n[rules]\ndisplay * -> console\n";
         let (out, _) = vt_notes("vt-none", text, vts);
         assert!(
             !out.notes.iter().any(|n| n.contains(line)),
@@ -3398,7 +3458,7 @@ fn check_config_reads_the_systemd_links_of_its_host() {
         gpu: false,
         sessions: Sessions::Run,
     };
-    let off = "Head terminal-1 runs only on VT 12, and vtium is not enabled on VT 12";
+    let off = "Display group terminal-1 runs only on VT 12, and vtium is not enabled on VT 12";
     let out = outcome_on(&[f.as_str()], &host);
     assert_eq!(out.status, 0, "{:#?}", out.stderr);
     assert!(
@@ -3433,7 +3493,7 @@ fn check_config_reads_the_systemd_links_of_its_host() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn the_drafts_font_sets_count_in_place_of_the_installed_ones() {
-    let text = "version = 1\n[look big]\nfont-name = desk\n[look small]\nfont-name = old\n[head a]\nlook = big\n[head b]\nlook = small\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[look big]\nfont-name = desk\n[look small]\nfont-name = old\n[display-group a]\nlook = big\n[display-group b]\nlook = small\n[rules]\ndisplay * -> a\n";
     let (dir, file, _) = heads_fixture("draft-frits", text, 0o644);
     let f = file.display().to_string();
     let frits = dir.join("frits");
@@ -3457,7 +3517,7 @@ fn the_drafts_font_sets_count_in_place_of_the_installed_ones() {
     };
     let missing = |name: &str, line: usize| {
         format!(
-            "{f}:{line}: Look \"{}\" uses the font \"{name}\", and this machine has no font of that name, so vtium draws that look in its built-in font. vtium looked for the font set file \"{name}.vtfrit\" in \"{}\" and the category folders inside it. Correct the name, or put the font set file \"{name}.vtfrit\" in \"{}\".",
+            "{f}:{line}: Look \"{}\" uses font \"{name}\", which is missing. vtium uses its built-in font for this look. vtium looked for the font set file \"{name}.vtfrit\" in \"{}\" and in its category folders. Correct the name, or put the font set file \"{name}.vtfrit\" in \"{}\".",
             if name == "desk" { "big" } else { "small" },
             frits.display(),
             frits.display()
@@ -3531,7 +3591,7 @@ fn the_font_set_options_belong_to_check_config_and_name_a_font_set_file() {
     let l = load(&[WITH_FRIT, &good, "--without-frit=old"]);
     assert_eq!(
         reported(&l),
-        ["unknown key \"--with-frit\", ignored"],
+        ["vtium ignores the unknown key \"--with-frit\""],
         "the first of the options is the one reported"
     );
     assert_eq!(l.draft_frits, DraftFrits::default());
@@ -3539,7 +3599,10 @@ fn the_font_set_options_belong_to_check_config_and_name_a_font_set_file() {
     // plain start reports the unknown option once, and nothing more
     let absent = dir.join("absent.vtfrit").display().to_string();
     let l = load(&[WITH_FRIT, &absent]);
-    assert_eq!(reported(&l), ["unknown key \"--with-frit\", ignored"]);
+    assert_eq!(
+        reported(&l),
+        ["vtium ignores the unknown key \"--with-frit\""]
+    );
     for bad in [
         dir.join("desk.conf"),
         dir.join("absent.vtfrit"),
@@ -3551,7 +3614,7 @@ fn the_font_set_options_belong_to_check_config_and_name_a_font_set_file() {
         assert_eq!(
             reported(&l),
             [format!(
-                "--with-frit \"{}\" is not a font set file. It needs a regular file named NAME.vtfrit, where NAME is a font set's name. Because of this error, check-config ignores this option.",
+                "--with-frit \"{}\" is not a font set file. --with-frit needs a regular file named NAME.vtfrit, where NAME is the name of a font set. Because of this error, check-config ignores this option.",
                 bad.escape_debug()
             )],
             "{bad}"
@@ -3559,7 +3622,10 @@ fn the_font_set_options_belong_to_check_config_and_name_a_font_set_file() {
         assert_eq!(l.draft_frits, DraftFrits::default(), "{bad}");
     }
     let l = load(&[SUBCOMMAND, WITHOUT_FRIT]);
-    assert_eq!(reported(&l), ["--without-frit needs a value, ignored"]);
+    assert_eq!(
+        reported(&l),
+        ["--without-frit needs a value, so vtium ignores this setting"]
+    );
 }
 
 // ADR-1005 D10: a vtium.conf written for an earlier release binds its
@@ -3570,7 +3636,7 @@ fn the_font_set_options_belong_to_check_config_and_name_a_font_set_file() {
 fn an_old_key_binding_name_is_a_note_and_the_check_passes() {
     let (_dir, file, _) = heads_fixture(
         "renamed",
-        "grab-paste=<Alt>p\ngrab-reboot=<Ctrl><Alt>Delete\nversion = 1\n[head a]\n[rules]\ndisplay * -> a\ninput path:pci-0000:00:14.0-usb-0:1 -> a\n",
+        "grab-paste=<Alt>p\ngrab-reboot=<Ctrl><Alt>Delete\nversion = 1\n[display-group a]\n[rules]\ndisplay * -> a\ninput path:pci-0000:00:14.0-usb-0:1 -> a\n",
         0o644,
     );
     let f = file.display().to_string();
@@ -3597,10 +3663,54 @@ fn an_old_key_binding_name_is_a_note_and_the_check_passes() {
         (2, "grab-reboot", "key-reboot"),
     ] {
         let note = format!(
-            "{f}:{n}: {old} is now called {new}. vtium reads {old} as {new} for now; rename it"
+            "{f}:{n}: {old} is now called {new}. vtium reads {old} as {new} for now. Rename {old} to {new}."
         );
         assert!(out.stdout.contains(&note), "{note}: {:?}", out.stdout);
     }
+}
+
+// ADR-1520 D8: a vtium.conf whose only difference from a clean file is
+// the old heading `[head NAME]` checks as the clean file does: no line
+// on standard error, status 0, and the same notes and summary on
+// standard output, with one note more that names the new heading. vtium
+// reads the old heading as the new one for one release, as it reads an
+// old key name.
+#[test]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn an_old_heading_is_a_note_and_the_check_passes() {
+    let clean = "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\ninput path:pci-0000:00:14.0-usb-0:1 -> a\n";
+    let (_dir, file, _) = heads_fixture("old-heading-passes", clean, 0o644);
+    let f = file.display().to_string();
+    let host = Host {
+        conf_file: file.with_file_name("installed.conf"),
+        udev_control: file.clone(),
+        roots: nowhere(),
+        frits: PathBuf::from("/nonexistent/vtium/frits"),
+        frit_trust: font::trust(),
+        systemd_root: PathBuf::from("/nonexistent/vtium/root"),
+        console_fonts: Vec::new(),
+        batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions: Sessions::Run,
+    };
+    let run = || {
+        let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", f.as_str()]
+            .iter()
+            .map(OsString::from)
+            .collect();
+        outcome(&config::load(&args, &mut config::read_bytes), &host)
+    };
+    let new = run();
+    assert_eq!((new.status, &new.stderr), (0, &Vec::<String>::new()));
+    std::fs::write(&file, clean.replace("[display-group a]", "[head a]")).unwrap();
+    let old = run();
+    assert_eq!((old.status, &old.stderr), (0, &Vec::<String>::new()));
+    let note = format!(
+        "{f}:2: [head a] is the old name of this section. vtium reads it as [display-group a]. Write [display-group a]."
+    );
+    assert!(old.stdout.contains(&note), "{note}: {:?}", old.stdout);
+    let rest: Vec<&String> = old.stdout.iter().filter(|l| **l != note).collect();
+    assert_eq!(rest, new.stdout.iter().collect::<Vec<_>>());
 }
 
 // the installed head file is the host's, read as the start reads it,
@@ -3610,7 +3720,7 @@ fn an_old_key_binding_name_is_a_note_and_the_check_passes() {
 fn the_installed_head_file_and_the_udev_socket_are_the_hosts() {
     let (_dir, file, _) = heads_fixture(
         "host",
-        "version = 1\n[head a]\n[rules]\ndisplay * -> a\ninput path:pci-0000:00:14.0-usb-0:1 -> a\n",
+        "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\ninput path:pci-0000:00:14.0-usb-0:1 -> a\n",
         0o644,
     );
     let f = file.display().to_string();
@@ -3631,13 +3741,13 @@ fn the_installed_head_file_and_the_udev_socket_are_the_hosts() {
     assert_eq!(
         out.stderr,
         [format!(
-            "{f}: vtium ignores this file and uses its built-in configuration, because \"{f}\" belongs to user {}, not to root. Run `chown root:root {f}` to make root the owner.",
+            "{f}: vtium uses its built-in configuration. vtium ignores this file because \"{f}\" belongs to user {}, not to root. Run `chown root:root {f}` to make root the owner.",
             rustix::process::geteuid().as_raw()
         ),]
     );
     assert!(
         out.stdout.contains(&format!(
-            "{f}: vtium does not read a file it does not trust, so it starts with its built-in configuration and shows `vtium.conf not used: running the built-in configuration.`."
+            "{f}: vtium starts with its built-in configuration and shows `vtium.conf not used: running the built-in configuration.`, because vtium does not trust this file."
         )),
         "{:?}",
         out.stdout
@@ -3675,7 +3785,7 @@ fn the_installed_head_file_and_the_udev_socket_are_the_hosts() {
         out.stdout
             .iter()
             .any(|n| n.ends_with(
-                "absent.conf: There is no vtium.conf here, so vtium starts with its built-in configuration and shows no notice."
+                "absent.conf: vtium starts with its built-in configuration and shows no notice, because there is no vtium.conf here."
             ))
     );
 }
@@ -3689,7 +3799,7 @@ fn the_installed_head_file_and_the_udev_socket_are_the_hosts() {
 fn the_installed_file_named_as_the_candidate_is_checked_as_installed() {
     let (_dir, file, _) = heads_fixture(
         "same",
-        "version = 1\n[head a]\n[rules]\ndisplay * -> a\n",
+        "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\n",
         0o644,
     );
     let link = file.with_file_name("link.conf");
@@ -3713,7 +3823,7 @@ fn the_installed_file_named_as_the_candidate_is_checked_as_installed() {
         assert_eq!(
             out.stderr,
             [format!(
-                "{n}: vtium ignores this file and uses its built-in configuration, because \"{n}\" belongs to user {}, not to root. Run `chown root:root {n}` to make root the owner.",
+                "{n}: vtium uses its built-in configuration. vtium ignores this file because \"{n}\" belongs to user {}, not to root. Run `chown root:root {n}` to make root the owner.",
                 rustix::process::geteuid().as_raw()
             )],
             "{named:?}"
@@ -3727,7 +3837,7 @@ fn the_installed_file_named_as_the_candidate_is_checked_as_installed() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn each_font_set_is_asked_each_question_once() {
-    let text = "font-name=desk\nversion = 1\n[look big]\nfont-name = desk\n[look small]\nfont-name = desk\n[head a]\nlook = big\n[head b]\nlook = small\n[rules]\ndisplay * -> a\ndisplay * -> b\n";
+    let text = "font-name=desk\nversion = 1\n[look big]\nfont-name = desk\n[look small]\nfont-name = desk\n[display-group a]\nlook = big\n[display-group b]\nlook = small\n[rules]\ndisplay * -> a\ndisplay * -> b\n";
     let (_dir, file, _) = heads_fixture("asked-once", text, 0o644);
     let frits = file.with_file_name("frits");
     std::fs::create_dir_all(&frits).unwrap();
@@ -3760,6 +3870,7 @@ fn each_font_set_is_asked_each_question_once() {
     let out = outcome_with(
         &config::load(&args, &mut config::read_bytes),
         &host,
+        check_batch(&host, &[]),
         Some(Squeeze {
             locale: "hi_IN.UTF-8",
             ask: &cover,
@@ -3782,7 +3893,7 @@ fn each_font_set_is_asked_each_question_once() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn a_font_file_line_is_said_once_for_a_set_the_top_level_and_looks_share() {
-    let text = "font-name=desk\nversion = 1\n[look big]\nfont-name = desk\n[look small]\nfont-name = desk\n[head a]\nlook = big\n[head b]\nlook = small\n[rules]\ndisplay * -> a\ndisplay * -> b\n";
+    let text = "font-name=desk\nversion = 1\n[look big]\nfont-name = desk\n[look small]\nfont-name = desk\n[display-group a]\nlook = big\n[display-group b]\nlook = small\n[rules]\ndisplay * -> a\ndisplay * -> b\n";
     let (_dir, file, _) = heads_fixture("font-file-once", text, 0o644);
     let frits = file.with_file_name("frits");
     std::fs::create_dir_all(&frits).unwrap();
@@ -3809,17 +3920,11 @@ fn a_font_file_line_is_said_once_for_a_set_the_top_level_and_looks_share() {
         .iter()
         .map(OsString::from)
         .collect();
-    let out = outcome_with(
-        &config::load(&args, &mut config::read_bytes),
-        &host,
-        None,
-        None,
-        None,
-    );
+    let out = outcome(&config::load(&args, &mut config::read_bytes), &host);
     let said: Vec<&String> = out
         .stderr
         .iter()
-        .filter(|l| l.contains("is not active, so vtium treats it as missing"))
+        .filter(|l| l.contains("is not active. vtium treats the font as missing"))
         .collect();
     assert_eq!(said.len(), 1, "{:#?}", out.stderr);
     assert!(
@@ -3838,7 +3943,7 @@ fn a_font_file_line_is_said_once_for_a_set_the_top_level_and_looks_share() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn a_missing_font_is_a_warning_and_an_older_one_a_note() {
-    let text = "font-name=desk\nversion = 1\n[head a]\n[rules]\ndisplay * -> a\n";
+    let text = "font-name=desk\nversion = 1\n[display-group a]\n[rules]\ndisplay * -> a\n";
     let (_dir, file, _) = heads_fixture("missing-warns", text, 0o644);
     let frits = file.with_file_name("frits");
     std::fs::create_dir_all(&frits).unwrap();
@@ -3863,11 +3968,12 @@ fn a_missing_font_is_a_warning_and_an_older_one_a_note() {
         .iter()
         .map(OsString::from)
         .collect();
-    let check = |answer: &'static str| {
+    let check = |answer: &str| {
         let ask = move |_: &helper::FritText| Ok(answer.to_owned());
         outcome_with(
             &config::load(&args, &mut config::read_bytes),
             &host,
+            check_batch(&host, &[]),
             None,
             Some(FontSources { ask: &ask }),
             None,
@@ -3897,7 +4003,7 @@ fn a_missing_font_is_a_warning_and_an_older_one_a_note() {
         (0, Vec::<String>::new())
     );
     assert!(
-        refused.stdout.contains(&"Font set desk: vtium cannot use the font Gone Mono: the file is not a font. It draws that font's characters from the next font that has them.".to_owned()),
+        refused.stdout.contains(&"Font set desk: vtium cannot use the font Gone Mono: the file is not a font. vtium draws the characters of Gone Mono from the next font that has them.".to_owned()),
         "{:#?}",
         refused.stdout
     );
@@ -3905,36 +4011,44 @@ fn a_missing_font_is_a_warning_and_an_older_one_a_note() {
     // is a warning on a file a start treats as missing, with what to
     // do in place of installing it
     let b = vtium_settings::batch::BATCH_FILE;
-    let idle = check(
-        "missing\t1\tfont:Gone Mono\t/usr/share/fonts/gone.otf: vtium treats this file as missing, because it is not among the active fonts.",
-    );
+    let idle = check(&format!(
+        "missing\t1\tfont:Gone Mono\t/usr/share/fonts/gone.otf{}{}",
+        vtium_settings::batch::MISSING_BECAUSE,
+        vtium_settings::batch::NOT_ACTIVE
+    ));
     assert_eq!(idle.status, vtium_settings::CHECK_MISSING_FONTS);
     assert_eq!(
         idle.stderr,
-        [format!(
-            "Font set desk needs the font Gone Mono, and its file /usr/share/fonts/gone.otf is not active, so vtium treats the font as missing and draws its characters from the next font in the set. A font is active while {b} lists the file's path. To activate it, press Space on it in vtium-config's Fonts tab, or run vtium-config activate with the file's path, then install the change."
+        [words::needed_font_inactive(
+            "desk",
+            "Gone Mono",
+            "/usr/share/fonts/gone.otf",
+            b
         )]
     );
-    let open = check(
-        "missing\t1\tfont:Gone Mono\t/usr/share/fonts/gone.otf: vtium treats this file as missing, because other users can change \"/usr/share/fonts/gone.otf\" (mode 666). Run `chmod go-w /usr/share/fonts/gone.otf` so that only its owner can change it.",
-    );
+    let open = check(&format!(
+        "missing\t1\tfont:Gone Mono\t/usr/share/fonts/gone.otf{}other users can change \"/usr/share/fonts/gone.otf\" (mode 666). Run `chmod go-w /usr/share/fonts/gone.otf` so that only the owner can change that path.",
+        vtium_settings::batch::MISSING_BECAUSE
+    ));
     assert_eq!(
         open.stderr,
         [
-            "Font set desk needs the font Gone Mono, and vtium treats its file /usr/share/fonts/gone.otf as missing, because other users can change \"/usr/share/fonts/gone.otf\" (mode 666). Run `chmod go-w /usr/share/fonts/gone.otf` so that only its owner can change it. vtium draws the font's characters from the next font in the set."
+            "Font set desk needs the font Gone Mono. vtium draws the characters of Gone Mono from the next font in the font set. vtium treats the file /usr/share/fonts/gone.otf as missing, because other users can change \"/usr/share/fonts/gone.otf\" (mode 666). Run `chmod go-w /usr/share/fonts/gone.otf` so that only the owner can change that path."
         ]
     );
     // a font named by its path that the helper refuses is the font
     // file line's to report, with the font set's file and line
-    let by_path = check(
-        "missing\t4\tbdf:/usr/share/fonts/gone.bdf\t/usr/share/fonts/gone.bdf: vtium treats this file as missing, because it is not among the active fonts.",
-    );
+    let by_path = check(&format!(
+        "missing\t4\tbdf:/usr/share/fonts/gone.bdf\t/usr/share/fonts/gone.bdf{}{}",
+        vtium_settings::batch::MISSING_BECAUSE,
+        vtium_settings::batch::NOT_ACTIVE
+    ));
     assert_eq!((by_path.status, by_path.stderr), (0, Vec::<String>::new()));
     let older = check("older\t2\tfont:Old Mono\t3.000");
     assert_eq!((older.status, older.stderr), (0, Vec::<String>::new()));
     assert!(
         older.stdout.contains(&format!(
-            "Font set desk asks for the font Old Mono, version 3.1 or later, and the installed font is version 3.000. vtium still uses it. {page}"
+            "Font set desk asks for the font Old Mono, version 3.1 or later. The installed font is version 3.000. vtium still uses the installed font. {page}"
         )),
         "{:#?}",
         older.stdout
@@ -3953,7 +4067,7 @@ fn a_missing_font_is_a_warning_and_an_older_one_a_note() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn a_family_several_font_files_hold_is_a_note_naming_the_file_drawn() {
-    let text = "font-name=desk\nversion = 1\n[head a]\n[rules]\ndisplay * -> a\n";
+    let text = "font-name=desk\nversion = 1\n[display-group a]\n[rules]\ndisplay * -> a\n";
     let (_dir, file, _) = heads_fixture("family-shared", text, 0o644);
     let frits = file.with_file_name("frits");
     std::fs::create_dir_all(&frits).unwrap();
@@ -3979,6 +4093,7 @@ fn a_family_several_font_files_hold_is_a_note_naming_the_file_drawn() {
         outcome_with(
             &config::load(&args, &mut config::read_bytes),
             &host,
+            check_batch(&host, &[]),
             None,
             Some(FontSources { ask: &ask }),
             None,
@@ -4025,7 +4140,7 @@ fn a_family_several_font_files_hold_is_a_note_naming_the_file_drawn() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn only_missing_fonts_exit_with_their_own_status() {
-    let look = "version = 1\n[look big]\nfont-name = desk\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n";
+    let look = "version = 1\n[look big]\nfont-name = desk\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\n";
     let status = |name: &str, text: &str, answer: &'static str| {
         let (_dir, file, _) = heads_fixture(name, text, 0o644);
         let frits = file.with_file_name("frits");
@@ -4055,6 +4170,7 @@ fn only_missing_fonts_exit_with_their_own_status() {
         let out = outcome_with(
             &config::load(&args, &mut config::read_bytes),
             &host,
+            check_batch(&host, &[]),
             None,
             Some(FontSources { ask: &ask }),
             None,
@@ -4064,7 +4180,7 @@ fn only_missing_fonts_exit_with_their_own_status() {
     let missing = "missing\t1\tfont:Gone Mono\tno font of family Gone Mono";
     let only = vtium_settings::CHECK_MISSING_FONTS;
     // font-name's set, at the top level
-    let top = "font-name=desk\nversion = 1\n[head a]\n[rules]\ndisplay * -> a\n";
+    let top = "font-name=desk\nversion = 1\n[display-group a]\n[rules]\ndisplay * -> a\n";
     assert_eq!(status("only-top", top, missing), (only, 1));
     // a look's set, among the sections, and both at once
     assert_eq!(status("only-look", look, missing), (only, 1));
@@ -4124,15 +4240,9 @@ fn a_font_name_that_names_no_font_is_a_warning() {
             .chain([file.to_str().unwrap()])
             .map(OsString::from)
             .collect();
-        let out = outcome_with(
-            &config::load(&all, &mut config::read_bytes),
-            &host,
-            None,
-            None,
-            None,
-        );
+        let out = outcome(&config::load(&all, &mut config::read_bytes), &host);
         let looked = format!(
-            "vtium looked for the font set file \"{{name}}.vtfrit\" in {:?} and the category folders inside it, and for a kbd console font named \"{{name}}\" in {:?} and {:?}.",
+            "vtium looked for the font set file \"{{name}}.vtfrit\" in {:?} and in its category folders. vtium also looked for a kbd console font named \"{{name}}\" in {:?} and {:?}.",
             frits.to_string_lossy(),
             kbd.to_string_lossy(),
             dir.join("gone").to_string_lossy(),
@@ -4146,11 +4256,11 @@ fn a_font_name_that_names_no_font_is_a_warning() {
         let looked = looked.replace(&frits.display().to_string(), "FRITS");
         (out.status, out_stderr, looked, dir)
     };
-    let heads = "version = 1\n[head a]\n[rules]\ndisplay * -> a\n";
+    let heads = "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\n";
     let top = |name: &str| format!("font-name={name}\n{heads}");
     let look = |name: &str| {
         format!(
-            "version = 1\n[look big]\nfont-name = {name}\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n"
+            "version = 1\n[look big]\nfont-name = {name}\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\n"
         )
     };
     let fill = |looked: &str, name: &str| looked.replace("{name}", name);
@@ -4161,7 +4271,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
     assert_eq!(
         stderr,
         [format!(
-            "FILE:1: vtium.conf's top-level `font-name` names the font \"nosuchfont\", and this machine has no font of that name, so vtium draws its built-in font. {} Correct the name, or put the font set file \"nosuchfont.vtfrit\" in \"FRITS\".",
+            "FILE:1: The font \"nosuchfont\" specified by the top-level `font-name` setting in vtium.conf is missing. vtium uses its built-in font. {} Correct the name, or put the font set file \"nosuchfont.vtfrit\" in \"FRITS\".",
             fill(&looked, "nosuchfont")
         )]
     );
@@ -4171,7 +4281,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
     assert_eq!(
         stderr,
         [format!(
-            "argument 3: `--font-name` on the command line names the font \"nosuchfont\", and this machine has no font of that name, so vtium draws its built-in font. {} Correct the name, or put the font set file \"nosuchfont.vtfrit\" in \"FRITS\".",
+            "argument 3: The font \"nosuchfont\" specified by `--font-name` is missing. vtium uses its built-in font. {} Correct the name, or put the font set file \"nosuchfont.vtfrit\" in \"FRITS\".",
             fill(&looked, "nosuchfont")
         )]
     );
@@ -4181,7 +4291,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
     assert_eq!(
         stderr,
         [format!(
-            "FILE:3: Look \"big\" uses the font \"nosuchfont\", and this machine has no font of that name, so vtium draws that look in its built-in font. {} Correct the name, or put the font set file \"nosuchfont.vtfrit\" in \"FRITS\".",
+            "FILE:3: Look \"big\" uses font \"nosuchfont\", which is missing. vtium uses its built-in font for this look. {} Correct the name, or put the font set file \"nosuchfont.vtfrit\" in \"FRITS\".",
             fill(&looked, "nosuchfont")
         )]
     );
@@ -4190,7 +4300,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
     assert_eq!(
         stderr,
         [format!(
-            "FILE:1: vtium.conf's top-level `font-name` names the font \"monoid\", and this machine has no font of that name, so vtium draws its built-in font. {} The font set \"monoid\" is part of vtium's catalog: install the vtium-fonts package to add it.",
+            "FILE:1: The font \"monoid\" specified by the top-level `font-name` setting in vtium.conf is missing. vtium uses its built-in font. {} The font set \"monoid\" is part of vtium's catalog. Install the vtium-fonts package to add this font set.",
             fill(&looked, "monoid")
         )]
     );
@@ -4199,7 +4309,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
     assert_eq!(
         stderr,
         [format!(
-            "FILE:3: Look \"big\" uses the font \"terminus\", and this machine has no font of that name, so vtium draws that look in its built-in font. {} Every vtium console package, such as vtium or vtium-minspec, installs the font set \"terminus\": reinstall the one this machine uses to put it back.",
+            "FILE:3: Look \"big\" uses font \"terminus\", which is missing. vtium uses its built-in font for this look. {} Every vtium console package, such as vtium or vtium-minspec, installs the font set \"terminus\". To put the font set back, install the vtium package of this machine again.",
             fill(&looked, "terminus")
         )]
     );
@@ -4229,13 +4339,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
         gpu: false,
         sessions: Sessions::Run,
     };
-    let out = outcome_with(
-        &config::load(&args, &mut config::read_bytes),
-        &host,
-        None,
-        None,
-        None,
-    );
+    let out = outcome(&config::load(&args, &mut config::read_bytes), &host);
     assert_eq!((out.status, out.stderr), (0, Vec::<String>::new()));
     // a path is a font file's, which this check leaves to the start
     assert_eq!(check("path", &top("/nonexistent/f.ttf"), &[]).0, 0);
@@ -4346,7 +4450,7 @@ fn each_documented_head_file_checks_with_exit_0() {
             Some("off.conf") => (
                 1,
                 vec![format!(
-                    "{}: No display rule sends a display to a head. Add a rule `display MATCH -> TARGET` whose target is a head.",
+                    "{}: No display rule sends a display to a display group. Add a rule `display MATCH -> TARGET` with a display group as its target.",
                     f.display()
                 )],
             ),
@@ -4502,7 +4606,7 @@ fn stand_in_machine(dir: &Path) -> Roots {
 fn the_devices_present_give_hardware_findings_outside_the_status() {
     let (_dir, file, _) = heads_fixture(
         "devices",
-        "version = 1\n[head desk]\n[head panel]\n[rules]\n\
+        "version = 1\n[display-group desk]\n[display-group panel]\n[rules]\n\
          display * -> desk\n\
          input class:keyboard -> desk\n\
          input class:mouse -> panel\n\
@@ -4529,13 +4633,13 @@ fn the_devices_present_give_hardware_findings_outside_the_status() {
         heads,
         [
             &format!(
-                "{f}: \"{f}\" belongs to user {}, not to root. That is fine for a check: vtium reads the file once it is installed, owned by root and writable only by root.",
+                "{f}: \"{f}\" belongs to user {}, not to root. A check can read such a file. vtium reads the file after the install, when root owns the file and only root can change it.",
                 rustix::process::geteuid().as_raw()
             ),
             &format!("{f}:8: the rule matches no connected device"),
-            &format!("{f}: head desk has only one keyboard, \"Keyboard A\""),
+            &format!("{f}: display group desk has only one keyboard, \"Keyboard A\""),
             &format!(
-                "{f}: head panel has mice but no keyboard: every keyboard goes to another head"
+                "{f}: display group panel has mice but no keyboard: every keyboard goes to another display group"
             ),
             &format!("{f}: {AS_WRITTEN}"),
             &format!("{f}: {UNSET}"),
@@ -4548,7 +4652,7 @@ fn the_devices_present_give_hardware_findings_outside_the_status() {
 // idle
 #[test]
 fn a_rule_noted_as_matching_nothing_is_noted_once() {
-    let text = "version = 1\n[head desk]\n[rules]\n\
+    let text = "version = 1\n[display-group desk]\n[rules]\n\
                 display connector-path:mst:63-1 -> desk\n\
                 input path:pci-0000:15:00.0-usb-0:3.3 -> desk\n\
                 input class:joystick -> desk\n";
@@ -4566,11 +4670,11 @@ fn a_rule_noted_as_matching_nothing_is_noted_once() {
         [
             format!("{f}:5: `path:` matches nothing, because udev is not running"),
             format!(
-                "{f}:4: `connector-path:` is not checked against the connected displays, because check-config does not open the graphics card; vtium matches it when it finds the display"
+                "{f}:4: check-config does not check `connector-path:` against the connected displays, because check-config does not open the graphics card. vtium matches `connector-path:` when vtium finds the display."
             ),
             format!("{f}:6: the rule matches no connected device"),
             format!(
-                "{f}: No head that can be active has a connected display, so a roaming keyboard reaches no head until one turns on. Connect a display for a head that is not isolated."
+                "{f}: No display group that can be active has a connected display. Keyboards that go to the active terminal reach no display group until such a display group gets a connected display. Connect a display for a display group that is not isolated."
             ),
             format!("{f}: {NO_DISPLAY}"),
             format!("{f}: {AS_WRITTEN}"),
@@ -4595,10 +4699,10 @@ fn help_says_it_only_checks() {
     let (lines, status) = run_with(&["--help"], "");
     assert_eq!(status, 0);
     assert_eq!(lines, [HELP]);
-    assert!(HELP.contains("It only reads"));
+    assert!(HELP.contains("check-config only reads."));
     assert!(
         HELP.replace('\n', " ")
-            .contains("It opens nothing under /dev and changes nothing.")
+            .contains("check-config opens nothing under /dev and changes nothing.")
     );
 }
 
@@ -4608,7 +4712,7 @@ fn help_says_it_only_checks() {
 fn check_config_reports_a_look_s_pointer_theme_on_the_look_s_line() {
     let (dir, file, _) = heads_fixture(
         "look-pointer",
-        "version = 1\n[look lost]\npointer-theme = /nonexistent/vtium/pointers\n[head console]\nlook = lost\n[rules]\ndisplay * -> console\ninput * -> roaming\n",
+        "version = 1\n[look lost]\npointer-theme = /nonexistent/vtium/pointers\n[display-group console]\nlook = lost\n[rules]\ndisplay * -> console\ninput * -> roaming\n",
         0o644,
     );
     let host = Host {
@@ -4628,7 +4732,8 @@ fn check_config_reports_a_look_s_pointer_theme_on_the_look_s_line() {
     assert_eq!(
         out.stderr,
         [format!(
-            "{f}:3: The pointer file /nonexistent/vtium/pointers is neither an SVG file nor a folder that holds a cursors folder, so vtium draws its own pointer pictures."
+            "{f}:3: {}",
+            crate::words::pointer_file_neither_svg("/nonexistent/vtium/pointers")
         )]
     );
     assert_eq!(out.status, 1);
@@ -4638,7 +4743,7 @@ fn check_config_reports_a_look_s_pointer_theme_on_the_look_s_line() {
 // check to read, and a look that names none is not listed.
 #[test]
 fn each_look_s_pointer_theme_is_listed_for_the_check() {
-    let text = "version = 1\n[look arrows]\npointer-theme = /usr/share/icons/Adwaita\n[look none]\n[head desk]\nlook = arrows\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
+    let text = "version = 1\n[look arrows]\npointer-theme = /usr/share/icons/Adwaita\n[look none]\n[display-group desk]\nlook = arrows\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
     let (out, _) = checked("pointers", text, true);
     assert_eq!(
         out.pointers,
@@ -4654,7 +4759,7 @@ fn each_look_s_pointer_theme_is_listed_for_the_check() {
 // to read, but for the built-in one, which no file holds.
 #[test]
 fn each_look_s_vtlook_is_listed_for_the_check() {
-    let text = "version = 1\n[look warm]\nvtlook = amber\n[look plain]\nvtlook = default\n[look none]\n[head desk]\nlook = warm\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
+    let text = "version = 1\n[look warm]\nvtlook = amber\n[look plain]\nvtlook = default\n[look none]\n[display-group desk]\nlook = warm\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
     let (out, _) = checked("vtlooks", text, true);
     assert_eq!(out.vtlooks, [("warm".to_owned(), "amber".to_owned(), 3)]);
 }
@@ -4678,8 +4783,8 @@ fn a_build_without_filters_warns_of_each_vtlook_named() {
         )
         .0,
         [
-            "/etc/vtium/vtium.conf:1: This build of vtium has no frame filters, so the heads whose look names no vtlook of its own draw the built-in vtlook instead of vtlook crt.",
-            "/etc/vtium/vtium.conf:3: This build of vtium has no frame filters, so the heads that use look warm draw the built-in vtlook instead of vtlook amber.",
+            "/etc/vtium/vtium.conf:1: This build of vtium has no frame filters. Display groups whose look names no vtlook of its own draw the built-in vtlook in place of vtlook crt.",
+            "/etc/vtium/vtium.conf:3: This build of vtium has no frame filters. Display groups that use look warm draw the built-in vtlook in place of vtlook amber.",
         ]
     );
     assert!(
@@ -4729,15 +4834,15 @@ fn check_config_lists_every_error_of_each_vtlook_once() {
                 dir.join("gone.vtlook").display(),
                 dir.display()
             ),
-            "argument 2: The vtlook gone has errors, so the heads whose look names no vtlook of its own draw the built-in vtlook instead.".to_owned(),
+            "argument 2: The vtlook gone has errors. Display groups whose look names no vtlook of its own draw the built-in vtlook instead.".to_owned(),
             format!(
-                "{old}:2: reading: found [color sepia] before version = 1, needs version = 1 first"
+                "{old}:2: reading: expected version = 1 before [color sepia]"
             ),
             format!(
-                "{old}:2: color filter 1 of 1, sepia: checking: found sepia, needs gamma, contrast, tint, color-blind, cube or levels"
+                "{old}:2: color filter 1 of 1, sepia: checking: found sepia, expected gamma, contrast, tint, color-blind, cube or levels"
             ),
-            "/etc/vtium/vtium.conf:3: The vtlook old has errors, so the heads that use look a draw the built-in vtlook instead.".to_owned(),
-            "/etc/vtium/vtium.conf:5: The vtlook old has errors, so the heads that use look b draw the built-in vtlook instead.".to_owned(),
+            "/etc/vtium/vtium.conf:3: The vtlook old has errors. Display groups that use look a draw the built-in vtlook instead.".to_owned(),
+            "/etc/vtium/vtium.conf:5: The vtlook old has errors. Display groups that use look b draw the built-in vtlook instead.".to_owned(),
         ]
     );
     assert!(
@@ -4849,7 +4954,7 @@ fn check_config_reads_shader_files_and_notes_the_filters_the_cpu_path_skips() {
     assert_eq!(
         notes,
         [format!(
-            "{crt}:3: The spatial filter bend needs the GPU and {why}, so the heads that use this vtlook draw it without that filter."
+            "{crt}:3: The spatial filter bend needs the GPU, and {why}. Display groups that use this vtlook draw the vtlook without that filter."
         )]
     );
     assert_eq!(counted.len(), 2, "{counted:#?}");
@@ -4862,7 +4967,7 @@ fn check_config_reads_shader_files_and_notes_the_filters_the_cpu_path_skips() {
     assert_eq!(
         counted.get(1).map(String::as_str),
         Some(
-            "/etc/vtium/vtium.conf:7: The vtlook odd has errors, so the heads that use look cold draw the built-in vtlook instead."
+            "/etc/vtium/vtium.conf:7: The vtlook odd has errors. Display groups that use look cold draw the built-in vtlook instead."
         )
     );
     let gpu = Shading {
@@ -5009,10 +5114,10 @@ fn check_config_notes_each_planned_filter_a_vtlook_names() {
         notes,
         [
             format!(
-                "{crt}:2: The spatial filter scanlines is planned: vtium reads it and does nothing with it yet."
+                "{crt}:2: The spatial filter scanlines is planned. vtium reads the filter and does nothing with it yet."
             ),
             format!(
-                "{crt}:4: The spatial filter crt is planned: vtium reads it and does nothing with it yet."
+                "{crt}:4: The spatial filter crt is planned. vtium reads the filter and does nothing with it yet."
             ),
         ]
     );
@@ -5030,9 +5135,9 @@ fn check_config_notes_each_planned_filter_a_vtlook_names() {
         counted,
         [
             format!(
-                "{wide}:3: spatial filter 1 of 1, crt: checking: pitch-y = 9, needs an integer from 1 to 8"
+                "{wide}:3: spatial filter 1 of 1, crt: checking: invalid value 9 for pitch-y, expected an integer from 1 to 8"
             ),
-            "/etc/vtium/vtium.conf:5: The vtlook wide has errors, so the heads that use look wide draw the built-in vtlook instead.".to_owned(),
+            "/etc/vtium/vtium.conf:5: The vtlook wide has errors. Display groups that use look wide draw the built-in vtlook instead.".to_owned(),
         ]
     );
     assert!(notes.is_empty());
@@ -5084,9 +5189,9 @@ fn check_config_reads_a_preset_and_names_the_administrator_s_copy() {
         vtlook_findings(None, conf, &looks, &folders, &NO_SHADERS, &trust, &palette_gate(&etc)).0,
         [
             format!(
-                "{copy}:2: color filter 1 of 1, sepia: checking: found sepia, needs gamma, contrast, tint, color-blind, cube or levels"
+                "{copy}:2: color filter 1 of 1, sepia: checking: found sepia, expected gamma, contrast, tint, color-blind, cube or levels"
             ),
-            "/etc/vtium/vtium.conf:3: The vtlook amber has errors, so the heads that use look warm draw the built-in vtlook instead.".to_owned(),
+            "/etc/vtium/vtium.conf:3: The vtlook amber has errors. Display groups that use look warm draw the built-in vtlook instead.".to_owned(),
         ]
     );
 }
@@ -5134,22 +5239,22 @@ fn check_config_names_each_cube_file_a_start_refuses() {
         .collect();
     let fails = |name: &str, line: usize| {
         format!(
-            "/etc/vtium/vtium.conf:{line}: The vtlook {name} has errors, so the heads that use look look-{name} draw the built-in vtlook instead."
+            "/etc/vtium/vtium.conf:{line}: The vtlook {name} has errors. Display groups that use look look-{name} draw the built-in vtlook instead."
         )
     };
     assert_eq!(
         vtlook_findings(None, conf, &looks, &[&dir], &NO_SHADERS, &trust, &gate).0,
         [
             format!(
-                "{loose}: color filter 1 of 1, cube: reading: vtium treats the file as missing, because other users can change \"{loose}\" (mode 664). Run `chmod go-w {loose}` so that only its owner can change it."
+                "{loose}: color filter 1 of 1, cube: reading: vtium treats the file as missing because other users can change \"{loose}\" (mode 664). Run `chmod go-w {loose}` so that only the owner can change that path."
             ),
             fails("loose", 5),
             format!(
-                "{bad}:1: color filter 1 of 1, cube: checking: found LUT_3D_SIZE 129, needs 2 to 65"
+                "{bad}:1: color filter 1 of 1, cube: checking: found LUT_3D_SIZE 129, expected 2 to 65"
             ),
             fails("bad", 7),
             format!(
-                "{off}: color filter 1 of 1, cube: reading: vtium treats the file as missing, because it is not active: {} does not list it.",
+                "{off}: color filter 1 of 1, cube: reading: vtium treats the file as missing because the file is not active: {} does not list the file.",
                 vtium_settings::batch::BATCH_FILE
             ),
             fails("off", 9),
@@ -5168,7 +5273,7 @@ fn check_config_reports_the_vtlooks_vtium_conf_names() {
     let top = "vtium-check-config-test-top";
     let look = "vtium-check-config-test-look";
     let text = format!(
-        "vtlook = {top}\nversion = 1\n[look warm]\nvtlook = {look}\n[head a]\nlook = warm\n[rules]\ndisplay * -> a\ninput path:pci-0000:00:14.0-usb-0:1 -> a\n"
+        "vtlook = {top}\nversion = 1\n[look warm]\nvtlook = {look}\n[display-group a]\nlook = warm\n[rules]\ndisplay * -> a\ninput path:pci-0000:00:14.0-usb-0:1 -> a\n"
     );
     let (_dir, file, _) = heads_fixture("vtlooks-out", &text, 0o644);
     let f = file.display().to_string();
@@ -5193,20 +5298,20 @@ fn check_config_reports_the_vtlooks_vtium_conf_names() {
     let looks = vtium_settings::vtlook::LOOKS;
     let names_top = if cfg!(feature = "filters") {
         format!(
-            "{f}:1: The vtlook {top} has errors, so the heads whose look names no vtlook of its own draw the built-in vtlook instead."
+            "{f}:1: The vtlook {top} has errors. Display groups whose look names no vtlook of its own draw the built-in vtlook instead."
         )
     } else {
         format!(
-            "{f}:1: This build of vtium has no frame filters, so the heads whose look names no vtlook of its own draw the built-in vtlook instead of vtlook {top}."
+            "{f}:1: This build of vtium has no frame filters. Display groups whose look names no vtlook of its own draw the built-in vtlook in place of vtlook {top}."
         )
     };
     let names_look = if cfg!(feature = "filters") {
         format!(
-            "{f}:4: The vtlook {look} has errors, so the heads that use look warm draw the built-in vtlook instead."
+            "{f}:4: The vtlook {look} has errors. Display groups that use look warm draw the built-in vtlook instead."
         )
     } else {
         format!(
-            "{f}:4: This build of vtium has no frame filters, so the heads that use look warm draw the built-in vtlook instead of vtlook {look}."
+            "{f}:4: This build of vtium has no frame filters. Display groups that use look warm draw the built-in vtlook in place of vtlook {look}."
         )
     };
     for line in [&names_top, &names_look] {
@@ -5269,7 +5374,7 @@ fn check_config_reports_the_vtlooks_vtium_conf_names() {
 // - ADR-1304 D6: check-config reports each error whole, once.
 #[test]
 fn a_top_level_vtlook_that_is_no_name_is_reported_once_where_it_is_given() {
-    let text = "vtlook = ../x\nversion = 1\n[head a]\n[rules]\ndisplay * -> a\n";
+    let text = "vtlook = ../x\nversion = 1\n[display-group a]\n[rules]\ndisplay * -> a\n";
     let (_dir, file, _) = heads_fixture("vtlook-no-name", text, 0o644);
     let f = file.display().to_string();
     let host = Host {
@@ -5361,7 +5466,7 @@ fn a_vtium_conf_the_drawing_process_cannot_read_is_warned_of() {
     assert_eq!(
         unreadable(&loaded, &host, &vtium),
         Some(format!(
-            "{f}: vtium's drawing process could not read this file once it is installed. The drawing process runs as the account vtium, and the file's mode 0600 does not let that account read it. Install the file with mode 644 so that every account can read it."
+            "{f}: after the install, vtium's rendering process could not read this file. The rendering process runs as the account vtium, and the file's mode 0600 does not let that account read the file. Install the file with mode 644, so that every account can read the file."
         ))
     );
     // the account that owns the file reads it through the owner's bits
@@ -5414,7 +5519,7 @@ fn a_vtium_conf_the_drawing_process_cannot_read_is_warned_of() {
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn a_candidate_notes_each_changed_key_with_when_a_reload_applies_it() {
     use vtium_settings::keys::{FONT_SIZE, LOGIN, SMOOTH_SCROLL, VT};
-    let sections = "version = 1\n[look big]\nfont-size = 14\n[head a]\nlook = big\n[rules]\ndisplay * -> a\ninput * -> a\n";
+    let sections = "version = 1\n[look big]\nfont-size = 14\n[display-group a]\nlook = big\n[rules]\ndisplay * -> a\ninput * -> a\n";
     let (_dir, file, _) = heads_fixture(
         "reload",
         &format!("font-size=12\nlogin=/bin/sh\nvt=3\n{sections}"),
@@ -5425,7 +5530,10 @@ fn a_candidate_notes_each_changed_key_with_when_a_reload_applies_it() {
         &installed,
         format!(
             "font-size=10\nvt=3\n{}",
-            sections.replace("[head a]\n", "[head a]\nsmooth-scroll = on\n")
+            sections.replace(
+                "[display-group a]\n",
+                "[display-group a]\nsmooth-scroll = on\n"
+            )
         ),
     )
     .unwrap();
@@ -5537,7 +5645,7 @@ fn guest_machine(dir: &Path) -> Roots {
 fn a_connector_rule_names_a_card_without_a_udev_daemon() {
     let (_dir, file, _) = heads_fixture(
         "guest",
-        "version = 1\n[head demo]\n[rules]\n\
+        "version = 1\n[display-group demo]\n[rules]\n\
          display connector:platform-kwvirtio.0/Virtual-1 -> demo\n\
          display connector:*/fb -> demo\n",
         0o644,
@@ -5568,7 +5676,33 @@ fn a_connector_rule_names_a_card_without_a_udev_daemon() {
         out.stdout
     );
     let fb = format!(
-        "{f}: No rule matches display \"fb\", so it stays off. Add a `display` rule for it if a head should use it."
+        "{f}: Display \"fb\" stays off, because no rule matches the display. If a display group should use the display, add a `display` rule for the display."
     );
     assert!(out.stdout.contains(&fb), "{:?}", out.stdout);
+}
+
+#[test]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn the_font_helper_checks_installed_fonts_and_the_ones_the_draft_activates() {
+    let dir = Scratch::new("check-draft-font");
+    let args = [
+        SUBCOMMAND,
+        "--font-helper=/proc/self/exe",
+        WITH_ACTIVE,
+        "/fonts/draft.ttf",
+    ]
+    .map(OsString::from);
+    let loaded = config::load(&args, &mut |_: &Path| Ok(None));
+    let host = Host {
+        batch: dir.join("batch.conf"),
+        frit_trust: font::trust().below(&dir),
+        ..Host::system(&loaded.config)
+    };
+    crate::scratch::file(&host.batch, b"/fonts/installed.ttf\n", 0o644);
+    let (read, launcher) = check_resources(&loaded, &host);
+    let launcher = launcher.unwrap();
+    assert!(read.batch.holds(Path::new("/fonts/draft.ttf")));
+    assert!(read.batch.holds(Path::new("/fonts/installed.ttf")));
+    let expected = launcher.clone().with_active(launcher.owner(), &read.batch);
+    assert_eq!(launcher.active(), expected.active());
 }

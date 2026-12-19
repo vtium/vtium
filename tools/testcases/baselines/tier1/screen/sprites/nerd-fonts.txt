@@ -1,0 +1,4 @@
+size 40x1
+cursor 20,0
+flags AUTO_WRAP
+row 0 |        |

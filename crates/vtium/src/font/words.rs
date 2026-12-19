@@ -35,7 +35,7 @@ pub fn font_set_line_layer_2(
     name_rule: impl fmt::Display,
 ) -> String {
     format!(
-        "font set {name}: line {n}: layer={layer} does not name a layer. {name_rule} vtium draws the font set without it."
+        "font set {name}: line {n}: layer={layer} does not name a layer. {name_rule} vtium draws the font set without that layer."
     )
 }
 
@@ -145,11 +145,11 @@ pub const FILE_REGULAR_FILE: &str = "the file is not a regular file.";
 
 /// Text that `unread` shows or passes on.
 pub fn reading_failed(std: impl fmt::Display) -> String {
-    format!("reading it failed ({std}).")
+    format!("vtium cannot read the file ({std}).")
 }
 
 /// Text that `unread` shows or passes on.
-pub const FILE_CANNOT_READ: &str = "the file cannot be read.";
+pub const FILE_CANNOT_READ: &str = "vtium cannot read the file.";
 
 /// Text that `refusal` shows or passes on.
 pub fn does_read_font_set(
@@ -208,10 +208,10 @@ pub const THERE_FONT_SET_NAME: &str = "there is no font set of that name";
 
 /// An error that `one_source` gives.
 pub const FONT_SET_WOULD_MAKE: &str =
-    "the font set vtium would make for this path would name another file";
+    "the font set that vtium would make for this path would name another file";
 
 /// An error that `qualifying` gives.
-pub const FONTS_PATH_MUST_ABSOLUTE: &str = "a font's path must be absolute and plain: no `.`, `..` or empty component, no `/` at its end, no control character, no `#`, and no space at either end";
+pub const FONTS_PATH_MUST_ABSOLUTE: &str = "a font's path must be absolute and plain. A plain path has no `.`, `..` or empty component, no `/` at its end, no control character, no `#`, and no space at either end";
 
 /// An error that `qualifying` gives.
 pub const FILE_FOLDER_SEARCHES_FONTS: &str = "the file is not in a folder that vtium searches for fonts: those of font-paths, the package's font folder and kbd's console-font folders";
@@ -223,7 +223,7 @@ pub fn font_active_because_does(batch_file: impl fmt::Display) -> String {
 
 /// An error that `qualifying` gives.
 pub fn folder_fails_trust_rule(dir: impl fmt::Display, check: impl fmt::Display) -> String {
-    format!("the folder {dir} fails the trust rule, because {check}")
+    format!("the folder {dir} fails the trust rule because {check}")
 }
 
 /// Why no font of a look's chain that the font helper reads can draw: the

@@ -1,0 +1,16 @@
+size 40x5
+cursor 34,4
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 200
+frame-cursor 34,4 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |+------+  +------+  ########  xxxxxxxx|
+row 1 ||source|  |source|  ########  xx    xx|
+cells 1 1-6 w=1 fg=#ffff00 bg=#0000ee ul=#ffff00 bold
+cells 1 11-16 w=1 fg=#ffff00 bg=#0000ee ul=#ffff00 bold
+row 2 ||box 12|  |box 12|  ########  xx    xx|
+cells 2 1-6 w=1 fg=#00cd00 bg=#000000 ul=#00cd00 underline=single
+cells 2 11-16 w=1 fg=#00cd00 bg=#000000 ul=#00cd00 underline=single
+row 3 |+------+  +------+  ########  xxxxxxxx|
+row 4 |source    copy      fill #    hole|
+cells 4 0-33 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f

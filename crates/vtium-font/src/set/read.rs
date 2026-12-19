@@ -667,6 +667,11 @@ impl Set {
         self.regular(cell).any(|s| s.run(u32::from(c)).is_some())
     }
 
+    /// The same strike lookup as drawing, without decoding the glyph.
+    pub(crate) fn has_style(&self, cell: Cell, c: char, style: Style) -> bool {
+        self.strike_for(cell, style.into(), u32::from(c)).is_some()
+    }
+
     /// The regular strikes' coverage of `range` at `cell`, summed.
     pub(crate) fn coverage(&self, cell: Cell, range: Range) -> Option<RangeCoverage> {
         self.regular(cell)

@@ -1,0 +1,21 @@
+# Superscript and subscript, SGR 73 and 74, ended by 75 (ADR-1202): vtium
+# draws the glyph at two thirds of its size, against the top of the text
+# band for 73 and its bottom for 74. It runs in three font sets: an outline
+# set, scaled smoothly; a bitmap set with no smaller size, whose glyphs
+# vtium scales with every pixel on or off; and script-terminus, whose
+# script-source= line names Terminus 12, a smaller size of the same font,
+# drawn whole.
+title: Superscript and subscript, SGR 73 to 75
+covers: sgr.script
+expected: Each raised or lowered glyph is about two thirds of normal size, its top on the row's top or its bottom on the row's bottom; tails and accents stay in their row; a small wide glyph is centred on its two cells; under "under" the line lies below the raised letters.
+fail: A small glyph at full size, cut off, or off its row's top or bottom; a line through the wrong part of a small glyph.
+configurations: acceptance-outline, acceptance-bitmap, script-terminus
+configurations-reason: vtium makes the small glyphs in one of three ways, by the kind of font set: it scales an outline font, scales a bitmap font pixel by pixel, or draws the smaller font that a script-source= line names. The test case runs in one font set of each kind, the VT review's.
+size: 40x6
+fixture:
+1 x\e[73m2\e[75m + y\e[73m10\e[75m = z   H\e[74m2\e[75mO   C\e[74m6\e[75mH\e[74m12
+2 normal \e[73msuperscript\e[75m \e[74msubscript\e[75m normal
+3 \e[73mgjpqy ÉÅ\e[75m gjpqy ÉÅ \e[74mgjpqy ÉÅ\e[m \e[90maccents
+4 \e[73m中文\e[75m中文\e[74m中文\e[m \e[90mwide characters
+5 \e[1;73mbold\e[m \e[3;74mitalic\e[m \e[31;73mred\e[m \e[7;74mreversed
+6 \e[4;73munder\e[m \e[9;74mstruck\e[m \e[53;73mover\e[m  \e[4mx\e[73m2\e[75m+y\e[74m2\e[75m=z

@@ -83,6 +83,12 @@ pub enum Request {
     /// The drawer's answer to [`Order::Identify`], the oldest one it has
     /// not answered.
     Identify { answer: Identified },
+    /// Ask whether a console can try a look. The drawer chooses a fresh
+    /// id so a late answer cannot admit a later trial.
+    LookTrial { trial: u32 },
+    /// The drawer has finished trying the look or stopped waiting for
+    /// permission to try it.
+    LookTrialEnd { trial: u32 },
 }
 
 /// The most bytes of the state file's text that one
@@ -203,6 +209,9 @@ pub enum Order {
     /// control socket's `identify` asks; the drawer answers
     /// [`Request::Identify`].
     Identify,
+    /// Whether the drawer can try the look. While it does, the broker
+    /// refuses reloads and other trials.
+    LookTrial { trial: u32, allowed: bool },
 }
 
 impl Order {
@@ -244,6 +253,8 @@ const STATE_PART: u16 = 19;
 const STATE_END: u16 = 20;
 const HEAD_ACTIVE_ANSWER: u16 = 21;
 const IDENTIFY_ANSWER: u16 = 22;
+const LOOK_TRIAL: u16 = 23;
+const LOOK_TRIAL_END: u16 = 24;
 
 const DEVICE: u16 = 0x101;
 const MASTER: u16 = 0x102;
@@ -268,6 +279,7 @@ const GO_BACK: u16 = 0x114;
 const KEEP: u16 = 0x115;
 const HEAD_ACTIVE: u16 = 0x116;
 const IDENTIFY: u16 = 0x117;
+const LOOK_TRIAL_ANSWER: u16 = 0x118;
 
 impl Request {
     /// The request's bytes.
@@ -391,11 +403,15 @@ impl Request {
                     }
                     TrialAnswer::Kept => o.u8(1),
                     TrialAnswer::Reverted => o.u8(2),
+                    TrialAnswer::TimedOut => o.u8(8),
                     TrialAnswer::NotTried(why) => o.u8(match why {
                         NotTried::NoCandidate => 3,
                         NotTried::CandidateInvalid => 4,
                         NotTried::TrialRunning => 5,
                         NotTried::NoSupervisor => 6,
+                        NotTried::Runs => 7,
+                        NotTried::NoSession => 9,
+                        NotTried::ClosesPolicy => 10,
                     }),
                 }
                 o
@@ -417,6 +433,8 @@ impl Request {
                 });
                 o
             }
+            Request::LookTrial { trial } => id_only(LOOK_TRIAL, *trial),
+            Request::LookTrialEnd { trial } => id_only(LOOK_TRIAL_END, *trial),
             Request::Identify { answer } => {
                 let mut o = Out::new(IDENTIFY_ANSWER);
                 o.u8(match answer {
@@ -548,6 +566,10 @@ impl Request {
                     4 => TrialAnswer::NotTried(NotTried::CandidateInvalid),
                     5 => TrialAnswer::NotTried(NotTried::TrialRunning),
                     6 => TrialAnswer::NotTried(NotTried::NoSupervisor),
+                    7 => TrialAnswer::NotTried(NotTried::Runs),
+                    8 => TrialAnswer::TimedOut,
+                    9 => TrialAnswer::NotTried(NotTried::NoSession),
+                    10 => TrialAnswer::NotTried(NotTried::ClosesPolicy),
                     _ => return Err(Refusal::Field(words::TRIAL_ANSWER)),
                 },
             },
@@ -570,6 +592,12 @@ impl Request {
                     2 => HeadActive::Isolated,
                     _ => return Err(Refusal::Field(words::HEAD_ACTIVE)),
                 },
+            },
+            LOOK_TRIAL => Request::LookTrial {
+                trial: r.id(words::TRIAL)?,
+            },
+            LOOK_TRIAL_END => Request::LookTrialEnd {
+                trial: r.id(words::TRIAL)?,
             },
             IDENTIFY_ANSWER => Request::Identify {
                 answer: match r.u8(words::IDENTIFY)? {
@@ -615,6 +643,10 @@ impl Request {
             START_SESSION_PROCESS => Order::SessionProcess {
                 console: r.console().ok()?,
                 started: refused,
+            },
+            LOOK_TRIAL => Order::LookTrial {
+                trial: r.id(words::TRIAL).ok()?,
+                allowed: false,
             },
             _ => return None,
         })
@@ -708,6 +740,10 @@ impl Order {
                 });
                 o.u32(candidate.conf.bytes);
                 o.u8(u8::from(candidate.batch));
+                o.u8(u8::from(candidate.session.is_some()));
+                if let Some(session) = &candidate.session {
+                    o.console(session);
+                }
                 o
             }
             Order::GoBack => Out::new(GO_BACK),
@@ -718,6 +754,11 @@ impl Order {
                 o
             }
             Order::Identify => Out::new(IDENTIFY),
+            Order::LookTrial { trial, allowed } => {
+                let mut o = id_only(LOOK_TRIAL_ANSWER, *trial);
+                o.u8(u8::from(*allowed));
+                o
+            }
         };
         out.bytes
     }
@@ -815,6 +856,10 @@ impl Order {
                     _ => return Err(Refusal::Field(words::CONF_BYTES)),
                 },
                 batch: r.bool("batch")?,
+                session: match r.bool("session")? {
+                    true => Some(r.console()?),
+                    false => None,
+                },
             }),
             GO_BACK => Order::GoBack,
             KEEP => Order::Keep,
@@ -822,6 +867,10 @@ impl Order {
                 head: Head::new(r.text(NAME_MAX, "head")?).ok_or(Refusal::Field("head"))?,
             },
             IDENTIFY => Order::Identify,
+            LOOK_TRIAL_ANSWER => Order::LookTrial {
+                trial: r.id(words::TRIAL)?,
+                allowed: r.bool(words::TRIAL_ANSWER)?,
+            },
             other => return Err(Refusal::Kind(other)),
         };
         r.end(order)

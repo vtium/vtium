@@ -1,0 +1,32 @@
+# The first sentence of Article 1 of the Universal Declaration of Human
+# Rights in Vietnamese, marks combining, from tools/vt/sections/text/udhr-article1.tsv, then a
+# few of its words in each style SGR gives (ADR-1501 D7).
+title: Vietnamese with combining marks, styled
+covers: text.grapheme
+expected: The same words as the Vietnamese test case, built from letters and separate combining marks: each mark sits on its letter, the shapes match that test case, and no gap opens between letters.
+fail: A mark in a cell of its own beside its letter, marks stacked in the wrong order, or letters spread apart.
+configurations: acceptance-outline, acceptance-bitmap
+configurations-reason: The expected result is what an outline font set and a bitmap font set each draw of the text, so the test case runs in one font set of each kind: the VT review's acceptance-outline and acceptance-bitmap.
+size: 40x21
+fixture:
+1 \e[90mThe UDHR, Article 1:
+2 Ta\u{0302}\u{0301}t ca\u{0309} mo\u{0323}i ngu\u{031b}o\u{031b}\u{0300}i sinh ra đe\u{0302}\u{0300}u đu\u{031b}o\u{031b}\u{0323}c tu\u{031b}\u{0323} do
+3 va\u{0300} bi\u{0300}nh đa\u{0306}\u{0309}ng ve\u{0302}\u{0300} nha\u{0302}n pha\u{0302}\u{0309}m va\u{0300} quye\u{0302}\u{0300}n.
+4 \e[90mWords for "are free and equal":
+5 \e[90mplain     \e[m\e[0mđe\u{0302}\u{0300}u đu\u{031b}o\u{031b}\u{0323}c tu\u{031b}\u{0323} do va\u{0300} bi\u{0300}nh đa\u{0306}\u{0309}ng
+6 \e[90mbold      \e[m\e[1mđe\u{0302}\u{0300}u đu\u{031b}o\u{031b}\u{0323}c tu\u{031b}\u{0323} do va\u{0300} bi\u{0300}nh đa\u{0306}\u{0309}ng
+7 \e[90mitalic    \e[m\e[3mđe\u{0302}\u{0300}u đu\u{031b}o\u{031b}\u{0323}c tu\u{031b}\u{0323} do va\u{0300} bi\u{0300}nh đa\u{0306}\u{0309}ng
+8 \e[90mb italic  \e[m\e[1;3mđe\u{0302}\u{0300}u đu\u{031b}o\u{031b}\u{0323}c tu\u{031b}\u{0323} do va\u{0300} bi\u{0300}nh đa\u{0306}\u{0309}ng
+9 \e[90mdim       \e[m\e[2mđe\u{0302}\u{0300}u đu\u{031b}o\u{031b}\u{0323}c tu\u{031b}\u{0323} do va\u{0300} bi\u{0300}nh đa\u{0306}\u{0309}ng
+10 \e[90mreverse   \e[m\e[7mđe\u{0302}\u{0300}u đu\u{031b}o\u{031b}\u{0323}c tu\u{031b}\u{0323} do va\u{0300} bi\u{0300}nh đa\u{0306}\u{0309}ng
+11 \e[90munderline \e[m\e[4mđe\u{0302}\u{0300}u đu\u{031b}o\u{031b}\u{0323}c tu\u{031b}\u{0323} do va\u{0300} bi\u{0300}nh đa\u{0306}\u{0309}ng
+12 \e[90mdouble    \e[m\e[4:2mđe\u{0302}\u{0300}u đu\u{031b}o\u{031b}\u{0323}c tu\u{031b}\u{0323} do va\u{0300} bi\u{0300}nh đa\u{0306}\u{0309}ng
+13 \e[90mcurly     \e[m\e[4:3mđe\u{0302}\u{0300}u đu\u{031b}o\u{031b}\u{0323}c tu\u{031b}\u{0323} do va\u{0300} bi\u{0300}nh đa\u{0306}\u{0309}ng
+14 \e[90mdotted    \e[m\e[4:4mđe\u{0302}\u{0300}u đu\u{031b}o\u{031b}\u{0323}c tu\u{031b}\u{0323} do va\u{0300} bi\u{0300}nh đa\u{0306}\u{0309}ng
+15 \e[90mdashed    \e[m\e[4:5mđe\u{0302}\u{0300}u đu\u{031b}o\u{031b}\u{0323}c tu\u{031b}\u{0323} do va\u{0300} bi\u{0300}nh đa\u{0306}\u{0309}ng
+16 \e[90mred line  \e[m\e[4;58:5:196mđe\u{0302}\u{0300}u đu\u{031b}o\u{031b}\u{0323}c tu\u{031b}\u{0323} do va\u{0300} bi\u{0300}nh đa\u{0306}\u{0309}ng
+17 \e[90mstruck    \e[m\e[9mđe\u{0302}\u{0300}u đu\u{031b}o\u{031b}\u{0323}c tu\u{031b}\u{0323} do va\u{0300} bi\u{0300}nh đa\u{0306}\u{0309}ng
+18 \e[90moverline  \e[m\e[53mđe\u{0302}\u{0300}u đu\u{031b}o\u{031b}\u{0323}c tu\u{031b}\u{0323} do va\u{0300} bi\u{0300}nh đa\u{0306}\u{0309}ng
+19 \e[90mraised    \e[m\e[73mđe\u{0302}\u{0300}u đu\u{031b}o\u{031b}\u{0323}c tu\u{031b}\u{0323} do va\u{0300} bi\u{0300}nh đa\u{0306}\u{0309}ng
+20 \e[90mlowered   \e[m\e[74mđe\u{0302}\u{0300}u đu\u{031b}o\u{031b}\u{0323}c tu\u{031b}\u{0323} do va\u{0300} bi\u{0300}nh đa\u{0306}\u{0309}ng
+21 \e[90mUnicode:  \e[mx² H₂O ᵃᵇᶜ ₐₑₒ
