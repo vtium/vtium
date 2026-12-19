@@ -1,14 +1,14 @@
 # Active resources and the trust rule
 
-A package installs files that a program can use: fonts, color themes, cursor themes. On a desktop, a terminal emulator runs as you and can use any of them, your own fonts included. vtium is different. It runs as root on the console where people log in, so the person who runs the machine decides which of those files vtium may read. This page explains how vtium keeps that choice, the list of active resources, and the rule each file on the list must pass.
+Installing a font makes it available to applications. Activating the font lets vtium use it on the console, including at the login prompt. The file must also pass an [ownership check](#the-trust-rule). A user who can change a font in their home folder cannot change the system copy that vtium reads.
 
 ## Resources
 
-A resource is a file that vtium draws from but that holds no settings. vtium has five kinds:
+A resource is a file vtium uses to render the screen. There are five kinds.
 
 | Kind | What it is | Where it usually lives | How to use it |
 |---|---|---|---|
-| font | a bitmap or outline font file that a frit (a font set file) names | `/usr/share/fonts`, `/usr/local/share/fonts`, vtium's own `/usr/share/vtium/fonts`, and kbd's console-font folders | [Active fonts](../fonts.md#active-fonts) |
+| font | a bitmap or outline font file used by a font set | `/usr/share/fonts`, `/usr/local/share/fonts`, vtium's own `/usr/share/vtium/fonts`, and kbd's console-font folders | [Active fonts](../fonts.md#active-fonts) |
 | color scheme | a palette file, `NAME.palette`, which sets the 16 ANSI colors and the default colors | `/usr/share/vtium/palettes` and `/etc/vtium/palettes` | [Color schemes](../palettes.md) |
 | color map | a `.cube` file, a color table that a vtlook's `cube` filter reads | `/etc/vtium/looks` | [Color tables from .cube files](../looks.md#color-tables-from-cube-files) |
 | shader | a `.vtshader` file for the spatial filters, such as scanlines | `/usr/share/vtium/shaders` and `/etc/vtium/shaders` | [Spatial filters](../looks.md#spatial-filters) |
@@ -20,21 +20,19 @@ vtium.conf, the frits and the vtlooks are not resources. They are settings, and 
 
 ## The list of active resources
 
-vtium draws only from the active resources. A resource is active while the batch lists it. The batch is the file `/etc/vtium/batch.conf` together with the lists in two folders:
+The system combines `/etc/vtium/batch.conf` with lists from two directories.
 
-- `/usr/share/vtium/batch.d` holds the lists that packages install, one `NAME.conf` file for each package. The `vtium-fonts` package installs `vtium-fonts.conf` there, so an upgrade activates the fonts it newly ships, and removing the package deactivates them.
-- `/etc/vtium/batch.d` holds root's lists. A file there with a package's list's name replaces that list, and an empty one turns it off. A file with any other name is a list of root's own.
+- Packages install their lists in `/usr/share/vtium/batch.d`. For example, `vtium-fonts.conf` adds the fonts supplied by `vtium-fonts`. Removing the package removes its list.
+- Administrators can add lists in `/etc/vtium/batch.d`. A local file with the same name as a package list replaces it. An empty replacement disables the package list.
 
-Each file holds one absolute path on each line, and a line that starts with `#` is a comment. In `batch.conf` alone, a line of `-` followed by a path turns that path off, whichever list names it. A pointer theme is listed by its folder, such as `/usr/share/icons/Adwaita`, and every file in that folder counts as active. vtium reads each list under the same owner check as `batch.conf`, and a list that fails it activates nothing.
+Each line contains one absolute path. Lines beginning with `#` are comments. In `batch.conf` only, prefix a path with `-` to disable it even if another list includes it. For a pointer theme, list the directory, such as `/usr/share/icons/Adwaita`. That activates the files inside it.
 
-vtium treats a resource that the list leaves out as a file that does not exist:
+vtium ignores a list that fails the ownership check. It treats inactive resources as missing.
 
-- A font's characters come from the next font in the frit, and in the end from vtium's built-in font. A frit that names a font by its family finds only the active files of that family.
-- A look whose color scheme is missing draws the color scheme that the top of vtium.conf names, and in the end `legacy`.
-- A vtlook whose color map is missing fails, and its heads draw the built-in vtlook, which changes no pixel.
-- A missing pointer theme leaves the pointer with vtium's own pictures.
-
-The built-in font is always active, and the list never names it.
+- Font family searches consider only active files. If a character is missing, vtium tries the remaining fonts in the set, then its built-in font. The built-in font is always available.
+- If a look's color scheme is missing, vtium tries the global scheme and finally `legacy`.
+- If an effect needs a missing color map, vtium uses **No filter**.
+- If a pointer theme is missing, vtium uses its built-in pointer images.
 
 ## What a fresh install activates
 
@@ -82,33 +80,28 @@ vtium checks the file it actually opened, so nobody can swap the file between th
 
 ## Why vtium has the rule
 
-vtium runs as root, and every session on its VTs sees what it draws. Two things follow from that.
+The same font can appear at the login prompt and in several users' sessions. If vtium loaded it directly from your home folder, another program running as you could replace it for everyone. A file on a removable drive or a network share could disappear between logins.
 
-First, only root should decide what the console draws. A file you own, such as a font in `~/.local/share/fonts`, can change while the console uses it, through any program you run. A file on a USB stick or a network share can vanish or change too, when someone pulls the stick or the server changes the file. The trust rule leaves vtium only files that root put in place and that stay as root left them. The list then records which of those files root chose.
-
-Second, font files and color tables have complex formats, and the code that reads such formats is where programs most often have security defects. The font helper already parses fonts in a sandbox with fewer rights, as [Security](security.md#root-for-the-console-fewer-rights-for-the-helpers) describes. The rule adds a second line of defense: a font that the list does not name never reaches the parser at all, even inside the sandbox.
+The ownership check limits who can change a resource. Activation lets the administrator select which trusted resources vtium may load. The [font helper](security.md#root-for-the-console-fewer-rights-for-the-helpers) parses only those fonts, inside a sandbox.
 
 ## When a change takes effect
 
-vtium reads `batch.conf` and the lists when it starts, again each time a session ends, before the next login on that head, and again when it reloads. A reload reads the whole configuration while the sessions keep running, and Save and `vtium config install` ask each running vtium for one once they have written the files. Nothing watches the files, so an edit by hand waits until you run `vtium reload --vt N` as root. When the list changed, vtium brings each part that draws from it up to date, on every head and every console:
+vtium reads the active lists at startup, on reload, and when a session ends before the next login. Save and `vtium config install` ask running consoles to reload after writing the files. If you edit the files by hand, run `vtium reload --vt N` as root for each affected VT.
 
-- The font helpers take the new list, and vtium draws every glyph again.
-- vtium reads each color scheme again at its next use.
-- The head chooses its vtlook again, so a color map you activated or deactivated takes effect.
-- The pointer pictures load again when the pointer theme's place in the list changed.
-
-So a resource you activate or deactivate takes effect as soon as the install's reload applies it, with no restart of vtium. A change to vtium.conf itself, such as the color scheme a look names, takes effect on the same reload. A few keys wait for each console's next session or for a restart, and [The file](../configure.md#the-file) says which.
+When the list changes, the font helpers pick up the new list and vtium renders glyphs again. vtium rereads color schemes on demand, reapplies effects, and reloads affected pointer themes. A reload keeps sessions running. Some settings in `vtium.conf` wait for the next login or restart. See [When settings take effect](../configure.md#the-file).
 
 ## Activating a resource
 
-You can edit `batch.conf` by hand as root, and `vtium check-config` then reports each path it cannot use. vtium-config is the way these pages show. It keeps the change in your draft beside vtium.conf, and Save installs both together with one sudo. The commands are `vtium config activate`, `vtium config deactivate` and `vtium config active`. In `vtium config tui`, Space activates or deactivates the highlighted resource:
+In `vtium config tui`, press Space to activate or deactivate the selected resource in your draft. Save the draft with Ctrl+S to apply the change to the system.
 
-- On the Fonts tab, Space acts on a whole font family or on one style of it. `[A] Activate needed`, followed by its count, activates the fonts that the configuration uses and has not activated. It skips a font that a `-` line turns off on purpose.
-- On the Effects tab, Space acts on a color map or a shader.
-- On the Looks tab, Space acts on a color scheme or a pointer theme. A color scheme you make there with New or Copy is activated in the same change.
+- **Fonts** lets you activate a family or an individual style. Press `A` to activate installed, trusted fonts that the configuration needs. This skips files explicitly disabled with a `-` line.
+- **Effects** manages color maps and shaders.
+- **Looks** manages color schemes and pointer themes. Creating or copying a color scheme also activates it.
 
-See [Change vtium's configuration](../change-the-configuration.md) for both ways, and [Choosing what vtium may use](../install.md#choosing-what-vtium-may-use) for the steps.
+If the font is in your home folder, vtium-config offers to install it for everyone. Review the destination before you agree. When you save, vtium-config uses sudo to create a root-owned copy under `/usr/local/share/fonts` and activates that copy. See [Choose a font](../fonts.md#choosing-a-font-with-vtium-config).
 
-A font in your home folder cannot be activated, because root does not own it. vtium-config can install it as a system font first, which copies it into `/usr/local/share/fonts` as root. [Choosing a font with vtium config](../fonts.md#choosing-a-font-with-vtium-config) gives the steps in order.
+Hiding a font with `h` only changes your lists in vtium-config. It leaves the font active and any font sets that use it intact. Unlike activation, this preference goes straight to `vtium-config.conf`.
 
-See [the trust rule issue](https://github.com/vtium/vtium/issues/438) for the work on the list and the rule.
+On the command line, use `vtium config active` to inspect the list and `vtium config activate` or `vtium config deactivate` to edit your draft. You can also edit `batch.conf` as root. Run `vtium check-config` to find paths that vtium cannot use.
+
+See [Change vtium's configuration](../change-the-configuration.md), [Choosing what vtium may use](../install.md#choosing-what-vtium-may-use), and [the trust rule issue](https://github.com/vtium/vtium/issues/438).

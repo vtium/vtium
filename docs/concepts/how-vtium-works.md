@@ -1,22 +1,20 @@
 # How vtium works
 
-This page shows what runs when vtium holds a VT. It is written for a reader who wants to review the system as a whole. It names the processes, their threads, the crates each one runs, and the channels between them. Then it follows the VT and a session through their states. Last, it follows one key and one byte of output through the crates. Each section links the page that holds the details.
-
-A VT, or virtual terminal, is one of the text screens you switch between with Ctrl+Alt and a function key. vtium runs on a VT in place of getty, the program that normally shows the login prompt there.
+On a Linux virtual terminal (VT), vtium handles both sides of a conversation. Your keystrokes go to a program such as a shell. The program sends text and escape sequences back, and vtium turns them into pixels on the display.
 
 ## Processes, threads and channels
 
-The figure shows every process that takes part when vtium runs. The color of each box says which user the process runs as. Each arrow is a channel, and its label says what crosses it.
+The diagram shows the console as a single process, as in the minspec build. The packaged build can divide that work between processes. The arrows show what each program sends and receives.
 
 ![The processes and their channels. At the top, outside vtium, are the system's services: udev, which reports each device that comes or goes; seatd or logind, reached through libseat in the libseat build; the D-Bus services logind, systemd and localed, in the logind build; and systemd as PID 1, which starts vtium@ttyN and keeps the fd store. On the left, the kernel: the VT at /dev/ttyN, joined to vtium by mode ioctls and the signals SIGUSR1 and SIGUSR2; the KMS/DRM card or fbdev, joined by buffers and page flips; the evdev devices, which send key and pointer events; and /dev/kmsg, which sends the kernel's messages. In the middle, vtium, one process per VT, running as root. Inside it are the event loop on the main thread, which serves the VT, the devices, the ptys, the image helper and the timers, and runs the crates vtium, vtium-platform, vtium-term, vtium-parse, vtium-settings, vtium-devices, vtium-font and, in the images build, vtium-image; a render thread for each head, which composes each frame in the display's buffer with vtium-render and passes frames to and from the loop; and the font helper's writer, reader and reaper threads, which pass glyphs to the loop. systemd and vtium exchange READY=1 and the pty masters, in and out of the store. To the right of vtium, vtium hold, which runs as root and keeps the pty masters over a socket where systemd's store is missing; vtium blank and vtium wake, which send SIGRTMIN+1 or SIGRTMIN+2; and vtium-image, the image helper, which runs as the session's user in a sandbox, one for each console in the images build, and talks to vtium over a socket pair of requests, replies and memory files. It forks a decode worker for each request. Below vtium, the pty, a kernel device, carries bytes both ways and the window size; vtium-font-helper, the font helper, runs as nobody in a sandbox, one for each font set and one more for a pointer file, with the crates vtium-config and vtium-font, and takes requests on a pipe and sends glyph sets back. At the bottom, running as the user who logs in, /bin/login, vtium's child, uses the pty as the session's terminal and starts the user's shell and its programs.](../figures/concepts-works-processes.svg)
 
 ### The console process
 
-vtium runs one process for each VT it holds. The process runs as root for its whole life. It needs root to open the VT, take the display, read the keyboards directly and start the login program. [Security](security.md) explains what root means here, and which parts run with fewer rights.
+Each VT runs its own instance of vtium. In the minimal build, one process runs as root. With the privilege split, a root process manages devices and logins while the drawing process runs as the `vtium` account. With session processes enabled, each console has a separate process under `vtium-session` to parse output and maintain the screen. See [Security](security.md#root-for-the-console-fewer-rights-for-the-helpers) for the requirements and fallback behavior.
 
-The process has one main thread, which runs the event loop. The loop waits on every file descriptor vtium holds. Among them are the VT's signals, the display cards, the input devices, udev's monitor, each session's pty and each image helper's socket. It also runs vtium's timers, such as the key repeat and the blank. After each wake-up, it handles the VT's events first, then the devices', then the input, then what each session's program asked for. Last, it draws.
+The main thread runs an event loop. It waits for VT signals, device changes, input, session updates, and helper replies. It also handles timers for key repeat and display blanking. On waking, the loop processes VT events before device changes, then input and session requests, then rendering.
 
-A head is a terminal that vtium draws on one display or on several displays together. Each head has its own render thread. The thread composes the head's frames, so that a slow redraw on one head delays neither another head nor the input. The loop hands the thread a frame to draw and a buffer that the display lends. The thread draws the frame straight into that buffer and hands it back. Only the loop talks to the display. See [Heads](heads.md) for how vtium places displays and keyboards in heads.
+Each [display group](heads.md) has its own rendering thread. The loop hands the thread a frame and a display buffer. The thread fills the buffer and returns it to the loop, which communicates with the display. This lets other groups respond to input while a slow frame renders.
 
 Each running font helper adds three threads to the console. One writes the requests, one reads the answers and wakes the loop, and one waits for the helper to exit. So a slow or hung helper never stalls the loop.
 
@@ -33,7 +31,8 @@ The table lists the crates and where each one runs. [The architecture page](../a
 | vtium-settings | the console and vtium-config | The keys of vtium.conf and its sections, the heads and the rules |
 | vtium-devices | the console and vtium-config | Describes each display and input device so that the rules can match it |
 | vtium-image | the console and the image helper, with the `images` feature | The image store and the packets to and from the image helper |
-| vtium-config | the font helper, and the configuration tool | Reads a font set's fonts and draws their glyphs |
+| vtium-font-helper | the font helper | Loads fonts and renders glyphs in a sandbox |
+| vtium-config | the configuration tool | Edits drafts, previews changes, and installs the configuration |
 | vtium-image-helper | the image helper | Opens the files a program names and decodes pictures |
 | vtium-clipboard | the user's session | `vtium-clipboard`, also `vticlip`, which copies its input to the console's selection through OSC 52 |
 
@@ -51,7 +50,9 @@ vtium talks to five kinds of kernel device. Each is a file under `/dev`.
 
 vtium starts two helper programs. Each runs with fewer rights than the console, in a sandbox, and the console checks everything it sends back. [Security](security.md#root-for-the-console-fewer-rights-for-the-helpers) describes both sandboxes.
 
-The font helper is `vtium-font-helper`. It reads the fonts of a font set and draws their glyphs. A font set, or frit, is a small file that names fonts in order. vtium starts one font helper for each font set in use, on the first need for its glyphs. Every head that draws that font set shares it. When `pointer-theme` names a pointer file, vtium starts one more font helper, which draws the file's pointer pictures. When vtium runs as root, the helper runs as `nobody`, and a vtium started without root runs the helper as its own account. The helper exits after 60 seconds with no work. vtium writes requests to the helper's standard input, and the helper answers on its standard output with sets of glyphs. An ask names the characters on screen that vtium lacks. A fill asks for the rest of the font set, a batch at a time, and a stop ends a fill. A cell query asks for the font set's own cell size. See [Fonts, generated at run time](fonts.md) for details.
+The console starts `vtium-font-helper` when it needs the first glyph from a font set. All display groups using that set share one helper. A pointer theme file uses a separate helper. A helper exits after 60 seconds without work.
+
+The console sends requests over standard input and reads glyphs from standard output. It can request specific characters, fill the cache in batches, stop a fill, or query the font's cell size. See [Fonts](fonts.md).
 
 The image helper is `vtium-image`. It is part of a vtium built with the `images` feature. Each console has its own host for it, and the host starts the helper at the first image request. The helper runs as the user who is logged in on that console. Before anyone logs in, it runs as the account `vtium-image` and reads no files. vtium talks to it over a pair of connected sockets that keep each message whole. A request carries the picture's bytes beside it in a sealed memory file, and the reply carries the decoded pixels the same way. The helper forks a worker for each request. The worker opens what the request names, locks itself in, and then decodes. For video, one long-lived worker decodes every frame. While a request is out, vtium stops reading that console's pty, for at most 2 seconds.
 
