@@ -31,6 +31,7 @@ make tier3 VARIANTS=apply-root   # vtium-config apply run as root: a trial no ke
 make tier3 VARIANTS=trial     # sudo vtium-config apply tries a vtium.conf on vtium as the packages build it: k keeps it, no key, a killed apply and Ctrl-C after a reload go back, a closed policy goes back by a restart, and a program in the shell tries a look and keeps it (The trial of an installed configuration)
 make tier3 VARIANTS=use-cases # every use case of vtium-config played against the real console on VT 5, checked after each step, T3_USE_CASE=NAME for the cases whose names begin with NAME (Use cases)
 make tier3 VARIANTS=legacy-computing   # every character of Unicode's Symbols for Legacy Computing and its Supplement, and rectangles of their pieces, in the look default at an 11x24 cell (Legacy computing)
+make tier3 CASE=looks/       # shorthand for VARIANTS=use-cases T3_USE_CASE=looks/
 make demo-video CASE=looks/make-a-look-and-use-it-on-the-console MODE=steps   # one use case played on the real console and written as a WebM video and a poster PNG, MODE=live for its real pace, SIZE=1920x1080 for a larger display than 1280x800, OUT=DIR (Demonstration videos)
 make tier3-rootchecks        # measure ADR-1400 D4's checks in the guest, SEATD_SRC=DIR for the builtin backend (The checks the split rests on)
 make test-tools              # the harness's self-tests, with no guest

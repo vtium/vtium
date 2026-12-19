@@ -63,6 +63,8 @@ make tier3 VARIANTS="2d-1280x800"
 
 `make tier3-minimal` runs the smallest machine, with 1 vCPU and 512 MB, and takes a few minutes. `make tier3` runs the five default variants, and `VARIANTS` names others. The first run fetches and prepares the guest image. The report lands in `target/tier3/report.json`, and each variant's captures in `target/tier3/run/<variant>/`. See [tools/tier3/README.md](https://github.com/vtium/vtium/blob/main/tools/tier3/README.md) for every variant.
 
+To test vtium-config on VT 5 in the guest, use `make tier3 CASE=looks/` for all Looks cases or `make tier3 CASE=looks/try-a-size-of-a-look-on-the-console` for the size trial. The name matches the start of a path under [the acceptance cases](https://github.com/vtium/vtium/tree/main/crates/vtium-config/tests/acceptance), without the `.case` suffix.
+
 ## Install a branch on a test machine
 
 vtium's Arch packages are built from recipes kept in the repository [vtium/vtium-arch](https://github.com/vtium/vtium-arch). Its `vtium-git` recipe can build any branch of any clone. makepkg builds the branch's last commit, so commit first. On the test machine, in the folder of the `vtium-git` recipe, run:
