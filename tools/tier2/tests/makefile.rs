@@ -3,59 +3,28 @@
 //! the run would pass with the GPU path unjudged. It runs `make
 //! tier2-fonts` first, so the outline screens find their fonts.
 
-use std::fs;
-use std::path::PathBuf;
+use std::process::Command;
 
 #[test]
-fn make_tier2_builds_tier2_with_the_gpu_path() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../Makefile");
-    let make = fs::read_to_string(&path).unwrap();
-    let target = make
-        .split("\ntier2:")
-        .nth(1)
-        .expect("the Makefile has a tier2 target");
-    let recipe: Vec<&str> = target
-        .lines()
-        .skip(1)
-        .take_while(|l| l.starts_with('\t'))
-        .collect();
-    let build = recipe
-        .iter()
-        .find(|l| l.contains("cargo build") && l.contains("vtium-tier2"))
-        .expect("the tier2 target builds tier 2");
+fn tier2_builds_with_gpu_and_fetches_fonts_before_drawing() {
+    let plan = Command::new("make")
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+        .args(["--no-print-directory", "-n", "tier2"])
+        .output()
+        .expect("run make");
     assert!(
-        build.contains("--features gpu"),
-        "make tier2 builds tier 2 without the GPU path: {build:?}"
+        plan.status.success(),
+        "{}",
+        String::from_utf8_lossy(&plan.stderr)
     );
-}
-
-#[test]
-fn make_tier2_fetches_the_outline_fonts_first() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../Makefile");
-    let make = fs::read_to_string(&path).unwrap();
-    let rule = make
-        .lines()
-        .find(|l| l.starts_with("tier2:"))
-        .expect("the Makefile has a tier2 target");
-    let prerequisites = rule
-        .trim_start_matches("tier2:")
-        .split("##")
-        .next()
-        .unwrap_or_default();
+    let commands = String::from_utf8(plan.stdout).unwrap();
+    let mut steps = commands.lines();
     assert!(
-        prerequisites.split_whitespace().any(|p| p == "tier2-fonts"),
-        "make tier2 does not fetch the outline fonts first: {rule:?}"
-    );
-    let fetch = make
-        .split("\ntier2-fonts:")
-        .nth(1)
-        .expect("the Makefile has a tier2-fonts target");
-    assert!(
-        fetch
-            .lines()
-            .skip(1)
-            .take_while(|l| l.starts_with('\t'))
-            .any(|l| l.contains("tier2 fetch-fonts")),
-        "make tier2-fonts does not run tier2 fetch-fonts"
+        steps.any(|line| line.contains("cargo build")
+            && line.contains("vtium-tier2")
+            && line.contains("--features gpu"))
+            && steps.any(|line| line.contains("tier2 fetch-fonts"))
+            && steps.any(|line| line.contains("tier2 run")),
+        "expected a GPU build, font fetch and tier 2 run in order:\n{commands}"
     );
 }
