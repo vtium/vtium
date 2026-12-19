@@ -1,16 +1,12 @@
 #![forbid(unsafe_code)]
-//! vtium-script-samples: a few short sentences for each script that
-//! vtium-config's Fonts tab shows a sample card for.
+//! Sample text for vtium-config's Fonts tab.
 //!
-//! The Fonts tab shows the highlighted font's everyday characters first,
-//! then a card for each script beyond Latin, Greek and Cyrillic that the
-//! font covers. Each card shows sentences in a language written in that
-//! script, drawn in the font one after another as running text until the
-//! card is full, so a reader of the language sees whether the font writes
-//! it. This crate holds those sentences, in the order a card shows them,
-//! keyed by the script names the font helper's description of a font uses,
-//! which are the names in Unicode's Scripts.txt. Only vtium-config's
-//! previews read it; the console never does.
+//! [`terminal`] gives a common set of characters to compare across fonts.
+//! [`attribute`] supplies lines that bring out a font property, and
+//! [`alphabet`] gives representative letters for a writing system.
+//! [`of`] looks up short sentences by script for the running text cards.
+//! The caller chooses the samples the font can show. Only vtium-config's
+//! previews read this crate. The console never does.
 //!
 //! Most sentences come from Tatoeba, a collection of sentences and their
 //! translations whose contributors release them under CC BY 2.0 FR. Each
@@ -31,6 +27,7 @@ pub mod patterns;
 mod samples;
 
 pub use samples::SAMPLES;
+pub use samples::specimen::{Attribute, alphabet, attribute, terminal};
 
 /// One script's sentences.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
