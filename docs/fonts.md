@@ -226,7 +226,7 @@ The smaller font's characters must be from half to three quarters as high as the
 
 A bitmap font with no smaller size shows its superscripts and subscripts scaled to two thirds. An outline font renders them at two thirds of its size.
 
-`vtium-config preview FONT` ends its preview with a line of superscripts and subscripts, and so does the preview in the Fonts tab of `vtium config tui`. That line shows x2 + y2 = z2 and H2O with the digits small. Both also say how the font makes them. See [the superscript and subscript issue](https://github.com/vtium/vtium/issues/37).
+`vtium-config preview FONT` ends its preview with a line of superscripts and subscripts. That line shows x2 + y2 = z2 and H2O with the digits small. The command also says how the font makes them. See [the superscript and subscript issue](https://github.com/vtium/vtium/issues/37).
 
 ## Install a missing font
 
@@ -299,9 +299,9 @@ A family marked `user` needs a system copy. Space adds that copy to your changes
 
 To see individual files or choose a separate font for each role, see [The Fonts tab](configure.md#the-fonts-tab) and [The Looks tab](configure.md#the-looks-tab).
 
-Under the list, both tabs preview the highlighted item. Press `p` to switch between sample characters and a picture of the console. When the terminal cannot show images, a vtium console uses its current font for the text sample. Other terminals describe the character cell and the grid in words. The grid is the number of columns and rows of characters that fit on the display.
+In Fonts, the sample follows the group you open. For instance, **Arabic → Monospaced** and **Monospaced → Arabic** both show Arabic characters. Press `s` to switch between the group sample and a terminal sample. In Looks, press `s` on a look to check symbols and writing systems together on a test card. In either list, `p` switches between the sample and a picture of the console.
 
-An image of the sample characters is a specimen, a sample of every character the font covers, at its real size. A character that the font itself does not have shows in grey where the built-in font supplies it. It shows as an empty box where no font supplies it. `vtium config preview FONT` prints the same specimen. The Looks tab previews a look at the look's size. A vtium console shows images when vtium is built with the `images` feature.
+The Fonts tab can enlarge characters to fit the preview and skips those the font lacks. To check for gaps, run `vtium config preview FONT`. The command shows characters from the built-in font in gray and marks missing characters with an empty box. The Looks tab previews a look at the look's size. A vtium console shows images when vtium is built with the `images` feature.
 
 A head is one terminal of vtium, on one or more displays, and a look is what a head draws with: its font set, size, color scheme and vtlook. To give one head a font of its own, give that head a look of its own. See [The sections of vtium.conf](head-file.md#reading-the-sections) for details.
 
