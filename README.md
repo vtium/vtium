@@ -18,7 +18,7 @@
 
 Press Ctrl+Alt and a function key to switch to a Linux virtual terminal (VT). On that screen, vtium can replace getty, the program that normally displays the login prompt. You log in with your usual username and password. vtium uses [KMS/DRM](https://en.wikipedia.org/wiki/Direct_Rendering_Manager), the Linux graphics interface, to render on the CPU or GPU.
 
-**Before you install** — vtium is alpha software. The latest release is 0.1.0-alpha.15.1. The Arch package enables vtium on **every free VT**. Each VT starts using vtium the next time it opens. Without a display manager, this includes VT 1, where you see the boot messages. To limit your first trial to one screen, follow [Try vtium on one VT](docs/tutorial-try-vtium.md).
+**Before you install** — vtium is alpha software. The latest release is 0.1.0-alpha.16. The Arch package enables vtium on **every free VT**. Each VT starts using vtium the next time it opens. Without a display manager, this includes VT 1, where you see the boot messages. To limit your first trial to one screen, follow [Try vtium on one VT](docs/tutorial-try-vtium.md).
 
 [![Nine parts of vtium's showcase screens, in three rows of three. The first row shows lines of letters and digits in double width and double height, rows of color emoji with skin tones, flags and keycaps, and the Mandelbrot set drawn in sixel. The second row shows Tamil, Hindi and Kannada syllables, a shell prompt above a gallery of pictures, and three cubes of the 256 colors. The third row shows Rust code with programming ligatures and four boxes drawn in light, heavy, double and round lines. Last comes one sentence in Chinese, Japanese, Korean, Thai, Vietnamese, Hindi and Bengali.](docs/showcase/grid.png)](docs/showcase/README.md)
 
