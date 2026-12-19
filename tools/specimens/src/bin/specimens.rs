@@ -6,7 +6,7 @@
 //! specimens check
 //! specimens fetch-fonts --cullet-mono DIR --font-files DIR
 //! specimens card PROFILE [PAGE]
-//! specimens questions
+//! specimens questions [FRITS]
 //! specimens case ID TOP
 //! specimens screens COLS ROWS
 //! specimens screen COLS ROWS SCREEN TOP [LABEL [NAME VALUE]...]
@@ -94,7 +94,7 @@ fn usage() -> ExitCode {
     eprintln!(
         "usage: specimens draw [--review DIR]\n       specimens check\n       \
          specimens fetch-fonts --cullet-mono DIR --font-files DIR\n       specimens card PROFILE [PAGE]\n       \
-         specimens questions\n       specimens case ID TOP\n       specimens screens COLS ROWS\n       \
+         specimens questions [FRITS]\n       specimens case ID TOP\n       specimens screens COLS ROWS\n       \
          specimens screen COLS ROWS SCREEN TOP [LABEL [NAME VALUE]...]\n       \
          specimens title WIDTH TITLE LABEL [NAME VALUE]...\n       specimens reset\n       \
          specimens run-view COLS ROWS ID..."
@@ -218,7 +218,8 @@ fn main() -> ExitCode {
         }
         ("card", [name]) => print_card(name, "1"),
         ("card", [name, page]) => print_card(name, page),
-        ("questions", []) => questions(),
+        ("questions", []) => questions(&Path::new(HERE).join("../vt/sections/frits")),
+        ("questions", [dir]) => questions(Path::new(dir)),
         ("case", [id, top]) => one_case(id, top),
         ("screens", [cols, rows]) => screens(cols, rows),
         ("screen", [cols, rows, n, top, head @ ..]) => screen(cols, rows, n, top, head),
@@ -385,16 +386,15 @@ fn layout(cols: &str, rows: &str) -> Result<Layout, ExitCode> {
 /// to ([`card::vt_font_sets`]), one a line: the card's test cases in the
 /// card's order, then the others that name a font set of the VT review in
 /// the repository's order.
-fn questions() -> ExitCode {
+fn questions(frits: &Path) -> ExitCode {
     let mut text = String::new();
-    let frits = Path::new(HERE).join("../vt/sections/frits");
     // a test case that narrows its configurations to none of the VT
     // review's font sets is not asked
     let narrowed = vtium_testcases::cases()
         .iter()
-        .filter(|c| !card::on_card(c) && !card::vt_font_sets(c, &frits).is_empty());
+        .filter(|c| !card::on_card(c) && !card::vt_font_sets(c, frits).is_empty());
     for case in card::cases().iter().chain(narrowed) {
-        let narrowed = card::vt_font_sets(case, &frits).join(",");
+        let narrowed = card::vt_font_sets(case, frits).join(",");
         text.push_str(&format!(
             "{}\t{}\t{}\t{}\t{}\n",
             field(&case.id),

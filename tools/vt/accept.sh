@@ -475,7 +475,7 @@ load_card() {
 		q_heading[$id]=$h q_right[$id]=$r q_wrong[$id]=$w q_sets[$id]=
 		[ "$w" = "$line" ] || q_sets[$id]=${line#*$'\t'}
 		q_sets[$id]=${q_sets[$id]//,/ }
-	done < <("$specimens" questions)
+	done < <("$specimens" questions "$here/sections/frits")
 	[ ${#card_ids[@]} -gt 0 ] ||
 		{ printf 'accept: %s questions names no test on the card\n' "$specimens" >&2; exit 2; }
 }
