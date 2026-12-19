@@ -355,7 +355,7 @@
 
 # -- Mouse pointer (at once) -------------------------------------------------
 
-## mouse (head restarts): Use mice, touchpads and touchscreens.
+## mouse (display group restarts): Use mice, touchpads and touchscreens.
 ## natural-scrolling: Reverse the mouse wheel.
 #
 ## soft-cursor: vtium ignores this key, and draws the mouse pointer into the
@@ -571,7 +571,7 @@
 #
 # How many consoles the heads can have, and the VT vtium runs on.
 
-# -- Consoles (head restarts) ------------------------------------------------
+# -- Consoles (display group restarts) ---------------------------------------
 
 ## display-group-consoles-max: The most consoles that one display group can
 ## have, whatever its `consoles` line says.
@@ -725,7 +725,7 @@
 # Each display's resolution, colors and density, how long vtium waits for a
 # display when it starts, and how it draws to them.
 
-# -- Display resolution (head restarts) --------------------------------------
+# -- Display resolution (display group restarts) -----------------------------
 
 ## use-original-mode: Keep each display's current resolution. When off, vtium
 ## sets each display's preferred resolution.
@@ -743,8 +743,8 @@
 
 # -- Display colors and density ----------------------------------------------
 
-## display-depth (head restarts): How many colors or shades each display can
-## show.
+## display-depth (display group restarts): How many colors or shades each
+## display can show.
 ##
 ## `1` is black and white: each character cell is lit or dark by its colors,
 ## never by their brightness. `gray4` and `gray16` are for gray panels of 4 or
@@ -781,7 +781,7 @@
 
 #display-wait=10
 
-# -- Display buffers (head restarts) -----------------------------------------
+# -- Display buffers (display group restarts) --------------------------------
 
 ## How many frame buffers each DRM display keeps, the same number for every
 ## display.
@@ -797,7 +797,7 @@
 
 #display-buffers=
 
-# -- Drawing a scroll (head restarts) ----------------------------------------
+# -- Drawing a scroll (display group restarts) -------------------------------
 
 ## scroll-draw: How a display group's displays show text that scrolls.
 ##
@@ -821,7 +821,7 @@
 #smooth-scroll-max-delay=200
 #partial-row=history
 
-# -- Drawing with the GPU (head restarts) ------------------------------------
+# -- Drawing with the GPU (display group restarts) ---------------------------
 
 ## Draw with the GPU, in a build that supports it.
 ##
@@ -853,7 +853,7 @@
 #look-clock=refresh
 #look-min-fps=refresh
 
-# -- Frame timer (head restarts) ---------------------------------------------
+# -- Frame timer (display group restarts) ------------------------------------
 
 ## Measure each display's frame times once a second, and write the figures to
 ## the log, show them on screen, or both.
