@@ -289,6 +289,7 @@ impl Damage {
         self.slots.get(row).map(|&s| usize::from(s))
     }
 
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn mark_cell(&mut self, row: usize, col: usize) {
         self.mark_cells(row, col..col.saturating_add(1));
     }

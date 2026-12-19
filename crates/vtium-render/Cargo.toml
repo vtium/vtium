@@ -18,6 +18,7 @@ vtium-font.workspace = true
 vtium-image = { workspace = true, optional = true }
 
 [dev-dependencies]
+vtium-term = { workspace = true, features = ["test-hooks"] }
 # the reader of the pictures' unapproved list
 vtium-unapproved = { path = "../../tools/unapproved" }
 # the tests draw PSF fonts, whose loader the console leaves out, and GNU
