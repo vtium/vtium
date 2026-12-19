@@ -3010,20 +3010,17 @@ class Skips(Case):
         self.assertIn("- no: 0, 0 of them regressions", text)
 
 
-def reflow_run(resize_on_dsr):
-    """Runs the reflow page, 79-reflow, on a pseudo-terminal of 80x25 that
-    takes OSC 50 as vtium does: it switches to acceptance-large, the one font
-    set it knows, and names the font in use when asked. vtium sets the new
-    font set's cell when the font helper tells it the cell, which can come
-    after the switch and after the query that names the new font set. So the
-    stand-in leaves the grid at 80 columns after the switch, and halves it
-    only when the page next asks for the cursor's position, when
-    RESIZE_ON_DSR is true, or never. Returns the exit status and what the
-    page sent."""
+def reflow_run(columns=None, switch=True):
+    """Run 79-reflow on an 80×25 review terminal. A successful OSC 50
+    switch changes the font name immediately. The font helper can report
+    the new cell later, so change the grid to COLUMNS on the next cursor
+    query. Leave it alone when the cell has the same width."""
     page = os.path.join(SECTIONS, "79-reflow.sh")
     pid, fd = pty.fork()
     if pid == 0:
-        os.execve("/bin/bash", ["/bin/bash", page], {"PATH": os.environ["PATH"], "TERM": "linux", "ACCEPT_TOP": "3"})
+        os.execve("/bin/bash", ["/bin/bash", page], {
+            "PATH": os.environ["PATH"], "TERM": "linux", "ACCEPT_TOP": "3", "ACCEPT_VTIUM_CONF": "review"
+        })
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 25, 80, 0, 0))
     font, switched, seen, answered = "unifont", False, b"", 0
     end = time.monotonic() + WAIT_BOUND
@@ -3044,13 +3041,13 @@ def reflow_run(resize_on_dsr):
                 break
             answered += m.end()
             if m.group(0) == b"\x1b[6n":
-                if switched and resize_on_dsr:
-                    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 25, 40, 0, 0))
-                    resize_on_dsr = False
+                if switched and columns is not None:
+                    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 25, columns, 0, 0))
+                    columns = None
                 os.write(fd, b"\x1b[10;1R")
             elif m.group(1) == b"?":
                 os.write(fd, b"\x1b]50;" + font.encode() + b"\x07")
-            elif m.group(1) == b"acceptance-large":
+            elif switch and m.group(1) == b"acceptance-large":
                 font, switched = "acceptance-large", True
     _, status = os.waitpid(pid, 0)
     os.close(fd)
@@ -3061,14 +3058,24 @@ class Reflow(Case):
     """The reflow page, 79-reflow, which switches the font set itself."""
 
     def test_the_page_waits_for_the_grid_the_new_font_set_gives(self):
-        status, seen = reflow_run(resize_on_dsr=True)
+        status, seen = reflow_run(columns=40)
         self.assertEqual(status, 0, seen[-600:])
         self.assertIn(b"The grid went from 80 by 25 to 40 by 25 characters.", seen)
 
-    def test_a_font_set_that_never_changes_the_grid_still_ends_the_page(self):
-        status, seen = reflow_run(resize_on_dsr=False)
+    def test_a_wider_grid_cannot_show_the_cut_end_of_each_line(self):
+        status, seen = reflow_run(columns=100)
         self.assertEqual(status, 77, seen[-600:])
-        self.assertIn(b"The font set acceptance-large left the grid at 80 columns, so nothing rewrapped.", seen)
+        self.assertIn(b"100 columns", seen)
+
+    def test_a_refused_font_switch_is_a_regression(self):
+        status, seen = reflow_run(switch=False)
+        self.assertEqual(status, 78, seen[-600:])
+        self.assertIn(b"vtium did not switch to the font set acceptance-large", seen)
+
+    def test_a_switch_that_keeps_the_same_columns_skips_reflow_in_a_review(self):
+        status, seen = reflow_run()
+        self.assertEqual(status, 77, seen[-600:])
+        self.assertIn(b"Reflow needs a narrower grid. The font set acceptance-large gives 80 columns", seen)
 
 
 def all_questions():
