@@ -1,32 +1,28 @@
 # Heads: a terminal per display
 
-This page describes how vtium drives several displays from one VT. Two parts of it are still to come. The first is a reload of vtium.conf that keeps the sessions running. [The reload issue](https://github.com/vtium/vtium/issues/86) tracks it. The second is a trial that applies an installed configuration and goes back to the previous one unless you confirm it. [The trial issue](https://github.com/vtium/vtium/issues/331) tracks it.
+To mirror a laptop screen on a projector, put both displays in one **display group**. To run a kiosk on the projector while you work in a shell on the laptop, create two groups. They can share a Linux virtual terminal (VT) and still have independent sessions.
 
-The kernel shows the same VT on every display. So vtium stays on its one VT, and it drives every display from one process, as a set of heads. A head is a terminal for one or more displays. Each head has its own inputs, its own look and its own consoles. A look is the font and the font settings a head draws with, and a console is a session of its own. For example, a small panel and a large monitor can each have a head with a grid sized for that display. Each display can also have a keyboard that types into its head.
+Each display group runs a terminal, called a **head** in the implementation. It has a look, a set of input devices, and one or more consoles. Each console has its own login, screen, and scrollback. Only one console in a group is visible at a time.
 
-The figure below shows one head, named desk, and what it is made of. A rule sends a keyboard and a mouse to desk, and another rule sends two displays to it. desk draws with its look, and it shows one of its consoles at a time.
+In the example below, a keyboard and mouse control the group named `desk`. Two monitors show its active console.
 
 ![One head and its parts, inside vtium on one VT. On the left, a keyboard and a mouse on USB port 3.1 have solid arrows to the head desk, because a rule sends port 3.1 to desk. Below them, a roaming keyboard, which no head owns, has a dashed arrow to desk, which it types into while desk is the active head. The head desk comes from its [display-group desk] section. It holds a look, which is a font set and its size, and a stack of consoles. Console 1 is shown, with its own login, screen and scrollback, and consoles 2 and 3 run unseen behind it. Ctrl-Super-Right or Left shows another console. On the right, arrows go from desk to two displays, DP-1 and HDMI-A-1, because a rule sends each display to desk. Both displays show the console shown.](../figures/concepts-heads-parts.svg)
 
-A head with several displays shows one grid on all of them. vtium sizes the grid for the smallest display, and the larger displays draw bigger characters. The figure below shows one head on two displays, beside two heads on the same two displays.
+When displays share a group, the grid has to fit the smallest screen. Larger displays render the same grid with bigger characters. Separate groups let each display use its full resolution for a different grid.
 
 ![Two panels. In the first, one head, desk, shows on an 800×480 panel and on a 1920×1080 monitor. Both show a grid of 100 columns by 30 rows, the grid that the smaller display holds, and the larger display draws bigger characters. In the second, the head panel shows on the 800×480 panel with a grid of 100×30, and the head desk shows on the 1920×1080 monitor with a grid of 240×67. Each head has a grid sized for its own display, and its own sessions. A note says that the grids are counted in character cells for an 8×16 font.](../figures/concepts-heads-mirror.svg)
 
-You declare the heads in sections of vtium's configuration file, `/etc/vtium/vtium.conf`. The sections come below the file's settings. They declare three things: the heads, the look each head draws with, and an ordered list of rules. vtium reads the rules the way a firewall reads its rules. It checks each display and each keyboard or pointer against the rules from the top. The first rule that matches decides where the device goes. A rule can place the device in a head, take it out of use, or make it roam. A roaming keyboard types into the active head, and a key chord moves the active head from one head to another.
+In `/etc/vtium/vtium.conf`, each `[display-group NAME]` section defines a group. Its `look` setting selects a [look](looks.md). The `[rules]` section assigns displays and inputs to groups. vtium checks the rules in order for each device and stops at the first match.
 
-A rule names a device most firmly by its port, its serial number or its monitor's identity. A rule can also name a device by its name, which identifies it less firmly.
+Use a port, device serial number, or monitor identity when you can. A device name alone may match two keyboards of the same model.
 
-vtium ships rules that put every display in one head. They make every keyboard, pointer and other key device roam, media keys included. They tell these devices apart by the input classes that udev gives each device. They leave joysticks, tablets and similar devices out of use. With these rules, the console behaves as it does today. You add your own rules above them.
+The built-in rules put every display in one group. Keyboards, pointers, and other key devices, including media keys, follow the active group. This is called **roaming**. The default rules ignore joysticks and tablets. Put more specific rules first to give a device a fixed destination.
 
-Like a firewall, the file has a default policy for the devices its rules don't mention. The policy is open or closed. See [Two policies: open and closed](#two-policies-open-and-closed) below.
+The [open or closed policy](#two-policies-open-and-closed) determines what happens to unmatched devices. A group can also be **isolated**. Roaming keyboards cannot type into an isolated group. On its own keyboards, shortcuts that normally switch VTs go to the session instead.
 
-A head can be isolated. When you press a key that switches the VT on one of an isolated head's keyboards, the key reaches the head's session as a plain key. No roaming keyboard ever types into an isolated head.
+See [Example setups](../heads.md), [sample configuration files](../heads/), and the [section reference](../head-file.md).
 
-[heads.md](../heads.md) shows the sections in common setups, from the default to a kiosk and to several people working at once on one machine. Each setup has a complete file under [heads/](../heads/). [head-file.md](../head-file.md) is the reference for the sections. vtium-config, vtium's configuration tool, draws the same configuration as a flow from the displays to the input devices. It keeps your changes in a draft until you install it. See [Configure vtium](../configure.md).
-
-When there is no vtium.conf, vtium runs its compiled-in configuration, and it writes no file. When the file has errors, vtium says so on the screen and in the log, and it leaves the file as it is. vtium runs the parts of the file that have no errors. When no part is left, it runs the shipped rules instead.
-
-A file that declares `policy = closed` is the exception. When no part of a closed file is left, no keyboard types into anything until someone fixes the file from outside vtium.
+If `vtium.conf` is missing, vtium uses its built-in configuration. If the file contains errors, vtium reports them on screen and in the log. At startup it uses the valid parts of the file if possible. When no usable configuration remains, the open policy restores the built-in rules. A closed configuration instead blocks input until an administrator repairs the file from outside vtium.
 
 Under the open policy, two guards keep you from locking yourself out, whatever the rules say:
 
@@ -59,9 +55,9 @@ The figure below follows one head from the moment vtium reads it in vtium.conf t
 
 The notices that vtium shows in the ended and gave-up states are described under [When a session ends or cannot start](#when-a-session-ends-or-cannot-start).
 
-If you prefer not to write the file by hand, vtium-config writes it for you. It runs on the console or in a desktop terminal, with or without root privileges. `vtium config flow` lists every connected display and input device, and the rule that places each one. You change your draft of the file in vtium-config's Flow view, or with `vtium config rule`, `vtium config display-group` and `vtium config look`. `vtium config install` checks the draft and installs it. See [Configure vtium](../configure.md).
+Open **Flow** in `vtium config tui` to edit display groups and routes. You can edit the draft in a desktop terminal. A live trial needs a vtium console. Confirm the trial in vtium's banner, or wait for the previous configuration to return.
 
-Two features are not built yet. vtium-config cannot yet ask you to press a key to find out which keyboard belongs to which display. It also cannot yet report what the running console did with each device. See [the issue that tracks them](https://github.com/vtium/vtium/issues/367).
+On the command line, `vtium config flow` shows where the draft's rules would send each connected device. Use `vtium config rule`, `vtium config display-group`, or `vtium config look` to edit the draft. Install it with `vtium config install`. See [Configure vtium](../configure.md) and [device identification](https://github.com/vtium/vtium/issues/367).
 
 ## When a session ends or cannot start
 
@@ -141,11 +137,7 @@ When a login keeps ending as soon as it starts, vtium stops every head and keeps
 
 Once vtium has read `policy = closed` in a file it trusts, nothing opens anything for as long as vtium runs. No other line of the file opens anything, whether that line is broken or not. Nothing that happens while vtium runs opens anything either.
 
-Reload is not built yet. Once it is, these rules apply to it:
-
-- While a closed policy runs, vtium takes only a valid closed file. For any other file, a valid open file included, vtium keeps running what it runs and logs why.
-- To go from closed to open, you restart vtium. It then reads the file afresh, as it does at boot.
-- While an open policy runs, a reload applies any valid file, a closed one included.
+**When you reload.** Saving asks vtium to reload the configuration while your sessions keep running. Under an open policy, a reload can apply a valid open or closed configuration. Under a closed policy, vtium accepts only a valid configuration that explicitly sets `policy = closed`. Otherwise, vtium keeps the current configuration and logs the reason. Restart vtium to switch from closed to open.
 
 **With no display at start.** Under the open policy, vtium waits for the time that `display-wait` sets, 10 s by default, and then exits. Its unit, `vtium@ttyN`, then starts a getty on that VT. The getty shows the kernel's own login prompt, which any keyboard can type into. Under the closed policy, vtium keeps its VT and waits for a display however long it takes, so that getty never starts.
 

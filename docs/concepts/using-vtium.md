@@ -2,33 +2,27 @@
 
 ## The configuration
 
-vtium reads its settings when it starts. It reads one configuration file, `/etc/vtium/vtium.conf`, and then its command line. At the end of each session, it reads the four font keys at the top of the file again. See [The file](../configure.md#the-file) for what vtium reads when. A setting on the command line overrides the same setting in the file.
-
-The settings at the top of the file accept the keys of `kmscon`'s configuration file, and vtium adds keys of its own. So you can copy a `kmscon` configuration to `/etc/vtium/vtium.conf`, and vtium reads it. [config.md](../config.md) lists every setting.
-
-Below the settings, sections of the file declare the display groups, the looks, and the rules. A display group is one terminal, with its VT and its look, that one or more displays show. A look is the font set, size and other font settings that a display group renders with. The rules decide which display group each display and each input device belongs to. See [Heads](heads.md) for details.
+Run `vtium config tui` to open the editor. In **Flow**, check which [display group](heads.md) your monitor belongs to. A display group shares one terminal across one or more screens. Its [look](looks.md) determines the font set, size, colors, and effects. Rules route your keyboard and mouse to the right terminal.
 
 ### The files
 
-vtium.conf is one of several files that make up the configuration. vtium reads only these files, so they are the source of truth. A change you make in an editor and a change vtium-config makes end up in the same lines of the same files.
+The editor and the command line work with the same system files. vtium reads `/etc/vtium/vtium.conf` at startup. Command-line options override settings in the file. A reload applies most changes without interrupting the session. See [When settings take effect](../configure.md#the-file).
 
 ![The configuration files and their folders. Under /etc/vtium, which root owns: vtium.conf holds the settings, display groups, looks and rules. fonts/NAME.vtfrit are the font sets, with the layers they share in fonts/layers/. looks/NAME.vtlook are your own vtlooks, the files of frame filters. palettes/NAME.palette are your own color schemes. batch.conf and the lists in batch.d/ say which resources are active. Under /usr/share/vtium, which the packages install: the preset vtlooks in looks/, the shipped color schemes in palettes/, and the packages' lists of active resources in batch.d/. vtium reads each file at start, and the font sets, vtlooks and color schemes take their names from vtium.conf's lines.](../figures/config-files.svg)
 
 | File | What it holds |
 |---|---|
-| `/etc/vtium/vtium.conf` | The settings, then the display groups, the looks and the rules |
-| `/etc/vtium/fonts/NAME.vtfrit` | A font set, a frit, which a look names with `font-name` |
-| `/etc/vtium/looks/NAME.vtlook` | A vtlook of your own, the frame filters a look names with `vtlook` |
-| `/etc/vtium/palettes/NAME.palette` | A color scheme of your own, which a look names with `palette` |
-| `/etc/vtium/batch.conf` and `/etc/vtium/batch.d/` | The fonts, color schemes, color maps, shaders and pointer themes vtium may draw from |
+| `/etc/vtium/vtium.conf` | Global settings, display groups, looks, and routing rules |
+| `/etc/vtium/fonts/NAME.vtfrit` | A font set selected by `font-name` |
+| `/etc/vtium/looks/NAME.vtlook` | An effect selected by `vtlook` |
+| `/etc/vtium/palettes/NAME.palette` | A color scheme selected by `palette` |
+| `/etc/vtium/batch.conf` and `/etc/vtium/batch.d/` | Lists of [active resources](resources.md) |
 
-The packages install their own font sets, vtlooks, color schemes and lists of active resources beside these, under `/usr/share/vtium`. Root owns every one of these files, and vtium reads each one under the ownership check that [Security](security.md#a-configuration-only-root-can-change) describes. [Active resources and the trust rule](resources.md) explains `batch.conf` and its lists.
-
-You can edit any of the files by hand as root. `vtium check-config FILE` then checks vtium.conf, with the font sets and color schemes it names, before vtium reads it.
+Packages also install font sets in subdirectories of `/etc/vtium/fonts`, plus effects, color schemes, and resource lists under `/usr/share/vtium`. System configuration files must [belong to root](security.md#a-configuration-only-root-can-change). If you edit a file by hand, run `vtium check-config FILE` to validate the main configuration.
 
 ### Changing them with vtium-config
 
-Run `vtium config tui` as yourself. Each edit goes into your own draft under `~/.config/vtium/drafts/`. Ctrl+Z undoes an edit and Ctrl+Y redoes it. You can undo past a save, then save again to put the earlier version back.
+Edit the configuration as yourself. Your draft lives in `~/.config/vtium/drafts/`. Ctrl+Z undoes an edit and Ctrl+Y redoes it. You can undo past a save, then save again to put the earlier version back.
 
 ![Edits go into a draft. Save reviews and installs the draft. History lets you load an earlier version.](../figures/config-document.svg)
 

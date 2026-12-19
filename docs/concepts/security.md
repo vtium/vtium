@@ -1,28 +1,34 @@
 # Security
 
-This page explains how vtium protects your machine and your sessions, and why it is built the way it is. It is written for you if you are deciding whether to run vtium. It describes the main parts of the design and leaves out the details, because the details are still changing. Each section ends with links to the vtium pages that describe its part in detail. At the end of the page, [Further reading](#further-reading) lists papers and other projects' documentation on the same ideas.
+A terminal has to interpret output from every program you run, including a command on a remote machine. A login console also needs privileges to control devices and start sessions. vtium separates these jobs where the system supports it.
 
 ## Two programs you already know
 
-On most Linux machines, two kinds of program put text on your screen.
+On a Linux virtual terminal (VT), getty normally asks for your username and passes it to `/bin/login`. That program authenticates you and starts your shell under your account. The kernel displays the output from your shell.
 
-The first is getty. getty shows the login prompt on a virtual terminal (VT). A VT is one of the text screens you switch to with Ctrl+Alt and a function key. getty runs as root. It reads your user name and passes it to `/bin/login`. `login` checks your password and starts your shell with your rights. The kernel draws the text on the screen, and getty never reads what your programs print.
+On a desktop, a terminal emulator interprets the output itself. Programs send it escape sequences to move the cursor, change colors, or display images. Even printing a downloaded file can send these instructions to the terminal.
 
-The second is a terminal emulator on your desktop. It runs as you. It draws every character your programs print. It also acts on the escape sequences they send. An escape sequence is a short code that a program prints to move the cursor, change colors, set a window title, or show a picture. Because the terminal emulator runs as you, anything a program makes it do happens with your rights.
-
-vtium does the work of both. Like getty, it starts as root on a VT and starts `/bin/login`. Like a terminal emulator, it draws everything your programs print and acts on their escape sequences. So every program in your session talks to vtium, simply by printing. This is true even of a program that only prints a file you downloaded, and of a program on another machine that you reach over ssh. The rest of this page explains how vtium is built because of this, and where its protection ends.
-
-Read more:
-
-- [Seats and sessions](seats-and-sessions.md) and [Deployment and start-up](start-up.md) describe how vtium takes the place of getty.
+vtium replaces getty and also interprets terminal output. The distinction matters because getty starts as root, while a desktop terminal normally runs as you. See [Seats and sessions](seats-and-sessions.md) and [Deployment and start-up](start-up.md).
 
 ## Root for the console, fewer rights for the helpers
 
-vtium needs root's rights for four main jobs. It opens the VT and controls it, as getty does. It takes control of the displays. It reads the keyboards and pointers straight from the kernel's input devices. It starts `/bin/login`, as getty does. `login` must start as root, so that it can switch to your account when you log in. vtium also needs root for smaller jobs. It starts its helper programs as other users. It ends the programs of a session that closes. It restarts or powers off the machine when you press a key bound to that.
+Opening the VT, controlling displays, reading input devices, and starting `/bin/login` require privileges. The console also needs to start helpers under other accounts, end sessions, and handle power keys.
 
-A packaged vtium keeps root only for those jobs, because it runs as several processes. A small root process holds the VT, opens the displays and the input devices, starts `/bin/login` and the helpers, and runs the power keys. Each console gets a session process of its own, which runs as the system account `vtium-session`. The session process reads your programs' output on that console and keeps the console's screen. A drawing process runs as the system account `vtium` and draws every console from what the session processes send it. It reads no program's output, and it checks each screen it receives before it draws it. The package creates both accounts, and the root process passes the drawing process a copy of each device it opened. Neither kind of process holds any of root's capabilities, the separate powers the kernel gives root. Neither can gain any by starting another program, and no other process of its account can trace it. Each session process also locks itself into a sandbox, as the helpers below do. In that sandbox it opens no file, and it cannot signal another console's session process. If a session process crashes, only its console's screen is lost. The root process starts it again, and your program keeps running. When you switch to another VT, the root process takes the displays and the keyboards away from the drawing process. When you switch back, a key you type before the keyboards are handed back, within about 25 milliseconds, is lost, as in a desktop session. When the drawing process ends for any reason, the root process puts the VT back in text mode.
+On a supported system, the Arch packages divide the work among three kinds of process.
 
-A vtium built without the `split` feature, such as the minspec build, runs as one process, as root, for its whole life. So does a packaged vtium on a machine without either account, and it logs a line that names the missing account. The session processes need Linux 6.12 or later, with landlock among the kernel's active security modules, as `/sys/kernel/security/lsm` lists them. On an older kernel, or one without landlock, a packaged vtium also runs as one process, as root. So there the code that reads your programs' output runs as root. vtium logs a line that begins `This kernel is below vtium's floor` and names the landlock version it found. Where seatd runs, the drawing process gets the displays and the keyboards from seatd instead of from the root process.
+| Process | Account | Responsibilities |
+|---|---|---|
+| Privileged process | `root` | Manages the VT, devices, login, helpers, and power keys |
+| Session process, one per console | `vtium-session` | Interprets program output and keeps the terminal state |
+| Drawing process | `vtium` | Checks each screen received from the session processes and renders it |
+
+The drawing and session processes drop Linux capabilities and cannot gain privileges by executing another program. The session sandbox prevents opening files or signaling another console's session process. If a session process crashes, vtium restarts it. That console loses its screen contents, but the application keeps running.
+
+Switching VTs revokes the drawing process's access to the display and keyboards. On return, a keystroke during the handoff can be lost. The handoff takes about 25 milliseconds. When the drawing process exits, the root process restores text mode.
+
+The minimal build omits the `split` feature and runs the console in one process as root. This includes the code that interprets terminal output. Packaged builds also fall back to this arrangement if a required system account is missing or the kernel lacks the necessary sandbox support.
+
+Session processes require Linux 6.12 or later with Landlock active. Check `/sys/kernel/security/lsm` for `landlock`. When vtium falls back, the log names the missing account or reports the Landlock version found. On systems using seatd, the drawing process receives devices from seatd.
 
 In seat mode under logind, the split runs on its own unit, `vtium-seat-split@.service`. There the root process opens a logind session for the account `vtium`, and the drawing process takes the displays and the keyboards from that session. A small root process of vtium's opens the session through PAM and stays its leader, so the root process that starts your login stays outside every session. On the other seat mode unit, `vtium-seat@.service`, vtium runs as one process, as root, in a session that systemd opens for it. `vtium console enable --seat` turns on the split's unit where vtium can split, and `vtium-seat@.service` elsewhere. See [The split in seat mode](../systemd.md#the-split-in-seat-mode) and [the privilege split issue](https://github.com/vtium/vtium/issues/406).
 
@@ -66,7 +72,9 @@ So vtium checks the file before it reads it. vtium reads the file only when root
 
 In a packaged vtium, both processes read the file. The root process takes the command each console runs and the power keys from its own reading, so the drawing process cannot change them. The drawing process reads the file as the account `vtium`, so keep the file readable by every account, as a fresh install leaves it. `vtium check-config` warns when the account `vtium` cannot read it.
 
-vtium itself never changes the file. `vtium config`, the tool that edits the configuration, keeps your changes in a draft in your home folder. It asks for sudo only at the moment it installs the draft. `vtium check-config` checks a configuration file the way vtium would read it. Any user can run it, and it opens no device.
+Run `vtium config tui` as yourself. Your draft stays in your home folder. The editor uses sudo for privileged actions such as installing configuration files. While **sudo active** appears at the bottom, sudo can authorize further actions without another password prompt. Choose **Actions › Forget sudo authorization** to clear that authorization for this terminal. If authorization expires, sudo can prompt again.
+
+Any user can run `vtium check-config` to check the file without opening a device.
 
 Read more:
 
@@ -74,7 +82,9 @@ Read more:
 
 ## Fonts and colors that root chose
 
-vtium also reads files that hold no settings: fonts, color schemes, color maps, shaders and pointer themes. vtium calls them resources, and it reads only the active ones, which `/etc/vtium/batch.conf` lists. Each resource must also pass a trust rule like vtium.conf's check. Root owns the file and every folder above it, nobody else can write them, and none of them is a symbolic link. The file must also sit on a filesystem that stays mounted, so a USB stick or a network share fails. So a font in your home folder, which any program you run could change, never reaches the font helper's parser.
+vtium only uses [active resources](resources.md) that pass its ownership checks. These include fonts, color schemes, color maps, shaders, and pointer themes. Root must own the file and all its parent directories. Other users must have no write access, and the path cannot include symbolic links. The filesystem must also meet the [trust rule](resources.md#the-trust-rule).
+
+When you activate a font from your home folder, the editor offers to install a root-owned copy for everyone. The console uses that copy. Changing the original in your home folder has no effect on the login screen.
 
 Read more:
 
