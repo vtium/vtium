@@ -768,17 +768,21 @@ impl App {
     /// with the looks that other sessions keep. While the trial of a
     /// configuration runs, vtium changes nothing, and the look goes from
     /// the screen once that trial ends, whether it goes back or is kept.
-    pub(super) fn look_session_ended(&mut self, h: usize, id: u64, now: Instant) {
-        let Some(head) = self.heads.get(h).map(|head| head.name().to_owned()) else {
-            return;
-        };
+    /// Returns the head's new index if it remains after the installed configuration comes back.
+    pub(super) fn look_session_ended(&mut self, h: usize, id: u64, now: Instant) -> Option<usize> {
+        let name = self.heads.get(h)?.name().to_owned();
+        self.drop_session_look(&name, id, now);
+        self.heads.iter().position(|head| head.name() == name)
+    }
+
+    fn drop_session_look(&mut self, head: &str, id: u64, now: Instant) {
         let asked = self.served().is_some_and(
             |s| matches!(&s.asker, Asker::Console(laid) if laid.head == head && laid.console == id),
         );
         if asked {
             self.end_back(None, TrialOutcome::Reverted);
         }
-        let dropped = self.conf_session_ended(&head, id);
+        let dropped = self.conf_session_ended(head, id);
         let ended = |k: &Laid| k.head == head && k.console == id;
         let before = self.kept_looks.len();
         self.kept_looks.retain(|k| !ended(k));
@@ -791,7 +795,7 @@ impl App {
                 gone |= kept.looks.len() != before;
             }
             if gone {
-                ran.ended.push(head);
+                ran.ended.push(head.to_owned());
             }
             return;
         }
@@ -805,7 +809,7 @@ impl App {
             .map(|d| d.bytes)
             .or_else(|| self.conf_base.clone())
             .unwrap_or_else(|| self.running_file.clone());
-        let ended: Vec<String> = gone.then_some(head).into_iter().collect();
+        let ended: Vec<String> = gone.then(|| head.to_owned()).into_iter().collect();
         self.lay_again(&base, &ended, now);
     }
 }
