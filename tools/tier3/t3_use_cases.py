@@ -780,6 +780,8 @@ def write_disc(disc, work, log=lambda _line: None):
     plans first (t3_demo.Recorder.prepare). The program and the guest's
     devices stay in `work`, where the run's judge finds them."""
     from t3_common import GUEST as GUEST_DIR
+    if RECORDER is None and not any(map(chosen, NAMES.values())):
+        raise RuntimeError("T3_USE_CASE matches no use case: %s" % os.environ.get("T3_USE_CASE", ""))
     program = build_program(log)
     here = os.path.join(work, "use-cases")
     os.makedirs(here, exist_ok=True)
@@ -1285,7 +1287,7 @@ def run_case(name, v, vm, work, caps, errors, log):
     under its id."""
     case = case_id(name)
     if not chosen(name):
-        errors[case] = not_played()
+        vm.skipped[case] = not_played()
         return
     unplanned = unplanned_why(work, name)
     if unplanned is not None and unplanned[0]:
