@@ -20,12 +20,11 @@ pub fn terminal() -> &'static [&'static str] {
     &[
         "$ grep -n main *.rs",
         "main.rs:8:fn main() {",
-        "0OQ 1Il| 2Z 5S 8B rn m",
+        "0OQ 1Il| 2Z 5S 8B rn m  0123456789  00:59 23:45",
         "┌─┬─┐ ├─┼─┤ └─┴─┘ ░▒▓█",
         "╔═╦═╗ ╠═╬═╣ ╚═╩═╝ ▀▄▌▐",
         "←↑→↓ ±÷≈ ≤≥ √∞ αβπ ΣΩ",
         r"[] {} () <> != /= \ | ~",
-        "0123456789 00:59 23:45",
         "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
         "abcdefghijklmnopqrstuvwxyz",
         "ÇüéâäàåçêëèïîìÄÅ ÉæÆôöòûù",
