@@ -85,10 +85,9 @@ impl Placing {
 /// its width, its advance against the edge where it meets the letter
 /// read before it: the right edge for a right-to-left script. Any other
 /// glyph whose ink would pass its cells is drawn smaller to fit them
-/// when `fit`, as a later source's glyph is. A Powerline separator is
-/// drawn as [`place_separator`] draws it, a box line or block element
-/// as [`place_block`] draws it, and a character whose fit is `stretch`
-/// as [`place_stretched`] draws it, whatever the source.
+/// when `fit`, as a later source's glyph is. A box line or block element
+/// uses [`place_block`]. Powerline separators and characters with
+/// `stretch` fit use [`place_stretched`], whatever the source.
 ///
 /// References:
 /// - ADR-1200 D21: a character the terminal gives two cells is drawn across both.
@@ -104,27 +103,18 @@ pub(super) fn place(
     cell: &Cell,
 ) -> Option<Placed> {
     let Measures {
-        advance,
-        design,
-        arrow,
-        blocks,
+        advance, blocks, ..
     } = at;
     let wide = how.wide;
     let span = cell.width as f32 * if wide { 2.0 } else { 1.0 };
-    if how.separator
-        && let Some(placed) =
-            place_separator(drawer, g, (advance, design, arrow), cells(wide), cell)
-    {
-        return Some(placed);
-    }
     if how.block
         && let Some(placed) =
             blocks.and_then(|blocks| place_block(drawer, g, (advance, blocks), cells(wide), cell))
     {
         return Some(placed);
     }
-    if how.stretch
-        && let Some(placed) = place_stretched(drawer, g, (advance, design), cells(wide), cell)
+    if (how.separator || (how.stretch && cell.script == Script::Baseline))
+        && let Some(placed) = place_stretched(drawer, g, how, at, cell)
     {
         return Some(placed);
     }
@@ -402,14 +392,9 @@ pub(super) fn separator_box(
     (l < r).then_some(r - l)
 }
 
-/// Glyph `g` of a Powerline separator, advancing `advance` pixels,
-/// stretched or squeezed onto its cells, and never drawn smaller to
-/// fit them. A separator meets the colored segment beside it, so a side
-/// that its ink reaches has to meet its cell's edge on every row.
-///
-/// Up and down, the helper maps the box from the font's descent to its
-/// ascent (`design`, in pixels at the cell's size) onto the cell's rows.
-///
+/// The horizontal bounds to stretch from for a Powerline separator.
+/// A separator meets the colored segment beside it, so a side that its
+/// ink reaches has to meet its cell's edge on every row.
 /// Across, the helper looks at each side on its own. Where the ink
 /// reaches the side of the box the font designs the separator in, the
 /// ink's edge lands on the cell's edge. Where the ink stops short of
@@ -441,14 +426,6 @@ pub(super) fn separator_box(
 /// or drawn smaller because its ink passes them, and a column of
 /// background would show between it and its segment.
 ///
-/// The pen stays on the cell's left edge. Other glyphs are moved right
-/// by half of what their cells' width exceeds their advance, which
-/// centers them; a separator's stretch already lines its box up with
-/// the cells' edges, so it is not moved.
-///
-/// `None` for a color glyph and for a font with no advance, box or
-/// outline for it, which [`place`] then places as any other glyph.
-///
 /// References:
 /// - ADR-1200 D17: separators from every outline source are mapped
 ///   onto their cells, side by side, while other glyphs of a later
@@ -456,23 +433,13 @@ pub(super) fn separator_box(
 /// - ADR-1302 D2: the pen rule that centers other glyphs, which a
 ///   separator does not follow.
 /// - ADR-1302 D1: the ink box that takes the ink past the cells.
-fn place_separator(
+fn separator_bounds(
     drawer: &mut Drawer<'_>,
     g: u16,
-    (advance, (ascent, descent), arrow): (f32, (f32, f32), Option<f32>),
-    cells: u32,
-    cell: &Cell,
-) -> Option<Placed> {
-    let span = ascent + descent;
-    if advance <= 0.0 || span <= 0.0 || drawer.is_color(g, cell.ppem) {
-        return None;
-    }
-    // The drawer widens a line of double width after this transform,
-    // so the ink and the advance are mapped in the drawer's pixels
-    // before the widening, onto the cells' width before it too.
-    let widen = drawer.widen;
-    let advance = advance / widen;
-    let width = (cell.width * cells) as f32 / widen;
+    ppem: f32,
+    advance: f32,
+    arrow: Option<f32>,
+) -> (f32, f32) {
     // The ink across, cut to the pen and the advance; ink that lies
     // wholly outside them, or has no width, maps the advance instead.
     // Whether the ink reaches a side is a matter of the font's design,
@@ -480,8 +447,8 @@ fn place_separator(
     // at a small size cannot move. Where the ink reaches a side, the
     // hinted outline's edge, the edge that is drawn, meets the cell's.
     let cut = |(l, r): (f32, f32)| Some((l.max(0.0), r.min(advance))).filter(|(l, r)| l < r);
-    let design = drawer.across(g, cell.ppem, false).and_then(cut);
-    let drawn = drawer.across(g, cell.ppem, true).and_then(cut);
+    let design = drawer.across(g, ppem, false).and_then(cut);
+    let drawn = drawer.across(g, ppem, true).and_then(cut);
     let mapped = match design.zip(drawn) {
         Some(((dl, dr), (l, r))) => {
             let slack = advance * SEPARATOR_SLACK;
@@ -502,66 +469,46 @@ fn place_separator(
     };
     // on a tiny cell a hinted edge can cross the box's other side, and
     // the advance is mapped instead
-    let (left, right) = if mapped.0 < mapped.1 {
+    if mapped.0 < mapped.1 {
         mapped
+    } else {
+        (0.0, advance)
+    }
+}
+
+/// Stretch an outline from the font's descent and ascent to the cell's
+/// bottom and top. Across, a picture piece spans its advance and a
+/// separator spans [`separator_bounds`]. Both stay upright under synthetic
+/// italic so the edges still meet. Ink beyond the box keeps its reach.
+///
+/// References:
+/// - ADR-1200 D17 and ADR-1209 D5: separators and picture pieces stretch to their cells.
+/// - ADR-1302 D13: a color glyph keeps its own size.
+fn place_stretched(
+    drawer: &mut Drawer<'_>,
+    g: u16,
+    how: Placing,
+    at: Measures,
+    cell: &Cell,
+) -> Option<Placed> {
+    let (ascent, descent) = at.design;
+    let span = ascent + descent;
+    if at.advance <= 0.0 || span <= 0.0 || drawer.is_color(g, cell.ppem) {
+        return None;
+    }
+    // The drawer widens double-width lines after this transform, so
+    // measure both the glyph and its cells before that widening.
+    let advance = at.advance / drawer.widen;
+    let cells = cells(how.wide);
+    let width = (cell.width * cells) as f32 / drawer.widen;
+    let (left, right) = if how.separator {
+        separator_bounds(drawer, g, cell.ppem, advance, at.arrow)
     } else {
         (0.0, advance)
     };
     let (sx, sy) = (width / (right - left), cell.height as f32 / span);
-    // the box's top lands on the cell's top row, and the outline is
-    // placed on the cell's baseline, so the move up is what the
-    // baseline lies below the box's top
     let up = cell.baseline as f32 - ascent * sy;
     let transform = Transform::scale(sx, sy).then_translate(-left * sx, up);
-    let mut draw = |ppem, fit| drawer.draw_transformed(g, ppem, fit, Some(transform));
-    place_drawn(&mut draw, cells, None, false, cell)
-}
-
-/// Glyph `g` of a part of a picture split across cells, advancing
-/// `advance` pixels, its outline scaled from the font's own box onto its
-/// cells before it is rasterised: the advance across, from the pen, and
-/// the font's descent to its ascent (`design`, in pixels at the cell's
-/// size) down. A font draws the parts of such a picture to meet at the
-/// edges of that box, so once the box is the cells, the parts meet at
-/// the cells' edges. The pen stays on the cell's left edge, and ink past
-/// the box goes to the glyph's ink box, as any glyph's ink past its
-/// cells does. The outline stays upright under synthetic italic, as
-/// vtium's own box lines do, so the parts still meet.
-///
-/// `None` for a color glyph, which keeps its size, a superscript or
-/// subscript, which keeps the script's size, and a font with no advance
-/// or box for it, which [`place`] then places as any other glyph.
-///
-/// References:
-/// - ADR-1209 D5: the box, and an outline scaled before it is
-///   rasterised.
-/// - ADR-1302 D13: a color glyph is never stretched.
-fn place_stretched(
-    drawer: &mut Drawer<'_>,
-    g: u16,
-    (advance, (ascent, descent)): (f32, (f32, f32)),
-    cells: u32,
-    cell: &Cell,
-) -> Option<Placed> {
-    let span = ascent + descent;
-    if cell.script != Script::Baseline
-        || advance <= 0.0
-        || span <= 0.0
-        || drawer.is_color(g, cell.ppem)
-    {
-        return None;
-    }
-    // The drawer widens a line of double width after this transform, so
-    // the advance is mapped in the drawer's pixels before the widening,
-    // onto the cells' width before it too.
-    let widen = drawer.widen;
-    let width = (cell.width * cells) as f32 / widen;
-    let (sx, sy) = (width / (advance / widen), cell.height as f32 / span);
-    // the box's top lands on the cell's top row, and the outline is placed
-    // on the cell's baseline, so the move up is what the baseline lies
-    // below the box's top
-    let up = cell.baseline as f32 - ascent * sy;
-    let transform = Transform::scale(sx, sy).then_translate(0.0, up);
     let mut draw = |ppem, _fit| drawer.draw_upright(g, ppem, transform);
     place_drawn(&mut draw, cells, None, false, cell)
 }
