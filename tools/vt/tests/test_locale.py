@@ -8,9 +8,10 @@ script prints, that it sets LANG and the console's look and changes nothing
 else in the shell or on the terminal, and that it changes neither when the
 console does not keep the look.
 
-The tests need the vtium-config binary. VTIUM_CONFIG_BIN names it, and
-otherwise the tests take target/debug/vtium-config, which
-`cargo build -p vtium-config --bin vtium-config` builds.
+The tests need a vtium-config build that reads VTIUM_CONFIG_SYSTEM_ROOT.
+VTIUM_CONFIG_BIN names it. Otherwise the tests take target/debug/vtium-config.
+
+    cargo build -p vtium-config --bin vtium-config --features vtium-config-core/test-hooks
 
     python3 -I -B tools/vt/tests/test_locale.py [-v] [TestCase.test_name ...]
 
@@ -21,6 +22,7 @@ References:
 
 import base64
 import os
+from pathlib import Path
 import pty
 import re
 import select
@@ -58,37 +60,16 @@ def look_of(script):
     return "locale-" + script[:-len(".sh")]
 
 
-def catalog_sources(name, kind):
-    """The sources that the catalog's font set (kind vtfrit) or layer
-    (kind vtlayer) NAME reads, its layers' sources included."""
-    found = [os.path.join(folder, name + "." + kind)
-             for folder, _, files in os.walk(CATALOG) if name + "." + kind in files]
-    sources = []
-    with open(found[0], encoding="utf-8") as f:
-        for line in f:
-            key, _, value = line.strip().partition("=")
-            if key == "source":
-                sources.append(value)
-            elif key == "layer":
-                sources += catalog_sources(value, "vtlayer")
-    return sources
+def stage_catalog(root):
+    """Point the catalog's absolute font paths at the same empty machine
+    that VTIUM_CONFIG_SYSTEM_ROOT gives the family search."""
+    catalog = Path(root, "frits")
+    shutil.copytree(CATALOG, catalog)
+    for path in catalog.rglob("*.vt*"):
+        text = path.read_text(encoding="utf-8")
+        path.write_text(text.replace("/usr/share/vtium/fonts/", f"{root}/fonts/"), encoding="utf-8")
+    return catalog
 
-
-def active_fonts():
-    """The font files that the scripts' font sets need active, as this
-    machine has them: each file of vtium's own fonts, and each file that
-    fontconfig gives for a font family that a set or its layers name."""
-    files = set()
-    if os.path.isdir(VTIUM_FONTS):
-        files |= {os.path.join(VTIUM_FONTS, name) for name in os.listdir(VTIUM_FONTS)}
-    families = {source[len("font:"):] for _, frit, _, _ in SCRIPTS.values()
-                for source in catalog_sources(frit, "vtfrit") if source.startswith("font:")}
-    if shutil.which("fc-list"):
-        for family in sorted(families):
-            listed = subprocess.run(["fc-list", family, "file"], capture_output=True,
-                                    text=True, check=False).stdout
-            files |= {line.rstrip().rstrip(":") for line in listed.splitlines() if line.strip()}
-    return sorted(files)
 
 # The shells a script is sourced in: sh always, and the others where this
 # machine has them. busybox's ash is the demo image's shell.
@@ -122,10 +103,6 @@ FONT_QUERY = re.compile(rb"\x1b\]50;\?(?:\x07|\x1b\\)")
 FONT_SWITCH = re.compile(rb"\x1b\]50;([^?\x07\x1b][^\x07\x1b]*)(?:\x07|\x1b\\)")
 # Where each test makes its folder.
 SCRATCH = os.path.join(ROOT, "target", "test-locale")
-# The folder of the font files vtium installs, which its font sets name by
-# path, and the most bytes vtium reads of a batch.conf.
-VTIUM_FONTS = "/usr/share/vtium/fonts"
-BATCH_MAX = 64 * 1024
 # What a request's section names: the look, and its font set.
 LOOK_NAME = re.compile(r"^\[look (\S+)\]", re.M)
 LOOK_FONT = re.compile(r"^font-name\s*=\s*(\S+)", re.M)
@@ -248,36 +225,24 @@ class Case(unittest.TestCase):
     def setUp(self):
         if not os.access(VTIUM_CONFIG, os.X_OK):
             self.fail(f"no vtium-config at {VTIUM_CONFIG}: build it with cargo build -p vtium-config --bin vtium-config, or name it with VTIUM_CONFIG_BIN")
-        # vtium-config reads batch.conf only where no other user can write
-        # the file or a folder above it, which /tmp's sticky folder fails,
-        # so the test's folder sits in the checkout's target folder.
         os.makedirs(SCRATCH, exist_ok=True)
         self.tmp = tempfile.mkdtemp(prefix="vtium-locale-", dir=SCRATCH)
-        # vtium-config on PATH reads the catalog of the checkout, as an
-        # installed one reads the frits directory that vtium.conf names. It
-        # reads vtium.conf from an empty folder of the test's own, finds no
-        # font files and no vtium to check the draft with, so the draft and
-        # Use's guard depend on nothing of the machine's own.
+        # The pseudo-terminal answers the trial. The real vtium-config
+        # checks the shipped font sets without consulting the host's fonts.
         bin_dir = os.path.join(self.tmp, "bin")
         for folder in ("bin", "etc", "fonts"):
             os.mkdir(os.path.join(self.tmp, folder))
-        # Use's guard judges the fonts installed on this machine, and a font
-        # that a look needs, installed and not active, stops Use there. The
-        # test's batch.conf activates the files of the fonts the scripts'
-        # font sets name, wherever this machine has them.
-        batch = "".join(path + "\n" for path in active_fonts())
-        self.assertLess(len(batch.encode()), BATCH_MAX)
-        with open(os.path.join(self.tmp, "etc", "batch.conf"), "w", encoding="utf-8") as f:
-            f.write(batch)
+        catalog = stage_catalog(self.tmp)
         wrapper = os.path.join(bin_dir, "vtium-config")
         with open(wrapper, "w", encoding="utf-8") as f:
             f.write(f"#!/bin/sh\nexec '{VTIUM_CONFIG}' --configdir '{self.tmp}/etc' "
-                    f"--frits '{CATALOG}' --font-dir '{self.tmp}/fonts' --kbd-dir '{self.tmp}/fonts' "
+                    f"--frits '{catalog}' --font-dir '{self.tmp}/fonts' --kbd-dir '{self.tmp}/fonts' "
                     f"--vtium '{self.tmp}/no-vtium' \"$@\"\n")
         os.chmod(wrapper, 0o755)
         with open(os.path.join(self.tmp, "snap.sh"), "w", encoding="utf-8") as f:
             f.write(SNAP)
-        self.env = {"PATH": bin_dir + ":/usr/bin:/bin", "HOME": self.tmp, "TERM": "xterm-vtium", "LANG": "C.UTF-8"}
+        self.env = {"PATH": bin_dir + ":/usr/bin:/bin", "HOME": self.tmp,
+                    "VTIUM_CONFIG_SYSTEM_ROOT": self.tmp, "TERM": "xterm-vtium", "LANG": "C.UTF-8"}
 
     def tearDown(self):
         subprocess.run(["rm", "-rf", "--", self.tmp], check=True)
