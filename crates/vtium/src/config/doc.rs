@@ -74,7 +74,7 @@ fn reload(k: &Key) -> &'static str {
         Reload::InPlace => "at once",
         Reload::RaisedInPlace => "raised: at once; lowered: next session",
         Reload::NextSession => "next session",
-        Reload::HeadRebuilt => "head restarts",
+        Reload::HeadRebuilt => "display group restarts",
         Reload::Restart => "vtium restarts",
     }
 }
@@ -143,79 +143,79 @@ pub(super) fn markdown() -> String {
          \n\
          <!-- Generated from {SOURCE}; do not edit. `{BLESS}` rewrites it. -->\n\
          \n\
-         vtium reads one file, `vtium.conf`, in the configuration directory. The directory is `/etc/vtium` by default, and `--configdir` names another one. vtium then reads its command line, which wins over the file.\n\
+         By default, vtium reads `/etc/vtium/vtium.conf`. Use `--configdir` to select another directory. Command-line options override the file.\n\
          \n\
-         vtium never reads `/etc/kmscon`, or a seat file such as `seat0.seat.conf`. To use a `kmscon.conf` from kmscon, you copy it to `/etc/vtium/vtium.conf` by hand. vtium reads the keys that `kmscon` takes, in the ways that the vtium crate's README sets out in \"Reading the configuration\". With no file, vtium runs its defaults and its compiled-in heads and rules.\n\
+         Without a configuration file, vtium uses its built-in settings, display groups, and rules. To migrate from kmscon, copy `kmscon.conf` to `/etc/vtium/vtium.conf` and check the settings. vtium ignores files in `/etc/kmscon` and per-seat files such as `seat0.seat.conf`.\n\
          \n\
-         vtium reads the file when it starts, and again each time it reloads, on SIGHUP or `vtium reload`. The Reload column says when a reload applies a change to each key, as ADR-1406 decides:\n\
+         Run `vtium reload --vt N` for each affected VT, replacing N with its number. Sending SIGHUP also reloads the file. The **Reload** column tells you when each change takes effect.\n\
          \n\
-         - **at once**: on every console, while the sessions keep running,\n\
-         - **raised: at once; lowered: next session**: a raised scrollback limit applies at once, and a lowered one at each console's next session, so that a reload never drops lines from a screen,\n\
-         - **next session**: each console takes the change when its next session starts, and the running sessions keep the old value,\n\
-         - **head restarts**: the reload starts the head again in place, and its consoles keep their sessions, screens and scrollback, and\n\
-         - **vtium restarts**: only a restart of vtium applies the change.\n\
+         - **at once** applies the change to every running console.\n\
+         - **raised: at once; lowered: next session** applies a higher scrollback limit immediately. A lower limit waits for the next session so you keep the lines already on screen.\n\
+         - **next session** leaves running sessions unchanged.\n\
+         - **display group restarts** rebuilds the group while preserving sessions, screens, and scrollback.\n\
+         - **vtium restarts** requires a restart of vtium.\n\
          \n\
-         The four font keys at the top level, `font-name`, `font-size`, `font-engine` and `font-line-spacing`, are also read again at the end of each session.\n\
+         At logout, vtium also rereads the top-level `font-name`, `font-size`, `font-engine`, and `font-line-spacing` settings.\n\
          \n\
-         The file has two parts. Every line above the first section heading is the top level. The top level holds vtium's own keys, the defaults that every head inherits, and the two keys of the sections, `version` and `policy`. The sections start at the first section heading:\n\
+         Everything before the first section heading is at the top level. Put shared defaults, `version`, and `policy` here. The file can contain three kinds of sections.\n\
          \n\
-         - a `[look NAME]` section for each look, which names a frit (a font set file) and its size,\n\
-         - a `[display-group NAME]` section for each display group, and\n\
-         - one `[rules]` list, which sends each display and each input device to a display group.\n\
+         - `[look NAME]` defines a look, including its font set, size, and effects.\n\
+         - `[display-group NAME]` configures a group of screens that share a terminal.\n\
+         - `[rules]` assigns displays and input devices to groups.\n\
          \n\
-         A file with a section needs `version = 1`. A display group's section wins over its look's section, and a look's section wins over the top level. This holds for the keys that the table below says each one may set. The page [The sections of vtium.conf](head-file.md) describes each section and its keys.\n\
+         If you use sections, set `version = 1`. A display group overrides its look, and the look overrides the top-level defaults. See [vtium.conf file format](head-file.md) for examples and precedence rules.\n\
          \n\
-         vtium reads vtium.conf only when root owns it. For a vtium that runs as another user, that user may own it instead. Neither the file's group nor other users may be able to write to the file, or to a directory above it. vtium reads none of a file that fails this check, and runs its compiled-in configuration instead. It says which path fails, and gives the command that fixes it, `chown root:root PATH` or `chmod go-w PATH`.\n\
+         Root must own the file. If you run vtium as another user, that user can own it instead. The file and its parent directories must deny write access to the group and other users. If these checks fail, vtium uses its built-in configuration and reports the path and the command to fix it.\n\
          \n\
-         `vtium check-config [--no-devices] [--with-frit FILE]... [--without-frit NAME]... [--with-palette FILE]... [--without-palette NAME]... [--with-active PATH]... [FILE]` checks vtium.conf. Given FILE, it checks that file in place of vtium.conf, so that you can check a file before it is installed. It checks both parts of the file in one run. It reads them the way vtium does at start, through the same parser and evaluator. It applies nothing.\n\
+         ## Check a configuration\n\
          \n\
-         `vtium check-config` exits 1 in three cases, and names each problem with its line:\n\
+         Run `vtium check-config` to check the installed file or `vtium check-config FILE` to check a draft. Neither command applies changes. The command reports line numbers and exits with status 1 for these problems.\n\
          \n\
-         - any warning about the top-level keys,\n\
-         - any error or warning about the sections, and\n\
-         - a file whose flow wires no complete route.\n\
+         - A warning about a top-level key.\n\
+         - An error or warning about a section.\n\
+         - No complete route from a keyboard to a display.\n\
          \n\
-         It exits 6 instead when its only warnings are about missing fonts. A font is missing when a font set that vtium.conf names needs it and it is not installed. It is missing too when the installed font lacks a character that the font set checks for. vtium draws the font set without that font, so vtium-config installs such a file anyway. A script that accepts only 0 still sees a failure.\n\
+         If the only warnings concern missing fonts, the exit status is 6. This includes fonts missing a required character. vtium-config lets you install the draft because vtium can use fallback fonts. Scripts that require status 0 still report failure.\n\
          \n\
-         A complete route is a connected display that its first matching rule sends to a head, together with a connected keyboard that reaches that head. When no display or no keyboard is connected, or with `--no-devices`, `vtium check-config` judges the rules alone, and says so.\n\
+         A complete route needs a connected display and a keyboard that reaches its display group. With `--no-devices`, or without a connected display or keyboard, vtium checks the rules alone.\n\
          \n\
-         `--with-frit FILE` counts the font set file FILE, named `NAME.vtfrit`, as the installed font set NAME. `--without-frit NAME` counts the font set NAME as not installed. vtium-config passes one of them for each font set that a draft adds, replaces or removes, so that the check judges the draft with the font sets it brings. A look that names a font set the draft adds then gets no warning, and a look that names a font set the draft removes gets one.\n\
+         Use `--with-frit FILE` to check a font set as if `NAME.vtfrit` were installed. Use `--without-frit NAME` to simulate removing it.\n\
          \n\
-         `--with-palette FILE` counts the color scheme file FILE, named `NAME.palette`, as the active color scheme NAME in `/etc/vtium/palettes`. `--without-palette NAME` counts the color scheme NAME as removed from there. vtium-config passes them for each color scheme that a draft adds, replaces or removes. A look that names a color scheme the draft adds then gets no warning.\n\
+         For a color scheme, use `--with-palette FILE` or `--without-palette NAME`. The file should be named `NAME.palette`.\n\
          \n\
-         `--with-active PATH` counts the resource at PATH as active, as if the batch file listed it. vtium-config passes one for each font, color scheme, effect or pointer theme that a draft activates. A look whose shader the draft activates is then checked as it will draw after the install.\n\
+         Use `--with-active PATH` to treat a resource as active. You can repeat these options. vtium-config uses them to check fonts, schemes, effects, and pointer themes before you install a draft.\n\
          \n\
-         `vtium check-config` also prints notes on standard output. A note does not count toward the exit status. One note gives the density at which vtium converts font points to pixels. For the sections, it notes each of these:\n\
+         Notes on standard output do not affect the exit status. They include the density used to convert points to pixels and identify potential routing problems.\n\
          \n\
-         - each rule that sends input to a head by `id` or `name` alone, where no udev daemon runs,\n\
-         - each rule that uses a key that reads udev's database,\n\
-         - each rule that uses `connector-path:`, because it opens no graphics card to read a connector's `PATH`, so it cannot check the rule against the connected displays,\n\
-         - a head that no rule names,\n\
-         - a file in which every head is isolated, and\n\
-         - each head whose `vt` names only VTs on which vtium is not enabled, at boot or through logind's autovt service, with the command that enables vtium on one of them.\n\
+         - An input rule relies on `id` or `name` alone without a running udev daemon.\n\
+         - A rule needs information from the udev database.\n\
+         - A rule uses `connector-path:`. The check never opens the graphics card, so it cannot verify the path.\n\
+         - No rule names a display group.\n\
+         - All display groups are isolated.\n\
+         - A group lists only VTs where vtium is disabled. The note includes a command to enable one.\n\
          \n\
-         It also prints what the rule checker finds of each font set that `font-name` or a look names. A finding says what will draw badly on this machine, and why. It is a warning or a note, and neither counts toward the exit status, because vtium draws the font set anyway. The rule checker finds:\n\
+         The checker also reports potential rendering problems without failing the check. For example, it flags the following conditions.\n\
          \n\
-         - a font set whose fonts do not fit the character cell it states,\n\
-         - a font set that only the font helper can draw, when the font helper cannot start,\n\
-         - the color emoji of a font set that no black and white glyph can stand in for, when `display-depth` makes every display black and white or gray, and\n\
-         - a `font-size` that the fonts of a font set cannot supply, converted to pixels at `display-dpi`, or at 96 DPI.\n\
+         - A font does not fit the character cell specified by its font set.\n\
+         - A font set needs the font helper but the helper cannot start.\n\
+         - The display uses grayscale or monochrome and the set has no substitute for a color emoji.\n\
+         - The fonts cannot supply the requested size at the configured `display-dpi` or the checker's default of 96 DPI.\n\
          \n\
-         A look's own `display-depth`, `display-dpi` and `font-size` win over the top level's. vtium logs the same findings once for each display it draws on, where it also notes a character cell that leaves the display fewer than 80 columns and 25 rows.\n\
+         The checker uses the look's `display-depth`, `display-dpi`, and `font-size` in preference to global defaults. At runtime, vtium logs the findings for each display and warns about grids smaller than 80×25.\n\
          \n\
-         It also notes what it finds among the connected devices:\n\
+         With devices connected, check the notes for these problems.\n\
          \n\
-         - each rule that matches none of them,\n\
-         - each device that no rule places, with what the policy gives it,\n\
-         - that no head that can be the active head has a display,\n\
-         - under a closed policy, that no keyboard reaches any head,\n\
-         - a head that claims pointers while every keyboard is claimed elsewhere,\n\
-         - that every keyboard is ignored, and\n\
-         - a head whose only keyboard is one device.\n\
+         - A rule matches no device.\n\
+         - No rule assigns a device. The note shows which policy applies.\n\
+         - None of the groups eligible to become active has a display.\n\
+         - Under the closed policy, no keyboard reaches a display group.\n\
+         - A group claims pointers but all keyboards belong to other groups.\n\
+         - The rules ignore every keyboard.\n\
+         - A group relies on a single keyboard.\n\
          \n\
-         Given FILE, it notes each key whose value FILE changes from the installed vtium.conf, with when a reload applies the change.\n\
+         When you supply `FILE`, the checker lists settings that differ from the installed configuration and when each change takes effect.\n\
          \n\
-         `vtium check-config` reads the devices from sysfs and from udev's database, `/run/udev/data`. It reads which VTs have vtium enabled from systemd's unit links under `/etc/systemd`. It opens nothing under `/dev`. With `--no-devices`, or on a machine not started with systemd, it says that it did not check the heads' VTs. It checks a FILE that root does not own, or that others can write, all the same, and adds a note, because installing the file makes it root's.\n\
+         The checker reads sysfs and the udev database in `/run/udev/data` without opening devices under `/dev`. It checks VT assignments using unit links under `/etc/systemd`. It skips that step with `--no-devices` or without systemd. It still checks a draft with unsafe permissions and reports them in a note.\n\
          \n\
          A top-level line holds one key. It is `key=value`, or for a switch, `key` to turn it on and `no-key` to turn it off. A section's line is `key = value`. `#` starts a comment at the start of a line, or after a blank, which is a space or a tab. A `#` inside a word is part of the value, and so is a `#` that opens a `#rrggbb` value. `\\#` after a blank is a literal `#`. vtium drops the spaces and tabs around the key and the value. On the command line, a key is `--key=VALUE` or `--key VALUE`, and a switch is `--key` or `--no-key`.\n\
          \n\
@@ -223,7 +223,7 @@ pub(super) fn markdown() -> String {
          \n\
          An error in a section never drops a top-level key. vtium drops the section or the rule that holds the error. When the error leaves the structure of the sections untrustworthy, vtium drops every section, as [Invalid files](head-file.md#invalid-files) describes. vtium reads at most {FILE_MAX} bytes of the file, and {LINE_MAX} bytes of a line.\n\
          \n\
-         Some keys had other names before: {renamed}. The maintainer renamed the key bindings to more accepted terms, and renamed the keys that said head when the heads of vtium.conf became display groups. vtium still reads each old name as its new one. It reports each line that uses an old name, so that you can rename it. Where a source sets both names, the new one wins.\n\
+         vtium accepts these older names: {renamed}. It reports the lines to update. If both names appear in one source, the current name wins.\n\
          \n\
          `install/vtium.conf.example` in `crates/vtium` lists the same keys at their defaults, under the same sections. After the keys, it lists the compiled-in looks, heads and rules. The Source column names the GitHub issue, the specification or the released program that each key comes from.\n"
     );
@@ -269,7 +269,7 @@ fn row(out: &mut String, k: &Key) {
         (Level::Head, "`[display-group NAME]`"),
     ]
     .into_iter()
-    .filter(|(level, _)| k.levels.contains(*level))
+    .filter(|(level, _)| level.takes(k.name))
     .map(|(_, place)| place)
     .chain((k.scope != Scope::Section).then_some("command line"))
     .collect();
@@ -986,6 +986,12 @@ mod tests {
     #[test]
     fn the_markdown_has_a_table_for_each_section() {
         let md = markdown();
+        // The section parser handles vtlook outside the table of defaults.
+        let effects = md
+            .lines()
+            .find(|line| line.starts_with("| `vtlook` |"))
+            .expect("vtlook row");
+        assert!(effects.contains("| top level, `[look NAME]`, command line |"));
         for s in &SECTIONS {
             assert!(
                 md.contains(&format!("\n## {}\n\n{}\n\n| Key |", s.title, s.about)),
