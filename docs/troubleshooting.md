@@ -1,16 +1,16 @@
 # Find out what went wrong
 
-This guide helps when vtium misbehaves on a VT, or does not do what you expected. It first gets you off that VT. Then it shows where to find the reason: in what `vtium console status` says each VT runs, and in vtium's log.
+If a font change made the screen unreadable, [restore the previous configuration](get-a-usable-console-back.md). For a frozen console, start with [Getting out](#getting-out).
+
+If you can still use the console, run `vtium console status` to identify your virtual terminal (VT) and service. Then check the [font](#a-font-that-does-not-load), [color scheme](#a-color-scheme-that-does-not-apply), [effects](#an-effect-that-does-not-apply), or [image support](#images-that-do-not-show).
 
 In the commands below, `#` marks a command that you run as root, for example with sudo. `$` marks a command that you run as your own user.
 
 ## Getting out
 
-When vtium misbehaves on a VT, these steps get you out, in this order:
+1. Press Ctrl+Alt and the function key for your desktop or another VT. If the keyboard stops responding, wait up to 30 seconds for the [systemd watchdog](systemd.md#a-hung-vtium-and-the-watchdog) to end a hung vtium. Then try switching again. If you still can't switch, connect over SSH from another machine.
 
-1. Switch to another VT, or to your desktop's, with Ctrl+Alt and a function key from F1 to F12. On its own VT, vtium reads the keyboard itself. The kernel switches VTs only when vtium asks it to. So when vtium has stopped answering keys, those keys cannot take you off its VT. Under systemd, the unit's watchdog ends a vtium whose main loop hangs within 30 seconds, and Ctrl+Alt and a function key then work again. See [A hung vtium and the watchdog](systemd.md#a-hung-vtium-and-the-watchdog) for details. Without systemd, take the next steps from another machine over ssh instead.
-
-2. Restart that VT's vtium, from another VT, a desktop terminal, or another machine over ssh. A restart keeps the sessions on the VT running, and vtium draws their screens again. See [Keeping sessions through a restart](concepts/how-vtium-works.md#keeping-sessions-through-a-restart) for how. On VT 3:
+2. Restart the affected service from another VT, a desktop terminal, or an SSH session. A normal restart [keeps your sessions running](concepts/how-vtium-works.md#keeping-sessions-through-a-restart). This example uses VT 3 in direct mode.
 
     ```
     # systemctl restart vtium@tty3.service
@@ -18,7 +18,7 @@ When vtium misbehaves on a VT, these steps get you out, in this order:
 
     The development install's unit is `vtium-dev@tty3.service`. See [The development VT](vt-review.md#installing-vtium-on-a-vt) for details.
 
-3. Take vtium off the VT at once. Take the VT back, and start its getty there:
+3. If restarting fails, restore the usual login prompt on that VT. **Starting getty ends any sessions still running there.**
 
     ```
     # vtium console disable 3
@@ -33,7 +33,9 @@ When vtium fails, systemd starts it again. From systemd 254 on, each failure als
 
 ## Notices on the screen
 
-vtium tells you about a problem on the screen itself, in a notice. A notice is a pale red box across the top of the screen. Most notices appear over the session, and the session keeps running under them. Such a notice goes after 30 seconds, or sooner when you press a key that reaches that screen. A screen shows at most 4 notices at a time, and a fifth one replaces the oldest. Under `osd = silent`, vtium shows only two of them, the panic screen and `All screens stopped`, and writes every notice to its log. See [The on-screen display and notices](concepts/osd-and-notices.md#what-silent-changes) for details.
+Most notices appear in a pale red box at the top of the screen. Your session keeps running underneath. A notice disappears after 30 seconds or when you press a key that reaches that screen. Up to four notices fit at once. A fifth replaces the oldest.
+
+With `osd = silent`, vtium displays only the panic screen and `All screens stopped`. The log still records every notice. See [The on-screen display and notices](concepts/osd-and-notices.md#what-silent-changes).
 
 Some notices stay instead:
 
@@ -58,89 +60,96 @@ Find the first words of the notice on your screen in this table, and read the se
 
 ## Reading vtium console status
 
-`vtium console status` first says two things about the machine. It says which console logind starts on a VT with no link of its own. It also says which display manager the machine has. Then it prints a line for each VT, with these columns:
+Start with **running**. This column tells you which program controls each VT right now. A row with `graphical session of` and your username identifies your desktop. Use that VT number with Ctrl+Alt and a function key to return to it.
 
-- **at boot** names what systemd starts on the VT at boot. Examples are `getty@tty1`, `vtium@tty1`, `display manager (sddm.service)`, or another unit that runs on the VT, such as `cage@tty3`. `getty to restore` means that `vtium console` disabled the VT's getty, and keeps a record of it, which `disable` puts back. `no getty to restore` means that `vtium console` recorded that no getty was enabled on the VT. So `disable` enables none there. `vtium@ttyN masked` means that someone masked vtium's unit there.
-- **when switched to** names what logind starts when you switch to the VT while nothing runs there. It shows `-` on VT 1 and on VTs 7 and above, where logind starts no console. See [Giving vtium a VT](install.md#giving-vtium-a-vt) for details.
-- **running** names what runs on the VT now, a graphical session included.
+The other columns tell you what will happen later.
 
-A VT whose **at boot** column names a getty keeps that getty when you switch to it, whatever the **when switched to** column says. The getty already runs there.
+| Column | Meaning |
+|---|---|
+| **at boot** | The service systemd starts at boot. Look for a getty, a display manager, a unit such as `vtium@tty3`, or another service. |
+| **when switched to** | The service logind starts when you switch to an idle VT. A dash on VT 1 or VT 7 and above means logind starts no console there. |
 
-Under the table, `status` gives a line for each VT that a unit starting at boot holds. The line gives the reason, such as `VT 1: the display manager sddm.service uses VT 1 at boot: a display manager is enabled. By convention, VT 1 belongs to the display manager and its login prompt, whatever VT the display manager uses now`. [VTs that other programs hold](install.md#vts-that-other-programs-hold) lists the reasons.
+For example, a getty that started at boot normally stays in control when you switch to that VT. [VT 6 is a special case](install.md#giving-vtium-a-vt).
 
-When `autovt@.service` links to vtium, `status` can also print a line under the table that starts `vtium does not start at boot on`. It names each VT from 2 to 5 where logind would start vtium when you switch to it. On such a VT, nothing starts at boot, and no other program holds the VT. Nothing holds such a VT open until you switch to it. So a display manager that puts a new desktop session on the first free VT can take it.
+`getty to restore` means `vtium console disable` will restore a previously enabled getty. With `no getty to restore`, the getty stays disabled. `vtium@ttyN masked` means systemd cannot start that unit.
 
-This happens on a machine where vtium took the VTs in a release that did not yet start vtium at boot on each VT it takes. The line ends with the command that fixes it, such as `sudo vtium console enable --direct --all`. It names `--seat` instead when `autovt@.service` links to seat mode's unit. That command starts vtium at boot on those VTs. VT 6 is never named, because logind holds VT 6 open itself. See [What the install does to your VTs](install.md#what-the-install-does-to-your-vts) for details.
+Look below the table for [reasons a VT is reserved](install.md#vts-that-other-programs-hold). For instance, an enabled display manager reserves VT 1 even if the desktop runs on VT 2.
+
+On older installations, you may see `vtium does not start at boot on` followed by some of VTs 2 through 5. Until you switch to one of those VTs, a display manager can claim it for another desktop session. To reserve those VTs at boot, review the suggested command, such as `sudo vtium console enable --direct --all` or its `--seat` equivalent. Logind reserves VT 6 itself. See [What the install does to your VTs](install.md#what-the-install-does-to-your-vts).
 
 ## A font that does not load
 
-A frit (a font set file) names its fonts in order. When vtium cannot use one of them, it renders that font's characters from the next font, and in the end from its built-in font. When it cannot render the frit at all, it renders its built-in font instead. The most likely reason is a font that is installed but not active. vtium renders only the fonts that `/etc/vtium/batch.conf` or a list in a `batch.d` folder names, and only when each file passes the trust rule. See [Active resources and the trust rule](concepts/resources.md) for details.
+If the console still uses the previous font, open **Flow** in `vtium config tui`. Check which look your display group uses. In **Looks**, check the font set assigned to that look. A look can override the default font set.
 
-Check these in turn:
+Press Alt+P to open **Problems**. Read the action next to `f` before choosing it. A missing font and an installed but inactive font need different fixes.
 
-1. Run `vtium check-config` as your own user. For each font that a frit needs and vtium treats as missing, it names the frit, the font and the file, and says why. A line such as `Font set jetbrains-mono needs the font JetBrains Mono, and its file /usr/share/fonts/TTF/JetBrainsMono-Regular.ttf is not active` means that the font is installed but not on the list. A file that fails the trust rule comes with the check it failed, such as a folder that other users can write.
-2. Run `vtium config active` to see the list. Each line names the file that activates the path: `batch.conf`, the list of a fresh install, or a package's list such as `/usr/share/vtium/batch.d/vtium-fonts.conf`. Without a `batch.conf`, vtium uses the list of a fresh install, which holds the fonts vtium ships and the console font that `/etc/vconsole.conf` names. A line of `-` and the path in `batch.conf` turns a font off on purpose, even when a package's list names it.
-3. Activate the font's file:
+![Problems reports a missing JetBrains Mono font and offers to edit the affected font set.](figures/howto-fix.png)
 
-    ```
-    $ vtium config activate /usr/share/fonts/TTF/JetBrainsMono-Regular.ttf --install
-    ```
+- **Installed but inactive.** Press Shift+A on **Fonts** to activate the installed, trusted fonts your configuration needs. This leaves deliberately deactivated fonts alone. To activate one family or style explicitly, select it and press Space.
+- **In your home folder.** Press Space in **Fonts** and confirm the copy. Save installs a root-owned copy in `/usr/local/share/fonts`. See [Choosing what vtium may use](install.md#choosing-what-vtium-may-use).
+- **Missing.** Run `vtium config fonts` to find the package, or choose another active font for that role in the font set.
+- **Hidden.** A hidden family still works in existing font sets. Press Ctrl+A in the font picker to include hidden families.
 
-    A font in your home folder cannot be activated, because root does not own it. Install it as a system font first, as [Choosing what vtium may use](install.md#choosing-what-vtium-may-use) shows.
+Press Ctrl+S to review your draft and Ctrl+S again to save. To see why the installed configuration uses a fallback font, run these commands as your regular user.
 
-    In vtium-config, Alt+P opens the Problems screen, and `[f] Fix` on the problem for such a font activates the fonts the configuration uses. On the Fonts tab, `[A] Activate needed` does the same. It activates each font that the configuration uses and that is installed and trusted, and it leaves a font turned off on purpose off. Each is one change, which Ctrl+Z undoes and Ctrl+S saves to `batch.conf`.
-4. Log out of the VT and log in again. vtium reads the list again before the next login, so the font renders from then on, with no restart of vtium.
+```
+$ vtium check-config
+$ vtium config active
+```
 
-If the font still does not render, read the log of that VT's vtium:
+The first command reports missing files and [trust problems](concepts/resources.md), such as a writable parent directory. The second identifies the list that activates each path. Check `/etc/vtium/batch.conf` and the lists in `batch.d`. A line starting with `-` disables that path even if a package lists it.
+
+To activate a trusted file from the command line, use its full path. Review your draft first because `--install` saves the whole draft.
+
+```
+$ vtium config diff
+$ vtium config activate /usr/share/fonts/TTF/JetBrainsMono-Regular.ttf --install
+```
+
+A reload or the next login picks up the new list. After a manual edit, run `vtium reload --vt 2` as root or as a user logged in on VT 2. Substitute your own VT number. See [When changes take effect](configure.md#the-file).
+
+If you still see a fallback font, inspect the service log. This example uses VT 2 in direct mode.
 
 ```
 # journalctl -b -u vtium@tty2.service
 ```
 
-A line such as `the font monoid is not drawn (...)`, or `the font helper could not draw the font (...)`, gives the reason. A line such as `the font set monoid leaves out source=... until vtium starts again` means that one font of the set made the font helper crash or hang. vtium then draws the set without that font. Check these too:
-
-- vtium finds a frit by its file's name. For example, `font-name=monoid` reads `/etc/vtium/fonts/monoid.vtfrit`. vtium does not find a file that is named otherwise, such as `Monoid.vtfrit`. It then looks for a kbd font named `monoid` instead.
-- A frit names its fonts as a list of sources. When the font helper cannot find a source, it skips that source without a warning, and the next source renders in its place. When everything renders in the emoji font or the built-in font, the font helper did not find your font. It looks for an outline font's family in `/usr/share/fonts` and `/usr/local/share/fonts`, or in the folders that `font-paths` names, and takes only the active files there. See [An outline font](fonts.md#an-outline-font) for details.
-- The font file's own name table must give the family that the frit names. Either its typographic family name or its legacy family name counts. The file's own name does not matter. `fc-scan --format '%{family}\n' FILE` prints the families that a file gives. A `font:` line takes any of them, in any language. It ignores case, spaces, `-` and `_`.
-- The font helper takes a file named for the family first, such as `Monoid-Regular.ttf`, whatever its style. Otherwise it takes the first file whose subfamily is `Regular`. Failing that, it takes the first file of the family. "First" follows the order of the font directories, and then the path. A search opens at most 4096 font files. Past that, the search fails with a line that names the family and the limit.
-- vtium refuses the whole frit when the frit has an unknown key or a malformed line. The log names the file and the line.
-- vtium uses a change to the frit, or to a look's font keys in `vtium.conf`, from its next start on that VT. A change to the list of active fonts takes effect sooner, at the next login. [The file](configure.md#the-file) says what vtium reads when.
-
-`vtium check-config` also reports a frit whose `cell=` line vtium cannot read.
+- **Check the set name.** `font-name=monoid` looks for `monoid.vtfrit` in `/etc/vtium/fonts`. File names are case-sensitive. Run `vtium check-config` to check the file and its `cell=` setting.
+- **Check the family name.** For `source=font:NAME`, run `fc-scan --format '%{family}\n' FILE`. The font's internal family names matter here. The comparison ignores case, spaces, hyphens, and underscores.
+- **Check the search path.** The helper searches active fonts in `/usr/share/fonts` and `/usr/local/share/fonts`, or the directories in `font-paths`. When several files match, the helper prefers a matching filename, then the Regular style. It searches at most 4096 files. See [An outline font](fonts.md#an-outline-font).
+- **Check for a helper failure.** If the log says `leaves out source=... until vtium starts again`, that font caused a crash or timeout. vtium skips it until the next restart.
 
 ## A color scheme that does not apply
 
-When a head does not show the color scheme that its look names, vtium could not use that color scheme. The head then shows the color scheme that the top of vtium.conf names, and in the end `legacy`. Check these in turn:
+If vtium cannot load a look's color scheme, it tries the top-level scheme and finally `legacy`.
 
-- Run `vtium check-config`. It names each color scheme that vtium.conf names and cannot use, and says why. The name may match no built-in color scheme and no file `NAME.palette` in `/etc/vtium/palettes` or `/usr/share/vtium/palettes`. The file may have an error, which the check names with its line. A file may also take the name of a built-in color scheme, and vtium never reads such a file.
-- A color scheme of your own must be active. The color schemes that vtium installs are active from the first start, and so is a scheme you make on vtium-config's Looks tab once you save it. A file you add to `/etc/vtium/palettes` by hand is not. When the check says `The color scheme NAME is not active`, activate its file and log in again:
+- Run `vtium check-config`. Verify the spelling of `NAME.palette` in `/etc/vtium/palettes` or `/usr/share/vtium/palettes`. A file cannot override a built-in scheme of the same name.
+- Saving a scheme in **Looks** activates it. If you copied a file into the directory yourself, activate it explicitly.
 
     ```
     $ vtium config activate /etc/vtium/palettes/NAME.palette --install
     ```
 
 - The file must also pass the trust rule. The check names the rule that the file fails, such as a symbolic link on its path.
-- vtium reads the `palette` key and the palette files when it starts. A change to either takes effect when vtium next starts on the VT. [The file](configure.md#the-file) says what vtium reads when.
+- After editing the file by hand, [reload the configuration](configure.md#the-file).
 - A program can change the colors in its own console, with OSC 4, OSC 10 to 14, OSC 17 and 19, and OSC 21. RIS, the full reset, returns them to the color scheme's. See [Programs that change the colors](palettes.md#programs-that-change-the-colors) for details.
 - An effect changes every color after the color scheme applies. Under the vtlook `amber`, for example, every color scheme shows in shades of amber.
 
 ## An effect that does not apply
 
-When a head shows no effect where its look names a vtlook (a file of frame filters), the head draws the built-in vtlook, which changes no pixel. Check these in turn:
+A look selects an effects file (`.vtlook`). If vtium cannot apply the file, that display shows the original image without effects.
 
-- The build must have frame filters, the `filters` feature. `vtium --version` names `filters` on its `features` line when it does. The `vtium` and `vtium-git` packages build the feature from 0.1.0-alpha.10 on, and the minspec builds leave it out. See [Arch Linux](install.md#arch-linux) for the features each package builds.
-- Run `vtium check-config`. It lists each error of every vtlook that vtium.conf names, with the file and the line. It also names a color map that a vtlook's `cube` filter cannot use, because the file is missing, is not active, or fails the trust rule. Any such error makes the whole vtlook fail.
-- A color map, a `.cube` file, must be active. A fresh install activates none. Activate the file and log in again:
+- Run `vtium --version` and check for `filters` on the features line. The usual Arch packages include filters. The minspec builds omit them.
+- Run `vtium check-config` to find errors in the effects file and to check any color maps it uses. One invalid filter can disable the whole effect.
+- Activate any custom color map (`.cube`) before using it.
 
     ```
     $ vtium config activate /etc/vtium/looks/warm.cube --install
     ```
 
-- A vtlook's `[requires]` section can rule out a display, such as one with fewer than 24 bits a pixel. That display draws the built-in vtlook, and the head's other displays keep the effect. vtium logs one line that names the display and the first requirement it misses, such as `vtlook amber: display DP-1 (1280x800, 1 bit) draws the built-in vtlook because vtlook amber requires min-depth 24`.
-- A copy of a preset in `/etc/vtium/looks` replaces the preset. When the copy has an error, the head draws the built-in vtlook, not the preset.
-- vtium reads vtium.conf and its vtlooks when it starts. A change to the `vtlook` key or to a vtlook's file takes effect when vtium next starts on the VT. Activating a color map takes effect sooner, at the next login. [The file](configure.md#the-file) says what vtium reads when.
-
-[Vtlook files](looks.md#errors) shows each error that `vtium check-config` prints.
+- Check the journal for a display that fails the file's `[requires]` conditions, such as minimum color depth. Other displays in the same group can still show the effect.
+- A file in `/etc/vtium/looks` overrides a packaged preset with the same name. If your copy contains an error, vtium disables the effect rather than loading the preset.
+- After changing the `vtlook` setting or editing a preset, [reload the configuration](configure.md#the-file).
 
 ## A VT that shows a getty
 

@@ -27,17 +27,17 @@ With no configuration file or no sections, vtium mirrors the same console on eve
 # none: the compiled-in configuration, written out. Leaving them out gives
 # exactly the same behaviour.
 version = 1
-policy = open              # open: heads are not isolated, and an input no rule places roams
+policy = open              # unmatched input devices roam
 
-[display-group console]             # one head, named "console"
-                           # every head key is unset, so:
+[display-group console]             # one display group, named "console"
+                           # defaults for this group:
                            #   consoles = 1, look = default,
                            #   when-display-lost = keep, isolated = no
 
 [rules]                    # first match wins, top to bottom
-display * -> console       # every display shows the one head, mirrored
-input class:keyboard -> roaming      # keyboards type into the active head
-input class:mouse -> roaming         # (with one head, that's always "console")
+display * -> console       # mirror the terminal on every display
+input class:keyboard -> roaming      # keyboards type into the active group
+input class:mouse -> roaming         # (with one group, that's always "console")
 input class:touchpad -> roaming
 input class:touchscreen -> roaming
 input class:trackball -> roaming
@@ -61,17 +61,17 @@ version = 1
 policy = open
 
 [look desk]
-font-name = desk           # the frit desk draws with
+font-name = desk           # font set for the desk look
 
 [look small]
 font-name = small
 
 [display-group desk]
-look = desk                # its font, from the look named desk
+look = desk                # use the desk look
 
 [display-group panel]
 look = small
-consoles = 2               # two consoles, which the console chords switch
+consoles = 2               # Ctrl+Super+Left or Right switches consoles
 when-display-lost = hangup 30s   # panel unplugged: sessions end after 30 s
 
 [rules]
@@ -81,8 +81,8 @@ input path:pci-0000:15:00.0-usb-0:3.3 -> desk     # keyboard A: desk only
 input path:pci-0000:15:00.0-usb-0:3.4.4 -> desk   # the mouse: desk only
 input path:pci-0000:15:00.0-usb-0:3.2 -> panel    # keyboard B: panel only
 display * -> desk          # any other monitor mirrors desk
-input class:keyboard -> roaming   # a spare keyboard types where the roaming
-input class:mouse -> roaming      # chord points it, desk or panel
+input class:keyboard -> roaming   # spare devices follow the active group
+input class:mouse -> roaming      # Ctrl+Super+Up or Down changes the group
 input * -> ignore
 ```
 
@@ -106,8 +106,8 @@ Run one program on a single display. Plug the keyboard into the designated USB p
 
 ```ini
 version = 1
-policy = closed            # closed: anything no rule names gets nothing.
-                           # Every head is isolated unless it says otherwise.
+policy = closed            # ignore unassigned devices
+                           # Groups are isolated by default.
 
 [display-group kiosk]
 consoles = 1               # nothing to switch between
@@ -142,8 +142,8 @@ consoles = 1
 login = /usr/local/bin/kiosk
 
 [display-group admin]
-isolated = no              # the one head with rights: its keyboard can switch
-                           # the VT, and it's the active head for roaming input
+isolated = no              # the admin keyboard can switch VTs
+                           # roaming input reaches admin
 consoles = 4
 
 [rules]
@@ -207,7 +207,7 @@ This example illustrates why the configuration check can fail. With no groups or
 ```ini
 version = 1
 policy = closed
-# No heads and no rules: vtium lights no display and opens no input.
+# No groups or rules. All screens stay dark and all input is ignored.
 # vtium check-config refuses this file, since no keyboard can reach a
 # display, so vtium-config never installs it.
 ```
