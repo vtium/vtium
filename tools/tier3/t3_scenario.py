@@ -937,6 +937,8 @@ TREE_WITHOUT = {
 TREE_WITHOUT.update({v: (SINGLE_PROCESS, "the broker refuses to start with no VT, and under "
                          "split it logs through the drawing process")
                      for v in NOVT_VARIANTS})
+TREE_WITHOUT.update({v: (("libseat",), "the guest without systemd lacks libseat.so.1")
+                     for v in SYSVINIT_VARIANTS})
 for _name, (_features, _why) in TREE_WITHOUT.items():
     VARIANTS[_name]["tree_without"] = list(_features)
 
