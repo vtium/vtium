@@ -1102,7 +1102,7 @@ conformance-issues: ## Check ADR-1000's issue column and the capability list aga
 .PHONY: test-tools
 # shellcheck gates at warning: its info notes differ between versions, and
 # the scripts' `A && B || die` is deliberate.
-test-tools: gate-line-check specimens-cullet ## Test the VT and VM drivers, configuration tools, build and release scripts, font packages and gate checks
+test-tools: gate-line-check specimens-cullet test-build-settings ## Test the VT and VM drivers, configuration tools, build and release scripts, font packages and gate checks
 	python3 -I tools/vt/tests/test_vt.py
 	python3 -I tools/vt/tests/test_accept.py
 	python3 -I -B tools/vt/tests/test_shot.py
@@ -1142,17 +1142,24 @@ test-tools: gate-line-check specimens-cullet ## Test the VT and VM drivers, conf
 	$(call build-dir,$(CULLET_MONO_TARGET)) cargo test -q --manifest-path tools/cullet-mono/Cargo.toml --target-dir $(CULLET_MONO_TARGET)
 	$(call build-dir,$(SHADER_TIMING_TARGET)) cargo test -q --locked --manifest-path tools/shader-timing/Cargo.toml --target-dir $(SHADER_TIMING_TARGET)
 	$(call build-dir,$(SCROLL_TIMING_TARGET)) cargo test -q --locked --manifest-path tools/scroll-timing/Cargo.toml --target-dir $(SCROLL_TIMING_TARGET)
-	$(TEST_BUILD_SETTINGS)
 	@if cargo tree -p vtium --target $(X86_TARGET) -e no-dev,features -i vtium-font | grep -q 'feature "deflate"'; then echo "the console enables vtium-font's deflate feature, which only vtium-config takes (ADR-1200 D19)" >&2; exit 1; else echo "the console links no deflate"; fi
 	@if command -v shellcheck >/dev/null; then shellcheck -S warning -x tools/vt/*.sh tools/vt/checks/*.sh tools/vt/sections/*.sh tools/vt/locale/*.sh tools/tier3/fetch-image.sh tools/tier3/fetch-debian.sh tools/tier3/showcase.sh tools/gallery/gallery tools/tier3/guest/setup tools/tier3/guest/t3 tools/tier3/guest/t3-agent tools/tier3/guest/t3-use-cases tools/tier3/guest/t3-use-cases-agent tools/tier3/guest/t3-novt tools/tier3/guest/tier3-install tools/tier3/guest-sysvinit/setup tools/tier3/guest-sysvinit/tier3-install tools/tier3/guest-sysvinit/t3-console tools/arm/sysroot tools/arm/wrap tools/vendor/archive tools/fonts/files tools/fonts/list && echo "shellcheck: clean at warning"; else echo "shellcheck: not installed, skipped"; fi
 
-# The key table's crates' unit tests, built as the vtium package builds
-# them, with VTIUM_HWACCEL=on, VTIUM_DISPLAY_BUFFERS=3 (ADR-1500 D8) and
-# vtium's gpu feature, in a target directory of their own so the other
-# builds keep their cache. --lib runs the unit tests alone and leaves out
-# every integration test.
+# ADR-1500 D8. Keep this build apart from the workspace tests, which
+# exercise the source defaults. The package uses the same key table for
+# the console, vtium-config get and the Settings tab.
 BUILD_SETTINGS_TARGET = $(or $(CARGO_TARGET_DIR),target)/build-settings
-TEST_BUILD_SETTINGS = VTIUM_HWACCEL=on VTIUM_DISPLAY_BUFFERS=3 $(call build-dir,$(BUILD_SETTINGS_TARGET)) cargo test -q --target-dir $(BUILD_SETTINGS_TARGET) -p vtium-settings -p vtium -p vtium-config -p vtium-config-core --features vtium/gpu --lib
+.PHONY: test-build-settings
+test-build-settings: ## Check the package defaults in the console and vtium-config and keep them out of the generated documentation
+	VTIUM_HWACCEL=on VTIUM_DISPLAY_BUFFERS=3 $(call build-dir,$(BUILD_SETTINGS_TARGET)) \
+		cargo test -q --target-dir $(BUILD_SETTINGS_TARGET) -p vtium --features gpu --lib -- \
+		--include-ignored --exact \
+		config::tests::package_defaults_match_vtium_config \
+		check::tests::a_clean_configuration_exits_zero \
+		config::doc::tests::generated_files_match_the_table \
+		config::doc::tests::the_example_parses_to_the_defaults \
+		video::tests::the_count_the_build_names_comes_first \
+		app::tests::display_buffers_reaches_the_count_each_display_keeps
 
 .PHONY: fuzz
 # FUZZ_TARGETS and FUZZ_TIME reach tools/fuzz/run through the environment;
