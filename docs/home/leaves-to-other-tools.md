@@ -1,4 +1,4 @@
-# Links, clipboards, and tmux
+# Links, clipboard, and panes
 
 ## Copy a link or paste text
 

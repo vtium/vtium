@@ -9,7 +9,7 @@
 
     A small Linux system boots straight into vtium, inside your browser tab, with nothing to install.
 
-    [Try it in your browser](try-in-browser.md){ .md-button .md-button--primary } [Open the demo](https://vtium.github.io/vtium-demo/){ .md-button }
+    [Launch the demo](https://vtium.github.io/vtium-demo/){ .md-button .md-button--primary } [Demo instructions](try-in-browser.md){ .md-button }
 
 Press Ctrl+Alt and a function key to switch to a Linux virtual terminal (VT). On that screen, vtium can replace getty, the program that normally displays the login prompt. You log in with your usual username and password. vtium uses [KMS/DRM](https://en.wikipedia.org/wiki/Direct_Rendering_Manager), the Linux graphics interface, to render on the CPU or GPU.
 
@@ -19,16 +19,6 @@ Press Ctrl+Alt and a function key to switch to a Linux virtual terminal (VT). On
 
 *A shell session rendered by vtium on a 1920×1080 display. [The showcase](showcase/README.md) has more screenshots and explains how they were captured.*
 
-## If something goes wrong
-
-- **Switch away.** Press Ctrl+Alt and the function key for your desktop or another VT. If the keyboard stops responding, [systemd's watchdog](systemd.md#a-hung-vtium-and-the-watchdog) ends a hung vtium after 30 seconds. You can also connect over SSH from another machine.
-- **Get a login prompt.** If vtium fails, systemd normally starts getty on that VT. A closed policy or a conflict with another service can prevent this. See [Security and the system](home/security-and-system.md#with-systemd-and-logind-and-without-them).
-- **Restore the previous VT assignments.** From another VT or over SSH, run `sudo vtium console disable --all`. The change takes effect the next time each VT starts. For a single VT, see [Giving vtium a VT](install.md#giving-vtium-a-vt).
-- **Boot once without vtium.** Add `vtium.enable=0` to the kernel command line in your boot loader.
-- **Uninstall on Arch.** Log out of all vtium sessions first. From your desktop or over SSH, run `sudo systemctl stop 'vtium@*'`, then `sudo pacman -R vtium`. If you installed `vtium-git`, use that package name instead.
-
-See [Find out what went wrong](troubleshooting.md) and [Upgrading and removing](install.md#upgrading-and-removing) for details.
-
 ## What vtium does
 
 - **Read and write in several languages.** Mix Arabic, English, and emoji on one line. A [font set](home/text.md) can pair bitmap letters with outline fonts for other scripts. vtium can render [Symbols for Legacy Computing](https://arewelegacycomputingyet.com/) even when your fonts lack them.
@@ -36,7 +26,7 @@ See [Find out what went wrong](troubleshooting.md) and [Upgrading and removing](
 - **Share a machine.** Mirror a terminal on [multiple displays](home/displays.md) or give each person a separate login with a dedicated [keyboard and mouse](home/input.md).
 - **Preview files in the terminal.** File managers and plotting tools can show [inline images](home/images.md) using sixel, kitty graphics, or iTerm2.
 
-For application support, see [Escape sequences and protocols](home/language.md) and [Links, clipboards, and tmux](home/leaves-to-other-tools.md). Before deploying vtium, check the [hardware requirements](home/where-it-runs.md) and [permissions](home/security-and-system.md).
+For application support, see [Escape sequences and protocols](home/language.md) and [Links, clipboard, and panes](home/leaves-to-other-tools.md). Before deploying vtium, check the [hardware requirements](home/where-it-runs.md) and [permissions](home/security-and-system.md).
 
 ## Where to start
 
@@ -57,6 +47,16 @@ If you prefer to edit files directly, start with `/etc/vtium/vtium.conf`. The li
 
 Run `vtium status` to see how vtium assigned your devices. To match names to physical screens, run `vtium identify` for a five-second label on each display. [Identifying a keyboard by pressing a key](https://github.com/vtium/vtium/issues/367) is still on the roadmap.
 
+## If something goes wrong
+
+- **Switch away.** Press Ctrl+Alt and the function key for your desktop or another VT. If the keyboard stops responding, [systemd's watchdog](systemd.md#a-hung-vtium-and-the-watchdog) ends a hung vtium after 30 seconds. You can also connect over SSH from another machine.
+- **Get a login prompt.** If vtium fails, systemd normally starts getty on that VT. A closed policy or a conflict with another service can prevent this. See [Security and the system](home/security-and-system.md#with-systemd-and-logind-and-without-them).
+- **Restore the previous VT assignments.** From another VT or over SSH, run `sudo vtium console disable --all`. The change takes effect the next time each VT starts. For a single VT, see [Giving vtium a VT](install.md#giving-vtium-a-vt).
+- **Boot once without vtium.** Add `vtium.enable=0` to the kernel command line in your boot loader.
+- **Uninstall on Arch.** Log out of all vtium sessions first. From your desktop or over SSH, run `sudo systemctl stop 'vtium@*'`, then `sudo pacman -R vtium`. If you installed `vtium-git`, use that package name instead.
+
+See [Find out what went wrong](troubleshooting.md) and [Upgrading and removing](install.md#upgrading-and-removing) for details.
+
 ## Guides and reference
 
 | Task | Guide |
@@ -67,6 +67,7 @@ Run `vtium status` to see how vtium assigned your devices. To match names to phy
 | Combine fonts for different languages | [Choose a font](fonts.md) and [Fonts for other scripts](fonts-for-scripts.md) |
 | Assign a keyboard to a screen | [Connect displays and input devices](heads.md) |
 | Fix a problem | [Troubleshooting](troubleshooting.md) or [Recover a readable console](get-a-usable-console-back.md) |
+| Find a shortcut in the editor | [Editor screens and keys](reference/vtium-config-keys.md) |
 | Look up a command or setting | [Configuration](configure.md), [Keys](keys.md), [Configuration keys](config.md), and [vtium.conf file format](head-file.md) |
 | Check application compatibility | [Features](features.md), [Modes](modes.md), and [Escape sequences](sequences/index.md) |
 | Understand the design | [VTium in depth](vtium-in-depth.md), [Concepts](concepts/index.md), and [Decision records](architecture/INDEX.md) |

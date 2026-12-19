@@ -26,8 +26,8 @@ nav = [
       { "Escape sequences and protocols" = "home/language.md" },
       { "Hardware requirements" = "home/where-it-runs.md" },
       { "Permissions and security" = "home/security-and-system.md" },
-      { "Links, clipboards, and tmux" = "home/leaves-to-other-tools.md" },
-      { "Showcase" = "showcase/README.md" },
+      { "Links, clipboard, and panes" = "home/leaves-to-other-tools.md" },
+      { "Screenshots" = "showcase/README.md" },
       { "Releases" = "releases/index.md" },
   ] },
   { "Tutorials" = [

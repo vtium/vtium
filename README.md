@@ -24,16 +24,6 @@ Press Ctrl+Alt and a function key to switch to a Linux virtual terminal (VT). On
 
 *Parts of nine showcase screens rendered by vtium, each cropped at full size with no scaling. [The showcase](docs/showcase/README.md) has the whole screens and explains how they were captured.*
 
-## If something goes wrong
-
-- **Switch away.** Press Ctrl+Alt and the function key for your desktop or another VT. If the keyboard stops responding, [systemd's watchdog](docs/systemd.md#a-hung-vtium-and-the-watchdog) ends a hung vtium after 30 seconds. You can also connect over SSH from another machine.
-- **Get a login prompt.** If vtium fails, systemd normally starts getty on that VT. A closed policy or a conflict with another service can prevent this. See [Security and the system](https://vtium.github.io/vtium/home/security-and-system/#with-systemd-and-logind-and-without-them).
-- **Restore the previous VT assignments.** From another VT or over SSH, run `sudo vtium console disable --all`. The change takes effect the next time each VT starts. For a single VT, see [Giving vtium a VT](docs/install.md#giving-vtium-a-vt).
-- **Boot once without vtium.** Add `vtium.enable=0` to the kernel command line in your boot loader.
-- **Uninstall on Arch.** Log out of all vtium sessions first. From your desktop or over SSH, run `sudo systemctl stop 'vtium@*'`, then `sudo pacman -R vtium`. If you installed `vtium-git`, use that package name instead.
-
-See [Find out what went wrong](docs/troubleshooting.md) and [Upgrading and removing](docs/install.md#upgrading-and-removing) for details.
-
 ## What vtium does
 
 - **Read and write in several languages.** Mix Arabic, English, and emoji on one line. A [font set](https://vtium.github.io/vtium/home/text/) can pair bitmap letters with outline fonts for other scripts. vtium can render [Symbols for Legacy Computing](https://arewelegacycomputingyet.com/) even when your fonts lack them.
@@ -41,7 +31,7 @@ See [Find out what went wrong](docs/troubleshooting.md) and [Upgrading and remov
 - **Share a machine.** Mirror a terminal on [multiple displays](https://vtium.github.io/vtium/home/displays/) or give each person a separate login with a dedicated [keyboard and mouse](https://vtium.github.io/vtium/home/input/).
 - **Preview files in the terminal.** File managers and plotting tools can show [inline images](https://vtium.github.io/vtium/home/images/) using sixel, kitty graphics, or iTerm2.
 
-For application support, see [Escape sequences and protocols](https://vtium.github.io/vtium/home/language/) and [Links, clipboards, and tmux](https://vtium.github.io/vtium/home/leaves-to-other-tools/). Before deploying vtium, check the [hardware requirements](https://vtium.github.io/vtium/home/where-it-runs/) and [permissions](https://vtium.github.io/vtium/home/security-and-system/).
+For application support, see [Escape sequences and protocols](https://vtium.github.io/vtium/home/language/) and [Links, clipboard, and panes](https://vtium.github.io/vtium/home/leaves-to-other-tools/). Before deploying vtium, check the [hardware requirements](https://vtium.github.io/vtium/home/where-it-runs/) and [permissions](https://vtium.github.io/vtium/home/security-and-system/).
 
 ## Where to start
 
@@ -73,6 +63,16 @@ If you prefer to edit files directly, start with `/etc/vtium/vtium.conf`. The li
 
 Run `vtium status` to see how vtium assigned your devices. To match names to physical screens, run `vtium identify` for a five-second label on each display. [Identifying a keyboard by pressing a key](https://github.com/vtium/vtium/issues/367) is still on the roadmap.
 
+## If something goes wrong
+
+- **Switch away.** Press Ctrl+Alt and the function key for your desktop or another VT. If the keyboard stops responding, [systemd's watchdog](docs/systemd.md#a-hung-vtium-and-the-watchdog) ends a hung vtium after 30 seconds. You can also connect over SSH from another machine.
+- **Get a login prompt.** If vtium fails, systemd normally starts getty on that VT. A closed policy or a conflict with another service can prevent this. See [Security and the system](https://vtium.github.io/vtium/home/security-and-system/#with-systemd-and-logind-and-without-them).
+- **Restore the previous VT assignments.** From another VT or over SSH, run `sudo vtium console disable --all`. The change takes effect the next time each VT starts. For a single VT, see [Giving vtium a VT](docs/install.md#giving-vtium-a-vt).
+- **Boot once without vtium.** Add `vtium.enable=0` to the kernel command line in your boot loader.
+- **Uninstall on Arch.** Log out of all vtium sessions first. From your desktop or over SSH, run `sudo systemctl stop 'vtium@*'`, then `sudo pacman -R vtium`. If you installed `vtium-git`, use that package name instead.
+
+See [Find out what went wrong](docs/troubleshooting.md) and [Upgrading and removing](docs/install.md#upgrading-and-removing) for details.
+
 ## Guides and reference
 
 | Task | Guide |
@@ -83,6 +83,7 @@ Run `vtium status` to see how vtium assigned your devices. To match names to phy
 | Combine fonts for different languages | [Choose a font](docs/fonts.md) and [Fonts for other scripts](docs/fonts-for-scripts.md) |
 | Assign a keyboard to a screen | [Connect displays and input devices](docs/heads.md) |
 | Fix a problem | [Troubleshooting](docs/troubleshooting.md) or [Recover a readable console](docs/get-a-usable-console-back.md) |
+| Find a shortcut in the editor | [Editor screens and keys](docs/reference/vtium-config-keys.md) |
 | Look up a command or setting | [Configuration](docs/configure.md), [Keys](docs/keys.md), [Configuration keys](docs/config.md), and [vtium.conf file format](docs/head-file.md) |
 | Check application compatibility | [Features](docs/features.md), [Modes](docs/modes.md), and [Escape sequences](docs/sequences/index.md) |
 | Understand the design | [VTium in depth](docs/vtium-in-depth.md), [Concepts](docs/concepts/index.md), and [Decision records](docs/architecture/INDEX.md) |
