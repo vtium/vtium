@@ -259,15 +259,15 @@ Press Home to reach **Organize by**. Each press of Enter moves to the next view 
 | View | What to open |
 |---|---|
 | **Family** | Choose a feature such as **Bitmap**, **Monospaced**, or **Nerd Fonts**. |
-| **Writing system** | Choose a script such as **Arabic** to see all families that cover it. |
+| **Writing system** | Open **West Asia → Arabic** to see all families that cover Arabic. |
 | **Family → Writing system** | Open **Bitmap** and then **Latin** to see bitmap fonts that cover Latin. |
 | **Writing system → Family** | Open **Latin** and then **Bitmap** or **Outline** to compare the two kinds of font. |
 
-Only groups with matching families appear. Wherever you choose a writing system, Latin comes first, followed by the other groups in alphabetical order. **CJK** combines Han, Hangul, Hiragana, and Katakana. You can also open each of those groups separately. When the font helper identifies no script, vtium-config checks the characters the font covers for other writing systems. Fonts it still cannot classify appear under **Other**.
+Only groups with matching families appear. Latin is first. Highlight a region to see its available scripts on the right. The number beside a region counts each visible family once, even if it covers several scripts. Regions and their scripts appear in alphabetical order. Open **Symbols and notation** for Braille, emoji, mathematics, and music. Under **East Asia**, **CJK** combines Han, Hangul, Hiragana, and Katakana. You can also open each of those groups separately. When the font helper identifies no script, vtium-config checks the characters the font covers for other writing systems. Fonts it still cannot classify appear under **Other**.
 
 Press Enter on a group to open or close it. Opening another group at the same level closes the previous one. Right opens a group or moves to its first row if it's already open. From a family, Left closes the nearest group and returns to its heading. Enter on a family opens its card, which shows the available styles and the looks that use the family.
 
-The sample under the list shows why a font belongs to the group. Open **Box drawing** to compare the lines and corners. Choose **Greek → Outline** or **Outline → Greek** to see Greek letters, even in a font that also covers Latin.
+The sample under the list shows why a font belongs to the group. Open **Box drawing** to compare the lines and corners. Choose **Europe → Greek → Outline** or **Outline → Europe → Greek** to see Greek letters, even in a font that also covers Latin.
 
 Press `s` in the list or on a family's card to switch between that sample and a terminal sample with Latin letters, code, and box drawing. **All families**, **File types**, and search results start with the terminal sample. Press `s` there to see characters specific to the font. The preview uses characters the font covers and can enlarge them to fit. Press `p` in the list to see the console at actual size or return to the sample.
 

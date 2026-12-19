@@ -284,7 +284,7 @@ Run this command inside a vtium console to open vtium-config's full-screen tool:
 $ vtium config tui
 ```
 
-The tool opens on Flow. Manage your fonts in **Fonts** (`1` or Alt+N). To find a font by script, press Enter on **Organize by: Family** and open a writing system, such as Arabic. To narrow the list further, choose **Writing system → Family** and open **Arabic**, then **Monospaced**. See [The Fonts tab](configure.md#the-fonts-tab) for all four views. Press Space on a family to activate it.
+The tool opens on Flow. Manage your fonts in **Fonts** (`1` or Alt+N). To find a font by script, press Enter on **Organize by: Family** and open **West Asia → Arabic** for Arabic fonts. To narrow the list further, choose **Writing system → Family** and open **West Asia → Arabic → Monospaced**. See [The Fonts tab](configure.md#the-fonts-tab) for all four views. Press Space on a family to activate it.
 
 In **Looks** (`3` or Alt+L), the **Text font** shortcut offers active families whose regular face covers every printable ASCII character. For other families, edit the font set's roles. For example, choose an upright Arabic face for **Regular**, or add a font under **Scripts** to extend another font's coverage.
 
@@ -299,7 +299,7 @@ A family marked `user` needs a system copy. Space adds that copy to your changes
 
 To see individual files or choose a separate font for each role, see [The Fonts tab](configure.md#the-fonts-tab) and [The Looks tab](configure.md#the-looks-tab).
 
-In Fonts, the sample follows the group you open. For instance, **Arabic → Monospaced** and **Monospaced → Arabic** both show Arabic characters. Press `s` to switch between the group sample and a terminal sample. In Looks, press `s` on a look to check symbols and writing systems together on a test card. In either list, `p` switches between the sample and a picture of the console.
+In Fonts, the sample follows the group you open. For instance, **West Asia → Arabic → Monospaced** and **Monospaced → West Asia → Arabic** both show Arabic characters. Press `s` to switch between the group sample and a terminal sample. In Looks, press `s` on a look to check symbols and writing systems together on a test card. In either list, `p` switches between the sample and a picture of the console.
 
 The Fonts tab can enlarge characters to fit the preview and skips those the font lacks. To check for gaps, run `vtium config preview FONT`. The command shows characters from the built-in font in gray and marks missing characters with an empty box. The Looks tab previews a look at the look's size. A vtium console shows images when vtium is built with the `images` feature.
 
