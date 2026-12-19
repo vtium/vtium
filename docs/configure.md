@@ -457,7 +457,7 @@ The full-screen editor refuses to run as root. CLI commands run directly as root
 
 **On a vtium console**, Save may ask you to try the configuration before writing it. Switch to the VT shown on screen and press `k` during the countdown to accept it. If the trial ends without confirmation, the installed file stays as it was and your changes remain in the draft.
 
-**In a desktop terminal or over SSH**, Save installs the files without a live trial. Running sessions keep their current configuration. The new settings take effect when vtium next starts or you [reload it](#the-file).
+**In a desktop terminal or over SSH**, Save installs the files without a live trial. Running sessions keep their current configuration. The new settings take effect at the next login on each VT. To apply them sooner, [reload the configuration](#the-file).
 
 When you save on the console or run `vtium config install`, vtium-config checks what each VT needs.
 

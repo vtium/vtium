@@ -31,7 +31,7 @@ For example, the review below shows a change to 11 pt in the look `big`.
 
 ![The review shows JetBrains Mono at 11 pt for the look big and a warning about a missing font.](figures/howto-save.png)
 
-After a local save, vtium reloads the files. **Over SSH or in a desktop terminal**, the editor installs the files without a live trial. [Reload the configuration](configure.md#the-file) to apply changes to running consoles. Some settings require a new session or restart.
+After a local save, vtium reloads the files. **Over SSH or in a desktop terminal**, the editor installs the files without a live trial. Changes take effect at the next login on each VT. [Reload the configuration](configure.md#the-file) to apply changes to running consoles. Some settings require a new session or restart.
 
 ### Leave the editor
 

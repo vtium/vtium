@@ -86,7 +86,7 @@ The ownership check limits who can change a resource. Activation lets the admini
 
 ## When a change takes effect
 
-vtium reads the active lists at startup, on reload, and when a session ends before the next login. Save and `vtium config install` ask running consoles to reload after writing the files. If you edit the files by hand, run `vtium reload --vt N` as root for each affected VT.
+vtium reads the active lists at startup, on reload, and when a session ends before the next login. When you save on a vtium console, the editor asks running VTs to reload. Over SSH or in a desktop terminal, the changes wait for the next login on each VT. If you edit the files by hand, run `vtium reload --vt N` as root for each affected VT.
 
 When the list changes, the font helpers pick up the new list and vtium renders glyphs again. vtium rereads color schemes on demand, reapplies effects, and reloads affected pointer themes. A reload keeps sessions running. Some settings in `vtium.conf` wait for the next login or restart. See [When settings take effect](../configure.md#the-file).
 

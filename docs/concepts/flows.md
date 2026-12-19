@@ -153,7 +153,7 @@ Under the open policy, two guards keep you from locking yourself out. The anti-l
 
 ### Every keyboard now goes to NAME
 
-![vtium's notice over a shell session, 800×480 pixels. A pale red box across the top of the screen holds the notice, wrapped onto two lines: "Every keyboard now goes to desk. No keyboard reached a screen that is on. To send a keyboard elsewhere, change its rule in /etc/vtium/vtium.conf. Then restart vtium or reboot." Below the box, the shell session goes on.](../figures/concepts-notice-anti-lockout.png)
+![vtium's notice over a shell session, 800×480 pixels. A pale red box across the top of the screen holds the notice, wrapped onto two lines: "Every keyboard now goes to desk. No keyboard reached a screen that is on. To send a keyboard elsewhere, change its rule in /etc/vtium/vtium.conf. Run `vtium check-config` after editing the file. Then run `vtium reload --vt N` for each affected VT, replacing N with its number." Below the box, the shell session goes on.](../figures/concepts-notice-anti-lockout.png)
 
 **Every keyboard now goes to NAME. No keyboard reached a screen that is on.**
 
@@ -161,7 +161,7 @@ Under the open policy, two guards keep you from locking yourself out. The anti-l
 
 **What to do.** As soon as a keyboard reaches a lit head through its own rule, the guard stops. Each keyboard then goes back to where its rule sends it. For example, the guard stops when you plug the monitor back in.
 
-To send a keyboard somewhere else for good, change its rule in vtium.conf. Then restart vtium or reboot. See [Change vtium's configuration](../change-the-configuration.md) for how.
+To send a keyboard somewhere else for good, change its rule in vtium.conf. Run `vtium check-config` after editing the file. Then run `vtium reload --vt N` for each affected VT, replacing N with its number. See [Change vtium's configuration](../change-the-configuration.md) for how.
 
 **How to avoid it.** Before you install a file, run `vtium check-config` with your keyboards and displays connected. It notes when the rules ignore every keyboard, and when a head's only keyboard is one device. Keep a rule below your own rules that sends every keyboard somewhere you can use it, such as `input class:keyboard -> roaming`, as the built-in configuration does.
 

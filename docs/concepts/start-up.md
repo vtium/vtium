@@ -32,7 +32,7 @@ When vtium starts, it reads its configuration file, `/etc/vtium/vtium.conf`. Whe
 
 In each case, vtium runs its built-in configuration. The built-in configuration puts every display in one head, and every keyboard types into that head. So the session starts as usual, and you can log in. See [The default](flows.md#the-default-one-head-on-every-display) for details.
 
-**What to do.** Run the command that the notice names, `vtium check-config /etc/vtium/vtium.conf`. The command prints each error with its line. Fix the file, then restart vtium or reboot, because vtium reads the file only when it starts. To go back to the file you installed before, run `vtium config history`, then `vtium config restore N --apply`.
+**What to do.** Run the command that the notice names, `vtium check-config /etc/vtium/vtium.conf`. The command prints each error with its line. Correct the reported lines. Run `vtium check-config` after editing the file. Then run `vtium reload --vt N` for each affected VT, replacing N with its number. To go back to the file you installed before, run `vtium config history`, then `vtium config restore N --apply`.
 
 **How to avoid it.** Install vtium.conf with `vtium config install`. It refuses a file that fails `vtium check-config`, and it installs the file so that the file passes the ownership check. Save in `vtium config tui` runs the same check before it installs. To check a file that you wrote yourself, run `vtium check-config FILE` before you install it. See [Change vtium's configuration](../change-the-configuration.md) for both ways, and [Configure vtium](../configure.md) for details.
 
@@ -46,7 +46,7 @@ Under the closed policy, it can happen that none of the surviving heads has a di
 
 ![The same notice alone on the boot display, 800×480 pixels. The pale red box across the top holds the same two lines, and the rest of the screen is black.](../figures/concepts-notice-alone-partly.png)
 
-**What to do.** Run `vtium check-config /etc/vtium/vtium.conf` to see each error with its line. Fix the file, then restart vtium or reboot.
+**What to do.** Run `vtium check-config /etc/vtium/vtium.conf` to see each error with its line. Correct the reported lines. Run `vtium check-config` after editing the file. Then run `vtium reload --vt N` for each affected VT, replacing N with its number.
 
 **How to avoid it.** Edit the file with `vtium config edit --install`. When your editor exits, it checks the file and prints each error with its line. It installs the file when the check passes. When the check finds problems, it asks whether to install anyway, and offers to list them or to edit the file again.
 

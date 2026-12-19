@@ -88,4 +88,4 @@ Run `vtium --version` and check for `filters` on the `features` line. The `vtium
 
 ## When a change takes effect
 
-Saving asks running consoles to reload the configuration. The new color scheme, effects, and [active resources](resources.md#when-a-change-takes-effect) take effect on reload without ending your session. See [When settings take effect](../configure.md#the-file).
+Saving on a vtium console asks running VTs to reload. If you save over SSH or in a desktop terminal, changes wait for the next login on each VT. The new color scheme, effects, and [active resources](resources.md#when-a-change-takes-effect) take effect on reload without ending your session. See [When settings take effect](../configure.md#the-file).

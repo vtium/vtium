@@ -6,11 +6,15 @@ vtium reads `/etc/vtium/vtium.conf` only if root owns the file and nobody else c
 
 ## Which process reads terminal output?
 
-In a standard package installation, a small root process manages devices, starts logins and helpers, and handles power keys. A separate process running as the system user `vtium` interprets terminal output and renders the screen. When the renderer exits, the root process restores text mode.
+On supported systems, the Arch packages separate three jobs.
 
-The renderer runs without root capabilities. It receives devices from the root process or a seat manager. The seat manager can be seatd or logind with `vtium-seat-split@.service`. All consoles on one VT share a renderer, so a compromise could affect other sessions on that VT. The renderer itself has no seccomp or Landlock sandbox. See [Privilege separation](https://github.com/vtium/vtium/issues/406).
+- A root process manages devices, starts logins and helpers, and handles power keys.
+- Each console has a sandboxed process running as `vtium-session`. It interprets program output and maintains that console's screen.
+- The renderer runs as `vtium`. It checks the screens it receives and renders them on the displays attached to the VT.
 
-The minspec build, builds without `split`, and installations without the `vtium` system account run the terminal in one root process. The `vtium-seat@.service` unit also runs this way and logs the reason.
+The renderer and session processes run without root capabilities. The renderer receives devices from the root process or a seat manager. When the renderer exits, the root process restores text mode.
+
+Session isolation requires Linux 6.12 or later and Landlock. Without it, the shared renderer handles program output for all consoles on the VT. The minspec build and builds without `split` run the terminal in one root process. This also happens if the `vtium` account is missing or you use `vtium-seat@.service`. See [Process isolation and its limits](../concepts/security.md).
 
 ## Helpers in a sandbox
 
