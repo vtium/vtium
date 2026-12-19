@@ -2,13 +2,13 @@
 
 Many writing systems put marks above and below their letters. Arabic writes its vowels as marks, Hebrew adds vowel points under its letters, and Vietnamese stacks two marks on one letter. In a terminal's tight rows, those marks can touch the row above or below.
 
-vtium ships five ready-made font sets for these scripts. A font set, or frit, is a short text file in `/etc/vtium/fonts` that lists the fonts vtium renders text with. Each of these sets names a font for its script, makes the rows taller, and lets the script's marks use the added room. vtium also ships four font sets for Chinese, Japanese and Korean, one for each region's forms of Han characters. This guide shows you how to install one and use it. See [the issue for ready-made font sets](https://github.com/vtium/vtium/issues/204) for the plans behind them.
+Choose one of five font sets with extra room for marks, or one of four sets with regional forms of Han characters. Each font set is a short text file, called a frit, that lists the fonts vtium uses. You can also [build your own set](tutorial-first-frit.md) from active fonts.
 
-In the commands below, `#` marks a command you run as root, for example with sudo. `$` marks a command you run as your own user.
+In command examples, `$` marks a command you run as yourself.
 
 ## The font sets
 
-Each set renders Latin text in Noto Sans Mono, which also sets the size of the character cell. It renders its script in that script's Noto font, at Noto Sans Mono's size. After the script, each set adds Nerd Fonts' icons, color emoji, and GNU Unifont for every other character. These shared parts are layers, files in `/etc/vtium/fonts/layers/` that every set in vtium's catalog can add. See [Fonts](concepts/fonts.md#the-catalog-of-font-sets) for the catalog.
+These sets use Noto Sans Mono for Latin text and to set the character cell size. A second font can supply letters and marks for another writing system. Each set also includes layers for icons, color emoji, and GNU Unifont. A layer is a list of extra fonts that several sets can share. See [the catalog of font sets](concepts/fonts.md#the-catalog-of-font-sets).
 
 | Font set | For | Its script's fonts | Line spacing |
 |---|---|---|---|
@@ -20,13 +20,13 @@ Each set renders Latin text in Noto Sans Mono, which also sets the size of the c
 
 Line spacing is a percentage of the text's height. vtium adds half of it above each row of text and half below. For example, at 32 pixels of text, the `noto-arabic` set's 30 adds 5 pixels above each row and 5 below it.
 
-The extra rows are room for the script's marks. A mark may reach into them, so it stays clear of the letters in the next row. Box drawing still stretches over the whole taller row, so the lines of a box still join.
+Marks can extend into this extra space without touching the letters in the next row. Box drawing still spans the full row height, so the lines of a box join.
 
 With the `noto-indic` set, a syllable with a spacing vowel sign or a joined conjunct takes two character cells, so it draws at full size. You can set `cluster-width = single` for programs that count one cell. vtium shapes each syllable once across its cells, so Kannada and other conjuncts form as the font draws them. See [the shaping issue](https://github.com/vtium/vtium/issues/144) for details.
 
 ## Chinese, Japanese and Korean
 
-Chinese, Japanese and Korean all use Han characters. Unicode encodes each Han character once, even where China, Taiwan, Japan and Korea write it in slightly different forms. For example, 直, 骨 and 刃 each look a little different in each region. Noto Sans CJK has a face for each region's forms, and vtium ships one font set for each face:
+The same Han character can have different forms in China, Taiwan, Japan, and Korea. For example, compare 直, 骨, and 刃 in the four Noto Sans CJK faces. Choose a set for the forms you read.
 
 | Font set | Han in the forms of | Its font |
 |---|---|---|
@@ -35,13 +35,11 @@ Chinese, Japanese and Korean all use Han characters. Unicode encodes each Han ch
 | `noto-cjk-jp` | Japanese | Noto Sans CJK JP |
 | `noto-cjk-kr` | Korean | Noto Sans CJK KR |
 
-Each of the four sets renders Chinese, Japanese and Korean text, with Japanese kana and Korean Hangul. Only the forms of Han differ between them, so choose the set for the forms you read. Like the other sets, each one renders Latin text in Noto Sans Mono. Each Chinese, Japanese or Korean character takes two character cells.
-
-These four sets add no line spacing. Han, kana and Hangul have no marks above or below the letters, and they fit inside the text's height.
+All four sets cover Han, Japanese kana, and Korean Hangul. These characters occupy two cells each. The sets use Noto Sans Mono for Latin text and leave the line spacing unchanged.
 
 ## Install the font sets and their fonts
 
-vtium ships the font sets, never the fonts. The optional `vtium-fonts` package installs all nine sets in `/etc/vtium/fonts/scripts/` and their layers in `/etc/vtium/fonts/layers/`, and it depends on the fonts they name. Installing it gives you both:
+On Arch Linux, the optional `vtium-fonts` package installs the nine sets in `/etc/vtium/fonts/scripts/` and their layers in `/etc/vtium/fonts/layers/`. To install the package from the AUR, run the following commands.
 
 ```
 $ git clone https://aur.archlinux.org/vtium-fonts.git
@@ -49,25 +47,25 @@ $ cd vtium-fonts
 $ makepkg -si
 ```
 
-On Arch Linux, those fonts come from the `noto-fonts` package, and Noto Sans CJK comes from `noto-fonts-cjk`. `noto-fonts-cjk` is only an optional dependency of `vtium-fonts`, so install it yourself for the four CJK sets. On another distribution, install Noto Sans Mono and the Noto font for your script from its packages.
+The Noto fonts come from `noto-fonts`. For Chinese, Japanese, or Korean, also install `noto-fonts-cjk`. It's an optional dependency, so the package manager may leave it out. On other distributions, install Noto Sans Mono and the fonts listed for your script.
 
-No vtium package carries a Nerd Fonts file. Every Nerd Fonts build includes the Font Logos icons, which Nerd Fonts lists with no license grant. To get the logos and every other Nerd Fonts icon, install your distribution's Nerd Fonts package. For example, Arch's `ttf-nerd-fonts-symbols-mono` installs Symbols Nerd Font Mono, and every set in this guide draws its icons from it. Until then, each icon draws as a hollow box.
+For prompt icons, install Symbols Nerd Font Mono. On Arch Linux the package is `ttf-nerd-fonts-symbols-mono`. The script sets look for this font through the `nerd-symbols` layer.
 
-When you build vtium from a checkout, name the sets in `FRITS` beside the default ones, and `make install` stages them too:
+If you build from a checkout, `make install-fonts` stages the additional sets, their layers, and the list of font files to activate. Use a staging directory alongside the [console installation](install.md).
 
 ```
-$ make install DESTDIR=DIR PREFIX=/usr FRITS='jetbrains-mono unifont-icons unscii-icons noto-arabic'
+$ make install-fonts DESTDIR=DIR PREFIX=/usr
 ```
 
-`make install-fonts DESTDIR=DIR` stages the catalog apart from the sets and layers that a console package installs. It also writes the `vtium-fonts` package's list of the fonts it activates, which names the files of every font the catalog's sets and layers use. The sets' files are in `crates/vtium-config/frits/scripts`, and the layers are in `crates/vtium-config/frits/layers`.
+The list goes in `/usr/share/vtium/batch.d/vtium-fonts.conf` under the staging directory. You still need the font files on the target machine.
 
-When a font is missing, vtium leaves it out and logs one line that names it. The characters it would have rendered then come from the next font in the set that has them. To see which fonts a set still lacks, run:
+vtium skips a missing font and tries the next one in the set. Run this command to check which fonts you need.
 
 ```
 $ vtium config fonts
 ```
 
-The command lists each font set, whether vtium can read it, and the fonts it needs that this machine lacks. It names the web page where you can get each font. To check a set the way vtium reads it, run:
+The output lists the sets, any missing fonts, and links to their download pages where available. To check a specific file, give its path to `vtium config check`.
 
 ```
 $ vtium config check /etc/vtium/fonts/scripts/noto-arabic.vtfrit
@@ -77,13 +75,15 @@ A good font set prints `ok` and the file's name.
 
 ## Use a font set
 
-To use the set on every head, set `font-name` in `/etc/vtium/vtium.conf`:
+To use a set wherever a look inherits the default font, put the following line at the top of `/etc/vtium/vtium.conf`, before the first section.
 
 ```
 font-name=noto-arabic
 ```
 
-To use it on one head only, give that head a look of its own. A look is a `[look NAME]` section of vtium.conf that names a font set. For example, these commands give a head named `console` the `noto-arabic` set:
+To give one terminal its own font set, choose **Looks** in `vtium config tui`. Open a look and set **Font set** to `noto-arabic`. In **Flow**, assign that look to the terminal and press Ctrl+S to review the changes. Press Ctrl+S again to save.
+
+On the command line, you can create a look named `arabic` and assign it to an existing display group named `console`. Substitute your own display group name.
 
 ```
 $ vtium config look add arabic --frit noto-arabic
@@ -91,7 +91,7 @@ $ vtium config display-group set console --look arabic
 $ vtium config install
 ```
 
-The commands keep their change in your draft, and `vtium config install` writes it to vtium.conf. These are the lines they add:
+The first two commands edit your draft. The last installs the draft, including the following sections.
 
 ```
 [look arabic]
@@ -101,11 +101,11 @@ font-name = noto-arabic
 look = arabic
 ```
 
-In `vtium config tui`, a terminal's card on the Flow tab sets the same `look` line, and Ctrl+S saves it. To make the change by hand, add the lines to `/etc/vtium/vtium.conf` as root, then run `vtium check-config`, which names a look or a font set it cannot find. [Configure vtium](configure.md) explains looks, heads and the install step, and [Change vtium's configuration](change-the-configuration.md) shows a change made both ways.
+If you edit the file by hand, run `vtium check-config` and [reload the configuration](configure.md#the-file). See [Change vtium's configuration](change-the-configuration.md) for more examples.
 
 ## Change the line spacing
 
-Each set's line spacing is a starting point. The `font-line-spacing` key in vtium.conf overrides it, from 0 to 100. For example, this command gives the look `arabic` more room:
+The `font-line-spacing` key overrides the spacing in the set. You can add up to 100 percent of the text height. For example, to increase the spacing in the `arabic` look from 30 to 40 percent, run these commands.
 
 ```
 $ vtium config look set arabic --line-spacing 40
