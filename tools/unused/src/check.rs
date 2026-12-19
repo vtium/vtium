@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use vtium_strings::scan::Binding;
 use vtium_strings::tree::{File, Module, Tree, inner};
 
-use crate::items::{self, Context, Def, FileItems};
+use crate::items::{self, Context, Def, FileItems, Mention};
 
 /// Where the exemption table lives, from the tree's root.
 pub const EXEMPT: &str = "tools/unused/exempt.tsv";
@@ -387,12 +387,25 @@ struct Uses<'a> {
     /// that no type alias also has: a path that starts with one of them
     /// names that type's items.
     types: BTreeSet<&'a str>,
+    /// Inherent items by package, type, and name. A call through
+    /// `Deref` may name another type's method when the type has none.
+    inherent: BTreeSet<(&'a str, &'a str, &'a str)>,
 }
 
 impl<'a> Uses<'a> {
     fn new(tree: &'a Tree, read: &'a [FileItems], packages: &'a Packages) -> Uses<'a> {
         let mut mentions: BTreeMap<&str, Vec<(usize, usize)>> = BTreeMap::new();
+        let mut inherent = BTreeSet::new();
         for (fi, items) in read.iter().enumerate() {
+            if let Some(package) = tree.files[fi].package.as_deref() {
+                for def in &items.defs {
+                    if !def.test
+                        && let Some(owner) = def.owner.as_deref()
+                    {
+                        inherent.insert((package, owner, def.name.as_str()));
+                    }
+                }
+            }
             for (mi, m) in items.mentions.iter().enumerate() {
                 mentions.entry(m.name.as_str()).or_default().push((fi, mi));
             }
@@ -429,6 +442,7 @@ impl<'a> Uses<'a> {
             mentions,
             aliases,
             types,
+            inherent,
         }
     }
 
@@ -458,22 +472,26 @@ impl<'a> Uses<'a> {
                     {
                         return false;
                     }
-                    self.may_mean(&m.context, def)
+                    self.may_mean(from, m, package, def)
                 })
         })
     }
 
-    /// Whether a mention in `context` may mean `def`. A free item is named
+    /// Whether a mention in `from` may mean `package`'s `def`. A free item is named
     /// bare or after a path, and a method or an impl block's constant after
     /// a `.` or after a path that starts with its type, `Self`, or a name
     /// that is no other type of the tree. Where the check cannot tell, it
     /// counts the mention.
-    fn may_mean(&self, context: &Context, def: &Def) -> bool {
-        match (&def.owner, context) {
-            (None, Context::Dot) => false,
+    fn may_mean(&self, from: &str, m: &Mention, package: &str, def: &Def) -> bool {
+        match (&def.owner, &m.context) {
+            (None, Context::Dot | Context::OnSelf(_)) => false,
             (None, _) => true,
             (Some(_), Context::Bare) => false,
             (Some(_), Context::Dot) => true,
+            (Some(owner), Context::OnSelf(receiver)) => {
+                (from == package && owner == receiver)
+                    || !self.inherent.contains(&(from, receiver, &m.name))
+            }
             (Some(owner), Context::Path(q)) => {
                 q == owner
                     || q == "Self"
