@@ -1,0 +1,11 @@
+title: Underline, strike and colors together
+covers: sgr.underline-color, sgr.double-underline, sgr.strike, sgr.inverse, sgr.dim
+expected: Every attribute of a line at once, as its words say. SGR 59 puts the underline back in the text's dim yellow, and SGR 21 doubles it.
+fail: An attribute of a line missing, or an underline's color leaking into the text.
+size: 40x5
+fixture:
+1 \e[38;5;45;4:3;58;5;196mcyan, a red curl\e[m \e[9;31mred, struck
+2 \e[36;9;4;58;5;226mcyan struck, yellow underline
+3 \e[7;4;58;5;201mreversed, magenta underline
+4 \e[2;4;33;58;5;196;59mdim yellow, underlined
+5 \e[1;21;38;2;255;160;0mbold orange, SGR 21 doubled

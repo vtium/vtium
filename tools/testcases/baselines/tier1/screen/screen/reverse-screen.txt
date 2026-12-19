@@ -1,0 +1,19 @@
+size 40x4
+cursor 25,3
+flags AUTO_WRAP|INVERSE
+row 0 |CSI ? 5 h reverses the whole screen:|
+attr 0 0-35 fg=8 inverse
+attr 0 36-39 inverse
+row 1 |a light background and dark text|
+attr 1 0-39 inverse
+row 2 |colors red green and yellow on blue|
+attr 2 0-6 fg=8 inverse
+attr 2 7-9 fg=1 inverse
+attr 2 10-10 inverse
+attr 2 11-15 fg=2 inverse
+attr 2 16-20 fg=8 inverse
+attr 2 21-34 fg=3 bg=4 inverse
+attr 2 35-39 inverse
+row 3 |SGR 7 turns back reversed|
+attr 3 0-16 fg=8 inverse
+attr 3 25-39 inverse

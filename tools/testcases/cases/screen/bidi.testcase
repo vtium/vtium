@@ -1,0 +1,15 @@
+title: Bidirectional text, and mode 2501
+covers: text.bidi, DEC-2501, ctl.xtsave
+expected: Hebrew runs read from the right: alef, like an X, ends each Hebrew word at its right, 123 still reads 123, and brackets face what they hold. The last two rows end at the screen's right edge, and the Arabic letters join into one word. Where the font has no Hebrew or Arabic, their letters draw as boxes in the same places.
+fail: Alef at the left of its word, 321, a bracket facing away, a last row at the left edge, or Arabic letters apart.
+isolated: Mode 2501 draws a paragraph from the grid's right edge, so the paragraph takes its whole row.
+size: 40x9
+fixture:
+1 \e[90mHebrew, typed alef first:
+2 \e[90mamong Latin \e[mabc אבג xyz
+3 \e[90ma number    \e[mabc אבג 123 xyz
+4 \e[90mbrackets    \e[mabc (אבג) xyz
+5 \e[90mall Hebrew  \e[mאבג (דהו) אבג
+7 \e[90mmode 2501, from the right edge:
+8 \e[?2501s\e[?2501hאבג 123 דהו
+9 \e[?2501hسلام 2026\e[?2501r

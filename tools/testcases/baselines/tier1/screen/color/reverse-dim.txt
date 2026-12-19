@@ -1,0 +1,11 @@
+size 40x2
+cursor 39,1
+flags AUTO_WRAP
+row 0 | red on blue  reversed  dimmed|
+attr 0 0-12 fg=1 bg=4
+attr 0 13-22 fg=1 bg=4 inverse
+attr 0 23-30 fg=1 bg=4 dim
+row 1 | orange on navy  dim  reversed  default|
+attr 1 0-15 fg=#ff8700 bg=#000087
+attr 1 16-20 fg=#ff8700 bg=#000087 dim
+attr 1 21-30 fg=#ff8700 bg=#000087 inverse

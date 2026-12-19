@@ -223,5 +223,67 @@ class Thumbnails(unittest.TestCase):
         self.assertIn(b"\xff\x00\x00", t.data)
 
 
+def cell_rows(*lines, cell=(2, 3)):
+    """An image of cells of `cell` pixels, one row of cells for each of
+    `lines`, one cell for each character: "." a black cell, and any other
+    character a cell whose pixels differ from every other character's and
+    from each other, so that a cell moved by one column differs."""
+    cw, ch = cell
+    out = b""
+    for line in lines:
+        for y in range(ch):
+            for c in line:
+                out += b"".join(b"\0\0\0" if c == "." else bytes((ord(c), x, y))
+                                for x in range(cw))
+    return t3img.Image(len(lines[0]) * cw, len(lines) * ch, out)
+
+
+class Fold(unittest.TestCase):
+    """An isolated test case's whole rows on a grid wider than itself,
+    folded into the grid as wide as the test case that tier 2 draws: the
+    grid's first and last columns laid over each other."""
+
+    def fold(self, *lines, columns=4):
+        return t3img.fold(cell_rows(*lines), (2, 3), columns)
+
+    def test_a_right_edge_test_case_and_its_wrap(self):
+        # The test case ends on the grid's last column, and a character
+        # that wraps starts the next row at the grid's first.
+        got, faults = self.fold("......abcd", "xy........")
+        self.assertEqual((got.data, faults), (cell_rows("abcd", "xy..").data, []))
+
+    def test_a_row_from_the_left_edge_that_reaches_the_right(self):
+        # A double-width line moved to its last cell, or a right-to-left
+        # paragraph, reaches the grid's last column.
+        got, faults = self.fold("ab.......X", ".......XYZ")
+        self.assertEqual((got.data, faults), (cell_rows("ab.X", ".XYZ").data, []))
+
+    def test_a_grid_as_wide_as_the_test_case_is_its_cells(self):
+        rows = cell_rows("abcd", "e.f.")
+        self.assertEqual(t3img.fold(rows, (2, 3), 4), (rows, []))
+
+    def test_the_blank_is_the_middle_of_the_row(self):
+        # A screen whose colors are reversed or changed has blank cells of
+        # another color: the row's middle cell says which.
+        got, faults = self.fold("abRRRRRRRR", "RRRRRRRRRc")
+        self.assertEqual((got.data, faults), (cell_rows("abRR", "RRRc").data, []))
+
+    def test_a_cell_drawn_on_both_sides_is_a_fault(self):
+        got, faults = self.fold("a.....b...")
+        self.assertEqual(faults, ["row 1, column 1 is drawn both at the grid's left edge and "
+                                  "at its right edge"])
+
+    def test_a_cell_between_the_two_sides_is_a_fault(self):
+        # A grid as wide as the test case has no such cell: a wide
+        # character that should have wrapped stands there.
+        got, faults = self.fold("......abcd", "....z.....")
+        self.assertEqual(faults, ["row 2 draws in 1 cells between the grid's first and last 4 "
+                                  "columns, from column 5"])
+
+    def test_a_grid_too_narrow_to_fold_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "6 columns is too narrow .* needs 4 or 8"):
+            self.fold("..abcd")
+
+
 if __name__ == "__main__":
     unittest.main()

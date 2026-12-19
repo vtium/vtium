@@ -1249,7 +1249,7 @@ fn a_double_asks_answer_at_another_cell_gives_the_helper_up() {
             .ask(CELL, Band::NONE, &doubled_a(Some(doubled)), now);
         assert!(s.run(now).is_empty(), "{name}");
         let why = s.helper.failed().unwrap_or_default();
-        assert!(why.contains("not asked"), "{name}: {why}");
+        assert!(why.contains("did not ask for"), "{name}: {why}");
     }
     let mut s = StandIn::new("doubled-unasked", ANSWERS, &[]);
     let now = t0();
@@ -1475,7 +1475,10 @@ fn the_part_of_a_cluster_the_font_draws_is_taken() {
     s.helper.ask(CELL, Band::NONE, &clustered(&[&whole]), now);
     let _ = s.run(now);
     let why = s.helper.failed().unwrap();
-    assert!(why.contains("cluster the ask did not name"), "{why}");
+    assert!(
+        why.contains("cluster that the request did not name"),
+        "{why}"
+    );
 }
 
 // ADR-1004 D6: an arrived presentation form redraws the cells showing
@@ -1501,7 +1504,7 @@ fn an_arrived_presentation_form_redraws_its_letters() {
     );
 }
 
-// ADR-1200 D15: a cluster the ask did not name, or one in a fill, is
+// ADR-1200 D15: a cluster that the request did not name, or one in a fill, is
 // what was not asked, and gives the helper up
 #[test]
 fn a_cluster_not_asked_for_gives_the_helper_up() {
@@ -1514,7 +1517,10 @@ fn a_cluster_not_asked_for_gives_the_helper_up() {
     s.helper.ask(CELL, Band::NONE, &clustered(&[&ACUTE]), now);
     let _ = s.run(now);
     let why = s.helper.failed().unwrap();
-    assert!(why.contains("cluster the ask did not name"), "{why}");
+    assert!(
+        why.contains("cluster that the request did not name"),
+        "{why}"
+    );
     let (why, _) = given_up(
         "cluster-fill",
         ANSWERS,
@@ -1631,12 +1637,12 @@ fn a_helper_without_its_landlock_domain_is_logged_once() {
         "{noted}"
     );
     assert!(
-        noted.contains("A seccomp filter refuses in its place"),
+        noted.contains("a seccomp filter refuses the calls"),
         "{noted}"
     );
     let noted = run("sandbox-none", &[0]).unwrap();
     assert!(
-        noted.contains("No filter takes the domain's place"),
+        noted.contains("No filter takes the place of the landlock domain"),
         "{noted}"
     );
     assert!(noted.contains("without its seccomp filters"), "{noted}");
@@ -1667,58 +1673,58 @@ fn the_sandbox_line_names_each_missing_part_and_its_reason() {
     let seccomp = |why: u32| sandbox_notice(report(SANDBOX_DOMAIN, why, 0)).unwrap();
     assert_eq!(
         seccomp(2),
-        "The font helper runs without its seccomp filters, because vtium has no seccomp filter for this machine's architecture."
+        "The font helper runs without its seccomp filters because vtium has no seccomp filter for this machine's architecture."
     );
     assert_eq!(
         seccomp(3),
-        "The font helper runs without its seccomp filters, because this kernel is new enough to offer seccomp but was built without it."
+        "The font helper runs without its seccomp filters because this kernel is new enough for seccomp, but its build leaves seccomp out."
     );
     assert_eq!(
         seccomp(4),
-        "The font helper runs without its seccomp filters, because this kernel was built with seccomp but without seccomp filters."
+        "The font helper runs without its seccomp filters because the build of this kernel has seccomp but no seccomp filters."
     );
     assert_eq!(
         seccomp(5),
-        "The font helper runs without its seccomp filters, because this kernel is older than Linux 3.8, too old for vtium's seccomp filters."
+        "The font helper runs without its seccomp filters because this kernel is older than Linux 3.8, too old for vtium's seccomp filters."
     );
     let domain = |parts: u32, why: u32| sandbox_notice(report(parts, 0, why)).unwrap();
     let fallback = SANDBOX_FALLBACK | SANDBOX_SOCKETS;
     assert_eq!(
         domain(fallback, 2),
-        "The font helper runs without its landlock domain, because this kernel is older than Linux 5.13, which added landlock. A seccomp filter refuses in its place the file, signal and tracing calls that the domain refuses."
+        "The font helper runs without its landlock domain because this kernel is older than Linux 5.13, which added landlock. In place of the landlock domain, a seccomp filter refuses the calls for files, signals and ptrace that the domain refuses."
     );
     assert_eq!(
         domain(fallback, 3),
-        "The font helper runs without its landlock domain, because this kernel was built without landlock. A seccomp filter refuses in its place the file, signal and tracing calls that the domain refuses."
+        "The font helper runs without its landlock domain because the build of this kernel leaves landlock out. In place of the landlock domain, a seccomp filter refuses the calls for files, signals and ptrace that the domain refuses."
     );
     assert_eq!(
         domain(fallback, 4),
-        "The font helper runs without its landlock domain, because this kernel did not turn landlock on at boot, as when the boot's lsm= list leaves it out. A seccomp filter refuses in its place the file, signal and tracing calls that the domain refuses."
+        "The font helper runs without its landlock domain because this kernel did not turn on landlock at boot, for example because the lsm= list of the boot leaves landlock out. In place of the landlock domain, a seccomp filter refuses the calls for files, signals and ptrace that the domain refuses."
     );
     // a number vtium does not know, 0 included, is given as a number
     // and never named as a reason
     assert_eq!(
         seccomp(9),
-        "The font helper runs without its seccomp filters. The font helper's report gives the reason as number 9, which vtium does not know."
+        "The font helper runs without its seccomp filters. The font helper reports the reason as number 9, which vtium does not know."
     );
     assert_eq!(
         seccomp(0),
-        "The font helper runs without its seccomp filters. The font helper's report gives the reason as number 0, which vtium does not know."
+        "The font helper runs without its seccomp filters. The font helper reports the reason as number 0, which vtium does not know."
     );
     assert_eq!(
         domain(fallback, 7),
-        "The font helper runs without its landlock domain. The font helper's report gives the reason as number 7, which vtium does not know. A seccomp filter refuses in its place the file, signal and tracing calls that the domain refuses."
+        "The font helper runs without its landlock domain. The font helper reports the reason as number 7, which vtium does not know. In place of the landlock domain, a seccomp filter refuses the calls for files, signals and ptrace that the domain refuses."
     );
     assert_eq!(
         domain(fallback, 0),
-        "The font helper runs without its landlock domain. The font helper's report gives the reason as number 0, which vtium does not know. A seccomp filter refuses in its place the file, signal and tracing calls that the domain refuses."
+        "The font helper runs without its landlock domain. The font helper reports the reason as number 0, which vtium does not know. In place of the landlock domain, a seccomp filter refuses the calls for files, signals and ptrace that the domain refuses."
     );
     // a kernel without seccomp filters and without landlock: neither
     // filter stands in for the domain
     let neither = sandbox_notice(report(0, 3, 3)).unwrap();
     assert_eq!(
         neither,
-        "The font helper runs without its landlock domain, because this kernel was built without landlock. No filter takes the domain's place, so a font that took over the font helper could change any file that the font helper's account may change. The font helper runs without its seccomp filters, because this kernel is new enough to offer seccomp but was built without it."
+        "The font helper runs without its landlock domain because the build of this kernel leaves landlock out. A font that took over the font helper could change any file that the font helper's account may change. No filter takes the place of the landlock domain. The font helper runs without its seccomp filters because this kernel is new enough for seccomp, but its build leaves seccomp out."
     );
 }
 
@@ -2086,13 +2092,13 @@ fn a_helper_is_held_to_the_account_it_was_started_as() {
     ] {
         let why = holds_account(&status(uid, gid, ""), account).unwrap_err();
         assert!(
-            why.contains("not as 65534") || why.contains("not with 65534"),
+            why.contains("not only as 65534") || why.contains("not only with 65534"),
             "{why}"
         );
     }
     for broken in [String::new(), format!("Uid:\t{nobody}\nGid:\t{nobody}\n")] {
         let why = holds_account(&broken, account).unwrap_err();
-        assert!(why.contains("do not read"), "{why}");
+        assert!(why.contains("cannot read the font helper's ids"), "{why}");
     }
 }
 
@@ -2406,7 +2412,7 @@ fn a_source_that_crashes_the_helper_is_left_out_and_the_others_draw() {
     assert_eq!(
         blamed,
         [
-            "the font set t leaves out source=kbd:second until vtium starts again, because the font helper was ended by signal 11 when vtium added that font; the font set's other fonts go on drawing"
+            "the font set t leaves out source=kbd:second until vtium starts again. The font helper ended on signal 11 when vtium added that font. The other fonts of the font set still draw"
         ]
     );
     // a helper started afresh still leaves the second source out
@@ -2595,7 +2601,7 @@ fn drive_slowly(s: &mut StandIn, now: &mut Instant) {
 #[test]
 fn a_search_start_that_never_ends_its_ask_fails_at_its_bound() {
     for (kind, said) in [
-        (FRAME_GLYPHS, "left an ask unanswered for 60 s"),
+        (FRAME_GLYPHS, "left a request without an answer for 60 s"),
         (FRAME_FILL, "gave no answer for 10 s"),
     ] {
         crate::getty::tests::logged();
@@ -2722,7 +2728,7 @@ fn a_crash_during_a_cell_query_starts_a_search_and_the_cell_comes_late() {
 /// Why vtium gives a font set up when the helper crashes after the
 /// last of its chances: the helper is the subject, and the count
 /// belongs to the chances.
-const GIVEN_UP_AFTER_A_CRASH: &str = "the font helper was ended by signal 11 after vtium had used all 3 chances that it gives the font helper each boot";
+const GIVEN_UP_AFTER_A_CRASH: &str = "the font helper ended on signal 11 after vtium had used all 3 chances that vtium gives the font helper each boot";
 
 // one, each search uses one, and the failure after the third gives the
 // font set up, though a source is still in use
@@ -3001,7 +3007,7 @@ if [ $k -ge 6 ]; then cat \"$1\"; cat \"$1.done\"; exec cat >/dev/null; fi";
     // each search's line counts the chances as the docs do
     let searches: Vec<&str> = logged
         .iter()
-        .filter(|l| l.contains("added one at a time"))
+        .filter(|l| l.contains("one at a time"))
         .filter_map(|l| l.rsplit_once(" (").map(|(_, n)| n))
         .collect();
     assert_eq!(
@@ -3077,7 +3083,7 @@ fn a_helper_of_another_build_is_given_up_saying_to_reinstall_vtium() {
     for (name, fixture) in [("oldhelper", refused), ("oldend", old_end)] {
         let (why, _) = given_up(name, ANSWERS, &fixture, true);
         assert!(why.contains("different builds of vtium"), "{name}: {why}");
-        assert!(why.contains("reinstall vtium"), "{name}: {why}");
+        assert!(why.contains("Reinstall vtium"), "{name}: {why}");
     }
 }
 
@@ -3109,7 +3115,7 @@ fn garbage_gives_the_helper_up_at_once() {
                 ),
             ),
             false,
-            "not asked",
+            "did not ask for",
         ),
         (
             "unasked",
@@ -3121,7 +3127,7 @@ fn garbage_gives_the_helper_up_at_once() {
             "nofill",
             frame_bytes(FRAME_FILL, &set(CELL, &['A'])),
             false,
-            "not asked",
+            "did not ask for",
         ),
         (
             "fillcell",
@@ -3136,7 +3142,7 @@ fn garbage_gives_the_helper_up_at_once() {
                 ),
             ),
             true,
-            "not asked",
+            "did not ask for",
         ),
         (
             "failed",
@@ -3427,7 +3433,7 @@ fn a_stop_taken_that_was_not_sent_gives_the_helper_up() {
     let mut fixture = frame_bytes(FRAME_FILL, &set(CELL, &['A']));
     fixture.extend(stopped(CELL));
     let (why, restarts) = given_up("stopunsent", ANSWERS, &fixture, true);
-    assert!(why.contains("stop not sent"), "{why}");
+    assert!(why.contains("stop that vtium did not send"), "{why}");
     assert_eq!(restarts, 0);
 }
 
@@ -3736,7 +3742,7 @@ fn a_helper_ended_by_its_cpu_limit_is_replaced_a_bounded_number_of_times() {
     let why = s.helper.failed().unwrap();
     assert_eq!(
         why,
-        "the font helper reached its CPU limit after vtium had used all 3 chances that it gives the font helper each boot"
+        "the font helper reached its CPU limit after vtium had used all 3 chances that vtium gives the font helper each boot"
     );
 }
 
@@ -3786,7 +3792,10 @@ fn an_outline_frits_cell_is_asked_at_a_height_and_taken_only_at_it() {
         &cell_frame(FRAME_OUTLINE_CELL, 9, 17),
     );
     let why = s.helper.own_cell(16, wait, &t0).unwrap_err().to_string();
-    assert_eq!(why, "an outline cell 17 pixels high, where 16 was asked");
+    assert_eq!(
+        why,
+        "an outline cell 17 pixels high, where vtium asked for 16"
+    );
     s.run(t0());
     assert!(
         s.helper.failed().unwrap().contains("17 pixels high"),
@@ -3907,7 +3916,7 @@ fn each_late_cell_answer_is_kept_with_its_height() {
     assert!(
         s.helper
             .failed()
-            .is_some_and(|why| why.contains("22 pixels high, where 16 was asked")),
+            .is_some_and(|why| why.contains("22 pixels high, where vtium asked for 16")),
         "{:?}",
         s.helper.failed()
     );
@@ -4228,7 +4237,7 @@ fn a_read_out_of_the_font_sets_order_is_refused() {
         assert!(
             s.helper
                 .failed()
-                .is_some_and(|why| why.contains("out of the font set's order")),
+                .is_some_and(|why| why.contains("out of the order of the font set")),
             "{name}: {:?}",
             s.helper.failed()
         );
@@ -4339,7 +4348,12 @@ fn a_frits_own_cell_is_asked_and_waited_for_a_bounded_time() {
     let mut s = StandIn::new("own-cell-unasked", ANSWERS, &own_cell_frame(8, 16));
     s.helper.ask(CELL, Band::NONE, &shown(&['A']), t0());
     s.run(t0());
-    assert!(s.helper.failed().unwrap().contains("a cell query not made"));
+    assert!(
+        s.helper
+            .failed()
+            .unwrap()
+            .contains("a cell query that vtium did not make")
+    );
 }
 
 /// A directory of its own for a test of the helper's program, empty.
@@ -4409,9 +4423,8 @@ fn a_program_root_or_vtium_owns_and_alone_writes_is_taken() {
     assert!(refusal(FileType::RegularFile, me, 0o100_755, 0).is_some());
     for mode in [0o100_775, 0o100_757, 0o100_777, 0o100_765] {
         assert!(
-            refusal(FileType::RegularFile, 0, mode, me).is_some_and(
-                |why| why.starts_with("can be changed by its group or by other users")
-            ),
+            refusal(FileType::RegularFile, 0, mode, me)
+                .is_some_and(|why| why.starts_with("lets its group or other users change it")),
             "{mode:o}"
         );
     }
@@ -4458,7 +4471,7 @@ fn the_helpers_program_is_refused_unless_absolute_regular_and_kept_from_others()
         assert_eq!(
             why,
             format!(
-                "vtium does not start the font helper {}: it can be changed by its group or by other users (mode {shown})",
+                "vtium does not start the font helper {}: it lets its group or other users change it (mode {shown})",
                 program.display()
             )
         );
@@ -4651,7 +4664,7 @@ fn a_failed_start_names_proc_self_fd() {
         helper.failed(),
         Some(
             format!(
-                "vtium cannot start the font helper {}: {e}. vtium starts it through /proc/self/fd, so /proc must be mounted.",
+                "vtium cannot start the font helper {}: {e}. vtium needs /proc, because vtium starts the font helper through /proc/self/fd.",
                 program.display()
             )
             .as_str()
@@ -4669,7 +4682,7 @@ fn a_missing_helper_is_not_opened() {
     })
     .unwrap_err();
     assert!(
-        why.starts_with("cannot open the font helper /nonexistent/vtium-config"),
+        why.starts_with("vtium cannot open the font helper /nonexistent/vtium-config"),
         "{why}"
     );
 }

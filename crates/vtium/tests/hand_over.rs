@@ -436,10 +436,10 @@ impl Vt for TestVt {
 }
 
 const HEADS: &str = "version = 1
-[head left]
+[display-group left]
 consoles = 2
-[head right]
-[head other]
+[display-group right]
+[display-group other]
 [rules]
 display connector:card-a/A-1 -> left
 display connector:card-a/A-2 -> right

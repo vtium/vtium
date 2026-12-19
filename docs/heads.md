@@ -21,7 +21,7 @@ This is what vtium runs when vtium.conf has no section, or when there is no vtiu
 version = 1
 policy = open              # open: heads are not isolated, and an input no rule places roams
 
-[head console]             # one head, named "console"
+[display-group console]             # one head, named "console"
                            # every head key is unset, so:
                            #   consoles = 1, look = default,
                            #   when-display-lost = keep, isolated = no
@@ -63,10 +63,10 @@ font-name = desk           # the frit desk draws with
 [look small]
 font-name = small
 
-[head desk]
+[display-group desk]
 look = desk                # its font, from the look named desk
 
-[head panel]
+[display-group panel]
 look = small
 consoles = 2               # two consoles, which the console chords switch
 when-display-lost = hangup 30s   # panel unplugged: sessions end after 30 s
@@ -109,7 +109,7 @@ version = 1
 policy = closed            # closed: anything no rule names gets nothing.
                            # Every head is isolated unless it says otherwise.
 
-[head kiosk]
+[display-group kiosk]
 consoles = 1               # nothing to switch between
 login = /usr/local/bin/kiosk   # runs as root, so it must drop privileges itself
                            # isolated = yes, implied by policy = closed
@@ -138,11 +138,11 @@ input path:pci-0000:15:00.0-usb-0:3.1 -> kiosk   # the kiosk's own USB port
 version = 1
 policy = closed
 
-[head kiosk]
+[display-group kiosk]
 consoles = 1
 login = /usr/local/bin/kiosk
 
-[head admin]
+[display-group admin]
 isolated = no              # the one head with rights: its keyboard can switch
                            # the VT, and it's the active head for roaming input
 consoles = 4
@@ -175,11 +175,11 @@ version = 1
 policy = closed            # every station is isolated: nobody's keys can
                            # switch the VT away from everyone else
 
-[head station-1]
+[display-group station-1]
 consoles = 2
-[head station-2]
+[display-group station-2]
 consoles = 2
-[head station-3]
+[display-group station-3]
 consoles = 2
 
 [rules]

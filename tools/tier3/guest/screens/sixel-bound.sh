@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: image.sixel
 # look-for: Under the heading, eight stripes 6 pixels tall across the whole
 # look-for: width, red, green, blue, yellow and again, then the line below them.
 # wrong-looks-like: No stripes and no line below the heading: kmscon stopped

@@ -52,12 +52,13 @@ These tests check what vtium does with the sequences on this page.
 - `seven_bit_input_reaches_only_gl` in [crates/vtium-term/tests/charsets.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/charsets.rs)
 - `shift_out_invokes_g1_into_gl` in [crates/vtium-term/tests/charsets.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/charsets.rs)
 - `single_shifts_take_the_next_character_only` in [crates/vtium-term/tests/charsets.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/charsets.rs)
-- [tools/conformance/vtium/cases/charset-dec-special.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/charset-dec-special.case)
-- [tools/conformance/vtium/cases/charset-gr.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/charset-gr.case)
-- [tools/conformance/vtium/cases/charset-locking-shifts.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/charset-locking-shifts.case)
-- [tools/conformance/vtium/cases/charset-nrcs.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/charset-nrcs.case)
-- [tools/conformance/vtium/cases/charset-so-si.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/charset-so-si.case)
-- [tools/conformance/vtium/cases/charset-ss2-ss3.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/charset-ss2-ss3.case)
+- [tools/conformance/corpus/cases/charset-dec-special.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/charset-dec-special.case)
+- [tools/conformance/corpus/cases/charset-gr.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/charset-gr.case)
+- [tools/conformance/corpus/cases/charset-locking-shifts.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/charset-locking-shifts.case)
+- [tools/conformance/corpus/cases/charset-nrcs.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/charset-nrcs.case)
+- [tools/conformance/corpus/cases/charset-so-si.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/charset-so-si.case)
+- [tools/conformance/corpus/cases/charset-ss2-ss3.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/charset-ss2-ss3.case)
+- [tools/conformance/corpus/cases/dec-graphics.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/dec-graphics.bin)
 
 ## Where to read more
 

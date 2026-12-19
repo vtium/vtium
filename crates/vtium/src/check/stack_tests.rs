@@ -55,13 +55,7 @@ fn checked(fixture: &str, text: &str) -> (Outcome, String) {
         .iter()
         .map(OsString::from)
         .collect();
-    let out = outcome_with(
-        &config::load(&args, &mut config::read_bytes),
-        &host,
-        None,
-        None,
-        None,
-    );
+    let out = outcome(&config::load(&args, &mut config::read_bytes), &host);
     (out, file.display().to_string())
 }
 
@@ -74,7 +68,7 @@ fn of_unifont(lines: &[String]) -> Vec<&String> {
 /// `set`, and whose sections adjust each built-in look with `set`.
 fn conf(top: &str, set: &str) -> String {
     format!(
-        "font-name = {top}\nversion = 1\n[look own]\nfont-name = {set}\n[look default]\nfont-name = {set}\n[look vt-console]\nfont-name = {set}\n[look builtin]\nfont-name = {set}\n[head a]\nlook = own\n[rules]\ndisplay * -> a\n"
+        "font-name = {top}\nversion = 1\n[look own]\nfont-name = {set}\n[look default]\nfont-name = {set}\n[look vt-console]\nfont-name = {set}\n[look builtin]\nfont-name = {set}\n[display-group a]\nlook = own\n[rules]\ndisplay * -> a\n"
     )
 }
 
@@ -102,7 +96,7 @@ fn a_partial_stack_is_noted_and_counts_for_nothing() {
     let (complete, _) = checked("complete-stack", &conf("full", "full"));
     let note = |of: &str, line: usize| {
         format!(
-            "{f}:{line}: {of}names the layer cjk-jp with no unifont layer after it, so Han, kana and Hangul draw as hollow boxes wherever cjk-jp cannot draw them. Adding the layer unifont after cjk-jp completes the font set."
+            "{f}:{line}: {of}names the layer cjk-jp and no unifont layer after cjk-jp. Han, kana and Hangul then draw as hollow boxes where cjk-jp cannot draw them. Add the layer unifont after cjk-jp to complete the font set."
         )
     };
     let noted: Vec<String> = of_unifont(&partial.stdout)
@@ -118,8 +112,8 @@ fn a_partial_stack_is_noted_and_counts_for_nothing() {
         noted,
         [
             note("The font set jp ", 1),
-            note("Look \"own\": its font set jp ", 4),
-            note("Look \"builtin\": its font set jp ", 10),
+            note("Look \"own\": the font set jp ", 4),
+            note("Look \"builtin\": the font set jp ", 10),
         ],
         "{:#?}",
         partial.stdout
@@ -154,16 +148,16 @@ fn a_partial_stack_is_noted_and_counts_for_nothing() {
 //   CJK layer.
 #[test]
 fn the_note_names_each_cjk_layer_no_unifont_follows() {
-    let text = "version = 1\n[look both]\nfont-name = both\n[look early]\nfont-name = early\n[look plain]\nfont-name = plain\n[head a]\nlook = both\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[look both]\nfont-name = both\n[look early]\nfont-name = early\n[look plain]\nfont-name = plain\n[display-group a]\nlook = both\n[rules]\ndisplay * -> a\n";
     let (out, f) = checked("partial-layers", text);
     assert_eq!(
         of_unifont(&out.stdout),
         [
             &format!(
-                "{f}:3: Look \"both\": its font set both names the layers cjk-jp and cjk-kr with no unifont layer after them, so Han, kana and Hangul draw as hollow boxes wherever cjk-jp and cjk-kr cannot draw them. Adding the layer unifont after cjk-kr completes the font set. vtium still draws the look."
+                "{f}:3: Look \"both\": the font set both names the layers cjk-jp and cjk-kr and no unifont layer after cjk-kr. Han, kana and Hangul then draw as hollow boxes where cjk-jp and cjk-kr cannot draw them. Add the layer unifont after cjk-kr to complete the font set. vtium still draws the look."
             ),
             &format!(
-                "{f}:5: Look \"early\": its font set early names the layer cjk-kr with no unifont layer after it, so Han, kana and Hangul draw as hollow boxes wherever cjk-kr cannot draw them. Adding the layer unifont after cjk-kr completes the font set. vtium still draws the look."
+                "{f}:5: Look \"early\": the font set early names the layer cjk-kr and no unifont layer after cjk-kr. Han, kana and Hangul then draw as hollow boxes where cjk-kr cannot draw them. Add the layer unifont after cjk-kr to complete the font set. vtium still draws the look."
             ),
         ],
         "{:#?}",
@@ -181,7 +175,7 @@ fn the_note_names_each_cjk_layer_no_unifont_follows() {
 //   `look = builtin`.
 #[test]
 fn a_head_that_names_a_built_in_look_names_a_look_vtium_knows() {
-    let text = "version = 1\n[head a]\nlook = vt-console\n[head b]\nlook = builtin\n[head c]\nlook = default\n[head d]\nlook = mystery\n[rules]\ndisplay * -> a\n";
+    let text = "version = 1\n[display-group a]\nlook = vt-console\n[display-group b]\nlook = builtin\n[display-group c]\nlook = default\n[display-group d]\nlook = mystery\n[rules]\ndisplay * -> a\n";
     let (out, f) = checked("builtin-heads", text);
     let unknown: Vec<&String> = out
         .stderr
@@ -191,7 +185,7 @@ fn a_head_that_names_a_built_in_look_names_a_look_vtium_knows() {
     assert_eq!(
         unknown,
         [&format!(
-            "{f}:9: Head \"d\" uses the default look, because vtium.conf has no look named \"mystery\". Add a `[look NAME]` section with that name, or change the head's `look`."
+            "{f}:9: Display group \"d\" uses the default look, because vtium.conf has no look named \"mystery\". Add a `[look NAME]` section with that name, or change the `look` line of the display group."
         )],
         "{:#?}",
         out.stderr

@@ -8,9 +8,9 @@ the draft keeps its changes to the active resources in NAME.batch	crates/vtium-c
 the draft keeps its font sets in NAME.frits/	crates/vtium-config-core/src/store.rs	Store::frits_path
 the draft keeps its color schemes in NAME.palettes/	crates/vtium-config-core/src/schemes/session.rs	Session::schemes_dir
 Save's review is titled with the file it saves	crates/vtium-config-tui/src/save/mod.rs	title
-a file changed on disk offers Update, Overwrite and Revert	crates/vtium-config-tui/src/save/changed.rs	Changed::lines
+Save installs over a file changed on disk, and asks nothing about it	crates/vtium-config-tui/src/save/mod.rs	read
 undo goes on past a Save	crates/vtium-config-core/src/document/mod.rs	Documents::saved
-Use this version loads an earlier file as one change	crates/vtium-config-tui/src/history/mod.rs	use_version
+Use this snapshot loads a snapshot as one change	crates/vtium-config-tui/src/history/mod.rs	use_version
 vtium config install checks and installs the draft	crates/vtium-config-core/src/flowcli/mod.rs	Command::install
 vtium config restore copies an earlier file into the draft, and with --apply installs it	crates/vtium-config-core/src/flowcli/restore.rs	Command::restore
 your own color schemes live in /etc/vtium/palettes as NAME.palette, and the shipped ones in the package's folder	crates/vtium-settings/src/palette.rs	FOLDERS

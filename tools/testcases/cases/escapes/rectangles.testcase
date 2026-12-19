@@ -1,0 +1,13 @@
+title: DECCRA, DECFRA and DECERA
+covers: ctl.rect
+expected: The copy matches the source box, colors too. The fill is a solid block of #, and the x's have a blank hole two rows high in their middle.
+fail: A copy shifted or missing its colors, a fill or a hole of the wrong size or place, or any of them reaching the labels.
+size: 40x5
+fixture:
+1 +------+\e[22Cxxxxxxxx
+2 |\e[1;33;44msource\e[m|\e[22Cxxxxxxxx
+3 |\e[4;32mbox 12\e[m|\e[22Cxxxxxxxx
+4 +------+\e[22Cxxxxxxxx
+1 \e[{row 1};{col 1};{row 4};{col 8};1;{row 1};{col 11};1$v\e[35;{row 1};{col 21};{row 4};{col 28}$x
++ \e[{row 2};{col 33};{row 3};{col 36}$z
+5 \e[90msource    copy      fill #    hole

@@ -789,8 +789,8 @@ fn with_no_head_file_every_display_mirrors_one_grid_and_every_keyboard_types() {
 
 /// A head for each display, by its card.
 const TWO_HEADS: &str = "version = 1
-[head small]
-[head large]
+[display-group small]
+[display-group large]
 [rules]
 display card:mem-small -> small
 display card:mem-large -> large
@@ -865,8 +865,8 @@ fn a_heads_points_convert_at_its_own_displays_density() {
 #[test]
 fn edid_rules_place_two_monitors_of_one_model_by_their_serials() {
     let heads = "version = 1
-[head small]
-[head large]
+[display-group small]
+[display-group large]
 [rules]
 display edid:AAA:0x0001:0x00000002 -> large
 display edid:AAA:0x0001:0x00000001 -> small
@@ -897,7 +897,7 @@ display edid:AAA:0x0001:0x00000001 -> small
 #[test]
 fn a_display_sent_off_is_left_off_and_one_no_rule_claims_shows_its_notice() {
     let heads = "version = 1
-[head small]
+[display-group small]
 [rules]
 display card:mem-small -> small
 display card:mem-large -> off
@@ -910,7 +910,10 @@ display card:mem-large -> off
     let mut s = Seat::with_heads(&[], Some(heads), displays, "read x");
     assert!(
         s.until(BOUND, |a| a.display_notice("MEM-3")
-            == Some(("MEM-3 is not configured for any terminal.", true))),
+            == Some((
+                "MEM-3 is not configured for any display group.",
+                true
+            ))),
         "the display no rule claims shows its notice"
     );
     assert!(
@@ -1067,8 +1070,8 @@ fn a_heads_look_names_its_frit_over_the_top_levels_font() {
     let heads = "version = 1
 [look t]
 font-name = t
-[head small]
-[head large]
+[display-group small]
+[display-group large]
 look = t
 [rules]
 display card:mem-small -> small
@@ -1107,9 +1110,9 @@ fn a_heads_look_sets_the_size_its_head_draws_at() {
 display-dpi = 144
 [look big]
 font-size = 32
-[head small]
+[display-group small]
 look = dense
-[head large]
+[display-group large]
 look = big
 [rules]
 display card:mem-small -> small
@@ -1138,8 +1141,8 @@ display card:mem-large -> large
     let plain = "version = 1
 [look big]
 font-size = 32
-[head small]
-[head large]
+[display-group small]
+[display-group large]
 look = big
 [rules]
 display card:mem-small -> small
@@ -1177,9 +1180,9 @@ cell = 12x24
 font-name = c
 cell = 12x24
 font-size = 32
-[head small]
+[display-group small]
 look = cell
-[head large]
+[display-group large]
 look = both
 [rules]
 display card:mem-small -> small
@@ -1223,7 +1226,7 @@ fn an_osc_50_switch_keeps_the_looks_cell() {
 [look cell]
 font-name = c
 cell = 12x24
-[head small]
+[display-group small]
 look = cell
 [rules]
 display card:mem-small -> small
@@ -1266,7 +1269,7 @@ fn an_osc_50_switch_returns_to_a_looks_font_by_its_name() {
 [look made]
 font-name = ter-v16n
 cell = 12x24
-[head small]
+[display-group small]
 look = made
 [rules]
 display card:mem-small -> small
@@ -1316,9 +1319,9 @@ font-name = bad
 cell = 12x24
 [look none]
 cell = 12x24
-[head small]
+[display-group small]
 look = unread
-[head large]
+[display-group large]
 look = none
 [rules]
 display card:mem-small -> small
@@ -1343,7 +1346,7 @@ display card:mem-large -> large
 [look small]
 font-name = unscii-8
 cell = 12x24
-[head small]
+[display-group small]
 look = small
 [rules]
 display card:mem-small -> small
@@ -1362,7 +1365,7 @@ display card:mem-small -> small
     let narrow = "version = 1
 [look narrow]
 cell = 6x16
-[head small]
+[display-group small]
 look = narrow
 [rules]
 display card:mem-small -> small
@@ -1387,7 +1390,7 @@ fn a_look_naming_a_frit_with_no_file_draws_in_the_looks_cell() {
 [look missing]
 font-name = no-such-frit
 cell = 12x24
-[head small]
+[display-group small]
 look = missing
 [rules]
 display card:mem-small -> small
@@ -1413,7 +1416,7 @@ fn an_osc_50_switch_under_a_configured_font_size_drops_the_frits_cell() {
     std::fs::write(dir.join("c.vtfrit"), "cell=10x20\nsource=builtin:unifont\n")
         .expect("a frit that states its cell");
     let heads = "version = 1
-[head small]
+[display-group small]
 [rules]
 display card:mem-small -> small
 ";
@@ -1442,9 +1445,9 @@ fn the_built_in_fonts_alone_draw_at_the_top_levels_font_size() {
     let heads = "version = 1
 [look unread]
 font-name = bad
-[head small]
+[display-group small]
 look = unread
-[head large]
+[display-group large]
 [rules]
 display card:mem-small -> small
 display card:mem-large -> large
@@ -1481,7 +1484,7 @@ fn within_one_look_its_font_size_wins_over_its_cell_on_the_built_in_fonts() {
 font-name = bad
 cell = 12x24
 font-size = 32
-[head small]
+[display-group small]
 look = both
 [rules]
 display card:mem-small -> small
@@ -1529,9 +1532,9 @@ fn an_osc_50_switch_back_asks_again_after_a_timeout_but_not_a_refusal() {
         let heads = "version = 1
 [look t]
 font-name = t
-[head a]
+[display-group a]
 look = t
-[head b]
+[display-group b]
 look = t
 [rules]
 display card:mem-small -> a
@@ -1655,7 +1658,7 @@ fn an_osc_50_switch_holds_the_programs_replies_until_the_late_cell() {
         ..no_fonts()
     };
     let heads = "version = 1
-[head a]
+[display-group a]
 [rules]
 display card:mem-small -> a
 ";
@@ -1741,7 +1744,7 @@ fn a_flood_of_queries_during_a_full_hold_stops_the_reading_until_the_release() {
         ..no_fonts()
     };
     let heads = "version = 1
-[head a]
+[display-group a]
 [rules]
 display card:mem-small -> a
 ";
@@ -1836,7 +1839,7 @@ fn a_session_that_ends_during_the_hold_leaves_the_next_session_no_replies() {
         ..no_fonts()
     };
     let heads = "version = 1
-[head a]
+[display-group a]
 [rules]
 display card:mem-small -> a
 ";
@@ -1899,11 +1902,11 @@ fn heads_drawing_one_frit_share_its_helper_and_another_frit_has_its_own() {
 font-name = t
 [look u]
 font-name = u
-[head a]
+[display-group a]
 look = t
-[head b]
+[display-group b]
 look = t
-[head c]
+[display-group c]
 look = u
 [rules]
 display card:mem-a -> a
@@ -1949,7 +1952,7 @@ display card:mem-c -> c
 #[test]
 fn the_end_of_the_blank_never_unblanks_a_dark_display() {
     let heads = "version = 1
-[head small]
+[display-group small]
 [rules]
 display card:mem-small -> small
 display card:mem-large -> off
@@ -2325,8 +2328,8 @@ fn a_mode_smaller_than_a_cell_and_back_draws_at_the_new_size() {
 #[test]
 fn a_slow_head_delays_neither_another_heads_frame_nor_input() {
     let heads = "version = 1
-[head slow]
-[head fast]
+[display-group slow]
+[display-group fast]
 [rules]
 display card:mem-small -> slow
 display card:mem-large -> fast
@@ -2387,9 +2390,9 @@ fn flooding(flood: &str) -> Seat {
     let login = |head: &str| if head == flood { YES } else { ECHO };
     let heads = format!(
         "version = 1
-[head desk]
+[display-group desk]
 login = /bin/sh -c \"{desk}\"
-[head panel]
+[display-group panel]
 login = /bin/sh -c \"{panel}\"
 [rules]
 display card:mem-large -> desk
@@ -2547,8 +2550,8 @@ fn a_frame_composing_holds_up_no_vt_release() {
 #[test]
 fn a_frame_in_flight_across_a_vt_release_is_dropped_and_the_next_drawn_whole() {
     let heads = "version = 1
-[head slow]
-[head fast]
+[display-group slow]
+[display-group fast]
 [rules]
 display card:mem-small -> slow
 display card:mem-large -> fast
@@ -2636,8 +2639,8 @@ input class:keyboard -> roaming
 /// Two heads, a keyboard claimed by each, and every other keyboard
 /// following the focus.
 const CLAIMED: &str = "version = 1
-[head small]
-[head large]
+[display-group small]
+[display-group large]
 [rules]
 display card:mem-small -> small
 display card:mem-large -> large
@@ -2669,7 +2672,10 @@ fn claimed_with(args: &[&str]) -> Seat {
 
 /// [`CLAIMED`] with head small's `consoles` set to `n`.
 fn claimed_consoles(n: usize) -> String {
-    CLAIMED.replace("[head small]\n", &format!("[head small]\nconsoles = {n}\n"))
+    CLAIMED.replace(
+        "[display-group small]\n",
+        &format!("[display-group small]\nconsoles = {n}\n"),
+    )
 }
 
 /// [`claimed`], booted with `args` on the head file `heads`.
@@ -2875,9 +2881,9 @@ fn mode_1035_reads_the_num_lock_the_input_reports() {
 
 /// Two heads of two consoles each, a keyboard claimed by each.
 const TWO_CONSOLES: &str = "version = 1
-[head small]
+[display-group small]
 consoles = 2
-[head large]
+[display-group large]
 consoles = 2
 [rules]
 display card:mem-small -> small
@@ -3275,8 +3281,8 @@ fn a_console_the_open_chord_cannot_start_leaves_and_the_run_goes_on() {
         "#!/bin/sh\necho ready; while read a; do echo \"got:$a\"; done\n",
     );
     let heads = CLAIMED.replace(
-        "[head small]\n",
-        &format!("[head small]\nlogin = {}\n", login.display()),
+        "[display-group small]\n",
+        &format!("[display-group small]\nlogin = {}\n", login.display()),
     );
     let mut s = claimed_on(&[], &heads);
     std::fs::remove_file(&login).expect("the login removed");
@@ -3320,8 +3326,11 @@ fn scratch_dir(name: &str) -> Scratch {
 fn three_focus_consoles(dir: &Path) -> (Seat, PathBuf) {
     let login = focus_login(dir);
     let heads = CLAIMED.replace(
-        "[head small]\n",
-        &format!("[head small]\nconsoles = 3\nlogin = {}\n", login.display()),
+        "[display-group small]\n",
+        &format!(
+            "[display-group small]\nconsoles = 3\nlogin = {}\n",
+            login.display()
+        ),
     );
     let displays = [
         ("/dev/mem0", Memory::new(320, 160, "MEM-1", "mem-small")),
@@ -3448,7 +3457,7 @@ fn under_closed_the_open_and_close_chords_do_nothing_and_reach_no_session() {
 }
 
 /// D5 and D10, the maintainer's answers of 2026-11-01: where the head has
-/// `head-consoles-max` consoles, or every head together `consoles-max`,
+/// `display-group-consoles-max` consoles, or every head together `consoles-max`,
 /// Ctrl-Super-Return opens nothing, and the OSD shows a brief line at the
 /// top of the head naming the cap, under `osd = minimal`; under
 /// `osd = off` it shows nothing.
@@ -3457,14 +3466,14 @@ fn under_closed_the_open_and_close_chords_do_nothing_and_reach_no_session() {
 fn the_open_chord_at_a_cap_opens_nothing_and_says_so_on_the_osd() {
     let cases = [
         (
-            &["--head-consoles-max=2"][..],
+            &["--display-group-consoles-max=2"][..],
             Some("No more consoles: small has its limit of 2."),
         ),
         (
             &["--consoles-max=3"][..],
-            Some("No more consoles: all heads together have the limit of 3."),
+            Some("No more consoles: all display groups together have the limit of 3."),
         ),
-        (&["--head-consoles-max=2", "--osd=off"][..], None),
+        (&["--display-group-consoles-max=2", "--osd=off"][..], None),
     ];
     for (args, line) in cases {
         let mut s = claimed_on(args, &claimed_consoles(2));
@@ -3556,7 +3565,7 @@ fn closing_a_console_gives_the_console_shown_next_the_focus() {
 #[test]
 fn a_console_chord_moves_the_hover_to_the_console_it_shows() {
     let heads = "version = 1
-[head main]
+[display-group main]
 consoles = 2
 [rules]
 display card:mem-small -> main
@@ -3860,7 +3869,7 @@ fn drawn_alone(line: &str) -> [Vec<u8>; 2] {
 /// One head of two consoles on both displays of [`two_displays`],
 /// mirrored, as the compiled-in configuration's one head mirrors them.
 const MIRRORED_TWO: &str = "version = 1
-[head console]
+[display-group console]
 consoles = 2
 [rules]
 display card:mem-small -> console
@@ -3965,11 +3974,11 @@ fn apart(got: &[Vec<u8>; 2], want: &[Vec<u8>; 2]) -> String {
 #[test]
 fn a_head_starts_the_consoles_its_file_asks_for_within_the_caps() {
     let heads = "version = 1
-[head a]
+[display-group a]
 consoles = 6
-[head b]
+[display-group b]
 consoles = 4
-[head c]
+[display-group c]
 consoles = 3
 [rules]
 display card:mem-a -> a
@@ -3987,7 +3996,7 @@ display card:mem-c -> c
     assert_eq!(counts(&s.app), [4, 3, 1], "a's cap, then the total's");
     assert!(s.until(BOUND, |a| a.heads().iter().all(Head::started)));
     let raised = Seat::with_heads(
-        &["--head-consoles-max=6", "--consoles-max=12"],
+        &["--display-group-consoles-max=6", "--consoles-max=12"],
         Some(heads),
         [("/dev/mem0", Memory::new(320, 160, "MEM-1", "mem-a"))],
         "read x",
@@ -4230,9 +4239,9 @@ fn logins_on(
 ) -> Seat {
     let heads = format!(
         "version = 1
-[head small]
+[display-group small]
 login = /bin/sh -c \"{small}\"
-[head large]
+[display-group large]
 login = /bin/sh -c \"{large}\"
 [rules]
 display card:mem-small -> small
@@ -4311,9 +4320,9 @@ fn crash_loop_with(args: &[&str], dir: &Path, looping: &str, policy: &str) -> Se
     let heads = format!(
         "version = 1
 policy = {policy}
-[head small]
+[display-group small]
 consoles = {small}
-[head large]
+[display-group large]
 consoles = {large}
 isolated = no
 [rules]
@@ -4536,8 +4545,8 @@ fn a_zoom_changes_the_grid_of_the_console_shown_alone() {
 #[test]
 fn a_claimed_pointer_moves_on_its_heads_display_alone() {
     let heads = "version = 1
-[head small]
-[head large]
+[display-group small]
+[display-group large]
 [rules]
 display card:mem-small -> small
 display card:mem-large -> large
@@ -4590,7 +4599,7 @@ fn a_head_that_never_lit_holds_up_no_exit() {
 #[test]
 fn a_hidden_consoles_font_request_waits_until_it_is_shown() {
     let heads = "version = 1
-[head one]
+[display-group one]
 consoles = 2
 [rules]
 display card:mem-small -> one
@@ -4732,10 +4741,10 @@ fn losing(test: &str, args: &[&str], keys: &str, mirrored: bool) -> (Seat, Files
     let large = if mirrored { "small" } else { "large" };
     let heads = format!(
         "version = 1
-[head small]
+[display-group small]
 {keys}
 login = /bin/sh {script}
-[head large]
+[display-group large]
 [rules]
 display card:mem-small -> small
 display card:mem-large -> {large}
@@ -5037,9 +5046,9 @@ const BYTES: &str =
 #[test]
 fn the_roaming_chord_from_a_claimed_keyboard_moves_nothing_and_types_it() {
     let heads = "version = 1
-[head small]
-[head large]
-[head unlit]
+[display-group small]
+[display-group large]
+[display-group unlit]
 [rules]
 display card:mem-small -> small
 display card:mem-large -> large
@@ -5070,7 +5079,10 @@ input path:kbd-unlit -> unlit
 // covers: platform.heads.isolated
 #[test]
 fn the_roaming_chord_skips_an_isolated_head() {
-    let heads = TWO_HEADS.replace("[head small]\n", "[head small]\nisolated = yes\n");
+    let heads = TWO_HEADS.replace(
+        "[display-group small]\n",
+        "[display-group small]\nisolated = yes\n",
+    );
     let [small, (node, large)] = two_displays();
     let displays = [small, (node, large.lit())];
     let mut s = Seat::with_heads(&[], Some(&heads), displays, "read x");
@@ -5095,7 +5107,10 @@ fn vt_key() -> InputEvent {
 // covers: platform.heads.isolated
 #[test]
 fn an_isolated_heads_keyboard_sends_the_vt_keys_to_its_session() {
-    let heads = CLAIMED.replace("[head small]\n", "[head small]\nisolated = yes\n");
+    let heads = CLAIMED.replace(
+        "[display-group small]\n",
+        "[display-group small]\nisolated = yes\n",
+    );
     let [small, (node, large)] = two_displays();
     let displays = [small, (node, large.lit())];
     let mut s = Seat::with_heads(&[], Some(&heads), displays, BYTES);
@@ -5123,7 +5138,10 @@ fn an_isolated_heads_keyboard_sends_the_vt_keys_to_its_session() {
 #[test]
 fn under_closed_a_device_with_no_route_delivers_nothing() {
     let unknown = "/dev/input/event9";
-    let large_open = TWO_HEADS.replace("[head large]\n", "[head large]\nisolated = no\n");
+    let large_open = TWO_HEADS.replace(
+        "[display-group large]\n",
+        "[display-group large]\nisolated = no\n",
+    );
     let script = "echo ready; while read a; do echo \"got:$a\"; done";
     for closed in [true, false] {
         let heads = if closed {
@@ -5160,7 +5178,10 @@ fn under_closed_a_device_with_no_route_delivers_nothing() {
 fn under_closed_an_event_from_a_handle_with_no_route_delivers_nothing() {
     use vtium_platform::input::{DeviceInput, Direct, Input, InputConfig, Keymap};
     let gone = "/dev/input/event9";
-    let large_open = TWO_HEADS.replace("[head large]\n", "[head large]\nisolated = no\n");
+    let large_open = TWO_HEADS.replace(
+        "[display-group large]\n",
+        "[display-group large]\nisolated = no\n",
+    );
     let script = "echo ready; while read a; do echo \"got:$a\"; done";
     for closed in [true, false] {
         let heads = if closed {
@@ -5237,7 +5258,7 @@ fn a_roaming_keyboard_with_no_active_head_delivers_nothing_but_switches_vts() {
 #[test]
 fn under_open_a_roaming_keyboard_with_no_active_head_still_switches_vts() {
     let text = "version = 1
-[head kiosk]
+[display-group kiosk]
 isolated = yes
 [rules]
 display * -> kiosk
@@ -5440,8 +5461,8 @@ fn ctrl_alt_f(n: u32) -> InputEvent {
 
 /// [`CLAIMED`] with a keyboard the rules ignore.
 const RESCUE: &str = "version = 1
-[head small]
-[head large]
+[display-group small]
+[display-group large]
 [rules]
 display card:mem-small -> small
 display card:mem-large -> large
@@ -5537,14 +5558,13 @@ impl Memory {
 }
 
 /// The notice of a head whose session ended for good under `oneshot`.
-const ENDED: &str =
-    "Session ended. It will not start again. Press Ctrl+Super+↑ to switch to another screen.";
+const ENDED: &str = "Session ended. vtium does not start the session again. Press Ctrl+Super+↑ to switch to another screen.";
 
 /// The same notice while another console of its head still runs.
-const ENDED_CONSOLE: &str = "Session ended. It will not start again. Press Ctrl+Super+→ to show another console on this screen.";
+const ENDED_CONSOLE: &str = "Session ended. vtium does not start the session again. Press Ctrl+Super+→ to show another console on this screen.";
 
 /// The start of the anti-lockout guard's notice.
-const LOCKED_OUT: &str = "because no keyboard reached a screen that is on";
+const LOCKED_OUT: &str = "No keyboard reached a screen that is on.";
 
 /// The log lines this thread wrote since the last call.
 fn logged() -> Vec<String> {
@@ -5579,7 +5599,7 @@ fn notice(app: &App, name: &str) -> Option<String> {
 /// The notices of D7's outcomes: each console line as the catalog words
 /// it, then what to do next about vtium's head file.
 const SKIPPED: &str = "vtium.conf not used: running the built-in configuration.\nTo see why, run vtium check-config /etc/vtium/vtium.conf.";
-const PARTLY: &str = "vtium.conf has errors: running the parts without errors.\nTo see why, run vtium check-config /etc/vtium/vtium.conf.";
+const PARTLY: &str = "vtium.conf contains errors. vtium is using only the valid parts of the file.\nTo see why, run vtium check-config /etc/vtium/vtium.conf.";
 const CLOSED_OFF: &str = "vtium.conf has errors and counts as closed: all input is off.\nThis console takes no input. For the full report, run vtium check-config /etc/vtium/vtium.conf over ssh or from other boot media.";
 
 /// The panic screen of a broken closed file whose one error, on line 4,
@@ -5588,14 +5608,15 @@ const CLOSED_OFF: &str = "vtium.conf has errors and counts as closed: all input 
 /// each naming the file the start read.
 const PANIC: &str = concat!(
     "vtium.conf has errors and counts as closed: all input is off.\n",
-    "No display head can run because of the errors in heads.conf, listed below.\n",
-    "heads.conf:4: `consoles` cannot be \"0\": it takes 1 or more.\n",
+    "No display group can run because of the errors in heads.conf, listed below.\n",
+    "heads.conf:4: `consoles` cannot be \"0\". `consoles` takes 1 or more.\n",
     "This console takes no input. For the full report, run vtium check-config heads.conf over ssh or from other boot media.",
 );
 
 /// A head file's head and its rule for every display, which [`d7_row`]
 /// boots on two displays.
-const DESK: &str = "[head desk]\n[rules]\ndisplay * -> desk\ninput path:kbd-desk -> desk\n";
+const DESK: &str =
+    "[display-group desk]\n[rules]\ndisplay * -> desk\ninput path:kbd-desk -> desk\n";
 
 /// One row of D7's outcomes: the file, how its path is made, the heads
 /// that run, how many displays the first lights, and the console line, on
@@ -5662,7 +5683,7 @@ fn d7_row(row: &Row) {
         // and each display shows its own notice (ADR-1401 D3)
         None if test == "headless-open" => {
             for connector in ["MEM-1", "MEM-2"] {
-                let unused = format!("{connector} is not configured for any terminal.");
+                let unused = format!("{connector} is not configured for any display group.");
                 assert!(
                     s.until(BOUND, |a| a.display_notice(connector)
                         == Some((unused.as_str(), true))),
@@ -5689,21 +5710,24 @@ fn d7_row(row: &Row) {
                 let path = file.path.display();
                 let at = |line: &str, error: &str| format!("{path}{line}: {error}");
                 let error = match test {
-                    "broken-closed" => at(":4", "`consoles` cannot be \"0\": it takes 1 or more."),
+                    "broken-closed" => at(
+                        ":4",
+                        "`consoles` cannot be \"0\". `consoles` takes 1 or more.",
+                    ),
                     // the policy line vtium cannot read, at its line
                     "unreadable-policy" | "unreadable-policy-no-head" => at(
                         ":2",
-                        "`policy` cannot be \"maybe\", so vtium treats the file as broken with the closed policy. Change it to one of `open`, `closed`.",
+                        "`policy` cannot be \"maybe\". vtium rejects the file and applies the closed policy. Change the value to one of `open`, `closed`.",
                     ),
                     _ => at(
                         "",
-                        "`version = 1` must be at the top of vtium.conf, above the first section. Add that line at the top.",
+                        "`version = 1` must be at the top of vtium.conf, above the first section. Add `version = 1` as the first line.",
                     ),
                 };
                 let want = [
                     vtium_settings::messages::words::LINE_CLOSED_OFF.to_owned(),
                     format!(
-                        "No display head can run because of the errors in {path}, listed below."
+                        "No display group can run because of the errors in {path}, listed below."
                     ),
                     error,
                     format!(
@@ -5827,14 +5851,14 @@ fn each_row_of_d7s_outcomes_runs_what_it_says_and_shows_its_line() {
         },
         Row {
             test: "partly-closed",
-            text: format!("version = 1\npolicy = closed\n{DESK}[head bad]\nconsoles = 0\n"),
+            text: format!("version = 1\npolicy = closed\n{DESK}[display-group bad]\nconsoles = 0\n"),
             kind: Kind::File,
             heads: &["desk"], lit: 2,
             line: Some(PARTLY),
         },
         Row {
             test: "broken-open",
-            text: "version = 1\n[head desk]\nconsoles = 0\n[rules]\ndisplay * -> desk\n".into(),
+            text: "version = 1\n[display-group desk]\nconsoles = 0\n[rules]\ndisplay * -> desk\n".into(),
             kind: Kind::File,
             heads: &["console"], lit: 2,
             line: Some(SKIPPED),
@@ -5849,7 +5873,7 @@ fn each_row_of_d7s_outcomes_runs_what_it_says_and_shows_its_line() {
         },
         Row {
             test: "broken-closed",
-            text: "version = 1\npolicy = closed\n[head kiosk]\nconsoles = 0\n[rules]\ndisplay * -> kiosk\n".into(),
+            text: "version = 1\npolicy = closed\n[display-group kiosk]\nconsoles = 0\n[rules]\ndisplay * -> kiosk\n".into(),
             kind: Kind::File,
             heads: &[], lit: 1,
             line: Some(CLOSED_OFF),
@@ -5874,7 +5898,7 @@ fn each_row_of_d7s_outcomes_runs_what_it_says_and_shows_its_line() {
 // covers: platform.heads.policy
 #[test]
 fn a_partly_broken_open_file_runs_its_survivors_then_the_shipped_tail_with_no_head_isolated() {
-    let text = "version = 1\n[head desk]\nisolated = yes\n[head bad]\nconsoles = 0\n[rules]\ndisplay * -> desk\ninput path:kbd-bad -> bad\n";
+    let text = "version = 1\n[display-group desk]\nisolated = yes\n[display-group bad]\nconsoles = 0\n[rules]\ndisplay * -> desk\ninput path:kbd-bad -> bad\n";
     let displays = [(
         "/dev/mem0",
         Memory::new(320, 160, "MEM-1", "mem-small").lit(),
@@ -5898,7 +5922,7 @@ fn a_partly_broken_open_file_runs_its_survivors_then_the_shipped_tail_with_no_he
 // covers: platform.heads.policy
 #[test]
 fn a_partly_broken_closed_file_delivers_nothing_from_a_dropped_rules_keyboard() {
-    let text = "version = 1\npolicy = closed\n[head desk]\n[head bad]\nconsoles = 0\n[rules]\ndisplay * -> desk\ninput path:kbd-bad -> bad\ninput path:kbd-desk -> desk\n";
+    let text = "version = 1\npolicy = closed\n[display-group desk]\n[display-group bad]\nconsoles = 0\n[rules]\ndisplay * -> desk\ninput path:kbd-bad -> bad\ninput path:kbd-desk -> desk\n";
     let displays = [(
         "/dev/mem0",
         Memory::new(320, 160, "MEM-1", "mem-small").lit(),
@@ -5943,7 +5967,7 @@ fn a_partly_broken_closed_file_delivers_nothing_from_a_dropped_rules_keyboard() 
 fn a_key_vtium_ignores_in_a_head_leaves_the_file_running_as_written() {
     for policy in ["", "policy = closed\n"] {
         let text = format!(
-            "version = 1\n{policy}[head desk]\nisolated = yes\nfrob = 1\n[rules]\ndisplay * -> desk\ninput path:kbd-desk -> desk\n"
+            "version = 1\n{policy}[display-group desk]\nisolated = yes\nfrob = 1\n[rules]\ndisplay * -> desk\ninput path:kbd-desk -> desk\n"
         );
         let displays = [(
             "/dev/mem0",
@@ -5966,7 +5990,7 @@ fn a_key_vtium_ignores_in_a_head_leaves_the_file_running_as_written() {
 // covers: platform.heads.policy
 #[test]
 fn a_broken_closed_file_runs_nothing_and_shows_the_panic_screen_on_the_boot_display_for_good() {
-    let text = "version = 1\npolicy = closed\n[head kiosk]\nconsoles = 0\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
+    let text = "version = 1\npolicy = closed\n[display-group kiosk]\nconsoles = 0\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
     let displays = [
         ("/dev/mem0", Memory::new(320, 160, "MEM-1", "mem-small")),
         (
@@ -5990,7 +6014,7 @@ fn a_broken_closed_file_runs_nothing_and_shows_the_panic_screen_on_the_boot_disp
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("the display guard lights display") && l.ends_with(line)),
+            .any(|l| l.starts_with("the display guard turns on display") && l.ends_with(line)),
         "{lines:#?}"
     );
     let screen = |a: &App| {
@@ -6029,8 +6053,7 @@ fn a_broken_closed_file_runs_nothing_and_shows_the_panic_screen_on_the_boot_disp
 // covers: platform.heads.policy
 #[test]
 fn under_closed_a_valid_file_leaves_a_display_no_rule_places_blank_without_a_vt() {
-    let text =
-        "version = 1\npolicy = closed\n[head desk]\n[rules]\ndisplay card:mem-large -> desk\n";
+    let text = "version = 1\npolicy = closed\n[display-group desk]\n[rules]\ndisplay card:mem-large -> desk\n";
     let rules = start(text);
     assert_eq!(
         (rules.vt(), rules.line()),
@@ -6070,7 +6093,7 @@ fn under_closed_a_valid_file_leaves_a_display_no_rule_places_blank_without_a_vt(
 // covers: platform.heads.guards
 #[test]
 fn under_closed_a_file_with_errors_lights_the_boot_display_for_its_notice_without_a_vt() {
-    let text = "version = 1\npolicy = closed\n[head desk]\n[rules]\ndisplay card:mem-large -> desk\ninput path:kbd-x -> nowhere\n";
+    let text = "version = 1\npolicy = closed\n[display-group desk]\n[rules]\ndisplay card:mem-large -> desk\ninput path:kbd-x -> nowhere\n";
     let rules = start(text);
     assert_eq!(rules.vt(), None, "no VT");
     assert!(rules.line().is_some(), "a file with errors");
@@ -6128,7 +6151,7 @@ fn under_closed_with_no_display_vtium_waits_past_display_wait() {
 fn noticed() -> (Seat, HeadFile) {
     let file = HeadFile::new(
         "noticed",
-        "version = 1\n[head desk]\nconsoles = 0\n[rules]\ndisplay * -> desk\n",
+        "version = 1\n[display-group desk]\nconsoles = 0\n[rules]\ndisplay * -> desk\n",
     );
     let displays = [("/dev/mem0", Memory::new(320, 160, "MEM-1", "mem-small"))];
     let mut s = Seat::with_rules(
@@ -6190,7 +6213,7 @@ fn the_ended_sessions_notice_names_the_key_vtium_conf_binds() {
     s.type_on(KBD_SMALL, "q\r");
     assert!(s.until(BOUND, |a| notice(a, "small").as_deref()
         == Some(
-            "Session ended. It will not start again. Press Alt+n to switch to another screen."
+            "Session ended. vtium does not start the session again. Press Alt+n to switch to another screen."
         )));
 }
 
@@ -6398,8 +6421,8 @@ fn osd_off_still_shows_a_notice_of_a_problem() {
 
 /// [`CLAIMED`] with two consoles in `large`.
 const LARGE_OF_TWO: &str = "version = 1
-[head small]
-[head large]
+[display-group small]
+[display-group large]
 consoles = 2
 [rules]
 display card:mem-small -> small
@@ -6463,9 +6486,9 @@ fn a_head_without_a_display_keeps_no_osd_for_its_return() {
 
 /// Three heads, each on a display of its own, and every keyboard roaming.
 const THREE_HEADS: &str = "version = 1
-[head a]
-[head b]
-[head c]
+[display-group a]
+[display-group b]
+[display-group c]
 [rules]
 display card:mem-a -> a
 display card:mem-b -> b
@@ -6613,7 +6636,7 @@ fn under_osd_off_a_move_composes_no_frame() {
 #[test]
 fn under_osd_off_the_open_chord_at_a_cap_composes_no_frame() {
     for (osd, drawn) in [("--osd=off", None), ("--osd=minimal", Some(1))] {
-        let mut s = claimed_with(&[osd, "--no-blink", "--head-consoles-max=1"]);
+        let mut s = claimed_with(&[osd, "--no-blink", "--display-group-consoles-max=1"]);
         let pressed = turn_of_frame(&mut s, "/dev/mem0", |s| {
             press_chord(s, KBD_SMALL, RETURN);
         });
@@ -6646,8 +6669,8 @@ fn a_console_that_cannot_start_shows_a_notice_under_every_osd() {
     let dir = Scratch::new("heads-osd-unstartable");
     let login = dir.join("login");
     let heads = CLAIMED.replace(
-        "[head small]\n",
-        &format!("[head small]\nlogin = {}\n", login.display()),
+        "[display-group small]\n",
+        &format!("[display-group small]\nlogin = {}\n", login.display()),
     );
     let modes = OSD_OFF
         .iter()
@@ -6689,8 +6712,8 @@ fn a_console_that_cannot_start_shows_a_notice_under_every_osd() {
 /// Two heads, each keyboard but `kbd-large` claimed by `small`, which
 /// [`stranded`] gives no display.
 const STRANDED: &str = "version = 1
-[head small]
-[head large]
+[display-group small]
+[display-group large]
 [rules]
 display card:mem-small -> small
 display card:mem-large -> large
@@ -6897,8 +6920,14 @@ fn under_closed_the_rescue_key_moves_nothing_and_an_isolated_head_keeps_its_keyb
     // small keeps its keyboard; spare, a head with no display, lets its
     // keyboard go to the focus's head, large
     let kiosk = RESCUE
-        .replace("[head small]", "[head small]\nisolated = yes")
-        .replace("[head large]", "[head large]\n[head spare]")
+        .replace(
+            "[display-group small]",
+            "[display-group small]\nisolated = yes",
+        )
+        .replace(
+            "[display-group large]",
+            "[display-group large]\n[display-group spare]",
+        )
         .replace(
             "input path:kbd-ignored -> ignore",
             "input path:kbd-ignored -> spare",
@@ -6942,7 +6971,7 @@ fn a_keyboard_the_rescue_key_moved_lets_the_anti_lockout_guard_go() {
 /// The head file of the display guard's tests: head desk on the large
 /// display, and a rule for a head the file does not declare, so the file
 /// has errors and runs the display guard (ADR-1401 D7, D9).
-const DESK_ON_LARGE_WITH_ERRORS: &str = "version = 1\n[head desk]\n[rules]\ndisplay card:mem-large -> desk\ninput path:kbd-x -> nowhere\n";
+const DESK_ON_LARGE_WITH_ERRORS: &str = "version = 1\n[display-group desk]\n[rules]\ndisplay card:mem-large -> desk\ninput path:kbd-x -> nowhere\n";
 
 /// D9: the display guard acts after every display added or removed, for
 /// what survives of a file with errors. The rules light the large display
@@ -7167,7 +7196,7 @@ fn the_rescue_notice_names_the_head_typing_goes_to() {
     assert_eq!(s.app.focus_head(), Some("large"));
     let shown = notice(&s.app, "large").unwrap_or_default();
     assert!(
-        shown.contains("now types into large, the active screen, until the next boot"),
+        shown.contains("to large, the active screen, until the next boot"),
         "{shown:?}"
     );
 }
@@ -7185,10 +7214,7 @@ fn the_rescue_notice_says_when_no_head_is_active() {
     s.app.turn(now());
     for name in ["small", "large"] {
         let shown = notice(&s.app, name).unwrap_or_default();
-        assert!(
-            shown.contains("but no screen is active."),
-            "{name}: {shown:?}"
-        );
+        assert!(shown.contains("No screen is active."), "{name}: {shown:?}");
     }
 }
 
@@ -7243,7 +7269,7 @@ fn a_display_left_dark_at_its_bind_lights_when_the_lit_one_goes() {
 /// on the small display, with its keyboard.
 fn small_consoles(n: usize) -> String {
     format!(
-        "version = 1\n[head small]\nconsoles = {n}\n[rules]\ndisplay card:mem-small -> small\ninput path:kbd-small -> small\n"
+        "version = 1\n[display-group small]\nconsoles = {n}\n[rules]\ndisplay card:mem-small -> small\ninput path:kbd-small -> small\n"
     )
 }
 
@@ -7451,12 +7477,12 @@ fn a_looks_frit_others_can_change_draws_the_built_in_font_with_one_line() {
     std::fs::write(&g, "source=kbd:x\ncell=20x40\n").expect("the frit");
     std::fs::set_permissions(&g, std::fs::Permissions::from_mode(0o664)).expect("its mode");
     std::fs::write(dir.join("switch.1"), "a").expect("the switch");
-    let heads = "version = 1\n[look g]\nfont-name = g\n[head small]\nconsoles = 1\nlook = g\n[rules]\ndisplay card:mem-small -> small\ninput path:kbd-small -> small\n";
+    let heads = "version = 1\n[look g]\nfont-name = g\n[display-group small]\nconsoles = 1\nlook = g\n[rules]\ndisplay card:mem-small -> small\ninput path:kbd-small -> small\n";
     logged();
     let (mut s, _) = reset_seat(&dir, heads, fonts);
     let shown = g.display();
     let line = format!(
-        "look g: g cannot draw, so the built-in font draws in its place. vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only its owner can change it."
+        "look g: using the built-in font instead of g. vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only the owner can change that path."
     );
     let about = |lines: &[String]| -> Vec<String> {
         lines
@@ -7702,7 +7728,7 @@ fn a_sessions_end_takes_the_line_spacing_vtium_conf_names_now() {
 #[test]
 fn a_sessions_end_returns_to_its_looks_size() {
     let (dir, fonts) = reset_fixture("reset-look", "font-size=16\n");
-    let heads = "version = 1\n[look big]\nfont-size = 32\n[head small]\nlook = big\n\
+    let heads = "version = 1\n[look big]\nfont-size = 32\n[display-group small]\nlook = big\n\
                  [rules]\ndisplay card:mem-small -> small\ninput path:kbd-small -> small\n";
     let (mut s, reads) = reset_seat(&dir, heads, fonts);
     assert!(s.until(BOUND, |a| sizes(a) == [Some("size:5 20".to_owned())]));
@@ -7979,7 +8005,7 @@ fn a_font_key_that_does_not_read_at_a_sessions_end_is_reported_and_dropped() {
     logged();
     let size = end_shown_session(&mut s);
     let report = format!(
-        "{}:2: font-size=\"big\" is not a whole number, ignored",
+        "{}:2: font-size=\"big\" is not a whole number, so vtium ignores this setting",
         dir.join("vtium.conf").display()
     );
     let lines = logged();
@@ -8270,7 +8296,7 @@ fn a_sessions_end_reports_only_what_touches_the_font() {
     assert_eq!(
         reports,
         [&format!(
-            "{}:2: font-size=\"big\" is not a whole number, ignored",
+            "{}:2: font-size=\"big\" is not a whole number, so vtium ignores this setting",
             conf.display()
         )],
         "{lines:?}"
@@ -8370,11 +8396,12 @@ mod gpu_path {
         let lines = lines_until(&mut s, |l| renderers(l).len() == 3);
         let refused: Vec<&String> = lines
             .iter()
-            .filter(|l| l.contains("the GPU path cannot set it up"))
+            .filter(|l| l.contains("The GPU path cannot set up the display"))
             .collect();
         assert_eq!(refused.len(), 1, "{lines:#?}");
         assert!(
-            refused[0].starts_with("display MEM-2: the GPU path cannot set it up at 640x320"),
+            refused[0].starts_with("display MEM-2: display group ")
+                && refused[0].contains("The GPU path cannot set up the display at 640x320"),
             "{lines:#?}"
         );
         assert_eq!(renderers(&lines), ["gpu", "cpu", "cpu"], "{lines:#?}");
@@ -8446,7 +8473,7 @@ mod gpu_path {
         let _ = lines_until(&mut s, |l| renderers(l).len() == 3);
         let drawn = gpu.drawn.load(SeqCst);
         s.memory("/dev/mem1").set_mode(400, 200);
-        let mut lines = lines_until(&mut s, |l| count_of(l, "cannot set it up") == 1);
+        let mut lines = lines_until(&mut s, |l| count_of(l, "cannot set up the display") == 1);
         draw_both(&mut s, "a");
         draw_both(&mut s, "b");
         lines.extend(logged());
@@ -8475,7 +8502,11 @@ mod gpu_path {
             s.memory("/dev/mem1").set_mode(320, 160);
             lines.extend(lines_until(&mut s, |l| renderers(l).len() == 3));
         }
-        assert_eq!(count_of(&lines, "cannot set it up"), 3, "{lines:#?}");
+        assert_eq!(
+            count_of(&lines, "cannot set up the display"),
+            3,
+            "{lines:#?}"
+        );
         assert_eq!(
             count_of(&lines, "it draws on the GPU path"),
             3,
@@ -8484,9 +8515,9 @@ mod gpu_path {
         s.memory("/dev/mem1").set_mode(640, 320);
         let mut lines = lines_until(&mut s, |l| count_of(l, "the GPU path failed") == 1);
         assert!(
-            lines
-                .iter()
-                .any(|l| l.contains("refused it again after 3 trips back to it")),
+            lines.iter().any(
+                |l| l.contains("refused the GPU path again after 3 trips back to the GPU path")
+            ),
             "{lines:#?}"
         );
         let drawn = gpu.drawn.load(SeqCst);
@@ -8495,7 +8526,11 @@ mod gpu_path {
         draw_both(&mut s, "b");
         lines.extend(logged());
         assert_eq!(count_of(&lines, "the GPU path failed"), 1, "{lines:#?}");
-        assert_eq!(count_of(&lines, "cannot set it up"), 0, "{lines:#?}");
+        assert_eq!(
+            count_of(&lines, "cannot set up the display"),
+            0,
+            "{lines:#?}"
+        );
         assert_eq!(
             count_of(&lines, "it draws on the GPU path"),
             0,
@@ -8582,11 +8617,11 @@ fn head_names(app: &App) -> Vec<&str> {
 /// Three heads, each on a VT of its own, that hold the same display and
 /// the same keyboard.
 const THREE_VTS: &str = "version = 1
-[head a]
+[display-group a]
 vt = 3
-[head b]
+[display-group b]
 vt = 4
-[head c]
+[display-group c]
 vt = 5
 [rules]
 display card:mem-one -> a
@@ -8623,13 +8658,13 @@ fn the_vtium_on_each_vt_builds_its_own_head_on_a_shared_display_and_keyboard() {
 /// Two displays and two keyboards, each with a head of its own on VT 3
 /// and another on VT 4.
 const TWO_BY_TWO: &str = "version = 1
-[head small3]
+[display-group small3]
 vt = 3
-[head large3]
+[display-group large3]
 vt = 3
-[head small4]
+[display-group small4]
 vt = 4
-[head large4]
+[display-group large4]
 vt = 4
 [rules]
 display card:mem-small -> small3
@@ -8681,7 +8716,7 @@ fn on_each_vt_each_display_and_keyboard_reaches_its_own_head_of_that_vt() {
 // covers: platform.heads
 #[test]
 fn a_head_with_no_vt_is_built_on_every_vt() {
-    let text = "version = 1\n[head every]\n[rules]\ndisplay * -> every\n";
+    let text = "version = 1\n[display-group every]\n[rules]\ndisplay * -> every\n";
     for vt in [2, 7] {
         let mut s = on_vt(vt, text, two_displays(), &[]);
         assert_eq!(head_names(&s.app), ["every"]);
@@ -8696,9 +8731,9 @@ fn a_head_with_no_vt_is_built_on_every_vt() {
 /// A keyboard whose only head runs on VT 3, a keyboard of a head on VT 4,
 /// and a broad rule after both.
 const TIED_TO_VT3: &str = "version = 1
-[head desk]
+[display-group desk]
 vt = 3
-[head here]
+[display-group here]
 vt = 4
 [rules]
 display * -> here
@@ -8744,9 +8779,9 @@ fn a_keyboard_tied_to_another_vt_types_nowhere_until_the_rescue_key() {
 #[test]
 fn a_display_tied_to_another_vt_shows_its_notice_and_no_login() {
     let text = "version = 1
-[head desk]
+[display-group desk]
 vt = 3
-[head here]
+[display-group here]
 vt = 4
 [rules]
 display card:mem-one -> desk
@@ -8758,7 +8793,7 @@ display card:mem-one -> desk
     assert_eq!(
         s.app.display_notice("MEM-1"),
         Some((
-            "MEM-1 is not configured for VT 4. It is configured for terminal desk, on VT 3.",
+            "MEM-1 is not configured for VT 4. MEM-1 shows display group desk, on VT 3.",
             true
         ))
     );
@@ -8775,9 +8810,9 @@ fn every_head_on_vt3(policy: &str) -> String {
     format!(
         "version = 1
 policy = {policy}
-[head desk]
+[display-group desk]
 vt = 3
-[head panel]
+[display-group panel]
 vt = 3
 [rules]
 display card:mem-large -> desk
@@ -8816,11 +8851,11 @@ fn under_open_with_paths_on_other_vts_each_display_shows_its_own_notice() {
     ));
     assert_eq!(
         s.app.display_notice("MEM-1").map(|(t, _)| t),
-        Some("MEM-1 is not configured for VT 4. It is configured for terminal panel, on VT 3.")
+        Some("MEM-1 is not configured for VT 4. MEM-1 shows display group panel, on VT 3.")
     );
     assert_eq!(
         s.app.display_notice("MEM-2").map(|(t, _)| t),
-        Some("MEM-2 is not configured for VT 4. It is configured for terminal desk, on VT 3.")
+        Some("MEM-2 is not configured for VT 4. MEM-2 shows display group desk, on VT 3.")
     );
     for node in ["/dev/mem0", "/dev/mem1"] {
         assert!(
@@ -8837,7 +8872,7 @@ fn under_open_with_paths_on_other_vts_each_display_shows_its_own_notice() {
 #[test]
 fn under_open_a_display_no_rule_matches_says_so_and_one_sent_off_stays_blank() {
     let text = "version = 1
-[head desk]
+[display-group desk]
 [rules]
 display card:mem-small -> off
 input * -> ignore
@@ -8848,7 +8883,7 @@ input * -> ignore
     }));
     assert_eq!(
         s.app.display_notice("MEM-2").map(|(t, _)| t),
-        Some("MEM-2 is not configured for any terminal.")
+        Some("MEM-2 is not configured for any display group.")
     );
     s.until(Duration::from_millis(200), |_| false);
     assert_eq!(s.app.display_notice("MEM-1"), None);
@@ -9007,7 +9042,11 @@ fn osd_silent_draws_no_status_and_no_brief_line() {
         assert_eq!(marks(&s.app), [None, None], "{args:?}");
         assert_eq!(statuses(&s.app), [None, None], "{args:?}");
     }
-    let mut s = claimed_with(&["--osd=silent", "--no-blink", "--head-consoles-max=1"]);
+    let mut s = claimed_with(&[
+        "--osd=silent",
+        "--no-blink",
+        "--display-group-consoles-max=1",
+    ]);
     let pressed = turn_of_frame(&mut s, "/dev/mem0", |s| {
         press_chord(s, KBD_SMALL, RETURN);
     });
@@ -9029,11 +9068,11 @@ fn osd_silent_hides_a_heads_notices_and_logs_them() {
     logged();
     let mut s = claimed_with(&["--osd=silent", "--oneshot"]);
     s.type_on(KBD_SMALL, "q\r");
-    let lines = log_until(&mut s, "its program ended under oneshot");
+    let lines = log_until(&mut s, "the program of the console ended under oneshot");
     assert!(
         lines
             .iter()
-            .any(|l| l.contains("console 1: its program ended under oneshot")),
+            .any(|l| l.contains("console 1: the program of the console ended under oneshot")),
         "logged: {lines:#?}"
     );
     s.until(Duration::from_millis(200), |_| false);
@@ -9043,8 +9082,8 @@ fn osd_silent_hides_a_heads_notices_and_logs_them() {
     let dir = Scratch::new("heads-osd-silent-unstartable");
     let login = dir.join("login");
     let heads = CLAIMED.replace(
-        "[head small]\n",
-        &format!("[head small]\nlogin = {}\n", login.display()),
+        "[display-group small]\n",
+        &format!("[display-group small]\nlogin = {}\n", login.display()),
     );
     script::executable(
         &login,
@@ -9120,9 +9159,11 @@ fn osd_silent_keeps_every_guard_and_hides_their_notices() {
     s.app
         .device_input(Path::new(KBD_SMALL), ctrl_alt_f(1), now());
     s.app.turn(now());
-    let lines = log_until(&mut s, "the rescue key moved it");
+    let lines = log_until(&mut s, "The rescue key sent keyboard");
     assert!(
-        lines.iter().any(|l| l.contains("now types into large")),
+        lines
+            .iter()
+            .any(|l| l.contains("to large, the active screen")),
         "logged: {lines:#?}"
     );
     assert_eq!(notice(&s.app, "large"), None, "no notice");
@@ -9205,7 +9246,7 @@ fn osd_silent_hides_an_open_files_console_line_and_the_guard_still_lights() {
 // covers: platform.heads.guards
 #[test]
 fn under_closed_osd_silent_lights_no_display_for_a_console_line() {
-    let text = "version = 1\npolicy = closed\n[head desk]\n[rules]\ndisplay card:mem-large -> desk\ninput path:kbd-x -> nowhere\n";
+    let text = "version = 1\npolicy = closed\n[display-group desk]\n[rules]\ndisplay card:mem-large -> desk\ninput path:kbd-x -> nowhere\n";
     for (osd, lights) in [("--osd=silent", false), ("--osd=minimal", true)] {
         let displays = [(
             "/dev/mem0",
@@ -9238,7 +9279,7 @@ fn under_closed_osd_silent_lights_no_display_for_a_console_line() {
 // covers: platform.heads.policy
 #[test]
 fn the_panic_screen_looks_the_same_under_osd_silent_as_under_minimal() {
-    let text = "version = 1\npolicy = closed\n[head kiosk]\nconsoles = 0\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
+    let text = "version = 1\npolicy = closed\n[display-group kiosk]\nconsoles = 0\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
     let drawn: Vec<(Option<String>, Vec<u8>)> = ["--osd=minimal", "--osd=silent"]
         .into_iter()
         .map(|osd| {
@@ -9324,7 +9365,7 @@ fn osd_silent_leaves_a_display_no_path_places_off_with_no_notice() {
         displays,
         &[(KBD_A, "kbd-any")],
     );
-    let said = "MEM-1 is not configured for VT 4. It is configured for terminal panel, on VT 3.";
+    let said = "MEM-1 is not configured for VT 4. MEM-1 shows display group panel, on VT 3.";
     let lines = log_until(&mut s, said);
     assert!(lines.iter().any(|l| l.contains(said)), "logged: {lines:#?}");
     s.until(Duration::from_millis(200), |_| false);
@@ -9358,10 +9399,10 @@ fn vt_keys_on_vt3(policy: &str) -> String {
     format!(
         "version = 1
 policy = {policy}
-[head desk]
+[display-group desk]
 vt = 3
 isolated = no
-[head kiosk]
+[display-group kiosk]
 vt = 3
 isolated = yes
 [rules]
@@ -9437,7 +9478,7 @@ fn showing_a_notice(args: &[&str]) -> Seat {
 
 /// What the rescue key's notice says on VT 4, where no head runs, for the
 /// keyboard at [`KBD_A`].
-const RESCUE_NO_TERMINAL: &str = "Keyboard /dev/input/event4 now types into the active screen until the next boot (the rescue key moved it), but no terminal runs on this VT. Press Ctrl-Alt and a function key to switch to a VT that runs one.";
+const RESCUE_NO_TERMINAL: &str = "The rescue key sent keyboard /dev/input/event4 to the active screen until the next boot. No terminal runs on this VT. Press Ctrl-Alt and a function key to switch to a VT with a terminal.";
 
 /// D9: on a VT where no head runs, the rescue key's notice shows on the
 /// display under the display's own notice, so the person at the keyboard
@@ -9454,7 +9495,7 @@ fn the_rescue_notice_shows_on_a_vt_where_no_head_runs() {
     let text = every_head_on_vt3("open");
     let mut s = on_vt(4, &text, displays, &[(KBD_A, "kbd-desk")]);
     assert!(s.until_memory("/dev/mem0", BOUND, |m| m.frames > 0));
-    let own = "MEM-1 is not configured for VT 4. It is configured for terminal panel, on VT 3.";
+    let own = "MEM-1 is not configured for VT 4. MEM-1 shows display group panel, on VT 3.";
     let frames = s.memory("/dev/mem0").frames;
     s.app.device_input(Path::new(KBD_A), ctrl_alt_f(4), now());
     s.app.turn(now());
@@ -9638,9 +9679,9 @@ fn a_key_starts_a_showing_notices_time_again() {
 #[test]
 fn the_notice_cycle_parks_the_notices_display_alone() {
     let text = "version = 1
-[head desk]
+[display-group desk]
 vt = 3
-[head here]
+[display-group here]
 vt = 4
 [rules]
 display card:mem-small -> desk
@@ -9726,7 +9767,7 @@ fn an_ended_hidden_consoles_grid_request_goes_with_its_session() {
     let ended = |lines: &[String]| {
         lines
             .iter()
-            .any(|l| l.contains("console 2: its program ended under oneshot"))
+            .any(|l| l.contains("console 2: the program of the console ended under oneshot"))
     };
     assert!(
         s.until(BOUND, |_| {
@@ -9871,15 +9912,15 @@ mod enter_switch {
     const USB: &str = "/dev/input/event6";
     const LAPTOP: &str = "/dev/input/event7";
 
-    /// A laptop's file: `[head console]` with no `vt`, and
-    /// `[head terminal-1]` on `vts`, with `extra` among its keys, under
+    /// A laptop's file: `[display-group console]` with no `vt`, and
+    /// `[display-group terminal-1]` on `vts`, with `extra` among its keys, under
     /// `policy`.
     fn laptop(policy: &str, vts: &str, extra: &str) -> String {
         format!(
             "version = 1
 policy = {policy}
-[head console]
-[head terminal-1]
+[display-group console]
+[display-group terminal-1]
 vt = {vts}
 {extra}
 [rules]
@@ -9943,7 +9984,7 @@ input * -> roaming
     }
 
     const NOTICE: &str =
-        "MEM-2 is not configured for VT 2. It is configured for terminal terminal-1, on VT 12.";
+        "MEM-2 is not configured for VT 2. MEM-2 shows display group terminal-1, on VT 12.";
 
     /// The notice of the external display, once it shows.
     fn notice_of(s: &mut Seat) -> String {
@@ -10007,7 +10048,7 @@ input * -> roaming
         );
         assert_eq!(
             notice_of(&mut s),
-            "MEM-2 is not configured for VT 2. It is configured for terminal terminal-1, on VTs 7 and 12.\nPress Enter on this keyboard to switch to VT 12."
+            "MEM-2 is not configured for VT 2. MEM-2 shows display group terminal-1, on VTs 7 and 12.\nPress Enter on this keyboard to switch to VT 12."
         );
         s.type_on(USB, "\r");
         assert_eq!(*switched.borrow(), [12], "VT 7 runs no vtium");
@@ -10069,8 +10110,10 @@ input * -> roaming
     // covers: platform.heads.rules
     #[test]
     fn under_the_closed_policy_enter_switches_nothing() {
-        let text = laptop("closed", "12", "switch-on-enter = yes\nisolated = no")
-            .replace("[head console]", "[head console]\nisolated = no");
+        let text = laptop("closed", "12", "switch-on-enter = yes\nisolated = no").replace(
+            "[display-group console]",
+            "[display-group console]\nisolated = no",
+        );
         let (mut s, switched) = on_vt2(&text, vts(&[2, 12]));
         s.until(Duration::from_millis(100), |_| false);
         assert_eq!(
@@ -10203,7 +10246,10 @@ fn head_active_on_the_control_socket_moves_the_active_head() {
 /// isolated`, and the active head stays.
 #[test]
 fn head_active_refuses_an_isolated_head() {
-    let heads = TWO_HEADS.replace("[head small]\n", "[head small]\nisolated = yes\n");
+    let heads = TWO_HEADS.replace(
+        "[display-group small]\n",
+        "[display-group small]\nisolated = yes\n",
+    );
     let [small, (node, large)] = two_displays();
     let displays = [small, (node, large.lit())];
     let mut s = Seat::with_heads(&[], Some(&heads), displays, "read x");

@@ -690,6 +690,8 @@ flowchart TB
 
 ### D1: heads
 
+> Note 2026-12-16: since this date vtium's screens, vtium.conf, the commands and vtium's log lines call a head a display group, by ADR-1520's dictionary (ADR-1520 D8). The section `[head NAME]` is `[display-group NAME]`, and the key `head-consoles-max` is `display-group-consoles-max`. The commands `vtium head` and `vtium-config head` are `vtium display-group` and `vtium-config display-group`. For one release vtium and vtium-config still read and run the old spellings, and each warns and names the new one. vtium's code still names the thing a head, and this record keeps that word.
+
 - A head is a terminal for one or more physical displays: its displays, its inputs, a profile, and its consoles, each a session with its own pty, screen, scrollback and grid. Each display can be its own head, and so hold its own session.
 - A head's grid is its own, so a size in points is exact on each head. Where a head claims several displays, it mirrors across them by the scaled rule of `crates/vtium/src/layout.rs`. Only there does one grid span several densities, and there the point rule converts at the lowest density among them.
 
@@ -1868,6 +1870,8 @@ sequenceDiagram
 > Edited 2026-12-03: the figure follows the maintainer's answers of 2026-12-03 (`considered`, 2026-12-03). vtium answers `ok` once the notice is drawn and `kept` on `k`, `apply` sends `installed` and then reloads the other VTs, and the files the draft adds are written before the trial and removed on a revert. vtium's answer on `k` read "confirmed", the revert branch ended "reverted, nothing written", and the note read "until the live reload is built, install writes for vtium's next start and says so".
 
 > Edited 2026-11-09: the maintainer settled how the trial runs (`considered`, 2026-11-09), and the figure follows. vtium-config read "its own head and keyboard" from the run directory, the run directory passed the trial to vtium, the operator confirmed to vtium-config, and the revert branch read "no confirmation" and "reverts to the running configuration". Later that day the maintainer chose "The existing restart" over a restart in place, and the branch read "by a restart in place for a closed candidate under open".
+
+> Note 2026-12-16: the maintainer decided that Use is a trial in the person's own session, run as that user through the terminal, with no sudo. A Use that the person confirms in vtium's banner runs in that session, not installed, until the person logs out of that VT. /etc/vtium decides every new start. The UI spec's [rules on every screen](../../design-notes/vtium-config/ui-spec/every-screen.md), rules 4 and 5, hold the rule and how the trial runs.
 
 ### D13: sessions that survive a vtium restart
 

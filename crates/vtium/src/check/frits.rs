@@ -453,7 +453,11 @@ pub(super) fn look_frits(out: &mut HeadCheck, path: &Path, parsed: &Parsed, sett
             if let Ok((frit, _)) =
                 helper::FritText::read_noting(&file, settings.frits, &settings.trust)
             {
-                let found = super::rules::findings(Some((path, look)), &frit, settings);
+                let found = super::rules::findings(
+                    Some((path, look, &parsed.config.heads)),
+                    &frit,
+                    settings,
+                );
                 out.notes.extend(
                     super::rules::texts(found)
                         .into_iter()

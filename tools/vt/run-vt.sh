@@ -731,7 +731,7 @@ watch_log() {
 		what=
 		[[ ! $line =~ ^display\ [^\ ]+(,\ left\ dark,)?\ is\ gone$ ]] || what=went
 		[[ ! $line =~ ^display\ [^\ ]+\ at\ [0-9]+x[0-9]+$ || -n $what ]] || what=came
-		[[ ! $line =~ ^a\ display(\ of\ head\ [^\ ]+)?\ came: || -n $what ]] || what=came
+		[[ ! $line =~ ^a\ display(\ of\ display\ group\ [^\ ]+)?\ came: || -n $what ]] || what=came
 		[[ ! $line =~ ^display\ [^\ ]+:\ the\ first\ flip\ after\ its\ modeset\ is\ done$ || -n $what ]] || what=modeset
 		[ -n "$what" ] || continue
 		n=$((n + 1))

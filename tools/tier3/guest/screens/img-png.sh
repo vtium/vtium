@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: image.helper, ADR-1101 D5
 # kit: kitty
 # look-for: Four pictures at row 3, each with its reply under it: at column 3,
 # look-for: red, green, blue and yellow quarters in a white frame, from a PNG

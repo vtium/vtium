@@ -25,15 +25,18 @@ use crate::identity::Kind;
 use crate::keys::{self, Level};
 use crate::matching::Match;
 use crate::parse::{
-    CONF_HEAD_KEYS, RESERVED, VTLOOK, content, content_range, good_name, key_value, rule_line,
-    rules_heading,
+    CONF_HEAD_KEYS, DISPLAY_GROUP, OLD_DISPLAY_GROUP, RESERVED, VTLOOK, content, content_range,
+    good_name, key_value, rule_line, rules_heading,
 };
+
+/// The kind word of a look's heading, `[look NAME]`.
+const LOOK_KIND: &str = "look";
 use crate::split::{VERSION_KEY, heading, split};
 
 /// A section of vtium.conf, by its kind and its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Of<'a> {
-    /// `[head NAME]`.
+    /// `[display-group NAME]`.
     Head(&'a str),
     /// `[look NAME]`.
     Look(&'a str),
@@ -180,12 +183,19 @@ impl Lines {
 }
 
 /// What a section heading's content names: its kind and its name, or
-/// `None` for the heading of `[rules]` or one the writer cannot read.
-fn section_of(content: &str) -> Option<(&str, &str)> {
+/// `None` for the heading of `[rules]` or one the writer cannot read. The
+/// old spelling `[head NAME]` names a display group, as the reader takes
+/// it for one release (ADR-1520 D8).
+fn section_of(content: &str) -> Option<(&'static str, &str)> {
     let inner = content.strip_prefix('[')?.strip_suffix(']')?;
     let mut words = inner.split([' ', '\t']).filter(|w| !w.is_empty());
-    match (words.next(), words.next(), words.next()) {
-        (Some(kind @ ("head" | "look")), Some(name), None) => Some((kind, name)),
+    let kind = match words.next()? {
+        DISPLAY_GROUP | OLD_DISPLAY_GROUP => DISPLAY_GROUP,
+        LOOK_KIND => LOOK_KIND,
+        _ => return None,
+    };
+    match (words.next(), words.next()) {
+        (Some(name), None) => Some((kind, name)),
         _ => None,
     }
 }
@@ -193,8 +203,8 @@ fn section_of(content: &str) -> Option<(&str, &str)> {
 /// The kind word of `of`'s heading, and its name.
 fn kind_name<'a>(of: Of<'a>) -> (&'static str, &'a str) {
     match of {
-        Of::Head(name) => ("head", name),
-        Of::Look(name) => ("look", name),
+        Of::Head(name) => (DISPLAY_GROUP, name),
+        Of::Look(name) => (LOOK_KIND, name),
     }
 }
 
@@ -369,6 +379,63 @@ pub fn set_key(
     Ok(lines.text())
 }
 
+/// The top-level keys whose old spelling [`respell`] writes as the new
+/// one (ADR-1520 D8).
+const OLD_KEYS: [(&str, &keys::Key); 1] =
+    [("head-consoles-max", &keys::DISPLAY_GROUP_CONSOLES_MAX)];
+
+/// Writes each old spelling in `text` as its new one, and keeps every
+/// other byte, comments and blank lines with the rest: a `[head NAME]`
+/// heading becomes `[display-group NAME]`, and a top-level
+/// `head-consoles-max` line sets `display-group-consoles-max`. Where the
+/// top level already sets the new key, the old key's line becomes a
+/// comment, as vtium reads the new key over the old one. vtium reads each
+/// old spelling as the new one for one release, and vtium-config's Save
+/// writes the new spelling over it.
+///
+/// References:
+/// - ADR-1520 D8, "The migration: one release that reads both spellings".
+pub fn respell(text: &str) -> String {
+    let mut lines = Lines::of(text);
+    let first_heading = lines.heading(|_| true).unwrap_or_else(|| lines.end());
+    let sets = |lines: &Lines, name: &str| {
+        (1..first_heading).any(|n| {
+            lines
+                .body(n)
+                .and_then(|b| crate::conf::key_line(b.as_bytes()))
+                .is_some_and(|k| k.key == name.as_bytes())
+        })
+    };
+    for (old, key) in OLD_KEYS {
+        let has_new = sets(&lines, key.name);
+        for n in 1..first_heading {
+            let body = lines.body(n).unwrap_or_default();
+            let names_old =
+                crate::conf::key_line(body.as_bytes()).is_some_and(|k| k.key == old.as_bytes());
+            // the key is the line's first word, after its blanks
+            let Some(at) = body.find(old).filter(|_| names_old) else {
+                continue;
+            };
+            if has_new {
+                lines.replace(n, 0..0, "#");
+            } else {
+                lines.replace(n, at..at.saturating_add(old.len()), key.name);
+            }
+        }
+    }
+    for (n, content) in lines.headings() {
+        let inner = content.strip_prefix('[').and_then(|c| c.strip_suffix(']'));
+        let words: Vec<&str> = inner
+            .map(|i| i.split([' ', '\t']).filter(|w| !w.is_empty()).collect())
+            .unwrap_or_default();
+        if let [OLD_DISPLAY_GROUP, name] = words.as_slice() {
+            let range = content_range(lines.body(n).unwrap_or_default());
+            lines.replace(n, range, &format!("[{DISPLAY_GROUP} {name}]"));
+        }
+    }
+    lines.text()
+}
+
 /// Adds the line `version = 1` at the end of the top level, before the
 /// first section heading or at the file's end, when the top level has no
 /// `version` line, as a file with no section may have, which it needs once
@@ -389,7 +456,7 @@ fn give_flow(lines: &mut Lines, text: &str) {
 /// flow gains `version = 1` too.
 pub fn add_section(text: &str, of: Of<'_>) -> Result<String, SectionEdit> {
     let (name, heading_text) = match of {
-        Of::Head(name) => (name, format!("[head {name}]")), // not on screen: a section heading of vtium.conf
+        Of::Head(name) => (name, format!("[display-group {name}]")), // not on screen: a section heading of vtium.conf
         Of::Look(name) => (name, format!("[look {name}]")), // not on screen: a section heading of vtium.conf
     };
     if !named_well(of, name) {
@@ -403,7 +470,7 @@ pub fn add_section(text: &str, of: Of<'_>) -> Result<String, SectionEdit> {
     let first_head = lines
         .headings()
         .into_iter()
-        .find(|(_, c)| section_of(c).is_some_and(|(k, _)| k == "head"))
+        .find(|(_, c)| section_of(c).is_some_and(|(k, _)| k == DISPLAY_GROUP))
         .map(|(n, _)| n);
     let before = match of {
         Of::Look(_) => first_head.or(rules),
@@ -519,7 +586,7 @@ pub fn rename_section(text: &str, of: Of<'_>, new: &str) -> Result<String, Secti
             let heads: Vec<usize> = lines
                 .headings()
                 .into_iter()
-                .filter(|(_, c)| section_of(c).is_some_and(|(k, _)| k == "head"))
+                .filter(|(_, c)| section_of(c).is_some_and(|(k, _)| k == DISPLAY_GROUP))
                 .map(|(n, _)| n)
                 .collect();
             for head in heads {
@@ -709,16 +776,21 @@ mod tests {
             Ok("\u{feff}[rules]\ndisplay * -> a\ninput * -> roaming\n".to_owned())
         );
         assert_eq!(
-            set_key("\u{feff}[head a]\n", Of::Head("a"), "look", Some("big")),
-            Ok("\u{feff}[head a]\nlook = big\n".to_owned())
+            set_key(
+                "\u{feff}[display-group a]\n",
+                Of::Head("a"),
+                "look",
+                Some("big")
+            ),
+            Ok("\u{feff}[display-group a]\nlook = big\n".to_owned())
         );
         assert_eq!(
-            rename_section("\u{feff}[head a] # desk\n", Of::Head("a"), "b"),
-            Ok("\u{feff}[head b] # desk\n".to_owned())
+            rename_section("\u{feff}[display-group a] # desk\n", Of::Head("a"), "b"),
+            Ok("\u{feff}[display-group b] # desk\n".to_owned())
         );
         assert_eq!(
-            remove_section("\u{feff}[look a]\n[head b]\n", Of::Look("a")),
-            Ok("\u{feff}[head b]\n".to_owned())
+            remove_section("\u{feff}[look a]\n[display-group b]\n", Of::Look("a")),
+            Ok("\u{feff}[display-group b]\n".to_owned())
         );
     }
 
@@ -743,16 +815,16 @@ mod tests {
     #[test]
     fn a_version_line_the_writer_adds_goes_to_the_top_level() {
         assert_eq!(
-            add_rule("# mine\n[head b]\n", "display * -> b", None),
-            Ok("# mine\nversion = 1\n[head b]\n[rules]\ndisplay * -> b\n".to_owned())
+            add_rule("# mine\n[display-group b]\n", "display * -> b", None),
+            Ok("# mine\nversion = 1\n[display-group b]\n[rules]\ndisplay * -> b\n".to_owned())
         );
         assert_eq!(
             add_section("[look a]\n", Of::Head("h")),
-            Ok("version = 1\n[look a]\n\n[head h]\n".to_owned())
+            Ok("version = 1\n[look a]\n\n[display-group h]\n".to_owned())
         );
         assert_eq!(
             add_section("font-size = 12", Of::Head("h")),
-            Ok("font-size = 12\nversion = 1\n\n[head h]\n".to_owned())
+            Ok("font-size = 12\nversion = 1\n\n[display-group h]\n".to_owned())
         );
     }
 }

@@ -147,6 +147,30 @@ fn defaults() {
     assert_eq!(c.origin(&SB_SIZE), Some(&Origin::Default));
 }
 
+// The packaged console and the value reader shared by get and Settings
+// must agree both before and after the user overrides the package.
+//
+// References:
+// - ADR-1500 D8: the vtium package enables acceleration and uses three buffers.
+#[test]
+#[ignore = "make test-build-settings builds with the vtium package defaults"]
+fn package_defaults_match_vtium_config() {
+    use vtium_config_core::commands::value_text;
+
+    let loaded = main_file("");
+    assert!(loaded.config.switch(&HWACCEL));
+    assert_eq!(loaded.config.display_buffers(), Some(3));
+    assert_eq!(value_text(&HWACCEL, None), ("on".into(), false));
+    assert_eq!(value_text(&DISPLAY_BUFFERS, None), ("3".into(), false));
+
+    let text = "no-hwaccel\ndisplay-buffers=1\n";
+    let loaded = main_file(text);
+    assert!(!loaded.config.switch(&HWACCEL));
+    assert_eq!(loaded.config.display_buffers(), Some(1));
+    assert_eq!(value_text(&HWACCEL, Some(text)), ("off".into(), true));
+    assert_eq!(value_text(&DISPLAY_BUFFERS, Some(text)), ("1".into(), true));
+}
+
 #[test]
 fn command_line_wins_over_the_file() {
     let l = load_with(
@@ -222,8 +246,8 @@ fn vtium_conf_is_the_one_file_read() {
 fn a_head_s_sections_win_over_the_top_level_and_the_command_line() {
     let text = "font-size=12\nfont-engine=pango\nversion = 1\n\
                 [look big]\nfont-size = 14\nfont-engine = freetype\n\
-                [head large]\nlook = big\nlogin = /bin/large\n\
-                [head small]\n";
+                [display-group large]\nlook = big\nlogin = /bin/large\n\
+                [display-group small]\n";
     let rules = vtium_settings::sections(text.as_bytes())
         .expect("a flow")
         .parsed
@@ -274,7 +298,7 @@ fn a_look_s_cell_reaches_its_head_unless_the_look_sets_a_size() {
                 [look cell]\ncell = 12x24\n\
                 [look both]\ncell = 12x24\nfont-size = 32\n\
                 [look auto]\ncell = 12x24\nfont-size = 0\n\
-                [head a]\nlook = cell\n[head b]\nlook = both\n[head c]\nlook = auto\n";
+                [display-group a]\nlook = cell\n[display-group b]\nlook = both\n[display-group c]\nlook = auto\n";
     let rules = vtium_settings::sections(text.as_bytes())
         .expect("a flow")
         .parsed
@@ -313,7 +337,7 @@ fn the_top_level_and_the_command_line_refuse_a_cell() {
     }
     assert_eq!(
         Problem::SectionOnly("cell").to_string(),
-        "cell can be set only in a [look NAME] section, ignored"
+        "cell works only in a [look NAME] section, so vtium ignores cell here"
     );
 }
 
@@ -472,7 +496,9 @@ fn the_wait_for_a_display_is_read_and_bounded() {
     );
     assert_eq!(
         problems(&l).first().map(ToString::to_string).as_deref(),
-        Some("display-wait=\"never\" is not a whole number or forever, ignored")
+        Some(
+            "display-wait=\"never\" is not a whole number or forever, so vtium ignores this setting"
+        )
     );
     let l = load_with(&["--display-wait=601"], &[]);
     assert_eq!(l.config.number(&DISPLAY_WAIT), Some(600));
@@ -725,8 +751,8 @@ fn reports_read_as_lines() {
     assert_eq!(
         text,
         [
-            "/etc/vtium/vtium.conf:1: font-size=\"9999\" is out of range, so 2048 is used",
-            "/etc/vtium/vtium.conf:2: sb-size=\"x\\u{7}y\" is not a whole number, ignored",
+            "/etc/vtium/vtium.conf:1: font-size=\"9999\" is out of range, so vtium uses 2048",
+            "/etc/vtium/vtium.conf:2: sb-size=\"x\\u{7}y\" is not a whole number, so vtium ignores this setting",
         ]
     );
 }
@@ -1333,7 +1359,7 @@ fn a_combination_bound_twice_is_reported_and_goes_to_the_first_key() {
             .map(ToString::to_string)
             .collect::<Vec<_>>(),
         [
-            "/etc/vtium/vtium.conf:1: <Alt>r is bound by both key-paste and key-reset. key-paste keeps it, because vtium checks key-paste first. To use it for key-reset, remove it from key-paste, or give key-reset another combination"
+            "/etc/vtium/vtium.conf:1: key-paste and key-reset both bind <Alt>r. key-paste keeps <Alt>r, because vtium checks key-paste first. To use <Alt>r for key-reset, remove <Alt>r from key-paste, or give key-reset another combination."
         ]
     );
     assert_eq!(written(&l, &KEY_PASTE), ["<Alt>r"]);
@@ -1354,8 +1380,8 @@ fn a_binding_of_a_key_that_switches_the_vt_is_reported_and_dropped() {
             .map(ToString::to_string)
             .collect::<Vec<_>>(),
         [
-            "/etc/vtium/vtium.conf:2: key-reset: <Ctrl><Alt>F2 switches the VT, so vtium ignores this combination. No setting can bind Ctrl+Alt+F1 to F12 or the XF86Switch_VT keys",
-            "/etc/vtium/vtium.conf:2: key-reset: XF86Switch_VT_3 switches the VT, so vtium ignores this combination. No setting can bind Ctrl+Alt+F1 to F12 or the XF86Switch_VT keys",
+            "/etc/vtium/vtium.conf:2: key-reset: <Ctrl><Alt>F2 switches the VT, so vtium ignores this combination. No setting can bind Ctrl+Alt+F1 to F12 or the XF86Switch_VT keys.",
+            "/etc/vtium/vtium.conf:2: key-reset: XF86Switch_VT_3 switches the VT, so vtium ignores this combination. No setting can bind Ctrl+Alt+F1 to F12 or the XF86Switch_VT keys.",
         ]
     );
     assert_eq!(written(&l, &KEY_RESET), ["<Alt>r"]);
@@ -1372,8 +1398,8 @@ fn a_bad_mapping_is_reported_with_its_file_and_line() {
             .map(ToString::to_string)
             .collect::<Vec<_>>(),
         [
-            "/etc/vtium/vtium.conf:3: key-page-up=\"<Hyper>Prior\": a modifier other than Shift, Lock, Control, Ctrl, Alt or Logo, ignored",
-            "/etc/vtium/vtium.conf:4: key-focus-next=\"<Ctrl><Logo>NoSuchKey\": a key name xkb does not know, ignored",
+            "/etc/vtium/vtium.conf:3: key-page-up=\"<Hyper>Prior\": a modifier other than Shift, Lock, Control, Ctrl, Alt or Logo. vtium ignores this setting.",
+            "/etc/vtium/vtium.conf:4: key-focus-next=\"<Ctrl><Logo>NoSuchKey\": a key name xkb does not know. vtium ignores this setting.",
         ]
     );
     assert_eq!(written(&l, &KEY_PAGE_UP), ["<Shift>Prior"]);
@@ -1386,8 +1412,8 @@ fn a_bad_mapping_is_reported_with_its_file_and_line() {
 // `set_writes_vtiums_own_keys_as_a_person_writes_them` holds that text).
 #[test]
 fn vtium_config_set_and_a_hand_edit_give_the_same_keys() {
-    let by_set = "font-size=12\nversion = 1\nkey-scroll-up=<Alt>k\nkey-reset=\n[head desk]\n[rules]\ndisplay * -> desk\ninput class:keyboard -> roaming\n";
-    let by_hand = "font-size=12\n# my keys\nkey-scroll-up = <Alt>k\nkey-reset =\nversion = 1\n[head desk]\n[rules]\ndisplay * -> desk\ninput class:keyboard -> roaming\n";
+    let by_set = "font-size=12\nversion = 1\nkey-scroll-up=<Alt>k\nkey-reset=\n[display-group desk]\n[rules]\ndisplay * -> desk\ninput class:keyboard -> roaming\n";
+    let by_hand = "font-size=12\n# my keys\nkey-scroll-up = <Alt>k\nkey-reset =\nversion = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\ninput class:keyboard -> roaming\n";
     let set = main_file(by_set);
     let hand = main_file(by_hand);
     assert_eq!(
@@ -1430,7 +1456,7 @@ fn an_old_key_binding_name_is_read_as_its_new_name_and_reported() {
             .map(ToString::to_string)
             .collect::<Vec<_>>(),
         [
-            "/etc/vtium/vtium.conf:2: grab-paste is now called key-paste. vtium reads grab-paste as key-paste for now; rename it"
+            "/etc/vtium/vtium.conf:2: grab-paste is now called key-paste. vtium reads grab-paste as key-paste for now. Rename grab-paste to key-paste."
         ]
     );
     assert_eq!(written(&l, &KEY_PASTE), ["<Alt>p"]);
@@ -1479,6 +1505,30 @@ fn the_new_name_wins_over_the_old_one() {
     }
     let l = load_with(&["--key-paste=<Alt>n", "--grab-paste=<Alt>o"], &[]);
     assert_eq!(written(&l, &KEY_PASTE), ["<Alt>n"]);
+}
+
+// ADR-1520 D8: the key head-consoles-max is now
+// display-group-consoles-max. For one release vtium reads the old name, in
+// vtium.conf and on the command line, as the new key, and reports each use
+// with the name to write in its place.
+#[test]
+fn head_consoles_max_is_read_as_display_group_consoles_max_and_reported() {
+    let renamed = Problem::Renamed {
+        old: "head-consoles-max",
+        new: "display-group-consoles-max",
+    };
+    let l = main_file("\nhead-consoles-max=2\n");
+    assert_eq!(
+        l.reports,
+        [Report {
+            origin: line(2),
+            problem: renamed.clone(),
+        }]
+    );
+    assert_eq!(l.config.number(&DISPLAY_GROUP_CONSOLES_MAX), Some(2));
+    let l = load_with(&["--head-consoles-max=2"], &[]);
+    assert_eq!(l.config.number(&DISPLAY_GROUP_CONSOLES_MAX), Some(2));
+    assert_eq!(problems(&l), [&renamed]);
 }
 
 #[test]
@@ -1620,7 +1670,7 @@ fn sb_memory_is_fenced_from_1_mib_to_1_gib() {
             .first()
             .map(ToString::to_string)
             .as_deref(),
-        Some("sb-memory=\"0\" is out of range, so 1048576 is used")
+        Some("sb-memory=\"0\" is out of range, so vtium uses 1048576")
     );
 }
 
@@ -1689,7 +1739,7 @@ fn display_buffers_takes_one_two_or_three() {
             .map(ToString::to_string)
             .as_deref(),
         Some(
-            "/etc/vtium/vtium.conf:1: display-buffers=\"4\" is not a value this setting takes. It takes 1, 2, or 3. Because of this error, vtium ignores this setting."
+            "/etc/vtium/vtium.conf:1: display-buffers=\"4\" is not a value that display-buffers takes. display-buffers takes 1, 2, or 3. Because of this error, vtium ignores this setting."
         )
     );
     // The command line wins over the file, in either form of the option.
@@ -1720,7 +1770,7 @@ fn font_ligatures_is_on_unless_set_off_and_a_look_wins() {
     assert!(main_file("font-ligatures=on\n").config.font_ligatures());
     assert!(!main_file("font-ligatures=off\n").config.font_ligatures());
     let text = "version = 1\nfont-ligatures=off\n[look plain]\nfont-ligatures = on\n\
-                [head a]\nlook = plain\n[head b]\n";
+                [display-group a]\nlook = plain\n[display-group b]\n";
     let rules = vtium_settings::sections(text.as_bytes())
         .expect("a flow")
         .parsed
@@ -1963,7 +2013,7 @@ fn an_osd_line_vtium_cannot_read_keeps_osd_silent_from_applying() {
         let said: Vec<String> = l.reports.iter().map(ToString::to_string).collect();
         (l.config.text(&OSD).map(str::to_owned), said)
     };
-    let not_silent = "/etc/vtium/vtium.conf:1: osd=silent does not apply, because another osd line has a value vtium cannot read. vtium runs as osd=off instead, so its notices still show. Correct the other osd line to hide them.";
+    let not_silent = "/etc/vtium/vtium.conf:1: osd=silent does not apply, because vtium cannot read the value of another osd line. vtium runs as osd=off instead, so the notices of vtium still show. Correct the other osd line to hide the notices.";
     for text in [
         "osd = silent\nosd = slient\n",
         "osd = slient\nosd = silent\n",
@@ -2085,7 +2135,9 @@ fn look_clock_reads_each_value_and_refuses_a_bad_one() {
     let l = main_file("look-clock=fast\n");
     assert_eq!(
         problems(&l).first().map(ToString::to_string).as_deref(),
-        Some("look-clock=\"fast\" is not a whole number, refresh, or off, ignored")
+        Some(
+            "look-clock=\"fast\" is not a whole number, refresh, or off, so vtium ignores this setting"
+        )
     );
     let l = load_with(&["--look-clock=off"], &[]);
     assert_eq!(l.config.look_clock(), LookClock::Off, "the command line");
@@ -2141,7 +2193,9 @@ fn look_min_fps_reads_each_value_and_refuses_a_bad_one() {
     let l = main_file("look-min-fps=off\n");
     assert_eq!(
         problems(&l).first().map(ToString::to_string).as_deref(),
-        Some("look-min-fps=\"off\" is not a whole number, any, or refresh, ignored")
+        Some(
+            "look-min-fps=\"off\" is not a whole number, any, or refresh, so vtium ignores this setting"
+        )
     );
 }
 
@@ -2156,8 +2210,8 @@ fn look_min_fps_reads_each_value_and_refuses_a_bad_one() {
 fn a_head_sets_its_own_look_clock_and_floor() {
     use std::num::NonZeroU16;
     let text = "look-clock = 30\nlook-min-fps = any\nversion = 1\n\
-                [head own]\nlook-clock = off\nlook-min-fps = 50\n\
-                [head inherits]\n";
+                [display-group own]\nlook-clock = off\nlook-min-fps = 50\n\
+                [display-group inherits]\n";
     let rules = vtium_settings::sections(text.as_bytes())
         .expect("a flow")
         .parsed

@@ -76,6 +76,8 @@ Several words recur below. A head's displays are **joined** when each shows a di
 - **The rules stay the same.** Display rules still send each display to a head (ADR-1401 D3). `arrange` and `display-order` only say how the head lays out the displays its rules give it.
 - The two keys are this record's agent's call. The other way is one key that holds both, such as `arrange = stacked: Top monitor, Bottom monitor`, which keeps the arrangement in one line but packs a list into a value that is otherwise a word. Two keys keep each value simple, and a person can change the order without touching the arrangement.
 
+> Note 2026-12-16: the section that `arrange` and `display-order` go in is `[display-group NAME]` since this date, because vtium.conf names a head a display group by ADR-1520's dictionary (ADR-1520 D8). For one release vtium still reads a `[head NAME]` section, and `vtium check-config` warns on it.
+
 ### D2: one grid across the displays
 
 - **A joined head has one grid, one set of consoles, one cursor and one scrollback.** A program sees one terminal of the joined size, and a resize of the joined grid reaches it as any resize does, through SIGWINCH and the reflow of ADR-1003.

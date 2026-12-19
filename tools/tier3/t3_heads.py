@@ -141,7 +141,7 @@ GUEST_CONF = "/etc/vtium/vtium.conf"
 # under either policy, or the shipped default in its place (ADR-1401 D7). A
 # file whose policy line vtium cannot read never shows either, as it is
 # closed and broken and runs nothing.
-RUN_LINES = ("vtium.conf has errors: running the parts without errors.",
+RUN_LINES = ("vtium.conf contains errors. vtium is using only the valid parts of the file.",
               "vtium.conf not used: running the built-in configuration.")
 
 CHECKS = {
@@ -244,7 +244,7 @@ CHECKS = {
 # has logged it.
 LINES = {"panic": "vtium.conf has errors and counts as closed: all input is off.",
          "policy-panic": "vtium.conf has errors and counts as closed: all input is off.",
-         "partly-notice": "vtium.conf has errors: running the parts without errors."}
+         "partly-notice": "vtium.conf contains errors. vtium is using only the valid parts of the file."}
 
 # What vtium logs of a display, by its connector's name, that it leaves off
 # because no rule matches it. Under the closed policy a valid file leaves
@@ -254,7 +254,7 @@ OFF_LINE = "display %s stays off: no rule in vtium.conf matches it"
 # drm2d), before the state: On or Off.
 DPMS_LINE = "setting DPMS of %s to "
 
-# The cases judged by a golden that no screen script draws: the console's
+# The cases judged by a baseline that no screen script draws: the console's
 # first screen, before any key.
 FIRST = {
     "panic": "The panic screen on the boot display of a vtium.conf whose closed flow is "
@@ -271,9 +271,8 @@ FIRST = {
                     "line above it, and how to read the full report; no login prompt and "
                     "no shell.",
     "partly-notice": "The notice of a vtium.conf whose open flow is partly broken, at "
-                     "the top of the head's screen: `vtium.conf has errors: running the "
-                     "parts without errors.` and what to "
-                     "do next (ADR-1401 D7). It covers the rows of the login prompt, "
+                     f"the top of the display group's screen: `{LINES['partly-notice']}` and "
+                     "what to do next (ADR-1401 D7). It covers the rows of the login prompt, "
                      "which takes keys as before. Correct: the notice over a screen "
                      "otherwise blank.",
 }
@@ -1032,7 +1031,7 @@ def check_session_survives(variant, vm, work, caps, errors, log):
                                "a new vtium on tty2 after the %s" % what)
             pid = state["vtium"][0]
             deadline = time.time() + STATE_TIMEOUT
-            line = "vtium[%d]: head console: console 1 takes back the session" % pid
+            line = "vtium[%d]: display-group console: console 1 takes back the session" % pid
             while line not in serial_after(vm, since) and time.time() < deadline:
                 time.sleep(0.2)
             took_back = line in serial_after(vm, since)
@@ -1069,7 +1068,7 @@ def check_session_survives(variant, vm, work, caps, errors, log):
         if why:
             raise RuntimeError("after the stop: %s" % why)
     except RuntimeError as e:
-        # A case with a capture and no golden passes on the capture, so a
+        # A case with a capture and no baseline passes on the capture, so a
         # failure after the capture drops it.
         caps.pop(case, None)
         errors[case] = str(e)
@@ -1162,7 +1161,7 @@ def check_opened_survives(variant, vm, work, caps, errors, log):
                            and s["vtium"][0] != first["vtium"][0],
                            "a new vtium on tty2 after the restart")
         pid = state["vtium"][0]
-        lines = {c: "vtium[%d]: head console: console %d takes back the session" % (pid, c)
+        lines = {c: "vtium[%d]: display-group console: console %d takes back the session" % (pid, c)
                  for c in OPENED_CONSOLES}
         deadline = time.time() + STATE_TIMEOUT
         while (any(line not in serial_after(vm, since) for line in lines.values())
@@ -1200,7 +1199,7 @@ def check_opened_survives(variant, vm, work, caps, errors, log):
         if left:
             raise RuntimeError("after the stop, sessions still run: %s" % left)
     except RuntimeError as e:
-        # A case with a capture and no golden passes on the capture, so a
+        # A case with a capture and no baseline passes on the capture, so a
         # failure after the capture drops it.
         caps.pop(case, None)
         errors[case] = str(e)

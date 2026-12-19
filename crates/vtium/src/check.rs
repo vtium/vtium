@@ -22,7 +22,7 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
-use vtium_settings::{Identity, Trust};
+use vtium_settings::{Identity, Trust, batch};
 
 use vtium_devices::{SEAT, UDEV_CONTROL, devices, udev_daemon_runs};
 use vtium_platform::listing::{self, Roots};
@@ -279,9 +279,30 @@ pub struct Outcome {
     pub status: u8,
 }
 
+/// The installed resources, including the changes the draft makes.
+fn check_batch(host: &Host, active: &[PathBuf]) -> batch::Read {
+    let places = batch::Places {
+        file: host.batch.clone(),
+        ..batch::Places::system()
+    };
+    let mut batch = batch::Batch::system(&places, &host.frit_trust);
+    for path in active {
+        batch.batch.activate(path);
+    }
+    batch
+}
+
 /// The subcommand on `loaded` and the machine `host`.
 pub fn outcome(loaded: &Loaded, host: &Host) -> Outcome {
-    outcome_with(loaded, host, None, None, None)
+    if loaded.config.switch(&keys::HELP) {
+        return Outcome {
+            stderr: vec![HELP.to_owned()],
+            stdout: Vec::new(),
+            status: 0,
+        };
+    }
+    let batch = check_batch(host, &loaded.draft_active);
+    outcome_with(loaded, host, batch, None, None, None)
 }
 
 /// [`outcome`], asking the glyph helper through `squeeze` which letters of
@@ -302,6 +323,7 @@ pub fn outcome(loaded: &Loaded, host: &Host) -> Outcome {
 fn outcome_with(
     loaded: &Loaded,
     host: &Host,
+    batch: batch::Read,
     squeeze: Option<Squeeze<'_>>,
     sources: Option<FontSources<'_>>,
     cells: Option<Cells<'_>>,
@@ -333,13 +355,6 @@ fn outcome_with(
     });
     let sources = sources.map(|_| FontSources { ask: &sources_once });
     let (stderr, _) = run(loaded);
-    if loaded.config.switch(&keys::HELP) {
-        return Outcome {
-            stderr,
-            stdout: Vec::new(),
-            status: 0,
-        };
-    }
     let devices = devices(&listing::list(&host.roots, SEAT));
     let enabled = (!loaded.no_devices)
         .then(|| crate::console::enabled_vts(&host.systemd_root))
@@ -355,16 +370,6 @@ fn outcome_with(
         vts,
         sessions: host.sessions,
     };
-    // the batch a start reads, and the gate each resource file passes
-    let places = vtium_settings::batch::Places {
-        file: host.batch.clone(),
-        ..vtium_settings::batch::Places::system()
-    };
-    let mut batch = vtium_settings::batch::Batch::system(&places, &host.frit_trust);
-    // the resources the draft activates count as its install makes them
-    for path in &loaded.draft_active {
-        batch.batch.activate(path);
-    }
     let (batch_counted, batch_notes) = batch_findings(&batch);
     let gate = vtium_settings::cullet::Gate::new(
         vtium_settings::cullet::Rule::new(host.frit_trust.clone()),
@@ -601,6 +606,17 @@ pub fn warn_unreadable(out: &mut Outcome, loaded: &Loaded, host: &Host, drawer: 
     }
 }
 
+/// The checker and the font helper must see the same active files, even
+/// before the draft reaches disk.
+fn check_resources(
+    loaded: &Loaded,
+    host: &Host,
+) -> (batch::Read, Result<helper::Launcher, String>) {
+    let batch = check_batch(host, &loaded.draft_active);
+    let launcher = helper::Launcher::for_batch(&loaded.config, &batch.batch);
+    (batch, launcher)
+}
+
 /// The subcommand as the binary runs it on the machine's own files: it
 /// prints [`outcome`] and returns the exit status. It asks the glyph
 /// helper which of the locale's everyday letters each look's font set
@@ -617,10 +633,19 @@ pub fn main(
     sessions: Sessions,
     #[cfg(feature = "split")] drawer: Option<Reader>,
 ) -> u8 {
+    if loaded.config.switch(&keys::HELP) {
+        eprintln!("{HELP}");
+        return 0;
+    }
     let env: Vec<_> = std::env::vars_os().collect();
     let locale = crate::app::locale(&env);
+    let host = Host {
+        sessions,
+        ..Host::system(&loaded.config)
+    };
+    let (batch, launcher) = check_resources(loaded, &host);
     let helpers = Helpers {
-        launcher: helper::Launcher::configured(&loaded.config).map(|l| l.with_locale(&locale)),
+        launcher: launcher.map(|l| l.with_locale(&locale)),
         clock,
         started: RefCell::default(),
     };
@@ -644,15 +669,17 @@ pub fn main(
         starts: helpers.launcher.is_ok(),
         ask: &ask_cell,
     };
-    let host = Host {
-        sessions,
-        ..Host::system(&loaded.config)
-    };
-    #[cfg(not(feature = "split"))]
-    let out = outcome_with(loaded, &host, Some(squeeze), Some(sources), Some(cells));
+    let out = outcome_with(
+        loaded,
+        &host,
+        batch,
+        Some(squeeze),
+        Some(sources),
+        Some(cells),
+    );
     #[cfg(feature = "split")]
     let out = {
-        let mut out = outcome_with(loaded, &host, Some(squeeze), Some(sources), Some(cells));
+        let mut out = out;
         warn_unreadable(&mut out, loaded, &host, drawer.as_ref());
         out
     };

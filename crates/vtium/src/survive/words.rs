@@ -5,11 +5,11 @@ use std::fmt;
 
 /// Text that `describe` shows or passes on.
 pub fn head_console(head: impl fmt::Display, console: impl fmt::Display) -> String {
-    format!("head {head}: console {console}")
+    format!("display-group {head}: console {console}")
 }
 
 /// Text that `describe` shows or passes on.
-pub const SESSION_KEPT_UNDER_NAME: &str = "a session kept under a name vtium does not know";
+pub const SESSION_KEPT_UNDER_NAME: &str = "a session kept under a name that vtium does not know";
 
 /// A warning that `start` logs.
 pub fn cannot_start_hold_process<R>(
@@ -17,7 +17,7 @@ pub fn cannot_start_hold_process<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium cannot start vtium hold, the process that keeps the sessions' ptys, so the sessions end if vtium restarts: {e}"
+        "vtium cannot start vtium hold, the process that keeps the ptys of the sessions, so the sessions end if vtium restarts: {e}"
     ))
 }
 
@@ -28,7 +28,7 @@ pub fn keeps_copy_pty_keeper<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "{describe}: vtium keeps no copy of its pty, as the keeper holds {len} already, so its session ends if vtium restarts"
+        "{describe}: vtium keeps no copy of this pty, because vtium hold already holds {len} ptys. This session ends if vtium restarts."
     ))
 }
 
@@ -38,23 +38,23 @@ pub fn can_longer_keep_sessions<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium can no longer keep the sessions' ptys through a restart ({e}), so the sessions end if vtium restarts"
+        "vtium can no longer keep the ptys of the sessions through a restart ({e}), so the sessions end if vtium restarts"
     ))
 }
 
 /// An error that `Client::connect_for` gives.
 pub fn set_up_another_user(path: impl fmt::Display) -> String {
-    format!("{path} was set up by another user")
+    format!("another user set up {path}")
 }
 
 /// An error that `run_dir` gives.
 pub fn directory_only_user_can(dir: impl fmt::Display) -> String {
-    format!("{dir} is not a directory that only vtium's user can write")
+    format!("{dir} is not a folder that only the user of vtium can write")
 }
 
 /// An error line that `subcommand` logs.
 pub const HOLD_TAKES_ARGUMENTS_STARTS: &str =
-    "vtium hold takes no arguments; vtium starts it on its own";
+    "vtium hold takes no arguments. vtium starts vtium hold by itself.";
 
 /// A warning that `subcommand` logs.
 pub fn hold_cannot_lead_session<R>(
@@ -62,7 +62,7 @@ pub fn hold_cannot_lead_session<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium hold cannot lead a session of its own, so it stays in vtium's: {e}"
+        "vtium hold cannot lead a session of its own, so vtium hold stays in the session of vtium: {e}"
     ))
 }
 
@@ -85,7 +85,7 @@ pub fn cannot_reach_systemds_notification<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "cannot reach systemd's notification socket, so the sessions end if vtium restarts: {e}"
+        "vtium cannot reach systemd's notification socket, so the sessions end if vtium restarts: {e}"
     ))
 }
 
@@ -100,7 +100,7 @@ pub fn cannot_reach_systemds_notification_2<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium cannot reach systemd's notification socket, so systemd's watchdog may stop it: {e}"
+        "vtium cannot reach systemd's notification socket, so systemd's watchdog may stop vtium: {e}"
     ))
 }
 
@@ -110,7 +110,7 @@ pub fn cannot_tell_systemds_watchdog<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium cannot tell systemd's watchdog that it runs, so systemd may stop it: {e}"
+        "vtium cannot tell systemd's watchdog that vtium runs, so systemd may stop vtium: {e}"
     ))
 }
 
@@ -120,7 +120,7 @@ pub fn cannot_tell_systemd_holds<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium cannot tell systemd that it holds its VT, so its unit may never start: {e}"
+        "vtium cannot tell systemd that vtium holds its VT, so the unit of vtium may never start: {e}"
     ))
 }
 
@@ -135,6 +135,6 @@ pub fn cannot_take_descriptors_systemd<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "cannot take the {count} descriptors systemd passed: {e}"
+        "vtium cannot take the {count} descriptors that systemd passed: {e}"
     ))
 }

@@ -23,7 +23,7 @@
 <rect x="32" y="228" width="416" height="64" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="248" font-size="13" fill="#2f6fb0">Size: [Enter], [Down], [Enter]</text>
 <text x="44" y="264" font-size="12" fill="#1f2933">10 pt becomes 11 pt. The card says</text>
-<text x="44" y="280" font-size="12" fill="#3e4c59">"Saving applies a size to the consoles at once."</text>
+<text x="44" y="280" font-size="12" fill="#3e4c59">"Save applies a size to the consoles at once."</text>
 <rect x="32" y="314" width="416" height="80" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="334" font-size="13" fill="#2f6fb0">[Esc], then [Ctrl+S]</text>
 <text x="44" y="350" font-size="12" fill="#1f2933">Save's review, "Save to /etc/vtium/vtium.conf",</text>

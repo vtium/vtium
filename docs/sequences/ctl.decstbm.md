@@ -27,7 +27,8 @@ vtium ignores a region whose top is not above its bottom, and keeps the region a
 These tests check what vtium does with the sequences on this page.
 
 - `decstbm_sets_the_scroll_region` in [crates/vtium-term/tests/screen.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/screen.rs)
-- [tools/conformance/vtium/cases/margins-decstbm.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/margins-decstbm.case)
+- [tools/conformance/corpus/cases/margins-decstbm.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/margins-decstbm.case)
+- [tools/conformance/corpus/cases/scroll-region.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/scroll-region.bin)
 
 ## Where to read more
 

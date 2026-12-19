@@ -1,0 +1,14 @@
+title: DEC special graphics, and REP
+covers: text.charsets, text.rep
+expected: On each row the left side, drawn through a character set or REP, matches the right side, written in Unicode, character for character.
+fail: Letters such as lqqk where lines belong, two sides that differ, or text after a row still in line drawing.
+size: 40x8
+fixture:
+1 \e(0lqqqwqqqk\e(B\e[m  ┌───┬───┐\e[m\e[90m  ESC ( 0, ESC ( B
+2 \e(0x   x   x\e(B\e[m  │   │   │\e[m\e[90m
+3 \e(0tqqqnqqqu\e(B\e[m  ├───┼───┤\e[m\e[90m
+4 \e(0mqqqvqqqj\e(B\e[m  └───┴───┘\e[m\e[90m
+5 \e(0`afgjklmnopq\e(B\e[m  ◆▒°±┘┐┌└┼⎺⎻─\e[m\e[90m
+6 \e(0rstuvwxyz\{|}~\e(B\e[m  ⎼⎽├┤┴┬│≤≥π≠£·\e[m\e[90m
+7 \e)0abc\x0elqqk\x0fabc\e)B\e[m  abc┌──┐abc\e[m\e[90m  SO, SI
+8 x\e[5b|中\e[3b|\e[m  xxxxxx|中中中中|\e[m\e[90m  REP

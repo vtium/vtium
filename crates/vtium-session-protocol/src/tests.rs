@@ -90,7 +90,7 @@ fn from_session_all() -> Vec<FromSession> {
             bytes: CLIPBOARD_BYTES_MAX,
         },
         FromSession::Text {
-            kind: TextKind::Font(None),
+            kind: TextKind::Font,
             bytes: 0,
         },
         FromSession::Text {
@@ -113,24 +113,6 @@ fn from_session_all() -> Vec<FromSession> {
             timeout: None,
             wake: true,
         }),
-        FromSession::Text {
-            kind: TextKind::Font(Some(FontTrial::Start {
-                points: Some(TRIAL_POINTS_MAX),
-            })),
-            bytes: FONT_NAME_BYTES_MAX,
-        },
-        FromSession::Text {
-            kind: TextKind::Font(Some(FontTrial::Start { points: None })),
-            bytes: 1,
-        },
-        FromSession::Text {
-            kind: TextKind::Font(Some(FontTrial::Keep)),
-            bytes: 1,
-        },
-        FromSession::Text {
-            kind: TextKind::Font(Some(FontTrial::Back)),
-            bytes: 1,
-        },
         FromSession::Resize {
             cols: Extent::Cells(COLUMNS_MAX),
             rows: Extent::Display,
@@ -138,6 +120,10 @@ fn from_session_all() -> Vec<FromSession> {
         FromSession::Display(DisplayRequest::Background),
         FromSession::Display(DisplayRequest::Foreground),
         FromSession::ImageHelper,
+        FromSession::Text {
+            kind: TextKind::Look,
+            bytes: LOOK_BYTES_MAX,
+        },
     ]
 }
 
@@ -239,18 +225,6 @@ fn to_session_all() -> Vec<ToSession> {
             bytes: FONT_NAME_BYTES_MAX,
         },
         ToSession::FontName { bytes: 0 },
-        ToSession::Trial {
-            bytes: 7,
-            points: Some(TRIAL_POINTS_MAX),
-        },
-        ToSession::Trial {
-            bytes: 7,
-            points: None,
-        },
-        ToSession::Trial {
-            bytes: 0,
-            points: None,
-        },
         ToSession::Offer(offer()),
         ToSession::ImageHelper {
             started: true,
@@ -321,6 +295,14 @@ fn to_session_all() -> Vec<ToSession> {
             button: PointerButton::WheelDown,
             ..pointer()
         }),
+        ToSession::Outcome {
+            outcome: TrialOutcome::Running,
+            bytes: LOOK_NAME_BYTES_MAX,
+        },
+        ToSession::Outcome {
+            outcome: TrialOutcome::Busy,
+            bytes: 0,
+        },
     ]
 }
 
@@ -628,7 +610,10 @@ fn every_field_a_session_process_sends_is_bounded() {
         bytes: 0,
     }
     .encode();
-    bound(d, t, 4, &[3, 1], &[4, 1], words::TEXT_KIND);
+    bound(d, t, 4, &[3, 1], &[5, 1], words::TEXT_KIND);
+    bound(d, t, 4, &[4], &[5], words::TEXT_KIND);
+    let look = patch(t, 4, &[4]);
+    bound(d, look, 5, &le32(0), &le32(1), words::COPY_ID);
     bound(d, t, 4, &[1], &[0], words::TEXT_KIND);
     bound(d, t, 5, &le32(0), &le32(1), words::COPY_ID);
     let copied = patch(t, 4, &[3, 1, 0, 0, 0]);
@@ -638,6 +623,7 @@ fn every_field_a_session_process_sends_is_bounded() {
         (1, CLIPBOARD_BYTES_MAX),
         (2, FONT_NAME_BYTES_MAX),
         (3, 16 << 20),
+        (4, LOOK_BYTES_MAX),
     ] {
         let kind = patch(copied, 4, &[tag]);
         let kind = if tag == 3 {
@@ -645,28 +631,8 @@ fn every_field_a_session_process_sends_is_bounded() {
         } else {
             patch(kind, 5, &le32(0))
         };
-        bound(d, kind, 13, &le32(max), &le32(max + 1), words::TEXT_BYTES);
+        bound(d, kind, 9, &le32(max), &le32(max + 1), words::TEXT_BYTES);
     }
-    // only a font request names a trial, and only a start names a size
-    bound(d, t, 9, &[0], &[1], words::FONT_TRIAL);
-    bound(d, copied, 9, &[0], &[1], words::FONT_TRIAL);
-    let font = patch(t, 4, &[2]);
-    bound(d, font, 9, &[3], &[4], words::FONT_TRIAL);
-    bound(d, font, 10, &[0], &[1], words::TRIAL_SIZE);
-    let keep = patch(font, 9, &[2]);
-    bound(d, keep, 10, &[0], &[1], words::TRIAL_SIZE);
-    let start = patch(font, 9, &[1]);
-    bound(d, start, 10, &[1], &[2], words::TRIAL_SIZE);
-    bound(d, start, 11, &le16(0), &le16(1), words::TRIAL_SIZE);
-    let sized = patch(start, 10, &[1]);
-    bound(
-        d,
-        sized,
-        11,
-        &le16(TRIAL_POINTS_MAX as u16),
-        &le16(TRIAL_POINTS_MAX as u16 + 1),
-        words::TRIAL_SIZE,
-    );
 
     let rz = FromSession::Resize {
         cols: Extent::Cells(1),
@@ -917,33 +883,21 @@ fn every_field_the_compositor_sends_is_bounded() {
         words::FONT_NAME_BYTES,
     );
 
-    let trial = ToSession::Trial {
-        bytes: 1,
-        points: None,
+    let outcome = ToSession::Outcome {
+        outcome: TrialOutcome::Kept,
+        bytes: 0,
     }
     .encode();
+    bound(d, outcome, 4, &[7], &[8], words::TRIAL_OUTCOME);
+    bound(d, outcome, 4, &[1], &[0], words::TRIAL_OUTCOME);
     bound(
         d,
-        trial,
-        4,
-        &le32(FONT_NAME_BYTES_MAX),
-        &le32(FONT_NAME_BYTES_MAX + 1),
-        words::FONT_NAME_BYTES,
+        outcome,
+        5,
+        &le32(LOOK_NAME_BYTES_MAX),
+        &le32(LOOK_NAME_BYTES_MAX + 1),
+        words::LOOK_NAME_BYTES,
     );
-    bound(d, trial, 8, &[1], &[2], words::TRIAL_SIZE);
-    bound(d, trial, 9, &le16(0), &le16(1), words::TRIAL_SIZE);
-    let sized = patch(trial, 8, &[1]);
-    bound(
-        d,
-        sized,
-        9,
-        &le16(TRIAL_POINTS_MAX as u16),
-        &le16(TRIAL_POINTS_MAX as u16 + 1),
-        words::TRIAL_SIZE,
-    );
-    // no trial runs, so it has no size
-    let none = patch(trial, 4, &le32(0));
-    bound(d, none, 8, &[0], &[1], words::TRIAL_SIZE);
 
     let off = ToSession::Offer(offer()).encode();
     bound(
@@ -1185,13 +1139,13 @@ fn each_message_carries_exactly_the_descriptors_its_kind_names() {
     }));
     assert!(carries(ToSession::FontName { bytes: 1 }));
     assert!(!carries(ToSession::FontName { bytes: 0 }));
-    assert!(carries(ToSession::Trial {
-        bytes: 1,
-        points: None
+    assert!(carries(ToSession::Outcome {
+        outcome: TrialOutcome::Kept,
+        bytes: 1
     }));
-    assert!(!carries(ToSession::Trial {
-        bytes: 0,
-        points: None
+    assert!(!carries(ToSession::Outcome {
+        outcome: TrialOutcome::Invalid,
+        bytes: 0
     }));
     assert!(carries(ToSession::Note { bytes: 1 }));
     assert!(!carries(ToSession::Note { bytes: 0 }));

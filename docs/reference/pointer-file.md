@@ -91,12 +91,12 @@ The console never reads a pointer file's contents itself. It passes the file to 
 
 vtium logs one line for each problem and then draws its own picture for the shapes affected:
 
-- A path that is neither an SVG file nor a folder with a `cursors` folder: "The pointer file /usr/share/icons/default is neither an SVG file nor a folder that holds a cursors folder, so vtium draws its own pointer pictures."
+- A path that is neither an SVG file nor a folder with a `cursors` folder: "vtium draws its own pointer pictures. The pointer file /usr/share/icons/default is not an SVG file, and not a folder that holds a cursors folder."
 - A file vtium does not read, because it is too long or others can change it. The line names the file, and for an ownership problem the command that fixes it.
-- A picture the font helper cannot draw: "The font helper cannot draw the wait shape from /home/kim/pointers.svg, because its symbol has no data-hotspot. vtium draws its own picture for that shape."
-- A picture that fails vtium's checks: "vtium does not use the wait picture from /home/kim/pointers.svg, because the font helper sent a picture in which no pixel shows. It draws its own picture for that shape."
+- A picture the font helper cannot draw: "vtium draws its own picture for the wait shape. The font helper cannot draw that shape from /home/kim/pointers.svg, because its symbol has no data-hotspot."
+- A picture that fails vtium's checks: "vtium draws its own picture for the wait shape. vtium does not use the picture from /home/kim/pointers.svg, because the font helper sent a picture in which no pixel shows."
 - A font helper that fails or stops answering while it draws the file. vtium keeps the pictures it has, asks for no more, and logs the reason in the line.
-- Shapes the file lacks, at info level: "The pointer file /usr/share/icons/Oxygen_White has no picture for the ew-resize and ns-resize shapes, so vtium draws its own pictures for them."
+- Shapes the file lacks, at info level: "vtium draws its own pictures for the ew-resize and ns-resize shapes, because the pointer file /usr/share/icons/Oxygen_White has no picture for them."
 
 `vtium check-config` checks the `pointer-theme` of the top level and of each look. It reports a path that names neither an SVG file nor a folder that holds a `cursors` folder, on that path's own line. It also says when the list of active resources does not list the theme, because vtium then draws its own pictures. It does not check the pictures in the file, because the console reads them through the font helper where it runs.
 

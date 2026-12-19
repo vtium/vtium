@@ -1,6 +1,6 @@
 # Cell digests
 
-`tests/digests.rs` and the sprite test in `src/deco.rs` hold vtium-render to these digests. Each line is an FNV-1a 64 digest of what vtium draws: a whole screen, or one decoration sprite at one cell size. They are vtium's goldens. Tier 2's goldens (vtium/vtium#17) are the full judge; these are whole cells, drawn on an unturned display with no picture over them.
+`tests/digests.rs` and the sprite test in `src/deco.rs` hold vtium-render to these digests. Each line is an FNV-1a 64 digest of what vtium draws: a whole screen, or one decoration sprite at one cell size. They are vtium's baselines. Tier 2's baselines (vtium/vtium#17) are the full judge; these are whole cells, drawn on an unturned display with no picture over them. [Which checks tier 2 replaces](../README.md#which-checks-tier-2-replaces) says when the screen digests go and why the sprite digests stay.
 
 | Path | What it is |
 |---|---|
@@ -16,9 +16,9 @@ At some sizes a line holds the digest of a sprite's earlier shape, which vtium n
 
 ## Changing a digest
 
-A changed digest is a change to what vtium draws, so it is a golden change. When vtium draws other pixels, each test checks every line before it fails, and fails with the number of lines that differ. It writes every line of its kind as vtium draws it to a file, and the failure names that file:
+A changed digest is a change to what vtium draws, so it is a baseline change. When vtium draws other pixels, each test checks every line before it fails, and fails with the number of lines that differ. It writes every line of its kind as vtium draws it to a file, and the failure names that file:
 
 - The sprite test in `src/deco.rs` (`VTIUM_DECO_DIGESTS=deco.tsv cargo test -p vtium-render --all-features --lib every_sprite_matches`) writes every `deco` line to the file that `VTIUM_DECO_DIGESTS` names, when a digest differs. Without the variable the test writes nothing. A line at a size where vtium draws a redrawn shape keeps its digest as it is.
 - `tests/digests.rs` (`cargo test -p vtium-render --all-features --test digests`) writes every `screen` line to `digests/screens.tsv` in the test's scratch directory (`CARGO_TARGET_TMPDIR`, under the target directory). A dashed screen's line covers the screen with the earlier dash over columns 1 to 6 of each 8-pixel cell, which is the dash the stored digest covers.
 
-A deliberate change copies those lines over the ones in `cells.tsv` in a golden commit of its own, which lists each line that moved and why, and the maintainer reviews it.
+A deliberate change copies those lines over the ones in `cells.tsv` in a baseline commit of its own, which lists each line that moved and why, and the maintainer reviews it.

@@ -1,5 +1,5 @@
-"""Tier 3's runner of vtium-config's use cases: every case under
-crates/vtium-config/tests/scenarios/cases/ played against a real vtium
+"""Tier 3's runner of vtium-config's use cases: every acceptance test case
+under crates/vtium-config/tests/acceptance/ played against a real vtium
 console in the guest, with the real install, and checked after each step
 against the console's own account of itself, the screen vtium-config drew,
 what the case's commands printed and the real files.
@@ -25,8 +25,21 @@ the session's script guest/t3-use-cases at the shell. Then, for each case:
    (`uc-step`). The session plays the step's macro lines in vtium-config's
    TUI, `vtium-config --no-banner tui --macro - --live --macro-debug DIR`,
    whose first line is `Set Live`, and runs its commands at the shell as
-   the person. The driver asks `uc-wait` until the step has played. A
-   restart of vtium is the agent's (`uc-restart`).
+   the person. A case starts where its plan's `starts` record says: a task
+   done at the shell starts there with no vtium-config open, and a case
+   whose first step is in the TUI has vtium-config opened before step 1.
+   A later step in the TUI opens vtium-config where it does not run. Before the key of a `Press` step that names a label, the
+   session reads the latest screen the player wrote and presses the key
+   only when the screen offers it with that label, `[KEY] Label`;
+   otherwise the step fails, naming the key and the label. The driver asks `uc-wait` until the step has played. A
+   restart of vtium is the agent's (`uc-restart`). A program's request for
+   a grid is the session's: it writes XTWINOPS 8 on the console with
+   printf. An edit of vtium.conf in another editor is the agent's, as
+   root (`uc-edit`), which saves /etc/vtium/vtium.conf with the plan's text
+   while vtium-config runs on. An edit as text is the session's: its
+   vtium-config runs with a `$VISUAL` of the session's, which saves the file
+   it is given with the step's text, `edits/N`, as the person's editor
+   would.
 3. A Save or an Install tries the new configuration on the console first,
    and writes /etc/vtium only once k is pressed on the console (ADR-1401
    D12). The case keeps the trial through a step of its own, `Press k on the
@@ -38,13 +51,19 @@ the session's script guest/t3-use-cases at the shell. Then, for each case:
 4. After the step, each check reads its fact (ADR-1516 D4): the console's
    font set, cell, grid and palette from the lines vtium logs since the
    case began, the head line of ADR-1516 D5 among them; the grid also from
-   the session's pty, which the agent's `ptys` reports; the text on screen
-   from the player's step file; what the commands printed and vtium-config's
-   exit status from the session; and the files under /etc/vtium and the
-   draft, which the agent copies out and `use-cases judge` judges. A check
+   the session's pty, which the agent's `ptys` reports; the text on screen,
+   and the top row's count of the changes not saved, from the player's step
+   file; a field from the fields file the player writes beside it, which
+   the session keeps and the agent's `uc-evidence` copies out; what the
+   commands printed, each command's exit status and vtium-config's exit
+   status from the session; and the files under /etc/vtium and the draft,
+   which the agent copies out and `use-cases judge` judges. A check
    that a fact holds reads it again until it holds, for up to 10 s; a check
    that something is absent reads once. A check of the bytes vtium-config
-   sent the console is the stand-in runner's alone, and is skipped here.
+   sent the console, and a check of the whole screen against the case's
+   state baseline, are the stand-in runner's alone: each is skipped here,
+   and the log says so. This runner maps the case's devices onto the
+   guest's, so its screens differ from the stand-in's.
 
 After a step with a `look-for` line, the driver keeps the real screen as
 look-N.png beside the words, for the maintainer's verdict (ADR-1516 D8).
@@ -57,7 +76,7 @@ the console's log since the case began in console.log, the session's
 folder with the player's step files and vtium-config's live.log in session/,
 and the files under /etc/vtium and the draft in files/. The next case
 starts from its own machine. A case that passes keeps the real screen at
-its end as its capture, judged by no golden. A case whose plan has a
+its end as its capture, judged by no baseline. A case whose plan has a
 `waits-for` line passes while it fails, and fails once it passes, as the
 stand-in runner reports it.
 
@@ -73,6 +92,13 @@ References:
 - ADR-1401 D12: the trial of a saved configuration, which k keeps.
 - ADR-1516, its note of 2026-12-08: the cases name their console's display
   by its connector, and keep a trial through a step of their own.
+- ADR-1518 D2: the acceptance test cases' folder.
+- ADR-1518 D3: the runner checks a `Press` step's label before the key,
+  and a step plays a macro by its name, whose lines the plan carries.
+- ADR-1518 D2, D4: a field read by its label from the fields file, the top
+  row's count of the changes not saved, and a command's exit status.
+- ADR-1518 D2, "The whole screen": the stand-in runner alone judges a
+  screen against its baseline, so this runner skips the check.
 """
 
 import base64
@@ -91,7 +117,7 @@ from t3_common import ROOT, rel
 from t3_qemu import char_qcodes as t3_qemu_char_qcodes, not_blank, vnc_set_size, wait_stable
 
 VARIANT = "use-cases"
-CASES_DIR = os.path.join(ROOT, "crates", "vtium-config", "tests", "scenarios", "cases")
+CASES_DIR = os.path.join(ROOT, "crates", "vtium-config", "tests", "acceptance")
 # The VT the cases' head runs on: each case's vtium.conf names VT 5 for the
 # head `console`, and the driver logs in there.
 VT = 5
@@ -145,14 +171,16 @@ TRIAL_TIMEOUT = 60
 HEAD_TIMEOUT = 30
 # What vtium logs once the trial's countdown shows on the console
 # (crates/vtium/src/app/words.rs, TRIAL_SHOWN).
-TRIAL_SHOWN = ("The countdown of the new configuration's trial is on screen: k keeps the "
-               "configuration, and any other key goes back.")
+TRIAL_SHOWN = ("The countdown of the live trial is on screen. k keeps the new configuration, "
+               "and any other key puts back the configuration that ran before.")
 # The built-in font's name, as vtium logs it (vtium_term's BUILTIN_NAME).
 BUILTIN = "vtium-builtin"
-# What vtium logs when the font helper cannot draw a font set's font, and the
-# built-in font draws in its place (crates/vtium/src/app/words.rs), and the
-# line each vtium logs first, its Revision.
-FELL_BACK = "so vtium uses its built-in font"
+# The part of what vtium logs when the font helper cannot draw a font set's
+# font, and the built-in font draws in its place, that the line of vtium in
+# one process (crates/vtium/src/app/words.rs) and the line of its drawing
+# process under the privilege split (crates/vtium/src/helper/words.rs)
+# share, and the line each vtium logs first, its Revision.
+FELL_BACK = "vtium uses its built-in font"
 REVISION = "log: vtium Revision "
 # The recorder of a demonstration video (t3_demo.Recorder), while one runs:
 # the run plays its case alone, at the recorder's size, and the recorder
@@ -230,11 +258,14 @@ def variant(size=FIRST):
 
 def read_plan(path):
     """The plan at `path` as a dict: case, waits_for, terminal, head,
-    devices, the checks at the start, and each step with its number, line,
-    sentence, actions (kind, text), checks and look-for lines. A check is
-    {"line", "at", "text"}."""
+    starts, devices, the checks at the start, and each step with its number,
+    line, sentence, actions (kind, text), checks and look-for lines. A check
+    is {"line", "at", "text"}. A label check's text is what the screen must
+    offer, `[KEY] Label`. starts is where the case starts, "tui" or "shell":
+    a runner opens vtium-config before the first step only where the plan
+    says "tui", so a plan that names no start starts at the shell."""
     plan = {"case": None, "waits_for": None, "terminal": (100, 30), "head": "console",
-            "devices": [], "start": [], "steps": []}
+            "starts": "shell", "devices": [], "start": [], "steps": []}
     steps = {}
     with open(path) as f:
         for row in f:
@@ -249,6 +280,8 @@ def read_plan(path):
                 plan["terminal"] = (int(cols), int(rows))
             elif kind == "head":
                 plan["head"] = fields[1]
+            elif kind == "starts":
+                plan["starts"] = fields[1]
             elif kind == "device":
                 plan["devices"].append(fields[1])
             elif kind == "step":
@@ -258,8 +291,15 @@ def read_plan(path):
                 plan["steps"].append(step)
             elif kind in ("macro", "command"):
                 steps[int(fields[1])]["actions"].append((kind, fields[2]))
+            elif kind == "offered":
+                steps[int(fields[1])]["actions"].append(
+                    ("offered", "[%s] %s" % (fields[2], fields[3])))
             elif kind == "restart":
                 steps[int(fields[1])]["actions"].append(("restart", None))
+            elif kind in ("grid", "edit"):
+                steps[int(fields[1])]["actions"].append((kind, fields[2]))
+            elif kind == "editor":
+                steps[int(fields[1])]["actions"].append(("editor", None))
             elif kind == "trial":
                 steps[int(fields[1])]["actions"].append(("trial", None))
             elif kind == "console":
@@ -325,10 +365,13 @@ def plain(device):
 
 
 def for_session(step):
-    """Whether the session plays something of `step`: a macro line or a
-    command. A restart of vtium is the agent's, and a key on the console the
-    driver's."""
-    return any(kind in ("macro", "command") for kind, _ in step["actions"])
+    """Whether the session plays something of `step`: a label check, a
+    macro line, a command, a program's request for a grid, or the text an
+    edit as text leaves in the person's editor. A restart of vtium and an
+    edit of vtium.conf in another editor are the agent's, as root, and a
+    key on the console the driver's."""
+    return any(kind in ("offered", "macro", "command", "grid", "editor")
+               for kind, _ in step["actions"])
 
 
 def on_console(step):
@@ -352,21 +395,37 @@ def console_qcodes(key):
 
 def keys_so_far(plan, number):
     """The keys from the start to step `number`, which played as a macro
-    reach the same screen (ADR-1208 D6): `Set Live`, each macro line in
-    order, and each command after a `$ `."""
-    out = ["Set Live"]
+    reach the same screen (ADR-1208 D6): `Set Live` where vtium-config
+    opens, each macro line in order, and each command after a `$ `.
+    vtium-config opens before the first step when the plan starts in the
+    TUI, and otherwise at the first label check or macro line. A command
+    runs once vtium-config has left, so it opens again at the next one."""
+    out = []
+    open_ = plan["starts"] == "tui"
+    if open_:
+        out.append("Set Live")
     for step in plan["steps"]:
         if step["number"] > number:
             break
         for kind, text in step["actions"]:
+            if kind in ("offered", "macro") and not open_:
+                out.append("Set Live")
+                open_ = True
             if kind == "macro":
                 out.append(text)
             elif kind == "command":
                 out.append("$ " + text)
+                open_ = False
             elif kind == "console":
                 out.append("# %s on the console" % text)
             elif kind == "restart":
                 out.append("# restart vtium")
+            elif kind == "grid":
+                out.append("# a program asks for a grid of %s" % text)
+            elif kind == "edit":
+                out.append("# %s saved in another editor" % text)
+            elif kind == "editor":
+                out.append("# the editor saves the text of step %d" % step["number"])
     return out
 
 
@@ -415,16 +474,32 @@ def unpack(lines, dest):
 
 # The checks.
 
+# The check of the whole screen against the case's state baseline. Only the
+# stand-in runner judges it: this runner maps the case's devices onto the
+# guest's, so its screens differ from the stand-in's, and one baseline cannot
+# serve both (ADR-1518 D2).
+BASELINE = "the screen matches its baseline"
+
+
 def kind_of(text):
     """Who judges the check `text`: "files", the use-case reader's judge of
-    the files; "stand-in", a check of the bytes vtium-config sent, which only
-    the stand-in runner reads; or "runner", this runner."""
+    the files; "stand-in", a check that only the stand-in runner judges, of
+    the bytes vtium-config sent or of the screen against its baseline; or
+    "runner", this runner."""
     word = text.split(" ", 1)[0]
     if word in ("draft", "installed", "batch") or text == "nothing changed":
         return "files"
-    if text.startswith(("console received ", "console never-received ")):
+    if text.startswith(("console received ", "console never-received ")) or text == BASELINE:
         return "stand-in"
     return "runner"
+
+
+def stand_in_only(text):
+    """Why this runner skips the check `text`, which only the stand-in runner
+    judges."""
+    if text == BASELINE:
+        return "only the stand-in runner judges a screen against its baseline"
+    return "only the stand-in runner reads the bytes vtium-config sent"
 
 
 def reads_once(text):
@@ -454,7 +529,7 @@ def judged(lines):
 
 # What vtium logs for a display no rule gives a head (crates/vtium/src).
 OFF = re.compile(r"display \S+ stays off: [^\n]*")
-HEAD_LINE = re.compile(r"head (\S+): font set (.+?), cell (\d+x\d+), grid (\d+x\d+), "
+HEAD_LINE = re.compile(r"display-group (\S+): font set (.+?), cell (\d+x\d+), grid (\d+x\d+), "
                        r"palette (\S+)\s*$")
 SWITCHED = re.compile(r"OSC 50: the font is now (\S+)")
 REFUSED = re.compile(r"OSC 50 asked for the font (.+?): ")
@@ -470,21 +545,26 @@ def asked_name(name):
 def facts(log, head):
     """The facts of the head `head` that the console's log `log` gives: the
     font set it was last asked for, the one it draws, whether it fell back
-    to the built-in font, its cell, grid and palette. A fact the log gives
-    no line for is None."""
+    to the built-in font, its cell, grid and palette, and the display
+    groups the console runs, one a word: each that the current vtium has
+    logged a head line for. A fact the log gives no line for is None."""
     out = {"font": None, "draws": None, "fell-back": None, "cell": None, "grid": None,
-           "palette": None}
+           "palette": None, "runs": None}
+    runs = []
     asked = None
     # where the font the head draws now was last taken: the current vtium's
     # start, or the last switch OSC 50 made
     taken = 0
     for n, line in enumerate(log.splitlines()):
         m = HEAD_LINE.search(line)
+        if m and m.group(1) not in runs:
+            runs.append(m.group(1))
         if m and m.group(1) == head:
             out["draws"], out["cell"], out["grid"], out["palette"] = m.group(2, 3, 4, 5)
             continue
         if REVISION in line:
             taken = n
+            runs = []
             continue
         m = SWITCHED.search(line)
         if m:
@@ -494,6 +574,7 @@ def facts(log, head):
         m = REFUSED.search(line)
         if m:
             asked = asked_name(m.group(1))
+    out["runs"] = " ".join(runs) or None
     if out["draws"] is None:
         return out
     out["font"] = asked or out["draws"]
@@ -515,13 +596,123 @@ def flat(text):
     return " ".join(text.split())
 
 
+FIELD = re.compile(r'^field "([^"]+)" shows "([^"]*)"$')
+COMMAND_STATUS = re.compile(r"^status (\d+) of `(.*)`$")
+
+
+def shown(value):
+    """A field's value, its words one space apart. The player writes it
+    without the marks the screen draws beside it, such as the ◂ ▸ of a
+    highlighted line, so the whole value counts."""
+    return " ".join(value.split())
+
+
+def waiting(top):
+    """Whether the top row `top` says that changes wait to be saved, or None
+    when its end is not the document's facts as the frame draws them, or a
+    ● or a count stands before them, as when the count moved. The frame
+    draws the facts in the first of its forms that fits
+    (crates/vtium-config-widgets/src/frame/top.rs, layout and facts): the
+    mode of the macro's run, LIVE or scratch copy, then, when changes wait,
+    `● 3 not saved`, `3 not saved` without ●, `● 3`, or ● alone where the
+    count cannot be opened, then the problems, `2 problems` or the number
+    alone, after ` · `, or after `, ` where a number of changes stands
+    before them. Where even the numbers do not fit, the mode goes. The
+    use-case reader's own reads.rs reads it the same way for the stand-in
+    runner, and both read the rows of tools/use-cases/tests/top-rows."""
+    def number(s):
+        return s.isdigit() and s.isascii() and s.strip("0") != ""
+
+    rest = top.rstrip()
+    # the problems, last: with their word or the number alone
+    joined = None
+    for sep in (" · ", ", "):
+        before, found, last = rest.rpartition(sep)
+        if found:
+            n = last.removesuffix(" problems").removesuffix(" problem")
+            if number(n):
+                rest, joined = before, sep
+                break
+    # the changes not saved
+    head, dot, n = rest.rpartition("● ")
+    if rest.endswith(" not saved"):
+        before, _, n = rest.removesuffix(" not saved").rpartition(" ")
+        if not number(n):
+            return None
+        if before.endswith(" ●"):
+            rest, changes = before.removesuffix(" ●"), "dot"
+        else:
+            rest, changes = before, "words"
+    elif dot and number(n) and (head == "" or head.endswith(" ")):
+        rest, changes = head.rstrip(), "number"
+    elif rest.endswith(" ●"):
+        rest, changes = rest.removesuffix(" ●"), "dot"
+    else:
+        changes = None
+    counted = changes in ("words", "number")
+    if (joined == ", " and not counted) or (joined == " · " and counted):
+        return None
+    # the mode, which goes only where ● and the numbers do not fit beside
+    # it, and before it no other ● or count, and no name where a count
+    # stands without ● or without its words
+    for mode in ("LIVE", "scratch copy"):
+        before = rest.removesuffix(mode)
+        if before != rest and (before == "" or before.endswith(" ")):
+            break
+    else:
+        if changes != "number":
+            return None
+        before = rest
+    if "●" in before or "not saved" in before or (counted and before.rstrip().endswith("·")):
+        return None
+    return changes is not None
+
+
 def judge(text, state):
     """Why the runner's check `text` does not hold in `state`, or None.
-    `state` holds the screen vtium-config drew ("screen"), what the
-    commands printed ("said"), vtium-config's exit status ("exited"), the
-    console's log since the case began ("log"), the case's head ("head")
-    and the session's pty's size ("grid")."""
+    `state` holds the screen vtium-config drew ("screen"), the fields of
+    that screen ("fields", None when the player wrote none), what the
+    commands printed ("said") and each command's status ("commands"),
+    vtium-config's exit status ("exited"), the console's log since the case
+    began ("log"), the case's head ("head") and the session's pty's size
+    ("grid")."""
     words = text.split()
+    if words[0] == "field":
+        m = FIELD.match(text)
+        if m is None:
+            return "tier 3's runner cannot read the check %r" % text
+        label, want = m.groups()
+        if state.get("fields") is None:
+            return "the player wrote no fields file beside the screen"
+        pairs = [line.split("\t", 1) for line in state["fields"].splitlines() if "\t" in line]
+        values = [value for name, value in pairs if name == label]
+        if not values:
+            labels = ", ".join('"%s"' % name for name, _ in pairs)
+            if not labels:
+                return 'the screen has no field "%s", and no field at all' % label
+            return 'the screen has no field "%s"; its fields are %s' % (label, labels)
+        if shown(values[0]) != " ".join(want.split()):
+            return 'the field "%s" shows "%s", not "%s"' % (label, values[0], want)
+        return None
+    if text in ("changes wait to be saved", "no change waits to be saved"):
+        top = state["screen"].split("\n", 1)[0]
+        got = waiting(top)
+        if got is None:
+            return ("the top row does not end with the document's facts as the frame draws "
+                    "them, the mode LIVE or scratch copy, then ● and the count not saved when "
+                    "changes wait: \"%s\"" % top.strip())
+        if got != (words[0] == "changes"):
+            return "the top row says that %s to be saved: \"%s\"" % (
+                "changes wait" if got else "no change waits", top.strip())
+        return None
+    if words[:2] == ["command", "exited"]:
+        last = state.get("commands") or []
+        m = COMMAND_STATUS.match(last[-1]) if last else None
+        if m is None:
+            return "the case has run no command"
+        if m.group(1) != words[2]:
+            return "the command `%s` exited %s, not %s" % (m.group(2), m.group(1), words[2])
+        return None
     if words[0] == "screen":
         if not state["screen"].strip():
             return "vtium-config has drawn no screen yet"
@@ -548,7 +739,9 @@ def judge(text, state):
         if got["cell"] is None:
             return "the console logged no line for the head %s since the case began" % (
                 state["head"])
-        if got.get(fact) != want:
+        holds = (want in (got.get(fact) or "").split() if fact == "runs"
+                 else got.get(fact) == want)
+        if not holds:
             return "the console's %s is %s, not %s" % (fact, got.get(fact), want)
         if fact == "grid" and state.get("grid") != want:
             return ("the session's pty is %s, where the console's head line says %s"
@@ -587,6 +780,8 @@ def write_disc(disc, work, log=lambda _line: None):
     plans first (t3_demo.Recorder.prepare). The program and the guest's
     devices stay in `work`, where the run's judge finds them."""
     from t3_common import GUEST as GUEST_DIR
+    if RECORDER is None and not any(map(chosen, NAMES.values())):
+        raise RuntimeError("T3_USE_CASE matches no use case: %s" % os.environ.get("T3_USE_CASE", ""))
     program = build_program(log)
     here = os.path.join(work, "use-cases")
     os.makedirs(here, exist_ok=True)
@@ -610,13 +805,29 @@ def write_disc(disc, work, log=lambda _line: None):
 LACKS = 3
 
 
+# Why this runner skips a case that logs out of the console: it plays each
+# case in the person's session on the console, which a logout would end.
+# The trial variant's check trial-away (t3_trial) logs in after a Save away
+# from the console instead.
+LOGS_OUT = ("the case logs out of the console, and this runner plays each case in the session "
+            "that the logout would end; the trial variant's trial-away checks that login")
+
+
+def logs_out(path):
+    """Whether the plan at `path` has a step that logs out of the console
+    and logs in again, its record `login`."""
+    with open(path) as f:
+        return any(line.split("\t", 1)[0] == "login" for line in f)
+
+
 def plan_cases(program, plans, guest, names):
     """Writes the plan of each case of `names` under `plans`, its devices
     mapped onto the guest's in the file `guest`, one case at a time, so a
     case the reader cannot plan stops alone. Returns {name: (skips, why)}
-    for each case the use-case reader could not plan: `skips` is whether the
-    guest lacks a device the case names (LACKS), so the case cannot run
-    here, against any other failure, which fails the case."""
+    for each case the use-case reader could not plan, or that this runner
+    cannot play: `skips` is whether the guest lacks a device the case names
+    (LACKS), or the case logs out of the console (LOGS_OUT), so the case
+    cannot run here, against any other failure, which fails the case."""
     unplanned = {}
     for name in names:
         done = subprocess.run([program, "plan", "--out", plans, "--guest", guest, name],
@@ -625,6 +836,8 @@ def plan_cases(program, plans, guest, names):
             why = done.stderr.strip().splitlines()[0] if done.stderr.strip() \
                 else "use-cases plan exited %d" % done.returncode
             unplanned[name] = (done.returncode == LACKS, why)
+        elif logs_out(os.path.join(plans, name, "plan.tsv")):
+            unplanned[name] = (True, LOGS_OUT)
     return unplanned
 
 
@@ -671,7 +884,8 @@ class Run:
                                                "plan.tsv"))
         else:
             self.plan = {"case": name, "waits_for": None, "terminal": (100, 30),
-                         "head": "console", "devices": [], "start": [], "steps": []}
+                         "head": "console", "starts": "shell", "devices": [], "start": [],
+                         "steps": []}
         self.since = t3_heads.serial_size(vm)
         self.trial_seen = 0
         self.kept = 0
@@ -680,6 +894,8 @@ class Run:
         self.left = None
         self.wait = {"done": True, "ok": True, "screen": "", "said": "", "exited": "no",
                      "commands": []}
+        # the step whose account self.wait holds
+        self.waited = 0
         self.start_facts = None
 
     def log_text(self):
@@ -723,6 +939,7 @@ class Run:
         while True:
             self.wait = parse_wait(self.ask("uc-wait %s %d" % (self.name, number)))
             if self.wait["done"]:
+                self.waited = number
                 break
             if time.time() > deadline:
                 raise RuntimeError("the step did not play within %d s" % STEP_TIMEOUT)
@@ -880,6 +1097,11 @@ class Run:
                 self.left = step["number"]
                 return
             self.wait_step(step["number"])
+        if any(kind == "edit" for kind, _ in step["actions"]):
+            answer = self.ask("uc-edit %s %d" % (self.name, step["number"]))
+            if answer != ["edited"]:
+                raise RuntimeError("the agent did not save vtium.conf at step %d: %s"
+                                   % (step["number"], "; ".join(answer)))
         if any(kind == "restart" for kind, _ in step["actions"]):
             self.since_restart(self.ask("uc-restart", timeout=60))
 
@@ -888,11 +1110,29 @@ class Run:
         exit status."""
         if self.step and for_session(self.plan["steps"][self.step - 1]):
             self.wait = parse_wait(self.ask("uc-wait %s %d" % (self.name, self.step)))
+            self.waited = self.step
+
+    def fields(self):
+        """The fields of the screen vtium-config drew last, which the session
+        keeps beside the step's screen, from the session's folder that the
+        agent copies out; None when the session kept none."""
+        if not self.waited:
+            return None
+        dest = os.path.join(self.dir, "session")
+        unpack(self.ask("uc-evidence " + self.name), dest)
+        path = os.path.join(dest, "step-%d" % self.waited, "fields")
+        if not os.path.exists(path):
+            return None
+        with open(path) as f:
+            return f.read()
 
     def state(self, text):
         state = {"screen": self.wait.get("screen", ""), "said": self.wait.get("said", ""),
+                 "commands": self.wait.get("commands", []),
                  "exited": self.wait.get("exited", "no"), "log": self.log_text(),
-                 "head": self.plan["head"], "grid": None}
+                 "head": self.plan["head"], "grid": None, "fields": None}
+        if text.startswith("field "):
+            state["fields"] = self.fields()
         if text.startswith("exited "):
             self.refresh()
             state["exited"] = self.wait.get("exited", "no")
@@ -922,8 +1162,7 @@ class Run:
         text = check["text"]
         kind = kind_of(text)
         if kind == "stand-in":
-            self.log("%s: %s: only the stand-in runner reads the bytes vtium-config sent"
-                     % (self.name, text))
+            self.log("%s: %s: %s" % (self.name, text, stand_in_only(text)))
             return None
         once = reads_once(text)
         if once:
@@ -1048,7 +1287,7 @@ def run_case(name, v, vm, work, caps, errors, log):
     under its id."""
     case = case_id(name)
     if not chosen(name):
-        errors[case] = not_played()
+        vm.skipped[case] = not_played()
         return
     unplanned = unplanned_why(work, name)
     if unplanned is not None and unplanned[0]:

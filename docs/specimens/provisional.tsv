@@ -1,4 +1,0 @@
-# The specimens the operator has not reviewed: PROFILE and why. A
-# provisional profile that moves is reported as drift and fails nothing,
-# and may go undrawn where its set cannot be built; a row goes when the
-# operator accepts the profile, which then fails on a moved pixel.

@@ -76,6 +76,9 @@ pub struct Launcher {
     /// The active fonts' request, which each helper is sent first; `None`
     /// sends none, for a test's stand-in helper.
     pub(super) active: Option<Arc<[u8]>>,
+    /// The account whose files pass the trust rule beside root's in the
+    /// active fonts' request ([`Launcher::with_active`]).
+    owner: u32,
     /// Whether each helper is asked first to say as it reads each source
     /// of the frit ([`Launcher::telling_reads`]); off for a test's
     /// stand-in helper, whose requests a test reads byte for byte.
@@ -127,6 +130,7 @@ impl Launcher {
             command,
             program: Arc::new(program),
             active: None,
+            owner: me,
             tells_reads: false,
         })
     }
@@ -140,14 +144,18 @@ impl Launcher {
     /// - ADR-1200 D25: `font-paths` names the font folders.
     /// - ADR-1205 D4: the helper draws only from the active fonts.
     pub fn configured(config: &Config) -> Result<Launcher, String> {
+        Self::for_batch(config, &crate::font::gate().batch)
+    }
+
+    /// Starts the same helper with a specific list of active fonts. The
+    /// configuration check includes the fonts a draft activates.
+    pub(crate) fn for_batch(config: &Config, batch: &Batch) -> Result<Launcher, String> {
         let mut command = Command::system(&program(config))?;
         command.args.extend(font_dirs(config));
         command.args.extend(sandbox_args(config));
-        let me = rustix::process::geteuid().as_raw();
-        Launcher::open(command).map(|l| {
-            l.with_active(me, &crate::font::gate().batch)
-                .telling_reads()
-        })
+        let launcher = Launcher::open(command)?;
+        let owner = launcher.owner();
+        Ok(launcher.with_active(owner, batch).telling_reads())
     }
 
     /// This launcher, asking each helper it starts to say as it begins
@@ -174,7 +182,15 @@ impl Launcher {
     /// - ADR-1205 D4: vtium draws only from the active resources, and an unprivileged vtium accepts its own account's files.
     pub fn with_active(mut self, owner: u32, batch: &Batch) -> Launcher {
         self.active = Some(active_request(owner, batch).into());
+        self.owner = owner;
         self
+    }
+
+    /// The account whose files pass the trust rule beside root's in the
+    /// active fonts' request: the one [`Launcher::with_active`] was last
+    /// given, else the account vtium runs as.
+    pub fn owner(&self) -> u32 {
+        self.owner
     }
 
     /// The request naming the active fonts that each helper this launcher

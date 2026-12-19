@@ -329,7 +329,7 @@ jobs:
       - run: cargo install --locked cargo-deny --version "$(sed -n 's/^DENY_VERSION *= *//p' Makefile)"
       - run: make advisories
 
-  # Tier 1 and the capability probes, against the goldens and probes
+  # Tier 1 and the capability probes, against the baselines and probes
   # tools/conformance/ holds.
   conformance:
     needs: changes
@@ -351,8 +351,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-  # The VT review tools and tier 3's harness, whose tests read the goldens
-  # in tools/tier3/goldens; vtium is the only checkout.
+  # The VT review tools and tier 3's harness, whose tests read the baselines
+  # in tools/tier3/baselines; vtium is the only checkout.
   tools:
     needs: changes
     if: needs.changes.outputs.run == 'true'
@@ -360,9 +360,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # libudev and libxkbcommon, which vtium-platform links, and Mesa's EGL
-      # and llvmpipe, which vtium's unit tests of the GPU path draw on when
-      # the target tests the key table's crates with gpu (vtium-platform
-      # loads libEGL and libgbm at run time and links neither)
+      # and llvmpipe, which the shader timing tests draw on.
       - run: sudo apt-get update && sudo apt-get install -y libudev-dev libxkbcommon-dev libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1
       # The toolchain rust-toolchain.toml pins, for the cargo tests and
       # cargo tree the target runs.
@@ -393,8 +391,8 @@ jobs:
           path: ~/.cache/vtium/arm/debs
           key: tools-debs-${{ hashFiles('tools/arm/pin.tsv') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-  # Tier 2: the renderer's screens against vtium's goldens in
-  # tools/tier2/goldens, and the GPU path's drawing of each against the CPU
+  # Tier 2: the renderer's screens against vtium's baselines in
+  # tools/tier2/baselines, and the GPU path's drawing of each against the CPU
   # path's, on llvmpipe; vtium is the only checkout. The report and the images are kept whatever the result.
   tier2:
     needs: changes
@@ -489,5 +487,4 @@ jobs:
         with:
           path: ~/.cache/vtium/specimens/fonts
           key: specimens-fonts-${{ hashFiles('tools/specimens/src/fonts.rs') }}
-      - run: make specimens-fonts
       - run: make specimens-check

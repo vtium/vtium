@@ -413,11 +413,11 @@ fn a_file_named_like_a_built_in_palette_is_never_read() {
     // palette-* keys' colors, which is not a color scheme vtium holds
     assert_eq!(
         Reason::Shadows("legacy").to_string(),
-        "The file takes the name of the built-in color scheme legacy, so vtium never reads it. Give the file another name."
+        "vtium never reads this file, because the built-in color scheme legacy has the same name. Give the file another name."
     );
     assert_eq!(
         Reason::Shadows("custom").to_string(),
-        "The file takes the name custom, which stands for the colors of vtium.conf's palette-* keys, so vtium never reads it. Give the file another name."
+        "vtium never reads this file. Its name, custom, stands for the colors that vtium.conf's keys palette-black to palette-background set. Give the file another name."
     );
 }
 
@@ -468,11 +468,11 @@ fn the_log_line_names_the_scheme_the_line_and_the_rest() {
     };
     assert_eq!(
         failure.log_line("Head desk draws the color scheme legacy instead."),
-        "Color scheme kiln (/etc/vtium/palettes/kiln.palette:3): The color \"\\u{1b}[31m\" of foreground is not one vtium can read. A color is #rrggbb, rrggbb or an X11 color name such as DarkSlateGray. 2 more errors. Head desk draws the color scheme legacy instead."
+        "Color scheme kiln (/etc/vtium/palettes/kiln.palette:3): vtium cannot read the color \"\\u{1b}[31m\" of foreground. A color is #rrggbb, rrggbb or an X11 color name, such as DarkSlateGray. 2 more errors. Head desk draws the color scheme legacy instead."
     );
     assert_eq!(
         Reason::PastLastColor(Quoted::new("256")).to_string(),
-        "The color number \"256\" is past 255, the last of the 256 colors."
+        "The color number \"256\" is larger than 255. The 256 colors have the numbers 0 to 255."
     );
 }
 
@@ -595,7 +595,7 @@ fn a_palette_outside_the_batch_is_refused() {
     assert_eq!(
         Reason::Inactive.to_string(),
         format!(
-            "The color scheme is not active, so vtium treats the file as missing. A color scheme is active while {BATCH_FILE} lists the file's path. To activate it, press Space on it in vtium-config's Looks tab, or run vtium-config activate with the file's path, then install the change."
+            "vtium treats the file as missing, because the color scheme is not active. A color scheme is active while {BATCH_FILE} lists the file's path. To activate the color scheme, select it on vtium-config's Looks tab and press [Space]. Or run vtium-config activate with the file's path. Then install the change."
         )
     );
 }
@@ -645,7 +645,7 @@ fn a_palette_through_a_symbolic_link_is_refused() {
     assert_eq!(
         failure.faults[0].reason.to_string(),
         format!(
-            "vtium treats the file as missing, because {} is a symbolic link, and vtium uses no resource reached through one.",
+            "vtium treats the file as missing because {} is a symbolic link. vtium does not follow a symbolic link to a resource.",
             link.display()
         )
     );

@@ -10,7 +10,7 @@ PNG read from a file at row 12, column 5, and the same PNG sent inline at
 row 12, column 25. The case passes when the pty is root's, the image
 helpers that run are the variant's pre-login account's, the file's picture
 is not drawn, and the inline picture is drawn pixel for pixel. It is a
-check without a golden: its capture, the login prompt with the inline
+check without a baseline: its capture, the login prompt with the inline
 picture, is kept when it passes.
 """
 
@@ -122,7 +122,7 @@ def sandbox_off_verdict(serial):
 def check_sandbox_off(_variant, vm, work, caps, errors, log):
     """The sandbox-off check (CHECKS), after the screens: it waits for each
     helper's line on the console's log, then reads the whole log. As with
-    every check without a golden, the case keeps its capture only when it
+    every check without a baseline, the case keeps its capture only when it
     passes."""
     path = os.path.join(work, SANDBOX_OFF + ".ppm")
     try:

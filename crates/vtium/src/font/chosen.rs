@@ -41,6 +41,11 @@ pub enum Chosen {
     Frit {
         /// The name the font goes by, as it was given.
         name: String,
+        /// The key of the frit among the frits in use, which every head
+        /// drawing it shares with its helper and store: `name`, or for a
+        /// head that draws font files a trial of a look adds beside the
+        /// batch, `name` and those files (`app/look_fonts.rs`).
+        key: String,
         /// The frit as the helper is handed it, under a frit's name.
         frit: FritText,
         /// The look's `cell`, else the frit's `cell=` unless `font-size`
@@ -128,6 +133,7 @@ impl Chosen {
             GENERATED.clone_into(&mut frit.name);
         }
         Ok(Chosen::Frit {
+            key: name.clone(),
             name,
             outline,
             frit,

@@ -27,7 +27,7 @@ fn read(name: &str, text: &str, mode: u32) -> (Scratch, vtium::config::Loaded) {
     (d, loaded)
 }
 
-const TEXT: &str = "font-size=31\nversion = 1\n[head desk]\n[rules]\ndisplay * -> desk\n";
+const TEXT: &str = "font-size=31\nversion = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\n";
 
 // ADR-1403 D3: a vtium.conf the account vtium runs as owns, which no one
 // else can write, is read whole: its keys and its sections
@@ -148,8 +148,8 @@ fn heads_run(loaded: &vtium::config::Loaded) -> Vec<String> {
 #[test]
 fn an_error_in_a_section_leaves_the_top_level_keys_applied() {
     let bad_look = "font-size=31\nversion = 1\n[look big]\nfont-size = many\n\
-                    [head desk]\nlook = big\n[rules]\ndisplay * -> desk\n";
-    let no_version = "font-size=31\n[head desk]\n[rules]\ndisplay * -> desk\n";
+                    [display-group desk]\nlook = big\n[rules]\ndisplay * -> desk\n";
+    let no_version = "font-size=31\n[display-group desk]\n[rules]\ndisplay * -> desk\n";
     for (name, text) in [("bad-look", bad_look), ("no-version", no_version)] {
         let (_d, loaded) = read(name, text, 0o644);
         assert_eq!(loaded.reports, [], "{name}: no top-level report");
@@ -171,7 +171,7 @@ fn an_error_in_a_section_leaves_the_top_level_keys_applied() {
     let (_d, loaded) = read("no-version-heads", no_version, 0o644);
     assert_ne!(heads_run(&loaded), ["desk"], "no version, no section runs");
     let bad_top = "no-such-key=1\nsb-size=99999999999\nfont-size=31\nversion = 1\n\
-                   [head desk]\n[rules]\ndisplay * -> desk\n";
+                   [display-group desk]\n[rules]\ndisplay * -> desk\n";
     let (_d, loaded) = read("bad-top", bad_top, 0o644);
     assert_eq!(loaded.reports.len(), 2, "{:?}", loaded.reports);
     assert_eq!(loaded.config.number(&keys::FONT_SIZE), Some(31));

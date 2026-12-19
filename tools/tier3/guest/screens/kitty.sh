@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: image.kitty
 # kit: kitty
 # look-for: Three pictures in a row, each 20 cells wide under a row of blue,
 # look-for: plain and green cells. Left, a gradient, its right half dimmed: the

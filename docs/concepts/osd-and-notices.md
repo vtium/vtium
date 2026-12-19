@@ -53,7 +53,7 @@ Under `full` and `minimal`, the key Ctrl+Super+Return can also show a brief line
 
 A notice is different from the status. The status tells you where you are. A notice tells you that something went wrong, and what you can do about it. For example, a notice tells you that vtium.conf has errors, or that no keyboard was found.
 
-![vtium's notice that no keyboard was found, over a shell session, 800×480 pixels. A pale red box with a dark red edge runs across the top of the screen. It holds the line: No keyboard found. Connect one to type. Below the box, the shell session goes on.](../figures/concepts-notice-no-keyboard.png)
+![vtium's notice that no keyboard was found, over a shell session, 800×480 pixels. A pale red box with a dark red edge runs across the top of the screen. It holds the line: No keyboard found. Connect a keyboard to type. Below the box, the shell session goes on.](../figures/concepts-notice-no-keyboard.png)
 
 A notice shows in a pale red box at the top of the head. Most notices go when you press a key that reaches that head, or after 30 seconds. A head shows at most 4 notices at a time. When the OSD's line shows at the same time, the two share one box. The box then takes the notice's colors.
 

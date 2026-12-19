@@ -1,0 +1,23 @@
+size 40x4
+cursor 13,3
+flags AUTO_WRAP
+row 0 | vt  src  |
+attr 0 0-3 fg=0 bg=4
+attr 0 4-4 fg=4 bg=2
+attr 0 5-9 fg=0 bg=2
+attr 0 10-10 fg=2
+row 1 | vt  src  |
+attr 1 0-3 fg=0 bg=4
+attr 1 4-4 fg=4 bg=2
+attr 1 5-9 fg=0 bg=2
+attr 1 10-10 fg=2
+row 2 | vt  src  |
+attr 2 0-3 fg=0 bg=4
+attr 2 4-4 fg=4 bg=2
+attr 2 5-9 fg=0 bg=2
+attr 2 10-10 fg=2
+row 3 | vt  src  |
+attr 3 0-3 fg=0 bg=4
+attr 3 4-4 fg=4 bg=2
+attr 3 5-9 fg=0 bg=2
+attr 3 10-10 fg=2

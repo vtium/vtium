@@ -1,0 +1,25 @@
+size 40x14
+cursor 27,13
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 560
+frame-cursor 27,13 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |2x wide one line|
+cells 0 0-7 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 1 |2x tall two rows|
+cells 1 0-7 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 2 |2x tall two rows|
+cells 2 0-7 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 3 |12345678901234567890|
+row 4 |1234567890123456789012345678901234567890|
+row 5 |EEEEEEEEEEEEEEEEEEEE|
+row 6 |EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE|
+row 7 |CUF to the end     X|
+cells 7 0-13 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 8 ||
+row 9 |the line sizes as vttest draws them:|
+cells 9 0-35 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 10 |Wide and tall|
+row 11 |Wide and tall|
+row 12 |Wide, single height|
+row 13 |Single width, single height|

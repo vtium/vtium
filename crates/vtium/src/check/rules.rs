@@ -6,7 +6,7 @@
 //! the font helper starts, the density `display-dpi` states, else 96 DPI,
 //! and the sizes the font helper says the font set draws at. A look's own
 //! `display-depth`, `display-dpi` and `font-size` win over the top level's,
-//! as they do when vtium draws the look. It hands
+//! and a display group's density wins over its look's. It hands
 //! them to [`vtium_settings::rules::check`], the table vtium also logs its
 //! findings by, so a file checked here and a console that draws it find
 //! the same things.
@@ -20,7 +20,7 @@
 //! References:
 //! - ADR-1301 D8: `vtium check-config` prints the rule checker's findings without starting a session, and a combination never refuses a font set.
 //! - ADR-1205 D7: check-config warns when a look's fonts cannot supply its `font-size`.
-//! - ADR-1403 D5: a look's section wins over the top level.
+//! - ADR-1403 D5: a display group's density wins over the look's, which wins over the top level.
 
 use vtium_settings::rules::{self, Depth, Display, Facts, Finding, Frit, Size, Supplied};
 
@@ -99,28 +99,52 @@ impl Stated {
             points: crate::head::configured_size(config).0,
         }
     }
+}
 
-    /// What the top level of `settings` states, or the look `look` of
-    /// the file at `path`, whose section wins over the top level, as the
-    /// start reads a look's keys ([`Config::for_head`]).
-    fn for_look(settings: &Settings<'_>, look: Option<(&Path, &vtium_settings::Look)>) -> Stated {
-        match (settings.config, look) {
-            (None, _) => Stated::default(),
-            (Some(top), None) => Stated::of(top),
-            (Some(top), Some((path, look))) => Stated::of(&top.for_head(path, &look.settings).0),
+type Look<'a> = (
+    &'a Path,
+    &'a vtium_settings::Look,
+    &'a [vtium_settings::Head],
+);
+
+/// Check each height once, even when several display groups use the
+/// same look. A look that no group uses keeps its own density.
+fn heights(look: Option<Look<'_>>, points: u32, dpi: u32) -> Vec<u32> {
+    let pixels = |d| font::points_to_pixels(points, f64::from(d));
+    let mut heights = Vec::new();
+    if let Some((_, look, heads)) = look {
+        for head in heads.iter().filter(|h| h.look == look.name) {
+            let density = head
+                .settings
+                .iter()
+                .find(|s| s.key.name == keys::DISPLAY_DPI.name)
+                .and_then(|s| s.value.parse().ok())
+                .unwrap_or(dpi);
+            let height = pixels(density);
+            if !heights.contains(&height) {
+                heights.push(height);
+            }
         }
     }
+    if heights.is_empty() {
+        heights.push(pixels(dpi));
+    }
+    heights
 }
 
 /// The rule checker's findings on the font set `frit`, with its layers in
 /// place, that the look `look` of the file at its path draws, or the top
 /// level where `look` is `None`, on the machine `settings` describes.
 pub(crate) fn findings(
-    look: Option<(&Path, &vtium_settings::Look)>,
+    look: Option<Look<'_>>,
     frit: &helper::FritText,
     settings: &Settings<'_>,
 ) -> Vec<Finding> {
-    let stated = Stated::for_look(settings, look);
+    let stated = match (settings.config, look) {
+        (None, _) => Stated::default(),
+        (Some(top), None) => Stated::of(top),
+        (Some(top), Some((path, look, _))) => Stated::of(&top.for_head(path, &look.settings).0),
+    };
     let emoji = stated
         .depth
         .and_then(|_| font::emoji_layer(settings.frits, &frit.text, &settings.trust));
@@ -128,16 +152,8 @@ pub(crate) fn findings(
         .ok()
         .flatten()
         .map(|c| (c.width, c.height));
-    let size = stated.points.map(|points| {
-        let pixels = font::points_to_pixels(points, f64::from(stated.dpi));
-        Size {
-            points,
-            pixels,
-            supplied: supplied(settings.cells.map(|c| c.ask), frit, pixels),
-        }
-    });
-    rules::check(&Facts {
-        look: look.map(|(_, l)| l.name.as_str()),
+    let mut facts = Facts {
+        look: look.map(|(_, l, _)| l.name.as_str()),
         frit: Some(Frit {
             name: &frit.name,
             text: &frit.text,
@@ -152,8 +168,25 @@ pub(crate) fn findings(
             turned: false,
         }),
         cell,
-        size,
-    })
+        size: None,
+    };
+    let Some(points) = stated.points else {
+        return rules::check(&facts);
+    };
+    let mut found = Vec::new();
+    for pixels in heights(look, points, stated.dpi) {
+        facts.size = Some(Size {
+            points,
+            pixels,
+            supplied: supplied(settings.cells.map(|c| c.ask), frit, pixels),
+        });
+        for finding in rules::check(&facts) {
+            if !found.contains(&finding) {
+                found.push(finding);
+            }
+        }
+    }
+    found
 }
 
 /// The rule checker's findings on the font set the top level's

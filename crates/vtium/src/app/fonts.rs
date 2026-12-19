@@ -68,9 +68,12 @@ impl App {
     /// is laid out. The font draws in the cell the head's look states, the
     /// built-in font as a frit does (ADR-1200 D7, ADR-1403 D5). With it
     /// comes the frit vtium made, where no file holds it, which OSC 50
-    /// switches back to by that name ([`font::by_name`]). Where the head
-    /// already draws a font of the same chain, that font stays, with what
-    /// vtium judged of the chain's cells.
+    /// switches back to by that name ([`font::by_name`]). The font set
+    /// that a look's trial carries for the head, where the look names it,
+    /// stands in for the frits' directory's set of that name
+    /// ([`App::carried_for`]). Where the head already draws a font of the
+    /// same chain, that font stays, with what vtium judged of the chain's
+    /// cells.
     ///
     /// A head that draws `default`'s own chain on a small display, its
     /// views' sizes and `adding` among them, draws the built-in font
@@ -94,10 +97,10 @@ impl App {
         let Some(top) = font::wanted(&config) else {
             return Configured::builtins(look);
         };
-        let from_section = head.font_name.is_some();
-        let wanted = match &head.font_name {
+        let from_section = head.font_name().is_some();
+        let wanted = match head.font_name() {
             Some(name) => font::Wanted {
-                name: name.clone(),
+                name: name.to_owned(),
                 came: font::Came::Config,
             },
             None if head.drawing.takes_top_level() => top,
@@ -115,9 +118,13 @@ impl App {
         {
             return Configured::builtins(look);
         }
+        // the font set a look's trial carries for this head, where the
+        // look names it
+        let carried = self.carried_for(h).filter(|c| c.name == wanted.name);
         // a configured name that differs from a frit's only in case: the
         // journal names that frit, since names match case-sensitively
         if wanted.came == font::Came::Config
+            && carried.is_none()
             && font::frit(&s.frits, &wanted.name).is_none()
             && let Some(line) = font::other_case_warning(&s.frits, &wanted.name)
         {
@@ -138,6 +145,7 @@ impl App {
             min_cell,
             &|path| path.is_file() && gate.holds(path),
             helper,
+            carried,
         )
         .keeping(head.chain.clone());
         let at = chain.link_of(head.chosen()).unwrap_or(0);
@@ -341,32 +349,33 @@ impl App {
                     return;
                 };
                 let own = helper.own_cell(height, wait, &*clock);
+                let set = super::look_fonts::set_of(&name);
                 // A font set with strikes, like an outline one, draws a
                 // cell at each height, as wide as the built-in font where
                 // the helper gives none.
                 match (&own, outline || struck) {
                     (Ok(helper::OwnCell::Bitmap(cell)), _) if struck => log::info!(
-                        "the font set {name} draws its {}x{} strike at {height} pixels",
+                        "the font set {set} draws its {}x{} strike at {height} pixels",
                         cell.width,
                         cell.height
                     ),
                     (Ok(helper::OwnCell::Bitmap(cell)), _) => log::info!(
-                        "the frit {name} draws in its fonts' own {}x{} cell",
+                        "the frit {set} draws in its fonts' own {}x{} cell",
                         cell.width,
                         cell.height
                     ),
                     (Ok(helper::OwnCell::Outline(cell)), _) => log::info!(
-                        "the frit {name} draws in its outline font's {}x{} cell at {height} pixels",
+                        "the frit {set} draws in its outline font's {}x{} cell at {height} pixels",
                         cell.width,
                         cell.height
                     ),
                     (Err(why), false) => words::font_set_own_cell_known(
-                        &name,
+                        set,
                         why,
                         crate::log_to::warn(module_path!()),
                     ),
                     (Err(why), true) => words::font_set_cell_pixels_known(
-                        &name,
+                        set,
                         height,
                         why,
                         crate::log_to::warn(module_path!()),
@@ -385,12 +394,20 @@ impl App {
         }
     }
 
-    /// Head `h`'s frit joins the frits in use: a frit another head draws
-    /// already gives the head its store, and one no head draws yet is
-    /// added, its helper started at its first need.
+    /// Head `h`'s frit joins the frits in use under its key: the font
+    /// set's name, with the head and the set's lines where a trial of a
+    /// look carries the set, and the files the trial adds beside the batch
+    /// for this head
+    /// ([`App::tried_for`]). A frit another head draws under
+    /// that key already gives the head its store, and one no head draws
+    /// yet is added, its helper started at its first need. A head whose
+    /// key changes leaves the store it drew from to the heads that keep
+    /// the old key.
     pub(super) fn share(&mut self, h: usize) {
+        let (carried, added) = self.tried_for(h);
         let Some(Chosen::Frit {
             name,
+            key,
             frit,
             generated,
             ..
@@ -398,11 +415,16 @@ impl App {
         else {
             return;
         };
-        match self.frits.get(name.as_str()) {
+        let wanted = super::look_fonts::frit_key(name, carried.as_deref(), &added);
+        if *key != wanted {
+            *key = wanted;
+            *generated = crate::deferred::Shared::default();
+        }
+        match self.frits.get(key.as_str()) {
             Some(shared) => *generated = std::sync::Arc::clone(&shared.generated),
             None => {
                 self.frits.insert(
-                    name.clone(),
+                    key.clone(),
                     Frit {
                         frit: frit.clone(),
                         generated: std::sync::Arc::clone(generated),
@@ -410,6 +432,7 @@ impl App {
                         refused: false,
                         asked: Vec::new(),
                         own: BTreeMap::new(),
+                        added,
                     },
                 );
             }
@@ -418,7 +441,7 @@ impl App {
 
     /// Drops each frit no head draws any more, and with it its helper. The
     /// record of what the frit's helpers used up stays in `failures`.
-    fn prune(&mut self) {
+    pub(super) fn prune(&mut self) {
         let used = ordered::set(self.heads.iter().filter_map(Head::frit).map(str::to_owned));
         self.frits.retain(|name, _| used.contains(name));
     }
@@ -464,7 +487,7 @@ impl App {
             look,
             head.made.as_ref(),
             &font::font_folders(&self.config),
-            &self.switch_gate(h, name),
+            &crate::font::gate(),
         );
         let new = new.and_then(|new| {
             let Some(head) = self.heads.get_mut(h) else {
@@ -631,7 +654,7 @@ impl App {
         head.zoom_stop_logged = Some(size);
         match why {
             None => log::info!(
-                "head {}: the font set {name} draws no smaller than {size} pixels, so a zoom out stops there",
+                "display-group {}: the font set {name} draws no smaller than {size} pixels, so a zoom out stops there",
                 head.name()
             ),
             Some(why) => words::head_font_helper_could(
@@ -681,6 +704,13 @@ impl App {
         false
     }
 
+    /// Drops the session's look, restores its font, and returns the head's index after a preview ends.
+    pub(super) fn return_font(&mut self, h: usize, id: u64) -> Option<usize> {
+        let h = self.look_session_ended(h, id, (self.clock)())?;
+        self.restore_font(h, id);
+        Some(h)
+    }
+
     /// The session in head `h`'s console `id` ended, or the console closed.
     /// vtium first reads the batch again, as at each new login. When the
     /// batch changed, the font helpers start again with the new active
@@ -704,16 +734,7 @@ impl App {
     /// - ADR-1201 D11: what the end of a session returns, the font and the size.
     /// - ADR-1200 D16: a frit's own character cell follows whether `font-size` is configured.
     /// - ADR-1205 D4, its note of 2026-11-19: the batch is read again at each new login.
-    pub(super) fn return_font(&mut self, h: usize, id: u64) {
-        // a live trial ends with the session it ran in, and a kept trial's
-        // size to give back with it, so the next session's plain switch
-        // gives back nothing from this one
-        let now = (self.clock)();
-        self.end_trial_due(h, now, true);
-        self.drop_grant_at_session_end(h);
-        if let Some(head) = self.heads.get_mut(h) {
-            head.kept_size = None;
-        }
+    pub(super) fn restore_font(&mut self, h: usize, id: u64) {
         // the batch changed since the head's font was resolved, so the
         // font is resolved again, as a newly active first source can set
         // its cell
@@ -814,7 +835,7 @@ impl App {
                 && (due.font || head.sized() != was_sized)
             {
                 log::info!(
-                    "head {}: the session in console {id} ended: the font returns to {}",
+                    "display-group {}: the session in console {id} ended: the font returns to {}",
                     head.name(),
                     head.chosen().name(head.font_size, &self.locale)
                 );
@@ -850,14 +871,14 @@ impl App {
     /// display. Where a program switched the head's font with OSC 50, the
     /// switch stays, and the end of its session returns the head to the
     /// reloaded font. A reload that configures the font and the size the
-    /// switch shows ends the switch, and nothing on screen changes. A font
-    /// trial that runs is left as it is. Otherwise the head takes the
-    /// configured font where it differs, or wherever the batch changed
-    /// since the head's font was resolved, with `rebatched`. Where the
-    /// configured size changed, every console of the head, the shown one
-    /// and the hidden ones, takes it, and a zoom ends there. A configured
-    /// font that draws nothing at that size leaves the font and the size
-    /// as they were, with one line saying why.
+    /// switch shows ends the switch, and nothing on screen changes.
+    /// Otherwise the head takes the configured font where it differs, or
+    /// wherever the batch changed since the head's font was resolved, with
+    /// `rebatched`. Where the configured size changed, every console of
+    /// the head, the shown one and the hidden ones, takes it, and a zoom
+    /// ends there. A configured font that draws nothing at that size
+    /// leaves the font and the size as they were, with one line saying
+    /// why.
     ///
     /// References:
     /// - ADR-1406 D3: the font keys apply at once on every console.
@@ -868,9 +889,6 @@ impl App {
         let Some(head) = self.heads.get_mut(h) else {
             return;
         };
-        if head.trial.is_some() {
-            return;
-        }
         let shown = head.console.id;
         let kept = head.keep(shown);
         let before = head.fresh_fit();

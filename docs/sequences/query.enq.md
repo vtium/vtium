@@ -22,6 +22,7 @@ vtium's answerback message is empty, so it sends nothing in reply to ENQ.
 These tests check what vtium does with the sequences on this page.
 
 - `enq_answers_nothing` in [crates/vtium-term/tests/replies.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/replies.rs)
+- [tools/conformance/corpus/cases/c0-each.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/c0-each.case)
 
 ## Where to read more
 

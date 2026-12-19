@@ -20,7 +20,7 @@ use std::fmt;
 /// - ADR-1205 D4, "An upgrade activates what the package newly ships": a shader that is not active says so, and "planned" is kept for a filter with no shader file.
 pub fn inactive_shader(file: &str) -> String {
     format!(
-        "The shader file {file} is installed but not active, so vtium does not read it. A shader is active while {batch} lists the file's path. To activate it, press Space on it in vtium-config's Effects tab, or run vtium-config activate {file} --install.",
+        "vtium does not read the shader file {file}, because the file is installed but not active. A shader is active while {batch} lists the file's path. To activate the shader, select it on vtium-config's Effects tab and press [Space]. Or run vtium-config activate {file} --install.",
         batch = crate::batch::BATCH_FILE
     )
 }
@@ -28,7 +28,7 @@ pub fn inactive_shader(file: &str) -> String {
 /// A `.cube` file's line `found` that starts with no keyword vtium knows, which
 /// names the keywords.
 pub fn cube_unknown_keyword(found: impl fmt::Display) -> String {
-    format!("found {found}, needs TITLE, LUT_3D_SIZE, LUT_1D_SIZE, DOMAIN_MIN or DOMAIN_MAX")
+    format!("found {found}, expected TITLE, LUT_3D_SIZE, LUT_1D_SIZE, DOMAIN_MIN or DOMAIN_MAX")
 }
 
 /// A `.cube` file's `keyword` line after the first data line.
@@ -43,7 +43,7 @@ pub fn cube_keyword_again(keyword: impl fmt::Display, first: impl fmt::Display) 
 
 /// A `.cube` file's TITLE line `found` whose title is not quoted text.
 pub fn cube_bad_title(found: impl fmt::Display) -> String {
-    format!("found {found}, needs TITLE \"text\"")
+    format!("found {found}, expected TITLE \"text\"")
 }
 
 /// A `.cube` file's `keyword` line `found` that does not hold the three numbers
@@ -53,7 +53,7 @@ pub fn cube_bad_domain(
     keyword: impl fmt::Display,
     w: impl fmt::Display,
 ) -> String {
-    format!("found {found}, needs {keyword} {w} {w} {w}")
+    format!("found {found}, expected {keyword} {w} {w} {w}")
 }
 
 /// A `.cube` file's `keyword` line after the size line `other`, of the other
@@ -68,7 +68,7 @@ pub fn cube_size_out_of_range(
     min: impl fmt::Display,
     max: impl fmt::Display,
 ) -> String {
-    format!("found {found}, needs {min} to {max}")
+    format!("found {found}, expected {min} to {max}")
 }
 
 /// A `.cube` file's size line `found` whose table vtium has no memory for.
@@ -104,7 +104,7 @@ pub fn cube_data_lines(
     want: impl fmt::Display,
     of: impl fmt::Display,
 ) -> String {
-    format!("found {found} data lines, needs {want}, {of}")
+    format!("found {found} data lines, expected {want}, {of}")
 }
 
 /// A `.cube` file whose table, of the size `of`, vtium cannot hold.
@@ -114,19 +114,19 @@ pub fn cube_unholdable(of: impl fmt::Display) -> String {
 
 /// Why vtium treats a `.cube` or shader file as missing: `why`.
 pub fn missing_because(why: impl fmt::Display) -> String {
-    format!("vtium treats the file as missing, because {why}")
+    format!("vtium treats the file as missing because {why}")
 }
 
 /// Why vtium treats a `.cube` file as missing: it is larger than `mib` MiB,
 /// `bytes` bytes.
 pub fn cube_too_large(mib: impl fmt::Display, bytes: impl fmt::Display) -> String {
-    format!("it is larger than {mib} MiB ({bytes} bytes), the most a .cube file may hold.")
+    format!("the .cube file exceeds the size limit of {mib} MiB ({bytes} bytes).")
 }
 
 /// Why vtium treats a `.cube` or shader file as missing: the system's error
 /// `kind`.
 pub fn cannot_read_it(kind: impl fmt::Display) -> String {
-    format!("vtium cannot read it: {kind}.")
+    format!("vtium cannot read the file: {kind}.")
 }
 
 /// A vtlook file named as the built-in vtlook, `default` and `suffix`, which
@@ -171,7 +171,7 @@ pub fn not_read_because(why: impl fmt::Display) -> String {
 
 /// A vtlook file larger than `vtlook_file_max` bytes.
 pub fn vtlook_too_large(vtlook_file_max: impl fmt::Display) -> String {
-    format!("The file is larger than {vtlook_file_max} bytes, the most a vtlook may hold.")
+    format!("The vtlook file exceeds the size limit of {vtlook_file_max} bytes.")
 }
 
 /// A vtlook that is not a regular file.
@@ -188,7 +188,7 @@ pub const VTLOOK_UNREADABLE: &str = "vtium cannot read the file.";
 /// After [`dangling_link`]: the link hides the preset `file` in `preset`.
 pub fn link_hides_preset(file: impl fmt::Display, preset: impl fmt::Display) -> String {
     format!(
-        " While the link is there, vtium does not read the preset {file} in {preset}. Fix the link, or remove it to use the preset."
+        " vtium does not read the preset {file} in {preset} while the link is there. To use the preset, fix the link or remove the link."
     )
 }
 
@@ -207,26 +207,26 @@ pub const LINE_BYTES_NOT_UTF8: &str = "This line holds bytes that are not UTF-8 
 
 /// A vtlook's line that holds a control character other than tab.
 pub const LINE_CONTROL_IN_VTLOOK: &str =
-    "This line holds a control character, and a vtlook allows none but tab.";
+    "This line holds a control character. A vtlook allows no control character other than tab.";
 
 /// A vtlook's line `found` before its `version = 1` line.
 pub fn before_version(found: impl fmt::Display) -> String {
-    format!("found {found} before version = 1, needs version = 1 first")
+    format!("expected version = 1 before {found}")
 }
 
 /// A vtlook with more than `vtlook_sections_max` sections.
 pub fn too_many_sections(vtlook_sections_max: impl fmt::Display) -> String {
-    format!("The file has more than {vtlook_sections_max} sections, the most a vtlook may have.")
+    format!("The vtlook exceeds the limit of {vtlook_sections_max} sections.")
 }
 
 /// A vtlook's line `found` that is neither a section heading nor a setting.
 pub fn not_a_line(found: impl fmt::Display) -> String {
-    format!("found {found}, needs a section heading or key = value")
+    format!("found {found}, expected a section heading or key = value")
 }
 
 /// A vtlook's second `version` line, the first on line `first`.
 pub fn version_again(first: impl fmt::Display) -> String {
-    format!("version is set twice, needs it once; the first is on line {first}")
+    format!("duplicate version setting, first defined on line {first}")
 }
 
 /// A vtlook's `version` line of `found`, a version vtium does not read.
@@ -237,16 +237,16 @@ pub fn bad_version(found: impl fmt::Display) -> String {
 /// A vtlook's key `found` before its first section, where only `version`
 /// stands.
 pub fn key_before_section(found: impl fmt::Display) -> String {
-    format!("found {found} before the first section, needs version = 1 alone there")
+    format!("only version = 1 is allowed before the first section, found {found}")
 }
 
 /// A vtlook with no `version = 1` line.
 pub const NO_VERSION: &str =
-    "The file has no version = 1 line, which a vtlook needs before its first section.";
+    "The file has no version = 1 line. A vtlook needs that line before its first section.";
 
 /// A vtlook's section heading `found` that names no kind of section.
 pub fn bad_heading(found: impl fmt::Display) -> String {
-    format!("found {found}, needs [requires], [color FILTER] or [spatial FILTER]")
+    format!("found {found}, expected [requires], [color FILTER] or [spatial FILTER]")
 }
 
 /// A vtlook's second `[requires]` section, the first on line `first`.
@@ -256,7 +256,7 @@ pub fn requires_again(first: impl fmt::Display) -> String {
 
 /// A vtlook's filter `found` a second time, the first on line `first`.
 pub fn filter_again(found: impl fmt::Display, first: impl fmt::Display) -> String {
-    format!("found {found} a second time, needs each filter once; the first is on line {first}")
+    format!("duplicate filter {found}, first defined on line {first}")
 }
 
 /// A vtlook with two shaders that read their previous frame.
@@ -265,7 +265,7 @@ pub const TWO_FRAME_READERS: &str =
 
 /// A vtlook's key `key` set twice, the first on line `first`.
 pub fn key_again(key: impl fmt::Display, first: impl fmt::Display) -> String {
-    format!("{key} is set twice, needs it once; the first is on line {first}")
+    format!("duplicate setting {key}, first defined on line {first}")
 }
 
 /// A vtlook's filter `found` of the layer `layer`, which this build of vtium
@@ -277,13 +277,13 @@ pub fn filter_not_built(found: impl fmt::Display, layer: impl fmt::Display) -> S
 /// A vtlook's filter `found` that vtium does not know, with the filters it
 /// knows, `needs`.
 pub fn unknown_filter(found: impl fmt::Display, needs: impl fmt::Display) -> String {
-    format!("found {found}, needs {needs}")
+    format!("found {found}, expected {needs}")
 }
 
 /// What a setting in the section of the filter `name`, which has no parameter,
 /// needs.
 pub fn no_parameter(name: impl fmt::Display) -> String {
-    format!("no parameter, since {name} has none")
+    format!("no parameter, because {name} has no parameters")
 }
 
 /// What a setting needs: one of `choices`.
@@ -294,12 +294,12 @@ pub fn one_of(choices: impl fmt::Display) -> String {
 /// A vtlook's parameter `found` that its filter does not have, with what it
 /// `needs`.
 pub fn unknown_parameter(found: impl fmt::Display, needs: impl fmt::Display) -> String {
-    format!("found {found}, needs {needs}")
+    format!("found {found}, expected {needs}")
 }
 
 /// A vtlook's parameter `key` set twice, the first on line `first`.
 pub fn parameter_again(key: impl fmt::Display, first: impl fmt::Display) -> String {
-    format!("{key} is set twice, needs it once; the first is on line {first}")
+    format!("duplicate setting {key}, first defined on line {first}")
 }
 
 /// A vtlook's parameter `key` set to `value`, which is not what it `needs`.
@@ -308,13 +308,13 @@ pub fn bad_parameter(
     value: impl fmt::Display,
     needs: impl fmt::Display,
 ) -> String {
-    format!("{key} = {value}, needs {needs}")
+    format!("invalid value {value} for {key}, expected {needs}")
 }
 
 /// A vtlook's parameter `name`, which has no default and is not set, with what
 /// it `needs`.
 pub fn parameter_unset(name: impl fmt::Display, needs: impl fmt::Display) -> String {
-    format!("{name} is unset, needs {needs}, since it has no default")
+    format!("{name} is required and has no default. Expected {needs}")
 }
 
 /// What a number parameter needs: a number from `min` to `max`.
@@ -390,7 +390,9 @@ pub fn vtlook_failed(
     more: impl fmt::Display,
     head: impl fmt::Display,
 ) -> String {
-    format!("vtlook {vtlook} ({at}): {said}{more}; head {head} draws the built-in vtlook instead")
+    format!(
+        "vtlook {vtlook} ({at}): {said}{more}; display group {head} draws the built-in vtlook instead"
+    )
 }
 
 /// The note on the planned `layer` filter `filter`, on the line `line` of the
@@ -402,7 +404,7 @@ pub fn filter_planned(
     filter: impl fmt::Display,
 ) -> String {
     format!(
-        "{file}:{line}: The {layer} filter {filter} is planned: vtium reads it and does nothing with it yet."
+        "{file}:{line}: The {layer} filter {filter} is planned. vtium reads the filter and does nothing with it yet."
     )
 }
 
@@ -410,7 +412,7 @@ pub fn filter_planned(
 /// [`vtlook_drawn`].
 pub fn planned_filter(last: impl fmt::Display, head: impl fmt::Display) -> String {
     format!(
-        "the planned filter {last} does nothing yet, so head {head} draws the vtlook without it"
+        "display group {head} renders the vtlook without {last} because this filter is not implemented yet"
     )
 }
 
@@ -422,7 +424,7 @@ pub fn planned_filters(
     head: impl fmt::Display,
 ) -> String {
     format!(
-        "the planned filters {rest} and {last} do nothing yet, so head {head} draws the vtlook without them"
+        "display group {head} draws the vtlook without the planned filters {rest} and {last}, which do nothing yet"
     )
 }
 
@@ -450,7 +452,7 @@ pub const NEEDS_GPU: &str = "any, yes or no";
 
 /// A `[requires]` key `found` that vtium does not know, with the keys it knows.
 pub fn unknown_requirement(found: impl fmt::Display, keys: impl fmt::Display) -> String {
-    format!("found {found}, needs one of {keys}")
+    format!("found {found}, expected one of {keys}")
 }
 
 /// A `[requires]` key `key` set to `value`, which is not what it `needs`.
@@ -459,7 +461,7 @@ pub fn bad_requirement(
     value: impl fmt::Display,
     needs: impl fmt::Display,
 ) -> String {
-    format!("{key} = {value}, needs {needs}")
+    format!("invalid value {value} for {key}, expected {needs}")
 }
 
 /// A `[requires]` pair whose minimum `min`, `min_value`, exceeds its maximum
@@ -475,7 +477,7 @@ pub fn min_exceeds_max(
 
 /// Why vtium treats a vtlook's `.cube` file as missing in the table's own
 /// check.
-pub const CUBE_INACTIVE: &str = "vtium treats the file as missing, because it reads a .cube file only after checking the file against the batch and the trust rule, and this table was built without either.";
+pub const CUBE_INACTIVE: &str = "vtium treats the file as missing. vtium reads a .cube file only after the batch and the trust rule pass the file. Nothing passed this file.";
 
 /// The filter `filter`, which names no color table.
 pub fn no_color_table(filter: impl fmt::Display) -> String {

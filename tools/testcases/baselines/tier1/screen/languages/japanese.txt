@@ -1,0 +1,59 @@
+size 40x22
+cursor 16,21
+flags AUTO_WRAP
+row 0 |The UDHR, Article 1:|
+attr 0 0-19 fg=8
+row 1 |すべての人間は、生まれながらにして自由で|
+row 2 |あり、かつ、尊厳と権利とについて平等であ|
+row 3 |る。|
+row 4 |Words for "are born free":|
+attr 4 0-25 fg=8
+row 5 |plain     生まれながらにして自由であり|
+attr 5 0-9 fg=8
+row 6 |bold      生まれながらにして自由であり|
+attr 6 0-9 fg=8
+attr 6 10-37 bold
+row 7 |italic    生まれながらにして自由であり|
+attr 7 0-9 fg=8
+attr 7 10-37 italic
+row 8 |b italic  生まれながらにして自由であり|
+attr 8 0-9 fg=8
+attr 8 10-37 bold italic
+row 9 |dim       生まれながらにして自由であり|
+attr 9 0-9 fg=8
+attr 9 10-37 dim
+row 10 |reverse   生まれながらにして自由であり|
+attr 10 0-9 fg=8
+attr 10 10-37 inverse
+row 11 |underline 生まれながらにして自由であり|
+attr 11 0-9 fg=8
+attr 11 10-37 underline
+row 12 |double    生まれながらにして自由であり|
+attr 12 0-9 fg=8
+attr 12 10-37 underline=double
+row 13 |curly     生まれながらにして自由であり|
+attr 13 0-9 fg=8
+attr 13 10-37 underline=curly
+row 14 |dotted    生まれながらにして自由であり|
+attr 14 0-9 fg=8
+attr 14 10-37 underline=dotted
+row 15 |dashed    生まれながらにして自由であり|
+attr 15 0-9 fg=8
+attr 15 10-37 underline=dashed
+row 16 |red line  生まれながらにして自由であり|
+attr 16 0-9 fg=8
+attr 16 10-37 underline ul=#ff0000
+row 17 |struck    生まれながらにして自由であり|
+attr 17 0-9 fg=8
+attr 17 10-37 strike
+row 18 |overline  生まれながらにして自由であり|
+attr 18 0-9 fg=8
+attr 18 10-37 overline
+row 19 |raised    生まれながらにして自由であり|
+attr 19 0-9 fg=8
+attr 19 10-37 superscript
+row 20 |lowered   生まれながらにして自由であり|
+attr 20 0-9 fg=8
+attr 20 10-37 subscript
+row 21 |Unicode:  x² H₂O|
+attr 21 0-9 fg=8

@@ -1,0 +1,4 @@
+# The breaks of the layout rules of every screen that wait for a later
+# card: PATH<TAB>RULE<TAB>WHY. The rules are beside-box, ellipsis and
+# top-row (tools/picture-sheet/src/rules.rs). The layout check fails on a
+# break with no row here, and on a row that names no break.

@@ -51,6 +51,7 @@ These tests check what vtium does with the sequences on this page.
 - `decfra_fills_a_rectangle_with_a_character` in [crates/vtium-term/tests/rect.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/rect.rs)
 - `decrara_reverses_attributes` in [crates/vtium-term/tests/rect.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/rect.rs)
 - `decsera_leaves_protected_cells` in [crates/vtium-term/tests/rect.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/rect.rs)
+- [tools/conformance/corpus/cases/margins-rect.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/margins-rect.bin)
 
 ## Where to read more
 

@@ -7,7 +7,7 @@
 use vtium_render::Depth;
 
 use super::Case;
-use super::text::{LEGACY, PALETTE, UNDERLINE};
+use super::text::{LEGACY, UNDERLINE};
 use crate::draw::{Fill, FontKind, Screen, TestFont};
 
 /// The 320x240 floor (vtium/vtium#75): a full-width title, a shell session
@@ -182,18 +182,6 @@ pub(super) const SMALL_CASES: &[Case] = &[
                 SMALL_80,
                 80,
                 30,
-            )
-        },
-    },
-    Case {
-        screen: Screen {
-            depth: Depth::One,
-            ..Screen::new(
-                "palette-unifont-1bit",
-                "palette-unifont on a 1-bit display (vtium/vtium#135). Correct: the background blocks and the ramps lit where their luma is 128 or more and unlit under it; every letter pair lit, black ones included, on the default background.",
-                PALETTE,
-                48,
-                10,
             )
         },
     },

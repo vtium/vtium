@@ -32,9 +32,11 @@ the pixels instead.
   exactly and matches no other source's glyph. The candidates are each
   Terminus strike and Unifont, at each whole factor that fits the cell.
 - An outline glyph cannot be drawn on the host as the font helper draws it.
-  So where Cullet Mono draws the text, the variant switches the console,
-  with `vtium-config use-frit`, to the reference set `cullet-alone`, which
-  holds Cullet Mono Regular alone, and draws the same row again. The helper
+  So where Cullet Mono draws the text, the variant uses the look `alone`
+  of its vtium.conf on the console, with `vtium-config look use`, and keeps
+  it with k in vtium's banner. The look names the reference set
+  `cullet-alone`, which holds Cullet Mono Regular alone, and the variant
+  draws the same row again. The helper
   then draws Cullet Mono's own glyphs, and a probe that Cullet Mono draws in
   the look must be the same, pixel for pixel, in both captures, and match no
   bitmap source's glyph. Where Terminus draws the text, the Nerd Fonts icon
@@ -100,15 +102,26 @@ TERMINUS_STRIKES = (12, 14, 16, 18, 20, 22, 24, 28, 32)
 TERMINUS = "default.terminus"
 CULLET_MONO = "default.cullet-mono"
 # The reference set the variants switch to where Cullet Mono draws the text
-# (guest/frits).
+# (guest/frits), and the look of their vtium.conf that names it, which the
+# variants use on the console with vtium-config look use
+# (guest/vtium-cullet-mono-N.conf).
 REFERENCE = "cullet-alone"
+REFERENCE_LOOK = "alone"
+# The line vtium logs once the countdown of a live trial is on screen, from
+# when k keeps the look (crates/vtium/src/app/words.rs, TRIAL_SHOWN).
+TRIAL_SHOWN = "The countdown of the live trial is on screen."
+# How long the case waits for the countdown once it has typed the screen's
+# command, and the event in which guest/screens/font-probe-alone.sh reports
+# look use's exit status and what look use printed.
+TRIAL_TIMEOUT = 60
+LOOK_USED = "T3-LOOK-USE "
 # The full package's features, which the cullet-mono variants' vtium is
 # built with, so its look default tries Cullet Mono first.
 FEATURES = "bidi,gpu,images"
 # The line vtium logs when Cullet Mono's cell at 16 pixels misses its
 # min-cell (crates/vtium/src/words.rs, chain_font_under_min_cell).
-MIN_CELL_MISS = ("look default: cullet-mono takes a 7x16 cell, under its min-cell 8x16; "
-                 "terminus draws.")
+MIN_CELL_MISS = ("look default: terminus draws in place of cullet-mono because the 7x16 "
+                 "character cell of cullet-mono is smaller than min-cell 8x16.")
 # The variant whose guest lacks the catalog's cullet-mono set, which the
 # built-in look does not read.
 REMOVED = "cullet-mono-removed-16"
@@ -567,8 +580,8 @@ BITMAP_CELL = (
 # draws in a fallback cell until a late answer comes. vtium calls the frit
 # a font set there (crates/vtium/src/app/words.rs).
 NOT_KNOWN = re.compile(r"the (?:frit|font set) ([^\s']+)'s (?:own cell|cell at \d+ pixels) is "
-                       r"not known \(.*\): it draws (?:in the display's cell|as wide as the "
-                       r"built-in font)")
+                       r"not known \(.*\)\. The font set draws (?:in the character cell of the "
+                       r"display|as wide as the built-in font)")
 
 
 def console_cell(log_text, frit, screen):
@@ -657,12 +670,25 @@ def vconsole_ignored(log_text, frit, kbd_font):
                            % (kbd_font, named[0]))
 
 
-def draw(vm, work, screen, last, log):
+def draw(vm, work, screen, last, log, keep=False):
     """Types `t3 SCREEN`, waits for the script to finish and returns the
     screen once it has settled and differs from `last`, saved in WORK,
     with the console's serial log up to the capture. The log ends at its
-    last whole line, so a line vtium was still writing is left out."""
+    last whole line, so a line vtium was still writing is left out. With
+    `keep`, the script asks for the live trial of a look, and the case
+    types k once vtium logs that the trial's countdown is on screen, as
+    a person keeps the look. A trial that never shows its countdown gets
+    no k, and the script's own report says why."""
+    with open(vm.serial, "rb") as f:
+        since = len(f.read())
     vm.type("t3 %s\n" % screen)
+    if keep:
+        try:
+            vm.wait_serial(TRIAL_SHOWN, timeout=TRIAL_TIMEOUT, since=since)
+        except RuntimeError as e:
+            log("%s: %s" % (screen, e))
+        else:
+            vm.type("k")
     vm.wait_event("T3-DONE %s" % screen, timeout=60)
     path = os.path.join(work, screen + ".ppm")
     img = wait_stable(vm, path, settle=2.0, timeout=90,
@@ -676,7 +702,7 @@ def draw(vm, work, screen, last, log):
 def run(v, vm, work, caps, errors, log):
     """The check CASE on a logged-in console: draws the probes, and where
     Cullet Mono draws the text draws them again with the reference set,
-    then judges the capture. As with every check without a golden, the case
+    then judges the capture. As with every check without a baseline, the case
     keeps its capture only when it passes, since a check with a capture
     passes; when it fails, `errors` says why, and the capture stays in
     WORK."""
@@ -700,12 +726,13 @@ def run(v, vm, work, caps, errors, log):
             found, faults = judge_terminus(img, cell, v["size"], glyphs, origin,
                                            v.get("color_emoji", False))
         else:
-            _, reference, serial = draw(vm, work, "font-probe-alone", img, log)
+            _, reference, serial = draw(vm, work, "font-probe-alone", img, log, keep=True)
             with open(vm.events, errors="replace") as f:
-                events = [e for e in f.read().splitlines() if e.startswith("T3-USE-FRIT ")]
-            if not events or events[-1].split()[1:] != ["set", REFERENCE]:
-                raise RuntimeError("vtium-config use-frit %s did not switch the console: %s"
-                                   % (REFERENCE, events[-1] if events else "no answer"))
+                events = [e for e in f.read().splitlines() if e.startswith(LOOK_USED)]
+            if not events or events[-1].split()[1:2] != ["0"]:
+                raise RuntimeError("vtium-config look use %s did not keep the look on the "
+                                   "console: %s" % (REFERENCE_LOOK,
+                                                    events[-1] if events else "no answer"))
             # Both captures are compared cell by cell, so they must be
             # drawn in one cell.
             alone = console_cell(serial, REFERENCE, "font-probe-alone")

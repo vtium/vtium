@@ -1,0 +1,11 @@
+size 40x4
+cursor 31,3
+flags AUTO_WRAP
+row 0 |marks |é|à|ô|ñ|ü|ç|Å|ž|ã̀||
+attr 0 0-5 fg=8
+row 1 |single|é|à|ô|ñ|ü|ç|Å|ž|ã̀||
+attr 1 0-5 fg=8
+row 2 |x     |x|x|x|x|x|x|x|x|x||
+attr 2 0-5 fg=8
+row 3 |words |café mañana|café mañana||
+attr 3 0-5 fg=8

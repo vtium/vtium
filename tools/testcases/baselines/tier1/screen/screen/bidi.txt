@@ -1,0 +1,18 @@
+size 40x9
+cursor 9,8
+flags AUTO_WRAP
+row 0 |Hebrew, typed alef first:|
+attr 0 0-24 fg=8
+row 1 |among Latin abc אבג xyz|
+attr 1 0-11 fg=8
+row 2 |a number    abc אבג 123 xyz|
+attr 2 0-11 fg=8
+row 3 |brackets    abc (אבג) xyz|
+attr 3 0-11 fg=8
+row 4 |all Hebrew  אבג (דהו) אבג|
+attr 4 0-11 fg=8
+row 5 ||
+row 6 |mode 2501, from the right edge:|
+attr 6 0-30 fg=8
+row 7 |אבג 123 דהו|
+row 8 |سلام 2026|

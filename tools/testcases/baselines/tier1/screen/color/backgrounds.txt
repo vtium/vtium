@@ -1,0 +1,21 @@
+size 40x2
+cursor 40,1
+flags AUTO_WRAP
+row 0 | 40   41   42   43   44   45   46   47|
+attr 0 0-4 bg=0
+attr 0 5-9 bg=1
+attr 0 10-14 bg=2
+attr 0 15-19 bg=3
+attr 0 20-24 bg=4
+attr 0 25-29 bg=5
+attr 0 30-34 bg=6
+attr 0 35-39 bg=7
+row 1 | 100  101  102  103  104  105  106  107|
+attr 1 0-4 bg=8
+attr 1 5-9 bg=9
+attr 1 10-14 bg=10
+attr 1 15-19 bg=11
+attr 1 20-24 bg=12
+attr 1 25-29 bg=13
+attr 1 30-34 bg=14
+attr 1 35-39 bg=15

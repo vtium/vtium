@@ -1,0 +1,58 @@
+size 40x21
+cursor 24,20
+flags AUTO_WRAP
+row 0 |The UDHR, Article 1:|
+attr 0 0-19 fg=8
+row 1 |Tất cả mọi người sinh ra đều được tự do|
+row 2 |và bình đẳng về nhân phẩm và quyền.|
+row 3 |Words for "are free and equal":|
+attr 3 0-30 fg=8
+row 4 |plain     đều được tự do và bình đẳng|
+attr 4 0-9 fg=8
+row 5 |bold      đều được tự do và bình đẳng|
+attr 5 0-9 fg=8
+attr 5 10-36 bold
+row 6 |italic    đều được tự do và bình đẳng|
+attr 6 0-9 fg=8
+attr 6 10-36 italic
+row 7 |b italic  đều được tự do và bình đẳng|
+attr 7 0-9 fg=8
+attr 7 10-36 bold italic
+row 8 |dim       đều được tự do và bình đẳng|
+attr 8 0-9 fg=8
+attr 8 10-36 dim
+row 9 |reverse   đều được tự do và bình đẳng|
+attr 9 0-9 fg=8
+attr 9 10-36 inverse
+row 10 |underline đều được tự do và bình đẳng|
+attr 10 0-9 fg=8
+attr 10 10-36 underline
+row 11 |double    đều được tự do và bình đẳng|
+attr 11 0-9 fg=8
+attr 11 10-36 underline=double
+row 12 |curly     đều được tự do và bình đẳng|
+attr 12 0-9 fg=8
+attr 12 10-36 underline=curly
+row 13 |dotted    đều được tự do và bình đẳng|
+attr 13 0-9 fg=8
+attr 13 10-36 underline=dotted
+row 14 |dashed    đều được tự do và bình đẳng|
+attr 14 0-9 fg=8
+attr 14 10-36 underline=dashed
+row 15 |red line  đều được tự do và bình đẳng|
+attr 15 0-9 fg=8
+attr 15 10-36 underline ul=#ff0000
+row 16 |struck    đều được tự do và bình đẳng|
+attr 16 0-9 fg=8
+attr 16 10-36 strike
+row 17 |overline  đều được tự do và bình đẳng|
+attr 17 0-9 fg=8
+attr 17 10-36 overline
+row 18 |raised    đều được tự do và bình đẳng|
+attr 18 0-9 fg=8
+attr 18 10-36 superscript
+row 19 |lowered   đều được tự do và bình đẳng|
+attr 19 0-9 fg=8
+attr 19 10-36 subscript
+row 20 |Unicode:  x² H₂O ᵃᵇᶜ ₐₑₒ|
+attr 20 0-9 fg=8

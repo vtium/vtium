@@ -48,6 +48,15 @@ pub(crate) fn content(line: &str) -> String {
     trim(&out).to_owned()
 }
 
+/// The kind word of a display group's heading, `[display-group NAME]`
+/// (ADR-1520 D8).
+pub(crate) const DISPLAY_GROUP: &str = "display-group";
+
+/// `head`, the kind word that a display group's heading had before
+/// [`DISPLAY_GROUP`]. For one release vtium reads `[head NAME]` as
+/// `[display-group NAME]`, and warns on its line (ADR-1520 D8).
+pub(crate) const OLD_DISPLAY_GROUP: &str = "head";
+
 /// The words of a section heading's text between its brackets, as the
 /// reader takes them: `[ rules ]` is `["rules"]`.
 pub(super) fn section_words(inner: &str) -> Vec<&str> {
@@ -229,7 +238,7 @@ pub(crate) fn takes(key: &str) -> Takes {
 /// a value out of bounds is an error in the section, never clamped
 /// (ADR-1403 D5). Each section key is of a kind this reads, which
 /// `every_section_key_is_of_a_kind_the_section_reader_checks` holds.
-pub(super) fn table_value(key: &'static Key, value: &str) -> Result<(), Problem> {
+pub fn table_value(key: &'static Key, value: &str) -> Result<(), Problem> {
     let bad = || Problem::BadValue {
         key: key.name,
         value: Quoted::new(value),

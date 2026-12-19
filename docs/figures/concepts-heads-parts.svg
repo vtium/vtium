@@ -26,7 +26,7 @@
 <!-- the head -->
 <rect x="360" y="56" width="260" height="340" rx="10" fill="#ffffff" stroke="#2f6fb0" stroke-width="2"/>
 <text x="490" y="80" font-size="15" text-anchor="middle" fill="#1f2933">head desk</text>
-<text x="490" y="98" font-size="12" text-anchor="middle" fill="#1f2933">its [head desk] section</text>
+<text x="490" y="98" font-size="12" text-anchor="middle" fill="#1f2933">its [display-group desk] section</text>
 <rect x="380" y="112" width="220" height="60" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="490" y="136" font-size="13" text-anchor="middle" fill="#1f2933">look</text>
 <text x="490" y="156" font-size="12" text-anchor="middle" fill="#1f2933">a font set and its size</text>

@@ -248,6 +248,7 @@ impl App {
                         return;
                     }
                 }
+                let mut target = h;
                 let changed = match (h, chord) {
                     // Under closed the count is fixed: the chord is taken,
                     // and does nothing (D1, D5).
@@ -264,17 +265,21 @@ impl App {
                             .and_then(|head| head.close_shown(visible))
                             .map(|console| console.id);
                         // Its session ended, and with it the hand-over it
-                        // began (ADR-1401 D16).
+                        // began (ADR-1401 D16), and the trial of a look it
+                        // asked for or the look it kept (`look_trial.rs`).
                         if let Some(id) = closed {
                             self.hand_over_session_ended(h, id);
-                        }
-                        // And the switch it made (ADR-1201 D11).
-                        if let Some(id) = closed.filter(|&id| {
-                            self.heads
-                                .get(h)
+                            let Some(current) = self.look_session_ended(h, id, now) else {
+                                return;
+                            };
+                            target = Some(current);
+                            if self
+                                .heads
+                                .get(current)
                                 .is_some_and(|head| head.switched == Some(id))
-                        }) {
-                            self.return_font(h, id);
+                            {
+                                self.restore_font(current, id);
+                            }
                         }
                         closed.is_some()
                     }
@@ -282,7 +287,7 @@ impl App {
                         .and_then(|h| self.heads.get_mut(h))
                         .is_some_and(|head| head.console_chord(chord, visible)),
                 };
-                if let Some(h) = h.filter(|_| changed) {
+                if let Some(h) = target.filter(|_| changed) {
                     self.relayout(h);
                     if let Some(head) = self.heads.get_mut(h) {
                         head.hover(ctrl);

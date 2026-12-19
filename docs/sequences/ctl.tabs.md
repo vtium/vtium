@@ -30,8 +30,9 @@ DECSTR keeps the tab stops, and RIS returns them to a stop every 8 columns.
 These tests check what vtium does with the sequences on this page.
 
 - `tab_stops_are_set_cleared_and_followed` in [crates/vtium-term/tests/screen.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/screen.rs)
-- [tools/conformance/vtium/cases/tabs-cht-cbt-tbc.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/tabs-cht-cbt-tbc.case)
-- [tools/conformance/vtium/cases/tabs-hts.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/tabs-hts.case)
+- [tools/conformance/corpus/cases/tabs-cht-cbt-tbc.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/tabs-cht-cbt-tbc.case)
+- [tools/conformance/corpus/cases/tabs-hts.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/tabs-hts.case)
+- [tools/conformance/corpus/cases/tabs.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/tabs.bin)
 
 ## Where to read more
 

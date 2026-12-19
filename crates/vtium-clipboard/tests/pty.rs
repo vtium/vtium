@@ -328,7 +328,7 @@ fn copy_reads_standard_input_and_notes_text_that_is_not_utf_8() {
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     assert_eq!(
         stderr(&out),
-        "vtium-clipboard: The text is not all valid UTF-8. vtium shows the replacement character U+FFFD in place of the bytes that are not valid UTF-8.\n"
+        "vtium-clipboard: The text contains invalid UTF-8. vtium displays the replacement character U+FFFD for invalid byte sequences.\n"
     );
     assert_eq!(written, written_for("aP9p"));
 }

@@ -13,7 +13,7 @@ use std::fmt;
 /// give the size of a font's character cells, after a font switch or a
 /// text area request. It shows until the output flows again.
 pub const OUTPUT_PAUSED: &str =
-    "Output paused: vtium is waiting for the font helper to measure this font.";
+    "Output paused: vtium waits for the font helper to measure this font.";
 
 /// The start's journal line for a `font-name` whose value, `name`, is no
 /// font set's name, while the font set `set`'s name differs from it only
@@ -21,7 +21,7 @@ pub const OUTPUT_PAUSED: &str =
 /// the words check-config uses ([`crate::check::words::other_case`]).
 pub fn font_set_in_other_case(name: &str, set: &str) -> String {
     format!(
-        "No font set is named {name:?}. {other_case}",
+        "No font set named {name:?} was found. {other_case}",
         other_case = crate::check::words::other_case(set)
     )
 }
@@ -45,7 +45,7 @@ pub fn chain_font_missing<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "look {look}: {font} cannot draw, because its font file {path} is missing; {next} draws."
+        "look {look}: using {next} instead of {font} because the font file {path} is missing."
     ))
 }
 
@@ -64,7 +64,7 @@ pub fn chain_font_inactive<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "look {look}: {font} cannot draw, because its font file {path} is not an active font; {next} draws."
+        "look {look}: using {next} instead of {font} because the font file {path} is inactive."
     ))
 }
 
@@ -84,7 +84,7 @@ pub fn chain_font_unread<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "look {look}: {font} cannot draw, so {next} draws in its place. {why}"
+        "look {look}: using {next} instead of {font}. {why}"
     ))
 }
 
@@ -103,7 +103,7 @@ pub fn chain_font_under_min_cell<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "look {look}: {font} takes a {cell} cell, under its min-cell {min}; {next} draws."
+        "look {look}: {next} draws in place of {font} because the {cell} character cell of {font} is smaller than min-cell {min}."
     ))
 }
 
@@ -113,7 +113,7 @@ pub fn chain_font_under_min_cell<R>(
 #[cfg(feature = "gpu")]
 pub fn gpu_cannot_import(display: &str, why: &str) -> String {
     format!(
-        "Display {display}: the GPU cannot draw straight into the buffers it shows ({why}), so it draws them through a copy."
+        "Display {display}: the GPU draws the frames through a copy. The GPU cannot draw straight into the buffers of the display ({why})."
     )
 }
 
@@ -124,7 +124,7 @@ pub fn gpu_cannot_import(display: &str, why: &str) -> String {
 #[cfg(feature = "gpu")]
 pub fn gpu_frame_dropped(display: &str, why: &str) -> String {
     format!(
-        "Display {display}: a frame failed on the GPU path ({why}), so vtium drops it and draws the next frame whole. Later failures of this display's frames are not logged."
+        "Display {display}: vtium drops a frame that failed on the GPU path ({why}), and draws the next frame whole. vtium does not log the later failures of frames on this display."
     )
 }
 
@@ -132,7 +132,9 @@ pub fn gpu_frame_dropped(display: &str, why: &str) -> String {
 /// buffers to those its head's drawing path asks for, for `why`.
 #[cfg(feature = "gpu")]
 pub fn gpu_buffers_unchanged(display: &str, why: &str) -> String {
-    format!("Display {display}: cannot change the buffers its head draws into ({why}).")
+    format!(
+        "Display {display}: vtium cannot change the buffers that the display group draws into ({why})."
+    )
 }
 
 /// Text that `i32::run` shows or passes on.
@@ -144,7 +146,7 @@ pub fn vt_cannot_mark_keep<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "{tty} is not a VT, so vtium cannot mark it to keep a login prompt off it (closed policy)"
+        "vtium cannot mark {tty} to keep a login prompt away, because {tty} is not a VT (closed policy)"
     ))
 }
 
@@ -155,7 +157,7 @@ pub fn cannot_write_if_fails<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "cannot write {marker}: {e}; if vtium fails, a login prompt starts on this VT although the policy is closed"
+        "cannot write {marker}: {e}. If vtium fails, a login prompt starts on this VT, although the policy is closed."
     ))
 }
 
@@ -166,7 +168,7 @@ pub fn cannot_remove_if_fails<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "cannot remove {marker}: {e}; if vtium fails, no login prompt starts on this VT"
+        "cannot remove {marker}: {e}. If vtium fails, no login prompt starts on this VT."
     ))
 }
 
@@ -184,7 +186,7 @@ pub const MODIFIER_OTHER_THAN_SHIFT: &str =
 pub const KEY_NAME_XKB_DOES: &str = "a key name xkb does not know";
 
 /// An error that `keysym` gives.
-pub const KEY_NAME_WRONG_CASE: &str = "a key name in the wrong case; key names are case-sensitive";
+pub const KEY_NAME_WRONG_CASE: &str = "a key name in the wrong case. Key names are case-sensitive.";
 
 /// A warning that `off_at_start` logs.
 pub fn turned_off_boot_kernel<R>(
@@ -192,7 +194,7 @@ pub fn turned_off_boot_kernel<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium is turned off for this boot: the kernel command line sets {enable}=0. vtium.conf's policy is closed, so no login prompt starts on this VT. Remove {enable}=0 from the kernel command line to start vtium again."
+        "vtium is off for this boot, because the kernel command line sets {enable}=0. No login prompt starts on this VT, because the policy in vtium.conf is closed. To start vtium again, remove {enable}=0 from the kernel command line."
     ))
 }
 
@@ -202,7 +204,7 @@ pub fn turned_off_boot_kernel_2<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium is turned off for this boot: the kernel command line sets {enable}=0. Remove {enable}=0 from the kernel command line to start vtium again."
+        "vtium is off for this boot, because the kernel command line sets {enable}=0. To start vtium again, remove {enable}=0 from the kernel command line."
     ))
 }
 
@@ -239,7 +241,7 @@ pub fn drawing_process_cannot_reach<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium's drawing process cannot reach vtium's root process: {e}"
+        "vtium's rendering process cannot reach its root process: {e}"
     ))
 }
 
@@ -261,15 +263,16 @@ pub fn drawing_thread_still_waiting<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "{running} drawing thread(s) are still waiting on the GPU driver, so vtium exits at once, without its usual clean-up"
+        "vtium exits at once, without its usual clean-up, because {running} drawing thread(s) still wait for the GPU driver"
     ))
 }
 
 /// An error that `run_kernel` gives.
-pub const SEAT_KEPT_VT_DID: &str = "the seat kept the VT it did not choose";
+pub const SEAT_KEPT_VT_DID: &str = "the seat kept a VT that vtium did not choose";
 
 /// An error line that `run` logs.
-pub const KEYMAP_CANNOT_READ_KEYBOARD: &str = "no keymap, so vtium cannot read the keyboard";
+pub const KEYMAP_CANNOT_READ_KEYBOARD: &str =
+    "vtium cannot read the keyboard, because vtium has no keymap";
 
 /// A warning that `run` logs.
 pub fn cannot_list_devices<R>(
@@ -298,7 +301,7 @@ pub fn focus_mark_old_key<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "focus-mark is an old key: use osd and osd-timeout instead (focus-mark = {old} is read as their equivalent)"
+        "focus-mark is an old key. Use osd and osd-timeout instead. vtium reads focus-mark = {old} as the same osd settings."
     ))
 }
 
@@ -314,7 +317,7 @@ pub fn head_draws_without_gpu<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {name}: {why}, so it draws without the GPU"
+        "display-group {name}: the display group draws without the GPU, because {why}"
     ))
 }
 
@@ -325,7 +328,7 @@ pub fn head_gpu_driver_did<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "head {name}: the GPU driver did not release the head within {let_go_ms} ms; vtium goes on without waiting"
+        "display-group {name}: the GPU driver did not release the display group within {let_go_ms} ms. vtium goes on and does not wait."
     ))
 }
 
@@ -336,7 +339,7 @@ pub fn head_frames_compose_mean(
     as_micros: impl fmt::Display,
     as_micros2: impl fmt::Display,
 ) -> String {
-    format!("head {name}: {frames} frames, compose mean {as_micros} max {as_micros2} us")
+    format!("display-group {name}: {frames} frames, compose mean {as_micros} max {as_micros2} us")
 }
 
 /// Text that `Figures::line` shows or passes on.
@@ -351,7 +354,7 @@ pub fn key_echoes_key_present(
 /// Text that `theme_refused_line` shows or passes on.
 pub fn treats_pointer_theme_missing(theme: impl fmt::Display, check: impl fmt::Display) -> String {
     format!(
-        "{theme}: vtium treats this pointer theme as missing, because {check} So vtium draws its own pointer pictures."
+        "{theme}: vtium draws its own pointer pictures. vtium treats this pointer theme as missing because {check}"
     )
 }
 
@@ -362,12 +365,12 @@ pub fn does_read_pointer_file(path: impl fmt::Display, because: impl fmt::Displa
 
 /// An error that `bytes` gives.
 pub fn reading_failed(e: impl fmt::Display) -> String {
-    format!("reading it failed ({e}).")
+    format!("vtium cannot read the file ({e}).")
 }
 
 /// An error that `bytes` gives.
 pub fn longer_than_mib(value: impl fmt::Display) -> String {
-    format!("it is longer than {value} MiB.")
+    format!("the file is longer than {value} MiB.")
 }
 
 /// An error that `Reply::frame` gives.
@@ -389,7 +392,7 @@ pub const FONT_HELPER_SENT_PICTURE_2: &str =
 /// An error that `Reply::picture` gives.
 pub fn font_helper_sent_picture(size: impl fmt::Display) -> String {
     format!(
-        "the font helper sent a picture for cells {size} pixels tall, which vtium did not ask for"
+        "the font helper sent a picture for character cells {size} pixels tall, and vtium did not ask for that size"
     )
 }
 
@@ -428,7 +431,7 @@ pub fn pointer_file_has_picture(
     them: impl fmt::Display,
 ) -> String {
     format!(
-        "The pointer file {path} has no picture for the {listed} {shapes}, so vtium draws its own pictures for {them}."
+        "vtium draws its own pictures for the {listed} {shapes}, because the pointer file {path} has no picture for {them}."
     )
 }
 
@@ -439,7 +442,7 @@ pub fn font_helper_cannot_draw(
     why: impl fmt::Display,
 ) -> String {
     format!(
-        "The font helper cannot draw the {shape} shape from {path}, because {why}. vtium draws its own picture for that shape."
+        "vtium draws its own picture for the {shape} shape. The font helper cannot draw that shape from {path}, because {why}."
     )
 }
 
@@ -450,21 +453,21 @@ pub fn does_use_picture_because(
     why: impl fmt::Display,
 ) -> String {
     format!(
-        "vtium does not use the {shape} picture from {path}, because {why}. It draws its own picture for that shape."
+        "vtium draws its own picture for the {shape} shape. vtium does not use the picture from {path}, because {why}."
     )
 }
 
 /// Text that `lost_line` shows or passes on.
 pub fn font_helper_cannot_draw_2(path: impl fmt::Display, why: impl fmt::Display) -> String {
     format!(
-        "The font helper cannot draw the pointer file {path}, so vtium draws its own pictures for the shapes it has no picture for yet. The reason: {why}."
+        "vtium draws its own pictures for each shape that has no picture yet. The font helper cannot draw the pointer file {path}, because {why}."
     )
 }
 
 /// Text that `unusable_line` shows or passes on.
 pub fn pointer_file_neither_svg(path: impl fmt::Display) -> String {
     format!(
-        "The pointer file {path} is neither an SVG file nor a folder that holds a cursors folder, so vtium draws its own pointer pictures."
+        "vtium draws its own pointer pictures. The pointer file {path} is not an SVG file, and not a folder that holds a cursors folder."
     )
 }
 
@@ -474,7 +477,7 @@ pub fn does_read_pointer_file_2<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "vtium does not read the pointer file {path}, because it is missing."
+        "vtium does not read the pointer file {path}, because the file is missing."
     ))
 }
 
@@ -482,26 +485,27 @@ pub fn does_read_pointer_file_2<R>(
 pub const KEY_SUSPEND_LOGIND_TOOK: &str = "key-suspend: logind took the request";
 
 /// A warning that `System::suspend` logs.
-pub const KEY_SUSPEND_WRITING_MEM: &str = "key-suspend: writing mem to /sys/power/state";
+pub const KEY_SUSPEND_WRITING_MEM: &str = "key-suspend: vtium writes mem to /sys/power/state";
 
 /// A warning that `press` logs.
-pub const KEY_REBOOT_ASKING_INIT: &str = "key-reboot: asking init to reboot";
+pub const KEY_REBOOT_ASKING_INIT: &str = "key-reboot: vtium asks init to reboot";
 
 /// A warning that `press` logs.
-pub const KEY_REBOOT_RESTARTING_KERNEL: &str = "key-reboot: restarting the kernel at once";
+pub const KEY_REBOOT_RESTARTING_KERNEL: &str = "key-reboot: vtium restarts the kernel at once";
 
 /// A warning that `press` logs.
-pub const KEY_POWER_OFF_ASKING: &str = "key-power-off: asking init to power off";
+pub const KEY_POWER_OFF_ASKING: &str = "key-power-off: vtium asks init to power off";
 
 /// A warning that `press` logs.
-pub const KEY_SUSPEND_LAST_SUSPEND: &str = "key-suspend: the last suspend has not woken yet";
+pub const KEY_SUSPEND_LAST_SUSPEND: &str =
+    "key-suspend: the system has not woken from the last suspend yet";
 
 /// A warning that `press` logs.
-pub const KEY_SUSPEND_SUSPENDING: &str = "key-suspend: suspending";
+pub const KEY_SUSPEND_SUSPENDING: &str = "key-suspend: vtium suspends the system";
 
 /// A warning that `ctrl_alt_del` logs.
 pub const KEY_REBOOT_CANNOT_READ: &str =
-    "key-reboot: cannot read /proc/sys/kernel/ctrl-alt-del; asking init";
+    "key-reboot: vtium cannot read /proc/sys/kernel/ctrl-alt-del, and asks init to reboot";
 
 /// A warning that `ctrl_alt_del` logs.
 pub fn key_reboot_cannot_open<R>(
@@ -509,7 +513,7 @@ pub fn key_reboot_cannot_open<R>(
     out: impl FnOnce(fmt::Arguments<'_>) -> R,
 ) -> R {
     out(format_args!(
-        "key-reboot: cannot open /proc/sys/kernel/ctrl-alt-del ({e}); asking init"
+        "key-reboot: vtium cannot open /proc/sys/kernel/ctrl-alt-del ({e}), and asks init to reboot"
     ))
 }
 
@@ -517,7 +521,7 @@ pub fn key_reboot_cannot_open<R>(
 /// nothing, since vtium draws the mouse pointer into the picture anyway.
 pub fn soft_cursor_no_effect<R>(out: impl FnOnce(fmt::Arguments<'_>) -> R) -> R {
     out(format_args!(
-        "soft-cursor has no effect: vtium always draws the mouse pointer into the picture"
+        "soft-cursor changes nothing, because vtium always draws the mouse pointer into the picture"
     ))
 }
 

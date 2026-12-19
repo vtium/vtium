@@ -2,7 +2,7 @@
 //! of them (ADR-1401 D3, D7; ADR-1403 D3, D4, D5).
 //!
 //! Above the first section come the top-level keys, `version = 1` and
-//! `policy`, in either order. Then come sections: `[head NAME]` with a
+//! `policy`, in either order. Then come sections: `[display-group NAME]` with a
 //! head's keys, and `[rules]` with one rule a line; vtium.conf adds
 //! `[look NAME]`, with a look's keys. A CRLF line ending is a newline. `#`
 //! starts a comment at the start of a line or after a blank (a space or a
@@ -49,11 +49,11 @@ use crate::outcome::scope;
 mod lines;
 mod parser;
 
-pub use lines::escape_label;
 pub(crate) use lines::{
-    CONF_HEAD_KEYS, POLICY, RESERVED, Takes, VTLOOK, blanks, content, content_range, good_name,
-    key_value, range, rule_line, rules_heading, takes,
+    CONF_HEAD_KEYS, DISPLAY_GROUP, OLD_DISPLAY_GROUP, POLICY, RESERVED, Takes, VTLOOK, blanks,
+    content, content_range, good_name, key_value, range, rule_line, rules_heading, takes,
 };
+pub use lines::{escape_label, table_value};
 
 /// A valid head file, or what survives of one, and what its check found.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -316,6 +316,8 @@ struct Parser {
     scopes: Vec<Scope>,
     policies: Vec<PolicyLine>,
     warnings: Vec<Warning>,
+    /// Notes the reading found, such as an old heading's (ADR-1520 D8).
+    notes: Vec<Note>,
     section: Option<Section>,
     versioned: bool,
     /// The top-level keys set.
@@ -346,10 +348,9 @@ fn keep_first<T>(findings: &mut Vec<T>) -> usize {
     past
 }
 
-/// What survives, with the warnings its reading found and the findings
-/// over its rules.
-fn findings(config: Config, mut warnings: Vec<Warning>) -> Parsed {
-    let mut notes = Vec::new();
+/// What survives, with the warnings and notes its reading found and the
+/// findings over its rules.
+fn findings(config: Config, mut warnings: Vec<Warning>, mut notes: Vec<Note>) -> Parsed {
     for (i, rule) in config.rules.iter().enumerate() {
         let earlier = config.rules.get(..i).unwrap_or_default();
         if let Some(by) = earlier

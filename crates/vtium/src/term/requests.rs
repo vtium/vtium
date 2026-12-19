@@ -2,7 +2,8 @@
 //! font, a grid, a display and a blank, each a [`Request`] that
 //! [`Local::request`] gives. And what the compositor answers, each an
 //! [`Answer`] that [`Local::answer`] takes: a hold of the replies and its
-//! end, the live trial, and the search for a text area that waits.
+//! end, the outcome of a trial of a look, and the search for a text area
+//! that waits.
 //!
 //! The font, the grid and the blank are the head's, and only the console
 //! the head shows may change them. So a hidden console's requests of
@@ -12,7 +13,7 @@
 //! References:
 //! - ADR-1400 D4, "One process for each session": what crosses from a session to the compositor, and the requests the head or vtium answers.
 
-use vtium_term::{BlankRequest, DisplayRequest, FontRequest, GridRequest};
+use vtium_term::{BlankRequest, DisplayRequest, GridRequest, TrialOutcome};
 
 #[cfg(doc)]
 use super::Local;
@@ -26,9 +27,13 @@ pub enum Request {
     /// The selection that OSC 52 set, as UTF-8 text. The compositor holds
     /// it for a paste, or drops it under `no-clipboard-write`.
     Clipboard(Vec<u8>),
-    /// The font set that OSC 50 asked for, with the live trial it starts
-    /// or ends.
-    Font(FontRequest),
+    /// The font set, outline family or font file that OSC 50 asked for,
+    /// by name.
+    Font(String),
+    /// The vtium.conf text of the look that OSC 50's `trial:look:` asked
+    /// to try. It is a request of [`Kind::Font`], since the trial changes
+    /// what the head draws.
+    Look(String),
     /// The text area that XTWINOPS 8 asked for.
     Grid(GridRequest),
     /// setBackground or setForeground.
@@ -76,12 +81,12 @@ pub enum Answer<'a> {
     /// End the hold and send the held replies to the program, answered
     /// from the cell and the grid the console has now.
     SendHeldReplies,
-    /// vtium-config's live trial of the font set `name` runs, drawn at
-    /// `points`: 0 for the automatic size and `None` for a size in
-    /// pixels. OSC 50's `trial:?` reports it.
-    Trial { name: &'a str, points: Option<u32> },
-    /// No live trial runs.
-    NoTrial,
+    /// How the last trial of the look `name` went, which OSC 50's
+    /// `trial:?` reports until the next trial starts.
+    TrialOutcome {
+        outcome: TrialOutcome,
+        name: &'a str,
+    },
     /// The font the head draws the console in is `name`, which OSC 50's
     /// query reports. A name that OSC 50 does not take, such as a font
     /// file's path or a family, is reported as no name.
@@ -108,9 +113,35 @@ pub enum Answer<'a> {
 mod fold {
     use super::super::words;
     use vtium_session_protocol as protocol;
-    use vtium_term::{BlankTimeout, DisplayRequest, Extent, FontTrial};
+    use vtium_term::{BlankTimeout, DisplayRequest, Extent, TrialOutcome};
 
     use super::{Answer, Request};
+
+    /// The outcome of a trial of a look, as the protocol carries it.
+    pub(crate) fn outcome_to(o: TrialOutcome) -> protocol::TrialOutcome {
+        match o {
+            TrialOutcome::Running => protocol::TrialOutcome::Running,
+            TrialOutcome::Kept => protocol::TrialOutcome::Kept,
+            TrialOutcome::Reverted => protocol::TrialOutcome::Reverted,
+            TrialOutcome::TimedOut => protocol::TrialOutcome::TimedOut,
+            TrialOutcome::Inactive => protocol::TrialOutcome::Inactive,
+            TrialOutcome::Invalid => protocol::TrialOutcome::Invalid,
+            TrialOutcome::Busy => protocol::TrialOutcome::Busy,
+        }
+    }
+
+    /// The outcome the protocol carries, as vtium-term says it.
+    fn outcome_from(o: protocol::TrialOutcome) -> TrialOutcome {
+        match o {
+            protocol::TrialOutcome::Running => TrialOutcome::Running,
+            protocol::TrialOutcome::Kept => TrialOutcome::Kept,
+            protocol::TrialOutcome::Reverted => TrialOutcome::Reverted,
+            protocol::TrialOutcome::TimedOut => TrialOutcome::TimedOut,
+            protocol::TrialOutcome::Inactive => TrialOutcome::Inactive,
+            protocol::TrialOutcome::Invalid => TrialOutcome::Invalid,
+            protocol::TrialOutcome::Busy => TrialOutcome::Busy,
+        }
+    }
 
     fn extent_to(e: Extent) -> Option<protocol::Extent> {
         Some(match e {
@@ -126,23 +157,6 @@ mod fold {
             protocol::Extent::Keep => Extent::Keep,
             protocol::Extent::Display => Extent::Display,
             protocol::Extent::Cells(n) => Extent::Cells(usize::from(n)),
-        }
-    }
-
-    fn trial_to(t: FontTrial) -> protocol::FontTrial {
-        match t {
-            FontTrial::Start { points } => protocol::FontTrial::Start { points },
-            FontTrial::Keep => protocol::FontTrial::Keep,
-            FontTrial::Back => protocol::FontTrial::Back,
-        }
-    }
-
-    #[cfg(test)]
-    fn trial_from(t: protocol::FontTrial) -> FontTrial {
-        match t {
-            protocol::FontTrial::Start { points } => FontTrial::Start { points },
-            protocol::FontTrial::Keep => FontTrial::Keep,
-            protocol::FontTrial::Back => FontTrial::Back,
         }
     }
 
@@ -187,10 +201,8 @@ mod fold {
             match self {
                 Request::Bell => Some((M::Bell, None)),
                 Request::Clipboard(bytes) => text(protocol::TextKind::Clipboard, bytes),
-                Request::Font(font) => text(
-                    protocol::TextKind::Font(font.trial.map(trial_to)),
-                    font.name.as_bytes(),
-                ),
+                Request::Font(name) => text(protocol::TextKind::Font, name.as_bytes()),
+                Request::Look(look) => text(protocol::TextKind::Look, look.as_bytes()),
                 Request::Grid(grid) => Some((
                     M::Resize {
                         cols: extent_to(grid.cols)?,
@@ -221,7 +233,7 @@ mod fold {
         #[cfg(test)]
         pub fn from_message(message: &protocol::FromSession, text: &[u8]) -> Option<Request> {
             use protocol::FromSession as M;
-            use vtium_term::{BlankRequest, FontRequest, GridRequest};
+            use vtium_term::{BlankRequest, GridRequest};
             Some(match *message {
                 M::Bell => Request::Bell,
                 M::Text {
@@ -229,12 +241,13 @@ mod fold {
                     ..
                 } => Request::Clipboard(text.to_vec()),
                 M::Text {
-                    kind: protocol::TextKind::Font(trial),
+                    kind: protocol::TextKind::Font,
                     ..
-                } => Request::Font(FontRequest {
-                    name: std::str::from_utf8(text).ok()?.to_owned(),
-                    trial: trial.map(trial_from),
-                }),
+                } => Request::Font(std::str::from_utf8(text).ok()?.to_owned()),
+                M::Text {
+                    kind: protocol::TextKind::Look,
+                    ..
+                } => Request::Look(std::str::from_utf8(text).ok()?.to_owned()),
                 M::Resize { cols, rows } => Request::Grid(GridRequest {
                     cols: extent_from(cols),
                     rows: extent_from(rows),
@@ -266,24 +279,20 @@ mod fold {
             match self {
                 Answer::HoldReplies => Some((M::HoldReplies(true), None)),
                 Answer::SendHeldReplies => Some((M::HoldReplies(false), None)),
-                Answer::Trial { name, points } => Some((
-                    M::Trial {
-                        bytes: named(name).filter(|&n| n != 0)?,
-                        points: *points,
-                    },
-                    Some(name.as_bytes().to_vec()),
-                )),
-                Answer::NoTrial => Some((
-                    M::Trial {
-                        bytes: 0,
-                        points: None,
-                    },
-                    None,
-                )),
                 Answer::FontName(name) => {
                     let bytes = named(name)?;
                     Some((
                         M::FontName { bytes },
+                        (bytes != 0).then(|| name.as_bytes().to_vec()),
+                    ))
+                }
+                Answer::TrialOutcome { outcome, name } => {
+                    let bytes = named(name)?;
+                    Some((
+                        M::Outcome {
+                            outcome: outcome_to(*outcome),
+                            bytes,
+                        },
                         (bytes != 0).then(|| name.as_bytes().to_vec()),
                     ))
                 }
@@ -309,12 +318,11 @@ mod fold {
             match *message {
                 M::HoldReplies(true) => take(Answer::HoldReplies),
                 M::HoldReplies(false) => take(Answer::SendHeldReplies),
-                M::Trial { bytes: 0, .. } => take(Answer::NoTrial),
-                M::Trial { points, .. } => take(Answer::Trial {
-                    name: name()?,
-                    points,
-                }),
                 M::FontName { .. } => take(Answer::FontName(name()?)),
+                M::Outcome { outcome, .. } => take(Answer::TrialOutcome {
+                    outcome: outcome_from(outcome),
+                    name: name()?,
+                }),
                 M::Answered(protocol::Asked::Grid) => take(Answer::GridDone),
                 _ => return Ok(false),
             }
@@ -372,7 +380,7 @@ mod tests {
             .map(|r| match r {
                 Request::Bell => Kind::Bell,
                 Request::Clipboard(_) => Kind::Clipboard,
-                Request::Font(_) => Kind::Font,
+                Request::Font(_) | Request::Look(_) => Kind::Font,
                 Request::Grid(_) => Kind::Grid,
                 Request::Display(_) => Kind::Display,
                 Request::Blank(_) => Kind::Blank,
@@ -448,8 +456,9 @@ mod tests {
     }
 
     // The answers reach the session's terminal: the hold of the replies
-    // and its end, the live trial, and the search for a text area that
-    // waits, which keeps the program's output back until it ends.
+    // and its end, the outcome of a trial of a look, and the search for a
+    // text area that waits, which keeps the program's output back until it
+    // ends.
     #[test]
     fn the_answers_reach_the_sessions_terminal() {
         let mut local = session();
@@ -458,20 +467,14 @@ mod tests {
         local.answer(Answer::SendHeldReplies);
         assert!(!local.replies_held());
         let mut trial = Vec::new();
-        local.answer(Answer::Trial {
-            name: "unscii-8",
-            points: Some(12),
+        local.answer(Answer::TrialOutcome {
+            outcome: TrialOutcome::Kept,
+            name: "warm",
         });
         local
             .term_mut()
             .parse(b"\x1b]50;trial:?\x07", &mut |r| trial.extend_from_slice(r));
-        assert_eq!(trial, b"\x1b]50;trial:12:unscii-8\x07");
-        trial.clear();
-        local.answer(Answer::NoTrial);
-        local
-            .term_mut()
-            .parse(b"\x1b]50;trial:?\x07", &mut |r| trial.extend_from_slice(r));
-        assert_eq!(trial, b"\x1b]50;trial:\x07");
+        assert_eq!(trial, b"\x1b]50;trial:kept:warm\x07");
         let request = GridRequest {
             cols: vtium_term::Extent::Cells(10),
             rows: vtium_term::Extent::Keep,
@@ -495,22 +498,13 @@ mod tests {
     #[test]
     #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
     fn each_request_and_answer_crosses_in_its_message_and_back() {
-        use vtium_term::{BlankRequest, DisplayRequest, Extent, FontRequest, FontTrial};
+        use vtium_term::{BlankRequest, DisplayRequest, Extent};
         let requests = [
             Request::Bell,
             Request::Clipboard(b"hi".to_vec()),
-            Request::Font(FontRequest {
-                name: "unscii-8".to_owned(),
-                trial: Some(FontTrial::Start { points: Some(12) }),
-            }),
-            Request::Font(FontRequest {
-                name: String::new(),
-                trial: Some(FontTrial::Back),
-            }),
-            Request::Font(FontRequest {
-                name: "x".to_owned(),
-                trial: None,
-            }),
+            Request::Font("unscii-8".to_owned()),
+            Request::Font(String::new()),
+            Request::Look("[look warm]\npalette = nord\n".to_owned()),
             Request::Grid(GridRequest {
                 cols: Extent::Cells(80),
                 rows: Extent::Display,
@@ -545,18 +539,21 @@ mod tests {
         let answers = [
             Answer::HoldReplies,
             Answer::SendHeldReplies,
-            Answer::Trial {
-                name: "unscii-8",
-                points: Some(0),
-            },
-            Answer::Trial {
-                name: "unscii-8",
-                points: None,
-            },
-            Answer::NoTrial,
             Answer::FontName("unscii-8"),
             Answer::FontName(""),
             Answer::GridDone,
+            Answer::TrialOutcome {
+                outcome: vtium_term::TrialOutcome::Running,
+                name: "warm",
+            },
+            Answer::TrialOutcome {
+                outcome: vtium_term::TrialOutcome::TimedOut,
+                name: "warm",
+            },
+            Answer::TrialOutcome {
+                outcome: vtium_term::TrialOutcome::Invalid,
+                name: "",
+            },
         ];
         for answer in answers {
             let (message, text) = answer.message().unwrap();
@@ -575,11 +572,10 @@ mod tests {
 
     /// The loop's files that take a session's requests and give the
     /// compositor's answers.
-    const ASKING: [(&str, &str); 10] = [
+    const ASKING: [(&str, &str); 9] = [
         ("app/sessions.rs", include_str!("../app/sessions.rs")),
         ("app/window_ops.rs", include_str!("../app/window_ops.rs")),
         ("app/fonts.rs", include_str!("../app/fonts.rs")),
-        ("app/trial.rs", include_str!("../app/trial.rs")),
         ("app/hand_over.rs", include_str!("../app/hand_over.rs")),
         ("app/blanking.rs", include_str!("../app/blanking.rs")),
         ("app/displays.rs", include_str!("../app/displays.rs")),

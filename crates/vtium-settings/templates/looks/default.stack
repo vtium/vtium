@@ -21,13 +21,13 @@
 # - ADR-1204 D16: the look's layers, Cullet Mono's icons among them.
 # - ADR-1209 D4: Cullet Mono's icons cover the segmented digits too.
 
-source=outline:/usr/share/vtium/fonts/CulletMono-Regular.ttf
+source=outline:/usr/share/vtium/fonts/CulletMono-Regular.ttf # role=symbols
 sha256=3d1673cd2735315db087d451a97f6a99bb6ed92af4721f3e99feef7cad042cb3
 url=https://github.com/vtium/vtium/tree/main/tools/cullet-mono
 cover=U+E000-U+F8FF
 cover=U+F0001-U+F1AF0
 cover=U+1FBF0-U+1FBF9
-source=outline:/usr/share/vtium/fonts/CulletMono-Bold.ttf
+source=outline:/usr/share/vtium/fonts/CulletMono-Bold.ttf # role=symbols
 style=bold
 sha256=3879e6b49972c71fb4ef7ee30ac9f0442879bfc29e18aee94096aedf2cb23ee2
 url=https://github.com/vtium/vtium/tree/main/tools/cullet-mono

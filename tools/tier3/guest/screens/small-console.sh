@@ -1,3 +1,4 @@
+# covers: sgr.palette, sgr.underline-style, text.sprites
 # A console on a small display, every line at most 40 columns: a ruler to
 # column 40, a listing in ls's colors, the 16 background colors, styled
 # words, a box of sprite lines, Latin-1, the underline styles and a bar of

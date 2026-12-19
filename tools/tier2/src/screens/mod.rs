@@ -1,6 +1,6 @@
-//! Tier 2's screens, each with the golden that judges it.
+//! Tier 2's screens, each with the baseline that judges it.
 //!
-//! The first goldens were drawn with an outline font, DejaVu Sans Mono
+//! The first baselines were drawn with an outline font, DejaVu Sans Mono
 //! through FreeType; two of them judge vtium where no outline glyph shows,
 //! the two block screens, which hold only sprites and spaces. vtium's own
 //! screens follow: text in unifont, color glyphs from an RGBA strike of a
@@ -47,8 +47,9 @@ mod pointer;
 mod slide;
 mod small;
 mod text;
+pub(crate) mod traces;
 
-/// A screen, whose golden is `tools/tier2/goldens/<name>.ppm`.
+/// A screen, whose baseline is `tools/tier2/baselines/<name>.ppm`.
 #[derive(Clone, Copy, Debug)]
 pub struct Case {
     pub screen: Screen,
@@ -61,7 +62,7 @@ pub struct Case {
 /// `<name>@gpu`, and a run with no GL reports it as not run.
 ///
 /// References:
-/// - ADR-1304, Verification, "Tier 2 judges each filter": sharpen against tier 2's own Rust version of its formula, curvature and glow against vtium's own goldens drawn on the GPU path alone; "The reach holds across tiles".
+/// - ADR-1304, Verification, "Tier 2 judges each filter": sharpen against tier 2's own Rust version of its formula, curvature and glow against vtium's own baselines drawn on the GPU path alone; "The reach holds across tiles".
 #[derive(Clone, Copy, Debug)]
 pub struct GpuOnly {
     pub screen: Screen,
@@ -75,9 +76,9 @@ pub enum Judge {
     /// (`crate::reference`), applied to the CPU path's drawing of the
     /// screen with no vtlook, within the sidecar `gpu/<name>.tol`.
     Reference,
-    /// Its own golden, `goldens/<name>.ppm`, drawn on llvmpipe, which
-    /// stays provisional until the maintainer reviews it.
-    Golden,
+    /// Its own baseline, `baselines/<name>.ppm`, drawn on llvmpipe, which
+    /// stays unapproved until the maintainer reviews it.
+    Baseline,
     /// The same screen drawn whole in one tile, within the sidecar
     /// `gpu/<name>.tol`, while this drawing holds the largest texture to
     /// `largest` pixels a side, so the upright frame is drawn in tiles
@@ -85,23 +86,23 @@ pub enum Judge {
     OneTile { largest: u32 },
     /// Frames drawn on the frame clock at the ticks `Clock` gives, each
     /// stacked below the one before into one picture. The picture is
-    /// judged twice: against its own golden, `goldens/<name>.ppm`, which
-    /// stays provisional until the maintainer reviews it, and against tier
+    /// judged twice: against its own baseline, `baselines/<name>.ppm`, which
+    /// stays unapproved until the maintainer reviews it, and against tier
     /// 2's own Rust version of the shader's formula, run through the same
     /// ticks and inputs, within the sidecar `gpu/<name>.tol`.
     Clock(&'static Clock),
     /// Frames drawn while the grid slides, each with the lag `Slide`
     /// gives, stacked below the one before into one picture. The picture
-    /// is judged twice: against its own golden, `goldens/<name>.ppm`,
-    /// which stays provisional until the maintainer reviews it, and
+    /// is judged twice: against its own baseline, `baselines/<name>.ppm`,
+    /// which stays unapproved until the maintainer reviews it, and
     /// against tier 2's own model of the slide built from the CPU path's
     /// drawings of the screen (`crate::slide`), within the sidecar
     /// `gpu/<name>.tol`.
     Slide(&'static Slide),
     /// A shader in Ghostty's dialect, drawn through the console's own
     /// set-up of such a shader, one frame or one at each of its ticks,
-    /// stacked from the top. The picture is judged against its own golden,
-    /// `goldens/<name>.ppm`, which stays provisional until the maintainer
+    /// stacked from the top. The picture is judged against its own baseline,
+    /// `baselines/<name>.ppm`, which stays unapproved until the maintainer
     /// reviews it. A set-up that logs a warning, or whose translation
     /// report is not the one `Ghostty` pins, is an error.
     Ghostty(&'static Ghostty),
@@ -181,11 +182,11 @@ pub struct ClockTick {
 }
 
 impl Judge {
-    /// Whether the screen has a golden of its own.
-    pub fn by_golden(self) -> bool {
+    /// Whether the screen has a baseline of its own.
+    pub fn by_baseline(self) -> bool {
         matches!(
             self,
-            Judge::Golden | Judge::Clock(_) | Judge::Slide(_) | Judge::Ghostty(_)
+            Judge::Baseline | Judge::Clock(_) | Judge::Slide(_) | Judge::Ghostty(_)
         )
     }
 
@@ -193,10 +194,10 @@ impl Judge {
     pub fn name(self) -> &'static str {
         match self {
             Judge::Reference => "against its Rust reference",
-            Judge::Golden | Judge::Ghostty(_) => "against its golden",
+            Judge::Baseline | Judge::Ghostty(_) => "against its baseline",
             Judge::OneTile { .. } => "against its drawing in one tile",
-            Judge::Clock(_) => "against its golden and against its Rust reference",
-            Judge::Slide(_) => "against its golden and against tier 2's model of the slide",
+            Judge::Clock(_) => "against its baseline and against its Rust reference",
+            Judge::Slide(_) => "against its baseline and against tier 2's model of the slide",
         }
     }
 }
@@ -253,7 +254,7 @@ pub fn gpu_only_names(case: &GpuOnly) -> Vec<String> {
     match case.judge {
         Judge::Clock(_) => names.push(formula_name(case.screen.name)),
         Judge::Slide(_) => names.push(model_name(case.screen.name)),
-        Judge::Reference | Judge::Golden | Judge::OneTile { .. } | Judge::Ghostty(_) => {}
+        Judge::Reference | Judge::Baseline | Judge::OneTile { .. } | Judge::Ghostty(_) => {}
     }
     names
 }
@@ -346,8 +347,8 @@ const fn concat<const N: usize>(parts: &[&[Case]]) -> [Case; N] {
 
 /// The outline screens whose drawing shows a defect, each listed in
 /// `pending.tsv` with the issue that owes the fix. `tier2 run` does not
-/// draw them, so no golden records the defect; `tier2 render` draws them
+/// draw them, so no baseline records the defect; `tier2 render` draws them
 /// with the others, so the defect can be seen. When its fix lands, a
-/// screen moves to [`CASES`], its golden is added and its pending row
+/// screen moves to [`CASES`], its baseline is added and its pending row
 /// goes.
 pub const WAITING: &[Case] = &[];

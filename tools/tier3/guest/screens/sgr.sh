@@ -1,3 +1,4 @@
+# covers: sgr.bold, sgr.dim, sgr.italic, sgr.underline, sgr.inverse, sgr.palette, sgr.extended-color
 # SGR attributes and colours: the 16 palette colours as foreground and
 # background, bold, underline, reverse, the 256-colour cube and a 24-bit ramp.
 # Correct: each colour in its own cell, the cube and ramp without gaps.

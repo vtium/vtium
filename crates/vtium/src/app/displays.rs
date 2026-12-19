@@ -178,7 +178,7 @@ impl App {
             return;
         };
         if !measured
-            && self.head_config(h).number(&keys::DISPLAY_DPI).is_none()
+            && self.configured_dpi(h).is_none()
             && self.assumed.insert((node.to_owned(), id))
         {
             words::no_physical_size(&name, DPI_ASSUMED, |line| crate::warn::warn(line));
@@ -465,9 +465,7 @@ impl App {
             .get(h)
             .is_some_and(|head| matches!(head.orientation, Orientation::Right | Orientation::Left));
         let dpi = self
-            .head_config(h)
-            .number(&keys::DISPLAY_DPI)
-            .map(|d| d as f64)
+            .configured_dpi(h)
             .or_else(|| {
                 let (across, down) = reported?;
                 Some(if turned { across } else { down })
@@ -599,14 +597,34 @@ impl App {
         }
     }
 
+    /// vtium-config includes the draft's effective display-dpi in the trial look. If the trial omits it, the installed file's top-level value no longer applies to this group. A command-line value still applies.
+    fn configured_dpi(&self, h: usize) -> Option<f64> {
+        if let Some(laid) = self.laid_for(h)
+            && matches!(
+                self.config.origin(&keys::DISPLAY_DPI),
+                Some(crate::config::Origin::File { .. })
+            )
+            && !laid
+                .look
+                .settings
+                .iter()
+                .any(|s| s.key.name == keys::DISPLAY_DPI.name)
+        {
+            return None;
+        }
+        self.head_config(h)
+            .number(&keys::DISPLAY_DPI)
+            .map(|d| d as f64)
+    }
+
     /// The density head `h`'s points convert at (the operator's decision
     /// on vtium/vtium#145): `display-dpi`; else the lowest of the head's
     /// displays', each one's measured down its rows as vtium draws it, or
     /// [`DPI_ASSUMED`] where it measures none; [`DPI_ASSUMED`] with no
     /// display.
     pub(super) fn dpi(&self, h: usize) -> f64 {
-        if let Some(dpi) = self.head_config(h).number(&keys::DISPLAY_DPI) {
-            return dpi as f64;
+        if let Some(dpi) = self.configured_dpi(h) {
+            return dpi;
         }
         let Some(head) = self.heads.get(h) else {
             return DPI_ASSUMED;

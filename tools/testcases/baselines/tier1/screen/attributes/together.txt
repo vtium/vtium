@@ -1,0 +1,14 @@
+size 40x5
+cursor 27,4
+flags AUTO_WRAP
+row 0 |cyan, a red curl red, struck|
+attr 0 0-15 fg=#00d7ff underline=curly ul=#ff0000
+attr 0 17-27 fg=1 strike
+row 1 |cyan struck, yellow underline|
+attr 1 0-28 fg=6 underline ul=#ffff00 strike
+row 2 |reversed, magenta underline|
+attr 2 0-26 underline ul=#ff00ff inverse
+row 3 |dim yellow, underlined|
+attr 3 0-21 fg=3 underline dim
+row 4 |bold orange, SGR 21 doubled|
+attr 4 0-26 fg=#ffa000 bold underline=double

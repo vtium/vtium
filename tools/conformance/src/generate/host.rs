@@ -73,7 +73,8 @@ pub(super) const CASES: &[Case] = &[
     sized("input-mouse", 20, 4, input_mouse),
     // pastes, as a host passes them: plain, then bracketed (mode 2004) with
     // a newline, UTF-8, nothing at all, and the bytes of the closing
-    // bracket itself, which go through as they are; then plain again
+    // bracket itself, whose ESC vtium turns into a space, so that a paste
+    // never carries its own end marker; then plain again
     sized("input-paste", 20, 2, |_| {
         [
             &paste("hi"),

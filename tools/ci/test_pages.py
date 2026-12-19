@@ -54,6 +54,7 @@ ALLOWED = [
     ("crates/", "docs/architecture.md", "a message and a test's name quote the page; no code reads it."),
     ("crates/vtium/src/", "docs/systemd.md", "vtium's message names the page, and a test checks the message; no code reads the page."),
     ("crates/vtium/src/check/tests.rs", "docs", "a fixture's folder is named docs."),
+    ("crates/vtium-config-macro/tests/tree.rs", "docs", "the test walks crates/, tools/ and docs/ for macro files; the only ones under docs/ are the tapes of docs/scenarios/, whose row runs this test."),
     ("tools/strings/", "docs/contributing/strings.md", "the check's message names the page."),
     ("tools/unused/", "docs/contributing/unused.md", "the check's message names the page."),
     ("tools/release/", "docs/contributing/steering.md", "the script's messages name the page."),
@@ -516,8 +517,8 @@ class Table(unittest.TestCase):
                 self.assertEqual(row.command, "-", row.line)
 
     def test_the_hand_written_specimen_list_is_tested_and_the_rest_generated(self):
-        [provisional] = [r.kind for r in pages.rows_for("docs/specimens/provisional.tsv", self.rows)]
-        self.assertIn(provisional, ("test", "later"))
+        [unapproved] = [r.kind for r in pages.rows_for("docs/specimens/unapproved.tsv", self.rows)]
+        self.assertIn(unapproved, ("test", "later"))
         for path in ("docs/specimens/640x480/screen-1.png", "docs/specimens/README.md"):
             self.assertEqual([r.kind for r in pages.rows_for(path, self.rows)], ["generated"], path)
 
@@ -607,7 +608,7 @@ MAKE_HELP = re.compile(r"^([\w.-][\w. -]*:[^=#]*?)\s*##.*$")
 def scanned_files():
     """The files whose pages count, each with how its pages are read: the
     Rust, Python and shell under crates/ and tools/, each script without a
-    suffix that starts with #!, and the Makefile. Fuzz inputs, goldens and
+    suffix that starts with #!, and the Makefile. Fuzz inputs, baselines and
     build output are left out. This tool's own folder is read only for the
     paths it joins onto the repository's root, because its tests and their
     fixtures spell out page names that no code reads."""
@@ -617,7 +618,7 @@ def scanned_files():
             rel = path.relative_to(ROOT).as_posix()
             if not path.is_file():
                 continue
-            if any(p in ("target", "corpus", "goldens", "fuzz") for p in path.parts):
+            if any(p in ("target", "corpus", "baselines", "fuzz") for p in path.parts):
                 continue
             if rel.startswith("tools/ci/"):
                 kind = "rooted"

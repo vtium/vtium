@@ -19,11 +19,11 @@ pub const HELLO_UNKNOWN_LANDLOCK_REASON: &str = "a hello with an unknown landloc
 
 /// Why the console or the image helper refuses a packet on the socket
 /// between them. The log line of the refusal shows it.
-pub const PACKET_SHORTER_THAN_FIXED_FIELDS: &str = "a packet shorter than its fixed fields";
+pub const PACKET_SHORTER_THAN_FIXED_FIELDS: &str = "packet too short to contain the fixed fields";
 
 /// Why the console or the image helper refuses a packet on the socket
 /// between them. The log line of the refusal shows it.
-pub const PACKET_ANOTHER_KIND: &str = "a packet of another kind";
+pub const PACKET_ANOTHER_KIND: &str = "unexpected packet type";
 
 /// Why the console or the image helper refuses a packet on the socket
 /// between them. The log line of the refusal shows it.
@@ -31,7 +31,7 @@ pub const PACKET_WHOSE_LENGTH_FIELD_LENGTH: &str = "a packet whose length field 
 
 /// Why the console or the image helper refuses a packet on the socket
 /// between them. The log line of the refusal shows it.
-pub const PACKET_ANOTHER_VERSION: &str = "a packet of another version";
+pub const PACKET_ANOTHER_VERSION: &str = "unexpected packet version";
 
 /// Why the console or the image helper refuses a packet on the socket
 /// between them. The log line of the refusal shows it.
@@ -155,12 +155,11 @@ pub const FRAMES_FLAG_WITHOUT_ANY_IMAGE_FLAG: &str = "the frames flag without th
 
 /// Why the console or the image helper refuses a packet on the socket
 /// between them. The log line of the refusal shows it.
-pub const REQUEST_NEEDS_MORE_BYTES_THAN_BUDGET: &str =
-    "a request that needs more bytes than its budget";
+pub const REQUEST_NEEDS_MORE_BYTES_THAN_BUDGET: &str = "request exceeds the byte limit";
 
 /// Why the console or the image helper refuses a packet on the socket
 /// between them. The log line of the refusal shows it.
-pub const REPLY_MORE_FRAMES_THAN_MAY_COUNT: &str = "a reply with more frames than it may count";
+pub const REPLY_MORE_FRAMES_THAN_MAY_COUNT: &str = "reply exceeds the frame count limit";
 
 /// Why the console or the image helper refuses a packet on the socket
 /// between them. The log line of the refusal shows it.

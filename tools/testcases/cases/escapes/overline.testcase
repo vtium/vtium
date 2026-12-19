@@ -1,0 +1,12 @@
+title: Overline, SGR 53, ended by 55
+covers: sgr.overline
+expected: A line along the top of each overlined run, in the text's color and unbroken across the CJK. It stops at SGR 55, before plain.
+fail: No overline, one in the middle or at the bottom of the row, a gap between cells, or plain overlined.
+size: 40x6
+fixture:
+1 \e[90m53        \e[m\e[53moverlined text
+2 \e[90m53;31     \e[m\e[53;31moverlined red
+3 \e[90m53;4      \e[m\e[53;4moverlined, under
+4 \e[90m53;9      \e[m\e[53;9moverlined, struck
+5 \e[90m53 wide   \e[m\e[53m中文 日本語
+6 \e[90m53, 55    \e[m\e[53moverlined\e[55m plain

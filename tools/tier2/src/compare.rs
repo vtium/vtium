@@ -44,7 +44,7 @@ pub struct Comparison {
     pub max_delta: u8,
     /// At most [`REGIONS_MAX`] rectangles, end-exclusive, holding them.
     pub regions: Vec<Rect>,
-    /// The golden's and the actual image's sizes, when they differ.
+    /// The baseline's and the actual image's sizes, when they differ.
     pub size_mismatch: Option<((u32, u32), (u32, u32))>,
     /// For each mask, the differing pixels it hid: a mask that hides
     /// nothing is stale.
@@ -53,12 +53,12 @@ pub struct Comparison {
     pub points: Vec<(u32, u32)>,
 }
 
-/// Compares `actual` with `golden` under `tol`. A mask reaching past the
-/// golden is an error, never a mask that silently covers nothing.
-pub fn compare(golden: &Image, actual: &Image, tol: &Tolerance) -> Result<Comparison, String> {
-    let (gw, gh) = (golden.width(), golden.height());
+/// Compares `actual` with `baseline` under `tol`. A mask reaching past the
+/// baseline is an error, never a mask that silently covers nothing.
+pub fn compare(baseline: &Image, actual: &Image, tol: &Tolerance) -> Result<Comparison, String> {
+    let (gw, gh) = (baseline.width(), baseline.height());
     if let Some(m) = tol.masks.iter().find(|m| m.x1 > gw || m.y1 > gh) {
-        return Err(format!("mask {m} reaches past the {gw}x{gh} golden"));
+        return Err(format!("mask {m} reaches past the {gw}x{gh} baseline"));
     }
     let mut masked = vec![0u64; tol.masks.len()];
     if (actual.width(), actual.height()) != (gw, gh) {
@@ -81,7 +81,7 @@ pub fn compare(golden: &Image, actual: &Image, tol: &Tolerance) -> Result<Compar
     let mut points = Vec::new();
     let mut max_delta = 0u8;
     for y in 0..gh {
-        let (rg, ra) = (golden.row(y), actual.row(y));
+        let (rg, ra) = (baseline.row(y), actual.row(y));
         if rg == ra {
             continue;
         }

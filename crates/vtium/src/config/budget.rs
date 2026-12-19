@@ -124,7 +124,7 @@ mod tests {
         assert_eq!(
             memory_warning(),
             Some(format!(
-                "cannot read the machine's memory size from /proc/meminfo, so sb-memory is limited to {most}"
+                "vtium cannot read the memory size of this machine from /proc/meminfo, so vtium limits sb-memory to {most}"
             ))
         );
         set_test_memory(Some(512 << 20));

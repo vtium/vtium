@@ -30,6 +30,7 @@ vtium keeps the palette color's number in the cell and looks the color up when i
 These tests check what vtium does with the sequences on this page.
 
 - `palette_colors_are_set_and_returned_to_the_default` in [crates/vtium-term/tests/sgr.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/sgr.rs)
+- [tools/conformance/corpus/cases/sgr-basic.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-basic.bin)
 
 ## Where to read more
 

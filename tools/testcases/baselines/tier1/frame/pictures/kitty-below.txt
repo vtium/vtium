@@ -1,0 +1,25 @@
+size 40x6
+cursor 30,5
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 240
+frame-cursor 30,5 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 ||
+row 1 | blue  and  green    blue  and  green|
+cells 1 0-5 w=1 fg=#e5e5e5 bg=#0000ee ul=#e5e5e5
+cells 1 11-17 w=1 fg=#e5e5e5 bg=#00cd00 ul=#e5e5e5
+cells 1 20-25 w=1 fg=#e5e5e5 bg=#0000ee ul=#e5e5e5
+cells 1 31-37 w=1 fg=#e5e5e5 bg=#00cd00 ul=#e5e5e5
+row 2 ||
+row 3 | blue  and  green    blue  and  green|
+cells 3 0-5 w=1 fg=#e5e5e5 bg=#0000ee ul=#e5e5e5
+cells 3 11-17 w=1 fg=#e5e5e5 bg=#00cd00 ul=#e5e5e5
+cells 3 20-25 w=1 fg=#e5e5e5 bg=#0000ee ul=#e5e5e5
+cells 3 31-37 w=1 fg=#e5e5e5 bg=#00cd00 ul=#e5e5e5
+row 4 ||
+row 5 |below backgrounds   below text|
+cells 5 0-29 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+placement 0 row 0 col 0 box 18x5 at 0,4 size 144x72 src 0,0 16x8 cell 8x16 z -1073741825 below-bg kitty image 0 changed
+placement 1 row 0 col 20 box 18x5 at 32,0 size 80x80 src 0,0 16x16 cell 8x16 z -1 below-text kitty image 1 changed
+image 0 16x8 digest fba20f6d
+image 1 16x16 digest 428da151

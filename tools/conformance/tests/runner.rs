@@ -26,7 +26,7 @@ fn corpus(name: &str) -> (Scratch, Corpus) {
     };
     write(root.join("cases.list"), b"# name cols rows\nab 4 1\n");
     write(root.join("cases/ab.bin"), b"ab");
-    write(root.join("golden/ab.txt"), AB.as_bytes());
+    write(root.join("baseline/ab.txt"), AB.as_bytes());
     let corpus = Corpus::open(&root).unwrap_or_else(|e| panic!("{e}"));
     (root, corpus)
 }
@@ -55,15 +55,15 @@ fn replay(corpus: &Corpus) -> Result<String, vtium_conformance::Failure> {
 }
 
 #[test]
-fn a_case_that_matches_its_golden_passes() {
+fn a_case_that_matches_its_baseline_passes() {
     let (_dir, c) = corpus("match");
     assert_eq!(judge(&replay(&c), AB), Verdict::Pass);
 }
 
-// A planted difference from a golden fails, and only a masked count may
+// A planted difference from a baseline fails, and only a masked count may
 // differ.
 #[test]
-fn a_difference_from_the_golden_fails() {
+fn a_difference_from_the_baseline_fails() {
     let (_dir, c) = corpus("plant");
     let got = replay(&c);
     assert!(matches!(
@@ -169,14 +169,14 @@ fn readable_input(corpus: &Corpus) -> Result<vtium_conformance::replay::Input, S
 }
 
 #[test]
-fn a_readable_case_is_judged_against_its_golden_as_a_stream_case_is() {
+fn a_readable_case_is_judged_against_its_baseline_as_a_stream_case_is() {
     let (_dir, c) = readable("readable", "# spec: ECMA-48\nsize 4 1\nsend \"ab\"\n");
     let c = c.unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(judge(&replay(&c), AB), Verdict::Pass);
 }
 
 #[test]
-fn a_readable_case_whose_bytes_differ_from_its_golden_fails() {
+fn a_readable_case_whose_bytes_differ_from_its_baseline_fails() {
     let (_dir, c) = readable("readable-plant", "# spec: ECMA-48\nsize 4 1\nsend \"ac\"\n");
     let c = c.unwrap_or_else(|e| panic!("{e}"));
     assert!(matches!(judge(&replay(&c), AB), Verdict::Fail(_)));
@@ -219,7 +219,7 @@ fn a_readable_case_is_refused_when_its_form_is_wrong() {
         (
             "readable-check",
             "# spec: x\nsize 4 1\nsend \"ab\"\ncheck\nwant row 0 |ab|\n",
-            "golden",
+            "baseline",
         ),
         (
             "readable-capability",

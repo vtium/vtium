@@ -1,0 +1,34 @@
+size 40x6
+cursor 26,5
+flags AUTO_WRAP
+row 0 |x2 + y10 = z   H2O   C6H12|
+attr 0 1-1 superscript
+attr 0 6-7 superscript
+attr 0 16-16 subscript
+attr 0 22-22 subscript
+attr 0 24-25 subscript
+row 1 |normal superscript subscript normal|
+attr 1 7-17 superscript
+attr 1 19-27 subscript
+row 2 |gjpqy ÉÅ gjpqy ÉÅ gjpqy ÉÅ accents|
+attr 2 0-7 superscript
+attr 2 18-25 subscript
+attr 2 27-33 fg=8
+row 3 |中文中文中文 wide characters|
+attr 3 0-3 superscript
+attr 3 8-11 subscript
+attr 3 13-27 fg=8
+row 4 |bold italic red reversed|
+attr 4 0-3 bold superscript
+attr 4 5-10 italic subscript
+attr 4 12-14 fg=1 superscript
+attr 4 16-23 inverse subscript
+row 5 |under struck over  x2+y2=z|
+attr 5 0-4 underline superscript
+attr 5 6-11 strike subscript
+attr 5 13-16 overline superscript
+attr 5 19-19 underline
+attr 5 20-20 underline superscript
+attr 5 21-22 underline
+attr 5 23-23 underline subscript
+attr 5 24-25 underline

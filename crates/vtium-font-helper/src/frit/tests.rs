@@ -135,7 +135,8 @@ fn every_key_is_read() {
          line-spacing=25\n\
          glyph-source=font\n\
          glyph-source-braille = sprites\n\
-         glyph-source-legacy=auto\n",
+         glyph-source-legacy=auto\n\
+         glyph-source-block=none\n",
     )
     .expect("parses");
     assert_eq!(r.name, "term-16");
@@ -177,6 +178,7 @@ fn every_key_is_read() {
             (None, vtium_font::Source::Font),
             (Some(Range::Braille), vtium_font::Source::Sprites),
             (Some(Range::LegacyComputing), vtium_font::Source::Auto),
+            (Some(Range::BlockElements), vtium_font::Source::None),
         ]
     );
     assert_eq!(r.warnings, [], "nothing here does nothing");
@@ -430,12 +432,12 @@ fn each_refusal_names_its_line() {
         (
             "source=kbd:x\nglyph-source=fonts\n",
             2,
-            "font, sprites or auto",
+            "font, sprites, none or auto",
         ),
         (
             "source=kbd:x\nglyph-source-box=x\n",
             2,
-            "font, sprites or auto",
+            "font, sprites, none or auto",
         ),
         (
             "source=kbd:x\nglyph-source=font\nglyph-source=auto\n",

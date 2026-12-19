@@ -163,7 +163,7 @@ $ systemctl list-units 'vtium*'
 ```
 $ vtium console status
 On a VT with no link of its own, logind starts vtium in seat mode: autovt@.service links to vtium-seat@.service.
-The display manager is sddm.service (/etc/systemd/system/display-manager.service links to it).
+The display manager is sddm.service (/etc/systemd/system/display-manager.service links to sddm.service).
 VT  at boot                                     when switched to  running
 1   getty@tty1, display manager (sddm.service)  -                 -
 2   -                                           vtium-seat@tty2   login screen of sddm (sddm-greeter), /usr/lib/Xorg (sddm.service)

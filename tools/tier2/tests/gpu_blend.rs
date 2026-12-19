@@ -5,7 +5,7 @@
 //! llvmpipe exactly as the CPU path draws it: with GPU scaling, and with
 //! each scaled picture drawn from the CPU path's copy.
 //!
-//! The screen is built here and is in no case list, so it has no golden:
+//! The screen is built here and is in no case list, so it has no baseline:
 //! the CPU path's own drawing judges the GPU path's.
 #![cfg(feature = "gpu")]
 

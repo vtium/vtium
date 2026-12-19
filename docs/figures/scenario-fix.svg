@@ -14,37 +14,36 @@
 <!-- you, in vtium-config -->
 <rect x="32" y="56" width="416" height="128" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="76" font-size="13" fill="#2f6fb0">[Alt+P] Problems</text>
-<text x="44" y="92" font-size="12" xml:space="preserve" fill="#3e4c59">1 warning. Save still works, and [f] fixes the warning.</text>
-<text x="44" y="108" font-size="12" xml:space="preserve" fill="#3e4c59"> Nothing stops Save.</text>
-<text x="44" y="124" font-size="12" xml:space="preserve" fill="#3e4c59"> Warnings: Save still works</text>
-<text x="44" y="140" font-size="12" xml:space="preserve" fill="#3e4c59">   Fonts                                  [f] Fix</text>
-<text x="44" y="156" font-size="12" xml:space="preserve" fill="#3e4c59">     3 fonts the configuration uses are not active</text>
+<text x="44" y="92" font-size="12" xml:space="preserve" fill="#3e4c59">1 warning, and Save still works.</text>
+<text x="44" y="124" font-size="12" xml:space="preserve" fill="#3e4c59">Warnings</text>
+<text x="44" y="140" font-size="12" xml:space="preserve" fill="#3e4c59">  3 fonts that the configuration uses are not active.</text>
+<text x="44" y="156" font-size="12" xml:space="preserve" fill="#3e4c59">                             [f] Activate the fonts</text>
 <text x="44" y="172" font-size="12" fill="#1f2933">Problems that stop Save come first, then warnings.</text>
 <rect x="32" y="206" width="416" height="208" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="226" font-size="13" fill="#2f6fb0">[f] Fix</text>
-<text x="44" y="242" font-size="12" fill="#1f2933">vtium-config looks the problem's kind up in its</text>
-<text x="44" y="258" font-size="12" fill="#1f2933">table of fixes and plays that fix's macro on the</text>
-<text x="44" y="274" font-size="12" fill="#1f2933">open document. This kind's macro is:</text>
-<text x="44" y="290" font-size="12" fill="#3e4c59">Alt+N</text>
-<text x="44" y="306" font-size="12" fill="#3e4c59">Expect At fonts</text>
-<text x="44" y="322" font-size="12" fill="#3e4c59">A</text>
-<text x="44" y="338" font-size="12" fill="#3e4c59">Expect "Activated"</text>
-<text x="44" y="354" font-size="12" fill="#1f2933">It goes to the Fonts tab and presses Activate</text>
-<text x="44" y="370" font-size="12" fill="#1f2933">needed fonts, as one change. It never saves:</text>
-<text x="44" y="386" font-size="12" fill="#3e4c59">"Activated 3 fonts the configuration uses.</text>
-<text x="44" y="402" font-size="12" fill="#3e4c59">[Ctrl+Z] undoes it."</text>
+<text x="44" y="242" font-size="12" fill="#1f2933">Fix checks the fonts the configuration needs.</text>
+<text x="44" y="258" font-size="12" fill="#1f2933">It activates the installed, trusted files in one</text>
+<text x="44" y="274" font-size="12" fill="#1f2933">change to the draft.</text>
+
+<text x="44" y="306" font-size="12" fill="#3e4c59">  JetBrains Mono Regular</text>
+<text x="44" y="322" font-size="12" fill="#3e4c59">  JetBrains Mono Bold</text>
+<text x="44" y="338" font-size="12" fill="#3e4c59">  Noto Color Emoji</text>
+
+<text x="44" y="370" font-size="12" fill="#1f2933">The message confirms the change.</text>
+<text x="44" y="386" font-size="12" fill="#3e4c59">"Activated 3 fonts that the configuration uses.</text>
+<text x="44" y="402" font-size="12" fill="#3e4c59">Press [Ctrl+Z] to undo."</text>
 <rect x="32" y="436" width="416" height="64" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="456" font-size="13" fill="#2f6fb0">[Ctrl+Z], and [Ctrl+Y]</text>
-<text x="44" y="472" font-size="12" fill="#3e4c59">"Undid Activate needed fonts (3). [Ctrl+Y] redoes</text>
+<text x="44" y="472" font-size="12" fill="#3e4c59">"Undone: Activate needed fonts (3). [Ctrl+Y] redoes</text>
 <text x="44" y="488" font-size="12" fill="#3e4c59">it." [Ctrl+Y] puts the change back.</text>
 <rect x="32" y="522" width="416" height="64" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="542" font-size="13" fill="#2f6fb0">[Ctrl+S], then [Ctrl+S] on the review</text>
-<text x="44" y="558" font-size="12" fill="#1f2933">Save makes the fix real. sudo asks for your</text>
-<text x="44" y="574" font-size="12" fill="#1f2933">password once.</text>
-<text x="32" y="616" font-size="12" fill="#1f2933">A problem with no automatic fix has a macro that only</text>
-<text x="32" y="632" font-size="12" fill="#1f2933">goes to the place, and the line says what to do there,</text>
-<text x="32" y="648" font-size="12" fill="#3e4c59">as "No automatic fix: pick a font set this machine</text>
-<text x="32" y="664" font-size="12" fill="#3e4c59">has."</text>
+<text x="44" y="558" font-size="12" fill="#1f2933">Save writes the changes. sudo asks for your</text>
+<text x="44" y="574" font-size="12" fill="#1f2933">password if needed.</text>
+<text x="32" y="616" font-size="12" fill="#1f2933">When you need to make a choice, Fix opens the</text>
+<text x="32" y="632" font-size="12" fill="#1f2933">relevant screen. The message tells you what to do.</text>
+<text x="32" y="648" font-size="12" fill="#3e4c59">For example, you can choose a different font set</text>
+<text x="32" y="664" font-size="12" fill="#3e4c59">when a font is missing.</text>
 <!-- root's files -->
 <rect x="496" y="56" width="432" height="80" fill="#fbecd0" stroke="#9aa5b1" stroke-width="1"/>
 <text x="508" y="76" font-size="13" fill="#1f2933">~/.config/vtium/drafts/NAME.batch, after [f] Fix</text>

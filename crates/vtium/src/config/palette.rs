@@ -346,7 +346,7 @@ mod tests {
         assert_eq!(
             absent,
             &format!(
-                "Color scheme absent: there is no file absent.palette in {}. In its place, the heads draw the color scheme that vtium.conf's top level names. When the top level names this color scheme, or one that fails too, the heads draw legacy.",
+                "Color scheme absent: there is no file absent.palette in {}. In place of this color scheme, display groups draw the color scheme of vtium.conf's top level. When the top level names this color scheme, or one that also fails, display groups draw legacy.",
                 dir.display()
             )
         );
@@ -439,7 +439,7 @@ mod tests {
         };
         assert!(
             line.starts_with(&format!(
-                "Color scheme mine ({}): The color scheme is not active,",
+                "Color scheme mine ({}): vtium treats the file as missing, because the color scheme is not active.",
                 etc.join("mine.palette").display()
             )),
             "{line}"

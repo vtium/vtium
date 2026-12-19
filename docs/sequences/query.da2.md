@@ -26,6 +26,7 @@ These tests check what vtium does with the sequences on this page.
 
 - `no_reply_carries_the_requests_bytes` in [crates/vtium-term/src/terminal/reply.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/src/terminal/reply.rs)
 - `da2_reports_a_vt220` in [crates/vtium-term/tests/replies.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/replies.rs)
+- [tools/conformance/corpus/cases/replies.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/replies.bin)
 - [tools/conformance/scenarios/reply-device-attributes.scenario](https://github.com/vtium/vtium/blob/main/tools/conformance/scenarios/reply-device-attributes.scenario)
 
 ## Where to read more

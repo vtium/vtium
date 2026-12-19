@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: image.sixel
 # kit: sixel
 # look-for: Under the caption, at row 3 and column 5, a picture 8 cells wide
 # look-for: and 3 rows tall in a white frame: red top left, green top right,

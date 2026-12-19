@@ -1,9 +1,9 @@
 # Tier 1 for vtium: vtium-replay meets the replay interface, and
-# conformance judges it against the goldens and probes kept here. A
+# conformance judges it against the baselines and probes kept here. A
 # workspace member, so cargo test builds and checks it.
 [package]
 name = "vtium-conformance"
-description = "The replay interface over vtium-term, and the runner that judges it against the corpus goldens"
+description = "The replay interface over vtium-term, and the runner that judges it against the corpus baselines"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,6 +17,12 @@ workspace = true
 
 [dependencies]
 vtium-term.workspace = true
+# the test repository's test cases, whose fixtures tier 1 writes to a
+# terminal and judges against their state baselines
+vtium-testcases = { path = "../testcases" }
+# the reader and writer of the unapproved lists, tier 1's and the test
+# repository's
+vtium-unapproved = { path = "../unapproved" }
 # with images, the pixels the renderer draws for each placed picture, which
 # the live path sends at their display size
 vtium-render = { workspace = true, optional = true }

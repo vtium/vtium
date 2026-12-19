@@ -25,8 +25,9 @@ These tests check what vtium does with the sequences on this page.
 
 - `decsc_saves_the_character_sets` in [crates/vtium-term/tests/charsets.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/charsets.rs)
 - `decsc_saves_and_decrc_restores_the_cursor_state` in [crates/vtium-term/tests/replies.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/replies.rs)
-- [tools/conformance/vtium/cases/cursor-decsc-decrc.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/cursor-decsc-decrc.case)
-- [tools/conformance/vtium/cases/cursor-decsc-origin.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/cursor-decsc-origin.case)
+- [tools/conformance/corpus/cases/cursor-decsc-decrc.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/cursor-decsc-decrc.case)
+- [tools/conformance/corpus/cases/cursor-decsc-origin.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/cursor-decsc-origin.case)
+- [tools/conformance/corpus/cases/cursor-motion.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/cursor-motion.bin)
 
 ## Where to read more
 

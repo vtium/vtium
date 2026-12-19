@@ -326,6 +326,15 @@ install -m755 "$disc"/t3 /usr/local/bin/t3
 # (ADR-1208 D5, ADR-1516 D6).
 usecases=none
 if [ -d "$disc"/use-cases ]; then
+    # The cases count the families on the Fonts tab. Give this guest
+    # only the fonts its plans install under /usr/local/share/fonts,
+    # as on the stand-in machine.
+    mkdir -p /run/t3-empty-fonts
+    for folder in /usr/share/fonts /usr/share/vtium/fonts /usr/share/kbd/consolefonts; do
+        if [ -d "$folder" ]; then
+            mount --bind /run/t3-empty-fonts "$folder"
+        fi
+    done
     cp -R "$disc"/use-cases/plans /usr/local/share/tier3/use-cases
     install -m755 "$disc"/use-cases/t3-use-cases /usr/local/bin/t3-use-cases
     install -m755 "$disc"/use-cases/t3-use-cases-agent /usr/local/sbin/t3-use-cases-agent

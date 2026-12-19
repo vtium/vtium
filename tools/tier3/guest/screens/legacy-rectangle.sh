@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: text.sprites, ADR-1209 D5
 # Rectangles with holes built from box drawing, block and mosaic pieces, each
 # under its label: one shape drawn in quadrants, separated quadrants, sextants
 # and separated sextants; a box drawing grid; a frame of one eighth blocks;

@@ -26,6 +26,8 @@ vtium draws inverse text with its foreground and background colors swapped.
 These tests check what vtium does with the sequences on this page.
 
 - `inverse_is_set_and_cleared` in [crates/vtium-term/tests/sgr.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/sgr.rs)
+- [tools/conformance/corpus/cases/colour-resolve.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/colour-resolve.bin)
+- [tools/conformance/corpus/cases/sgr-basic.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-basic.bin)
 
 ## Where to read more
 

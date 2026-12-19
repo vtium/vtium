@@ -715,6 +715,48 @@ fn each_check_refuses_what_fails_it() {
     }
 }
 
+// A session's trial of a look reaches the head as a font request does:
+// it waits while the console is hidden, and the head that takes it owes
+// its `Answered`. The head's outcome crosses back with the look's name,
+// before that `Answered`, for the session's `trial:?`.
+//
+// References:
+// - The UI spec's rules on every screen, rule 5: `trial:?` reads the trial's outcome.
+// - ADR-1400 D4, the later note of 2026-12-02 on the compositor's messages: a session process stays paused until its `Answered` arrives.
+#[test]
+fn a_look_s_trial_reaches_the_head_and_its_outcome_crosses_back() {
+    let (stand, mut remote) = pair(10, 4, 0);
+    stand.messages();
+    let look = "[look warm]\npalette = nord\n";
+    stand.text(protocol::TextKind::Look, look.as_bytes());
+    remote.read();
+    assert_eq!(remote.request(Kind::Font, false), None, "hidden, it waits");
+    assert_eq!(
+        remote.request(Kind::Font, true),
+        Some(Request::Look(look.to_owned()))
+    );
+    remote.answer(Answer::TrialOutcome {
+        outcome: vtium_term::TrialOutcome::Running,
+        name: "warm",
+    });
+    remote.turn_end(false);
+    let messages = stand.messages();
+    let [
+        (
+            ToSession::Outcome {
+                outcome: protocol::TrialOutcome::Running,
+                bytes: 4,
+            },
+            Some(file),
+        ),
+        (ToSession::Answered(protocol::Asked::Font), None),
+    ] = messages.as_slice()
+    else {
+        panic!("the outcome, then the request's answer: {messages:?}");
+    };
+    assert_eq!(protocol::read_sealed(file, 4).unwrap(), b"warm");
+}
+
 // The session's requests reach the head as a console's in one process
 // does, a hidden console's font, grid and blank waiting until it is
 // shown. A font, grid or display request the head takes is owed its
@@ -729,10 +771,7 @@ fn the_session_s_requests_reach_the_head_and_are_answered() {
     let (stand, mut remote) = pair(10, 4, 0);
     stand.messages();
     stand.send(&FromSession::Bell, None);
-    stand.text(
-        protocol::TextKind::Font(Some(protocol::FontTrial::Start { points: Some(12) })),
-        b"unscii-8",
-    );
+    stand.text(protocol::TextKind::Font, b"unscii-8");
     stand.send(
         &FromSession::Resize {
             cols: protocol::Extent::Cells(30),
@@ -767,10 +806,7 @@ fn the_session_s_requests_reach_the_head_and_are_answered() {
     // shown
     assert_eq!(
         remote.request(Kind::Font, true),
-        Some(Request::Font(FontRequest {
-            name: "unscii-8".to_owned(),
-            trial: Some(vtium_term::FontTrial::Start { points: Some(12) }),
-        }))
+        Some(Request::Font("unscii-8".to_owned()))
     );
     assert_eq!(
         remote.request(Kind::Grid, true),
@@ -852,7 +888,6 @@ fn each_input_crosses_as_its_message() {
     remote.reach(4);
     remote.answer(Answer::HoldReplies);
     remote.answer(Answer::SendHeldReplies);
-    remote.answer(Answer::NoTrial);
     let told = stand.told();
     assert_eq!(
         told,
@@ -891,10 +926,6 @@ fn each_input_crosses_as_its_message() {
             ToSession::Reach { above: 4 },
             ToSession::HoldReplies(true),
             ToSession::HoldReplies(false),
-            ToSession::Trial {
-                bytes: 0,
-                points: None
-            },
         ]
     );
     // a note crosses as text

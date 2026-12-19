@@ -4,14 +4,14 @@ Every string of more than one word that vtium or vtium-config shows lives in a f
 
 ## Search for its words
 
-Pick a few words that sit on one line of the screen, and search the words.rs files for them. The Flow tab of vtium-config says "These inputs type into the active terminal." beside its roaming inputs:
+Pick a few words that sit on one line of the screen, and search the words.rs files for them. The Flow tab of vtium-config says "These input devices go to the active terminal." beside its roaming inputs:
 
 ```sh
-rg -F -n 'type into the active' -g words.rs crates
+rg -F -n 'These input devices go' -g words.rs crates
 ```
 
 ```text
-crates/vtium-config-tab-flow/src/words.rs:85:pub const ROAMING_ABOUT: &str = "These inputs type into the active terminal.";
+crates/vtium-config-tab-flow/src/words.rs:91:pub const ROAMING_ABOUT: &str = "These input devices go to the active terminal.";
 ```
 
 `-F` reads the text as it is, so a bracket or a dot matches itself. `-g words.rs` limits the search to the words files. Search for a short run of words, because the screen wraps a long text over several lines, and the search cannot match across a line break.

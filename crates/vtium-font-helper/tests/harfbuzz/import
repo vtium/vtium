@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Copies HarfBuzz's shaping tests for syllabic scripts from a HarfRust
-checkout into this directory, as the goldens that judge the glyph helper's
+checkout into this directory, as the baselines that judge the glyph helper's
 shaper (`tests/harfbuzz/README.md`).
 
 Usage: tests/harfbuzz/import /path/to/harfrust

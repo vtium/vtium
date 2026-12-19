@@ -74,7 +74,7 @@ pub const SIZE: usize = 128;
 pub const PATH_MAX: usize = 63;
 
 /// The longest head name, in characters, the same bound vtium.conf puts
-/// on a `[head NAME]` section.
+/// on a `[display-group NAME]` section.
 pub const NAME_MAX: usize = 64;
 
 /// The highest VT number. The kernel has 63 VTs, `MAX_NR_CONSOLES` in

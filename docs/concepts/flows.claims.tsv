@@ -2,7 +2,7 @@ element	file	symbol
 a head is a terminal for one or more displays, with its own grid, look and consoles	crates/vtium-settings/src/config.rs	Head
 a console is one session of a head with its own screen and scrollback	crates/vtium/src/head/console.rs	Console
 a head that names no look uses the default look	crates/vtium-settings/src/config.rs	Config::look
-in vtium.conf a path is one head section and the rules that name it	crates/vtium-config-tab-flow/src/paths.rs	read
+in vtium.conf a path is one head section and the rules that name it	crates/vtium-config-core/src/route/paths.rs	read
 vtium checks each device against the rules from the top, and the first match decides	crates/vtium-settings/src/place.rs	Config::walk_at
 a rule sends a device to a head, roaming, ignore or off	crates/vtium-settings/src/config.rs	Target
 an ignored input's keys reach no session, and an off display shows nothing	crates/vtium-settings/src/place.rs	Disposition
@@ -24,8 +24,8 @@ with no sections vtium runs its built-in configuration	crates/vtium-settings/src
 the built-in configuration's lines	crates/vtium-settings/src/config.rs	TEMPLATE
 the built-in configuration ignores every input its classes do not name	crates/vtium-settings/templates/heads.conf	input * -> ignore
 vtium runs the built-in default only for an open file with no head and no rule	crates/vtium-settings/src/place.rs	Config::uses_builtin
-the default picture groups the keyboard and key classes as All keyboards	crates/vtium-config-tab-flow/src/paths.rs	ANY_KEYBOARD
-the default picture groups the pointer classes as All mice and touchpads	crates/vtium-config-tab-flow/src/paths.rs	POINTER_CLASSES
+the default picture groups the keyboard and key classes as All keyboards	crates/vtium-config-core/src/route/paths.rs	ANY_KEYBOARD
+the default picture groups the pointer classes as All mice and touchpads	crates/vtium-config-core/src/route/paths.rs	POINTER_CLASSES
 a head with no vt key runs on every VT	crates/vtium-settings/src/config.rs	Head::runs_on
 the kiosk file's admin head sets isolated = no	docs/heads/kiosk-admin.conf	isolated = no
 the kiosk file sends the spare port 3.3 to roaming	docs/heads/kiosk-admin.conf	input path:pci-0000:15:00.0-usb-0:3.3 -> roaming
@@ -39,11 +39,11 @@ switch-on-enter lets Enter on that keyboard switch to VT 4	crates/vtium-settings
 picture: each flow head carries vtium's own isolation answer	crates/vtium-config-core/src/flowmodel.rs	build
 picture: the roaming inputs line is drawn only beside a head that is not isolated	crates/vtium-config-tab-flow/src/page/layout.rs	isolated
 picture: the flow head's isolated field	crates/vtium-config-core/src/flow.rs	Head
-pictures: the Flow view's screen goldens each picture is drawn from	crates/vtium-config/tests/screens/provisional.tsv	flow-kiosk-admin-120x32
+pictures: the Flow view's screen baselines each picture is drawn from	crates/vtium-config/tests/screens.rs	FLOW
 picture of the kiosk: the machine it is drawn on	crates/vtium-config/tests/screens/flow-kiosk-admin-120x32.txt	KIOSK00001 · by EDID
 picture of the stations: the machine it is drawn on	crates/vtium-config/tests/screens/flow-stations-120x32.txt	MON0000001 · by EDID
-picture of the default: the built-in default's sentence	crates/vtium-config/tests/screens/flow-default-120x32.txt	vtium's built-in default: all displays show the console
-picture of the kiosk: kiosk's row has no roaming line	crates/vtium-config/tests/screens/flow-kiosk-admin-120x32.txt	policy closed: vtium ignores a keyboard no rule names
+picture of the default: the console and the key for Looks	crates/vtium-config/tests/screens/flow-default-120x32.txt	All displays share one console. Change the font and size in [3] Looks.
+picture of the kiosk: kiosk's row has no roaming line	crates/vtium-config/tests/screens/flow-kiosk-admin-120x32.txt	policy closed: vtium ignores keyboards that the rules don't identify
 picture of the stations: three stations, each on its port	crates/vtium-config/tests/screens/flow-stations-120x32.txt	station-3
 picture of two heads on two VTs: desk, with the look big, on VT 3	crates/vtium-config/tests/screens/flow-shared-vts-120x32.txt	look big · VT 3
 picture of two heads on two VTs: panel, with the default look, on VT 4	crates/vtium-config/tests/screens/flow-shared-vts-120x32.txt	default look · VT 4

@@ -51,7 +51,7 @@ A run takes the VT that `make vt-install` set up, when there is one. Otherwise i
 
 ## Run the console in tier 3's virtual machine
 
-Tier 3 installs vtium in a pinned Arch Linux guest under QEMU/KVM and starts it on a VT, as a real system would. It then compares screen captures with their goldens, the saved results a test expects. It needs no root and no free VT, so it shows the console starting without giving up a VT of your own. The host needs `qemu-system-x86_64` with `/dev/kvm`, `qemu-img`, `xorriso`, `gpg`, `curl`, `tic`, `git` and Python 3.12 or later.
+Tier 3 installs vtium in a pinned Arch Linux guest under QEMU/KVM and starts it on a VT, as a real system would. It then compares screen captures with their baselines, the saved results a test expects. It needs no root and no free VT, so it shows the console starting without giving up a VT of your own. The host needs `qemu-system-x86_64` with `/dev/kvm`, `qemu-img`, `xorriso`, `gpg`, `curl`, `tic`, `git` and Python 3.12 or later.
 
 The install tree carries font files that two targets stage first, once. `make font-files` fetches Terminus and Unifont, and `make cullet-mono` builds the font Cullet Mono, which needs FontForge and Python. Both need the network the first time.
 

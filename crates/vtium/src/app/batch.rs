@@ -43,11 +43,11 @@ impl App {
         self.launcher.as_ref().ok()?.active().map(<[u8]>::to_vec)
     }
 
-    /// Reads root's grants for live trials from the run directory `dir`,
-    /// owned by `owner`, in place of this VT's: a test's.
+    /// Reads the candidate of a trial from the run directory `dir`, owned
+    /// by `owner`, in place of this VT's: a test's.
     #[cfg(test)]
-    pub(crate) fn set_grants(&mut self, dir: std::path::PathBuf, owner: u32) {
-        self.grants = crate::trial_grant::Grants::new(Some(dir), owner);
+    pub(crate) fn set_run_dir(&mut self, dir: std::path::PathBuf, owner: u32) {
+        self.run_dir = crate::candidate::RunDir::new(Some(dir), owner);
     }
 
     /// Reads the batch again before a new login, as vtium reads the font
@@ -82,13 +82,14 @@ impl App {
             return;
         };
         found.log();
-        let me = rustix::process::geteuid().as_raw();
         let gate = font::gate();
         // The launcher and the pointer file's helper take the new active
         // fonts first, so that every helper started or asked from here on
         // reads them before any ask.
         if let Ok(launcher) = &mut self.launcher {
-            *launcher = launcher.clone().with_active(me, &gate.batch);
+            // The broker starts the helper for root even when the
+            // drawing process rereads the batch as the vtium user.
+            *launcher = launcher.clone().with_active(launcher.owner(), &gate.batch);
         }
         self.rebatch_pointers(&before.batch, &gate.batch);
         self.batch_changes = self.batch_changes.saturating_add(1);
@@ -100,7 +101,6 @@ impl App {
             frit.own.clear();
         }
         self.drop_glyphs();
-        self.rehelp_granted();
         crate::config::Config::forget_palettes();
         let top = self.config.palette();
         for h in 0..self.heads.len() {
@@ -171,8 +171,13 @@ impl App {
     /// - ADR-1205 D4, its note of 2026-11-19: a deactivation takes effect at the next login.
     fn drop_glyphs(&mut self) {
         let now = (self.clock)();
-        for frit in self.frits.values_mut() {
-            match (frit.helper.as_mut(), &self.launcher) {
+        let launchers: Vec<_> = self
+            .frits
+            .values()
+            .map(|frit| self.launcher_for(&frit.added))
+            .collect();
+        for (frit, launcher) in self.frits.values_mut().zip(launchers) {
+            match (frit.helper.as_mut(), &launcher) {
                 (Some(helper), Ok(launcher)) => helper.begin_again(launcher),
                 (Some(helper), Err(_)) => helper.retain(&[], now),
                 (None, _) => crate::deferred::lock(&frit.generated).retain(&[]),

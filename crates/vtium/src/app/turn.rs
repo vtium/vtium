@@ -445,9 +445,6 @@ impl App {
             // a display's next frame of a slide whose flip is overdue
             #[cfg(feature = "smooth-scroll")]
             due.extend(head.views.values().filter_map(|v| v.slide_due(now)));
-            // a trial ends at its bound on a console where nothing else
-            // is due, as when vtium-config was killed during its countdown
-            due.extend(head.trial.as_ref().map(super::trial::Trial::until));
             #[cfg(feature = "images")]
             due.extend(head.image_due());
         }

@@ -272,6 +272,8 @@ Each row proves its coverage by the contract of the issue that traces each row t
 - Ignored and refused rows are covered too, by a test that the mode or feature stays ignored or refused.
 - The minspec slice is done when every minspec row that needs a test has one: every row but a mode that is not in vtium's mode table.
 
+> Note 2026-12-10: the maintainer decided on 2026-12-09 that each test case of vtium's one test repository of visual tests traces to a requirement (ADR-1503 D11). In those standard testing terms, each row of these tables is a requirement, and the `tests` column with its coverage tags is the traceability matrix for vtium's code tests. A row that no test covers is a coverage gap. A visual test case traces to a row of these tables or to a numbered decision of an ADR. A check reports an orphan test, a test case that traces to nothing.
+
 ## Consequences
 
 ### Positive

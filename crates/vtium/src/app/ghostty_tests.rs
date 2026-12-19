@@ -21,7 +21,7 @@ use super::tests::{Still, no_fonts, pixels, seat_with, settle, shown_at};
 use crate::painter::{GpuSource, TestGpu};
 use crate::scratch::Scratch;
 
-const ONE_HEAD: &str = "version = 1\n[head a]\n[rules]\ndisplay connector:mem/A -> a\n";
+const ONE_HEAD: &str = "version = 1\n[display-group a]\n[rules]\ndisplay connector:mem/A -> a\n";
 
 /// A file in Ghostty's dialect that paints the bottom half of the frame
 /// white and passes the top half through, and reads `iBackgroundColor`,
@@ -139,7 +139,7 @@ fn a_vtlook_s_ghostty_shader_draws_on_the_gpu_path_and_logs_its_report() {
             .version
     };
     let about = format!(
-        "{}, on head a, display A: ",
+        "{}, on display-group a, display A: ",
         crate::head::words::vtlook_spatial_shader(
             "halves",
             dir.join("halves.vtlook").display(),

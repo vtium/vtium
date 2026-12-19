@@ -10,7 +10,7 @@ use vtium_settings::{
 
 const GOOD: &str = "\
 version = 1
-[head desk]
+[display-group desk]
 [rules]
 display * -> desk
 input id:2dc8:5200 -> desk
@@ -50,7 +50,7 @@ fn good_label_lines_are_read_with_their_match_and_their_text() {
 fn a_bad_label_line_is_named_by_its_line_and_ignored_alone() {
     let long = "x".repeat(LABEL_MAX + 1);
     let text = format!(
-        "version = 1\n[head desk]\n[rules]\ninput * -> desk\n[labels]\n\
+        "version = 1\n[display-group desk]\n[rules]\ninput * -> desk\n[labels]\n\
          input colour:red = Red\n\
          input id:2dc8:5200 Desk\n\
          keyboard * = Desk\n\
@@ -103,7 +103,7 @@ fn a_bad_label_line_is_named_by_its_line_and_ignored_alone() {
 
 #[test]
 fn a_second_labels_section_is_an_error() {
-    let text = "version = 1\n[head desk]\n[rules]\ninput * -> desk\n[labels]\n[labels]\n";
+    let text = "version = 1\n[display-group desk]\n[rules]\ninput * -> desk\n[labels]\n[labels]\n";
     let r = reading(text.as_bytes());
     assert_eq!(r.errors.errors.len(), 1, "{:?}", r.errors);
     assert_eq!(r.errors.errors[0].line, Some(6));
@@ -117,7 +117,7 @@ fn a_second_labels_section_is_an_error() {
 fn a_label_written_with_its_hashes_escaped_reads_back_whole() {
     for label in ["Desk #2", "#hash", "a # b", "plain"] {
         let text = format!(
-            "version = 1\n[head desk]\n[rules]\ninput * -> desk\n[labels]\ninput * = {}\n",
+            "version = 1\n[display-group desk]\n[rules]\ninput * -> desk\n[labels]\ninput * = {}\n",
             escape_label(label)
         );
         let r = reading(text.as_bytes());
@@ -130,7 +130,7 @@ fn a_label_written_with_its_hashes_escaped_reads_back_whole() {
 fn when_two_label_lines_match_one_device_the_first_wins() {
     let text = "\
 version = 1
-[head desk]
+[display-group desk]
 [rules]
 display * -> desk
 input * -> desk
@@ -162,6 +162,6 @@ fn a_second_labels_section_is_named_in_its_message() {
     let r = reading(text.as_bytes());
     assert_eq!(
         r.errors.errors[0].to_string(),
-        "The file has a second `[labels]` section, and only one is allowed. Move this section's lines into the first one."
+        "This `[labels]` section is the second in the file. vtium.conf can have only one `[labels]` section. Move the lines of this section into the first `[labels]` section."
     );
 }

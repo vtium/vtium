@@ -1,6 +1,6 @@
 //! The committed specimens against a fresh drawing of them, so `cargo test`
 //! fails on a change that moves an accepted profile until the moved files
-//! are committed. A provisional profile's drift is printed and fails
+//! are committed. An unapproved profile's drift is printed and fails
 //! nothing.
 //!
 //! `cargo test` fetches no fonts, so it generates no glyphs for the
@@ -18,7 +18,7 @@
 //! A change to pages alone merges on the Docs workflow's checks, without
 //! the gates. The second test checks that such a change never edits what
 //! the job judges: `tools/ci/pages.tsv` marks every file under
-//! `docs/specimens/` but `provisional.tsv` as generated, so the Docs
+//! `docs/specimens/` but `unapproved.tsv` as generated, so the Docs
 //! workflow fails a change to pages alone that edits one.
 
 use std::path::Path;
@@ -54,12 +54,12 @@ fn every_accepted_specimen_matches_its_drawing() {
         println!("skipped {s}");
     }
     for d in &faults.drift {
-        println!("drift in a provisional profile: {d}");
+        println!("drift in an unapproved profile: {d}");
     }
     assert!(
         !faults.failed(),
         "specimens: {:?}\nsimulations: {:?}\n`make specimens` redraws them",
-        faults.goldens,
+        faults.baselines,
         faults.simulations
     );
 }
@@ -101,9 +101,8 @@ fn key(line: &str) -> &str {
 
 // The job the first test names runs in CI on its daily schedule and by
 // hand, as the other jobs do, and a change to pages alone cannot edit a
-// specimen. In its own steps the job fetches the pinned fonts and then runs
-// the check, and nothing in it skips a step or lets the job or a step fail
-// without failing the workflow. The job skips only as every job but
+// specimen. The job runs the check, which fetches its pinned fonts. No step
+// may silently skip the check or excuse a failure. The job skips only as every job but
 // advisories does: on a night whose tree the last completed scheduled run
 // already tested, which the job `changes` decides (tools/ci/nightly).
 #[test]
@@ -140,8 +139,8 @@ fn ci_runs_the_job_that_judges_what_cargo_test_skips() {
         .filter(|p| p.starts_with("docs/specimens/") && !p.contains('*'))
         .collect();
     assert!(
-        generated && named.iter().all(|p| *p == "docs/specimens/provisional.tsv"),
-        "tools/ci/pages.tsv must mark every file under docs/specimens/ but provisional.tsv as generated, \
+        generated && named.iter().all(|p| *p == "docs/specimens/unapproved.tsv"),
+        "tools/ci/pages.tsv must mark every file under docs/specimens/ but unapproved.tsv as generated, \
          so a change to pages alone, which CI skips, cannot edit a specimen: generated row {generated}, \
          rows naming a file there {named:?}"
     );
@@ -164,16 +163,9 @@ fn ci_runs_the_job_that_judges_what_cargo_test_skips() {
         NIGHTLY_IF.trim(),
         NIGHTLY_NEEDS.trim()
     );
-    let runs: Vec<&str> = job
-        .iter()
-        .filter_map(|l| key(l).strip_prefix("run: "))
-        .collect();
-    let at = |cmd: &str| runs.iter().position(|r| *r == cmd);
-    let fonts = at("make specimens-fonts");
-    let check = at("make specimens-check");
     assert!(
-        fonts.is_some() && check.is_some() && fonts < check,
-        "the job {} must run `make specimens-fonts` and then `make specimens-check`: {runs:?}",
+        job.iter().any(|l| key(l) == "run: make specimens-check"),
+        "the job {} must run `make specimens-check`",
         job!()
     );
 }

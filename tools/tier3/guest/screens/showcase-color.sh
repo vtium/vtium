@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: sgr.palette, sgr.extended-color
 # category: color
 # hero: yes
 # vtium draws every color a program can ask for: the 256 colors of xterm's
