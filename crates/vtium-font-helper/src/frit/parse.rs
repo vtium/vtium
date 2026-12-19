@@ -706,12 +706,8 @@ impl Frit {
                     if glyph_source.iter().any(|&(r, _)| r == range) {
                         return Err(err(n, &words::k_appears_twice(k)));
                     }
-                    let source = match value {
-                        "font" => vtium_font::Source::Font,
-                        "sprites" => vtium_font::Source::Sprites,
-                        "auto" => vtium_font::Source::Auto,
-                        _ => return Err(err(n, &words::k_takes_font_sprites_auto(k))),
-                    };
+                    let source = vtium_font::Source::parse(value)
+                        .ok_or_else(|| err(n, &words::glyph_source_choices(k)))?;
                     glyph_source.push((range, source));
                 }
                 _ => ignore!(words::key_key_vtium_knows(key)),

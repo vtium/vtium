@@ -506,6 +506,7 @@ impl Block {
             if let Some(drawn) = font.drawn_variant(cluster, width, variant) {
                 missing |= drawn.missing;
                 let glyph = fallback
+                    .filter(|_| !drawn.missing)
                     .and_then(|f| f.glyph(&drawn.glyph, drawn.scale, cluster, width, variant))
                     .unwrap_or(drawn.glyph);
                 glyphs.push((glyph, cells.saturating_mul(cell.width)));

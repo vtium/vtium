@@ -38,14 +38,11 @@
 //! that font stays, so a font that cannot be found never holds the start
 //! in a loop.
 
-use vtium_font::sprite::Range;
-use vtium_font::{Cell, Face, Missing, Source, SpritePolicy};
+use vtium_font::{Cell, Face, Missing, SpritePolicy};
+use vtium_settings::glyph::{self, Drawing as GlyphDrawing};
 
 use crate::config::Config;
-use crate::config::keys::{
-    GLYPH_SOURCE, GLYPH_SOURCE_BLOCK, GLYPH_SOURCE_BOX, GLYPH_SOURCE_BRAILLE, GLYPH_SOURCE_LEGACY,
-    GLYPH_SOURCE_OCTANTS, GLYPH_SOURCE_SEXTANTS, Key, MISSING,
-};
+use crate::config::keys::MISSING;
 use crate::deferred::{DeferredFace, Shared};
 
 mod batch;
@@ -72,70 +69,19 @@ pub use named::{
     wanted,
 };
 
-/// Each sprite range and the key that sets its source alone.
-pub const RANGE_KEYS: [(Range, &Key); 6] = [
-    (Range::BoxDrawing, &GLYPH_SOURCE_BOX),
-    (Range::BlockElements, &GLYPH_SOURCE_BLOCK),
-    (Range::Braille, &GLYPH_SOURCE_BRAILLE),
-    (Range::Sextants, &GLYPH_SOURCE_SEXTANTS),
-    (Range::Octants, &GLYPH_SOURCE_OCTANTS),
-    (Range::LegacyComputing, &GLYPH_SOURCE_LEGACY),
-];
-
-fn source(text: &str) -> Option<Source> {
-    match text {
-        "font" => Some(Source::Font),
-        "sprites" => Some(Source::Sprites),
-        "auto" => Some(Source::Auto),
-        _ => None,
-    }
-}
-
-/// A font's sprite policy from the configuration: `glyph-source` for all
-/// six ranges, else the face's own `default`, then each range's own key
-/// over it (vtium-font's README, "#21 builds a font's policy").
+/// The console's choices override those of the font set.
 pub fn policy(config: &Config, default: SpritePolicy) -> SpritePolicy {
-    let base = config
-        .text(&GLYPH_SOURCE)
-        .and_then(source)
-        .map_or(default, SpritePolicy::all);
-    RANGE_KEYS.iter().fold(base, |p, &(range, key)| {
-        match config.text(key).and_then(source) {
-            Some(s) => p.with(range, s),
-            None => p,
-        }
-    })
+    GlyphDrawing::of(|key| config.text(key)).apply(default)
 }
 
-/// A frit's sprite policy from its `text` (ADR-1200 D1): `glyph-source=`
-/// for all six ranges, else `default`, then each range's own
-/// `glyph-source-<range>=` over it, read in the frit's line syntax as the
-/// configuration's keys are named. A value or a range vtium does not know
-/// changes nothing here; the helper refuses the frit naming its line.
+/// A font set overrides the face's policy (ADR-1200 D1).
 pub fn frit_policy(text: &str, default: SpritePolicy) -> SpritePolicy {
-    let lines = || {
-        text.split('\n').filter_map(|line| {
-            let (key, value) = line.split('#').next()?.split_once('=')?;
-            Some((key.trim(), source(value.trim())?))
-        })
-    };
-    let base = lines()
-        .rfind(|&(key, _)| key == GLYPH_SOURCE.name)
-        .map_or(default, |(_, s)| SpritePolicy::all(s));
-    lines().fold(base, |p, (key, s)| {
-        match RANGE_KEYS.iter().find(|(_, k)| k.name == key) {
-            Some(&(range, _)) => p.with(range, s),
-            None => p,
-        }
-    })
+    GlyphDrawing::from_frit(text).apply(default)
 }
 
 /// What a character the font lacks draws as, from `missing`.
 pub fn missing(config: &Config) -> Missing {
-    match config.text(&MISSING) {
-        Some("hex") => Missing::Hex,
-        _ => Missing::Replacement,
-    }
+    glyph::missing(config.text(&MISSING))
 }
 
 pub use vtium_font::{FALLBACK_SIZE, auto_size, small_display};

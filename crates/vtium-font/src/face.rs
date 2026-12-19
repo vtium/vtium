@@ -555,19 +555,35 @@ impl<F: Face> Font<F> {
     /// Whether the face holds a glyph made for the whole of `cluster` in
     /// `variant` ([`Face::holds`]).
     pub fn holds(&self, cluster: &[char], variant: Variant) -> bool {
-        self.face.holds(cluster, variant)
+        !self.suppressed(cluster) && self.face.holds(cluster, variant)
+    }
+
+    /// A group set to none takes the missing glyph on every drawing path.
+    fn suppressed(&self, cluster: &[char]) -> bool {
+        cluster
+            .first()
+            .and_then(|&c| Range::of(c))
+            .is_some_and(|range| self.policy.source(range) == Source::None)
+    }
+
+    fn face_has(&self, c: char) -> bool {
+        !self.suppressed(&[c]) && self.face.has_glyph(c)
     }
 
     /// Whether `c` draws as itself: a sprite always does.
     pub fn has_glyph(&self, c: char) -> bool {
-        self.draws_sprite(c) || self.face.has_glyph(c)
+        match Range::of(c).map(|r| self.policy.source(r)) {
+            Some(Source::None) => false,
+            Some(Source::Sprites | Source::Auto) => true,
+            _ => self.face.has_glyph(c),
+        }
     }
 
     /// Whether `c` draws as a sprite under the policy.
     fn draws_sprite(&self, c: char) -> bool {
         Range::of(c).is_some_and(|range| match self.policy.source(range) {
             Source::Sprites => true,
-            Source::Font => false,
+            Source::Font | Source::None => false,
             Source::Auto => !self.face.has_glyph(c),
         })
     }
@@ -689,7 +705,7 @@ impl<F: Face> Font<F> {
         if script == Script::Baseline {
             return self.drawn(cluster, width, variant.style);
         }
-        if self.sprite_base(cluster).is_none() {
+        if !self.suppressed(cluster) && self.sprite_base(cluster).is_none() {
             match self.face.script(cluster, variant) {
                 ScriptFrom::Made(glyph) => {
                     let w = self.face.cell().width.saturating_mul(width.cells());
@@ -732,7 +748,7 @@ impl<F: Face> Font<F> {
             };
             Some((glyph?, origin))
         };
-        let own = self.face.has_glyph(first).then(|| draw(cluster)).flatten();
+        let own = self.face_has(first).then(|| draw(cluster)).flatten();
         let (glyph, origin, missing) = match own {
             Some((g, origin)) => (g, origin, false),
             None => {
@@ -765,7 +781,7 @@ impl<F: Face> Font<F> {
     fn smaller(&self, cluster: &[char], style: Style) -> Option<(Glyph, u32)> {
         let &first = cluster.first()?;
         let (own, multiple) = self.face.strike()?;
-        if !self.face.has_glyph(first) || self.face.origin(cluster, style).kind != Kind::Bitmap {
+        if !self.face_has(first) || self.face.origin(cluster, style).kind != Kind::Bitmap {
             return None;
         }
         let normal = own.height.checked_mul(multiple)?;
@@ -784,8 +800,7 @@ impl<F: Face> Font<F> {
         draw: impl Fn(&F, &[char], Style) -> Option<Glyph>,
     ) -> Option<Glyph> {
         let &first = cluster.first()?;
-        self.face
-            .has_glyph(first)
+        self.face_has(first)
             .then(|| draw(&self.face, cluster, style))
             .flatten()
     }
@@ -828,7 +843,8 @@ impl<F: Face> Font<F> {
     /// blocks of j, so that the result drawn with each pixel a square j
     /// across is exactly [`Font::drawn_variant`]'s.
     fn smaller_unscaled(&self, cluster: &[char], width: Width, variant: Variant) -> Option<Drawn> {
-        if self.sprite_base(cluster).is_some()
+        if self.suppressed(cluster)
+            || self.sprite_base(cluster).is_some()
             || self.face.script(cluster, variant) != ScriptFrom::Normal
         {
             return None;
