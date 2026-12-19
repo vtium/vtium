@@ -77,9 +77,9 @@
 <text x="96" y="610" font-size="12" fill="#1f2933">only Save writes /etc/vtium.</text>
 <!-- quit -->
 <line x1="240" y1="648" x2="240" y2="678" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
-<text x="250" y="668" font-size="12" fill="#1f2933">[q] Quit</text>
+<text x="250" y="668" font-size="12" fill="#1f2933">Quit</text>
 <rect x="80" y="680" width="340" height="68" rx="10" fill="#ffffff" stroke="#2f6fb0" stroke-width="2"/>
-<text x="250" y="704" font-size="14" text-anchor="middle" fill="#1f2933">closed</text>
-<text x="250" y="724" font-size="12" text-anchor="middle" fill="#1f2933">the draft keeps its text, and the</text>
-<text x="250" y="740" font-size="12" text-anchor="middle" fill="#1f2933">next start opens it as it was</text>
+<text x="250" y="704" font-size="14" text-anchor="middle" fill="#1f2933">Exit with unsaved changes</text>
+<text x="250" y="724" font-size="12" text-anchor="middle" fill="#1f2933">q then q discards changes</text>
+<text x="250" y="740" font-size="12" text-anchor="middle" fill="#1f2933">Ctrl+C keeps the draft</text>
 </svg>

@@ -1,26 +1,24 @@
-# Try vtium on one VT
+# Try VTium on one VT
 
-In this tutorial, you install vtium and give it one spare VT. You log in there and try what it renders. Then you go back to your desktop, and take vtium off again. A VT, or virtual terminal, is one of the full-screen text screens that the Linux kernel keeps beside your desktop. You switch between them with Ctrl+Alt and a function key. The package's install gives vtium every free VT, from the next boot. In step 3, you take those VTs back and give vtium only one. vtium never takes the VT that your desktop runs on, so your desktop keeps running the whole time. At the end, vtium is off the machine again. To see vtium before you install anything, [try it in your browser](try-in-browser.md) first.
+Try vtium on a spare virtual terminal (VT) while your desktop keeps running. You'll log in on that VT, try the terminal, switch back to your desktop, and remove vtium.
 
-You need these things:
+Allow about fifteen minutes. You'll need Arch Linux with systemd, Git, `base-devel`, and access to sudo. Run the commands from your desktop terminal as your regular user.
 
-- about fifteen minutes;
-- an Arch Linux machine with systemd;
-- the `base-devel` package group, which `makepkg` needs to build anything;
-- the password for sudo.
+**Before you reboot**, finish step 3. The package initially assigns every free VT to vtium at its next start. Step 3 limits vtium to the one you choose.
 
-The commands below run in a terminal on your desktop, as your own user. Each command that needs root starts with `sudo`.
-
-> **Not on Arch Linux?** vtium has no package for other distributions yet. Follow [Without a package](#without-a-package) at the end of this page instead. It runs vtium on a free VT straight from a checkout of its source, and it installs nothing.
+On another distribution, follow [Without a package](#without-a-package) to run vtium from a checkout. To try it without changing any VTs, [use the browser demo or download the VM](try-in-browser.md).
 
 ## 1. Install the package
 
-vtium comes from the AUR, the Arch User Repository, as recipes that `makepkg` builds on your machine. You need two packages: `vtium-terminfo`, which tells programs what vtium's terminal can do, and `vtium`, the console itself. makepkg installs only dependencies from Arch's own repositories, so build `vtium-terminfo` first. Each recipe checks that the maintainer signed the release it builds, so import the maintainer's key once, from the copy the recipe carries. Then build and install both:
+The Arch User Repository (AUR) has two packages you need. `vtium-terminfo` tells programs what the terminal supports. `vtium` provides the console.
+
+If you use an AUR helper, run `paru -S vtium` or `yay -S vtium`, then go to step 2.
+
+For a manual install, build `vtium-terminfo` first. `makepkg` can install dependencies from Arch's repositories, but you need to build AUR dependencies yourself. Each release recipe includes the SSH public key it uses to verify the release tag.
 
 ```
 $ git clone https://aur.archlinux.org/vtium-terminfo.git
 $ cd vtium-terminfo
-$ gpg --import keys/pgp/33F9B54FD2A4B6A4110749B3BA464FC9847A832A.asc
 $ makepkg -sri
 $ cd ..
 $ git clone https://aur.archlinux.org/vtium.git
@@ -28,14 +26,7 @@ $ cd vtium
 $ makepkg -sri
 ```
 
-An AUR helper such as paru or yay builds both packages with one command, such as `paru -S vtium`.
-
-Here is what makepkg does for each package:
-
-1. It asks pacman to install the packages that vtium needs only to build, such as `cargo`, where your machine lacks them. The `-s` flag does this. sudo asks for your password, and pacman asks you to confirm. Answer yes.
-2. It downloads vtium's source and builds it. This takes a few minutes.
-3. It asks pacman to install the package it built, because of the `-i` flag. Answer yes again.
-4. It removes the build-only packages that it installed at the start. The `-r` flag does this.
+Review each recipe before building. `makepkg -sri` installs missing dependencies, builds and installs the package, then removes dependencies needed only for the build. Pacman asks before making changes.
 
 The install gives vtium every free VT, but it starts nothing. Each of those VTs changes at its next start, so nothing on your screen changes yet. The install message lists the VTs that vtium now holds. Step 3 takes them back, so do steps 2 and 3 before you next restart the machine.
 
@@ -116,12 +107,7 @@ $ sudo systemctl stop vtium@tty3.service
 $ sudo pacman -R vtium vtium-terminfo
 ```
 
-vtium is now off the machine. A few things from this tutorial stay, and you can remove each one if you want to:
-
-- the maintainer's key in your gpg keyring;
-- the `vtium` folder you cloned from the AUR;
-- the Rust crates that the build downloaded, in `~/.cargo/registry`;
-- the folder `/var/lib/vtium/console/`. It is empty, because `disable` forgot VT 3's record once it had put VT 3 back.
+After removal, the `vtium` and `vtium-terminfo` source folders, Cargo's download cache, and the empty `/var/lib/vtium/console/` directory may remain.
 
 ## What next
 

@@ -43,3 +43,18 @@ The steering session runs each VT review that [tools/AGENTS.md](https://github.c
 ## The signed release tag
 
 Create the release tag with `git tag -a -s -m "VTium <version>" v<version> <commit>`, which signs the tag with the maintainer's SSH key, and check it with `git tag -v v<version>` before you push it. Through 0.1.0-alpha.14, release tags were signed with the maintainer's PGP key, because the Arch recipes then accepted only a PGP signature. The 0.1.0-alpha.15 tag went out signed with the SSH key, so the recipes refused it, and immutable releases kept the tag from being signed again. On 2026-12-09 the maintainer decided that the recipes verify the SSH signature, and released alpha.15's code again as 0.1.0-alpha.15.1.
+
+## The demo images
+
+The [demo release workflow](https://github.com/vtium/vtium-demo/blob/main/.github/workflows/release.yml) picks up prereleases too. It builds the browser's CPU and GPU images for AArch64 and a downloadable x86-64 VM from the same vtium tag. Check that the builder can verify the signed tag and package any new files before publishing. A workflow run with a commit publishes a preview. For a local rehearsal, run these commands in a checkout of vtium-demo with `VTIUM` pointing to the candidate.
+
+```sh
+make test
+make check VTIUM=../vtium
+make check FLAVOURS=vm VTIUM=../vtium
+make vm VTIUM=../vtium
+make vm-files
+make vm-boot-files
+```
+
+The last check boots the VMDK from the OVA and the qcow2 from the QEMU archive. Check the [first login instructions](../try-in-browser.md#try-the-downloadable-vm) against the guest. Run `vtium-review --frits` and try a look in `vtium config tui`. After publication, check that the demo page and both downloads name the new tag.

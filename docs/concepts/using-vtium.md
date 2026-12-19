@@ -28,19 +28,19 @@ You can edit any of the files by hand as root. `vtium check-config FILE` then ch
 
 ### Changing them with vtium-config
 
-vtium-config is the way these pages show to change the files. It works on a draft of your own, `~/.config/vtium/drafts/NAME.conf`, a copy of vtium.conf. Beside it, the draft keeps its changes to the active resources in `NAME.batch`, its font sets in `NAME.frits/` and its color schemes in `NAME.palettes/`. Nothing in `/etc/vtium` changes until you save.
+Run `vtium config tui` as yourself. Each edit goes into your own draft under `~/.config/vtium/drafts/`. Ctrl+Z undoes an edit and Ctrl+Y redoes it. You can undo past a save, then save again to put the earlier version back.
 
-![vtium-config's draft from first change to installed file. Each change from vtium config tui or a vtium config command writes the draft at once, and the top row counts the changes not saved. Undo and Redo, Ctrl+Z and Ctrl+Y, step back and forth through the changes, past a Save too. Save, on Ctrl+S, shows a review of the lines, font sets and active fonts it changes and the problems the check finds. Ctrl+S again checks the draft with vtium check-config and installs it with one sudo. If the installed file changed on disk since the draft was made, the review counts the draft against the file on disk, and Save installs the draft over it. Each file a save replaces goes into History as a snapshot, and Use this snapshot loads one back into the draft as one change.](../figures/config-document.svg)
+![Edits go into a draft. Save reviews and installs the draft. History lets you load an earlier version.](../figures/config-document.svg)
 
-In `vtium config tui`, every change writes the draft at once, and the top row counts the changes, as in `● 3 not saved`. Ctrl+Z undoes a change and Ctrl+Y redoes it. Undo goes on past a Save, for as long as vtium-config runs.
+Press Ctrl+S to review the changes to the file, font sets, and active fonts. Check the differences carefully if someone else edited `/etc/vtium/vtium.conf`. The editor compares your draft with the file on disk and replaces that file when you save.
 
-Ctrl+S opens Save's review, titled with the file it saves, such as `Save to /etc/vtium/vtium.conf`. The review shows the lines that change, the font sets and active fonts that change, and the problems `vtium check-config` finds. Ctrl+S again installs the draft and its files, and sudo asks for your password once. vtium reads the new vtium.conf when it next starts on a VT, and the list of active resources at the next login. On the command line, `vtium config install` does the same.
+Press Ctrl+S again to install the draft. If sudo asks for your password, enter it. On a vtium console you may need to confirm a live trial. See [How an install reaches the VTs](../configure.md#how-an-install-reaches-the-vts) for reloads and restarts.
 
-Someone may change the installed vtium.conf while you edit, for example by hand. Save installs what vtium-config shows and asks nothing about that change: its review counts your draft against the file on disk, and the save installs your draft over it. History keeps the file the save replaced, so you can bring the other change back. On the command line, `vtium config install` refuses to install over such a change, `vtium config update` merges it into the draft, and `vtium config install --overwrite` installs the draft over it.
+To take a break, press Ctrl+C. Your draft and undo history will be there next time. **Pressing `q` twice discards unsaved changes.**
 
-Each file a save replaces goes into History as a snapshot, on the File menu. `[a] Use this snapshot` loads a snapshot into the draft as one change, which Ctrl+Z takes back. On the command line, `vtium config history` lists the same snapshots, and `vtium config restore N` copies one into the draft. `vtium config restore N --apply` also installs it.
+To recover an earlier configuration, open **File › History** and choose **Use this snapshot**. This loads the snapshot into the draft as one edit. Review and save to install it.
 
-See [Change vtium's configuration](../change-the-configuration.md) for both ways, and [Configure vtium](../configure.md) for every command.
+On the command line, `vtium config install` stops if the file on disk has changed. Run `vtium config update` to merge the changes into your draft or `vtium config install --overwrite` to replace them. See [Change VTium's configuration](../change-the-configuration.md) for examples.
 
 ## Selection and the clipboard
 

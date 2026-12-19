@@ -1,4 +1,4 @@
-# Your first frit
+# Your first font set
 
 A **frit** is a font set file. You can combine a bitmap font for text with an outline font for symbols, or add a second writing system. A **look** uses the whole set and adds a size and colors.
 

@@ -27,17 +27,17 @@ This page is the reference for those sections. It describes the terms they use, 
 
 ## Reading the sections
 
-The sections need two keys among vtium's settings above the first section: `version = 1` and, optionally, `policy`. The two can come in any order. Everything from the first section heading on is the sections. So a setting written below a heading belongs to that section.
+Put `version = 1` above the first section. You can also set `policy` there. After the first section heading, every setting belongs to the section above it.
 
-There are three kinds of section, and no other:
+The file supports three kinds of section.
 
 - Each `[look NAME]` section declares a look. It takes the font keys of the top level, under the same names: `font-name`, which names the look's frit, `font-engine`, `font-size`, `font-hinting`, `font-line-spacing` and `font-ligatures`. It also takes `display-depth`, `display-dpi`, `palette` for its color scheme, `vtlook`, and `pointer-theme` for the mouse pointer's pictures. The login picture's keys work in a look too: `login-image`, `login-image-fit`, `login-image-rows`, `login-image-position` and `login-image-scale`. A look also takes `cell` and `min-cell`, which the top level does not. `cell` is the character cell's size in pixels, as `WIDTHxHEIGHT`. Within one look, `font-size` wins over `cell`. `min-cell` is the smallest cell the look's font may render in, also as `WIDTHxHEIGHT`, or `any`, the default. Where the font's cell is smaller, vtium renders the look's text in bitmap Terminus, or in the built-in font. See [When a font cannot render](fonts.md#when-a-font-cannot-render) for details.
-- Each `[display-group NAME]` section declares a head. A head's keys are `look`, `consoles`, `login`, `when-display-lost`, `isolated`, `vt` and `switch-on-enter`.
+- Each `[display-group NAME]` section defines a display group, also called a head. Its keys are `look`, `display-dpi`, `consoles`, `login`, `when-display-lost`, `isolated`, `vt`, and `switch-on-enter`.
 - Under `[rules]`, each line is `display MATCH -> TARGET` or `input MATCH -> TARGET`. vtium checks each display and each input against the rules on its own, from the top. The first rule that matches places it in a head, makes it roam (`roaming`), ignores it (`ignore`) or turns it off (`off`).
 
-Before 0.1.0-alpha.16, a display group's section was `[head NAME]`, and the cap on its consoles was `head-consoles-max`. For one release, vtium reads each old spelling as the new one. `vtium check-config` prints a note on each line that uses an old spelling and names the new one. A note does not count against the file, so a file whose only fault is an old spelling still passes the check. vtium-config's Save writes the new spelling over the old. The release after that one stops reading the old spellings, so rename them now.
+In 0.1.0-alpha.16, `[display-group NAME]` replaces `[head NAME]`, and `display-group-consoles-max` replaces `head-consoles-max`. This release still reads the old names. `vtium check-config` flags each one with a note and suggests the new spelling. Save in vtium-config to update the names before the next release drops support for them.
 
-A key set in a head's section wins over the same key in the head's look. A key set in a look wins over the same key at the top level.
+A display group's setting takes precedence over its look, which takes precedence over the top level. For example, set `display-dpi` on a group to adjust text size for its screens without changing other groups that share the look. With no override, vtium uses the lowest density in the group and counts displays with no reported size as 96 DPI.
 
 A key in a section always takes the form `key = value`. The switches, written as a key alone or as `no-` and the key, belong to the top level.
 

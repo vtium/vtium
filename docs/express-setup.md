@@ -70,7 +70,7 @@ Press Ctrl+Alt+F3 again to log in. If you chose a different VT, substitute its n
 
 Run `vtium config tui` on the vtium console. Press Alt+L for **Looks**, select a look, and press `u` to try it. If you can't read the result, wait 10 seconds. The console restores the previous look. You can also press Esc to go back immediately.
 
-On the current `main` branch, press `k` during the countdown to keep the look for this session. The display group's choice goes into your draft. Press Ctrl+S to review the changes and Ctrl+S again to save them for future logins.
+In 0.1.0-alpha.16, press `k` during the countdown to keep the look for this session. The display group's choice goes into your draft. Press Ctrl+S to review the changes and Ctrl+S again to save them for future logins.
 
 **Using the 0.1.0-alpha.15.1 release?** Its prompt uses Enter to keep the look and open the save review. Follow the keys on your screen.
 
