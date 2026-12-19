@@ -1,18 +1,26 @@
 # Heads, by scenario
 
-This page shows the sections of vtium's configuration file, `/etc/vtium/vtium.conf`, in the setups they are made for. The sections come below vtium's settings in vtium.conf. They declare the heads, their looks and the rules. A head is a terminal for one or more displays. A look is what a head draws with: its font set, size and other font settings, its color scheme, and its vtlook (a file of frame filters). [Looks and effects](concepts/looks.md#what-a-look-holds) lists what a look holds, and [A color scheme for each display](palettes.md#a-color-scheme-for-each-display) gives an example with two heads. vtium has three looks built in, which need no section: `default`, `vt-console` for bitmap Terminus, and `builtin` for vtium's own font. A head that names no look, or a look with no section, renders `default`. See [The built-in looks](fonts.md#the-built-in-looks) for their fonts. The rules place each display and each input device in a head.
+To mirror one console on every monitor, leave the default configuration in place. For independent terminals, create a **display group** for each screen or set of screens. A running group is also called a **head**. Each group has a look and one or more consoles, each with its own login.
 
-Each scenario gives its purpose and the sections it needs. It then says what to expect, such as what happens when you unplug something and what stays shared. Each scenario's text is also a whole vtium.conf on its own, which leaves every setting at its default. So you can check it with `vtium check-config FILE`, or add your settings above its `version` line. Each scenario's file is also a file of its own under [heads/](heads/). The `edid:` and `path:` values in the files are illustrative.
+Open `vtium config tui` and press `4` for [Flow](configure.md#the-flow-tab). Start with the display, follow the arrow to its group, then check which keyboard controls it. Press Enter on the group to change its look, pixel density, or number of consoles. Press `c` to choose a policy.
 
-[Configure vtium](configure.md) explains how to put a file in place. [head-file.md](head-file.md) is the reference for the sections. It defines [terms](head-file.md#terms) such as the active head and the rescue key, and it gives the syntax and the match keys. [Heads](concepts/heads.md#two-policies-open-and-closed) explains the two policies, open and closed, which sort the scenarios below.
+| I want to… | Example |
+|---|---|
+| Mirror the same terminal everywhere | [Default configuration](#the-default) |
+| Use a monitor and a small panel independently | [Two groups with dedicated keyboards](#two-heads-with-bound-keyboards) |
+| Limit a kiosk to one USB port | [Single kiosk](#a-kiosk) |
+| Add a local administrator's console | [Kiosk and operator](#a-kiosk-with-an-operators-head) |
+| Give three people their own terminals | [Three stations](#stations-one-person-to-each-head) |
+
+**To adapt an example**, run `vtium config flow` to find your monitor IDs and device paths. Replace the example `edid:` and `path:` values with your own. Each example is a complete `vtium.conf`. Keep any global settings above `version = 1`.
+
+Run `vtium check-config FILE` on the target machine before [installing the file](configure.md#the-file). The first matching rule wins, so put rules for individual devices before general ones. See [section syntax](head-file.md) and [keyboard shortcuts](keys.md).
 
 ## Under the open policy
 
 ### The default
 
-**Purpose.** A console you can type on with no configuration at all.
-
-This is what vtium runs when vtium.conf has no section, or when there is no vtium.conf at all. The shipped example, `/etc/vtium/vtium.conf.example`, lists every setting at its default, commented out. After the settings, it lists these sections.
+With no configuration file or no sections, vtium mirrors the same console on every display. Most keyboards and pointers follow the active terminal, which here is always `console`. The final rule ignores other devices, such as joysticks.
 
 ```ini
 # The sections of /etc/vtium/vtium.conf that vtium runs when the file has
@@ -40,18 +48,13 @@ input * -> ignore          # joysticks, tablets, switches: nothing they send is 
 
 [heads/default.conf](heads/default.conf)
 
-**What to expect.**
+Unplugging a display leaves the session running, even when the last screen goes dark. Reconnect a display to pick up where you left off. Ctrl+Alt and a function key switch all displays to another virtual terminal (VT).
 
-- Every display lights as one head, and every keyboard, pointer and other key device types into it.
-- The head renders the built-in look `default`. Its text is in Cullet Mono where the character cell is at least 8×16 pixels, and in bitmap Terminus in smaller cells, as on a 640×480 display. The minspec build renders Terminus first.
-- The classes are udev's, read from udev's tags. Where no udev daemon runs, vtium derives the same classes itself, so this file means the same either way.
-- When you unplug a display, the session keeps running. It comes back when a display returns. With every display gone, vtium keeps running and waits for one.
-- `Ctrl-Alt-F<n>` on any keyboard switches the VT, and with it every display.
-- When vtium.conf's `mouse` setting is off, vtium drops the pointer rules.
+The [default look](fonts.md#the-built-in-looks) uses Cullet Mono for cells of at least 8×16 pixels and bitmap Terminus for smaller cells. The minspec build tries Terminus first. vtium recognizes device classes even without a running udev daemon. Turning off `mouse` disables the pointer rules.
 
 ### Two heads with bound keyboards
 
-**Purpose.** Two displays of different sizes, a large monitor and a small panel. Each display has its own grid at its own density, and its own keyboard. The spare devices roam.
+Give a large monitor (`desk`) and a small panel (`panel`) separate keyboards. Each display gets its own text size and grid. Replace the sample `desk` and `small` font sets with [sets installed on your machine](fonts.md).
 
 ```ini
 version = 1
@@ -85,24 +88,21 @@ input * -> ignore
 
 [heads/two-heads.conf](heads/two-heads.conf)
 
-**What to expect.**
-
-- The large monitor shows head `desk`, and the small panel shows head `panel`. Each head has a grid sized for its display.
-- On keyboard A, the console chords do nothing, since `desk` has one console. On keyboard B, they switch between `panel`'s two consoles. A bound keyboard is one that a rule gives to a head. When you press the roaming chord on a bound keyboard, it moves nothing, and it reaches that head's session as a key.
-- `Ctrl-Alt-F<n>` on any keyboard switches the VT, and with it both displays.
-- When you unplug the monitor, `desk`'s sessions keep running. They come back when the monitor returns. A head comes back only on a display that its rules match.
-- When you unplug the panel, keyboard B goes on typing into `panel`'s console, unseen. After 30 s, vtium hangs up `panel`'s sessions. If the panel comes back within the 30 s, it brings the sessions back. If it comes back after 60 s, it shows `panel`'s consoles started afresh, at their login. The anti-lockout guard does not fire, because keyboard A still reaches `desk`, which is lit. If `panel` was the active head, roaming keyboards type into it while it is not lit, until the roaming chord moves them.
-- While no keyboard reaches a lit head, the anti-lockout guard makes every keyboard roam and shows a notice. The keyboards roam until one of them reaches a lit head. The rescue key makes the keyboard that pressed it roam for the rest of the boot.
+- Keyboard A controls `desk`. On keyboard B, press Ctrl+Super+Left or Ctrl+Super+Right to switch between the panel's two consoles.
+- On a spare keyboard, Ctrl+Super+Up or Ctrl+Super+Down moves input between groups. Dedicated keyboards send those keys directly to their sessions.
+- Switching VTs from any keyboard affects both displays. Unplugging the large monitor leaves the desk session running.
+- **If you unplug the panel, keyboard B can still send keystrokes to its hidden console.** Reconnect within 30 seconds to resume. Otherwise vtium ends the panel sessions. A roaming keyboard stays with the panel until you switch groups.
+- If no keyboard can reach a visible terminal, vtium temporarily lets all keyboards roam. The [rescue key](head-file.md#terms) makes a keyboard roam for the rest of this boot.
 
 ## Under the closed policy
 
-Before you install a closed file, decide how the operator gets back in. See [the operator's way back in](concepts/heads.md#the-operators-way-back-in).
+Under the closed policy, vtium ignores input devices that match no rule. Groups are isolated by default. The rescue key and the automatic keyboard fallback are disabled. Arrange [a way back in](concepts/heads.md#the-operators-way-back-in) before you install this configuration.
 
-Set a password on your boot loader too, so that nobody else can change the kernel command line. Under the closed policy, `vtium.enable=0` on that line turns vtium off but starts no login prompt on vtium's VTs. Other words on the line, such as `init=`, change what the machine runs at boot. See [Turning vtium off for one boot](systemd.md#turning-vtium-off-for-one-boot) for details.
+Protect the boot loader so other users can't change the kernel command line. With this policy, [disabling vtium at boot](systemd.md#turning-vtium-off-for-one-boot) leaves its VTs without a login prompt.
 
 ### A kiosk
 
-**Purpose.** One display that runs one program. Only the kiosk's own keyboard reaches the program, and no keyboard can take the display away from it.
+Run one program on a single display. Plug the keyboard into the designated USB port. A rule for a port also accepts a replacement device on that port. The kiosk program starts as root and must drop privileges itself.
 
 ```ini
 version = 1
@@ -123,16 +123,15 @@ input path:pci-0000:15:00.0-usb-0:3.1 -> kiosk   # the kiosk's own USB port
 
 [heads/kiosk.conf](heads/kiosk.conf)
 
-**What to expect.**
+VT shortcuts reach the kiosk program as keystrokes. No keyboard can switch to another VT. Expect `vtium check-config` to report this even when the check passes.
 
-- The kiosk has one console. `Ctrl-Alt-F<n>` for another VT reaches the program as keys. The rescue key, pressed on the kiosk's keyboard, moves nothing, and vtium swallows it.
-- `vtium check-config` exits 0. It notes that no keyboard can switch the VT, that no head can be the active head, and that only one keyboard reaches the kiosk. It also notes the keyboards present on other ports as ignored.
-- As written, the operator gets in only from outside, since the machine has one display.
-- When you unplug the display, the program keeps running. It comes back when the display returns. If the kiosk's monitor is absent at boot and another display is connected, that display stays blank, because no rule names it. If no display is connected at all, vtium keeps its VT and waits.
+Unplugging the monitor leaves the program running. Other displays stay blank until the configured monitor returns. Arrange remote access if you need to administer this machine.
 
 ### A kiosk with an operator's head
 
-**Purpose.** The kiosk above, with a second display where the operator can log in at the machine.
+Add a second monitor for administration. The `admin` group allows VT switching because it explicitly sets `isolated = no`. Check the roaming row carefully.
+
+![Flow assigns ports 3.1 and 3.2 to kiosk and admin. A third port follows the active terminal.](figures/concepts-flow-kiosk-admin.png)
 
 ```ini
 version = 1
@@ -159,16 +158,13 @@ input path:pci-0000:15:00.0-usb-0:3.3 -> roaming # a spare port: whatever is
 
 [heads/kiosk-admin.conf](heads/kiosk-admin.conf)
 
-**What to expect.**
-
-- The kiosk behaves as in the file above. `admin` is the active head, and it is the only head that can be.
-- A keyboard on the spare port, 3.3, roams. `admin` is the active head, so that keyboard acts as `admin`'s keyboard. It types into `admin`'s login, and its `Ctrl-Alt-F<n>` switches the VT, which takes the kiosk's display away too. Switching the VT is the admin head's right, and the spare-port rule lends it to whatever is plugged into that port.
-- `Ctrl-Alt-F<n>` pressed on the operator's keyboard, on port 3.2, switches the VT the same way.
-- The rescue key is off under the closed policy, so vtium ignores a keyboard on any other port, and its keys reach no session.
+**Anyone using port 3.3 can type at the administrator's login prompt.** The spare port roams, and `admin` is the only group that can become active. Either administrative keyboard can switch the VT for both screens, interrupting the kiosk. Remove the final input rule to reserve administration for port 3.2.
 
 ### Stations: one person to each head
 
-**Purpose.** Several people working at once on one machine, each at their own display, keyboard and mouse. This setup is a multi-terminal host, and it needs the closed policy. Without it, `Ctrl-Alt-F<n>` would switch every station's display away, and a roaming keyboard would type into someone's station.
+Connect each keyboard and mouse to a hub on the corresponding USB port. Each person gets a separate screen and two consoles. Check that the monitor and hub on each row belong to the same person.
+
+![Each of three displays has its own group and input devices on a separate USB port. There is no roaming row.](figures/concepts-flow-stations.png)
 
 ```ini
 version = 1
@@ -193,30 +189,20 @@ input path:pci-0000:15:00.0-usb-0:3.3 -> station-3  # station's keyboard and mou
 
 [heads/stations.conf](heads/stations.conf)
 
-**What to expect.**
+- Each station has its own login. VT and roaming shortcuts go to that session as keystrokes. No station can become the active target for roaming input.
+- Other displays stay blank. vtium ignores devices outside the assigned ports and lists them during `vtium check-config`.
+- Replacing a keyboard on the same port preserves the session. Disconnecting a monitor also leaves the session running and accepting input. To end sessions on disconnect, set `when-display-lost = hangup` or `hangup 30s`.
+- Raise `consoles-max` if the stations need more than eight consoles in total.
 
-- Each station's display shows its own head, with its own login. The station's keyboard and mouse work only there. vtium ignores a device that is on no station's port, and it turns off a display that no rule names.
-- When you press `Ctrl-Alt-F<n>` or `XF86Switch_VT_<n>` for another VT on a station's keyboard, it reaches that station's session as keys, as a serial terminal sends them. The roaming chord reaches the session the same way. The rescue key moves nothing, and vtium swallows it.
-- No station can be the active head, so vtium never moves a keyboard between stations.
-- `vtium check-config` exits 0. It notes that no keyboard can switch the VT and that no head can be the active head. It lists the devices present on no station's port as ignored.
-- As written, the operator gets in only from outside. An operator's head on a display of its own gives a way in at the machine. The VT keys pressed on that head's keyboard switch every station's display.
-- When a station's display is unplugged, its sessions keep running, unseen, because `when-display-lost = keep` is the default. The station's keyboard still reaches them, and they come back when that display returns. For stations that people walk away from, `hangup` or `hangup 30s` ends the sessions when the display goes.
-- When a station's keyboard is unplugged, its session keeps running. When the keyboard is plugged into the same port again, it returns to that session.
-- When the stations' consoles add up to more than 8, raise vtium.conf's `consoles-max`.
+**What stays shared.** All stations use one vtium instance on one VT. Switching VTs from an operator's console switches every station. One process can read every keyboard, so the stations share a [trust boundary](concepts/security.md#heads-and-stations). Logins use pseudo-terminals without a logind seat. Seat-specific devices such as audio interfaces are unavailable. vtium currently supports only the first seat.
 
-**What stays shared.**
+**After a restart**, vtium reattaches each session to its station. A systemd host preserves the pseudo-terminals in the service's file descriptor store. Other hosts use a separate process. Under the closed policy, the service also restarts after a crash without handing the VT to a login prompt. Programs can redraw their screens, but earlier contents and scrollback are lost.
 
-- One vtium on one VT serves every station. It runs as a root process and a drawing process, or as one process, as root. [Root for the console](concepts/security.md#root-for-the-console-fewer-rights-for-the-helpers) explains which. In both shapes, one process holds every station's sessions and reads every station's keyboard. So the people at the stations share one trust domain. See [Heads and stations](concepts/security.md#heads-and-stations) for what that means.
-- vtium gives a copy of each session's pty to a keeper that outlives vtium. With systemd, the keeper is systemd's file-descriptor store for vtium's unit. On a host without systemd, the keeper is a holder process of vtium's own. So the stations' sessions keep running when vtium is restarted, under either policy.
-- Under the closed policy, the stations' sessions also keep running when vtium crashes. vtium's unit starts vtium again after 100 ms, and no getty takes the VT. The vtium that starts again puts each session back on its station's console. Each program redraws, but the screen's earlier contents and its scrollback are lost.
-- A fault that crashes vtium faster than 5 starts in 10 s trips the unit's start limit, and the unit stays failed. Every station's display then shows no login prompt until vtium starts again. The operator runs `systemctl reset-failed vtium@ttyN` and then starts the unit. Where logind starts vtium as `autovt@ttyN`, switching away from its VT and back also starts vtium again, once the 10 s have passed.
-- One kernel VT is shown on every station's display, so anything that switches the VT switches every station.
-- A station's login runs on a pty, a pseudo-terminal, and gets a logind session with no seat. So no device that is bound to a seat, such as audio, reaches it.
-- A fully independent station would be a logind seat with its own graphics cards and inputs. It would need vtium to run on a seat other than the first, and vtium does not do that yet.
+Repeated crashes can trigger systemd's start limit of five starts in ten seconds. If that happens, use your remote connection to investigate. After fixing the problem, run `systemctl reset-failed vtium@ttyN` and start the unit again. Substitute your VT number for `N`.
 
 ### Everything off
 
-**Purpose.** A machine whose console must show nothing. vtium keeps its VT and draws nothing. It opens no keyboard, so no key can switch the VT.
+This example illustrates why the configuration check can fail. With no groups or rules, every screen stays dark and every keyboard is ignored. **Do not install this example.**
 
 ```ini
 version = 1
@@ -228,4 +214,4 @@ policy = closed
 
 [heads/off.conf](heads/off.conf)
 
-The boot display stays dark too. Under the closed policy, a valid file leaves every display that no rule names blank.
+To leave just one display dark, omit it from the display rules and make sure no wildcard rule matches it.

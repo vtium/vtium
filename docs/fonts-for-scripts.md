@@ -1,8 +1,17 @@
 # Fonts for other scripts
 
-Many writing systems put marks above and below their letters. Arabic writes its vowels as marks, Hebrew adds vowel points under its letters, and Vietnamese stacks two marks on one letter. In a terminal's tight rows, those marks can touch the row above or below.
+If you're missing characters, check which fonts cover your writing system. If accents touch the row above, [increase the line spacing](#change-the-line-spacing). For Han characters, you can [choose regional forms](#chinese-japanese-and-korean).
 
-Choose one of five font sets with extra room for marks, or one of four sets with regional forms of Han characters. Each font set is a short text file, called a frit, that lists the fonts vtium uses. You can also [build your own set](tutorial-first-frit.md) from active fonts.
+## Find a font by writing system
+
+1. In `vtium config tui`, press `1` for **Fonts**. Press Home to select **Organize by**, then Enter until you see **Writing system**.
+2. Open a region and script, such as **West Asia → Arabic**. Highlight a family to see a script sample. Press `s` to compare it with ordinary terminal text.
+3. For a narrower search, choose **Writing system → Family** and open a group such as **Europe → Greek → Outline**.
+4. If the font is inactive, press Space. Press `a` to [add the font to a set](tutorial-first-frit.md). Choose **Regular** for your main typeface or **Scripts** to fill gaps in another font.
+
+You can mix bitmap and outline fonts. The ready-made sets below use Noto fonts, but you can choose any active fonts with the coverage you need.
+
+![A multilingual test screen. Check the marks over Vietnamese vowels, the placement of punctuation, and joined Arabic letters.](showcase/scripts.png)
 
 In command examples, `$` marks a command you run as yourself.
 
@@ -10,7 +19,7 @@ In command examples, `$` marks a command you run as yourself.
 
 These sets use Noto Sans Mono for Latin text and to set the character cell size. A second font can supply letters and marks for another writing system. Each set also includes layers for icons, color emoji, and GNU Unifont. A layer is a list of extra fonts that several sets can share. See [the catalog of font sets](concepts/fonts.md#the-catalog-of-font-sets).
 
-| Font set | For | Its script's fonts | Line spacing |
+| Font set | For | Fonts | Line spacing |
 |---|---|---|---|
 | `noto-arabic` | Arabic, Persian and Urdu | Noto Sans Arabic | 30 |
 | `noto-hebrew` | Hebrew, with vowel points and cantillation marks | Noto Sans Hebrew | 10 |
@@ -24,14 +33,16 @@ Marks can extend into this extra space without touching the letters in the next 
 
 With the `noto-indic` set, a syllable with a spacing vowel sign or a joined conjunct takes two character cells, so it draws at full size. You can set `cluster-width = single` for programs that count one cell. vtium shapes each syllable once across its cells, so Kannada and other conjuncts form as the font draws them. See [the shaping issue](https://github.com/vtium/vtium/issues/144) for details.
 
+![Colored cells show how Tamil, Hindi, and Kannada syllables fit in one or two columns.](showcase/syllables.png)
+
 ## Chinese, Japanese and Korean
 
 The same Han character can have different forms in China, Taiwan, Japan, and Korea. For example, compare 直, 骨, and 刃 in the four Noto Sans CJK faces. Choose a set for the forms you read.
 
-| Font set | Han in the forms of | Its font |
+| Font set | Regional forms | Font |
 |---|---|---|
-| `noto-cjk-sc` | Simplified Chinese, as mainland China and Singapore write it | Noto Sans CJK SC |
-| `noto-cjk-tc` | Traditional Chinese, as Taiwan writes it | Noto Sans CJK TC |
+| `noto-cjk-sc` | Simplified Chinese (mainland China and Singapore) | Noto Sans CJK SC |
+| `noto-cjk-tc` | Traditional Chinese (Taiwan) | Noto Sans CJK TC |
 | `noto-cjk-jp` | Japanese | Noto Sans CJK JP |
 | `noto-cjk-kr` | Korean | Noto Sans CJK KR |
 
@@ -75,6 +86,8 @@ A good font set prints `ok` and the file's name.
 
 ## Use a font set
 
+Under **Looks**, highlight a font set and press `s` until you reach the writing systems test card. Move between sets to compare the same text. A script sample in **Fonts** checks one family. This card shows how the full set works together.
+
 To use a set wherever a look inherits the default font, put the following line at the top of `/etc/vtium/vtium.conf`, before the first section.
 
 ```
@@ -112,4 +125,4 @@ $ vtium config look set arabic --line-spacing 40
 $ vtium config install
 ```
 
-More line spacing gives the marks more room, and the screen fits fewer rows.
+Try a paragraph with marks on consecutive lines. Increase the spacing just enough to separate them, since each increase leaves room for fewer rows.
