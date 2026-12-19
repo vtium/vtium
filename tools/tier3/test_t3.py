@@ -3087,7 +3087,7 @@ class BusyboxTest(unittest.TestCase):
         # tier3-nosystemd's run (SysvinitTest.test_variants).
         v = t3_scenario.VARIANTS["busybox-power-off"]
         self.assertEqual(v, dict(t3_scenario.POWER, guest="sysvinit", init="busybox",
-                                 power=["power-off-busybox"]))
+                                 power=["power-off-busybox"], tree_without=["libseat"]))
         self.assertEqual(t3_scenario.base_of("busybox-power-off"),
                          (t3_common.BASE_SYSVINIT, "tier3-image-nosystemd"))
         self.assertIn("busybox-power-off", t3_scenario.SYSVINIT_VARIANTS)
@@ -14300,6 +14300,13 @@ class TreeWithoutTest(unittest.TestCase):
                 # a variant never forbids what it needs
                 self.assertFalse(set(v["tree_without"]) & set(v.get("tree_features", ())))
         self.assertTrue(set(t3_scenario.NOVT_VARIANTS) <= set(t3_scenario.TREE_WITHOUT))
+
+    def test_the_guest_without_systemd_cannot_load_libseat(self):
+        guests = t3_scenario.SYSVINIT_VARIANTS
+        self.assertEqual(t3_scenario.tree_groups(["seat-seatd", *guests]),
+                         [["seat-seatd"], guests])
+        errors = t3_scenario.check_tree_without(["busybox-power-off"], ["libseat"])
+        self.assertIn("libseat.so.1", errors[0])
 
     def test_groups(self):
         self.assertEqual(t3_scenario.tree_groups(["2d-1280x800", "reload-direct", "split-direct"]),
