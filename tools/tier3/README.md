@@ -75,7 +75,7 @@ The release check covers every variant in five runs. Each builds its own tree.
 
 1. `make tier3-nosystemd` runs all six `sysvinit-` variants and `busybox-power-off`. Their Debian guest lacks `libseat.so.1`, so a console built with `libseat` cannot start there.
 2. `make tier3 VARIANTS="reload-direct hand-over boot-claim heads-open-away use-cases novt-closed-unmatched novt-closed-broken novt-open"` runs the variants that need one process. They forbid `split` and `session-processes`.
-3. `make tier3 VARIANTS=trial` builds with `split` and `session-processes`.
+3. `make tier3 VARIANTS="trial split-sessions-survive"` builds with `split` and `session-processes`.
 4. `make tier3 VARIANTS="2d-potato-min 2d-potato-min-psf default-font-16 default-font-24 default-font-40 kmsg-notice apply-root"` builds the minspec console. These screens and font probes need the minspec font order. The apply check follows the trial in a single process.
 5. `make tier3 VARIANTS="..."` runs all remaining variants. Include `split-survive` here because it forbids `session-processes`.
 
@@ -522,6 +522,8 @@ In a run that builds the tree with `split`, `libseat` and `logind`, such as `mak
 Seen red: a build with `broker::SPLIT` false, which runs as one process, fails `drawer-status` ("runs no drawing process") and `drawer-kill`. A drawing process that skips `PR_SET_DUMPABLE` fails `drawer-status`, a root process that never drops DRM master fails `split-switch`, and a root process that puts nothing of the VT back fails `drawer-kill` (`KD_GRAPHICS`).
 
 ### Session processes
+
+`make tier3 VARIANTS=split-sessions-survive` runs the same two-shell restart as `split-survive` with a process for each session. It checks both pty sizes before switching consoles, while the second console is still hidden.
 
 A console built with `session-processes` runs one session process for each console whose session is open, as the account `vtium-session` (ADR-1400 D4, the third slice). The variant `split-sessions` checks them. It runs on the minspec machine in direct mode, on a tree built with `split`, and its console is built for it alone with `images`, `session-processes` and `split` (`"features"`). It logs in on tty2, draws `seat-seatd`'s screens and switches to tty3 and back, judged by `2d-potato-min`'s baselines. The switch starts vtium on tty3 too, so two consoles run on two VTs, each with its root process and its session process. The variant runs only when named, as in `make tier3 VARIANTS=split-sessions`. Its four checks (`t3_sessions.py`) ask the agent, which runs as root:
 

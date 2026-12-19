@@ -827,10 +827,10 @@ while True:
         let ids: Vec<u64> = head.consoles().map(|c| c.id).collect();
         assert_eq!(ids, [2, 3, 4, 5], "the kept consoles, the lowest shown");
         for (id, leader) in &leaders {
-            let pty = head
-                .consoles()
-                .find(|c| c.id == *id)
-                .and_then(|c| c.session.pty());
+            let console = head.consoles().find(|c| c.id == *id).unwrap();
+            let frame = console.session.frame_shown();
+            assert_eq!((frame.cols(), frame.rows()), head.grid(), "console {id}");
+            let pty = console.session.pty();
             assert_eq!(pty.and_then(Pty::child_id), Some(*leader), "console {id}");
             assert!(runs(*leader), "console {id}'s session runs");
         }
