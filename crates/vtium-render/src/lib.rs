@@ -119,6 +119,8 @@ pub use pointer_file::{PictureSizes, PointerPictures, svg as pointer_file_svg};
 #[cfg(any(test, feature = "test-hooks"))]
 #[doc(hidden)]
 pub use renderer::TestInk;
+#[cfg(feature = "scroll-pan")]
+pub use renderer::ring::RING_EXTRA_ROWS;
 pub use renderer::{
     BlinkStyle, Config, DecoColor, DecorationColors, DrawState, Drawn, PartialRow, Placement,
     PointerShape, Renderer, Stats, TextBlink, grid_origin,
