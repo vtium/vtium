@@ -184,6 +184,27 @@ fn k_keeps_the_look_through_a_reload_until_the_session_ends() {
     assert_eq!(density(&app), Some(69), "logout restores the group setting");
 }
 
+// The draft removes display-dpi from the top level. Both displays report 72 DPI.
+#[test]
+fn a_trial_without_a_density_uses_the_display_measurement_only_on_its_group() {
+    let dir = Scratch::new("look-trial-measured");
+    let start = Instant::now();
+    let (mut lp, mut app) = tried(&dir, "display-dpi = 96\n", start);
+    let densities = |app: &App| (app.dpi(at(app, "a")), app.dpi(at(app, "b")));
+    assert_eq!(densities(&app), (72.0, 96.0));
+    let node = keyboard(&mut app);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(outcome(&mut app, "a"), said("kept", "warm"));
+    assert_eq!(app.reload(), Ok(Vec::new()));
+    turns(&mut lp, &mut app, start);
+    assert_eq!(densities(&app), (72.0, 96.0));
+    let a = at(&app, "a");
+    app.return_font(a, app.heads[a].console.id);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(densities(&app), (96.0, 96.0));
+}
+
 // Any key other than `k` puts the session back at once, and so does the
 // end of vtium's count of 10 s, with no program counting. `trial:?` tells
 // the two apart.
