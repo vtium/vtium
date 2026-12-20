@@ -1695,7 +1695,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vtium"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "calloop",
  "libc",
@@ -1723,7 +1723,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-broker-protocol"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "libc",
  "rustix",
@@ -1731,7 +1731,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-clipboard"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "rustix",
  "vtium-term",
@@ -1739,7 +1739,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-config"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "insta",
  "proptest",
@@ -1773,7 +1773,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-config-core"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "imara-diff",
  "nix",
@@ -1796,14 +1796,14 @@ dependencies = [
 
 [[package]]
 name = "vtium-config-macro"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "vtium-config-macro",
 ]
 
 [[package]]
 name = "vtium-config-tab-effects"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "ratatui-core",
  "ratatui-widgets",
@@ -1816,7 +1816,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-config-tab-flow"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "ratatui-core",
  "ratatui-widgets",
@@ -1830,7 +1830,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-config-tab-fonts"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "ratatui-core",
  "ratatui-widgets",
@@ -1846,7 +1846,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-config-tab-help"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "ratatui-core",
  "ratatui-widgets",
@@ -1859,7 +1859,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-config-tab-looks"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "ratatui-core",
  "ratatui-widgets",
@@ -1875,7 +1875,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-config-tab-settings"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "ratatui-core",
  "ratatui-widgets",
@@ -1887,7 +1887,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-config-terminal"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "nix",
  "rustix",
@@ -1896,7 +1896,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-config-tui"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "ratatui-core",
  "ratatui-widgets",
@@ -1915,7 +1915,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-config-widgets"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "ratatui-core",
  "vtium-config-terminal",
@@ -1927,7 +1927,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-conformance"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "regex",
  "rustix",
@@ -1941,14 +1941,14 @@ dependencies = [
 
 [[package]]
 name = "vtium-cover-tables"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "vtium-font",
 ]
 
 [[package]]
 name = "vtium-devices"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "vtium-platform",
  "vtium-settings",
@@ -1956,7 +1956,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-font"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "miniz_oxide",
  "vtium-font",
@@ -1964,7 +1964,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-font-helper"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "bzip2",
  "harfrust",
@@ -1992,7 +1992,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-gpu"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "vtium-font",
  "vtium-platform",
@@ -2003,14 +2003,14 @@ dependencies = [
 
 [[package]]
 name = "vtium-image"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "vtium-parse",
 ]
 
 [[package]]
 name = "vtium-image-helper"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "gif",
  "libc",
@@ -2027,7 +2027,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-man"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "vtium",
  "vtium-clipboard",
@@ -2039,21 +2039,21 @@ dependencies = [
 
 [[package]]
 name = "vtium-parse"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "vtium-parse-recorder",
 ]
 
 [[package]]
 name = "vtium-parse-recorder"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "vtium-parse",
 ]
 
 [[package]]
 name = "vtium-picture-sheet"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "png",
  "unicode-width",
@@ -2064,7 +2064,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-platform"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "calloop",
  "drm-ffi",
@@ -2086,7 +2086,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-render"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "vtium-font",
  "vtium-image",
@@ -2097,7 +2097,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-sandbox"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "landlock",
  "rustix",
@@ -2105,11 +2105,11 @@ dependencies = [
 
 [[package]]
 name = "vtium-script-samples"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 
 [[package]]
 name = "vtium-session-protocol"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "rustix",
  "vtium-term",
@@ -2117,7 +2117,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-settings"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "rustix",
  "vtium-font",
@@ -2128,14 +2128,14 @@ dependencies = [
 
 [[package]]
 name = "vtium-site"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "toml",
 ]
 
 [[package]]
 name = "vtium-specimens"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "miniz_oxide",
  "vtium",
@@ -2152,11 +2152,11 @@ dependencies = [
 
 [[package]]
 name = "vtium-strings"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 
 [[package]]
 name = "vtium-term"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "unicode-bidi",
  "vtium-image",
@@ -2166,11 +2166,11 @@ dependencies = [
 
 [[package]]
 name = "vtium-testcases"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 
 [[package]]
 name = "vtium-testfont"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "miniz_oxide",
  "vtium-font",
@@ -2178,14 +2178,14 @@ dependencies = [
 
 [[package]]
 name = "vtium-testscript"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "seccompiler",
 ]
 
 [[package]]
 name = "vtium-tier1-shots"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "vtium",
  "vtium-conformance",
@@ -2200,7 +2200,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-tier2"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "log",
  "vtium",
@@ -2219,7 +2219,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-tier3-probes"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "libc",
  "vtium-platform",
@@ -2227,7 +2227,7 @@ dependencies = [
 
 [[package]]
 name = "vtium-tui-review"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "rustix",
  "vtium-config",
@@ -2244,22 +2244,23 @@ dependencies = [
 
 [[package]]
 name = "vtium-unapproved"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 
 [[package]]
 name = "vtium-unused"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "vtium-strings",
 ]
 
 [[package]]
 name = "vtium-use-cases"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "ratatui-core",
  "vtium-config-macro",
  "vtium-config-widgets",
+ "vtium-font",
  "vtium-font-helper",
  "vtium-settings",
  "vtium-unapproved",
