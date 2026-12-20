@@ -65,17 +65,15 @@ Run `make` at the top of the checkout for a short list of common tasks. To explo
 - The pull request carries the proofs: each gate's command and result, and the runs that show each new test or check failing and then passing.
 - It states how its code was written: with AI agents, naming the model and tool if you know them; by hand; or mixed, saying which parts. The maintainer's own code is written by agents under review, and says so the same way. Nothing is rejected for how it was written: every change runs the same gates and gets the same review.
 
-### The submitter answers for it
+### Before you submit
 
-Before you open the pull request, you have run the gates and read the whole diff yourself.
-
-The person who submits a pull request can explain its purpose, what caused the need for it (the defect or the capability gap), its effects (what it changes and what could break), and its value. Review will challenge its design, its trade-offs and its proofs, and the submitter is expected to defend them in their own words.
-
-However impressive a change is, it is not merged without a defence: why it is needed, and what happens when it is merged. Effects the submitter has not examined, or that the proofs show to be harmful, block it. A change its submitter cannot explain or defend is closed, whoever or whatever wrote the code.
+Read the diff and run the checks for the parts you changed. Explain the problem, who benefits, and why you chose this approach. Tell reviewers what could break and what you couldn't test. During review, be ready to explain the trade-offs and what the results show.
 
 ## Issues
 
-Bug reports and capability requests have their own forms. A capability request is a work item:
+[Ask a question, report a bug or suggest a feature](https://github.com/vtium/vtium/issues/new/choose). You can start with what you tried and what happened. If your project uses vtium, [tell us about it](https://github.com/vtium/vtium/issues/new?template=project.yml).
+
+Before work starts on a new capability, the maintainers and contributors fill in the technical details together. A work item covers the following points.
 
 - **Goal:** one sentence on what a user sees or can do once it lands.
 - **Spec:** the document the behaviour follows, such as xterm ctlseqs, the kitty protocol docs or ECMA-48, with a link.

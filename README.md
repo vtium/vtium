@@ -35,6 +35,8 @@ For application support, see [Escape sequences and protocols](https://vtium.gith
 
 ## Where to start
 
+[See how TetronOS uses vtium](docs/projects.md) and find packages for your own machine.
+
 On Arch Linux, the Arch User Repository (AUR) offers `vtium` for the [latest release](https://github.com/vtium/vtium/releases) and `vtium-git` for the latest commit on `main`. Both enable GPU rendering by default. Each package needs a matching terminfo entry so programs can recognize the terminal.
 
 With an AUR helper such as paru, run `paru -S vtium`. If you use makepkg directly, build the terminfo package first. The release recipes verify the [SSH signature on the release tag](docs/releases/0.1.0-alpha.15.1.md).
