@@ -1606,7 +1606,12 @@ if [ "${8:-}" = --macro ]; then
 	[ "${10}" = --live ] && [ "${11}" = --macro-debug ] || exit 2
 	cp "$9" "$LOOKS_LOG/macro"
 	mkdir "${12}" || exit 2
-	[ "${LOOKS_RESULT:-}" = missed ] || echo Use >"${12}/live.log"
+	case $LOOKS_RESULT in
+	theme) echo "Pointer theme vtium's own pictures" >"${12}/preview.txt" ;;
+	set) echo "Font set mine" >"${12}/preview.txt" ;;
+	missed) ;;
+	*) echo Use >"${12}/live.log" ;;
+	esac
 	[ "${LOOKS_RESULT:-}" != stopped ]
 	exit $?
 fi
@@ -1760,6 +1765,22 @@ class Looks(Case):
                 top = ["mode=[DP-3]7680x2160@120", "use-original-mode", "mode=1920x1080"]
                 self.assertEqual(read(os.path.join(self.log, "vtium.conf")), looks_conf(self.folder(), top))
 
+    def test_previews_need_the_named_screen_before_the_operator_judges_the_picture(self):
+        for page, expected, wrong in (("64-look-pointer.sh", "theme", "set"),
+                                      ("76-looks-font-set.sh", "set", "theme")):
+            with self.subTest(page=page):
+                status, seen = self.looks(page, replay=expected)
+                self.assertEqual(status, 0, seen[-500:])
+                self.assertIn("Did ", seen)
+                steps = read(os.path.join(self.log, "macro")).splitlines()
+                self.assertIn("Screenshot preview", steps)
+                self.assertFalse({"Ctrl+S", "u", "k", "Space"} & set(steps))
+                self.assertFalse(os.path.exists(self.folder()))
+                status, seen = self.looks(page, replay=wrong)
+                self.assertEqual(status, 78, seen[-500:])
+                self.assertNotIn("Did ", seen)
+                self.assertFalse(os.path.exists(self.folder()))
+
     def test_the_sizes_page_plays_use_and_checks_the_console_before_asking(self):
         for outcome in ("reverted:big", "timed-out:big"):
             with self.subTest(outcome=outcome):
@@ -1768,7 +1789,7 @@ class Looks(Case):
                 self.assertIn("Did the text", seen)
                 self.assertEqual(read(os.path.join(self.log, "batch.conf")).splitlines(),
                                  ["/fonts/console.psf", "/fonts/tail.hex", "/fonts/text.ttf"])
-                self.assertNotIn("Press 3", seen)
+                self.assertNotIn("Open Looks with Alt+L", seen)
                 # The console owns the countdown. The player never keeps a
                 # trial, answers for the operator, saves or installs.
                 macro = read(os.path.join(self.log, "macro")).splitlines()
@@ -1865,7 +1886,7 @@ class Looks(Case):
             with self.subTest(page=page):
                 status, seen = self.looks(page)
                 self.assertEqual(status, 0, seen[-500:])
-                self.assertIn("  1. Press 3 for the Looks tab", seen)
+                self.assertIn("  Open Looks with Alt+L", seen)
                 self.assertIn("vtium-config ended with status 3.", seen)
                 self.assertEqual(os.listdir(self.run_dir), [])
 
