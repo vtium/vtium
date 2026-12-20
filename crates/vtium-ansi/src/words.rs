@@ -42,10 +42,17 @@ pub fn cannot_read(path: &std::path::Path, error: &std::io::Error) -> String {
 }
 
 /// Actions available in the alternate screen.
-pub const HELP: &str = "Use the arrows, Page Up, Page Down, Home and End to scroll.
-Press n or p to change files and q or Esc to leave.
---print        Write the picture to standard output.
---ice          Use bright backgrounds for blinking text.
---width N      Use 1 to 1000 columns without SAUCE. The default is 80.
---font NAME    Ask vtium for this font set while viewing.
---verbose      Report picture dimensions, SAUCE fields and skipped commands.";
+pub const HELP: &[&str] = &[
+    "Use the arrows, Page Up, Page Down, Home and End to scroll.",
+    "Press n or p to change files and q or Esc to leave.",
+    "--print        Write the picture to standard output.",
+    "--ice          Use bright backgrounds for blinking text.",
+    "--width N      Use 1 to 1000 columns without SAUCE. The default is 80.",
+    "--font NAME    Ask vtium for this font set while viewing.",
+    "--verbose      Report picture dimensions, SAUCE fields and skipped commands.",
+];
+
+/// The program name identifies the source of an error in a pipeline.
+pub fn failure(err: &std::io::Error) -> String {
+    format!("vtium-ansi: {err}")
+}

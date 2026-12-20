@@ -1,4 +1,4 @@
-//! Character records in SAUCE 00.5, https://www.acid.org/info/sauce/sauce.htm
+//! Character records in SAUCE 00.5, <https://www.acid.org/info/sauce/sauce.htm>
 //! Only a well formed trailer can select the layout of the picture.
 
 use crate::WIDTH_MAX;
@@ -19,10 +19,10 @@ impl Sauce {
     /// Pick from a fixed list even if the file supplies a control string.
     pub fn font_set(&self) -> Option<&'static str> {
         match self.font.as_str() {
-            "IBM VGA" | "" if (self.flags >> 1) & 3 == 2 => Some("ansi-ibm-vga-9x16"),
-            "IBM VGA" | "" => Some("ansi-ibm-vga-8x16"),
-            "IBM EGA" => Some("ansi-ibm-ega-8x14"),
-            "IBM VGA50" | "IBM EGA43" => Some("ansi-ibm-ega-8x8"),
+            "IBM VGA" | "" if (self.flags >> 1) & 3 == 2 => Some("ansi-ibm-vga-9x16"), // not on screen: SAUCE font identifier
+            "IBM VGA" | "" => Some("ansi-ibm-vga-8x16"), // not on screen: SAUCE font identifier
+            "IBM EGA" => Some("ansi-ibm-ega-8x14"),      // not on screen: SAUCE font identifier
+            "IBM VGA50" | "IBM EGA43" => Some("ansi-ibm-ega-8x8"), // not on screen: SAUCE font identifier
             _ => None,
         }
     }

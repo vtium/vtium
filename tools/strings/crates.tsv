@@ -30,6 +30,7 @@ vtium-settings
 !vtium-settings/src/bounds.rs
 vtium
 vtium-clipboard
+vtium-ansi
 vtium-devices
 vtium-session-protocol
 vtium-broker-protocol

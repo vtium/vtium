@@ -129,7 +129,10 @@ fn main() -> ExitCode {
         .nth(1)
         .is_some_and(|s| s == "--help" || s == "-h")
     {
-        println!("{}\n{}", words::USAGE, words::HELP);
+        println!("{}", words::USAGE);
+        for line in words::HELP {
+            println!("{line}");
+        }
         return ExitCode::SUCCESS;
     }
     let Some(opts) = Options::parse() else {
@@ -137,7 +140,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     if let Err(err) = opts.run() {
-        eprintln!("vtium-ansi: {err}");
+        eprintln!("{}", words::failure(&err));
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS

@@ -2,7 +2,7 @@
 
 From the workspace root, run `cargo run -p vtium-ansi -- picture.ans`. Use the arrows to scroll, Page Up and Page Down to move a screenful, and Home or End to reach the first or last row. With several files, n and p change pictures. Press q or Esc to return to the shell.
 
-For scrollback, a pipe or an SSH session, use `vtium-ansi --print picture.ans`. Here is a small picture you can make with Bash.
+The interactive viewer opens regular files. For a named pipe, scrollback or an SSH session, use `vtium-ansi --print picture.ans`. Here is a small picture you can make with Bash.
 
 ```sh
 printf '\033[1;31;44m\260\261\262\033[5m\333' > shades.ans
