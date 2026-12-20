@@ -125,7 +125,7 @@ To install a branch of your own as a package, point the `vtium-git` recipe at yo
 $ VTIUM_GIT_URL=file:///home/me/src/vtium VTIUM_GIT_BRANCH=my-branch makepkg -si
 ```
 
-vtium is packaged only for Arch so far. [The issue for Fedora, RHEL, Debian and Ubuntu](https://github.com/vtium/vtium/issues/378) and [the issue for Alpine, Void and Artix](https://github.com/vtium/vtium/issues/377) track other distributions. On another distribution, a package build can call two make targets:
+See [Where to find vtium](projects.md) for packages and projects that use vtium. [The issue for Fedora, RHEL, Debian and Ubuntu](https://github.com/vtium/vtium/issues/378) and [the issue for Alpine, Void and Artix](https://github.com/vtium/vtium/issues/377) track other distributions. On another distribution, a package build can call two make targets:
 
 - `make install DESTDIR=DIR PREFIX=/usr` stages under DIR exactly the files that the `vtium` package ships.
 - `make install-terminfo DESTDIR=DIR PREFIX=/usr` stages the terminfo entry.

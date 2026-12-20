@@ -30,6 +30,8 @@ For application support, see [Escape sequences and protocols](home/language.md) 
 
 ## Where to start
 
+[See how TetronOS uses vtium](projects.md) and find packages for your own machine.
+
 On Arch Linux, install `vtium` from the Arch User Repository (AUR) for the [latest release](https://github.com/vtium/vtium/releases). Choose `vtium-git` for the latest commit on `main`. Both packages enable GPU rendering by default. For other distributions and source builds, see [Install vtium on a virtual terminal](install.md).
 
 ## Configure your console
