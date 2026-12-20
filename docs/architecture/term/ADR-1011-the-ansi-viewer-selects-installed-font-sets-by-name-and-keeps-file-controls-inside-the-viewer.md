@@ -52,6 +52,8 @@ The viewer package installs its sets under `/etc/vtium/fonts/classic/`. Each fil
 
 The viewer checks a name supplied with `--font` against the same syntax as a font set. Before changing fonts it identifies vtium, asks which font is in use, and checks that the answer can be sent back safely. If any step fails, the viewer keeps the current font. A missing set leaves the console's font in place. On exit it restores the original font before returning to the main screen. Printing never asks about fonts or changes them.
 
+The console already reads a package's list of active fonts (ADR-1205). The viewer supplies `/usr/share/vtium/batch.d/vtium-ansi.conf` for the three files it owns. The list in vtium-fonts activates VGA 9×16. The administrator can override either package's list independently. The package manager installs the lists, sets and font files as root.
+
 ### D2. The boundary around the file
 
 An empty-parameter CSI M or CSI N still starts music as ADR-1010 specifies. The viewer also skips the [CTerm music](https://syncterm.bbsdev.net/cterm.html) introduced by CSI followed by a vertical bar. A tune ends at byte 14 or at the end of the picture. A parameterized CSI M consumes only the sequence. This deliberately uses the same rule for all files, even though a live CTerm session can change which introductions it honors.
@@ -69,6 +71,7 @@ When the next operation would exceed the allowance, the viewer stops, reports th
 - The [MS-DOS encyclopedia](https://www.pcjs.org/documents/books/mspl13/msdos/encyclopedia/section3/) describes the home after clearing. The [DOS console driver](https://github.com/microsoft/MS-DOS/blob/main/v4.0/src/DEV/ANSI/ANSI.ASM#L422-L485) distinguishes a line feed from a carriage return. The viewer preserves the column on a line feed.
 - At 16 pixels the installed Px437 IBM VGA 9×16 font repeats column eight in column nine for all 32 characters from byte C0 through DF. The viewer leaves the glyph intact.
 - At a5bee396b the console checks names in `crates/vtium/src/font/frits.rs`. The Makefile lists the same six categories. The viewer, its font sets, and a package that installs them are missing. The console already understands the necessary requests.
+- In a Debian 13 guest, copying a font without activating it left an empty pixel every ninth column in a horizontal line. The glyphs matched the 8×16 Terminus fallback. Installing the activation list joined the line. When the guest unpacked the files under the builder’s user ID, the console ignored them. With root ownership, all four faces appeared in `vtium config active`. Arch and Debian produced identical pixels for the same four sets, including both ends of a 144-column picture.
 
 ## Consequences
 
