@@ -4,6 +4,8 @@ Tier 3 for vtium: vtium's install tree, installed in a pinned Arch Linux guest u
 
 Every baseline is in `baselines/`, one directory a variant (Baselines, tolerances and masks). The baselines of seven variants began as copies of an earlier harness's captures (The copies). Every baseline is now vtium's own (`baselines/README.md`). The harness lives and changes here. No run or self-test of tier 3 reads a checkout outside this tree or runs code from one.
 
+[Native package tests](native/README.md) check the serial evidence from Arch and Debian guests where the package manager installs and upgrades vtium.
+
 ## Running it
 
 ```sh
