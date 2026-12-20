@@ -52,6 +52,7 @@ mod parser;
 pub(crate) use lines::{
     CONF_HEAD_KEYS, DISPLAY_GROUP, OLD_DISPLAY_GROUP, POLICY, RESERVED, Takes, VTLOOK, blanks,
     content, content_range, good_name, key_value, range, rule_line, rules_heading, takes,
+    version_value,
 };
 pub use lines::{escape_label, table_value};
 
@@ -193,6 +194,20 @@ fn read(bytes: &[u8]) -> Reading {
     p.finish()
 }
 
+/// Read a top-level line before deciding whether it supplies the flow's
+/// version. The size and control character checks include any comment.
+pub(crate) fn top_content(raw: &[u8]) -> Result<String, PolicyFault> {
+    let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
+    if raw.len() > crate::LINE_MAX {
+        return Err(PolicyFault::LineTooLong);
+    }
+    let text = std::str::from_utf8(raw).map_err(|_| PolicyFault::NotUtf8)?;
+    if let Some(c) = text.chars().find(|&c| c.is_control() && c != '\t') {
+        return Err(PolicyFault::ControlCharacter(c));
+    }
+    Ok(content(text))
+}
+
 /// Reads `bytes` into `p`: the lines above the first section, then, when
 /// `sections` is set, the sections from their heading on.
 fn feed(p: &mut Parser, bytes: &[u8], sections: bool) {
@@ -222,7 +237,7 @@ fn feed(p: &mut Parser, bytes: &[u8], sections: bool) {
         // the top level's lines, then the sections' from the heading
         Some(first) => {
             for (n, raw) in numbered(parts.top, 1) {
-                p.top_line(n, raw.strip_suffix(b"\r").unwrap_or(raw));
+                p.top_line(n, raw);
             }
             if !sections {
                 // the bound cuts a line below the first section, which is

@@ -427,9 +427,10 @@ pub fn respell(text: &str) -> String {
 /// `version` line, as a file with no section may have, which it needs once
 /// it has a section (ADR-1403 D3).
 fn give_flow(lines: &mut Lines, text: &str) {
-    let versioned = split(text.as_bytes())
-        .top_lines()
-        .any(|(_, l)| crate::conf::key_line(l).is_some_and(|k| k.key == VERSION_KEY.as_bytes()));
+    let versioned = split(text.as_bytes()).top_lines().any(|(_, raw)| {
+        crate::parse::top_content(raw)
+            .is_ok_and(|line| crate::parse::version_value(&line).is_some())
+    });
     if !versioned {
         let top_end = lines.heading(|_| true).unwrap_or_else(|| lines.end());
         lines.insert(top_end, &format!("{VERSION_KEY} = 1"));
