@@ -393,7 +393,13 @@ fn unread(text: &str) -> Vec<&str> {
 fn versioned(text: &str) -> bool {
     split(text.as_bytes())
         .top_lines()
-        .filter_map(|(_, l)| key_line(l.strip_suffix(b"\r").unwrap_or(l)))
+        .map(|(_, l)| l.strip_suffix(b"\r").unwrap_or(l))
+        .filter(|l| {
+            l.len() <= LINE_MAX
+                && std::str::from_utf8(l)
+                    .is_ok_and(|s| !s.chars().any(|c| c.is_control() && c != '\t'))
+        })
+        .filter_map(key_line)
         .any(|k| k.key == b"version")
 }
 
