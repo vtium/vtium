@@ -18,6 +18,13 @@ basis:
 agent:
   name: Codex
   model: GPT-6
+considered:
+  - operator: aaronsb
+    said: "for now, we'll use github pages to publish"
+    via: Alpha 18 library documentation discussion, 2026-12-20
+  - operator: aaronsb
+    said: "once we have consistent sets of pages in github pages, I think thats when we can figure out how to publish onto one vtium.org page"
+    via: Alpha 18 library documentation discussion, 2026-12-20
 status: proposed
 date: 2026-12-20
 deciders:
@@ -56,6 +63,14 @@ Reserve `packages.vtium.org` for distribution repositories. The website does not
 
 The public documentation stays at `https://vtium.github.io/vtium/` while the new addresses are under test. This record assigns names. It leaves the existing publication workflow in place. A change of publisher or of the documentation's base URL needs a review of ADR-1502 D3 and D5.
 
+### D4. Build the library pages from a selected revision
+
+Use GitHub Pages for the console, demo and library while their navigation and contents take shape. The `vtium/libvtium-docs` repository holds a revision number, a site template and the build. It reads the guide, examples, doc comments and Rust source from one commit of `vtium/vtium`. A change to the pin rebuilds the pages. A reader can look up an item, open its source and find the full revision in GitHub.
+
+The library reference identifies its feature set. A revision under development can differ from the console site's main branch. Keep links between the guide, reference and source inside the selected revision. The console's Docs workflow continues to publish its own revision under `/api/`.
+
+Check the three sites together before choosing how to serve them under `vtium.org`. Keep the library's internal links relative so that it can move under a different path. Leave DNS and the cloud project unchanged during this step.
+
 ## Consequences
 
 ### What the current build provides
@@ -70,4 +85,4 @@ The public documentation stays at `https://vtium.github.io/vtium/` while the new
 
 ## Alternatives considered
 
-Separate sites for the library and the console could publish different versions of the same interface. A single build ties the examples to the reference that describes them. Sending requests for every subdomain to the website would also send a package manager an HTML page when it expects a repository index.
+Copying the library sources into a second repository would give the examples and reference two places to change. Selecting a revision keeps them together. Sending requests for every subdomain to the website would also send a package manager an HTML page when it expects a repository index.
