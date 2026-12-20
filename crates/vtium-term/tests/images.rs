@@ -809,7 +809,10 @@ fn scans_against_a_full_store_stop_the_input_call_early() {
     }
     t.input(b"\x1b[1;3r");
     let lfs = vec![b'\n'; 10_000];
-    let taken = t.input(&lfs);
+    let step = t.input_step(&lfs);
+    assert_eq!(step.stop, vtium_term::InputStop::ImageWork);
+    assert_eq!(t.input_blocked(), None);
+    let taken = step.consumed;
     assert!(
         taken < lfs.len(),
         "the scrolls' scans passed the work bound and stopped the call"
@@ -821,4 +824,22 @@ fn scans_against_a_full_store_stop_the_input_call_early() {
         assert!(n > 0, "the next call goes on");
         rest = &rest[n..];
     }
+}
+
+#[test]
+fn a_taken_request_still_blocks_the_host_until_the_reply() {
+    use vtium_term::InputStop;
+    let mut t = routed(true);
+    let request = b"\x1b_Gf=100;x\x1b\\";
+    let step = t.input_step(request);
+    assert_eq!(
+        (step.consumed, step.stop),
+        (request.len(), InputStop::ImageRequest)
+    );
+    assert!(t.take_image_request().is_some());
+    assert_eq!(t.input_blocked(), Some(InputStop::ImageRequest));
+    assert_eq!(t.input_step(b"b").consumed, 0);
+    t.image_reply(Reply::Corrupt);
+    assert_eq!(t.input_blocked(), None);
+    assert_eq!(t.input_step(b"b").stop, InputStop::Complete);
 }

@@ -728,7 +728,7 @@ impl State {
         if self.modes.sync {
             self.modes.sync = false;
             self.sync_frames = self.sync_frames.saturating_add(1);
-            self.pause = true;
+            self.pause = Some(super::InputStop::SyncEnd);
         }
     }
 
