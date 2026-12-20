@@ -19,7 +19,7 @@ Keep the repository in a directory that only its administrator can change. Run t
 
 ## Arch Linux
 
-The [signed pacman trial](https://github.com/vtium/vtium-arch/blob/feat/a18-arch-signing/README.md#how-the-repository-works) creates a disposable key and repository. Run the automated trial to reproduce the installation without changing your machine.
+The [signed pacman trial](https://github.com/vtium/vtium-arch/blob/feat/a18-arch-signing/README.md#how-the-repository-works) uses disposable keys and local repositories. It checks expiry, changes signers and verifies that pacman rejects the retired key. Key expiry alone cannot tell you how recently a mirror refreshed its database. Run the automated trial to reproduce the installation without changing your machine.
 
 For a separate test, mount the signed database, packages, and signatures at `/srv/vtium-arch`. Check the public key with `gpg --show-keys --fingerprint /srv/vtium-arch/trial.gpg`. Set `FINGERPRINT` to the verified fingerprint before you grant trust. Pacman trusts a locally signed key across its keyring.
 
@@ -42,7 +42,7 @@ Run `pacman -Syu vtium/vtium` to select the binary package explicitly. Later sys
 
 Follow the [APT trial](https://github.com/vtium/vtium-debian/blob/feat/a18-apt-signing/apt.md) to create the signed snapshot. Mount it at `/srv/vtium-apt` and verify the fingerprint of `vtium.gpg`. Install the verified key with `install -D -m 0644 /srv/vtium-apt/vtium.gpg /etc/apt/keyrings/vtium.gpg`.
 
-On Debian 13 amd64, put these lines in `/etc/apt/sources.list.d/vtium.sources`.
+On Debian 13 amd64, put these lines in `/etc/apt/sources.list.d/vtium.sources`. Replace `FINGERPRINT` with the verified 40-digit fingerprint. The [source settings](https://manpages.debian.org/trixie/apt/sources.list.5.en.html) restrict this source to the named signer even if the keyring contains several keys.
 
 ```text
 Types: deb
@@ -50,10 +50,12 @@ URIs: file:/srv/vtium-apt
 Suites: trixie
 Components: main
 Architectures: amd64
-Signed-By: /etc/apt/keyrings/vtium.gpg
+Signed-By: /etc/apt/keyrings/vtium.gpg FINGERPRINT
 ```
 
 Run `apt-get update --error-on=any`, then `apt-cache policy vtium vtium-terminfo`. Check the suite, origin, and candidate versions before running `apt-get install vtium`. For upgrades, refresh the index and run `apt-get install --only-upgrade vtium vtium-terminfo`. See [apt-secure](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html) for how the signed index protects package files.
+
+Stop if the refresh fails. APT can keep a cached index. For an expired index, check the clock and get fresh signed metadata before retrying the refresh. The [key change trial](https://github.com/vtium/vtium-debian/blob/feat/a18-apt-signing/apt.md#rehearse-a-planned-key-change) checks each signer during the overlap and after retirement.
 
 On Ubuntu, wait for a build tested on your release. Use that snapshot's URI and suite. Do not add Debian's trixie repository on Ubuntu. The `main` component above belongs to the test repository. It says nothing about inclusion in Ubuntu's archives.
 

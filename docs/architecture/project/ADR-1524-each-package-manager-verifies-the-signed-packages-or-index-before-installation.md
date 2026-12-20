@@ -58,6 +58,12 @@ Test the first update without a trusted key and with a wrong fingerprint. Author
 
 A failed index refresh stops the install even when a cached index exists. Check the clock, trust settings and snapshot before a new attempt. An expired snapshot needs fresh signed metadata. Keep the same verified package bytes. Test both the refusal and the successful retry without changing the client's clock or relaxing its checks.
 
+### D5. Rehearse a pacman key change in a disposable keyring
+
+The local signature that grants a key trust applies across pacman's keyring. Keep that trust inside the test guest. Importing the successor alone must leave its database untrusted. After authorizing both fingerprints, refresh with each signed database. Retire the first key, check that the first database fails and retry with the successor. Verify the packages from that database against the approved digests.
+
+A key's expiry and an index's age are separate questions. Measure how the client treats a signature from a key that has since expired. Keep the decision on freshness for a public pacman mirror open.
+
 ## Gaps
 
 The Arch and Debian trials use local repositories. They establish neither a public trust anchor nor automatic renewal. Fedora and openSUSE need separate installation and upgrade results. Ubuntu needs its own suite and kernel checks. The release hold includes all public indexes.
