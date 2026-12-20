@@ -428,7 +428,7 @@ pub fn respell(text: &str) -> String {
 /// it has a section (ADR-1403 D3).
 fn give_flow(lines: &mut Lines, text: &str) {
     let versioned = split(text.as_bytes()).top_lines().any(|(_, raw)| {
-        crate::parse::top_content(raw)
+        crate::parse::top_content(raw.strip_suffix(b"\r").unwrap_or(raw))
             .is_ok_and(|line| crate::parse::version_value(&line).is_some())
     });
     if !versioned {
