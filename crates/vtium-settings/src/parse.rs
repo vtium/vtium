@@ -197,7 +197,6 @@ fn read(bytes: &[u8]) -> Reading {
 /// Read a top-level line before deciding whether it supplies the flow's
 /// version. The size and control character checks include any comment.
 pub(crate) fn top_content(raw: &[u8]) -> Result<String, PolicyFault> {
-    let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
     if raw.len() > crate::LINE_MAX {
         return Err(PolicyFault::LineTooLong);
     }
@@ -237,7 +236,7 @@ fn feed(p: &mut Parser, bytes: &[u8], sections: bool) {
         // the top level's lines, then the sections' from the heading
         Some(first) => {
             for (n, raw) in numbered(parts.top, 1) {
-                p.top_line(n, raw);
+                p.top_line(n, raw.strip_suffix(b"\r").unwrap_or(raw));
             }
             if !sections {
                 // the bound cuts a line below the first section, which is
