@@ -615,6 +615,22 @@ def check_palette(v, vm, work, caps, errors, log, case):
     caps[case] = path
 
 
+def login_prompt(vm):
+    sessions = t3_heads.ask_ptys(vm)
+    prompt = t3_heads.prompt_of(sessions)
+    if prompt is None:
+        raise RuntimeError("expected one login prompt, got %s" % sessions["ptys"])
+    return prompt
+
+
+def logout(vm, prompt, case, log):
+    sent = vm.ask("trial-logout %d" % prompt, timeout=30)
+    for line in sent:
+        log("%s: %s" % (case, line))
+    if "logout %d sent" % prompt not in sent:
+        raise RuntimeError("the agent did not end the login prompt %d: %s" % (prompt, sent))
+
+
 def check_restart(v, vm, work, caps, errors, log):
     """trial-restart (CHECKS): the trial of a closed candidate under the open
     policy, which no key answers, then the new vtium systemd starts, the
@@ -629,7 +645,15 @@ def check_restart(v, vm, work, caps, errors, log):
         if first["marker"] is not False:
             raise RuntimeError("the closed policy's marker exists before the trial, so the "
                                "open policy does not run")
-        before = t3_heads.ask_ptys(vm)
+        # The guest's idle login expires after 60 seconds. Start a fresh
+        # prompt so it survives the restart and the deferred install in
+        # trial-away, which ends the session itself.
+        prompt = login_prompt(vm)
+        logout(vm, prompt, case, log)
+        before = t3_heads.ask_ptys_settled(
+            vm, lambda p: "waiting" if t3_heads.prompt_of(p) in (None, prompt) else None)
+        if t3_heads.prompt_of(before) in (None, prompt):
+            raise RuntimeError("no new login prompt after ending %d" % prompt)
         since = t3_heads.serial_size(vm)
         start = ask(vm, "trial-start %s %s" % (name, kind), name, log, case, START_TIMEOUT)
         why = start_verdict(start, kind)
@@ -691,10 +715,7 @@ def check_away(v, vm, work, caps, errors, log):
         if old != nord:
             raise RuntimeError("the screen's background is %s before the install, not the "
                                "installed nord's" % (old,))
-        prompt = t3_heads.prompt_of(t3_heads.ask_ptys(vm))
-        if prompt is None:
-            raise RuntimeError("no one login prompt leads a session before the install: %s" % (
-                t3_heads.ask_ptys(vm)["ptys"]))
+        prompt = login_prompt(vm)
         since = t3_heads.serial_size(vm)
         start = ask(vm, "trial-start %s %s" % (name, kind), name, log, case, START_TIMEOUT)
         end = ask(vm, "trial-end " + name, name, log, case, END_TIMEOUT)
@@ -719,11 +740,7 @@ def check_away(v, vm, work, caps, errors, log):
             raise RuntimeError("the install changed the running sessions' palette before a "
                                "session ended")
         since = t3_heads.serial_size(vm)
-        sent = vm.ask("trial-logout %d" % prompt, timeout=30)
-        for line in sent:
-            log("%s: %s" % (case, line))
-        if "logout %d sent" % prompt not in sent:
-            raise RuntimeError("the agent did not end the login prompt %d: %s" % (prompt, sent))
+        logout(vm, prompt, case, log)
         try:
             vm.wait_serial(CONSOLE_DRAWS % "base16-light", timeout=BACK_TIMEOUT, since=since)
         except RuntimeError as e:
