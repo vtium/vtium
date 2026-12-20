@@ -44,6 +44,7 @@ nav = [
       { "Edit and save with vtium-config" = "change-the-configuration.md" },
       { "Get a usable console back" = "get-a-usable-console-back.md" },
       { "Choose a font" = "fonts.md" },
+      { "View ANSI art" = "ansi-art.md" },
       { "Fonts for other scripts" = "fonts-for-scripts.md" },
       { "Use a shader written for Ghostty" = "ghostty-shaders.md" },
       { "Connect displays and input devices" = "heads.md" },
