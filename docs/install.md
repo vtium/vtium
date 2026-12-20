@@ -6,6 +6,8 @@ A virtual terminal (VT) is a full-screen Linux console you can reach with Ctrl+A
 
 In the commands below, `#` marks a command that you run as root, for example with sudo. `$` marks a command that you run as your own user.
 
+You can also [test signed packages in a disposable guest](signed-packages.md).
+
 ## Arch Linux
 
 Arch Linux users can install vtium from the Arch User Repository (AUR). Each package has a build recipe called a `PKGBUILD`. The [packaging repository](https://github.com/vtium/vtium-arch) also includes recipes for smaller systems.
