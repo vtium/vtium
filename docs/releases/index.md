@@ -6,7 +6,7 @@ The files of a release, such as its source archive and the archive of its depend
 
 | Release | Date | What it is about | Files |
 |---|---|---|---|
-| [0.1.0-alpha.17](0.1.0-alpha.17.md) | Pending | Keep hidden consoles at the right size after a restart, try the next text font, and count changes since the last save. | Release candidate |
+| [0.1.0-alpha.17](0.1.0-alpha.17.md) | 2026-12-20 | Keep hidden consoles at the right size after a restart, try the next text font, and count changes since the last save. | [On GitHub](https://github.com/vtium/vtium/releases/tag/v0.1.0-alpha.17) |
 | [0.1.0-alpha.16](0.1.0-alpha.16.md) | 2026-12-19 | Browse fonts by writing system, compare looks, and try a look for one login. A head is now a display group. | [On GitHub](https://github.com/vtium/vtium/releases/tag/v0.1.0-alpha.16) |
 | [0.1.0-alpha.15.1](0.1.0-alpha.15.1.md) | 2026-12-09 | alpha.15 under a new version, so the Arch packages can verify its SSH-signed tag, with the working logo. | [On GitHub](https://github.com/vtium/vtium/releases/tag/v0.1.0-alpha.15.1) |
 | [0.1.0-alpha.15](0.1.0-alpha.15.md) | 2026-12-09 | Help for every vtium-config command and shell completion, a console you can ask what it did, Ghostty's shaders, and legacy computing characters that vtium draws itself. | [On GitHub](https://github.com/vtium/vtium/releases/tag/v0.1.0-alpha.15) |
