@@ -1,8 +1,32 @@
-# Check serial logs from native package tests
+# Test native packages in two guests
 
-A distribution can check its Arch Linux or Debian 13 guest logs with the same command. The command reads seven boots of two disposable x86_64 guests. It runs on the host without starting QEMU or installing any package.
+The Arch Linux and Debian 13 packagers can run the same seven boots against two revisions of their packages. A clean guest installs the candidate. An upgrade guest starts on the previous revision. Both guests run the native package manager, systemd, and a real login session. These checks leave tier 3's install-tree tests in place.
 
-## Inputs
+## Run from a packaging repository
+
+Use the packager's `ci/test-native` command with the two build directories. It selects a revision of these tools, supplies the image pins, and reads the package version from its own recipe. The driver needs Linux x86_64 with KVM, QEMU, xorriso, Python 3.11 or newer, rustc, and GNU coreutils. Run it as your regular user. Keep publishing credentials out of this job.
+
+The driver copies just the named packages from each build into a new private directory. It checks the digests against the build manifests before boot and again when making each installation disc. It checks the image against the distribution's pin, including Arch's backing image. Only the Debian provisioning boot has a network. The Debian guest installs runtime dependencies before receiving any packages under test.
+
+On the old version the guest saves a Nord look with Cullet Mono, Unifont, and 10×24 cells. In a 1024×768 window the login shell must report 102 columns and 32 rows. With the GB layout, Shift+2 must type a double quote. The driver repeats both checks after a reboot and verifies the saved files against their original checksums.
+
+Each boot has a directory under `clean/` or `upgrade/`. Keep `run`, the two manifests, the serial logs, and the PPM captures. The driver writes `passed` with the run ID only after the last boot and all seven log checks pass. A failure leaves the evidence in place. Use a new directory for a retry. The disposable guest disks contain local accounts and belong on the test machine.
+
+## Add a packaging adapter
+
+Compile `check.rs` as below. Use this command for a new run.
+
+```sh
+"$out/check-native" --drive "$os" tools/tier3/native "$adapter" "$image" \
+    "$old_version" "$old_packages" "$old_sums" \
+    "$new_version" "$new_packages" "$new_sums" "$fresh_directory"
+```
+
+The adapter directory supplies `image.sha256` with the image digest on the first line and, for Arch, the backing digest on the second. Debian supplies a cloud-init `user-data.in` template for the tier 3 install hook. The adapter's `packages` file defines three Bash functions. The guest calls `install_pair PHASE NEW_VERSION OLD_VERSION`, `expect_pair VERSION`, and `remove_pair`. Install both files on the disc, check upgrade ordering with the native package manager, and check both installed versions. The driver runs these functions only inside the disposable guests. Never source the adapter on the host.
+
+## Replay existing evidence
+
+You can also check a saved run without starting QEMU. Use the original manifests from the builder.
 
 Keep each build's trusted `SHA256SUMS` outside the guest. Each file contains the two lines from `sha256sum` on the console and terminfo packages, with bare filenames. The release and package revision come from the build. The distribution checks the upgrade order with its package manager.
 
@@ -47,6 +71,6 @@ Emit `A18-FAIL` on any failed guest check. End a successful log with `A18-PASS`.
 
 ## Scope
 
-The serial logs must come from a trusted driver. The run ID detects accidental reuse. It cannot authenticate a guest or replace package signature checks. The distribution still supplies the pinned image, package manager commands, and boot driver. Keep the guest identity, captures, and logs with the package digests. The check leaves saved looks, font activation, keyboard layouts, display manager protection, and pixel comparisons to separate tests.
+The serial logs must come from a trusted driver. The run ID detects accidental reuse. It cannot authenticate a guest or replace package signature checks. The driver tests local file installation. It leaves repository signatures, a display manager’s VT, and pixel comparisons outside this run. Replaying a log alone cannot verify the appearance of the screen.
 
 Run `python3 -I -B tools/tier3/test_t3.py NativePackagesTest` to exercise the checker without a guest.

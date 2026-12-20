@@ -1,11 +1,11 @@
 //! Check the serial evidence for the native package trials in vtium/vtium#572.
-//! The distribution runs the guest. This command only reads its logs and the
-//! two manifests the build supplied independently of those logs.
+//! Run the guests with --drive or check existing logs against build manifests.
 
 #![forbid(unsafe_code)]
 
 use std::{env, fs, path::Path, process::ExitCode};
 
+mod drive;
 #[cfg(test)]
 mod tests;
 
@@ -251,8 +251,16 @@ fn read(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+const PHASES: [(&str, &[&str]); 2] = [
+    ("clean", &["install", "login"]),
+    ("upgrade", &["old", "live", "login", "remove", "getty"]),
+];
+
 fn run() -> Result<(), String> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args.first().is_some_and(|s| s == "--drive") {
+        return drive::run(&args[1..]);
+    }
     let [os, run, clean, upgrade, prev, prev_sums, next, next_sums] = args.as_slice() else {
         return Err(
             "usage: check arch|debian RUN CLEAN UPGRADE OLD_VERSION OLD_SUMS NEW_VERSION NEW_SUMS"
@@ -271,14 +279,7 @@ fn run() -> Result<(), String> {
     if prev == next {
         return Err("the upgrade needs two different package versions".into());
     }
-    for (name, dir, phases) in [
-        ("clean", clean, &["install", "login"][..]),
-        (
-            "upgrade",
-            upgrade,
-            &["old", "live", "login", "remove", "getty"][..],
-        ),
-    ] {
+    for ((name, phases), dir) in PHASES.into_iter().zip([clean, upgrade]) {
         for &phase in phases {
             let path = Path::new(dir).join(phase).join("events.log");
             verify(
